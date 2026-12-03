@@ -70,7 +70,7 @@ option for production, not needed here. Details: [install with Docker](/guide/do
 
 ```sh
 cd ~
-foliwake create mytest        # "mytest" is your site's name: pick any (lowercase, digits, -)
+foliwake create mytest        # "mytest" is your site's name: pick any (up to 12: a-z, 0-9, -)
 cd mytest
 ```
 
