@@ -58,6 +58,10 @@ The image `ghcr.io/foliwake/foliwake` is public: no `docker login` is needed. `i
 the container and prints a one-time sign-in link for the owner (valid 15 minutes). Open it: you are in the dashboard
 at `http://localhost:8080`. A new link at any time: `foliwake docker link`.
 
+This quickstart uses commands, but authors and reviewers usually work in the **dashboard**: once the site exists
+(step 3), it shows the site's pages, its preview and live versions, publishes the pages you pick, lists every
+published version and connects content sources. Each step below says where to find it there.
+
 Where things are kept: everything the server stores (sites, releases, pictures, accounts) is in the Docker volume
 `foliwake_data`. "Where to keep the sites · The data volume" is the default; an S3 or R2 bucket of your own is an
 option for production, not needed here. Details: [install with Docker](/guide/docker-installation).
@@ -137,6 +141,12 @@ it says so and asks once to release the code together with the pages, because ne
 site. In scripts, `--yes` alone never releases code: use `foliwake publish --yes --with-code`. The live site is open
 to everyone who can reach the port.
 
+::: tip In the dashboard
+**Pages** shows each page as it is in your project, in the preview and live. **Take into preview** builds the
+preview, **Select changed** picks the pages that differ from live, and **Publish N pages…** asks once and puts them
+live. **Overview** has the same three columns and links to open the preview and the live site.
+:::
+
 Browsers resolve `*.localhost` to your computer, so no DNS is needed. On some Linux set-ups Node.js and other
 programs do not; then add `127.0.0.1 mytest.live.localhost mytest.preview.localhost` to `/etc/hosts`
 ([when `*.localhost` does not resolve](/guide/docker-installation#website-history)).
@@ -154,6 +164,12 @@ foliwake release rollback <rollbackTo> --expect <site_release>
 
 `--expect` names the live release you saw, so a rollback never drops a release nobody looked at. More in
 [preview and publish](/guide/preview-publish).
+
+::: tip In the dashboard
+**History** lists every published version; **Open website** shows the whole site as it was then. Rolling a
+publication back is a command for now (above). **Frontend › Roll back one step** rolls back only the site's code,
+not the pages.
+:::
 
 ## 7. Optional: see what the server refuses
 

@@ -88,7 +88,19 @@ second and a half (Google's answers), a second view of an unchanged document a f
 
 ## Use the dashboard
 
-Run `pnpm foliwake admin --port 0` and sign in with an e-mail link (see [accounts, roles and sign-in](/guide/accounts)). On **Preview & publish**, update the preview, open the page previews, select the pages to release and confirm publication. A newer preview clears your selection; a stale confirmation is rejected rather than publishing an unseen version. Unpublish remains a CLI operation. The **Frontend** screen shows new code waiting in preview, with **Release** and **Roll back one step**.
+The dashboard is part of the server: with the Docker package it is at the server's address (`http://localhost:8080`
+by default; `foliwake docker link` prints a sign-in link). See [accounts, roles and sign-in](/guide/accounts).
+
+- **Pages**: each page in the project, the preview and live. **Take into preview** builds the preview, **Select
+  changed** picks the pages that differ from live, **Publish N pages…** confirms and publishes them. A newer preview
+  clears your selection; a stale confirmation is rejected rather than publishing an unseen version.
+- **History**: every published version; **Open website** shows the whole site as it was.
+- **Frontend**: the live code, new code waiting for **Release**, the release policy, and **Roll back one step**
+  (code only).
+- **Sources**: add and check content sources. **Settings**: the preview token, storage and more.
+
+Unpublishing a page and rolling a publication back are CLI operations for now (`foliwake page unpublish`,
+`foliwake release rollback`).
 
 ## Publish from Drupal
 
