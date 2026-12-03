@@ -122,8 +122,10 @@ The development server renders your pages as you save them. Try both kinds of ch
 - **Look:** open `styles/styles.css`, change `--color-accent` (for example to `#c2410c`; in dark mode the value
   under `prefers-color-scheme: dark` a few lines below), save. Links change colour on every page.
 
-Stop it with Ctrl+C when you are done, and commit the style change (`git commit -am "Orange accent"`): the server
-takes the site's code from your last commit.
+Stop it with Ctrl+C when you are done. Keep the text change, and **undo the style change** before you go on
+(`git checkout styles/styles.css`): in this beta, new site code goes live through a separate step
+([roll out frontend code](/guide/code-rollout)), and a preview built with code that is not live yet cannot be published
+yet ([#10](https://github.com/foliwake/foliwake/issues/10)).
 
 ## 5. Preview and publish
 
@@ -132,8 +134,7 @@ foliwake preview              # http://mytest.preview.localhost:8080/
 foliwake publish              # http://mytest.live.localhost:8080/
 ```
 
-`preview` sends the pages of `content/` and the code of your last commit, so **commit after changing blocks or
-styles**. The preview is for signed-in accounts of the site; open it in the browser you signed in with. `publish`
+`preview` sends the pages of `content/` to the server and builds a preview of them. The preview is for signed-in accounts of the site; open it in the browser you signed in with. `publish`
 lists the pages it will put live and asks first. The live site is open to everyone who can reach the port.
 
 Browsers resolve `*.localhost` to your computer, so no DNS is needed. On some Linux set-ups Node.js and other
@@ -147,8 +148,8 @@ Edit `content/index.md` again, then:
 ```sh
 foliwake preview
 foliwake publish              # only the changed page goes live; code and pictures stay the same
-foliwake site status --json   # codeRollout.rollbackTo is the release before; note the live release too
-foliwake release rollback <earlier sr_id> --expect <live sr_id>
+foliwake site status --json   # live.site_release: live now; codeRollout.rollbackTo: the one before
+foliwake release rollback <rollbackTo> --expect <site_release>
 ```
 
 `--expect` names the live release you saw, so a rollback never drops a release nobody looked at. More in
