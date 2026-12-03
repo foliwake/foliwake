@@ -4,6 +4,12 @@ In about 20 minutes you run Foliwake on your own computer, create a site, change
 the change back. Everything stays on your computer: the server runs in Docker and keeps the sites in its own volume.
 You need no cloud account, no S3 bucket and no sign-up with us.
 
+::: warning Early beta
+Foliwake is an early beta: commands, settings and storage formats still change between versions. Good for trying
+it out; not ready for production. See [feature status](/reference/status) and
+[current limitations](/reference/limitations).
+:::
+
 ## What you will have
 
 - A Foliwake server in one Docker container, with its dashboard at `http://localhost:8080`.

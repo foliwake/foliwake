@@ -10,6 +10,12 @@ ship CSS and JavaScript without touching content. Every release can be rolled ba
 
 It is not a CMS and not a static site generator: you keep your CMS, and there is no site-wide rebuild.
 
+> [!WARNING]
+> **Early beta.** Foliwake changes often: commands, settings and storage formats may change between versions,
+> sometimes without a migration, and the server has no versioned releases yet. Try it and report what breaks; do not
+> run production sites on it yet. See [feature status](https://docs.foliwake.org/reference/status) and
+> [current limitations](https://docs.foliwake.org/reference/limitations).
+
 - **Your site does not depend on your CMS.** Delivery reads only the published releases, never the source.
 - **Preview is what goes live.** A publication is bound to the preview someone reviewed, byte for byte.
 - **Plain HTML, CSS and JavaScript.** Blocks are semantic HTML from the engine plus your own CSS/JS; no framework
@@ -22,7 +28,7 @@ Guides, concepts, reference and the current limits: **<https://docs.foliwake.org
 [`website/`](website/README.md)).
 
 - [Why Foliwake](website/guide/why-foliwake.md) and [how it works](website/guide/how-foliwake-works.md)
-- [Quickstart](website/guide/quickstart.md) — the code of a first site, checked locally
+- [Quickstart](website/guide/quickstart.md) — run Foliwake locally in Docker and publish a first site
 - [Install with Docker](website/guide/docker-installation.md)
 - [Feature status](website/reference/status.md) and [known limitations](website/reference/limitations.md)
 

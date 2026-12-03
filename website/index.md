@@ -68,10 +68,12 @@ Details: [preview and publish](/guide/preview-publish) and [roll out frontend co
 
 The [content sources](/guide/sources) page lists what each connector reads.
 
-## Young software
+## Early beta
 
-Foliwake is young: open source, but not yet stable. Check [feature status](/reference/status) and
-[current limitations](/reference/limitations) before you plan production work with it.
+Foliwake is an early beta. It is open source and runs real sites, but commands, settings and storage formats still
+change between versions, sometimes without a migration, and there are no versioned releases of the server yet. Try
+it, build with it and tell us what breaks; do not run production work on it yet. Check
+[feature status](/reference/status) and [current limitations](/reference/limitations) first.
 
 ## Where to start
 

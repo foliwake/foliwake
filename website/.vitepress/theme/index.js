@@ -1,7 +1,7 @@
 import DefaultTheme from 'vitepress/theme';
 import { useRoute } from 'vitepress';
 import mediumZoom from 'medium-zoom';
-import { nextTick, onMounted, watch } from 'vue';
+import { h, nextTick, onMounted, watch } from 'vue';
 import Diagram from './Diagram.vue';
 import './custom.css';
 
@@ -16,8 +16,23 @@ function attachZoom() {
   zoom = mediumZoom(ZOOMABLE_IMAGES, { background: 'var(--vp-c-bg)', margin: 24 });
 }
 
+// One line above the navigation on every page: Foliwake is an early beta.
+function BetaBanner() {
+  return h('div', { class: 'fw-beta-banner', role: 'note' }, [
+    h('strong', 'Early beta.'),
+    ' ',
+    h('span', { class: 'fw-beta-long' }, 'Foliwake changes often and may break between versions. '),
+    'Not for production yet. ',
+    h('a', { href: '/reference/status' }, 'Status'),
+    h('span', { class: 'fw-beta-long' }, [' · ', h('a', { href: '/reference/limitations' }, 'Limitations')]),
+  ]);
+}
+
 export default {
   extends: DefaultTheme,
+  Layout() {
+    return h(DefaultTheme.Layout, null, { 'layout-top': BetaBanner });
+  },
   enhanceApp({ app }) {
     app.component('Diagram', Diagram);
   },

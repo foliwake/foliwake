@@ -1,5 +1,7 @@
 # Feature status
 
+Foliwake is an **early beta**: everything below may still change between versions.
+
 "Available" means the feature is in `main` and covered by its tests. It does not mean a particular server runs it.
 
 ## Available on main
