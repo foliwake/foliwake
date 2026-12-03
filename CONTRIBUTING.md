@@ -23,6 +23,20 @@ pnpm store:up                      # the local S3-compatible store some tests ne
 pnpm test                          # everything; or one area: node tools/test-run.mjs "test/publish/**/*.test.js"
 ```
 
+### The `foliwake` command from your checkout
+
+Users install the command from npm (`npm install -g foliwake`). To run your checkout's command instead (the
+engine's own commands plus the npm package's):
+
+```bash
+pnpm build
+npm link                           # `foliwake` in every terminal now runs this checkout
+foliwake --version
+```
+
+Run `pnpm build` again after pulling or changing code. With nvm, `npm link` belongs to the current Node version.
+If you installed the npm package too, remove it (`npm uninstall -g foliwake`) so it does not shadow the link.
+
 ## Pull requests
 
 - Branch from `main` and open a pull request into `main`. One concern per pull request; split large work into a
