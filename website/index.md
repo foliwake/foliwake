@@ -7,7 +7,7 @@ hero:
   tagline: >-
     Foliwake takes content from where you write it, shows you a preview and publishes a fast website
     that keeps running without your CMS. Nothing goes live without a preview.
-    It is not a CMS: keep yours. Foliwake reads Drupal, Google Docs, Google Drive and Git.
+    It is not a CMS: keep yours. Foliwake reads Drupal, Google Docs, Google Drive and Git today, and any other source through a connector plugin.
   image:
     src: /brand/foliwake-logo.png
     alt: Foliwake plant and wordmark

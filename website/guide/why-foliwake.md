@@ -1,7 +1,8 @@
 # Why Foliwake?
 
 Foliwake takes content from where you write it, shows you a preview and publishes a fast website that keeps running
-without your CMS. It is not a CMS: you keep yours. Foliwake reads Drupal, Google Docs, Google Drive and Git.
+without your CMS. It is not a CMS: you keep yours. Foliwake reads Drupal, Google Docs, Google Drive and Git today, and any other source
+through a [connector plugin](https://github.com/foliwake/foliwake/blob/main/docs/contracts/content-source-plugins.md).
 
 Already using Drupal, React or a CDN and wondering what changes? The [FAQ](/guide/faq) answers that case by case.
 
