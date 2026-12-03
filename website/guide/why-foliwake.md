@@ -154,5 +154,5 @@ A documentation or help section is a good pilot.
 For a small site where every Git push should simply deploy everything, a static site generator and a hosting
 service are simpler. Foliwake does not have a visual editor or sign-in for site visitors.
 
-Foliwake is young and not public yet. Read [feature status](/reference/status) and
+Foliwake is an early beta: open source, but commands, settings and formats still change between versions. Read [feature status](/reference/status) and
 [current limitations](/reference/limitations), then start with the [quickstart](/guide/quickstart).

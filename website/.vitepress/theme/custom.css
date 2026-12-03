@@ -92,3 +92,38 @@ html:not(.dark) .diagram-dark {
   z-index: 101;
   cursor: zoom-out;
 }
+
+/* Early-beta banner above the navigation (theme/index.js). VitePress offsets the fixed nav by this height. */
+:root {
+  --vp-layout-top-height: 36px;
+}
+
+.fw-beta-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: var(--vp-z-index-layout-top);
+  height: var(--vp-layout-top-height);
+  line-height: var(--vp-layout-top-height);
+  padding: 0 16px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+  font-size: 13px;
+  color: var(--vp-c-warning-1);
+  background: linear-gradient(var(--vp-c-warning-soft), var(--vp-c-warning-soft)), var(--vp-c-bg);
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+
+@media (max-width: 640px) {
+  .fw-beta-banner .fw-beta-long {
+    display: none;
+  }
+}
+
+.fw-beta-banner a {
+  color: inherit;
+  text-decoration: underline;
+}
