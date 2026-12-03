@@ -4,9 +4,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 
 ## Installing
 
-- The `foliwake` command and the Docker image are not public. The CLI runs from a checkout of the private repository;
-  the image is published to `ghcr.io/foliwake/foliwake` (amd64 and arm64) for accounts with access to the repository
-  (`docker login ghcr.io` with a token that has `read:packages`). The site-code packages (`create-foliwake`, `@foliwake/site-check`, the SDK) are on npm.
+- The full `foliwake` command runs from a checkout of the open repository (`git clone`, `pnpm build`, `npm link`;
+  [quickstart](/guide/quickstart#install-the-cli)). The `foliwake` package on npm cannot install the server
+  (`docker install`) or run the development server (`dev`) yet. The image `ghcr.io/foliwake/foliwake` (amd64 and
+  arm64) is public. The site-code packages (`create-foliwake`, `@foliwake/site-check`, the SDK) are on npm.
 - The engine's `foliwake` is the open `@foliwake/cli` (npm) with the engine's own commands: the commands both have
   (sign-in, `site`, `page`, `source`, `code`, `branch`, `release`, `operation`, `create`, `dev` …) are the package's,
   run here with the engine's local runtime. The engine pins one exact version; a command the engine needs changed is

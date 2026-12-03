@@ -6,10 +6,9 @@ One container runs everything: the dashboard, the API the `foliwake` command sig
 
 You need Docker with Compose 2.24 or newer (Docker Desktop, OrbStack, colima, or the Docker engine with the Compose plugin) and the `foliwake` command ([install the command line](/guide/quickstart#install-the-cli)).
 
-The image is private for now. Sign in to GitHub's registry once with a [personal access token](https://github.com/settings/tokens) (classic) that has only the `read:packages` scope; `foliwake` never asks for it:
+The image `ghcr.io/foliwake/foliwake` is public (amd64 and arm64); no `docker login` is needed:
 
 ```sh
-docker login ghcr.io -u <your GitHub user>      # paste the token as the password
 foliwake docker install
 ```
 

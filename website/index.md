@@ -70,7 +70,7 @@ The [content sources](/guide/sources) page lists what each connector reads.
 
 ## Young software
 
-Foliwake is young and not public yet. Check [feature status](/reference/status) and
+Foliwake is young: open source, but not yet stable. Check [feature status](/reference/status) and
 [current limitations](/reference/limitations) before you plan production work with it.
 
 ## Where to start

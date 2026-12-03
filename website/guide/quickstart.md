@@ -1,149 +1,152 @@
 # Quickstart
 
-In about 10 minutes you create the code of a Foliwake site, its blocks and styles, and check it with the same checks
-the Foliwake server runs. You need nothing from us but public npm packages.
-
-::: warning Foliwake itself is not public yet
-The Foliwake server, its Docker image and the `foliwake` command are private for now, so you cannot run a preview or
-a live site on your own computer without access. This tutorial covers what works for everyone today. With access,
-continue with [run Foliwake yourself](#run-foliwake-yourself).
-:::
+In about 20 minutes you run Foliwake on your own computer, create a site, change a page and publish it, then roll
+the change back. Everything stays on your computer: the server runs in Docker and keeps the sites in its own volume.
+You need no cloud account, no S3 bucket and no sign-up with us.
 
 ## What you will have
 
-- A Git repository with three blocks (`note`, `quiz`, `steps`), styles, two sample pages and tests.
-- A clean report from `@foliwake/site-check`: the checks the server runs on every commit of the site's code.
-- A mistake made on purpose, caught and fixed, so you know what the server would refuse and why.
+- A Foliwake server in one Docker container, with its dashboard at `http://localhost:8080`.
+- A site `mytest`: its code (blocks, styles) in a Git repository and its pages in Markdown.
+- The site live at `http://mytest.live.localhost:8080/` and its preview at `http://mytest.preview.localhost:8080/`.
+- One change published and rolled back, and one mistake in a block caught before it could go live.
 
 ## Before you start
 
-- **Node.js 22.22 or newer** (`node --version`) with npm.
-- **Git**, with your name and e-mail set (`git config --global user.name`), for the first commit.
-- A terminal. No account, server or network access beyond npm is needed.
+- **Docker** with **Compose 2.24 or newer** (`docker compose version`): Docker Desktop, OrbStack, colima, or the
+  Docker engine with the Compose plugin (on Linux the `docker-compose-plugin` package, not the old `docker-compose`).
+- **Node.js 22.22 or newer** (`node --version`), **pnpm** (`corepack enable`) and **Git**, with your name and e-mail
+  set (`git config --global user.name`).
+- A browser on the same computer, for the first sign-in.
 
-## 1. Create the site's code
+## 1. Install the command line {#install-the-cli}
 
-```sh
-npm create foliwake@latest my-site -- --template examples
-cd my-site
-```
-
-In a terminal it asks a few questions; Enter accepts the defaults. It ends with:
-
-```text
-Checked with @foliwake/site-check 0.5.0: no problems.
-Created my-site (template examples, create-foliwake 0.5.0).
-Git: new repository (branch main), first commit 4bef832.
-```
-
-What you got:
-
-| Path | What it is |
-| --- | --- |
-| `components/<block>/` | One folder per block: `<block>.json` lists its fields, `.css` and `.js` give it look and behaviour, `.example.md` shows how authors write it. |
-| `content/` | Sample pages in Markdown. On a real site, content usually comes from Drupal, Google Docs, Drive or Git instead. |
-| `styles/`, `scripts/` | Site-wide styles and the script that loads the blocks. |
-| `site.yaml` | The site's settings for the server. |
-| `tests/` | Quick tests, run with `node --test`. |
-| `.github/workflows/` | Checks on every push, and branch previews once the repository is connected to a Foliwake server. |
-
-Open `components/note/note.example.md` to see how an author writes a block in a page:
-
-```md
-:::note
-
-### Remember
-
-The title is optional: a `###` heading as the first line of the block.
-
-:::
-```
-
-## 2. Check it
-
-```sh
-npx @foliwake/site-check
-node --test "tests/*.test.mjs"
-```
-
-```text
-@foliwake/site-check 0.5.0 — site code in . (HTML contract 2)
-13 files would be captured (components/, scripts/, styles/, …, site.yaml): 0 errors, 0 warnings, 0 notes.
-```
-
-"Captured" files are the ones the server takes from a commit when it releases the site's code.
-
-## 3. Break a block and let the check catch it
-
-In `components/note/note.json`, change the type of the `text` field from `"text"` to `"paragraph"` and check again:
-
-```sh
-npx @foliwake/site-check
-```
-
-```text
-components/note/note.json:6:23 error BLOCKS_PACK_INVALID note /fields/1/type: Unknown field type "paragraph".
-    fix: Use one of: text, heading, list, choices, quote, image.
-13 files would be captured (…): 1 error, 0 warnings, 0 notes.
-```
-
-The server runs exactly this code: a commit with this error never reaches the preview, let alone the live site.
-Put `"text"` back (`git checkout components/note/note.json`) and the check is clean again.
-
-That is the result of this tutorial: a site's code that the server would accept, and the habit of checking it
-before you push.
-
-## Next: write your own block
-
-The SDK docs go on from here: [the block tutorial](https://sdk.foliwake.org/blocks/tutorial.html),
-[write a block](https://sdk.foliwake.org/blocks/write-a-block.html) and
-[the checks](https://sdk.foliwake.org/blocks/site-check.html). To show Foliwake pages inside a React or Next.js
-app, read [embed pages](https://sdk.foliwake.org/embed/next.html).
-
-Rendering pages and block examples needs the server. Without access, you can still read how it works:
-[architecture and concepts](/guide/concepts) and [preview and publish](/guide/preview-publish).
-
-## Run Foliwake yourself
-
-With access to the private repository and its image, run the whole platform on your computer. You need Docker with
-Compose 2.24 or newer, and Node.js, pnpm and Git for the command line.
-
-### Install the command line {#install-the-cli}
-
-The `foliwake` command runs from a checkout of the repository:
+The full `foliwake` command runs from a checkout of the open repository:
 
 ```bash
 git clone https://github.com/foliwake/foliwake.git ~/foliwake
 cd ~/foliwake && pnpm install && pnpm build
 npm link                      # makes `foliwake` a command in every terminal
+foliwake --version
 ```
+
+::: warning The `foliwake` package on npm is not enough yet
+`npm install -g foliwake` (or `@foliwake/cli`) gives a smaller command: it signs in and works with sites on a
+running server, but it cannot install the server (`docker install`) or run the local development server (`dev`).
+Use the checkout above for this quickstart. If you installed the npm package earlier, remove it
+(`npm uninstall -g foliwake @foliwake/cli`) so it does not shadow the linked command.
+:::
 
 To update: `git pull && pnpm install && pnpm build` in the checkout. With nvm, `npm link` belongs to the current
 Node version: run it again after switching versions. If `npm link` fails with `EACCES`, point npm's global folder at
 your home once (`npm config set prefix "$HOME/.local"`, with `~/.local/bin` on your `PATH`) and link again;
 do not use `sudo`. Use `npm link`, not a shell alias: tools started by npm scripts cannot see aliases.
 
-### Start the server and publish a page
+## 2. Start the server
 
 ```sh
-docker login ghcr.io -u <your GitHub user>   # a token with only the read:packages scope
-foliwake docker install                      # dashboard and sites at http://localhost:8080
-foliwake create mytest                       # Connect to a Foliwake server? → http://localhost:8080
+foliwake docker install       # Enter accepts the defaults
+```
+
+The image `ghcr.io/foliwake/foliwake` is public: no `docker login` is needed. `install` asks a few questions, starts
+the container and prints a one-time sign-in link for the owner (valid 15 minutes). Open it: you are in the dashboard
+at `http://localhost:8080`. A new link at any time: `foliwake docker link`.
+
+Where things are kept: everything the server stores (sites, releases, pictures, accounts) is in the Docker volume
+`foliwake_data`. "Where to keep the sites · The data volume" is the default; an S3 or R2 bucket of your own is an
+option for production, not needed here. Details: [install with Docker](/guide/docker-installation).
+
+## 3. Create a site
+
+```sh
+cd ~
+foliwake create mytest        # Connect to a Foliwake server? → http://localhost:8080
 cd mytest
-foliwake preview                             # http://mytest.preview.localhost:8080/
-foliwake publish                             # http://mytest.live.localhost:8080/
 ```
 
-`docker install` prints a one-time sign-in link for the dashboard. `create` signs you in when needed, creates the
-site on the server and links the folder to it. `preview` sends the pages of `content/` and the code of your last
-commit, so commit after changing blocks or styles. `publish` lists the pages it will put live and asks first.
-Browsers resolve `*.localhost` to your computer, so no DNS is needed.
+`create` makes the site's code (a Git repository with three blocks, styles, sample pages in `content/` and tests),
+signs the command line in when needed, creates the site `mytest` on the server and links the folder to it.
 
-The local development server shows your pages as you save them:
+| Path | What it is |
+| --- | --- |
+| `components/<block>/` | One folder per block: `<block>.json` lists its fields, `.css` and `.js` give it look and behaviour, `.example.md` shows how authors write it. |
+| `content/` | The pages, in Markdown. On a real site, content often comes from Git, Google Drive or Drupal instead ([content sources](/guide/sources)). |
+| `styles/`, `scripts/` | Site-wide styles and the script that loads the blocks. |
+| `site.yaml` | The site's settings for the server. |
+| `tests/` | Quick tests, run with `node --test`. |
+
+## 4. See it while you work
 
 ```sh
-foliwake dev --watch                         # http://127.0.0.1:3000/, block catalog at /_dev/blocks
+foliwake dev --watch          # http://127.0.0.1:3000/, block catalog at /_dev/blocks
 ```
 
-Details: [install with Docker](/guide/docker-installation), [create a site frontend](/guide/create-a-site) and
-[develop a frontend](/guide/frontend-development).
+The development server renders your pages as you save them. Open `content/index.md`, change the first heading,
+save, and the page in the browser follows. Stop it with Ctrl+C when you are done.
+
+## 5. Preview and publish
+
+```sh
+foliwake preview              # http://mytest.preview.localhost:8080/
+foliwake publish              # http://mytest.live.localhost:8080/
+```
+
+`preview` sends the pages of `content/` and the code of your last commit, so **commit after changing blocks or
+styles**. The preview is for signed-in accounts of the site; open it in the browser you signed in with. `publish`
+lists the pages it will put live and asks first. The live site is open to everyone who can reach the port.
+
+Browsers resolve `*.localhost` to your computer, so no DNS is needed. On some Linux set-ups Node.js and other
+programs do not; then add `127.0.0.1 mytest.live.localhost mytest.preview.localhost` to `/etc/hosts`
+([when `*.localhost` does not resolve](/guide/docker-installation#website-history)).
+
+## 6. Change a page and roll it back
+
+Edit `content/index.md` again, then:
+
+```sh
+foliwake preview
+foliwake publish              # only the changed page goes live; code and pictures stay the same
+foliwake site status --json   # codeRollout.rollbackTo is the release before; note the live release too
+foliwake release rollback <earlier sr_id> --expect <live sr_id>
+```
+
+`--expect` names the live release you saw, so a rollback never drops a release nobody looked at. More in
+[preview and publish](/guide/preview-publish).
+
+## 7. Break a block and let the check catch it
+
+The server checks every commit of the site's code before it uses it. The same checks run on your computer:
+
+```sh
+npx @foliwake/site-check
+node --test "tests/*.test.mjs"
+```
+
+In `components/note/note.json`, change the type of the `text` field from `"text"` to `"paragraph"` and check again:
+
+```text
+components/note/note.json:6:23 error BLOCKS_PACK_INVALID note /fields/1/type: Unknown field type "paragraph".
+    fix: Use one of: text, heading, list, choices, quote, image.
+```
+
+A commit with this error never reaches the preview, let alone the live site. Put `"text"` back
+(`git checkout components/note/note.json`) and the check is clean again.
+
+## Without a server
+
+Only want to write blocks? `npm create foliwake@latest my-site -- --template examples` makes the same site code
+from npm alone (note the `--` before `--template`), and `npx @foliwake/site-check` checks it; no Docker, no
+`foliwake` command. Rendering pages needs the server.
+
+## Next steps
+
+- **Your own blocks:** [the block tutorial](https://sdk.foliwake.org/blocks/tutorial.html),
+  [write a block](https://sdk.foliwake.org/blocks/write-a-block.html),
+  [the checks](https://sdk.foliwake.org/blocks/site-check.html).
+- **Content from elsewhere:** [Git](/guide/connect-git), [Google Drive](/guide/connect-google-drive),
+  [Drupal](/guide/drupal-integration).
+- **Production:** run the server on a machine of your own and keep the sites in your own S3-compatible bucket
+  (AWS S3, Cloudflare R2, MinIO; [storage settings](/guide/docker-installation#settings)), behind a CDN or a
+  [Cloudflare Worker](/guide/deploy-cloudflare-worker). The bucket and its costs are yours.
+- **Pages inside a React or Next.js app:** [embed pages](https://sdk.foliwake.org/embed/next.html).
+- **How it works:** [architecture and concepts](/guide/concepts).
