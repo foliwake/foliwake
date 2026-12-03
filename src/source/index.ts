@@ -22,6 +22,20 @@ export { isPageCandidate } from './scan.js';
 const MAX_BACKOFF_FACTOR = 32;
 const MAX_BACKOFF_MS = 5000;
 
+/**
+ * A content root's identity. Linux file systems (ext4, tmpfs) hand a freed inode number straight to the next
+ * directory, so a root removed and recreated can keep `dev:ino`; its creation time tells them apart. Where the file
+ * system records no creation time, Node reports 0 and the identity is `dev:ino` alone. Null: no directory there.
+ */
+async function rootIdentityOf(root: string): Promise<string | null> {
+  try {
+    const info = await stat(root, { bigint: true });
+    return info.isDirectory() ? `${info.dev}:${info.ino}:${info.birthtimeNs}` : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The file source; options are documented on ContentSourceOptions. */
 export function createContentSource({
   cwd,
@@ -103,23 +117,10 @@ export function createContentSource({
     }, Math.max(rearmIntervalMs, 1));
   }
 
-  /**
-   * The content root's identity. Linux file systems (ext4, tmpfs) hand a freed inode number straight to the next
-   * directory, so a root removed and recreated can keep `dev:ino`; its creation time tells them apart. Where the
-   * file system records no creation time, Node reports 0 and the identity is `dev:ino` alone.
-   */
-  async function rootIdentity(): Promise<string | null> {
-    try {
-      const info = await stat(root, { bigint: true });
-      return info.isDirectory() ? `${info.dev}:${info.ino}:${info.birthtimeNs}` : null;
-    } catch {
-      return null;
-    }
-  }
 
   async function armWatcher(): Promise<boolean> {
     closeWatcher();
-    const identity = await rootIdentity();
+    const identity = await rootIdentityOf(root);
     // Another arm may have completed while we awaited; never leak a watcher.
     closeWatcher();
     if (stopped || identity === null) return false;
@@ -146,7 +147,7 @@ export function createContentSource({
   /** Re-arms the watcher if the root vanished or was replaced (another inode or creation time). */
   async function checkWatcher(): Promise<void> {
     if (!started || stopped) return;
-    const identity = await rootIdentity();
+    const identity = await rootIdentityOf(root);
     if (identity === null) {
       if (watcher) closeWatcher();
       scheduleRearm();
