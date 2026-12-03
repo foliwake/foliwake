@@ -7,7 +7,7 @@ hero:
   tagline: >-
     Foliwake takes content from where you write it, shows you a preview and publishes a fast website
     that keeps running without your CMS. Nothing goes live without a preview.
-    It is not a CMS: keep Drupal, AEM, Google Docs, Drive or Git.
+    It is not a CMS: keep yours. Foliwake reads Drupal, Google Docs, Google Drive and Git.
   image:
     src: /brand/foliwake-logo.png
     alt: Foliwake plant and wordmark
@@ -51,7 +51,7 @@ Details: [preview and publish](/guide/preview-publish) and [roll out frontend co
 
 ## What Foliwake is not
 
-- **Not an editor or a CMS.** Authors keep their editor; Foliwake does not ask you to leave Drupal, AEM or Google Docs.
+- **Not an editor or a CMS.** Authors keep their editor; Foliwake does not ask you to leave Drupal or Google Docs.
 - **Not a CDN.** It works behind the CDN or cache you have: Cloudflare or Varnish today.
 - **Not a static site generator.** Publishing is per page, after a preview, and the site's code is released
   separately from its content.
