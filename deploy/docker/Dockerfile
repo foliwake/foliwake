@@ -76,8 +76,6 @@ COPY src/bootstrap src/bootstrap
 COPY src/cli/foliwake.js src/cli/foliwake.js
 COPY src/cdn/setup.js src/cdn/setup.js
 COPY config/varnish config/varnish
-# The compose template of `foliwake docker` (src/docker/), so the image holds the whole engine package.
-COPY config/docker config/docker
 # What the engine gives to site code (package.json "files"): every code release writes site-kit/
 # (block-kit.js, lit-html) into the release. test/deploy/docker-package.test.js checks the list.
 COPY site-kit site-kit

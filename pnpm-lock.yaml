@@ -12,11 +12,11 @@ importers:
         specifier: 1.8.1
         version: 1.8.1
       '@foliwake/blocks-contract':
-        specifier: 0.10.2
-        version: 0.10.2
+        specifier: 0.11.0
+        version: 0.11.0
       '@foliwake/cli':
-        specifier: 0.8.0
-        version: 0.8.0
+        specifier: 0.11.0
+        version: 0.11.0
       '@foliwake/drupal':
         specifier: workspace:*
         version: link:plugins/drupal
@@ -36,8 +36,8 @@ importers:
         specifier: workspace:*
         version: link:packages/release-formats
       '@foliwake/server':
-        specifier: 0.10.2
-        version: 0.10.2
+        specifier: 0.11.0
+        version: 0.11.0
       '@foliwake/versioned-repository':
         specifier: workspace:*
         version: link:packages/versioned-repository
@@ -130,17 +130,17 @@ importers:
         version: 4.6.7
     devDependencies:
       '@foliwake/block-kit':
-        specifier: 0.10.2
-        version: 0.10.2
+        specifier: 0.11.0
+        version: 0.11.0
       '@foliwake/client':
-        specifier: 0.10.2
-        version: 0.10.2
+        specifier: 0.11.0
+        version: 0.11.0
       '@foliwake/next':
-        specifier: 0.10.2
-        version: 0.10.2(next@16.2.12(@opentelemetry/api@1.9.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
+        specifier: 0.11.0
+        version: 0.11.0(next@16.2.12(@opentelemetry/api@1.9.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
       '@foliwake/react':
-        specifier: 0.10.2
-        version: 0.10.2(react@19.3.0)
+        specifier: 0.11.0
+        version: 0.11.0(react@19.3.0)
       '@radix-ui/react-slot':
         specifier: 1.5.0
         version: 1.5.0(@types/react@19.3.0)(react@19.3.0)
@@ -211,8 +211,8 @@ importers:
   examples/next-app:
     dependencies:
       '@foliwake/next':
-        specifier: 0.10.2
-        version: 0.10.2(next@16.2.12(@opentelemetry/api@1.9.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
+        specifier: 0.11.0
+        version: 0.11.0(next@16.2.12(@opentelemetry/api@1.9.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
       next:
         specifier: 16.2.12
         version: 16.2.12(@opentelemetry/api@1.9.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -406,59 +406,47 @@ packages:
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
 
-  '@foliwake/block-kit@0.10.2':
-    resolution: {integrity: sha512-vXw3ul6AUCW9LVbb3+DpOkZGsKAgHTBBp8aHCGqKeJKUrQSbjcmYX5TXiMz29ADIzj02BTrOpr1nuYGDOtlWVA==}
+  '@foliwake/block-kit@0.11.0':
+    resolution: {integrity: sha512-KI1U4ePs22ODifb0w2zy+SxnKX4nizRbhk1kyfaRBCqlDuFtWkeiT38//ig0bxIGSxOm+pSmi05odd8BcF9uHA==}
     engines: {node: '>=22.22'}
 
-  '@foliwake/block-kit@0.8.0':
-    resolution: {integrity: sha512-ZS0I5dTYeUtxdE86Wj2rv57BVEdNZxvUrROq+g01jgG/uerYcOWQ6KGb1rTjoDg8BF0PdWJTtHV3W7WJoamuKg==}
+  '@foliwake/blocks-contract@0.11.0':
+    resolution: {integrity: sha512-XSWf7kdxJEmO0XDVEHJIWzlncOa4jD08pUE2ukxtsDf3Uu99Zd/hgWqo3ytxOIFoYtjyEHevU1hbCuVU1Rttjw==}
     engines: {node: '>=22.22'}
 
-  '@foliwake/blocks-contract@0.10.2':
-    resolution: {integrity: sha512-8OgjwF1EzWsz9ZAbseYKDz1lDUoaDMdswynGgWFfCQIN29zvTWPXPs1RdA0y3dwFYcjJ0e0BzKEPhoaAGZLcjA==}
-    engines: {node: '>=22.22'}
-
-  '@foliwake/blocks-contract@0.8.0':
-    resolution: {integrity: sha512-u4SHSIILD0Hl7ep9xM1eplobbE0xsLxrhAw30KmtAqU/G3QWiAkCbiLxoRNyELvTDXMVFqxfB+m5LDyWIexiFQ==}
-    engines: {node: '>=22.22'}
-
-  '@foliwake/cli@0.8.0':
-    resolution: {integrity: sha512-VDcl9hclDINdABKeGAqVH4R3tMQTHA9IBdRqT3o4Na837vD95NsAx1WdOEw9Swt/zZP1928kuQqaTRnt+z77uQ==}
+  '@foliwake/cli@0.11.0':
+    resolution: {integrity: sha512-TOYUr+faLryjhPtpom7qZtCSaRvL1LXLGRoamdAzkNZzrp+01G/Y/TVpsUAemmcAU9rKrJmq+WjeJ8y6jJdWlw==}
     engines: {node: '>=22.22'}
     hasBin: true
 
-  '@foliwake/client@0.10.2':
-    resolution: {integrity: sha512-mBr6jqo0e4SWycy8mzKul+C37d1Qh3KpBkVUnkr33WYqNK+YDovdESG1pdXj0YKU+Z3EQdJAUX5x7d9jOgrUcg==}
+  '@foliwake/client@0.11.0':
+    resolution: {integrity: sha512-BkHLz+g6HzH9bpEsXqQCchKEi6rZixP5lfXtADz0xmONdid5V5V8zSY7hZ2WZKTWGVuDEb2pmqu3Dmjo56kMxQ==}
     engines: {node: '>=22.22'}
 
-  '@foliwake/core-contract@0.8.0':
-    resolution: {integrity: sha512-ATiqyCH8whJSgiMUi1LTMo2wfl9JqFUhSSMGXmEus0sA2k84kUsrErecw0+Tv43PMjAoXNjz1iA9jnOPvbQxsA==}
+  '@foliwake/core-contract@0.11.0':
+    resolution: {integrity: sha512-r+F8i14eWLcRcu5LLrn273KZoKXYHi0jZNRSkFzBGySAuFq5ETzWWxTU7FReJEnIbzjF3fMyoc5n32jSktrAhQ==}
     engines: {node: '>=22.22'}
 
-  '@foliwake/next@0.10.2':
-    resolution: {integrity: sha512-PQE44RSGhfDe14qdjwawyPC50BSsQxOciLcTxtuX/Fe6jbivxqLBCKKlcffMLsKnpT8LhJR2uu0dsV5t3180HA==}
+  '@foliwake/next@0.11.0':
+    resolution: {integrity: sha512-wc4KIz39uho8PGp1x7VN8WArIZxik1n0Sh8p104vGhBYTQkjNdMyVdPIN6iN46LfB65io4NZuP1mVpDOnmxquQ==}
     engines: {node: '>=22.22'}
     hasBin: true
     peerDependencies:
       next: '>=16.2.0 <17'
       react: ^19.2.0
 
-  '@foliwake/react@0.10.2':
-    resolution: {integrity: sha512-CXLXkcUtM8jYaKgFvvWdRHpsU9F4B+o/2T4u2B3JfPzf9IU+g0sfjKqWGCbjPBqSUF+2y/bM871cNN9jHZT2HQ==}
+  '@foliwake/react@0.11.0':
+    resolution: {integrity: sha512-Ltzie+7jjzV4/0Igh6GjD+r4/mAz6UHVQbuuJOVuf3NltiGM0cSTnBtuJ/neBsp+/JwKeJQ/FAA1XS7AGhwzDQ==}
     engines: {node: '>=22.22'}
     peerDependencies:
       react: ^19.2.0
 
-  '@foliwake/server@0.10.2':
-    resolution: {integrity: sha512-JwLuOGw5SvZEnlxdG8kqXywVKWOBtr6PpJ+a9fcHsNvoIcStDX3MFx9EwAxXbzzTZe5VgUMVjambKTymQNBbfg==}
+  '@foliwake/server@0.11.0':
+    resolution: {integrity: sha512-+UFaFMurX0u0GQyq83etIMhXxMZyU1Qdcq7mPAQiofQWpgqV14Fti75lJG20D+aHSNSCSX3RVXDjrseLpkoTuQ==}
     engines: {node: '>=22.22'}
 
-  '@foliwake/server@0.8.0':
-    resolution: {integrity: sha512-ICADezq7nohDGR+XGbnhJ0EVWwgszvn7i90eBxgwTBWsUIQJXhMRmxd/wMdw3U8tsgQowYeLGMRfwmR9sJe2Bw==}
-    engines: {node: '>=22.22'}
-
-  '@foliwake/site-check@0.8.0':
-    resolution: {integrity: sha512-WXflp+tK4xbYKCSl+d+QdMJRbCAKn5909Qp46cEEL8Hhds7ruxTC8sg/LpMoefPaOZfMkxHSYuWbfwb9n68gaQ==}
+  '@foliwake/site-check@0.11.0':
+    resolution: {integrity: sha512-bL3GpqrFq1CGuRit/wfxYfhHS2GIkLhEZaik6K+4VI4U+L04LbZhej9cOKgwbFMEQ29L/Kzq5bpcr0BMqTONKw==}
     engines: {node: '>=22.22'}
     hasBin: true
 
@@ -1369,8 +1357,8 @@ packages:
   comma-separated-tokens@2.0.3:
     resolution: {integrity: sha512-Fu4hJdvzeylCfQPp9SGWidpzrMs7tTrlu6Vb8XGaRGck8QSNZJJp538Wrb60Lax4fPwR64ViY468OIUTbRlGZg==}
 
-  create-foliwake@0.8.0:
-    resolution: {integrity: sha512-JtugCfRM99Raeov4Q5DOPLV0Gwm8/4evcbAONGz1QmKnAFzkTSIe/uyYfuwe8PDUJUCTq5ENEAnZ1Y7krfIGxQ==}
+  create-foliwake@0.11.0:
+    resolution: {integrity: sha512-DJbRu/h2coH5Q9vUvFLvwtF1HJY9spILJbSQQjDeDnR+vGAEQZHMND0qrKoPGI5/6xByJAcGT4eiFaPVPMBhEQ==}
     engines: {node: '>=22.22'}
     hasBin: true
 
@@ -2151,69 +2139,58 @@ snapshots:
       tslib: 2.8.1
     optional: true
 
-  '@foliwake/block-kit@0.10.2':
+  '@foliwake/block-kit@0.11.0':
     dependencies:
-      '@foliwake/blocks-contract': 0.10.2
+      '@foliwake/blocks-contract': 0.11.0
 
-  '@foliwake/block-kit@0.8.0':
-    dependencies:
-      '@foliwake/blocks-contract': 0.8.0
+  '@foliwake/blocks-contract@0.11.0': {}
 
-  '@foliwake/blocks-contract@0.10.2': {}
-
-  '@foliwake/blocks-contract@0.8.0': {}
-
-  '@foliwake/cli@0.8.0':
+  '@foliwake/cli@0.11.0':
     dependencies:
       '@clack/prompts': 1.8.1
-      '@foliwake/block-kit': 0.8.0
-      '@foliwake/blocks-contract': 0.8.0
-      '@foliwake/core-contract': 0.8.0
-      '@foliwake/server': 0.8.0
-      '@foliwake/site-check': 0.8.0
+      '@foliwake/block-kit': 0.11.0
+      '@foliwake/blocks-contract': 0.11.0
+      '@foliwake/core-contract': 0.11.0
+      '@foliwake/server': 0.11.0
+      '@foliwake/site-check': 0.11.0
       '@oclif/core': 4.14.0
       chokidar: 6.0.0
-      create-foliwake: 0.8.0
+      create-foliwake: 0.11.0
       parse5: 7.3.0
+      yaml: 2.9.1
     transitivePeerDependencies:
       - supports-color
 
-  '@foliwake/client@0.10.2':
+  '@foliwake/client@0.11.0':
     dependencies:
-      '@foliwake/blocks-contract': 0.10.2
+      '@foliwake/blocks-contract': 0.11.0
 
-  '@foliwake/core-contract@0.8.0': {}
+  '@foliwake/core-contract@0.11.0': {}
 
-  '@foliwake/next@0.10.2(next@16.2.12(@opentelemetry/api@1.9.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)':
+  '@foliwake/next@0.11.0(next@16.2.12(@opentelemetry/api@1.9.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@foliwake/blocks-contract': 0.10.2
-      '@foliwake/react': 0.10.2(react@19.3.0)
-      '@foliwake/server': 0.10.2
+      '@foliwake/blocks-contract': 0.11.0
+      '@foliwake/react': 0.11.0(react@19.3.0)
+      '@foliwake/server': 0.11.0
       next: 16.2.12(@opentelemetry/api@1.9.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       react: 19.3.0
       server-only: 0.0.1
 
-  '@foliwake/react@0.10.2(react@19.3.0)':
+  '@foliwake/react@0.11.0(react@19.3.0)':
     dependencies:
-      '@foliwake/blocks-contract': 0.10.2
-      '@foliwake/client': 0.10.2
+      '@foliwake/blocks-contract': 0.11.0
+      '@foliwake/client': 0.11.0
       react: 19.3.0
 
-  '@foliwake/server@0.10.2':
+  '@foliwake/server@0.11.0':
     dependencies:
-      '@foliwake/blocks-contract': 0.10.2
+      '@foliwake/blocks-contract': 0.11.0
       htmlparser2: 10.1.0
       jose: 6.2.15
 
-  '@foliwake/server@0.8.0':
+  '@foliwake/site-check@0.11.0':
     dependencies:
-      '@foliwake/blocks-contract': 0.8.0
-      htmlparser2: 10.1.0
-      jose: 6.2.15
-
-  '@foliwake/site-check@0.8.0':
-    dependencies:
-      '@foliwake/blocks-contract': 0.8.0
+      '@foliwake/blocks-contract': 0.11.0
       micromark-util-sanitize-uri: 2.0.1
       remark-parse: 11.0.0
       unified: 11.0.5
@@ -2858,11 +2835,11 @@ snapshots:
 
   comma-separated-tokens@2.0.3: {}
 
-  create-foliwake@0.8.0:
+  create-foliwake@0.11.0:
     dependencies:
       '@clack/prompts': 1.8.1
-      '@foliwake/block-kit': 0.8.0
-      '@foliwake/site-check': 0.8.0
+      '@foliwake/block-kit': 0.11.0
+      '@foliwake/site-check': 0.11.0
     transitivePeerDependencies:
       - supports-color
 

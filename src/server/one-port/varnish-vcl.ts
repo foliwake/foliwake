@@ -1,8 +1,8 @@
 // `foliwake server` with a Varnish of its own (`foliwake docker install --cache varnish`): the server
 // writes the multi-site VCL (config/varnish/sites.vcl.template) where the cache reads it, at start and
 // whenever its sites change, with a purge token per site in that site's state (the purger reads it from
-// there). The Varnish container reloads the file when it changes (config/docker/compose.yaml). A new
-// site is passed uncached until then, never cached for another site.
+// there). The Varnish container reloads the file when it changes (config/docker/compose.varnish.yaml of
+// @foliwake/cli). A new site is passed uncached until then, never cached for another site.
 //
 // FOLIWAKE_CACHE_VCL_OUTPUT names the file (unset: no Varnish, nothing written); FOLIWAKE_CACHE_BACKEND
 // is how the cache reaches this server (default 127.0.0.1:<FOLIWAKE_PORT>). FOLIWAKE_CACHE_URL tells the

@@ -55,8 +55,12 @@ test('--check-only: the check, nothing saved, exit 1 while the key is not set', 
   assert.deepEqual(await sourceIds(), ['content']);
 });
 
-test('--yes: saved with identity file-id; again: unchanged; next steps name the missing key', async () => {
-  const saved = await add(['--id', 'lessons', '--owns', '/lessons', '--folder', FOLDER, '--yes']);
+test('--yes refused while the key is not set; --force saves (file-id); again: unchanged; next steps name the key', async () => {
+  const unchecked = await add(['--id', 'lessons', '--owns', '/lessons', '--folder', FOLDER, '--yes']);
+  assert.equal(unchecked.code, 1, unchecked.stderr);
+  assert.match(unchecked.stderr, /The connection check failed; nothing was saved/);
+  assert.deepEqual(await sourceIds(), ['content']);
+  const saved = await add(['--id', 'lessons', '--owns', '/lessons', '--folder', FOLDER, '--yes', '--force']);
   assert.equal(saved.code, 0, saved.stderr);
   assert.match(saved.stdout, /Saved source lessons \(google-drive-markdown, owns \/lessons\)/);
   assert.match(saved.stdout, /Next: Set the credential FOLIWAKE_GOOGLE_SA_KEY/);
@@ -66,7 +70,7 @@ test('--yes: saved with identity file-id; again: unchanged; next steps name the 
     folderId: '1AbCdEfGhIjKlMnOp_q-r',
     identity: 'file-id',
   });
-  const again = await add(['--id', 'lessons', '--owns', '/lessons', '--folder', FOLDER, '--yes', '--json']);
+  const again = await add(['--id', 'lessons', '--owns', '/lessons', '--folder', FOLDER, '--yes', '--force', '--json']);
   assert.equal(again.code, 0, again.stderr);
   assert.equal(JSON.parse(again.stdout).saved.unchanged, true);
 });
@@ -85,7 +89,7 @@ test("refusals: a file link (exit 2), another source's path (exit 1), no termina
   const overlap = await add(['--id', 'other', '--owns', '=/', '--folder', FOLDER]);
   assert.equal(overlap.code, 1);
   assert.match(overlap.stdout, /sources\.other\.owns: /);
-  const unasked = await add(['--id', 'third', '--owns', '/third', '--folder', FOLDER]);
+  const unasked = await add(['--id', 'third', '--owns', '/third', '--folder', FOLDER, '--force']);
   assert.equal(unasked.code, 2);
   assert.match(unasked.stderr, /--yes/);
 });

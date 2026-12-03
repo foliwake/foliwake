@@ -1,7 +1,7 @@
 // `foliwake docker install --cache varnish` against a real Docker engine, opt-in like docker-api.test.js:
 // FOLIWAKE_DOCKER_IT_IMAGE=<a Foliwake server image on this engine>; Varnish is varnish:9.0.4 (pinned in
-// config/docker/compose.varnish.yaml), pulled if missing. A site created and published through the
-// server is cached by the instance's Varnish (a second request is a hit) and its publication's BAN
+// config/docker/compose.varnish.yaml of @foliwake/cli), pulled if missing. A site created and published
+// through the server is cached by the instance's Varnish (a second request is a hit) and its publication's BAN
 // reaches it with the site's token (the publication's cache refresh completes).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';

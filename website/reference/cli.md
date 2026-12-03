@@ -509,11 +509,14 @@ foliwake connect [flags]
 | `--interactive` | ask for what the flags leave open (default: only when stdin and stdout are a terminal) |
 | `--json` | Format output as json. |
 | `--link <value>` | link the folder to this existing site |
+| `--org <value>` | the new site's organisation (default: the only one where you may create sites; several: asked in a terminal, refused without one) |
+| `--repository <value>` | the new site's repository (default: this folder's Git origin as an https:// address; `none`: no repository yet) |
 | `--server <value>` | the Foliwake server (origin or host; default: $FOLIWAKE_SERVER, else asked or the only one) |
 
 ```bash
 foliwake connect
 foliwake connect --create mysite --server https://foliwake.example
+foliwake connect --create mysite --org acme --repository https://github.com/acme/mysite
 foliwake connect --link docs-en --json
 ```
 
@@ -537,6 +540,7 @@ foliwake create [FOLDER] [flags]
 | `--interactive` | ask for missing values (default: only when stdin and stdout are a terminal) |
 | `--keep-existing` | the folder is not empty: add the project next to its files (refused if one would be replaced) |
 | `--link-site <value>` | at the end, link the project to this existing site on your Foliwake server, as `site link` |
+| `--org <value>` | with --create-site: the site's organisation (default: the only one where you may create sites) |
 | `--overwrite` | the folder is not empty: remove its files first (.git is kept) |
 | `--react` | add React support: React and ReactDOM vendored in scripts/vendor/ and the React example block poll; default: asked in a terminal, else no |
 | `--relink` | with --create-site or --link-site in a folder already linked elsewhere: replace that link |
@@ -1186,6 +1190,21 @@ foliwake migration prepare cd_… --rev <sha> --json
 foliwake migration prepare cd_… --remove old-page --add new-page
 ```
 
+### `foliwake next init`
+
+Set up Foliwake pages in this Next.js app (runs `npx @foliwake/next init`)
+
+Takes the same flags as `npx @foliwake/next init`; `foliwake next init --help` lists them. Writes FOLIWAKE_URL to .env.local, wraps next.config in withFoliwake(), and adds one route file and one page.
+
+```text
+foliwake next init [flags]
+```
+
+```bash
+foliwake next init --url https://my-site.example.org
+foliwake next init --url https://my-site.example.org --preview --dry-run
+```
+
 ### `foliwake operation cancel`
 
 Ask a long operation to stop: a queued one stops at once, a running one when it can (core operations.cancel)
@@ -1275,6 +1294,47 @@ foliwake operation recover [flags]
 ```bash
 foliwake operation recover --wait
 foliwake operation recover --break-lock --wait   # only when the process named by STATE_LOCKED is gone
+```
+
+### `foliwake org create`
+
+Create an organisation (the installation's owner only); your account becomes its admin. Sites are then created in it with `site create --org <id>` (core org.create)
+
+```text
+foliwake org create [ID] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error on stderr |
+| `--json` | Format output as json. |
+| `--name <value>` | the name people see (default: the id) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+
+```bash
+foliwake org create acme --name "Acme Ltd"
+foliwake org create acme --json
+```
+
+### `foliwake org list`
+
+The organisations you are a member of, with your role (the installation's owner sees every one; core org.list)
+
+```text
+foliwake org list [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error on stderr |
+| `--json` | Format output as json. |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+
+```bash
+foliwake org list
+foliwake org list --json
 ```
 
 ### `foliwake page changes`
@@ -1452,7 +1512,7 @@ foliwake project preview --json
 
 Publish the pages your last preview changed (or the pages of the given files and folders) to live
 
-In a folder linked to a site: with no paths, the pages the last `foliwake preview` of this folder changed, refused when the preview changed since; with paths (files or folders under content/), their pages. Lists them and asks in a terminal; --yes for scripts. --expect sr_… publishes a preview you reviewed elsewhere. In a linked folder, `foliwake publish` runs this command.
+In a folder linked to a site: with no paths, the pages the last `foliwake preview` of this folder changed, refused when the preview changed since; with paths (files or folders under content/), their pages. Lists them and asks in a terminal; --yes for scripts. --expect sr_… publishes a preview you reviewed elsewhere. When the preview was built with new site code (the last commit's styles, scripts or blocks, not live yet), that code goes live with the pages: the one question names both, and scripts pass --yes --with-code (--yes alone refuses). In a linked folder, `foliwake publish` runs this command.
 
 ```text
 foliwake project publish [PATHS] [flags]
@@ -1462,12 +1522,14 @@ foliwake project publish [PATHS] [flags]
 | --- | --- |
 | `--expect <value>` | the preview release you reviewed (sr_…); default: the one the last `foliwake preview` here made |
 | `--json` | Format output as json. |
+| `--with-code` | with --yes: also release the preview's new site code (styles, scripts, blocks) with the pages |
 | `--yes` | do not ask (scripts) |
 
 ```bash
 foliwake publish
 foliwake publish content/index.md
 foliwake publish content/lessons/ --yes
+foliwake publish --yes --with-code
 ```
 
 ### `foliwake project unpublish`
@@ -1604,7 +1666,7 @@ foliwake site adopt --config foliwake.config.json --site my-site
 
 Create this project's site on your Foliwake server (core sites.create; admin)
 
-In a project folder (as `foliwake create` makes it), signed in with `foliwake login` to any Foliwake server: creates the site in your organisation (you must be its admin), with release 1 from the folder's last commit (its code and pages, sent as a Git bundle), links the folder to it and prints what to set up next (GitHub, workflows, content sources). Nothing on GitHub is changed. To use a site that exists already: `foliwake site link <id>`.
+In a project folder (as `foliwake create` makes it), signed in with `foliwake login` to any Foliwake server: creates the site in an organisation where you are admin (--org; never chosen silently), with its repository (--repository, default: the folder's Git origin), and release 1 from the folder's last commit (its code and pages, sent as a Git bundle), links the folder to it and prints what to set up next (GitHub, workflows, content sources). Nothing on GitHub is changed. To use a site that exists already: `foliwake site link <id>`.
 
 ```text
 foliwake site create [ID] [flags]
@@ -1614,15 +1676,38 @@ foliwake site create [ID] [flags]
 | --- | --- |
 | `--code` | send the last commit for release 1 (--no-code: release 1 waits for the first code prepare) |
 | `--json` | Format output as json. |
-| `--org <value>` | the organisation (default: your only one where you are admin) |
+| `--org <value>` | the organisation (default: the only one where you may create sites; several: asked in a terminal, refused without one) |
 | `--relink` | replace the link of this folder (.foliwake/connection.json) to another server or site without asking |
-| `--repository <value>` | where the code will live, e.g. https://github.com/acme/mytest (the server checkout's origin) |
+| `--repository <value>` | where the code lives, e.g. https://github.com/acme/mytest (the server checkout's origin; default: this folder's Git origin as an https:// address; `none`: no repository yet) |
 | `--server <value>` | the Foliwake server (origin, host, or `cloud` for Foliwake Cloud; default: $FOLIWAKE_SERVER, else the only server you are signed in to; several: asked in a terminal, refused without one) |
 
 ```bash
 foliwake site create mytest
 foliwake site create mytest --repository https://github.com/acme/mytest
 foliwake site create mytest --server foliwake.example --no-code
+```
+
+### `foliwake site delete`
+
+Delete a site from the server (an admin of its organisation): its settings and history go, its state and checkout are set aside, its bucket is kept for the operator to empty. Refused while it works, has live pages (unless --force) or memberships, invitations or CI keys name it (core sites.delete)
+
+```text
+foliwake site delete [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--confirm <value>` | the site id, typed again: confirms without a question (needed without a terminal) |
+| `--debug` | print the underlying error on stderr |
+| `--force` | delete a site whose live release has pages (they stop being served) |
+| `--json` | Format output as json. |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
+
+```bash
+foliwake site delete --site old-site
+foliwake site delete --site old-site --confirm old-site --json
 ```
 
 ### `foliwake site edit`
@@ -1707,6 +1792,27 @@ foliwake site list [flags]
 ```bash
 foliwake site list --config foliwake.config.json
 foliwake site list --json
+```
+
+### `foliwake site preview-token`
+
+A site's preview token, for an app that reads preview (HTTP Basic, user preview); site admins only, and every answer is written to the audit log without the value (core sites.previewToken)
+
+```text
+foliwake site preview-token [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error on stderr |
+| `--json` | Format output as json. |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
+
+```bash
+foliwake site preview-token --site my-site
+foliwake site preview-token --site my-site --json
 ```
 
 ### `foliwake site reset-storage`
@@ -1832,6 +1938,7 @@ foliwake source add [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--allow-private-host <value>` | a host on a private network the source may reach, e.g. a Drupal inside the server's network (operator.allowPrivateHosts; the installation's owner only; repeatable) |
 | `--base-url <value>` | Drupal: the site address |
 | `--basic-password <value>` | Drupal: the credential name of its password |
 | `--basic-user <value>` | Drupal: the credential name of a read-only user name (HTTP Basic) |
@@ -1840,14 +1947,17 @@ foliwake source add [flags]
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error on stderr |
 | `--display-name <value>` | the name the dashboard shows |
-| `--folder <value>` | Google Drive: the folder link or ID |
+| `--folder <value>` | Google Drive or Google Docs: the folder link or ID |
+| `--force` | save even when the connection check fails |
 | `--id <value>` | the new source id (lower case, digits, "-") |
 | `--identity <value>` | Google Drive: file-id (default; renames keep the page) or front-matter |
 | `--json` | Format output as json. |
-| `--key <value>` | Google Drive: the credential name of the service-account key (default FOLIWAKE_GOOGLE_SA_KEY) |
+| `--key <value>` | Google Drive or Docs: the credential name of the service-account key (default FOLIWAKE_GOOGLE_SA_KEY) |
 | `--language <value>` | Drupal: a language code, the default first (repeatable) |
+| `--list-title <value>` | Drupal: the heading of the article list page, per --language in the same order (repeatable) |
 | `--mappings <value>` | a JSON file with path mapping rules (default: each file names its address) |
 | `--owns <value>` | a path the source owns, such as /lessons or "=/" (repeatable) |
+| `--page <value>` | Google Docs: &lt;document link or ID&gt;=&lt;page path&gt;, one published page (repeatable) |
 | `--plugin <value>` | the connector |
 | `--repository <value>` | Git: the https address of the repository |
 | `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
@@ -1859,7 +1969,8 @@ foliwake source add [flags]
 ```bash
 foliwake source add --site my-site --id lessons --owns /lessons --folder https://drive.google.com/drive/folders/1AbC…
 foliwake source add --site docs --plugin git-markdown --id docs --owns /docs --repository https://github.com/acme/docs
-foliwake source add --site news --plugin drupal --id news --owns /articles --base-url https://cms.example.org --language en
+foliwake source add --site news --plugin drupal --id news --owns /articles --base-url https://cms.example.org --language en --list-title "News"
+foliwake source add --site docs --plugin google-docs --id guides --owns /guides --page https://docs.google.com/document/d/1AbC…/edit=/guides/intro
 ```
 
 ### `foliwake source adopt-pages`
@@ -1886,7 +1997,7 @@ foliwake source adopt-pages git --site a --json
 
 ### `foliwake source check`
 
-Checks content sources without changing anything: settings, credentials, the connection and, with --listing, the files and the page addresses they would get (core sources.probe)
+Checks content sources without changing anything: settings, credentials, the connection and, with --listing, the files and the page addresses they would get; a saved source (--source) or a new one described with the flags of `source add` (--id …) (core sources.probe)
 
 ```text
 foliwake source check [flags]
@@ -1894,19 +2005,39 @@ foliwake source check [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--allow-private-host <value>` | a host on a private network the source may reach, e.g. a Drupal inside the server's network (operator.allowPrivateHosts; the installation's owner only; repeatable) |
+| `--base-url <value>` | Drupal: the site address |
+| `--basic-password <value>` | Drupal: the credential name of its password |
+| `--basic-user <value>` | Drupal: the credential name of a read-only user name (HTTP Basic) |
+| `--branch <value>` | Git: the branch (default main) |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error on stderr |
+| `--display-name <value>` | the name the dashboard shows |
+| `--folder <value>` | Google Drive or Google Docs: the folder link or ID |
+| `--id <value>` | the new source id (lower case, digits, "-") |
+| `--identity <value>` | Google Drive: file-id (default; renames keep the page) or front-matter |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
+| `--key <value>` | Google Drive or Docs: the credential name of the service-account key (default FOLIWAKE_GOOGLE_SA_KEY) |
+| `--language <value>` | Drupal: a language code, the default first (repeatable) |
+| `--list-title <value>` | Drupal: the heading of the article list page, per --language in the same order (repeatable) |
 | `--listing` | also list the files and their page addresses (slower: reads the whole source) |
+| `--mappings <value>` | a JSON file with path mapping rules (default: each file names its address) |
 | `--max <value>` | at most this many files in the listing (default 500) |
+| `--owns <value>` | a path the source owns, such as /lessons or "=/" (repeatable) |
+| `--page <value>` | Google Docs: &lt;document link or ID&gt;=&lt;page path&gt;, one published page (repeatable) |
+| `--plugin <value>` | the connector |
+| `--repository <value>` | Git: the https address of the repository |
 | `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--source <value>` | one source of the site (default: every enabled source) |
+| `--subfolder <value>` | Google Drive or Git: the folder inside that holds the pages |
+| `--token <value>` | Git: the credential name of a read-only token (private repository) |
 
 ```bash
 foliwake source check --site my-site
 foliwake source check --site my-site --source lessons --listing
+foliwake source check --site news --plugin drupal --id news --owns /articles --base-url https://cms.example.org --language en
 foliwake source check --site my-site --input '{"site":"my-site","candidate":{…}}'
 ```
 
@@ -2139,6 +2270,7 @@ foliwake dev [flags]
 | --- | --- |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--content <value>` | this folder instead of the site's content sources; refused when they need the page ledger |
+| `--image <value>` | without the engine on this computer: the Foliwake image dev runs in (default: the image of the Docker instance this folder is linked to, or of the only one; else ghcr.io/foliwake/foliwake:main) |
 | `--port <value>` | port to listen on (default 3000) |
 | `--remote <[preview|live]>` | content from the deployed preview (default) or live site, local components/, scripts/ and styles/; endpoints from ./foliwake.remote.json. Live only when named; never a fallback |
 | `--remote-auth-env <NAME>` | with --remote-url: NAME of the environment variable holding the HTTP Basic password (never the password itself) |

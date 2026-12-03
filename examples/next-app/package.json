@@ -10,7 +10,7 @@
     "start": "next start"
   },
   "dependencies": {
-    "@foliwake/next": "0.10.2",
+    "@foliwake/next": "0.11.0",
     "next": "16.2.12",
     "react": "19.3.0",
     "react-dom": "19.3.0"

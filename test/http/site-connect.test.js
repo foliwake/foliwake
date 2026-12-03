@@ -184,10 +184,11 @@ describe('site create and site link against a server', { timeout: 600_000, skip:
     const dev = await run(['site', 'link', 'mytest'], { cwd: devFolder, env: devEnv });
     assert.equal(dev.code, 0, dev.stderr);
     assert.match(dev.stdout, /^Linked this folder to site mytest \(organisation default\)/m);
-    // --relink: the folder is linked to mytest; the server still refuses a developer.
+    // --relink: the folder is linked to mytest; a developer may create sites in no organisation (org.list), so the
+    // CLI refuses before asking the server to create one.
     const devCreate = await run(['site', 'create', 'devsite', '--no-code', '--relink'], { cwd: devFolder, env: devEnv });
     assert.equal(devCreate.code, 1);
-    assert.match(devCreate.stderr, /ROLE_FORBIDS/);
+    assert.match(devCreate.stderr, /This account may not create sites: that needs the admin role in an organisation\./);
     const writer = await run(['site', 'link', 'mytest'], { cwd: devFolder, env: authorEnv });
     assert.equal(writer.code, 1);
     assert.match(writer.stderr, /needs the developer or admin role in organisation default/);
@@ -253,7 +254,7 @@ describe('site create and site link against a server', { timeout: 600_000, skip:
     assert.equal(published.code, 0, published.stdout + published.stderr);
     assert.match(published.stdout, new RegExp(`^From preview ${release}:`, 'm'));
     assert.match(published.stdout, /^ {2}new +home/m);
-    assert.match(published.stdout, /^Published 1 page\(s\): live is release 2 \(sr_[0-9a-f]+\)\.$/m);
+    assert.match(published.stdout, /^Published 1 page: live is release 2 \(sr_[0-9a-f]+\)\.$/m);
     const nothing = await run(['publish', '--yes'], { cwd: project });
     assert.equal(nothing.code, 0);
     assert.match(nothing.stdout, /^Nothing to publish/m);
@@ -296,6 +297,6 @@ describe('site create and site link against a server', { timeout: 600_000, skip:
 
     const off = await run(['project', 'unpublish', 'content/index.md', '--yes'], { cwd: project });
     assert.equal(off.code, 0, off.stderr);
-    assert.match(off.stdout, /^Took 1 page\(s\) off live/m);
+    assert.match(off.stdout, /^Took 1 page off live/m);
   });
 });

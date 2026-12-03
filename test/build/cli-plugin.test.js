@@ -1,6 +1,6 @@
 // The engine's `foliwake` is one command with @foliwake/cli as its oclif plugin: a command the open CLI has
-// lives only there (one class, no drift), and the engine keeps only what needs it (servers, docker, blocks,
-// accounts, legacy preview/publish). Both command sets as oclif finds them, by id.
+// lives only there (one class, no drift), and the engine keeps only what needs it (servers, blocks, accounts,
+// legacy preview/publish). `docker …` is the package's. Both command sets as oclif finds them, by id.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -30,6 +30,7 @@ test('the engine names @foliwake/cli as its oclif plugin and pins it exactly', a
 test('no command id is both the engine’s and @foliwake/cli’s', async () => {
   const engine = await commandIds(path.join(ROOT, 'dist/cli/commands'));
   const shared = new Set(await commandIds(path.join(PACKAGE, 'dist/commands')));
-  assert.ok(engine.includes('docker:install') && shared.has('site:status'), 'both sets are read');
+  assert.ok(engine.includes('serve') && shared.has('site:status'), 'both sets are read');
+  assert.ok(shared.has('docker:install'), '`docker …` comes from @foliwake/cli');
   assert.deepEqual(engine.filter((id) => shared.has(id)), []);
 });
