@@ -109,7 +109,7 @@ const LONGEST_FUNCTIONS = {
   'src/shared/state-lock.ts': 89,
   'src/sites/addresses.ts': 89,
   'src/sites/context.ts': 114,
-  'src/source/index.ts': 338,
+  'src/source/index.ts': 330,
   'src/sources/acquisition/client.ts': 85,
   'src/sources/acquisition/inflate.ts': 103,
   'src/sources/acquisition/request.ts': 101,
