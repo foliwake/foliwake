@@ -2,13 +2,13 @@
 
 One container, one port, one volume. The user guide is [website/guide/docker-installation.md](../../website/guide/docker-installation.md) (start, settings, domains, backups).
 
-**Running it: `foliwake docker install`** (src/docker/). The CLI asks for the settings, writes a Compose project per instance to `~/.config/foliwake/docker/<name>/` (`compose.yaml` from the template [config/docker/compose.yaml](../../config/docker/compose.yaml), shipped in the package; `.env`, mode 0600), pulls, runs `docker compose up -d --wait` and prints the owner's sign-in link. Instances are found by their `dev.foliwake.instance` labels (`foliwake docker list`); `status`, `start`/`stop`/`restart`, `logs`, `link`, `update`, `configure`, `remove` and `exec` act on them by name. It needs Docker Compose 2.24 or newer. Running the image with `docker run` or with `compose.yaml` below is the fallback, and for maintainers.
+**Running it: `foliwake docker install`** (in [`@foliwake/cli`](https://github.com/foliwake/foliwake-js/tree/main/packages/cli), the engine's CLI plugin, so `npx foliwake docker install` works too). The CLI asks for the settings, writes a Compose project per instance to `~/.config/foliwake/docker/<name>/` (`compose.yaml` from the template `config/docker/compose.yaml` shipped in `@foliwake/cli`; `.env`, mode 0600), pulls, runs `docker compose up -d --wait` and prints the owner's sign-in link. Instances are found by their `dev.foliwake.instance` labels (`foliwake docker list`); `status`, `start`/`stop`/`restart`, `logs`, `link`, `update`, `configure`, `remove` and `exec` act on them by name. It needs Docker Compose 2.24 or newer. Running the image with `docker run` or with `compose.yaml` below is the fallback, and for maintainers.
 
 | File | Purpose |
 | --- | --- |
 | `Dockerfile` | The image: engine, dashboard, connectors (Drupal, Git Markdown, Google Docs, Google Drive Markdown; all on by default). Entry point `foliwake server`. Build context: the repository root. |
 | `bin/foliwake` | The CLI in the image, with the generated `/data/foliwake.env` loaded (the container environment wins). |
-| `compose.yaml` | Optional: the same image under Compose, by hand (Jaeger in the `observability` profile, with `compose.observability.yaml`); for maintainers and as the fallback. `config/docker/compose.yaml`, the template of `foliwake docker`, keeps its image, ports, hardening and Jaeger configurations (test/docker/compose-template.test.js). |
+| `compose.yaml` | Optional: the same image under Compose, by hand (Jaeger in the `observability` profile, with `compose.observability.yaml`); for maintainers and as the fallback. `config/docker/compose.yaml` of `@foliwake/cli`, the template of `foliwake docker`, keeps its image, ports, hardening and Jaeger configurations (test/docker/compose-template.test.js). |
 | `jaeger/` | The Jaeger configurations of the profile (memory, Badger); in the template of `foliwake docker` as environment variables (`--config=env:…`). |
 | `smoke-test.mjs` | The owner's flow against a real container (below). |
 | `../../.github/workflows/docker-image.yml` | Builds amd64 + arm64. Job `build` (pull requests, forks): no registry rights. Job `publish` (this repository only; the only job with `packages: write`): `main` → `:main`, `:sha-<short>`; `vX.Y.Z` → `:X.Y.Z`, `:X.Y`, `:latest`; `vX.Y.Z-pre` → `:X.Y.Z-pre` only; other tags nothing. |
@@ -24,7 +24,7 @@ One container, one port, one volume. The user guide is [website/guide/docker-ins
 
 - the Drupal editor integration (src/integration/, started by src/server/one-port/integration.ts) when `/data/foliwake.connections.json` exists: the review host (`FOLIWAKE_REVIEW_HOST`, default `review.<FOLIWAKE_DOMAIN>`) is handed to it whole (Drupal's API, review pages, their media). Read at start; restart after changing the file.
 
-- with `foliwake docker install --cache varnish`, the multi-site VCL of the instance's Varnish (src/server/one-port/varnish-vcl.ts): written to `FOLIWAKE_CACHE_VCL_OUTPUT` (the shared `/varnish` volume; the image creates `/varnish` for its user) at start and when sites change; the Varnish container (config/docker/compose.varnish.yaml) reloads it.
+- with `foliwake docker install --cache varnish`, the multi-site VCL of the instance's Varnish (src/server/one-port/varnish-vcl.ts): written to `FOLIWAKE_CACHE_VCL_OUTPUT` (the shared `/varnish` volume; the image creates `/varnish` for its user) at start and when sites change; the Varnish container (`config/docker/compose.varnish.yaml` of `@foliwake/cli`) reloads it.
 
 The dashboard, the API and the history also bind a free loopback port each, unused from outside. Each part keeps its own checks (Host, session, CSRF, the preview credential).
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Command-line entry point. Every command is an oclif command: the ones the open CLI has too (login, site …,
-// code …, dev) are @foliwake/cli's, a plugin of this command that runs them here with the engine's runtime
-// (engine-runtime.ts); src/cli/commands/ holds the engine's own (servers, docker, blocks, accounts, legacy
+// code …, dev, docker …) are @foliwake/cli's, a plugin of this command that runs them here with the engine's
+// runtime (engine-runtime.ts); src/cli/commands/ holds the engine's own (servers, blocks, accounts, legacy
 // preview/publish).
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

@@ -5,14 +5,15 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 ## Installing
 
 - The full `foliwake` command runs from a checkout of the open repository (`git clone`, `pnpm build`, `npm link`;
-  [quickstart](/guide/quickstart#install-the-cli)). The `foliwake` package on npm cannot install the server
-  (`docker install`) or run the development server (`dev`) yet. The image `ghcr.io/foliwake/foliwake` (amd64 and
-  arm64) is public. The site-code packages (`create-foliwake`, `@foliwake/site-check`, the SDK) are on npm.
+  [quickstart](/guide/quickstart#install-the-cli)). The `foliwake` package on npm (0.11 and later) installs and
+  runs the server with `docker …` and runs `dev` in a container of the image; the commands that need the engine
+  itself run in the server's container (`foliwake docker exec -- <command>`). The image `ghcr.io/foliwake/foliwake`
+  (amd64 and arm64) is public. The site-code packages (`create-foliwake`, `@foliwake/site-check`, the SDK) are on npm.
 - The engine's `foliwake` is the open `@foliwake/cli` (npm) with the engine's own commands: the commands both have
-  (sign-in, `site`, `page`, `source`, `code`, `branch`, `release`, `operation`, `create`, `dev` …) are the package's,
-  run here with the engine's local runtime. The engine pins one exact version; a command the engine needs changed is
-  changed in the public SDK repository and released there first. Core over HTTP is versioned (`GET /api/version`,
-  API 1) but the server does not refuse an old CLI by version.
+  (sign-in, `site`, `page`, `source`, `code`, `branch`, `release`, `operation`, `create`, `dev`, `docker` …) are the
+  package's, run here with the engine's local runtime. The engine pins one exact version; a command the engine needs
+  changed is changed in the public SDK repository and released there first. Core over HTTP is versioned
+  (`GET /api/version`, API 1) but the server does not refuse an old CLI by version.
 - `foliwake create` writes the project with `create-foliwake`: its texts are create-foliwake's, and the engine's own
   project writer (`src/create/`) stays only for `blocks new` starters and its tests until it is removed.
 - The Docker package runs the server only. Outside it stay: the HTTPS proxy with its certificates and wildcard DNS,
@@ -257,15 +258,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - (demo) A site default dialect (`site.yaml` `authoring: blocks-v3`) applies to the pages of
   every source, and a site with a Drupal or Google Docs source refuses it: every code prepare fails with
   `CODE_RELEASE_INVALID` until the key is removed and the pages name their dialect in their front matter.
-  `create-foliwake` 0.8.0 writes that default; its next release does not (its pages name `authoring: blocks-v3`).
+  `create-foliwake` 0.8.0 wrote that default; 0.9.0 and later do not (their pages name `authoring: blocks-v3`).
   `foliwake preview` and `operation get` now give the reason (`The pushed code could not be prepared: …`).
-- In a folder linked to a site, `foliwake page check` checks the site's pages on the server; with `--content <dir>`
-  it checks local files (from the next `@foliwake/cli` release; until then `--config foliwake.config.json`). A local
-  check shows page paths in its messages; a check over HTTP still shows `<path>`. `foliwake dev` serves
-  `<path>.plain.html` like preview and live (no headers of a release: it has none).
+- In a folder linked to a site, `foliwake page check` checks the site's pages on the server; with `--content <dir>` it
+  checks local files. A local check shows page paths in its messages; a check over HTTP still shows `<path>`.
+  `foliwake dev` serves `<path>.plain.html` like preview and live (no headers of a release: it has none).
 - CI keys (`account keys create`) are managed from the CLI against a server (`--server`), not in the dashboard, and
   not with `foliwake` inside the container. A key expires 365 days after it is made (at most 730 days with
-  `expiresInDays`); `@foliwake/cli` 0.8 has no `--expires-in` flag and its plain `account keys list` does not show the
+  `expiresInDays`); `@foliwake/cli` 0.11 has no `--expires-in` flag and its plain `account keys list` does not show the
   expiry (`--json` does). A key made before keys had an expiry has none and works until it is revoked: rotate it
   ([CI key expiry and rotation](/guide/docker-installation#ci-key-expiry-and-rotation)). There is no single rotate
   command: make the new key, update the CI secret, then revoke the old key.
