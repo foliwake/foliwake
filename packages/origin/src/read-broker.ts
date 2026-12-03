@@ -17,6 +17,8 @@ import { BoundedMap } from './bounded-map.js';
 import { HEAP_BYTES_PER_RECORD_BYTE, type ReadLimits, createBoundedStore } from './read-limits.js';
 import { checkAccessFile, plainPagePath, routeIsOpen, sitemapTargetOf } from './route-access.js';
 import type { ServiceTokenVerifier } from './service-token.js';
+import { type BrokerPages, hashOf, isChromeBodyOf } from './broker-chrome.js';
+import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
 
 /** What delivery is serving when it asks. */
 export interface ReadGrant {
@@ -51,7 +53,7 @@ interface SiteRelease {
   sitemap?: { digest: string; target?: string } | null;
 }
 
-type PageEntries = Record<string, { body?: unknown }>;
+type PageEntries = BrokerPages;
 
 type StoreObject =
   | { kind: 'public' }
@@ -95,12 +97,6 @@ function classifyKey(key: string): StoreObject {
   return { kind: 'unknown' };
 }
 
-/** The hash inside a `sha256:<hash>` digest. */
-function hashOf(digest: unknown): string | null {
-  const isSha256 = typeof digest === 'string' && digest.startsWith('sha256:');
-  return isSha256 ? (digest as string).slice('sha256:'.length) : null;
-}
-
 /**
  * The page a route serves: `/x` for `/x.plain.html`, and `/` for `/index.plain.html` when no `/index`
  * page exists.
@@ -110,6 +106,18 @@ function pageOfRoute(route: string, pages: PageEntries): string {
   if (plainPage === null) return route;
   const namesRootPage = plainPage === '/index' && !Object.hasOwn(pages, '/index');
   return namesRootPage ? '/' : plainPage;
+}
+
+function costOfRecord(limits: ReadLimits | null, recordBytes: number): number {
+  return limits ? recordBytes * HEAP_BYTES_PER_RECORD_BYTE : 1;
+}
+
+/** The rows of an index object, or null when it is missing or replaced: such an index is not open. */
+async function readIndexRows(store: Pick<Store, 'get'>, digest: string): Promise<string[][] | null> {
+  const file = await store.get(`indexes/sha256/${hashOf(digest)}`);
+  if (file.status !== 'ok' || digestBytes(file.body) !== digest) return null;
+  const index = JSON.parse(file.body.toString('utf8')) as { rows: string[][] };
+  return index.rows;
 }
 
 export function createReadBroker({
@@ -127,15 +135,11 @@ export function createReadBroker({
   const immutableRecords = new BoundedMap<unknown>(limits?.recordCacheBytes ?? 500, () => 1);
   const recordsInProgress = new Map<string, Promise<unknown>>();
 
-  function costOfRecord(recordBytes: number): number {
-    return limits ? recordBytes * HEAP_BYTES_PER_RECORD_BYTE : 1;
-  }
-
   async function readAndKeepRecord(key: string): Promise<unknown> {
     const object = await readsToInspect.get(key);
     if (object.status !== 'ok') throw new ReadRefused(`${key} is missing`);
     const record: unknown = JSON.parse(object.body.toString('utf8'));
-    immutableRecords.set(key, record, costOfRecord(object.body.length));
+    immutableRecords.set(key, record, costOfRecord(limits, object.body.length));
     return record;
   }
 
@@ -180,6 +184,14 @@ export function createReadBroker({
     return config;
   }
 
+  /** The site chrome of a release's shell (site-chrome.ts); null without one. */
+  async function readChrome(release: SiteRelease): Promise<SiteChrome | null> {
+    const codeKey = `code-releases/${release.code_release}.json`;
+    const codeRelease = await readImmutable<{ shell: string }>(codeKey);
+    const shell = await readImmutable<{ chrome?: SiteChrome }>(`code/${release.code_release}/${codeRelease.shell}`);
+    return shell.chrome ?? null;
+  }
+
   function indexOfRoute(release: SiteRelease, route: string): { digest: string } | null {
     const hasIndex = release.indexes !== undefined && Object.hasOwn(release.indexes, route);
     return hasIndex ? release.indexes![route] : null;
@@ -195,21 +207,15 @@ export function createReadBroker({
       case 'page-body': {
         const pages = await readPages(release);
         const page = pageOfRoute(route, pages);
-        return Object.hasOwn(pages, page) && hashOf(pages[page].body) === object.hash;
+        if (Object.hasOwn(pages, page) && hashOf(pages[page].body) === object.hash) return true;
+        const reads = { pages, chrome: () => readChrome(release), accessRules: () => readAccessRules(release) };
+        return isChromeBodyOf(route, page, object.hash, reads);
       }
       case 'index':
         return hashOf(indexOfRoute(release, route)?.digest) === object.hash;
       case 'sitemap':
         return route === sitemapTargetOf(release.sitemap) && hashOf(release.sitemap?.digest) === object.hash;
     }
-  }
-
-  /** The rows of an index object, or null when it is missing or replaced: such an index is not open. */
-  async function readIndexRows(digest: string): Promise<string[][] | null> {
-    const file = await readsToInspect.get(`indexes/sha256/${hashOf(digest)}`);
-    if (file.status !== 'ok' || digestBytes(file.body) !== digest) return null;
-    const index = JSON.parse(file.body.toString('utf8')) as { rows: string[][] };
-    return index.rows;
   }
 
   /** Whether this caller may read this route: it is open, or the caller holds a valid token for it. */
@@ -219,7 +225,7 @@ export function createReadBroker({
       config: await readAccessRules(release),
       index: index ? { digest: index.digest } : null,
       entries: () => readPages(release),
-      indexRows: readIndexRows,
+      indexRows: (digest) => readIndexRows(readsToInspect, digest),
     });
     if (isOpen) return true;
     return grant.token !== null && verifyToken(grant.token, { site, path: grant.path });

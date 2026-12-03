@@ -5,12 +5,14 @@ import { type ComponentDescriptor, shellStylesheets } from './descriptor.js';
 import { escapeHtml } from './html.js';
 import { importMapScript } from './import-map.js';
 import type { ShellRecord } from './shell.js';
+import { type ChromeHtml, chromeAfterMain, chromeBeforeMain } from './site-chrome.js';
 import { pageTemplate } from './templates.js';
 
 // compose/2: the shell also links the stylesheets of the components a page uses.
 // compose/3: the shell also applies the page's template (attribute, stylesheet, script).
 // compose/4: the shell maps the bare specifier `@foliwake/block-kit` to the release's block-kit (import map).
-export const COMPOSE_VERSION = 'compose/4';
+// compose/5: a shell with `chrome` puts the site's header and footer fragments around <main> (site-chrome.ts).
+export const COMPOSE_VERSION = 'compose/5';
 
 /** What a page's template adds to the document: all empty for a page without one. */
 function templateMarkup(name: unknown, registry: unknown, codeBase: string): { attribute: string; stylesheet: string; script: string } {
@@ -22,6 +24,19 @@ function templateMarkup(name: unknown, registry: unknown, codeBase: string): { a
     stylesheet: template.css ? `\n<link rel="stylesheet" href="${escapeHtml(`${base}.css`)}" data-template-css>` : '',
     script: template.js ? `\n<script type="module" src="${escapeHtml(`${base}.js`)}"></script>` : '',
   };
+}
+
+const BODY_START = '<body>\n';
+
+/**
+ * A composed document with `html` (a banner or a toolbar outside the page's landmarks) as the first thing in
+ * <body>, before <header> and <main>. Throws when the document has no `<body>` line: nothing is dropped.
+ */
+export function insertAfterBodyStart(document: string, html: string): string {
+  const at = document.indexOf(BODY_START);
+  if (at < 0) throw new Error('Generator bug: the composed document has no <body> line');
+  const end = at + BODY_START.length;
+  return `${document.slice(0, end)}${html}\n${document.slice(end)}`;
 }
 
 /** The `name` of a page field's <meta> in <head>: `foliwake:field:<field name>`. */
@@ -89,12 +104,17 @@ function seoLinks(canonicalUrl: string | null, entry: ContentEntry): string {
  *
  * A shell with `page_fields` (site.yaml `head.fields`) adds a <meta> per page field text after the
  * description (pageFieldMetaTags); a shell without them composes exactly as before.
+ *
+ * `chrome` is the page's header and footer fragment HTML (site-chrome.ts readPageChrome), given only for a
+ * shell with `chrome`: <header> before <main> and <footer> after it, each only when its fragment exists.
+ * Without it the document is exactly as compose/4 made it.
  */
 export function composeReleasePage({
   entry, codeBase, shell, htmlContract, body, env, descriptor = null, templates = null, canonicalUrl = null,
+  chrome = null,
 }: {
   entry: ContentEntry; codeBase: string; shell: ShellRecord; htmlContract: number; body: Buffer; env: Channel;
-  descriptor?: unknown; templates?: unknown; canonicalUrl?: string | null;
+  descriptor?: unknown; templates?: unknown; canonicalUrl?: string | null; chrome?: ChromeHtml | null;
 }): string {
   const fields = new Set(shell.metadata_fields ?? []);
   const title = fields.has('title') ? `\n<title>${escapeHtml(entry.metadata.title ?? '')}</title>` : '';
@@ -112,6 +132,7 @@ export function composeReleasePage({
     .join('');
   const template = templateMarkup(entry.metadata?.template, templates, codeBase);
   const seo = seoLinks(canonicalUrl, entry);
+  const landmarks = shell.chrome ? chrome : null;
   return `<!doctype html>
 <html lang="${escapeHtml(entry.metadata.lang ?? shell.lang ?? 'en')}" data-env="${env}" data-html-contract="${htmlContract}"${template.attribute}>
 <head>
@@ -121,10 +142,10 @@ ${importMapScript(codeBase)}${title}${description}${pageFields}${seo}\
 ${styles}${template.stylesheet}${componentStyles}${scripts}${template.script}
 </head>
 <body>
-<main>
+${chromeBeforeMain(landmarks)}<main>
 ${body.toString('utf8')}
 </main>
-</body>
+${chromeAfterMain(landmarks)}</body>
 </html>
 `;
 }

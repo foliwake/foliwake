@@ -221,7 +221,7 @@ export function createDevServer({
     // The descriptor: the one read with the site code (generated from block folders or the
     // hand-written file), else the file in the working directory, read each time.
     const descriptor = siteCode?.descriptor ?? (await readDescriptorFile());
-    sendHtml(res, 200, localPageHtml(matches[0], lang, siteCode, descriptor), method);
+    sendHtml(res, 200, await localPageHtml(matches[0], lang, siteCode, descriptor, site.pages), method);
   }
 
   // `<page path>.plain.html`: the page's body without the shell, as preview and live serve it.

@@ -24,6 +24,7 @@ import {
   sitemapTargetOf,
 } from '@foliwake/release-formats/query';
 import { pageFieldCell } from '../content/page-fields.js';
+import { type SiteChrome, fragmentPaths } from '@foliwake/release-formats/site-chrome';
 import type { ContentEntry, IndexManifestEntry, SitemapManifestEntry } from './records.js';
 
 export { INDEX_EXTRACTOR_VERSION, INDEX_LIMITS, INDEX_SCHEMA, INDEX_TYPE, SITEMAP_LIMITS, SITEMAP_TYPE, indexKey, parseIndexObject, sitemapKey };
@@ -106,6 +107,15 @@ export function buildSitemap(
 export interface IndexCodeInputs {
   config: QueryConfig | null;
   shellLang: string;
+  /** The shell's `chrome`: its fragment pages are part of other pages, so no index or sitemap lists them. */
+  chrome?: SiteChrome;
+}
+
+/** The entries an index may list: every page that is not a chrome fragment (site-chrome.ts). */
+function listedEntries(entries: Readonly<Record<string, ContentEntry>>, chrome: SiteChrome | undefined) {
+  const fragments = fragmentPaths(chrome, entries);
+  if (fragments.size === 0) return entries;
+  return Object.fromEntries(Object.entries(entries).filter(([pagePath]) => !fragments.has(pagePath)));
 }
 
 // Cell value of one property (§1 "Properties"): a built-in property, else the page field of that
@@ -164,12 +174,13 @@ export function buildIndexObject(index: QueryIndexConfig, entries: Readonly<Reco
  */
 export function buildIndexes(entries: Readonly<Record<string, ContentEntry>>, code: IndexCodeInputs, sitemapOrigin: string | null = null): IndexBuild | null {
   if (code.config === null) return null;
+  const pages = listedEntries(entries, code.chrome);
   const indexes: BuiltIndex[] = [];
   const manifest: Record<string, IndexManifestEntry> = {};
   const objects = new Map<string, IndexObject>(); // index name -> object (the sitemap source)
   let total = 0;
   for (const index of code.config.indices) {
-    const { object, bytes } = buildIndexObject(index, entries, code.shellLang);
+    const { object, bytes } = buildIndexObject(index, pages, code.shellLang);
     total += bytes.byteLength;
     if (total > INDEX_LIMITS.releaseBytes) throw limitError(index, `brings the indexes of this release to ${total} bytes; at most ${INDEX_LIMITS.releaseBytes} are allowed per site release`);
     const entry: IndexManifestEntry = { digest: digestBytes(bytes), rows: object.rows.length, columns: object.columns };

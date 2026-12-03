@@ -14,6 +14,9 @@
 //     eventPrefix: demo
 //   head:
 //     fields: [topic_title, number]   # page fields each page names in <head> (`foliwake:field:<name>` meta)
+//   chrome:                       # the pages whose bodies are every page's <header> and <footer>
+//     header: /nav
+//     footer: /footer
 //
 // `authoring` is the default dialect of the site's pages; front matter overrides it per page.
 // No file, or no key, means the default of that key. Pure: no store, no clock, no environment.
@@ -21,6 +24,7 @@ import { BLOCKS_ENTRY_RULE, type BlocksEntry, parseBlocksEntry } from './blocks-
 import { AUTHORING_DIALECTS, PAGE_FIELD_NAME_MAX_LENGTH, PAGE_FIELD_NAME_PATTERN } from './constants.js';
 import { assetPrefixProblem } from './delivery-paths.js';
 import { globProblem } from './query.js';
+import { CHROME_SLOTS, type SiteChrome, chromePathProblem } from './site-chrome.js';
 import { type ParsedYaml, describeNode, isMap, isPair, isScalar, isSeq, nodeOffset, parseYaml } from './yaml.js';
 
 /** The release-root file name (git.ts captures exactly this path). */
@@ -50,6 +54,8 @@ export interface SiteConfig {
   blocks: BlocksEntry | null;
   /** The page fields a page names in its <head> (`head.fields`), in this order; empty: none. */
   headFields: string[];
+  /** The fragment pages of the site's header and footer (`chrome`); null: pages have none. */
+  chrome: SiteChrome | null;
 }
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = Object.freeze({
@@ -58,6 +64,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = Object.freeze({
   externalLinks: [],
   blocks: null,
   headFields: [],
+  chrome: null,
 });
 
 export type SiteConfigResult = { config: SiteConfig; problems?: undefined } | { config?: undefined; problems: string[] };
@@ -65,7 +72,7 @@ export type SiteConfigResult = { config: SiteConfig; problems?: undefined } | { 
 type Report = (node: unknown, message: string) => void;
 type Pair = { key: unknown; value: unknown };
 
-const ROOT_KEYS = ['version', 'authoring', 'delivery', 'links', 'blocks', 'head'];
+const ROOT_KEYS = ['version', 'authoring', 'delivery', 'links', 'blocks', 'head', 'chrome'];
 const DELIVERY_KEYS = ['assetPrefix', 'csp'];
 const LINKS_KEYS = ['external'];
 const HEAD_KEYS = ['fields'];
@@ -222,6 +229,31 @@ function readHead(pair: Pair | undefined, report: Report): string[] {
   return fields ? readFieldList(fields.value, report) : [];
 }
 
+function readChromePath(pair: Pair, slot: string, report: Report): string | null {
+  const value = scalarOf(pair.value);
+  const problem = chromePathProblem(value);
+  if (problem === null) return value as string;
+  report(pair.value ?? pair.key, `chrome.${slot} ${JSON.stringify(value ?? null)} ${problem}`);
+  return null;
+}
+
+function readChrome(pair: Pair | undefined, report: Report): SiteChrome | null {
+  if (!pair) return null;
+  if (!isMap(pair.value)) {
+    const found = describeNode(pair.value);
+    report(pair.value ?? pair.key, `chrome must be a mapping of header and footer pages, found ${found}`);
+    return null;
+  }
+  const slots = pairsOf(pair.value, CHROME_SLOTS, 'chrome: ', report);
+  if (slots.size === 0) report(pair.value, 'chrome names no page; give `header`, `footer` or both');
+  const chrome: SiteChrome = {};
+  for (const [slot, slotPair] of slots) {
+    const path = readChromePath(slotPair, slot, report);
+    if (path !== null) chrome[slot as keyof SiteChrome] = path;
+  }
+  return chrome;
+}
+
 /** Parses and validates the bytes of `site.yaml`. Every problem is reported; a config is returned only when there is none. */
 export function parseSiteConfig(bytes: Uint8Array): SiteConfigResult {
   if (bytes.byteLength > SITE_CONFIG_LIMITS.fileBytes) {
@@ -252,6 +284,7 @@ export function parseSiteConfig(bytes: Uint8Array): SiteConfigResult {
     externalLinks: readLinks(fields.get('links'), report),
     blocks: readBlocks(fields.get('blocks'), report),
     headFields: readHead(fields.get('head'), report),
+    chrome: readChrome(fields.get('chrome'), report),
   };
   return problems.length > 0 ? { problems } : { config };
 }

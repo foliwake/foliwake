@@ -139,6 +139,10 @@ Page-shell configuration, `code/cd_example_01/shell.json` (proposal; owned by th
 shell also has `"page_fields": ["topic_title", "number"]` (that list, in its order). Without it the key is absent,
 so every other `shell.json`, and with it every other code release ID, keeps its bytes.
 
+*Amendment 2026-12-03 (site chrome):* when the release's `site.yaml` has `chrome`, the generated shell also has
+`"chrome": {"header": "/nav", "footer": "/footer"}` (the slots it names). Without it the key is absent, so every
+other `shell.json` and code release ID keeps its bytes. Composition: section 7 and content-components.md §4.
+
 Component asset descriptor, `code/cd_example_01/components/components.json`. **Its shape is owned by [content-components.md](content-components.md) §8.1**; it is copied verbatim, as currently drafted there:
 
 ~~~json
@@ -418,6 +422,8 @@ What each value affects:
 ETag: "h1-<hex of sha256(JCS({entry: <entry digest>, code: <code release ID>, compose: "compose/3", env: "live"}))>"
 ~~~
 
+*Amendment 2026-12-03 (compose/5, site chrome):* a page of a shell with `chrome` also shows the bodies of its header and footer fragment pages (section 7), which are other entries of the same content release. The validator then also has `chrome: {<slot>: {page_id, body, media}}` for each fragment shown, so an edit of a fragment changes the ETag of every page that shows it, and nothing else does. A page without shown fragments has no `chrome` key; every HTML ETag changed once with `compose/5`, and the response cache format is `v8`.
+
 The ETag identifies the complete response, including shell/code identity, as 09 §2 requires. `compose/2` (the shell links component stylesheets, section 7) replaced `compose/1`, and `compose/3` (the shell applies the page's template, section 7) replaced `compose/2`, so every HTML ETag changed once with each of those engine versions. The response cache format changed with `compose/3`, because cached responses bypass composition. It deliberately excludes the site release ID and generation. A content publish of `/questions` therefore leaves the `/` ETag unchanged, while a code release changes every HTML ETag. Composition MUST be deterministic for equal inputs so a strong ETag is valid. The origin MAY add an observability header such as `X-Site-Generation: 2`. It is not part of the ETag and is updated on revalidation.
 
 The stored content digest identifies content only; it is never sent as the HTML ETag. Immutable code and media responses may use their file digest as ETag.
@@ -582,6 +588,8 @@ A content publication, unpublish or promotion that loses its CAS to a migration 
 **New sites.** `init` starts on the current contract, with no migration.
 
 ## 7. Page shell, loader and code compatibility
+
+**Site chrome (compose/5, 2026-12-03).** A shell with `chrome` (section 3.2) gives every full page, served by the origin (live, plain preview, branch hosts), the Worker origin, website history and integration review, a `<header>` before `<main>` and a `<footer>` after it with the stored bodies of its fragment pages (content-components.md §4, site chrome), read from the content release the page itself comes from: preview content on the preview and branch hosts, the live release on live, the viewed version in history and the reviewed release in integration review. Fragment bodies are delivered as the page body is (preview media URLs, the live asset prefix); the page's `Content-Security-Policy` (`delivery.csp: strict`) allows the image CDNs of the page and its fragments. A fragment page answers 404 as a full page and is left out of indexes and sitemaps; its plain body is unchanged. With access rules, a fragment is shown only when its own route is open and no emergency restriction covers it; the read broker lets a full-page route read the body of such a fragment of that page in the live release, and nothing else. **Invalidation:** a content publication, unpublication or rollback whose changed paths include a fragment page of the old or new release, or that changes the set of fragment pages, purges all HTML (`allHtml`), besides its paths; any other publication purges its paths as before. A code release changes `chrome` only with a new code release, which purges all HTML already.
 
 **Templates (compose/3).** A page whose code release declares its template (content-components.md §13) gets `data-template="<name>"` on `<html>`, `<link rel="stylesheet" href="/code/<cd>/templates/<name>/<name>.css" data-template-css>` between the shell and component stylesheets, and `<script type="module" src="/code/<cd>/templates/<name>/<name>.js"></script>` after the shell's scripts, each only when the file exists. The registry is read for any page naming a template, with or without blocks, by the origin (live, plain preview, branch), history and integration review. Live skips the read for a page naming none. A listed registry that cannot be read answers 503 (history: unavailable), since a template page without its files looks like a working page.
 

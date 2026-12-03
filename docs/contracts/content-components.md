@@ -107,7 +107,7 @@ Supported: ATX and setext headings, paragraphs, emphasis, strong, inline code, i
 
 ### 3.2 Heading policy
 
-- The Markdown body MUST contain exactly one level-1 heading → otherwise `CONTENT_H1_COUNT` (error).
+- The Markdown body MUST contain exactly one level-1 heading → otherwise `CONTENT_H1_COUNT` (error). A fragment page (page field `fragment: header|footer`, §4 site chrome) has no heading rules.
 - Component headings are fixed at **`<h2>`**: the hero `title`, and the optional accordion `title`. Accordion item titles are `<summary>` text, not headings. Every lesson step `title` is an `<h2>` too (§4.5).
 - Headings are checked in document order, with component `<h2>`s included in the sequence. If the first heading is not `h1`, or a level is skipped (for example `h1` followed by `h3`), the result is `CONTENT_HEADING_SKIP` (warning).
 - Heading `id` attributes and anchors are not generated in version 1.
@@ -617,7 +617,14 @@ A page is a list of sections, on pages with the dialect `blocks-v3`. It inherits
 
 Attribute order: `data-section`, `id`, `data-section-style`, then other keys as written. There are no inner wrappers. An empty section (no content, no metadata: a leading or trailing `---`, two in a row) gets no wrapper (`SECTION_EMPTY`, a warning). Select by attribute, never by tag: `[data-section]`, `[data-component]`.
 
-**Contract status.** Contract 2 is current. It allows pages with and without sections; both have `<div data-component>` blocks. `blocks-v3` compiled for contract 1 is `SECTION_CONTRACT`. Contract 1 releases keep `<section data-component>` and are served as recorded. A site moves to contract 2 only by the whole-site migration (releases-delivery.md §6.12). Contract 2 also allows optional `<header>` and `<footer>` siblings of `<main>`, not emitted for now: page content stays inside `<main>` and plain responses stay body only.
+**Contract status.** Contract 2 is current. It allows pages with and without sections; both have `<div data-component>` blocks. `blocks-v3` compiled for contract 1 is `SECTION_CONTRACT`. Contract 1 releases keep `<section data-component>` and are served as recorded. A site moves to contract 2 only by the whole-site migration (releases-delivery.md §6.12). Contract 2 also allows optional `<header>` and `<footer>` siblings of `<main>`: page content stays inside `<main>` and plain responses stay body only.
+
+**Site chrome (amendment 2026-12-03, compose/5).** The landmarks are emitted only for a code release whose `site.yaml` has `chrome` (`header` and/or `footer`, each a page path other than `/`; the shell records it as `chrome`, releases-delivery.md §7). Every full page then gets, as direct children of `<body>`, `<header>\n<fragment body>\n</header>` before `<main>` and `<footer>\n<fragment body>\n</footer>` after it, the fragment body being the stored body of the named page of the **same content release** as the page, exactly as `.plain.html` serves it. A page's own page field `header` / `footer` (front matter or a mapping rule's `metadata`) names another page for that slot when its value is a page path; any other value is an ordinary page field. A named page the release does not have gives no landmark (never an empty one). Without `chrome` nothing changes: documents are byte for byte as compose/4 made them and `header` / `footer` are ordinary page fields.
+
+- **Fragment pages** are the pages named by `chrome` or by any page's `header` / `footer` field. They are not pages of their own: the full-page URL answers 404 on preview, live and branch hosts (website history: "not a page of its own"), and query indexes and sitemaps leave them out. Their `.plain.html` is served as for any page (`X-Robots-Tag: noindex`, as every plain response).
+- **Heading policy.** A page with the page field `fragment: header` or `fragment: footer` is placed inside other pages: the heading rules of §3.2 (`CONTENT_H1_COUNT`, `CONTENT_HEADING_SKIP`) do not apply to it. Another value of `fragment` is `CONTENT_FRONT_MATTER_FIELD_TYPE`. Links in a fragment page are checked like any page's (`CONTENT_LINK_UNKNOWN_PATH`).
+- **Composition** is per request (origin, Worker origin, history, integration review) and in `foliwake dev` (the working pages and the local `site.yaml`); the author's view of one document (`/_foliwake/view/…`) and embedded bodies have no landmarks. `foliwake dev --remote` keeps the remote document's `<header>` and `<footer>` children of `<body>`.
+- A fragment that the release's access rules close, or that an emergency restriction covers, is shown on no page.
 
 ## 5. URLs, links and local images
 

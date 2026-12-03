@@ -8,6 +8,7 @@ import { escapeHtml } from '@foliwake/release-formats/html';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import { importMapScript } from '@foliwake/release-formats/import-map';
 import { pageFieldMetaTags } from '@foliwake/release-formats/release-page';
+import { type ChromeHtml, chromeAfterMain, chromeBeforeMain } from '@foliwake/release-formats/site-chrome';
 
 
 export { escapeHtml };
@@ -24,7 +25,8 @@ export type ShellPage = Pick<PageResult, 'title' | 'description' | 'body'> & Par
 // `devBanner` (dev server HTML, already escaped) is placed before <main>, so
 // the content inside <main> is exactly the page body; local Markdown pages
 // have none. `headFields` (site.yaml `head.fields`): the page fields named in
-// <head> after the description, as composeReleasePage names them.
+// <head> after the description, as composeReleasePage names them. `chrome`: the site's header and footer
+// fragments (site.yaml `chrome`), around <main> as composeReleasePage places them.
 export interface PageShellOptions {
   page: ShellPage;
   lang?: string;
@@ -33,11 +35,12 @@ export interface PageShellOptions {
   componentCss?: readonly string[];
   template?: { name: string; css: boolean; js: boolean } | null;
   headFields?: readonly string[];
+  chrome?: ChromeHtml | null;
 }
 
 export function renderPageShell(options: PageShellOptions): string {
   const { page, lang = SHELL_LANG, htmlContract, devBanner = '', componentCss = [], template = null } = options;
-  const { headFields = [] } = options;
+  const { headFields = [], chrome = null } = options;
   const templateBase = template ? `/templates/${template.name}/${template.name}` : '';
   const templateAttribute = template ? ` data-template="${escapeHtml(template.name)}"` : '';
   const templateStyle = template?.css ? `\n  <link rel="stylesheet" href="${escapeHtml(`${templateBase}.css`)}" data-template-css>` : '';
@@ -59,10 +62,10 @@ export function renderPageShell(options: PageShellOptions): string {
   <script type="module" src="/scripts/components.js"></script>${templateScript}
 </head>
 <body>${devBanner ? `\n${devBanner}` : ''}
-  <main>
+${chromeBeforeMain(chrome, '  ')}  <main>
 ${page.body}
   </main>
-</body>
+${chromeAfterMain(chrome, '  ')}</body>
 </html>
 `;
 }

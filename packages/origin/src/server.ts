@@ -44,7 +44,7 @@
 // handler.ts to the route files (assets, pages, branch-pages, plain-pages, markdown-pages, index-routes),
 // which use responses, access, eligibility and the reads.
 export { CACHE_PROBE_PATH } from '@foliwake/release-formats/delivery-paths';
-export { COMPOSE_VERSION, composeReleasePage } from '@foliwake/release-formats/release-page';
+export { COMPOSE_VERSION, composeReleasePage, insertAfterBodyStart } from '@foliwake/release-formats/release-page';
 export {
   type BindCheck,
   DEFAULT_ORIGIN_HOST,

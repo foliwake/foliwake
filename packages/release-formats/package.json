@@ -93,6 +93,10 @@
       "types": "./dist/site-config.d.ts",
       "default": "./dist/site-config.js"
     },
+    "./site-chrome": {
+      "types": "./dist/site-chrome.d.ts",
+      "default": "./dist/site-chrome.js"
+    },
     "./templates": {
       "types": "./dist/templates.d.ts",
       "default": "./dist/templates.js"

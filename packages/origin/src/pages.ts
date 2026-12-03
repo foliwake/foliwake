@@ -5,9 +5,11 @@ import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
 import { previewMediaUrls } from '@foliwake/release-formats/media-urls';
 import { COMPOSE_VERSION, composeReleasePage } from '@foliwake/release-formats/release-page';
 import type { ShellRecord } from '@foliwake/release-formats/shell';
+import { isFragmentPage } from '@foliwake/release-formats/site-chrome';
 import { type TemplateProblem, type TemplateRegistry, entryTemplateProblems } from '@foliwake/release-formats/templates';
 import { cacheTagHeader, pageTag } from './cache-tags.js';
 import type { HandlerState } from './handler-state.js';
+import { type PageChrome, chromeValidator, fragmentEntries, pageChromeOf } from './page-chrome.js';
 import {
   type PageDelivery,
   ROOT_DELIVERY,
@@ -48,6 +50,8 @@ export interface PageParts {
   /** The page path the response is for. */
   path: string;
   entry: ContentEntry;
+  /** Every entry of the page's content release: its chrome fragments come from there. */
+  entries: PageEntries;
   codeReleaseId: string;
   shell: ShellRecord;
   htmlContract: number;
@@ -75,7 +79,11 @@ export function entryPathOf(entries: PageEntries, pagePath: string): string | nu
   return hasIndex ? pagePath : '/';
 }
 
-function pageEtag(state: HandlerState, { entry, codeReleaseId, htmlContract, delivery }: PageParts): string {
+function pageEtag(
+  state: HandlerState,
+  { entry, codeReleaseId, htmlContract, delivery }: PageParts,
+  chrome: PageChrome,
+): string {
   const entryDigest = digestRecord({
     page_id: entry.page_id,
     body: entry.body,
@@ -90,6 +98,8 @@ function pageEtag(state: HandlerState, { entry, codeReleaseId, htmlContract, del
     env: state.layout.env,
     // The site's address is not in the release: a page that names it changes when it does.
     ...(delivery?.canonicalUrl ? { canonical: delivery.canonicalUrl } : {}),
+    // The fragments are composed per request, so an edit of one changes every page that shows it.
+    ...chromeValidator(chrome),
   };
   return `"h1-${sha256Hex(canonicalBytes(validator))}"`;
 }
@@ -106,17 +116,25 @@ export async function readPageBody(state: HandlerState, entry: ContentEntry): Pr
   return state.channel === 'preview' && typeof cdn === 'string' ? previewMediaUrls(body, cdn, entry.media) : body;
 }
 
+/** The page's chrome, each fragment body delivered as the page's own body is. */
+function readChrome(state: HandlerState, parts: PageParts, delivery: PageDelivery): Promise<PageChrome> {
+  const { shell, entry, entries, siteRef } = parts;
+  const readFragment = async (fragment: ContentEntry) => deliveredBody(delivery, await readPageBody(state, fragment));
+  return pageChromeOf(state, { shell, entry, entries, siteRef }, readFragment);
+}
+
 export async function respondPage(state: HandlerState, exchange: Exchange, parts: PageParts): Promise<void> {
   const { path, entry, codeReleaseId, shell, htmlContract, extraHeaders, siteRef, descriptor, templates } = parts;
   const delivery = parts.delivery ?? ROOT_DELIVERY;
   const body = deliveredBody(delivery, await readPageBody(state, entry));
+  const chrome = await readChrome(state, parts, delivery);
   const codeBase = codeBaseOf(delivery, codeReleaseId);
-  const etag = pageEtag(state, parts);
+  const etag = pageEtag(state, parts, chrome);
   const headers = {
     ...HTML_HEADERS,
     ETag: etag,
     ...cacheTagHeader(state.site, path, pageTag(state.site, entry.page_id)),
-    ...pageCspHeader(delivery, codeBase, entry),
+    ...pageCspHeader(delivery, codeBase, [entry, ...fragmentEntries(chrome)]),
     'X-Site-Generation': String(siteRef.generation),
     ...extraHeaders,
   };
@@ -126,7 +144,7 @@ export async function respondPage(state: HandlerState, exchange: Exchange, parts
   const { env } = state.layout;
   const canonicalUrl = delivery.canonicalUrl;
   const page = { entry, codeBase, shell, htmlContract, body, env, descriptor, templates, canonicalUrl };
-  const html = composeReleasePage(page);
+  const html = composeReleasePage({ ...page, chrome: chrome.html });
   send(state, exchange, 200, { ...headers, 'Content-Length': Buffer.byteLength(html) }, html);
 }
 
@@ -206,12 +224,14 @@ export async function servePage(
   if (!siteRef) return answerNotPublished(state, exchange);
   const releases = await readPageReleases(state, siteRef);
   const entry = entryAt(releases.contentRelease.entries, pathname);
-  if (!entry) {
-    const tags = cacheTagHeader(state.site, pathname);
-    const headers = { ...HTML_404_HEADERS, ...tags, 'X-Site-Generation': String(siteRef.generation) };
-    return send(state, exchange, 404, headers, NOT_FOUND_PAGE);
-  }
+  if (!entry) return answerPageNotFound(state, exchange, pathname, siteRef);
   return serveEntry(state, exchange, siteRef, releases, pathname, entry);
+}
+
+function answerPageNotFound(state: HandlerState, exchange: Exchange, pathname: string, siteRef: SiteRefRecord): void {
+  const tags = cacheTagHeader(state.site, pathname);
+  const headers = { ...HTML_404_HEADERS, ...tags, 'X-Site-Generation': String(siteRef.generation) };
+  send(state, exchange, 404, headers, NOT_FOUND_PAGE);
 }
 
 async function serveEntry(
@@ -224,6 +244,10 @@ async function serveEntry(
 ): Promise<void> {
   const codeReleaseId = siteRelease.code_release;
   const shell = await readShell(state, codeReleaseId, codeRelease.shell);
+  // A chrome fragment is part of other pages, not a page of its own (its .plain.html stays).
+  if (isFragmentPage(shell.chrome, contentRelease.entries, pathname)) {
+    return answerPageNotFound(state, exchange, pathname, siteRef);
+  }
   const versions = new Set([
     siteRelease.html_contract,
     contentRelease.html_contract,
@@ -262,6 +286,7 @@ async function serveEntry(
   return respondPage(state, exchange, {
     path: pathname,
     entry,
+    entries: contentRelease.entries,
     codeReleaseId,
     shell,
     htmlContract: contentRelease.html_contract,

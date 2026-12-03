@@ -101,12 +101,16 @@ function imageOriginsOf(entry: ContentEntry): string[] {
   return parsed?.ok ? [parsed.origin] : [];
 }
 
-/** The policy header of a page delivered with `csp: strict`; none otherwise. */
+/**
+ * The policy header of a page delivered with `csp: strict`; none otherwise. `entries`: the page and its
+ * chrome fragments, whose images are on the page too.
+ */
 export function pageCspHeader(
   delivery: PageDelivery,
   codeBase: string,
-  entry: ContentEntry,
+  entries: readonly ContentEntry[],
 ): Record<string, string> {
   if (delivery.csp !== 'strict') return {};
-  return { 'Content-Security-Policy': livePageCsp(codeBase, imageOriginsOf(entry)) };
+  const origins = [...new Set(entries.flatMap(imageOriginsOf))];
+  return { 'Content-Security-Policy': livePageCsp(codeBase, origins) };
 }
