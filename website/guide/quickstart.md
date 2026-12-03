@@ -70,9 +70,13 @@ option for production, not needed here. Details: [install with Docker](/guide/do
 
 ```sh
 cd ~
-foliwake create mytest        # Connect to a Foliwake server? → http://localhost:8080
+foliwake create mytest        # "mytest" is your site's name: pick any (lowercase, digits, -)
 cd mytest
 ```
+
+When it asks "Connect to a Foliwake server?", answer `http://localhost:8080`. This quickstart calls the site
+`mytest`; if you chose another name, use it wherever `mytest` appears below (also in the addresses, such as
+`http://<your name>.live.localhost:8080/`).
 
 `create` makes a folder with a small sample site, signs the command line in when needed, creates the site `mytest`
 on the server and links the folder to it.
