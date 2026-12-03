@@ -19,8 +19,17 @@ it out; not ready for production. See [feature status](/reference/status) and
 
 ## Before you start
 
-- **Docker** with **Compose 2.24 or newer** (`docker compose version`): Docker Desktop, OrbStack, colima, or the
-  Docker engine with the Compose plugin (on Linux the `docker-compose-plugin` package, not the old `docker-compose`).
+- **Docker, installed and running**, with **Compose 2.24 or newer**. Foliwake runs in Docker; without it nothing
+  below works. Install [Docker Desktop](https://docs.docker.com/get-started/get-docker/) (macOS, Windows, Linux),
+  or on Linux the [Docker engine](https://docs.docker.com/engine/install/) with the
+  [Compose plugin](https://docs.docker.com/compose/install/linux/) (not the old `docker-compose`); OrbStack and
+  colima work too. Check it:
+
+  ```sh
+  docker run --rm hello-world     # Docker runs
+  docker compose version          # 2.24 or newer
+  ```
+
 - **Node.js 22.22 or newer** (`node --version`), **pnpm** (`corepack enable`) and **Git**, with your name and e-mail
   set (`git config --global user.name`).
 - A browser on the same computer, for the first sign-in.
