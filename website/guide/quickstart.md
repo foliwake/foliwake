@@ -79,16 +79,32 @@ foliwake create mytest        # Connect to a Foliwake server? → http://localho
 cd mytest
 ```
 
-`create` makes the site's code (a Git repository with three blocks, styles, sample pages in `content/` and tests),
-signs the command line in when needed, creates the site `mytest` on the server and links the folder to it.
+`create` makes a folder with a small sample site, signs the command line in when needed, creates the site `mytest`
+on the server and links the folder to it.
 
-| Path | What it is |
+The two parts you will touch:
+
+| Folder | What it is |
 | --- | --- |
-| `components/<block>/` | One folder per block: `<block>.json` lists its fields, `.css` and `.js` give it look and behaviour, `.example.md` shows how authors write it. |
-| `content/` | The pages, in Markdown. On a real site, content often comes from Git, Google Drive or Drupal instead ([content sources](/guide/sources)). |
-| `styles/`, `scripts/` | Site-wide styles and the script that loads the blocks. |
-| `site.yaml` | The site's settings for the server. |
-| `tests/` | Quick tests, run with `node --test`. |
+| `content/` | The pages, one Markdown file each. This is what authors write. |
+| `components/` | The site's **blocks** (see below): how special parts of a page look and behave. This is what developers write. |
+
+The rest (`styles/`, `scripts/`, `site.yaml`, `tests/`) is the site's look and settings; you can leave it alone for
+now.
+
+**Pages and blocks, in one minute.** A page is ordinary Markdown: headings, paragraphs, lists, pictures. Sometimes
+a page needs something more than plain text, such as a highlighted note, a quiz or a list of steps. Such a piece
+is a *block*. The author marks it in the page with `:::` and its name:
+
+```md
+:::note
+Don't forget to commit your changes.
+:::
+```
+
+The site's code decides how a `note` looks. The author only writes the text. The sample site comes with three blocks
+(`note`, `quiz`, `steps`); you do not need to write one for this quickstart. On a real site, pages can also come from
+Git, Google Drive or Drupal instead of `content/` ([content sources](/guide/sources)).
 
 ## 4. See it while you work
 
@@ -128,16 +144,18 @@ foliwake release rollback <earlier sr_id> --expect <live sr_id>
 `--expect` names the live release you saw, so a rollback never drops a release nobody looked at. More in
 [preview and publish](/guide/preview-publish).
 
-## 7. Break a block and let the check catch it
+## 7. Optional: see what the server refuses
 
-The server checks every commit of the site's code before it uses it. The same checks run on your computer:
+The server checks the site's code before it uses it, so a broken block never reaches a page. You can run the
+same checks on your computer:
 
 ```sh
 npx @foliwake/site-check
 node --test "tests/*.test.mjs"
 ```
 
-In `components/note/note.json`, change the type of the `text` field from `"text"` to `"paragraph"` and check again:
+Now break the `note` block on purpose: in `components/note/note.json`, change the type of the `text` field from
+`"text"` to `"paragraph"` (a type that does not exist) and check again:
 
 ```text
 components/note/note.json:6:23 error BLOCKS_PACK_INVALID note /fields/1/type: Unknown field type "paragraph".
