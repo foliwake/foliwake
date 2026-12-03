@@ -21,7 +21,7 @@ Each page belongs to exactly one source. The `owns` paths of two sources must no
 "On by default" means the engine's default plugin list selects the connector. An operator can still turn a
 connector off with an explicit plugin list file (`FOLIWAKE_PLUGINS`) that leaves it out.
 
-**A source of your own** is a connector too: a package that follows the
+**Bring your own source.** A source of your own is a connector too: a package that follows the
 [content-source plugin contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/content-source-plugins.md),
 installed next to the plugin list file and named there as `{"package": "<name>"}`. The connectors above are built
 the same way (`plugins/` in the repository).
