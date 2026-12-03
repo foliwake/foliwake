@@ -1,0 +1,26 @@
+.hero {
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 2rem;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  background: var(--color-surface, #f4f4f5);
+  border-radius: 0.75rem;
+}
+
+.hero > [data-field="title"] {
+  margin: 0;
+  font-size: clamp(1.5rem, 1.1rem + 2vw, 2.25rem);
+  line-height: 1.15;
+}
+
+.hero > [data-field="description"] {
+  margin: 0;
+  font-size: 1.125rem;
+  color: var(--color-muted, #52525b);
+}
+
+.hero > [data-field="image"] {
+  width: 100%;
+  border-radius: 0.5rem;
+  object-fit: cover;
+}

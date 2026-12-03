@@ -1,0 +1,16 @@
+{
+  "name": "@foliwake/worker-origin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Foliwake origin and read broker as Cloudflare Workers.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "@foliwake/origin": "workspace:*",
+    "@foliwake/release-formats": "workspace:*",
+    "@foliwake/versioned-repository": "workspace:*"
+  }
+}

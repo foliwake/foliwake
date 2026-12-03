@@ -1,0 +1,6 @@
+#!/bin/sh
+# The Foliwake CLI in the image. Node loads the settings `foliwake server` generated into the data
+# folder (the preview token); variables already set in the container environment win.
+env_file="${FOLIWAKE_DATA_DIR:-/data}/foliwake.env"
+if [ -f "$env_file" ]; then exec node --env-file="$env_file" /app/src/cli/foliwake.js "$@"; fi
+exec node /app/src/cli/foliwake.js "$@"

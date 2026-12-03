@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/@foliwake/server/schemas/remote-2.schema.json",
+  "version": 2,
+  "site": "test",
+  "live": { "url": "http://127.0.0.1:8080" },
+  "preview": {
+    "url": "http://127.0.0.1:8081",
+    "auth": { "type": "basic", "username": "preview", "passwordEnv": "EXAMPLE_PREVIEW_TOKEN" }
+  },
+  "app": {
+    "pages": ["/**"],
+    "proxies": { "code": "/foliwake-code", "media": "/foliwake-media", "pages": null },
+    "blocks": { "entry": "scripts/blocks.js", "contract": "foliwake-blocks/2", "eventPrefix": "demo" },
+    "revalidate": 300
+  }
+}

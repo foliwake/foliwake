@@ -1,0 +1,151 @@
+// Acquisition of a source sync (moved from coordinator.ts): the plugin session opened, then three
+// phases — discovery (acquire-discovery.ts), read (acquire-read.ts), materialize (acquire-materialize.ts)
+// — and the session closed before anything is selected. Anything thrown inside is a failure of this
+// source, never empty content: the first real error is the headline, a later one is listed below it.
+import { rm } from 'node:fs/promises';
+import path from 'node:path';
+
+import type { Digest } from '../shared/canonical.js';
+import { phase } from '../observability/timings.js';
+import { stripUrlPaths } from './secrets.js';
+import type { PluginSource } from './config.js';
+import type { BindOutcome, BindRequest, IdentityState } from './identity.js';
+import type { ScanHandle, SourceDiagnostic } from './plugin-api.js';
+import type { AcquisitionRecord, ScopeReport } from './scoped.js';
+import type { Selection, SnapshotId, SnapshotItem, SnapshotManifest, SourceSite } from './snapshots.js';
+import type { Baseline, ScopePlan } from './scope-plan.js';
+import type { SyncReplacements } from './page-replace.js';
+import { JobFailure, firstRealFailure } from './job-errors.js';
+import { type JobContext, diag, endSession, openSession } from './sync-job.js';
+import { errorText } from './plugin-failure.js';
+import { newSnapshotFiles, readItems } from './acquire-read.js';
+import { discover } from './acquire-discovery.js';
+import { materialize } from './acquire-materialize.js';
+import type { CheckedSession } from './checked-session.js';
+import { RelistNeeded, refuseUnlisted } from './unlisted.js';
+
+export interface Complete {
+  kind: 'complete';
+  tmp: string;
+  snapshot: SnapshotId;
+  identity: Omit<SnapshotManifest, 'created_at'>;
+  items: SnapshotItem[];
+  requests: BindRequest[];
+  outcome: BindOutcome;
+  replace: SyncReplacements;
+  scan: ScanHandle;
+  diagnostics: SourceDiagnostic[];
+  /** The acquisition record of this snapshot (written beside its manifest). */
+  record: AcquisitionRecord;
+  /** Native IDs of the snapshot's items that this attempt READ (the others were kept from the base). */
+  readIds: string[];
+  /** Kept items confirmed by an unchanged content fingerprint (verified like read ones). */
+  confirmedIds: string[];
+  scope: ScopeReport | null;
+}
+
+export interface Incomplete {
+  kind: 'incomplete';
+  failure: JobFailure;
+  scan: ScanHandle | null;
+  diagnostics: SourceDiagnostic[];
+  pageIds: Map<string, string>;
+  scope: ScopeReport | null;
+}
+
+export interface AcquireContext {
+  tmp: string;
+  state: IdentityState;
+  previous: Selection | null;
+  configDigest: Digest;
+  maxSnapshotBytes: number;
+  credentials: Readonly<Record<string, string>>;
+  ledger: boolean;
+  /** The selected snapshot at accept, when it could be read (else null). */
+  baseline: Baseline | null;
+  plan: ScopePlan | null;
+  /** The scope report started at accept (null: no scope requested). */
+  report: ScopeReport | null;
+  evidence: Map<string, Digest>;
+  /** The access principal of this job's credentials (recorded with the snapshot). */
+  access: string;
+}
+
+/** What the phases share: their diagnostics, the bound page IDs, the scan handle once there is one. */
+export interface AcquireState {
+  diagnostics: SourceDiagnostic[];
+  pageIds: Map<string, string>;
+  handle: ScanHandle | null;
+}
+
+export async function acquire(
+  site: SourceSite,
+  job: JobContext,
+  resolved: Extract<PluginSource, { ok: true }>,
+  ctx: AcquireContext,
+): Promise<Complete | Incomplete> {
+  const { source, redact } = job;
+  const registered = resolved.registered;
+  const filesDir = path.join(ctx.tmp, 'files');
+  const state: AcquireState = { diagnostics: [], pageIds: new Map<string, string>(), handle: null };
+  const { diagnostics, pageIds } = state;
+  const report = ctx.report;
+  let result: Complete | Incomplete;
+  try {
+    const active = await phase('session.open', () =>
+      openSession(job, resolved, ctx.credentials, {
+        configDigest: source.readConfigDigest ?? ctx.configDigest,
+        access: ctx.access,
+      }),
+    );
+    const once = (complete: boolean): Promise<Complete> => acquireOnce(site, job, { active, registered, ctx, state, filesDir }, complete);
+    result = await once(false).catch(async (error: unknown) => {
+      if (!(error instanceof RelistNeeded)) throw error;
+      // A scoped listing (unlisted.ts) could not decide alone: everything is listed, as a full discovery does.
+      diagnostics.length = 0;
+      pageIds.clear();
+      await rm(filesDir, { recursive: true, force: true });
+      return once(true);
+    });
+  } catch (error) {
+    // Anything thrown inside the job is a failure of this source, never empty content.
+    const raised =
+      error instanceof JobFailure
+        ? error
+        : new JobFailure('SOURCE_SYNC_FAILED', `the sync failed: ${stripUrlPaths(redact(errorText(error)))}`);
+    // The first real error is reported; one raised after it is listed below it.
+    const { failure, secondary } = firstRealFailure(raised, diagnostics);
+    if (secondary)
+      diagnostics.push(diag(source, 'sync', secondary.code, `after the first error: ${redact(secondary.message)}`));
+    result = { kind: 'incomplete', failure, scan: state.handle, diagnostics, pageIds, scope: report };
+  }
+  // The session ends (close() settled, work/ removed) before anything is selected or deleted.
+  await phase('session.close', () => endSession(job));
+  // Engine warnings of the acquisition (e.g. ACQUISITION_CACHE_OVER_LIMIT) join the attempt's
+  // diagnostics; they are not part of the snapshot identity. Info notes stay in the report and logs.
+  for (const n of job.acquisition?.report.notes ?? [])
+    if (n.severity === 'warning')
+      result.diagnostics.push(diag(source, 'sync', n.code, n.message, { severity: 'warning' }));
+  return result;
+}
+
+interface Opened {
+  active: CheckedSession;
+  registered: Extract<PluginSource, { ok: true }>['registered'];
+  ctx: AcquireContext;
+  state: AcquireState;
+  filesDir: string;
+}
+
+// Discovery, read and materialize; `complete`: list the whole source even for a requested scope.
+async function acquireOnce(site: SourceSite, job: JobContext, opened: Opened, complete: boolean): Promise<Complete> {
+  const { active, registered, ctx, state, filesDir } = opened;
+  const found = await discover(site, job, active, registered, ctx, state, complete);
+  const snapshotFiles = newSnapshotFiles(filesDir);
+  const { unretain } = await readItems(job, found, snapshotFiles);
+  const guarded: typeof unretain = (ids, why) => {
+    refuseUnlisted(found.unlisted, ids, `kept item(s) must be read again (${why})`);
+    return unretain(ids, why);
+  };
+  return materialize(site, job, ctx, found, snapshotFiles, guarded);
+}

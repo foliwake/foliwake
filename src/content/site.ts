@@ -1,0 +1,248 @@
+// Site scan and site-level checks (§2.1, §2.4, §5.1).
+
+import { readdir } from 'node:fs/promises';
+import path from 'node:path';
+import { RESERVED_PREFIXES } from '@foliwake/release-formats/constants';
+import { compileGlob, globMatches } from '@foliwake/release-formats/query';
+import { type Diagnostic, hasErrors, makeDiagnostic, sortDiagnostics } from './diagnostics.js';
+import { createLocalMediaProvider, type MediaProvider } from '../media/index.js';
+import { stateDir } from '@foliwake/release-formats/brand';
+import type { PageMapper } from './page-mapping.js';
+import { type PageResult, type ProcessPageOptions, type ProcessedPage, processPage, type RenderPagesFilter, toPosix } from './page.js';
+import { type PageCache, cachedPage } from './page-cache.js';
+import { artRootOf } from './art-keys.js';
+
+/** buildSite options. `cwd` is required (an absolute path, checked at run time). */
+export interface BuildSiteOptions {
+  cwd?: string;
+  /** Absolute content root (default `<cwd>/content`). */
+  contentRoot?: string | undefined;
+  media?: MediaProvider | undefined;
+  renderPages?: RenderPagesFilter | undefined;
+  /** Site blocks for `blocks-v2` pages (page.ts `siteBlocks`); absent on publication paths. */
+  siteBlocks?: ProcessPageOptions['siteBlocks'];
+  /** The templates of the code pages are compiled against (page.ts `templates`); absent on source scans. */
+  templates?: ProcessPageOptions['templates'];
+  /** The default dialect of the code pages are compiled against (page.ts `authoringDefault`). */
+  authoringDefault?: ProcessPageOptions['authoringDefault'];
+  /**
+   * The inline reference tables of that code and where their images are (page.ts `references`);
+   * absent: not resolved.
+   */
+  references?: ProcessPageOptions['references'];
+  /** How browsers load content images (page.ts `imageLoading`, site setting `media.loading`). Absent: `lazy`. */
+  imageLoading?: ProcessPageOptions['imageLoading'];
+  /**
+   * The source path mappings of the content root (page-mapping.ts): each file's mapping. A file an
+   * `ignore` rule matches is not a page. Absent or null: no file has one (front matter only).
+   */
+  mapper?: PageMapper | null | undefined;
+  /**
+   * Path globs of pages another system serves on the same host (site.yaml `links.external`): links
+   * to them are not reported as unknown. Absent: none.
+   */
+  externalLinks?: readonly string[] | undefined;
+  /** Processed pages kept on disk (page-cache.ts): an unchanged page is not parsed again. Absent: none. */
+  pageCache?: PageCache | null | undefined;
+  /**
+   * The source IDs of a combined multi-source root (each source in `<source-id>/`): a page's art keys resolve
+   * in its own source's `_art/` (art-keys.ts artRootOf). Absent or null: one root, keys resolve in its `_art/`.
+   */
+  sourceRoots?: readonly string[] | null | undefined;
+}
+
+/** buildSite result: pages sorted by source, every diagnostic sorted. */
+export interface SiteResult {
+  pages: PageResult[];
+  diagnostics: Diagnostic[];
+}
+
+// Node's `code` of a caught error (ENOENT, …), when it has one.
+function errorCode(error: unknown): string | undefined {
+  return error !== null && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+}
+
+/** Every `*.md` file below `root`, skipping names that start with `.`. */
+async function listMarkdownFiles(root: string): Promise<string[]> {
+  const found: string[] = [];
+  const walk = async (directory: string): Promise<void> => {
+    const entries = await readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      const absolute = path.join(directory, entry.name);
+      if (entry.isDirectory()) await walk(absolute);
+      else if (entry.isFile() && entry.name.endsWith('.md')) found.push(absolute);
+    }
+  };
+  await walk(root);
+  return found;
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function addDuplicates(
+  entries: readonly ProcessedPage[],
+  key: 'id' | 'path',
+  positionKey: 'idPosition' | 'pathPosition',
+  code: string,
+  describe: (value: string, others: string[]) => { message: string; fix: string },
+): void {
+  const groups = new Map<string, ProcessedPage[]>();
+  for (const entry of entries) {
+    const value = entry.result[key];
+    if (value === null || !entry.index[positionKey]) continue;
+    let group = groups.get(value);
+    if (!group) {
+      group = [];
+      groups.set(value, group);
+    }
+    group.push(entry);
+  }
+  for (const [value, group] of groups) {
+    if (group.length < 2) continue;
+    for (const entry of group) {
+      const others = group
+        .filter((other) => other !== entry)
+        .map((other) => other.result.file)
+        .sort(compareText);
+      entry.result.diagnostics.push(
+        makeDiagnostic({
+          code,
+          file: entry.result.file,
+          ...entry.index[positionKey],
+          ...describe(value, others),
+        }),
+      );
+    }
+  }
+}
+
+const PAGE_CONCURRENCY = 4;
+
+function listPaths(paths: Iterable<string>): string {
+  const sorted = [...paths].sort(compareText);
+  if (sorted.length === 0) return '(none)';
+  return sorted.length > 10 ? `${sorted.slice(0, 10).join(', ')}, …` : sorted.join(', ');
+}
+
+function isReservedLink(pathname: string): boolean {
+  return RESERVED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
+
+const EXTERNAL_LINK_FIX = 'A page another system serves on this host goes in site.yaml `links.external`.';
+
+/** Whether a link names a page another system serves (one of the external globs). */
+function externalLinkFilter(globs: readonly string[] = []): (pathname: string) => boolean {
+  const compiled = globs.map(compileGlob);
+  return (pathname) => compiled.some((glob) => globMatches(glob, pathname));
+}
+
+/**
+ * Scans the content root, validates every page and the site index.
+ * Never throws for content problems.
+ */
+// One page: from the page cache when its inputs are unchanged, else processed (and cached).
+function processFile(cache: PageCache | null, options: ProcessPageOptions): Promise<ProcessedPage> {
+  if (!cache) return processPage(options);
+  const { cwd, contentRoot, absoluteFile, renderPages } = options;
+  const file = toPosix(path.relative(cwd, absoluteFile));
+  const source = toPosix(path.relative(contentRoot, absoluteFile));
+  const artRoot = toPosix(path.relative(contentRoot, options.artRoot ?? contentRoot));
+  const input = { absoluteFile, contentRoot, file, source, mapping: options.mapping ?? null, renderPages, artRoot };
+  return cachedPage(cache, input, () => processPage(options));
+}
+
+/** The options of one file of buildSite: its mapping and where its art keys resolve (art-keys.ts artRootOf). */
+function fileOptions(
+  site: Pick<BuildSiteOptions, 'mapper' | 'sourceRoots'> & Omit<ProcessPageOptions, 'absoluteFile' | 'mapping'>,
+  absoluteFile: string,
+): ProcessPageOptions {
+  const { mapper, sourceRoots, ...page } = site;
+  const source = toPosix(path.relative(page.contentRoot, absoluteFile));
+  const mapping = mapper ? mapper(source) : null;
+  const artRoot = artRootOf(page.contentRoot, sourceRoots ?? null, source);
+  return { ...page, absoluteFile, mapping, artRoot };
+}
+
+export async function buildSite({
+  cwd, contentRoot, media, renderPages, siteBlocks, templates, authoringDefault, imageLoading, externalLinks,
+  mapper = null, references, pageCache = null, sourceRoots = null,
+}: BuildSiteOptions = {}): Promise<SiteResult> {
+  if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) {
+    throw new TypeError('buildSite: `cwd` must be an absolute path');
+  }
+  const root = contentRoot ?? path.join(cwd, 'content');
+  if (!path.isAbsolute(root)) throw new TypeError('buildSite: `contentRoot` must be an absolute path');
+  const provider = media ?? createLocalMediaProvider({ contentRoot: root, cacheDir: path.join(stateDir(cwd), 'cache', 'media') });
+  if (!provider || typeof provider.describe !== 'function') {
+    throw new TypeError('buildSite: `media` must be a media provider with describe()');
+  }
+  if (renderPages !== undefined && typeof renderPages !== 'function') {
+    throw new TypeError('buildSite: `renderPages` must be a function');
+  }
+
+  let files: string[];
+  try {
+    files = await listMarkdownFiles(root);
+    if (mapper) files = files.filter((file) => mapper(toPosix(path.relative(root, file)))?.kind !== 'ignore');
+  } catch (error) {
+    const diagnostic = makeDiagnostic({
+      code: 'CONTENT_READ_FAILED',
+      file: toPosix(path.relative(cwd, root)) || '.',
+      message: `The content folder cannot be read (${errorCode(error) ?? 'error'}).`,
+      fix: 'Create the content folder or pass the correct content root.',
+    });
+    return { pages: [], diagnostics: [diagnostic] };
+  }
+
+  // A few pages at once, so their images are prepared in parallel (src/media bounds the image work).
+  const entries: ProcessedPage[] = [];
+  let next = 0;
+  const lane = async (): Promise<void> => {
+    for (let i = next++; i < files.length; i = next++) {
+      const options = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots };
+      const compile = { siteBlocks, templates, authoringDefault, imageLoading, references };
+      entries[i] = await processFile(pageCache, { ...fileOptions(options, files[i]), ...compile });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PAGE_CONCURRENCY, files.length) }, lane));
+  entries.sort((a, b) => compareText(a.result.source, b.result.source));
+
+  addDuplicates(entries, 'id', 'idPosition', 'CONTENT_ID_DUPLICATE', (value, others) => ({
+    message: `Page ID ${JSON.stringify(value)} is also used by ${others.join(', ')}.`,
+    fix: 'Give each page a unique `id`. Do not change the ID of an already published page.',
+  }));
+  addDuplicates(entries, 'path', 'pathPosition', 'CONTENT_PATH_DUPLICATE', (value, others) => ({
+    message: `Page path ${JSON.stringify(value)} is also used by ${others.join(', ')}.`,
+    fix: 'Give each page a unique `path`.',
+  }));
+
+  const knownPaths = new Set(entries.map((entry) => entry.result.path).filter((value): value is string => value !== null));
+  const isExternalLink = externalLinkFilter(externalLinks);
+  for (const entry of entries) {
+    for (const link of entry.index.links) {
+      const isKnown = knownPaths.has(link.pathname) || isReservedLink(link.pathname) || isExternalLink(link.pathname);
+      if (isKnown) continue;
+      entry.result.diagnostics.push(
+        makeDiagnostic({
+          code: 'CONTENT_LINK_UNKNOWN_PATH',
+          file: entry.result.file,
+          line: link.line,
+          column: link.column,
+          message: `Link target ${JSON.stringify(link.pathname)} matches no page.`,
+          fix: `Check the path; known pages: ${listPaths(knownPaths)}. ${EXTERNAL_LINK_FIX}`,
+        }),
+      );
+    }
+  }
+
+  const pages = entries.map(({ result }) => {
+    result.diagnostics = sortDiagnostics(result.diagnostics);
+    if (hasErrors(result.diagnostics)) result.body = null;
+    return result;
+  });
+  const diagnostics = sortDiagnostics(pages.flatMap((page) => page.diagnostics));
+  return { pages, diagnostics };
+}

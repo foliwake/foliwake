@@ -1,0 +1,132 @@
+// Committed code and media files, each behind its proof of eligibility.
+import path from 'node:path';
+
+import { type Digest, hexOf, sha256Hex } from '@foliwake/versioned-repository/canonical';
+import type { GetResult } from '@foliwake/versioned-repository/store';
+import { CODE_ASSET_TYPES, codeFileHeaders } from '@foliwake/release-formats/code-files';
+import { MEDIA_FILE_NAME, UNSERVED_CODE_FILES } from './asset-urls.js';
+import { type RequestBranch, answeredUnknownBranchOfAsset } from './branch-hosts.js';
+import { hasRangeRequest, serveStreamedAsset } from './asset-streams.js';
+import { answerAssetFromCache } from './cached-responses.js';
+import { isLiveCodeEligible, isMediaEligible, isPreviewCodeEligible } from './eligibility.js';
+import { NotFound, Unavailable } from './errors.js';
+import type { HandlerState } from './handler-state.js';
+import { RELEASE_ID_PATTERN, readCodeRelease, readObject } from './release-reads.js';
+import { assetCacheKey } from './response-cache.js';
+import { type Exchange, IMMUTABLE_CACHE_CONTROL, NO_STORE_TEXT_HEADERS, send } from './responses.js';
+
+const CONTENT_TYPES: Readonly<Partial<Record<string, string>>> = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  // Inline reference images (content-components.md §3.7) are SVG media, served with the code SVG sandbox below.
+  '.svg': 'image/svg+xml',
+};
+
+/** How an asset can be served without reading it: its hash comes from what it is named or listed by. */
+type HashOfAsset = () => Promise<string>;
+
+function contentTypeOf(extension: string, isCodeFile: boolean): string {
+  const codeType = isCodeFile ? CODE_ASSET_TYPES[extension] : undefined;
+  return CONTENT_TYPES[extension] ?? codeType ?? 'application/octet-stream';
+}
+
+// Concurrent requests for one asset share one read, so a burst holds its bytes once.
+function sharedAssetRead(state: HandlerState, key: string): Promise<GetResult> {
+  const reading = state.assetReads.get(key);
+  if (reading) return reading;
+  const newRead = readObject(state, key).finally(() => state.assetReads.delete(key));
+  state.assetReads.set(key, newRead);
+  return newRead;
+}
+
+// An SVG is sandboxed whether it is a code file or media (a reference image copied from code).
+function assetHeaders(extension: string, isCodeFile: boolean) {
+  return {
+    ...codeFileHeaders(extension),
+    'Content-Type': contentTypeOf(extension, isCodeFile),
+    'Cache-Control': IMMUTABLE_CACHE_CONTROL,
+  };
+}
+
+// `isCodeFile`: a code release file — its fonts and images too (shared/code-files.ts), an SVG sandboxed.
+async function serveAsset(
+  state: HandlerState,
+  exchange: Exchange,
+  key: string,
+  hashOf: HashOfAsset,
+  proveEligible: () => Promise<boolean>,
+  isCodeFile = false,
+): Promise<void> {
+  if (!(await proveEligible())) return send(state, exchange, 404, NO_STORE_TEXT_HEADERS, 'Not found\n');
+  const extension = path.extname(key).toLowerCase();
+  if (state.assetStreams) {
+    const headers = assetHeaders(extension, isCodeFile);
+    return serveStreamedAsset(state, exchange, state.assetStreams, { key, hash: await hashOf(), headers });
+  }
+  const result = await sharedAssetRead(state, key);
+  if (result.status !== 'ok') throw new Unavailable(`eligible asset ${key} is missing from the store`);
+  const headers = {
+    ...assetHeaders(extension, isCodeFile),
+    ETag: `"${sha256Hex(result.body)}"`,
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Length': result.body.length,
+  };
+  send(state, exchange, 200, headers, result.body);
+}
+
+// A range is answered from the store and never stored, so it never looks in the cache either.
+function answerAssetUnlessRange(state: HandlerState, exchange: Exchange, cacheKey: string): Promise<boolean> {
+  if (state.assetStreams && hasRangeRequest(exchange)) return Promise.resolve(false);
+  return answerAssetFromCache(state, exchange, cacheKey);
+}
+
+function isServableCodeFile(codeReleaseId: string, fileSegments: string[]): boolean {
+  const filePath = fileSegments.join('/');
+  const hasHiddenOrEmptySegment = fileSegments.some((segment) => segment === '' || segment.startsWith('.'));
+  const isCodeRelease = RELEASE_ID_PATTERN.test(codeReleaseId) && codeReleaseId.startsWith('cd_');
+  return isCodeRelease && filePath !== '' && !UNSERVED_CODE_FILES.includes(filePath) && !hasHiddenOrEmptySegment;
+}
+
+/** GET/HEAD /code/<code release>/<file>. */
+export async function serveCodeFile(
+  state: HandlerState,
+  exchange: Exchange,
+  [, codeReleaseId, ...fileSegments]: string[],
+  branch: RequestBranch,
+): Promise<void> {
+  if (!isServableCodeFile(codeReleaseId, fileSegments)) throw new NotFound();
+  if (await answeredUnknownBranchOfAsset(state, exchange, branch)) return;
+  const filePath = fileSegments.join('/');
+  const key = `code/${codeReleaseId}/${filePath}`;
+  const proveEligible = state.channel === 'preview'
+    ? () => isPreviewCodeEligible(state, branch.label, codeReleaseId, filePath)
+    : () => isLiveCodeEligible(state, codeReleaseId, filePath);
+  if (await answerAssetUnlessRange(state, exchange, assetCacheKey(state.site, key))) return;
+  const hashOf = async (): Promise<string> => {
+    const { files } = await readCodeRelease(state, codeReleaseId);
+    return hexOf(files[filePath] as Digest);
+  };
+  await serveAsset(state, exchange, key, hashOf, proveEligible, true);
+}
+
+/** GET/HEAD /media/<hash>.<ext>. */
+export async function serveMediaFile(
+  state: HandlerState,
+  exchange: Exchange,
+  fileName: string,
+  branch: RequestBranch,
+): Promise<void> {
+  const key = `${state.layout.prefix}media/${fileName}`;
+  if (!MEDIA_FILE_NAME.test(fileName)) throw new NotFound();
+  if (await answeredUnknownBranchOfAsset(state, exchange, branch)) return;
+  if (await answerAssetUnlessRange(state, exchange, assetCacheKey(state.site, key))) return;
+  const hashOf = async (): Promise<string> => fileName.slice(0, fileName.indexOf('.'));
+  await serveAsset(state, exchange, key, hashOf, () => isMediaEligible(state, key));
+}

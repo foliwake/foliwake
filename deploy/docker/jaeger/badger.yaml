@@ -1,0 +1,54 @@
+# Jaeger v2 for the `observability` profile of ../compose.yaml with traces on disk (Badger, in
+# the jaeger-data volume), kept JAEGER_TTL (default 168h, a week). Chosen with
+# JAEGER_CONFIG=badger. Same ports and rules as memory.yaml.
+service:
+  extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [jaeger_storage_exporter]
+  # Jaeger's own telemetry stays inside: no metrics, no traces of itself.
+  telemetry:
+    metrics:
+      level: none
+    traces:
+      level: none
+    logs:
+      level: info
+
+extensions:
+  healthcheckv2:
+    use_v2: true
+    http:
+      endpoint: 0.0.0.0:13133
+  jaeger_query:
+    storage:
+      traces: traces
+    http:
+      endpoint: 0.0.0.0:16686
+    grpc:
+      endpoint: 127.0.0.1:16685
+  jaeger_storage:
+    backends:
+      traces:
+        badger:
+          directories:
+            keys: /tmp/badger/keys
+            values: /tmp/badger/values
+          ephemeral: false
+          ttl:
+            spans: ${env:JAEGER_TTL:-168h}
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+
+exporters:
+  jaeger_storage_exporter:
+    trace_storage: traces

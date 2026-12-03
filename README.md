@@ -1,0 +1,57 @@
+# Foliwake
+
+Foliwake publishes websites from where your authors already write — Drupal, Google Docs, Google Drive or Git — as
+fast, finished pages that keep running without the CMS.
+
+It reads the content, checks it against your site's blocks, shows a preview, and publishes the pages you choose as
+immutable releases in your own S3-compatible storage. A small delivery service serves those releases through your
+CDN. Content and frontend code are released independently: authors publish a page without a deploy, and developers
+ship CSS and JavaScript without touching content. Every release can be rolled back.
+
+It is not a CMS and not a static site generator: you keep your CMS, and there is no site-wide rebuild.
+
+- **Your site does not depend on your CMS.** Delivery reads only the published releases, never the source.
+- **Preview is what goes live.** A publication is bound to the preview someone reviewed, byte for byte.
+- **Plain HTML, CSS and JavaScript.** Blocks are semantic HTML from the engine plus your own CSS/JS; no framework
+  is required, and you can embed pages in a React or Next.js app.
+- **Self-hosted.** One Docker container (dashboard, API, preview and live), your storage, your CDN.
+
+## Documentation
+
+Guides, concepts, reference and the current limits: **<https://docs.foliwake.org/>** (source in
+[`website/`](website/README.md)).
+
+- [Why Foliwake](website/guide/why-foliwake.md) and [how it works](website/guide/how-foliwake-works.md)
+- [Quickstart](website/guide/quickstart.md) — the code of a first site, checked locally
+- [Install with Docker](website/guide/docker-installation.md)
+- [Feature status](website/reference/status.md) and [known limitations](website/reference/limitations.md)
+
+The app packages (`@foliwake/client`, `@foliwake/react`, `@foliwake/next`, …), `create-foliwake` and
+`@foliwake/site-check` live in [foliwake/foliwake-js](https://github.com/foliwake/foliwake-js)
+(<https://sdk.foliwake.org/>).
+
+## Status
+
+Foliwake is in public beta: the engine runs real sites, and its interfaces may still change between minor versions.
+See [status](website/reference/status.md) before you depend on a feature.
+
+## Working on Foliwake
+
+[docs/development.md](docs/development.md) explains how to run the engine from a checkout, the tests and the
+repository layout. Contributions are welcome — read [CONTRIBUTING.md](CONTRIBUTING.md) first. Security issues:
+[SECURITY.md](SECURITY.md).
+
+## Documents
+
+| Area | Document | Contents |
+|---|---|---|
+| Contract | [Content and components](docs/contracts/content-components.md) | Markdown grammar, schemas, expected HTML, diagnostics, loader, local server |
+| Contract | [Releases and delivery](docs/contracts/releases-delivery.md) | Release records, commit point, recovery, rollback, HTTP/CDN behaviour |
+| Contract | [Content-source plugins](docs/contracts/content-source-plugins.md) | Plugin interface, registry, conformance kit |
+| Guide | [Quickstart](docs/quickstart.md) | Your own site from scratch: layout, configuration, publish, code, rollback, second site, backup, cache |
+| Guides | [website/](website/README.md) | Installation, authoring, deployment, CLI reference, feature status and limits |
+
+## License
+
+[Apache License 2.0](LICENSE). Each `plugins/<connector>/` package carries a copy, matching the `license` field of
+every `package.json`.

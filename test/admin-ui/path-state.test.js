@@ -1,0 +1,270 @@
+// The path strip of Pages and Overview (admin-ui/src/screens/path/path-state.ts): the states of design 2026-11-13 §4
+// decided from what the screen read — the pending answer, the release view, the jobs — plus the result
+// banner's numbers and the self-refresh timing (§6).
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import {
+  MAX_BACKOFF_MS,
+  POLL_MS,
+  countLine,
+  nextDelay,
+  pendingByPage,
+  resultSummary,
+  rowCountText,
+  sameRefs,
+  sourceLabel,
+  sourceRows,
+  step1,
+  step2,
+  step3,
+  stepTone,
+} from '../../admin-ui/src/screens/path/path-state.ts';
+
+const drive = { id: 'lessons', plugin: 'google-drive-markdown', displayName: 'Lessons', enabled: true, mode: 'snapshot', latestAttempt: null };
+const counts = (changed = 0, added = 0, removed = 0, unknown = 0) => ({ changed, new: added, removed, unknown });
+const answer = (extra = {}) => ({ source: 'lessons', status: 'ok', code: null, reason: null, checkedAt: 'now', retryAfterMs: null, counts: counts(), changes: [], ...extra });
+const pendingOf = (...sources) => ({ site: 's', checkedAt: 'now', sources, refs: { preview: 'p1', live: 'l1', selected: { lessons: 'snap1' } }, refsError: null });
+const page = (pageId, state = 'changed') => ({ pageId, title: pageId, path: `/${pageId}`, previewPath: `/${pageId}`, livePath: `/${pageId}`, state, selectable: state !== 'same' && state !== 'live-only', source: 'lessons', previewed: true, links: { preview: `https://p/${pageId}`, live: `https://l/${pageId}` }, problem: null });
+const view = ({ pages = [page('a')], blocked = [], preview = true, delivery = null } = {}) => ({
+  available: true,
+  live: { release: 'l1', generation: 4, at: '2026-11-15T18:40:00Z', code: 'c1', pages: 1, delivery },
+  preview: preview ? { release: 'p1', generation: 9, at: '2026-11-16T14:02:00Z', previewed: null, inputs: {}, current: true, code: 'c1', codeCurrent: true, liveChangedSince: false } : null,
+  pages,
+  leftOut: [],
+  selections: {},
+  expect: preview ? { preview: 'p1', sources: {} } : null,
+  lastAttempt: null,
+  blocked,
+  links: { mode: 'local-no-password', preview: { base: 'https://p', origin: 'explicit', missing: null }, live: { base: 'https://l', origin: 'explicit', missing: null }, previewPasswordConfigured: false },
+});
+const input = (extra = {}) => ({ sources: [drive], pending: null, pendingError: null, view: view(), runningPreview: null, runningPublish: null, unusable: false, readFailed: false, ...extra });
+const job = (kind, extra = {}) => ({ id: `job_${kind}`, site: 's', kind, sources: [], pages: null, state: 'running', stage: null, cancellable: false, startedAt: '2026-11-16T14:00:00Z', finishedAt: null, code: null, message: '', steps: [], progress: [], result: null, delivery: null, ...extra });
+
+describe('step 1: the source', () => {
+  test('first check running: «Checking…», the fetch allowed without a number', () => {
+    const one = step1(input());
+    assert.equal(one.state, 'checking');
+    assert.deepEqual([one.button.label, one.button.disabled, one.button.primary], ['Take into preview', false, false]);
+  });
+
+  test('no new edits: disabled with the visible reason «No new edits in Drive»', () => {
+    const one = step1(input({ pending: pendingOf(answer()) }));
+    assert.equal(one.state, 'none');
+    assert.deepEqual([one.button.label, one.button.disabled, one.button.reason], ['Take into preview', true, 'No new edits in Drive']);
+  });
+
+  test('edits waiting: «Take into preview (N)» primary, N counts changed + new + removed + unknown, files latest first', () => {
+    const changes = [
+      { nativeId: 'a', pageId: 'a', path: 'lessons/a.md', kind: 'changed', modifiedAt: '2026-11-16T14:21:00Z', modifiedBy: { name: 'Anna' } },
+      { nativeId: 'n', pageId: null, path: 'lessons/n.md', kind: 'new', modifiedAt: '2026-11-16T14:25:00Z', modifiedBy: null },
+    ];
+    const one = step1(input({ pending: pendingOf(answer({ counts: counts(1, 1, 1, 1), changes })) }));
+    assert.equal(one.state, 'pending');
+    assert.equal(one.total, 4);
+    assert.deepEqual([one.button.label, one.button.primary, one.button.disabled], ['Take into preview (4)', true, false]);
+    assert.deepEqual(one.files.map((f) => f.nativeId), ['n', 'a']);
+    assert.deepEqual([...pendingByPage(pendingOf(answer({ changes }))).keys()], ['a'], 'new files have no page yet');
+  });
+
+  test('nothing waits but the preview is outdated (SNAPSHOT_CHANGED from a CLI fetch): «Rebuild preview», fetched elsewhere', () => {
+    const one = step1(input({ pending: pendingOf(answer()), view: view({ blocked: [{ code: 'SNAPSHOT_CHANGED', message: 'A newer version of "lessons" was fetched after this preview was prepared.', action: '', evidence: {} }] }) }));
+    assert.deepEqual([one.button.kind, one.button.label, one.button.disabled], ['rebuild', 'Rebuild preview', false]);
+    assert.equal(one.fetchedElsewhere, true);
+    assert.equal(step1(input({ pending: pendingOf(answer()), view: view({ preview: false, blocked: [{ code: 'NO_PREVIEW', message: '', action: '', evidence: {} }] }) })).button.label, 'Rebuild preview');
+  });
+
+  test('Drive unreachable or access lost: a note, the fetch still allowed (it reports itself)', () => {
+    const down = step1(input({ pending: pendingOf(answer({ status: 'unavailable', code: 'SOURCE_UNAVAILABLE', reason: 'timeout' })) }));
+    assert.equal(down.state, 'unreachable');
+    assert.deepEqual([down.button.disabled, down.notes[0].kind], [false, 'unreachable']);
+    const lost = step1(input({ pending: pendingOf(answer({ status: 'unavailable', code: 'SOURCE_FORBIDDEN', reason: 'no access' })) }));
+    assert.deepEqual([lost.state, lost.notes[0].kind], ['access', 'access']);
+    const failed = step1(input({ pendingError: 'Network error' }));
+    assert.equal(failed.state, 'unreachable');
+  });
+
+  test('fetch running here: «Fetching…» disabled; a sync elsewhere (pending busy or a running attempt): busy, disabled', () => {
+    const running = step1(input({ pending: pendingOf(answer({ counts: counts(2) })), runningPreview: job('preview') }));
+    assert.deepEqual([running.state, running.button.disabled], ['running', true]);
+    const busy = step1(input({ pending: pendingOf(answer({ status: 'busy', code: 'SOURCE_SYNC_BUSY' })) }));
+    assert.deepEqual([busy.state, busy.button.disabled, busy.button.reason], ['busy', true, 'Already being fetched (CLI or another tab)…']);
+    assert.equal(step1(input({ sources: [{ ...drive, latestAttempt: { sequence: 3, status: 'running', code: null, finished_at: null, errors: 0 } }] })).state, 'busy');
+  });
+
+  test('publishing, a site problem or an unread state disable the fetch with the reason', () => {
+    const p = pendingOf(answer({ counts: counts(1) }));
+    assert.deepEqual([step1(input({ pending: p, runningPublish: job('publish') })).button.disabled, step1(input({ pending: p, runningPublish: job('publish') })).button.reason], [true, 'A publication is in progress.']);
+    assert.equal(step1(input({ pending: p, readFailed: true })).button.reason, 'The site state could not be read.');
+    assert.equal(step1(input({ pending: p, unusable: true })).button.disabled, true);
+  });
+
+  test('a local folder only: unsupported, the fetch allowed', () => {
+    const one = step1(input({ sources: [{ ...drive, id: 'local', plugin: 'local-markdown', mode: 'working-folder' }], pending: pendingOf(answer({ source: 'local', status: 'unsupported', code: 'WORKING_FOLDER' })) }));
+    assert.deepEqual([one.state, one.button.disabled], ['unsupported', false]);
+  });
+
+  test('texts: zero parts left out; the label is Google Drive for Drive sources', () => {
+    assert.equal(countLine(counts(3, 1, 2)), '3 files changed since the preview · 1 new · 2 removed');
+    assert.equal(countLine(counts(0, 1)), '1 new file');
+    assert.equal(countLine(counts(0, 0, 2)), '2 files removed');
+    assert.equal(countLine(counts()), null);
+    assert.deepEqual(sourceLabel([drive]), { long: 'Google Drive', short: 'Drive' });
+    assert.deepEqual(sourceLabel([{ ...drive, plugin: 'drupal', displayName: 'CMS' }]), { long: 'CMS', short: 'CMS' });
+  });
+});
+
+describe('steps 2 and 3: preview and live', () => {
+  test('preview: none / ready / outdated / updating; differing pages; code state', () => {
+    assert.equal(step2({ view: view({ preview: false }), runningPreview: null }).state, 'none');
+    const ready = step2({ view: view({ pages: [page('a'), page('b', 'new'), page('c', 'same')] }), runningPreview: null });
+    assert.deepEqual([ready.state, ready.differing, ready.code], ['ready', 2, 'same']);
+    const outdated = step2({ view: view({ blocked: [{ code: 'CODE_CHANGED', message: 'The site code changed after this preview was prepared.', action: '', evidence: {} }] }), runningPreview: null });
+    assert.deepEqual([outdated.state, outdated.outdated], ['outdated', ['The site code changed after this preview was prepared.']]);
+    assert.equal(step2({ view: view(), runningPreview: job('preview') }).state, 'updating');
+  });
+
+  test('live: what goes live, nothing to publish, publishing, cache states', () => {
+    assert.equal(step3({ view: view(), runningPublish: null, cacheConfigured: true }).next, 1);
+    assert.equal(step3({ view: view({ pages: [page('a', 'same')] }), runningPublish: null, cacheConfigured: true }).next, null);
+    assert.equal(step3({ view: view(), runningPublish: job('publish'), cacheConfigured: true }).state, 'publishing');
+    const delivery = (state) => ({ operation: 'op', state, pending: 0, lastError: null, finalDueAt: null, pendingAll: 0 });
+    assert.equal(step3({ view: view({ delivery: delivery('complete') }), runningPublish: null, cacheConfigured: true }).cache, 'complete');
+    assert.equal(step3({ view: view({ delivery: delivery('pending') }), runningPublish: null, cacheConfigured: true }).cache, 'pending');
+    assert.equal(step3({ view: view({ delivery: delivery('not_required') }), runningPublish: null, cacheConfigured: false }).cache, 'no-cache');
+    assert.equal(step3({ view: view(), runningPublish: null, cacheConfigured: true, cachePurgeToken: 'none' }).cache, 'no-token');
+  });
+});
+
+describe('result banner and self-refresh', () => {
+  const done = (changes) => ({ state: 'succeeded', startedAt: '2026-11-16T14:00:00Z', finishedAt: '2026-11-16T14:00:12Z', result: { state: 'committed', siteRelease: 'p2', generation: 10, inputs: null, warnings: [], changes } });
+  const none = { changed: [], added: [], removed: [], deferred: [], affected: [] };
+  test('exact numbers, the mismatch with the promised count, noop', () => {
+    const r = resultSummary(done({ ...none, changed: ['a', 'b'], added: ['c'], deferred: [{ pageId: 'd', file: 'd.md', message: '' }] }), 3);
+    assert.equal(r.title, 'Taken into preview in 12 s: 2 changed · 1 added · 0 removed · 1 deferred');
+    assert.equal(r.mismatch, '4 files instead of 3: files changed after the check.');
+    assert.equal(resultSummary(done({ ...none, changed: ['a'] }), 1).mismatch, null);
+    const noop = resultSummary(done(none), 0);
+    assert.deepEqual([noop.title, noop.noop], ['The preview was already up to date', true]);
+    assert.equal(resultSummary({ ...done(none), state: 'failed' }, 1), null, 'a failed fetch keeps the existing failure notice');
+    assert.equal(resultSummary(done(undefined), 1), null, 'an older server without result.changes');
+  });
+
+  test('60 s polls, ×2 backoff to 10 min, never before a rate limit ends; refs compare', () => {
+    assert.equal(nextDelay(0, 0), POLL_MS);
+    assert.equal(nextDelay(1, 0), 2 * POLL_MS);
+    assert.equal(nextDelay(9, 0), MAX_BACKOFF_MS);
+    assert.equal(nextDelay(0, 300_000), 300_000);
+    const refs = { preview: 'p', live: 'l', selected: { a: '1', b: '2' } };
+    assert.equal(sameRefs(refs, { preview: 'p', live: 'l', selected: { b: '2', a: '1' } }), true);
+    assert.equal(sameRefs(refs, { ...refs, preview: 'p2' }), false);
+    assert.equal(sameRefs(refs, { ...refs, selected: { a: '1', b: '3' } }), false);
+  });
+});
+
+describe('step 1 with a local folder beside a checked source', () => {
+  test('nothing waits in Drive, but a local folder cannot be checked: the fetch stays allowed (not primary)', () => {
+    const local = { id: 'content', plugin: 'local-markdown', displayName: 'Content', enabled: true, mode: 'working-folder', latestAttempt: null };
+    const one = step1(input({ sources: [drive, local], pending: pendingOf(answer(), answer({ source: 'content', status: 'unsupported', code: 'WORKING_FOLDER' })) }));
+    assert.equal(one.state, 'none');
+    assert.deepEqual([one.button.disabled, one.button.primary], [false, false]);
+    assert.equal(one.notes[0].code, 'WORKING_FOLDER');
+  });
+});
+
+// The state cluster of each step card (design 2026-11-16 §3): the tone decides its overlay and colour.
+describe('stepTone: the tone of each step card', () => {
+  test('step 1: edits wait → changed; nothing waits → quiet; a check or fetch runs → running', () => {
+    const tone = (one) => stepTone({ step: 1, state: one.state });
+    assert.equal(tone(step1(input({ pending: pendingOf(answer({ counts: counts(2) })) }))), 'changed');
+    assert.equal(tone(step1(input({ pending: pendingOf(answer()) }))), 'quiet');
+    assert.equal(tone(step1(input())), 'running', 'the first check');
+    assert.equal(tone(step1(input({ runningPreview: job('preview') }))), 'running');
+    assert.equal(stepTone({ step: 1, state: 'unsupported' }), 'quiet');
+  });
+
+  test('step 1: an unreachable source warns, a refused one is an error', () => {
+    assert.equal(stepTone({ step: 1, state: step1(input({ pending: pendingOf(answer({ status: 'unavailable', code: 'SOURCE_UNAVAILABLE' })) })).state }), 'warning');
+    assert.equal(stepTone({ step: 1, state: step1(input({ pending: pendingOf(answer({ status: 'unavailable', code: 'SOURCE_FORBIDDEN' })) })).state }), 'error');
+  });
+
+  test('step 2: no preview → empty; pages differ → changed; matches live → quiet; outdated → warning; updating → running', () => {
+    const tone = (two) => stepTone({ step: 2, state: two.state, differing: two.differing });
+    assert.equal(tone(step2({ view: view({ preview: false }), runningPreview: null })), 'empty');
+    assert.equal(tone(step2({ view: view(), runningPreview: null })), 'changed');
+    assert.equal(tone(step2({ view: view({ pages: [page('a', 'same')] }), runningPreview: null })), 'quiet');
+    assert.equal(tone(step2({ view: view({ blocked: [{ code: 'CODE_CHANGED', message: 'The code changed.' }] }), runningPreview: null })), 'warning');
+    assert.equal(tone(step2({ view: view(), runningPreview: job('preview') })), 'running');
+  });
+
+  test('step 3: nothing live → empty; publishing → running; the cache decides between ok, waiting and warning', () => {
+    assert.equal(stepTone({ step: 3, state: 'none', cache: null }), 'empty');
+    assert.equal(stepTone({ step: 3, state: 'publishing', cache: null }), 'running');
+    const live = (state) => step3({ view: view({ delivery: { state } }), runningPublish: null, cacheConfigured: true });
+    for (const [delivery, expected] of [['complete', 'ok'], ['pending', 'waiting'], ['unknown', 'warning'], ['not_required', 'ok']]) {
+      const three = live(delivery);
+      assert.equal(stepTone({ step: 3, state: three.state, cache: three.cache }), expected, delivery);
+    }
+    assert.equal(stepTone({ step: 3, state: 'live', cache: 'no-cache' }), 'ok');
+  });
+});
+
+describe('card 1 rows: one per source when the strip shows several', () => {
+  const git = { id: 'site-git', plugin: 'git-markdown', displayName: 'Site repo', enabled: true, mode: 'snapshot' };
+  const cms = { id: 'cms', plugin: 'drupal', displayName: 'CMS', enabled: true, mode: 'snapshot' };
+  const rowsOf = (sources, ...answers) => sourceRows(sources, pendingOf(...answers), null);
+  const brief = (rows) => rows.map((r) => [r.id, r.state, r.text, r.detail, r.alert]);
+
+  test('one source (Gadget today): no rows, the card stays as it was', () => {
+    assert.equal(sourceRows([drive], pendingOf(answer({ counts: counts(2) })), null), null);
+    assert.equal(sourceRows([drive, { ...git, enabled: false }], null, null), null, 'a disabled source is not shown');
+  });
+
+  test('Drive with edits and Git unreachable: counts per source; the unreachable row is its alert', () => {
+    const down = answer({ source: 'site-git', status: 'unavailable', code: 'SOURCE_UNAVAILABLE', reason: 'timeout' });
+    const rows = rowsOf([drive, git], answer({ counts: counts(2, 1, 3) }), down);
+    assert.deepEqual(brief(rows), [
+      ['lessons', 'pending', '2 changed · 1 new · 3 removed', null, false],
+      ['site-git', 'unreachable', 'unreachable', 'timeout', true],
+    ]);
+    assert.deepEqual(rows.map((r) => [r.name, r.plugin, r.mode]), [
+      ['Lessons', 'google-drive-markdown', 'snapshot'],
+      ['Site repo', 'git-markdown', 'snapshot'],
+    ]);
+  });
+
+  test('no edits, access lost, busy, local folder and CLI push', () => {
+    const folder = { id: 'notes', plugin: 'local-markdown', displayName: 'Notes', enabled: true };
+    const push = { id: 'pushed', plugin: 'cli-push', displayName: 'Pushed', enabled: true, mode: 'snapshot' };
+    const rows = rowsOf(
+      [drive, git, cms, folder, push],
+      answer(),
+      answer({ source: 'site-git', status: 'unavailable', code: 'SOURCE_FORBIDDEN', reason: 'no access' }),
+      answer({ source: 'cms', status: 'busy' }),
+      answer({ source: 'notes', status: 'unsupported', code: 'WORKING_FOLDER' }),
+      answer({ source: 'pushed', status: 'unsupported', code: 'CLI_PUSH' }),
+    );
+    assert.deepEqual(brief(rows), [
+      ['lessons', 'none', 'no edits', null, false],
+      ['site-git', 'access', 'access lost', 'SOURCE_FORBIDDEN', true],
+      ['cms', 'busy', 'being fetched…', null, false],
+      ['notes', 'unsupported', "can't be checked (local folder)", null, false],
+      ['pushed', 'unsupported', "can't be checked (CLI push)", null, false],
+    ]);
+  });
+
+  test('«checking…» before the first answer; a failed request: unreachable, without a second alert', () => {
+    assert.deepEqual(brief(sourceRows([drive, git], null, null)).map((r) => r[1]), ['checking', 'checking']);
+    assert.deepEqual(brief(sourceRows([drive, git], null, 'HTTP 502')), [
+      ['lessons', 'unreachable', 'unreachable', null, false],
+      ['site-git', 'unreachable', 'unreachable', null, false],
+    ]);
+  });
+
+  test('a source missing from the answer is still checking; files without a checksum are «unchecked»', () => {
+    const rows = rowsOf([drive, git], answer({ counts: counts(0, 0, 0, 2) }));
+    assert.deepEqual(brief(rows).map((r) => [r[1], r[2]]), [['pending', '2 unchecked'], ['checking', 'checking…']]);
+    assert.equal(rowCountText(counts(1, 0, 4)), '1 changed · 4 removed');
+  });
+});

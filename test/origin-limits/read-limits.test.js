@@ -1,0 +1,362 @@
+// What the origin holds and does within a small runtime's limits: readLimits in @foliwake/origin.
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import http from 'node:http';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { BoundedMap } from '@foliwake/origin/bounded-map';
+import { createReadBroker } from '@foliwake/origin/read-broker';
+import { WORKER_READ_LIMITS, createBoundedStore, startOrigin } from '@foliwake/origin/server';
+import { createS3Store } from '@foliwake/versioned-repository/store/s3';
+import { fakeS3 } from '../origin-streaming/fake-s3.mjs';
+import { contentReleaseBytes } from './content-record.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const servers = [];
+after(() => servers.forEach((server) => server.close()));
+
+function idOf(prefix, index) {
+  return `${prefix}_${String(index).padStart(32, '0')}`;
+}
+
+function mediaKeyOf(index) {
+  return `media/${String(index).padStart(64, '0')}.png`;
+}
+
+/** A store of `length` committed releases: the newest is number 0; each lists one media key of its own. */
+function storeWithHistory(length, { parentOfLast = null } = {}) {
+  const objects = new Map();
+  const put = (key, value) => objects.set(key, Buffer.from(JSON.stringify(value)));
+  put('refs/live.json', { site_release: idOf('sr', 0), generation: length });
+  put(`code-releases/${idOf('cd', 0)}.json`, { files: { 'a.css': `sha256:${'c'.repeat(64)}` } });
+  for (let index = 0; index < length; index++) {
+    const parent = index + 1 < length ? idOf('sr', index + 1) : parentOfLast;
+    put(`site-releases/${idOf('sr', index)}.json`, { content_release: idOf('cr', index), code_release: idOf('cd', 0), parent });
+    put(`content-releases/${idOf('cr', index)}.json`, { entries: { [`/page-${index}`]: { media: [mediaKeyOf(index)] } } });
+    objects.set(mediaKeyOf(index), Buffer.from('image'));
+  }
+  const reads = [];
+  const store = {
+    async get(key) {
+      reads.push(key);
+      const body = objects.get(key);
+      return body ? { status: 'ok', body, token: '"t"', contentType: null } : { status: 'missing' };
+    },
+  };
+  return { store, reads };
+}
+
+async function originOver(store, extra = {}) {
+  const logged = [];
+  const server = await startOrigin({ port: 0, log: (text) => logged.push(text), store, channel: 'live', ...extra });
+  servers.push(server);
+  return { port: server.address().port, logged };
+}
+
+function get(port, pathname) {
+  return new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: pathname }, (res) => {
+      res.resume();
+      res.on('end', () => resolve(res));
+    }).on('error', reject);
+  });
+}
+
+const limits = { ...WORKER_READ_LIMITS, maxHistoryReleases: 10 };
+const countOf = (reads, prefix) => reads.filter((key) => key.startsWith(prefix)).length;
+
+test('a bounded map counts bytes given for each entry', () => {
+  const map = new BoundedMap(100, () => 1);
+  map.set('a', 'value', 60);
+  map.set('b', 'value', 30);
+  assert.equal(map.has('a'), true);
+  map.set('c', 'value', 30);
+  assert.equal(map.has('a'), false, 'the oldest went first');
+  assert.equal(map.has('b'), true);
+  map.set('d', 'value', 101);
+  assert.equal(map.has('d'), false, 'larger than the whole budget: not kept');
+});
+
+test('the record cache counts bytes: a small budget reads a large record again, a large budget does not', async () => {
+  const big = { entries: { '/x': { media: [] }, filler: 'x'.repeat(1000) } };
+  const body = Buffer.from(JSON.stringify(big));
+  const reads = [];
+  const objects = {
+    'refs/live.json': { site_release: idOf('sr', 0), generation: 1 },
+    [`site-releases/${idOf('sr', 0)}.json`]: { content_release: idOf('cr', 0), code_release: idOf('cd', 0), parent: null, html_contract: 1 },
+    [`content-releases/${idOf('cr', 0)}.json`]: big,
+    [`code-releases/${idOf('cd', 0)}.json`]: { files: {}, html_contract: 1, shell: 'shell.json' },
+  };
+  const store = {
+    async get(key) {
+      reads.push(key);
+      if (!objects[key]) return { status: 'missing' };
+      return { status: 'ok', body: Buffer.from(JSON.stringify(objects[key])), token: '"t"', contentType: null };
+    },
+  };
+  const contentKey = `content-releases/${idOf('cr', 0)}.json`;
+
+  const roomy = await originOver(store, { readLimits: { ...limits, recordCacheBytes: 100 * body.length } });
+  await get(roomy.port, '/absent');
+  await get(roomy.port, '/absent');
+  assert.equal(reads.filter((key) => key === contentKey).length, 1);
+
+  reads.length = 0;
+  const tight = await originOver(store, { readLimits: { ...limits, recordCacheBytes: body.length } });
+  await get(tight.port, '/absent');
+  await get(tight.port, '/absent');
+  assert.equal(reads.filter((key) => key === contentKey).length, 2);
+});
+
+test('the current release answers without walking history', async () => {
+  const { store, reads } = storeWithHistory(50);
+  const { port } = await originOver(store, { readLimits: limits });
+  const response = await get(port, `/${mediaKeyOf(0)}`);
+  assert.equal(response.statusCode, 200);
+  assert.equal(countOf(reads, 'site-releases/'), 1);
+  assert.equal(countOf(reads, 'content-releases/'), 1);
+});
+
+test('without limits the same request walks the whole history, as it always has', async () => {
+  const { store, reads } = storeWithHistory(50);
+  const { port } = await originOver(store);
+  const response = await get(port, `/${mediaKeyOf(0)}`);
+  assert.equal(response.statusCode, 200);
+  assert.equal(countOf(reads, 'site-releases/'), 50);
+  assert.equal(countOf(reads, 'content-releases/'), 50);
+});
+
+test('an older release within the bound is eligible; beyond it the asset is 404, said in the log', async () => {
+  const { store, reads } = storeWithHistory(50);
+  const { port, logged } = await originOver(store, { readLimits: limits });
+  assert.equal((await get(port, `/${mediaKeyOf(9)}`)).statusCode, 200);
+  reads.length = 0;
+  const old = await get(port, `/${mediaKeyOf(10)}`);
+  assert.equal(old.statusCode, 404);
+  assert.equal(old.headers['cache-control'], 'no-store');
+  assert.ok(logged.some((line) => line.includes('stopped at 10 releases')));
+});
+
+test('a walk reads at most the bound, and a request for nothing does not repeat it', async () => {
+  const { store, reads } = storeWithHistory(50);
+  const { port } = await originOver(store, { readLimits: limits });
+  const nothing = `/media/${'f'.repeat(64)}.png`;
+  assert.equal((await get(port, nothing)).statusCode, 404);
+  assert.equal(countOf(reads, 'content-releases/'), 10);
+  reads.length = 0;
+  assert.equal((await get(port, nothing)).statusCode, 404);
+  assert.equal(countOf(reads, 'content-releases/'), 0, 'kept as read, within the record budget');
+  assert.ok(reads.length <= 3, reads.join());
+});
+
+test('a code file reads no content release at all', async () => {
+  const { store, reads } = storeWithHistory(5);
+  const assetStreams = { head: async () => ({ status: 'ok', size: 1, contentType: null }), open: async () => ({ status: 'missing' }) };
+  const { port } = await originOver(store, { readLimits: limits, assetStreams });
+  const answer = await new Promise((resolve, reject) => {
+    http.request({ host: '127.0.0.1', port, path: `/code/${idOf('cd', 0)}/a.css`, method: 'HEAD' }, resolve).on('error', reject).end();
+  });
+  assert.equal(answer.statusCode, 200);
+  assert.equal(answer.headers.etag, `"${'c'.repeat(64)}"`);
+  assert.equal(countOf(reads, 'content-releases/'), 0);
+});
+
+/** Newest is number 0. Every release has a code release of its own, listing `filesPerRelease` files. */
+function storeWithCodeHistory(length, filesPerRelease) {
+  const objects = new Map();
+  const put = (key, value) => objects.set(key, Buffer.from(JSON.stringify(value)));
+  const filesOf = (index) => {
+    const names = Array.from({ length: filesPerRelease }, (_, file) => [`r${index}/file-${file}.css`, `sha256:${'c'.repeat(64)}`]);
+    return Object.fromEntries(names);
+  };
+  put('refs/live.json', { site_release: idOf('sr', 0), generation: length });
+  for (let index = 0; index < length; index++) {
+    const parent = index + 1 < length ? idOf('sr', index + 1) : null;
+    put(`site-releases/${idOf('sr', index)}.json`, { content_release: idOf('cr', index), code_release: idOf('cd', index), parent });
+    put(`code-releases/${idOf('cd', index)}.json`, { files: filesOf(index) });
+  }
+  const reads = [];
+  const store = {
+    async get(key) {
+      reads.push(key);
+      const body = objects.get(key);
+      return body ? { status: 'ok', body, token: '"t"', contentType: null } : { status: 'missing' };
+    },
+  };
+  return { store, reads, objects, put };
+}
+
+const HEAD_ONLY_STREAMS = { head: async () => ({ status: 'ok', size: 1, contentType: null }), open: async () => ({ status: 'missing' }) };
+
+function head(port, pathname) {
+  return new Promise((resolve, reject) => {
+    http.request({ host: '127.0.0.1', port, path: pathname, method: 'HEAD' }, resolve).on('error', reject).end();
+  });
+}
+
+const codeUrl = (index, file = 0) => `/code/${idOf('cd', index)}/r${index}/file-${file}.css`;
+
+test('an older code file reads the releases down to its own and only its own code release', async () => {
+  const { store, reads } = storeWithCodeHistory(50, 10);
+  const { port } = await originOver(store, { readLimits: limits, assetStreams: HEAD_ONLY_STREAMS });
+  assert.equal((await head(port, codeUrl(5))).statusCode, 200);
+  assert.deepEqual(reads.filter((key) => key.startsWith('code-releases/')), [`code-releases/${idOf('cd', 5)}.json`]);
+  assert.equal(countOf(reads, 'site-releases/'), 6, 'stopped when it was proved');
+  assert.equal(countOf(reads, 'content-releases/'), 0);
+});
+
+test('proving one older code release does not keep older ones from being proved', async () => {
+  const { store } = storeWithCodeHistory(50, 10);
+  const { port } = await originOver(store, { readLimits: limits, assetStreams: HEAD_ONLY_STREAMS });
+  assert.equal((await head(port, codeUrl(2))).statusCode, 200);
+  assert.equal((await head(port, codeUrl(7))).statusCode, 200);
+  assert.equal((await head(port, codeUrl(2))).statusCode, 200);
+});
+
+test('a code release in the history without the file, and one outside it, are 404, and a walk is not repeated', async () => {
+  const { store, reads } = storeWithCodeHistory(5, 2);
+  const { port } = await originOver(store, { readLimits: limits, assetStreams: HEAD_ONLY_STREAMS });
+  assert.equal((await head(port, `/code/${idOf('cd', 3)}/nothing.css`)).statusCode, 404);
+  const outside = `/code/${idOf('cd', 99)}/r99/file-0.css`;
+  assert.equal((await head(port, outside)).statusCode, 404);
+  reads.length = 0;
+  assert.equal((await head(port, outside)).statusCode, 404);
+  assert.equal(countOf(reads, 'site-releases/'), 0);
+  assert.equal(countOf(reads, 'code-releases/'), 0);
+});
+
+test('a negative answer is not kept: a code release published later is served at once', async () => {
+  const { store, put } = storeWithCodeHistory(3, 2);
+  const { port } = await originOver(store, { readLimits: limits, assetStreams: HEAD_ONLY_STREAMS });
+  const newUrl = `/code/${idOf('cd', 77)}/new.css`;
+  assert.equal((await head(port, newUrl)).statusCode, 404);
+  put(`code-releases/${idOf('cd', 77)}.json`, { files: { 'new.css': `sha256:${'c'.repeat(64)}` } });
+  put(`site-releases/${idOf('sr', 77)}.json`, { content_release: idOf('cr', 77), code_release: idOf('cd', 77), parent: idOf('sr', 0) });
+  put('refs/live.json', { site_release: idOf('sr', 77), generation: 4 });
+  assert.equal((await head(port, newUrl)).statusCode, 200);
+});
+
+test('walking code history keeps file names to the budget: nothing over it outlives the request', async () => {
+  // The budget holds 2 proofs, and each code release lists 3 files.
+  const { store, reads } = storeWithCodeHistory(4, 3);
+  const readLimits = { ...limits, evidenceBytes: 360 };
+  const { port, logged } = await originOver(store, { readLimits, assetStreams: HEAD_ONLY_STREAMS });
+  assert.equal((await head(port, codeUrl(3))).statusCode, 200, 'the proof answers this request');
+  assert.ok(logged.some((line) => line.includes('over its budget')), 'dropped by this request, not the next');
+  assert.equal(countOf(reads, 'code-releases/'), 1);
+  assert.equal((await head(port, codeUrl(3))).statusCode, 200, 'and it can be proved again');
+});
+
+test('with a hundred large code releases, an older file costs one code release', async () => {
+  const { store, reads } = storeWithCodeHistory(100, 200);
+  const readLimits = { ...WORKER_READ_LIMITS };
+  const { port, logged } = await originOver(store, { readLimits, assetStreams: HEAD_ONLY_STREAMS });
+  assert.equal((await head(port, codeUrl(99))).statusCode, 200);
+  assert.equal(countOf(reads, 'code-releases/'), 1);
+  assert.equal(countOf(reads, 'site-releases/'), 100);
+  assert.equal(logged.length, 0);
+});
+
+test('an older media key stops the walk at its own release', async () => {
+  const { store, reads } = storeWithHistory(50);
+  const { port } = await originOver(store, { readLimits: limits });
+  assert.equal((await get(port, `/${mediaKeyOf(3)}`)).statusCode, 200);
+  assert.equal(countOf(reads, 'content-releases/'), 4);
+  assert.equal(countOf(reads, 'site-releases/'), 4);
+  assert.equal((await get(port, `/${mediaKeyOf(6)}`)).statusCode, 200, 'a stopped walk does not hide what is older');
+});
+
+test('a history that loops is a 503, with or without limits, never a hang', async () => {
+  for (const extra of [{ readLimits: limits }, {}]) {
+    const { store } = storeWithHistory(3, { parentOfLast: idOf('sr', 1) });
+    const { port, logged } = await originOver(store, extra);
+    const response = await get(port, `/media/${'f'.repeat(64)}.png`);
+    assert.equal(response.statusCode, 503);
+    assert.ok(logged.some((line) => line.includes('has a cycle')));
+  }
+});
+
+test('a burst of misses reads a record once, with limits', async () => {
+  const { store, reads } = storeWithHistory(1);
+  const { port } = await originOver(store, { readLimits: limits });
+  await Promise.all(Array.from({ length: 20 }, () => get(port, `/${mediaKeyOf(0)}`)));
+  const contentKey = `content-releases/${idOf('cr', 0)}.json`;
+  assert.equal(reads.filter((key) => key === contentKey).length, 1);
+});
+
+test('evidence over its budget is dropped: the current release stays served, an older asset can be 404', async () => {
+  const { store } = storeWithHistory(4);
+  const readLimits = { ...limits, evidenceBytes: 180 };
+  const { port, logged } = await originOver(store, { readLimits });
+  assert.equal((await get(port, `/${mediaKeyOf(0)}`)).statusCode, 200);
+  assert.equal((await get(port, `/${mediaKeyOf(1)}`)).statusCode, 200);
+  assert.equal((await get(port, `/${mediaKeyOf(2)}`)).statusCode, 404);
+  assert.ok(logged.some((line) => line.includes('over its budget')));
+  assert.equal((await get(port, `/${mediaKeyOf(0)}`)).statusCode, 200);
+});
+
+test('a bounded store refuses an object over the limit before reading any of it', async () => {
+  const fake = fakeS3({ objects: { large: { size: 1024 * 1024 }, small: { size: 1024 } } });
+  const s3 = createS3Store({ endpoint: 'http://s3.test', bucket: 'test', region: 'auto', accessKeyId: 'k', secretAccessKey: 's', fetch: fake.fetchImpl });
+  const store = createBoundedStore(s3, 64 * 1024);
+  await assert.rejects(store.get('large'), /large is 1048576 bytes, over the 65536 this runtime reads whole/);
+  assert.equal(fake.counters.bytesGenerated, 0);
+  assert.equal(fake.counters.cancelled, 1);
+  const small = await store.get('small');
+  assert.equal(small.body.length, 1024);
+  assert.equal(small.token, '"token"');
+  assert.deepEqual(await store.get('absent'), { status: 'missing' });
+});
+
+test('the broker refuses a record over the limit, and keeps a read to one per record', async () => {
+  const objects = {
+    'refs/live.json': { bytes: Buffer.from(JSON.stringify({ site_release: idOf('sr', 0) })) },
+    [`site-releases/${idOf('sr', 0)}.json`]: { bytes: Buffer.from(JSON.stringify({ content_release: idOf('cr', 0), code_release: idOf('cd', 0) })) },
+    [`content-releases/${idOf('cr', 0)}.json`]: { size: 1024 * 1024 },
+  };
+  const fake = fakeS3({ objects });
+  const s3 = createS3Store({ endpoint: 'http://s3.test', bucket: 'test', region: 'auto', accessKeyId: 'k', secretAccessKey: 's', fetch: fake.fetchImpl });
+  const broker = createReadBroker({ store: s3, site: 'x', verifyToken: async () => false, limits: { ...limits, maxObjectBytes: 64 * 1024 } });
+  await assert.rejects(broker.readStream(`blobs/sha256/${'a'.repeat(64)}`, { path: '/x', token: null }), /over the 65536/);
+  assert.equal(fake.counters.bytesGenerated, 0);
+});
+
+test('the Worker limits add up: all caches and one read fit an isolate', () => {
+  const MEBIBYTE = 1024 * 1024;
+  const { recordCacheBytes, bodyCacheBytes, indexCacheBytes, evidenceBytes, maxObjectBytes } = WORKER_READ_LIMITS;
+  const caches = recordCacheBytes + bodyCacheBytes + indexCacheBytes + evidenceBytes;
+  const measuredPeakOfOneRead = maxObjectBytes * 4.4;
+  assert.ok(caches + measuredPeakOfOneRead < 128 * MEBIBYTE);
+  assert.ok(maxObjectBytes * 1.75 < recordCacheBytes, 'a record at the limit fits the cache');
+});
+
+function runProbe(script, ...args) {
+  const output = execFileSync(process.execPath, ['--expose-gc', path.join(here, script), ...args], { encoding: 'utf8', maxBuffer: 1024 * 1024 });
+  return JSON.parse(output);
+}
+
+test('a 200,000-page record: measured, and refused with a clear failure in place of running out of memory', () => {
+  const record = runProbe('record-memory-probe.mjs', '200000');
+  const unlimited = runProbe('oversized-probe.mjs', 'unlimited', '200000');
+  const limited = runProbe('oversized-probe.mjs', 'limited', '200000');
+  console.log('200,000 entries', JSON.stringify({ record, unlimited, limited }));
+  assert.ok(record.peakMegabytes > 128, 'it would not fit a Worker isolate');
+  assert.equal(unlimited.status, 404, unlimited.logged.join());
+  assert.ok(unlimited.peakGrowthMegabytes > 128, `unlimited: ${unlimited.peakGrowthMegabytes} MiB`);
+  assert.equal(limited.status, 503);
+  assert.ok(limited.peakGrowthMegabytes < 16, `limited: ${limited.peakGrowthMegabytes} MiB`);
+  assert.ok(limited.logged.some((line) => /is \d+ bytes, over the 12582912 this runtime reads whole/.test(line)), limited.logged.join());
+});
+
+test('the largest record within the limit is read, within its measured peak', () => {
+  const bytesPerEntry = contentReleaseBytes(10000).length / 10000;
+  const entries = Math.floor((WORKER_READ_LIMITS.maxObjectBytes * 0.99) / bytesPerEntry);
+  const atLimit = runProbe('oversized-probe.mjs', 'limited', String(entries));
+  const record = runProbe('record-memory-probe.mjs', String(entries));
+  console.log('at the limit', JSON.stringify({ entries, atLimit, record }));
+  assert.equal(atLimit.status, 404, atLimit.logged.join());
+  assert.ok(record.peakMegabytes < 64, `${record.peakMegabytes} MiB`);
+});

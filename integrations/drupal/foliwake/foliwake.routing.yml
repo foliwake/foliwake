@@ -1,0 +1,120 @@
+# Read by Foliwake (server to server). Bearer token from
+# $settings['foliwake_freshness_token']; no session, never cached.
+foliwake.freshness:
+  path: '/foliwake/v1/freshness/{uuid}/{langcode}'
+  defaults:
+    _controller: '\Drupal\foliwake\Controller\FreshnessController::get'
+  methods: [GET]
+  requirements:
+    # Authentication is the bearer token, checked in the controller with
+    # hash_equals (a 401 must be distinguishable from a 403 for Foliwake).
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE
+
+# The node tab: status, Update preview, Open preview, Publish.
+foliwake.node_tab:
+  path: '/node/{node}/foliwake'
+  defaults:
+    _form: '\Drupal\foliwake\Form\NodeTabForm'
+    _title: 'Foliwake'
+  requirements:
+    _permission: 'view foliwake preview'
+    _custom_access: '\Drupal\foliwake\Access\NodeTabAccess::access'
+    node: \d+
+  options:
+    _admin_route: TRUE
+    no_cache: TRUE
+    parameters:
+      node:
+        type: entity:node
+
+# Status JSON polled by the tab. GET, read-only towards Foliwake.
+foliwake.node_status:
+  path: '/node/{node}/foliwake/status'
+  defaults:
+    _controller: '\Drupal\foliwake\Controller\StatusController::status'
+  methods: [GET]
+  requirements:
+    _permission: 'view foliwake preview'
+    _custom_access: '\Drupal\foliwake\Access\NodeTabAccess::access'
+    _format: json
+    node: \d+
+  options:
+    no_cache: TRUE
+    parameters:
+      node:
+        type: entity:node
+
+foliwake.admin_status:
+  path: '/admin/config/services/foliwake'
+  defaults:
+    _controller: '\Drupal\foliwake\Controller\AdminController::overview'
+    _title: 'Foliwake'
+  requirements:
+    _permission: 'administer foliwake'
+  options:
+    no_cache: TRUE
+
+# Website publication page (contract §10). GET shows; POST actions re-check
+# their own permission and node access at submission.
+foliwake.website:
+  path: '/admin/content/website'
+  defaults:
+    _form: '\Drupal\foliwake\Form\WebsitePublicationForm'
+    _title: 'Website publication'
+  requirements:
+    _permission: 'view foliwake preview'
+  options:
+    _admin_route: TRUE
+    no_cache: TRUE
+
+# Confirmation page bound to one review target (contract §10). Linked from
+# the Foliwake preview toolbar ("Publish to live"). GET never mutates.
+foliwake.confirm_publish:
+  path: '/admin/content/website/publish/{targetId}'
+  defaults:
+    _form: '\Drupal\foliwake\Form\ConfirmPublishForm'
+    _title_callback: '\Drupal\foliwake\Form\ConfirmPublishForm::title'
+  requirements:
+    _permission: 'view foliwake preview'
+    targetId: 'rt_[0-9a-f]{32}'
+  options:
+    _admin_route: TRUE
+    no_cache: TRUE
+
+# The generated article list proof (slice-1 proof spec §2). More static
+# segments than foliwake.freshness, so "list" never matches as a UUID.
+foliwake.freshness_list:
+  path: '/foliwake/v1/freshness/list/{langcode}'
+  defaults:
+    _controller: '\Drupal\foliwake\Controller\FreshnessController::list'
+  methods: [GET]
+  requirements:
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE
+
+# Status of one publish submission (confirm-review + publish-reviewed).
+foliwake.command_status:
+  path: '/admin/content/website/command/{id}'
+  defaults:
+    _controller: '\Drupal\foliwake\Controller\CommandStatusController::page'
+    _title: 'Publishing status'
+  requirements:
+    _permission: 'view foliwake preview'
+    id: \d+
+  options:
+    _admin_route: TRUE
+    no_cache: TRUE
+
+foliwake.command_status_json:
+  path: '/admin/content/website/command/{id}/status'
+  defaults:
+    _controller: '\Drupal\foliwake\Controller\CommandStatusController::json'
+  methods: [GET]
+  requirements:
+    _permission: 'view foliwake preview'
+    id: \d+
+  options:
+    no_cache: TRUE

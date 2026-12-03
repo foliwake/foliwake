@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="992" viewBox="0 0 360 992" role="img" aria-labelledby="title desc">
+<title id="title">Published is not yet fresh everywhere</title>
+<desc id="desc">One changed page. Before: version 1 is live and the cache holds it. Publishing saves version 2, then makes it live. For a while the delivery service answers version 2 while the cache may still show version 1. If clearing the cache succeeds, only the changed pages are cleared and the next request gets version 2. If it fails, version 2 stays live and the clearing is kept and tried again by recovery; a Cloudflare Worker cache is at most 5 minutes old anyway. Code and pictures never change, so they are never cleared.</desc>
+<defs>
+<linearGradient id="canvas" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17191f"/><stop offset="1" stop-color="#111317"/></linearGradient>
+<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#20242b"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<linearGradient id="tint-slate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f2229"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<linearGradient id="tint-teal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#15292a"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<linearGradient id="tint-violet" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f1b31"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<linearGradient id="tint-amber" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#272116"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<radialGradient id="glow-teal"><stop offset="0" stop-color="#14b8a6" stop-opacity="0.2"/><stop offset="1" stop-color="#14b8a6" stop-opacity="0"/></radialGradient>
+<radialGradient id="glow-violet"><stop offset="0" stop-color="#8b5cf6" stop-opacity="0.18"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/></radialGradient>
+<radialGradient id="glow-amber"><stop offset="0" stop-color="#f59e0b" stop-opacity="0.1"/><stop offset="1" stop-color="#f59e0b" stop-opacity="0"/></radialGradient>
+<filter id="shadow" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000000" flood-opacity="0.45"/></filter>
+<marker id="head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M1 1.2L8.6 5L1 8.8z" fill="#5f6877" stroke="#5f6877" stroke-width="1" stroke-linejoin="round"/></marker>
+</defs>
+<rect width="360" height="992" rx="20" fill="url(#canvas)"/>
+<ellipse cx="43.2" cy="0" rx="162" ry="286" fill="url(#glow-teal)"/>
+<ellipse cx="331.2" cy="892.8" rx="162" ry="312" fill="url(#glow-violet)"/>
+<ellipse cx="270" cy="0" rx="108" ry="182" fill="url(#glow-amber)"/>
+<rect x=".5" y=".5" width="359" height="991" rx="19.5" fill="none" stroke="#ffffff" stroke-opacity="0.07"/>
+<text x="20" y="40" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="19" font-weight="700" fill="#eef1f5" text-anchor="start">Published is not fresh everywhere</text>
+<text x="20" y="66" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">One changed page, from publication</text>
+<text x="20" y="84" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">to a fresh cache.</text>
+<g><rect x="20" y="128" width="320" height="96" rx="14" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.09" filter="url(#shadow)"/>
+<rect x="34" y="139.5" width="28" height="28" rx="8.4" fill="#2a2f38"/><path transform="translate(39.9 145.4) scale(0.677)" d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4" fill="none" stroke="#cbd5e1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="72" y="158.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14.5" font-weight="650" fill="#eef1f5" text-anchor="start">Before</text>
+<text x="36" y="189.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">version 1 is live;</text>
+<text x="36" y="207.7" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">the cache holds it</text></g>
+<path d="M180 224 L180 264" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<g><rect x="20" y="264" width="320" height="96" rx="14" fill="url(#tint-violet)" stroke="#a78bfa" stroke-opacity=".55" filter="url(#shadow)"/>
+<rect x="34" y="275.5" width="28" height="28" rx="8.4" fill="#2b2448"/><path transform="translate(39.9 281.4) scale(0.677)" d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9M8 5.25l8 4.5" fill="none" stroke="#c4b5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="72" y="294.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14.5" font-weight="650" fill="#eef1f5" text-anchor="start">Publish</text>
+<text x="36" y="325.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">version 2 is saved,</text>
+<text x="36" y="343.7" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">then made live</text></g>
+<path d="M180 360 L180 400" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<g><rect x="20" y="400" width="320" height="96" rx="14" fill="url(#tint-amber)" stroke="#f5b83d" stroke-opacity=".55" filter="url(#shadow)"/>
+<rect x="34" y="411.5" width="28" height="28" rx="8.4" fill="#3a2d12"/><path transform="translate(39.9 417.4) scale(0.677)" d="M12 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14" fill="none" stroke="#fcd34d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="72" y="430.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14.5" font-weight="650" fill="#eef1f5" text-anchor="start">Two versions a while</text>
+<text x="36" y="461.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">delivery service: version 2</text>
+<text x="36" y="479.7" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">cache: may still show 1</text></g>
+<path d="M96 496 L96 536" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<path d="M264 496 L264 536" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<g><rect x="20" y="536" width="152" height="216" rx="14" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.09" filter="url(#shadow)"/>
+<rect x="80" y="566" width="32" height="32" rx="9.6" fill="#3a2d12"/><path transform="translate(86.7 572.7) scale(0.773)" d="M20 11a8 8 0 0 0-14.6-4.4L4 8M4 3.5V8h4.5M4 13a8 8 0 0 0 14.6 4.4L20 16M20 20.5V16h-4.5" fill="none" stroke="#fcd34d" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="96" y="622.4" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14.5" font-weight="650" fill="#eef1f5" text-anchor="middle">Clearing fails</text>
+<text x="96" y="643.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="middle">version 2 stays</text>
+<text x="96" y="661.7" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="middle">live; clearing is</text>
+<text x="96" y="680.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="middle">tried again;</text>
+<text x="96" y="698.7" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="middle">Cloudflare Worker:</text>
+<text x="96" y="717.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="middle">5 minutes at most</text></g>
+<g><rect x="188" y="536" width="152" height="216" rx="14" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.09" filter="url(#shadow)"/>
+<rect x="248" y="584.5" width="32" height="32" rx="9.6" fill="#123a37"/><path transform="translate(254.7 591.2) scale(0.773)" d="M12 3l7 3v5.5c0 4.4-2.9 7.9-7 9.5-4.1-1.6-7-5.1-7-9.5V6zM9 12l2 2 4-4" fill="none" stroke="#5eead4" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="264" y="640.9" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14.5" font-weight="650" fill="#eef1f5" text-anchor="middle">Cache cleared</text>
+<text x="264" y="661.7" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="middle">only the changed</text>
+<text x="264" y="680.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="middle">pages; the rest</text>
+<text x="264" y="698.7" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="middle">stay cached</text></g>
+<path d="M96 752 L96 808" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<path d="M264 752 L264 808" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<rect x="64" y="768.3" width="64" height="23.5" rx="11" fill="#1b1e24" stroke="#ffffff" stroke-opacity="0.12"/>
+<text x="96" y="784" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11.5" font-weight="500" fill="#a9b2bf" text-anchor="middle">recovery</text>
+<g><rect x="20" y="808" width="320" height="80" rx="14" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.09" filter="url(#shadow)"/>
+<rect x="34" y="820.8" width="28" height="28" rx="8.4" fill="#2a2f38"/><path transform="translate(39.9 826.6) scale(0.677)" d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9M12 3c-2.5 2.5-3.8 5.5-3.8 9s1.3 6.5 3.8 9" fill="none" stroke="#cbd5e1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="72" y="839.4" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14.5" font-weight="650" fill="#eef1f5" text-anchor="start">Fresh</text>
+<text x="36" y="870.4" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">the next request gets version 2</text></g>
+<path transform="translate(76.3 924) scale(0.625)" d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9M8 5.25l8 4.5" fill="none" stroke="#828b99" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="98.3" y="936" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">Code and pictures never change,</text>
+<text x="98.3" y="955" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">so they are never cleared.</text>
+</svg>

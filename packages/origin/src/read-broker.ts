@@ -1,0 +1,270 @@
+// The read broker: holds the store credential so the delivery code does not. Delivery asks for one
+// object and says which route it is serving; the broker decides for itself from the live release.
+//
+//   public objects     the live pointer, release records of any age, code files, media
+//   route objects      a page body, an index, a sitemap: must belong to the route in the live release,
+//                      and a closed route needs a service token the broker verifies itself
+//   everything else    refused: preview, drafts, anything unknown
+//
+// What this guarantees: new reads from the store are limited as above, also when delivery has a bug or
+// is compromised. It does not cover what delivery already holds or has cached, and a compromised
+// delivery can replay a token it sees until it expires. Release records list closed pages' titles and
+// body digests, not bodies. A read that overlaps a publication can be refused: the page answers 503 once.
+import { ACCESS_FILE, type AccessConfig } from '@foliwake/release-formats/access';
+import { digestBytes } from '@foliwake/versioned-repository/canonical';
+import type { GetResult, HeadResult, Store, StreamResult } from '@foliwake/versioned-repository/store';
+import { BoundedMap } from './bounded-map.js';
+import { HEAP_BYTES_PER_RECORD_BYTE, type ReadLimits, createBoundedStore } from './read-limits.js';
+import { checkAccessFile, plainPagePath, routeIsOpen, sitemapTargetOf } from './route-access.js';
+import type { ServiceTokenVerifier } from './service-token.js';
+
+/** What delivery is serving when it asks. */
+export interface ReadGrant {
+  path: string;
+  token: string | null;
+}
+
+export { WORKER_READ_LIMITS } from './read-limits.js';
+
+export class ReadRefused extends Error {}
+
+export interface ReadBroker {
+  read(key: string, grant: ReadGrant | null): Promise<GetResult>;
+  /** The same decision as read(), with the bytes as a stream, so that the broker holds none of them. */
+  readStream(key: string, grant: ReadGrant | null): Promise<StreamResult>;
+  /** A code or media file's facts, for anyone. */
+  headAsset(key: string): Promise<HeadResult>;
+  /** A code or media file's bytes as a stream, for anyone. `range`: an RFC 9110 `bytes=` value. */
+  openAsset(key: string, range?: string): Promise<StreamResult>;
+}
+
+/** What the broker needs of a store to stream assets. A store without it can only be read whole. */
+type BrokerStore = Pick<Store, 'get'> & {
+  head?(key: string): Promise<HeadResult>;
+  getStream?(key: string, options?: { range?: string }): Promise<StreamResult>;
+};
+
+interface SiteRelease {
+  code_release: string;
+  content_release: string;
+  indexes?: Record<string, { digest: string }>;
+  sitemap?: { digest: string; target?: string } | null;
+}
+
+type PageEntries = Record<string, { body?: unknown }>;
+
+type StoreObject =
+  | { kind: 'public' }
+  | { kind: 'page-body' | 'index' | 'sitemap'; hash: string }
+  | { kind: 'unknown' };
+
+const RELEASE_ID = '[0-9a-f]{32,64}';
+
+const PUBLIC_KEYS: readonly RegExp[] = [
+  /^refs\/live\.json$/,
+  new RegExp(`^site-releases/sr_${RELEASE_ID}\\.json$`),
+  new RegExp(`^content-releases/cr_${RELEASE_ID}\\.json$`),
+  new RegExp(`^code-releases/cd_${RELEASE_ID}\\.json$`),
+  new RegExp(`^code/cd_${RELEASE_ID}/[^?#]+$`),
+  /^media\/[0-9a-f]{64}\.[a-z0-9]+$/,
+];
+
+const ROUTE_KEYS = [
+  { kind: 'page-body', pattern: /^blobs\/sha256\/([0-9a-f]{64})$/ },
+  { kind: 'index', pattern: /^indexes\/sha256\/([0-9a-f]{64})$/ },
+  { kind: 'sitemap', pattern: /^sitemaps\/sha256\/([0-9a-f]{64})$/ },
+] as const;
+
+/** A key that could mean something else once a store normalizes it: `..`, `.`, empty segments, escapes. */
+function isUnsafeKey(key: string): boolean {
+  const segments = key.split('/');
+  const hasDotOrEmptySegment = segments.some((segment) => segment === '' || segment === '.' || segment === '..');
+  const hasEscapeOrBackslash = /[%\\\0]/.test(key);
+  return hasDotOrEmptySegment || hasEscapeOrBackslash;
+}
+
+/** What a store key holds, judged by its shape alone. */
+function classifyKey(key: string): StoreObject {
+  if (isUnsafeKey(key)) return { kind: 'unknown' };
+  const isPublic = PUBLIC_KEYS.some((pattern) => pattern.test(key));
+  if (isPublic) return { kind: 'public' };
+  for (const { kind, pattern } of ROUTE_KEYS) {
+    const match = pattern.exec(key);
+    if (match) return { kind, hash: match[1] };
+  }
+  return { kind: 'unknown' };
+}
+
+/** The hash inside a `sha256:<hash>` digest. */
+function hashOf(digest: unknown): string | null {
+  const isSha256 = typeof digest === 'string' && digest.startsWith('sha256:');
+  return isSha256 ? (digest as string).slice('sha256:'.length) : null;
+}
+
+/**
+ * The page a route serves: `/x` for `/x.plain.html`, and `/` for `/index.plain.html` when no `/index`
+ * page exists.
+ */
+function pageOfRoute(route: string, pages: PageEntries): string {
+  const plainPage = plainPagePath(route);
+  if (plainPage === null) return route;
+  const namesRootPage = plainPage === '/index' && !Object.hasOwn(pages, '/index');
+  return namesRootPage ? '/' : plainPage;
+}
+
+export function createReadBroker({
+  store,
+  site,
+  verifyToken,
+  limits = null,
+}: { store: BrokerStore; site: string; verifyToken: ServiceTokenVerifier; limits?: ReadLimits | null }): ReadBroker {
+  // Everything the broker itself must look at is bounded by the limits. Only a store that streams can
+  // tell an object's size before reading it.
+  const readsToInspect: Pick<Store, 'get'> = limits && store.getStream
+    ? createBoundedStore({ getStream: store.getStream }, limits.maxObjectBytes)
+    : store;
+  // Release records never change, so they can be kept; eviction only costs another read.
+  const immutableRecords = new BoundedMap<unknown>(limits?.recordCacheBytes ?? 500, () => 1);
+  const recordsInProgress = new Map<string, Promise<unknown>>();
+
+  function costOfRecord(recordBytes: number): number {
+    return limits ? recordBytes * HEAP_BYTES_PER_RECORD_BYTE : 1;
+  }
+
+  async function readAndKeepRecord(key: string): Promise<unknown> {
+    const object = await readsToInspect.get(key);
+    if (object.status !== 'ok') throw new ReadRefused(`${key} is missing`);
+    const record: unknown = JSON.parse(object.body.toString('utf8'));
+    immutableRecords.set(key, record, costOfRecord(object.body.length));
+    return record;
+  }
+
+  // One read at a time per record: a burst of misses would otherwise hold one copy each.
+  async function readImmutable<T>(key: string): Promise<T> {
+    if (immutableRecords.has(key)) return immutableRecords.get(key) as T;
+    let reading = recordsInProgress.get(key);
+    if (!reading) {
+      reading = readAndKeepRecord(key).finally(() => recordsInProgress.delete(key));
+      recordsInProgress.set(key, reading);
+    }
+    return (await reading) as T;
+  }
+
+  async function readPointer(): Promise<{ site_release: string }> {
+    const object = await readsToInspect.get('refs/live.json');
+    if (object.status !== 'ok') throw new ReadRefused('refs/live.json is missing');
+    return JSON.parse(object.body.toString('utf8')) as { site_release: string };
+  }
+
+  /** The release live now. Always read from the store: this decision must not lag behind a publication. */
+  async function readLiveRelease(): Promise<SiteRelease> {
+    const pointer = await readPointer();
+    return readImmutable<SiteRelease>(`site-releases/${pointer.site_release}.json`);
+  }
+
+  async function readPages(release: SiteRelease): Promise<PageEntries> {
+    const key = `content-releases/${release.content_release}.json`;
+    const content = await readImmutable<{ entries: PageEntries }>(key);
+    return content.entries;
+  }
+
+  /** The access rules of a release. A damaged or replaced file refuses the read; no file means every path is closed. */
+  async function readAccessRules(release: SiteRelease): Promise<AccessConfig | null> {
+    const key = `code-releases/${release.code_release}.json`;
+    const codeRelease = await readImmutable<{ files: Record<string, string> }>(key);
+    if (!Object.hasOwn(codeRelease.files, ACCESS_FILE)) return null;
+    const file = await readsToInspect.get(`code/${release.code_release}/${ACCESS_FILE}`);
+    if (file.status !== 'ok') throw new ReadRefused(`${ACCESS_FILE} of ${release.code_release} is missing`);
+    const { config, problem } = checkAccessFile(file.body, codeRelease.files[ACCESS_FILE]);
+    if (!config) throw new ReadRefused(`${ACCESS_FILE} of ${release.code_release} ${problem}`);
+    return config;
+  }
+
+  function indexOfRoute(release: SiteRelease, route: string): { digest: string } | null {
+    const hasIndex = release.indexes !== undefined && Object.hasOwn(release.indexes, route);
+    return hasIndex ? release.indexes![route] : null;
+  }
+
+  /** Whether the object is the one the live release uses for this route. */
+  async function objectBelongsToRoute(
+    object: Exclude<StoreObject, { kind: 'public' | 'unknown' }>,
+    route: string,
+    release: SiteRelease,
+  ): Promise<boolean> {
+    switch (object.kind) {
+      case 'page-body': {
+        const pages = await readPages(release);
+        const page = pageOfRoute(route, pages);
+        return Object.hasOwn(pages, page) && hashOf(pages[page].body) === object.hash;
+      }
+      case 'index':
+        return hashOf(indexOfRoute(release, route)?.digest) === object.hash;
+      case 'sitemap':
+        return route === sitemapTargetOf(release.sitemap) && hashOf(release.sitemap?.digest) === object.hash;
+    }
+  }
+
+  /** The rows of an index object, or null when it is missing or replaced: such an index is not open. */
+  async function readIndexRows(digest: string): Promise<string[][] | null> {
+    const file = await readsToInspect.get(`indexes/sha256/${hashOf(digest)}`);
+    if (file.status !== 'ok' || digestBytes(file.body) !== digest) return null;
+    const index = JSON.parse(file.body.toString('utf8')) as { rows: string[][] };
+    return index.rows;
+  }
+
+  /** Whether this caller may read this route: it is open, or the caller holds a valid token for it. */
+  async function callerMayReadRoute(grant: ReadGrant, release: SiteRelease): Promise<boolean> {
+    const index = indexOfRoute(release, grant.path);
+    const isOpen = await routeIsOpen(grant.path, {
+      config: await readAccessRules(release),
+      index: index ? { digest: index.digest } : null,
+      entries: () => readPages(release),
+      indexRows: readIndexRows,
+    });
+    if (isOpen) return true;
+    return grant.token !== null && verifyToken(grant.token, { site, path: grant.path });
+  }
+
+  /** Throws unless this caller may read this key now. */
+  async function refuseUnlessAllowed(key: string, grant: ReadGrant | null): Promise<void> {
+    const object = classifyKey(key);
+    if (object.kind === 'public') return;
+    if (object.kind === 'unknown' || !grant) throw new ReadRefused(`read of ${key} refused`);
+
+    const release = await readLiveRelease();
+    const belongs = await objectBelongsToRoute(object, grant.path, release);
+    if (!belongs || !(await callerMayReadRoute(grant, release))) {
+      throw new ReadRefused(`read of ${key} refused for ${grant.path}`);
+    }
+  }
+
+  /** The key, if it names a code or media file: public, and all a stream is for. */
+  function assetKeyOrRefuse(key: string): string {
+    const isAsset = classifyKey(key).kind === 'public' && /^(code|media)\//.test(key);
+    if (!isAsset) throw new ReadRefused(`asset read of ${key} refused`);
+    return key;
+  }
+
+  return {
+    async headAsset(key) {
+      if (!store.head) throw new ReadRefused('this store cannot read objects without their bytes');
+      return store.head(assetKeyOrRefuse(key));
+    },
+
+    async openAsset(key, range) {
+      if (!store.getStream) throw new ReadRefused('this store cannot stream');
+      return store.getStream(assetKeyOrRefuse(key), { range });
+    },
+
+    async read(key, grant) {
+      await refuseUnlessAllowed(key, grant);
+      return store.get(key);
+    },
+
+    async readStream(key, grant) {
+      await refuseUnlessAllowed(key, grant);
+      if (!store.getStream) throw new ReadRefused('this store cannot stream');
+      return store.getStream(key);
+    },
+  };
+}

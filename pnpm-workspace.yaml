@@ -1,0 +1,10 @@
+# First-party content-source connectors are separate workspace packages
+# (plugins/*), and so is the storage library @foliwake/versioned-repository
+# (packages/*, R3). The engine depends on them like any other package, so pnpm
+# links node_modules/@foliwake/<p> and installs each connector's own
+# dependencies; nothing is copied into src/.
+packages:
+  - plugins/*
+  - packages/*
+  # The Next example of the app packages (tutorial part 2, production-build test). Not published.
+  - examples/next-app

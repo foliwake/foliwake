@@ -1,0 +1,175 @@
+// The API listener: core over HTTP (`/api/rpc`, its version at `/api/version`), the CLI's sign-in
+// (`/api/auth/*`), the approval page (`/device`) and the authentication
+// adapter's own routes (`/auth/*`). It binds loopback; a gateway in front gives
+// it its public origin.
+//
+// Order of checks for every request: Host (421) → route → the route's own
+// authentication. There are no CORS headers.
+import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
+
+import type { ServerAuth } from '../auth/server-auth.js';
+import { type CoreRuntime, closeCore } from '../core/index.js';
+import type { Grant } from '../core/grants.js';
+import { approvalRoutes } from './approval-routes.js';
+import { authRoutes } from './auth-routes.js';
+import { AuthStore } from './auth-store.js';
+import { DEFAULT_DEVICE_FLOW, DeviceFlow, type DeviceFlowOptions } from './device-flow.js';
+import { BodyTooLarge, sendResponse, toRequest } from '../auth/node-bridge.js';
+import { rpcRoute } from './rpc.js';
+import { versionRoute } from './version.js';
+import { openPeople } from '../accounts/people.js';
+import { CiKeyStore } from './ci-keys.js';
+import { noMail } from '../auth/mail.js';
+import { HttpRefusal, SECURITY_HEADERS, clientKeyFor, sendJson } from './wire.js';
+
+export const DEFAULT_API_PORT = 8098;
+
+export interface ApiServerOptions {
+  runtime: CoreRuntime;
+  /**
+   * Opens the server's accounts and authentication adapter (src/auth/server-auth.ts) for the
+   * public origin, known once the listener is bound. The listener closes it.
+   */
+  openAuth: (publicOrigin: string) => Promise<ServerAuth>;
+  port?: number;
+  /** Where browsers and the CLI reach this listener (https://… behind a gateway). Default: http://127.0.0.1:<port>. */
+  publicOrigin?: string;
+  /** Behind a gateway: the client address is the last `X-Forwarded-For` entry. */
+  trustProxy?: boolean;
+  /** Operator warnings, such as an untrusted proxy in front (default: stderr). */
+  warn?: (message: string) => void;
+  deviceFlow?: Partial<DeviceFlowOptions>;
+}
+
+export interface ApiServer {
+  server: Server;
+  port: number;
+  publicOrigin: string;
+  /**
+   * The grant of a sign-in key (`Bearer fwk_…`) as core would get it; null when the key is not valid.
+   * An expired CI key (`fwci_…`) throws CI_KEY_EXPIRED instead.
+   */
+  grantOf(key: string): Grant | null;
+  close(): Promise<void>;
+}
+
+/** The origin a public origin option names, or a refusal: no path, query or credentials. */
+export function originOf(value: string): string {
+  const url = new URL(value);
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new TypeError(`The public origin must be an http(s) origin without a path, such as https://foliwake.example; got ${value}.`);
+  }
+  return url.origin;
+}
+
+type Route = (req: IncomingMessage, res: ServerResponse, pathname: string, search: URLSearchParams) => Promise<boolean>;
+
+/** The adapter's own routes; the client address it rate-limits by is the one this listener saw. */
+function adapterRoute(auth: ServerAuth, publicOrigin: string, clientKey: (req: IncomingMessage) => string): Route {
+  return async (req, res, pathname) => {
+    if (pathname !== '/auth' && !pathname.startsWith('/auth/')) return false;
+    const request = await toRequest(req, publicOrigin, { withBody: true }).catch((error: unknown) => {
+      throw error instanceof BodyTooLarge ? new HttpRefusal(413, 'BODY_TOO_LARGE', error.message) : error;
+    });
+    const response = await auth.adapter.handle(request, clientKey(req));
+    if (!response) throw new HttpRefusal(404, 'NOT_FOUND', 'There is no such route.');
+    await sendResponse(res, response);
+    return true;
+  };
+}
+
+/** Every route of the listener, in the order they are asked. */
+function apiRoutes(runtime: CoreRuntime, flow: DeviceFlow, auth: ServerAuth, publicOrigin: string, clientKey: (req: IncomingMessage) => string): Route[] {
+  return [
+    versionRoute(),
+    rpcRoute({
+      runtime,
+      grantOf: (key) => flow.grantOf(key),
+      mayCall: (key, procedure) => flow.mayCall(key, procedure),
+    }),
+    authRoutes({ flow, publicOrigin, clientKey }),
+    approvalRoutes({ flow, adapter: auth.adapter, accounts: auth.accounts, publicOrigin, clientKey }),
+    adapterRoute(auth, publicOrigin, clientKey),
+  ];
+}
+
+export async function startApiServer(options: ApiServerOptions): Promise<ApiServer> {
+  const configuredOrigin = options.publicOrigin === undefined ? null : originOf(options.publicOrigin);
+  const trustProxy = options.trustProxy ?? false;
+  const clientKey = clientKeyFor(trustProxy, options.warn ?? ((message) => console.error(`foliwake api: ${message}`)));
+  let port = 0;
+  let publicOrigin = '';
+  let routes: Route[] = [];
+  let auth: ServerAuth | null = null;
+  let store: AuthStore | null = null;
+
+  const hostAllowed = (host: string | undefined) =>
+    host === new URL(publicOrigin).host || host === `127.0.0.1:${port}` || host === `localhost:${port}` || host === `[::1]:${port}`;
+
+  async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', 'http://api.invalid');
+    if (!hostAllowed(req.headers.host)) throw new HttpRefusal(421, 'HOST_REJECTED', 'This host name is not allowed.');
+    for (const handle of routes) if (await handle(req, res, url.pathname, url.searchParams)) return;
+    throw new HttpRefusal(404, 'NOT_FOUND', 'There is no such route.');
+  }
+
+  const server = createServer((req, res) => {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+    route(req, res).catch((error: unknown) => {
+      if (res.headersSent) return void res.destroy();
+      if (error instanceof HttpRefusal) return sendJson(res, error.status, { error: { code: error.code, message: error.message } });
+      options.runtime.logDetail(`api ${req.method} failed: ${error instanceof Error ? error.stack : String(error)}`);
+      sendJson(res, 500, { error: { code: 'INTERNAL', message: 'Unexpected server error.' } });
+    });
+  });
+  server.headersTimeout = 20_000;
+  server.requestTimeout = 60_000;
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(options.port ?? DEFAULT_API_PORT, '127.0.0.1', () => {
+        server.off('error', reject);
+        resolve();
+      });
+    });
+    const address = server.address();
+    port = typeof address === 'object' && address ? address.port : 0;
+    publicOrigin = configuredOrigin ?? `http://127.0.0.1:${port}`;
+    auth = await options.openAuth(publicOrigin);
+    store = new AuthStore(auth.accountsFile);
+  } catch (error) {
+    server.close();
+    await auth?.close();
+    throw error;
+  }
+  // Members, invitations and CLI keys for core's `org.*` and `account.*`.
+  const people = options.runtime.people ? null : openPeople({ accounts: auth.accounts, accountsFile: auth.accountsFile, mail: auth.mail === noMail ? null : auth.mail, signIn: `${publicOrigin}${auth.adapter.signInUrl('/device')}` });
+  if (people) options.runtime.people = people;
+  const ciKeys = new CiKeyStore(auth.accountsFile);
+  const flowOptions = { ...DEFAULT_DEVICE_FLOW, ...options.deviceFlow };
+  const flow = new DeviceFlow(store, auth.accounts, flowOptions, Date.now, ciKeys);
+  routes = apiRoutes(options.runtime, flow, auth, publicOrigin, clientKey);
+
+  return {
+    server,
+    port,
+    publicOrigin,
+    grantOf: (key) => flow.grantOf(key),
+    close: async () => {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+      // Takes no new core work and waits for what runs (the executor of this runtime).
+      await closeCore(options.runtime);
+      store?.close();
+      ciKeys.close();
+      if (people) {
+        delete options.runtime.people;
+        people.close();
+      }
+      await auth?.close();
+    },
+  };
+}

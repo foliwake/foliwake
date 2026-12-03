@@ -1,0 +1,274 @@
+// Ordinary pages: the release a request is pinned to, composed with its code.
+import { canonicalBytes, digestRecord, sha256Hex } from '@foliwake/versioned-repository/canonical';
+import type { ContentEntry, SiteRefRecord } from '@foliwake/versioned-repository/foliwake-records';
+import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
+import { previewMediaUrls } from '@foliwake/release-formats/media-urls';
+import { COMPOSE_VERSION, composeReleasePage } from '@foliwake/release-formats/release-page';
+import type { ShellRecord } from '@foliwake/release-formats/shell';
+import { type TemplateProblem, type TemplateRegistry, entryTemplateProblems } from '@foliwake/release-formats/templates';
+import { cacheTagHeader, pageTag } from './cache-tags.js';
+import type { HandlerState } from './handler-state.js';
+import {
+  type PageDelivery,
+  ROOT_DELIVERY,
+  codeBaseOf,
+  deliveredBody,
+  livePageDelivery,
+  pageCspHeader,
+  siteSettingsOf,
+} from './live-delivery.js';
+import {
+  readBody,
+  readChannelRef,
+  readCodeRelease,
+  readContentRelease,
+  readDescriptor,
+  readOptionalDescriptor,
+  readShell,
+  readSiteRelease,
+  readTemplates,
+} from './release-reads.js';
+import {
+  DIAGNOSTIC_HEADERS,
+  type Exchange,
+  HTML_404_HEADERS,
+  HTML_HEADERS,
+  NOT_FOUND_PAGE,
+  answerIncompatibleRelease,
+  answerNotPublished,
+  diagnosticsPage,
+  ifNoneMatchListsEtag,
+  send,
+} from './responses.js';
+
+type PageEntries = Record<string, ContentEntry>;
+
+/** Everything a composed page response is made of. */
+export interface PageParts {
+  /** The page path the response is for. */
+  path: string;
+  entry: ContentEntry;
+  codeReleaseId: string;
+  shell: ShellRecord;
+  htmlContract: number;
+  extraHeaders: Record<string, string>;
+  siteRef: SiteRefRecord;
+  descriptor: unknown;
+  templates: unknown;
+  /** Absent: ROOT_DELIVERY. */
+  delivery?: PageDelivery;
+}
+
+export function entryAt(entries: PageEntries, path: string): ContentEntry | null {
+  return Object.hasOwn(entries, path) ? entries[path] : null;
+}
+
+/**
+ * The entry a `.md` or `.plain.html` URL names: `/index.*` names the root page `/` unless a real
+ * `/index` page exists; null when both exist, which neither representation chooses between.
+ */
+export function entryPathOf(entries: PageEntries, pagePath: string): string | null {
+  if (pagePath !== '/index') return pagePath;
+  const hasRoot = Object.hasOwn(entries, '/');
+  const hasIndex = Object.hasOwn(entries, '/index');
+  if (hasRoot && hasIndex) return null;
+  return hasIndex ? pagePath : '/';
+}
+
+function pageEtag(state: HandlerState, { entry, codeReleaseId, htmlContract, delivery }: PageParts): string {
+  const entryDigest = digestRecord({
+    page_id: entry.page_id,
+    body: entry.body,
+    metadata: entry.metadata,
+    media: entry.media,
+    html_contract: htmlContract,
+  });
+  const validator = {
+    entry: entryDigest,
+    code: codeReleaseId,
+    compose: COMPOSE_VERSION,
+    env: state.layout.env,
+    // The site's address is not in the release: a page that names it changes when it does.
+    ...(delivery?.canonicalUrl ? { canonical: delivery.canonicalUrl } : {}),
+  };
+  return `"h1-${sha256Hex(canonicalBytes(validator))}"`;
+}
+
+/**
+ * A page body as this channel serves it. Preview serves the CDN image URLs of an
+ * entry whose images a CDN resizes (`metadata.image_cdn`) as the engine's own
+ * `/media/…` paths: the media host serves live images only
+ * (@foliwake/release-formats/media-urls). Any other body is served as stored.
+ */
+export async function readPageBody(state: HandlerState, entry: ContentEntry): Promise<Buffer> {
+  const body = await readBody(state, entry.body);
+  const cdn = entry.metadata.image_cdn;
+  return state.channel === 'preview' && typeof cdn === 'string' ? previewMediaUrls(body, cdn, entry.media) : body;
+}
+
+export async function respondPage(state: HandlerState, exchange: Exchange, parts: PageParts): Promise<void> {
+  const { path, entry, codeReleaseId, shell, htmlContract, extraHeaders, siteRef, descriptor, templates } = parts;
+  const delivery = parts.delivery ?? ROOT_DELIVERY;
+  const body = deliveredBody(delivery, await readPageBody(state, entry));
+  const codeBase = codeBaseOf(delivery, codeReleaseId);
+  const etag = pageEtag(state, parts);
+  const headers = {
+    ...HTML_HEADERS,
+    ETag: etag,
+    ...cacheTagHeader(state.site, path, pageTag(state.site, entry.page_id)),
+    ...pageCspHeader(delivery, codeBase, entry),
+    'X-Site-Generation': String(siteRef.generation),
+    ...extraHeaders,
+  };
+  if (ifNoneMatchListsEtag(exchange.req.headers['if-none-match'], etag)) {
+    return send(state, exchange, 304, headers, '');
+  }
+  const { env } = state.layout;
+  const canonicalUrl = delivery.canonicalUrl;
+  const page = { entry, codeBase, shell, htmlContract, body, env, descriptor, templates, canonicalUrl };
+  const html = composeReleasePage(page);
+  send(state, exchange, 200, { ...headers, 'Content-Length': Buffer.byteLength(html) }, html);
+}
+
+function refuseUndeclaredComponents(
+  state: HandlerState,
+  exchange: Exchange,
+  codeReleaseId: string,
+  missing: string[],
+): void {
+  state.log(`[origin] preview: code ${codeReleaseId} lacks component(s) ${missing.join(', ')}`);
+  const headers = { ...DIAGNOSTIC_HEADERS, 'X-Code-Release': codeReleaseId };
+  const page = diagnosticsPage('Incompatible preview', [
+    `This preview page uses component(s) ${missing.join(', ')}, which code release ${codeReleaseId} does not declare.`,
+    'Nothing was substituted: preview it on a branch whose selected code declares them (foliwake branch update <branch>).',
+  ]);
+  send(state, exchange, 409, headers, page);
+}
+
+function refuseTemplateProblems(
+  state: HandlerState,
+  exchange: Exchange,
+  codeReleaseId: string,
+  problems: readonly TemplateProblem[],
+): void {
+  state.log(`[origin] preview: code ${codeReleaseId}: ${problems.map(({ code }) => code).join(', ')}`);
+  const headers = { ...DIAGNOSTIC_HEADERS, 'X-Code-Release': codeReleaseId };
+  const page = diagnosticsPage('Incompatible preview', [
+    `This preview page does not fit the templates of code release ${codeReleaseId}.`,
+    ...problems.map(({ code, message }) => `${code}: ${message}`),
+    'Nothing was substituted: preview it on a branch whose selected code fits (foliwake branch update <branch>).',
+  ]);
+  send(state, exchange, 409, headers, page);
+}
+
+// Live needs the registry only to compose a page that names a template. Preview always
+// validates the pair, since a page naming none can be on a path a template now claims.
+async function readPageTemplates(
+  state: HandlerState,
+  codeReleaseId: string,
+  codeRelease: Parameters<typeof readTemplates>[2],
+  entry: ContentEntry,
+): Promise<TemplateRegistry | null> {
+  if (state.channel === 'live' && entry.metadata?.template === undefined) return null;
+  return readTemplates(state, codeReleaseId, codeRelease);
+}
+
+async function readPageDescriptor(
+  state: HandlerState,
+  codeReleaseId: string,
+  descriptorFile: string | null | undefined,
+  usedComponents: readonly string[],
+): Promise<Partial<ComponentDescriptor> | null> {
+  if (!descriptorFile) return null;
+  if (state.channel === 'preview') return readDescriptor(state, codeReleaseId, descriptorFile);
+  // Live reads the descriptor only for the shell's component stylesheet links, so a
+  // page that uses no components never reads it, and a broken one only drops the links.
+  if (usedComponents.length === 0) return null;
+  return readOptionalDescriptor(state, codeReleaseId, descriptorFile);
+}
+
+async function readPageReleases(state: HandlerState, siteRef: SiteRefRecord) {
+  const siteRelease = await readSiteRelease(state, siteRef.site_release);
+  const [contentRelease, codeRelease] = await Promise.all([
+    readContentRelease(state, siteRelease.content_release),
+    readCodeRelease(state, siteRelease.code_release),
+  ]);
+  return { siteRelease, contentRelease, codeRelease };
+}
+
+export async function servePage(
+  state: HandlerState,
+  exchange: Exchange,
+  pathname: string,
+  pinnedRef?: SiteRefRecord,
+): Promise<void> {
+  const siteRef = pinnedRef ?? (await readChannelRef(state));
+  if (!siteRef) return answerNotPublished(state, exchange);
+  const releases = await readPageReleases(state, siteRef);
+  const entry = entryAt(releases.contentRelease.entries, pathname);
+  if (!entry) {
+    const tags = cacheTagHeader(state.site, pathname);
+    const headers = { ...HTML_404_HEADERS, ...tags, 'X-Site-Generation': String(siteRef.generation) };
+    return send(state, exchange, 404, headers, NOT_FOUND_PAGE);
+  }
+  return serveEntry(state, exchange, siteRef, releases, pathname, entry);
+}
+
+async function serveEntry(
+  state: HandlerState,
+  exchange: Exchange,
+  siteRef: SiteRefRecord,
+  { siteRelease, contentRelease, codeRelease }: Awaited<ReturnType<typeof readPageReleases>>,
+  pathname: string,
+  entry: ContentEntry,
+): Promise<void> {
+  const codeReleaseId = siteRelease.code_release;
+  const shell = await readShell(state, codeReleaseId, codeRelease.shell);
+  const versions = new Set([
+    siteRelease.html_contract,
+    contentRelease.html_contract,
+    codeRelease.html_contract,
+    shell.html_contract,
+  ]);
+  if (versions.size !== 1) {
+    state.log(`[origin] html_contract mismatch in ${siteRef.site_release}: ${[...versions].join(', ')}`);
+    return answerIncompatibleRelease(state, exchange);
+  }
+  const usedComponents = entry.metadata?.components ?? [];
+  const descriptorFile = codeRelease.component_assets;
+  const descriptor = await readPageDescriptor(state, codeReleaseId, descriptorFile, usedComponents);
+  // The plain preview host pairs the preview content with the code recorded in
+  // its site release (the live code it was saved against). Preview content may use a
+  // component that only branch code has so far; refuse such
+  // a pair as the branch path does instead of serving a page without its code.
+  if (state.channel === 'preview' && descriptorFile) {
+    const declared = descriptor?.components ?? {};
+    const missing = usedComponents.filter((name) => !Object.hasOwn(declared, name));
+    if (missing.length > 0) return refuseUndeclaredComponents(state, exchange, codeReleaseId, missing);
+  }
+  const templates = await readPageTemplates(state, codeReleaseId, codeRelease, entry);
+  if (state.channel === 'preview') {
+    const problems = entryTemplateProblems(pathname, entry, templates);
+    if (problems.length > 0) return refuseTemplateProblems(state, exchange, codeReleaseId, problems);
+  }
+  // Preview (author review view, option A): name the exact pair this page renders — the
+  // preview site release (what `publish --expect` binds) and its code release.
+  const extraHeaders: Record<string, string> = state.channel === 'preview'
+    ? { 'X-Preview-Release': siteRef.site_release, 'X-Code-Release': codeReleaseId }
+    : {};
+  const delivery = state.channel === 'live'
+    ? livePageDelivery(state, await siteSettingsOf(state, codeReleaseId, codeRelease), pathname)
+    : ROOT_DELIVERY;
+  return respondPage(state, exchange, {
+    path: pathname,
+    entry,
+    codeReleaseId,
+    shell,
+    htmlContract: contentRelease.html_contract,
+    extraHeaders,
+    siteRef,
+    descriptor,
+    templates,
+    delivery,
+  });
+}

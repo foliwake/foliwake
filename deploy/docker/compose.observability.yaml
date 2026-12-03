@@ -1,0 +1,17 @@
+# Traces of the server to the Jaeger of the `observability` profile (compose.yaml). Use both files
+# and the profile:
+#
+#   docker compose -f deploy/docker/compose.yaml -f deploy/docker/compose.observability.yaml --profile observability up -d
+#
+# Then open http://127.0.0.1:16686/ (service `foliwake`); the dashboard's Activity links each
+# operation to its trace there. docs/operations/observability.md says what a trace holds and what it
+# never holds.
+services:
+  foliwake:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      # The Jaeger UI as the browser reaches it (published on loopback, compose.yaml).
+      FOLIWAKE_TRACE_URL_TEMPLATE: http://127.0.0.1:${JAEGER_UI_PORT:-16686}/trace/{traceId}
+    depends_on:
+      jaeger:
+        condition: service_started

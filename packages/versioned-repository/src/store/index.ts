@@ -1,0 +1,44 @@
+// The object-store port and the adapters without external dependencies.
+// The S3 adapter is its own subpath (./store/s3), so importing this one never loads aws4fetch.
+export { checkStoreCapabilities, probeKeys, type CapabilityReport } from './capabilities.js';
+export {
+  DEFAULT_CAPABILITY_TTL_MS,
+  MAX_CAPABILITY_TTL_MS,
+  MAX_ENTRIES,
+  capabilityCacheStats,
+  capabilityTtlMs,
+  clearCapabilityCache,
+  configIdentity,
+  ensureStoreCapabilities,
+  fetchIdentity,
+  invalidateStoreCapabilities,
+  setStoreIdentity,
+  storeIdentity,
+  type EnsureOptions,
+  type EnsuredCapabilities,
+  type StoreConfigFields,
+} from './capability-cache.js';
+export { DEFAULT_SESSION_LIFETIME_MS, MAX_SESSION_LIFETIME_MS, withCapabilitySession } from './capability-session.js';
+export { StoreError, type StoreErrorKind } from './errors.js';
+export { putImmutable } from './immutable.js';
+export { onStoreIntegrityFailure, reportStoreIntegrityFailure } from './integrity-events.js';
+export { checkStoredBytes, contentEtag, forgetContentEtags, knownContentEtag, rememberContentEtag, type StoredBytes } from './stored-bytes.js';
+export {
+  KEY_CLASSES,
+  STORE_OPS,
+  createStoreMetrics,
+  keyClass,
+  opName,
+  recordBackoff,
+  recordLogical,
+  recordPhysical,
+  type KeyClass,
+  type LogicalEvent,
+  type PhysicalEvent,
+  type StoreMetrics,
+  type StoreMetricsSnapshot,
+  type StoreOp,
+} from './metrics.js';
+export { createMemoryStore, type Fault, type MemoryStore } from './memory.js';
+export { createPrefixedStore, type PrefixedStore } from './prefixed.js';
+export type { ConditionalGetResult, GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StoreToken, StreamResult } from './types.js';

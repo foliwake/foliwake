@@ -1,0 +1,31 @@
+name: Format
+
+# Prettier on the files a pull request adds, and on the files it modifies that were already formatted
+# (tools/format-changed.mjs). No global reformat: old files are formatted when first touched.
+# Installs Prettier alone (seconds), not the workspace.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  prettier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Install Prettier
+        run: npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/prettier" prettier@3.9.10
+      - name: Check changed files
+        env:
+          PRETTIER_MODULE: ${{ runner.temp }}/prettier/node_modules/prettier/index.mjs
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node tools/format-changed.mjs "$BASE_SHA"

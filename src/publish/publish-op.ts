@@ -1,0 +1,259 @@
+// Content operations on live, moved from index.ts: the page list check, the request's precommit
+// check (registered per running call, run right before each CAS of its intent), publish, unpublish
+// and the full rollback.
+import { classifySelected, type codeDeclarations } from './content-target.js';
+import type { IntentTarget, PublishIntent } from './db.js';
+import { PublishError } from './errors.js';
+import type { expectedPreview, reviewedPreviews } from './expected-version.js';
+import { required } from './facts.js';
+import type { LiveState } from './live-state.js';
+import type { pinPrepare } from './pin-prepare.js';
+import { type RegisteredPrecommit, checkedPrecommit, runPrecommitCheck } from './precommit.js';
+import type { PublisherCore } from './publisher-core.js';
+import type { PagesRequest, RollbackRequest } from './publisher-requests.js';
+import { type PublishResult, isSiteReleaseId } from './publisher-types.js';
+import { type CodeReleaseId, type OperationId, entryDigest, findEntry, liveEntryDigest } from './records.js';
+import { checkExpect, checkInputs, isPageIdList, refuseOtherLive } from './request-checks.js';
+import type { PreparedEntry } from './snapshot.js';
+import type { PublisherSteps } from './step-types.js';
+import { referencedObjects } from './upload-session.js';
+import * as timings from '../observability/timings.js';
+
+export function checkPages(pages: unknown): string[] {
+  if (!isPageIdList(pages) || pages.length === 0) {
+    throw new PublishError('PUBLISH_BAD_REQUEST', '`pages` must be a non-empty array of page IDs.');
+  }
+  return [...new Set(pages)];
+}
+
+/** The precommit checks of the running calls, and the run of one right before its intent's CAS. */
+export function precommitSteps({ db, ts }: PublisherCore) {
+  // Precommit checks of the running calls (functions are never stored in SQLite; the intent records `precommit: true`).
+  const precommits = new Map<OperationId, RegisteredPrecommit>();
+
+  // The request's precommit check, bounded (precommit.ts). An intent that recorded a check but has
+  // none now (recovery rebuilding the target after a lost CAS) is rejected: it never commits unchecked.
+  async function runPrecommit(intent: PublishIntent, target: IntentTarget): Promise<void> {
+    const registered = precommits.get(intent.operation_id);
+    if (!registered) {
+      if (intent.precommit) {
+        throw new PublishError(
+          'PUBLISH_PRECOMMIT_REJECTED',
+          'This operation requires its precommit check, which is not available in this run (recovery after a lost CAS). Nothing was published; run the request again.',
+        );
+      }
+      return;
+    }
+    const { operation_id: operationId, kind, pages } = intent;
+    await runPrecommitCheck(registered, {
+      operationId,
+      kind,
+      channel: required(intent.channel, 'channel', intent),
+      pages: [...pages],
+      siteRelease: target.site_release,
+      generation: target.generation,
+      codeRelease: target.code_release,
+    });
+  }
+
+  // Registers the request's precommit check for the operation (validated in precommit.ts).
+  function registerPrecommit(intent: PublishIntent, check: unknown, timeoutMs: unknown): void {
+    const registered = checkedPrecommit(check, timeoutMs);
+    if (!registered) return;
+    precommits.set(intent.operation_id, registered);
+    intent.precommit = true;
+    db.saveIntent(intent, ts());
+  }
+
+  return { precommits, runPrecommit, registerPrecommit };
+}
+
+type BuildTarget = { buildTarget: (intent: PublishIntent, live: LiveState) => Promise<void> };
+
+export type UnpublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guarded' | 'requireLive' | 'setBase'> &
+  Pick<PublisherSteps, 'commitLoop'> &
+  BuildTarget;
+
+/** `unpublish`: pages taken off live. */
+export function unpublishOp(steps: UnpublishSteps) {
+  const { newIntent, progress, guarded, requireLive, setBase, buildTarget, commitLoop } = steps;
+
+  async function unpublish({ pages, requestedBy, expectLive }: PagesRequest = {}): Promise<PublishResult> {
+    const intent = newIntent('unpublish', { requestedBy, pages: Array.isArray(pages) ? [...new Set(pages)] : [] });
+    progress(intent, 'validating');
+    return guarded(intent, async () => {
+      intent.pages = checkPages(pages);
+      const live = await requireLive();
+      refuseOtherLive(intent, expectLive, live);
+      setBase(intent, live);
+      for (const pageId of intent.pages) {
+        if (!findEntry(live.cr, pageId))
+          throw new PublishError('PUBLISH_NOT_LIVE', `Page "${pageId}" is not live; nothing to unpublish.`);
+      }
+      intent.selected = intent.pages.map((pageId) => ({
+        page_id: pageId,
+        base_entry: liveEntryDigest(live.cr, pageId),
+        base_path: required(findEntry(live.cr, pageId), `live entry of ${pageId}`, intent).path, // checked above
+        snapshot_entry: 'absent',
+      }));
+      await buildTarget(intent, live);
+      return commitLoop(intent);
+    });
+  }
+
+  return { unpublish };
+}
+
+export type RollbackSteps = Pick<PublisherSteps, 'newIntent' | 'guarded' | 'terminal' | 'requireLive' | 'setBase'> &
+  Pick<PublisherSteps, 'walkChain' | 'commitLoop'> &
+  BuildTarget;
+
+/** `rollback`: live goes back to the (content, code) pair of a committed site release. */
+export function rollbackOp({ site }: PublisherCore, steps: RollbackSteps) {
+  const { newIntent, guarded, terminal, requireLive, setBase, walkChain, buildTarget, commitLoop } = steps;
+
+  async function rollback({ to, requestedBy, expectLive }: RollbackRequest = {}): Promise<PublishResult> {
+    const intent = newIntent('rollback_full', { requestedBy, rollbackTo: typeof to === 'string' ? to : null });
+    return guarded(intent, async () => {
+      if (!isSiteReleaseId(to))
+        throw new PublishError('PUBLISH_BAD_REQUEST', '`to` must be a site release ID (sr_<32 hex>).');
+      const live = await requireLive();
+      refuseOtherLive(intent, expectLive, live);
+      setBase(intent, live);
+      const chain = await walkChain(live.srId, null);
+      const found = chain.visited.find((item) => item.id === to);
+      if (!found) {
+        throw new PublishError('PUBLISH_ROLLBACK_TARGET_UNKNOWN', `${to} is not on the committed chain of ${site}.`);
+      }
+      if (
+        found.record.content_release === live.sr.content_release &&
+        found.record.code_release === live.sr.code_release
+      ) {
+        return terminal(intent, 'noop', null, `Live already serves the (content, code) pair of ${to}.`);
+      }
+      await buildTarget(intent, live);
+      return commitLoop(intent);
+    });
+  }
+
+  return { rollback };
+}
+
+// The prepared pages as the intent's snapshot, and each one's live version as its base.
+function recordSelection(intent: PublishIntent, live: LiveState, prepared: readonly PreparedEntry[]): void {
+  intent.snapshot = prepared.map((p) => ({ page_id: p.entry.page_id, path: p.path, entry: p.entry }));
+  intent.selected = prepared.map((p) => ({
+    page_id: p.entry.page_id,
+    base_entry: liveEntryDigest(live.cr, p.entry.page_id),
+    base_path: findEntry(live.cr, p.entry.page_id)?.path ?? null,
+    snapshot_entry: entryDigest(p.entry, p.htmlContract),
+  }));
+}
+
+// Data checks before any store write: a path owned by a live page that is not in this publication.
+function refuseTakenPaths(intent: PublishIntent, live: LiveState): void {
+  for (const snap of required(intent.snapshot, 'snapshot', intent)) {
+    const owner = live.cr.entries[snap.path];
+    if (owner && owner.page_id !== snap.page_id && !intent.pages.includes(owner.page_id)) {
+      throw new PublishError(
+        'PUBLISH_PATH_TAKEN',
+        `Path ${snap.path} is owned by live page "${owner.page_id}"; page "${snap.page_id}" cannot take it. Unpublish or move "${owner.page_id}" first.`,
+      );
+    }
+  }
+}
+
+// The prepared pages that are not live as they are (path and entry).
+function changingEntries(prepared: readonly PreparedEntry[], live: LiveState): PreparedEntry[] {
+  const isLive = (p: PreparedEntry) => {
+    const current = findEntry(live.cr, p.entry.page_id);
+    if (!current || current.path !== p.path) return false;
+    return entryDigest(current.entry, live.cr.html_contract) === entryDigest(p.entry, p.htmlContract);
+  };
+  return prepared.filter((p) => !isLive(p));
+}
+
+// Pages that went live while new code waits in the reviewed preview: said in the result.
+function notePendingCode(out: PublishResult, pendingCode: CodeReleaseId | null | undefined, live: LiveState): void {
+  if (!pendingCode || !['committed', 'done', 'invalidation_pending'].includes(out.state)) return;
+  const note = `New code ${pendingCode} is waiting in preview; these pages went live on the current live code ${live.sr.code_release}, not as previewed. Release the new code to publish them as previewed.`;
+  out.message = [out.message, note].filter(Boolean).join(' ');
+}
+
+export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guarded' | 'terminal' | 'requireLive'> &
+  Pick<PublisherSteps, 'setBase' | 'uploadSession' | 'forEachBounded' | 'commitLoop'> &
+  Pick<ReturnType<typeof precommitSteps>, 'precommits' | 'registerPrecommit'> &
+  Pick<ReturnType<typeof reviewedPreviews>, 'comparePreviewed'> &
+  ReturnType<typeof expectedPreview> &
+  ReturnType<typeof pinPrepare> &
+  ReturnType<typeof codeDeclarations> &
+  BuildTarget;
+
+/** `publish`: pages from the content root go live, optionally exactly as a reviewed preview showed them. */
+export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
+  const { newIntent, progress, guarded, terminal, requireLive, setBase, uploadSession, forEachBounded } = steps;
+  const { commitLoop, precommits, registerPrecommit, comparePreviewed, checkExpectedPreview } = steps;
+  const { pinAndPrepare, assertCodeDeclares, buildTarget } = steps;
+
+  async function publish({
+    pages,
+    requestedBy,
+    expect: expectRequest,
+    inputs: inputsRequest,
+    precommit,
+    precommitTimeoutMs,
+  }: PagesRequest = {}): Promise<PublishResult> {
+    const intent = newIntent('content_publish', {
+      requestedBy,
+      pages: Array.isArray(pages) ? [...new Set(pages)] : [],
+    });
+    progress(intent, 'validating');
+    return guarded(intent, async () => {
+      registerPrecommit(intent, precommit, precommitTimeoutMs);
+      intent.pages = checkPages(pages);
+      const expect = checkExpect(expectRequest);
+      const inputs = checkInputs(inputsRequest);
+      if (expect) intent.expect = expect;
+      if (inputs) intent.inputs = inputs;
+      const live = await timings.phase('live.read', () => requireLive());
+      setBase(intent, live);
+      const reviewed = expect
+        ? await timings.phase('expect.check', () => checkExpectedPreview(expect, inputs, live))
+        : null;
+      const { prepared } = await timings.phase('content.prepare', () =>
+        pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation: live.sr.code_release }),
+      );
+      if (expect && reviewed) comparePreviewed(prepared, reviewed.cr, expect, reviewed.pendingCode);
+
+      recordSelection(intent, live, prepared);
+      db.saveIntent(intent, ts());
+
+      refuseTakenPaths(intent, live);
+      if (classifySelected(intent, live).allSatisfied) {
+        return terminal(intent, 'noop', null, 'Live already has these page versions; nothing to commit.');
+      }
+      const changing = changingEntries(prepared, live);
+      await assertCodeDeclares(
+        live.sr.code_release,
+        changing.map((p) => p.entry),
+      ); // before any upload
+
+      progress(intent, 'uploading');
+      timings.count('pages.prepared', prepared.length);
+      timings.count('pages.changing', changing.length);
+      const session = uploadSession(referencedObjects(live.cr, '')); // the live release's objects: read first
+      await timings.phase('upload.content', () =>
+        forEachBounded(
+          changing.flatMap((p) => p.uploads),
+          (item) => session.put(item.key, item.bytes, item.contentType),
+        ),
+      );
+      await timings.phase('records', () => buildTarget(intent, live));
+      const out = await commitLoop(intent);
+      notePendingCode(out, reviewed?.pendingCode, live);
+      return out;
+    }).finally(() => precommits.delete(intent.operation_id));
+  }
+
+  return { publish };
+}

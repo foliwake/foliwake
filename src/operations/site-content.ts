@@ -1,0 +1,243 @@
+// A configured site's content root and publisher, as every entry point opens
+// them (CLI preview/publish, the dashboard, the Drupal integration). Transport
+// independent: no command options, no output. Heavy modules (store, site
+// context, provenance) are loaded lazily, so `dev` and `check` work without them.
+import { SourceError } from '../sources/config.js';
+import { needsLedger } from '../sources/identity.js';
+import type { BlockPack } from '../content/pack.js';
+import type { PageReferences } from '../content/reference-resolve.js';
+import type { PageMapper } from '../content/page-mapping.js';
+import type { Publisher, PublisherOptions, PublishProgress } from '../publish/index.js';
+import type { OperationRecords } from '../publish/records.js';
+import { phase } from '../observability/timings.js';
+import type { BindingIntent, BindingReport } from '../sites/binding.js';
+import type { CredentialedSite, Site } from '../sites/config.js';
+import { hasUsableStorage } from '../sites/local-project.js';
+import { siteHostsOf } from '../sites/site-hosts.js';
+import type { SiteContext } from '../sites/context.js';
+import { StoreError } from '../store/errors.js';
+import type { Store } from '../store/types.js';
+import type { IdentityState, PublishedPagesReader } from '../sources/identity.js';
+import { loadRegistry } from '../sources/registry.js';
+import type { NotReread } from '../sources/scoped.js';
+import { type StaleSource, resolveContentRoot } from '../sources/snapshots.js';
+import { cachePurger } from '../cdn/purger.js';
+
+// The content root a command reads and, for a combined multi-source root,
+// its source directories (page digests use paths relative to them).
+export interface ContentRoot {
+  root: string;
+  sourceRoots: string[] | null;
+  /** F2: where a publication pins this root with hard links (immutable roots only); absent: copied. */
+  pinWithLinks?: string | null;
+  /** Snapshot-mode sources whose latest sync was not accepted. */
+  stale: StaleSource[];
+  /** Pages of the pinned snapshots not read by the selecting sync (W5): refused for live publication. */
+  notReread: NotReread[];
+  /** Page IDs ↔ sources (persisted bindings) and the ledger. */
+  identity: Pick<IdentityState, 'bindings' | 'ledger'>;
+  /** New page IDs were not verified against the store (read-only commands). */
+  provisional: boolean;
+  /** Page ID → path of the content root (null: no published-path check needed). */
+  pages: Map<string, string> | null;
+  /** The path mappings of its sources (buildSite `mapper`); null: none. */
+  mapper: PageMapper | null;
+  dispose(): Promise<void>;
+}
+
+export const fixedRoot = (root: string): ContentRoot => ({ root, sourceRoots: null, stale: [], notReread: [], identity: { bindings: [], ledger: [] }, provisional: false, pages: null, mapper: null, dispose: async () => {} });
+
+// The site's published releases from its bucket (src/sources/provenance.ts storePagesReader).
+// `records` (W2): the operation's shared immutable records (the publisher reuses what this read verified).
+// A local project (no storage) has no published pages to read: null, as without credentials.
+export function publishedPagesReader(config: Site, records: OperationRecords | null = null): PublishedPagesReader {
+  return async (stopAt) => {
+    if (!hasUsableStorage(config)) return null;
+    const { openStore } = await import('../store/index.js');
+    const { storePagesReader } = await import('../sources/provenance.js');
+    return phase('store.published-pages', () => storePagesReader(openStore(config.store), config.id, { records })(stopAt));
+  };
+}
+
+/** What a sync reads from the live code release. */
+export interface LiveSiteCode {
+  pack: BlockPack | null;
+  problem?: string;
+  /** The default dialect of its site.yaml; absent with no default. */
+  authoringDefault?: string;
+  /** The `links.external` globs of its site.yaml: links to those pages are not reported. */
+  externalLinks?: string[];
+  /**
+   * Its inline reference tables (content-components.md §3.7); absent when they could not be read
+   * (then not checked).
+   */
+  references?: PageReferences;
+  /** The code release all of this was read from; absent when there is none (then `problem` says why). */
+  codeRelease?: string;
+}
+
+// The site block definitions of the live code release: what a sync checks `blocks-v2`
+// pages against, as preview and publication compile them. A problem (no live release yet, the
+// store unreadable, an invalid release) becomes the message of the pages' BLOCKS_PACK_MISSING.
+export async function readLiveSiteBlocks(store: Pick<Store, 'get'>): Promise<LiveSiteCode> {
+  try {
+    const { readCodeBlocks, readCodeSiteConfig } = await import('../publish/code.js');
+    const { LIVE_KEY, siteReleaseKey, trustRecord } = await import('../publish/records.js');
+    const json = async (key: string): Promise<unknown> => {
+      const object = await store.get(key);
+      return object.status === 'ok' ? (JSON.parse(object.body.toString('utf8')) as unknown) : null;
+    };
+    const ref = await json(LIVE_KEY);
+    if (ref === null) return { pack: null, problem: 'The site has no live code release yet, so its site blocks are not defined: run `foliwake code prepare` (it makes release 1), then promote the site code.' };
+    const release = trustRecord('site-release', await json(siteReleaseKey(trustRecord('site-ref', ref).site_release)));
+    const pack = await phase('code.blocks', () => readCodeBlocks(store, release.code_release));
+    const { authoring: authoringDefault, externalLinks } = await readCodeSiteConfig(store, release.code_release);
+    // What pages are compiled with besides the blocks: the default dialect, external links and reference tables.
+    const dialect = authoringDefault === null ? { externalLinks } : { authoringDefault, externalLinks };
+    const references = await liveReferences(store, release.code_release, json);
+    const authoring = { ...dialect, ...references, codeRelease: release.code_release };
+    return pack ? { pack, ...authoring } : { pack: null, problem: `The live code release ${release.code_release} defines no site blocks (components/<name>/<name>.json): promote site code that defines them.`, ...authoring };
+  } catch (error) {
+    return { pack: null, problem: `The site blocks of the live code release could not be read: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+// The reference tables of the live code, as `{ references }`; nothing when they cannot be read (a
+// damaged release fails preview and publication anyway, which say why; the sync only goes without
+// the reference checks).
+async function liveReferences(
+  store: Pick<Store, 'get'>,
+  codeRelease: string,
+  json: (key: string) => Promise<unknown>,
+): Promise<{ references?: PageReferences }> {
+  const { readCodeReferences } = await import('../publish/compilation-code.js');
+  const { codeReleaseKey } = await import('../publish/records.js');
+  const id = codeRelease as `cd_${string}`;
+  try {
+    return { references: await readCodeReferences(store, id, await json(codeReleaseKey(id))) };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * readLiveSiteBlocks for a configured site (its store), as a sync option. Soft: a block the live
+ * code does not accept is a warning on its page, not a refused snapshot (src/content/block-problems.ts).
+ */
+export function liveSiteBlocksReader(config: CredentialedSite): () => Promise<LiveSiteCode & { soft: true }> {
+  return async () => {
+    if (config.missingCredentials.length) return { pack: null, problem: 'The site blocks of the live code release cannot be read: the store credentials are missing.', soft: true };
+    const { openStore } = await import('../store/index.js');
+    return { ...(await readLiveSiteBlocks(openStore(config.store))), soft: true };
+  };
+}
+
+/** What a sync of the live site reads besides the source: its published pages, its live code's blocks, its hosts. */
+export function liveSyncInputs(config: CredentialedSite) {
+  return { publishedPages: publishedPagesReader(config), siteBlocks: liveSiteBlocksReader(config), siteHosts: siteHostsOf(config) };
+}
+
+/**
+ * What `sync --code` reads and checks against: the code a migration will rebuild the site with.
+ * Unlike the live reader, an unusable release stops the sync (it throws a PublishError): a
+ * migration's snapshot checked against anything else would prove nothing.
+ */
+export async function readMigrationSiteBlocks(store: Pick<Store, 'get'>, codeRelease: string, sourcePlugins: readonly string[]): Promise<LiveSiteCode & { soft: true }> {
+  const { isCodeReleaseId, verifyCodeArtifact } = await import('../publish/code.js');
+  const { PublishError } = await import('../publish/errors.js');
+  const { HTML_CONTRACT } = await import('../publish/records.js');
+  const { sectionsSourceProblem } = await import('../content/site-code.js');
+  if (!isCodeReleaseId(codeRelease)) throw new PublishError('PUBLISH_BAD_REQUEST', '`--code` must be a code release ID (cd_<64 hex>).');
+  const artifact = await verifyCodeArtifact(store, codeRelease);
+  if (artifact.record.html_contract !== HTML_CONTRACT) {
+    throw new PublishError('INCOMPATIBLE_HTML_CONTRACT', `Code release ${codeRelease} supports html_contract ${artifact.record.html_contract}; this engine compiles pages for ${HTML_CONTRACT}.`);
+  }
+  const problem = sectionsSourceProblem(artifact.authoring, sourcePlugins);
+  if (problem !== null) throw new PublishError('CODE_RELEASE_INVALID', problem);
+  const { readCodeReferences } = await import('../publish/compilation-code.js');
+  // What pages are compiled with besides the blocks: the default dialect and the reference tables.
+  const { externalLinks } = artifact;
+  const authoringDefault = artifact.authoring;
+  const dialect = authoringDefault === null ? { externalLinks } : { authoringDefault, externalLinks };
+  const references = await readCodeReferences(store, codeRelease, artifact.record);
+  const authoring = { ...dialect, references, codeRelease };
+  // The code artifact is checked strictly above; the pages against it softly, as every sync.
+  if (artifact.blocks) return { pack: artifact.blocks, ...authoring, soft: true };
+  return { pack: null, problem: `Code release ${codeRelease} defines no site blocks (components/<name>/<name>.json).`, ...authoring, soft: true };
+}
+
+// A configured site's content root (one local Markdown source is
+// its folder, exactly as before; several sources are combined into a private
+// directory; a remote source needs a selected snapshot, else SOURCE_NOT_SYNCED).
+// `persistIdentity` (preview, publish) records page IDs allocated for new identities.
+export async function openSiteContentRoot(config: Site, { persistIdentity = false, store = persistIdentity, records = null }: { persistIdentity?: boolean; store?: boolean; records?: OperationRecords | null } = {}): Promise<ContentRoot> {
+  // Plugins are loaded only when a remote source decides the layout.
+  const registry = config.sources.length === 1 && config.sources[0].plugin !== 'local-markdown' ? await loadRegistry() : null;
+  return resolveContentRoot(config, { registry, persistIdentity, ...(store ? { publishedPages: publishedPagesReader(config, records) } : {}) });
+}
+
+/** A folder in place of the site's sources, unless their identity needs the ledger: no second path around its checks. */
+export function contentFolderRoot(config: Site, folder: string): ContentRoot {
+  if (needsLedger(config.sources)) throw new SourceError('SOURCE_CONTENT_OVERRIDE_REFUSED', `--content cannot be used with site "${config.id}": its sources need the page ledger (reservation, ownership, published-path and stale-source checks). Configure the folder as a source instead.`);
+  return fixedRoot(folder);
+}
+
+export type ProgressHandler = (event: PublishProgress) => void;
+
+// An open publisher with its store (and the site context of a configured site).
+export interface OpenedPublisher {
+  publisher: Publisher;
+  store: Store;
+  ctx?: SiteContext;
+}
+
+export async function openSiteContext(config: CredentialedSite, { create = false }: { create?: boolean } = {}): Promise<SiteContext> {
+  const { createSiteContext } = await import('../sites/context.js');
+  const purger = await cachePurger(config);
+  return createSiteContext(config, { purger, create });
+}
+
+export interface OpenSitePublisherOptions {
+  config: CredentialedSite;
+  contentRoot: string;
+  sourceRoots: string[] | null;
+  /** ContentRoot `pinWithLinks` (F2): where a pin of an immutable content root is linked; absent: copied. */
+  pinWithLinks?: string | null;
+  /** ContentRoot `mapper`: the path mappings the pages are compiled with (absent: none). */
+  mapper?: PageMapper | null;
+  onProgress: ProgressHandler | undefined;
+  intent: BindingIntent | null;
+  records?: OperationRecords | null;
+  linkIntent?: PublisherOptions['linkIntent'];
+}
+
+// A configured site: binding checks before any write; the store
+// capability probe (which writes _probe/ objects) runs only after they pass.
+// `intent`: the binding check; null for read-only use.
+export async function openSitePublisher({ config, contentRoot, sourceRoots, pinWithLinks = null, mapper = null, onProgress, intent, records = null, linkIntent = null }: OpenSitePublisherOptions): Promise<OpenedPublisher> {
+  const ctx = await openSiteContext({ ...config, contentRoot }, { create: intent === 'init' });
+  try {
+    let binding: BindingReport | null = null;
+    if (intent) {
+      binding = await phase('store.binding', () => ctx.checkBinding({ intent }));
+      // W1: a success of this exact store configuration is reused for a bounded time (src/store/capability-cache.ts),
+      // F4: also by a new process of the same state directory (src/store/persisted-capabilities.ts).
+      const { ensurePersistedCapabilities } = await import('../store/persisted-capabilities.js');
+      const probed = { stateDir: config.stateDir, config: config.store };
+      const capabilities = await phase('store.capabilities', () => ensurePersistedCapabilities(ctx.store, probed));
+      if (!capabilities.ok) throw new StoreError('unsupported', `${config.storageTarget}: ${capabilities.failures.join('; ')}`);
+    }
+    // W2: this context's own check above is the operation's binding validation (SiteContext accepts
+    // only a report it produced itself, for intent "use", moments ago; anything else is checked again).
+    const publisher = await ctx.openPublisher({ onProgress, requireBinding: Boolean(intent), ...(binding ? { checkedBinding: binding } : {}), ...(sourceRoots ? { sourceRoots } : {}), ...(pinWithLinks ? { pinWithLinks } : {}), ...(mapper ? { mapper } : {}), ...(records ? { records } : {}), ...(linkIntent ? { linkIntent } : {}) });
+    const close = publisher.close.bind(publisher);
+    publisher.close = () => {
+      close();
+      ctx.close();
+    };
+    return { publisher, store: ctx.store, ctx };
+  } catch (error) {
+    ctx.close();
+    throw error;
+  }
+}

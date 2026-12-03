@@ -1,0 +1,14 @@
+# SeaweedFS master settings for the local development store (docker-compose.yml).
+#
+# Volume growth: by default SeaweedFS creates 7 volumes for every new collection, and every S3
+# bucket is its own collection. The test suites create many short-lived foliwake-test-* buckets
+# at once; with 7 volume slots each, the store ran out of slots ("No writable volumes and no free
+# volumes left") and answered writes with HTTP 500. One volume per new collection is plenty for
+# local data (64 MB volumes, -master.volumeSizeLimitMB); a collection still grows a new volume
+# when its volumes are 90 % full.
+[master.volume_growth]
+copy_1 = 1
+copy_2 = 2
+copy_3 = 3
+copy_other = 1
+threshold = 0.9

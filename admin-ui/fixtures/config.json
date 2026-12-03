@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "listeners": {
+    "livePort": 8080,
+    "previewPort": 8081
+  },
+  "cache": {
+    "url": "http://127.0.0.1:8090"
+  },
+  "sites": [
+    {
+      "id": "learn",
+      "code": {
+        "root": "../learn-frontend",
+        "repository": "https://github.com/example/learn-frontend",
+        "defaultBranch": "trunk"
+      },
+      "sources": [
+        {
+          "id": "lessons",
+          "plugin": "local-markdown",
+          "displayName": "Lessons",
+          "owns": [
+            "/lessons"
+          ],
+          "enabled": true,
+          "settings": {
+            "root": "/workspace/learn-content"
+          }
+        },
+        {
+          "id": "help",
+          "plugin": "example-headless-cms",
+          "displayName": "Help centre",
+          "owns": [
+            "/help"
+          ],
+          "enabled": true,
+          "settings": {
+            "baseUrl": "https://cms.example.com",
+            "space": "learn-help",
+            "environment": "master",
+            "contentTypes": [
+              "article",
+              "faq"
+            ],
+            "pageSize": 50,
+            "includeDrafts": false,
+            "mapping": {
+              "titleField": "title",
+              "bodyField": "body"
+            }
+          },
+          "credentials": {
+            "token": "EXAMPLE_CMS_TOKEN",
+            "previewKey": "EXAMPLE_CMS_PREVIEW_KEY"
+          },
+          "operator": {
+            "allowPrivateHosts": [
+              "cms.internal.example"
+            ]
+          }
+        },
+        {
+          "id": "docs",
+          "plugin": "google-docs",
+          "displayName": "Product docs",
+          "owns": [
+            "/docs"
+          ],
+          "enabled": false,
+          "settings": {
+            "folderId": "example-drive-folder-id"
+          }
+        }
+      ],
+      "storage": {
+        "endpoint": "https://example-account.r2.cloudflarestorage.com",
+        "bucket": "learn-site",
+        "region": "auto",
+        "accessKeyEnv": "LEARN_R2_ACCESS_KEY_ID",
+        "secretKeyEnv": "LEARN_R2_SECRET_ACCESS_KEY"
+      },
+      "stateDir": "./state/learn",
+      "liveHosts": [
+        "learn.example.com"
+      ],
+      "previewBaseHost": "preview.example.com",
+      "previewTokenEnv": "LEARN_PREVIEW_TOKEN",
+      "cache": {
+        "purgeTokenEnv": "LEARN_PURGE_TOKEN"
+      }
+    },
+    {
+      "id": "hello-world",
+      "code": {
+        "root": "../hello-frontend",
+        "repository": null,
+        "defaultBranch": "main"
+      },
+      "sources": [
+        {
+          "id": "content",
+          "plugin": "local-markdown",
+          "displayName": "Content folder",
+          "owns": ["/"],
+          "settings": { "root": "/workspace/hello-content" }
+        }
+      ],
+      "storage": {
+        "endpoint": "http://127.0.0.1:8333",
+        "bucket": "hello-world-site",
+        "region": "us-east-1",
+        "accessKeyEnv": "HELLO_S3_ACCESS_KEY_ID",
+        "secretKeyEnv": "HELLO_S3_SECRET_ACCESS_KEY"
+      },
+      "stateDir": "./state/hello-world",
+      "liveHosts": [
+        "hello.localhost"
+      ],
+      "previewBaseHost": "preview.hello.localhost",
+      "previewTokenEnv": "HELLO_PREVIEW_TOKEN"
+    }
+  ]
+}

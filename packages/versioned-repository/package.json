@@ -1,0 +1,20 @@
+{
+  "name": "@foliwake/versioned-repository",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Foliwake's immutable versioned website storage as a library: the object-store port and its adapters, canonical hashing, and (later stages) the existing Foliwake record format. Format-preserving extraction (R3); the generic repository API is a separate, later milestone (G1).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=22.22" },
+  "exports": {
+    "./canonical": { "types": "./dist/canonical.d.ts", "default": "./dist/canonical.js" },
+    "./instrumentation": { "types": "./dist/instrumentation.d.ts", "default": "./dist/instrumentation.js" },
+    "./store": { "types": "./dist/store/index.d.ts", "default": "./dist/store/index.js" },
+    "./store/s3": { "types": "./dist/store/s3.d.ts", "default": "./dist/store/s3.js" },
+    "./store/filesystem": { "types": "./dist/store/filesystem.d.ts", "default": "./dist/store/filesystem.js" },
+    "./foliwake-records": { "types": "./dist/foliwake-records/index.d.ts", "default": "./dist/foliwake-records/index.js" },
+    "./package.json": "./package.json"
+  },
+  "dependencies": { "aws4fetch": "1.0.20" },
+  "files": ["dist/", "!dist/**/*.map", "docs/", "examples/", "LICENSE", "README.md"]
+}

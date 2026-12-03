@@ -1,0 +1,129 @@
+name: Documentation checks
+
+on:
+  pull_request:
+    paths:
+      - 'website/**'
+      - '.github/workflows/docs.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: docs-build-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'deploy' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 10.33.0
+          package_json_file: website/package.json
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: website/pnpm-lock.yaml
+      - name: Install documentation dependencies
+        run: pnpm --dir website install --frozen-lockfile
+      - name: Build public documentation
+        run: pnpm --dir website build
+
+  # Publishes the site to docs.foliwake.org (served behind authentication by
+  # the gateway on the documentation server) after a merge to main.
+  # INERT until the repository variable DOCS_PUBLISH_ENABLED is `true`.
+  # Never runs for pull requests, forks or other repositories.
+  # Credentials (environment `docs`, secret NAMES only):
+  #   DOCS_SSH_KEY, DOCS_KNOWN_HOSTS, DOCS_SSH_TARGET.
+  # The key is restricted on the server to deploy/docs/docs-deploy.py, which
+  # can only replace (or roll back) the documentation directory.
+  # Setup: website/README.md ("Automatic publishing").
+  publish:
+    needs: build
+    if: >-
+      vars.DOCS_PUBLISH_ENABLED == 'true' &&
+      !github.event.repository.fork &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: docs
+    permissions:
+      contents: read
+    concurrency:
+      group: docs-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 10.33.0
+          package_json_file: website/package.json
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: website/pnpm-lock.yaml
+      - name: Install documentation dependencies
+        run: pnpm --dir website install --frozen-lockfile
+      - name: Build the site for the root of docs.foliwake.org
+        run: pnpm --dir website exec vitepress build --base /
+      - name: Pack the site (deterministic tar.gz)
+        run: |
+          set -euo pipefail
+          epoch="$(git log -1 --format=%ct)"
+          tar --sort=name --format=pax --pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime \
+            --owner=0 --group=0 --numeric-owner --mtime="@${epoch}" --mode='u=rwX,go=rX' \
+            -C website/.vitepress/dist -cf - . | gzip -n -9 > "$RUNNER_TEMP/docs-site.tar.gz"
+          ls -l "$RUNNER_TEMP/docs-site.tar.gz"
+          sha256sum "$RUNNER_TEMP/docs-site.tar.gz"
+      - name: Prepare SSH
+        env:
+          SSH_KEY: ${{ secrets.DOCS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DOCS_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/docs_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/docs_deploy ~/.ssh/known_hosts
+      - name: Publish on the documentation server
+        env:
+          TARGET: ${{ secrets.DOCS_SSH_TARGET }}
+          SHA: ${{ github.sha }}
+        # The forced command ignores the remote command line except for the
+        # recorded commit; the archive travels on stdin. Its JSON answer never
+        # contains credentials.
+        run: |
+          set +e
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i ~/.ssh/docs_deploy "$TARGET" "docs-deploy $SHA" \
+            < "$RUNNER_TEMP/docs-site.tar.gz" > "$RUNNER_TEMP/docs-result.json"
+          status=$?
+          cat "$RUNNER_TEMP/docs-result.json"
+          {
+            echo '### Documentation publish'
+            echo
+            echo '```json'
+            cat "$RUNNER_TEMP/docs-result.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Remove SSH material
+        if: always()
+        run: rm -f ~/.ssh/docs_deploy ~/.ssh/known_hosts "$RUNNER_TEMP/docs-site.tar.gz" "$RUNNER_TEMP/docs-result.json"
+
+# Documentation is deployed behind authentication on Hetzner (job `publish`
+# above, inert until enabled). Do not publish an unprotected Pages copy.

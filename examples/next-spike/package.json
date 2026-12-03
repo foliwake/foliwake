@@ -1,0 +1,21 @@
+{
+  "name": "foliwake-next-spike",
+  "private": true,
+  "description": "THROWAWAY spike for the React and Next package design. Not shipped, not part of the workspace.",
+  "type": "module",
+  "scripts": {
+    "build": "next build",
+    "start": "next start -p 3917"
+  },
+  "dependencies": {
+    "next": "16.4.3",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "spike-pkg": "file:./spike-pkg"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "@types/react": "19.3.0",
+    "typescript": "5.9.3"
+  }
+}

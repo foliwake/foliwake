@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "plugins": [
+    { "shipped": "drupal" },
+    { "shipped": "git-markdown" },
+    { "shipped": "google-docs" },
+    { "shipped": "google-drive-markdown" }
+  ]
+}

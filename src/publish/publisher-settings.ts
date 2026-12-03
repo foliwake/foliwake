@@ -1,0 +1,72 @@
+// The options of one publisher, checked and with their defaults, moved from index.ts createPublisher:
+// the store, the state database, the working directory and its content root are required or derived;
+// the sitemap origin is checked and normalised once.
+import path from 'node:path';
+
+import { normalizeSitemapOrigin, sitemapOriginProblem } from './indexes.js';
+import type { PublisherOptions } from './publisher-types.js';
+import type { Store } from '../store/types.js';
+
+export function publisherSettings({
+  store: storeOption,
+  dbPath,
+  cwd: cwdOption,
+  contentRoot,
+  sourceRoots = null,
+  pinWithLinks = null,
+  mapper = null,
+  sourcePlugins = [],
+  site = 'local',
+  purger,
+  settleDelayMs = 15000,
+  now = () => new Date(),
+  hooks = {},
+  onProgress,
+  repository = null,
+  lockWaitMs = 60000,
+  records = null,
+  sitemapOrigin: sitemapOriginOption = null,
+  imageResize,
+  imageLoading,
+  linkIntent = null,
+  objectConcurrency,
+}: PublisherOptions = {}) {
+  if (!storeOption) throw new TypeError('createPublisher: `store` is required');
+  if (!dbPath) throw new TypeError('createPublisher: `dbPath` is required');
+  if (typeof cwdOption !== 'string' || !path.isAbsolute(cwdOption)) {
+    throw new TypeError('createPublisher: `cwd` must be absolute');
+  }
+  const store: Store = storeOption; // checked above
+  const cwd: string = cwdOption; // checked above
+  if (sitemapOriginOption !== null && sitemapOriginProblem(sitemapOriginOption) !== null) {
+    throw new TypeError(`createPublisher: \`sitemapOrigin\` ${sitemapOriginProblem(sitemapOriginOption)}`);
+  }
+  const sitemapOrigin = sitemapOriginOption === null ? null : normalizeSitemapOrigin(sitemapOriginOption);
+  const root = contentRoot ?? path.join(cwd, 'content');
+  return {
+    store,
+    dbPath,
+    cwd,
+    root,
+    sourceRoots,
+    pinWithLinks,
+    mapper,
+    sourcePlugins,
+    site,
+    purger,
+    settleDelayMs,
+    now,
+    hooks,
+    onProgress,
+    repository,
+    lockWaitMs,
+    records,
+    sitemapOrigin,
+    imageResize,
+    imageLoading,
+    linkIntent,
+    objectConcurrency,
+  };
+}
+
+export type PublisherSettings = ReturnType<typeof publisherSettings>;

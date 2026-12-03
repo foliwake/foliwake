@@ -1,0 +1,76 @@
+# Optional: the same one-command image under Compose (settings in one file, restart policy).
+# Nothing here is required; `docker run` does the same (deploy/docker/README.md).
+#
+#   docker compose -f deploy/docker/compose.yaml up -d
+#   docker compose -f deploy/docker/compose.yaml logs foliwake     # address + owner sign-in link
+#
+# Optional traces (profile `observability`): Jaeger beside the server, its UI on
+# http://127.0.0.1:16686/ only, the server exporting to it (docs/operations/observability.md):
+#
+#   docker compose -f deploy/docker/compose.yaml -f deploy/docker/compose.observability.yaml --profile observability up -d
+name: ${COMPOSE_PROJECT_NAME:-foliwake}
+
+services:
+  foliwake:
+    image: ${FOLIWAKE_IMAGE:-ghcr.io/foliwake/foliwake:main}
+    # `docker compose build` builds the image from this checkout instead of pulling it.
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    ports:
+      - '${FOLIWAKE_BIND:-127.0.0.1}:${FOLIWAKE_HOST_PORT:-8080}:8080'
+    environment:
+      # Where browsers and the CLI reach the server; must match the published port.
+      FOLIWAKE_PUBLIC_ORIGIN: ${FOLIWAKE_PUBLIC_ORIGIN:-http://localhost:8080}
+      # Sites at <site>.live.<domain> / <site>.preview.<domain>; default: the public origin's host.
+      FOLIWAKE_DOMAIN: ${FOLIWAKE_DOMAIN:-}
+      # Required at the first start (an empty data volume): the owner account's e-mail address (no mail
+      # is sent). Without it that start stops with a clear message; later starts do not need it.
+      FOLIWAKE_OWNER_EMAIL: ${FOLIWAKE_OWNER_EMAIL:-}
+      # Traces over OTLP/HTTP to a collector of your own (empty: none are recorded or sent);
+      # compose.observability.yaml points it at the Jaeger of the `observability` profile.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # The address of a trace in its UI, `{traceId}` its one placeholder, e.g.
+      # https://grafana.example.com/explore?…{traceId}… (empty: the dashboard shows the trace ID to copy);
+      # compose.observability.yaml sets it for its Jaeger.
+      FOLIWAKE_TRACE_URL_TEMPLATE: ${FOLIWAKE_TRACE_URL_TEMPLATE:-}
+      FOLIWAKE_ENVIRONMENT: ${FOLIWAKE_ENVIRONMENT:-}
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}
+
+  # Optional: `--profile observability`. Jaeger v2 with traces in memory (JAEGER_MAX_TRACES at most),
+  # or on disk in the jaeger-data volume with JAEGER_CONFIG=badger. Its UI has no sign-in: published
+  # on 127.0.0.1 only; OTLP (4318) is reachable from the compose network only, never published.
+  jaeger:
+    profiles: [observability]
+    image: jaegertracing/jaeger:2.22.0@sha256:836b967b5abcf1f7758066aa6b348619267a2f1459f72d472840570f9bd88a17
+    command: ['--config=file:/etc/jaeger/${JAEGER_CONFIG:-memory}.yaml']
+    environment:
+      JAEGER_MAX_TRACES: ${JAEGER_MAX_TRACES:-50000}
+      JAEGER_TTL: ${JAEGER_TTL:-168h}
+    ports:
+      - '127.0.0.1:${JAEGER_UI_PORT:-16686}:16686'
+    expose:
+      - '4318'
+    volumes:
+      - ./jaeger:/etc/jaeger:ro
+      # The image's own volume, /tmp (writable by its user); Badger keeps its files there.
+      - jaeger-data:/tmp
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}
+
+volumes:
+  data:
+  jaeger-data:

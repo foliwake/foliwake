@@ -1,0 +1,25 @@
+// The types of the publisher's shared steps, as index.ts builds them from their factories, so that an
+// operation module names exactly the steps it uses: `Pick<PublisherSteps, 'guarded' | 'terminal'>`.
+import type { CompilationCode } from './compilation-code.js';
+import type { PublishIntent } from './db.js';
+import type { indexBuilds, indexObjects } from './index-steps.js';
+import type { intentCreation, intentEvents, intentResults } from './intent-lifecycle.js';
+import type { LiveCodeCheck } from './live-code.js';
+import type { liveStateSteps } from './live-state.js';
+import type { PublishResult } from './publisher-types.js';
+import type { boundedUploads, writeReceipts } from './receipts.js';
+import type { UploadSession } from './upload-session.js';
+
+export type PublisherSteps = ReturnType<typeof intentResults> &
+  ReturnType<typeof intentEvents> &
+  ReturnType<typeof intentCreation> &
+  ReturnType<typeof liveStateSteps> &
+  ReturnType<typeof writeReceipts> &
+  ReturnType<typeof boundedUploads> &
+  ReturnType<typeof indexBuilds> &
+  ReturnType<typeof indexObjects> &
+  CompilationCode & {
+    uploadSession: (expected?: ReadonlySet<string>) => UploadSession;
+    liveCode: LiveCodeCheck;
+    commitLoop: (intent: PublishIntent) => Promise<PublishResult>;
+  };

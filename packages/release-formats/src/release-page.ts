@@ -1,0 +1,130 @@
+// The HTML document of one release page, shared by the origin, the history view and integration review.
+import type { Channel, ContentEntry } from '@foliwake/versioned-repository/foliwake-records';
+
+import { type ComponentDescriptor, shellStylesheets } from './descriptor.js';
+import { escapeHtml } from './html.js';
+import { importMapScript } from './import-map.js';
+import type { ShellRecord } from './shell.js';
+import { pageTemplate } from './templates.js';
+
+// compose/2: the shell also links the stylesheets of the components a page uses.
+// compose/3: the shell also applies the page's template (attribute, stylesheet, script).
+// compose/4: the shell maps the bare specifier `@foliwake/block-kit` to the release's block-kit (import map).
+export const COMPOSE_VERSION = 'compose/4';
+
+/** What a page's template adds to the document: all empty for a page without one. */
+function templateMarkup(name: unknown, registry: unknown, codeBase: string): { attribute: string; stylesheet: string; script: string } {
+  const template = pageTemplate(name, registry);
+  if (template === null) return { attribute: '', stylesheet: '', script: '' };
+  const base = `${codeBase}templates/${template.name}/${template.name}`;
+  return {
+    attribute: ` data-template="${escapeHtml(template.name)}"`,
+    stylesheet: template.css ? `\n<link rel="stylesheet" href="${escapeHtml(`${base}.css`)}" data-template-css>` : '',
+    script: template.js ? `\n<script type="module" src="${escapeHtml(`${base}.js`)}"></script>` : '',
+  };
+}
+
+/** The `name` of a page field's <meta> in <head>: `foliwake:field:<field name>`. */
+export const PAGE_FIELD_META_PREFIX = 'foliwake:field:';
+
+type PageFieldValues = Readonly<Record<string, string | readonly string[]>>;
+
+/** The texts of one page field: a text alone, a list item by item; none when the page lacks the field. */
+function pageFieldTexts(fields: PageFieldValues, name: string): string[] {
+  if (!Object.hasOwn(fields, name)) return [];
+  const value = fields[name];
+  if (typeof value === 'string') return [value];
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+/**
+ * The <meta> tags of the page fields `names` lists (site.yaml `head.fields`), in that order: one tag per
+ * text, so a list gives one tag per item, in list order. A field the page does not have gives none.
+ */
+export function pageFieldMetaTags(fields: PageFieldValues | undefined, names: readonly string[] | undefined): string[] {
+  if (fields === undefined || names === undefined) return [];
+  return names.flatMap((name) =>
+    pageFieldTexts(fields, name).map(
+      (text) => `<meta name="${escapeHtml(PAGE_FIELD_META_PREFIX + name)}" content="${escapeHtml(text)}">`,
+    ),
+  );
+}
+
+/**
+ * The canonical link of a page at `canonicalUrl` (null: none), and, when the page has an authored
+ * language, its own hreflang alternate. Pages in other languages are not linked: a release has no
+ * record of which pages translate which.
+ */
+function seoLinks(canonicalUrl: string | null, entry: ContentEntry): string {
+  if (canonicalUrl === null) return '';
+  const href = escapeHtml(canonicalUrl);
+  const lang = entry.metadata.lang;
+  const alternate = typeof lang === 'string' && lang !== ''
+    ? `\n<link rel="alternate" hreflang="${escapeHtml(lang)}" href="${href}">`
+    : '';
+  return `\n<link rel="canonical" href="${href}">${alternate}`;
+}
+
+/**
+ * The HTML document of one release page: the stored body inside the code
+ * release's page shell (title/description per the shell's metadata fields,
+ * its stylesheets and module scripts under `codeBase`). Shared by the origin
+ * listeners (`codeBase` = `/code/<cd>/`), the history view and the integration
+ * review route, which mounts a fixed release under its own prefix.
+ *
+ * `descriptor` is the code release's component descriptor (null: none read).
+ * After the shell stylesheets, the page links the stylesheet of each component
+ * it uses that the descriptor declares with "css": true, so blocks are styled
+ * at first paint; the loader reuses these links (data-component-css).
+ *
+ * The import map (import-map.ts) comes first in <head>, before any module script:
+ * blocks import the release's block-kit as `@foliwake/block-kit`.
+ *
+ * `templates` is the code release's template registry (null: none read). A page whose
+ * template it declares gets data-template on <html>, the template stylesheet between
+ * the shell's and the components', and the template script after the shell's.
+ *
+ * `canonicalUrl` (live only: the site's public address and the page path) adds the canonical link
+ * after the description; without it the document is as compose/4 made it.
+ *
+ * A shell with `page_fields` (site.yaml `head.fields`) adds a <meta> per page field text after the
+ * description (pageFieldMetaTags); a shell without them composes exactly as before.
+ */
+export function composeReleasePage({
+  entry, codeBase, shell, htmlContract, body, env, descriptor = null, templates = null, canonicalUrl = null,
+}: {
+  entry: ContentEntry; codeBase: string; shell: ShellRecord; htmlContract: number; body: Buffer; env: Channel;
+  descriptor?: unknown; templates?: unknown; canonicalUrl?: string | null;
+}): string {
+  const fields = new Set(shell.metadata_fields ?? []);
+  const title = fields.has('title') ? `\n<title>${escapeHtml(entry.metadata.title ?? '')}</title>` : '';
+  const description =
+    fields.has('description') && entry.metadata.description != null
+      ? `\n<meta name="description" content="${escapeHtml(entry.metadata.description)}">`
+      : '';
+  const pageFields = pageFieldMetaTags(entry.metadata.fields, shell.page_fields).map((tag) => `\n${tag}`).join('');
+  const styles = (shell.stylesheets ?? []).map((href) => `\n<link rel="stylesheet" href="${escapeHtml(codeBase + href)}">`).join('');
+  const componentStyles = shellStylesheets(entry.metadata?.components, descriptor)
+    .map((name) => `\n<link rel="stylesheet" href="${escapeHtml(`${codeBase}components/${name}/${name}.css`)}" data-component-css="${escapeHtml(name)}">`)
+    .join('');
+  const scripts = (shell.module_scripts ?? [])
+    .map((src) => `\n<script type="module" src="${escapeHtml(codeBase + src)}"></script>`)
+    .join('');
+  const template = templateMarkup(entry.metadata?.template, templates, codeBase);
+  const seo = seoLinks(canonicalUrl, entry);
+  return `<!doctype html>
+<html lang="${escapeHtml(entry.metadata.lang ?? shell.lang ?? 'en')}" data-env="${env}" data-html-contract="${htmlContract}"${template.attribute}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+${importMapScript(codeBase)}${title}${description}${pageFields}${seo}\
+${styles}${template.stylesheet}${componentStyles}${scripts}${template.script}
+</head>
+<body>
+<main>
+${body.toString('utf8')}
+</main>
+</body>
+</html>
+`;
+}

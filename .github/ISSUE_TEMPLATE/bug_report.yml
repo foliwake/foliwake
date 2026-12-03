@@ -1,0 +1,39 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Security issues go through private reporting instead (see SECURITY.md), never in a public issue.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The smallest steps, configuration and content that show the problem. Remove secrets and private hosts.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `foliwake --version`, or the image tag / commit.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Authoring and blocks, Preview and publishing, Delivery and caching, Dashboard, Content sources, Docker installation, CLI, Documentation, Other]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostics and logs
+      description: Diagnostic codes, error messages or log lines (no secrets).
+      render: text

@@ -1,0 +1,22 @@
+// A view of a store under a key prefix (e.g. one run inside a shared test
+// bucket). Tokens, outcomes and errors pass through unchanged.
+import type { Store } from './types.js';
+
+export interface PrefixedStore extends Store {
+  readonly prefix: string;
+}
+
+export function createPrefixedStore(store: Store, prefix: string): PrefixedStore {
+  if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*\/$/.test(prefix)) {
+    throw new TypeError(`Invalid store prefix ${JSON.stringify(prefix)}; use segments like "runs/abc/"`);
+  }
+  const conditional = store.getIfNoneMatch;
+  return {
+    kind: store.kind,
+    prefix,
+    get: (key) => store.get(prefix + key),
+    ...(conditional ? { getIfNoneMatch: (key: string, etag: string) => conditional.call(store, prefix + key, etag) } : {}),
+    putCreateOnly: (key, bytes, contentType) => store.putCreateOnly(prefix + key, bytes, contentType),
+    putIfMatch: (key, bytes, token, contentType) => store.putIfMatch(prefix + key, bytes, token, contentType),
+  };
+}

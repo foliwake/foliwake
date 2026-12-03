@@ -1,0 +1,94 @@
+vcl 4.1;
+# Local cache in front of the live origin. Generated from this
+# template: the backend host and port and the purge token placeholders are substituted.
+# Only the live origin is ever behind this cache; preview is never routed here.
+
+import std;
+
+probe origin_probe {
+  # Any path that is not a page: 404 means origin and store are up. A store
+  # outage gives 503 and a stopped origin refuses the connection: both "sick".
+  .request = "GET /__cache-probe HTTP/1.1" "Host: live" "Connection: close";
+  .expected_response = 404;
+  .interval = 1s;
+  .timeout = 2s;
+  .window = 3;
+  .threshold = 2;
+}
+
+backend origin {
+  .host = "@BACKEND_HOST@";
+  .port = "@BACKEND_PORT@";
+  .probe = origin_probe;
+  .connect_timeout = 2s;
+  .first_byte_timeout = 10s;
+}
+
+sub vcl_recv {
+  # Cache invalidation: BAN with a shared token (purger adapter).
+  if (req.method == "BAN") {
+    if (req.http.X-Purge-Token != "@PURGE_TOKEN@") {
+      return (synth(403, "Forbidden"));
+    }
+    if (req.http.X-Ban-All-Html == "1") {
+      ban("obj.http.X-Cache-Html == 1");
+      return (synth(200, "Banned all HTML"));
+    }
+    if (req.http.X-Ban-Path) {
+      ban("obj.http.X-Cache-Path == " + req.http.X-Ban-Path);
+      return (synth(200, "Banned path"));
+    }
+    return (synth(400, "Missing X-Ban-Path or X-Ban-All-Html"));
+  }
+  if (req.method != "GET" && req.method != "HEAD") {
+    return (pass);
+  }
+  # One public site: host labels never create separate cache entries.
+  set req.http.Host = "live";
+  # Credentials or cookies are never served from or stored in the shared cache.
+  if (req.http.Authorization || req.http.Cookie) {
+    return (pass);
+  }
+  # Stale objects are used only while the origin is unhealthy (stale-if-error);
+  # a healthy origin is always asked once an object's TTL has expired.
+  if (std.healthy(req.backend_hint)) {
+    set req.grace = 0s;
+  }
+  return (hash);
+}
+
+sub vcl_backend_response {
+  # The origin ignores query strings when it looks up a page, so every query
+  # variant of a path is the same page: record the bare path for path BANs.
+  set beresp.http.X-Cache-Path = regsub(bereq.url, "[?#].*$", "");
+  if (beresp.http.Content-Type ~ "^text/html") {
+    set beresp.http.X-Cache-Html = "1";
+  }
+  if (beresp.http.Cache-Control ~ "(no-store|private)" || beresp.status >= 500) {
+    set beresp.uncacheable = true;
+    set beresp.ttl = 0s;
+    return (deliver);
+  }
+  # Shared-cache lifetime and outage grace come from CDN-Cache-Control (RFC 9213);
+  # browsers keep following Cache-Control.
+  if (beresp.http.CDN-Cache-Control ~ "max-age=[0-9]+") {
+    set beresp.ttl = std.duration(regsub(beresp.http.CDN-Cache-Control, ".*max-age=([0-9]+).*", "\1") + "s", 0s);
+    if (beresp.http.CDN-Cache-Control ~ "stale-if-error=[0-9]+") {
+      set beresp.grace = std.duration(regsub(beresp.http.CDN-Cache-Control, ".*stale-if-error=([0-9]+).*", "\1") + "s", 0s);
+    } else {
+      set beresp.grace = 0s;
+    }
+  }
+  return (deliver);
+}
+
+sub vcl_deliver {
+  if (obj.hits > 0) {
+    set resp.http.X-Cache = "HIT";
+  } else {
+    set resp.http.X-Cache = "MISS";
+  }
+  unset resp.http.X-Cache-Path;
+  unset resp.http.X-Cache-Html;
+  unset resp.http.CDN-Cache-Control;
+}

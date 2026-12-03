@@ -1,0 +1,94 @@
+// The live/preview listeners' view of a project's sites, shared by `foliwake serve` (src/cli/process/serve.ts)
+// and `foliwake server` (src/server/one-port/): each site's store, hosts and preview credential, and how
+// the listeners follow a server's site store without a restart.
+import type { OriginSite, SitesOrigin } from '@foliwake/origin/server';
+
+import type { Channel } from '../publish/records.js';
+import type { CredentialedSite, ProjectConfig, Site } from '../sites/config.js';
+import { orgHostLabelOf } from '../sites/org.js';
+import type { Store } from '../store/types.js';
+
+export type ServedSite = OriginSite & { previewToken: string | null };
+
+/** Stores by site, kept across reloads: an unchanged site keeps its store object, so the origin keeps its handler. */
+export function storeCache(openStore: (config: CredentialedSite['store']) => Store) {
+  const stores = new Map<string, { key: string; store: Store }>();
+  return (site: CredentialedSite): Store => {
+    const key = JSON.stringify(site.store);
+    const known = stores.get(site.id);
+    if (known?.key === key) return known.store;
+    const store = openStore(site.store);
+    stores.set(site.id, { key, store });
+    return store;
+  };
+}
+
+// What the site's `/.well-known/foliwake.json` names (docs/contracts/discovery.md): public addresses only.
+function discoveryOf(site: CredentialedSite): NonNullable<OriginSite['discovery']> {
+  // A site record without image settings (older or partial) has no CDN.
+  const mediaCdn = site.imageResize?.by === 'cdn' ? site.imageResize.cdnBase : null;
+  return { liveUrl: site.liveUrl, previewUrl: site.previewUrl, mediaCdn };
+}
+
+export function servedSite(site: CredentialedSite, store: Store): ServedSite {
+  const { branchHostDomain } = site;
+  const branchHosts = branchHostDomain ? { branchHostDomain, org: orgHostLabelOf(site) } : {};
+  // The live listener names each page's canonical address under the site's public live address.
+  const canonical = site.liveUrl ? { liveUrl: site.liveUrl } : {};
+  return {
+    id: site.id, store, liveHosts: site.liveHosts, previewBaseHost: site.previewBaseHost,
+    previewToken: site.previewToken, defaultBranch: site.defaultBranch, storageTarget: site.storageTarget,
+    ...branchHosts, ...canonical, discovery: discoveryOf(site),
+  };
+}
+
+/** The sites as one channel's listener gets them: the preview credential goes to the preview listener only. */
+export const forChannel = (sites: readonly ServedSite[], channel: Channel): OriginSite[] => sites.map(({ previewToken, ...site }) => ({ ...site, authToken: channel === 'preview' ? (previewToken ?? null) : null }));
+
+/** Every listener's rules first, then the swap: a list one of them refuses changes none of them. */
+export function replaceOnEveryListener(servers: ReadonlyArray<{ channel: Channel; server: Pick<SitesOrigin, 'checkSites' | 'replaceSites'> }>, served: readonly ServedSite[]): void {
+  for (const { channel, server } of servers) server.checkSites(forChannel(served, channel));
+  for (const { channel, server } of servers) server.replaceSites(forChannel(served, channel));
+}
+
+/**
+ * Each change of the server's site store: the sites whose credentials are set are served; one refused
+ * list keeps the last one. `onServed` gets the configuration that is served now. Resolves to stop.
+ */
+export async function followStoredSites({ project, servers, storeOf, log, onServed = () => {}, prepare = async (next) => next }: {
+  project: ProjectConfig;
+  servers: ReadonlyArray<{ channel: Channel; server: SitesOrigin }>;
+  storeOf: (site: CredentialedSite) => Store;
+  log: { info: (line: string) => void; error: (line: string) => void };
+  onServed?: (project: ProjectConfig) => void;
+  /** Completes a loaded configuration before it is served (the one-port server's derived preview tokens). */
+  prepare?: (project: ProjectConfig) => Promise<ProjectConfig>;
+}): Promise<() => void> {
+  const { watchStoredSites } = await import('../sites/watch.js');
+  let queue = Promise.resolve();
+  return watchStoredSites({
+    project,
+    onChange(loaded) {
+      queue = queue.then(() => prepare(loaded)).then(serve, (error: unknown) => log.error(`Sites: revision ${loaded.sitesRevision} is not served (${error instanceof Error ? error.message : String(error)}); the previous sites stay.`));
+    },
+    onError(error) {
+      log.error(`Sites: the database could not be read again (${error instanceof Error ? error.message : String(error)}); the previous sites stay.`);
+    },
+  });
+  function serve(next: ProjectConfig): void {
+    const ready = [...next.sites.values()].filter((site): site is CredentialedSite => {
+      if (site.store === null) return false; // a local project entry: never on a server's listeners
+      if (site.missingCredentials.length === 0) return true;
+      log.error(`Sites: ${site.id} is not served: its storage credential variable(s) ${site.missingCredentials.join(', ')} are not set in this process.`);
+      return false;
+    });
+    const served = ready.map((site: Site & CredentialedSite) => servedSite(site, storeOf(site)));
+    try {
+      replaceOnEveryListener(servers, served);
+      onServed(next);
+      log.info(`Sites: now serving revision ${next.sitesRevision}: ${served.map((site) => site.id).join(', ') || 'no sites'}`);
+    } catch (error) {
+      log.error(`Sites: revision ${next.sitesRevision} is not served (${error instanceof Error ? error.message : String(error)}); the previous sites stay.`);
+    }
+  }
+}

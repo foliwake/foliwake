@@ -1,0 +1,13 @@
+# Paths that stay in this private repository and are never copied into the public engine repository.
+# One git pathspec prefix per line; a trailing slash means a directory.
+.claude/
+CLAUDE.md
+docs/phases/
+docs/reviews/
+docs/plan/
+docs/tasks/
+docs/research/
+docs/operations/
+tools/repro/
+deploy/frontend-production/
+deploy/docs/

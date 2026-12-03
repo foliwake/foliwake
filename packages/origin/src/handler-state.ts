@@ -1,0 +1,197 @@
+// One site's handler state for one channel. Every call creates its own record, body and eligibility
+// caches: two handlers never share a decision, even when release IDs or asset hashes coincide.
+// Nothing here is global.
+import type { ServerResponse } from 'node:http';
+
+import {
+  type Channel,
+  type SiteRefRecord,
+  createRawReader,
+} from '@foliwake/versioned-repository/foliwake-records';
+import type { GetResult, Store } from '@foliwake/versioned-repository/store';
+import type { AccessConfig } from '@foliwake/release-formats/access';
+import type { SiteConfig } from '@foliwake/release-formats/site-config';
+import {
+  type BranchLabel,
+  DEFAULT_BRANCH,
+  branchLabel,
+  branchNameProblem,
+} from '@foliwake/release-formats/branches';
+import { BoundedMap } from './bounded-map.js';
+import { liveUrlOrigin } from './live-delivery.js';
+import type { IndexReadState } from './index-reads.js';
+import { type DiscoveryFacts, discoveryFactsOf } from './discovery.js';
+import {
+  type AccessControl,
+  type AssetStreams,
+  type Log,
+  type SiteDiscoveryFacts,
+  logToStderr,
+} from './options.js';
+import type { ReadLimits } from './read-limits.js';
+import { CHANNELS } from './release-reads.js';
+import type { ResponseCache } from './response-cache.js';
+
+const RECORD_CACHE_ENTRIES = 2000;
+const BODY_CACHE_BYTES = 32 * 1024 * 1024;
+
+export interface SiteHandlerOptions {
+  store: Pick<Store, 'get'>;
+  site?: string;
+  channel?: Channel;
+  authToken?: string | null;
+  defaultBranch?: string;
+  siteHeader?: string | null;
+  access?: AccessControl | null;
+  responseCache?: ResponseCache | null;
+  assetStreams?: AssetStreams | null;
+  readLimits?: ReadLimits | null;
+  /** Live only: the site's public address; pages name their canonical address under it. */
+  liveUrl?: string | null;
+  /** Both channels: the public addresses of the discovery document. */
+  discovery?: SiteDiscoveryFacts | null;
+  log?: Log;
+}
+
+/** Per request: where a cacheable response of this request is stored. */
+export interface CacheTarget {
+  key: string;
+  freshUntil: number | null;
+  tags: string[];
+  siteRef?: SiteRefRecord;
+}
+
+export interface HandlerState extends IndexReadState {
+  site: string;
+  channel: Channel;
+  authToken: string | null;
+  defaultLabel: BranchLabel;
+  /** Multi-site mode: sent as X-Foliwake-Site on every response. */
+  siteHeader: string | null;
+  access: AccessControl | null;
+  responseCache: ResponseCache | null;
+  assetStreams: AssetStreams | null;
+  /** The origin of the site's public live address; null: pages name no canonical address. */
+  liveUrl: string | null;
+  /** The public addresses `/.well-known/foliwake.json` names (origins only). */
+  discovery: DiscoveryFacts;
+
+  // Proven-positive eligibility (contract §2.1): grows only by walking the
+  // committed chain from the current live reference. Negative results are never kept.
+  /** Site release IDs known to be on this channel's committed chain. */
+  committed: Set<string>;
+  /** Live site release IDs walked. On a live handler this is the same set as `committed`. */
+  liveCommitted: Set<string>;
+  /** '<prefix>media/<hex>.<ext>'. */
+  eligibleMedia: Set<string>;
+  /** Code release ID -> its declared file paths (immutable record). */
+  codeFiles: Map<string, Set<string>>;
+  /** Code release IDs on the committed live chain. */
+  liveCode: Set<string>;
+  /** Code named by a committed migration preview, on the preview listener. */
+  migrationCode: Set<string>;
+  // Branch evidence (preview listener only), per label; only proven positives.
+  /** Label -> committed selection IDs. */
+  branchSeen: Map<string, Set<string>>;
+  /** Label -> code release IDs. */
+  branchCode: Map<string, Set<string>>;
+
+  cacheTargets: WeakMap<ServerResponse, CacheTarget>;
+  /** Responses authorized by a service token: send() keeps them out of every downstream cache. */
+  closedResponses: WeakSet<ServerResponse>;
+  /** Code release ID -> its rules (immutable), null when it has no access.yaml. */
+  accessConfigs: Map<string, AccessConfig | null>;
+  /** Code release ID -> its site settings (immutable); the defaults when it has no site.yaml. */
+  siteConfigs: Map<string, SiteConfig>;
+  /** Asset key -> the read in progress. */
+  assetReads: Map<string, Promise<GetResult>>;
+}
+
+function assertLiveOnlyOptions(
+  { authToken, access, responseCache, assetStreams, readLimits, liveUrl }: SiteHandlerOptions,
+  channel: Channel,
+): void {
+  if (authToken != null && channel !== 'preview') {
+    throw new TypeError('authToken is only supported for the preview channel');
+  }
+  if (access != null && channel !== 'live') {
+    throw new TypeError('access is only supported for the live channel');
+  }
+  if (responseCache != null && channel !== 'live') {
+    throw new TypeError('responseCache is only supported for the live channel');
+  }
+  if (assetStreams != null && channel !== 'live') {
+    throw new TypeError('assetStreams is only supported for the live channel');
+  }
+  if (readLimits != null && channel !== 'live') {
+    throw new TypeError('readLimits is only supported for the live channel');
+  }
+  if (liveUrl != null && channel !== 'live') {
+    throw new TypeError('liveUrl is only supported for the live channel');
+  }
+}
+
+export function createHandlerState(options: SiteHandlerOptions): HandlerState {
+  const {
+    store,
+    site = 'local',
+    channel = 'live',
+    authToken = null,
+    defaultBranch = DEFAULT_BRANCH,
+    siteHeader = null,
+    access = null,
+    responseCache = null,
+    assetStreams = null,
+    readLimits = null,
+    liveUrl = null,
+    discovery = null,
+    log = logToStderr,
+  } = options;
+  const layout = CHANNELS[channel];
+  if (!layout) throw new TypeError(`Unknown channel ${channel}`);
+  assertLiveOnlyOptions(options, channel);
+  const defaultProblem = branchNameProblem(defaultBranch);
+  if (defaultProblem) {
+    throw new TypeError(`Invalid default branch ${JSON.stringify(defaultBranch)}: ${defaultProblem}`);
+  }
+  const committed = new Set<string>();
+  // Without limits one walk learns media and code together. With them a code file's walk reads no
+  // content release, so the two walks keep separate places.
+  const liveCommitted = channel === 'live' && !readLimits ? committed : new Set<string>();
+  return {
+    site,
+    channel,
+    layout,
+    authToken,
+    defaultLabel: branchLabel(defaultBranch),
+    siteHeader,
+    access,
+    responseCache,
+    assetStreams,
+    liveUrl: liveUrlOrigin(liveUrl),
+    discovery: discoveryFactsOf(discovery, liveUrl),
+    limits: readLimits,
+    log,
+    reader: createRawReader(store),
+    // Bounded: see bounded-map.ts. Without limits, a parsed record counts as one entry of
+    // RECORD_CACHE_ENTRIES; with them, as the memory it holds (recordCost in release-reads.ts).
+    records: new BoundedMap<unknown>(readLimits?.recordCacheBytes ?? RECORD_CACHE_ENTRIES, () => 1),
+    bodies: new BoundedMap<Buffer>(readLimits?.bodyCacheBytes ?? BODY_CACHE_BYTES, (body) => body.length),
+    readsInProgress: new Map(),
+    descriptorProblems: new Set(),
+    indexCache: { entries: new Map(), bytes: 0, limitBytes: readLimits?.indexCacheBytes ?? null },
+    committed,
+    liveCommitted,
+    eligibleMedia: new Set(),
+    codeFiles: new Map(),
+    liveCode: new Set(),
+    migrationCode: new Set(),
+    branchSeen: new Map(),
+    branchCode: new Map(),
+    cacheTargets: new WeakMap(),
+    closedResponses: new WeakSet(),
+    accessConfigs: new Map(),
+    siteConfigs: new Map(),
+    assetReads: new Map(),
+  };
+}

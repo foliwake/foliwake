@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="1184" viewBox="0 0 360 1184" role="img" aria-labelledby="title desc">
+<title id="title">Save in Drupal, review, choose what goes live</title>
+<desc id="desc">1: in the Drupal edit form, Save and update preview; live does not change. 2: Open preview shows the version prepared for this review, with Edit in Drupal and Publish to live in its toolbar. 3: back in Drupal, tick the reviewed pages (related lists start unticked) and choose Publish to website. 4: Foliwake checks the content and pictures in Drupal, your review and live; newer saved changes or a failed check stop it, and you review again. 5: a new live version changes only the selected pages. 6: the cache is refreshed; a failed refresh is retried and never takes the publication back.</desc>
+<defs>
+<linearGradient id="canvas" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17191f"/><stop offset="1" stop-color="#111317"/></linearGradient>
+<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#20242b"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<linearGradient id="tint-slate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f2229"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<linearGradient id="tint-teal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#15292a"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<linearGradient id="tint-violet" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f1b31"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<linearGradient id="tint-amber" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#272116"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<radialGradient id="glow-teal"><stop offset="0" stop-color="#14b8a6" stop-opacity="0.2"/><stop offset="1" stop-color="#14b8a6" stop-opacity="0"/></radialGradient>
+<radialGradient id="glow-violet"><stop offset="0" stop-color="#8b5cf6" stop-opacity="0.18"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/></radialGradient>
+<radialGradient id="glow-amber"><stop offset="0" stop-color="#f59e0b" stop-opacity="0.1"/><stop offset="1" stop-color="#f59e0b" stop-opacity="0"/></radialGradient>
+<filter id="shadow" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000000" flood-opacity="0.45"/></filter>
+<marker id="head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M1 1.2L8.6 5L1 8.8z" fill="#5f6877" stroke="#5f6877" stroke-width="1" stroke-linejoin="round"/></marker>
+</defs>
+<rect width="360" height="1184" rx="20" fill="url(#canvas)"/>
+<ellipse cx="43.2" cy="0" rx="162" ry="286" fill="url(#glow-teal)"/>
+<ellipse cx="331.2" cy="1065.6" rx="162" ry="312" fill="url(#glow-violet)"/>
+<ellipse cx="270" cy="0" rx="108" ry="182" fill="url(#glow-amber)"/>
+<rect x=".5" y=".5" width="359" height="1183" rx="19.5" fill="none" stroke="#ffffff" stroke-opacity="0.07"/>
+<text x="20" y="40" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="19" font-weight="700" fill="#eef1f5" text-anchor="start">Save, review, publish</text>
+<text x="20" y="66" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">Saving in Drupal is not publishing;</text>
+<text x="20" y="84" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">opening a preview is not approval.</text>
+<g><rect x="20" y="128" width="320" height="112" rx="14" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.09" filter="url(#shadow)"/>
+<rect x="34" y="138.8" width="24" height="24" rx="7.2" fill="#123a37"/><path transform="translate(39 143.8) scale(0.58)" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" fill="none" stroke="#5eead4" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66" y="155.3" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="600" fill="#5eead4" text-anchor="start" letter-spacing=".04em">STEP 1</text>
+<text x="34" y="185.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14.5" font-weight="650" fill="#eef1f5" text-anchor="start">Save and update preview</text>
+<text x="34" y="205.9" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">in the Drupal edit form;</text>
+<text x="34" y="224.4" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">live does not change</text></g>
+<path d="M180 240 L180 280" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<g><rect x="20" y="280" width="320" height="112" rx="14" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.09" filter="url(#shadow)"/>
+<rect x="34" y="290.8" width="24" height="24" rx="7.2" fill="#2b2448"/><path transform="translate(39 295.8) scale(0.58)" d="M3 6.5A2.5 2.5 0 0 1 5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5zM3 9h18M6.5 6.5h.01M9 6.5h.01" fill="none" stroke="#c4b5fd" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66" y="307.3" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="600" fill="#c4b5fd" text-anchor="start" letter-spacing=".04em">STEP 2</text>
+<text x="34" y="337.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14.5" font-weight="650" fill="#eef1f5" text-anchor="start">Open preview</text>
+<text x="34" y="357.9" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">the version prepared</text>
+<text x="34" y="376.4" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">for this review</text></g>
+<path d="M180 392 L180 432" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<g><rect x="20" y="432" width="320" height="112" rx="14" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.09" filter="url(#shadow)"/>
+<rect x="34" y="442.8" width="24" height="24" rx="7.2" fill="#123a37"/><path transform="translate(39 447.8) scale(0.58)" d="M12 3l7 3v5.5c0 4.4-2.9 7.9-7 9.5-4.1-1.6-7-5.1-7-9.5V6zM9 12l2 2 4-4" fill="none" stroke="#5eead4" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66" y="459.3" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="600" fill="#5eead4" text-anchor="start" letter-spacing=".04em">STEP 3</text>
+<text x="34" y="489.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14.5" font-weight="650" fill="#eef1f5" text-anchor="start">Confirm in Drupal</text>
+<text x="34" y="509.9" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">tick the reviewed pages,</text>
+<text x="34" y="528.4" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">then Publish to website</text></g>
+<path d="M180 544 L180 584" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<rect x="119.3" y="552.3" width="121.5" height="23.5" rx="11" fill="#1b1e24" stroke="#ffffff" stroke-opacity="0.12"/>
+<text x="180" y="568" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11.5" font-weight="500" fill="#a9b2bf" text-anchor="middle">Publish to website</text>
+<g><rect x="20" y="584" width="320" height="112" rx="14" fill="url(#tint-violet)" stroke="#a78bfa" stroke-opacity=".55" filter="url(#shadow)"/>
+<rect x="34" y="594.8" width="24" height="24" rx="7.2" fill="#2b2448"/><path transform="translate(39 599.8) scale(0.58)" d="M6 11h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="#c4b5fd" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66" y="611.3" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="600" fill="#c4b5fd" text-anchor="start" letter-spacing=".04em">STEP 4</text>
+<text x="34" y="641.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14.5" font-weight="650" fill="#eef1f5" text-anchor="start">Foliwake checks</text>
+<text x="34" y="661.9" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">content and pictures in</text>
+<text x="34" y="680.4" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">Drupal, your review, live</text></g>
+<path d="M180 696 L180 736" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<g><rect x="20" y="736" width="320" height="112" rx="14" fill="url(#tint-amber)" stroke="#f5b83d" stroke-opacity=".55" filter="url(#shadow)"/>
+<rect x="34" y="746.8" width="24" height="24" rx="7.2" fill="#3a2d12"/><path transform="translate(39 751.8) scale(0.58)" d="M12 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14" fill="none" stroke="#fcd34d" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66" y="763.3" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="600" fill="#fcd34d" text-anchor="start" letter-spacing=".04em">STEP 5</text>
+<text x="34" y="793.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14.5" font-weight="650" fill="#eef1f5" text-anchor="start">New live version</text>
+<text x="34" y="813.9" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">only the selected</text>
+<text x="34" y="832.4" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">pages change</text></g>
+<path d="M180 848 L180 888" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<g><rect x="20" y="888" width="320" height="112" rx="14" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.09" filter="url(#shadow)"/>
+<rect x="34" y="898.8" width="24" height="24" rx="7.2" fill="#2a2f38"/><path transform="translate(39 903.8) scale(0.58)" d="M20 11a8 8 0 0 0-14.6-4.4L4 8M4 3.5V8h4.5M4 13a8 8 0 0 0 14.6 4.4L20 16M20 20.5V16h-4.5" fill="none" stroke="#cbd5e1" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66" y="915.3" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="600" fill="#cbd5e1" text-anchor="start" letter-spacing=".04em">STEP 6</text>
+<text x="34" y="945.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14.5" font-weight="650" fill="#eef1f5" text-anchor="start">Cache refreshed</text>
+<text x="34" y="965.9" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">retried if it fails;</text>
+<text x="34" y="984.4" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="400" fill="#a9b2bf" text-anchor="start">publishing is never undone</text></g>
+<path transform="translate(64.4 1032) scale(0.625)" d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" fill="none" stroke="#828b99" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="86.4" y="1044" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">At step 4, newer saved changes or a</text>
+<text x="86.4" y="1063" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">failed check stop it:</text>
+<text x="86.4" y="1082" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">update the preview, review again.</text>
+<path transform="translate(73.3 1112) scale(0.625)" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" fill="none" stroke="#828b99" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="95.3" y="1124" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">Edit in Drupal from the toolbar,</text>
+<text x="95.3" y="1143" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">then update the preview again.</text>
+</svg>

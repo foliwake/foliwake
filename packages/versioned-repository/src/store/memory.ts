@@ -1,0 +1,104 @@
+// In-memory store implementing the store interface.
+// Used by publication tests. Faults can be injected per call to simulate a
+// lost response after the write applied, or a failure before it was sent.
+import { createHash } from 'node:crypto';
+
+import { StoreError, type StoreErrorKind } from './errors.js';
+import type { GetResult, PutCreateOnlyResult, PutIfMatchResult, Store } from './types.js';
+
+type Op = 'get' | 'putCreateOnly' | 'putIfMatch';
+
+/** An injected failure: before the call is applied, or after it applied (lost response). */
+export interface Fault {
+  op: Op | '*';
+  key?: string | RegExp;
+  when: 'before' | 'after';
+  kind: StoreErrorKind;
+  times?: number;
+}
+
+export interface MemoryStore extends Store {
+  injectFault(fault: Fault): void;
+  clearFaults(): void;
+  keys(): string[];
+  readonly log: Array<[Op, string]>;
+}
+
+function tokenFor(bytes: Uint8Array, counter: number): string {
+  // Opaque token; deliberately not the content hash, so callers cannot rely on it.
+  return `"mem-${counter}-${createHash('md5').update(bytes).digest('hex').slice(0, 8)}"`;
+}
+
+export function createMemoryStore(): MemoryStore {
+  const objects = new Map<string, { body: Buffer; token: string; contentType: string }>();
+  let counter = 0;
+  const faults: Fault[] = [];
+  const log: Array<[Op, string]> = [];
+
+  function matchFault(op: Op, key: string, when: Fault['when']): Fault | null {
+    const index = faults.findIndex(
+      (f) =>
+        (f.op === op || f.op === '*') &&
+        f.when === when &&
+        (f.key === undefined || (f.key instanceof RegExp ? f.key.test(key) : f.key === key)),
+    );
+    if (index === -1) return null;
+    const fault = faults[index] as Fault; // index found above
+    fault.times = (fault.times ?? 1) - 1;
+    if (fault.times <= 0) faults.splice(index, 1);
+    return fault;
+  }
+
+  function maybeFail(op: Op, key: string, when: Fault['when']): void {
+    const fault = matchFault(op, key, when);
+    if (fault) throw new StoreError(fault.kind, `injected ${fault.kind} ${when} ${op} ${key}`);
+  }
+
+  function write(key: string, bytes: Uint8Array, contentType: string): string {
+    const body = Buffer.from(bytes);
+    const token = tokenFor(body, ++counter);
+    objects.set(key, { body, token, contentType });
+    return token;
+  }
+
+  return {
+    kind: 'memory',
+    async get(key): Promise<GetResult> {
+      log.push(['get', key]);
+      maybeFail('get', key, 'before');
+      const object = objects.get(key);
+      return object
+        ? { status: 'ok', body: Buffer.from(object.body), token: object.token, contentType: object.contentType }
+        : { status: 'missing' };
+    },
+    async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
+      log.push(['putCreateOnly', key]);
+      maybeFail('putCreateOnly', key, 'before');
+      if (objects.has(key)) return { status: 'exists' };
+      const token = write(key, bytes, contentType);
+      maybeFail('putCreateOnly', key, 'after');
+      return { status: 'created', token };
+    },
+    async putIfMatch(key, bytes, token, contentType = 'application/json'): Promise<PutIfMatchResult> {
+      log.push(['putIfMatch', key]);
+      maybeFail('putIfMatch', key, 'before');
+      const current = objects.get(key);
+      if (!current) return { status: 'missing' };
+      if (current.token !== token) return { status: 'precondition_failed' };
+      const newToken = write(key, bytes, contentType);
+      maybeFail('putIfMatch', key, 'after');
+      return { status: 'ok', token: newToken };
+    },
+    // Test controls (not part of the store interface).
+    injectFault(fault: Fault) {
+      faults.push({ ...fault });
+    },
+    clearFaults() {
+      faults.length = 0;
+    },
+    keys() {
+      return [...objects.keys()].sort();
+    },
+    log,
+  };
+}

@@ -1,0 +1,27 @@
+# Local S3-compatible store (SeaweedFS, Apache-2.0).
+# Loopback only; credentials in config/seaweedfs/s3.json are local test values.
+services:
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.48
+    command: >
+      server -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0
+      -master.volumeSizeLimitMB=64 -volume.max=0
+      -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    ports:
+      - "127.0.0.1:8333:8333"
+    volumes:
+      - ./config/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+      - ./config/seaweedfs/master.toml:/etc/seaweedfs/master.toml:ro
+      - seaweedfs-data:/data
+# Optional local cache in front of the live origin. Start with
+# `pnpm cache:up -- --config <file>`, which renders .foliwake/cache/default.vcl and a purge token.
+  varnish:
+    profiles: ["cache"]
+    image: varnish:9.0.4
+    ports:
+      - "127.0.0.1:8090:80"
+    volumes:
+      - ./.foliwake/cache/default.vcl:/etc/varnish/default.vcl:ro
+
+volumes:
+  seaweedfs-data:

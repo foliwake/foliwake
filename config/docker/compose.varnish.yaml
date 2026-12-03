@@ -1,0 +1,44 @@
+# Merged into an instance's compose.yaml by `foliwake docker` with `--cache varnish`
+# (src/docker/compose-file.ts): a Varnish in front of the live sites, on a port of its own. The server
+# writes the multi-site VCL (config/varnish/sites.vcl.template, a purge token per site) into the `vcl`
+# volume whenever its sites change (src/server/one-port/varnish-vcl.ts); this container reloads it when
+# the file changes. Unknown hosts (the dashboard, preview, a site created since the last reload) are
+# passed to the server uncached. `$$` is Compose's escape for the shell's `$`.
+services:
+  varnish:
+    image: varnish:9.0.4@sha256:8630ca5549864dd6ab87572286e83ab1011e04e160c23630e6da45cfadc23fdf
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        vcl=/etc/varnish/foliwake/default.vcl
+        until [ -s "$$vcl" ]; do sleep 1; done
+        varnishd -F -f "$$vcl" -a http=:80,HTTP -s "malloc,$${VARNISH_SIZE:-256M}" &
+        pid=$$!
+        trap 'kill -TERM "$$pid"; wait "$$pid"; exit 0' TERM INT
+        sum=$$(cksum < "$$vcl")
+        while kill -0 "$$pid" 2>/dev/null; do
+          sleep 5 & wait $$!
+          now=$$(cksum < "$$vcl")
+          if [ "$$now" != "$$sum" ] && varnishreload "$$vcl"; then sum=$$now; fi
+        done
+        wait "$$pid"
+    environment:
+      VARNISH_SIZE: ${VARNISH_SIZE:-256M}
+    ports:
+      - '${FOLIWAKE_BIND:-127.0.0.1}:${VARNISH_PORT:-8090}:80'
+    volumes:
+      - vcl:/etc/varnish/foliwake:ro
+    depends_on:
+      foliwake:
+        condition: service_started
+    read_only: true
+    tmpfs:
+      # varnishd compiles the VCL into a shared object here and loads it (exec), as its user (uid 1000).
+      - /var/lib/varnish:exec,uid=1000,gid=1000,mode=0750
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}

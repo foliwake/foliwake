@@ -1,0 +1,266 @@
+{
+ "steps": [
+  {
+   "name": "init",
+   "result": {
+    "state": "committed",
+    "siteRelease": "sr_5e5b21dc0f8f9c44319a26500647e060",
+    "generation": 1,
+    "codeRelease": "cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a"
+   },
+   "requests": [
+    "get code-releases/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a.json",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/_foliwake/block-kit.js",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/_foliwake/lit-html.js",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/accordion/accordion.css",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/accordion/accordion.js",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/components.json",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/hero/hero.css",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/lesson/lesson.css",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/lesson/lesson.js",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/question/question.css",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/question/question.js",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/scripts/components.js",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/shell.json",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/styles/styles.css",
+    "get refs/live.json",
+    "putCreateOnly code-provenance/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/ccfba1c1dd550ec46acac6cd381fde9fbe810753.json",
+    "putCreateOnly code-releases/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a.json",
+    "putCreateOnly code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/_foliwake/block-kit.js",
+    "putCreateOnly code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/_foliwake/lit-html.js",
+    "putCreateOnly code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/accordion/accordion.css",
+    "putCreateOnly code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/accordion/accordion.js",
+    "putCreateOnly code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/components.json",
+    "putCreateOnly code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/hero/hero.css",
+    "putCreateOnly code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/lesson/lesson.css",
+    "putCreateOnly code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/lesson/lesson.js",
+    "putCreateOnly code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/question/question.css",
+    "putCreateOnly code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/question/question.js",
+    "putCreateOnly code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/scripts/components.js",
+    "putCreateOnly code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/shell.json",
+    "putCreateOnly code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/styles/styles.css",
+    "putCreateOnly content-releases/cr_da1de477b0fe730e04313fac5a040ef3ec71d5870ba8e5f09d8482142e23248d.json",
+    "putCreateOnly refs/live.json",
+    "putCreateOnly site-releases/sr_5e5b21dc0f8f9c44319a26500647e060.json"
+   ],
+   "refSequence": [
+    "get refs/live.json",
+    "putCreateOnly refs/live.json"
+   ]
+  },
+  {
+   "name": "publish",
+   "result": {
+    "state": "committed",
+    "siteRelease": "sr_c2a8ec2020c7efb2e26b147066126b1f",
+    "generation": 2,
+    "codeRelease": null
+   },
+   "requests": [
+    "get code-releases/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a.json",
+    "get code-releases/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a.json",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/components.json",
+    "get content-releases/cr_da1de477b0fe730e04313fac5a040ef3ec71d5870ba8e5f09d8482142e23248d.json",
+    "get refs/live.json",
+    "get site-releases/sr_5e5b21dc0f8f9c44319a26500647e060.json",
+    "putCreateOnly blobs/sha256/1e85c8731edc0a3b1d3efa54fa101f82f58d16e5d9a11b458d3c5b3608153c9d",
+    "putCreateOnly blobs/sha256/59ab672fda430bcfabd316b6f822ba4b3e1e13466e6d37d296ba7e4722698c1a",
+    "putCreateOnly blobs/sha256/e3592a7a9de4099218938797871363f1902bdf318e596836caa008da81a9ba92",
+    "putCreateOnly blobs/sha256/e96bf6b4d1c206aa6fb84a34f27b06e77b571b1f07e20c51686353f7a9472f89",
+    "putCreateOnly content-releases/cr_82fc49bbdbfd1ec85ab6b8faf8541cd250a8531fe2ddf1a5776c6f315c412ca4.json",
+    "putCreateOnly media/5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72.jpg",
+    "putCreateOnly media/7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94.jpg",
+    "putCreateOnly site-releases/sr_c2a8ec2020c7efb2e26b147066126b1f.json",
+    "putIfMatch refs/live.json"
+   ],
+   "refSequence": [
+    "get refs/live.json",
+    "putIfMatch refs/live.json"
+   ]
+  },
+  {
+   "name": "preview",
+   "result": {
+    "state": "done",
+    "siteRelease": "sr_2718b2961c2756efdf18e5fb757f95d4",
+    "generation": 1,
+    "codeRelease": null
+   },
+   "requests": [
+    "get content-releases/cr_82fc49bbdbfd1ec85ab6b8faf8541cd250a8531fe2ddf1a5776c6f315c412ca4.json",
+    "get refs/live.json",
+    "get refs/preview.json",
+    "get site-releases/sr_c2a8ec2020c7efb2e26b147066126b1f.json",
+    "putCreateOnly preview/blobs/sha256/1e85c8731edc0a3b1d3efa54fa101f82f58d16e5d9a11b458d3c5b3608153c9d",
+    "putCreateOnly preview/blobs/sha256/59ab672fda430bcfabd316b6f822ba4b3e1e13466e6d37d296ba7e4722698c1a",
+    "putCreateOnly preview/blobs/sha256/e3592a7a9de4099218938797871363f1902bdf318e596836caa008da81a9ba92",
+    "putCreateOnly preview/blobs/sha256/e96bf6b4d1c206aa6fb84a34f27b06e77b571b1f07e20c51686353f7a9472f89",
+    "putCreateOnly preview/content-releases/cr_a1c14a830086b58a1a151104854a1fca0b860671bfea30d2b917677a1e40e5c6.json",
+    "putCreateOnly preview/markdown/sha256/1b031458575f95a7c7a2fd4ed7668cad1e9f632ecb4899b4ea91b923e4981da8",
+    "putCreateOnly preview/markdown/sha256/5fa4da2af84dd14f55ae34413e9541116631189e9027245964de9476451de16d",
+    "putCreateOnly preview/markdown/sha256/aa55402a08d4aaf5ba06dd92f680bb9bcb1f11eb24d5b52b8380d3b2a103e378",
+    "putCreateOnly preview/markdown/sha256/f01f1d9049f25fe57a13f0ade7cb25d270dc3d06800e53f7cb30d18d2ae47daa",
+    "putCreateOnly preview/media/5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72.jpg",
+    "putCreateOnly preview/media/7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94.jpg",
+    "putCreateOnly preview/site-releases/sr_2718b2961c2756efdf18e5fb757f95d4.json",
+    "putCreateOnly refs/preview.json"
+   ],
+   "refSequence": [
+    "get refs/live.json",
+    "get refs/preview.json",
+    "putCreateOnly refs/preview.json"
+   ]
+  },
+  {
+   "name": "selected-preview",
+   "result": {
+    "state": "done",
+    "siteRelease": "sr_26975b51094bf2830c341956f331b5f7",
+    "generation": 2,
+    "codeRelease": null
+   },
+   "requests": [
+    "get preview/content-releases/cr_a1c14a830086b58a1a151104854a1fca0b860671bfea30d2b917677a1e40e5c6.json",
+    "get preview/site-releases/sr_2718b2961c2756efdf18e5fb757f95d4.json",
+    "get refs/live.json",
+    "get refs/preview.json",
+    "putCreateOnly preview/blobs/sha256/3303b7770555d115bc5b81829af60f52c5a3cd4f85cb152fb7fc353b2499de2c",
+    "putCreateOnly preview/content-releases/cr_e92a61784cda3bab1651963918ece80caa2f3a9182e08834687df6a98e991e51.json",
+    "putCreateOnly preview/markdown/sha256/97b1e87dfcae2f32846323c243a0d02b7d061529d8604f2b10f45a4f909c9fab",
+    "putCreateOnly preview/site-releases/sr_26975b51094bf2830c341956f331b5f7.json",
+    "putIfMatch refs/preview.json"
+   ],
+   "refSequence": [
+    "get refs/live.json",
+    "get refs/preview.json",
+    "putIfMatch refs/preview.json"
+   ]
+  },
+  {
+   "name": "second-publish",
+   "result": {
+    "state": "committed",
+    "siteRelease": "sr_638be9be14850f9bf4dd32d82d4d82ec",
+    "generation": 3,
+    "codeRelease": null
+   },
+   "requests": [
+    "get refs/live.json",
+    "putCreateOnly blobs/sha256/3303b7770555d115bc5b81829af60f52c5a3cd4f85cb152fb7fc353b2499de2c",
+    "putCreateOnly content-releases/cr_111934c15d7f231e8179ab15116d31b8bbc652ddafd5217787c150f7998136f2.json",
+    "putCreateOnly site-releases/sr_638be9be14850f9bf4dd32d82d4d82ec.json",
+    "putIfMatch refs/live.json"
+   ],
+   "refSequence": [
+    "get refs/live.json",
+    "putIfMatch refs/live.json"
+   ]
+  },
+  {
+   "name": "rollback",
+   "result": {
+    "state": "committed",
+    "siteRelease": "sr_3c7a3e47013d21560f4a3814e7c36609",
+    "generation": 4,
+    "codeRelease": null
+   },
+   "requests": [
+    "get code-releases/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a.json",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/_foliwake/block-kit.js",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/_foliwake/lit-html.js",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/accordion/accordion.css",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/accordion/accordion.js",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/components.json",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/hero/hero.css",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/lesson/lesson.css",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/lesson/lesson.js",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/question/question.css",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/question/question.js",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/scripts/components.js",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/shell.json",
+    "get code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/styles/styles.css",
+    "get content-releases/cr_111934c15d7f231e8179ab15116d31b8bbc652ddafd5217787c150f7998136f2.json",
+    "get refs/live.json",
+    "get site-releases/sr_638be9be14850f9bf4dd32d82d4d82ec.json",
+    "putCreateOnly site-releases/sr_3c7a3e47013d21560f4a3814e7c36609.json",
+    "putIfMatch refs/live.json"
+   ],
+   "refSequence": [
+    "get refs/live.json",
+    "putIfMatch refs/live.json"
+   ]
+  },
+  {
+   "name": "code-prepare",
+   "result": {
+    "state": "done",
+    "siteRelease": null,
+    "generation": null,
+    "codeRelease": "cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41"
+   },
+   "requests": [
+    "putCreateOnly code-provenance/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/ef5e9a68c150b4364f93f57f24a3625701c62d17.json",
+    "putCreateOnly code-releases/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41.json",
+    "putCreateOnly code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/_foliwake/block-kit.js",
+    "putCreateOnly code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/_foliwake/lit-html.js",
+    "putCreateOnly code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/accordion/accordion.css",
+    "putCreateOnly code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/accordion/accordion.js",
+    "putCreateOnly code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/components.json",
+    "putCreateOnly code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/hero/hero.css",
+    "putCreateOnly code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/lesson/lesson.css",
+    "putCreateOnly code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/lesson/lesson.js",
+    "putCreateOnly code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/question/question.css",
+    "putCreateOnly code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/question/question.js",
+    "putCreateOnly code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/scripts/components.js",
+    "putCreateOnly code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/shell.json",
+    "putCreateOnly code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/styles/styles.css"
+   ],
+   "refSequence": []
+  },
+  {
+   "name": "code-promote",
+   "result": {
+    "state": "committed",
+    "siteRelease": "sr_6ba0596d66e20cfde176ae1b5f343425",
+    "generation": 5,
+    "codeRelease": "cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41"
+   },
+   "requests": [
+    "get code-provenance/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/ef5e9a68c150b4364f93f57f24a3625701c62d17.json",
+    "get code-releases/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41.json",
+    "get code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/_foliwake/block-kit.js",
+    "get code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/_foliwake/lit-html.js",
+    "get code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/accordion/accordion.css",
+    "get code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/accordion/accordion.js",
+    "get code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/components.json",
+    "get code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/hero/hero.css",
+    "get code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/lesson/lesson.css",
+    "get code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/lesson/lesson.js",
+    "get code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/question/question.css",
+    "get code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/question/question.js",
+    "get code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/scripts/components.js",
+    "get code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/shell.json",
+    "get code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/styles/styles.css",
+    "get refs/live.json",
+    "get site-releases/sr_3c7a3e47013d21560f4a3814e7c36609.json",
+    "putCreateOnly site-releases/sr_6ba0596d66e20cfde176ae1b5f343425.json",
+    "putIfMatch refs/live.json"
+   ],
+   "refSequence": [
+    "get refs/live.json",
+    "putIfMatch refs/live.json"
+   ]
+  },
+  {
+   "name": "invalidations",
+   "result": {
+    "state": "done",
+    "siteRelease": null,
+    "generation": null,
+    "codeRelease": null
+   },
+   "requests": [],
+   "refSequence": []
+  }
+ ]
+}

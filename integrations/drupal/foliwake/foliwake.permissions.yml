@@ -1,0 +1,14 @@
+view foliwake preview:
+  title: 'View Foliwake preview'
+  description: 'See the Foliwake tab of articles you can view: the website, preview and review status, and the Open preview link.'
+update foliwake preview:
+  title: 'Update Foliwake preview'
+  description: 'Start a Foliwake preview update for articles you can edit.'
+publish foliwake website:
+  title: 'Publish to the Foliwake website'
+  description: 'Confirm a reviewed preview and publish exactly that version to the live website, for articles you can edit.'
+  restrict access: true
+administer foliwake:
+  title: 'Administer Foliwake'
+  description: 'See the Foliwake configuration check and the local command log.'
+  restrict access: true

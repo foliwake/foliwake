@@ -1,0 +1,58 @@
+// The tRPC set-up every procedure goes through. The order in a procedure is
+// always: the input schema, then permissions, then the work.
+import { type TRPCError, initTRPC } from '@trpc/server';
+
+import { traceEntry } from '../observability/traces.js';
+import { type CoreError, CoreFailure, toCoreFailure } from './errors.js';
+import type { Grant } from './grants.js';
+import type { CoreRuntime } from './runtime.js';
+
+export interface CoreContext {
+  runtime: CoreRuntime;
+  grant: Grant | null;
+}
+
+/**
+ * A procedure this server does not have: the client is newer than the server (or mistyped). Core
+ * never raises tRPC's own NOT_FOUND otherwise; its own not-found errors are CoreFailures.
+ */
+const procedureUnknown = (path: string | undefined): CoreError => ({
+  code: 'PROCEDURE_UNKNOWN',
+  category: 'not_found',
+  retryable: false,
+  message: `This server has no operation ${path ?? '(none named)'}; the client is newer than the server.`,
+});
+
+function coreErrorOf(error: TRPCError, path: string | undefined): CoreError | null {
+  if (error instanceof CoreFailure) return error.coreError;
+  return error.code === 'NOT_FOUND' ? procedureUnknown(path) : null;
+}
+
+const t = initTRPC.context<CoreContext>().create({
+  // `isDev` would add stack traces, with their paths, to the error data.
+  isDev: false,
+  errorFormatter: ({ shape, error, path }) => ({
+    ...shape,
+    data: { ...shape.data, coreError: coreErrorOf(error, path) },
+  }),
+});
+
+const translateErrors = t.middleware(async ({ next }) => {
+  const result = await next();
+  if (!result.ok) throw toCoreFailure(result.error);
+  return result;
+});
+
+/** A procedure's path as a span name: `content.adoptPages` → `content.adopt-pages`. */
+const entryName = (path: string): string => path.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+
+// A mutation is an entry of a trace (src/observability/traces.ts): the root `foliwake.<path>` when
+// it is called with no trace active (the API server), nothing more inside one (a CLI command). Reads
+// are not traced. A refused or failed mutation resolves `next()` to `{ ok: false, error }`: its root
+// ends as that error (status and code).
+const failedResult = (result: { ok: boolean; error?: unknown }): unknown => (result.ok ? null : result.error);
+const traced = t.middleware(({ type, path, next }) => (type === 'mutation' ? traceEntry(entryName(path), next, failedResult) : next()));
+
+export const router = t.router;
+export const createCallerFactory = t.createCallerFactory;
+export const procedure = t.procedure.use(traced).use(translateErrors);

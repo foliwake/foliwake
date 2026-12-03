@@ -1,0 +1,169 @@
+// The preview operation (contract §3.4), moved from index.ts: a full or
+// selected preview prepared from the content root, composed with live (and the current preview), uploaded
+// under preview/ and committed to refs/preview.json. New code waiting in preview keeps it (pending).
+import type { PublishIntent, SkippedPage } from './db.js';
+import { PublishError } from './errors.js';
+import type { LiveState } from './live-state.js';
+import type { pendingStep } from './migration-preview.js';
+import type { pinPrepare } from './pin-prepare.js';
+import type { previewComposition } from './preview-composition.js';
+import type { previewContent, previewReads, previewSiteRelease } from './preview-op.js';
+import { checkPages, type precommitSteps } from './publish-op.js';
+import type { PublisherCore } from './publisher-core.js';
+import type { PreviewRequest } from './publisher-requests.js';
+import { type PublishResult, isSiteReleaseId } from './publisher-types.js';
+import { type SiteReleaseId, PREVIEW_PREFIX } from './records.js';
+import { checkInputs } from './request-checks.js';
+import type { PreparedEntry } from './snapshot.js';
+import type { PublisherSteps } from './step-types.js';
+import * as timings from '../observability/timings.js';
+
+/** What pinAndPrepare returned for a preview. */
+interface PreparedPages {
+  prepared: PreparedEntry[];
+  skipped: string[];
+  skippedProblems: SkippedPage[];
+  sourcePages: string[];
+}
+
+function checkPinnedBase(
+  pinnedBase: string | null | undefined,
+): asserts pinnedBase is SiteReleaseId | null | undefined {
+  if (pinnedBase !== undefined && pinnedBase !== null && !isSiteReleaseId(pinnedBase)) {
+    throw new PublishError(
+      'PUBLISH_BAD_REQUEST',
+      '`pinnedBase` must be the preview site release (sr_<32 hex>) read before the content root was pinned, or null.',
+    );
+  }
+}
+
+// The prepared pages on the intent: the full preview's page list, the pages left out, the snapshot.
+function recordPrepared(intent: PublishIntent, explicit: boolean, pages: PreparedPages): void {
+  const { prepared, skipped, skippedProblems, sourcePages } = pages;
+  if (!explicit) intent.pages = prepared.map((p) => p.entry.page_id);
+  intent.skipped = skipped;
+  if (skippedProblems.length > 0) intent.skipped_problems = skippedProblems;
+  intent.snapshot = prepared.map((p) => ({ page_id: p.entry.page_id, path: p.path, entry: p.entry }));
+  if (explicit) intent.source_pages = sourcePages;
+}
+
+// Pages left out with errors, and pages no longer in any source: said in the result.
+function notePreview(out: PublishResult, pages: PreparedPages, dropped: readonly string[]): void {
+  const { skipped, skippedProblems } = pages;
+  if (skippedProblems.length > 0) out.leftOut = skippedProblems;
+  const notes: string[] = [];
+  if (skipped.length > 0) notes.push(`Pages with errors were left out of the preview: ${skipped.join(', ')}.`);
+  if (dropped.length > 0) {
+    notes.push(
+      `Pages no longer in any source were not kept (they show their live version, if any): ${dropped.join(', ')}.`,
+    );
+  }
+  if (notes.length > 0 && !out.message) out.message = notes.join(' ');
+}
+
+type WriteSteps = Pick<PublisherSteps, 'progress' | 'commitLoop'> &
+  ReturnType<typeof previewComposition> &
+  ReturnType<typeof previewContent> &
+  ReturnType<typeof previewSiteRelease>;
+
+/** writeAndCommit: a preview's prepared pages composed, uploaded and committed. */
+function previewWrites({ db, ts }: PublisherCore, steps: WriteSteps) {
+  const { progress, commitLoop, composePreview, writePreviewContent, preparePreviewSiteRelease } = steps;
+
+  // The prepared pages composed into a preview, uploaded and committed.
+  async function writeAndCommit(intent: PublishIntent, live: LiveState, pages: PreparedPages) {
+    // Selected update: the current preview with the prepared pages replaced; full or first: live + prepared.
+    const composition = await timings.phase('compose', () => composePreview(intent, live));
+    db.saveIntent(intent, ts()); // the base preview's kept entries and the selection are durable before any upload
+
+    progress(intent, 'uploading');
+    const crId = await writePreviewContent(intent, live, composition, pages.prepared);
+    const release = { content_release: crId, code_release: live.sr.code_release };
+    await timings.phase('records', () => preparePreviewSiteRelease(intent, release));
+    return commitLoop(intent);
+  }
+
+  return { writeAndCommit };
+}
+
+export type PreviewSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guarded' | 'requireLive'> &
+  Pick<PublisherSteps, 'readPreviewBase' | 'commitLoop'> &
+  Pick<ReturnType<typeof precommitSteps>, 'precommits' | 'registerPrecommit'> &
+  Pick<ReturnType<typeof previewReads>, 'previewCompilation'> &
+  ReturnType<typeof pendingStep> &
+  ReturnType<typeof pinPrepare> &
+  ReturnType<typeof previewComposition> &
+  ReturnType<typeof previewContent> &
+  ReturnType<typeof previewSiteRelease>;
+
+/** `preview`: the content root's pages (all, or the requested ones) in the preview channel. */
+export function previewOp(core: PublisherCore, steps: PreviewSteps) {
+  const { db, ts } = core;
+  const { newIntent, progress, guarded, requireLive, readPreviewBase } = steps;
+  const { precommits, registerPrecommit, previewCompilation, pending, pinAndPrepare } = steps;
+  const { writeAndCommit } = previewWrites(core, steps);
+
+  // The starting points: live (code release and starting entries) and the current preview.
+  async function readBases(intent: PublishIntent, explicit: boolean, pinnedBase: string | null | undefined) {
+    const live = await timings.phase('live.read', () => requireLive()); // code release and starting entries come from live
+    intent.live_base = { generation: live.ref.generation, site_release: live.srId };
+    intent.base = await timings.phase('preview-base.read', () => readPreviewBase());
+    checkPinnedBase(pinnedBase);
+    // Only the caller knows when its content root was pinned (configured sources are materialised
+    // before the publisher is opened): without its evidence nothing is dropped for being missing.
+    if (explicit && pinnedBase !== undefined) intent.preview_pinned_base = pinnedBase;
+    db.saveIntent(intent, ts());
+    return { live, base: intent.base };
+  }
+
+  async function preview({
+    pages,
+    requestedBy,
+    inputs: inputsRequest,
+    precommit,
+    precommitTimeoutMs,
+    pinnedBase,
+    compilationCode,
+  }: PreviewRequest = {}): Promise<PublishResult> {
+    const explicit = pages !== undefined && pages !== null;
+    const intent = newIntent('preview', {
+      requestedBy,
+      channel: 'preview',
+      pages: explicit && Array.isArray(pages) ? [...new Set(pages)] : [],
+    });
+    progress(intent, 'validating');
+    return guarded(intent, async () => {
+      registerPrecommit(intent, precommit, precommitTimeoutMs);
+      if (explicit) intent.pages = checkPages(pages);
+      intent.preview_mode = explicit ? 'selected' : 'full';
+      const inputs = checkInputs(inputsRequest);
+      if (inputs) intent.inputs = inputs;
+      const { live, base } = await readBases(intent, explicit, pinnedBase);
+
+      // New code waits in preview: a content update keeps it, rebuilt on that code (the preview is
+      // the future live). Only an explicit other `compilationCode` (preview --code) replaces it.
+      const waiting = await pending.pendingCodePreview(base.site_release, live);
+      if (waiting && (compilationCode == null || compilationCode === waiting.sr.code_release)) {
+        return explicit
+          ? await pending.updatePendingPages(intent, live, waiting)
+          : await pending.rebuildPendingCode(intent, live, waiting);
+      }
+
+      const compilation = await previewCompilation(compilationCode, live);
+      if (compilationCode) intent.preview_code = compilation;
+      const pageIds = explicit ? intent.pages : null;
+      const prepared = await timings.phase('content.prepare', () =>
+        pinAndPrepare(intent, { pageIds, keyPrefix: PREVIEW_PREFIX, compilation }),
+      );
+      timings.count('pages.prepared', prepared.prepared.length);
+      recordPrepared(intent, explicit, prepared);
+      db.saveIntent(intent, ts());
+
+      const out = await writeAndCommit(intent, live, prepared);
+      notePreview(out, prepared, db.loadIntent(intent.operation_id)?.dropped ?? []);
+      return out;
+    }).finally(() => precommits.delete(intent.operation_id));
+  }
+
+  return { preview };
+}

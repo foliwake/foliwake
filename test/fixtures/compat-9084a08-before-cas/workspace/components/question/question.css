@@ -1,0 +1,175 @@
+/* Standalone question card (markdown-authoring-plan.md §8–§10). Without
+   JavaScript the radios, the answer and the explanation (<details>) are all
+   visible; question.js adds `question-enhanced` and the check/retry flow.
+   Nothing here hides content before question.js has initialized. */
+
+.question {
+  margin-block: 2rem;
+}
+
+.question [hidden] {
+  display: none !important;
+}
+
+.question [data-field="question"] {
+  margin-block: 1.5rem 0;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  background: var(--color-surface, #f4f4f5);
+  border-radius: 0.75rem;
+}
+
+.question [data-field="question"] > fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.question [data-field="question"] > fieldset > [data-field="prompt"] {
+  padding: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.question [data-field="question"] > fieldset > [data-field="setup"] {
+  margin-block: 0.5rem 1rem;
+}
+
+.question [data-field="options"] {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.question [data-field="options"] > [data-item] {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.65rem 0.85rem;
+  background: var(--color-bg, #ffffff);
+  border: 1px solid var(--color-border, #d4d4d8);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.question [data-field="options"] > [data-item]:has(input:checked) {
+  border-color: var(--color-accent, #1d4ed8);
+  background: var(--color-accent-soft, #eff4ff);
+}
+
+.question [data-field="options"] > [data-item]:has(input:disabled) {
+  cursor: default;
+}
+
+.question [data-field="options"] input {
+  flex: none;
+  inline-size: 1.15rem;
+  block-size: 1.15rem;
+  margin: 0.2rem 0 0;
+}
+
+.question [data-field="options"] [data-field="text"] {
+  flex: 1;
+}
+
+.question [data-field="options"] > [data-result="correct"] {
+  border-color: #15803d;
+}
+
+.question [data-field="options"] > [data-result="wrong"] {
+  border-color: #b91c1c;
+}
+
+.question .question-mark {
+  flex: none;
+  font-weight: 700;
+}
+
+.question [data-result="correct"] > .question-mark {
+  color: #15803d;
+}
+
+.question [data-result="wrong"] > .question-mark {
+  color: #b91c1c;
+}
+
+.question [data-field="explanation"] {
+  margin-block-start: 1rem;
+}
+
+.question [data-field="explanation"] > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.question [data-field="option-feedback"] dt {
+  font-weight: 600;
+}
+
+.question [data-field="option-feedback"] dd {
+  margin: 0 0 0.5rem 1rem;
+}
+
+.question .question-actions {
+  margin-block-start: 1rem;
+}
+
+.question .question-feedback:not(:empty) {
+  margin-block-start: 1rem;
+  padding: 0.75rem 1rem;
+  background: var(--color-bg, #ffffff);
+  border-inline-start: 4px solid var(--color-border, #d4d4d8);
+  border-radius: 0.25rem;
+}
+
+.question .question-feedback[data-result="correct"] {
+  border-inline-start-color: #15803d;
+}
+
+.question .question-feedback[data-result="wrong"] {
+  border-inline-start-color: #b91c1c;
+}
+
+.question .question-feedback > p {
+  margin-block: 0.25rem;
+}
+
+.question .question-feedback > .question-verdict {
+  font-weight: 700;
+}
+
+/* Controls added by the player */
+
+.question button {
+  padding: 0.5rem 1.1rem;
+  font: inherit;
+  color: var(--color-accent, #1d4ed8);
+  background: var(--color-bg, #ffffff);
+  border: 1px solid currentColor;
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+
+.question button:hover:not(:disabled) {
+  background: var(--color-accent-soft, #eff4ff);
+}
+
+.question button:disabled {
+  color: var(--color-muted, #52525b);
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.question button:focus-visible,
+.question [data-field="options"] input:focus-visible {
+  outline: 3px solid var(--color-focus, #2563eb);
+  outline-offset: 2px;
+}
+
+.question .question-feedback:focus {
+  outline: none;
+}
+
+.question .question-feedback:focus-visible {
+  outline: 3px solid var(--color-focus, #2563eb);
+  outline-offset: 4px;
+}

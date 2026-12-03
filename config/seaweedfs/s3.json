@@ -1,0 +1,11 @@
+{
+  "identities": [
+    {
+      "name": "foliwake-local",
+      "credentials": [
+        { "accessKey": "foliwake-local-access", "secretKey": "foliwake-local-secret-not-for-production" }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

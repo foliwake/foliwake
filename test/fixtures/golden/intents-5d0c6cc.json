@@ -1,0 +1,796 @@
+{
+ "steps": [
+  {
+   "name": "init",
+   "state": "committed",
+   "events": [
+    "progress code_release capturing [] {}",
+    "hook afterCodePin code_release requested",
+    "progress code_release uploading [] {}",
+    "hook afterPrepared code_release prepared",
+    "progress code_release committing [] {}",
+    "hook beforeCas code_release commit_pending",
+    "hook afterCas code_release commit_pending",
+    "progress code_release committed [] {committedAt,finalDueAt}",
+    "progress code_release purging [] {}"
+   ],
+   "history": [
+    {
+     "state": "requested",
+     "at": "2026-10-19T00:00:02.000Z",
+     "message": null
+    },
+    {
+     "state": "prepared",
+     "at": "2026-10-19T00:00:08.000Z",
+     "message": null
+    },
+    {
+     "state": "commit_pending",
+     "at": "2026-10-19T00:00:10.000Z",
+     "message": null
+    },
+    {
+     "state": "committed",
+     "at": "2026-10-19T00:00:11.000Z",
+     "message": null
+    },
+    {
+     "state": "invalidation_pending",
+     "at": "2026-10-19T00:00:11.000Z",
+     "message": null
+    }
+   ],
+   "invalidations": [
+    {
+     "id": 1,
+     "operation_id": "op_9154ce429b24ad12eef31cd1f99de96f",
+     "phase": "immediate",
+     "urls": "[]",
+     "all_html": 1,
+     "due_at": 1792368012000,
+     "state": "acked",
+     "attempts": 1,
+     "last_error": null,
+     "acked_at": "2026-10-19T00:00:13.000Z",
+     "target": "recording",
+     "all_mutable": 0
+    },
+    {
+     "id": 2,
+     "operation_id": "op_9154ce429b24ad12eef31cd1f99de96f",
+     "phase": "final",
+     "urls": "[]",
+     "all_html": 1,
+     "due_at": 1792368012000,
+     "state": "pending",
+     "attempts": 0,
+     "last_error": null,
+     "acked_at": null,
+     "target": "recording",
+     "all_mutable": 0
+    }
+   ]
+  },
+  {
+   "name": "publish",
+   "state": "committed",
+   "events": [
+    "progress content_publish validating [home,questions,help,lesson] {}",
+    "hook afterPin content_publish requested",
+    "hook afterSnapshot mediaRead,rendered",
+    "progress content_publish preparing-images [home,questions,help,lesson] {}",
+    "progress content_publish building [home,questions,help,lesson] {built}",
+    "progress content_publish building [home,questions,help,lesson] {built}",
+    "progress content_publish building [home,questions,help,lesson] {built}",
+    "progress content_publish building [home,questions,help,lesson] {built}",
+    "progress content_publish building [home,questions,help,lesson] {built}",
+    "progress content_publish uploading [home,questions,help,lesson] {}",
+    "hook afterPrepared content_publish prepared",
+    "progress content_publish committing [home,questions,help,lesson] {}",
+    "hook beforeCas content_publish commit_pending",
+    "hook afterCas content_publish commit_pending",
+    "progress content_publish committed [home,questions,help,lesson] {committedAt,finalDueAt}",
+    "progress content_publish purging [home,questions,help,lesson] {}"
+   ],
+   "history": [
+    {
+     "state": "requested",
+     "at": "2026-10-19T00:00:15.000Z",
+     "message": null
+    },
+    {
+     "state": "prepared",
+     "at": "2026-10-19T00:00:19.000Z",
+     "message": null
+    },
+    {
+     "state": "commit_pending",
+     "at": "2026-10-19T00:00:21.000Z",
+     "message": null
+    },
+    {
+     "state": "committed",
+     "at": "2026-10-19T00:00:22.000Z",
+     "message": null
+    },
+    {
+     "state": "invalidation_pending",
+     "at": "2026-10-19T00:00:22.000Z",
+     "message": null
+    }
+   ],
+   "invalidations": [
+    {
+     "id": 3,
+     "operation_id": "op_1b1597a3162c53bfdddec2f808ea321c",
+     "phase": "immediate",
+     "urls": "[\"/\",\"/help\",\"/lesson\",\"/questions\"]",
+     "all_html": 0,
+     "due_at": 1792368023000,
+     "state": "acked",
+     "attempts": 1,
+     "last_error": null,
+     "acked_at": "2026-10-19T00:00:24.000Z",
+     "target": "recording",
+     "all_mutable": 0
+    },
+    {
+     "id": 4,
+     "operation_id": "op_1b1597a3162c53bfdddec2f808ea321c",
+     "phase": "final",
+     "urls": "[\"/\",\"/help\",\"/lesson\",\"/questions\"]",
+     "all_html": 0,
+     "due_at": 1792368023000,
+     "state": "pending",
+     "attempts": 0,
+     "last_error": null,
+     "acked_at": null,
+     "target": "recording",
+     "all_mutable": 0
+    }
+   ]
+  },
+  {
+   "name": "preview",
+   "state": "done",
+   "events": [
+    "progress preview validating [] {}",
+    "hook afterPin preview requested",
+    "hook afterSnapshot mediaRead,rendered",
+    "progress preview preparing-images [] {}",
+    "progress preview building [] {built}",
+    "progress preview building [] {built}",
+    "progress preview building [] {built}",
+    "progress preview building [] {built}",
+    "progress preview building [] {built}",
+    "progress preview uploading [help,home,lesson,questions] {}",
+    "hook afterPrepared preview prepared",
+    "progress preview committing [help,home,lesson,questions] {}",
+    "hook beforeCas preview commit_pending",
+    "hook afterCas preview commit_pending",
+    "progress preview committed [help,home,lesson,questions] {}",
+    "progress preview done [help,home,lesson,questions] {}"
+   ],
+   "history": [
+    {
+     "state": "requested",
+     "at": "2026-10-19T00:00:26.000Z",
+     "message": null
+    },
+    {
+     "state": "prepared",
+     "at": "2026-10-19T00:00:32.000Z",
+     "message": null
+    },
+    {
+     "state": "commit_pending",
+     "at": "2026-10-19T00:00:34.000Z",
+     "message": null
+    },
+    {
+     "state": "committed",
+     "at": "2026-10-19T00:00:35.000Z",
+     "message": null
+    },
+    {
+     "state": "done",
+     "at": "2026-10-19T00:00:35.000Z",
+     "message": null
+    }
+   ],
+   "invalidations": []
+  },
+  {
+   "name": "selected-preview",
+   "state": "done",
+   "events": [
+    "progress preview validating [help] {}",
+    "hook afterPin preview requested",
+    "hook afterSnapshot mediaRead,rendered",
+    "progress preview preparing-images [help] {}",
+    "progress preview building [help] {built}",
+    "progress preview building [help] {built}",
+    "progress preview uploading [help] {}",
+    "hook afterPrepared preview prepared",
+    "progress preview committing [help] {}",
+    "hook beforeCas preview commit_pending",
+    "hook afterCas preview commit_pending",
+    "progress preview committed [help] {}",
+    "progress preview done [help] {}"
+   ],
+   "history": [
+    {
+     "state": "requested",
+     "at": "2026-10-19T00:00:37.000Z",
+     "message": null
+    },
+    {
+     "state": "prepared",
+     "at": "2026-10-19T00:00:43.000Z",
+     "message": null
+    },
+    {
+     "state": "commit_pending",
+     "at": "2026-10-19T00:00:45.000Z",
+     "message": null
+    },
+    {
+     "state": "committed",
+     "at": "2026-10-19T00:00:46.000Z",
+     "message": null
+    },
+    {
+     "state": "done",
+     "at": "2026-10-19T00:00:46.000Z",
+     "message": null
+    }
+   ],
+   "invalidations": []
+  },
+  {
+   "name": "second-publish",
+   "state": "committed",
+   "events": [
+    "progress content_publish validating [help] {}",
+    "hook afterPin content_publish requested",
+    "hook afterSnapshot mediaRead,rendered",
+    "progress content_publish preparing-images [help] {}",
+    "progress content_publish building [help] {built}",
+    "progress content_publish building [help] {built}",
+    "progress content_publish uploading [help] {}",
+    "hook afterPrepared content_publish prepared",
+    "progress content_publish committing [help] {}",
+    "hook beforeCas content_publish commit_pending",
+    "hook afterCas content_publish commit_pending",
+    "progress content_publish committed [help] {committedAt,finalDueAt}",
+    "progress content_publish purging [help] {}"
+   ],
+   "history": [
+    {
+     "state": "requested",
+     "at": "2026-10-19T00:00:48.000Z",
+     "message": null
+    },
+    {
+     "state": "prepared",
+     "at": "2026-10-19T00:00:52.000Z",
+     "message": null
+    },
+    {
+     "state": "commit_pending",
+     "at": "2026-10-19T00:00:54.000Z",
+     "message": null
+    },
+    {
+     "state": "committed",
+     "at": "2026-10-19T00:00:55.000Z",
+     "message": null
+    },
+    {
+     "state": "invalidation_pending",
+     "at": "2026-10-19T00:00:55.000Z",
+     "message": null
+    }
+   ],
+   "invalidations": [
+    {
+     "id": 5,
+     "operation_id": "op_80a8518aa0020f9ca3280a6371f9ab4f",
+     "phase": "immediate",
+     "urls": "[\"/help\"]",
+     "all_html": 0,
+     "due_at": 1792368056000,
+     "state": "acked",
+     "attempts": 1,
+     "last_error": null,
+     "acked_at": "2026-10-19T00:00:57.000Z",
+     "target": "recording",
+     "all_mutable": 0
+    },
+    {
+     "id": 6,
+     "operation_id": "op_80a8518aa0020f9ca3280a6371f9ab4f",
+     "phase": "final",
+     "urls": "[\"/help\"]",
+     "all_html": 0,
+     "due_at": 1792368056000,
+     "state": "pending",
+     "attempts": 0,
+     "last_error": null,
+     "acked_at": null,
+     "target": "recording",
+     "all_mutable": 0
+    }
+   ]
+  },
+  {
+   "name": "rollback",
+   "state": "committed",
+   "events": [
+    "hook afterPrepared rollback_full prepared",
+    "progress rollback_full committing [] {}",
+    "hook beforeCas rollback_full commit_pending",
+    "hook afterCas rollback_full commit_pending",
+    "progress rollback_full committed [] {committedAt,finalDueAt}",
+    "progress rollback_full purging [] {}"
+   ],
+   "history": [
+    {
+     "state": "requested",
+     "at": "2026-10-19T00:00:59.000Z",
+     "message": null
+    },
+    {
+     "state": "prepared",
+     "at": "2026-10-19T00:01:02.000Z",
+     "message": null
+    },
+    {
+     "state": "commit_pending",
+     "at": "2026-10-19T00:01:04.000Z",
+     "message": null
+    },
+    {
+     "state": "committed",
+     "at": "2026-10-19T00:01:05.000Z",
+     "message": null
+    },
+    {
+     "state": "invalidation_pending",
+     "at": "2026-10-19T00:01:05.000Z",
+     "message": null
+    }
+   ],
+   "invalidations": [
+    {
+     "id": 7,
+     "operation_id": "op_356acbb3f45d33657dd92766f2c05ecf",
+     "phase": "immediate",
+     "urls": "[\"/help\"]",
+     "all_html": 0,
+     "due_at": 1792368066000,
+     "state": "acked",
+     "attempts": 1,
+     "last_error": null,
+     "acked_at": "2026-10-19T00:01:07.000Z",
+     "target": "recording",
+     "all_mutable": 0
+    },
+    {
+     "id": 8,
+     "operation_id": "op_356acbb3f45d33657dd92766f2c05ecf",
+     "phase": "final",
+     "urls": "[\"/help\"]",
+     "all_html": 0,
+     "due_at": 1792368066000,
+     "state": "pending",
+     "attempts": 0,
+     "last_error": null,
+     "acked_at": null,
+     "target": "recording",
+     "all_mutable": 0
+    }
+   ]
+  },
+  {
+   "name": "code-prepare",
+   "state": "done",
+   "events": [
+    "progress code_prepare capturing [] {}",
+    "hook afterCodePin code_prepare requested",
+    "progress code_prepare uploading [] {}",
+    "progress code_prepare done [] {}"
+   ],
+   "history": [
+    {
+     "state": "requested",
+     "at": "2026-10-19T00:01:09.000Z",
+     "message": null
+    },
+    {
+     "state": "done",
+     "at": "2026-10-19T00:01:13.000Z",
+     "message": "code release prepared"
+    }
+   ],
+   "invalidations": []
+  },
+  {
+   "name": "code-promote",
+   "state": "committed",
+   "events": [
+    "progress code_release validating [] {}",
+    "hook afterPrepared code_release prepared",
+    "progress code_release committing [] {}",
+    "hook beforeCas code_release commit_pending",
+    "hook afterCas code_release commit_pending",
+    "progress code_release committed [] {committedAt,finalDueAt}",
+    "progress code_release purging [] {}"
+   ],
+   "history": [
+    {
+     "state": "requested",
+     "at": "2026-10-19T00:01:15.000Z",
+     "message": null
+    },
+    {
+     "state": "prepared",
+     "at": "2026-10-19T00:01:21.000Z",
+     "message": null
+    },
+    {
+     "state": "commit_pending",
+     "at": "2026-10-19T00:01:23.000Z",
+     "message": null
+    },
+    {
+     "state": "committed",
+     "at": "2026-10-19T00:01:24.000Z",
+     "message": null
+    },
+    {
+     "state": "invalidation_pending",
+     "at": "2026-10-19T00:01:24.000Z",
+     "message": null
+    }
+   ],
+   "invalidations": [
+    {
+     "id": 9,
+     "operation_id": "op_9e903c47a8a1f78c16e7c6b3a5286e4d",
+     "phase": "immediate",
+     "urls": "[]",
+     "all_html": 1,
+     "due_at": 1792368085000,
+     "state": "acked",
+     "attempts": 1,
+     "last_error": null,
+     "acked_at": "2026-10-19T00:01:26.000Z",
+     "target": "recording",
+     "all_mutable": 0
+    },
+    {
+     "id": 10,
+     "operation_id": "op_9e903c47a8a1f78c16e7c6b3a5286e4d",
+     "phase": "final",
+     "urls": "[]",
+     "all_html": 1,
+     "due_at": 1792368085000,
+     "state": "pending",
+     "attempts": 0,
+     "last_error": null,
+     "acked_at": null,
+     "target": "recording",
+     "all_mutable": 0
+    }
+   ]
+  },
+  {
+   "name": "invalidations",
+   "state": "done",
+   "events": []
+  },
+  {
+   "name": "migration-code",
+   "state": "done",
+   "events": [
+    "progress code_prepare capturing [] {}",
+    "hook afterCodePin code_prepare requested",
+    "progress code_prepare uploading [] {}",
+    "progress code_prepare done [] {}"
+   ],
+   "history": [
+    {
+     "state": "requested",
+     "at": "2026-10-19T00:01:35.000Z",
+     "message": null
+    },
+    {
+     "state": "done",
+     "at": "2026-10-19T00:01:39.000Z",
+     "message": "code release prepared"
+    }
+   ],
+   "invalidations": []
+  },
+  {
+   "name": "migration-prepare",
+   "state": "done",
+   "events": [
+    "progress preview validating [] {}",
+    "hook afterPin preview requested",
+    "hook afterSnapshot mediaRead,rendered",
+    "progress preview preparing-images [help,home,lesson,questions] {}",
+    "progress preview building [help,home,lesson,questions] {built}",
+    "progress preview building [help,home,lesson,questions] {built}",
+    "progress preview building [help,home,lesson,questions] {built}",
+    "progress preview building [help,home,lesson,questions] {built}",
+    "progress preview building [help,home,lesson,questions] {built}",
+    "progress preview uploading [help,home,lesson,questions] {}",
+    "hook afterPrepared preview prepared",
+    "progress preview committing [help,home,lesson,questions] {}",
+    "hook beforeCas preview commit_pending",
+    "hook afterCas preview commit_pending",
+    "progress preview committed [help,home,lesson,questions] {}",
+    "progress preview done [help,home,lesson,questions] {}"
+   ],
+   "history": [
+    {
+     "state": "requested",
+     "at": "2026-10-19T00:01:41.000Z",
+     "message": null
+    },
+    {
+     "state": "prepared",
+     "at": "2026-10-19T00:01:46.000Z",
+     "message": null
+    },
+    {
+     "state": "commit_pending",
+     "at": "2026-10-19T00:01:48.000Z",
+     "message": null
+    },
+    {
+     "state": "committed",
+     "at": "2026-10-19T00:01:49.000Z",
+     "message": null
+    },
+    {
+     "state": "done",
+     "at": "2026-10-19T00:01:49.000Z",
+     "message": null
+    }
+   ],
+   "invalidations": []
+  },
+  {
+   "name": "migration-commit",
+   "state": "committed",
+   "events": [
+    "progress site_migration validating [] {}",
+    "progress site_migration uploading [help,home,lesson,questions] {}",
+    "hook afterPrepared site_migration prepared",
+    "progress site_migration committing [help,home,lesson,questions] {}",
+    "hook beforeCas site_migration commit_pending",
+    "hook afterCas site_migration commit_pending",
+    "progress site_migration committed [help,home,lesson,questions] {committedAt,finalDueAt}",
+    "progress site_migration purging [help,home,lesson,questions] {}"
+   ],
+   "history": [
+    {
+     "state": "requested",
+     "at": "2026-10-19T00:01:51.000Z",
+     "message": null
+    },
+    {
+     "state": "prepared",
+     "at": "2026-10-19T00:01:56.000Z",
+     "message": null
+    },
+    {
+     "state": "commit_pending",
+     "at": "2026-10-19T00:01:58.000Z",
+     "message": null
+    },
+    {
+     "state": "committed",
+     "at": "2026-10-19T00:01:59.000Z",
+     "message": null
+    },
+    {
+     "state": "invalidation_pending",
+     "at": "2026-10-19T00:01:59.000Z",
+     "message": null
+    }
+   ],
+   "invalidations": [
+    {
+     "id": 11,
+     "operation_id": "op_6c65b53e00b294260a51624a390b849d",
+     "phase": "immediate",
+     "urls": "[\"/\",\"/help\",\"/lesson\",\"/questions\"]",
+     "all_html": 1,
+     "due_at": 1792368120000,
+     "state": "acked",
+     "attempts": 1,
+     "last_error": null,
+     "acked_at": "2026-10-19T00:02:01.000Z",
+     "target": "recording",
+     "all_mutable": 0
+    },
+    {
+     "id": 12,
+     "operation_id": "op_6c65b53e00b294260a51624a390b849d",
+     "phase": "final",
+     "urls": "[\"/\",\"/help\",\"/lesson\",\"/questions\"]",
+     "all_html": 1,
+     "due_at": 1792368120000,
+     "state": "pending",
+     "attempts": 0,
+     "last_error": null,
+     "acked_at": null,
+     "target": "recording",
+     "all_mutable": 0
+    }
+   ]
+  }
+ ],
+ "purgeLog": [
+  {
+   "site": "golden",
+   "urls": [],
+   "allHtml": true,
+   "allMutable": false,
+   "phase": "immediate",
+   "at": "2026-10-19T00:00:13.000Z",
+   "operationId": "op_9154ce429b24ad12eef31cd1f99de96f",
+   "invalidationId": 1,
+   "purger": "recording",
+   "target": "recording"
+  },
+  {
+   "site": "golden",
+   "urls": [
+    "/",
+    "/help",
+    "/lesson",
+    "/questions"
+   ],
+   "allHtml": false,
+   "allMutable": false,
+   "phase": "immediate",
+   "at": "2026-10-19T00:00:24.000Z",
+   "operationId": "op_1b1597a3162c53bfdddec2f808ea321c",
+   "invalidationId": 3,
+   "purger": "recording",
+   "target": "recording"
+  },
+  {
+   "site": "golden",
+   "urls": [
+    "/help"
+   ],
+   "allHtml": false,
+   "allMutable": false,
+   "phase": "immediate",
+   "at": "2026-10-19T00:00:57.000Z",
+   "operationId": "op_80a8518aa0020f9ca3280a6371f9ab4f",
+   "invalidationId": 5,
+   "purger": "recording",
+   "target": "recording"
+  },
+  {
+   "site": "golden",
+   "urls": [
+    "/help"
+   ],
+   "allHtml": false,
+   "allMutable": false,
+   "phase": "immediate",
+   "at": "2026-10-19T00:01:07.000Z",
+   "operationId": "op_356acbb3f45d33657dd92766f2c05ecf",
+   "invalidationId": 7,
+   "purger": "recording",
+   "target": "recording"
+  },
+  {
+   "site": "golden",
+   "urls": [],
+   "allHtml": true,
+   "allMutable": false,
+   "phase": "immediate",
+   "at": "2026-10-19T00:01:26.000Z",
+   "operationId": "op_9e903c47a8a1f78c16e7c6b3a5286e4d",
+   "invalidationId": 9,
+   "purger": "recording",
+   "target": "recording"
+  },
+  {
+   "site": "golden",
+   "urls": [],
+   "allHtml": true,
+   "allMutable": false,
+   "phase": "final",
+   "at": "2026-10-19T00:01:29.000Z",
+   "operationId": "op_9154ce429b24ad12eef31cd1f99de96f",
+   "invalidationId": 2,
+   "purger": "recording",
+   "target": "recording"
+  },
+  {
+   "site": "golden",
+   "urls": [
+    "/",
+    "/help",
+    "/lesson",
+    "/questions"
+   ],
+   "allHtml": false,
+   "allMutable": false,
+   "phase": "final",
+   "at": "2026-10-19T00:01:30.000Z",
+   "operationId": "op_1b1597a3162c53bfdddec2f808ea321c",
+   "invalidationId": 4,
+   "purger": "recording",
+   "target": "recording"
+  },
+  {
+   "site": "golden",
+   "urls": [
+    "/help"
+   ],
+   "allHtml": false,
+   "allMutable": false,
+   "phase": "final",
+   "at": "2026-10-19T00:01:31.000Z",
+   "operationId": "op_80a8518aa0020f9ca3280a6371f9ab4f",
+   "invalidationId": 6,
+   "purger": "recording",
+   "target": "recording"
+  },
+  {
+   "site": "golden",
+   "urls": [
+    "/help"
+   ],
+   "allHtml": false,
+   "allMutable": false,
+   "phase": "final",
+   "at": "2026-10-19T00:01:32.000Z",
+   "operationId": "op_356acbb3f45d33657dd92766f2c05ecf",
+   "invalidationId": 8,
+   "purger": "recording",
+   "target": "recording"
+  },
+  {
+   "site": "golden",
+   "urls": [],
+   "allHtml": true,
+   "allMutable": false,
+   "phase": "final",
+   "at": "2026-10-19T00:01:33.000Z",
+   "operationId": "op_9e903c47a8a1f78c16e7c6b3a5286e4d",
+   "invalidationId": 10,
+   "purger": "recording",
+   "target": "recording"
+  },
+  {
+   "site": "golden",
+   "urls": [
+    "/",
+    "/help",
+    "/lesson",
+    "/questions"
+   ],
+   "allHtml": true,
+   "allMutable": false,
+   "phase": "immediate",
+   "at": "2026-10-19T00:02:01.000Z",
+   "operationId": "op_6c65b53e00b294260a51624a390b849d",
+   "invalidationId": 11,
+   "purger": "recording",
+   "target": "recording"
+  }
+ ]
+}

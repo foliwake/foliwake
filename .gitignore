@@ -1,0 +1,17 @@
+node_modules/
+.DS_Store
+*.log
+.foliwake/
+.shakal/
+.env
+.env.*
+.foliwake-pilot/
+dist/
+*.tsbuildinfo
+.foliwake-build.lock*
+dist.next-*
+dist.old-*
+
+/website/.vitepress/cache/
+/website/.vitepress/dist/
+/test/packages/.readme-examples-*/

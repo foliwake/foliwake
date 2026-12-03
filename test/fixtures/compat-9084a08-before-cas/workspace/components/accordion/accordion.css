@@ -1,0 +1,42 @@
+.accordion {
+  margin-block: 2rem;
+}
+
+.accordion > [data-field="title"] {
+  margin-block-end: 0.75rem;
+}
+
+.accordion > .accordion-toggle-all {
+  margin-block-end: 0.75rem;
+  padding: 0.35rem 0.85rem;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--color-accent, #1d4ed8);
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+
+.accordion > .accordion-toggle-all:hover {
+  background: var(--color-accent-soft, #eff4ff);
+}
+
+.accordion > [data-field="items"] {
+  border-block-start: 1px solid var(--color-border, #d4d4d8);
+}
+
+.accordion [data-item] {
+  border-block-end: 1px solid var(--color-border, #d4d4d8);
+}
+
+.accordion [data-item] > [data-field="title"] {
+  padding: 0.75rem 0.25rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.accordion [data-item] > [data-field="answer"] {
+  margin: 0;
+  padding: 0 0.25rem 0.9rem 1.25rem;
+}

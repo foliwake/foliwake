@@ -1,0 +1,43 @@
+// The store interface (releases contract
+// §2, §9): three operations whose ordinary outcomes are values, not errors.
+// Failures that are not ordinary outcomes throw StoreError (./errors.ts).
+
+/** Opaque version token: the ETag exactly as the store sent it. */
+export type StoreToken = string;
+
+export type GetResult =
+  | { status: 'ok'; body: Buffer; token: StoreToken; contentType: string | null }
+  | { status: 'missing' };
+
+/** An object's facts, without its bytes. */
+export type HeadResult =
+  | { status: 'ok'; size: number; contentType: string | null }
+  | { status: 'missing' };
+
+/** An object's bytes as they arrive. `size`: what the stream holds, which is the range's size for a range. */
+export type StreamResult =
+  | { status: 'ok'; stream: ReadableStream<Uint8Array>; size: number; token: StoreToken | null; contentRange: string | null; contentType: string | null }
+  | { status: 'missing' }
+  | { status: 'unsatisfiable'; totalSize: number | null };
+
+export type PutCreateOnlyResult = { status: 'created'; token: StoreToken } | { status: 'exists' };
+
+export type PutIfMatchResult = { status: 'ok'; token: StoreToken } | { status: 'precondition_failed' } | { status: 'missing' };
+
+/** A conditional read's answer: what get() answers, or `not_modified` (the stored ETag is the one asked about; no bytes were sent). */
+export type ConditionalGetResult = GetResult | { status: 'not_modified' };
+
+export interface Store {
+  readonly kind: string;
+  get(key: string): Promise<GetResult>;
+  /**
+   * Optional conditional read (If-None-Match: `etag`, a strong tag): `not_modified` without the
+   * bytes when the stored object's ETag is `etag`, otherwise what get() answers. A caller treats a
+   * store without it as "no shortcut" and reads with get().
+   */
+  getIfNoneMatch?(key: string, etag: StoreToken): Promise<ConditionalGetResult>;
+  /** Writes only when the key is absent (If-None-Match: *). */
+  putCreateOnly(key: string, bytes: Uint8Array, contentType?: string): Promise<PutCreateOnlyResult>;
+  /** Replaces the object only when its token is still `token` (If-Match). */
+  putIfMatch(key: string, bytes: Uint8Array, token: StoreToken, contentType?: string): Promise<PutIfMatchResult>;
+}

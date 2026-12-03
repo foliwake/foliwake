@@ -1,0 +1,7 @@
+.dev.vars
+.wrangler/
+node_modules/
+dist/
+# Real configurations name an account and a route: copied from the examples, never committed.
+wrangler.delivery.jsonc
+wrangler.broker.jsonc

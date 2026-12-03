@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="520" viewBox="0 0 760 520" role="img" aria-labelledby="title desc">
+<title id="title">Lost state does not lose cache work</title>
+<desc id="desc">After Foliwake's state is lost or restored from an older backup: 1, recovery compares its records with the bucket and finds published versions it cannot explain; live stays as it is. 2, it records one refresh of every page, now and once more a little later. 3, with no cache configured the work stays pending: recovery reports it, and repeating it adds nothing. 4, with a cache configured, recovery sends both refreshes; a failure is kept for another attempt. 5, once done, nothing is pending and another recovery sends nothing. Starting over on purpose (Reset storage) is different: it archives the state.</desc>
+<defs>
+<linearGradient id="canvas" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17191f"/><stop offset="1" stop-color="#111317"/></linearGradient>
+<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#20242b"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<linearGradient id="tint-slate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f2229"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<linearGradient id="tint-teal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#15292a"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<linearGradient id="tint-violet" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f1b31"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<linearGradient id="tint-amber" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#272116"/><stop offset="1" stop-color="#1a1d23"/></linearGradient>
+<radialGradient id="glow-teal"><stop offset="0" stop-color="#14b8a6" stop-opacity="0.2"/><stop offset="1" stop-color="#14b8a6" stop-opacity="0"/></radialGradient>
+<radialGradient id="glow-violet"><stop offset="0" stop-color="#8b5cf6" stop-opacity="0.18"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/></radialGradient>
+<radialGradient id="glow-amber"><stop offset="0" stop-color="#f59e0b" stop-opacity="0.1"/><stop offset="1" stop-color="#f59e0b" stop-opacity="0"/></radialGradient>
+<filter id="shadow" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000000" flood-opacity="0.45"/></filter>
+<marker id="head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M1 1.2L8.6 5L1 8.8z" fill="#5f6877" stroke="#5f6877" stroke-width="1" stroke-linejoin="round"/></marker>
+</defs>
+<rect width="760" height="520" rx="20" fill="url(#canvas)"/>
+<ellipse cx="91.2" cy="0" rx="342" ry="286" fill="url(#glow-teal)"/>
+<ellipse cx="699.2" cy="468" rx="342" ry="312" fill="url(#glow-violet)"/>
+<ellipse cx="570" cy="0" rx="228" ry="182" fill="url(#glow-amber)"/>
+<rect x=".5" y=".5" width="759" height="519" rx="19.5" fill="none" stroke="#ffffff" stroke-opacity="0.07"/>
+<text x="32" y="48" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="22" font-weight="700" fill="#eef1f5" text-anchor="start">Lost state does not lose cache work</text>
+<text x="32" y="74" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14" font-weight="400" fill="#a9b2bf" text-anchor="start">Recovery keeps the refresh work it cannot rule out.</text>
+<path d="M240 184 L276 184" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<path d="M484 184 L520 184" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<path d="M624 256 L624 296" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<path d="M392 368 L368 368" fill="none" stroke="#5f6877" stroke-width="1.6" stroke-linecap="round" marker-end="url(#head)"/>
+<g><rect x="32" y="112" width="208" height="144" rx="14" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.09" filter="url(#shadow)"/>
+<rect x="46" y="128.5" width="24" height="24" rx="7.2" fill="#2b2448"/><path transform="translate(51 133.5) scale(0.58)" d="M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="#c4b5fd" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="78" y="145" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="600" fill="#c4b5fd" text-anchor="start" letter-spacing=".04em">STEP 1</text>
+<text x="46" y="175.3" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="15" font-weight="650" fill="#eef1f5" text-anchor="start">Recover</text>
+<text x="46" y="196.6" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">compares its records with</text>
+<text x="46" y="215.6" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">the bucket: some published</text>
+<text x="46" y="234.6" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">versions are unexplained</text></g>
+<g><rect x="276" y="112" width="208" height="144" rx="14" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.09" filter="url(#shadow)"/>
+<rect x="290" y="138" width="24" height="24" rx="7.2" fill="#2a2f38"/><path transform="translate(295 143) scale(0.58)" d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4" fill="none" stroke="#cbd5e1" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="322" y="154.5" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="600" fill="#cbd5e1" text-anchor="start" letter-spacing=".04em">STEP 2</text>
+<text x="290" y="184.8" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="15" font-weight="650" fill="#eef1f5" text-anchor="start">Record one refresh</text>
+<text x="290" y="206.1" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">of every page, now and</text>
+<text x="290" y="225.1" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">once more a little later</text></g>
+<g><rect x="520" y="112" width="208" height="144" rx="14" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.09" filter="url(#shadow)"/>
+<rect x="534" y="128.5" width="24" height="24" rx="7.2" fill="#3a2d12"/><path transform="translate(539 133.5) scale(0.58)" d="M6 11h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="#fcd34d" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="566" y="145" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="600" fill="#fcd34d" text-anchor="start" letter-spacing=".04em">STEP 3</text>
+<text x="534" y="175.3" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="15" font-weight="650" fill="#eef1f5" text-anchor="start">No cache yet: keep it</text>
+<text x="534" y="196.6" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">recovery reports the work</text>
+<text x="534" y="215.6" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">as pending; repeating it</text>
+<text x="534" y="234.6" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">adds nothing</text></g>
+<g><rect x="392" y="296" width="336" height="144" rx="14" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.09" filter="url(#shadow)"/>
+<rect x="406" y="312.5" width="24" height="24" rx="7.2" fill="#123a37"/><path transform="translate(411 317.5) scale(0.58)" d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9M12 3c-2.5 2.5-3.8 5.5-3.8 9s1.3 6.5 3.8 9" fill="none" stroke="#5eead4" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="438" y="329" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="600" fill="#5eead4" text-anchor="start" letter-spacing=".04em">STEP 4</text>
+<text x="406" y="359.3" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="15" font-weight="650" fill="#eef1f5" text-anchor="start">Cache configured: run recovery</text>
+<text x="406" y="380.6" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">both refreshes go to the cache;</text>
+<text x="406" y="399.6" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">a failure is kept for</text>
+<text x="406" y="418.6" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">another attempt</text></g>
+<g><rect x="32" y="296" width="336" height="144" rx="14" fill="url(#tint-amber)" stroke="#f5b83d" stroke-opacity=".55" filter="url(#shadow)"/>
+<rect x="46" y="312.5" width="24" height="24" rx="7.2" fill="#3a2d12"/><path transform="translate(51 317.5) scale(0.58)" d="M12 3l7 3v5.5c0 4.4-2.9 7.9-7 9.5-4.1-1.6-7-5.1-7-9.5V6zM9 12l2 2 4-4" fill="none" stroke="#fcd34d" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="78" y="329" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="600" fill="#fcd34d" text-anchor="start" letter-spacing=".04em">STEP 5</text>
+<text x="46" y="359.3" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="15" font-weight="650" fill="#eef1f5" text-anchor="start">Done</text>
+<text x="46" y="380.6" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">nothing is pending;</text>
+<text x="46" y="399.6" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">another recovery sends nothing</text>
+<text x="46" y="418.6" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="400" fill="#a9b2bf" text-anchor="start">for this work</text></g>
+<rect x="560.4" y="264.3" width="127.3" height="23.5" rx="11" fill="#1b1e24" stroke="#ffffff" stroke-opacity="0.12"/>
+<text x="624" y="280" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11.5" font-weight="500" fill="#fcd34d" text-anchor="middle">configure the cache</text>
+<path transform="translate(121.1 475) scale(0.667)" d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" fill="none" stroke="#828b99" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="143.1" y="488" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14" font-weight="400" fill="#a9b2bf" text-anchor="start">Starting over on purpose (Reset storage) is different: it archives the state.</text>
+</svg>

@@ -1,0 +1,261 @@
+/* Lesson (content-components.md §4.5). Without JavaScript every step is
+   shown in order; the player (lesson.js) adds `lesson-enhanced` to the root
+   and hides the other steps with the `hidden` attribute. Nothing here hides
+   content before the player has initialized. */
+
+.lesson {
+  margin-block: 2rem;
+}
+
+.lesson [hidden] {
+  display: none !important;
+}
+
+.lesson > [data-field="steps"] {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+}
+
+.lesson.lesson-enhanced > [data-field="steps"] {
+  padding: 0;
+  list-style: none;
+}
+
+.lesson > [data-field="steps"] > [data-item] {
+  margin-block-end: 2.5rem;
+}
+
+.lesson.lesson-enhanced > [data-field="steps"] > [data-item] {
+  margin-block-end: 1rem;
+}
+
+.lesson [data-item] > [data-field="title"] {
+  margin-block: 0 0.75rem;
+  font-size: clamp(1.35rem, 1.1rem + 1.2vw, 1.75rem);
+}
+
+.lesson [data-item] > [data-field="title"]:focus {
+  outline: none;
+}
+
+.lesson [data-item] > [data-field="title"]:focus-visible {
+  outline: 3px solid var(--color-focus, #2563eb);
+  outline-offset: 4px;
+}
+
+.lesson [data-item] > [data-field="body"] > :first-child {
+  margin-block-start: 0;
+}
+
+.lesson [data-item] > [data-field="image"] {
+  margin-block: 1rem;
+  border-radius: 0.75rem;
+}
+
+/* Question */
+
+.lesson [data-field="question"] {
+  margin-block: 1.5rem 0;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  background: var(--color-surface, #f4f4f5);
+  border-radius: 0.75rem;
+}
+
+.lesson [data-field="question"] > fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.lesson [data-field="question"] > fieldset > [data-field="prompt"] {
+  padding: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.lesson [data-field="question"] > fieldset > [data-field="setup"] {
+  margin-block: 0.5rem 1rem;
+}
+
+.lesson [data-field="options"] {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.lesson [data-field="options"] > [data-item] {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.65rem 0.85rem;
+  background: var(--color-bg, #ffffff);
+  border: 1px solid var(--color-border, #d4d4d8);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.lesson [data-field="options"] > [data-item]:has(input:checked) {
+  border-color: var(--color-accent, #1d4ed8);
+  background: var(--color-accent-soft, #eff4ff);
+}
+
+.lesson [data-field="options"] > [data-item]:has(input:disabled) {
+  cursor: default;
+}
+
+.lesson [data-field="options"] input {
+  flex: none;
+  inline-size: 1.15rem;
+  block-size: 1.15rem;
+  margin: 0.2rem 0 0;
+}
+
+.lesson [data-field="options"] [data-field="text"] {
+  flex: 1;
+}
+
+.lesson [data-field="options"] > [data-result="correct"] {
+  border-color: #15803d;
+}
+
+.lesson [data-field="options"] > [data-result="wrong"] {
+  border-color: #b91c1c;
+}
+
+.lesson .lesson-mark {
+  flex: none;
+  font-weight: 700;
+}
+
+.lesson [data-result="correct"] > .lesson-mark {
+  color: #15803d;
+}
+
+.lesson [data-result="wrong"] > .lesson-mark {
+  color: #b91c1c;
+}
+
+.lesson [data-field="explanation"] {
+  margin-block-start: 1rem;
+}
+
+.lesson [data-field="explanation"] > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lesson [data-field="option-feedback"] dt {
+  font-weight: 600;
+}
+
+.lesson [data-field="option-feedback"] dd {
+  margin: 0 0 0.5rem 1rem;
+}
+
+.lesson .lesson-actions {
+  margin-block-start: 1rem;
+}
+
+.lesson .lesson-feedback:not(:empty) {
+  margin-block-start: 1rem;
+  padding: 0.75rem 1rem;
+  background: var(--color-bg, #ffffff);
+  border-inline-start: 4px solid var(--color-border, #d4d4d8);
+  border-radius: 0.25rem;
+}
+
+.lesson .lesson-feedback[data-result="correct"] {
+  border-inline-start-color: #15803d;
+}
+
+.lesson .lesson-feedback[data-result="wrong"] {
+  border-inline-start-color: #b91c1c;
+}
+
+.lesson .lesson-feedback > p {
+  margin-block: 0.25rem;
+}
+
+.lesson .lesson-feedback > .lesson-verdict {
+  font-weight: 700;
+}
+
+/* Controls added by the player */
+
+.lesson button {
+  padding: 0.5rem 1.1rem;
+  font: inherit;
+  color: var(--color-accent, #1d4ed8);
+  background: var(--color-bg, #ffffff);
+  border: 1px solid currentColor;
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+
+.lesson button:hover:not(:disabled) {
+  background: var(--color-accent-soft, #eff4ff);
+}
+
+.lesson button:disabled {
+  color: var(--color-muted, #52525b);
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.lesson .lesson-check {
+  color: #ffffff;
+  background: var(--color-accent, #1d4ed8);
+  border-color: var(--color-accent, #1d4ed8);
+}
+
+.lesson .lesson-check:hover:not(:disabled) {
+  background: var(--color-accent, #1d4ed8);
+  filter: brightness(1.1);
+}
+
+.lesson .lesson-progress {
+  margin-block: 0 0.75rem;
+  color: var(--color-muted, #52525b);
+  font-size: 0.95rem;
+}
+
+.lesson .lesson-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--color-border, #d4d4d8);
+}
+
+@media (prefers-color-scheme: dark) {
+  .lesson .lesson-check {
+    color: #18181b;
+  }
+
+  .lesson [data-field="options"] > [data-result="correct"],
+  .lesson .lesson-feedback[data-result="correct"] {
+    border-color: #4ade80;
+  }
+
+  .lesson [data-field="options"] > [data-result="wrong"],
+  .lesson .lesson-feedback[data-result="wrong"] {
+    border-color: #f87171;
+  }
+
+  .lesson [data-result="correct"] > .lesson-mark {
+    color: #4ade80;
+  }
+
+  .lesson [data-result="wrong"] > .lesson-mark {
+    color: #f87171;
+  }
+}
+
+.lesson .lesson-feedback:focus {
+  outline: none;
+}
+
+.lesson .lesson-feedback:focus-visible {
+  outline: 3px solid var(--color-focus, #2563eb);
+  outline-offset: 2px;
+}

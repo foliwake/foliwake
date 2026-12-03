@@ -1,0 +1,35 @@
+{
+  "name": "@foliwake/google-docs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Foliwake content-source plugin (API v1): read-only Google Docs → Foliwake Markdown.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./auth": "./src/auth.js",
+    "./blocks": "./src/blocks/convert-document.js",
+    "./convert": "./src/convert.js",
+    "./drive": "./src/drive.js",
+    "./http": "./src/http.js",
+    "./media": "./src/media.js",
+    "./secrets": "./src/secrets.js",
+    "./urls": "./src/urls.js",
+    "./view-media": "./src/view-media.js"
+  },
+  "files": [
+    "index.js",
+    "src/",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"../../test/plugins/google-docs/**/*.test.js\""
+  },
+  "peerDependencies": {
+    "foliwake": "workspace:*"
+  }
+}

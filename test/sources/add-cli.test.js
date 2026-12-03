@@ -1,0 +1,91 @@
+// `foliwake source add` through the real launcher, with no network: a Google Drive source whose key
+// is not set yet (the check says so before anything is contacted). --check-only saves nothing;
+// --yes saves after the check; the same command again is unchanged; a problem of the entry exits 1.
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { promisify } from 'node:util';
+
+import { REPO, removeDir, tempDir } from './helpers.js';
+
+const CLI = path.join(REPO, 'src/cli/foliwake.js');
+const FOLDER = 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp_q-r';
+let dir;
+let file;
+
+before(async () => {
+  dir = await tempDir('add-cli');
+  await mkdir(path.join(dir, 'content'), { recursive: true });
+  const site = {
+    id: 'a',
+    code: { root: '.', repository: null },
+    sources: [{ id: 'content', plugin: 'local-markdown', owns: ['=/'], settings: { root: './content' } }],
+    storage: { endpoint: 'http://127.0.0.1:8333', bucket: `foliwake-test-never-${process.pid}` },
+    stateDir: './state',
+    liveHosts: ['a.localhost'],
+    previewBaseHost: 'preview.a.localhost',
+  };
+  file = path.join(dir, 'foliwake.config.json');
+  await writeFile(file, JSON.stringify({ version: 1, sites: [site] }));
+});
+after(() => removeDir(dir));
+
+async function add(args) {
+  const env = { ...process.env, NODE_NO_WARNINGS: '1' };
+  delete env.FOLIWAKE_SERVER;
+  delete env.FOLIWAKE_GOOGLE_SA_KEY;
+  const all = [CLI, 'source', 'add', ...args, '--config', file];
+  try {
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, all, { cwd: dir, env });
+    return { code: 0, stdout, stderr };
+  } catch (error) {
+    return { code: error.code, stdout: error.stdout, stderr: error.stderr };
+  }
+}
+
+const sourceIds = async () => JSON.parse(await readFile(file, 'utf8')).sites[0].sources.map((s) => s.id);
+
+test('--check-only: the check, nothing saved, exit 1 while the key is not set', async () => {
+  const out = await add(['--id', 'lessons', '--owns', '/lessons', '--folder', FOLDER, '--check-only']);
+  assert.equal(out.code, 1, out.stderr);
+  assert.match(out.stdout, /serviceAccountKey → FOLIWAKE_GOOGLE_SA_KEY: not set/);
+  assert.deepEqual(await sourceIds(), ['content']);
+});
+
+test('--yes: saved with identity file-id; again: unchanged; next steps name the missing key', async () => {
+  const saved = await add(['--id', 'lessons', '--owns', '/lessons', '--folder', FOLDER, '--yes']);
+  assert.equal(saved.code, 0, saved.stderr);
+  assert.match(saved.stdout, /Saved source lessons \(google-drive-markdown, owns \/lessons\)/);
+  assert.match(saved.stdout, /Next: Set the credential FOLIWAKE_GOOGLE_SA_KEY/);
+  const written = JSON.parse(await readFile(file, 'utf8')).sites[0].sources[1];
+  assert.deepEqual(written.settings, {
+    auth: 'service-account',
+    folderId: '1AbCdEfGhIjKlMnOp_q-r',
+    identity: 'file-id',
+  });
+  const again = await add(['--id', 'lessons', '--owns', '/lessons', '--folder', FOLDER, '--yes', '--json']);
+  assert.equal(again.code, 0, again.stderr);
+  assert.equal(JSON.parse(again.stdout).saved.unchanged, true);
+});
+
+test("refusals: a file link (exit 2), another source's path (exit 1), no terminal without --yes", async () => {
+  const link = await add([
+    '--id',
+    'x',
+    '--owns',
+    '/x',
+    '--folder',
+    'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp_q-r/view',
+  ]);
+  assert.equal(link.code, 2);
+  assert.match(link.stderr, /file link/);
+  const overlap = await add(['--id', 'other', '--owns', '=/', '--folder', FOLDER]);
+  assert.equal(overlap.code, 1);
+  assert.match(overlap.stdout, /sources\.other\.owns: /);
+  const unasked = await add(['--id', 'third', '--owns', '/third', '--folder', FOLDER]);
+  assert.equal(unasked.code, 2);
+  assert.match(unasked.stderr, /--yes/);
+});

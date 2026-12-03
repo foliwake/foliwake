@@ -1,0 +1,2 @@
+{ "name": "spike-pkg", "version": "0.0.0", "type": "module", "sideEffects": false,
+  "exports": { "./server": "./dist/server.js", "./client": "./dist/client.js" } }

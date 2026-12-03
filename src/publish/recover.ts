@@ -1,0 +1,190 @@
+// Recovery and status, moved from index.ts: recover() resolves the intents a crash left open and
+// reconciles the store with this state database (§6.5, §6.6, §11); status() reports live, preview,
+// the operations and the invalidations still pending per cache.
+import type { PublishIntent } from './db.js';
+import { parseIntentBody } from './db.js';
+import { required } from './facts.js';
+import { COMMITTED_STATES } from './intent-lifecycle.js';
+import type { PublisherCore } from './publisher-core.js';
+import type { InvalidationRun, PublishResult, PublisherStatus } from './publisher-types.js';
+import type { PendingForCache, Purger } from './purge-types.js';
+import { type SiteReleaseId, PREVIEW_PREFIX, siteReleaseKey } from './records.js';
+import type { PublisherSteps } from './step-types.js';
+import { StoreError } from '../store/errors.js';
+
+export type ReconciliationSteps = Pick<PublisherSteps, 'readLiveRef' | 'newIntent' | 'result'> & {
+  commit: (intent: PublishIntent) => Promise<PublishResult>;
+};
+
+/** §11 reconciliation of the store with this state database, and the pending invalidations per cache. */
+export function reconciliation({ db, ts, readRecord }: PublisherCore, steps: ReconciliationSteps) {
+  const { readLiveRef, newIntent, commit, result } = steps;
+
+  async function reconcileWithStore(): Promise<PublishResult | null> {
+    const live = await readLiveRef();
+    if (!live) return null;
+    const explained = new Set<SiteReleaseId>();
+    for (const row of db.allOperations()) {
+      if (!COMMITTED_STATES.has(row.state)) continue;
+      const intent = parseIntentBody(row.intent);
+      if (intent.target?.site_release) explained.add(intent.target.site_release);
+      if (intent.reconciled_through) explained.add(intent.reconciled_through);
+    }
+    const unexplained: SiteReleaseId[] = [];
+    for (let id: SiteReleaseId | null = live.ref.site_release; id && !explained.has(id);) {
+      unexplained.push(id);
+      id = (await readRecord('site-release', siteReleaseKey(id))).parent;
+    }
+    if (unexplained.length === 0) return null;
+    const intent = newIntent('recovery_purge', { requestedBy: 'recover' });
+    intent.reconciled_through = live.ref.site_release;
+    intent.unexplained = unexplained;
+    // Contract §8.4/§11: whether those releases were published with a cache is unknown here (fresh,
+    // lost or restored database, another publisher's). commit() queues both purge-all phases with no
+    // target, as a real cache's refresh (pending until a cache is configured); the intent commits in
+    // the same transaction as its rows, so a repeat neither re-reconciles nor duplicates them.
+    // query-index.md §5: recovery purges every mutable response (index JSON, sitemaps, negative 404s).
+    intent.invalidation = { urls: [], all_html: true, all_mutable: true, state: 'not_started', attempts: 0 };
+    db.saveIntent(
+      intent,
+      ts(),
+      null,
+      `${unexplained.length} committed site release(s) up to ${live.ref.site_release} have no invalidation state in this database; purging all HTML and every other mutable response (indexes, 404s)`,
+    );
+    await commit(intent);
+    return result(required(db.loadIntent(intent.operation_id), 'stored intent', intent));
+  }
+
+  function pendingByCache(): PendingForCache[] {
+    const byTarget = new Map<string | null, PendingForCache>();
+    for (const row of db.pendingInvalidations()) {
+      const entry = byTarget.get(row.target) ?? { target: row.target, pending: 0, attempts: 0, lastError: null };
+      entry.pending += 1;
+      entry.attempts = Math.max(entry.attempts, row.attempts);
+      entry.lastError = row.last_error ?? entry.lastError;
+      byTarget.set(row.target, entry);
+    }
+    return [...byTarget.values()];
+  }
+
+  return { reconcileWithStore, pendingByCache };
+}
+
+export type RecoverSteps = Pick<PublisherSteps, 'terminal' | 'guarded'> &
+  Pick<ReturnType<typeof reconciliation>, 'reconcileWithStore'> & {
+    resolveUnknown: (intent: PublishIntent) => Promise<PublishResult>;
+    runInvalidations: () => Promise<InvalidationRun>;
+  };
+
+/** `operation recover`: open intents resolved, the store reconciled, due invalidations run. */
+export function recoverOp({ db, ts }: PublisherCore, steps: RecoverSteps) {
+  const { terminal, guarded, resolveUnknown, reconcileWithStore, runInvalidations } = steps;
+
+  async function recover() {
+    const operations = [];
+    // Intents that stopped before their CAS was sent are marked failed (live unchanged, uploads are
+    // harmless orphans); the author re-runs the request (§6.5 "MAY be marked failed").
+    for (const intent of db.intentsInStates(['requested', 'prepared', 'rebasing'])) {
+      operations.push(
+        terminal(
+          intent,
+          'failed',
+          'PUBLISH_INTERRUPTED',
+          `Interrupted in state ${intent.state} before the CAS; live is unchanged. Re-run the request.`,
+        ),
+      );
+    }
+    for (const intent of db.intentsInStates(['commit_pending', 'commit_unknown'])) {
+      if (intent.state === 'commit_pending')
+        db.saveIntent(intent, ts(), 'commit_unknown', 'recovered: CAS outcome unknown');
+      operations.push(await guarded(intent, () => resolveUnknown(intent)));
+    }
+    // §11 reconciliation, after open intents are resolved: every committed site release newer than
+    // the newest one SQLite can explain must have durable invalidation state here. If not (fresh DB,
+    // restored older backup, another publisher's commit), enqueue one purge-all with both phases.
+    try {
+      const reconciliation = await reconcileWithStore();
+      if (reconciliation) operations.push(reconciliation);
+    } catch (error) {
+      if (!(error instanceof StoreError)) throw error;
+      // Store unreadable: retried on the next recover(); nothing is assumed.
+    }
+    const invalidations = await runInvalidations();
+    return { operations, invalidations };
+  }
+
+  return { recover };
+}
+
+export type StatusSteps = Pick<PublisherSteps, 'loadLive' | 'readRef'> &
+  Pick<ReturnType<typeof reconciliation>, 'pendingByCache'> & {
+    activePurger: Purger | null;
+    activeTarget: string | null;
+  };
+
+/** `status`: live, preview, every operation and the pending invalidations. */
+export function statusOp({ db, readRecord }: PublisherCore, steps: StatusSteps) {
+  const { loadLive, readRef, pendingByCache, activePurger, activeTarget } = steps;
+
+  async function status(): Promise<PublisherStatus> {
+    let live: PublisherStatus['live'] = null;
+    const loaded = await loadLive();
+    if (loaded) {
+      live = {
+        generation: loaded.ref.generation,
+        site_release: loaded.srId,
+        content_release: loaded.sr.content_release,
+        code_release: loaded.sr.code_release,
+        operation: loaded.ref.operation,
+        committed_at: loaded.ref.committed_at,
+        source_revision: loaded.sr.source_revision ?? null,
+        source_repository: loaded.sr.source_repository ?? null,
+        parent: loaded.sr.parent,
+        operation_kind: loaded.sr.operation.kind,
+      };
+    }
+    let previewState: PublisherStatus['preview'] = null;
+    const previewRef = await readRef('preview');
+    if (previewRef) {
+      const sr = await readRecord('site-release', siteReleaseKey(previewRef.ref.site_release, PREVIEW_PREFIX));
+      previewState = {
+        generation: previewRef.ref.generation,
+        site_release: previewRef.ref.site_release,
+        content_release: sr.content_release,
+        code_release: sr.code_release,
+        committed_at: previewRef.ref.committed_at,
+      };
+    }
+    const operations = db.allOperations().map((row) => {
+      const intent = parseIntentBody(row.intent);
+      // The target itself when committed (so `committed.x` is `intent.target.x`).
+      const committed = COMMITTED_STATES.has(row.state) && intent.target;
+      return {
+        operation_id: row.operation_id,
+        kind: row.kind,
+        state: row.state,
+        pages: intent.pages ?? [],
+        created_at: row.created_at,
+        message: row.message,
+        site_release: committed ? committed.site_release : null,
+        generation: committed ? committed.generation : null,
+        rollback_to: intent.rollback_to ?? null,
+        code_release: intent.code_release ?? (committed ? committed.code_release : null),
+        source_revision: intent.source_revision ?? null,
+        source_repository: intent.source_repository ?? null,
+        block_warnings: intent.block_warnings ?? [],
+        preview_mode: intent.preview_mode ?? null,
+      };
+    });
+    return {
+      live,
+      preview: previewState,
+      operations,
+      pendingInvalidations: db.pendingInvalidations().length,
+      pendingByCache: pendingByCache(),
+      cache: { configured: activePurger !== null, target: activeTarget },
+    };
+  }
+
+  return { status };
+}

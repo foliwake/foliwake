@@ -1,0 +1,78 @@
+# Frontend branch previews: gateway site blocks. PREPARED, NOT APPLIED.
+# Server steps, checks and enablement: website/guide/branch-previews.md
+#
+# Replace example.com with your domain (the site addresses and the @branch pattern, dots escaped).
+# Add these blocks to the hosted Caddyfile NEXT TO the existing explicit
+# site blocks (demo.example.com, preview.example.com, admin.example.com,
+# the Drupal host). Caddy prefers an exact host over a wildcard, so the
+# explicit blocks keep serving their hosts unchanged. Both blocks reuse the
+# existing `(protected)` snippet (owner Basic auth, noindex, private/no-store)
+# and the existing upstream preview credential PREVIEW_AUTH_BASIC; confirm
+# both names in the CURRENT server Caddyfile before applying.
+#
+# Requirements (operator action, not done by this change):
+#   - DNS: `*.example.com` A record to the server (it must exist;
+#     check the resolution of berry-demo--shop.example.com). The older
+#     `*.preview.example.com` block below needs its own record if kept.
+#   - A Caddy build with the Cloudflare DNS module (Dockerfile.gateway-dns).
+#   - CADDY_DNS_API_TOKEN in the gateway's env file: a Cloudflare API token
+#     limited to Zone:DNS:Edit on the example.com zone only (value never
+#     committed, logged or put in a handoff).
+#
+# A wildcard certificate needs the ACME DNS-01 challenge; HTTP-01/TLS-ALPN-01
+# cannot issue `*.example.com`. A wildcard covers exactly one label, which is
+# also the only depth the origin routes.
+
+# <branch>--<site>.example.com (e.g. berry-demo--shop.example.com) and
+# <branch>--<site>--<org>.example.com (website/guide/code-rollout.md).
+# The target form lives under preview.example.com (the block below), which
+# passes every name to the origin; the origin decides.
+*.example.com {
+	tls {
+		dns cloudflare {$CADDY_DNS_API_TOKEN}
+	}
+	# Only labels of the branch-host form reach the origin; the origin still
+	# decides (explicit site mapping, the site's own branch records). Any other
+	# name under the wildcard gets a plain 404 after authentication. The same
+	# pattern is tested against the origin's rules in
+	# test/deploy/gateway-matcher.test.js.
+	@branch header_regexp branchhost Host ^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?--[a-z0-9](?:[a-z0-9-]{0,10}[a-z0-9])?(?:--[a-z0-9](?:[a-z0-9-]{0,10}[a-z0-9])?)?\.example\.com$
+	route {
+		import protected
+		@unsafe not method GET HEAD
+		respond @unsafe 405
+		handle @branch {
+			redir / /articles 302
+			# Host is passed through unchanged (Caddy's default): the origin's
+			# preview listener selects site and branch from it. The browser's
+			# owner credential is replaced by the upstream preview token.
+			reverse_proxy 127.0.0.1:18181 {
+				header_up Authorization "Basic {$PREVIEW_AUTH_BASIC}"
+			}
+		}
+		respond "Not found" 404
+	}
+}
+
+# <label or readable name>.preview.example.com (kept for compatibility), and the
+# managed branch hosts <branch>--<site>--<org>.preview.example.com.
+*.preview.example.com {
+	tls {
+		dns cloudflare {$CADDY_DNS_API_TOKEN}
+	}
+	route {
+		import protected
+		@unsafe not method GET HEAD
+		respond @unsafe 405
+		redir / /articles 302
+		reverse_proxy 127.0.0.1:18181 {
+			header_up Authorization "Basic {$PREVIEW_AUTH_BASIC}"
+		}
+	}
+}
+
+# Alternative without a DNS API token (NOT recommended): on-demand TLS, one
+# certificate per branch host, issued on first request only when an `ask`
+# endpoint approves the name. Every branch name then appears in public
+# Certificate Transparency logs and issuance is rate-limited per registered
+# domain. Foliwake ships no ask endpoint.

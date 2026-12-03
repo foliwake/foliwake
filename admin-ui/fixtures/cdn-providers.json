@@ -1,0 +1,18 @@
+{
+  "_comment": "Static part of GET /api/cdn-providers. The fixture API fills in the cache URL, each site's caches and its Cloudflare settings from the configuration (names and set/missing only).",
+  "current": "local-varnish",
+  "providers": [
+    { "id": "none", "displayName": "None (direct origin)", "status": "available", "reason": "Visitors reach the Foliwake live origin directly." },
+    { "id": "local-varnish", "displayName": "Local Varnish", "status": "available", "inspection": { "cacheUrl": "" } },
+    {
+      "id": "cloudflare",
+      "displayName": "Cloudflare",
+      "status": "available",
+      "cloudflare": { "state": "not-configured", "sites": {} }
+    }
+  ],
+  "planned": [
+    { "id": "fastly", "displayName": "Fastly" },
+    { "id": "akamai", "displayName": "Akamai" }
+  ]
+}

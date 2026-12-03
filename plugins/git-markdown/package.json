@@ -1,0 +1,13 @@
+{
+  "name": "@foliwake/git-markdown",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Foliwake content-source plugin: Foliwake Markdown and images from one branch of a GitHub or GitLab repository, read through the engine-owned Git acquisition (one pinned commit per sync).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "exports": { ".": "./index.js", "./art-tree": "./lib/art-tree.js" },
+  "files": ["index.js", "lib/", "LICENSE"],
+  "dependencies": { "@foliwake/google-docs": "workspace:*" },
+  "peerDependencies": { "foliwake": "workspace:*" }
+}

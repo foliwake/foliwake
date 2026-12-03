@@ -1,0 +1,49 @@
+{
+  "status": "PROPOSAL (2026-10-21): expected results for readable Markdown component blocks. Not wired into the test suite. Codes, positions and the question HTML are proposals; hero.html and literal-not-opted-in.html were produced by today's renderer (origin/main 278f298).",
+  "html": {
+    "hero-yaml.md": { "expected": "hero.html", "source": "today's renderer (YAML component fence)" },
+    "hero-block.md": { "expected": "hero.html", "source": "must equal the YAML form byte for byte" },
+    "literal-not-opted-in.md": { "expected": "literal-not-opted-in.html", "source": "today's renderer; must stay unchanged (no opt-in)" },
+    "question-single.md": { "expected": "question-single.proposed.html", "source": "PROPOSED question HTML (lang en strings)" },
+    "question-two.md": { "expected": "question-two.proposed.html", "source": "PROPOSED question HTML (lang ru strings), two independent questions" }
+  },
+  "components": {
+    "hero-yaml.md": ["hero"],
+    "hero-block.md": ["hero"],
+    "question-single.md": ["question"],
+    "question-two.md": ["question"],
+    "literal-not-opted-in.md": []
+  },
+  "images": {
+    "hero-yaml.md": ["images/road.jpg"],
+    "hero-block.md": ["images/road.jpg"],
+    "question-single.md": [],
+    "question-two.md": ["images/road.jpg"]
+  },
+  "errors": {
+    "neg-unclosed.md": [
+      { "code": "MARKDOWN_BLOCK_UNCLOSED", "line": 9, "column": 1, "component": "question", "field": null }
+    ],
+    "neg-no-correct.md": [
+      { "code": "COMPONENT_QUESTION_CORRECT_MISSING", "line": 13, "column": 1, "component": "question", "field": "options" }
+    ],
+    "neg-table.md": [
+      { "code": "MARKDOWN_BLOCK_UNSUPPORTED", "line": 13, "column": 1, "component": "question", "field": null }
+    ],
+    "neg-html.md": [
+      { "code": "CONTENT_RAW_HTML", "line": 13, "column": 1, "component": "hero", "field": "description" },
+      { "code": "CONTENT_RAW_HTML", "line": 13, "column": 8, "component": "hero", "field": "description" }
+    ],
+    "neg-nested.md": [
+      { "code": "MARKDOWN_BLOCK_NESTED", "line": 13, "column": 1, "component": "hero", "field": null }
+    ],
+    "neg-image-missing.md": [
+      { "code": "CONTENT_IMAGE_NOT_FOUND", "line": 13, "column": 1, "component": "hero", "field": "image.src" }
+    ]
+  },
+  "rules": [
+    "Every page listed under errors has body null (nothing rendered) and no other error diagnostics.",
+    "Pages listed under html have no error diagnostics; hero-block.md and hero-yaml.md have identical bodies.",
+    "images equals the lexical discovery result (documentImageReferences / renderPages-unselected listing) for the same page."
+  ]
+}

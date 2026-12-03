@@ -1,0 +1,17 @@
+# Gateway image with the Cloudflare DNS module, for the wildcard certificates
+# of *.example.com (and *.preview.example.com) through ACME DNS-01.
+# PREPARED, NOT BUILT OR DEPLOYED. Guide: website/guide/branch-previews.md
+#
+# Replace the `gateway` stage of the hosted Dockerfile with these two stages
+# (confirm the current stage name, base image digest and COPY lines on the
+# server first). Pin both images by digest before use, as the hosted
+# Dockerfile does, and pin the module version
+# (github.com/caddy-dns/cloudflare@<version>).
+FROM caddy:2-builder AS gateway-build
+RUN xcaddy build --with github.com/caddy-dns/cloudflare
+
+FROM caddy:2 AS gateway
+COPY --from=gateway-build /usr/bin/caddy /usr/bin/caddy
+# Keep the existing COPY lines of the hosted gateway stage, e.g.:
+# COPY --from=docs-build /app/website/.vitepress/dist /srv/docs
+# COPY deploy/hetzner/Caddyfile /etc/caddy/Caddyfile

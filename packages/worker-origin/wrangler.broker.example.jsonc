@@ -1,0 +1,22 @@
+// The read broker Worker. Copy to wrangler.broker.jsonc (ignored by git) and replace every example name and <...>.
+// It has no public route. Its store key is a secret, set with `wrangler secret put`, never here:
+// S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, a read-only key scoped to one bucket.
+{
+  "name": "foliwake-broker-example",
+  "main": "src/broker.js",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  // Needs Workers Paid. CPU time per request, in ms: see README.md. 30000 is Cloudflare's Paid default.
+  "limits": { "cpu_ms": 30000 },
+  "vars": {
+    "S3_ENDPOINT": "https://<ACCOUNT_ID>.r2.cloudflarestorage.com",
+    "S3_BUCKET": "<BUCKET_NAME>",
+    "S3_REGION": "auto",
+    "SITE": "<SITE_ID>",
+    "TOKEN_ISSUER": "<TOKEN_ISSUER>",
+    "TOKEN_PUBLIC_JWK": "<PUBLIC_JWK_SET_AS_JSON_TEXT>"
+  }
+}

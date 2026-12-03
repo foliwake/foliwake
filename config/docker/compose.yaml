@@ -1,0 +1,165 @@
+# The template of `foliwake docker` (src/docker/compose-file.ts): one instance = one Compose project.
+# The CLI writes its own copy to ~/.config/foliwake/docker/<instance>/compose.yaml with the instance
+# name, its labels and the services it chose (the `jaeger` service and its configurations only
+# with Jaeger traces). Values come from the .env (mode 0600) next to it; this file names variables only,
+# never a secret value. Same image, ports and hardening as deploy/docker/compose.yaml
+# (test/docker/compose-template.test.js keeps the two in step).
+name: foliwake
+
+# The Jaeger configurations of deploy/docker/jaeger/, inline: Jaeger reads the chosen one from its
+# environment (`--config=env:…`), so there is no folder on the host (a remote Docker context works)
+# and the container stays read-only. `$$` is Compose's escape for the `$` of Jaeger's own ${env:…}.
+x-jaeger-memory: &jaeger-memory |
+    service:
+      extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [jaeger_storage_exporter]
+      telemetry:
+        metrics:
+          level: none
+        traces:
+          level: none
+        logs:
+          level: info
+    extensions:
+      healthcheckv2:
+        use_v2: true
+        http:
+          endpoint: 0.0.0.0:13133
+      jaeger_query:
+        storage:
+          traces: traces
+        http:
+          endpoint: 0.0.0.0:16686
+        grpc:
+          endpoint: 127.0.0.1:16685
+      jaeger_storage:
+        backends:
+          traces:
+            memory:
+              max_traces: $${env:JAEGER_MAX_TRACES:-50000}
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+    processors:
+      batch:
+    exporters:
+      jaeger_storage_exporter:
+        trace_storage: traces
+x-jaeger-badger: &jaeger-badger |
+    service:
+      extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [jaeger_storage_exporter]
+      telemetry:
+        metrics:
+          level: none
+        traces:
+          level: none
+        logs:
+          level: info
+    extensions:
+      healthcheckv2:
+        use_v2: true
+        http:
+          endpoint: 0.0.0.0:13133
+      jaeger_query:
+        storage:
+          traces: traces
+        http:
+          endpoint: 0.0.0.0:16686
+        grpc:
+          endpoint: 127.0.0.1:16685
+      jaeger_storage:
+        backends:
+          traces:
+            badger:
+              directories:
+                keys: /tmp/badger/keys
+                values: /tmp/badger/values
+              ephemeral: false
+              ttl:
+                spans: $${env:JAEGER_TTL:-168h}
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+    processors:
+      batch:
+    exporters:
+      jaeger_storage_exporter:
+        trace_storage: traces
+
+services:
+  foliwake:
+    image: ${FOLIWAKE_IMAGE:-ghcr.io/foliwake/foliwake:main}
+    ports:
+      - '${FOLIWAKE_BIND:-127.0.0.1}:${FOLIWAKE_HOST_PORT:-8080}:8080'
+    environment:
+      FOLIWAKE_PUBLIC_ORIGIN: ${FOLIWAKE_PUBLIC_ORIGIN:-http://localhost:8080}
+      FOLIWAKE_DOMAIN: ${FOLIWAKE_DOMAIN:-}
+      FOLIWAKE_TRUST_PROXY: ${FOLIWAKE_TRUST_PROXY:-}
+      FOLIWAKE_OWNER_EMAIL: ${FOLIWAKE_OWNER_EMAIL:-}
+      # Read at the first start only (provisioning.storage of /data/foliwake.config.json).
+      FOLIWAKE_STORAGE_ENDPOINT: ${FOLIWAKE_STORAGE_ENDPOINT:-}
+      FOLIWAKE_STORAGE_REGION: ${FOLIWAKE_STORAGE_REGION:-}
+      FOLIWAKE_STORAGE_BUCKET: ${FOLIWAKE_STORAGE_BUCKET:-}
+      FOLIWAKE_STORAGE_CREATE_BUCKETS: ${FOLIWAKE_STORAGE_CREATE_BUCKETS:-}
+      FOLIWAKE_STORAGE_ACCESS_KEY_ID: ${FOLIWAKE_STORAGE_ACCESS_KEY_ID:-}
+      FOLIWAKE_STORAGE_SECRET_ACCESS_KEY: ${FOLIWAKE_STORAGE_SECRET_ACCESS_KEY:-}
+      # Traces over OTLP/HTTP (empty: none); http://jaeger:4318 with the Jaeger of this instance.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+      FOLIWAKE_ENVIRONMENT: ${FOLIWAKE_ENVIRONMENT:-}
+      # The trace page of an operation (dashboard links, `operation get`); with Jaeger, its UI here.
+      FOLIWAKE_TRACE_URL_TEMPLATE: ${FOLIWAKE_TRACE_URL_TEMPLATE:-}
+    # Every line of the instance's .env reaches the server too (the operator's own variables, e.g.
+    # FOLIWAKE_TRACE_ORIGIN_RATIO or <SITE>__PREVIEW_TOKEN); `environment` above wins for its keys.
+    env_file: [.env]
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}
+
+  # Only with Jaeger traces. Its UI has no sign-in: published on 127.0.0.1 only; OTLP (4318) is
+  # reachable from this project's network only, never published.
+  jaeger:
+    image: jaegertracing/jaeger:2.22.0@sha256:836b967b5abcf1f7758066aa6b348619267a2f1459f72d472840570f9bd88a17
+    command: ['--config=env:JAEGER_YAML_${JAEGER_CONFIG:-memory}']
+    environment:
+      JAEGER_MAX_TRACES: ${JAEGER_MAX_TRACES:-50000}
+      JAEGER_TTL: ${JAEGER_TTL:-168h}
+      JAEGER_YAML_memory: *jaeger-memory
+      JAEGER_YAML_badger: *jaeger-badger
+    ports:
+      - '127.0.0.1:${JAEGER_UI_PORT:-16686}:16686'
+    expose:
+      - '4318'
+    volumes:
+      # The image's own volume, /tmp (writable by its user); Badger keeps its files there.
+      - jaeger-data:/tmp
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}
+
+volumes:
+  data:
+  jaeger-data:

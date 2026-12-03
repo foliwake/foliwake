@@ -1,0 +1,110 @@
+// manifest.json of a source snapshot: its shape and the check of what is
+// read back. Moved out of snapshots.ts, which reads and writes the files.
+import { type Digest } from '../shared/canonical.js';
+import { type MappingRule, parseMappings } from './mappings.js';
+import type { LocationMap, ObservedValues } from './plugin-api.js';
+import { validateLocationMap, validateObserved } from './validate.js';
+
+export interface SnapshotItem {
+  native_id: string;
+  page_id: string;
+  /** Final site path. */
+  path: string;
+  /** Source-relative document path. */
+  document: string;
+  revision: string | null;
+  /** Page input digest (Markdown + referenced images, paths relative to the source root). */
+  digest: Digest;
+  /** Generated Markdown lines → origin (as the plugin returned it). */
+  locations: LocationMap;
+  /** The plugin's PageResult `observed` (absent when the plugin gave none; never read by the build). */
+  observed?: ObservedValues;
+}
+
+/** manifest.json of one snapshot, canonical JSON. */
+export interface SnapshotManifest {
+  schema: 'source-snapshot/1';
+  site: string;
+  source: string;
+  plugin: string;
+  packageVersion: string;
+  normalizationVersion: string;
+  config_digest: Digest;
+  /**
+   * The source's path mappings the snapshot was made with (src/sources/mappings.ts); absent when it has
+   * none. Its pages are compiled with these, until a sync with other rules selects another snapshot.
+   */
+  mappings?: readonly MappingRule[];
+  consistency: 'immutable-revision' | 'observed-current';
+  revision: string | null;
+  /** Stable identity of the connected upstream (no secrets), or null. */
+  binding: string | null;
+  items: SnapshotItem[];
+  files: Record<string, Digest>;
+  /** Warnings only: a snapshot with errors is never written. */
+  diagnostics: { warnings: number };
+  /** Not part of the snapshot ID. */
+  created_at: string;
+}
+
+const DIGEST = /^sha256:[0-9a-f]{64}$/;
+const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
+export const isDigest = (value: unknown): value is Digest => typeof value === 'string' && DIGEST.test(value);
+export const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const isNullableString = (value: unknown): value is string | null => value === null || typeof value === 'string';
+
+function toItem(value: unknown): SnapshotItem | null {
+  if (!isRecord(value)) return null;
+  const { native_id, page_id, path: itemPath, document, revision, digest, locations, observed } = value;
+  if (typeof native_id !== 'string' || typeof page_id !== 'string' || typeof itemPath !== 'string' || typeof document !== 'string' || !isNullableString(revision) || !isDigest(digest)) return null;
+  const checked = validateLocationMap(locations);
+  if (!checked.ok) return null;
+  const checkedObserved = validateObserved(observed);
+  if (!checkedObserved.ok) return null;
+  return { native_id, page_id, path: itemPath, document, revision, digest, locations: checked.value, ...(checkedObserved.value === undefined ? {} : { observed: checkedObserved.value }) };
+}
+
+/** The parsed manifest.json (`file`, for the message) of a snapshot of `sourceId`, shape-checked. */
+export function parseManifest(parsed: unknown, sourceId: string, file: string): SnapshotManifest {
+  const malformed = (): Error => new Error(`${file} is not a source snapshot manifest`);
+  if (!isRecord(parsed) || parsed.schema !== 'source-snapshot/1') throw malformed();
+  const { site: siteId, source, plugin, packageVersion, normalizationVersion, config_digest, mappings, consistency, revision, binding, items, files, diagnostics, created_at } = parsed;
+  if (typeof siteId !== 'string' || source !== sourceId || typeof plugin !== 'string' || typeof packageVersion !== 'string' || typeof normalizationVersion !== 'string' || !isDigest(config_digest)) throw malformed();
+  if ((consistency !== 'immutable-revision' && consistency !== 'observed-current') || !isNullableString(revision) || !isNullableString(binding) || typeof created_at !== 'string') throw malformed();
+  if (!Array.isArray(items) || !isRecord(files) || !isRecord(diagnostics) || !isCount(diagnostics.warnings)) throw malformed();
+  const rules = mappings === undefined ? null : parseMappings(mappings);
+  if (rules && !rules.ok) throw malformed();
+  const fileDigests: Record<string, Digest> = {};
+  for (const [name, digest] of Object.entries(files)) {
+    if (!isDigest(digest)) throw malformed();
+    fileDigests[name] = digest;
+  }
+  const checkedItems: SnapshotItem[] = [];
+  for (const item of items) {
+    const checked = toItem(item);
+    if (!checked) throw malformed();
+    checkedItems.push(checked);
+  }
+  return {
+    schema: 'source-snapshot/1',
+    site: siteId,
+    source: sourceId,
+    plugin,
+    packageVersion,
+    normalizationVersion,
+    config_digest,
+    ...(rules?.ok ? { mappings: rules.rules.map((compiled) => compiled.rule) } : {}),
+    consistency,
+    revision,
+    binding,
+    items: checkedItems,
+    files: fileDigests,
+    diagnostics: { warnings: diagnostics.warnings },
+    created_at,
+  };
+}
+
+/** The engine-assigned page ID of each document of a snapshot (pageMapperOf `pageIds`: a document may leave `id` out). */
+export function documentPageIds(manifest: Pick<SnapshotManifest, 'items'>): Map<string, string> {
+  return new Map(manifest.items.map((item) => [item.document, item.page_id]));
+}

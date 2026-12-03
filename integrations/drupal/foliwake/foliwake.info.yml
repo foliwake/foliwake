@@ -1,0 +1,11 @@
+name: Foliwake
+type: module
+description: 'Update the Foliwake preview, review it and publish the reviewed version to the website from the article in Drupal. Provides the Foliwake freshness endpoint.'
+package: Web services
+core_version_requirement: ^11
+php: 8.3
+dependencies:
+  - drupal:node
+  - drupal:media
+  - drupal:file
+  - drupal:path_alias

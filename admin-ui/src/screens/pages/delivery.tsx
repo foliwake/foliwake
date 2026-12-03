@@ -1,0 +1,91 @@
+// The durable delivery state of live (W3 `release.live.delivery`, read from the state database by the
+// server): it also covers a reload, an admin restart and a publication made elsewhere (CLI, Drupal).
+// `finishing`: a publication of this admin is still running (it finishes its own cache update).
+import { TriangleAlert } from 'lucide-react';
+import type { ReactNode } from 'react';
+
+import type { LiveDelivery, SiteView } from '../../api/types';
+import { useApp } from '../../app-context';
+import { siteHash } from '../../routes';
+
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+
+const code = 'bg-muted rounded px-1 py-0.5 font-mono text-xs';
+
+/** Cache update troubleshooting: the real recovery is the CLI's (no button here). */
+export function DeliveryTroubleshooting({ children }: { children?: ReactNode }) {
+  return (
+    <details className="text-sm" data-testid="delivery-troubleshooting">
+      <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">Troubleshooting</summary>
+      <div className="mt-1 grid gap-1">
+        {children}
+        <p>
+          A cache update that does not complete is retried by <code className={code}>foliwake operation recover --wait</code> on the server. It finishes interrupted operations and pending cache
+          updates; it does not publish pages again or create a new release.
+        </p>
+      </div>
+    </details>
+  );
+}
+
+export function LiveDeliveryNote({ site, delivery, generation, finishing }: { site: SiteView; delivery: LiveDelivery | null | undefined; generation: number | null; finishing: boolean }) {
+  const cacheConfigured = useApp().cdn.current !== 'none';
+  if (!delivery) return null;
+  const release = generation !== null ? `Live release ${generation}` : 'Live';
+  if (delivery.state === 'pending') {
+    return (
+      <Alert variant="warning" className="mb-4" role="status" data-testid="live-delivery" data-delivery="pending">
+        <TriangleAlert aria-hidden="true" />
+        <AlertTitle>{release} is published — cache update pending.</AlertTitle>
+        <AlertDescription>
+          <p>
+            Some visitors may briefly see the previous version until it is complete.
+            {delivery.lastError ? ' The last update attempt failed (see Troubleshooting).' : ''}
+          </p>
+          {finishing ? (
+            <p className="text-muted-foreground" data-testid="live-delivery-finishing">
+              The publication running in this admin finishes the cache update; this note updates when it is complete.
+            </p>
+          ) : site.cachePurgeToken === 'none' ? (
+            // Without a purge token the publisher holds the update (no purger): recover --wait alone cannot finish it.
+            <p data-testid="live-delivery-action">
+              No operation of this admin is finishing it, and this website has no cache purge token, so recovery cannot send the update. Set a purge token variable in{' '}
+              <a className="text-primary underline underline-offset-4" href={siteHash(site.id, 'settings', 'addresses')}>
+                Settings › Addresses &amp; access › Cache purge
+              </a>
+              , then run <code className={code}>foliwake operation recover --wait</code> on the server, then Check now in step 1.
+            </p>
+          ) : (
+            <p data-testid="live-delivery-action">
+              No operation of this admin is finishing it (it was published elsewhere, or the admin restarted). It stays recorded: run{' '}
+              <code className={code}>foliwake operation recover --wait</code> on the server, then Check now in step 1.
+            </p>
+          )}
+          <DeliveryTroubleshooting>{delivery.lastError ? <p className="font-mono text-xs break-words" data-testid="live-delivery-error">Last update error: {delivery.lastError}</p> : null}</DeliveryTroubleshooting>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (delivery.state === 'unknown') {
+    return (
+      <Alert variant="warning" className="mb-4" role="status" data-testid="live-delivery" data-delivery="unknown">
+        <TriangleAlert aria-hidden="true" />
+        <AlertDescription>
+          <p>
+            <strong>{release}: the cache update is not recorded in this admin&apos;s state database.</strong> The publication itself is live; whether visitors already get it through
+            the cache is not known here.
+          </p>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  return (
+    <p className="text-muted-foreground mb-4 text-xs" data-testid="live-delivery" data-delivery={delivery.state}>
+      {delivery.state === 'complete'
+        ? `${release}: cache update complete.`
+        : cacheConfigured
+          ? `${release}: the cache was not updated (no cache purge token was configured for this website when it was published).`
+          : `${release}: no cache is configured; nothing to update.`}
+    </p>
+  );
+}

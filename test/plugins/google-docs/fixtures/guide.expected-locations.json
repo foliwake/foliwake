@@ -1,0 +1,390 @@
+{
+ "kind": "ranges",
+ "ranges": [
+  {
+   "fromLine": 1,
+   "toLine": 1,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "page metadata (settings.pages[0])",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 2,
+   "toLine": 2,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "page metadata (settings.pages[0])",
+    "field": "id"
+   }
+  },
+  {
+   "fromLine": 3,
+   "toLine": 3,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "page metadata (settings.pages[0])",
+    "field": "path"
+   }
+  },
+  {
+   "fromLine": 4,
+   "toLine": 4,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "page metadata (settings.pages[0])",
+    "field": "title"
+   }
+  },
+  {
+   "fromLine": 5,
+   "toLine": 5,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "page metadata (settings.pages[0])",
+    "field": "lang"
+   }
+  },
+  {
+   "fromLine": 6,
+   "toLine": 6,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "page metadata (settings.pages[0])",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 8,
+   "toLine": 8,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[1] title (index 1)",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 10,
+   "toLine": 11,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[2] paragraph (index 17)",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 13,
+   "toLine": 13,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[3] paragraph (index 95)",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 15,
+   "toLine": 15,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[5] heading 2 (index 141)",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 17,
+   "toLine": 17,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[6] list item (index 150)",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 18,
+   "toLine": 18,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[7] list item (index 165)",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 19,
+   "toLine": 19,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[8] list item (index 180)",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 20,
+   "toLine": 20,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[9] list item (index 200)",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 22,
+   "toLine": 22,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[10] heading 2 (index 210)",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 24,
+   "toLine": 24,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[11] list item (index 225)",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 25,
+   "toLine": 25,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[12] list item (index 240)",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 27,
+   "toLine": 27,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[13] paragraph (index 255)",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 29,
+   "toLine": 29,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[14] paragraph (index 257)",
+    "field": null
+   }
+  },
+  {
+   "fromLine": 31,
+   "toLine": 32,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[15] table (index 259) row 1",
+    "field": "component"
+   }
+  },
+  {
+   "fromLine": 33,
+   "toLine": 33,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[15] table (index 259) row 2",
+    "field": "title"
+   }
+  },
+  {
+   "fromLine": 34,
+   "toLine": 34,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[15] table (index 259) row 3",
+    "field": "description"
+   }
+  },
+  {
+   "fromLine": 35,
+   "toLine": 35,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[15] table (index 259) row 4",
+    "field": "image"
+   }
+  },
+  {
+   "fromLine": 36,
+   "toLine": 36,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[15] table (index 259) row 4",
+    "field": "image.src"
+   }
+  },
+  {
+   "fromLine": 37,
+   "toLine": 37,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[15] table (index 259) row 4",
+    "field": "image.alt"
+   }
+  },
+  {
+   "fromLine": 38,
+   "toLine": 38,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[15] table (index 259) row 1",
+    "field": "component"
+   }
+  },
+  {
+   "fromLine": 40,
+   "toLine": 41,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[17] table (index 331) row 1",
+    "field": "component"
+   }
+  },
+  {
+   "fromLine": 42,
+   "toLine": 42,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[17] table (index 331) row 2",
+    "field": "title"
+   }
+  },
+  {
+   "fromLine": 43,
+   "toLine": 43,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[17] table (index 331) row 3",
+    "field": "items"
+   }
+  },
+  {
+   "fromLine": 44,
+   "toLine": 44,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[17] table (index 331) row 3",
+    "field": "items.1.title"
+   }
+  },
+  {
+   "fromLine": 45,
+   "toLine": 45,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[17] table (index 331) row 4",
+    "field": "items.1.answer"
+   }
+  },
+  {
+   "fromLine": 46,
+   "toLine": 46,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[17] table (index 331) row 5",
+    "field": "items.2.title"
+   }
+  },
+  {
+   "fromLine": 47,
+   "toLine": 47,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[17] table (index 331) row 6",
+    "field": "items.2.answer"
+   }
+  },
+  {
+   "fromLine": 48,
+   "toLine": 48,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[17] table (index 331) row 1",
+    "field": "component"
+   }
+  },
+  {
+   "fromLine": 50,
+   "toLine": 50,
+   "origin": {
+    "kind": "element",
+    "document": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "tab": "t.0",
+    "element": "body.content[18] paragraph (index 420)",
+    "field": null
+   }
+  }
+ ]
+}

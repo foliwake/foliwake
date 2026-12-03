@@ -1,0 +1,11 @@
+{
+  "resolved": {
+    "codeRoot": "/workspace/hello-frontend",
+    "stateDir": "/workspace/config/state/hello-world",
+    "sources": { "content": "/workspace/hello-content" }
+  },
+  "binding": { "status": "unbound", "message": "No local binding file yet; run foliwake init for this site." },
+  "restartHints": [],
+  "problem": { "code": "SITE_RESOLUTION_FAILED", "message": "The code folder /workspace/hello-frontend does not exist" },
+  "sources": { "content": { "check": "never", "sync": "never" } }
+}

@@ -1,0 +1,49 @@
+<?php
+
+/**
+ * @file
+ * Install, update and uninstall functions for the Foliwake module.
+ *
+ * Uninstall drops only the local command record. It never unpublishes or
+ * changes anything in Foliwake or on the website (plan §10).
+ */
+
+declare(strict_types=1);
+
+/**
+ * Implements hook_schema().
+ */
+function foliwake_schema(): array {
+  $schema['foliwake_command'] = [
+    'description' => 'Durable local record of Foliwake commands: the idempotency key and request are stored BEFORE dispatch, so a timeout is reconciled with the same key.',
+    'fields' => [
+      'id' => ['type' => 'serial', 'unsigned' => TRUE, 'not null' => TRUE],
+      'idempotency_key' => ['type' => 'varchar_ascii', 'length' => 64, 'not null' => TRUE, 'description' => 'Idempotency key sent to Foliwake.'],
+      'command_id' => ['type' => 'varchar_ascii', 'length' => 64, 'not null' => FALSE, 'description' => 'Foliwake command ID (or review record ID for confirm), once known.'],
+      'nid' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE, 'default' => 0],
+      'langcode' => ['type' => 'varchar_ascii', 'length' => 12, 'not null' => TRUE, 'default' => ''],
+      'kind' => ['type' => 'varchar_ascii', 'length' => 32, 'not null' => TRUE, 'description' => 'update-preview, confirm-review or publish-reviewed.'],
+      'state' => ['type' => 'varchar_ascii', 'length' => 64, 'not null' => TRUE, 'description' => 'Local dispatch state or the last known Foliwake state.'],
+      'created' => ['type' => 'int', 'not null' => TRUE, 'default' => 0],
+      'changed' => ['type' => 'int', 'not null' => TRUE, 'default' => 0],
+      // Additive columns (not in the contract's minimal list): needed to
+      // resend the identical request and to show the outcome.
+      'uid' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE, 'default' => 0],
+      'target_id' => ['type' => 'varchar_ascii', 'length' => 64, 'not null' => FALSE, 'description' => 'Review target ID (confirm/publish).'],
+      'parent_key' => ['type' => 'varchar_ascii', 'length' => 64, 'not null' => FALSE, 'description' => 'publish-reviewed: the idempotency key of its confirm-review row (the confirm command ID is filled in once known).'],
+      'pages' => ['type' => 'text', 'size' => 'normal', 'not null' => FALSE, 'description' => 'JSON list of "nid:langcode" of every page of the command (nid/langcode hold the first).'],
+      'request' => ['type' => 'text', 'size' => 'medium', 'not null' => FALSE, 'description' => 'The exact JSON request body (contains no service secret).'],
+      'message' => ['type' => 'varchar', 'length' => 512, 'not null' => FALSE, 'description' => 'Last error code and message (redacted).'],
+      'attempts' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE, 'default' => 0],
+    ],
+    'primary key' => ['id'],
+    'unique keys' => ['idempotency_key' => ['idempotency_key']],
+    'indexes' => [
+      'node_lang' => ['nid', 'langcode'],
+      'state' => ['state'],
+      'command_id' => ['command_id'],
+      'parent_key' => ['parent_key'],
+    ],
+  ];
+  return $schema;
+}

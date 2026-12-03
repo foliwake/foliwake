@@ -1,0 +1,11 @@
+foliwake.node_tab:
+  title: 'Foliwake'
+  route_name: foliwake.node_tab
+  base_route: entity.node.canonical
+  weight: 20
+
+foliwake.website:
+  title: 'Website publication'
+  route_name: foliwake.website
+  base_route: system.admin_content
+  weight: 30

@@ -1,0 +1,166 @@
+// The confirmation of a publication: every selected page, the exact prepared version (`expect`) the engine
+// re-checks, and newer edits or code that do not go live with it.
+import type { Dispatch, SetStateAction } from 'react';
+
+import type { ReleasePage, SiteView } from '../../api/types';
+import { useApp } from '../../app-context';
+import { plural, whenPrepared } from '../shared';
+import type { SitePath } from '../path/use-site-path';
+import { pageName } from './status';
+import type { PublishRequest } from './usePageSelection';
+
+import { ICON } from '@/components/icons';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+
+export function PublishConfirm({
+  site,
+  view,
+  confirm,
+  setConfirm,
+  one,
+  label,
+  ops,
+  setFollowed,
+}: {
+  site: SiteView;
+  view: SitePath['view'];
+  confirm: PublishRequest | null;
+  setConfirm: (confirm: PublishRequest | null) => void;
+  one: SitePath['one'];
+  label: { short: string; long: string };
+  ops: SitePath['ops'];
+  setFollowed: Dispatch<SetStateAction<{ publish: { id: string; pages: ReleasePage[] } | null }>>;
+}) {
+  const { api } = useApp();
+  const liveHost = (() => {
+    if (view?.links.live.base) return new URL(view.links.live.base).hostname;
+    return site.addresses?.liveHosts[0] ?? site.raw.liveHosts?.[0] ?? 'live';
+  })();
+  return (
+    <Dialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
+      {confirm ? (
+        <DialogContent className="sm:max-w-xl" data-testid="confirm-dialog" initialFocus="[data-cancel]">
+          <DialogHeader>
+            <DialogTitle>Publish {plural(confirm.pages.length, 'page')}?</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-3 text-sm">
+            <div data-testid="confirm-publish" className="grid gap-3">
+              <ul className="bg-muted/50 grid max-h-56 gap-1 overflow-y-auto rounded-md border p-2">
+                {confirm.pages.map((page) => (
+                  <li key={page.pageId}>
+                    <span className="font-medium">{pageName(page)}</span>{' '}
+                    <span className="text-muted-foreground font-mono text-xs">{page.path}</span>
+                    {page.state === 'moved' && page.livePath
+                      ? ` (address changes from ${page.livePath} to ${page.path})`
+                      : ''}
+                  </li>
+                ))}
+              </ul>
+              <p>
+                Publish the preview prepared {whenPrepared(confirm.previewAt)} to {liveHost}.{' '}
+                {confirm.others > 0 ? (
+                  <span data-testid="confirm-others">
+                    {plural(confirm.others, 'other changed page')} {confirm.others === 1 ? 'stays' : 'stay'}{' '}
+                    unpublished.
+                  </span>
+                ) : null}
+                {confirm.others > 0 ? ' ' : null}
+                Other pages stay unchanged.
+                {confirm.useSelected.length
+                  ? ` Pages of ${confirm.useSelected.join(', ')} are published from the previously accepted version.`
+                  : ''}
+              </p>
+            </div>
+            {/* Newer edits in the source only warn; the reviewed preview is what goes live. */}
+            {one.total ? (
+              <Alert variant="warning" data-testid="confirm-pending-edits">
+                <AlertDescription>
+                  <p>
+                    {label.long === 'Google Drive' ? 'Drive' : label.long} has{' '}
+                    {one.total === 1 ? '1 edit' : `${one.total} edits`} newer than this preview;{' '}
+                    {one.total === 1 ? 'it does' : 'they do'} not go live with this publication.
+                  </p>
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {view?.preview?.pendingCode ? (
+              <Alert variant="warning" data-testid="confirm-pending-code">
+                <AlertDescription>
+                  <p>
+                    New code is waiting in preview; {confirm.pages.length === 1 ? 'this page goes' : 'these pages go'}{' '}
+                    live on the current code — release first to publish {confirm.pages.length === 1 ? 'it' : 'them'} as
+                    previewed.
+                  </p>
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            <p className="text-muted-foreground text-xs" data-testid="confirm-stale-note">
+              Only the pages listed here go live, exactly as prepared in that preview; related pages you did not select
+              are not included. If the preview changes before you confirm, nothing is published.
+            </p>
+            <details className="text-xs" data-testid="confirm-technical">
+              <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">
+                Technical details
+              </summary>
+              <p className="mt-1">
+                A change by another tab or person, or a newer fetch, makes the server refuse this publication. This page
+                does not refresh itself: it learns about such changes when it reads the state again (every minute while
+                this tab is visible, on «Check now», or when an operation it follows ends).
+              </p>
+              <p className="mt-1 font-mono break-words">
+                Live changes only for{' '}
+                {confirm.pages
+                  .map((p) => p.pageId)
+                  .sort()
+                  .join(', ')}
+                , taken from preview <span className="font-mono">{confirm.expect.preview}</span>
+                {Object.keys(confirm.expect.sources).length ? (
+                  <>
+                    {' '}
+                    built from{' '}
+                    {Object.entries(confirm.expect.sources)
+                      .map(([id, snapshot]) => `${id} ${snapshot ?? '(none)'}`)
+                      .join(', ')}
+                  </>
+                ) : null}
+                {confirm.useSelected.length
+                  ? ` (previously accepted snapshot of ${confirm.useSelected.join(', ')} named explicitly)`
+                  : ''}
+                .
+              </p>
+            </details>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" data-cancel onClick={() => setConfirm(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                const request = confirm;
+                setConfirm(null);
+                void ops
+                  .start(() =>
+                    api.publish(
+                      site.id,
+                      request.pages.map((p) => p.pageId).sort(),
+                      request.expect,
+                      request.useSelected,
+                    ),
+                  )
+                  .then((job) => {
+                    if (job) setFollowed((f) => ({ ...f, publish: { id: job.id, pages: request.pages } }));
+                  });
+              }}
+            >
+              <ICON.publish aria-hidden="true" />
+              Publish {plural(confirm.pages.length, 'page')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      ) : null}
+    </Dialog>
+  );
+}

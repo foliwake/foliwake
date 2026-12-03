@@ -1,0 +1,24 @@
+# Build context of deploy/docker/Dockerfile (repository root). Keep secrets,
+# local state, builds and other workers' artefacts out of the image.
+**/node_modules
+**/.foliwake
+**/.env
+**/.env.*
+.git
+dist
+dist.*
+# Host builds of workspace packages: the image builds its own.
+packages/*/dist
+packages/*/dist.*
+.foliwake-build.lock*
+*.log
+**/.DS_Store
+website
+bench
+docs
+design
+test
+examples
+deploy/hosted-demo
+.claude
+.github

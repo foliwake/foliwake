@@ -1,0 +1,2128 @@
+{
+ "recordedFrom": "e7cd995",
+ "htmlContract": 1,
+ "sanitizer": {
+  "tagNames": [
+   "h1",
+   "h2",
+   "h3",
+   "h4",
+   "h5",
+   "h6",
+   "p",
+   "a",
+   "img",
+   "ul",
+   "ol",
+   "li",
+   "blockquote",
+   "pre",
+   "code",
+   "em",
+   "strong",
+   "br",
+   "hr",
+   "section",
+   "div",
+   "details",
+   "summary",
+   "form",
+   "fieldset",
+   "legend",
+   "label",
+   "input",
+   "span",
+   "dl",
+   "dt",
+   "dd"
+  ],
+  "attributes": {
+   "a": [
+    "href",
+    "title"
+   ],
+   "img": [
+    "src",
+    "srcSet",
+    "sizes",
+    "width",
+    "height",
+    "alt"
+   ],
+   "ol": [
+    "start"
+   ],
+   "section": [
+    [
+     "className",
+     "accordion",
+     "hero",
+     "lesson",
+     "question"
+    ],
+    [
+     "dataComponent",
+     "accordion",
+     "hero",
+     "lesson",
+     "question"
+    ],
+    [
+     "dataLessonId",
+     {
+      "re": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+     }
+    ]
+   ],
+   "code": [
+    [
+     "className",
+     {
+      "re": "^language-[A-Za-z0-9_+-]+$"
+     }
+    ]
+   ],
+   "details": [
+    "dataItem"
+   ],
+   "li": [
+    "dataItem",
+    [
+     "dataStepId",
+     {
+      "re": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+     }
+    ]
+   ],
+   "form": [
+    [
+     "method",
+     "dialog"
+    ],
+    [
+     "dataQuestionId",
+     {
+      "re": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+     }
+    ],
+    [
+     "dataCorrect",
+     {
+      "re": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+     }
+    ]
+   ],
+   "label": [
+    "dataItem",
+    [
+     "dataOptionId",
+     {
+      "re": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+     }
+    ]
+   ],
+   "input": [
+    [
+     "type",
+     "radio"
+    ],
+    [
+     "name",
+     "answer"
+    ],
+    [
+     "value",
+     {
+      "re": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+     }
+    ]
+   ],
+   "dt": [
+    [
+     "dataOptionId",
+     {
+      "re": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+     }
+    ]
+   ],
+   "*": [
+    "dataField"
+   ]
+  },
+  "protocols": {
+   "href": [
+    "http",
+    "https",
+    "mailto",
+    "tel"
+   ]
+  },
+  "strip": [
+   "script",
+   "style"
+  ],
+  "required": {},
+  "ancestors": {},
+  "clobber": [],
+  "clobberPrefix": "",
+  "allowComments": false,
+  "allowDoctypes": false
+ },
+ "fixtures": {
+  "ac2": {
+   "empty-fields.md": {
+    "body": null,
+    "components": [
+     "accordion",
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FIELD_EMPTY",
+      "severity": "error",
+      "line": 11,
+      "column": 8,
+      "component": "accordion",
+      "field": "title"
+     },
+     {
+      "code": "COMPONENT_LIST_EMPTY",
+      "severity": "error",
+      "line": 12,
+      "column": 8,
+      "component": "accordion",
+      "field": "items"
+     },
+     {
+      "code": "COMPONENT_FIELD_MISSING",
+      "severity": "error",
+      "line": 17,
+      "column": 1,
+      "component": "hero",
+      "field": "title"
+     },
+     {
+      "code": "COMPONENT_FIELD_TYPE",
+      "severity": "error",
+      "line": 18,
+      "column": 13,
+      "component": "hero",
+      "field": "description"
+     },
+     {
+      "code": "COMPONENT_NOT_MAPPING",
+      "severity": "error",
+      "line": 21,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "inserted-line.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "YAML_SYNTAX",
+      "severity": "error",
+      "line": 12,
+      "column": 1,
+      "component": "hero",
+      "field": null
+     }
+    ]
+   },
+   "item-not-mapping.md": {
+    "body": null,
+    "components": [
+     "accordion"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FIELD_TYPE",
+      "severity": "error",
+      "line": 12,
+      "column": 5,
+      "component": "accordion",
+      "field": "items[0]"
+     },
+     {
+      "code": "COMPONENT_FIELD_TYPE",
+      "severity": "error",
+      "line": 15,
+      "column": 7,
+      "component": "accordion",
+      "field": "items[1].answer"
+     }
+    ]
+   },
+   "missing-name.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_NAME_MISSING",
+      "severity": "error",
+      "line": 10,
+      "column": 1,
+      "component": null,
+      "field": "name"
+     }
+    ]
+   }
+  },
+  "authoring": {
+   "hero-block.md": {
+    "body": "<h1>Signals</h1>\n<p>Ordinary introduction.</p>\n<section data-component=\"hero\" class=\"hero\">\n<h2 data-field=\"title\">Understand plant watering</h2>\n<p data-field=\"description\">A short explanation of the watering cans.</p>\n<img data-field=\"image\" src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"Watering can\">\n</section>\n<p>The article continues here.</p>",
+    "components": [
+     "hero"
+    ],
+    "diagnostics": []
+   },
+   "hero-yaml.md": {
+    "body": "<h1>Signals</h1>\n<p>Ordinary introduction.</p>\n<section data-component=\"hero\" class=\"hero\">\n<h2 data-field=\"title\">Understand plant watering</h2>\n<p data-field=\"description\">A short explanation of the watering cans.</p>\n<img data-field=\"image\" src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"Watering can\">\n</section>\n<p>The article continues here.</p>",
+    "components": [
+     "hero"
+    ],
+    "diagnostics": []
+   },
+   "literal-not-opted-in.md": {
+    "body": "<h1>Literal markers</h1>\n<p>:::question</p>\n<h2>Not a block</h2>\n<ul>\n<li>[ ] stays literal text</li>\n<li>[x] also literal</li>\n</ul>\n<p>:::</p>",
+    "components": [],
+    "diagnostics": []
+   },
+   "neg-html.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_RAW_HTML",
+      "severity": "error",
+      "line": 13,
+      "column": 1,
+      "component": "hero",
+      "field": "description"
+     },
+     {
+      "code": "CONTENT_RAW_HTML",
+      "severity": "error",
+      "line": 13,
+      "column": 8,
+      "component": "hero",
+      "field": "description"
+     }
+    ]
+   },
+   "neg-image-missing.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_NOT_FOUND",
+      "severity": "error",
+      "line": 13,
+      "column": 1,
+      "component": "hero",
+      "field": "image.src"
+     }
+    ]
+   },
+   "neg-nested.md": {
+    "body": null,
+    "components": [
+     "hero",
+     "question"
+    ],
+    "diagnostics": [
+     {
+      "code": "MARKDOWN_BLOCK_NESTED",
+      "severity": "error",
+      "line": 13,
+      "column": 1,
+      "component": "hero",
+      "field": null
+     }
+    ]
+   },
+   "neg-no-correct.md": {
+    "body": null,
+    "components": [
+     "question"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_QUESTION_CORRECT_MISSING",
+      "severity": "error",
+      "line": 13,
+      "column": 1,
+      "component": "question",
+      "field": "options"
+     }
+    ]
+   },
+   "neg-table.md": {
+    "body": null,
+    "components": [
+     "question"
+    ],
+    "diagnostics": [
+     {
+      "code": "MARKDOWN_BLOCK_UNSUPPORTED",
+      "severity": "error",
+      "line": 13,
+      "column": 1,
+      "component": "question",
+      "field": null
+     }
+    ]
+   },
+   "neg-unclosed.md": {
+    "body": null,
+    "components": [
+     "question"
+    ],
+    "diagnostics": [
+     {
+      "code": "MARKDOWN_BLOCK_UNCLOSED",
+      "severity": "error",
+      "line": 9,
+      "column": 1,
+      "component": "question",
+      "field": null
+     }
+    ]
+   },
+   "question-single.md": {
+    "body": "<h1>Watering cans</h1>\n<p>Ordinary introduction.</p>\n<section data-component=\"question\" class=\"question\">\n<form data-field=\"question\" data-correct=\"2\" method=\"dialog\">\n<fieldset>\n<legend data-field=\"prompt\">Which tools suit watering the bed?</legend>\n<div data-field=\"options\">\n<label data-item data-option-id=\"1\"><input type=\"radio\" name=\"answer\" value=\"1\"> <span data-field=\"text\">Small can only</span></label>\n<label data-item data-option-id=\"2\"><input type=\"radio\" name=\"answer\" value=\"2\"> <span data-field=\"text\">Small can and hose</span></label>\n<label data-item data-option-id=\"3\"><input type=\"radio\" name=\"answer\" value=\"3\"> <span data-field=\"text\">All small cans</span></label>\n<label data-item data-option-id=\"4\"><input type=\"radio\" name=\"answer\" value=\"4\"> <span data-field=\"text\">Hose only</span></label>\n</div>\n</fieldset>\n<details data-field=\"explanation\">\n<summary>Answer and explanation</summary>\n<p data-field=\"answer\">Correct answer: <strong>Small can and hose</strong></p>\n<p data-field=\"feedback\">The hose reaches the whole bed.</p>\n</details>\n</form>\n</section>\n<p>The article continues here.</p>",
+    "components": [
+     "question"
+    ],
+    "diagnostics": []
+   },
+   "question-two.md": {
+    "body": "<h1>Полив растений</h1>\n<p>Вводный абзац.</p>\n<section data-component=\"question\" class=\"question\">\n<form data-field=\"question\" data-correct=\"2\" method=\"dialog\">\n<fieldset>\n<legend data-field=\"prompt\">Какие инструменты подходят для полива грядки?</legend>\n<p data-field=\"setup\">Грядка находится перед теплицей.</p>\n<img data-field=\"image\" src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"Садовая лейка\">\n<div data-field=\"options\">\n<label data-item data-option-id=\"1\"><input type=\"radio\" name=\"answer\" value=\"1\"> <span data-field=\"text\">Только малая лейка</span></label>\n<label data-item data-option-id=\"2\"><input type=\"radio\" name=\"answer\" value=\"2\"> <span data-field=\"text\">Малая лейка и шланг</span></label>\n<label data-item data-option-id=\"3\"><input type=\"radio\" name=\"answer\" value=\"3\"> <span data-field=\"text\">Все малые лейки</span></label>\n</div>\n</fieldset>\n<details data-field=\"explanation\">\n<summary>Ответ и пояснения</summary>\n<p data-field=\"answer\">Верный ответ: <strong>Малая лейка и шланг</strong></p>\n<p data-field=\"feedback\">Шланг достаёт до всей грядки, лейка поливает рядом.</p>\n</details>\n</form>\n</section>\n<p>Текст между вопросами.</p>\n<section data-component=\"question\" class=\"question\">\n<form data-field=\"question\" data-correct=\"1\" method=\"dialog\">\n<fieldset>\n<legend data-field=\"prompt\">Что даёт только шланг?</legend>\n<div data-field=\"options\">\n<label data-item data-option-id=\"1\"><input type=\"radio\" name=\"answer\" value=\"1\"> <span data-field=\"text\">Ближние грядки не полить</span></label>\n<label data-item data-option-id=\"2\"><input type=\"radio\" name=\"answer\" value=\"2\"> <span data-field=\"text\">Полив возможен в любом месте</span></label>\n</div>\n</fieldset>\n<details data-field=\"explanation\">\n<summary>Ответ и пояснения</summary>\n<p data-field=\"answer\">Верный ответ: <strong>Ближние грядки не полить</strong></p>\n<p data-field=\"feedback\">Без лейки ближние грядки не полить.</p>\n</details>\n</form>\n</section>\n<p>Заключение.</p>",
+    "components": [
+     "question"
+    ],
+    "diagnostics": []
+   }
+  },
+  "f03": {
+   "index.md": {
+    "body": "<h1>Welcome</h1>\n<p>This is an ordinary paragraph with <a href=\"/questions\">a link</a>.</p>\n<section data-component=\"hero\" class=\"hero\">\n<h2 data-field=\"title\">Learn at your own pace</h2>\n<p data-field=\"description\">Short lessons and clear explanations.</p>\n<img data-field=\"image\" src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"A road through the countryside\">\n</section>",
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_LINK_UNKNOWN_PATH",
+      "severity": "warning",
+      "line": 9,
+      "column": 36,
+      "component": null,
+      "field": null
+     }
+    ]
+   }
+  },
+  "f04": {
+   "questions.md": {
+    "body": null,
+    "components": [
+     "accordion"
+    ],
+    "diagnostics": [
+     {
+      "code": "YAML_DUPLICATE_KEY",
+      "severity": "error",
+      "line": 13,
+      "column": 5,
+      "component": "accordion",
+      "field": "items[0].title"
+     }
+    ]
+   }
+  },
+  "f05": {
+   "questions.md": {
+    "body": null,
+    "components": [
+     "accordion"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FIELD_MISSING",
+      "severity": "error",
+      "line": 12,
+      "column": 5,
+      "component": "accordion",
+      "field": "items[0].title"
+     },
+     {
+      "code": "COMPONENT_FIELD_UNKNOWN",
+      "severity": "error",
+      "line": 12,
+      "column": 5,
+      "component": "accordion",
+      "field": "items[0].titel"
+     }
+    ]
+   }
+  },
+  "f06": {
+   "index.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_LINK_UNKNOWN_PATH",
+      "severity": "warning",
+      "line": 9,
+      "column": 36,
+      "component": null,
+      "field": null
+     },
+     {
+      "code": "COMPONENT_FIELD_MISSING",
+      "severity": "error",
+      "line": 12,
+      "column": 1,
+      "component": "hero",
+      "field": "title"
+     }
+    ]
+   }
+  },
+  "f07": {
+   "index.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FIELD_TYPE",
+      "severity": "error",
+      "line": 13,
+      "column": 8,
+      "component": "hero",
+      "field": "title"
+     }
+    ]
+   },
+   "questions.md": {
+    "body": null,
+    "components": [
+     "accordion"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FIELD_TYPE",
+      "severity": "error",
+      "line": 11,
+      "column": 8,
+      "component": "accordion",
+      "field": "items"
+     }
+    ]
+   }
+  },
+  "f08": {
+   "about.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_ID_DUPLICATE",
+      "severity": "error",
+      "line": 2,
+      "column": 5,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "index.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_ID_DUPLICATE",
+      "severity": "error",
+      "line": 2,
+      "column": 5,
+      "component": null,
+      "field": null
+     },
+     {
+      "code": "CONTENT_LINK_UNKNOWN_PATH",
+      "severity": "warning",
+      "line": 9,
+      "column": 36,
+      "component": null,
+      "field": null
+     }
+    ]
+   }
+  },
+  "f09": {
+   "faq.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_PATH_DUPLICATE",
+      "severity": "error",
+      "line": 3,
+      "column": 7,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "questions.md": {
+    "body": null,
+    "components": [
+     "accordion"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_PATH_DUPLICATE",
+      "severity": "error",
+      "line": 3,
+      "column": 7,
+      "component": null,
+      "field": null
+     }
+    ]
+   }
+  },
+  "f10": {
+   "absolute.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_PATH",
+      "severity": "error",
+      "line": 16,
+      "column": 8,
+      "component": "hero",
+      "field": "image.src"
+     }
+    ]
+   },
+   "case.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_NOT_FOUND",
+      "severity": "error",
+      "line": 16,
+      "column": 8,
+      "component": "hero",
+      "field": "image.src"
+     }
+    ]
+   },
+   "data.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_PATH",
+      "severity": "error",
+      "line": 16,
+      "column": 8,
+      "component": "hero",
+      "field": "image.src"
+     }
+    ]
+   },
+   "directory.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_NOT_FOUND",
+      "severity": "error",
+      "line": 16,
+      "column": 8,
+      "component": "hero",
+      "field": "image.src"
+     }
+    ]
+   },
+   "md-absolute.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_PATH",
+      "severity": "error",
+      "line": 9,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "md-alt-missing.md": {
+    "body": "<h1>Pictures</h1>\n<p><img src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"\"></p>",
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_ALT_MISSING",
+      "severity": "warning",
+      "line": 9,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "md-outside.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_OUTSIDE_ROOT",
+      "severity": "error",
+      "line": 9,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "md-reference.md": {
+    "body": "<h1>Pictures</h1>\n<p><img src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"A road\"></p>",
+    "components": [],
+    "diagnostics": []
+   },
+   "md-svg.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_TYPE",
+      "severity": "error",
+      "line": 9,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "md-valid.md": {
+    "body": "<h1>Pictures</h1>\n<p><img src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"A road\"></p>",
+    "components": [],
+    "diagnostics": []
+   },
+   "missing.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_NOT_FOUND",
+      "severity": "error",
+      "line": 16,
+      "column": 8,
+      "component": "hero",
+      "field": "image.src"
+     }
+    ]
+   },
+   "nested/deep.md": {
+    "body": "<h1>Pictures</h1>\n<p><img src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"A road\"></p>",
+    "components": [],
+    "diagnostics": []
+   },
+   "number.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FIELD_TYPE",
+      "severity": "error",
+      "line": 16,
+      "column": 8,
+      "component": "hero",
+      "field": "image.src"
+     }
+    ]
+   },
+   "parent.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_OUTSIDE_ROOT",
+      "severity": "error",
+      "line": 16,
+      "column": 8,
+      "component": "hero",
+      "field": "image.src"
+     }
+    ]
+   },
+   "query.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_PATH",
+      "severity": "error",
+      "line": 16,
+      "column": 8,
+      "component": "hero",
+      "field": "image.src"
+     }
+    ]
+   },
+   "remote.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_PATH",
+      "severity": "error",
+      "line": 16,
+      "column": 8,
+      "component": "hero",
+      "field": "image.src"
+     }
+    ]
+   },
+   "svg.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_TYPE",
+      "severity": "error",
+      "line": 16,
+      "column": 8,
+      "component": "hero",
+      "field": "image.src"
+     }
+    ]
+   },
+   "symlink.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_NOT_FOUND",
+      "severity": "error",
+      "line": 16,
+      "column": 8,
+      "component": "hero",
+      "field": "image.src"
+     }
+    ]
+   },
+   "valid-no-dot.md": {
+    "body": "<h1>Welcome</h1>\n<p>This is an ordinary paragraph.</p>\n<section data-component=\"hero\" class=\"hero\">\n<h2 data-field=\"title\">Learn at your own pace</h2>\n<p data-field=\"description\">Short lessons and clear explanations.</p>\n<img data-field=\"image\" src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"A road through the countryside\">\n</section>",
+    "components": [
+     "hero"
+    ],
+    "diagnostics": []
+   }
+  },
+  "f12": {
+   "bad-lang.md": {
+    "body": "<h1>Code</h1>\n<pre><code>x\n</code></pre>",
+    "components": [],
+    "diagnostics": []
+   },
+   "case.md": {
+    "body": "<h1>Code</h1>\n<pre><code class=\"language-Component\">name: hero\ntitle: Hi\n</code></pre>",
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FENCE_CASE",
+      "severity": "warning",
+      "line": 9,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "indented-fence.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FENCE_NESTED",
+      "severity": "error",
+      "line": 9,
+      "column": 3,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "indented.md": {
+    "body": "<h1>Code</h1>\n<pre><code>name: hero\n</code></pre>",
+    "components": [],
+    "diagnostics": []
+   },
+   "info.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FENCE_INFO",
+      "severity": "error",
+      "line": 9,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "nested.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FENCE_NESTED",
+      "severity": "error",
+      "line": 11,
+      "column": 3,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "plain.md": {
+    "body": "<h1>Code</h1>\n<pre><code>name: hero\n</code></pre>",
+    "components": [],
+    "diagnostics": []
+   },
+   "quote.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FENCE_NESTED",
+      "severity": "error",
+      "line": 9,
+      "column": 3,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "tilde.md": {
+    "body": "<h1>Welcome</h1>\n<p>This is an ordinary paragraph with <a href=\"/questions\">a link</a>.</p>\n<section data-component=\"hero\" class=\"hero\">\n<h2 data-field=\"title\">Learn at your own pace</h2>\n<p data-field=\"description\">Short lessons and clear explanations.</p>\n<img data-field=\"image\" src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"A road through the countryside\">\n</section>",
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_LINK_UNKNOWN_PATH",
+      "severity": "warning",
+      "line": 9,
+      "column": 36,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "yaml.md": {
+    "body": "<h1>Code</h1>\n<pre><code class=\"language-yaml\">name: hero\n</code></pre>",
+    "components": [],
+    "diagnostics": []
+   }
+  },
+  "f13": {
+   "allowed-links.md": {
+    "body": "<h1>Attack</h1>\n<p><a href=\"https://example.com/x\">a</a> <a href=\"mailto:a@example.com\">b</a> <a href=\"tel:+123\">c</a> <a href=\"../x\">d</a> <a href=\"#top\">e</a> <a href=\"/media/images/road.jpg\">f</a> <a href=\"https://example.com\">https://example.com</a></p>",
+    "components": [],
+    "diagnostics": []
+   },
+   "alt-attr.md": {
+    "body": "<h1>Attack</h1>\n<section data-component=\"hero\" class=\"hero\">\n<h2 data-field=\"title\">Hi</h2>\n<img data-field=\"image\" src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"&#x22; onerror=&#x22;alert(1)\">\n</section>",
+    "components": [
+     "hero"
+    ],
+    "diagnostics": []
+   },
+   "anchor.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "YAML_UNSUPPORTED",
+      "severity": "error",
+      "line": 12,
+      "column": 4,
+      "component": "hero",
+      "field": null
+     },
+     {
+      "code": "YAML_UNSUPPORTED",
+      "severity": "error",
+      "line": 13,
+      "column": 5,
+      "component": "hero",
+      "field": null
+     },
+     {
+      "code": "YAML_UNSUPPORTED",
+      "severity": "error",
+      "line": 13,
+      "column": 9,
+      "component": "hero",
+      "field": null
+     }
+    ]
+   },
+   "answer-literal.md": {
+    "body": "<h1>Attack</h1>\n<section data-component=\"accordion\" class=\"accordion\">\n<div data-field=\"items\">\n<details data-item>\n<summary data-field=\"title\">Q</summary>\n<p data-field=\"answer\">**not bold** [x](javascript:alert(1))</p>\n</details>\n</div>\n</section>",
+    "components": [
+     "accordion"
+    ],
+    "diagnostics": []
+   },
+   "data-link.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_URL_SCHEME",
+      "severity": "error",
+      "line": 9,
+      "column": 1,
+      "component": null,
+      "field": null
+     },
+     {
+      "code": "CONTENT_URL_SCHEME",
+      "severity": "error",
+      "line": 9,
+      "column": 40,
+      "component": null,
+      "field": null
+     },
+     {
+      "code": "CONTENT_URL_SCHEME",
+      "severity": "error",
+      "line": 9,
+      "column": 56,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "entities.md": {
+    "body": "<h1>Attack</h1>\n<p>&#x3C;b>hi&#x3C;/b></p>",
+    "components": [],
+    "diagnostics": []
+   },
+   "fm-title.md": {
+    "body": "<h1>Attack</h1>",
+    "components": [],
+    "diagnostics": []
+   },
+   "js-links.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_URL_SCHEME",
+      "severity": "error",
+      "line": 9,
+      "column": 1,
+      "component": null,
+      "field": null
+     },
+     {
+      "code": "CONTENT_URL_SCHEME",
+      "severity": "error",
+      "line": 11,
+      "column": 1,
+      "component": null,
+      "field": null
+     },
+     {
+      "code": "CONTENT_URL_SCHEME",
+      "severity": "error",
+      "line": 13,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "merge-key.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "YAML_UNSUPPORTED",
+      "severity": "error",
+      "line": 12,
+      "column": 1,
+      "component": "hero",
+      "field": "<<"
+     }
+    ]
+   },
+   "multi-doc.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "YAML_UNSUPPORTED",
+      "severity": "error",
+      "line": 12,
+      "column": 1,
+      "component": "hero",
+      "field": null
+     }
+    ]
+   },
+   "name-inject.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_NAME_UNKNOWN",
+      "severity": "error",
+      "line": 10,
+      "column": 7,
+      "component": null,
+      "field": "name"
+     }
+    ]
+   },
+   "protocol-relative.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_URL_SCHEME",
+      "severity": "error",
+      "line": 9,
+      "column": 1,
+      "component": null,
+      "field": null
+     },
+     {
+      "code": "CONTENT_URL_SCHEME",
+      "severity": "error",
+      "line": 11,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "raw-div.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_RAW_HTML",
+      "severity": "error",
+      "line": 9,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "raw-img.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_RAW_HTML",
+      "severity": "error",
+      "line": 9,
+      "column": 6,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "script-title.md": {
+    "body": "<h1>Attack</h1>\n<section data-component=\"hero\" class=\"hero\">\n<h2 data-field=\"title\">&#x3C;script>alert(1)&#x3C;/script></h2>\n</section>",
+    "components": [
+     "hero"
+    ],
+    "diagnostics": []
+   },
+   "tag-custom.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "YAML_UNSUPPORTED",
+      "severity": "error",
+      "line": 11,
+      "column": 8,
+      "component": "hero",
+      "field": null
+     }
+    ]
+   },
+   "tag-js.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "YAML_UNSUPPORTED",
+      "severity": "error",
+      "line": 11,
+      "column": 8,
+      "component": "hero",
+      "field": null
+     }
+    ]
+   }
+  },
+  "f14": {
+   "duplicate-fm-key.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "YAML_DUPLICATE_KEY",
+      "severity": "error",
+      "line": 5,
+      "column": 1,
+      "component": null,
+      "field": "title"
+     }
+    ]
+   },
+   "empty.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_EMPTY_FILE",
+      "severity": "error",
+      "line": 1,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "fm-tag.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "YAML_UNSUPPORTED",
+      "severity": "error",
+      "line": 4,
+      "column": 8,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "id-number.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_FRONT_MATTER_FIELD_TYPE",
+      "severity": "error",
+      "line": 2,
+      "column": 5,
+      "component": null,
+      "field": "id"
+     }
+    ]
+   },
+   "id-upper.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_ID_INVALID",
+      "severity": "error",
+      "line": 2,
+      "column": 5,
+      "component": null,
+      "field": "id"
+     }
+    ]
+   },
+   "no-body.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_H1_COUNT",
+      "severity": "error",
+      "line": 1,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "no-front-matter.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_FRONT_MATTER_MISSING",
+      "severity": "error",
+      "line": 1,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "no-title.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_FRONT_MATTER_FIELD_MISSING",
+      "severity": "error",
+      "line": 2,
+      "column": 1,
+      "component": null,
+      "field": "title"
+     }
+    ]
+   },
+   "not-mapping.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_FRONT_MATTER_NOT_MAPPING",
+      "severity": "error",
+      "line": 2,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "path-reserved.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_PATH_RESERVED",
+      "severity": "error",
+      "line": 3,
+      "column": 7,
+      "component": null,
+      "field": "path"
+     }
+    ]
+   },
+   "path-upper.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_PATH_INVALID",
+      "severity": "error",
+      "line": 3,
+      "column": 7,
+      "component": null,
+      "field": "path"
+     }
+    ]
+   },
+   "skip.md": {
+    "body": "<h1>A</h1>\n<h3>B</h3>",
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_HEADING_SKIP",
+      "severity": "warning",
+      "line": 9,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "two-h1.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_H1_COUNT",
+      "severity": "error",
+      "line": 9,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "unclosed.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_FRONT_MATTER_MISSING",
+      "severity": "error",
+      "line": 1,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "unknown-key.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_FRONT_MATTER_FIELD_UNKNOWN",
+      "severity": "error",
+      "line": 5,
+      "column": 1,
+      "component": null,
+      "field": "slug"
+     }
+    ]
+   },
+   "whitespace.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_EMPTY_FILE",
+      "severity": "error",
+      "line": 1,
+      "column": 1,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "yaml-syntax.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "YAML_SYNTAX",
+      "severity": "error",
+      "line": 4,
+      "column": 17,
+      "component": null,
+      "field": null
+     }
+    ]
+   }
+  },
+  "lesson": {
+   "lesson.md": {
+    "body": "<h1>Lesson</h1>\n<section data-component=\"lesson\" class=\"lesson\" data-lesson-id=\"demo-lesson\">\n<ol data-field=\"steps\">\n<li data-item data-step-id=\"S-intro\">\n<h2 data-field=\"title\">First step</h2>\n<div data-field=\"body\"><p>Text with <em>emphasis</em>, <strong>strong</strong> and <a href=\"/other\">a link</a>.</p>\n<ul>\n<li>one</li>\n<li>two</li>\n</ul>\n<p><strong>Lead</strong><br>\nNext line.</p></div>\n<img data-field=\"image\" src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"A road\">\n</li>\n<li data-item data-step-id=\"S-check\">\n<h2 data-field=\"title\">Second step</h2>\n<div data-field=\"body\"><p>Read the question.</p></div>\n<form data-field=\"question\" data-question-id=\"q-check\" data-correct=\"b\" method=\"dialog\">\n<fieldset>\n<legend data-field=\"prompt\">Which one?</legend>\n<p data-field=\"setup\">The situation.</p>\n<div data-field=\"options\">\n<label data-item data-option-id=\"a\"><input type=\"radio\" name=\"answer\" value=\"a\"> <span data-field=\"text\">Wrong answer</span></label>\n<label data-item data-option-id=\"b\"><input type=\"radio\" name=\"answer\" value=\"b\"> <span data-field=\"text\">Right answer</span></label>\n</div>\n</fieldset>\n<details data-field=\"explanation\">\n<summary>Ответ и пояснения</summary>\n<p data-field=\"answer\">Верный ответ: <strong>Right answer</strong></p>\n<p data-field=\"feedback\">Shared explanation.</p>\n<dl data-field=\"option-feedback\">\n<dt data-option-id=\"a\">Wrong answer</dt>\n<dd>Why it is wrong.</dd>\n</dl>\n</details>\n</form>\n</li>\n</ol>\n</section>",
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": []
+   },
+   "other.md": {
+    "body": "<h1>Other</h1>\n<section data-component=\"lesson\" class=\"lesson\" data-lesson-id=\"demo-lesson\">\n<ol data-field=\"steps\">\n<li data-item data-step-id=\"S-intro\">\n<h2 data-field=\"title\">Same lesson, second instance</h2>\n<div data-field=\"body\"><p>Instance two.</p></div>\n<form data-field=\"question\" data-question-id=\"q-check\" data-correct=\"b\" method=\"dialog\">\n<fieldset>\n<legend data-field=\"prompt\">Which one?</legend>\n<div data-field=\"options\">\n<label data-item data-option-id=\"a\"><input type=\"radio\" name=\"answer\" value=\"a\"> <span data-field=\"text\">Wrong answer</span></label>\n<label data-item data-option-id=\"b\"><input type=\"radio\" name=\"answer\" value=\"b\"> <span data-field=\"text\">Right answer</span></label>\n</div>\n</fieldset>\n<details data-field=\"explanation\">\n<summary>Ответ и пояснения</summary>\n<p data-field=\"answer\">Верный ответ: <strong>Right answer</strong></p>\n<p data-field=\"feedback\">Shared explanation.</p>\n</details>\n</form>\n</li>\n</ol>\n</section>\n<section data-component=\"accordion\" class=\"accordion\">\n<div data-field=\"items\">\n<details data-item>\n<summary data-field=\"title\">Still an accordion</summary>\n<p data-field=\"answer\">Yes.</p>\n</details>\n</div>\n</section>",
+    "components": [
+     "lesson",
+     "accordion"
+    ],
+    "diagnostics": []
+   },
+   "unsafe.md": {
+    "body": "<h1>Unsafe text</h1>\n<section data-component=\"lesson\" class=\"lesson\" data-lesson-id=\"unsafe_text\">\n<ol data-field=\"steps\">\n<li data-item data-step-id=\"s1\">\n<h2 data-field=\"title\">&#x3C;script>alert(1)&#x3C;/script></h2>\n<div data-field=\"body\"><p>&#x3C;b>escaped&#x3C;/b> text</p></div>\n<form data-field=\"question\" data-question-id=\"q1\" data-correct=\"o2\" method=\"dialog\">\n<fieldset>\n<legend data-field=\"prompt\">\" onerror=\"alert(1)</legend>\n<p data-field=\"setup\">**not bold** [x](javascript:alert(1))</p>\n<div data-field=\"options\">\n<label data-item data-option-id=\"o1\"><input type=\"radio\" name=\"answer\" value=\"o1\"> <span data-field=\"text\">&#x3C;img src=x onerror=alert(1)></span></label>\n<label data-item data-option-id=\"o2\"><input type=\"radio\" name=\"answer\" value=\"o2\"> <span data-field=\"text\">Plain</span></label>\n</div>\n</fieldset>\n<details data-field=\"explanation\">\n<summary>Ответ и пояснения</summary>\n<p data-field=\"answer\">Верный ответ: <strong>Plain</strong></p>\n<p data-field=\"feedback\">&#x3C;b>shared&#x3C;/b></p>\n<dl data-field=\"option-feedback\">\n<dt data-option-id=\"o1\">&#x3C;img src=x onerror=alert(1)></dt>\n<dd>&#x3C;/dd>&#x3C;script>x&#x3C;/script></dd>\n</dl>\n</details>\n</form>\n</li>\n</ol>\n</section>",
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": []
+   }
+  },
+  "lesson-invalid": {
+   "bad-reference.md": {
+    "body": null,
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_REFERENCE_UNKNOWN",
+      "severity": "error",
+      "line": 24,
+      "column": 16,
+      "component": "lesson",
+      "field": "steps[0].question.correct"
+     }
+    ]
+   },
+   "duplicate-ids.md": {
+    "body": null,
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_ID_DUPLICATE",
+      "severity": "error",
+      "line": 22,
+      "column": 15,
+      "component": "lesson",
+      "field": "steps[0].question.options[1].id"
+     },
+     {
+      "code": "COMPONENT_ID_DUPLICATE",
+      "severity": "error",
+      "line": 26,
+      "column": 9,
+      "component": "lesson",
+      "field": "steps[1].id"
+     },
+     {
+      "code": "COMPONENT_ID_DUPLICATE",
+      "severity": "error",
+      "line": 30,
+      "column": 11,
+      "component": "lesson",
+      "field": "steps[1].question.id"
+     }
+    ]
+   },
+   "empty-values.md": {
+    "body": null,
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FIELD_EMPTY",
+      "severity": "error",
+      "line": 14,
+      "column": 12,
+      "component": "lesson",
+      "field": "steps[0].title"
+     },
+     {
+      "code": "COMPONENT_FIELD_EMPTY",
+      "severity": "error",
+      "line": 15,
+      "column": 11,
+      "component": "lesson",
+      "field": "steps[0].body"
+     },
+     {
+      "code": "COMPONENT_FIELD_MISSING",
+      "severity": "error",
+      "line": 18,
+      "column": 7,
+      "component": "lesson",
+      "field": "steps[0].question.prompt"
+     }
+    ]
+   },
+   "images.md": {
+    "body": null,
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_IMAGE_NOT_FOUND",
+      "severity": "error",
+      "line": 17,
+      "column": 12,
+      "component": "lesson",
+      "field": "steps[0].image.src"
+     },
+     {
+      "code": "CONTENT_IMAGE_PATH",
+      "severity": "error",
+      "line": 23,
+      "column": 12,
+      "component": "lesson",
+      "field": "steps[1].image.src"
+     },
+     {
+      "code": "CONTENT_IMAGE_OUTSIDE_ROOT",
+      "severity": "error",
+      "line": 29,
+      "column": 12,
+      "component": "lesson",
+      "field": "steps[2].image.src"
+     },
+     {
+      "code": "COMPONENT_FIELD_MISSING",
+      "severity": "error",
+      "line": 35,
+      "column": 7,
+      "component": "lesson",
+      "field": "steps[3].image.alt"
+     }
+    ]
+   },
+   "indent-indicator.md": {
+    "body": null,
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_MARKDOWN_UNSUPPORTED",
+      "severity": "error",
+      "line": 16,
+      "column": 7,
+      "component": "lesson",
+      "field": "steps[0].body"
+     },
+     {
+      "code": "CONTENT_RAW_HTML",
+      "severity": "error",
+      "line": 18,
+      "column": 9,
+      "component": "lesson",
+      "field": "steps[0].body"
+     },
+     {
+      "code": "CONTENT_RAW_HTML",
+      "severity": "error",
+      "line": 18,
+      "column": 15,
+      "component": "lesson",
+      "field": "steps[0].body"
+     },
+     {
+      "code": "CONTENT_RAW_HTML",
+      "severity": "error",
+      "line": 22,
+      "column": 9,
+      "component": "lesson",
+      "field": "steps[1].body"
+     },
+     {
+      "code": "CONTENT_RAW_HTML",
+      "severity": "error",
+      "line": 22,
+      "column": 13,
+      "component": "lesson",
+      "field": "steps[1].body"
+     }
+    ]
+   },
+   "invalid-ids.md": {
+    "body": null,
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_ID_INVALID",
+      "severity": "error",
+      "line": 11,
+      "column": 11,
+      "component": "lesson",
+      "field": "lessonId"
+     },
+     {
+      "code": "COMPONENT_ID_INVALID",
+      "severity": "error",
+      "line": 13,
+      "column": 9,
+      "component": "lesson",
+      "field": "steps[0].id"
+     }
+    ]
+   },
+   "markdown.md": {
+    "body": null,
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_MARKDOWN_UNSUPPORTED",
+      "severity": "error",
+      "line": 18,
+      "column": 7,
+      "component": "lesson",
+      "field": "steps[0].body"
+     },
+     {
+      "code": "COMPONENT_MARKDOWN_UNSUPPORTED",
+      "severity": "error",
+      "line": 20,
+      "column": 7,
+      "component": "lesson",
+      "field": "steps[0].body"
+     },
+     {
+      "code": "CONTENT_RAW_HTML",
+      "severity": "error",
+      "line": 22,
+      "column": 7,
+      "component": "lesson",
+      "field": "steps[0].body"
+     },
+     {
+      "code": "CONTENT_RAW_HTML",
+      "severity": "error",
+      "line": 22,
+      "column": 13,
+      "component": "lesson",
+      "field": "steps[0].body"
+     },
+     {
+      "code": "CONTENT_URL_SCHEME",
+      "severity": "error",
+      "line": 24,
+      "column": 7,
+      "component": "lesson",
+      "field": "steps[0].body"
+     },
+     {
+      "code": "COMPONENT_MARKDOWN_UNSUPPORTED",
+      "severity": "error",
+      "line": 26,
+      "column": 7,
+      "component": "lesson",
+      "field": "steps[0].body"
+     }
+    ]
+   },
+   "no-steps.md": {
+    "body": null,
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_LIST_EMPTY",
+      "severity": "error",
+      "line": 12,
+      "column": 8,
+      "component": "lesson",
+      "field": "steps"
+     }
+    ]
+   },
+   "one-option.md": {
+    "body": null,
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_LIST_TOO_SHORT",
+      "severity": "error",
+      "line": 20,
+      "column": 9,
+      "component": "lesson",
+      "field": "steps[0].question.options"
+     }
+    ]
+   },
+   "unknown-field.md": {
+    "body": null,
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FIELD_MISSING",
+      "severity": "error",
+      "line": 13,
+      "column": 5,
+      "component": "lesson",
+      "field": "steps[0].title"
+     },
+     {
+      "code": "COMPONENT_FIELD_UNKNOWN",
+      "severity": "error",
+      "line": 14,
+      "column": 5,
+      "component": "lesson",
+      "field": "steps[0].titel"
+     },
+     {
+      "code": "COMPONENT_FIELD_UNKNOWN",
+      "severity": "error",
+      "line": 22,
+      "column": 11,
+      "component": "lesson",
+      "field": "steps[0].question.options[0].explanation"
+     }
+    ]
+   },
+   "wrong-types.md": {
+    "body": null,
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FIELD_TYPE",
+      "severity": "error",
+      "line": 11,
+      "column": 11,
+      "component": "lesson",
+      "field": "lessonId"
+     },
+     {
+      "code": "COMPONENT_FIELD_TYPE",
+      "severity": "error",
+      "line": 19,
+      "column": 16,
+      "component": "lesson",
+      "field": "steps[0].question.options"
+     },
+     {
+      "code": "COMPONENT_FIELD_TYPE",
+      "severity": "error",
+      "line": 22,
+      "column": 5,
+      "component": "lesson",
+      "field": "steps[1]"
+     }
+    ]
+   }
+  },
+  "markdown": {
+   "crlf.md": {
+    "body": null,
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_FIELD_MISSING",
+      "severity": "error",
+      "line": 10,
+      "column": 1,
+      "component": "hero",
+      "field": "title"
+     },
+     {
+      "code": "COMPONENT_FIELD_UNKNOWN",
+      "severity": "error",
+      "line": 11,
+      "column": 1,
+      "component": "hero",
+      "field": "titel"
+     }
+    ]
+   },
+   "hero-first.md": {
+    "body": "<section data-component=\"hero\" class=\"hero\">\n<h2 data-field=\"title\">Top</h2>\n</section>\n<h1>H</h1>",
+    "components": [
+     "hero"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_HEADING_SKIP",
+      "severity": "warning",
+      "line": 9,
+      "column": 8,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "kitchen.md": {
+    "body": "<h1>Setext Title</h1>\n<p>Some <em>em</em>, <strong>strong</strong>, <code>code</code>, a <a href=\"https://example.com\" title=\"T\">titled</a> link,\na hard<br>\nbreak and a <a href=\"/kitchen?q=1\" title=\"Ref title\">ref</a> link.</p>\n<ol start=\"3\">\n<li>three</li>\n<li>four</li>\n</ol>\n<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n<p>loose</p>\n</li>\n</ul>\n<blockquote>\n<p>quote\nwith <a href=\"/kitchen#x\">link</a></p>\n</blockquote>\n<hr>\n<h2>Sub</h2>\n<pre><code class=\"language-js\">let x = 1 &#x3C; 2;\n</code></pre>",
+    "components": [],
+    "diagnostics": []
+   }
+  },
+  "nested-links": {
+   "allowed.md": {
+    "body": "<h1>allowed</h1>\n<p>An <a href=\"/y\">ordinary link</a>, <a href=\"https://example.com/x\"><em>emphasised</em> and <strong>strong</strong> text</a> and <a href=\"https://e.com\">https://e.com</a>.</p>\n<p><a href=\"/y\"><img src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"A road\"></a></p>\n<p>[a <a href=\"/y\">b</a> c](/y)</p>\n<p><a href=\"/y\">a [n] c</a></p>\n<p>[a <em><a href=\"/y\">b</a></em> c](/y)</p>\n<p>[a <a href=\"/y\">b</a> c](/y)</p>",
+    "components": [],
+    "diagnostics": []
+   },
+   "autolink.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_LINK_NESTED",
+      "severity": "error",
+      "line": 9,
+      "column": 11,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "deeper.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_LINK_NESTED",
+      "severity": "error",
+      "line": 11,
+      "column": 15,
+      "component": null,
+      "field": null
+     },
+     {
+      "code": "CONTENT_LINK_NESTED",
+      "severity": "error",
+      "line": 11,
+      "column": 52,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "emphasis.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_LINK_NESTED",
+      "severity": "error",
+      "line": 9,
+      "column": 5,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "lesson.md": {
+    "body": null,
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": [
+     {
+      "code": "CONTENT_LINK_NESTED",
+      "severity": "error",
+      "line": 18,
+      "column": 17,
+      "component": "lesson",
+      "field": "steps[0].body"
+     }
+    ]
+   },
+   "reference.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_LINK_NESTED",
+      "severity": "error",
+      "line": 9,
+      "column": 4,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "strong.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "CONTENT_LINK_NESTED",
+      "severity": "error",
+      "line": 11,
+      "column": 6,
+      "component": null,
+      "field": null
+     }
+    ]
+   },
+   "y.md": {
+    "body": "<h1>y</h1>\n<p>The link target.</p>",
+    "components": [],
+    "diagnostics": []
+   }
+  },
+  "site": {
+   "help.md": {
+    "body": "<h1>Help</h1>\n<section data-component=\"hero\" class=\"hero\">\n<h2 data-field=\"title\">We are here to help</h2>\n</section>\n<h2>Studying</h2>\n<section data-component=\"accordion\" class=\"accordion\">\n<h2 data-field=\"title\">Studying</h2>\n<div data-field=\"items\">\n<details data-item>\n<summary data-field=\"title\">Can I study offline?</summary>\n<p data-field=\"answer\">Yes.</p>\n</details>\n</div>\n</section>\n<p>Prose between components stays prose.</p>\n<section data-component=\"accordion\" class=\"accordion\">\n<div data-field=\"items\">\n<details data-item>\n<summary data-field=\"title\">Who can see drafts?</summary>\n<p data-field=\"answer\">Only you, on your computer.</p>\n</details>\n</div>\n</section>",
+    "components": [
+     "hero",
+     "accordion"
+    ],
+    "diagnostics": []
+   },
+   "index.md": {
+    "body": "<h1>Welcome</h1>\n<p>This is an ordinary paragraph with <a href=\"/questions\">a link</a>.</p>\n<section data-component=\"hero\" class=\"hero\">\n<h2 data-field=\"title\">Learn at your own pace</h2>\n<p data-field=\"description\">Short lessons and clear explanations.</p>\n<img data-field=\"image\" src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"A road through the countryside\">\n</section>",
+    "components": [
+     "hero"
+    ],
+    "diagnostics": []
+   },
+   "questions.md": {
+    "body": "<h1>Questions</h1>\n<section data-component=\"accordion\" class=\"accordion\">\n<div data-field=\"items\">\n<details data-item>\n<summary data-field=\"title\">Can I study offline?</summary>\n<p data-field=\"answer\">The first version runs locally on your computer.</p>\n</details>\n<details data-item>\n<summary data-field=\"title\">When are my edits published?</summary>\n<p data-field=\"answer\">Only when you explicitly publish the page.</p>\n</details>\n</div>\n</section>",
+    "components": [
+     "accordion"
+    ],
+    "diagnostics": []
+   }
+  },
+  "(repository content/)": {
+   "help.md": {
+    "body": "<h1>Help</h1>\n<section data-component=\"hero\" class=\"hero\">\n<h2 data-field=\"title\">We are here to help</h2>\n</section>\n<h2>Studying</h2>\n<section data-component=\"accordion\" class=\"accordion\">\n<h2 data-field=\"title\">Studying</h2>\n<div data-field=\"items\">\n<details data-item>\n<summary data-field=\"title\">Can I study offline?</summary>\n<p data-field=\"answer\">Yes.</p>\n</details>\n</div>\n</section>\n<p>Prose between components stays prose.</p>\n<section data-component=\"accordion\" class=\"accordion\">\n<div data-field=\"items\">\n<details data-item>\n<summary data-field=\"title\">Who can see drafts?</summary>\n<p data-field=\"answer\">Only you, on your computer.</p>\n</details>\n</div>\n</section>",
+    "components": [
+     "hero",
+     "accordion"
+    ],
+    "diagnostics": []
+   },
+   "index.md": {
+    "body": "<h1>Welcome</h1>\n<p>This is an ordinary paragraph with <a href=\"/questions\">a link</a>.</p>\n<section data-component=\"hero\" class=\"hero\">\n<h2 data-field=\"title\">Learn at your own pace</h2>\n<p data-field=\"description\">Short lessons and clear explanations.</p>\n<img data-field=\"image\" src=\"/media/images/road.jpg?w=960\" srcset=\"/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w\" sizes=\"(max-width: 68rem) 100vw, 68rem\" width=\"960\" height=\"400\" alt=\"A road through the countryside\">\n</section>",
+    "components": [
+     "hero"
+    ],
+    "diagnostics": []
+   },
+   "questions.md": {
+    "body": "<h1>Questions</h1>\n<section data-component=\"accordion\" class=\"accordion\">\n<div data-field=\"items\">\n<details data-item>\n<summary data-field=\"title\">Can I study offline?</summary>\n<p data-field=\"answer\">The first version runs locally on your computer.</p>\n</details>\n<details data-item>\n<summary data-field=\"title\">When are my edits published?</summary>\n<p data-field=\"answer\">Only when you explicitly publish the page.</p>\n</details>\n</div>\n</section>",
+    "components": [
+     "accordion"
+    ],
+    "diagnostics": []
+   }
+  },
+  "(inline)": {
+   "fence-accordion.md": {
+    "body": "<h1>fence-accordion</h1>\n<section data-component=\"accordion\" class=\"accordion\">\n<h2 data-field=\"title\">Questions</h2>\n<div data-field=\"items\">\n<details data-item>\n<summary data-field=\"title\">One?</summary>\n<p data-field=\"answer\">Yes.</p>\n</details>\n<details data-item>\n<summary data-field=\"title\">Two?</summary>\n<p data-field=\"answer\">No: &#x3C;script>alert(1)&#x3C;/script></p>\n</details>\n</div>\n</section>",
+    "components": [
+     "accordion"
+    ],
+    "diagnostics": []
+   },
+   "fence-hero.md": {
+    "body": "<h1>fence-hero</h1>\n<section data-component=\"hero\" class=\"hero\">\n<h2 data-field=\"title\">&#x3C;b>Hi&#x3C;/b> &#x26; bye</h2>\n<p data-field=\"description\">a \"quoted\" text</p>\n</section>",
+    "components": [
+     "hero"
+    ],
+    "diagnostics": []
+   },
+   "fence-unknown.md": {
+    "body": null,
+    "components": [],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_NAME_UNKNOWN",
+      "severity": "error",
+      "line": 9,
+      "column": 7,
+      "component": null,
+      "field": "name"
+     }
+    ]
+   },
+   "lesson-inline.md": {
+    "body": "<h1>lesson-inline</h1>\n<section data-component=\"lesson\" class=\"lesson\" data-lesson-id=\"L1\">\n<ol data-field=\"steps\">\n<li data-item data-step-id=\"S1\">\n<h2 data-field=\"title\">Step</h2>\n<div data-field=\"body\"><p>Text <em>em</em>.</p></div>\n<form data-field=\"question\" data-question-id=\"q1\" data-correct=\"b\" method=\"dialog\">\n<fieldset>\n<legend data-field=\"prompt\">Which?</legend>\n<div data-field=\"options\">\n<label data-item data-option-id=\"a\"><input type=\"radio\" name=\"answer\" value=\"a\"> <span data-field=\"text\">A</span></label>\n<label data-item data-option-id=\"b\"><input type=\"radio\" name=\"answer\" value=\"b\"> <span data-field=\"text\">B</span></label>\n</div>\n</fieldset>\n<details data-field=\"explanation\">\n<summary>Ответ и пояснения</summary>\n<p data-field=\"answer\">Верный ответ: <strong>B</strong></p>\n<p data-field=\"feedback\">Shared.</p>\n<dl data-field=\"option-feedback\">\n<dt data-option-id=\"a\">A</dt>\n<dd>Why A.</dd>\n</dl>\n</details>\n</form>\n</li>\n</ol>\n</section>",
+    "components": [
+     "lesson"
+    ],
+    "diagnostics": []
+   },
+   "question-de.md": {
+    "body": null,
+    "components": [
+     "question"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_QUESTION_LANGUAGE",
+      "severity": "error",
+      "line": 10,
+      "column": 1,
+      "component": "question",
+      "field": null
+     }
+    ]
+   },
+   "question-no-lang.md": {
+    "body": "<h1>question-no-lang</h1>\n<section data-component=\"question\" class=\"question\">\n<form data-field=\"question\" data-correct=\"2\" method=\"dialog\">\n<fieldset>\n<legend data-field=\"prompt\">Which one?</legend>\n<div data-field=\"options\">\n<label data-item data-option-id=\"1\"><input type=\"radio\" name=\"answer\" value=\"1\"> <span data-field=\"text\">Wrong</span></label>\n<label data-item data-option-id=\"2\"><input type=\"radio\" name=\"answer\" value=\"2\"> <span data-field=\"text\">Right</span></label>\n</div>\n</fieldset>\n<details data-field=\"explanation\">\n<summary>Answer and explanation</summary>\n<p data-field=\"answer\">Correct answer: <strong>Right</strong></p>\n<p data-field=\"feedback\">Because.</p>\n</details>\n</form>\n</section>",
+    "components": [
+     "question"
+    ],
+    "diagnostics": []
+   },
+   "question-ru-setup.md": {
+    "body": "<h1>question-ru-setup</h1>\n<section data-component=\"question\" class=\"question\">\n<form data-field=\"question\" data-correct=\"1\" method=\"dialog\">\n<fieldset>\n<legend data-field=\"prompt\">Что делать?</legend>\n<p data-field=\"setup\">Ситуация.</p>\n<div data-field=\"options\">\n<label data-item data-option-id=\"1\"><input type=\"radio\" name=\"answer\" value=\"1\"> <span data-field=\"text\">Стоять</span></label>\n<label data-item data-option-id=\"2\"><input type=\"radio\" name=\"answer\" value=\"2\"> <span data-field=\"text\">Ехать</span></label>\n<label data-item data-option-id=\"3\"><input type=\"radio\" name=\"answer\" value=\"3\"> <span data-field=\"text\">«Ждать» — (50 %)</span></label>\n</div>\n</fieldset>\n<details data-field=\"explanation\">\n<summary>Ответ и пояснения</summary>\n<p data-field=\"answer\">Верный ответ: <strong>Стоять</strong></p>\n<p data-field=\"feedback\">Потому что.</p>\n</details>\n</form>\n</section>",
+    "components": [
+     "question"
+    ],
+    "diagnostics": []
+   },
+   "question-two-correct.md": {
+    "body": null,
+    "components": [
+     "question"
+    ],
+    "diagnostics": [
+     {
+      "code": "COMPONENT_QUESTION_CORRECT_MULTIPLE",
+      "severity": "error",
+      "line": 15,
+      "column": 1,
+      "component": "question",
+      "field": "options[1]"
+     }
+    ]
+   }
+  }
+ }
+}

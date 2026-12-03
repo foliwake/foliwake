@@ -1,0 +1,49 @@
+// Image references of a page as written, read lexically (moved out of content/page.ts): for pages
+// that are not rendered and for source plugins (page.ts documentImageReferences).
+import type { Definition, Nodes, Root } from 'mdast';
+import { visitParents } from 'unist-util-visit-parents';
+import { parseYaml, type SourcePosition } from '@foliwake/release-formats/yaml';
+import { imageReferencePath } from './media.js';
+import { validateComponent } from './schemas.js';
+
+function startOf(node: Nodes): SourcePosition {
+  if (!node.position) throw new TypeError('processPage: the parser gave a node without a position');
+  return { line: node.position.start.line, column: node.position.start.column };
+}
+
+/**
+ * Image references of a page that is not rendered: Markdown images (inline
+ * and reference style) and component `image` fields, resolved lexically.
+ * Nothing is read from disk and nothing is reported.
+ */
+export function listImageReferences(tree: Root, contentRoot: string, absoluteFile: string): string[] {
+  const found = new Set<string>();
+  for (const reference of rawImageReferences(tree)) {
+    const resolved = imageReferencePath({ contentRoot, sourceFile: absoluteFile, reference });
+    if (resolved) found.add(resolved);
+  }
+  return [...found].sort();
+}
+
+/** Markdown images, reference images and component image fields, in document order. */
+export function rawImageReferences(tree: Root): string[] {
+  const definitions = new Map<string, Definition>();
+  visitParents(tree, 'definition', (node) => {
+    if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
+  });
+  const references: string[] = [];
+  visitParents(tree, (node, ancestors) => {
+    if (node.type === 'image') references.push(node.url);
+    else if (node.type === 'imageReference') {
+      const definition = definitions.get(node.identifier);
+      if (definition) references.push(definition.url);
+    } else if (node.type === 'code' && node.lang === 'component' && !node.meta) {
+      const parent = ancestors[ancestors.length - 1];
+      if (parent.type !== 'root' || startOf(node).column !== 1) return;
+      const parsed = parseYaml(node.value, { line: startOf(node).line + 1, column: 1 });
+      if (parsed.issues.length > 0) return;
+      for (const image of validateComponent(parsed.contents, parsed.sourceOf).images) references.push(image.value);
+    }
+  });
+  return references;
+}

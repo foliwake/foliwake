@@ -1,0 +1,334 @@
+// Proven-positive eligibility of code and media (contract §2.1): evidence grows only by walking a
+// committed chain from its current reference; negative results are never kept.
+import {
+  type SiteReleaseId,
+  type SiteReleaseRecord,
+  propertyOf,
+} from '@foliwake/versioned-repository/foliwake-records';
+import {
+  type BranchLabel,
+  type BranchRefRecord,
+  type BranchSelectionRecord,
+  branchHostKey,
+  branchLabel,
+  branchNameProblem,
+  branchRefKey,
+} from '@foliwake/release-formats/branches';
+import { Unavailable } from './errors.js';
+import type { HandlerState } from './handler-state.js';
+import {
+  LIVE_LAYOUT,
+  type Layout,
+  RELEASE_ID_PATTERN,
+  readCodeRelease,
+  readContentRelease,
+  readMutable,
+  readRef,
+  readSelection,
+  readSiteRelease,
+} from './release-reads.js';
+
+const SELECTION_ID_PATTERN = /^sel_[0-9a-f]{32}$/;
+const MAX_NEW_SELECTIONS = 100000;
+// A media key, code file path or release id as a string in a Set: 172 bytes measured, with a 64-character hash.
+const HEAP_BYTES_PER_EVIDENCE_KEY = 180;
+
+function evidenceBytes(state: HandlerState): number {
+  let keys = state.eligibleMedia.size + state.liveCode.size + state.committed.size + state.liveCommitted.size;
+  for (const files of state.codeFiles.values()) keys += files.size;
+  return keys * HEAP_BYTES_PER_EVIDENCE_KEY;
+}
+
+function isEvidenceOverBudget(state: HandlerState): boolean {
+  return state.limits !== null && evidenceBytes(state) > state.limits.evidenceBytes;
+}
+
+// Evidence can always be proved again, so what is over budget is dropped and not kept partly.
+function dropEvidenceIfOverBudget(state: HandlerState): void {
+  if (!isEvidenceOverBudget(state)) return;
+  state.log(`[origin] asset eligibility evidence is over its budget of ${state.limits?.evidenceBytes} bytes; proving it again, and an asset only an older release lists can answer 404`);
+  state.eligibleMedia.clear();
+  state.codeFiles.clear();
+  state.liveCode.clear();
+  state.committed.clear();
+  state.liveCommitted.clear();
+}
+
+async function learnCode(state: HandlerState, codeReleaseId: string): Promise<void> {
+  if (state.codeFiles.has(codeReleaseId)) return;
+  const isCodeReleaseId = RELEASE_ID_PATTERN.test(codeReleaseId) && codeReleaseId.startsWith('cd_');
+  if (!isCodeReleaseId) throw new Unavailable(`invalid code release id ${codeReleaseId}`);
+  const codeRelease = await readCodeRelease(state, codeReleaseId);
+  state.codeFiles.set(codeReleaseId, new Set(Object.keys(codeRelease.files)));
+}
+
+async function learnMedia(state: HandlerState, siteRelease: SiteReleaseRecord): Promise<void> {
+  const contentRelease = await readContentRelease(state, siteRelease.content_release);
+  for (const entry of Object.values(contentRelease.entries)) {
+    for (const key of entry.media) state.eligibleMedia.add(key);
+  }
+}
+
+/**
+ * The releases from a chain's reference back to the first already-known one, newest first. Every release
+ * on that path is committed (contract §3.3 parent rule).
+ */
+async function* releasesOfChain(
+  state: HandlerState,
+  chain: Layout,
+  known: Set<string>,
+): AsyncGenerator<{ id: SiteReleaseId; siteRelease: SiteReleaseRecord }> {
+  const siteRef = await readRef(state, chain);
+  if (!siteRef) return;
+  const maxReleases = state.limits?.maxHistoryReleases ?? Infinity;
+  const visited = new Set<string>();
+  let id: SiteReleaseId | null = siteRef.site_release;
+  while (id && !known.has(id)) {
+    if (!RELEASE_ID_PATTERN.test(id)) throw new Unavailable(`invalid site release id ${id}`);
+    if (visited.has(id)) throw new Unavailable(`the history of ${chain.ref} has a cycle at ${id}`);
+    if (visited.size >= maxReleases) {
+      state.log(`[origin] history walk of ${chain.ref} stopped at ${maxReleases} releases: older assets answer 404 here`);
+      return;
+    }
+    visited.add(id);
+    const siteRelease: SiteReleaseRecord = await readSiteRelease(state, id, chain);
+    yield { id, siteRelease };
+    id = siteRelease.parent;
+  }
+}
+
+// Nothing is recorded unless the whole segment was readable.
+async function walkChain(
+  state: HandlerState,
+  chain: Layout,
+  known: Set<string>,
+  onRelease: (siteRelease: SiteReleaseRecord) => Promise<void>,
+): Promise<void> {
+  const discovered: Array<{ id: SiteReleaseId; siteRelease: SiteReleaseRecord }> = [];
+  for await (const release of releasesOfChain(state, chain, known)) discovered.push(release);
+  for (const { siteRelease } of discovered) await onRelease(siteRelease);
+  for (const { id } of discovered) known.add(id);
+}
+
+// With limits: one release in memory at a time, stopping as soon as `isProved` answers true. A stopped
+// walk records nothing as known, because what is older than where it stopped has not been looked at.
+async function walkChainUntil(
+  state: HandlerState,
+  chain: Layout,
+  known: Set<string>,
+  isProved: (siteRelease: SiteReleaseRecord) => boolean | Promise<boolean>,
+): Promise<void> {
+  const walked: SiteReleaseId[] = [];
+  for await (const { id, siteRelease } of releasesOfChain(state, chain, known)) {
+    if (await isProved(siteRelease)) return;
+    walked.push(id);
+  }
+  for (const id of walked) known.add(id);
+}
+
+// This channel's chain: media (and, on live, code).
+function walkCommitted(state: HandlerState): Promise<void> {
+  return walkChain(state, state.layout, state.committed, async (siteRelease) => {
+    await learnMedia(state, siteRelease);
+    if (state.channel === 'live') {
+      await learnCode(state, siteRelease.code_release);
+      state.liveCode.add(siteRelease.code_release);
+    } else if (propertyOf(siteRelease, 'preview_update') === 'migration') {
+      await learnCode(state, siteRelease.code_release);
+      state.migrationCode.add(siteRelease.code_release);
+    }
+  });
+}
+
+// Preview listener: code of the committed live chain (no content read).
+function walkLiveCode(state: HandlerState): Promise<void> {
+  return walkChain(state, LIVE_LAYOUT, state.liveCommitted, async (siteRelease) => {
+    await learnCode(state, siteRelease.code_release);
+    state.liveCode.add(siteRelease.code_release);
+  });
+}
+
+// A present, non-retired branch reference must name a branch whose label it is stored
+// under; otherwise trusted, as readBranchRef() in src/branches/names.ts does.
+export function ownBranchRef(label: BranchLabel, found: unknown): BranchRefRecord {
+  const branch = propertyOf(found, 'branch');
+  if (typeof branch !== 'string' || branchNameProblem(branch) || branchLabel(branch) !== label) {
+    throw new Unavailable(`branch reference ${branchRefKey(label)} does not belong to label ${label}`);
+  }
+  return found as BranchRefRecord;
+}
+
+/** The selections from `head` back to the first one already seen, newest first. */
+async function readNewSelections(
+  state: HandlerState,
+  label: BranchLabel,
+  head: string | null,
+  seen: Set<string>,
+): Promise<Array<{ id: string; selection: BranchSelectionRecord }>> {
+  const discovered: Array<{ id: string; selection: BranchSelectionRecord }> = [];
+  let id = head;
+  while (id && !seen.has(id)) {
+    if (!SELECTION_ID_PATTERN.test(id) || discovered.length > MAX_NEW_SELECTIONS) {
+      throw new Unavailable(`invalid selection id ${id}`);
+    }
+    const selection: BranchSelectionRecord = await readSelection(state, label, id);
+    discovered.push({ id, selection });
+    id = selection.parent;
+  }
+  return discovered;
+}
+
+// Preview listener: committed selection history of one branch, newest first,
+// down to the first selection already known. Returns false if the branch
+// has no reference.
+export async function walkBranch(state: HandlerState, label: BranchLabel, knownRef?: unknown): Promise<boolean> {
+  const found = knownRef === undefined ? await readMutable(state, branchRefKey(label)) : knownRef;
+  if (!found) return false;
+  if (propertyOf(found, 'retired') != null) {
+    // Deleted branch (branch delete): no host serves it any more.
+    forgetBranch(state, label);
+    return false;
+  }
+  const branchRef = ownBranchRef(label, found);
+  const seen = state.branchSeen.get(label) ?? new Set<string>();
+  const discovered = await readNewSelections(state, label, branchRef.selection, seen);
+  const codes = state.branchCode.get(label) ?? new Set<string>();
+  for (const { selection } of discovered) {
+    await learnCode(state, selection.code_release);
+    codes.add(selection.code_release);
+  }
+  for (const { id } of discovered) seen.add(id);
+  state.branchSeen.set(label, seen);
+  state.branchCode.set(label, codes);
+  return true;
+}
+
+async function isEligible(state: HandlerState, check: () => boolean): Promise<boolean> {
+  if (check()) return true;
+  await walkCommitted(state);
+  return check();
+}
+
+/** The release live now, which is what nearly every asset request is for. Null when nothing is published. */
+async function readCurrentRelease(state: HandlerState): Promise<SiteReleaseRecord | null> {
+  const siteRef = await readRef(state, state.layout);
+  return siteRef ? readSiteRelease(state, siteRef.site_release) : null;
+}
+
+// With limits: the current release first, so that the usual request walks no history, then history, up
+// to the release that lists the key. What is over budget is dropped once this request has its answer.
+async function isMediaEligibleWithinLimits(state: HandlerState, key: string): Promise<boolean> {
+  if (state.eligibleMedia.has(key)) return true;
+  dropEvidenceIfOverBudget(state);
+  const current = await readCurrentRelease(state);
+  if (!current) return false;
+  await learnMedia(state, current);
+  if (!state.eligibleMedia.has(key)) await walkCommittedUntilMediaProved(state, key);
+  const isEligible = state.eligibleMedia.has(key);
+  dropEvidenceIfOverBudget(state);
+  return isEligible;
+}
+
+function walkCommittedUntilMediaProved(state: HandlerState, key: string): Promise<void> {
+  return walkChainUntil(state, state.layout, state.committed, async (siteRelease) => {
+    if (isEvidenceOverBudget(state)) return false;
+    await learnMedia(state, siteRelease);
+    return state.eligibleMedia.has(key);
+  });
+}
+
+// Which code releases are on the live chain takes only the site release records, and those ids are all
+// that is kept of the walk: no file names, and the walk stops at the release asked for.
+function walkLiveCodeUntilFound(state: HandlerState, codeReleaseId: string): Promise<void> {
+  return walkChainUntil(state, LIVE_LAYOUT, state.liveCommitted, (siteRelease) => {
+    state.liveCode.add(siteRelease.code_release);
+    return siteRelease.code_release === codeReleaseId;
+  });
+}
+
+// With limits: file names are read only for the code release asked for.
+async function isLiveCodeEligibleWithinLimits(state: HandlerState, codeReleaseId: string, filePath: string): Promise<boolean> {
+  const isOnChain = (): boolean => state.liveCode.has(codeReleaseId);
+  if (isOnChain() && declaresFile(state, codeReleaseId, filePath)) return true;
+  dropEvidenceIfOverBudget(state);
+  if (!isOnChain()) await walkLiveCodeUntilFound(state, codeReleaseId);
+  if (!isOnChain()) return false;
+  await learnCode(state, codeReleaseId);
+  const isDeclared = declaresFile(state, codeReleaseId, filePath);
+  dropEvidenceIfOverBudget(state);
+  return isDeclared;
+}
+
+function declaresFile(state: HandlerState, codeReleaseId: string, filePath: string): boolean {
+  return state.codeFiles.get(codeReleaseId)?.has(filePath) ?? false;
+}
+
+export function isMediaEligible(state: HandlerState, key: string): Promise<boolean> {
+  if (state.limits) return isMediaEligibleWithinLimits(state, key);
+  return isEligible(state, () => state.eligibleMedia.has(key));
+}
+
+export function isLiveCodeEligible(
+  state: HandlerState,
+  codeReleaseId: string,
+  filePath: string,
+): Promise<boolean> {
+  if (state.limits) return isLiveCodeEligibleWithinLimits(state, codeReleaseId, filePath);
+  return isEligible(state, () => state.liveCode.has(codeReleaseId) && declaresFile(state, codeReleaseId, filePath));
+}
+
+// Preview code: declared file of a code release in the requesting branch's
+// committed history, in committed live history (contract §3.4.1 item 5), or
+// named by a committed migration preview, whose code is not live until it commits.
+export async function isPreviewCodeEligible(
+  state: HandlerState,
+  label: BranchLabel,
+  codeReleaseId: string,
+  filePath: string,
+): Promise<boolean> {
+  const check = (): boolean => {
+    const isOnLiveChain = state.liveCode.has(codeReleaseId);
+    const isOnBranch = state.branchCode.get(label)?.has(codeReleaseId) ?? false;
+    const isOnMigration = state.migrationCode.has(codeReleaseId);
+    return (isOnLiveChain || isOnBranch || isOnMigration) && declaresFile(state, codeReleaseId, filePath);
+  };
+  if (check()) return true;
+  await walkLiveCode(state);
+  if (check()) return true;
+  await walkCommitted(state);
+  if (check()) return true;
+  await walkBranch(state, label);
+  return check();
+}
+
+// Explicit branch hosts must name an existing branch. A seen label is a
+// cached positive until a page request on it finds the branch deleted
+// (retired ref): then its evidence is dropped (forgetBranch), so its code and
+// media stop loading on its hosts too.
+export async function branchExists(state: HandlerState, label: BranchLabel): Promise<boolean> {
+  if (state.branchSeen.has(label)) return true;
+  return walkBranch(state, label);
+}
+
+export function forgetBranch(state: HandlerState, label: BranchLabel): void {
+  state.branchSeen.delete(label);
+  state.branchCode.delete(label);
+}
+
+// Readable branch host (`feature-hero.<previewBaseHost>`): one read of its
+// explicit mapping record per request; the label it names, or null when no
+// branch owns the name. The record must name the host and a branch whose
+// label it carries; anything else is treated as unowned.
+export async function readableHostLabel(state: HandlerState, name: string): Promise<BranchLabel | null> {
+  const record = await readMutable(state, branchHostKey(name));
+  if (!record) return null;
+  const isActiveMapping =
+    propertyOf(record, 'schema') === 'branch-host/1' &&
+    propertyOf(record, 'state') === 'active' &&
+    propertyOf(record, 'host') === name;
+  if (!isActiveMapping) return null;
+  const branch = propertyOf(record, 'branch');
+  if (typeof branch !== 'string' || branchNameProblem(branch)) return null;
+  const label = branchLabel(branch);
+  return propertyOf(record, 'label') === label ? label : null;
+}

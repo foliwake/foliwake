@@ -1,0 +1,50 @@
+# Jaeger v2 for the `observability` profile of ../compose.yaml: traces in memory (gone at a
+# restart), at most JAEGER_MAX_TRACES of them (default 50000; the oldest are dropped).
+# It receives OTLP/HTTP on 4318 inside the compose network only and serves its UI on 16686
+# (published on 127.0.0.1 only by compose). No sign-in: never publish these ports elsewhere.
+service:
+  extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [jaeger_storage_exporter]
+  # Jaeger's own telemetry stays inside: no metrics, no traces of itself.
+  telemetry:
+    metrics:
+      level: none
+    traces:
+      level: none
+    logs:
+      level: info
+
+extensions:
+  healthcheckv2:
+    use_v2: true
+    http:
+      endpoint: 0.0.0.0:13133
+  jaeger_query:
+    storage:
+      traces: traces
+    http:
+      endpoint: 0.0.0.0:16686
+    grpc:
+      endpoint: 127.0.0.1:16685
+  jaeger_storage:
+    backends:
+      traces:
+        memory:
+          max_traces: ${env:JAEGER_MAX_TRACES:-50000}
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+
+exporters:
+  jaeger_storage_exporter:
+    trace_storage: traces

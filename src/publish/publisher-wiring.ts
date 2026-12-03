@@ -1,0 +1,163 @@
+// The steps of one publisher, wired, moved from index.ts createPublisher: the
+// facts (`core`), the shared steps every operation picks from, then each group of operations built on
+// the steps before it. Every factory gets the steps it names (`Pick<PublisherSteps, ...>`) from one
+// growing set, under the same names it was handed one by one before.
+import { codeCapture, codeProvenance, codeRules, codeUpload, initOp, prepareCodeOp } from './code-capture.js';
+import { codeTarget, promoteOp, promotionOrder, provenanceResolution } from './code-promote.js';
+import { rebaseCodeOp, rollbackCodeOp } from './code-promote.js';
+import { compilationCodeReader } from './compilation-code.js';
+import { codeDeclarations, contentTarget } from './content-target.js';
+import type { PublishIntent, PublisherDatabase } from './db.js';
+import { expectedPreview, reviewRecheck, reviewedPreviews } from './expected-version.js';
+import { indexBuilds, indexObjects } from './index-steps.js';
+import { intentCreation, intentEvents, intentResults } from './intent-lifecycle.js';
+import { createLiveCodeCheck } from './live-code.js';
+import { liveStateSteps } from './live-state.js';
+import { commitMigrationOp, migrationReview, migrationTarget, prepareMigrationOp } from './migration-op.js';
+import { migrationPreviewBuild, migrationPreviewCommit, pendingStep, unpreviewStep } from './migration-preview.js';
+import { pinPrepare } from './pin-prepare.js';
+import { previewChecks, previewCopies } from './preview-compose.js';
+import { previewComposition } from './preview-composition.js';
+import { previewContent, previewReads, previewSiteRelease, rebasePreviewOp } from './preview-op.js';
+import { previewOp } from './preview-request.js';
+import { precommitSteps, publishOp, rollbackOp, unpublishOp } from './publish-op.js';
+import type { PublisherCore } from './publisher-core.js';
+import type { PublisherSettings } from './publisher-settings.js';
+import type { PublishResult } from './publisher-types.js';
+import { boundedUploads, writeReceipts } from './receipts.js';
+import { type TrustedRecords, createRecordReader, trustRecord } from './records.js';
+import { createUploadSession } from './upload-session.js';
+
+/** The facts of one publisher over its store and state database. */
+export function publisherCore(db: PublisherDatabase, settings: PublisherSettings): PublisherCore {
+  const { store, site, now, records } = settings;
+  const readStoredRecord = createRecordReader(store, records);
+  // Release records by kind; the trust assertion is records.ts trustRecord.
+  const readRecord = async <K extends keyof TrustedRecords>(kind: K, key: string): Promise<TrustedRecords[K]> =>
+    trustRecord(kind, await readStoredRecord(key));
+  const ts = () => now().toISOString();
+  const nowMs = () => now().getTime();
+  return { store, db, site, now, ts, nowMs, readStoredRecord, readRecord };
+}
+
+type CommitLoop = (intent: PublishIntent) => Promise<PublishResult>;
+
+/** The steps every operation picks from; `commitLoop` is the late-bound commit point (index.ts). */
+export function sharedSteps(core: PublisherCore, settings: PublisherSettings, commitLoop: CommitLoop) {
+  const { store, readStoredRecord } = core;
+  const { hooks, onProgress, sitemapOrigin, objectConcurrency } = settings;
+  // Code ID -> what content is compiled with: block definitions, templates, default dialect, reference tables.
+  const compilation = compilationCodeReader(store, readStoredRecord);
+  const { forEachBounded } = boundedUploads(objectConcurrency);
+  const steps = {
+    ...compilation,
+    ...liveStateSteps(core),
+    ...writeReceipts(),
+    forEachBounded,
+    ...intentResults(core),
+    ...intentEvents({ hooks, onProgress }),
+    ...intentCreation(core, sitemapOrigin),
+    uploadSession: (expected?: ReadonlySet<string>) => createUploadSession(store, expected),
+    // Code going live is checked file by file by its operation, and again before a CAS a recovery
+    // resends (live-code.ts).
+    liveCode: createLiveCodeCheck(store),
+    ...indexBuilds(core),
+    ...indexObjects(store, forEachBounded),
+    ...codeDeclarations(store),
+    sitemapOrigin,
+    commitLoop,
+  };
+  return { ...steps, ...contentTarget(core, steps) };
+}
+
+type Shared = ReturnType<typeof sharedSteps>;
+
+/** Code capture and the code operations: init, prepare, promote, its rebase, rollback. */
+export function codeOperations(core: PublisherCore, shared: Shared, settings: PublisherSettings) {
+  const { cwd, repository, sourcePlugins } = settings;
+  const rules = codeRules({ sourcePlugins, authoringOf: shared.authoringOf });
+  const capture = codeCapture(core, { ...shared, ...rules, cwd, repository });
+  const provenance = codeProvenance(core, shared);
+  const steps = { ...shared, ...rules, ...capture, ...provenance };
+  const upload = codeUpload(core, steps);
+  const promotion = {
+    ...steps,
+    ...upload,
+    ...provenanceResolution(core),
+    ...promotionOrder(core, steps),
+    ...codeTarget(core, steps),
+  };
+  return {
+    ...promotion,
+    ...initOp(core, promotion),
+    ...prepareCodeOp(core, promotion),
+    ...promoteOp(core, promotion),
+    ...rebaseCodeOp(core, promotion),
+    ...rollbackCodeOp(core, promotion),
+  };
+}
+
+type Code = ReturnType<typeof codeOperations>;
+
+/** Content operations on live (publish, unpublish, rollback) and the checks of a reviewed preview. */
+export function contentOperations(core: PublisherCore, code: Code, settings: PublisherSettings) {
+  const { cwd, root, sourceRoots, pinWithLinks, mapper, dbPath, imageResize, imageLoading } = settings;
+  const pinSettings = { cwd, contentRoot: root, sourceRoots, pinWithLinks, mapper, dbPath, imageResize, imageLoading };
+  const reviewed = reviewedPreviews(core);
+  const migration = migrationReview(code);
+  const steps = {
+    ...code,
+    ...pinPrepare(core, pinSettings, code),
+    ...precommitSteps(core),
+    ...reviewed,
+    ...expectedPreview(core, { ...code, ...reviewed }),
+    ...migration,
+    ...reviewRecheck(core, { ...code, ...migration }),
+  };
+  return {
+    ...steps,
+    ...publishOp(core, steps),
+    ...unpublishOp(steps),
+    ...rollbackOp(core, steps),
+  };
+}
+
+type Content = ReturnType<typeof contentOperations>;
+
+/** The preview channel's steps: copies of live, checks, composition, writes, its rebase and reads. */
+export function previewOperations(core: PublisherCore, content: Content) {
+  const steps = {
+    ...content,
+    ...previewCopies(core),
+    ...previewChecks(core, content),
+    ...previewComposition(core, content),
+  };
+  const writes = {
+    ...steps,
+    ...previewContent(core, steps),
+    ...previewSiteRelease(core, steps),
+  };
+  return {
+    ...writes,
+    ...rebasePreviewOp(core, writes),
+    ...previewReads(core, writes),
+  };
+}
+
+type Preview = ReturnType<typeof previewOperations>;
+
+// Whole-site migration: every page rebuilt against prepared code (a new contract, a new default
+// dialect, or simply new code), as a preview; commit makes
+// exactly that pair live with one conditional write of refs/live.json, recompiling nothing. With it,
+// unpreview, new code waiting in preview (pending), and the preview operation that keeps it.
+export function migrationOperations(core: PublisherCore, preview: Preview) {
+  const commit = { ...preview, ...migrationPreviewCommit(core, preview) };
+  const build = { ...commit, ...migrationPreviewBuild(core, commit) };
+  const steps = { ...build, ...unpreviewStep(core, build), ...pendingStep(core, build) };
+  return {
+    ...steps,
+    ...previewOp(core, steps),
+    ...prepareMigrationOp(core, steps),
+    ...commitMigrationOp(core, { ...steps, ...migrationTarget(core, steps) }),
+  };
+}

@@ -1,0 +1,139 @@
+{
+ "result": {
+  "status": "selected",
+  "snapshot": "ss_1",
+  "items": [
+   {
+    "native_id": "home",
+    "page_id": "home",
+    "path": "/",
+    "document": "index.md",
+    "revision": null,
+    "digest": "sha256:63b6497478d2c7842d7cb9592ba3f4f8d90925c90140e64b958a8646ce0f9894",
+    "locations": {
+     "kind": "identity",
+     "file": "index.md"
+    }
+   },
+   {
+    "native_id": "intro",
+    "page_id": "intro",
+    "path": "/help/intro",
+    "document": "help/intro.md",
+    "revision": null,
+    "digest": "sha256:744a73d1a805a6c655ac8d3f0159277fddf1607ccfd17f4d1938f43442e53a7c",
+    "locations": {
+     "kind": "identity",
+     "file": "help/intro.md"
+    }
+   }
+  ],
+  "diagnostics": []
+ },
+ "hooks": [
+  "afterAccept content 1",
+  "beforeSelect content 1",
+  "afterBindings content 1"
+ ],
+ "phases": [
+  "sync x1",
+  "sync/state.accept x1",
+  "sync/scope.plan x1",
+  "sync/acquire x1",
+  "sync/acquire/session.open x1",
+  "sync/acquire/discovery.scan x1",
+  "sync/acquire/discovery.scan/plugin x1",
+  "sync/acquire/discovery.scan/engine.check x1",
+  "sync/acquire/discovery.list x1",
+  "sync/acquire/discovery.list/plugin x1",
+  "sync/acquire/discovery.list/engine.check x1",
+  "sync/acquire/read.page x2",
+  "sync/acquire/read.page/plugin x2",
+  "sync/acquire/read.page/engine.check x2",
+  "sync/acquire/snapshot.write-file x3",
+  "sync/acquire/read.media x1",
+  "sync/acquire/read.media/plugin x1",
+  "sync/acquire/read.media/engine.check x1",
+  "sync/acquire/engine.render x1",
+  "sync/acquire/engine.items x1",
+  "sync/acquire/snapshot.manifest x1",
+  "sync/acquire/session.close x1",
+  "sync/state.select x1",
+  "sync/state.select/snapshot.intern x1",
+  "sync/state.select/snapshot.gc x1"
+ ],
+ "bindings": [],
+ "attempts": {
+  "content": {
+   "latest": {
+    "site": "test",
+    "source": "content",
+    "sequence": 1,
+    "started_at": "2026-10-19T00:00:02.000Z",
+    "finished_at": "2026-10-19T00:00:07.000Z",
+    "status": "selected",
+    "code": null,
+    "snapshot": "ss_1",
+    "config_digest": "<config-digest>",
+    "revision": null,
+    "binding": null,
+    "items": 2,
+    "errors": 0,
+    "warnings": 0,
+    "failed_items": [],
+    "diagnostics": [],
+    "truncated": false,
+    "runner": "this-host"
+   },
+   "latestFinished": {
+    "site": "test",
+    "source": "content",
+    "sequence": 1,
+    "started_at": "2026-10-19T00:00:02.000Z",
+    "finished_at": "2026-10-19T00:00:07.000Z",
+    "status": "selected",
+    "code": null,
+    "snapshot": "ss_1",
+    "config_digest": "<config-digest>",
+    "revision": null,
+    "binding": null,
+    "items": 2,
+    "errors": 0,
+    "warnings": 0,
+    "failed_items": [],
+    "diagnostics": [],
+    "truncated": false,
+    "runner": "this-host"
+   }
+  }
+ },
+ "state": {
+  "objects/sha256/04/04ca68842fb5606dbb59a9d91cc611cb23dba056d744234338f3d3a1328faf2e": {
+   "size": 29448,
+   "sha256": "04ca68842fb5606dbb59a9d91cc611cb23dba056d744234338f3d3a1328faf2e"
+  },
+  "objects/sha256/35/3504400fb1dcb9b83a1d5bbdcd38f1075e34d5ea51a9cef40613a59744abef2a": {
+   "size": 52,
+   "sha256": "3504400fb1dcb9b83a1d5bbdcd38f1075e34d5ea51a9cef40613a59744abef2a"
+  },
+  "objects/sha256/be/be7a6b938de62a8772d5dce89cf39393ef8ccfe152ff11548b2ec995cba3b2b3": {
+   "size": 110,
+   "sha256": "be7a6b938de62a8772d5dce89cf39393ef8ccfe152ff11548b2ec995cba3b2b3"
+  },
+  "sources/content/selected.json": "{\"config_digest\":\"<config-digest>\",\"reads\":\"recorded\",\"schema\":\"source-selection/1\",\"selected_at\":\"2026-10-19T00:00:06.000Z\",\"sequence\":1,\"snapshot\":\"ss_1\",\"source\":\"content\"}",
+  "sources/content/snapshots/ss_1/acquisition.json": "{\"access\":\"anonymous\",\"confirmed_by\":{},\"items\":{\"home\":{\"diagnostics\":[],\"media\":[]},\"intro\":{\"diagnostics\":[],\"media\":[\"images/road.jpg\"]}},\"read_by\":{\"home\":1,\"intro\":1},\"schema\":\"source-snapshot-acquisition/1\",\"snapshot\":\"ss_1\"}",
+  "sources/content/snapshots/ss_1/files/help/intro.md": {
+   "size": 110,
+   "sha256": "be7a6b938de62a8772d5dce89cf39393ef8ccfe152ff11548b2ec995cba3b2b3"
+  },
+  "sources/content/snapshots/ss_1/files/images/road.jpg": {
+   "size": 29448,
+   "sha256": "04ca68842fb5606dbb59a9d91cc611cb23dba056d744234338f3d3a1328faf2e"
+  },
+  "sources/content/snapshots/ss_1/files/index.md": {
+   "size": 52,
+   "sha256": "3504400fb1dcb9b83a1d5bbdcd38f1075e34d5ea51a9cef40613a59744abef2a"
+  },
+  "sources/content/snapshots/ss_1/manifest.json": "{\"binding\":null,\"config_digest\":\"<config-digest>\",\"consistency\":\"observed-current\",\"created_at\":\"2026-10-19T00:00:04.000Z\",\"diagnostics\":{\"warnings\":0},\"files\":{\"help/intro.md\":\"sha256:be7a6b938de62a8772d5dce89cf39393ef8ccfe152ff11548b2ec995cba3b2b3\",\"images/road.jpg\":\"sha256:04ca68842fb5606dbb59a9d91cc611cb23dba056d744234338f3d3a1328faf2e\",\"index.md\":\"sha256:3504400fb1dcb9b83a1d5bbdcd38f1075e34d5ea51a9cef40613a59744abef2a\"},\"items\":[{\"digest\":\"sha256:63b6497478d2c7842d7cb9592ba3f4f8d90925c90140e64b958a8646ce0f9894\",\"document\":\"index.md\",\"locations\":{\"file\":\"index.md\",\"kind\":\"identity\"},\"native_id\":\"home\",\"page_id\":\"home\",\"path\":\"/\",\"revision\":null},{\"digest\":\"sha256:744a73d1a805a6c655ac8d3f0159277fddf1607ccfd17f4d1938f43442e53a7c\",\"document\":\"help/intro.md\",\"locations\":{\"file\":\"help/intro.md\",\"kind\":\"identity\"},\"native_id\":\"intro\",\"page_id\":\"intro\",\"path\":\"/help/intro\",\"revision\":null}],\"normalizationVersion\":\"local-markdown/1\",\"packageVersion\":\"0.0.0\",\"plugin\":\"local-markdown\",\"revision\":null,\"schema\":\"source-snapshot/1\",\"site\":\"test\",\"source\":\"content\"}"
+ }
+}

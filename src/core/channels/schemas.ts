@@ -1,0 +1,87 @@
+// The contracts of `channels.unpublish` and `channels.rollback`. Both change live, so both require
+// `expect.live`: the live site release the caller saw. The publisher refuses (PUBLISH_SUPERSEDED)
+// when live is another one, also when it changes before the commit, and never rebases over it.
+//
+// Both are long operations (src/core/operations): the answer is the operation, and its result is
+// the operation result every long write gives (src/core/operation-result.ts).
+import { z } from 'zod';
+
+import { isValidId } from '../../content/paths.js';
+import { operationResultSchema } from '../operation-result.js';
+import { idempotencyKeySchema, operationSchemaOf } from '../operations/schemas.js';
+import { siteId, siteReleaseId } from '../release-ids.js';
+
+const expectLive = z.strictObject({ live: siteReleaseId });
+
+export const unpublishInput = z.strictObject({
+  site: siteId,
+  pages: z.array(z.string().refine(isValidId)).min(1),
+  expect: expectLive,
+  idempotencyKey: idempotencyKeySchema.optional(),
+});
+
+/** `channels.unpreview`: one page leaves the preview (by its path), live is unchanged. `expect.preview`: the preview the caller saw. */
+export const unpreviewInput = z.strictObject({
+  site: siteId,
+  path: z.string().min(1).max(1000).startsWith('/'),
+  expect: z.strictObject({ preview: siteReleaseId }),
+  idempotencyKey: idempotencyKeySchema.optional(),
+});
+
+export const rollbackInput = z.strictObject({
+  site: siteId,
+  /** A site release on the committed chain of live. */
+  to: siteReleaseId,
+  /** The live release as the caller saw it: refused when live moved on since. */
+  expect: expectLive,
+  idempotencyKey: idempotencyKeySchema.optional(),
+});
+
+export const channelOperationSchema = operationSchemaOf(operationResultSchema);
+export type ChannelOperation = z.output<typeof channelOperationSchema>;
+
+const commit = z.string().regex(/^[0-9a-f]{40}$/);
+/** The same bound as `sites.create`'s bundle: 512 KiB under the API's 1 MB body. */
+const bundle = z.string().min(1).max(Math.ceil((512 * 1024) / 3) * 4).regex(/^[A-Za-z0-9+/]+={0,2}$/);
+
+/**
+ * `channels.preview`: rebuild the preview from the selected sources. `expect.preview` is the preview
+ * release the caller saw (null: none yet); refused when the preview moved on. With `code`, the pages
+ * are compiled against that commit, prepared on the server from the bundle (a pushed project's code).
+ */
+export const previewInput = z.strictObject({
+  site: siteId,
+  /** null: every page. */
+  pages: z.array(z.string().refine(isValidId)).min(1).nullable(),
+  expect: z.strictObject({ preview: siteReleaseId.nullable() }),
+  code: z.strictObject({ bundle, commit }).nullable().optional(),
+  idempotencyKey: idempotencyKeySchema.optional(),
+});
+
+/** What the preview operation stores as its input: the bundle stays in the site's state, by its hash. */
+export const previewWork = z.strictObject({
+  site: siteId,
+  pages: z.array(z.string()).nullable(),
+  expect: z.strictObject({ preview: siteReleaseId.nullable() }),
+  /** `bundleId`: this operation's own bundle file (a retry with the same key names the same one). */
+  code: z.strictObject({ commit, bundleId: z.string().regex(/^[0-9a-f]{64}$/) }).nullable(),
+});
+
+/** `channels.changes`: what publishing the preview the caller saw would change on live. */
+export const changesInput = z.strictObject({ site: siteId, preview: siteReleaseId });
+export const changesSchema = z.object({
+  preview: z.string(),
+  live: z.string().nullable(),
+  /** Pages of the preview that live lacks or renders otherwise: what a publication of them changes. */
+  pages: z.array(z.object({ id: z.string(), path: z.string(), change: z.enum(['new', 'changed']) })),
+  /** Pages on live that the preview does not have (publishing does not remove them). */
+  onlyLive: z.array(z.object({ id: z.string(), path: z.string() })),
+});
+
+/** `channels.publish`: these pages of the preview the caller reviewed go live. `expect.preview` is required. */
+export const publishInput = z.strictObject({
+  site: siteId,
+  pages: z.array(z.string().refine(isValidId)).min(1),
+  expect: z.strictObject({ preview: siteReleaseId }),
+  idempotencyKey: idempotencyKeySchema.optional(),
+});

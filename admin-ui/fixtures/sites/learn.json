@@ -1,0 +1,50 @@
+{
+  "_comment": "Server-side facts of the fixture site that are not in the config file. configRevision \"current\" is replaced by the source's actual revision at start.",
+  "resolved": {
+    "codeRoot": "/workspace/learn-frontend",
+    "stateDir": "/workspace/config/state/learn",
+    "sources": {
+      "lessons": "/workspace/learn-content"
+    }
+  },
+  "binding": {
+    "status": "bound"
+  },
+  "restartHints": [
+    "Running services read this file at start. Restart them explicitly after a change."
+  ],
+  "sources": {
+    "lessons": {
+      "check": {
+        "ok": true,
+        "at": "2026-10-19T08:12:00Z",
+        "target": "/workspace/learn-content",
+        "configRevision": "current",
+        "message": "42 Markdown files readable."
+      },
+      "sync": {
+        "snapshot": "snap_4f2a91",
+        "at": "2026-10-19T08:14:00Z",
+        "items": 42,
+        "errors": 0
+      }
+    },
+    "help": {
+      "check": {
+        "ok": true,
+        "at": "2026-10-18T16:40:00Z",
+        "target": "https://cms.example.com (space learn-help)",
+        "configRevision": "sha256:0b5e7c1d9a3f00000000000000000000000000000000000000000000000000"
+      },
+      "sync": {
+        "failed": true,
+        "at": "2026-10-18T16:45:00Z",
+        "reason": "SOURCE_UNAUTHORIZED: the preview key was rejected. New changes not accepted; no previous snapshot exists."
+      }
+    },
+    "docs": {
+      "check": "never",
+      "sync": "never"
+    }
+  }
+}

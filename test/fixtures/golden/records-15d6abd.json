@@ -1,0 +1,343 @@
+{
+ "objects": {
+  "blobs/sha256/1e85c8731edc0a3b1d3efa54fa101f82f58d16e5d9a11b458d3c5b3608153c9d": {
+   "contentType": "text/html; charset=utf-8",
+   "size": 641,
+   "sha256": "1e85c8731edc0a3b1d3efa54fa101f82f58d16e5d9a11b458d3c5b3608153c9d"
+  },
+  "blobs/sha256/3303b7770555d115bc5b81829af60f52c5a3cd4f85cb152fb7fc353b2499de2c": {
+   "contentType": "text/html; charset=utf-8",
+   "size": 672,
+   "sha256": "3303b7770555d115bc5b81829af60f52c5a3cd4f85cb152fb7fc353b2499de2c"
+  },
+  "blobs/sha256/59ab672fda430bcfabd316b6f822ba4b3e1e13466e6d37d296ba7e4722698c1a": {
+   "contentType": "text/html; charset=utf-8",
+   "size": 1753,
+   "sha256": "59ab672fda430bcfabd316b6f822ba4b3e1e13466e6d37d296ba7e4722698c1a"
+  },
+  "blobs/sha256/e3592a7a9de4099218938797871363f1902bdf318e596836caa008da81a9ba92": {
+   "contentType": "text/html; charset=utf-8",
+   "size": 442,
+   "sha256": "e3592a7a9de4099218938797871363f1902bdf318e596836caa008da81a9ba92"
+  },
+  "blobs/sha256/e96bf6b4d1c206aa6fb84a34f27b06e77b571b1f07e20c51686353f7a9472f89": {
+   "contentType": "text/html; charset=utf-8",
+   "size": 655,
+   "sha256": "e96bf6b4d1c206aa6fb84a34f27b06e77b571b1f07e20c51686353f7a9472f89"
+  },
+  "code-provenance/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/ccfba1c1dd550ec46acac6cd381fde9fbe810753.json": {
+   "contentType": "application/json",
+   "size": 180,
+   "sha256": "6b11fe58bbd812c3cf0eeb9f5dabca064eb4355de0291fedfa0c22714b3ff7a0"
+  },
+  "code-provenance/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/ef5e9a68c150b4364f93f57f24a3625701c62d17.json": {
+   "contentType": "application/json",
+   "size": 180,
+   "sha256": "accf5db843d167cea9f31a6c36766b6169c366ae30494ea50afa1b337039297a"
+  },
+  "code-releases/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a.json": {
+   "contentType": "application/json",
+   "size": 1451,
+   "sha256": "84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a"
+  },
+  "code-releases/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41.json": {
+   "contentType": "application/json",
+   "size": 1451,
+   "sha256": "bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41"
+  },
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/_foliwake/block-kit.js": {
+   "contentType": "text/javascript; charset=utf-8",
+   "size": 7725,
+   "sha256": "fde9ecffcc162d765bdb504c9ae0715d32e731b47bb0d51da52307999ea0979f"
+  },
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/_foliwake/lit-html.js": {
+   "contentType": "text/javascript; charset=utf-8",
+   "size": 7272,
+   "sha256": "22115ca1002e4afc0dd2cb208f28d9c71a577a8989d4185028e26b29676e7842"
+  },
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/accordion/accordion.css": {
+   "contentType": "text/css; charset=utf-8",
+   "size": 888,
+   "sha256": "6b93c3a6b121a2cb6e2de3023eb653c519de3b63e866ee2c467ff214461965e3"
+  },
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/accordion/accordion.js": {
+   "contentType": "text/javascript; charset=utf-8",
+   "size": 1257,
+   "sha256": "95d3ecd2e8568af495267f37ef2ceb832550405a9777619383517a15134f409d"
+  },
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/components.json": {
+   "contentType": "application/json",
+   "size": 222,
+   "sha256": "e0655bea5f8cec231d0be0242e7e2e92397c9abece02f0de9300ff4bcd662505"
+  },
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/hero/hero.css": {
+   "contentType": "text/css; charset=utf-8",
+   "size": 504,
+   "sha256": "d90e917587703ac08fed4bbcea0c6395649568cd0261585f79d45e2cdfc580d1"
+  },
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/lesson/lesson.css": {
+   "contentType": "text/css; charset=utf-8",
+   "size": 5480,
+   "sha256": "cacb0eb54e7fda11b17ef4697c9cc50444e5f4649ff5688565843a6145ff38da"
+  },
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/lesson/lesson.js": {
+   "contentType": "text/javascript; charset=utf-8",
+   "size": 7499,
+   "sha256": "81d1410f1d118aef63a9b985f51dc827bc42557573aa7221bc68df34258548a0"
+  },
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/question/question.css": {
+   "contentType": "text/css; charset=utf-8",
+   "size": 3805,
+   "sha256": "0bf984b82c3c5b1472806c8ee9ed085dfac4a87d2247a8a730162e4507ebfb34"
+  },
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/question/question.js": {
+   "contentType": "text/javascript; charset=utf-8",
+   "size": 5570,
+   "sha256": "412a4921ac105bbd40d88841016828398d445d533f33d3ce4608781e02e09a74"
+  },
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/scripts/components.js": {
+   "contentType": "text/javascript; charset=utf-8",
+   "size": 7655,
+   "sha256": "210d62aa6bb92e19691cb1306225640a7669c13fc3e85fab3841478b30af8e11"
+  },
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/shell.json": {
+   "contentType": "application/json",
+   "size": 176,
+   "sha256": "74f5779fb37519e85c0374b2d1330ba95e0e3608cf96c7653d4b256bff90e281"
+  },
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/styles/styles.css": {
+   "contentType": "text/css; charset=utf-8",
+   "size": 1853,
+   "sha256": "2ea15f79d6aa7e5e3a2f501e3051cc59e161269683e7dffe4d6c08fc157bf393"
+  },
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/_foliwake/block-kit.js": {
+   "contentType": "text/javascript; charset=utf-8",
+   "size": 7725,
+   "sha256": "fde9ecffcc162d765bdb504c9ae0715d32e731b47bb0d51da52307999ea0979f"
+  },
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/_foliwake/lit-html.js": {
+   "contentType": "text/javascript; charset=utf-8",
+   "size": 7272,
+   "sha256": "22115ca1002e4afc0dd2cb208f28d9c71a577a8989d4185028e26b29676e7842"
+  },
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/accordion/accordion.css": {
+   "contentType": "text/css; charset=utf-8",
+   "size": 888,
+   "sha256": "6b93c3a6b121a2cb6e2de3023eb653c519de3b63e866ee2c467ff214461965e3"
+  },
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/accordion/accordion.js": {
+   "contentType": "text/javascript; charset=utf-8",
+   "size": 1257,
+   "sha256": "95d3ecd2e8568af495267f37ef2ceb832550405a9777619383517a15134f409d"
+  },
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/components.json": {
+   "contentType": "application/json",
+   "size": 222,
+   "sha256": "e0655bea5f8cec231d0be0242e7e2e92397c9abece02f0de9300ff4bcd662505"
+  },
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/hero/hero.css": {
+   "contentType": "text/css; charset=utf-8",
+   "size": 504,
+   "sha256": "d90e917587703ac08fed4bbcea0c6395649568cd0261585f79d45e2cdfc580d1"
+  },
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/lesson/lesson.css": {
+   "contentType": "text/css; charset=utf-8",
+   "size": 5480,
+   "sha256": "cacb0eb54e7fda11b17ef4697c9cc50444e5f4649ff5688565843a6145ff38da"
+  },
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/lesson/lesson.js": {
+   "contentType": "text/javascript; charset=utf-8",
+   "size": 7499,
+   "sha256": "81d1410f1d118aef63a9b985f51dc827bc42557573aa7221bc68df34258548a0"
+  },
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/question/question.css": {
+   "contentType": "text/css; charset=utf-8",
+   "size": 3805,
+   "sha256": "0bf984b82c3c5b1472806c8ee9ed085dfac4a87d2247a8a730162e4507ebfb34"
+  },
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/question/question.js": {
+   "contentType": "text/javascript; charset=utf-8",
+   "size": 5570,
+   "sha256": "412a4921ac105bbd40d88841016828398d445d533f33d3ce4608781e02e09a74"
+  },
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/scripts/components.js": {
+   "contentType": "text/javascript; charset=utf-8",
+   "size": 7655,
+   "sha256": "210d62aa6bb92e19691cb1306225640a7669c13fc3e85fab3841478b30af8e11"
+  },
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/shell.json": {
+   "contentType": "application/json",
+   "size": 176,
+   "sha256": "74f5779fb37519e85c0374b2d1330ba95e0e3608cf96c7653d4b256bff90e281"
+  },
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/styles/styles.css": {
+   "contentType": "text/css; charset=utf-8",
+   "size": 1889,
+   "sha256": "eb352dd548c34eb292b55b04fca59978a05fea3cead38c8ef196c026bd7b01b4"
+  },
+  "content-releases/cr_111934c15d7f231e8179ab15116d31b8bbc652ddafd5217787c150f7998136f2.json": {
+   "contentType": "application/json",
+   "size": 1597,
+   "sha256": "111934c15d7f231e8179ab15116d31b8bbc652ddafd5217787c150f7998136f2"
+  },
+  "content-releases/cr_82fc49bbdbfd1ec85ab6b8faf8541cd250a8531fe2ddf1a5776c6f315c412ca4.json": {
+   "contentType": "application/json",
+   "size": 1597,
+   "sha256": "82fc49bbdbfd1ec85ab6b8faf8541cd250a8531fe2ddf1a5776c6f315c412ca4"
+  },
+  "content-releases/cr_da1de477b0fe730e04313fac5a040ef3ec71d5870ba8e5f09d8482142e23248d.json": {
+   "contentType": "application/json",
+   "size": 61,
+   "sha256": "da1de477b0fe730e04313fac5a040ef3ec71d5870ba8e5f09d8482142e23248d"
+  },
+  "media/5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72.jpg": {
+   "contentType": "image/jpeg",
+   "size": 5211,
+   "sha256": "5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72"
+  },
+  "media/7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94.jpg": {
+   "contentType": "image/jpeg",
+   "size": 13810,
+   "sha256": "7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94"
+  },
+  "preview/blobs/sha256/1e85c8731edc0a3b1d3efa54fa101f82f58d16e5d9a11b458d3c5b3608153c9d": {
+   "contentType": "text/html; charset=utf-8",
+   "size": 641,
+   "sha256": "1e85c8731edc0a3b1d3efa54fa101f82f58d16e5d9a11b458d3c5b3608153c9d"
+  },
+  "preview/blobs/sha256/3303b7770555d115bc5b81829af60f52c5a3cd4f85cb152fb7fc353b2499de2c": {
+   "contentType": "text/html; charset=utf-8",
+   "size": 672,
+   "sha256": "3303b7770555d115bc5b81829af60f52c5a3cd4f85cb152fb7fc353b2499de2c"
+  },
+  "preview/blobs/sha256/59ab672fda430bcfabd316b6f822ba4b3e1e13466e6d37d296ba7e4722698c1a": {
+   "contentType": "text/html; charset=utf-8",
+   "size": 1753,
+   "sha256": "59ab672fda430bcfabd316b6f822ba4b3e1e13466e6d37d296ba7e4722698c1a"
+  },
+  "preview/blobs/sha256/e3592a7a9de4099218938797871363f1902bdf318e596836caa008da81a9ba92": {
+   "contentType": "text/html; charset=utf-8",
+   "size": 442,
+   "sha256": "e3592a7a9de4099218938797871363f1902bdf318e596836caa008da81a9ba92"
+  },
+  "preview/blobs/sha256/e96bf6b4d1c206aa6fb84a34f27b06e77b571b1f07e20c51686353f7a9472f89": {
+   "contentType": "text/html; charset=utf-8",
+   "size": 655,
+   "sha256": "e96bf6b4d1c206aa6fb84a34f27b06e77b571b1f07e20c51686353f7a9472f89"
+  },
+  "preview/content-releases/cr_a1c14a830086b58a1a151104854a1fca0b860671bfea30d2b917677a1e40e5c6.json": {
+   "contentType": "application/json",
+   "size": 1969,
+   "sha256": "a1c14a830086b58a1a151104854a1fca0b860671bfea30d2b917677a1e40e5c6"
+  },
+  "preview/content-releases/cr_e92a61784cda3bab1651963918ece80caa2f3a9182e08834687df6a98e991e51.json": {
+   "contentType": "application/json",
+   "size": 1969,
+   "sha256": "e92a61784cda3bab1651963918ece80caa2f3a9182e08834687df6a98e991e51"
+  },
+  "preview/markdown/sha256/1b031458575f95a7c7a2fd4ed7668cad1e9f632ecb4899b4ea91b923e4981da8": {
+   "contentType": "text/markdown; charset=utf-8",
+   "size": 375,
+   "sha256": "1b031458575f95a7c7a2fd4ed7668cad1e9f632ecb4899b4ea91b923e4981da8"
+  },
+  "preview/markdown/sha256/5fa4da2af84dd14f55ae34413e9541116631189e9027245964de9476451de16d": {
+   "contentType": "text/markdown; charset=utf-8",
+   "size": 298,
+   "sha256": "5fa4da2af84dd14f55ae34413e9541116631189e9027245964de9476451de16d"
+  },
+  "preview/markdown/sha256/97b1e87dfcae2f32846323c243a0d02b7d061529d8604f2b10f45a4f909c9fab": {
+   "contentType": "text/markdown; charset=utf-8",
+   "size": 392,
+   "sha256": "97b1e87dfcae2f32846323c243a0d02b7d061529d8604f2b10f45a4f909c9fab"
+  },
+  "preview/markdown/sha256/aa55402a08d4aaf5ba06dd92f680bb9bcb1f11eb24d5b52b8380d3b2a103e378": {
+   "contentType": "text/markdown; charset=utf-8",
+   "size": 702,
+   "sha256": "aa55402a08d4aaf5ba06dd92f680bb9bcb1f11eb24d5b52b8380d3b2a103e378"
+  },
+  "preview/markdown/sha256/f01f1d9049f25fe57a13f0ade7cb25d270dc3d06800e53f7cb30d18d2ae47daa": {
+   "contentType": "text/markdown; charset=utf-8",
+   "size": 289,
+   "sha256": "f01f1d9049f25fe57a13f0ade7cb25d270dc3d06800e53f7cb30d18d2ae47daa"
+  },
+  "preview/media/5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72.jpg": {
+   "contentType": "image/jpeg",
+   "size": 5211,
+   "sha256": "5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72"
+  },
+  "preview/media/7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94.jpg": {
+   "contentType": "image/jpeg",
+   "size": 13810,
+   "sha256": "7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94"
+  },
+  "preview/site-releases/sr_26975b51094bf2830c341956f331b5f7.json": {
+   "contentType": "application/json",
+   "size": 552,
+   "sha256": "ea84d3a7943580bafa684bd59d051758e95a3592120e31f78618cb9d81e7a0ec"
+  },
+  "preview/site-releases/sr_2718b2961c2756efdf18e5fb757f95d4.json": {
+   "contentType": "application/json",
+   "size": 465,
+   "sha256": "bed471270f74096d2477383e398d299b47d7a39a7833dc22cf03b538b4fa0643"
+  },
+  "refs/live.json": {
+   "contentType": "application/json",
+   "size": 216,
+   "sha256": "1fb314ae6578d948122ec3d3bdc62ce0b2518a305910674e0590ac2a7600567e"
+  },
+  "refs/preview.json": {
+   "contentType": "application/json",
+   "size": 219,
+   "sha256": "ea1d64daf553630075769a06f1da9e5407243cd3762d99236f5137f280e409d7"
+  },
+  "site-releases/sr_3c7a3e47013d21560f4a3814e7c36609.json": {
+   "contentType": "application/json",
+   "size": 464,
+   "sha256": "ba05d6d1fbbe7ea695f9df2497cb575831f4ca5c1dc0d4deb656e5d9b415fb54"
+  },
+  "site-releases/sr_5e5b21dc0f8f9c44319a26500647e060.json": {
+   "contentType": "application/json",
+   "size": 443,
+   "sha256": "95594845435c3668199256e02e7784b8a7190c53f64c15526a9730856b9075e9"
+  },
+  "site-releases/sr_638be9be14850f9bf4dd32d82d4d82ec.json": {
+   "contentType": "application/json",
+   "size": 420,
+   "sha256": "07e98a705b62753af5fbeba38b15aee8eab66d2758550ce101d1a6a247384087"
+  },
+  "site-releases/sr_6ba0596d66e20cfde176ae1b5f343425.json": {
+   "contentType": "application/json",
+   "size": 476,
+   "sha256": "8d80c129089123d0533c598f66fa48d3fa9f5812279fee8f9ba316caab51c308"
+  },
+  "site-releases/sr_c2a8ec2020c7efb2e26b147066126b1f.json": {
+   "contentType": "application/json",
+   "size": 448,
+   "sha256": "fca473e4f5ac68cad33a57a8257e0bae8cf66c968b390d6a337f96b85f41377c"
+  }
+ },
+ "records": {
+  "code-provenance/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/ccfba1c1dd550ec46acac6cd381fde9fbe810753.json": "{\"code_release\":\"cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a\",\"schema\":\"code-provenance/1\",\"source_revision\":\"git:ccfba1c1dd550ec46acac6cd381fde9fbe810753\"}",
+  "code-provenance/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/ef5e9a68c150b4364f93f57f24a3625701c62d17.json": "{\"code_release\":\"cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41\",\"schema\":\"code-provenance/1\",\"source_revision\":\"git:ef5e9a68c150b4364f93f57f24a3625701c62d17\"}",
+  "code-releases/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a.json": "{\"component_assets\":\"components/components.json\",\"files\":{\"_foliwake/block-kit.js\":\"sha256:fde9ecffcc162d765bdb504c9ae0715d32e731b47bb0d51da52307999ea0979f\",\"_foliwake/lit-html.js\":\"sha256:22115ca1002e4afc0dd2cb208f28d9c71a577a8989d4185028e26b29676e7842\",\"components/accordion/accordion.css\":\"sha256:6b93c3a6b121a2cb6e2de3023eb653c519de3b63e866ee2c467ff214461965e3\",\"components/accordion/accordion.js\":\"sha256:95d3ecd2e8568af495267f37ef2ceb832550405a9777619383517a15134f409d\",\"components/components.json\":\"sha256:e0655bea5f8cec231d0be0242e7e2e92397c9abece02f0de9300ff4bcd662505\",\"components/hero/hero.css\":\"sha256:d90e917587703ac08fed4bbcea0c6395649568cd0261585f79d45e2cdfc580d1\",\"components/lesson/lesson.css\":\"sha256:cacb0eb54e7fda11b17ef4697c9cc50444e5f4649ff5688565843a6145ff38da\",\"components/lesson/lesson.js\":\"sha256:81d1410f1d118aef63a9b985f51dc827bc42557573aa7221bc68df34258548a0\",\"components/question/question.css\":\"sha256:0bf984b82c3c5b1472806c8ee9ed085dfac4a87d2247a8a730162e4507ebfb34\",\"components/question/question.js\":\"sha256:412a4921ac105bbd40d88841016828398d445d533f33d3ce4608781e02e09a74\",\"scripts/components.js\":\"sha256:210d62aa6bb92e19691cb1306225640a7669c13fc3e85fab3841478b30af8e11\",\"shell.json\":\"sha256:74f5779fb37519e85c0374b2d1330ba95e0e3608cf96c7653d4b256bff90e281\",\"styles/styles.css\":\"sha256:2ea15f79d6aa7e5e3a2f501e3051cc59e161269683e7dffe4d6c08fc157bf393\"},\"html_contract\":2,\"schema\":\"code-release/1\",\"shell\":\"shell.json\"}",
+  "code-releases/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41.json": "{\"component_assets\":\"components/components.json\",\"files\":{\"_foliwake/block-kit.js\":\"sha256:fde9ecffcc162d765bdb504c9ae0715d32e731b47bb0d51da52307999ea0979f\",\"_foliwake/lit-html.js\":\"sha256:22115ca1002e4afc0dd2cb208f28d9c71a577a8989d4185028e26b29676e7842\",\"components/accordion/accordion.css\":\"sha256:6b93c3a6b121a2cb6e2de3023eb653c519de3b63e866ee2c467ff214461965e3\",\"components/accordion/accordion.js\":\"sha256:95d3ecd2e8568af495267f37ef2ceb832550405a9777619383517a15134f409d\",\"components/components.json\":\"sha256:e0655bea5f8cec231d0be0242e7e2e92397c9abece02f0de9300ff4bcd662505\",\"components/hero/hero.css\":\"sha256:d90e917587703ac08fed4bbcea0c6395649568cd0261585f79d45e2cdfc580d1\",\"components/lesson/lesson.css\":\"sha256:cacb0eb54e7fda11b17ef4697c9cc50444e5f4649ff5688565843a6145ff38da\",\"components/lesson/lesson.js\":\"sha256:81d1410f1d118aef63a9b985f51dc827bc42557573aa7221bc68df34258548a0\",\"components/question/question.css\":\"sha256:0bf984b82c3c5b1472806c8ee9ed085dfac4a87d2247a8a730162e4507ebfb34\",\"components/question/question.js\":\"sha256:412a4921ac105bbd40d88841016828398d445d533f33d3ce4608781e02e09a74\",\"scripts/components.js\":\"sha256:210d62aa6bb92e19691cb1306225640a7669c13fc3e85fab3841478b30af8e11\",\"shell.json\":\"sha256:74f5779fb37519e85c0374b2d1330ba95e0e3608cf96c7653d4b256bff90e281\",\"styles/styles.css\":\"sha256:eb352dd548c34eb292b55b04fca59978a05fea3cead38c8ef196c026bd7b01b4\"},\"html_contract\":2,\"schema\":\"code-release/1\",\"shell\":\"shell.json\"}",
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/components/components.json": "{\n  \"htmlContract\": 2,\n  \"components\": {\n    \"hero\": { \"css\": true, \"js\": false },\n    \"accordion\": { \"css\": true, \"js\": true },\n    \"lesson\": { \"css\": true, \"js\": true },\n    \"question\": { \"css\": true, \"js\": true }\n  }\n}\n",
+  "code/cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a/shell.json": "{\"html_contract\":2,\"lang\":\"en\",\"metadata_fields\":[\"title\",\"description\"],\"module_scripts\":[\"scripts/components.js\"],\"schema\":\"page-shell/1\",\"stylesheets\":[\"styles/styles.css\"]}",
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/components/components.json": "{\n  \"htmlContract\": 2,\n  \"components\": {\n    \"hero\": { \"css\": true, \"js\": false },\n    \"accordion\": { \"css\": true, \"js\": true },\n    \"lesson\": { \"css\": true, \"js\": true },\n    \"question\": { \"css\": true, \"js\": true }\n  }\n}\n",
+  "code/cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41/shell.json": "{\"html_contract\":2,\"lang\":\"en\",\"metadata_fields\":[\"title\",\"description\"],\"module_scripts\":[\"scripts/components.js\"],\"schema\":\"page-shell/1\",\"stylesheets\":[\"styles/styles.css\"]}",
+  "content-releases/cr_111934c15d7f231e8179ab15116d31b8bbc652ddafd5217787c150f7998136f2.json": "{\"entries\":{\"/\":{\"body\":\"sha256:1e85c8731edc0a3b1d3efa54fa101f82f58d16e5d9a11b458d3c5b3608153c9d\",\"media\":[\"media/5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72.jpg\",\"media/7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94.jpg\"],\"metadata\":{\"authoring\":null,\"components\":[\"hero\"],\"description\":null,\"title\":\"Welcome\"},\"page_id\":\"home\",\"source_digest\":\"sha256:e3e2aa5e8161d0a8b293b950c98e038814a53bae74a1a7073d64b6f4de1f0fc8\"},\"/help\":{\"body\":\"sha256:3303b7770555d115bc5b81829af60f52c5a3cd4f85cb152fb7fc353b2499de2c\",\"media\":[],\"metadata\":{\"authoring\":null,\"components\":[\"hero\",\"accordion\"],\"description\":null,\"title\":\"Help\"},\"page_id\":\"help\",\"source_digest\":\"sha256:40434d687b29b577c7a7d390675741615e4c2d12dccd0869dcdc1b8ac66bbe9c\"},\"/lesson\":{\"body\":\"sha256:59ab672fda430bcfabd316b6f822ba4b3e1e13466e6d37d296ba7e4722698c1a\",\"media\":[\"media/5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72.jpg\",\"media/7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94.jpg\"],\"metadata\":{\"authoring\":null,\"components\":[\"lesson\"],\"description\":null,\"lang\":\"ru\",\"title\":\"Lesson\"},\"page_id\":\"lesson\",\"source_digest\":\"sha256:a9abd574650a7a47f9a7d69fdb87630d93fbfadbfcb3e4ac2242d2fa0d984aa1\"},\"/questions\":{\"body\":\"sha256:e3592a7a9de4099218938797871363f1902bdf318e596836caa008da81a9ba92\",\"media\":[],\"metadata\":{\"authoring\":null,\"components\":[\"accordion\"],\"description\":null,\"title\":\"Questions\"},\"page_id\":\"questions\",\"source_digest\":\"sha256:b20946d1957c0f55065e08f5985e00488e130e9e62bd27e195762f15652e0cdc\"}},\"html_contract\":2,\"schema\":\"content-release/1\"}",
+  "content-releases/cr_82fc49bbdbfd1ec85ab6b8faf8541cd250a8531fe2ddf1a5776c6f315c412ca4.json": "{\"entries\":{\"/\":{\"body\":\"sha256:1e85c8731edc0a3b1d3efa54fa101f82f58d16e5d9a11b458d3c5b3608153c9d\",\"media\":[\"media/5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72.jpg\",\"media/7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94.jpg\"],\"metadata\":{\"authoring\":null,\"components\":[\"hero\"],\"description\":null,\"title\":\"Welcome\"},\"page_id\":\"home\",\"source_digest\":\"sha256:e3e2aa5e8161d0a8b293b950c98e038814a53bae74a1a7073d64b6f4de1f0fc8\"},\"/help\":{\"body\":\"sha256:e96bf6b4d1c206aa6fb84a34f27b06e77b571b1f07e20c51686353f7a9472f89\",\"media\":[],\"metadata\":{\"authoring\":null,\"components\":[\"hero\",\"accordion\"],\"description\":null,\"title\":\"Help\"},\"page_id\":\"help\",\"source_digest\":\"sha256:9087141b30cab44caedb5857b0b36ea4f2b282485f79229c4105d4f34dd4c4f1\"},\"/lesson\":{\"body\":\"sha256:59ab672fda430bcfabd316b6f822ba4b3e1e13466e6d37d296ba7e4722698c1a\",\"media\":[\"media/5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72.jpg\",\"media/7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94.jpg\"],\"metadata\":{\"authoring\":null,\"components\":[\"lesson\"],\"description\":null,\"lang\":\"ru\",\"title\":\"Lesson\"},\"page_id\":\"lesson\",\"source_digest\":\"sha256:a9abd574650a7a47f9a7d69fdb87630d93fbfadbfcb3e4ac2242d2fa0d984aa1\"},\"/questions\":{\"body\":\"sha256:e3592a7a9de4099218938797871363f1902bdf318e596836caa008da81a9ba92\",\"media\":[],\"metadata\":{\"authoring\":null,\"components\":[\"accordion\"],\"description\":null,\"title\":\"Questions\"},\"page_id\":\"questions\",\"source_digest\":\"sha256:b20946d1957c0f55065e08f5985e00488e130e9e62bd27e195762f15652e0cdc\"}},\"html_contract\":2,\"schema\":\"content-release/1\"}",
+  "content-releases/cr_da1de477b0fe730e04313fac5a040ef3ec71d5870ba8e5f09d8482142e23248d.json": "{\"entries\":{},\"html_contract\":2,\"schema\":\"content-release/1\"}",
+  "preview/content-releases/cr_a1c14a830086b58a1a151104854a1fca0b860671bfea30d2b917677a1e40e5c6.json": "{\"entries\":{\"/\":{\"body\":\"sha256:1e85c8731edc0a3b1d3efa54fa101f82f58d16e5d9a11b458d3c5b3608153c9d\",\"markdown\":\"sha256:f01f1d9049f25fe57a13f0ade7cb25d270dc3d06800e53f7cb30d18d2ae47daa\",\"media\":[\"preview/media/5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72.jpg\",\"preview/media/7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94.jpg\"],\"metadata\":{\"authoring\":null,\"components\":[\"hero\"],\"description\":null,\"title\":\"Welcome\"},\"page_id\":\"home\",\"source_digest\":\"sha256:e3e2aa5e8161d0a8b293b950c98e038814a53bae74a1a7073d64b6f4de1f0fc8\"},\"/help\":{\"body\":\"sha256:e96bf6b4d1c206aa6fb84a34f27b06e77b571b1f07e20c51686353f7a9472f89\",\"markdown\":\"sha256:1b031458575f95a7c7a2fd4ed7668cad1e9f632ecb4899b4ea91b923e4981da8\",\"media\":[],\"metadata\":{\"authoring\":null,\"components\":[\"hero\",\"accordion\"],\"description\":null,\"title\":\"Help\"},\"page_id\":\"help\",\"source_digest\":\"sha256:9087141b30cab44caedb5857b0b36ea4f2b282485f79229c4105d4f34dd4c4f1\"},\"/lesson\":{\"body\":\"sha256:59ab672fda430bcfabd316b6f822ba4b3e1e13466e6d37d296ba7e4722698c1a\",\"markdown\":\"sha256:aa55402a08d4aaf5ba06dd92f680bb9bcb1f11eb24d5b52b8380d3b2a103e378\",\"media\":[\"preview/media/5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72.jpg\",\"preview/media/7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94.jpg\"],\"metadata\":{\"authoring\":null,\"components\":[\"lesson\"],\"description\":null,\"lang\":\"ru\",\"title\":\"Lesson\"},\"page_id\":\"lesson\",\"source_digest\":\"sha256:a9abd574650a7a47f9a7d69fdb87630d93fbfadbfcb3e4ac2242d2fa0d984aa1\"},\"/questions\":{\"body\":\"sha256:e3592a7a9de4099218938797871363f1902bdf318e596836caa008da81a9ba92\",\"markdown\":\"sha256:5fa4da2af84dd14f55ae34413e9541116631189e9027245964de9476451de16d\",\"media\":[],\"metadata\":{\"authoring\":null,\"components\":[\"accordion\"],\"description\":null,\"title\":\"Questions\"},\"page_id\":\"questions\",\"source_digest\":\"sha256:b20946d1957c0f55065e08f5985e00488e130e9e62bd27e195762f15652e0cdc\"}},\"html_contract\":2,\"schema\":\"content-release/1\"}",
+  "preview/content-releases/cr_e92a61784cda3bab1651963918ece80caa2f3a9182e08834687df6a98e991e51.json": "{\"entries\":{\"/\":{\"body\":\"sha256:1e85c8731edc0a3b1d3efa54fa101f82f58d16e5d9a11b458d3c5b3608153c9d\",\"markdown\":\"sha256:f01f1d9049f25fe57a13f0ade7cb25d270dc3d06800e53f7cb30d18d2ae47daa\",\"media\":[\"preview/media/5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72.jpg\",\"preview/media/7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94.jpg\"],\"metadata\":{\"authoring\":null,\"components\":[\"hero\"],\"description\":null,\"title\":\"Welcome\"},\"page_id\":\"home\",\"source_digest\":\"sha256:e3e2aa5e8161d0a8b293b950c98e038814a53bae74a1a7073d64b6f4de1f0fc8\"},\"/help\":{\"body\":\"sha256:3303b7770555d115bc5b81829af60f52c5a3cd4f85cb152fb7fc353b2499de2c\",\"markdown\":\"sha256:97b1e87dfcae2f32846323c243a0d02b7d061529d8604f2b10f45a4f909c9fab\",\"media\":[],\"metadata\":{\"authoring\":null,\"components\":[\"hero\",\"accordion\"],\"description\":null,\"title\":\"Help\"},\"page_id\":\"help\",\"source_digest\":\"sha256:40434d687b29b577c7a7d390675741615e4c2d12dccd0869dcdc1b8ac66bbe9c\"},\"/lesson\":{\"body\":\"sha256:59ab672fda430bcfabd316b6f822ba4b3e1e13466e6d37d296ba7e4722698c1a\",\"markdown\":\"sha256:aa55402a08d4aaf5ba06dd92f680bb9bcb1f11eb24d5b52b8380d3b2a103e378\",\"media\":[\"preview/media/5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72.jpg\",\"preview/media/7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94.jpg\"],\"metadata\":{\"authoring\":null,\"components\":[\"lesson\"],\"description\":null,\"lang\":\"ru\",\"title\":\"Lesson\"},\"page_id\":\"lesson\",\"source_digest\":\"sha256:a9abd574650a7a47f9a7d69fdb87630d93fbfadbfcb3e4ac2242d2fa0d984aa1\"},\"/questions\":{\"body\":\"sha256:e3592a7a9de4099218938797871363f1902bdf318e596836caa008da81a9ba92\",\"markdown\":\"sha256:5fa4da2af84dd14f55ae34413e9541116631189e9027245964de9476451de16d\",\"media\":[],\"metadata\":{\"authoring\":null,\"components\":[\"accordion\"],\"description\":null,\"title\":\"Questions\"},\"page_id\":\"questions\",\"source_digest\":\"sha256:b20946d1957c0f55065e08f5985e00488e130e9e62bd27e195762f15652e0cdc\"}},\"html_contract\":2,\"schema\":\"content-release/1\"}",
+  "preview/site-releases/sr_26975b51094bf2830c341956f331b5f7.json": "{\"code_release\":\"cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a\",\"content_release\":\"cr_e92a61784cda3bab1651963918ece80caa2f3a9182e08834687df6a98e991e51\",\"created_at\":\"2026-10-19T00:00:42.000Z\",\"html_contract\":2,\"live_site_release\":\"sr_c2a8ec2020c7efb2e26b147066126b1f\",\"operation\":{\"id\":\"op_e17a9de057bd85ed5fa33675d1af24a1\",\"kind\":\"preview\",\"pages\":[\"help\"]},\"parent\":\"sr_2718b2961c2756efdf18e5fb757f95d4\",\"preview_update\":\"selected\",\"retained_from\":\"sr_2718b2961c2756efdf18e5fb757f95d4\",\"schema\":\"site-release/1\",\"site\":\"golden\"}",
+  "preview/site-releases/sr_2718b2961c2756efdf18e5fb757f95d4.json": "{\"code_release\":\"cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a\",\"content_release\":\"cr_a1c14a830086b58a1a151104854a1fca0b860671bfea30d2b917677a1e40e5c6\",\"created_at\":\"2026-10-19T00:00:31.000Z\",\"html_contract\":2,\"live_site_release\":\"sr_c2a8ec2020c7efb2e26b147066126b1f\",\"operation\":{\"id\":\"op_9d2ade8d3cf22681e49852e5ed7d43be\",\"kind\":\"preview\",\"pages\":[\"help\",\"home\",\"lesson\",\"questions\"]},\"parent\":null,\"schema\":\"site-release/1\",\"site\":\"golden\"}",
+  "refs/live.json": "{\"channel\":\"live\",\"committed_at\":\"2026-10-19T00:01:22.000Z\",\"generation\":5,\"operation\":\"op_9e903c47a8a1f78c16e7c6b3a5286e4d\",\"schema\":\"site-ref/1\",\"site\":\"golden\",\"site_release\":\"sr_6ba0596d66e20cfde176ae1b5f343425\"}",
+  "refs/preview.json": "{\"channel\":\"preview\",\"committed_at\":\"2026-10-19T00:00:44.000Z\",\"generation\":2,\"operation\":\"op_e17a9de057bd85ed5fa33675d1af24a1\",\"schema\":\"site-ref/1\",\"site\":\"golden\",\"site_release\":\"sr_26975b51094bf2830c341956f331b5f7\"}",
+  "site-releases/sr_3c7a3e47013d21560f4a3814e7c36609.json": "{\"code_release\":\"cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a\",\"content_release\":\"cr_82fc49bbdbfd1ec85ab6b8faf8541cd250a8531fe2ddf1a5776c6f315c412ca4\",\"created_at\":\"2026-10-19T00:01:01.000Z\",\"html_contract\":2,\"operation\":{\"id\":\"op_356acbb3f45d33657dd92766f2c05ecf\",\"kind\":\"rollback_full\",\"pages\":[]},\"parent\":\"sr_638be9be14850f9bf4dd32d82d4d82ec\",\"rollback_to\":\"sr_c2a8ec2020c7efb2e26b147066126b1f\",\"schema\":\"site-release/1\",\"site\":\"golden\"}",
+  "site-releases/sr_5e5b21dc0f8f9c44319a26500647e060.json": "{\"code_release\":\"cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a\",\"content_release\":\"cr_da1de477b0fe730e04313fac5a040ef3ec71d5870ba8e5f09d8482142e23248d\",\"created_at\":\"2026-10-19T00:00:07.000Z\",\"html_contract\":2,\"operation\":{\"id\":\"op_9154ce429b24ad12eef31cd1f99de96f\",\"kind\":\"code_release\",\"pages\":[]},\"parent\":null,\"schema\":\"site-release/1\",\"site\":\"golden\",\"source_revision\":\"git:ccfba1c1dd550ec46acac6cd381fde9fbe810753\"}",
+  "site-releases/sr_638be9be14850f9bf4dd32d82d4d82ec.json": "{\"code_release\":\"cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a\",\"content_release\":\"cr_111934c15d7f231e8179ab15116d31b8bbc652ddafd5217787c150f7998136f2\",\"created_at\":\"2026-10-19T00:00:51.000Z\",\"html_contract\":2,\"operation\":{\"id\":\"op_80a8518aa0020f9ca3280a6371f9ab4f\",\"kind\":\"content_publish\",\"pages\":[\"help\"]},\"parent\":\"sr_c2a8ec2020c7efb2e26b147066126b1f\",\"schema\":\"site-release/1\",\"site\":\"golden\"}",
+  "site-releases/sr_6ba0596d66e20cfde176ae1b5f343425.json": "{\"code_release\":\"cd_bb2d162a4ec2b604e74bfdf55fd7ed2bdd1681a03839ba3b28a2af3b3f003c41\",\"content_release\":\"cr_82fc49bbdbfd1ec85ab6b8faf8541cd250a8531fe2ddf1a5776c6f315c412ca4\",\"created_at\":\"2026-10-19T00:01:20.000Z\",\"html_contract\":2,\"operation\":{\"id\":\"op_9e903c47a8a1f78c16e7c6b3a5286e4d\",\"kind\":\"code_release\",\"pages\":[]},\"parent\":\"sr_3c7a3e47013d21560f4a3814e7c36609\",\"schema\":\"site-release/1\",\"site\":\"golden\",\"source_revision\":\"git:ef5e9a68c150b4364f93f57f24a3625701c62d17\"}",
+  "site-releases/sr_c2a8ec2020c7efb2e26b147066126b1f.json": "{\"code_release\":\"cd_84d4b9a6efa518a7aeb2218781d60ee582611c74967cc9c28147991c8728194a\",\"content_release\":\"cr_82fc49bbdbfd1ec85ab6b8faf8541cd250a8531fe2ddf1a5776c6f315c412ca4\",\"created_at\":\"2026-10-19T00:00:18.000Z\",\"html_contract\":2,\"operation\":{\"id\":\"op_1b1597a3162c53bfdddec2f808ea321c\",\"kind\":\"content_publish\",\"pages\":[\"home\",\"questions\",\"help\",\"lesson\"]},\"parent\":\"sr_5e5b21dc0f8f9c44319a26500647e060\",\"schema\":\"site-release/1\",\"site\":\"golden\"}"
+ }
+}

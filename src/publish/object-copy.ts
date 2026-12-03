@@ -1,0 +1,51 @@
+// Object requests of a publisher's upload and check phases (code-deploy speed work, 2026-11-12):
+// how many run at a time, and the release copy of a reviewed preview object to live.
+import { checkStoredBytes, knownContentEtag, rememberContentEtag } from '@foliwake/versioned-repository/store';
+import { putEntryObject } from '@foliwake/versioned-repository/foliwake-records';
+
+import { digestBytes } from '../shared/canonical.js';
+import { count } from '../observability/timings.js';
+import type { Store } from '../store/types.js';
+import { PublishError } from './errors.js';
+import { PREVIEW_PREFIX } from './records.js';
+
+/** Default object requests in flight per phase: R2 and S3 serve distinct keys in parallel, and round trips dominate small objects. */
+export const DEFAULT_OBJECT_CONCURRENCY = 16;
+
+/** The object concurrency of a publisher: the option, else FOLIWAKE_STORE_CONCURRENCY, else the default; an integer 1–64. */
+export function objectConcurrencyOf(option: number | undefined, env: NodeJS.ProcessEnv = process.env): number {
+  const raw = option ?? (env.FOLIWAKE_STORE_CONCURRENCY === undefined || env.FOLIWAKE_STORE_CONCURRENCY === '' ? DEFAULT_OBJECT_CONCURRENCY : Number(env.FOLIWAKE_STORE_CONCURRENCY));
+  if (!Number.isInteger(raw) || raw < 1 || raw > 64) throw new TypeError(`object concurrency must be an integer from 1 to 64 (FOLIWAKE_STORE_CONCURRENCY), got ${String(option ?? env.FOLIWAKE_STORE_CONCURRENCY)}`);
+  return raw;
+}
+
+/**
+ * The live object of a reviewed entry, byte for byte from preview/. A key without a content address
+ * is copied as it is; putEntryObject refuses other bytes at an existing key.
+ *
+ * A content-addressed key that live already references (`onLive`) is checked first, without its
+ * bytes where the store's ETag proves them (@foliwake/versioned-repository/store stored-bytes.ts):
+ * holding the bytes its address names, it stays as it is, and the preview copy is neither read nor
+ * uploaded. The ETag is known when this process saw the bytes (the rebuild of the same deploy
+ * uploaded them); otherwise the preview object is read first, as before.
+ */
+export async function copyPreviewObjectToLive(store: Store, { key, digest }: { key: string; digest: string | null }, onLive: ReadonlySet<string>): Promise<void> {
+  const readPreview = async () => {
+    const object = await store.get(`${PREVIEW_PREFIX}${key}`);
+    if (object.status !== 'ok' || (digest !== null && digestBytes(object.body) !== digest)) {
+      throw new PublishError('PUBLISH_PREVIEW_OBJECT_MISSING', `The reviewed preview's object ${key} is missing from the store or not the bytes its address names. Prepare the migration again. Live is unchanged.`);
+    }
+    if (digest !== null) rememberContentEtag(digest, object.body);
+    return object;
+  };
+  let object: Awaited<ReturnType<typeof readPreview>> | null = null;
+  if (digest !== null && onLive.has(key)) {
+    if (knownContentEtag(digest) === null) object = await readPreview();
+    if (knownContentEtag(digest) !== null && (await checkStoredBytes(store, key, digest)).status === 'same') {
+      count('upload.live-kept');
+      return;
+    }
+  }
+  object ??= await readPreview();
+  await putEntryObject(store, key, object.body, object.contentType ?? 'application/octet-stream');
+}

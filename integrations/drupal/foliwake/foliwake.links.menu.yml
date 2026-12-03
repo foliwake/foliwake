@@ -1,0 +1,5 @@
+foliwake.admin_status:
+  title: 'Foliwake'
+  description: 'Foliwake connection check and local command log.'
+  route_name: foliwake.admin_status
+  parent: system.admin_config_services

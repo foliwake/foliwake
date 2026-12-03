@@ -1,0 +1,52 @@
+{
+  "_comment": "Canned results of the explicit checks. Paths/hosts are examples. The fixture API adds checkedAt and revision.",
+  "learn": {
+    "repository": { "ok": true, "target": "/workspace/learn-frontend", "message": "The checkout’s origin matches https://github.com/example/learn-frontend. Git unchanged.", "items": [
+      { "name": "Folder", "ok": true, "message": "exists and is a Git worktree" },
+      { "name": "Remote identity", "ok": true, "message": "origin matches the configured repository" }
+    ] },
+    "storage-access": { "ok": true, "target": "https://example-account.r2.cloudflarestorage.com/learn-site", "message": "Bucket reachable and bound to learn. Publishing permissions have not been tested.", "items": [
+      { "name": "Credentials", "ok": true, "message": "LEARN_R2_ACCESS_KEY_ID and LEARN_R2_SECRET_ACCESS_KEY are set" },
+      { "name": "Reachable", "ok": true, "message": "HEAD bucket succeeded" },
+      { "name": "Binding", "ok": true, "message": "site.json names learn" }
+    ] },
+    "storage-write": { "ok": true, "target": "https://example-account.r2.cloudflarestorage.com/learn-site", "message": "Immutable creation and conditional updates are supported (C1–C5).", "cleanup": "complete" },
+    "cdn-cloudflare": {
+      "ok": true,
+      "target": "cloudflare zone example.com",
+      "message": "Token accepted and zone \"example.com\" reachable. Cloudflare does not show whether the token may purge; only a publication proves it. Nothing was purged.",
+      "items": [
+        {
+          "name": "Variables",
+          "ok": true,
+          "message": "LEARN_CF_ZONE_ID and LEARN_CF_PURGE_TOKEN are set (values are never shown)."
+        },
+        { "name": "Token", "ok": true, "message": "Cloudflare accepts the token in LEARN_CF_PURGE_TOKEN (active)." },
+        {
+          "name": "Zone",
+          "ok": true,
+          "message": "Zone \"example.com\" is reachable with this token (status active)."
+        },
+        { "name": "Plan", "ok": true, "message": "Pro; purges are paced to its rate limit." }
+      ]
+    },
+    "sources": {
+      "lessons": { "ok": true, "target": "/workspace/learn-content", "message": "42 Markdown files readable. No sync was run." },
+      "help": { "ok": false, "target": "https://cms.example.com (space learn-help)", "message": "SOURCE_UNAUTHORIZED: credential variable EXAMPLE_CMS_PREVIEW_KEY is missing on the server." }
+    }
+  },
+  "hello-world": {
+    "cdn-cloudflare": {
+      "ok": false,
+      "target": "cloudflare (HELLO_CF_ZONE_ID)",
+      "message": "Cloudflare was not contacted: a variable is missing. Publications keep their cache refresh pending until it is set.",
+      "items": [
+        {
+          "name": "Variables",
+          "ok": false,
+          "message": "HELLO_CF_PURGE_TOKEN is not set on this server (values are never shown)."
+        }
+      ]
+    }
+  }
+}

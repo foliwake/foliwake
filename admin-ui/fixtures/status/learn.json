@@ -1,0 +1,11 @@
+{
+  "available": true,
+  "live": { "release": "rel_7f82a1", "codeRelease": "cd_9d31c6e", "sourceRevision": "9d31c6e", "at": "2026-10-17T10:02:00Z" },
+  "preview": { "release": "rel_8a0c44", "codeRelease": "cd_92d04b", "at": "2026-10-19T08:20:00Z" },
+  "defaultBranch": "trunk",
+  "branches": [
+    { "branch": "trunk", "codeRelease": "cd_9d31c6e", "previewUrl": "https://preview.example.com/", "transport": "https" },
+    { "branch": "feature/new-hero", "codeRelease": "cd_92d04b", "previewUrl": "https://feature-new-hero--0cb82d60.preview.example.com/", "transport": "https" },
+    { "branch": "experiment/plain", "codeRelease": "cd_11aa02", "previewUrl": "experiment-plain--5e1f0c3a.preview.example.com", "transport": "unknown" }
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "documentId": "1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "title": "Getting started (Drive name)",
+  "revisionId": "ALBJ4LtFixtureRevision0001",
+  "tabs": [
+    {
+      "tabProperties": { "tabId": "t.0", "title": "Guide", "index": 0 },
+      "documentTab": {
+        "body": {
+          "content": [
+            { "endIndex": 1, "sectionBreak": { "sectionStyle": { "columnSeparatorStyle": "NONE", "contentDirection": "LEFT_TO_RIGHT" } } },
+            { "startIndex": 1, "endIndex": 17, "paragraph": { "elements": [ { "startIndex": 1, "endIndex": 17, "textRun": { "content": "Getting started\n", "textStyle": {} } } ], "paragraphStyle": { "namedStyleType": "TITLE", "headingId": "h.title" } } },
+            { "startIndex": 17, "endIndex": 95, "paragraph": { "elements": [
+              { "startIndex": 17, "endIndex": 30, "textRun": { "content": "Welcome! This ", "textStyle": {} } },
+              { "startIndex": 30, "endIndex": 35, "textRun": { "content": "guide", "textStyle": { "bold": true } } },
+              { "startIndex": 35, "endIndex": 47, "textRun": { "content": " shows how ", "textStyle": {} } },
+              { "startIndex": 47, "endIndex": 57, "textRun": { "content": "to publish", "textStyle": { "italic": true } } },
+              { "startIndex": 57, "endIndex": 63, "textRun": { "content": " with ", "textStyle": {} } },
+              { "startIndex": 63, "endIndex": 71, "textRun": { "content": "Foliwake", "textStyle": { "link": { "url": "https://example.org/foliwake?a=1&b=(2)" }, "underline": true, "foregroundColor": { "color": { "rgbColor": { "blue": 0.8 } } } } } },
+              { "startIndex": 71, "endIndex": 95, "textRun": { "content": ".\u000bA second line.\n", "textStyle": {} } }
+            ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" } } },
+            { "startIndex": 95, "endIndex": 140, "paragraph": { "elements": [
+              { "startIndex": 95, "endIndex": 140, "textRun": { "content": "# Not a heading, *not emphasis*, <b>no html</b> [x](javascript:alert(1)) 1. `tick`\n", "textStyle": {} } }
+            ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" } } },
+            { "startIndex": 140, "endIndex": 141, "paragraph": { "elements": [ { "startIndex": 140, "endIndex": 141, "textRun": { "content": "\n", "textStyle": {} } } ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" } } },
+            { "startIndex": 141, "endIndex": 150, "paragraph": { "elements": [ { "startIndex": 141, "endIndex": 150, "textRun": { "content": "Steps\n", "textStyle": {} } } ], "paragraphStyle": { "namedStyleType": "HEADING_2", "headingId": "h.steps" } } },
+            { "startIndex": 150, "endIndex": 165, "paragraph": { "elements": [ { "startIndex": 150, "endIndex": 165, "textRun": { "content": "Open the folder\n", "textStyle": {} } } ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }, "bullet": { "listId": "kix.numbered", "textStyle": {} } } },
+            { "startIndex": 165, "endIndex": 180, "paragraph": { "elements": [ { "startIndex": 165, "endIndex": 180, "textRun": { "content": "Share it\n", "textStyle": {} } } ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }, "bullet": { "listId": "kix.numbered", "nestingLevel": 1, "textStyle": {} } } },
+            { "startIndex": 180, "endIndex": 200, "paragraph": { "elements": [
+              { "startIndex": 180, "endIndex": 186, "textRun": { "content": "Viewer", "textStyle": { "bold": true } } },
+              { "startIndex": 186, "endIndex": 200, "textRun": { "content": " is enough\n", "textStyle": {} } }
+            ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }, "bullet": { "listId": "kix.numbered", "nestingLevel": 2, "textStyle": {} } } },
+            { "startIndex": 200, "endIndex": 210, "paragraph": { "elements": [ { "startIndex": 200, "endIndex": 210, "textRun": { "content": "Sync\n", "textStyle": {} } } ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }, "bullet": { "listId": "kix.numbered", "textStyle": {} } } },
+            { "startIndex": 210, "endIndex": 225, "paragraph": { "elements": [ { "startIndex": 210, "endIndex": 225, "textRun": { "content": "Requirements\n", "textStyle": {} } } ], "paragraphStyle": { "namedStyleType": "HEADING_2" } } },
+            { "startIndex": 225, "endIndex": 240, "paragraph": { "elements": [ { "startIndex": 225, "endIndex": 240, "textRun": { "content": "A Google account\n", "textStyle": {} } } ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }, "bullet": { "listId": "kix.bullets", "textStyle": {} } } },
+            { "startIndex": 240, "endIndex": 255, "paragraph": { "elements": [ { "startIndex": 240, "endIndex": 255, "textRun": { "content": "A shared folder\n", "textStyle": {} } } ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }, "bullet": { "listId": "kix.bullets", "nestingLevel": 1, "textStyle": {} } } },
+            { "startIndex": 255, "endIndex": 257, "paragraph": { "elements": [ { "startIndex": 255, "endIndex": 256, "inlineObjectElement": { "inlineObjectId": "kix.photo1", "textStyle": {} } }, { "startIndex": 256, "endIndex": 257, "textRun": { "content": "\n", "textStyle": {} } } ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" } } },
+            { "startIndex": 257, "endIndex": 259, "paragraph": { "elements": [ { "startIndex": 257, "endIndex": 258, "horizontalRule": { "textStyle": {} } }, { "startIndex": 258, "endIndex": 259, "textRun": { "content": "\n", "textStyle": {} } } ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" } } },
+            { "startIndex": 259, "endIndex": 330, "table": { "rows": 4, "columns": 2, "tableRows": [
+              { "tableCells": [
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "Component\n", "textStyle": { "bold": true } } } ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" } } } ], "tableCellStyle": { "rowSpan": 1, "columnSpan": 1 } },
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "Hero\n", "textStyle": { "bold": true } } } ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" } } } ], "tableCellStyle": { "rowSpan": 1, "columnSpan": 1 } }
+              ] },
+              { "tableCells": [
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "title\n", "textStyle": {} } } ] } } ], "tableCellStyle": { "rowSpan": 1, "columnSpan": 1 } },
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "Learn \"Foliwake\" fast\n", "textStyle": {} } } ] } } ], "tableCellStyle": { "rowSpan": 1, "columnSpan": 1 } }
+              ] },
+              { "tableCells": [
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "description\n", "textStyle": {} } } ] } } ], "tableCellStyle": { "rowSpan": 1, "columnSpan": 1 } },
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "Short lessons: no Markdown needed.\n", "textStyle": {} } } ] } } ], "tableCellStyle": { "rowSpan": 1, "columnSpan": 1 } }
+              ] },
+              { "tableCells": [
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "image\n", "textStyle": {} } } ] } } ], "tableCellStyle": { "rowSpan": 1, "columnSpan": 1 } },
+                { "content": [ { "paragraph": { "elements": [ { "inlineObjectElement": { "inlineObjectId": "kix.hero1", "textStyle": {} } }, { "textRun": { "content": "\n", "textStyle": {} } } ] } } ], "tableCellStyle": { "rowSpan": 1, "columnSpan": 1 } }
+              ] }
+            ] } },
+            { "startIndex": 330, "endIndex": 331, "paragraph": { "elements": [ { "textRun": { "content": "\n", "textStyle": {} } } ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" } } },
+            { "startIndex": 331, "endIndex": 420, "table": { "rows": 6, "columns": 2, "tableRows": [
+              { "tableCells": [
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "component\n" } } ] } } ] },
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "accordion\n" } } ] } } ] }
+              ] },
+              { "tableCells": [
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "title\n" } } ] } } ] },
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "Questions\n" } } ] } } ] }
+              ] },
+              { "tableCells": [
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "items.1.title\n" } } ] } } ] },
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "Can I study offline?\n" } } ] } } ] }
+              ] },
+              { "tableCells": [
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "items.1.answer\n" } } ] } } ] },
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "Yes.\n" } } ] } }, { "paragraph": { "elements": [ { "textRun": { "content": "Really.\n" } } ] } } ] }
+              ] },
+              { "tableCells": [
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "items.2.title\n" } } ] } } ] },
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "Who sees drafts?\n" } } ] } } ] }
+              ] },
+              { "tableCells": [
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "items.2.answer\n" } } ] } } ] },
+                { "content": [ { "paragraph": { "elements": [ { "textRun": { "content": "Only reviewers.\n" } } ] } } ] }
+              ] }
+            ] } },
+            { "startIndex": 420, "endIndex": 445, "paragraph": { "elements": [ { "textRun": { "content": "Read the FAQ\n", "textStyle": { "link": { "url": "mailto:help@example.org" } } } } ], "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" } } }
+          ]
+        },
+        "inlineObjects": {
+          "kix.photo1": { "objectId": "kix.photo1", "inlineObjectProperties": { "embeddedObject": { "title": "", "description": "A road through the countryside", "imageProperties": { "contentUri": "https://lh7-rt.googleusercontent.com/docsz/photo1-capability-PRIVATE?key=PRIVATEKEY1" }, "size": { "width": { "magnitude": 400, "unit": "PT" }, "height": { "magnitude": 300, "unit": "PT" } } } } },
+          "kix.hero1": { "objectId": "kix.hero1", "inlineObjectProperties": { "embeddedObject": { "title": "Hero picture", "imageProperties": { "contentUri": "https://lh7-rt.googleusercontent.com/docsz/hero1-capability-PRIVATE?key=PRIVATEKEY2" } } } }
+        },
+        "lists": {
+          "kix.numbered": { "listProperties": { "nestingLevels": [ { "glyphType": "DECIMAL", "glyphFormat": "%0." }, { "glyphType": "ALPHA", "glyphFormat": "%1." }, { "glyphType": "ROMAN", "glyphFormat": "%2." } ] } },
+          "kix.bullets": { "listProperties": { "nestingLevels": [ { "glyphSymbol": "●" }, { "glyphSymbol": "○" } ] } }
+        },
+        "headers": {},
+        "footers": {}
+      }
+    }
+  ]
+}

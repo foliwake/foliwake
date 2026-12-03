@@ -1,0 +1,23 @@
+{
+  "name": "foliwake-example-next-app",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Example Next.js app that embeds Foliwake pages with @foliwake/next (tutorial part 2; production-build test test/packages/next-app.test.js).",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "@foliwake/next": "0.10.2",
+    "next": "16.2.12",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "@types/react": "19.3.0",
+    "typescript": "5.9.3"
+  }
+}

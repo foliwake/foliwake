@@ -1,0 +1,300 @@
+// The publisher's public types (Publisher, its options and results) and isSiteReleaseId, moved from
+// index.ts, which re-exports them. Requests: publisher-requests.ts.
+import type { DatabaseSync } from 'node:sqlite';
+
+import type { Diagnostic } from '../content/diagnostics.js';
+import type { PageMapper } from '../content/page-mapping.js';
+import type { ImageLoading, ImageResize } from '../media/resize.js';
+import type { Store } from '../store/types.js';
+import type { BlockDefinitionWarning } from './code.js';
+import type {
+  InvalidationRow,
+  OperationKind,
+  OperationState,
+  PublishIntent,
+  PublisherDatabase,
+  SkippedPage,
+  SourceInput,
+} from './db.js';
+import type { MigrationReview } from './pending-preview.js';
+import type { PublishProgress } from './progress-events.js';
+import type { PendingForCache, Purger } from './purge-types.js';
+import type {
+  CodeReleaseId,
+  ContentReleaseId,
+  OperationId,
+  OperationRecords,
+  SiteReleaseId,
+  SiteReleaseOperationKind,
+  SourceRepository,
+} from './records.js';
+import type {
+  CaptureRequest,
+  CommitMigrationRequest,
+  PagesRequest,
+  PrepareMigrationRequest,
+  PreviewRequest,
+  PromoteRequest,
+  RollbackRequest,
+} from './publisher-requests.js';
+import type { UnpreviewRequest } from './unpreview.js';
+
+const ROLLBACK_ID = /^sr_[0-9a-f]{32}$/;
+
+/** A committed site release ID as rollback accepts it (`sr_<32 hex>`). */
+export function isSiteReleaseId(value: unknown): value is SiteReleaseId {
+  return typeof value === 'string' && ROLLBACK_ID.test(value);
+}
+
+/** What the `afterSnapshot` test hook observes. */
+export interface SnapshotObservation {
+  rendered: Array<string | null>;
+  mediaRead: string[];
+}
+
+/**
+ * Test hooks; each receives a structured clone. A throw simulates a crash (it propagates, no state is recorded for it).
+ */
+export interface PublisherHooks {
+  afterPrepared?: (intent: PublishIntent) => unknown;
+  beforeCas?: (intent: PublishIntent) => unknown;
+  afterCas?: (intent: PublishIntent) => unknown;
+  afterCodePin?: (intent: PublishIntent) => unknown;
+  afterPin?: (intent: PublishIntent) => unknown;
+  afterSnapshot?: (observation: SnapshotObservation) => unknown;
+}
+
+export type IntentHookName = Exclude<keyof PublisherHooks, 'afterSnapshot'>;
+
+/** The verified repository binding, or a function that verifies it. Validated at run time. */
+export type RepositoryOption =
+  SourceRepository | null | (() => SourceRepository | null | Promise<SourceRepository | null>);
+
+export interface PublisherOptions {
+  store?: Store;
+  dbPath?: string;
+  /** Absolute site root (the Git work tree code is captured from). */
+  cwd?: string;
+  /** Absolute content root (default `<cwd>/content`). */
+  contentRoot?: string;
+  /** Source directories of a combined content root (src/publish/snapshot.ts). */
+  sourceRoots?: readonly string[] | null;
+  /** F2: a directory on the content root's file system where the pin is built with hard links (an immutable content root: selected snapshots); null: copied into the system temp folder. */
+  pinWithLinks?: string | null;
+  /** The path mappings of the content root's sources (src/publish/snapshot.ts `mapper`); absent: none. */
+  mapper?: PageMapper | null;
+  /** The plugins of the site's sources: some cannot have `blocks-v3` as the default dialect. */
+  sourcePlugins?: readonly string[];
+  site?: string;
+  /**
+   * Who resizes images and how browsers load them (site setting `media`, src/media/resize.ts); absent: the engine,
+   * `lazy`.
+   */
+  imageResize?: ImageResize;
+  imageLoading?: ImageLoading;
+  /**
+   * Object requests of one upload or check phase in flight at most (1–64); absent: FOLIWAKE_STORE_CONCURRENCY, else 16.
+   */
+  objectConcurrency?: number;
+  /**
+   * The cache purger. `null`: no cache is configured — live commits record
+   * their invalidation as `not_required` and are done at once (nothing is
+   * queued, so nothing is ever sent to a cache configured later); refreshes
+   * recorded earlier for a real cache are kept pending, never acknowledged.
+   * Omitted: the recording purger (tests; it records each purge in purge_log only).
+   */
+  purger?: Purger | null;
+  settleDelayMs?: number;
+  now?: () => Date;
+  hooks?: PublisherHooks;
+  onProgress?: (event: PublishProgress) => void;
+  repository?: RepositoryOption;
+  lockWaitMs?: number;
+  /**
+   * Query index sitemap: the site's canonical
+   * origin (`sites[].sitemap.origin`, an https:// origin). Pinned on every new
+   * intent; null or absent: no sitemap is built.
+   */
+  sitemapOrigin?: string | null;
+  /**
+   * W2: the immutable record bytes of the ONE operation this publisher serves, shared with the
+   * operation's other readers (runContentOperation: the content root's store read). Omit for a
+   * publisher that serves several operations.
+   */
+  records?: OperationRecords | null;
+  /**
+   * Runs in the transaction that inserts each new intent, on its connection; a throw refuses the operation
+   * (src/core/operations).
+   */
+  linkIntent?: ((db: DatabaseSync, intent: PublishIntent) => void) | null;
+}
+
+/**
+ * An operation outcome. Committed states carry the new generation and site
+ * release; failures carry `code` (and `diagnostics` for content errors).
+ */
+export interface PublishResult {
+  operationId: OperationId;
+  kind: OperationKind;
+  state: OperationState;
+  generation?: number;
+  siteRelease?: SiteReleaseId;
+  codeRelease?: string;
+  sourceRevision?: string;
+  sourceRepository?: SourceRepository;
+  message?: string;
+  code?: string;
+  diagnostics?: Diagnostic[];
+  /** prepareCode: whether this call uploaded the artifact. */
+  created?: boolean;
+  /** prepareCode: descriptor warnings (CODE_ASSET_UNDECLARED). */
+  warnings?: Diagnostic[];
+  /**
+   * Code promote / rollback, content publish rebased onto newer code:
+   * live pages compiled with site block definitions the target code changes or lacks.
+   */
+  blockWarnings?: BlockDefinitionWarning[];
+  /** preview/publish: the source snapshots the content was pinned with (when the caller passed them). */
+  inputs?: Record<string, SourceInput>;
+  /** A live commit made while no cache was configured: there is nothing to refresh. */
+  invalidation?: 'not_required';
+  /** Code promotion / rollback: the live site release and code it started from (the previous production release). */
+  previousSiteRelease?: SiteReleaseId | null;
+  previousCodeRelease?: CodeReleaseId | null;
+  /** Code promotion: the request's deployment ordering sequence. */
+  deploySequence?: number;
+  /** Preview: the pages it left out, with why (their error diagnostics); absent when none. */
+  leftOut?: SkippedPage[];
+}
+
+export interface InvalidationRun {
+  /** Refresh rows whose purge the cache acknowledged in this run. */
+  processed: number;
+  /** Rows resolved without a purge in this run: recorded while no cache was configured. */
+  notRequired?: number;
+  /** Pending rows kept, not sent: they belong to a cache, and no cache is configured now. */
+  held?: number;
+  /** Rows still pending afterwards (-1: could not be read). */
+  pending: number;
+  /** Bounded wait only: the deadline passed with rows still pending. */
+  timedOut?: boolean;
+  /** Bounded wait only: why rows are still pending. */
+  reason?: string | null;
+}
+
+/** settleInvalidation(): one operation's own cache refresh after a bounded wait. */
+export interface InvalidationSettlement {
+  /** The operation's state afterwards (`done` once its final refresh went through); null if it could not be read. */
+  state: OperationState | null;
+  /** Its refresh rows still pending (0: refreshed). */
+  pending: number;
+  /** Why it is still pending (the last purge error, a busy state database, or the time limit); null when refreshed. */
+  reason: string | null;
+}
+
+export interface RecoverResult {
+  operations: PublishResult[];
+  invalidations: InvalidationRun;
+}
+
+export interface PublisherStatus {
+  live: {
+    generation: number;
+    site_release: SiteReleaseId;
+    content_release: ContentReleaseId;
+    code_release: CodeReleaseId;
+    operation: OperationId;
+    committed_at: string;
+    source_revision: string | null;
+    source_repository: SourceRepository | null;
+    /** The release before live on the chain (null: the first), and what made live (`rollback_full`: a rollback). */
+    parent: SiteReleaseId | null;
+    operation_kind: SiteReleaseOperationKind;
+  } | null;
+  preview: {
+    generation: number;
+    site_release: SiteReleaseId;
+    content_release: ContentReleaseId;
+    code_release: CodeReleaseId;
+    committed_at: string;
+  } | null;
+  operations: Array<{
+    operation_id: string;
+    kind: string;
+    state: OperationState;
+    pages: string[];
+    created_at: string;
+    message: string | null;
+    site_release: SiteReleaseId | null;
+    generation: number | null;
+    rollback_to: string | null;
+    code_release: string | null;
+    source_revision: string | null;
+    source_repository: SourceRepository | null;
+    block_warnings: BlockDefinitionWarning[];
+    /** Previews: `migration` when it rebuilt every page against prepared code. */
+    preview_mode: 'selected' | 'full' | 'migration' | null;
+  }>;
+  pendingInvalidations: number;
+  /** The cache this publisher purges (`configured: false`: none; refreshes are then not required). */
+  cache: { configured: boolean; target: string | null };
+  /** What is pending, for each cache it is owed to. */
+  pendingByCache: PendingForCache[];
+}
+
+/** The current preview as a reviewable version (`publish --expect`). */
+export interface PreviewVersion {
+  site_release: SiteReleaseId;
+  generation: number;
+  committed_at: string;
+  /** Pages the preview operation prepared (null: not recorded in this state database). */
+  pages: string[] | null;
+  /** Source snapshots the preview was built from (null: not recorded in this state database). */
+  inputs: Record<string, SourceInput> | null;
+  /** The code release the preview was rendered with (a page is its content + this code). */
+  code_release: CodeReleaseId;
+  /** The code release live runs now (null: no live yet); a publication of this preview needs both equal. */
+  live_code_release: CodeReleaseId | null;
+  /** Named by `preview --code` and not the code above: this preview cannot be published as it is. */
+  prepared_for_code?: CodeReleaseId;
+  /** `migration`: every page rebuilt against `code_release`, released only as this whole pair; its commit. */
+  preview_update?: 'selected' | 'migration';
+  source_revision?: string;
+}
+
+export interface Publisher {
+  /** The current preview with what this state database recorded about it (null: no preview). */
+  previewVersion(): Promise<PreviewVersion | null>;
+  init(request?: CaptureRequest): Promise<PublishResult>;
+  prepareCode(request?: CaptureRequest): Promise<PublishResult>;
+  promoteCode(request?: PromoteRequest): Promise<PublishResult>;
+  rollbackCode(request?: RollbackRequest): Promise<PublishResult>;
+  publish(request?: PagesRequest): Promise<PublishResult>;
+  preview(request?: PreviewRequest): Promise<PublishResult>;
+  unpublish(request?: PagesRequest): Promise<PublishResult>;
+  /** Removes one page from the preview by its path (unpreview.ts); live is unchanged. */
+  unpreview(request?: UnpreviewRequest): Promise<PublishResult>;
+  rollback(request?: RollbackRequest): Promise<PublishResult>;
+  prepareMigration(request?: PrepareMigrationRequest): Promise<PublishResult>;
+  commitMigration(request?: CommitMigrationRequest): Promise<PublishResult>;
+  /** Reads what an automatic release of a prepared migration checks; changes nothing. */
+  reviewMigration(preview: string): Promise<MigrationReview>;
+  status(): Promise<PublisherStatus>;
+  recover(): Promise<RecoverResult>;
+  runInvalidations(options?: { wait?: boolean; timeoutMs?: number }): Promise<InvalidationRun>;
+  /**
+   * Runs only `operationId`'s own pending cache refreshes until they are done
+   * or `timeoutMs` (default: settle delay + 30 s) has passed. Never throws for a
+   * failing purger, a busy lease or a busy database: it reports them in `reason`.
+   */
+  /** `signal`: stop between passes (a pass that runs finishes first, under its lock); what is left stays pending. */
+  settleInvalidation(
+    operationId: OperationId,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<InvalidationSettlement>;
+  // Not part of the interface: test/ops helpers.
+  purgeLog(): ReturnType<PublisherDatabase['purgeLog']>;
+  history(operationId: string): ReturnType<PublisherDatabase['history']>;
+  invalidations(operationId: string): InvalidationRow[];
+  close(): void;
+}

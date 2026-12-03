@@ -1,0 +1,60 @@
+# Contributing to Foliwake
+
+Thank you for helping. Bug reports, documentation fixes, new content-source plugins and engine changes are all
+welcome. For anything larger than a fix, open an issue first so we can agree on the approach before you write code.
+
+## Before your first pull request
+
+- **Contributor License Agreement.** Every contributor signs a CLA once, before their first pull request is
+  merged. The signing process is being set up; until then, open an issue first and we will tell you how to sign.
+- **Security issues** never go in a public issue or pull request: see [SECURITY.md](SECURITY.md).
+- Be kind: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies to every issue, pull request and discussion.
+
+## Working on the engine
+
+[docs/development.md](docs/development.md) explains how to run Foliwake from a checkout, the dev server, the local
+store and the tests. You need Node.js 22.22 or newer, pnpm, Docker (store and publishing tests) and Google Chrome
+(browser tests).
+
+```bash
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm store:up                      # the local S3-compatible store some tests need
+pnpm test                          # everything; or one area: node tools/test-run.mjs "test/publish/**/*.test.js"
+```
+
+## Pull requests
+
+- Branch from `main` and open a pull request into `main`. One concern per pull request; split large work into a
+  series that each builds and passes on its own.
+- CI must pass. Never put `[skip ci]` or another skip marker on a commit that lands on `main`: releases and the
+  documentation site are built from `main`.
+- **Tests.** A fix comes with a test that fails without it; a feature comes with tests of its behaviour and its
+  errors. Do not weaken, skip or delete a test to make a change pass.
+- **Contracts.** The HTML of blocks, release records, the delivery behaviour and the plugin interface are specified
+  in [docs/contracts/](docs/contracts/). A change to any of them updates the contract in the same pull request.
+- **Documentation.** A change users see updates the guides or reference in [website/](website/README.md). Something
+  that is knowingly left out goes into [website/reference/limitations.md](website/reference/limitations.md).
+- **Generated files.** When you change CLI help, run `pnpm cli:reference`; when you change block schemas,
+  `pnpm blocks:schema`. Commit the regenerated files.
+
+## Code style
+
+- Prettier with the repository settings (120 columns). New files must be formatted; an old file is formatted, in its
+  own commit, when you first change it. `node tools/format-changed.mjs origin/main` checks your branch the way CI
+  does; add `--write` to fix it.
+- Small files and functions: `test/core/boundary.test.js` sets the ceilings (400 lines per file, 80 per function)
+  and only lets them go down.
+- Readable over clever: one thought per line, small named functions, comments that explain why rather than what.
+  Comments describe the code as it is; history belongs in commit messages.
+- No secrets, `.env` files, local paths or internal host names in commits. Test fixtures use obviously fake
+  credentials and `example.com` / `example.net` hosts.
+
+## Commit messages
+
+Say what changed and why, in the present tense. If the pull request is not finished, mark it as a draft.
+
+## License
+
+By contributing you agree that your contribution is licensed under the [Apache License 2.0](LICENSE), as set out in
+the CLA.

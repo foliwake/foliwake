@@ -1,0 +1,19 @@
+{
+  "name": "foliwake-public-docs",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "diagrams": "node scripts/diagrams.mjs",
+    "dev": "vitepress dev .",
+    "build": "vitepress build .",
+    "preview": "vitepress preview ."
+  },
+  "devDependencies": {
+    "medium-zoom": "1.1.0",
+    "vitepress": "1.6.4"
+  }
+}

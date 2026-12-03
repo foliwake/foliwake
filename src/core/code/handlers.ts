@@ -1,0 +1,37 @@
+// The work of `code.prepare`, `code.release` and `code.rollback`: the publisher's own operations.
+import { isFreshSite } from '../../operations/site-creation.js';
+import { publisherWork } from '../channels/publisher-work.js';
+import type { Handler } from '../operations/executor.js';
+import { credentialedSite } from '../sites/settings.js';
+import { ensureRevision } from './fetch-revision.js';
+import { codePrepareInput, codeReleaseInput, codeRollbackInput } from './schemas.js';
+
+export const codePrepareHandler: Handler = async (work) => {
+  const input = codePrepareInput.parse(work.input);
+  // A named commit must be on the deploy branch; fetched from the site's repository (./fetch-revision.ts).
+  const named = input.rev;
+  const rev = named === undefined ? undefined : await ensureRevision(work.runtime, work.site, named, { deploy: true });
+  // A site without a live release yet: its first code is release 1, code and no pages.
+  if (await isFreshSite(await credentialedSite(work.runtime, work.site.id))) {
+    return publisherWork(work, (publisher) => publisher.init({ requestedBy: work.principal, ...(rev === undefined ? {} : { rev }) }), { initialize: true });
+  }
+  return publisherWork(
+    work,
+    async (publisher) => {
+      const result = await publisher.prepareCode({ requestedBy: work.principal, ...(rev === undefined ? {} : { rev }) });
+      // The code's descriptor warnings are diagnostics of its files; an identical artifact is said so.
+      return { ...result, diagnostics: [...(result.diagnostics ?? []), ...(result.warnings ?? [])], ...(result.created === false ? { message: 'Identical code was already prepared.' } : {}) };
+    },
+    { live: false },
+  );
+};
+
+export const codeReleaseHandler: Handler = (work) => {
+  const { code, sourceRevision, sequence, expect } = codeReleaseInput.parse(work.input);
+  return publisherWork(work, (publisher) => publisher.promoteCode({ codeRelease: code, sourceRevision: sourceRevision ?? null, requestedBy: work.principal, expectLive: expect.live, ...(sequence === undefined ? {} : { sequence }) }), { extra: { previousSiteRelease: expect.live } });
+};
+
+export const codeRollbackHandler: Handler = (work) => {
+  const { to, expect } = codeRollbackInput.parse(work.input);
+  return publisherWork(work, (publisher) => publisher.rollbackCode({ to, requestedBy: work.principal, expectLive: expect.live }), { extra: { previousSiteRelease: expect.live } });
+};

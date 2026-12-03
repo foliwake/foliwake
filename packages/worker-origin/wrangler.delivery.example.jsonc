@@ -1,0 +1,27 @@
+// The delivery Worker. Copy to wrangler.delivery.jsonc (ignored by git) and replace every example name and <...>.
+// It holds no store credential: every read goes through the read broker.
+{
+  "name": "foliwake-delivery-example",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  // Needs Workers Paid. CPU time per request, in ms: see README.md. 30000 is Cloudflare's Paid default.
+  "limits": { "cpu_ms": 30000 },
+  "routes": [{ "pattern": "origin.example.com", "custom_domain": true }],
+  "services": [{ "binding": "READ_BROKER", "service": "foliwake-broker-example" }],
+  "vars": {
+    "SITE": "<SITE_ID>",
+    "CACHE_HOST": "origin.example.com",
+    "TOKEN_ISSUER": "<TOKEN_ISSUER>",
+    "TOKEN_PUBLIC_JWK": "<PUBLIC_JWK_SET_AS_JSON_TEXT>",
+    // Optional: paths answered 403 for everyone, outside any release. JSON text, a list of globs.
+    "EMERGENCY_DENY": "[]",
+    // Optional: the largest code or media file delivered, in bytes. Without it, 104857600 (100 MiB).
+    "MAX_ASSET_BYTES": "104857600",
+    // Optional: the site's public address. Pages link their canonical address under it.
+    "LIVE_URL": "https://www.example.com"
+  }
+}

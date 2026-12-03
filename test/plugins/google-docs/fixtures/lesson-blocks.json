@@ -1,0 +1,403 @@
+{
+ "schema": "foliwake-blocks/1",
+ "blocks": {
+  "question": {
+   "label": {
+    "ru": "Вопрос",
+    "en": "Question"
+   },
+   "variants": {
+    "": {
+     "ru": "один ответ",
+     "en": "one answer"
+    },
+    "multiple": {
+     "ru": "несколько ответов",
+     "en": "several answers"
+    },
+    "directions": {
+     "ru": "о направлениях",
+     "en": "about directions"
+    },
+    "directions-one": {
+     "ru": "о направлениях, один ответ",
+     "en": "about directions, one answer"
+    },
+    "lamps": {
+     "ru": "лампы теплицы",
+     "en": "greenhouse lamps"
+    },
+    "scenes": {
+     "ru": "картинка по выбранному ответу",
+     "en": "the picked answer's picture"
+    }
+   },
+   "fields": [
+    {
+     "name": "prompt",
+     "type": "heading",
+     "level": 2,
+     "min": 0,
+     "label": {
+      "ru": "Вопрос",
+      "en": "Question"
+     }
+    },
+    {
+     "name": "setup",
+     "type": "text",
+     "min": 0,
+     "max": null,
+     "label": {
+      "ru": "Условие",
+      "en": "Situation"
+     }
+    },
+    {
+     "name": "pictures",
+     "type": "image",
+     "min": 0,
+     "max": null,
+     "label": {
+      "ru": "Картинки вариантов, по порядку",
+      "en": "Option pictures, in order"
+     }
+    },
+    {
+     "name": "options",
+     "type": "choices",
+     "ids": "required",
+     "minItems": 2,
+     "itemQuote": "why",
+     "correct": {
+      "": "exactly-one",
+      "multiple": "at-least-one",
+      "directions": "at-least-one",
+      "directions-one": "exactly-one",
+      "lamps": "at-least-one",
+      "scenes": "exactly-one"
+     },
+     "label": {
+      "ru": "Варианты ответа",
+      "en": "Answer options"
+     }
+    },
+    {
+     "name": "explanation",
+     "type": "quote",
+     "label": {
+      "ru": "Почему так",
+      "en": "Why"
+     }
+    },
+    {
+     "name": "after",
+     "type": "image",
+     "min": 0,
+     "max": null,
+     "label": {
+      "ru": "Картинка после ответа",
+      "en": "Picture after the answer"
+     }
+    }
+   ]
+  },
+  "scene": {
+   "label": {
+    "ru": "Сцена",
+    "en": "Scene"
+   },
+   "argument": {
+    "name": "preset",
+    "pattern": "^[a-z0-9_-]+/[A-Za-z0-9_-]+(?::(?:rain|bed-board|row-scale|soil-profile|label|hose-rig|wet-bed|safe-diagram|pot-body|pot-fix|pot-pose|signal|signal-row))?$",
+    "label": {
+     "ru": "Сцена",
+     "en": "Scene"
+    }
+   },
+   "fields": [
+    {
+     "name": "title",
+     "type": "heading",
+     "level": 3,
+     "min": 0,
+     "label": {
+      "ru": "Заголовок",
+      "en": "Title"
+     }
+    },
+    {
+     "name": "drawing",
+     "type": "list",
+     "min": 0,
+     "max": 1,
+     "label": {
+      "ru": "Рисунок (данные)",
+      "en": "Drawing (data)"
+     }
+    },
+    {
+     "name": "captions",
+     "type": "text",
+     "min": 0,
+     "max": null,
+     "label": {
+      "ru": "Подписи",
+      "en": "Captions"
+     }
+    },
+    {
+     "name": "pictures",
+     "type": "image",
+     "min": 0,
+     "max": null,
+     "label": {
+      "ru": "Картинки",
+      "en": "Pictures"
+     }
+    },
+    {
+     "name": "item",
+     "type": "quote",
+     "min": 0,
+     "label": {
+      "ru": "Пункт списка рядом с рисунком",
+      "en": "List item beside the drawing"
+     }
+    }
+   ]
+  },
+  "pairs": {
+   "label": {
+    "ru": "Картинка и текст",
+    "en": "Pictures and text"
+   },
+   "argument": {
+    "name": "drawing",
+    "pattern": "^(?:signal:[a-z-]+(?:,[a-z-]+){0,7})?$",
+    "label": {
+     "ru": "Нарисовать поверх картинок (необязательно)",
+     "en": "Drawn over the pictures (optional)"
+    }
+   },
+   "fields": [
+    {
+     "name": "lead",
+     "type": "text",
+     "min": 0,
+     "max": null,
+     "label": {
+      "ru": "Вводная строка",
+      "en": "Lead line"
+     }
+    },
+    {
+     "name": "pictures",
+     "type": "image",
+     "min": 0,
+     "max": 8,
+     "label": {
+      "ru": "Картинки, по порядку пунктов",
+      "en": "Pictures, in the order of the items"
+     }
+    },
+    {
+     "name": "items",
+     "type": "list",
+     "minItems": 1,
+     "maxItems": 8,
+     "label": {
+      "ru": "Пункты",
+      "en": "Items"
+     }
+    }
+   ]
+  },
+  "goals": {
+   "label": {
+    "ru": "Цели урока",
+    "en": "Lesson goals"
+   },
+   "fields": [
+    {
+     "name": "items",
+     "type": "list",
+     "minItems": 1,
+     "maxItems": 8,
+     "label": {
+      "ru": "Цели",
+      "en": "Goals"
+     }
+    }
+   ]
+  },
+  "note": {
+   "label": {
+    "ru": "Заметка",
+    "en": "Note"
+   },
+   "variants": {
+    "": {
+     "ru": "заметка",
+     "en": "note"
+    },
+    "takeaway": {
+     "ru": "главное",
+     "en": "takeaway"
+    }
+   },
+   "fields": [
+    {
+     "name": "title",
+     "type": "heading",
+     "level": 3,
+     "min": 0,
+     "label": {
+      "ru": "Заголовок",
+      "en": "Title"
+     }
+    },
+    {
+     "name": "text",
+     "type": "text",
+     "min": 1,
+     "max": null,
+     "label": {
+      "ru": "Текст",
+      "en": "Text"
+     }
+    }
+   ]
+  },
+  "takeaway": {
+   "label": {
+    "ru": "Главное",
+    "en": "Takeaway"
+   },
+   "fields": [
+    {
+     "name": "text",
+     "type": "text",
+     "min": 1,
+     "max": null,
+     "label": {
+      "ru": "Текст",
+      "en": "Text"
+     }
+    }
+   ]
+  },
+  "dsl": {
+   "label": {
+    "ru": "Схема",
+    "en": "Diagram"
+   },
+   "fields": [
+    {
+     "name": "spec",
+     "type": "text",
+     "min": 1,
+     "label": {
+      "ru": "Строка схемы",
+      "en": "Diagram string"
+     },
+     "format": "code"
+    },
+    {
+     "name": "caption",
+     "type": "quote",
+     "min": 0,
+     "label": {
+      "ru": "Описание",
+      "en": "Description"
+     }
+    },
+    {
+     "name": "item",
+     "type": "list",
+     "min": 0,
+     "minItems": 1,
+     "maxItems": 1,
+     "label": {
+      "ru": "Пункт рядом со схемой",
+      "en": "Item beside the diagram"
+     }
+    }
+   ]
+  },
+  "tap": {
+   "label": {
+    "ru": "Задание на схеме",
+    "en": "Task on a scene"
+   },
+   "argument": {
+    "name": "scene",
+    "label": {
+     "ru": "Сцена",
+     "en": "Scene"
+    },
+    "pattern": "^[a-z0-9_-]+/[A-Za-z0-9_-]+$"
+   },
+   "fields": [
+    {
+     "name": "prompt",
+     "type": "heading",
+     "level": 2,
+     "min": 0,
+     "label": {
+      "ru": "Вопрос",
+      "en": "Question"
+     }
+    },
+    {
+     "name": "setup",
+     "type": "text",
+     "min": 0,
+     "max": null,
+     "label": {
+      "ru": "Условие",
+      "en": "Situation"
+     }
+    },
+    {
+     "name": "targets",
+     "type": "choices",
+     "ids": "required",
+     "minItems": 1,
+     "itemQuote": "why",
+     "label": {
+      "ru": "Цели на схеме",
+      "en": "Targets on the scene"
+     }
+    },
+    {
+     "name": "explanation",
+     "type": "quote",
+     "label": {
+      "ru": "Почему так",
+      "en": "Why"
+     }
+    },
+    {
+     "name": "waves",
+     "type": "list",
+     "min": 0,
+     "label": {
+      "ru": "Очерёдность: ID целей",
+      "en": "Order: target IDs"
+     }
+    },
+    {
+     "name": "after",
+     "type": "image",
+     "min": 0,
+     "max": null,
+     "label": {
+      "ru": "Картинка после ответа",
+      "en": "Picture after the answer"
+     }
+    }
+   ]
+  }
+ }
+}

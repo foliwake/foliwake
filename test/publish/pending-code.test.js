@@ -1,0 +1,124 @@
+// New code waiting in preview («merge to main = release»;
+// src/publish/pending-code.ts). A content preview while a migration's code is not live keeps it,
+// rebuilt on that code; publishing pages meanwhile builds them on live code (live never gets a mix);
+// the pending release then goes live only when the preview holds every live change since.
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+
+import { cleanupAll, commitCode, editFile, live, readJson, setup, writeContent } from './helpers.js';
+
+after(cleanupAll);
+
+const page = (id, text = 'Text.') => `---\nid: ${id}\npath: /${id}\ntitle: ${id}\n---\n# ${id}\n\n${text}\n`;
+
+async function pendingSite() {
+  const site = await setup();
+  await writeContent(site.ws, 'a.md', page('a'));
+  await writeContent(site.ws, 'b.md', page('b'));
+  const published = await site.publisher.publish({ pages: ['a', 'b'], requestedBy: 'test' });
+  assert.ok(['committed', 'done'].includes(published.state), JSON.stringify(published));
+  const liveCode = (await live(site.store)).sr.code_release;
+  await editFile(site.ws, 'styles/styles.css', (text) => `${text}\n/* new design */\n`);
+  commitCode(site.ws, 'new design');
+  const code = await site.publisher.prepareCode({ requestedBy: 'test' });
+  assert.equal(code.state, 'done', JSON.stringify(code));
+  const prepared = await site.publisher.prepareMigration({ codeRelease: code.codeRelease, requestedBy: 'test' });
+  assert.equal(prepared.state, 'done', JSON.stringify(prepared));
+  return { ...site, liveCode, code: code.codeRelease, prepared: prepared.siteRelease, liveBefore: published.siteRelease };
+}
+
+const html = async (store, entry, prefix = 'preview/') => (await store.get(`${prefix}blobs/sha256/${entry.body.slice(7)}`)).body.toString('utf8');
+const previewHtml = async (store, sr, pageId) => html(store, await previewEntry(store, sr, pageId));
+const previewSr = (store, sr) => readJson(store, `preview/site-releases/${sr}.json`);
+const previewEntry = async (store, sr, pageId) => {
+  const cr = await readJson(store, `preview/content-releases/${(await previewSr(store, sr)).content_release}.json`);
+  return Object.values(cr.entries).find((entry) => entry.page_id === pageId);
+};
+
+test('a full content preview while new code waits rebuilds every page on that code; the pending release stays', async () => {
+  const { ws, store, publisher, code, liveCode } = await pendingSite();
+  await writeContent(ws, 'b.md', page('b', 'Edited for the full preview.'));
+  const result = await publisher.preview({ requestedBy: 'test' });
+  assert.equal(result.state, 'done', JSON.stringify(result));
+  const version = await publisher.previewVersion();
+  assert.equal(version.preview_update, 'migration');
+  assert.equal(version.code_release, code);
+  assert.equal(version.live_code_release, liveCode);
+  assert.match(result.message, /still waiting in preview/);
+  assert.match(await previewHtml(store, result.siteRelease, 'b'), /Edited for the full preview/);
+  assert.equal((await live(store)).sr.code_release, liveCode, 'live unchanged');
+});
+
+test('a selected content preview while new code waits builds the edited page on that code and keeps the other pages', async () => {
+  const { ws, store, publisher, code, prepared, liveBefore } = await pendingSite();
+  const bBefore = await previewEntry(store, prepared, 'b');
+  await writeContent(ws, 'a.md', page('a', 'Edited text.'));
+  const result = await publisher.preview({ pages: ['a'], requestedBy: 'test' });
+  assert.equal(result.state, 'done', JSON.stringify(result));
+  const sr = await previewSr(store, result.siteRelease);
+  assert.equal(sr.preview_update, 'migration');
+  assert.equal(sr.code_release, code);
+  assert.equal(sr.live_site_release, liveBefore, 'the live release it was prepared on is kept');
+  assert.match(await previewHtml(store, result.siteRelease, 'a'), /Edited text/);
+  assert.deepEqual(await previewEntry(store, result.siteRelease, 'b'), bBefore, 'other pages kept as built');
+  const released = await publisher.commitMigration({ preview: result.siteRelease, requestedBy: 'test' });
+  assert.ok(['committed', 'done'].includes(released.state), JSON.stringify(released));
+  assert.equal((await live(store)).sr.code_release, code);
+});
+
+test('publishing a page while new code waits builds it on live code; the pending release still goes live afterwards', async () => {
+  const { ws, store, publisher, code, liveCode } = await pendingSite();
+  await writeContent(ws, 'a.md', page('a', 'Published while code waits.'));
+  const updated = await publisher.preview({ pages: ['a'], requestedBy: 'test' });
+  assert.equal(updated.state, 'done', JSON.stringify(updated));
+
+  const published = await publisher.publish({ pages: ['a'], expect: { preview: updated.siteRelease }, requestedBy: 'test' });
+  assert.ok(['committed', 'done'].includes(published.state), JSON.stringify(published));
+  assert.match(published.message, /went live on the current live code/);
+  const now = await live(store);
+  assert.equal(now.sr.code_release, liveCode, 'live keeps its code: no mix');
+  const liveA = Object.values(now.cr.entries).find((entry) => entry.page_id === 'a');
+  assert.equal(liveA.metadata.compiled_with ?? liveCode, liveCode);
+  assert.notEqual(liveA.source_digest, undefined);
+
+  // The pending preview holds that page's text, so its release loses nothing.
+  const released = await publisher.commitMigration({ preview: updated.siteRelease, requestedBy: 'test' });
+  assert.ok(['committed', 'done'].includes(released.state), JSON.stringify(released));
+  const after = await live(store);
+  assert.equal(after.sr.code_release, code);
+  assert.match(await html(store, Object.values(after.cr.entries).find((entry) => entry.page_id === 'a'), ''), /Published while code waits/);
+});
+
+test('publishing a page whose source changed after the pending preview is refused (not as reviewed)', async () => {
+  const { ws, publisher } = await pendingSite();
+  await writeContent(ws, 'a.md', page('a', 'Previewed.'));
+  const updated = await publisher.preview({ pages: ['a'], requestedBy: 'test' });
+  await writeContent(ws, 'a.md', page('a', 'Changed after the preview.'));
+  const refused = await publisher.publish({ pages: ['a'], expect: { preview: updated.siteRelease }, requestedBy: 'test' });
+  assert.equal(refused.code, 'PUBLISH_PREVIEW_CHANGED', JSON.stringify(refused));
+});
+
+test('the pending release is refused when live changed with text the preview does not hold', async () => {
+  const { ws, store, publisher, prepared, liveCode } = await pendingSite();
+  await writeContent(ws, 'b.md', page('b', 'Published without updating the preview.'));
+  const published = await publisher.publish({ pages: ['b'], requestedBy: 'test' });
+  assert.ok(['committed', 'done'].includes(published.state), JSON.stringify(published));
+  const refused = await publisher.commitMigration({ preview: prepared, requestedBy: 'test' });
+  assert.equal(refused.code, 'PUBLISH_SUPERSEDED', JSON.stringify(refused));
+  assert.match(refused.message, /does not hold those changes: b/);
+  assert.equal((await live(store)).sr.code_release, liveCode);
+});
+
+test('reviewMigration reports what an automatic release checks', async () => {
+  const { publisher, prepared, code, liveBefore } = await pendingSite();
+  const review = await publisher.reviewMigration(prepared);
+  assert.equal(review.codeRelease, code);
+  assert.equal(review.migration, true);
+  assert.equal(review.pages, 2);
+  assert.deepEqual(review.notBuilt, []);
+  assert.deepEqual(review.added, []);
+  assert.deepEqual(review.problems, []);
+  assert.equal(review.contract, null);
+  assert.equal(review.preparedOn, liveBefore);
+  assert.equal(review.liveSiteRelease, liveBefore);
+});

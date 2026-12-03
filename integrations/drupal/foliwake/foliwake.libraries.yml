@@ -1,0 +1,8 @@
+status:
+  version: VERSION
+  js:
+    js/foliwake-status.js: {}
+  dependencies:
+    - core/drupal
+    - core/drupalSettings
+    - core/once

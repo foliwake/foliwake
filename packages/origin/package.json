@@ -1,0 +1,61 @@
+{
+  "name": "@foliwake/origin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Foliwake delivery origin: serves committed releases from a store.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.22"
+  },
+  "exports": {
+    "./asset-urls": {
+      "types": "./dist/asset-urls.d.ts",
+      "default": "./dist/asset-urls.js"
+    },
+    "./bounded-map": {
+      "types": "./dist/bounded-map.d.ts",
+      "default": "./dist/bounded-map.js"
+    },
+    "./hosts": {
+      "types": "./dist/hosts.d.ts",
+      "default": "./dist/hosts.js"
+    },
+    "./indexes": {
+      "types": "./dist/indexes.d.ts",
+      "default": "./dist/indexes.js"
+    },
+    "./read-broker": {
+      "types": "./dist/read-broker.d.ts",
+      "default": "./dist/read-broker.js"
+    },
+    "./response-cache": {
+      "types": "./dist/response-cache.d.ts",
+      "default": "./dist/response-cache.js"
+    },
+    "./route-access": {
+      "types": "./dist/route-access.d.ts",
+      "default": "./dist/route-access.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
+    "./service-token": {
+      "types": "./dist/service-token.d.ts",
+      "default": "./dist/service-token.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@foliwake/release-formats": "workspace:*",
+    "@foliwake/versioned-repository": "workspace:*",
+    "jose": "6.2.15"
+  },
+  "files": [
+    "dist/",
+    "!dist/**/*.map",
+    "LICENSE",
+    "README.md"
+  ]
+}

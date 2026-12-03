@@ -1,0 +1,116 @@
+{
+  "name": "@foliwake/release-formats",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Formats shared by the Foliwake publisher and delivery.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.22"
+  },
+  "exports": {
+    "./access": {
+      "types": "./dist/access.d.ts",
+      "default": "./dist/access.js"
+    },
+    "./branches": {
+      "types": "./dist/branches.d.ts",
+      "default": "./dist/branches.js"
+    },
+    "./blocks-entry": {
+      "types": "./dist/blocks-entry.d.ts",
+      "default": "./dist/blocks-entry.js"
+    },
+    "./block-catalog": {
+      "types": "./dist/block-catalog.d.ts",
+      "default": "./dist/block-catalog.js"
+    },
+    "./brand": {
+      "types": "./dist/brand.d.ts",
+      "default": "./dist/brand.js"
+    },
+    "./code-files": {
+      "types": "./dist/code-files.d.ts",
+      "default": "./dist/code-files.js"
+    },
+    "./constants": {
+      "types": "./dist/constants.d.ts",
+      "default": "./dist/constants.js"
+    },
+    "./delivery-paths": {
+      "types": "./dist/delivery-paths.d.ts",
+      "default": "./dist/delivery-paths.js"
+    },
+    "./descriptor": {
+      "types": "./dist/descriptor.d.ts",
+      "default": "./dist/descriptor.js"
+    },
+    "./discovery": {
+      "types": "./dist/discovery.d.ts",
+      "default": "./dist/discovery.js"
+    },
+    "./diagnostic-types": {
+      "types": "./dist/diagnostic-types.d.ts",
+      "default": "./dist/diagnostic-types.js"
+    },
+    "./hosts": {
+      "types": "./dist/hosts.d.ts",
+      "default": "./dist/hosts.js"
+    },
+    "./import-map": {
+      "types": "./dist/import-map.d.ts",
+      "default": "./dist/import-map.js"
+    },
+    "./html": {
+      "types": "./dist/html.d.ts",
+      "default": "./dist/html.js"
+    },
+    "./indexes": {
+      "types": "./dist/indexes.d.ts",
+      "default": "./dist/indexes.js"
+    },
+    "./media-urls": {
+      "types": "./dist/media-urls.d.ts",
+      "default": "./dist/media-urls.js"
+    },
+    "./page-csp": {
+      "types": "./dist/page-csp.d.ts",
+      "default": "./dist/page-csp.js"
+    },
+    "./query": {
+      "types": "./dist/query.d.ts",
+      "default": "./dist/query.js"
+    },
+    "./release-page": {
+      "types": "./dist/release-page.d.ts",
+      "default": "./dist/release-page.js"
+    },
+    "./shell": {
+      "types": "./dist/shell.d.ts",
+      "default": "./dist/shell.js"
+    },
+    "./site-config": {
+      "types": "./dist/site-config.d.ts",
+      "default": "./dist/site-config.js"
+    },
+    "./templates": {
+      "types": "./dist/templates.d.ts",
+      "default": "./dist/templates.js"
+    },
+    "./yaml": {
+      "types": "./dist/yaml.d.ts",
+      "default": "./dist/yaml.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@foliwake/versioned-repository": "workspace:*",
+    "yaml": "2.9.1"
+  },
+  "files": [
+    "dist/",
+    "!dist/**/*.map",
+    "LICENSE",
+    "README.md"
+  ]
+}

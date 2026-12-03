@@ -1,0 +1,143 @@
+/* Dashboard stylesheet: Tailwind CSS v4 with the shadcn/ui theme (the hand-written stylesheet of the
+ * screens before shadcn/ui was removed on 2026-11-13, when the last screen was converted).
+ *
+ * Tailwind scans this folder only (`source(none)` + `@source`): words in starters, the block kit or
+ * site code never become classes here, and nothing of this file reaches a published site.
+ */
+@import 'tailwindcss' source(none);
+@import 'tw-animate-css';
+
+@source './';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Brand tokens from the Foliwake logo (design/brand-src/README.md): deep green #0B603C, leaf cream
+   #FDF7EC, vein green #4BB138, stem #1F8C2E. Mapped to the shadcn variable names. */
+:root {
+  --radius: 0.625rem;
+  --background: #f8f6f0;
+  --foreground: #14261d;
+  --card: #ffffff;
+  --card-foreground: #14261d;
+  --popover: #ffffff;
+  --popover-foreground: #14261d;
+  --primary: #0b603c;
+  --primary-foreground: #fdf7ec;
+  --secondary: #eef3ec;
+  --secondary-foreground: #0b603c;
+  --muted: #f1efe8;
+  --muted-foreground: #5f6f66;
+  --accent: #e7f2e3;
+  --accent-foreground: #0b4a2f;
+  --destructive: #b3261e;
+  --destructive-foreground: #ffffff;
+  --success: #1f8c2e;
+  --warning: #9a5b0f;
+  --warning-surface: #fdf3e2;
+  --info-surface: #e9f4ec;
+  --danger-surface: #fbecea;
+  --border: #e3e0d6;
+  --input: #d9d6cb;
+  --ring: #4bb138;
+  --sidebar: #fdf7ec;
+  --sidebar-foreground: #1d3328;
+  --sidebar-accent: #ecf1e4;
+  --sidebar-accent-foreground: #0b603c;
+  --sidebar-border: #e8e1d2;
+  --brand-vein: #4bb138;
+  --brand-stem: #1f8c2e;
+}
+
+.dark {
+  --background: #0c1511;
+  --foreground: #ece8dc;
+  --card: #121e18;
+  --card-foreground: #ece8dc;
+  --popover: #15231c;
+  --popover-foreground: #ece8dc;
+  --primary: #4bb138;
+  --primary-foreground: #06200f;
+  --secondary: #1b2c23;
+  --secondary-foreground: #d9eed2;
+  --muted: #18251f;
+  --muted-foreground: #9aaa9f;
+  --accent: #1d3328;
+  --accent-foreground: #d9eed2;
+  --destructive: #ef6a5f;
+  --destructive-foreground: #1b0605;
+  --success: #6cc95a;
+  --warning: #e7b05b;
+  --warning-surface: #2e2412;
+  --info-surface: #16291f;
+  --danger-surface: #34171a;
+  --border: #25362d;
+  --input: #2d4036;
+  --ring: #4bb138;
+  --sidebar: #0f1a15;
+  --sidebar-foreground: #d8d4c8;
+  --sidebar-accent: #1a2b22;
+  --sidebar-accent-foreground: #b8e3ab;
+  --sidebar-border: #1f2e26;
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: 'Avenir Next', Avenir, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-info-surface: var(--info-surface);
+  --color-danger-surface: var(--danger-surface);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-brand-vein: var(--brand-vein);
+  --color-brand-stem: var(--brand-stem);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans text-sm antialiased;
+  }
+  /* Headings inside cards and forms (a page title sets its own size). */
+  h2 {
+    @apply text-base font-semibold tracking-tight;
+  }
+  h3 {
+    @apply text-sm font-semibold;
+  }
+  /* Inline code (commands, paths, IDs) without a class of its own. */
+  :not(pre) > code:not([class]) {
+    @apply bg-muted rounded px-1 py-0.5 font-mono text-xs wrap-anywhere;
+  }
+}

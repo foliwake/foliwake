@@ -1,0 +1,47 @@
+// The settings schema dictionary of the content-source plugin API (contract §4), re-exported by
+// plugin-api.ts (`foliwake/plugin-api`): declarations only.
+
+/** Declarative settings field, a JSON-Schema-compatible subset rendered with engine-owned controls. */
+export type Schema = StringSchema | BooleanSchema | IntegerSchema | ArraySchema | ObjectSchema;
+
+export interface StringSchema {
+  type: 'string';
+  title: string;
+  description?: string;
+  minLength?: number;
+  maxLength?: number;
+  enum?: string[];
+  pattern?: string;
+  /** `server-path`: resolved against the configuration file's directory; `url`: http(s) without credentials. */
+  kind?: 'text' | 'server-path' | 'url';
+}
+
+export interface BooleanSchema {
+  type: 'boolean';
+  title: string;
+  description?: string;
+}
+
+export interface IntegerSchema {
+  type: 'integer';
+  title: string;
+  description?: string;
+  minimum?: number;
+  maximum?: number;
+}
+
+export interface ArraySchema {
+  type: 'array';
+  title: string;
+  description?: string;
+  items: Schema;
+  maxItems: number;
+}
+
+/** Unknown keys are rejected. */
+export interface ObjectSchema {
+  type: 'object';
+  title?: string;
+  properties: Record<string, Schema>;
+  required?: string[];
+}

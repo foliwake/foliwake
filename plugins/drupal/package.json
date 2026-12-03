@@ -1,0 +1,13 @@
+{
+  "name": "@foliwake/drupal",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Foliwake content-source plugin: published Drupal article nodes (JSON:API, basic_html body, media images) converted to Foliwake Markdown, plus a generated article list page per language.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "exports": { ".": "./index.js" },
+  "files": ["index.js", "lib/", "LICENSE"],
+  "dependencies": { "parse5": "7.3.0" },
+  "peerDependencies": { "foliwake": "workspace:*" }
+}

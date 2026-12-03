@@ -1,0 +1,1055 @@
+# Releases and Delivery Contract
+
+Status: **specification, implemented by the engine.** Behavior marked *proposal* or *not measured* is a default that has not been verified.
+
+Scope: the later publication boundary for the local Markdown + plain JS/CSS model. The Markdown grammar, HTML output, component module contract and component asset descriptor belong to [content-components.md](content-components.md) ; section 10 lists what this document assumes from it.
+
+Conventions in this document:
+
+- IDs such as `cr_example_01`, digests such as `sha256:EXAMPLE_BODY_Q_1` and storage tokens such as `<opaque-token-7>` are **placeholders**. They are not real hashes, and no timestamp or duration in the examples is a measurement.
+- "Store" means one S3-compatible object store. "Origin" means the small Foliwake HTTP server. "Publisher" means the single publisher process that holds workflow state in SQLite.
+- MUST/SHOULD are used for contract requirements; "proposal" marks a default that may change after tests.
+
+## 1. Two delivery paths
+
+~~~text
+Local slice:
+  working-directory Markdown + JS/CSS → local server → browser
+
+Publication and delivery:
+  publish → immutable artifacts → live-reference CAS → durable purge retry
+  browser → CDN → origin → selected storage artifacts
+~~~
+
+**Local slice.** The local server reads current files from the working directory on each request, including uncommitted changes. It creates no release records, no SQLite rows and no storage objects. It binds to loopback, sends `Cache-Control: no-store`, and needs no Git push, credentials, store or CDN. Nothing in sections 2–9 is a prerequisite for the local slice.
+
+**Publication path.** Everything that can be served publicly is first written as an immutable artifact. Only then is one small mutable object, the live reference, switched with a compare-and-swap (CAS). Cache invalidation happens after that and is retried durably. The origin serves from storage alone.
+
+## 2. Storage layout (proposal)
+
+~~~text
+blobs/sha256/<hex>                    immutable  generated HTML bodies
+media/<hex>.<ext>                     immutable  prepared or previously published media; origin-gated
+content-releases/<cr-id>.json         immutable  content release records
+code-releases/<cd-id>.json            immutable  code release records
+code/<cd-id>/...                      immutable  code release asset directory
+site-releases/<sr-id>.json            immutable  site release records
+indexes/sha256/<hex>                  immutable  query index objects (§3.7)
+sitemaps/sha256/<hex>                 immutable  sitemaps (§3.7)
+refs/live.json                        MUTABLE    live reference (CAS only)
+preview/...                           immutable  preview-only bodies, draft media, records
+refs/preview.json                     MUTABLE    preview reference (CAS only)
+~~~
+
+- Immutable keys are written with create-only conditional writes (`If-None-Match: *`). A 412 on retry is resolved by reading the object back and comparing its application digest; equal means success, different means a bug (stop).
+- Unselected drafts stay in the working directory or under `preview/`. Preparing a selected publish may upload its bodies and media to immutable keys, but uploading does not authorize public delivery. Public routes never read `preview/` or `refs/preview.json`.
+- The backing store is private: browsers and the CDN access assets through the origin, never through a public bucket URL. Media enters `media/` during preparation; public eligibility begins only when a site release referencing it successfully commits. Section 2.1 defines this gate independently of SQLite.
+- Nothing is deleted in the MVP. Destructive garbage collection is deferred (09 §2).
+
+### 2.1 Public asset eligibility
+
+The current `refs/live.json` and the site-release `parent` chain rooted there are the evidence of successful commits. An uploaded site-release record outside this chain is only prepared; listing object keys is not evidence of publication.
+
+- `/media/<hex>.<ext>` may return bytes only if the key appears in an entry's `media` list in a content release referenced by at least one site release on that committed chain. Since 2026-11-16 a media key may be an `.svg`: an inline reference image (content-components.md §3.7) copied from a code release. It is served as `image/svg+xml` with the same `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox` as an SVG code file; content images stay raster (§5.2 of the content contract).
+- `/code/<cd-id>/<path>` likewise requires a code release referenced by that chain, and `<path>` must be listed in its `files`. This also keeps prepared code releases private.
+- The origin may cache **proven positive** eligibility because committed history and assets are retained. On an eligibility cache miss, it reads the current live reference and walks the committed chain (immutable records may be cached). It MUST NOT reuse an old negative result across requests. No live reference or a complete chain without a match → `404` with `Cache-Control: no-store` and no CDN cacheability. An unavailable store or an incomplete/unreadable chain → `503 no-store`, never a guessed approval.
+- A commit makes its assets eligible immediately through the reference; no subsequent promotion write, SQLite update or publisher acknowledgement is required. A failed publish or lost CAS does not expose newly uploaded assets. Identical bytes already referenced by a previous commit remain public.
+- Assets from previously committed releases remain eligible after a later unpublish or rollback, preserving cached pages. Preview-only artifacts never qualify through the preview reference or any branch selection/history (§3.4.1).
+
+Acceptance check: request a known asset URL before CAS, after upload failure, and after a lost CAS race; each must remain `404 no-store` unless previously committed. After successful CAS, including a lost response followed by a publisher crash, it must return `200` without a promotion step. Verify retained access after unpublish/rollback, cold origin reconstruction without SQLite, preview-only rejection, and `503` when eligibility cannot be established. Apply these checks to both media and code; repeat through Varnish to verify that a pre-commit 404 is not cached.
+
+## 3. Records
+
+All records are JSON. Examples use the two-page site from the brief: `home` at `/` (hero with an image) and `questions` at `/questions` (accordion).
+
+### 3.1 Content release
+
+~~~json
+{
+  "schema": "content-release/1",
+  "html_contract": 1,
+  "entries": {
+    "/": {
+      "page_id": "home",
+      "body": "sha256:EXAMPLE_BODY_HOME_1",
+      "metadata": { "title": "Welcome", "components": ["hero"] },
+      "media": ["media/EXAMPLE_MEDIA_ROAD_1.jpg"],
+      "source_digest": "sha256:EXAMPLE_SRC_HOME_1"
+    },
+    "/questions": {
+      "page_id": "questions",
+      "body": "sha256:EXAMPLE_BODY_Q_1",
+      "metadata": { "title": "Questions", "components": ["accordion"] },
+      "media": [],
+      "source_digest": "sha256:EXAMPLE_SRC_Q_1"
+    }
+  }
+}
+~~~
+
+Stored as `content-releases/cr_example_01.json`.
+
+- Keys of `entries` are normalized URL paths. `page_id` values MUST be unique within a release; duplicate IDs or paths make the release invalid (shared assumption, brief §4).
+- `body` names a blob under `blobs/sha256/`. The body is code-independent: it contains no `/code/...` URL and no page shell (section 7).
+- `media` lists the published media keys the body references, so publish can copy them and audits can find them. With the site setting `media.resize: "cdn"` a body also references CDN transform URLs of those files in `srcset`; they are not keys and are not listed, and the entry's `metadata.image_cdn` names their origin (only on such entries, so others keep their digests; content-components.md §4.2).
+- `metadata.fields` holds the page fields of a page (open front matter keys, content-components.md §2.2): name → text or list of texts. Only on entries of pages that have some, so others keep their digests.
+- `source_digest` is the digest of the pinned Markdown snapshot the body was generated from. It supports conflict detection and audit; it does not appear in HTTP output.
+- No timestamps or operation data are stored here, so identical content yields an identical record.
+- **Site blocks amendment.** An entry of a page that uses site blocks (`authoring: blocks-v2`) adds two metadata keys: `blocks`, mapping each site block the page uses to the signature of the definition it was compiled with (sha256 of the definition without its editor labels, `src/content/pack.ts`), and `compiled_with`, the code release those definitions came from. Pages without site blocks carry neither key, so their entries and digests are unchanged. Both keys are part of the entry digest: recompiling a site-block page against another code release changes its entry even when the text is the same (provenance is part of the entry).
+- **Page templates amendment (2026-11-06).** An entry of a page that names a template adds `template` and, with or without site blocks, `compiled_with`: the code release the page was compiled against. A preview compiled against prepared code therefore has a different entry from the one publication compiles against live code, and `publish --expect` refuses it (`PUBLISH_PREVIEW_CHANGED`). To publish such a page, promote that code, prepare the preview again and review it. Pages with neither a template nor site blocks carry none of these keys and keep their digests; their entry cannot tell which code they were prepared for, so `--expect` refuses them through the preview site release instead (§3.4.1, review binding).
+
+### 3.2 Code release
+
+`code-releases/cd_example_01.json`:
+
+~~~json
+{
+  "schema": "code-release/1",
+  "html_contract": 1,
+  "shell": "shell.json",
+  "component_assets": "components/components.json",
+  "files": {
+    "components/components.json": "sha256:EXAMPLE_FILE_DESCRIPTOR_1",
+    "shell.json": "sha256:EXAMPLE_FILE_SHELL_1",
+    "scripts/components.js": "sha256:EXAMPLE_FILE_LOADER_1",
+    "styles/styles.css": "sha256:EXAMPLE_FILE_GLOBALCSS_1",
+    "components/hero/hero.css": "sha256:EXAMPLE_FILE_HEROCSS_1",
+    "components/accordion/accordion.js": "sha256:EXAMPLE_FILE_ACCJS_1",
+    "components/accordion/accordion.css": "sha256:EXAMPLE_FILE_ACCCSS_1"
+  }
+}
+~~~
+
+The asset directory is `code/cd_example_01/` and contains exactly the files listed, copied byte for byte with relative imports intact. No bundling.
+
+Page-shell configuration, `code/cd_example_01/shell.json` (proposal; owned by this contract):
+
+~~~json
+{
+  "schema": "page-shell/1",
+  "html_contract": 1,
+  "lang": "en",
+  "stylesheets": ["styles/styles.css"],
+  "module_scripts": ["scripts/components.js"],
+  "metadata_fields": ["title", "description"]
+}
+~~~
+
+*Amendment 2026-11-25 (page fields in `<head>`):* when the release's `site.yaml` lists `head.fields`, the generated
+shell also has `"page_fields": ["topic_title", "number"]` (that list, in its order). Without it the key is absent,
+so every other `shell.json`, and with it every other code release ID, keeps its bytes.
+
+Component asset descriptor, `code/cd_example_01/components/components.json`. **Its shape is owned by [content-components.md](content-components.md) §8.1**; it is copied verbatim, as currently drafted there:
+
+~~~json
+{
+  "htmlContract": 1,
+  "components": {
+    "hero": { "css": true, "js": false },
+    "accordion": { "css": true, "js": true }
+  }
+}
+~~~
+
+Code release validation (at release time, before upload):
+
+- every descriptor entry with `css`/`js` true has the matching `components/<name>/<name>.css`/`.js` file in `files`;
+- every shell path exists in `files`;
+- `html_contract`, `shell.json` `html_contract` and the descriptor's `htmlContract` are equal;
+- every JS `import` specifier and CSS `url()` is relative and resolves inside the release directory (no bare specifiers, no absolute `/code/...`, no `latest`, no other origin);
+- the release root contains `scripts/components.js`, `styles/styles.css` and `components/components.json`.
+
+**Fonts and images amendment (2026-11-02).** Besides `.js`, `.css` and `.json`, a code release captures every tracked font and image file under `components/`, `scripts/` and `styles/` (referenced or not; lower-case extensions; dotfiles and dot-folders excluded, as for every code file): `.woff2`, `.woff`, `.ttf`, `.otf`, `.svg`, `.png`, `.jpg`/`.jpeg`, `.webp`, `.avif`, `.gif` (the list is `src/shared/code-files.ts`). They are uploaded with their `font/*` / `image/*` content types and served from `/code/<cd>/…` like every code file (immutable, `nosniff`); an `.svg` is served with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`, so an SVG opened on its own runs no script in the site's origin (as an `<img>` or CSS image it never runs scripts). A CSS `url()` to one of them follows the same rule as every reference: explicitly relative (`./`, `../`), inside the release, present in it (`?…` and `#…` are ignored). Other file types are still not captured. Existing releases are unchanged.
+
+**Site blocks amendment.** A site defines its own blocks as `components/<name>/<name>.json` (with `<name>.css` and optionally `<name>.js`). At release time the engine reads them with the same rules as `page check`; invalid definitions refuse the release. Valid ones are stored as the engine-generated file `blocks.json` at the release root (next to the generated `shell.json`; the pack format `foliwake-blocks/1` with each definition as written). Site files are captured only under `components/`, `scripts/` and `styles/`, so a record that does not list `blocks.json` is a release without site blocks (including every release from before this amendment); a listed file that is missing, does not match its digest or does not decode makes the release invalid, never "without site blocks". A site without a hand-written `components/components.json` gets one generated from its block folders (a definition-only block is declared `{"css": false, "js": false}`), validated with the generated-descriptor policy of `page check`; a hand-written descriptor is kept as it is.
+
+Preview and publication compile site-block pages against the definitions of the live code release at the start of the operation (recorded on the operation as `compilation_code_release`), never against the working directory. A source sync checks site-block pages against the same definitions (those of the live code release when the sync runs; none yet, or unreadable, is `BLOCKS_PACK_MISSING` with the reason; `sync --code` checks against a migration's target instead, §6.12), so a snapshot that preview could not compile is not selected. Content that needs a definition live code does not have fails as ordinary content errors: promote the code first, then publish the content. A code release whose definitions differ from those live pages were compiled with (changed or removed) still goes live; the operation returns a warning per block naming the affected pages (`BLOCKS_DEFINITION_CHANGED` / `BLOCKS_DEFINITION_REMOVED`), and so does a content publication rebased onto newer code. Signatures cover definitions, not JavaScript: making new code work with HTML compiled from older definitions is the site developer's responsibility, checked in preview. Missing component declarations still refuse as before (section 7).
+
+**Page templates amendment (2026-11-06, content-components.md §13).** `templates/` is a code root. The engine reads template folders with the same rules as `page check`; invalid definitions refuse the release. A release with templates gets a generated `templates.json` at its root, listed and digest-checked like any file, schema `foliwake-templates/1`: `{"schema": …, "templates": {"<name>": {"label", "paths"?, "blocks"?, "css": bool, "js": bool}}}` (`paths` optional since 2026-11-15; an engine from before refuses a registry without it as damaged, and an origin from before fails its preview template check on such a record, so deploy both before site code drops `paths`). It is a separate file, not a part of `components/components.json`, because a hand-written descriptor stays the site's and because a release without templates must keep its ID and a page without a template must cost no read. A record that does not list the file is a release without templates; a listed file that is damaged, or that disagrees with the release's files or block definitions, is `CODE_RELEASE_INVALID`.
+
+**Authoring tools root (2026-11-22).** Code releases also capture `editor/` as generic data for authoring tools
+(palettes and editor metadata), alongside `components/`, `scripts/`, `styles/`, `templates/` and `references/`.
+The engine does not interpret its contents and pages never load it automatically; files use the existing code extension
+allowlist and public access rules at `/code/<cd>/editor/…` (locally `/editor/…`).
+
+**Inline references amendment (2026-11-16, content-components.md §3.7).** `references/` is a code root: `references/<kind>.json` (a table, format `foliwake-references/1`) and the images it names (any code asset extension), captured as written; no file is generated. The engine reads the tables with the same rules as `page check`; an invalid table or a missing image refuses the release (`REFERENCES_TABLE_INVALID`, `REFERENCES_IMAGE_MISSING`). Preview and publication resolve references against the tables of `compilation_code_release`, like block definitions; a table that does not read back from a stored release is `CODE_RELEASE_INVALID`. Pages never point at `/code/<cd>/references/…`: a reference image is page media at `/media/<sha256>.<ext>`, where the sha256 is the file's digest in the code release record Publication and preview store each such image create-only at `<prefix>media/<sha256>.<ext>` with the release file's own bytes (read from `code/<cd>/references/…` and checked against the record's digest), list the key in the entry's `media`, and reuse an existing object like any media upload (read first when the base release references it, never written twice). An entry of a page that used a table records `metadata.references: {"<kind>": "<table signature>"}` and `compiled_with`; other entries are unchanged. A code release (promotion or code rollback) whose tables differ from those live pages were compiled with goes live with a warning per kind naming the pages (`REFERENCES_TABLE_CHANGED` / `REFERENCES_TABLE_REMOVED`, returned with the block warnings, the kind in `block`), and so does a content publication rebased onto newer code.
+
+The three page rules (`TEMPLATE_UNKNOWN`, `TEMPLATE_PATH`, `TEMPLATE_BLOCK`) also run over a whole page set, from release entry paths, `metadata.template` and the names in `metadata.blocks`:
+
+- Content publication: the entire resulting set, retained entries included, against the final code, on the first attempt and after every rebase.
+- Code promotion and code rollback: live content against the target code, on every attempt. `assertCompatible` first refuses code that does not declare a template in use (`INCOMPATIBLE_HTML_CONTRACT`, with `TEMPLATE_UNKNOWN` diagnostics).
+- A refusal carries the code of the first problem and all of them as diagnostics; live is unchanged. Narrowing a template's `paths` or its `blocks` can invalidate pages that name it; adding a template or widening its `paths` never invalidates a page that names none.
+- Unpublish and full rollback are not checked: they cannot add a violation, and must stay available when one exists.
+
+Preview compiles against live code unless the operation names prepared code (`preview --code <cd>`, `compilationCode`). That changes what pages are compiled against and recorded as `compilation_code_release`; the preview site release still pairs with live code. So a page using what only that code has answers 409 on the plain preview host and works on a branch that selects the code. The plain preview host validates the page it serves, and a branch host validates the whole preview content, as for components.
+
+**Engine files amendment (block-kit, 2026-11-10).** `_foliwake/` at the release root is the engine's: a captured input there is dropped (like `shell.json`), never taken from the site. When a `.js` file of the release contains the path `_foliwake/block-kit-1.js`, the engine adds `_foliwake/block-kit-1.js` with the bytes of its own `site-kit/block-kit-1.js`, listed and digest-checked like every file and served from `/code/<cd>/_foliwake/block-kit-1.js` with the immutable code headers. Blocks import it relatively (`../../_foliwake/block-kit-1.js` from `components/<name>/<name>.js`), so the reference check of this section applies unchanged, and a page embedded elsewhere (for example a React app proxying `/code/<cd>/…`) loads the kit of the same release (a proxy of `/code/<cd>/…` must allow `_foliwake/` besides the code roots). A release whose code does not name the kit is byte-identical to before, and so keeps its ID. The kit of a release never changes; a newer engine's kit enters with the next release. `foliwake dev` serves the engine's current file at `/_foliwake/block-kit-1.js` (local code root `/`), and the JSON Schema of block definitions at `/_foliwake/block-1.schema.json`.
+
+**Engine files amendment 2 (block-kit as `foliwake`, 2026-11-12).** Adds to the amendment above, which stays in force for `_foliwake/block-kit-1.js` (unchanged; a release whose scripts name it still gets it, so sites on the old kit keep preparing releases until they migrate). Every code release gets `_foliwake/block-kit.js` and `_foliwake/lit-html.js` (lit-html 3.3.3, unchanged; BSD-3-Clause) with the bytes of the engine's `site-kit/`, whether or not its code names them, so release IDs of all new releases change once. Blocks import the kit by the bare specifier `foliwake`: the reference check accepts exactly that bare specifier in scripts (a release without the kit is refused), and every composed page (`composeReleasePage`, compose/4; the local shell) starts its `<head>` with `<script type="importmap">{"imports":{"foliwake":"<codeBase>_foliwake/block-kit.js"}}</script>`, before any module script. A page with a Content-Security-Policy allows the map by the SHA-256 of its text (the history view sends `script-src 'self' 'sha256-…'` per page). The origin's response cache format is v6 (the composed HTML changed). An app that embeds bodies puts the map in its document, scoped to the release's code path (`{"scopes": {"<proxy>/<cd>/": {"foliwake": "<proxy>/<cd>/_foliwake/block-kit.js"}}}`): `@foliwake/next` renders it with the page, `@foliwake/client` adds it when it is missing. Limits: a map added after the document's first module load (a client navigation to another release, two releases on one page) needs browsers with multiple import maps (Chrome 133+); a module preloaded (`modulepreload`) before the map is in the document fails to resolve `foliwake`, so `@foliwake/next` hints modules as `preload as="script"`. `foliwake dev` serves both files under `/_foliwake/`.
+
+**Query index amendment (2026-11-04, §3.7).** Exactly one root file is captured besides the code roots: `query.yaml` (an exact-name exception in the dirty check and the committed-file listing, not general YAML capture). It is validated when the code release is prepared (schema `foliwake-query/1`); an invalid file refuses the release. It is stored as `code/<cd>/query.yaml` and listed in `files` like every code file. A release without it has no indexes and no sitemap; releases from before this amendment are unchanged.
+
+A code release supports exactly one HTML contract version. This engine prepares code for the current version only, 2; stored contract 1 code stays valid and servable.
+
+Provenance (Git revision, author) is recorded on the operation and site release, not inside the code release record, so identical files produce an identical code release ID.
+
+### 3.3 Site release
+
+`site-releases/sr_example_02.json`:
+
+~~~json
+{
+  "schema": "site-release/1",
+  "site": "example",
+  "content_release": "cr_example_02",
+  "code_release": "cd_example_01",
+  "html_contract": 1,
+  "parent": "sr_example_01",
+  "operation": {
+    "id": "op_example_02",
+    "kind": "content_publish",
+    "pages": ["questions"]
+  },
+  "created_at": "2026-01-01T00:00:00Z"
+}
+~~~
+
+- `kind` is one of `content_publish`, `unpublish`, `code_release`, `rollback_full`, `rollback_code`. Rollbacks add `"rollback_to": "<sr-id>"`; code releases add `"source_revision": "git:EXAMPLE_REVISION_02"`.
+- `parent` MUST be the site release that was live when this record was prepared. The CAS (section 4) guarantees that a site release becomes live only while its parent is live, so following `parent` from the live site release yields exactly the committed history. Prepared-but-never-committed site releases are orphans and are never reached by that walk.
+- A site release MUST NOT be created unless `content_release.html_contract` equals `code_release.html_contract`; `html_contract` repeats the checked value.
+- Query index amendment (§3.7): optional `indexes` (target → `{digest, rows, columns}`) and `sitemap` (`{digest, origin, urls}`). Absent fields mean no index / no sitemap (every release before the amendment).
+- Review binding amendment (§3.4.1): a preview site release may carry `prepared_for_code`. Absent means no other code was named, or the release predates the field.
+
+### 3.4 Live and preview references
+
+`refs/live.json`:
+
+~~~json
+{
+  "schema": "site-ref/1",
+  "site": "example",
+  "channel": "live",
+  "generation": 2,
+  "site_release": "sr_example_02",
+  "operation": "op_example_02",
+  "committed_at": "2026-01-01T00:00:00Z"
+}
+~~~
+
+- `generation` increases by exactly one on every successful CAS. `operation` identifies the operation that wrote it.
+- `fenced_by` is optional. It names an operation that rewrote the ref to stop its own timed-out CAS from landing (§6.6); the other fields stay as they were. Readers ignore it, and the next commit drops it.
+- The store returns an ETag for this object, for example `<opaque-token-7>`. That token is an opaque CAS token: the publisher copies it into `If-Match` and never parses it, compares it across stores, or treats it as a content hash. Application digests are always the `sha256:` values defined in section 5.
+- `refs/preview.json` has the same shape with `"channel": "preview"`, its own generation sequence, and site releases whose content release lives under `preview/`. A preview operation never writes `refs/live.json` and vice versa.
+
+### 3.4.1 Amendment: branch preview
+
+Preview does not always take its code from live. Existing content preview and live release records remain valid; a separate branch selection supplies preview code. A historical `code_release` field on the content-preview site record is not the active branch-code selector after migration.
+
+**Two independent selections:** `refs/preview.json` supplies shared draft content; a branch selection supplies an immutable code release. Main and feature previews read that same content channel. Public live continues to read one committed content/code pair from `refs/live.json`; it never follows a moving branch selection.
+
+1. Preparing a code artifact writes immutable files/records and records the pinned Git SHA. It does not change either content channel, any branch selection or live. An explicit branch operation selects the prepared code ID; an explicit live promotion is a separate operation (§6.2).
+2. Each branch has an independent conditional reference and immutable selection history, recording the exact branch name, code ID, source SHA, generation, operation and parent. Use create-only initialization and ETag-based CAS updates. Persist intent before CAS and recover ambiguous outcomes from committed history. Different branches cannot overwrite each other. A losing same-branch update must conflict if another target won; do not silently overwrite it on retry. Failed/uncommitted branch records confer no delivery eligibility.
+3. Branch selections are separate from `refs/preview.json`. Updating preview content preserves all branch selections; updating branch code preserves preview content and live. Keep the live-plus-selected-drafts content policy (amended for explicit selected-page updates by §3.4.2). Bootstrap the configured default branch (`main` initially) from current live code once, explicitly; afterward preview content updates must not reset branch code. Unknown explicit branches fail clearly rather than falling back to main.
+4. On a protected preview request, resolve one preview content snapshot and one selected branch-code snapshot. Validate HTML/component/shell compatibility before composing the response. Emit only immutable URLs pinned to that code ID. Concurrent independent pointer advances do not imply a frozen reviewed pair; incompatible combinations return protected `no-store` diagnostics without silent content regeneration or code substitution.
+5. Preview code delivery requires evidence from a committed branch-selection history (or committed live history for existing releases), plus a declared file in the code manifest. Retain older committed branch code for already-open previews. Resolve this evidence from storage, including after a cold restart; uploads, object listings and SQLite alone are insufficient. Missing authority fails closed; unavailable authority is a non-cacheable service error. This preview authority never grants public access: §2.1 still requires committed **live** history. Protect preview HTML, code, media and errors with the existing preview listener, auth/TLS, `no-store` and `noindex` rules. Branch query/host/path values cannot bypass the public listener's eligibility checks.
+6. Live promotion pins an explicit prepared code ID and its provenance before starting; it never follows a mutable branch on retries or captures the current working tree again. Recheck compatibility against current live content and apply the existing content/code CAS, recovery and rollback rules. Promotion changes only live code, not preview content, branch selections or live content. Editing, checkout, push and merge alone have no publication effect.
+
+Branch identifiers must round-trip without collisions (including `feature/x` versus `feature-x`) and must not be interpreted as filesystem paths. This amendment adds no public per-branch live endpoint, GitHub synchronization, content branches or new DNS requirement.
+
+**Author review view.** The **plain** preview host (`127.0.0.1`/`localhost`, multi-site `<previewBaseHost>`) is the author review view: it always serves the preview content pinned with the code recorded in its preview site release (the live code when the preview was saved) — never branch-selected code, also after the default branch is bootstrapped. Its pages carry `X-Preview-Release` (the preview site release) and `X-Code-Release`. The dashboard's "Open preview" links and the URLs `foliwake preview`/`site status` print target it, and `publish --expect <preview site release>` binds exactly this content/code pair (live code changed since → `PUBLISH_CODE_CHANGED`). Branch code, the default branch included, is served only on labelled branch hosts (`<label>.localhost`, `<label>.<previewBaseHost>`); `foliwake branch list/bootstrap` print those. The default host does not use the default branch selection after bootstrap.
+
+*Author preview address.* A configured `previewUrl` is the public address of this author view, so it must never resolve to a branch rendering. The configuration loader and the dashboard save refuse (and link building refuses again) a `previewUrl` whose host the preview origin would route to a branch or to another site — the origin's own routing rule (`src/origin/hosts.ts`, shared with the request routing): `<one label>.<previewBaseHost>` of any site of the project, another site's `previewBaseHost`, and `<label>.localhost` (the single-site branch form) unless it is a configured preview base host. Any other host — a public alias or CDN — is accepted: it **must forward to the plain preview host** (`previewBaseHost`), and Foliwake cannot verify what an external alias forwards to. Branch previews for developers stay on the labelled hosts.
+
+*Frontend branch previews.* A branch may additionally own one **readable host name** — the slug of its name (`feature/hero` → `feature-hero.<previewBaseHost>`) — through an explicit, CAS-guarded store record `branch-hosts/<name>.json`; the first branch to claim a slug owns it, a colliding branch keeps only its canonical label host (labels remain the collision-free identifier). Readable names never contain `--`, so they cannot be mistaken for labels. **Branch deletion** retires the branch reference (a CAS write that keeps generation and selection and adds `retired`) and releases its readable name; every host of the branch then answers the protected `404`. Selection records, code and media are not deleted (immutable; normal retention). Both are preview-only: live eligibility (§2.1) and the author-preview-address rule above are unchanged — every `<one label>.<previewBaseHost>` host, readable or not, stays refused as a `previewUrl`.
+
+**Review binding amendment (owner-approved fix, 2026-11-06).** `publish --expect` publishes the content and code pair the reviewer looked at; when that is not the pair publication would make live, it refuses, naming both code releases, and writes nothing to `refs/live.json`.
+
+| Reviewed on | The response names | Pass to `--expect` | Publishes when |
+|---|---|---|---|
+| Plain preview host (normal flow, unchanged) | `X-Preview-Release: sr_…`, `X-Code-Release: cd_…` | `sr_…` | the release's `code_release` is the code going live, and it has no `prepared_for_code` |
+| Branch host | `X-Publish-Expect: sr_…@cd_…`, `X-Code-Release: cd_…`; its pages have no `X-Preview-Release` | `sr_…@cd_…` | as above, and that `cd_…` is also the code going live |
+
+- `prepared_for_code` is recorded on a preview site release when `preview --code <cd>` names code other than the release's `code_release`, also after a preview rebase. The release was prepared to be seen on that code, so `--expect` refuses it (`PUBLISH_PREVIEW_CHANGED`) under any code. It describes that release only: a later preview without `--code` has no such field and binds the plain pair again. Entries do not change, so a page with no template and no site blocks keeps its bytes, digests and ETags.
+- A branch host target whose code is not the code going live is refused (`PUBLISH_PREVIEW_CHANGED`); so is a release whose `code_release` is not (`PUBLISH_CODE_CHANGED`). Promoting the branch's code therefore does not replace a review: prepare the preview again and review that.
+- These checks run before anything is prepared and again before every live CAS, including rebases and retries. They read only `expect`, kept in the operation's intent, and immutable site release records.
+- A release without `prepared_for_code` is read as the plain host's pair, as it always was. No merged release wrote `--code` previews, so previews already in storage keep publishing. The one exception is a `--code` preview made by a build of the unmerged `page-templates` branch: a page with no template and no site blocks in it still publishes under the recorded code; prepare it again.
+- A branch host's `.plain.html` and Markdown responses name neither `X-Preview-Release` nor `X-Publish-Expect`; review the page itself for its target. Branch hosts serve no index or sitemap. The plain preview host's responses are unchanged.
+- The limit: a bare `sr_…` is an assertion of the plain host's pair, not proof of what someone viewed. The publisher cannot know which host a person looked at. Someone who views only a branch host and then types the `sr_…` that `preview` or `site status` printed has asserted the plain pair, and it publishes under that pair. The guarantee is only that no branch host response header hands out an identity that means the plain pair. The text of a branch host's Markdown `not-in-release` 404 still names the preview release.
+
+
+### 3.4.2 Preview-preserve amendment: selected-page updates
+
+It amends the "live entries + selected drafts" content policy for **explicit selected-page preview updates** only; full previews and live publication are unchanged.
+
+- A preview operation with explicit pages and an existing `refs/preview.json` composes the current preview with those pages replaced: an entry of another page is kept unchanged (body digest, `preview/media/…` keys) when it is an unpublished preview page or an unpublished edit; an entry that is a copy of live (equal to the live entry the base preview was prepared from, `live_site_release`, or to current live) is taken from current live again, so content removed from live is never resurrected. A kept entry whose live page changed or was unpublished since the base preview, or whose path is now owned by another page, is refused (`PUBLISH_PREVIEW_RECONCILE`); an entry whose page is missing from the operation's pinned sources is not kept only when the preview the caller read before pinning its content root (`pinnedBase`, a committed ancestor of the base) held exactly that entry — without that evidence nothing is dropped for being missing; an entry introduced or changed by a newer preview (a concurrent update it rebases onto) is kept as it is. Kept objects are verified against their content addresses before the CAS (`PUBLISH_PREVIEW_OBJECT_MISSING`) unless the base preview was committed by an operation of the same state database: that operation wrote, copied or verified every object it names before its own CAS, by this same rule, and nothing removes preview objects a release names (fast preview, amendment 2026-11-20); a base this database did not commit (another server, a restored database) is verified object by object. The same holds for the copies of live and the inherited preview Markdown of such an update: a content-addressed `preview/` object that a trusted base's content release names is neither read nor copied again (second amendment 2026-11-20); any other is copied from live or verified as before. Kept entries must be declared by the code the new preview names when that code changed.
+- With no preview yet, or without explicit pages (a full preview), the content is current live entries + the prepared pages, as before.
+- The preview site release records `"preview_update": "selected"` and, when there was a base, `"retained_from": "<base preview site release>"` (equal to `parent`); `operation.pages` lists only the pages the operation prepared. Readers that do not know these optional fields ignore them.
+- A lost preview CAS of a selected update composes again on the new preview from the same pinned entries; a prepared page that another update changed meanwhile ends the operation in `conflict`. A full preview that lost its CAS to a selected update ends in `conflict` instead of overwriting it. Intents recorded before this amendment are not rebased (`conflict`).
+- Publication is unchanged: a kept page goes live only when it is selected for publication and re-preparing it from the selected snapshot renders exactly the reviewed preview entry (`--expect`); purge paths are those of the published pages only.
+
+### 3.4.3 Preview Markdown URLs amendment
+
+Additive and preview-only.
+
+- A **preview** content entry may carry `markdown: "sha256:<hex>"`, the digest of the exact pinned Markdown bytes the entry was rendered from (Git/local Markdown, or the connector Markdown of Drupal / Google Docs). The object is stored create-only at `preview/markdown/sha256/<hex>` (`text/markdown; charset=utf-8`, at most 2 MiB; above that the field is absent). The field is covered by the content release ID, not by the entry digest (§5): ETags, live no-op checks, `--expect` comparisons and preview-preserve classification are unchanged.
+- **Live entries never carry `markdown`**, and no unprefixed `markdown/` key is ever written. Live content release IDs and uploads are unchanged. Neither listener has a generic object route.
+- Kept preview entries (§3.4.2) keep `markdown`, and their object is verified with the body and media. A copy of live inherits the base preview entry's `markdown` only when the path, entry digest **and `source_digest`** are equal, and the object verifies.
+- The preview listener answers `GET`/`HEAD <page path>.md` (`/index.md` names `/`) from the content release `refs/preview.json` selects, on the plain and branch hosts, behind the same auth. It returns `no-store, private`, `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` and `ETag: "md-<hex>"`. Responses: 404 `X-Markdown-Unavailable: not-in-release` (no artifact), 409 `ambiguous`, 503 for a missing or corrupt object. The live listener and the integration review route have no Markdown view (the review route answers 404 `X-Markdown-Unavailable: review-route`).
+
+### 3.4.4 Plain HTML URLs amendment
+
+Moved to [plain-html-urls.md](plain-html-urls.md) §1 (2026-11-10), with the plain/2 code release. Its headers and validator are in §8.1 below, its release checks in §7.
+
+### 3.5 Operation intent (SQLite, workflow state only)
+
+~~~json
+{
+  "operation_id": "op_example_02",
+  "kind": "content_publish",
+  "site": "example",
+  "channel": "live",
+  "requested_by": "owner",
+  "selected": [
+    {
+      "page_id": "questions",
+      "base_entry": "sha256:EXAMPLE_ENTRY_Q_1",
+      "snapshot_entry": "sha256:EXAMPLE_ENTRY_Q_2"
+    }
+  ],
+  "base": { "generation": 1, "site_release": "sr_example_01", "ref_token": "<opaque-token-6>" },
+  "target": {
+    "generation": 2,
+    "content_release": "cr_example_02",
+    "code_release": "cd_example_01",
+    "site_release": "sr_example_02"
+  },
+  "state": "commit_pending",
+  "rebase_count": 0,
+  "invalidation": { "urls": ["/questions"], "all_html": false, "state": "not_started", "attempts": 0 },
+  "history": [
+    { "state": "requested", "at": "2026-01-01T00:00:00Z" },
+    { "state": "prepared", "at": "2026-01-01T00:00:00Z" },
+    { "state": "commit_pending", "at": "2026-01-01T00:00:00Z" }
+  ]
+}
+~~~
+
+Query index amendment (§3.7): `invalidation.urls` also lists the changed index targets and `/sitemap.xml` (logical paths, saved with the target before `commit_pending`); `invalidation.all_mutable: true` marks the §11 recovery scope (absent = false); `sitemap_origin` is the canonical sitemap origin read once when the operation was created (null: none; absent in older intents: none).
+
+`base_entry` is the live entry digest for that page when the request was accepted (`"absent"` for a new page). `snapshot_entry` is the entry generated from the pinned source snapshot. For `code_release` the intent instead carries `target.code_release` and `base.code_release`; for rollbacks, `rollback_to`.
+
+State transitions:
+
+~~~text
+requested ──► prepared ──► commit_pending ──CAS 200──► committed ──► invalidation_pending ──ack──► done
+                 ▲               │
+                 │            CAS 412 ──► rebasing ──┬─► prepared        (allowed rebase, section 6.3)
+                 │               │                   ├─► conflict        (terminal, live unchanged)
+                 │               │                   └─► superseded      (terminal, live unchanged)
+                 │       timeout/5xx/reset ──► commit_unknown ──resolve──► committed | rebasing
+                 │
+ requested/prepared ──fatal error──► failed                              (terminal, live unchanged)
+~~~
+
+- `commit_pending` MUST be durably written, including `target` and `base.ref_token`, **before** the CAS request is sent.
+- `committed` is entered only on CAS success or when recovery (section 6.6) proves the commit. From `committed` on, the operation can never return to an uncommitted state.
+- `invalidation_pending` is set in the same SQLite transaction as `committed`. `done` requires the invalidation acknowledgement described in section 8.4.
+- `rebasing` creates a **new** site release ID (new parent) and a new `target`; the earlier prepared site release becomes an orphan.
+
+### 3.6 Amendment: sites
+
+Everything above applies per site.
+
+- **One bucket per site.** Each configured site has its own bucket (distinct normalized endpoint + bucket) and its own state directory and SQLite database. Keys inside a bucket are unchanged: `refs/live.json`, `refs/preview.json`, `branches/…`, releases, code and media. A shared bucket with per-site prefixes is not supported.
+- **Bindings.** `site.json` in the bucket — `{ schema: 'site-binding/1', site, storage_target, created_at, adopted }` — and `<stateDir>/site-binding.json` — `{ schema: 'site-state-binding/1', site, storage_target, created_at, adopted }` — are written create-only by `init` (empty bucket) or `site adopt` (an existing bucket; publishes nothing, keeps refs, history, pending jobs and provenance). Mutations require both to name the selected site and storage target; conflicts are refused before any write (`SITE_BINDING_CONFLICT`, `SITE_NOT_ADOPTED`, `SITE_STATE_CONFLICT`).
+- **Provenance.** Code operations, code-provenance records and new init/promotion/code-rollback site releases record `source_repository: { mode: 'remote' | 'local', identity }` next to `source_revision`. Code IDs remain content-derived.
+- **Routing.** One live and one preview listener serve all sites. The normalized Host selects the site: exact `liveHosts` on live; `previewBaseHost` (default branch) or `<branch-label>.<previewBaseHost>` on preview. Unknown or malformed hosts get `404`/`400` with `no-store`; there is no default-site fallback, and forwarded-host or client site headers are ignored. Each site's preview token protects only that site. Record, body and eligibility caches are per site, and §2.1 eligibility is checked only within the routed site's committed history.
+- **Cache.** The shared cache keys entries by site and URL; unknown hosts are never cached. Every purge (selected paths including query variants, all HTML, immediate and final, retries) is scoped to one site through that site's purge token, so purging A never evicts B. `GET /__cache-probe` on a live host reports each site's store health separately.
+- A site whose store is unavailable fails with `503 no-store`; other sites keep serving. Delivery needs only configuration and storage, no checkout, content directory or SQLite.
+
+### 3.7 Query index amendment
+
+Additive: no migration of stored records.
+
+- **Configuration.** `query.yaml` in the code release (§3.2): `version: 1`, `indices.<name>` with `include`/`exclude` (bounded globs: `/`-separated segments of `[a-z0-9_-]` and `*`, `**` as a whole segment; a page must match an include and no exclude; `/x/**` matches `/x`), `target` (a normalised absolute `.json` path, unique, outside the reserved prefixes, not `/sitemap.xml`) and `properties` (the built-in `id`, `title`, `description`, `lang`, or the name of a page field, whose cell is the field's text, a list as JSON text, `""` when the page has none; not `template` or `authoring`; `path` is always the first column), optional `sitemap.source`. Limits: 10 indexes, 10 properties, 20 globs per list, 200 characters per glob or target, 64 characters per index name, 64 KiB per file.
+- **Build.** A pure function of (content release entries, `query.yaml`, the shell's `lang`, extractor version 1): rows by path in code-unit order, string cells, `""` for missing values, `lang` = the page's, else the shell's. Every operation that creates a site release builds them after the final (content, code, parent) is chosen and before the record is uploaded and `prepared` is recorded: publish, unpublish, `init`, code promotion and rollback, preview (full, selected, rebase) and every rebase. A **full rollback copies** the target's `indexes` and `sitemap` as they are (including their absence or an older origin) after reading and digest-checking each object (`PUBLISH_INDEX_INVALID`). Recovery of an ambiguous CAS reuses the prepared release and never rebuilds. Limits (50,000 rows per index, 1,000 characters per value, 10 MB per index object, 50 MB per release with the sitemap) refuse the operation (`PUBLISH_INDEX_LIMIT`); nothing is truncated.
+- **Storage.** `<prefix>indexes/sha256/<hex>` (`application/json`, canonical `{schema: "foliwake-index/1", extractor, columns, rows}`) and `<prefix>sitemaps/sha256/<hex>` (`application/xml`), create-only like bodies.
+- **Sitemap.** Built from the `sitemap.source` index under `sites[].sitemap.origin` (project configuration; an `https://` origin, normalised): sitemap protocol namespace, XML-escaped `<loc>`, no `<lastmod>`, at most 50,000 URLs and 50 MB. The origin is pinned on the intent and recorded in the release; a changed setting takes effect at the next site release actually created. Without the setting no sitemap is built (`code prepare` warns `SITEMAP_ORIGIN_MISSING`).
+- **Routes** (§8.1). Live: `GET`/`HEAD <target>` and `/sitemap.xml` from the release `refs/live.json` selects. The plain preview host serves the preview release's, protected as every preview response. Branch hosts answer `404 no-store` with `X-Index-Unavailable: branch-host`. There is no digest-addressed index route.
+
+## 4. The commit point
+
+**The commit point is the successful conditional PUT of `refs/live.json` with `If-Match: <base.ref_token>`.** Before it, nothing public changes. After it, the new site release is authoritative, even if SQLite, the publisher or the network fail before anyone learns of the success.
+
+Publish sequence (all operations):
+
+1. Accept the request; record `requested` with `base` read from `refs/live.json` (body + store token).
+2. Build or select immutable artifacts; upload bodies, media, code files, query index objects and sitemaps (§3.7) and records create-only. Record `prepared`.
+3. Record `commit_pending` with the full target (and its purge scope, including the changed index targets, §8.4).
+4. PUT `refs/live.json` with `If-Match`. On 200: record `committed` + `invalidation_pending` with the commit time.
+5. Run invalidation (section 8); on acknowledgement record `done`.
+
+SQLite and the store share no transaction. Steps 3 and 4 are ordered so that any committed reference is always explainable from a durable intent or, if SQLite is lost, from the site release record itself.
+
+## 5. Canonical serialization and identity
+
+**Records.** JSON records are serialized with the JSON Canonicalization Scheme, [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) (sorted keys, no insignificant whitespace, UTF-8). Records use strings, integers, booleans, null, arrays and objects; booleans cover descriptor/intent flags and null covers absent optional metadata. A digest is `sha256:` + lowercase hex SHA-256 of those bytes.
+
+**Bodies and files.** HTML bodies are hashed exactly as stored: UTF-8, LF line endings, renderer output bytes with no re-serialization. Code and media files are hashed byte for byte.
+
+**IDs (proposal).** Content and code release IDs are derived from the digest of their canonical record (`cr_<hex>`, `cd_<hex>`), so identical inputs deduplicate and retried uploads are idempotent. Site release and operation IDs are opaque unique IDs generated once and stored in the intent before upload, so retries reuse them.
+
+What each value affects:
+
+| Value | Content identity | Code identity | Final HTML response (ETag) |
+|---|---|---|---|
+| HTML body bytes, page metadata (`title`, `description`, `components`), media keys, `html_contract` (the entry) | yes | no | yes, via the entry digest |
+| `source_digest` (snapshot digest) | yes (record), not output | no | no |
+| Code files, `shell.json`, `components/components.json`, `html_contract` | no | yes | yes, via code release ID |
+| Origin composition logic version (`compose/3`) and channel (`live`/`preview`, emitted as `data-env`) | no | no | yes |
+| Site release ID, parent, operation, timestamps, generation | no | no | no |
+| Store ETag / CAS token | no | no | no |
+
+**Entry digest** = digest of the canonical entry object `{page_id, body, metadata, media, html_contract}` (excluding `source_digest`). `base_entry` and `snapshot_entry` in intents use this digest.
+
+**HTML ETag** (proposal):
+
+~~~text
+ETag: "h1-<hex of sha256(JCS({entry: <entry digest>, code: <code release ID>, compose: "compose/3", env: "live"}))>"
+~~~
+
+The ETag identifies the complete response, including shell/code identity, as 09 §2 requires. `compose/2` (the shell links component stylesheets, section 7) replaced `compose/1`, and `compose/3` (the shell applies the page's template, section 7) replaced `compose/2`, so every HTML ETag changed once with each of those engine versions. The response cache format changed with `compose/3`, because cached responses bypass composition. It deliberately excludes the site release ID and generation. A content publish of `/questions` therefore leaves the `/` ETag unchanged, while a code release changes every HTML ETag. Composition MUST be deterministic for equal inputs so a strong ETag is valid. The origin MAY add an observability header such as `X-Site-Generation: 2`. It is not part of the ETag and is updated on revalidation.
+
+The stored content digest identifies content only; it is never sent as the HTML ETag. Immutable code and media responses may use their file digest as ETag.
+
+## 6. Scenario walkthroughs
+
+### 6.0 Starting state
+
+| | Value |
+|---|---|
+| Live | `refs/live.json` generation 1 → `sr_example_01` = (`cr_example_01`, `cd_example_01`), token `<opaque-token-6>` |
+| `cr_example_01` | `/` → `home` entry `sha256:EXAMPLE_ENTRY_HOME_1`; `/questions` → entry `sha256:EXAMPLE_ENTRY_Q_1` |
+| Working directory | `questions.md` edited (draft A). `index.md` edited with a new hero image `images/bridge.jpg` (draft B) |
+
+Unless a scenario says otherwise, it starts from the state right after 6.1 (gen 2, `/questions` entry `EXAMPLE_ENTRY_Q_2`). 6.3 continues from 6.2 (gen 3), and 6.10 from 6.3 (gen 5). Generation numbers therefore restart in each branch; IDs stay distinct.
+
+**Selected-page publish rule.** The new content release starts from the **current live entries**, then replaces only the selected pages with entries generated from their **pinned immutable source snapshots**. The publisher never builds a release from "everything in the working directory". A missing or unreadable source never removes a live entry; only an explicit `unpublish` removes one.
+
+### 6.1 Publish draft A while B also has edits
+
+1. `op_example_02` (`content_publish`, pages `[questions]`): read live gen 1. Pin `questions.md` → `sha256:EXAMPLE_SRC_Q_2`, render, entry `sha256:EXAMPLE_ENTRY_Q_2`.
+2. `cr_example_02` = `cr_example_01` entries with `/questions` replaced. `/` keeps `EXAMPLE_ENTRY_HOME_1` byte for byte. `index.md` is not read, and `bridge.jpg` is not copied to `media/`.
+3. Upload body blob and `cr_example_02`, `sr_example_02` (parent `sr_example_01`). Record `commit_pending`. CAS `If-Match: <opaque-token-6>` → 200, gen 2. Commit.
+4. Invalidate `/questions` only.
+
+Outcome: only `/questions` changes. B's edits and its image remain in the working directory and, if previewed, under `preview/` behind protection. They have no public URL.
+
+### 6.2 Release JS/CSS
+
+Clarification: this scenario is **explicit promotion to live**, not code preparation or branch-preview selection. Preparation copies and validates code under `code/<cd-id>/` and writes its code record (§3.2) without changing live. A reviewed branch preview and later live promotion reuse that exact prepared artifact.
+
+1. `op_example_03` (`code_release`, `source_revision: git:EXAMPLE_REVISION_02`) pins prepared code `cd_example_02` and its original source SHA. Validate the existing artifact; do not rebuild it from a checkout or re-resolve the branch during retries.
+2. Read live gen 2: content `cr_example_02`. Check `cr_example_02.html_contract == cd_example_02.html_contract` (both 1). Create `sr_example_03` = (`cr_example_02`, `cd_example_02`), parent `sr_example_02`.
+3. CAS → gen 3. Invalidate all HTML (`all_html: true`).
+
+Outcome: no Markdown is parsed, no body blob or content release is written, and all content entry digests are unchanged. Every HTML ETag changes because the code identity changed.
+
+### 6.3 Content and code operations race
+
+Both `op_example_04` (publish `questions`) and `op_example_05` (code release `cd_example_03`) read gen 3 with token `<opaque-token-8>`.
+
+1. `op_example_05` commits first: gen 4 = (`cr_example_02`, `cd_example_03`).
+2. `op_example_04` CAS → **412**. State `rebasing`: re-read live gen 4 (new token), then apply the rebase rule:
+   - every intervening committed site release (walk from gen 4 back to its base `sr_example_03`) has kind `content_publish`, `unpublish` or `code_release`, with **no** `rollback_*`;
+   - for each selected page, the current live entry still equals `base_entry`;
+   - the code release now live has the content's `html_contract`.
+3. All hold, so it builds `cr_example_04` from gen 4's live entries plus its snapshot, and creates a new `sr_example_05b` = (`cr_example_04`, **`cd_example_03`**), parent `sr_example_04`. Record `prepared` → `commit_pending` → CAS → gen 5.
+
+Outcome: the content operation preserves the newer code reference. For a code-release operation that loses a race, first resolve any ambiguous commit (§6.6) and apply the same rollback barrier. Then compare the current code release with the intent's `base.code_release` and `target.code_release`:
+
+- Current equals target: the operation is a no-op, with no CAS and no content change; it does not take ownership of the winning operation's pending invalidation.
+- Current equals base: rebase onto the **current** content release, check HTML-contract compatibility, and retry CAS with a new site release whose parent is current live.
+- Current differs from both: terminal `conflict` with `PUBLISH_CONFLICT`; never overwrite another code release automatically. A fresh owner request is needed to publish the losing target.
+
+Recheck these conditions on every retry. Rebase is bounded (proposal: 3 attempts, then `failed` with a message to retry).
+
+**Code/code race fixture:** two intents start with code C0 and target different C1 and C2. C2 commits first; the C1 intent receives 412 and must conflict, leaving C2 live and preserving current content. Repeat with both intents targeting C2: the loser is a no-op. Also test a content-only intervening commit (code rebase succeeds and retains that content), a rollback barrier (superseded), and an ambiguous successful code commit (recover it without a second publication).
+
+### 6.4 Two edits to the same page
+
+`op_example_06` and `op_example_07` both publish `questions` from base entry `EXAMPLE_ENTRY_Q_2`, with different snapshots (two quick publishes, or a second operator).
+
+- `op_example_06` commits; the live entry becomes `EXAMPLE_ENTRY_Q_3`.
+- `op_example_07` gets 412. Its `base_entry` (`Q_2`) ≠ live (`Q_3`), so the state becomes **`conflict`** (terminal) with diagnostic `PUBLISH_CONFLICT`: page `questions` changed since the request; re-run publish to publish the current snapshot. The publisher never overwrites silently.
+- Exception: if the live entry already equals `op_example_07`'s `snapshot_entry`, the operation ends `done` as a no-op without a CAS.
+
+Disjoint pages (A and B published by separate operations) rebase per section 6.3 and both survive.
+
+### 6.5 Failure before CAS
+
+The publisher crashes during upload, or the store rejects writes, while the intent is `requested`, `prepared` or `commit_pending`, and no CAS request has been sent.
+
+- `refs/live.json` was never written, so live stays at the previous generation. Visitors see no change.
+- On restart, `requested`/`prepared` intents MAY resume (create-only uploads are idempotent) or be marked `failed`. Uploaded artifacts are unreferenced orphans; the public eligibility gate (§2.1) keeps their newly prepared media and code inaccessible.
+- A `commit_pending` intent is treated as `commit_unknown`, because the publisher cannot know whether the request left the process. Recovery is section 6.6.
+
+### 6.6 CAS succeeds but the response is lost
+
+The CAS for `op_example_02` timed out, the connection reset, or the store returned 5xx. State `commit_unknown`. Resolution:
+
+1. GET `refs/live.json`.
+2. If `operation == op_example_02` and `site_release == sr_example_02`: **committed**. Record `committed` + `invalidation_pending`.
+3. Else walk `parent` from the live site release back to `base.site_release`. If `sr_example_02` is on the path, it **committed and was later superseded**: record `committed`, then still run its invalidation (it is idempotent).
+4. Else it has not committed so far. If the live token still equals `base.ref_token`, resend the **identical** CAS (same body, same `If-Match`). This is safe: if the first attempt had applied, the token would have changed and the retry would get 412. If the token changed, go to `rebasing`: the first attempt can no longer apply.
+
+A token equal to `base.ref_token` does not prove the first attempt failed: it can still be on its way to the store, and no timeout says when it no longer can. So a publication bound by `--expect`, and a migration commit, recheck the review (§3.4.1) before that resend. If the review cannot be read, the operation stays `commit_unknown`. If the review no longer holds, the operation does not end yet. It first sends a **fence**: a conditional write of `refs/live.json` with the same `If-Match`, whose body is the current ref plus `fenced_by: <operation>`. Release, generation, operation and `committed_at` stay, so the origin serves what it served and nothing is purged. Then:
+
+- Fence applied: the token has changed, so the first attempt gets 412 whenever it arrives. Only now the operation ends `failed` with the review's code, and "Nothing was published" and "Live is unchanged" are true of the release live serves.
+- Fence got 412: re-read and classify again. If the first attempt landed first, it is outcome 2: `committed`, with its invalidation, although the review has moved on since it was sent.
+- No answer: re-read and classify again. After the retries the operation stays `commit_unknown` and makes no claim about live; `recover()` continues.
+
+What this rests on: the store evaluates `If-Match` atomically when it applies a write. Every CAS assumes this, and the probe of §9 checks only that a stale token gets 412, not when a delayed request is evaluated. What stays open: until a fence applies, the first attempt can land, and it then goes live and is recorded as committed. A review checked before the first attempt was sent is not rechecked by the store. As for any publication (§3.4.1), the preview can also change between the last recheck and the CAS. A fence that applies costs other writers of the ref one lost CAS: a concurrent publication rebases, and a concurrent rollback or migration ends `superseded`. An operator restoring the bucket to old bytes would bring an old token back; no engine write does.
+
+Outcomes 2 and 3 already committed and are recorded regardless of the review.
+
+The publisher never "switches again" with a fresh token without first proving non-commit.
+
+### 6.7 Crash after CAS, before purge
+
+The CAS succeeded and `committed`/`invalidation_pending` may or may not have been recorded.
+
+- If recorded: on restart, the invalidation worker picks up every `invalidation_pending` intent and retries with backoff until acknowledged.
+- If the process died between the CAS response and the SQLite write: the intent is still `commit_pending`. Recovery (section 6.6) proves the commit and then enqueues the invalidation.
+- While the purge is pending, the origin already serves the new release; CDN copies remain stale at most until their CDN TTL (section 8.1).
+
+### 6.8 Rollback followed by a stale job retry
+
+1. `op_example_02` committed gen 2, but its worker never learned it (6.6 not yet run).
+2. The owner runs `op_example_08` (`rollback_full`, `rollback_to: sr_example_01`): gen 3 = `sr_example_08` = (`cr_example_01`, `cd_example_01`), parent `sr_example_02`.
+3. The stale worker for `op_example_02` wakes up and resolves: live `operation` ≠ `op_example_02`. The parent walk from `sr_example_08` finds `sr_example_02`, so the operation is **committed (superseded)**. It does not CAS again. Republishing Q_2 is not possible from this intent.
+
+Variant: an operation that never committed and whose base predates the rollback gets 412. The parent walk finds a `rollback_*` transition between its base and live, so the rebase rule fails and the state becomes **`superseded`**. A rollback therefore cannot be undone by an automatic rebase; the author must issue a fresh publish. Rollback intents themselves never rebase: a rollback whose base is stale ends `superseded`.
+
+### 6.9 Full rollback
+
+`op_example_08` above: a new site release that **copies an earlier (content, code) pair**, with `parent` = the current live release and `kind: rollback_full`. Live moves forward to a new generation; nothing points "backward", and the rolled-back releases stay in history and storage. Invalidation covers paths whose entry differs between the two content releases (including added or removed paths), plus all HTML if the code release differs. The target's `indexes` and `sitemap` manifests are copied unchanged (verified first, §3.7); index targets whose digest differs from live, and `/sitemap.xml` when it differs, are purged too.
+
+### 6.10 Code-only rollback
+
+`op_example_09` (`rollback_code`, `rollback_to: sr_example_01`'s code `cd_example_01`), with live at (`cr_example_04`, `cd_example_03`):
+
+1. Check that `cr_example_04.html_contract` equals `cd_example_01.html_contract`. If not, **reject** with `INCOMPATIBLE_HTML_CONTRACT`; no site release is created.
+2. Create (`cr_example_04`, `cd_example_01`), parent = current live. CAS. Invalidate all HTML.
+
+Current content is preserved and no content body is regenerated.
+
+### 6.11 Old cached HTML
+
+A browser tab, CDN copy or stale-if-error response produced under `cd_example_01` contains:
+
+~~~html
+<link rel="stylesheet" href="/code/cd_example_01/styles/styles.css">
+<script type="module" src="/code/cd_example_01/scripts/components.js"></script>
+~~~
+
+After `cd_example_02` goes live, that page still loads `components/components.json`, `components/accordion/accordion.js` and its CSS from `/code/cd_example_01/...`, because the loader resolves everything relative to its own URL (section 7). Those objects are immutable and retained, so the old page stays internally consistent. It never mixes in files from `cd_example_02`. Media URLs in old bodies keep resolving because `media/` is never pruned in the MVP.
+
+### 6.12 Whole-site migration
+
+Strict equality leaves no page-by-page path from one HTML contract to the next, and the same holds for a change of the default dialect in `site.yaml`. The migration replaces the site as a whole, in two steps.
+
+**At engine deployment, before any migration.** Ordinary publication and preview fail with `PUBLISH_CONTRACT_MIGRATION_REQUIRED` from the first request, so an operator migrates straight after deploying. Existing contract 1 releases stay servable with their recorded components and templates. `code prepare` of unchanged code with a contract 1 descriptor fails. Newly prepared contract 2 code cannot be promoted over contract 1 content. Already prepared compatible contract 1 code can still be promoted, and unpublish still works. A site that never migrates stays restricted this way, and new sites start on contract 2.
+
+**Sources first** (`sync --code <cd>`). A sync reads and checks against live code, and a default dialect decides which references are images, so content valid under the target code can be rejected, and the default cannot be promoted first. `sync --code <cd>` reads and checks against that code instead: its default and its block definitions, for this sync only. Code that is not prepared, of another contract, or impossible with the site's sources stops it. The accepted snapshot is selected like any other, so until the commit an ordinary preview or publication compiles it with live code and can refuse it, and a later ordinary `sync` checks against live code again.
+
+**Prepare** (`migrate prepare <cd> [--add …] [--remove …]`, publisher `prepareMigration`). Requires code of the current contract that differs from live code in contract or default dialect. Live is not touched.
+1. The page set is every live page, minus `--remove`, plus `--add`. A missing or invalid source fails it (`PUBLISH_PAGE_NOT_FOUND`, `PUBLISH_CONTENT_INVALID`): invalid pages are not skipped, and no live entry is inherited. Other pages in the sources stay out, and the result names them.
+2. Every page is compiled against the selected code. Components and template rules are checked over the whole set against that code.
+3. The result is a preview site release of the selected code, with `preview_update: "migration"` and `live_site_release` naming the live release it started from. The preview host serves this pair. A lost CAS of the preview reference ends the step: prepare again.
+
+**Commit** (`migrate commit <sr> [--sequence n] [--rev sha]`, publisher `commitMigration`).
+1. The preview reference must still name this release, and `live_site_release` must still be the live release; otherwise `PUBLISH_PREVIEW_CHANGED` or `PUBLISH_SUPERSEDED`. There is no rebase.
+2. Nothing is compiled. Entries are the reviewed ones, without preview Markdown; objects are copied from `preview/`, each digest-checked. The content release, the site release (operation kind `site_migration`) and the pair are durable before the CAS.
+3. The CAS is one conditional write of `refs/live.json`, with the token of the live reference read in step 1. A 412 ends in `superseded`. An unknown outcome is resolved as in §6.6, by the identical write.
+4. The deployment ordering mark is kept, or advanced by `--sequence` under the promotion rules.
+5. Invalidation: all HTML plus every path of the old and the new release, and changed index targets. A failed purge can leave responses for up to five minutes. `COMPOSE_VERSION` and the response cache format do not change: composition of existing releases is the same, and ETags include the contract.
+
+A content publication, unpublish or promotion that loses its CAS to a migration ends in `superseded`, as with a rollback.
+
+**Going back.** Immutable contract 1 releases stay and are served with their recorded versions. A full rollback restores the old pair; a code-only rollback across contracts is `INCOMPATIBLE_HTML_CONTRACT`, and across a default change `AUTHORING_DEFAULT_CHANGED`. On contract 1 live content, publish and preview are `PUBLISH_CONTRACT_MIGRATION_REQUIRED`: this engine compiles only for the current contract and never relabels entries. Unpublish still works there, and keeps contract 1. Migrate again to continue.
+
+**New sites.** `init` starts on the current contract, with no migration.
+
+## 7. Page shell, loader and code compatibility
+
+**Templates (compose/3).** A page whose code release declares its template (content-components.md §13) gets `data-template="<name>"` on `<html>`, `<link rel="stylesheet" href="/code/<cd>/templates/<name>/<name>.css" data-template-css>` between the shell and component stylesheets, and `<script type="module" src="/code/<cd>/templates/<name>/<name>.js"></script>` after the shell's scripts, each only when the file exists. The registry is read for any page naming a template, with or without blocks, by the origin (live, plain preview, branch), history and integration review. Live skips the read for a page naming none. A listed registry that cannot be read answers 503 (history: unavailable), since a template page without its files looks like a working page.
+
+**Composition.** For a live HTML request, the origin builds, from one resolved site release (section 8.2):
+
+~~~html
+<!doctype html>
+<html lang="en" data-env="live" data-html-contract="1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Questions</title>
+<link rel="stylesheet" href="/code/cd_example_01/styles/styles.css">
+<link rel="stylesheet" href="/code/cd_example_01/components/accordion/accordion.css" data-component-css="accordion">
+<script type="module" src="/code/cd_example_01/scripts/components.js"></script>
+</head>
+<body>
+<main>
+<!-- stored body bytes for /questions, inserted unchanged -->
+</main>
+</body>
+</html>
+~~~
+
+- `lang`, stylesheets and module scripts come from `shell.json`; `/code/<cd-id>/` is prefixed by the origin. `data-env` is `live` or `preview` from the channel; `data-html-contract` is the checked contract version. Metadata values (`title`, optional `description`) come from the content entry and are HTML-escaped. After the shell stylesheets, the origin links `/code/<cd-id>/components/<name>/<name>.css` (with `data-component-css="<name>"`) for each component in the entry's `metadata.components` that the code release's `components/components.json` declares with `"css": true`, sorted and escaped (content-components.md §11 item 6). It reads the descriptor only for pages that use components and caches it with the other immutable records, so a request adds no store read after the first one per code release. Nothing is stored for this: pages of existing code releases get the links without republishing. A code release whose loader includes this change reuses the links and tracks their load/error outcome; an older code release keeps its immutable loader, which adds a second link per component (one more request for the same stylesheet). On live these links are optional: a missing or non-JSON descriptor gives a page without them (logged once), and the loader reports the problem. The preview compatibility checks (409) read the descriptor as before and still answer 503 when it is unreadable. Only fields listed in `shell.metadata_fields` are rendered; the field set for contract 1 is fixed (section 10). *Amendment 2026-11-25:* after the description, for each name in `shell.page_fields` (in order) that the entry's `metadata.fields` has, one `<meta name="foliwake:field:<name>" content="<text>">` per text (a list field: one per item, in order), escaped. A shell without `page_fields` composes exactly as before, so `COMPOSE_VERSION` stays `compose/4`; the fields are part of the entry digest already, so a renamed source folder that changes a mapped field changes the page. Delivery services older than this amendment ignore `page_fields`, but they refuse a `site.yaml` with `head` (`503` on live pages): they are updated before a code release uses the key.
+- The body never contains `/code/...` URLs, so it is reusable with any compatible code release.
+
+**Loader resolution.** `scripts/components.js` derives every URL from `import.meta.url`:
+
+~~~js
+// Illustrative only; the loader's real API is defined in content-components.md.
+const codeRoot = new URL("../", import.meta.url);       // /code/cd_example_01/  (local: /)
+const cssUrl   = new URL(`components/${name}/${name}.css`, codeRoot);
+const jsUrl    = new URL(`components/${name}/${name}.js`, codeRoot);
+const descriptorUrl = new URL("components/components.json", codeRoot);
+~~~
+
+- Never the page URL, never a `latest`/`live` alias, and never a hard-coded `/code/<id>`. The same loader file therefore works unchanged on the local server (code root `/`) and inside any release.
+- **Global CSS** is linked by the shell from the same release; its relative `url()` references resolve inside that release.
+- **Component CSS** is added by the loader from the descriptor-listed path inside the same root. Components with `css: false` produce no request.
+- **JS relative imports** (for example `import "../../scripts/util.js"` inside `accordion.js`) resolve against the importing module's URL, so they stay inside the same release; validation (section 3.2) rejects specifiers that would escape it.
+- **Page-shell metadata** is compatible because the shell and the content declare the same `html_contract`.
+
+**Compatibility check.** An `html_contract` mismatch is rejected when a site release is created (publish, code release, either rollback). The only way to another version is the whole-site migration (§6.12), and the only way back a full rollback (§6.9). The origin repeats the check per response as a defensive assertion. On mismatch, which should be impossible for a committed release, it returns a controlled 500 and logs; it does not mix versions.
+
+**Component check.** A new component schema (the lesson) leaves `html_contract` at 1, so the version alone cannot show that an older code release lacks it. Content publish therefore also requires that the live code release's `components/components.json` declares every name in the `metadata.components` of every selected (prepared) entry; otherwise `INCOMPATIBLE_HTML_CONTRACT` (the code promotion uses for the same rule), raised after the snapshot is rendered and before any blob, media or record is uploaded. A rebase re-checks the changed entries against the code release that is live then; at that point the first attempt's page blobs and media may already exist (immutable orphans), but no release record or reference is written. Code promotion and code rollback already check live content against the target code. Full rollbacks restore a (content, code) pair that was accepted together and are not re-checked.
+
+Preview saving is **not** checked against the live code: a component may exist only in a branch's code until it is promoted, and preview code is chosen per branch when a page is served (§3.4.1). The preview origin refuses an incompatible pair with a protected 409: on a branch host for all preview content, and on the plain preview host (the author review view with the pinned code) for the page being served. Nothing is substituted.
+
+**Plain body (plain HTML URLs, §3.4.4).** The body needs no code, so the plain route's checks are deliberately narrower than the page's: the site release and its content release must agree on `html_contract`, and on preview the **record** of the named code release (pinned, or a branch host's selected) must too (one record read; live publication already guaranteed code compatibility at commit, a preview may pair content with code saved earlier). A mismatch is the controlled 500. The shell, the component descriptor and the component check are not read or applied: an authenticated preview may serve the body of a page whose full page is currently 409 (renderability, not authorisation, differs).
+
+**Page language.** The composed `<html lang>` is the entry's `metadata.lang` when present (front matter `lang`); it takes priority over the code release's `shell.json` `lang`, which remains the default for every page without its own `lang`. The local server applies the same priority over its configured default.
+
+## 8. HTTP and CDN contract
+
+### 8.1 Headers (proposal)
+
+| Response | Headers | Meaning |
+|---|---|---|
+| Live HTML 200 | `Cache-Control: public, max-age=0`<br>`CDN-Cache-Control: max-age=300, stale-if-error=86400`<br>`ETag: "h1-…"`<br>tag header (8.4) | Browsers revalidate every navigation (cheap 304 via ETag). The CDN may reuse a copy for 300 s without contacting the origin; this bounds staleness if a purge never succeeds. During origin 5xx the CDN may serve a stale copy for up to 24 h. |
+| Live HTML 404 | `Cache-Control: public, max-age=0`<br>`CDN-Cache-Control: max-age=60` | Short negative caching. Publishing a new path invalidates that URL too. |
+| Origin cannot read store, uncached | `503`, `Cache-Control: no-store`, `Retry-After: 30` | Controlled error page with no code-release dependency. |
+| Live query index / sitemap 200, 304 (§3.7) | as live HTML 200; `Content-Type: application/json; charset=utf-8` (sitemap `application/xml`)<br>`ETag: "q1-…"` per representation (index digest, `offset`, `limit`, serializer version; sitemap `"s1-<hex>"`)<br>`X-Index-Digest` (indexes), `X-Site-Generation`, `Cache-Tag: fw:<site>:mutable,fw:<site>:p:<path hash>,fw:<site>:index:<target>`, `nosniff` | EDS sheet `{total, offset, limit, columns, data, ":type": "sheet"}`; `offset` `^[0-9]{1,9}$` (default 0), `limit` 1–1000 (default 1000); repeated or malformed → `400 no-store`; unknown parameters ignored. RFC 9110 `If-None-Match`; the object is digest-checked before a 304. |
+| Index / sitemap not in the selected release | as live HTML 404, with the `Cache-Tag` | Legacy releases answer this for every target. No live reference: `404 no-store`. Missing or corrupt object: `503 no-store`, `Retry-After: 30`. |
+| Eligible `/code/<cd-id>/…`, `/media/…` | `Cache-Control: public, max-age=31536000, immutable` | Never changes at this URL ([RFC 8246](https://www.rfc-editor.org/rfc/rfc8246)). Requires committed-history eligibility (§2.1); object existence alone is insufficient. |
+| Asset not eligible for public delivery | `404`, `Cache-Control: no-store` | Includes prepared-only media/code. No negative CDN caching; a later commit may make this same URL eligible. |
+| Preview HTML and preview media | `Cache-Control: no-store, private`, `X-Robots-Tag: noindex` | Never stored by any cache. Access protection required whenever the server is reachable beyond loopback, including draft media. |
+| Local server | `Cache-Control: no-store` | Refresh always shows working-directory state. |
+| Plain body `<page>.plain.html` 200/304 (§3.4.4) | Live: as live HTML 200 (`public, max-age=0`, `CDN-Cache-Control: max-age=300, stale-if-error=86400`, `Cache-Tag: fw:<site>:mutable,fw:<site>:p:<path hash>,fw:<site>:page:<page_id>`); preview: as preview HTML. Both: `Content-Type: text/html; charset=utf-8`, `ETag: "p2-…"`, `X-Code-Release`, `X-Site-Generation`, `X-Html-Contract`, `X-Page-Id`, `Content-Language` (the entry's authored `lang` only, absent otherwise), `X-Foliwake-Blocks` (since 2026-11-19, only when the named code release's `components/components.json` has `blocks`, content-components.md §8.1: an RFC 8941 dictionary `entry="scripts/blocks.js", contract=2, prefix="demo"`; a function of `code_release`, so the ETag is unchanged; a missing or unreadable descriptor gives no header, logged once), `X-Robots-Tag: noindex`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; img-src 'self'; sandbox` (on live, an entry with `metadata.image_cdn` adds that CDN origin to `img-src`: [plain-html-urls.md](plain-html-urls.md) §1); the plain preview host adds `X-Preview-Release`; a branch host adds the branch diagnostic headers and no `X-Preview-Release` (§3.4.1) | `"p2-" + sha256(canonical {page_id, body, media, html_contract, lang, code_release, compose: "plain/2", env})` (`lang` or null, and `code_release`, because both are sent as headers and a 304 cannot remove a stored header): no generation, no Markdown provenance. `If-None-Match` follows RFC 9110 §13.1.2 (weak comparison, `*`, lists); the body is read and digest-checked before a 304, which carries the 200's headers. No title or description (no head) and no CORS. The CSP keeps the body inert when opened as a document; once a consumer inserts it into its own document, that document's rules apply. |
+| Plain body 404 / 409 | Page missing: live as live HTML 404 (`CDN-Cache-Control: max-age=60`), preview `no-store, private`; `/index.plain.html` ambiguous: 409 `no-store` (preview `no-store, private`) | |
+
+Why `CDN-Cache-Control` instead of `s-maxage` with `stale-if-error`: in [RFC 9111 §5.2.2.10](https://www.rfc-editor.org/rfc/rfc9111#section-5.2.2.10), "The s-maxage directive incorporates the semantics of the proxy-revalidate response directive … for a shared cache", and §5.2.2.2 forbids reuse of a stale response until it has been revalidated. That conflicts with the outage grace that `stale-if-error` ([RFC 5861 §4](https://www.rfc-editor.org/rfc/rfc5861#section-4)) is meant to grant. [RFC 9213](https://www.rfc-editor.org/rfc/rfc9213) `CDN-Cache-Control` has Cache-Control semantics but targets CDNs only, and a CDN that honors it ignores `Cache-Control`. A cache that does not understand it falls back to `max-age=0`, which is safe (no reuse without revalidation). Per-vendor support for `CDN-Cache-Control` and `stale-if-error` is **unverified**; test Varnish with explicit configuration. `stale-while-revalidate` is omitted initially to keep the staleness bound simple. <!-- oss-scan: allow RFC 9111 section number -->
+
+**One section of a host (amended 2026-11-17).** A site can be served on some paths of a host that another system serves (guide: migrate step by step). Three settings of the live response come from data, never from the request:
+
+- `site.yaml` `delivery.assetPrefix` (a path whose last segment starts with `_`, such as `/news/_fw`): live pages name code at `<prefix>/code/<cd>/` (shell, import map, templates, component stylesheets) and media at `<prefix>/media/<hash>.<ext>` (each `src`, `srcset` candidate, `href` and `poster` value that is exactly an engine media URL, rewritten when the response is composed). Stored bodies, digests and plain bodies are unchanged; preview and branch hosts keep the root form. Both listeners and the Worker accept an asset URL under any such prefix as its root form, before any other check (access, emergency restrictions, the Worker's asset cache), so no setting is needed to route it. The prefix is part of the code release, so the page ETag (code release) and the code-release purge cover a change.
+- `site.yaml` `delivery.csp: strict` (default `off`): live pages send `Content-Security-Policy` with the import map's hash (`@foliwake/release-formats/page-csp`, shared with the history view): own host only for scripts, styles, fonts and requests, images also from the entry's `image_cdn`. Off by default: a strict policy blocks every third-party script, style, font or embed a site may load today.
+- The site's public address (`sites[].liveUrl`; the Worker's `LIVE_URL`): live pages link `<link rel="canonical" href="<origin><path>">`, and, for a page with an authored `lang`, its own `hreflang` alternate. The address is part of the page ETag (`canonical`), since it is not in the release. Without it the document is as compose/4 composed it, so `COMPOSE_VERSION` is unchanged; the response cache format is `v7`.
+
+The table above is the Docker origin's contract. Delivery by a Cloudflare Worker keeps the same status codes, validators and bodies and differs where §8.6 says, including the outage grace, which it does not offer.
+
+### 8.2 One snapshot per response; no stale pointer cache
+
+Origin, per live HTML request:
+
+1. GET `refs/live.json` from the store — **every request, with no in-process pointer cache** (correctness-first).
+2. Resolve site, content and code release records by ID. These are immutable and may be cached in memory indefinitely by ID.
+3. Look up the path, assert compatibility, read the body blob (cacheable by digest), compose, compute the ETag, and answer `If-None-Match` with 304.
+
+Resolving once per response guarantees that each response uses one consistent (content, code) pair. It does **not** make all CDN locations switch together.
+
+Because the origin never caches the pointer, a purge cannot be refilled from an origin-side stale pointer. One window remains: a request that read the old pointer just before the CAS and finishes just after the purge. To close it, the purger sends one invalidation immediately after commit and a **second, required** invalidation after a settle delay greater than the origin's maximum HTML request duration (proposal: origin request timeout 10 s, settle delay 15 s; to be tested, not measured). Only the second acknowledgement counts. A future pointer cache with TTL *T* would be allowed only if the settle delay exceeds *T* plus the request timeout; it is not part of the MVP.
+
+A page and its plain body (§3.4.4) are two representations resolved separately, each from one snapshot; at a CDN they can briefly reflect different generations, as two pages can.
+
+The store must provide read-after-write consistency for `refs/live.json`. AWS documents strong read-after-write consistency for S3 ([AWS S3 consistency](https://aws.amazon.com/s3/consistency/)); this is a required conformance test for the local candidate (section 9).
+
+### 8.3 Three different times
+
+| Time | Recorded by | Meaning |
+|---|---|---|
+| Commit time | `committed_at` in the live ref and intent | The origin serves the new release for every request that reads the pointer after this. |
+| Invalidation acknowledgement | intent `invalidation` history | The purge API accepted the final purge (`acknowledged`), or no cache was configured for the commit (`not_required`: decided and stored with the intent before the CAS, recorded at commit, also by a recovering publisher; nothing was purged). It does not prove that all CDN locations have evicted the copy. |
+| Observed visibility | Measurement probe | A client through the CDN saw the new ETag or generation for a URL. Measured per URL and location; never asserted from the two times above. |
+
+**Performance targets (not measured):** for one page on the local stack, p95 ≤ 5 s measures command acceptance to confirmed commit. This replaces the historical command-to-purged target in document 05. Final invalidation acknowledgement and observed CDN visibility are measured separately; neither has a 5 s target. With the proposed 15 s settle delay, final acknowledgement cannot occur earlier than 15 s after commit, plus the final purge request time. Measured budgets for those two metrics are still to be established. A CLI may report `committed; invalidation pending` promptly, but MUST NOT report `done` or `purged` until the required final acknowledgement (§8.4).
+
+Guarantee: after commit, the origin is immediately correct. CDN copies converge after an acknowledged purge on the CDN's own schedule. Without any purge, they converge after at most `CDN-Cache-Control: max-age` (300 s), except while the origin errors and `stale-if-error` applies.
+
+### 8.4 Invalidation
+
+- **Content publish/unpublish:** purge the changed, added and removed paths of the selected pages.
+- **Code release, code rollback, full rollback with a different code release:** purge all HTML for the site (site tag or purge-all). No component dependency graph.
+- **Both scopes in one purge** (amended 2026-11-03, fix-varnish-purge-scopes): a refresh row can carry selected paths *and* all HTML — e.g. a full rollback to a release with a different code release that also changes pages. Every purger executes both scopes: the Varnish purger validates every path first, then sends the all-HTML BAN and then one path BAN per URL. The all-HTML BAN evicts only HTML objects, so the path BANs are still required for any non-HTML response cached at those paths. If any BAN fails, the purge throws: the row is not acknowledged, no audit row is written, and the whole request (both scopes) is retried. Earlier engines sent only the all-HTML BAN for such rows while the audit recorded the paths too.
+- Tags (amended 2026-11-17): every `Cache-Tag` value starts with `fw:<site>:`, so a CDN zone shared with another system holds no tag that system could also send. A live page, plain body, index or sitemap response (200, 304 and the public 404) carries `fw:<site>:mutable` and the path tag `fw:<site>:p:<sha256(path), 40 hex>` — the tags the Cloudflare purger sends and the Worker's cache stores — plus `fw:<site>:page:<page_id>` or `fw:<site>:index:<target>`. Varnish purges by path (`X-Cache-Path`) and does not read the header.
+- **Logical paths, representations per cache profile** (plain HTML URLs, §3.4.4): the publisher records logical changed paths only (publish, unpublish, rename and rollback record old and new paths; code changes all HTML) and never learns about representations. Each cache profile maps a logical path to its representations. A body depends on its page path; `/index.plain.html` depends on both `/` and `/index` (presence or absence). Varnish (both `default.vcl` and `sites.vcl`): `vcl_backend_response` records the page path as `X-Cache-Path` of a plain response (`/index.plain.html` → `/index`; 200 and cached 404; code and media URLs untouched), and a path ban of `/` issues a second ban for `/index` (ban expressions have no OR; `sites.vcl` keeps the site clause in both); the all-HTML ban covers bodies (`text/html`). Tag-based CDNs (planned profiles): a body carries its page's dependencies — a path tag for the logical path on 200/304/404 (`/` and `/index` on `/index.plain.html`) and the site HTML tag; `page:<id>` alone is not enough (cached 404s have no page, purges are by path).
+- Purges are idempotent and may run out of order: they only evict, and the origin always serves the current pointer.
+- **Query indexes** (§3.7): every commit also purges the union of the old and the new release's index targets whose digest differs (changed, added, removed), and `/sitemap.xml` when its digest or presence differs, as logical paths (path bans already cover every query variant). Code releases and rollbacks record all HTML **and** these paths; executing both in one request needs a purger that handles both scopes.
+- **All mutable** (amended 2026-11-04): a site-scoped scope covering every response whose `Cache-Control` lacks `immutable` (HTML, index JSON, sitemaps, cached 404s, also of targets that no longer exist). Varnish marks such objects `X-Cache-Mutable: 1` (both templates) and bans them on `X-Ban-All-Mutable: 1` (site-scoped in the multi-site template); the Varnish purger sends it first, then the request's other scopes. Durable: `invalidation.all_mutable` on the intent, `invalidations.all_mutable` (forward-only `ALTER TABLE … DEFAULT 0`) and `purge_log.all_mutable` (NULL for older rows); a retry keeps the row and so the scope. Only the §11 recovery queues it. Index responses (200, 304 and 404) carry `Cache-Tag: fw:<site>:mutable,fw:<site>:p:<path hash>,fw:<site>:index:<target>`.
+- **Worker cache (amended 2026-11-07):** see §8.6.4 for tags, the single purge and rate limits, and §8.6.5 for several caches on one site.
+- The recording no-op purger still writes durable invalidation state. Commercial CDN adapters are deferred.
+- **No cache configured** (amended 2026-10-21, fix-cache-refresh): a live commit made while no cache purger is configured records its invalidation as `not_required` (the purge scope stays recorded on the intent) and moves `committed → done` in the same transaction, like a preview commit. It queues no refresh rows, so nothing is ever sent to a cache configured later: a cache connected after the commit only fetches the committed release. A CLI or dashboard command reports `cacheRefresh: not_required` and does not wait for a settle delay. The recording purger is a test fixture only. Whether a purger is configured is decided per site (clarified 2026-10-26): a site of a project configuration has one only with a purge token — the variable its `cache.purgeTokenEnv` names (named but unset still counts: purges fail and stay pending), else the token file `pnpm cache:up` generated in `<stateDir>/cache/purge-token`. A shared `cache.url` alone is not a purger, so such a site's live commits are `not_required`. The admin reports the token source read-only as `SiteView.cachePurgeToken` (`variable` | `generated-file` | `none`) and warns when it is `none` while a cache is configured.
+- **The cache decision is durable before the CAS** (amended 2026-10-22, review fix): with `commit_pending`, the intent stores `invalidation.cache` — the target of the cache configured for this CAS (never a credential), or `null` for no cache. Whichever publisher completes the commit — the same command, or `recover` after a crash or an unknown CAS outcome — uses this stored decision, not its own configuration:
+  - `null`: `not_required`, no rows, done — also when a cache is configured by the time of recovery;
+  - a target: both refresh rows are queued for that target — also when no cache is configured at recovery; they are then kept pending (below), never acknowledged or resolved without a purge;
+  - absent (an intent written by an engine before this field, left at `commit_pending`/`commit_unknown`): both rows are queued with no target and treated as a real cache's refresh (below), never assumed not required.
+  A rebase prepares a new CAS and records the decision again; a resent identical CAS keeps the stored one.
+- **The §11 recovery purge has no decision** (amended 2026-10-22, second review fix): `recovery_purge` covers committed releases this database cannot explain (fresh, lost or restored database, or another publisher's database). Whether they were published with a cache is unknown, and the recovering publisher's configuration does not tell. It records no `invalidation.cache`: both purge-all phases are queued with no target and kept pending while no cache is configured (`operation recover --wait` reports them at once, exit 3). The next configured purger runs them, and the final acknowledgement completes the operation. The intent with `reconciled_through` and both rows commit in one transaction, so a repeated `recover` neither reconciles again nor duplicates them. An ordinary publication's stored `null` (no cache) is unaffected.
+- **Refresh rows record their cache target** (`varnish <endpoint>`, never a credential). When the configuration changes:
+  - rows recorded for a cache are kept while no cache is configured: never acknowledged without a purge, reported by `site status`/`recover` as kept, and run once a cache is configured again — also when its address changed (the same site's pages are purged on the cache configured now);
+  - a site that names `cache.purgeTokenEnv` whose variable is not set still has a configured cache: its purges fail with that reason and stay pending (retried durably), never silently skipped;
+  - rows recorded for the recording purger (target `recording`, a test fixture) are resolved as `not_required` (the operation becomes `done`) when a publisher with another purger, or none, processes them; they are never sent to a cache;
+  - rows with no target — written before targets existed, or queued for a legacy intent without a stored decision — are always treated as a real cache's refresh: kept pending while no cache is configured, purged once (each row with its own paths) by a configured cache. Legacy `purge_log` rows carry no operation, so a recording-purger entry close in time to an operation is not evidence that the operation had no cache; no legacy row is resolved as `not_required` (amended 2026-10-22, review fix; an extra purge is preferred over a stale page).
+- **Audit:** every acknowledged purge, by any purger, writes one `purge_log` row in the same transaction as the acknowledgement: site, paths and/or all-HTML (every scope that was purged), phase, operation, refresh row, purger kind and target (never the token). Failed attempts write none; they are recorded on the refresh row (`attempts`, `last_error`).
+- **State migration, forward-only** (amended): the engine applies it when it opens the database. It adds `invalidations.target` and the `purge_log` audit columns with `ALTER TABLE`, NULL for existing rows, and it introduces the refresh-row state `not_required` and the optional intent field `invalidation.cache` (JSON; absent in older intents). It is idempotent and rewrites no existing row; legacy pending rows and legacy intents are handled when they are next processed, as described above (treated as a real cache's refresh). An older engine is not supported on a migrated database. It opens one without error, but it treats held and `not_required`-era rows with the old semantics, writes no audit, and rejects (`invalidations row is malformed`) the refresh rows of an operation resolved as `not_required`. Back up before upgrading, and go back only by restoring that backup (quickstart §9).
+
+### 8.5 Outage
+
+- Worker delivery has no outage grace: §8.6.3.
+- Store unreachable: cached HTML may be served within the configured `stale-if-error` grace where the CDN supports it. Uncached paths return the controlled 503. The local slice has no CDN and offers no grace.
+- Immutable code/media are served from CDN cache while cached. Availability during an outage is not promised for uncached URLs.
+- Plain bodies (§3.4.4) follow the HTML rules above, including the `stale-if-error` grace.
+- **Rolling out plain URLs and plain/2 on an existing cache:** [plain-html-urls.md](plain-html-urls.md) §2.
+
+### 8.6 Delivery by a Cloudflare Worker (amended 2026-11-07; §8.6.7 2026-11-16)
+
+`packages/worker-origin` runs the same origin in a Cloudflare Worker, reading the store through a read broker Worker. Status at this amendment: built and run on a test Worker with a test bucket only. No production site is delivered this way. Nothing here changes a Docker origin or a site that does not name it in configuration.
+
+#### 8.6.1 Headers
+
+A Worker's cache lookup and access checks run in the Worker, so no cache outside it may keep a mutable response.
+
+| Response | Headers | Meaning |
+|---|---|---|
+| Open path, live HTML, index, sitemap, 404 | `Cache-Control: public, max-age=0, must-revalidate`; no `CDN-Cache-Control`; `X-Cache: HIT` on a hit | A browser revalidates every time. The copy in the Worker's cache is internal, with its own lifetime. |
+| Closed path, with a valid token | `Cache-Control: private, no-store`, `X-Robots-Tag: noindex`; no `CDN-Cache-Control`, no `Cache-Tag`; also on 304 | Stored only inside the Worker, under the same check for every hit. |
+| Closed path, no valid token | `401`, `Cache-Control: no-store`, `WWW-Authenticate: Bearer` | A hit on a closed entry checks the token before answering, with no store read. |
+| Eligible `/code/…`, `/media/…` | As §8.1, plus `Accept-Ranges: bytes` | Immutable. |
+
+#### 8.6.2 HEAD, Range and streaming
+
+Eligible code and media are streamed from the store and never held whole in memory:
+
+- **GET.** Bytes pass through as they arrive, counted and hashed. `Content-Length` is the object's size, and the ETag names the hash. A store that sends other bytes or another number of them fails the response.
+- **What a failed check can do.** The status, the headers and all but the last chunk have already gone, and **bytes already sent cannot be recalled**. The newest chunk is held back until the next one arrives and the last until the whole file is proved, so the response never completes: the reader sees a failed transfer, not a finished file. A browser reports the load as failed and does not keep it, but a partly drawn image, or a player or application that used the bytes as they arrived, has used them. If the check fails before anything went, as it can for a file of one chunk, the runtime answers a bare `500`, `no-store`, in place of the 200. The failure is logged with the key. The same request fails again until the object is repaired.
+- **The cache copy.** It comes from a read of its own, so a slow reader cannot make the Worker hold bytes for the cache, and a first miss therefore costs two store reads. That read has its own size and is counted and hashed on its own. It is held whole until proved and only then stored, so a truncated or corrupted object never enters the cache: [the Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) does not say what `cache.put` does with a stream that fails, and on the test Worker on 2026-11-07 it stored a stream that closed early, under a `Content-Length` it did not reach. At most four copies at once per isolate, holding at most 16 MiB together. A file that does not fit is not copied this time, and a file over 16 MiB is never cached: each of its requests reads the store, and it does not keep working while the store is down.
+- **HEAD.** Reads the object's size from the store, no bytes. Nothing is hashed: the ETag is the hash in the media file's name or in the code release record. A HEAD stores nothing in the cache.
+- **A file over the ceiling.** Refused as §8.6.6 says, for GET, HEAD and Range alike. With a ceiling set, which on a Worker is always, a GET asks the store for the object's size first: one more store request on every miss, which reads no bytes.
+- **`If-None-Match`.** A match answers 304 after the eligibility proof, with no read of the object.
+- **`Range`.** One range, `bytes=a-b`, `bytes=a-` or `bytes=-n`, answers `206` with `Content-Range`, read from the store and never stored or answered from the cache. A range is held to its length, but its bytes are **not** hashed: the hash on record is of the whole file, so a corrupted object can reach a reader that asks by range. A range beyond the end answers `416` with `Content-Range: bytes */<size>` and `no-store`. Any other form, several ranges included, is ignored and the whole file sent ([RFC 9110 §14.2](https://www.rfc-editor.org/rfc/rfc9110#section-14.2)). `If-Range` with any value but this file's ETag sends the whole file. HEAD ignores `Range`.
+
+Pages, plain bodies, indexes and sitemaps ignore `Range` and answer the whole 200. Their bodies are read whole on a miss, because a page is composed and a body is digest-checked before any 200 or 304 (§3.4.4), including for HEAD. A hit from the cache is streamed.
+
+The Docker origin reads assets whole and ignores `Range`, as before.
+
+#### 8.6.3 Freshness: the 5-minute bound, and no outage grace
+
+The Worker's cache is the publish-then-purge model with an absolute bound:
+
+- A hit needs no store read. Keys name the site, the route and the relevant query, not the release.
+- Each mutable entry holds `freshUntil`, set to 5 minutes from a moment before the request read the live pointer. Every hit rejects an expired entry, and storing an entry again does not extend it. So **a request sees content older than the current release for at most 5 minutes after a commit**, even if every purge fails, and even if a request that read the old pointer stores its response after the commit.
+- An entry that a publication overtook while being stored is removed by the request that stored it, after reading the pointer again. This can be interrupted; the guarantee is `freshUntil`.
+- Access rules changes reach a warm cache by purge, or within the same bound. Emergency denies are checked before any lookup.
+
+**There is no outage grace.** The 24-hour `stale-if-error` of §8.1 does not apply: `CDN-Cache-Control` is not sent, and the Cache API does not implement it. With the store unreachable, entries within their 5 minutes keep working and immutable assets keep working while cached. Everything else answers an uncacheable `503`, `Retry-After: 30`.
+
+The bound covers copies in the Worker's cache only, not what a browser or Next already holds.
+
+#### 8.6.4 Purge
+
+A refresh of a Cloudflare cache is one purge per commit, with no settle delay: the bound above replaces what the second phase guards against. It stays in the durable queue of §8.4, with the same rules: a failure keeps its row pending and is never reported as delivered; only an acknowledged purge moves the operation to `done`; an acknowledgement does not prove eviction (§8.3).
+
+- **Tags.** Every mutable entry carries `fw:<site>:mutable` and a tag per logical path, on 200 and 404: a page and its `.plain.html` share one, and `/index.plain.html` carries both `/` and `/index`. Paths purge their tags. All HTML and all mutable purge the mutable tag, and so do more than 100 paths in one purge, the most one request holds. So **a purge is always one request**: a retry repeats it whole, with no later batch left unreached, and one acknowledgement discharges the row. Evicting more than was asked costs little, because those entries expire within the 5 minutes of §8.6.3. Assets carry no tag and are not evicted.
+- **Rate limit.** Per token, by `cache.plan`, Cloudflare's documented [limits for purge by tag](https://developers.cloudflare.com/cache/how-to/purge-cache/), 100 tags per request:
+
+  | Plan | Requests | Burst |
+  |---|---|---|
+  | `free` (default) | 5 per minute | 25 |
+  | `pro` | 5 per second | 25 |
+  | `business` | 10 per second | 50 |
+  | `enterprise` | 50 per second | 500 |
+
+  A wait of up to 10 s happens in place. A longer one goes back to the queue with its row, as does an answer with `Retry-After`, and the row is not tried again sooner. Other processes on the same account are not counted, and a `429` they cause is handled as a failure.
+- **Retry.** The admin runs the queue of each site that names Cloudflare every 30 s, for as long as it runs. Without an admin, `operation recover --wait` runs it.
+- **Visibility.** `site status` lists what each cache is owed, with attempts and last error (`pendingByCache`). The dashboard's delivery notice shows pending refreshes and the last error. A refresh pending over 5 minutes is logged by the admin as `[cache] ALERT`, again every 30 minutes. Nothing is sent outside the log.
+
+#### 8.6.5 Several caches on one site: the reserve
+
+`cache.providers` lists a site's caches:
+
+```json
+"cache": { "providers": [
+  { "provider": "varnish", "purgeTokenEnv": "SITE_PURGE_TOKEN" },
+  { "provider": "cloudflare", "zoneIdEnv": "CF_ZONE_ID", "purgeTokenEnv": "CF_PURGE_TOKEN", "plan": "pro" }
+] }
+```
+
+After a switch to the Worker, Varnish keeps running as a reserve in case the Worker fails. A reserve that misses purges would serve stale pages when it is needed, so while it is the reserve both are purged on every publication.
+
+- Before the CAS the intent stores `invalidation.caches`, each cache's target, and `invalidation.cache` naming them together. Whichever publisher completes the commit queues rows from that decision. A recovery purge, which has no decision, owes every cache configured.
+- Each cache has its own rows. Varnish keeps its two phases and settle delay (§8.2). Cloudflare keeps its single purge.
+- A row is discharged by its own cache only. A failure keeps that cache's row pending, and the other cache's row is discharged. The operation stays `invalidation_pending` until the last final row is acknowledged, and each acknowledgement writes its own `purge_log` row.
+- A listed cache whose settings are missing fails its purges and stays pending. It never means "no cache".
+- A row owed to a kind of cache that is no longer configured waits, as in §8.4. Before removing a provider, drain its rows.
+- **State migration, forward-only.** Several caches need `invalidations` without `UNIQUE (operation_id, phase)`, which SQLite can only drop by copying the table, keeping row ids. It runs once, when a publisher first opens with several caches, and adds a unique index on operation, phase and target. A site with one cache is not migrated. An older engine is not supported on a migrated database: back up first, and go back by restoring.
+
+#### 8.6.6 Bounds of a small runtime
+
+A Worker isolate has 128 MiB, shared by all its requests, and going over ends them all. These limits make one request fail instead (`readLimits`, `WORKER_READ_LIMITS`). Only the Worker sets them.
+
+| Limit | Value | When reached |
+|---|---|---|
+| Largest object read whole | 12 MiB | `503 no-store`, before any of it is read; logged with its size |
+| Parsed records kept | 32 MiB of heap | Oldest evicted: another store read |
+| Bodies kept | 8 MiB | As above |
+| Indexes and sitemaps kept | 8 MiB of heap | As above |
+| Cache copies held until proved | 16 MiB, at most 4 | Not copied: another store read on the next request. Over 16 MiB, never cached |
+| Eligibility evidence | 4 MiB of heap, held to it at the end of each request | Dropped and proved again; an asset only an older release lists can answer 404 meanwhile |
+| Releases read by one history walk | 100 | An asset only an older release lists answers `404 no-store`; logged |
+| Largest code or media file delivered (`maxAssetBytes`) | 100 MiB, set by `MAX_ASSET_BYTES` in the Worker's configuration | `503 no-store`, before any of it is read; logged with its key and size |
+
+Eligibility looks in the current release first, so the usual asset request walks no history. A walk stops at the release that proves the asset. A code file's proof reads no content release, and of all the code releases it passes it reads only the one asked for: the walk keeps their ids, not their file names. A negative answer is never kept. A burst of misses reads a record or body once per isolate. A history that loops answers 503, in every mode.
+
+**CPU time and the asset ceiling.** Delivery by a Worker requires Workers Paid. Its CPU allowance, `limits.cpu_ms`, is set in the Worker's configuration. By [Cloudflare's limits](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) a request has 10 ms of CPU on Workers Free, and on Paid 30 seconds by default and up to 5 minutes. Hashing is what costs: about 18 ms of CPU per MiB read, which is **one measurement**, of one 4.7 MiB trial on the test Worker, not a rate to rely on. At that rate a file of 100 MiB costs about 1.8 s, and one small enough to cache costs twice its share on its first miss.
+
+The ceiling is checked after the eligibility proof, so an ineligible file answers its `404`, and an emergency-denied path its `403`, whatever its size. The size comes from the store's head, or from the answer to a range, whose stream is cancelled unread. A range on a file over the ceiling is refused, a range beyond its end included. The refusal is the same `503` as an object too large to read whole, so it carries that response's `Retry-After`, though the same request fails again until the ceiling is raised. It is never cached. A matching `If-None-Match` still answers `304`, with no read: the reader already holds the file. An entry kept in the cache before the ceiling was lowered is not answered. Without `readLimits` there is no ceiling, and a Docker origin sets none.
+
+**The content release record is the limit on a site's size.** A miss loads the whole record. Measured at about 670 bytes per entry, in Node: 200,000 entries is 128 MiB of JSON and 557 MiB at the peak of a read, which cannot fit. The 12 MiB limit is about 18,800 pages, 52 MiB at the peak. A larger site answers 503 on every miss here until a record can be read in parts. Delivery by Docker has no such limit.
+
+#### 8.6.7 Service tokens (amended 2026-11-16)
+
+A closed path (§8.6.1) opens with `Authorization: Bearer <JWT>` from an application server. The token proves which server asks and for which path of which site, not who the end user is: the application checks its users before it signs.
+
+- **Signing.** `@foliwake/server` signs one token per origin request when the endpoint's `auth` is `{"type": "service-token", "issuer", "kid", "privateKeyEnv"}` (`foliwake.remote.json` version 2). ES256, protected header `alg`, `kid`, `typ: JWT`; claims `iss`, `aud: site:<site>`, `iat`, `exp = iat + 60`, and `path`. The private key, a JWK, is read from the named variable at each request; a token is never cached, reused or logged.
+- **`path` is the exact request path**, as sent on the wire: dot segments resolved and characters percent-encoded as a URL does, without the query. A token for `/lessons/a` does not open `/lessons/a.plain.html`; one for `/lessons/query-index.json` opens it with any `?offset`/`limit`. HEAD and GET of a path share a token's meaning.
+- **Checking.** Delivery and broker check the same way (`@foliwake/origin/service-token`): ES256 only, a listed `kid`, `iss` = `TOKEN_ISSUER`, `aud` = `site:<SITE>`, `iat`, `exp` and `path` present, `exp - iat` ≤ 120 s, `iat` not in the future, 5 s of clock skew. Anything else is the 401 of §8.6.1.
+- **Keys.** `TOKEN_PUBLIC_JWK` holds a JWK Set `{"keys": [...]}`, 1–10 ES256 public keys, each with its own `kid`; one JWK, the form before this amendment, is still read as a set of one. A private key, a duplicate `kid` or another curve is refused when the Worker loads. Rotation: add the new key to both Workers, switch the signer, remove the old key.
+
+### 8.7 App subscribers (amended 2026-11-18)
+
+An application that embeds a site's pages and caches them itself (`@foliwake/next`) is told, by a signed POST,
+that the caches in front of the origin now serve a new live generation.
+
+#### 8.7.1 Order: two locks
+
+1. **Engine.** An app is a member of the site's purger set (`{"provider": "app"}` in `cache.providers`) with refresh
+   rows of its own: one `final` row per commit, due after `settleDelayMs` when the site has a cache (at once when it
+   has none: the origin always serves the current pointer, §8.2). The row runs only once no other `final` row of its
+   operation is pending (`Purger.after: 'caches'`); until then it is due again with the earliest such row, no attempt
+   counted. The operation is `done` only after the app's row is acknowledged too. A row for `app <id>` is only ever
+   run by that app (`memberFor` matches by kind: an app, Cloudflare, other caches).
+2. **App.** The generation guard of `@foliwake/next` keeps a re-read below the announced generation for 15 s only.
+
+#### 8.7.2 Request
+
+`POST <url>`, `Content-Type: application/json`, `Foliwake-Event: delivery.settled` (or `ping`), `Foliwake-Delivery:
+<uuid>` (new per attempt), `Foliwake-Signature: t=<unix s>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>`. Body:
+`{version: 1, event, site, generation, release, codeRelease, operation: {id, kind}, pages?, all, verified, sentAt}`.
+
+- `pages`: the logical paths of the refresh, only when there are at most 100 (the Worker purge's limit); otherwise,
+  and for all HTML or all mutable, `all: true` without `pages`. Paths are a hint; correctness rests on `generation`.
+- `operation.kind`: the operation kind, `init` for the first commit, `engine_update` from `data refresh-caches`
+  (generation 0: not read there).
+- Answers: 2xx acknowledges; anything else, a redirect (never followed), a timeout (10 s) or a refused address fails the
+  row and it is retried with the refresh backoff (≤ 60 s). 401/403 and 410 get their own reasons.
+- The admin keeps the queue of a site with an app running (`needsRefreshRunner`), `[cache] ALERT` after 5 minutes. A
+  row is never acknowledged unsent, also when older than a day.
+
+#### 8.7.3 The cache check
+
+With Varnish listed, the engine reads a sample back through `cache.url` with `Host` = the site's first live host before
+the POST, and sends the hook only when each sampled object carries `X-Site-Generation` ≥ the announced generation
+(and, for all HTML at that generation, the announced `X-Code-Release`); `verified: true`. A stale answer fails the row
+(`cache still serves generation G at <path>`). A BAN is a rule over object headers, so one object per class it tells
+apart is enough: a page, its `.plain.html`, an index file; at most 8 paths, path purges of small publications in full.
+Without Varnish (Cloudflare or a Worker alone) there is nothing the server can read back: `verified: false`, and the
+Worker's `FRESH_MS` bound plus the app's guard apply. One Varnish only (`cache.url`).
+
+#### 8.7.4 Several rows at once
+
+When an app's row runs, the other runnable rows of the same app (due, their caches acknowledged) are sent with it as
+one hook: the newest generation, the union of paths (over 100: `all`), `all` if any is. All of them are acknowledged
+together; a row whose caches are still owed is left for a later hook. The app treats repeats and out-of-order hooks
+as harmless (its floor is the maximum generation; `init` resets it).
+
+#### 8.7.5 Configuration and addresses
+
+`{"provider": "app", "id": "shop-app", "url": "https://…", "secretEnv": "SITE__APP_HOOK_SECRET"}`; several apps
+per site are allowed, each with its own `id` (default: the URL's host). Refresh rows and logs name `app <id>`, never
+the URL or the secret. The secret is resolved through the CredentialProvider when the hook is sent (`foliwake credential set`).
+The URL must be `https:`, without user info, and its host must be, and resolve only to, public unicast addresses —
+classified by the same filter as a source's approved fetch (loopback, private, CGNAT, link-local, multicast, reserved,
+documentation and benchmarking ranges, and every IPv6 form that embeds one: IPv4-mapped, IPv4-compatible, NAT64, 6to4,
+site-local, are refused). It is checked when the site entry is read and before every POST; the POST connects only to
+the addresses that check resolved (the name is not resolved again, so a second, different answer is never used).
+`FOLIWAKE_HOOKS_ALLOW_PRIVATE=1` (the operator, for the whole server) allows `http:` and loopback or private addresses:
+a self-hosted app on `http://app:3000`, or local development on `http://localhost:3000`, which needs it too.
+Link-local and cloud metadata addresses are refused even then. A failed hook's row error names the app, the status and
+a fixed reason; it never holds the app's reply, nor the address a name resolved to (an organisation reads it).
+`cache.url` (the Varnish the engine purges and reads back) is the installation's setting: the top level of the
+server's configuration, `FOLIWAKE_CACHE_URL` or the dashboard's installation settings, and may name a loopback or
+private address (a Varnish on the same host). A site entry has no `cache.url`, so an organisation cannot set it.
+
+## 9. Candidate local store and required conditional-write tests
+
+**Candidate: SeaweedFS** (Apache-2.0; [github.com/seaweedfs/seaweedfs](https://github.com/seaweedfs/seaweedfs)). The project's wiki page [S3 Conditional Operations](https://github.com/seaweedfs/seaweedfs/wiki/S3-Conditional-Operations) states that `If-None-Match: *` and `If-Match` are supported on PUT, that "the conditional check and the write are atomic — cluster-wide", and that at most one concurrent PUT succeeds with the rest receiving 412. These are **project claims, unverified by Foliwake** (the conformance tests C1–C8 verify them for 4.48); the page states no minimum version. MinIO is not chosen because of its maintenance status (see the research note). **This is a candidate, not a compatibility claim.** The first draft of this contract ran no container, account or experiment.
+
+Reference semantics come from AWS ([S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html)): `If-None-Match: *` fails with 412 if the key exists; `If-Match` fails with 412 on ETag mismatch and with 404 if the key is absent; concurrent conditional writes let the first to finish succeed; 409 can occur with concurrent deletes, and PutObject may be retried after 409.
+
+Capabilities the implementation must establish against the pinned store version before multi-step publication is enabled:
+
+| # | Capability | Pass condition |
+|---|---|---|
+| C1 | Create-only | `PUT If-None-Match: *` on an existing key → 412, object unchanged. N concurrent create-only PUTs → exactly one 200. |
+| C2 | Pointer CAS | `PUT If-Match: <current token>` → 200 with a new token; with a stale token → 412, object unchanged; N concurrent PUTs with the same token → exactly one 200. |
+| C3 | Missing pointer | `If-Match` on an absent key does not create it (404 or 412). The first reference is created with C1. |
+| C4 | Headers are enforced, not ignored | A store that ignores a conditional header and returns 200 fails the suite; publication refuses to run. |
+| C5 | Read-after-write | After a 200, a GET from another client returns the new body and token. |
+| C6 | Ambiguous outcome | With an injected timeout or reset after the request is sent, recovery per section 6.6 reaches the correct state; resending an identical CAS after an applied write yields 412, not a second apply. Also record 409/5xx behavior. |
+| C7 | Retried create-only | A retry after an ambiguous create-only PUT that gets 412 is resolved by read-back digest comparison. |
+| C8 | Token opacity | Tokens are compared only for equality with what the store returned; multipart or encryption settings that alter ETag form do not affect correctness. |
+
+If C1–C5 do not pass, the adapter reports the store as unsupported for publication. It does not silently degrade to unconditional writes.
+
+**Probe policy (amended 2026-10-24, speed work package W1 — proposed, pending review; previously: a full probe before every preview and publication).** The fast probe of C1–C5 (`src/store/capabilities.ts`, 19 requests) runs before a preview or publication unless the same process already holds a **successful** probe of the **exact same effective store configuration** that is still valid (`src/store/capability-cache.ts`, `ensureStoreCapabilities()`; used by `openSitePublisher` and the legacy single-site `openStore`). The 10-minute default below is **proposed, pending review**. **Deploy sessions (2026-11-12):** within one `code deploy` (`withCapabilitySession()`, `capability-session.ts`), the first successful probe of a configuration is granted to the rest of that deploy for at most 30 minutes from its start, whatever the TTL; an invalidation revokes it, and nothing outside that deploy (a later manual release, an independent recovery) uses it.
+
+*9.1 Cache key.* An entry is keyed by a SHA-256 over a random 32-byte salt (generated once per process, never written anywhere) followed by the JSON array of these fields of the S3 adapter (`createS3Store` computes it; nothing else is read):
+
+| Field | Value used | Note |
+|---|---|---|
+| endpoint | the configured URL with trailing `/` removed, otherwise byte-exact | `http://X` and `http://x` are different keys (conservative) |
+| bucket | exact name | |
+| region | configured value, default `us-east-1` | |
+| access key ID | exact value | part of the credential generation |
+| secret access key | exact value | part of the credential generation |
+| request timeout | `timeoutMs`, default 10000 | |
+| throttling | `throttleRetries` (default 5), `throttleDelayMs` (default 200) | |
+| transport | `null` for the global `fetch`; otherwise a per-process ID of the injected function | tests, abortable wrappers: different functions never share |
+
+There is no separate generation counter: the **credential generation is the credential values themselves**. Rotating the secret (even under the same key ID) or the key ID yields a different key; reloading a configuration with identical values maps to the same entry. Not in the key, and why:
+- *Prefix.* The S3 adapter has none; a prefixed store (`createPrefixedStore`) carries no identity and is probed every time.
+- *Path style.* This adapter always sends path-style requests; it is not configurable.
+- *Adapter kind.* Only the S3 adapter sets an identity. Memory and custom stores are probed every time.
+- *Session tokens.* Not supported by the adapter.
+- *Site ID or storage target name.* Two sites with byte-identical store settings share one result, because they address the same store with the same credentials.
+- *Probe parameters.* Fixed defaults.
+
+The key, the salt and the credential values are never logged, persisted, reported or included in timing reports.
+
+*9.2 Invalidation triggers.* An answer seen by any store object with the same key drops the cached success (and the claim of a probe running at that moment). These answers show the store or its configuration is not what the probe saw:
+
+| Answer | Where | Why it invalidates |
+|---|---|---|
+| 400 | any object request | the request shape or signature is rejected: the configuration no longer matches the store |
+| 401, 403 | any object request | credentials revoked or expired, or a policy changed; the next probe must not rely on writes it can no longer make |
+| 405 | any object request | the method is not allowed: a different backend or a gateway in front |
+| 501 | any object request | the store does not implement a request the contract needs (C1–C5) |
+| `NoSuchBucket` (any status) | GET, CAS | the bucket was deleted or the endpoint now points elsewhere |
+| bucket HEAD other than 200 (any status, including 5xx) | the bucket check before every operation | the bucket is not reachable as probed. This is deliberately conservative: a transient 5xx here costs one extra probe |
+| 200 without an ETag | GET, create-only, CAS | tokens are the basis of CAS (C2/C8); a store that stops sending them breaks the contract |
+| create-only "exists" for an object that then cannot be read | `putImmutable` | create-only semantics are not what C1 established |
+| a failed explicit storage-write check | dashboard check (`src/admin/checks.ts`) | an explicit validation failed for this configuration |
+
+These answers do **not** invalidate:
+
+| Answer | Why not |
+|---|---|
+| 412 on create-only or CAS | the ordinary "exists" / "lost race" outcome, which the probe itself requires (C1/C2); invalidating on it would re-probe after every concurrent publication |
+| 404 `NoSuchKey` on a GET, or 404 on a CAS of a missing key | the ordinary "missing" outcome (C3) |
+| 429, retried or exhausted | throttling: the request was not applied, and it says nothing about conditional semantics; R2 answers it routinely to concurrent writes on one key |
+| 5xx on a read | the read was not applied (`unavailable`); transient |
+| 409 or 5xx on a write | the outcome is unknown (`ambiguous`) and is resolved by the caller's recovery (§6.6), not by re-probing |
+| transport errors (refused, reset, DNS) and request timeouts | transient; no answer from the store at all |
+| one object's integrity error (other bytes under an immutable key) | an object-level fact, already a hard failure of that operation; it says nothing about conditional semantics |
+| a dashboard check that stops before its probe (unreachable bucket, bucket bound to another site) | no probe ran. The bucket HEAD of the next real operation applies the bucket rule above |
+
+*9.3 Situations that always probe.*
+- **Cold process.** A new process probes on first use, unless a success of the same configuration and engine build was recorded in the site's state directory within the TTL below (F4, 2026-11-21, `src/store/persisted-capabilities.ts`: `cache/store-capabilities.json` holds an HMAC of the configuration under the state directory's own random key, never a credential, and the time of the probe; a failed or rejected probe removes it). That record is consulted at most once per process and configuration; after it the in-process cache and its invalidations decide.
+- **TTL expiry.** `FOLIWAKE_CAPABILITY_CACHE_TTL_MS` (default 10 min — proposed, pending review; at most 1 h). A result reaching exactly its lifetime has expired. `0` disables reuse and probes before every operation as before W1.
+- **Configuration or credential change.** Any field of §9.1 changes, and so does the key.
+- **Explicit validation.** The dashboard's storage-write check always runs its own probe and never uses or refreshes the cache. `ensureStoreCapabilities({ force: true })` re-probes and replaces a cached result; no user-facing command calls it yet.
+- **Invalidation.** §9.2.
+- **Concurrent first use.** One probe is shared (single flight). All concurrent first callers wait for that real probe; none gets an answer that was not probed.
+- **Probe failure or rejection.** It is never cached. Every waiter gets the failure, and the next caller probes again.
+- **Eviction.** More than 64 configurations in one process (least recently used first).
+- **Stores without an identity.** Memory, prefixed and custom stores are always probed.
+
+*9.4 What can go undetected during the lifetime, and what still protects correctness.* Before W1, a probe ran seconds before each operation's CAS, so the window was the duration of one operation. Now it is up to the lifetime (10 min by default). No probe can detect a change that happens between the probe and the write, before or after W1. The cases:
+
+| Change during the lifetime | Detected? | What still protects | Consequence if unprotected |
+|---|---|---|---|
+| The store stops enforcing `If-Match` (CAS accepted with any token) | not by the cache. A single publisher sees no error | The state lease serialises operations of one state directory. Live-change and expected-preview checks re-read refs before the CAS. Concurrent writers from **other** state directories or hosts are no longer excluded | a concurrent publication from elsewhere could overwrite the ref (last writer wins): a newer live or preview release silently replaced. Unprotected for multi-writer setups |
+| The store stops enforcing `If-None-Match` (create-only overwrites) | not by the cache | Immutable keys are content-addressed or random IDs, so an overwrite normally writes the same bytes. Read-first SHA-256 checks catch other bytes where an operation reads the key | an immutable object could be replaced with other bytes. The next operation that reads and verifies it fails with an integrity error; one that does not read it keeps serving the replaced bytes. Partly unprotected |
+| CAS exclusivity breaks only under concurrency (two same-token CAS both succeed, C2), serial semantics fine | not by the cache, nor reliably by a probe | the state lease within one state directory | two concurrent writers from different state directories could both "win"; one change is lost. Unprotected (as before W1, between probes) |
+| The store becomes overly strict (412 for everything) | yes, as failures | every CAS and create-only fails closed. The operation reports a conflict or failure; nothing is committed | operations fail visibly; no data risk |
+| Bucket policy or lifecycle change that still answers 200 (e.g. objects expire, public read added) | no (the probe tests neither) | SHA-256 verification of every object an operation reuses (§2) detects deleted or changed objects it touches | objects not touched by an operation may disappear or become public unnoticed. Not a probe matter: unprotected before W1 too |
+| A different backend behind the same endpoint, bucket and credentials | partly: `NoSuchBucket`, 4xx, 501 or missing ETags invalidate | Missing refs or records fail reads closed (missing or integrity errors) | if the new backend answers normally but lacks conditional semantics, the first two rows apply |
+| Degraded but not erroring store (slow, stale reads, eventual read-after-write, C5) | no | A stale ref read leads to a CAS with a stale token: 412, fail closed or rebase. Stale object reads fail SHA-256 verification | slower operations; possible spurious conflicts or integrity failures. No silent commit of wrong state where the CAS is enforced |
+| Credentials downgraded (e.g. read-only) | yes (403 on the first write invalidates) | the operation fails before its commit, and the next one probes and refuses | one failed operation |
+
+This is the trade-off the amendment accepts and asks reviewers to approve. Every publication still makes its real conditional writes (create-only uploads, provenance records, the ref CAS, §6), ambiguous outcomes are still resolved as in §6.6, and a failed probe still refuses publication. Setting `FOLIWAKE_CAPABILITY_CACHE_TTL_MS=0` restores the previous per-operation probe.
+
+*9.5 Tests.*
+- `test/store/capability-cache.test.js`: reuse, single flight, isolation, expiry and TTL bounds, broken semantics fail closed and are never cached, rejection, mid-probe invalidation, no identity, bound.
+- `test/store/capability-invalidation.test.js`: every row of §9.2 in both tables, and every situation of §9.3.
+- `test/drupal-editor/capability-reuse.test.js`: end to end, across integration commands.
+
+## 10. Interface to content-components.md
+
+Assumptions this contract makes about Worker A's document. They were checked against its current draft (§8.1, §11), but the coordinator should still reconcile them; neither author edits the other's file.
+
+| # | Assumption | Used in |
+|---|---|---|
+| I1 | Content generation outputs, per page, `{htmlContract, id, path, title, description, source, components, media[], body}`. Publish maps it to a content entry: `page_id` ← `id`, key ← `path`, `metadata` ← `{title, description, components}`, `source_digest` ← digest of the pinned source snapshot. The generator's `source` (a content-root-relative file path) is not stored in the live entry; `source_digest` is. The body is a fragment placed **inside** `<main>` and contains no code URL, script, stylesheet or environment marker. | 3.1, 5, 7 |
+| I2 | The browser selects components only by `data-component="<name>"` and named fields by `data-field="<name>"`; these attributes appear in the stored body unchanged. | 7 |
+| I3 | The component asset descriptor is `components/components.json` with shape `{htmlContract, components: {name: {css, js}}}`. It is owned by content-components.md and copied verbatim into each code release. Its `htmlContract` must equal the code release `html_contract`. | 3.2, 7 |
+| I4 | The loader at `scripts/components.js` resolves the descriptor, component CSS and component JS from `new URL('../', import.meta.url)`. It never uses the page URL, a `latest` alias or a global variable. | 6.11, 7 |
+| I5 | The page shell is code-owned: doctype, `<html lang data-env data-html-contract>`, charset, viewport, escaped title/description, `<codeBase>styles/styles.css`, module script `<codeBase>scripts/components.js`, body inside `<main>`. The shell also links the stylesheets of the components the page uses that the descriptor declares with `"css": true` (section 7); a loader that includes this change reuses them. The local server shell sets `data-env="local"` (Worker A §11 item 3); the origin only emits `data-env="live"` or `"preview"`, so preview may show visible errors as Worker A suggests. Locally `<codeBase>` is `/`; published, it is `/code/<cd-id>/`. | 3.2, 7 |
+| I6 | HTML contract version `2` (root `<div data-component>`; version `1` had `<section data-component>`) covers body placement, the `data-component`/`data-field` attributes, the metadata fields and the root attributes. Media URLs are produced by an injected `mediaUrl()` mapping: Worker A's local form is `/media/<path>`; publication renders with the published form `/media/<hex>.<ext>` (section 2), and the body digest covers the mapped body. | 2, 3.1, 5 |
+| I7 | Component JS and CSS use only relative imports and `url()` references within the code root. | 3.2 |
+| I8 | **Decided (coordinator):** code releases are served under `/code/`. The final reserved prefix list, shared with Worker A's path validation, is `/media`, `/components`, `/scripts`, `/styles`, `/_dev`, `/code`, `/_preview`, `/references`, `/editor`. Protected preview routes use `/_preview/` (or a separate protected listener). | 2, 8.1 |
+
+## 11. What survives without SQLite
+
+SQLite holds workflow state only: intents, rebase/attempt counters, invalidation queue and operator audit data. The origin never reads it.
+
+| Data | Source of truth | If SQLite is lost |
+|---|---|---|
+| Current live and preview selection | `refs/*.json` | Unaffected; origin keeps serving. |
+| Release history (who replaced what, rollbacks) | `site-releases/` parent chain from the live ref | Reconstructable by walking parents; operation kind, ID and pages are in each record. |
+| Content and code artifacts | immutable store objects | Unaffected. |
+| Public media/code eligibility | committed site-release parent chain and its content/code records (§2.1) | Reconstructable without SQLite; prepared-only objects remain private. |
+| In-flight uncommitted intents | SQLite only | Lost. Live is unchanged; the author re-requests. Orphans remain harmless. |
+| `commit_pending` whose CAS applied | live ref `operation` field | The commit is visible in storage; no recovery needed. Only its invalidation status is lost. |
+| Pending invalidations | SQLite only | Lost. Recovery rule: on startup without trustworthy state, enqueue one purge-all operation (all HTML **and all mutable**, §8.4, so index JSON, sitemaps and cached 404s are evicted too) using the required immediate and delayed invalidations (§8.2–8.4); only the final acknowledgement completes it. It is kept pending while no cache is configured, never resolved as not required (§8.4). |
+| Operator identity, request timestamps beyond the record fields | SQLite only | Needs backup. |
+| Markdown sources and drafts | working directory (owner's files/Git) | Never reconstructable from releases; HTML bodies are not source. Needs the owner's own backup; drafts are rediscovered by rescanning the working directory. |
+| Store contents | the store | Needs a store backup; Foliwake cannot rebuild published history from sources alone. |
+
+Recommendation: back up SQLite and the store's bucket; treat a SQLite restore as possibly stale and run the startup reconciliation (open intents → section 6.6; invalidations → purge all HTML).
+
+## 12. Unresolved questions (with recommendations)
+
+1. **Media takedown.** Published media stays reachable after unpublish (no GC). Recommend accepting this for the MVP, documenting it, and adding an explicit operator-only media removal later.
+2. **Code releases from uncommitted files — resolved.** Capture release inputs from a pinned clean Git revision; record the full SHA as `source_revision` on the operation/site release, not in the content-derived code record (§3.2). Local release does not require the commit to be pushed. Local development may use uncommitted files; no dirty-release mode is approved.
+3. **Settle delay and origin timeout values** (10 s / 15 s) are placeholders. Recommend measuring and keeping the two-purge rule regardless.
+4. **HTML header values** (300 s CDN TTL, 24 h stale-if-error, 60 s 404). Recommend keeping them as configurable defaults and verifying CDN-Cache-Control/stale-if-error behavior in the Varnish setup.
+5. **Compressed variants and strong ETags.** If the origin compresses, each encoding needs a distinct ETag (for example, a suffix). Recommend leaving compression to the CDN/proxy initially and deciding this later.
+6. **Path changes for an existing `page_id`.** Publishing a page whose path changed removes the old path and adds the new one; redirects are not covered. Recommend a validation warning for now and a redirect contract later.
+7. **Preview access mechanism.** Recommend loopback-only with no auth by default and a required shared secret over TLS for any non-loopback bind.
+8. **Reserved prefixes** (I8): **resolved by the coordinator.** `/code/` is confirmed, and the shared reserved list is `/media`, `/components`, `/scripts`, `/styles`, `/_dev`, `/code`, `/_preview`, `/references`, `/editor`.

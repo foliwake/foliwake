@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "listeners": { "livePort": 8080, "previewPort": 8081 },
+  "cache": { "url": "http://127.0.0.1:8090" },
+  "addresses": { "liveDomain": "live.example.net", "previewDomain": "preview.example.net", "scheme": "https", "historyDomain": "history.example.net" },
+  "sites": [
+    {
+      "id": "ultra",
+      "code": { "root": "./ultra/code", "repository": "git@github.com:example/ultra-frontend.git", "defaultBranch": "main" },
+      "sources": [
+        { "id": "drupal", "plugin": "drupal", "owns": ["/articles", "/recipes"], "settings": { "baseUrl": "https://drupal.example.test", "languages": [{ "langcode": "en" }] }, "credentials": { "username": "ULTRA_DRUPAL_USER", "password": "ULTRA_DRUPAL_PASSWORD" } },
+        { "id": "docs", "plugin": "google-docs", "owns": ["/guides"], "settings": { "auth": "service-account", "pages": [{ "documentId": "1AbCdEfGhIjKlMnOpQrStUvWxYz012345", "path": "/guides/start" }] }, "credentials": { "serviceAccountKey": "ULTRA_GOOGLE_SA_KEY" } },
+        { "id": "pages", "plugin": "git-markdown", "owns": ["=/", "/about"], "settings": { "repository": "https://github.com/example/ultra-content.git", "branch": "main" } }
+      ],
+      "storage": { "endpoint": "https://example-account.r2.cloudflarestorage.com", "bucket": "foliwake-ultra", "region": "auto", "accessKeyEnv": "ULTRA_S3_ACCESS_KEY", "secretKeyEnv": "ULTRA_S3_SECRET_KEY" },
+      "stateDir": "./ultra/state",
+      "previewTokenEnv": "ULTRA_PREVIEW_TOKEN",
+      "cache": { "provider": "cloudflare", "zoneIdEnv": "FOLIWAKE_DEV_ZONE_ID", "purgeTokenEnv": "FOLIWAKE_DEV_PURGE_TOKEN", "plan": "free" },
+      "branchHostDomain": "preview.example.net"
+    },
+    {
+      "id": "gadget",
+      "org": "gadget",
+      "code": { "root": "./gadget/code", "repository": "git@github.com:example/gadget-lessons-site.git" },
+      "sources": [
+        { "id": "lessons", "plugin": "google-drive-markdown", "owns": ["/"], "settings": { "auth": "service-account", "folderId": "1ZyXwVuTsRqPoNmLkJiHgFeDcBa98765" }, "credentials": { "serviceAccountKey": "GADGET_DRIVE_SA_KEY" } }
+      ],
+      "storage": { "endpoint": "https://example-account.r2.cloudflarestorage.com", "bucket": "foliwake-gadget", "region": "auto", "accessKeyEnv": "GADGET_S3_ACCESS_KEY", "secretKeyEnv": "GADGET_S3_SECRET_KEY" },
+      "stateDir": "./gadget/state",
+      "previewTokenEnv": "GADGET_PREVIEW_TOKEN",
+      "media": { "resize": "cdn", "cdnBase": "https://media.gadget.example" },
+      "branchHostDomain": "preview.example.net"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+services:
+  _defaults:
+    autowire: true
+
+  logger.channel.foliwake:
+    parent: logger.channel_base
+    arguments: ['foliwake']
+
+  Drupal\foliwake\Settings: ~
+  foliwake.settings: '@Drupal\foliwake\Settings'
+
+  Drupal\foliwake\FreshnessCalculator: ~
+  foliwake.freshness_calculator: '@Drupal\foliwake\FreshnessCalculator'
+
+  Drupal\foliwake\CommandStore: ~
+  foliwake.command_store: '@Drupal\foliwake\CommandStore'
+
+  Drupal\foliwake\FoliwakeClient:
+    arguments:
+      $logger: '@logger.channel.foliwake'
+  foliwake.client: '@Drupal\foliwake\FoliwakeClient'
+
+  Drupal\foliwake\Publisher:
+    arguments:
+      $logger: '@logger.channel.foliwake'
+  foliwake.publisher: '@Drupal\foliwake\Publisher'
+
+  Drupal\foliwake\Messages: ~
+  foliwake.messages: '@Drupal\foliwake\Messages'
+
+  Drupal\foliwake\StatusBuilder: ~
+  foliwake.status_builder: '@Drupal\foliwake\StatusBuilder'
+
+  Drupal\foliwake\PageResolver: ~
+  foliwake.page_resolver: '@Drupal\foliwake\PageResolver'

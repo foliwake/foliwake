@@ -1,0 +1,257 @@
+// Site settings: `site.yaml` at the root of the site code, captured into the code release like
+// access.yaml (git.ts CODE_ROOT_FILES), validated when the code release is prepared, and not served.
+//
+//   version: 1
+//   authoring: blocks-v3
+//   delivery:
+//     assetPrefix: /news/_fw     # code and media URLs of live pages under this path
+//     csp: strict                # live pages send a Content-Security-Policy (default: off)
+//   links:
+//     external: [/about, /products/**]   # pages another system serves on the same host
+//   blocks:                       # the module an embedding app loads (X-Foliwake-Blocks), for a site
+//     entry: scripts/blocks.js    # whose components/components.json the engine generates
+//     contract: 2
+//     eventPrefix: demo
+//   head:
+//     fields: [topic_title, number]   # page fields each page names in <head> (`foliwake:field:<name>` meta)
+//
+// `authoring` is the default dialect of the site's pages; front matter overrides it per page.
+// No file, or no key, means the default of that key. Pure: no store, no clock, no environment.
+import { BLOCKS_ENTRY_RULE, type BlocksEntry, parseBlocksEntry } from './blocks-entry.js';
+import { AUTHORING_DIALECTS, PAGE_FIELD_NAME_MAX_LENGTH, PAGE_FIELD_NAME_PATTERN } from './constants.js';
+import { assetPrefixProblem } from './delivery-paths.js';
+import { globProblem } from './query.js';
+import { type ParsedYaml, describeNode, isMap, isPair, isScalar, isSeq, nodeOffset, parseYaml } from './yaml.js';
+
+/** The release-root file name (git.ts captures exactly this path). */
+export const SITE_FILE = 'site.yaml';
+
+export const SITE_CONFIG_LIMITS = Object.freeze({ fileBytes: 64 * 1024, externalLinks: 200, headFields: 32 });
+
+/** The policies `delivery.csp` may name. */
+export const CSP_MODES = ['off', 'strict'] as const;
+export type CspMode = (typeof CSP_MODES)[number];
+
+/** How live pages are delivered. */
+export interface DeliverySettings {
+  /** The path code and media URLs of live pages are under (`/news/_fw`); null: the host root. */
+  assetPrefix: string | null;
+  /** `strict`: live pages send livePageCsp (page-csp.ts). */
+  csp: CspMode;
+}
+
+export interface SiteConfig {
+  /** The default dialect; null when the file has no `authoring` key. */
+  authoring: string | null;
+  delivery: DeliverySettings;
+  /** Path globs of pages another system serves on this host: links to them are not reported. */
+  externalLinks: string[];
+  /** The blocks module of a generated descriptor (its `blocks` key); null when the file names none. */
+  blocks: BlocksEntry | null;
+  /** The page fields a page names in its <head> (`head.fields`), in this order; empty: none. */
+  headFields: string[];
+}
+
+export const DEFAULT_SITE_CONFIG: SiteConfig = Object.freeze({
+  authoring: null,
+  delivery: Object.freeze({ assetPrefix: null, csp: 'off' as const }),
+  externalLinks: [],
+  blocks: null,
+  headFields: [],
+});
+
+export type SiteConfigResult = { config: SiteConfig; problems?: undefined } | { config?: undefined; problems: string[] };
+
+type Report = (node: unknown, message: string) => void;
+type Pair = { key: unknown; value: unknown };
+
+const ROOT_KEYS = ['version', 'authoring', 'delivery', 'links', 'blocks', 'head'];
+const DELIVERY_KEYS = ['assetPrefix', 'csp'];
+const LINKS_KEYS = ['external'];
+const HEAD_KEYS = ['fields'];
+// Front matter keys with a place of their own: never page fields, so never in `head.fields`.
+const NOT_PAGE_FIELDS = ['id', 'path', 'title', 'description', 'lang', 'template', 'authoring'];
+
+function decodeUtf8(bytes: Uint8Array): string | null {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+const scalarOf = (node: unknown): unknown => (isScalar(node) ? node.value : undefined);
+
+// The known pairs of a mapping by key; an unknown key is reported.
+function pairsOf(
+  map: { items: unknown[] },
+  known: readonly string[],
+  where: string,
+  report: Report,
+): Map<string, Pair> {
+  const pairs = new Map<string, Pair>();
+  for (const pair of map.items) {
+    if (!isPair(pair)) continue;
+    const key = scalarOf(pair.key);
+    if (typeof key === 'string' && known.includes(key)) pairs.set(key, pair);
+    else report(pair.key, `${where}unknown key ${JSON.stringify(key ?? null)}; allowed: ${known.join(', ')}`);
+  }
+  return pairs;
+}
+
+function readAuthoring(pair: Pair | undefined, report: Report): string | null {
+  if (!pair) return null;
+  const value = scalarOf(pair.value);
+  if (typeof value === 'string' && AUTHORING_DIALECTS.includes(value)) return value;
+  const allowed = AUTHORING_DIALECTS.join(', ');
+  report(pair.value ?? pair.key, `authoring: unknown dialect ${JSON.stringify(value ?? null)}; allowed: ${allowed}`);
+  return null;
+}
+
+function readAssetPrefix(pair: Pair | undefined, report: Report): string | null {
+  if (!pair) return null;
+  const value = scalarOf(pair.value);
+  const problem = assetPrefixProblem(value);
+  if (problem === null) return value as string;
+  report(pair.value ?? pair.key, `delivery.assetPrefix ${problem}`);
+  return null;
+}
+
+function readCsp(pair: Pair | undefined, report: Report): CspMode {
+  if (!pair) return 'off';
+  const value = scalarOf(pair.value);
+  if (CSP_MODES.some((mode) => mode === value)) return value as CspMode;
+  const allowed = CSP_MODES.join(', ');
+  report(pair.value ?? pair.key, `delivery.csp: unknown policy ${JSON.stringify(value ?? null)}; allowed: ${allowed}`);
+  return 'off';
+}
+
+function readDelivery(pair: Pair | undefined, report: Report): DeliverySettings {
+  if (!pair) return DEFAULT_SITE_CONFIG.delivery;
+  if (!isMap(pair.value)) {
+    report(pair.value ?? pair.key, `delivery must be a mapping, found ${describeNode(pair.value)}`);
+    return DEFAULT_SITE_CONFIG.delivery;
+  }
+  const fields = pairsOf(pair.value, DELIVERY_KEYS, 'delivery: ', report);
+  return { assetPrefix: readAssetPrefix(fields.get('assetPrefix'), report), csp: readCsp(fields.get('csp'), report) };
+}
+
+function readGlobList(node: unknown, report: Report): string[] {
+  if (!isSeq(node)) {
+    report(node, `links.external must be a list of path globs, found ${describeNode(node)}`);
+    return [];
+  }
+  if (node.items.length > SITE_CONFIG_LIMITS.externalLinks) {
+    report(node, `links.external lists ${node.items.length} globs; at most ${SITE_CONFIG_LIMITS.externalLinks}`);
+    return [];
+  }
+  const globs: string[] = [];
+  for (const item of node.items) {
+    const value = scalarOf(item);
+    const problem = typeof value === 'string' ? globProblem(value) : `must be a string, found ${describeNode(item)}`;
+    if (problem === null) globs.push(value as string);
+    else report(item, `links.external: glob ${JSON.stringify(value ?? null)} ${problem}`);
+  }
+  return globs;
+}
+
+function readLinks(pair: Pair | undefined, report: Report): string[] {
+  if (!pair) return [];
+  if (!isMap(pair.value)) {
+    report(pair.value ?? pair.key, `links must be a mapping, found ${describeNode(pair.value)}`);
+    return [];
+  }
+  const external = pairsOf(pair.value, LINKS_KEYS, 'links: ', report).get('external');
+  return external ? readGlobList(external.value, report) : [];
+}
+
+// A mapping of plain scalars ({entry, contract, eventPrefix}); the shared rule of blocks-entry.ts decides.
+function readBlocks(pair: Pair | undefined, report: Report): BlocksEntry | null {
+  if (!pair) return null;
+  if (!isMap(pair.value)) {
+    report(pair.value ?? pair.key, `blocks must be a mapping, found ${describeNode(pair.value)}`);
+    return null;
+  }
+  const fields: Record<string, unknown> = {};
+  for (const item of pair.value.items) {
+    if (isPair(item)) fields[String(scalarOf(item.key))] = scalarOf(item.value);
+  }
+  const blocks = parseBlocksEntry(fields);
+  if (blocks === null) report(pair.value, BLOCKS_ENTRY_RULE);
+  return blocks;
+}
+
+/** Why `name` cannot be in `head.fields` (null: it can). */
+function headFieldProblem(name: unknown): string | null {
+  if (typeof name !== 'string') return 'must be a page field name';
+  if (NOT_PAGE_FIELDS.includes(name)) return 'is a front matter key with a meaning of its own, not a page field';
+  const shaped = name.length <= PAGE_FIELD_NAME_MAX_LENGTH && PAGE_FIELD_NAME_PATTERN.test(name);
+  if (!shaped) {
+    const length = `at most ${PAGE_FIELD_NAME_MAX_LENGTH} characters`;
+    return `is not a page field name (a lower-case letter, then lower-case letters, digits and _, ${length})`;
+  }
+  return null;
+}
+
+function readFieldList(node: unknown, report: Report): string[] {
+  if (!isSeq(node)) {
+    report(node, `head.fields must be a list of page field names, found ${describeNode(node)}`);
+    return [];
+  }
+  if (node.items.length > SITE_CONFIG_LIMITS.headFields) {
+    report(node, `head.fields lists ${node.items.length} names; at most ${SITE_CONFIG_LIMITS.headFields}`);
+    return [];
+  }
+  const names: string[] = [];
+  for (const item of node.items) {
+    const value = scalarOf(item);
+    const problem = names.includes(value as string) ? 'is listed twice' : headFieldProblem(value);
+    if (problem === null) names.push(value as string);
+    else report(item, `head.fields: ${JSON.stringify(value ?? null)} ${problem}`);
+  }
+  return names;
+}
+
+function readHead(pair: Pair | undefined, report: Report): string[] {
+  if (!pair) return [];
+  if (!isMap(pair.value)) {
+    report(pair.value ?? pair.key, `head must be a mapping, found ${describeNode(pair.value)}`);
+    return [];
+  }
+  const fields = pairsOf(pair.value, HEAD_KEYS, 'head: ', report).get('fields');
+  return fields ? readFieldList(fields.value, report) : [];
+}
+
+/** Parses and validates the bytes of `site.yaml`. Every problem is reported; a config is returned only when there is none. */
+export function parseSiteConfig(bytes: Uint8Array): SiteConfigResult {
+  if (bytes.byteLength > SITE_CONFIG_LIMITS.fileBytes) {
+    return { problems: [`the file has ${bytes.byteLength} bytes; at most ${SITE_CONFIG_LIMITS.fileBytes}`] };
+  }
+  const text = decodeUtf8(bytes);
+  if (text === null) return { problems: ['the file is not valid UTF-8'] };
+
+  const parsed: ParsedYaml = parseYaml(text, { line: 1, column: 1 });
+  if (parsed.issues.length > 0) {
+    return { problems: parsed.issues.map((issue) => `line ${issue.line}, column ${issue.column}: ${issue.message}`) };
+  }
+  const problems: string[] = [];
+  const report: Report = (node, message) => {
+    const { line, column } = parsed.position(node ? nodeOffset(node) : 0);
+    problems.push(`line ${line}, column ${column}: ${message}`);
+  };
+  const root = parsed.contents;
+  if (!isMap(root)) {
+    report(root, `the file must be a mapping with \`version: 1\`, found ${describeNode(root)}`);
+    return { problems };
+  }
+  const fields = pairsOf(root, ROOT_KEYS, '', report);
+  if (scalarOf(fields.get('version')?.value) !== 1) report(root, '`version: 1` is required');
+  const config: SiteConfig = {
+    authoring: readAuthoring(fields.get('authoring'), report),
+    delivery: readDelivery(fields.get('delivery'), report),
+    externalLinks: readLinks(fields.get('links'), report),
+    blocks: readBlocks(fields.get('blocks'), report),
+    headFields: readHead(fields.get('head'), report),
+  };
+  return problems.length > 0 ? { problems } : { config };
+}

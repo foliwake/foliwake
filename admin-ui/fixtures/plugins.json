@@ -1,0 +1,246 @@
+{
+  "plugins": [
+    {
+      "id": "local-markdown",
+      "displayName": "Markdown folder",
+      "packageVersion": "1.0.0",
+      "apiVersion": 1,
+      "normalizationVersion": "local-markdown/1",
+      "status": "installed",
+      "configSchema": {
+        "type": "object",
+        "required": [
+          "root"
+        ],
+        "properties": {
+          "root": {
+            "type": "string",
+            "kind": "server-path",
+            "title": "Content folder",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "A folder accessible to the Foliwake server. In Docker, mount it into the container and enter the container path."
+          }
+        }
+      },
+      "credentialSchema": [],
+      "capabilities": {
+        "readMode": "observed-current",
+        "media": true,
+        "originKinds": [
+          "file"
+        ],
+        "preservesLayout": true
+      },
+      "help": {
+        "links": [],
+        "supported": [
+          "Foliwake Markdown pages",
+          "local images"
+        ],
+        "unsupported": []
+      },
+      "package": null,
+      "bundled": true,
+      "origin": "bundled"
+    },
+    {
+      "id": "example-headless-cms",
+      "displayName": "Example Headless CMS (fixture community plugin)",
+      "packageVersion": "0.3.1",
+      "apiVersion": 1,
+      "normalizationVersion": "example-headless-cms/2",
+      "status": "installed",
+      "configSchema": {
+        "type": "object",
+        "required": [
+          "baseUrl",
+          "space",
+          "contentTypes",
+          "mapping"
+        ],
+        "properties": {
+          "baseUrl": {
+            "type": "string",
+            "kind": "url",
+            "title": "API base URL",
+            "maxLength": 512,
+            "description": "Delivery API address of the CMS."
+          },
+          "space": {
+            "type": "string",
+            "title": "Space",
+            "minLength": 2,
+            "maxLength": 40,
+            "pattern": "^[a-z0-9-]+$",
+            "description": "Lowercase space identifier."
+          },
+          "environment": {
+            "type": "string",
+            "title": "Environment",
+            "enum": [
+              "master",
+              "staging"
+            ],
+            "default": "master"
+          },
+          "contentTypes": {
+            "type": "array",
+            "title": "Content types",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "title": "Content type",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "description": "Entry types that become pages."
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Page size",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Entries per discovery request."
+          },
+          "includeDrafts": {
+            "type": "boolean",
+            "title": "Include drafts in sync",
+            "default": false,
+            "description": "Drafts become private snapshot content. They reach preview only when selected and live only when published."
+          },
+          "mapping": {
+            "type": "object",
+            "title": "Field mapping",
+            "required": [
+              "titleField",
+              "bodyField"
+            ],
+            "properties": {
+              "titleField": {
+                "type": "string",
+                "title": "Title field",
+                "default": "title",
+                "maxLength": 64
+              },
+              "bodyField": {
+                "type": "string",
+                "title": "Body field",
+                "default": "body",
+                "maxLength": 64
+              },
+              "pathField": {
+                "type": "string",
+                "title": "Path field",
+                "maxLength": 64,
+                "description": "Optional; defaults to the entry slug."
+              }
+            }
+          }
+        }
+      },
+      "credentialSchema": [
+        {
+          "name": "token",
+          "label": "Delivery token variable",
+          "required": true,
+          "description": "Environment-variable name of the read-only delivery token."
+        },
+        {
+          "name": "previewKey",
+          "label": "Preview key variable",
+          "required": false,
+          "description": "Optional. Environment-variable name of the key that reads drafts."
+        }
+      ],
+      "capabilities": {
+        "readMode": "observed-current",
+        "media": true,
+        "originKinds": [
+          "element"
+        ],
+        "preservesLayout": false
+      },
+      "help": {
+        "links": [],
+        "supported": [
+          "entries of the listed content types"
+        ],
+        "unsupported": [
+          "rich embeds"
+        ]
+      },
+      "package": "@example/foliwake-headless-cms",
+      "bundled": false,
+      "origin": "package"
+    },
+    {
+      "id": "legacy-wiki",
+      "displayName": "@example/foliwake-legacy-wiki",
+      "package": "@example/foliwake-legacy-wiki",
+      "status": "unavailable",
+      "code": "SOURCE_API_INCOMPATIBLE",
+      "reason": "Built for plugin API 2; this Foliwake supports plugin API 1.",
+      "origin": "package"
+    },
+    {
+      "id": "git-markdown",
+      "displayName": "Git repository (Markdown)",
+      "package": "@foliwake/git-markdown",
+      "origin": "shipped",
+      "status": "unavailable",
+      "code": "SOURCE_PLUGIN_UNAVAILABLE",
+      "reason": "plugins[1] (@foliwake/git-markdown): the connector shipped with this engine cannot be loaded: cannot be imported (Cannot find package 'example-missing-dependency' imported from /app/plugins/git-markdown/index.js) (package directory /app/plugins/git-markdown). Reinstall the engine's dependencies (`pnpm install --frozen-lockfile` in a checkout, or rebuild the image), or fix the package; to run without this connector, remove the entry."
+    },
+    {
+      "id": "google-docs",
+      "displayName": "Google Docs",
+      "package": "@foliwake/google-docs",
+      "origin": "shipped",
+      "group": "documents",
+      "status": "disabled",
+      "reason": "Shipped with this engine but not selected in /etc/foliwake/foliwake.plugins.json. To enable it, add {\"shipped\": \"google-docs\"} to the registry's \"plugins\" list and restart Foliwake."
+    },
+    {
+      "id": "drupal",
+      "displayName": "Drupal (articles)",
+      "package": "@foliwake/drupal",
+      "origin": "shipped",
+      "group": "publishing",
+      "status": "disabled",
+      "reason": "Shipped with this engine but not selected in /etc/foliwake/foliwake.plugins.json. To enable it, add {\"shipped\": \"drupal\"} to the registry's \"plugins\" list and restart Foliwake."
+    }
+  ],
+  "planned": [
+    {
+      "id": "custom-api",
+      "displayName": "Custom API / Rails",
+      "status": "planned",
+      "reason": "Needs an explicit response schema and its own connector."
+    },
+    {
+      "id": "aem",
+      "displayName": "Headless AEM",
+      "status": "planned",
+      "reason": "Waits for an approved API/source contract and a test endpoint."
+    },
+    {
+      "id": "wordpress",
+      "displayName": "WordPress",
+      "status": "planned",
+      "reason": "Idea only; no connector is planned yet."
+    },
+    {
+      "id": "notion",
+      "displayName": "Notion",
+      "status": "planned",
+      "reason": "Idea only; no connector is planned yet."
+    }
+  ],
+  "problems": [
+    "SOURCE_API_INCOMPATIBLE: plugins[0] (@example/foliwake-legacy-wiki): Built for plugin API 2; this Foliwake supports plugin API 1.",
+    "SOURCE_PLUGIN_UNAVAILABLE: plugins[1] (@foliwake/git-markdown): the connector shipped with this engine cannot be loaded: cannot be imported (Cannot find package 'example-missing-dependency' imported from /app/plugins/git-markdown/index.js) (package directory /app/plugins/git-markdown). Reinstall the engine's dependencies (`pnpm install --frozen-lockfile` in a checkout, or rebuild the image), or fix the package; to run without this connector, remove the entry."
+  ]
+}

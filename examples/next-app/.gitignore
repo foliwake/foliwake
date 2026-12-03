@@ -1,0 +1,4 @@
+.next/
+.next-test/
+next-env.d.ts
+foliwake.remote.json

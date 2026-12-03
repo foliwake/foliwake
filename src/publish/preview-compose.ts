@@ -1,0 +1,212 @@
+// Composing a preview (releases contract §3.4, preview-preserve amendment), moved from index.ts: the
+// shape of a composition, the live objects copied under preview/, and the checks of what a preview
+// keeps without compiling it. composePreview is in preview-composition.ts.
+import { checkStoredBytes } from '@foliwake/versioned-repository/store';
+
+import type { PublishIntent, RetainedEntry } from './db.js';
+import { entryDialectChanged } from './dialects.js';
+import { PublishError } from './errors.js';
+import { required } from './facts.js';
+import type { LiveState } from './live-state.js';
+import type { PublisherCore } from './publisher-core.js';
+import {
+  type ContentEntry,
+  type SiteReleaseId,
+  PREVIEW_PREFIX,
+  contentReleaseKey,
+  entryObjectKeys,
+  markdownKey,
+  siteReleaseKey,
+} from './records.js';
+import type { PublisherSteps } from './step-types.js';
+import type { reviewedPreviews } from './expected-version.js';
+import { type UploadSession, referencedObjects, uniqueByKey } from './upload-session.js';
+import * as timings from '../observability/timings.js';
+import { StoreError } from '../store/errors.js';
+
+export interface PreviewComposition {
+  entries: Record<string, ContentEntry>;
+  /** Live entries the preview shows: their bytes are copied into preview/. */
+  fromLive: ContentEntry[];
+  /** Entries kept from the base preview: their preview/ objects are verified, never rewritten. */
+  kept: Array<{ path: string; entry: ContentEntry }>;
+  /**
+   * Copies of live that inherit the base preview's Markdown (preview Markdown URLs):
+   * only that preview/ Markdown object is verified, never copied or rewritten.
+   */
+  inherited: Array<{ path: string; entry: ContentEntry }>;
+}
+
+// A live entry as a preview entry: its media copied under preview/ (bodies are addressed by digest).
+export const asPreviewEntry = (entry: ContentEntry): ContentEntry => ({
+  ...entry,
+  media: entry.media.map((key) => `${PREVIEW_PREFIX}${key}`),
+});
+export const reconcile = (message: string): PublishError =>
+  new PublishError('PUBLISH_PREVIEW_RECONCILE', `${message} The preview is unchanged.`);
+
+// Where a kept entry was prepared: the base preview's own operation when it
+// prepared the page, else what that operation recorded for its kept entry;
+// null when this state database does not know (never guessed).
+export function preparedBy(
+  baseIntent: PublishIntent | null,
+  baseId: SiteReleaseId,
+  pageId: string,
+): RetainedEntry['prepared_by'] {
+  if (!baseIntent) return null;
+  if (baseIntent.pages.includes(pageId)) return { operation: baseIntent.operation_id, site_release: baseId };
+  return baseIntent.retained?.find((r) => r.page_id === pageId)?.prepared_by ?? null;
+}
+
+// Entries this preview keeps without compiling them must have the dialect this code gives their
+// pages: a default change can produce identical HTML, so the body says nothing.
+export function refuseKeptDialects(
+  intent: PublishIntent,
+  live: LiveState,
+  selectedIds: ReadonlySet<string>,
+  kept: readonly { entry: ContentEntry }[],
+): void {
+  const basis = intent.dialect_basis;
+  if (!basis) return;
+  const keptIds = new Set(kept.map((k) => k.entry.page_id));
+  const fromLive = Object.values(live.cr.entries).filter(
+    (entry) => !selectedIds.has(entry.page_id) && !keptIds.has(entry.page_id),
+  );
+  const changed = [...kept.map((k) => k.entry), ...fromLive].filter((entry) => entryDialectChanged(entry, basis));
+  if (changed.length === 0) return;
+  const names = changed
+    .map((entry) => `"${entry.page_id}"`)
+    .sort()
+    .join(', ');
+  throw reconcile(
+    `Page(s) ${names} were compiled with another dialect than this code and content give them, or nothing shows which one (site default: ${basis.site_default ?? 'none'}), so they cannot be kept. Include them in the update or run a full preview; a page with errors must be fixed first, and a page with no source can only be unpublished.`,
+  );
+}
+
+/** Live objects copied under preview/, and the objects the base preview references. */
+export function previewCopies({ store, readRecord }: PublisherCore) {
+  // Copies one live object create-only to its preview/ key (same bytes). A copy the base
+  // preview references whose stored bytes have the object's SHA-256 (its content address,
+  // `digest`) is verified in place; the live object is then not read and nothing is written.
+  // A content-addressed copy a trusted base names (`trusted`, see trustedBaseObjects) is not read at all.
+  async function copyToPreview(
+    { key, digest }: { key: string; digest: string | null },
+    session: UploadSession,
+    trusted: ReadonlySet<string> = new Set(),
+  ): Promise<void> {
+    const target = `${PREVIEW_PREFIX}${key}`;
+    if (digest !== null && trustObject(target, digest, session, trusted)) return;
+    if (digest !== null && (await session.verifyExisting(target, digest))) return;
+    const object = await store.get(key);
+    if (object.status !== 'ok') throw new StoreError('integrity', `Live object ${key} is missing from the store`);
+    await session.put(target, object.body, object.contentType ?? 'application/octet-stream');
+  }
+
+  // The objects the base preview (intent.base) references: the keys uploads read first.
+  async function previewReferences(intent: PublishIntent): Promise<Set<string>> {
+    const baseId = required(intent.base, 'base', intent).site_release;
+    if (baseId === null) return new Set();
+    const sr = await readRecord('site-release', siteReleaseKey(baseId, PREVIEW_PREFIX));
+    return referencedObjects(
+      await readRecord('content-release', contentReleaseKey(sr.content_release, PREVIEW_PREFIX)),
+      PREVIEW_PREFIX,
+    );
+  }
+
+  return { copyToPreview, previewReferences };
+}
+
+/**
+ * Whether the content-addressed object at `key` is named by a trusted base (trustedBaseObjects);
+ * the session then counts it as verified, so this operation never reads it.
+ */
+function trustObject(key: string, digest: string, session: UploadSession, trusted: ReadonlySet<string>): boolean {
+  if (!trusted.has(key)) return false;
+  session.markVerified(key, digest);
+  timings.count('preview.base.trusted');
+  return true;
+}
+
+/**
+ * What a preview keeps from its base without writing it again must be in the store as addressed.
+ * A base preview this state database committed is trusted (fast preview, E2): its operation wrote,
+ * copied or verified every object it names before its CAS, by the same rule all the way down, and
+ * nothing removes preview objects while a release names them. Any other base (another server's,
+ * a restored database's, a migration's) is verified object by object.
+ */
+export function previewChecks(
+  { store }: PublisherCore,
+  { forEachBounded, previewIntentOf }: Pick<PublisherSteps, 'forEachBounded'> &
+    Pick<ReturnType<typeof reviewedPreviews>, 'previewIntentOf'>,
+) {
+  // The preview/ Markdown object an inherited entry names must hold the bytes its address names.
+  // Verified through the operation's upload session (one read + SHA-256 per key per operation,
+  // shared with the kept-entry checks), so the object is not read twice.
+  async function verifyInherited(
+    inherited: PreviewComposition['inherited'],
+    session: UploadSession,
+    trusted: ReadonlySet<string> = new Set(),
+  ): Promise<void> {
+    await forEachBounded(inherited, async ({ path: entryPath, entry }) => {
+      if (entry.markdown === undefined) return;
+      const key = markdownKey(entry.markdown);
+      if (trustObject(key, entry.markdown, session, trusted)) return;
+      timings.count('preview.markdown.verified');
+      if (!(await session.verifyExisting(key, entry.markdown))) {
+        throw new PublishError(
+          'PUBLISH_PREVIEW_OBJECT_MISSING',
+          `The current preview's Markdown of page "${entry.page_id}" (${entryPath}) at ${key} is missing from the store or not the bytes its address names. Include "${entry.page_id}" in this update or run a full preview. The preview is unchanged.`,
+        );
+      }
+    });
+  }
+
+  // Every body and media object of the kept entries must be present under preview/ with the
+  // bytes its content address names (no double prefix: kept keys already start with preview/).
+  async function verifyKept(
+    kept: PreviewComposition['kept'],
+    session: UploadSession,
+    base: SiteReleaseId | null = null,
+  ): Promise<void> {
+    if (base !== null && kept.length > 0 && previewIntentOf(base) !== null) {
+      timings.count('preview.kept.trusted', kept.length);
+      return;
+    }
+    const objects = uniqueByKey(
+      kept.flatMap(({ path: entryPath, entry }) =>
+        entryObjectKeys(entry, PREVIEW_PREFIX).map((object) => ({ ...object, entryPath, entry })),
+      ),
+    );
+    await forEachBounded(objects, async ({ key, digest, entryPath, entry }) => {
+      // this operation read and checked these bytes already
+      if (digest !== null && session.verified(key, digest)) return;
+      // Content-addressed: checked without its bytes when the store's ETag proves them; else read and compared.
+      const found =
+        digest !== null
+          ? (await checkStoredBytes(store, key, digest)).status
+          : (await store.get(key)).status === 'ok'
+            ? 'same'
+            : 'missing';
+      timings.count('preview.kept.verified');
+      if (found !== 'same') {
+        throw new PublishError(
+          'PUBLISH_PREVIEW_OBJECT_MISSING',
+          `The current preview's page "${entry.page_id}" (${entryPath}) references ${key}, which is ${found === 'missing' ? 'missing from the store' : 'not the bytes its address names'}; it cannot be kept. Include "${entry.page_id}" in this update or run a full preview. The preview is unchanged.`,
+        );
+      }
+      if (digest !== null) session.markVerified(key, digest);
+    });
+  }
+
+  // The objects of the base preview this operation may rely on without reading them: every object
+  // the base's content release names (`references`) when this state database committed the base,
+  // else none. The same proof as for kept entries (above); it lives in the state database, so it
+  // holds for every process that opens it (server, CLI, after a restart). The base is the preview
+  // ref this operation read; its CAS fails if that ref changed meanwhile.
+  function trustedBaseObjects(base: SiteReleaseId | null, references: ReadonlySet<string>): ReadonlySet<string> {
+    if (base === null || references.size === 0) return new Set();
+    return previewIntentOf(base) !== null ? references : new Set();
+  }
+
+  return { verifyInherited, verifyKept, trustedBaseObjects };
+}

@@ -1,0 +1,71 @@
+// A shared cache for finished live responses, kept by the runtime (the Worker's edge cache). A hit
+// needs no store read, so cached pages keep working while the store is down. Publishing purges entries
+// by tag; each entry also holds an absolute expiry, anchored before the request read anything, so
+// a failed purge or a late write can serve old content for at most FRESH_MS. Entries hold the
+// origin's own headers; send() applies access headers on the way out.
+import { createHash } from 'node:crypto';
+import type { OutgoingHttpHeaders } from 'node:http';
+
+// Raise when stored bytes or headers would change without a new release: a deployment that renders
+// differently must not keep serving what an earlier one stored.
+// v5: plain/2 (X-Code-Release, code release in the ETag); v6: compose/4 (import map);
+// v7: `fw:` Cache-Tag headers, live delivery settings (asset prefix, CSP, canonical link).
+const CACHE_FORMAT = 'v7';
+
+/** How long a mutable entry may be served at most, counted from before its release was read. */
+export const FRESH_MS = 5 * 60 * 1000;
+
+export interface CachedResponse {
+  status: number;
+  headers: OutgoingHttpHeaders;
+  /** A stream when the cache can hand one over, so that many hits at once hold no bodies in memory. */
+  body: Buffer | ReadableStream<Uint8Array>;
+  /** Epoch milliseconds after which the entry must not be served; null for an immutable asset. */
+  freshUntil: number | null;
+  /** The route needed a service token: a hit needs one too. */
+  closed: boolean;
+  /** Purge tags (pathTag, mutableTag). */
+  tags: string[];
+}
+
+export interface ResponseCache {
+  /** Null on a miss. A failing cache must answer null: it can only cost speed, never a response. */
+  match(key: string): Promise<CachedResponse | null>;
+  /**
+   * Best effort, and never delays the response. After the write, asks `stillCurrent` and removes the
+   * entry unless it answers true, a failure included. This removes most entries a publication overtook.
+   * It can be interrupted, so the guarantee stays `freshUntil`.
+   */
+  put(key: string, response: CachedResponse, stillCurrent?: () => Promise<boolean>): void;
+  /**
+   * Stores an asset that is being streamed to its reader, from a read of its own: copying one stream for
+   * two readers would hold the bytes the slower one has not taken. `readBody` gives the whole file once it
+   * is proved, and rejects if it is not, and then nothing is stored. It holds the file in memory, so the
+   * cache may decline without calling it. Best effort, like `put`.
+   */
+  putFromStream?(
+    key: string,
+    response: Omit<CachedResponse, 'body'>,
+    readBody: () => Promise<Buffer>,
+  ): void;
+}
+
+/** The key of a mutable route. */
+export function routeCacheKey(site: string, route: string, query = ''): string {
+  return `${CACHE_FORMAT}/route/${encodeURIComponent(site)}${route}${query ? `?${query}` : ''}`;
+}
+
+/** The key of an immutable asset, which keeps its address for as long as it exists. */
+export function assetCacheKey(site: string, key: string): string {
+  return `${CACHE_FORMAT}/asset/${encodeURIComponent(site)}/${key}`;
+}
+
+/** The tag of every mutable entry of a site. */
+export function mutableTag(site: string): string {
+  return `fw:${encodeURIComponent(site)}:mutable`;
+}
+
+/** The tag of a logical path, shared by its page and plain representations; hashed to bound its length. */
+export function pathTag(site: string, path: string): string {
+  return `fw:${encodeURIComponent(site)}:p:${createHash('sha256').update(path).digest('hex').slice(0, 40)}`;
+}

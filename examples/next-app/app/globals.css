@@ -1,0 +1,4 @@
+body { font-family: system-ui, sans-serif; margin: 0; }
+.shell { max-width: 48rem; margin: 0 auto; padding: 1rem; }
+header.shell { display: flex; gap: 1rem; align-items: baseline; border-bottom: 1px solid #ddd; }
+.event-log { font-family: ui-monospace, monospace; font-size: 0.85rem; background: #f6f6f6; padding: 0.5rem; }

@@ -1,0 +1,69 @@
+import { z } from 'zod';
+
+import { refusal } from '../errors.js';
+import { requireSiteAccess } from '../grants.js';
+import type { Action } from '../permissions.js';
+import { procedure, router } from '../trpc.js';
+import { recoverSite } from './recover.js';
+import { operationCancelInput, operationGetInput, operationListInput, operationListSchema, operationSchema, operationWaitInput } from './schemas.js';
+import { type OperationTable, openOperationTable } from './table.js';
+import { waitFor } from './wait.js';
+
+type Ctx = Parameters<typeof requireSiteAccess>[0];
+
+/** The site's table, for one call; the site is checked against the grant first. */
+async function withTable<T>(ctx: Ctx, siteId: string, action: Action, fn: (table: OperationTable) => T | Promise<T>): Promise<T> {
+  await requireSiteAccess(ctx, siteId, action);
+  const table = await openOperationTable((await ctx.runtime.siteSettings(siteId)).dbPath);
+  try {
+    return await fn(table);
+  } finally {
+    table.close();
+  }
+}
+
+const unknown = () => refusal('OPERATION_UNKNOWN', 'not_found', 'This site has no such operation.');
+
+const recoverInput = z.strictObject({ site: z.string().min(1), waitMs: z.number().int().min(0).max(60 * 60 * 1000).nullable() });
+
+const cacheRefresh = z.object({ state: z.enum(['done', 'pending']), processed: z.number(), notRequired: z.number(), pending: z.number(), held: z.number(), reason: z.string().nullable(), timeoutMs: z.number() });
+
+export const recoverySchema = z.object({
+  site: z.string(),
+  operations: z.array(operationSchema),
+  engine: z.object({
+    interrupted: z.number(),
+    branches: z.number(),
+    blockWarnings: z.array(z.object({ code: z.string(), block: z.string(), pages: z.array(z.string()), message: z.string() })),
+    cacheRefresh,
+    live: z.object({ generation: z.number(), siteRelease: z.string() }).nullable(),
+    pendingInvalidations: z.number(),
+  }),
+});
+
+export type Recovery = z.output<typeof recoverySchema>;
+
+export const operationsRouter = router({
+  get: procedure
+    .input(operationGetInput)
+    .output(operationSchema)
+    .query(({ ctx, input }) => withTable(ctx, input.site, 'read', (table) => table.get(input.site, input.id)?.operation ?? Promise.reject(unknown()))),
+  list: procedure
+    .input(operationListInput)
+    .output(operationListSchema)
+    .query(({ ctx, input }) => withTable(ctx, input.site, 'read', (table) => ({ site: input.site, operations: table.list(input.site, input.limit ?? 50).map((row) => row.operation) }))),
+  /** Records the request; the work stops when it can. A queued operation is cancelled at once. */
+  cancel: procedure
+    .input(operationCancelInput)
+    .output(operationSchema)
+    .mutation(({ ctx, input }) => withTable(ctx, input.site, 'preview', (table) => table.requestCancel(input.site, input.id, new Date())?.operation ?? Promise.reject(unknown()))),
+  wait: procedure
+    .input(operationWaitInput)
+    .output(operationSchema)
+    .query(({ ctx, input }) => withTable(ctx, input.site, 'read', (table) => waitFor(table, input))),
+  /** `waitMs`: also wait this long for pending cache refreshes; null: run the due ones only. */
+  recover: procedure
+    .input(recoverInput)
+    .output(recoverySchema)
+    .mutation(async ({ ctx, input }) => recoverSite(ctx.runtime, await requireSiteAccess(ctx, input.site, 'preview'), { waitMs: input.waitMs })),
+});

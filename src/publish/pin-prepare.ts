@@ -1,0 +1,153 @@
+// Pinning the content root and preparing its pages, moved from index.ts: the compilation inputs of a code
+// release, the pinned copy of the working directory, the chosen pages (every page without errors, or the
+// requested ones, which must all be valid) and their prepared entries (bodies and image variants).
+import type { Diagnostic } from '../content/diagnostics.js';
+import type { PageResult } from '../content/page.js';
+import type { SkippedPage } from './db.js';
+import type { PublishIntent } from './db.js';
+import { dialectBasisOf } from './dialects.js';
+import { PublishError } from './errors.js';
+import type { PublisherCore } from './publisher-core.js';
+import type { CodeReleaseId, KeyPrefix } from './records.js';
+import {
+  type PinSnapshotOptions,
+  type PinnedSnapshot,
+  type PreparedEntry,
+  mediaCacheDirOf,
+  pageCacheStateDirOf,
+  pinSnapshot,
+} from './snapshot.js';
+import type { PublisherSteps } from './step-types.js';
+import * as timings from '../observability/timings.js';
+
+/** Where the content root is and how its pages are pinned: fixed for one publisher. */
+export type PinSettings = Pick<
+  PinSnapshotOptions,
+  'cwd' | 'contentRoot' | 'sourceRoots' | 'pinWithLinks' | 'mapper' | 'imageResize' | 'imageLoading'
+> & {
+  /** The state database: its directory holds the media variant cache. */
+  dbPath: string;
+};
+
+/** The pages chosen for preparation (null: a requested page that cannot be), and the pages left out. */
+interface Choice {
+  chosen: Array<PageResult | null>;
+  skipped: string[];
+  skippedProblems: SkippedPage[];
+}
+
+// Every page without errors (preview default); the others are left out, with their errors.
+function chooseValid(pages: readonly PageResult[]): Choice {
+  const choice: Choice = { chosen: [], skipped: [], skippedProblems: [] };
+  for (const page of pages) {
+    if (page.id === null || page.body === null || page.diagnostics.some((d) => d.severity === 'error')) {
+      choice.skipped.push(page.id ?? page.source);
+      // Why, for the people who look at the preview (admin «left out»): its errors, with the file and the page.
+      const errors = page.diagnostics
+        .filter((d) => d.severity === 'error')
+        .map((d) => ({ code: d.code, severity: d.severity, line: d.line, message: d.message, fix: d.fix }));
+      const { title, lang, path } = page;
+      choice.skippedProblems.push({ page: page.id, file: page.source, title, lang, path, diagnostics: errors });
+      continue;
+    }
+    choice.chosen.push(page);
+  }
+  return choice;
+}
+
+// The requested pages: each must exist once and be valid, or nothing is published.
+function chooseRequested(pages: readonly PageResult[], pageIds: readonly string[]): Choice {
+  const chosen: Array<PageResult | null> = [];
+  const diagnostics: Diagnostic[] = [];
+  for (const pageId of pageIds) {
+    const matches = pages.filter((p) => p.id === pageId);
+    if (matches.length === 0) {
+      throw new PublishError('PUBLISH_PAGE_NOT_FOUND', `No source page with id "${pageId}" in the content folder.`);
+    }
+    for (const match of matches) diagnostics.push(...match.diagnostics);
+    const [first] = matches;
+    if (matches.length > 1 || first.diagnostics.some((d) => d.severity === 'error') || first.body === null) {
+      chosen.push(null);
+    } else {
+      chosen.push(first);
+    }
+  }
+  if (chosen.includes(null)) {
+    throw new PublishError('PUBLISH_CONTENT_INVALID', 'Selected pages have content errors; nothing was published.', {
+      diagnostics: diagnostics
+        .filter((d) => d.severity === 'error')
+        .concat(diagnostics.filter((d) => d.severity !== 'error')),
+    });
+  }
+  return { chosen, skipped: [], skippedProblems: [] };
+}
+
+export type PinPrepareSteps = Pick<PublisherSteps, 'progress' | 'hook' | 'observeSnapshot'> &
+  Pick<PublisherSteps, 'blocksOf' | 'templatesOf' | 'authoringOf' | 'externalLinksOf' | 'referencesOf'>;
+
+/** pinAndPrepare: the pinned content root's pages prepared against a code release. */
+export function pinPrepare({ db }: PublisherCore, settings: PinSettings, steps: PinPrepareSteps) {
+  const { progress, hook, observeSnapshot } = steps;
+  const { blocksOf, templatesOf, authoringOf, externalLinksOf, referencesOf } = steps;
+  const { dbPath, ...pinOptions } = settings;
+
+  // The entries of the chosen pages, prepared from the pinned copy, with build progress.
+  async function prepareChosen(intent: PublishIntent, snapshot: PinnedSnapshot, chosen: Choice['chosen']) {
+    progress(intent, 'preparing-images');
+    const prepared: PreparedEntry[] = [];
+    await timings.phase('entries.prepare', async () => {
+      const pages = chosen.filter((page): page is PageResult => page !== null); // none left (checked above)
+      progress(intent, 'building', { built: { done: 0, total: pages.length } });
+      for (const page of pages) {
+        prepared.push(await snapshot.prepareEntry(page));
+        progress(intent, 'building', { built: { done: prepared.length, total: pages.length } });
+      }
+    });
+    return prepared;
+  }
+
+  // Pins the working directory, validates the chosen pages and prepares their
+  // entries (bodies + image variants, all from the pinned copy). `pageIds`
+  // null = every page without errors (preview default). The snapshot is
+  // disposed before returning; prepared uploads hold their bytes in memory.
+  async function pinAndPrepare(
+    intent: PublishIntent,
+    { pageIds, keyPrefix, compilation }: { pageIds: string[] | null; keyPrefix: KeyPrefix; compilation: CodeReleaseId },
+  ): Promise<{ prepared: PreparedEntry[]; skipped: string[]; skippedProblems: SkippedPage[]; sourcePages: string[] }> {
+    // Site block pages are compiled against this code release's definitions:
+    // durable before anything is read or rendered, never changed afterwards.
+    intent.compilation_code_release = compilation;
+    db.saveIntentBody(intent);
+    const pack = await blocksOf(compilation);
+    const templates = await templatesOf(compilation);
+    const [authoring, externalLinks] = await Promise.all([authoringOf(compilation), externalLinksOf(compilation)]);
+    const references = await referencesOf(compilation);
+    const snapshot = await pinSnapshot({
+      ...pinOptions,
+      pageIds,
+      keyPrefix,
+      afterPin: () => hook('afterPin', intent),
+      compilation: { codeRelease: compilation, pack, templates, authoring, externalLinks, references },
+      mediaCacheDir: mediaCacheDirOf(dbPath),
+      pageCacheStateDir: pageCacheStateDirOf(dbPath),
+    });
+    try {
+      // Observation hook (tests): which pages were rendered and which media read.
+      await observeSnapshot({
+        rendered: snapshot.site.pages.filter((p) => p.body !== null).map((p) => p.id),
+        mediaRead: [...snapshot.mediaRead],
+      });
+      const pages = snapshot.site.pages;
+      const choice = pageIds === null ? chooseValid(pages) : chooseRequested(pages, pageIds);
+      const prepared = await prepareChosen(intent, snapshot, choice.chosen);
+      intent.dialect_basis = dialectBasisOf(snapshot.site.pages, authoring);
+      // Every page ID of the pinned content root (preview-preserve: a kept preview entry whose page is gone is not retained).
+      const sourcePages = [...new Set(pages.map((p) => p.id).filter((id): id is string => id !== null))].sort();
+      return { prepared, skipped: choice.skipped, skippedProblems: choice.skippedProblems, sourcePages };
+    } finally {
+      await snapshot.dispose();
+    }
+  }
+
+  return { pinAndPrepare };
+}

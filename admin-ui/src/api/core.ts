@@ -1,0 +1,178 @@
+// Core's procedures through the admin (`/api/rpc/*`, tRPC's HTTP wire) with the
+// signed-in account's grant. Queries are GETs, mutations POSTs; both carry the
+// session's CSRF header, which the admin requires of every core call.
+import { ApiError, type AdminApi } from './client';
+import type { Trace } from './types';
+
+export type Role = 'admin' | 'developer' | 'author';
+
+export interface MembershipValue {
+  role: Role;
+  live: boolean;
+  /** Null: every site of the organisation. */
+  sites: string[] | null;
+}
+
+export interface Organization {
+  id: string;
+  name: string;
+  membership: MembershipValue | null;
+}
+
+export interface Member extends MembershipValue {
+  account: string;
+  email: string;
+  name: string | null;
+  disabled: boolean;
+  joinedAt: number;
+}
+
+export interface Invitation extends MembershipValue {
+  id: string;
+  email: string;
+  invitedBy: string | null;
+  createdAt: number;
+  expiresAt: number;
+  expired?: boolean;
+}
+
+export interface InvitationSent {
+  invitation: Invitation;
+  mailed: boolean;
+  signIn: string;
+}
+
+export interface CliKey {
+  id: string;
+  name: string;
+  client: string;
+  createdAt: number;
+  lastUsedAt: number;
+  expiresAt: number;
+}
+
+/** One long operation of core (`operations.list`, src/core/operations/schemas.ts): CLI, code deploy, release, roll back … */
+export interface CoreOperation {
+  id: string;
+  kind: string;
+  site: string;
+  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+  /** What it does now, in words ("rebuild: 120 of 900 pages"). */
+  stage?: string;
+  steps?: { name: string; state: 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped' | 'cancelled' }[];
+  cancellable: boolean;
+  cancelRequested: boolean;
+  error?: { code: string; message: string };
+  startedAt: string;
+  finishedAt?: string;
+  /** Its trace, recorded only while the server exports traces. */
+  trace?: Trace;
+}
+
+interface ResetHead {
+  siteRelease: string;
+  generation: number | null;
+  codeRelease: string | null;
+  sourceRevision: string | null;
+}
+
+/** What a reset of a site's storage would lose and do (`sites.resetStoragePlan`, src/core/sites/reset-storage-schema.ts). */
+export interface ResetStoragePlan {
+  site: string;
+  confirm: string;
+  live: ResetHead | null;
+  preview: ResetHead | null;
+  history: { publisherOperations: number; committedReleases: number; branchOperations: number; pageJournal: number } | null;
+  storage: { kind: 'local' | 's3'; prefix: string; objects: number; bytes: number; truncated: boolean } | null;
+  storageProblem: { code: string; message: string } | null;
+  unfinishedOperations: number;
+  code: { rev: string | null; from: 'live' | 'head' | 'input' | 'earlier-reset' };
+  sources: string[];
+  steps: string[];
+  resume: { done: string[]; startedAt: string; archive: string } | null;
+}
+
+/** A site's preview token (`sites.previewToken`, src/core/sites/preview-token.ts): shown to its admins, audited. */
+export interface SitePreviewToken {
+  site: string;
+  username: 'preview';
+  token: string;
+  variable: string;
+}
+
+/** A source switched off or on (`sources.disable` / `sources.enable`, src/core/sources/enabled-schema.ts). */
+export interface SourceEnabled {
+  site: string;
+  source: string;
+  enabled: boolean;
+  revision: string;
+  unchanged: boolean;
+  /** The snapshot preview and publish keep reading for this source; null: none was ever selected. */
+  selected: string | null;
+}
+
+export interface Me {
+  account: { id: string; email: string; name: string | null } | null;
+  installation: boolean;
+}
+
+interface TrpcError {
+  message?: string;
+  data?: { code?: string; coreError?: { code: string; message: string } | null };
+}
+
+export class CoreClient {
+  constructor(private readonly api: AdminApi) {}
+
+  private async call<T>(kind: 'query' | 'mutation', path: string, input?: unknown): Promise<T> {
+    const query = kind === 'query' && input !== undefined ? `?input=${encodeURIComponent(JSON.stringify(input))}` : '';
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (kind === 'mutation') headers['Content-Type'] = 'application/json';
+    if (this.api.csrfToken) headers['X-Foliwake-CSRF'] = this.api.csrfToken;
+    let response: Response;
+    try {
+      response = await fetch(`/api/rpc/${path}${query}`, { method: kind === 'query' ? 'GET' : 'POST', headers, credentials: 'same-origin', cache: 'no-store', ...(kind === 'mutation' ? { body: JSON.stringify(input ?? null) } : {}) });
+    } catch {
+      throw new ApiError(0, { code: 'NETWORK', message: 'The admin server could not be reached.' });
+    }
+    const parsed = (await response.json().catch(() => null)) as { result?: { data?: T }; error?: TrpcError & { code?: string | number } } | null;
+    if (!response.ok) {
+      if (response.status === 401) this.api.onUnauthorized?.();
+      const error = parsed?.error;
+      // Admin refusals ({ error: { code, message } }) and core's (tRPC, with `data.coreError`).
+      const code = error?.data?.coreError?.code ?? (typeof error?.code === 'string' ? error.code : error?.data?.code);
+      throw new ApiError(response.status, { code: code ?? `HTTP_${response.status}`, message: error?.data?.coreError?.message ?? error?.message ?? `Request failed (${response.status}).` });
+    }
+    return parsed?.result?.data as T;
+  }
+
+  me = () => this.call<Me>('query', 'account.me');
+  organizations = () => this.call<Organization[]>('query', 'org.list');
+  sites = () => this.call<{ sites: { id: string; org: string }[] }>('query', 'sites.list');
+  members = (org: string) => this.call<Member[]>('query', 'org.members.list', { org });
+  updateMember = (org: string, account: string, value: MembershipValue, expect: MembershipValue) => this.call<Member>('mutation', 'org.members.update', { org, account, value, expect });
+  removeMember = (org: string, account: string, expect: MembershipValue) => this.call<void>('mutation', 'org.members.remove', { org, account, expect });
+  invitations = (org: string) => this.call<Invitation[]>('query', 'org.invitations.list', { org });
+  invite = (org: string, email: string, value: MembershipValue) => this.call<InvitationSent>('mutation', 'org.invitations.create', { org, email, value });
+  revokeInvitation = (org: string, invitation: string) => this.call<void>('mutation', 'org.invitations.revoke', { org, invitation });
+  resendInvitation = (org: string, invitation: string) => this.call<InvitationSent>('mutation', 'org.invitations.resend', { org, invitation });
+  keys = () => this.call<CliKey[]>('query', 'account.keys.list');
+  revokeKey = (key: string) => this.call<void>('mutation', 'account.keys.revoke', { key });
+  revokeAllKeys = () => this.call<{ revoked: number }>('mutation', 'account.keys.revokeAll');
+  /** The site's recorded operations, newest first. */
+  operations = (site: string, limit = 50) => this.call<{ site: string; operations: CoreOperation[] }>('query', 'operations.list', { site, limit });
+  /** One recorded operation of the site. */
+  operation = (site: string, id: string) => this.call<CoreOperation>('query', 'operations.get', { site, id });
+  /** What a reset of the site's storage would lose and do; changes nothing (the installation's owner only). */
+  resetStoragePlan = (site: string) => this.call<ResetStoragePlan>('query', 'sites.resetStoragePlan', { site });
+  /** The site's preview token; each call is written to the audit (a mutation, so never cached). */
+  previewToken = (site: string) => this.call<SitePreviewToken>('mutation', 'sites.previewToken', { site });
+  /** Switches a source off (not synced, not fetched by a preview) or on again. */
+  setSourceEnabled = (site: string, source: string, enabled: boolean) =>
+    this.call<SourceEnabled>('mutation', enabled ? 'sources.enable' : 'sources.disable', { site, source });
+  /** Accepts the reset of the site's storage; `confirm` is the site id typed again. Answers the operation. */
+  resetStorage = (site: string, confirm: string) => this.call<CoreOperation>('mutation', 'sites.resetStorage', { site, confirm });
+}
+
+/** A value as the server keeps it (sorted sites), to send back as `expect`. */
+export const valueOf = (m: MembershipValue): MembershipValue => ({ role: m.role, live: m.live, sites: m.sites });

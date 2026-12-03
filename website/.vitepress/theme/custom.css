@@ -1,0 +1,94 @@
+:root {
+  --vp-c-brand-1: #116b4a;
+  --vp-c-brand-2: #0e6143;
+  --vp-c-brand-3: #116b4a;
+  --vp-c-brand-soft: rgba(31, 142, 86, 0.12);
+}
+
+.dark {
+  --vp-c-brand-1: #71dca4;
+  --vp-c-brand-2: #8ae8b3;
+  --vp-c-brand-3: #116b4a;
+  --vp-c-brand-soft: rgba(87, 207, 142, 0.16);
+}
+
+/* The supplied mark includes its wordmark, so it replaces the site title. */
+.VPNavBarTitle .title {
+  width: fit-content;
+}
+
+.VPNavBarTitle .logo {
+  box-sizing: content-box;
+  height: 34px;
+  width: auto;
+  margin-right: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #f3faf4;
+}
+
+/* A quiet light surface keeps the dark lettering legible in both themes. */
+.VPHero .image {
+  margin: 0 0 24px;
+}
+
+.VPHero .image-container {
+  width: min(100%, 320px);
+  height: 150px;
+  border: 1px solid rgba(17, 107, 74, 0.12);
+  border-radius: 18px;
+  background: #f3faf4;
+}
+
+.VPHero .image-container .image-src {
+  width: calc(100% - 32px);
+  max-width: none;
+  max-height: none;
+}
+
+@media (min-width: 640px) {
+  .VPHero .image-container {
+    width: 392px;
+    height: 180px;
+  }
+}
+
+@media (min-width: 960px) {
+  .VPHero .image {
+    margin: 0;
+  }
+
+  .VPHero .image-container {
+    width: min(100%, 440px);
+    height: 200px;
+  }
+}
+
+/* Images in the article body open full screen on click (medium-zoom, theme/index.js). */
+.vp-doc img {
+  cursor: zoom-in;
+}
+
+/* Diagrams (theme/Diagram.vue, as on the SDK docs): a light and a dark version; only the theme's one is shown. */
+.vp-doc .diagram {
+  margin: 24px 0;
+}
+
+.vp-doc .diagram img {
+  display: block;
+  margin: 0 auto;
+}
+
+.dark .diagram-light,
+html:not(.dark) .diagram-dark {
+  display: none;
+}
+
+.medium-zoom-overlay {
+  z-index: 100;
+}
+
+.medium-zoom-image--opened {
+  z-index: 101;
+  cursor: zoom-out;
+}

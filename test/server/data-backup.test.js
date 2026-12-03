@@ -1,0 +1,124 @@
+// `foliwake data backup|restore` (src/server/data-backup.ts): consistent database copies taken while the
+// database is open with uncommitted-to-file WAL pages, no caches, private archive, restore into an empty
+// folder only (or --replace).
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { after, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { backupDataDir, isRebuiltCache, restoreDataDir } from '../../dist/server/data-backup.js';
+
+const MODULE = fileURLToPath(new URL('../../dist/server/data-backup.js', import.meta.url));
+const tmp = mkdtempSync(path.join(os.tmpdir(), 'foliwake-data-backup-'));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+function put(root, rel, text) {
+  mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+  writeFileSync(path.join(root, rel), text);
+}
+
+/** A data folder like a server's, with one database open in WAL mode while it is backed up. */
+function dataFolder() {
+  const data = mkdtempSync(path.join(tmp, 'data-'));
+  put(data, 'foliwake.env', 'FOLIWAKE_PREVIEW_SECRET=test-value\n');
+  put(data, 'storage/bucket/objects/ab', 'object bytes');
+  put(data, 'state/mytest/cache/media/x.webp', 'variant');
+  put(data, 'state/mytest/cache/purge-token', 'token-file');
+  put(data, 'state/mytest/sources/content/acquisition/objects/1', 'cached');
+  put(data, '.first-start.lock', 'lock');
+  put(data, '.foliwake.config.json.auth/secret', 'sign-in secret');
+  chmodSync(path.join(data, '.foliwake.config.json.auth'), 0o700);
+  const db = new DatabaseSync(path.join(data, 'state/mytest/state.sqlite'));
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE t (v TEXT);');
+  db.prepare('INSERT INTO t VALUES (?)').run('kept in the WAL');
+  return { data, db };
+}
+
+describe('data backup and restore', () => {
+  test('what counts as a cache', () => {
+    assert.equal(isRebuiltCache('state/s/cache/media/a.webp'), true);
+    assert.equal(isRebuiltCache('state/s/sources/content/acquisition/objects/1'), true);
+    assert.equal(isRebuiltCache('state/s/cache/purge-token'), false);
+    assert.equal(isRebuiltCache('storage/b/objects/ab'), false);
+  });
+
+  test('a backup while the database is open, restored into an empty folder', async () => {
+    const { data, db } = dataFolder();
+    const out = path.join(tmp, 'one.tar.gz');
+    try {
+      assert.ok(existsSync(path.join(data, 'state/mytest/state.sqlite-wal')), 'the write is still in the WAL');
+      const summary = await backupDataDir(data, out);
+      assert.equal(summary.databases, 1);
+    } finally {
+      db.close();
+    }
+    assert.equal(statSync(out).mode & 0o777, 0o600);
+    assert.equal(existsSync(path.join(data, '.backup-snapshots')), false, 'no staging left behind');
+    const target = path.join(tmp, 'restored');
+    await restoreDataDir(target, out);
+    const copy = new DatabaseSync(path.join(target, 'state/mytest/state.sqlite'), { readOnly: true });
+    assert.deepEqual(
+      copy
+        .prepare('SELECT v FROM t')
+        .all()
+        .map((row) => row.v),
+      ['kept in the WAL'],
+    );
+    copy.close();
+    assert.equal(readFileSync(path.join(target, 'storage/bucket/objects/ab'), 'utf8'), 'object bytes');
+    assert.equal(readFileSync(path.join(target, 'state/mytest/cache/purge-token'), 'utf8'), 'token-file');
+    for (const gone of [
+      'state/mytest/cache/media/x.webp',
+      'state/mytest/sources/content/acquisition/objects/1',
+      '.first-start.lock',
+      '.backup-snapshots',
+    ]) {
+      assert.equal(existsSync(path.join(target, gone)), false, gone);
+    }
+    assert.equal(statSync(target).mode & 0o777, 0o700);
+    assert.equal(statSync(path.join(target, '.foliwake.config.json.auth')).mode & 0o777, 0o700, 'folder modes kept');
+  });
+
+  // The production volume (2026-11-29): some 110 000 files in source snapshots, 3 folders deep. The old walk
+  // spread each folder's files into push(): the call stack overflowed. A small stack (--stack-size=100)
+  // overflows the same way at some 15 000 arguments, so 20 000 files reproduce it in a few seconds.
+  test('a folder of many files on a small call stack (no spread, no recursion per file)', () => {
+    const data = mkdtempSync(path.join(tmp, 'many-'));
+    const folder = path.join(data, 'state/site/sources/docs/snapshots/ss_1');
+    mkdirSync(folder, { recursive: true });
+    for (let i = 0; i < 20_000; i++) writeFileSync(path.join(folder, `f${i}`), '');
+    const out = path.join(tmp, 'many.tar.gz');
+    const script = [
+      `const { backupDataDir } = await import(${JSON.stringify(MODULE)});`,
+      `const summary = await backupDataDir(${JSON.stringify(data)}, ${JSON.stringify(out)});`,
+      'console.log(JSON.stringify(summary));',
+    ].join('\n');
+    const args = ['--stack-size=100', '--input-type=module', '-e', script];
+    const ran = spawnSync(process.execPath, args, { encoding: 'utf8' });
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.deepEqual(JSON.parse(ran.stdout), { files: 20_000, databases: 0 });
+  });
+
+  test('restore refuses a folder with data unless it replaces it; a damaged manifest is refused', async () => {
+    const { data, db } = dataFolder();
+    db.close();
+    const out = path.join(tmp, 'two.tar.gz');
+    await backupDataDir(data, out);
+    put(data, 'extra', 'written after the backup');
+    await assert.rejects(restoreDataDir(data, out), /not empty/);
+    await restoreDataDir(data, out, { replace: true });
+    assert.equal(existsSync(path.join(data, 'extra')), false);
+    assert.equal(existsSync(path.join(data, 'foliwake.env')), true);
+    const empty = mkdtempSync(path.join(tmp, 'empty-'));
+    put(empty, '.backup-snapshots/foliwake-backup.json', JSON.stringify({ version: 1, databases: ['../escape'] }));
+    const bad = path.join(tmp, 'bad.tar.gz');
+    const { execFileSync } = await import('node:child_process');
+    execFileSync('tar', ['-czf', bad, '.backup-snapshots'], { cwd: empty });
+    await assert.rejects(restoreDataDir(mkdtempSync(path.join(tmp, 'into-')), bad), /manifest is damaged/);
+  });
+});

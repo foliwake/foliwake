@@ -1,0 +1,6 @@
+# The public docs are their own pnpm project with their own lockfile. The
+# repository root is a pnpm workspace (plugins/*); without this file
+# `pnpm --dir website install` would resolve to that root workspace and never
+# install VitePress.
+packages:
+  - .

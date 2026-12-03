@@ -1,0 +1,660 @@
+{
+ "reports": [
+  {
+   "step": "init",
+   "phases": [
+    {
+     "path": "init",
+     "count": 1,
+     "counters": {
+      "cache.purges": 1,
+      "upload.created": 17,
+      "upload.created.bytes": 52041
+     }
+    },
+    {
+     "path": "init/provenance",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "init/recheck-reviewed",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "init/recheck-reviewed/code.verify",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "init/cas",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "init/commit",
+     "count": 1,
+     "counters": {
+      "cache.purges": 1
+     }
+    },
+    {
+     "path": "init/commit/cache.purge.immediate",
+     "count": 1,
+     "counters": {}
+    }
+   ],
+   "totals": {
+    "cache.purges": 1,
+    "upload.created": 17,
+    "upload.created.bytes": 52041
+   }
+  },
+  {
+   "step": "publish",
+   "phases": [
+    {
+     "path": "publish",
+     "count": 1,
+     "counters": {
+      "cache.purges": 1,
+      "media.variants.bytes": 19021,
+      "media.variants.encoded": 2,
+      "pages.changing": 4,
+      "pages.prepared": 4,
+      "upload.created": 8,
+      "upload.created.bytes": 24557,
+      "upload.deduplicated": 2
+     }
+    },
+    {
+     "path": "publish/live.read",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "publish/content.prepare",
+     "count": 1,
+     "counters": {
+      "media.variants.bytes": 19021,
+      "media.variants.encoded": 2
+     }
+    },
+    {
+     "path": "publish/content.prepare/content.copy",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "publish/content.prepare/content.render",
+     "count": 1,
+     "counters": {
+      "media.variants.bytes": 19021,
+      "media.variants.encoded": 2
+     }
+    },
+    {
+     "path": "publish/content.prepare/content.render/media.variants",
+     "count": 1,
+     "counters": {
+      "media.variants.bytes": 19021,
+      "media.variants.encoded": 2
+     }
+    },
+    {
+     "path": "publish/content.prepare/entries.prepare",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "publish/upload.content",
+     "count": 1,
+     "counters": {
+      "upload.created": 6,
+      "upload.created.bytes": 22512,
+      "upload.deduplicated": 2
+     }
+    },
+    {
+     "path": "publish/records",
+     "count": 1,
+     "counters": {
+      "upload.created": 2,
+      "upload.created.bytes": 2045
+     }
+    },
+    {
+     "path": "publish/provenance",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "publish/recheck-reviewed",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "publish/cas",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "publish/commit",
+     "count": 1,
+     "counters": {
+      "cache.purges": 1
+     }
+    },
+    {
+     "path": "publish/commit/cache.purge.immediate",
+     "count": 1,
+     "counters": {}
+    }
+   ],
+   "totals": {
+    "cache.purges": 1,
+    "media.variants.bytes": 19021,
+    "media.variants.encoded": 2,
+    "pages.changing": 4,
+    "pages.prepared": 4,
+    "upload.created": 8,
+    "upload.created.bytes": 24557,
+    "upload.deduplicated": 2
+   }
+  },
+  {
+   "step": "preview",
+   "phases": [
+    {
+     "path": "preview",
+     "count": 1,
+     "counters": {
+      "media.variants.bytes": 19021,
+      "media.variants.cached": 2,
+      "pages.from-live": 0,
+      "pages.kept": 0,
+      "pages.prepared": 4,
+      "upload.created": 12,
+      "upload.created.bytes": 26610,
+      "upload.deduplicated": 2
+     }
+    },
+    {
+     "path": "preview/live.read",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "preview/preview-base.read",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "preview/content.prepare",
+     "count": 1,
+     "counters": {
+      "media.variants.bytes": 19021,
+      "media.variants.cached": 2
+     }
+    },
+    {
+     "path": "preview/content.prepare/content.copy",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "preview/content.prepare/content.render",
+     "count": 1,
+     "counters": {
+      "media.variants.bytes": 19021,
+      "media.variants.cached": 2
+     }
+    },
+    {
+     "path": "preview/content.prepare/content.render/media.variants",
+     "count": 1,
+     "counters": {
+      "media.variants.bytes": 19021,
+      "media.variants.cached": 2
+     }
+    },
+    {
+     "path": "preview/content.prepare/entries.prepare",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "preview/compose",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "preview/upload.copy-live",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "preview/upload.content",
+     "count": 1,
+     "counters": {
+      "upload.created": 10,
+      "upload.created.bytes": 24176,
+      "upload.deduplicated": 2
+     }
+    },
+    {
+     "path": "preview/verify.kept",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "preview/verify.markdown",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "preview/records",
+     "count": 1,
+     "counters": {
+      "upload.created": 1,
+      "upload.created.bytes": 465
+     }
+    },
+    {
+     "path": "preview/provenance",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "preview/recheck-reviewed",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "preview/cas",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "preview/commit",
+     "count": 1,
+     "counters": {}
+    }
+   ],
+   "totals": {
+    "media.variants.bytes": 19021,
+    "media.variants.cached": 2,
+    "pages.from-live": 0,
+    "pages.kept": 0,
+    "pages.prepared": 4,
+    "upload.created": 12,
+    "upload.created.bytes": 26610,
+    "upload.deduplicated": 2
+   }
+  },
+  {
+   "step": "selected-preview",
+   "phases": [
+    {
+     "path": "selected-preview",
+     "count": 1,
+     "counters": {
+      "pages.from-live": 3,
+      "pages.kept": 0,
+      "pages.prepared": 1,
+      "preview.base.trusted": 8,
+      "upload.created": 4,
+      "upload.created.bytes": 3585
+     }
+    },
+    {
+     "path": "selected-preview/live.read",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "selected-preview/preview-base.read",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "selected-preview/content.prepare",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "selected-preview/content.prepare/content.copy",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "selected-preview/content.prepare/content.render",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "selected-preview/content.prepare/entries.prepare",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "selected-preview/compose",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "selected-preview/upload.copy-live",
+     "count": 1,
+     "counters": {
+      "preview.base.trusted": 5
+     }
+    },
+    {
+     "path": "selected-preview/upload.content",
+     "count": 1,
+     "counters": {
+      "upload.created": 2,
+      "upload.created.bytes": 1064
+     }
+    },
+    {
+     "path": "selected-preview/verify.kept",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "selected-preview/verify.markdown",
+     "count": 1,
+     "counters": {
+      "preview.base.trusted": 3
+     }
+    },
+    {
+     "path": "selected-preview/records",
+     "count": 1,
+     "counters": {
+      "upload.created": 1,
+      "upload.created.bytes": 552
+     }
+    },
+    {
+     "path": "selected-preview/provenance",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "selected-preview/recheck-reviewed",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "selected-preview/cas",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "selected-preview/commit",
+     "count": 1,
+     "counters": {}
+    }
+   ],
+   "totals": {
+    "pages.from-live": 3,
+    "pages.kept": 0,
+    "pages.prepared": 1,
+    "preview.base.trusted": 8,
+    "upload.created": 4,
+    "upload.created.bytes": 3585
+   }
+  },
+  {
+   "step": "second-publish",
+   "phases": [
+    {
+     "path": "second-publish",
+     "count": 1,
+     "counters": {
+      "cache.purges": 1,
+      "pages.changing": 1,
+      "pages.prepared": 1,
+      "upload.created": 3,
+      "upload.created.bytes": 2689
+     }
+    },
+    {
+     "path": "second-publish/live.read",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "second-publish/content.prepare",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "second-publish/content.prepare/content.copy",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "second-publish/content.prepare/content.render",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "second-publish/content.prepare/entries.prepare",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "second-publish/upload.content",
+     "count": 1,
+     "counters": {
+      "upload.created": 1,
+      "upload.created.bytes": 672
+     }
+    },
+    {
+     "path": "second-publish/records",
+     "count": 1,
+     "counters": {
+      "upload.created": 2,
+      "upload.created.bytes": 2017
+     }
+    },
+    {
+     "path": "second-publish/provenance",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "second-publish/recheck-reviewed",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "second-publish/cas",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "second-publish/commit",
+     "count": 1,
+     "counters": {
+      "cache.purges": 1
+     }
+    },
+    {
+     "path": "second-publish/commit/cache.purge.immediate",
+     "count": 1,
+     "counters": {}
+    }
+   ],
+   "totals": {
+    "cache.purges": 1,
+    "pages.changing": 1,
+    "pages.prepared": 1,
+    "upload.created": 3,
+    "upload.created.bytes": 2689
+   }
+  },
+  {
+   "step": "rollback",
+   "phases": [
+    {
+     "path": "rollback",
+     "count": 1,
+     "counters": {
+      "cache.purges": 1,
+      "upload.created": 1,
+      "upload.created.bytes": 464
+     }
+    },
+    {
+     "path": "rollback/provenance",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "rollback/recheck-reviewed",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "rollback/recheck-reviewed/code.verify",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "rollback/cas",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "rollback/commit",
+     "count": 1,
+     "counters": {
+      "cache.purges": 1
+     }
+    },
+    {
+     "path": "rollback/commit/cache.purge.immediate",
+     "count": 1,
+     "counters": {}
+    }
+   ],
+   "totals": {
+    "cache.purges": 1,
+    "upload.created": 1,
+    "upload.created.bytes": 464
+   }
+  },
+  {
+   "step": "code-prepare",
+   "phases": [
+    {
+     "path": "code-prepare",
+     "count": 1,
+     "counters": {
+      "upload.created": 15,
+      "upload.created.bytes": 51573
+     }
+    },
+    {
+     "path": "code-prepare/code.repository",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "code-prepare/code.capture",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "code-prepare/code.upload",
+     "count": 1,
+     "counters": {
+      "upload.created": 15,
+      "upload.created.bytes": 51573
+     }
+    }
+   ],
+   "totals": {
+    "upload.created": 15,
+    "upload.created.bytes": 51573
+   }
+  },
+  {
+   "step": "code-promote",
+   "phases": [
+    {
+     "path": "code-promote",
+     "count": 1,
+     "counters": {
+      "cache.purges": 1,
+      "upload.created": 1,
+      "upload.created.bytes": 476
+     }
+    },
+    {
+     "path": "code-promote/code.verify",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "code-promote/provenance",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "code-promote/recheck-reviewed",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "code-promote/cas",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "code-promote/commit",
+     "count": 1,
+     "counters": {
+      "cache.purges": 1
+     }
+    },
+    {
+     "path": "code-promote/commit/cache.purge.immediate",
+     "count": 1,
+     "counters": {}
+    }
+   ],
+   "totals": {
+    "cache.purges": 1,
+    "upload.created": 1,
+    "upload.created.bytes": 476
+   }
+  },
+  {
+   "step": "invalidations",
+   "phases": [
+    {
+     "path": "invalidations",
+     "count": 1,
+     "counters": {
+      "cache.purges": 5
+     }
+    },
+    {
+     "path": "invalidations/cache.purge.final",
+     "count": 5,
+     "counters": {}
+    }
+   ],
+   "totals": {
+    "cache.purges": 5
+   }
+  }
+ ]
+}
