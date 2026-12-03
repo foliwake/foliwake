@@ -103,10 +103,15 @@ export function createContentSource({
     }, Math.max(rearmIntervalMs, 1));
   }
 
+  /**
+   * The content root's identity. Linux file systems (ext4, tmpfs) hand a freed inode number straight to the next
+   * directory, so a root removed and recreated can keep `dev:ino`; its creation time tells them apart. Where the
+   * file system records no creation time, Node reports 0 and the identity is `dev:ino` alone.
+   */
   async function rootIdentity(): Promise<string | null> {
     try {
-      const info = await stat(root);
-      return info.isDirectory() ? `${info.dev}:${info.ino}` : null;
+      const info = await stat(root, { bigint: true });
+      return info.isDirectory() ? `${info.dev}:${info.ino}:${info.birthtimeNs}` : null;
     } catch {
       return null;
     }
@@ -138,7 +143,7 @@ export function createContentSource({
     }
   }
 
-  /** Re-arms the watcher if the root vanished or was replaced (different inode). */
+  /** Re-arms the watcher if the root vanished or was replaced (another inode or creation time). */
   async function checkWatcher(): Promise<void> {
     if (!started || stopped) return;
     const identity = await rootIdentity();
