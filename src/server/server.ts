@@ -3,7 +3,6 @@
 // (`foliwake dev --watch`) it also watches the local code and content and
 // reloads open pages (src/server/dev-reload.ts).
 import { readFile } from 'node:fs/promises';
-import net from 'node:net';
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http';
 import path from 'node:path';
 
@@ -20,7 +19,8 @@ import { localReferences } from '../content/reference-resolve.js';
 import { writeBlockTypes } from '../blocks/types.js';
 import { createLocalMediaProvider } from '../media/index.js';
 import { propertyOf } from '../publish/records.js';
-import { BRAND, envName, setting, stateDir } from '@foliwake/release-formats/brand';
+import { BRAND, stateDir } from '@foliwake/release-formats/brand';
+import { DEFAULT_HOST, devListenHost, listenOn } from './dev-listen.js';
 import { DESCRIPTOR_PATH } from '@foliwake/release-formats/descriptor';
 import { isLoopbackHost, MISDIRECTED_TEXT } from '@foliwake/release-formats/hosts';
 import { renderDiagnosticsPage, renderNotFoundPage } from './html.js';
@@ -36,20 +36,8 @@ import { devSiteIssues } from './dev-site-issues.js';
 
 const TAG = `[${BRAND.command}]`;
 
-export const DEFAULT_HOST = '127.0.0.1';
+export { DEFAULT_HOST, devListenHost };
 export const DEFAULT_PORT = 3000;
-
-/**
- * The address the dev server listens on: 127.0.0.1, or FOLIWAKE_DEV_LISTEN_HOST (an IP address). `foliwake dev`
- * of @foliwake/cli without the engine on the computer runs this server in a container of the image and sets it to
- * 0.0.0.0 there, publishing the port on the host's 127.0.0.1 only. Pages still answer loopback names only.
- */
-export function devListenHost(env: NodeJS.ProcessEnv = process.env): string {
-  const host = setting('DEV_LISTEN_HOST', env);
-  if (!host) return DEFAULT_HOST;
-  if (net.isIP(host)) return host;
-  throw new Error(`${envName('DEV_LISTEN_HOST')} must be an IP address such as 0.0.0.0; got ${JSON.stringify(host)}.`);
-}
 
 /** createDevServer() options; `cwd` is the working directory served. */
 export interface DevServerOptions {
@@ -351,13 +339,7 @@ export async function startDevServer({ port = DEFAULT_PORT, watch = false, resca
   }) as typeof created.close;
   Object.assign(created, { stopped });
 
-  await new Promise<void>((resolve, reject) => {
-    created.once('error', reject);
-    created.listen(port, host, () => {
-      created.off('error', reject);
-      resolve();
-    });
-  });
+  await listenOn(created, port, host);
   try {
     let contentStarted = false;
     if (watch || live) {

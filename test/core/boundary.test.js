@@ -54,7 +54,7 @@ const LARGE_FILES = {
   'src/integration/server.ts': 549,
   'src/media/index.ts': 405,
   'src/publish/code.ts': 241,
-  'src/server/server.ts': 393,
+  'src/server/server.ts': 389,
   'src/sources/acquisition/acquire.ts': 536,
   'src/sources/acquisition/cache.ts': 383,
   'src/sources/acquisition/ledger.ts': 374,
