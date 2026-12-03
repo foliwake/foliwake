@@ -12,6 +12,18 @@ import { after, before, describe, test } from 'node:test';
 import { createTestBucket, s3Environment } from '../store/helpers.js';
 import { CLI, git, workspace } from './helpers.js';
 
+/**
+ * The generated site entry as a server would hold it: create-foliwake writes a local project (no storage, state
+ * folder or hosts), so the store, the state folder and the hosts a server needs are added here.
+ */
+function serverSite(generated, { dir, stateDir, bucket }) {
+  const settings = { root: path.join(dir, 'content') };
+  const content = { id: 'content', plugin: 'local-markdown', owns: ['/'], settings };
+  const storage = { endpoint: bucket.config.endpoint, bucket: bucket.config.bucket };
+  const hosts = { liveHosts: [`${generated.id}.localhost`], previewBaseHost: `preview.${generated.id}.localhost` };
+  return { ...generated, code: { root: dir, repository: null }, sources: [content], stateDir, storage, ...hosts };
+}
+
 describe('foliwake create, end to end', () => {
   let w;
   const projects = {};
@@ -90,7 +102,7 @@ describe('foliwake create, end to end', () => {
       try {
         // A configuration outside the project (as on a server), so the generated one stays as it is.
         const generated = JSON.parse(await readFile(path.join(dir, 'foliwake.config.json'), 'utf8'));
-        const site = { ...generated.sites[0], code: { root: dir, repository: null }, sources: [{ id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: path.join(dir, 'content') } }], stateDir: path.join(w.dir, `state-${template}`), storage: { endpoint: bucket.config.endpoint, bucket: bucket.config.bucket } };
+        const site = serverSite(generated.sites[0], { dir, stateDir: path.join(w.dir, `state-${template}`), bucket });
         const file = path.join(w.dir, `server-${template}.json`);
         await writeFile(file, JSON.stringify({ version: 1, sites: [site] }, null, 2));
         const sha = git(dir, w.env, 'rev-parse', 'HEAD');

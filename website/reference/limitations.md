@@ -21,9 +21,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - The Docker package does not write the GitHub workflows of a frontend repository: add `code deploy` with a CI key
   yourself ([release code from CI](/guide/docker-installation#release-code-from-ci)).
 - A project's `foliwake.config.json` may leave out `storage`, `stateDir`, the hosts and `id` (a local project:
-  `dev` and `page check` only), but `create-foliwake` still writes a full entry with local storage until a release
-  of it follows this engine version. The dashboard (`foliwake admin`) shows such an entry as a problem: its sites
-  name their storage.
+  `dev` and `page check` only); `create-foliwake` 0.9.0 and later write such a project. The dashboard
+  (`foliwake admin`) shows such an entry as a problem: its sites name their storage.
 - `foliwake docker configure` has no storage flags: the storage of new sites follows `FOLIWAKE_STORAGE_*` at each
   start, which `foliwake docker install` writes into the instance's managed `.env` block.
 - With the engine's `foliwake`, `FOLIWAKE_CONFIG` still comes before `FOLIWAKE_SERVER` until the engine pins the next
