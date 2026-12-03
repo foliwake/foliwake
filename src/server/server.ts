@@ -3,6 +3,7 @@
 // (`foliwake dev --watch`) it also watches the local code and content and
 // reloads open pages (src/server/dev-reload.ts).
 import { readFile } from 'node:fs/promises';
+import net from 'node:net';
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http';
 import path from 'node:path';
 
@@ -19,7 +20,7 @@ import { localReferences } from '../content/reference-resolve.js';
 import { writeBlockTypes } from '../blocks/types.js';
 import { createLocalMediaProvider } from '../media/index.js';
 import { propertyOf } from '../publish/records.js';
-import { BRAND, stateDir } from '@foliwake/release-formats/brand';
+import { BRAND, envName, setting, stateDir } from '@foliwake/release-formats/brand';
 import { DESCRIPTOR_PATH } from '@foliwake/release-formats/descriptor';
 import { isLoopbackHost, MISDIRECTED_TEXT } from '@foliwake/release-formats/hosts';
 import { renderDiagnosticsPage, renderNotFoundPage } from './html.js';
@@ -37,6 +38,18 @@ const TAG = `[${BRAND.command}]`;
 
 export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 3000;
+
+/**
+ * The address the dev server listens on: 127.0.0.1, or FOLIWAKE_DEV_LISTEN_HOST (an IP address). `foliwake dev`
+ * of @foliwake/cli without the engine on the computer runs this server in a container of the image and sets it to
+ * 0.0.0.0 there, publishing the port on the host's 127.0.0.1 only. Pages still answer loopback names only.
+ */
+export function devListenHost(env: NodeJS.ProcessEnv = process.env): string {
+  const host = setting('DEV_LISTEN_HOST', env);
+  if (!host) return DEFAULT_HOST;
+  if (net.isIP(host)) return host;
+  throw new Error(`${envName('DEV_LISTEN_HOST')} must be an IP address such as 0.0.0.0; got ${JSON.stringify(host)}.`);
+}
 
 /** createDevServer() options; `cwd` is the working directory served. */
 export interface DevServerOptions {
@@ -303,6 +316,7 @@ export function createDevServer({
 // watched. server.close() first stops the watchers and ends every event
 // stream, so it completes promptly.
 export async function startDevServer({ port = DEFAULT_PORT, watch = false, rescanIntervalMs, liveReload = false, ...options }: StartDevServerOptions): Promise<DevServer> {
+  const host = devListenHost(); // refused before anything starts
   const log = options.log ?? ((text: string) => process.stderr.write(text + '\n'));
   const live = liveReload === false ? null : liveReload === true ? {} : liveReload;
   let server: DevServer | null = null;
@@ -339,7 +353,7 @@ export async function startDevServer({ port = DEFAULT_PORT, watch = false, resca
 
   await new Promise<void>((resolve, reject) => {
     created.once('error', reject);
-    created.listen(port, DEFAULT_HOST, () => {
+    created.listen(port, host, () => {
       created.off('error', reject);
       resolve();
     });

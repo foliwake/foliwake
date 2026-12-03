@@ -65,7 +65,7 @@ export default class DockerInstall extends DockerCommand {
       description:
         'with --traces external: your collector\'s trace page with {traceId} (FOLIWAKE_TRACE_URL_TEMPLATE), for links from the dashboard and `operation get`',
     }),
-    image: Flags.string({ description: 'the image (default ghcr.io/foliwake/foliwake:main)' }),
+    image: Flags.string({ description: 'the image: a tag, digest or local build (default ghcr.io/foliwake/foliwake:main; never asked)' }),
     pull: Flags.string({
       options: ['always', 'missing'],
       description:

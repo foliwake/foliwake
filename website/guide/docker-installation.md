@@ -24,14 +24,15 @@ foliwake docker install
 ◇  Owner e-mail (the first account; no mail is sent) · you@example.com
 ◇  Where to keep the sites · The data volume
 ◇  Traces · Off
-◇  Image · ghcr.io/foliwake/foliwake:main
-◇  Ready: instance foliwake · http://localhost:8080 (127.0.0.1:8080) · data volume foliwake_data · no traces · … Install? · Yes
+◇  Ready: instance foliwake · http://localhost:8080 (127.0.0.1:8080) · data volume foliwake_data · no traces · ghcr.io/foliwake/foliwake:main. Install? · Yes
 Started; healthy after 6 s.
 Foliwake is ready at http://localhost:8080/
 Owner you@example.com: one-time sign-in link (15 minutes): http://localhost:8080/auth/api/magic-link/verify?token=…
 ◇  Open it in your browser now? · Yes
 Next: foliwake login http://localhost:8080 · foliwake create mysite
 ```
+
+The image is not asked: `install` uses `ghcr.io/foliwake/foliwake:main` and names it in the «Ready» line. `--image` pins a tag, a digest or an image you built (with `--pull missing`).
 
 Then it pulls the image, starts the container, waits until it is healthy and prints the owner's one-time sign-in link (valid 15 minutes). Open the link to reach the dashboard. Treat the link and the container log as sensitive: until the owner has signed in once, every start prints a new link, and anyone who reads it within its 15 minutes can sign in as the owner. A new link, at any time:
 

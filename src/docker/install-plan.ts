@@ -293,7 +293,8 @@ export async function planInstall(ctx: DockerContext, request: InstallRequest): 
   const storage = await chooseStorage(ctx, request);
   const traces = await chooseTraces(ctx, request, used);
   const cache = await chooseCache(ctx, request, used, bind);
-  const image = await pick(ctx, request.image, (asker) => asker.text('Image', { initial: DEFAULT_IMAGE }), DEFAULT_IMAGE);
+  // Never asked: a newcomer has no reason to change it; --image pins a version or a local build.
+  const image = request.image ?? DEFAULT_IMAGE;
   return { name, image, bind, port, publicOrigin, domain, ownerEmail, reuseData, storage, ...traces, cache };
 }
 

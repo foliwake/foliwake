@@ -207,10 +207,13 @@ test('a second instance takes the next free port; a kept data volume is reused w
 test('install in a terminal: the questions, a taken port offers the next, Jaeger on 127.0.0.1, the browser on yes', async () => {
   const docker = new FakeDocker();
   docker.addContainer({ project: 'foliwake', ports: [{ port: 8080 }] });
-  const answers = ['staging', '127.0.0.1', '8080', true, '', 'you@example.com', 'volume', 'jaeger', 'badger', '', true, true];
+  const answers = ['staging', '127.0.0.1', '8080', true, '', 'you@example.com', 'volume', 'jaeger', 'badger', true, true];
   const made = context({ docker, interactive: true, answers });
   assert.equal(await runInstall(made.ctx, {}), 0);
   assert.deepEqual(answers, [], 'every answer used');
+  assert.ok(!made.asked.some((message) => /^Image/.test(message)), 'the image is never asked');
+  const ready = made.asked.find((message) => message.startsWith('Ready: '));
+  assert.match(ready, / · ghcr\.io\/foliwake\/foliwake:main\. Install\?$/, 'the summary names the image');
   assert.match(made.asked.join('\n'), /Port 8080 is used by instance foliwake; use 8081\?/);
   const env = parseEnv(read(made, 'staging', '.env')).values;
   assert.equal(env.FOLIWAKE_HOST_PORT, '8081');
@@ -489,7 +492,7 @@ test('remove: refused without a terminal unless --yes; keeps the data volume by 
 });
 
 test('remove in a terminal: deleting the data needs the name typed; a wrong name keeps it', async () => {
-  const made = context({ interactive: true, answers: ['foliwake', '127.0.0.1', '', '', 'a@example.com', 'volume', 'none', '', true, false] });
+  const made = context({ interactive: true, answers: ['foliwake', '127.0.0.1', '', '', 'a@example.com', 'volume', 'none', true, false] });
   await runInstall(made.ctx, {});
   let [instance] = await discoverInstances(made.ctx);
   made.ctx.asker.confirm = async () => true;

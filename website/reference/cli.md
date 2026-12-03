@@ -752,7 +752,7 @@ foliwake docker install [NAME] [flags]
 | `--cache <value>` | a Varnish in front of the live sites, on a port of its own (default: none) |
 | `--cache-port <value>` | with --cache varnish: its port (default: the first free one from 8090) |
 | `--domain <value>` | sites at &lt;site&gt;.live.&lt;domain&gt; and &lt;site&gt;.preview.&lt;domain&gt; (default: the public origin's host) |
-| `--image <value>` | the image (default ghcr.io/foliwake/foliwake:main) |
+| `--image <value>` | the image: a tag, digest or local build (default ghcr.io/foliwake/foliwake:main; never asked) |
 | `--interactive` | ask for missing values (default: only when stdin and stdout are a terminal) |
 | `--jaeger-port <value>` | with --traces jaeger: the UI port on 127.0.0.1 (default: the first free one from 16686) |
 | `--jaeger-store <value>` | with --traces jaeger: keep traces in memory (default) or on disk for a week |
