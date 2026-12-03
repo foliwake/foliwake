@@ -13,7 +13,7 @@ import { LABEL, type TracesMode } from './instance.js';
 /** The template in the package (dist/docker/ → ../../config/docker). */
 export const TEMPLATE_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../config/docker/compose.yaml');
 
-/** The image `install` offers; the same default as deploy/docker/compose.yaml. */
+/** The image of `install` without --image; the same default as deploy/docker/compose.yaml. */
 export const DEFAULT_IMAGE = 'ghcr.io/foliwake/foliwake:main';
 
 /** The fragment merged in with `--cache varnish` (a Varnish of the instance in front of the live sites). */

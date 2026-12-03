@@ -20,6 +20,7 @@ import { writeBlockTypes } from '../blocks/types.js';
 import { createLocalMediaProvider } from '../media/index.js';
 import { propertyOf } from '../publish/records.js';
 import { BRAND, stateDir } from '@foliwake/release-formats/brand';
+import { DEFAULT_HOST, devListenHost, listenOn } from './dev-listen.js';
 import { DESCRIPTOR_PATH } from '@foliwake/release-formats/descriptor';
 import { isLoopbackHost, MISDIRECTED_TEXT } from '@foliwake/release-formats/hosts';
 import { renderDiagnosticsPage, renderNotFoundPage } from './html.js';
@@ -35,7 +36,7 @@ import { devSiteIssues } from './dev-site-issues.js';
 
 const TAG = `[${BRAND.command}]`;
 
-export const DEFAULT_HOST = '127.0.0.1';
+export { DEFAULT_HOST, devListenHost };
 export const DEFAULT_PORT = 3000;
 
 /** createDevServer() options; `cwd` is the working directory served. */
@@ -303,6 +304,7 @@ export function createDevServer({
 // watched. server.close() first stops the watchers and ends every event
 // stream, so it completes promptly.
 export async function startDevServer({ port = DEFAULT_PORT, watch = false, rescanIntervalMs, liveReload = false, ...options }: StartDevServerOptions): Promise<DevServer> {
+  const host = devListenHost(); // refused before anything starts
   const log = options.log ?? ((text: string) => process.stderr.write(text + '\n'));
   const live = liveReload === false ? null : liveReload === true ? {} : liveReload;
   let server: DevServer | null = null;
@@ -337,13 +339,7 @@ export async function startDevServer({ port = DEFAULT_PORT, watch = false, resca
   }) as typeof created.close;
   Object.assign(created, { stopped });
 
-  await new Promise<void>((resolve, reject) => {
-    created.once('error', reject);
-    created.listen(port, DEFAULT_HOST, () => {
-      created.off('error', reject);
-      resolve();
-    });
-  });
+  await listenOn(created, port, host);
   try {
     let contentStarted = false;
     if (watch || live) {
