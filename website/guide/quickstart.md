@@ -19,7 +19,7 @@ it out; not ready for production. See [feature status](/reference/status) and
 
 ## Before you start
 
-- **Docker, installed and running**, with **Compose 2.24 or newer**. Foliwake runs in Docker; without it nothing
+- **Docker 23 or newer, installed and running**, with **Compose 2.24 or newer**. Foliwake runs in Docker; without it nothing
   below works. Install [Docker Desktop](https://docs.docker.com/get-started/get-docker/) (macOS, Windows, Linux),
   or on Linux the [Docker engine](https://docs.docker.com/engine/install/) with the
   [Compose plugin](https://docs.docker.com/compose/install/linux/) (not the old `docker-compose`); OrbStack and
@@ -27,35 +27,26 @@ it out; not ready for production. See [feature status](/reference/status) and
 
   ```sh
   docker run --rm hello-world     # Docker runs
+  docker version                  # Client 23 or newer (older ones are not supported yet)
   docker compose version          # 2.24 or newer
   ```
 
-- **Node.js 22.22 or newer** (`node --version`), **pnpm** (`corepack enable`) and **Git**, with your name and e-mail
-  set (`git config --global user.name`).
+- **Node.js 22.22 or newer** with npm (`node --version`), and **Git** with your name and e-mail set
+  (`git config --global user.name`).
 - A browser on the same computer, for the first sign-in.
 
 ## 1. Install the command line {#install-the-cli}
 
-The full `foliwake` command runs from a checkout of the open repository:
-
-```bash
-git clone https://github.com/foliwake/foliwake.git ~/foliwake
-cd ~/foliwake && pnpm install && pnpm build
-npm link                      # makes `foliwake` a command in every terminal
-foliwake --version
+```sh
+npm install -g foliwake
+foliwake --version            # 0.11.0 or newer
 ```
 
-::: warning The `foliwake` package on npm is not enough yet
-`npm install -g foliwake` (or `@foliwake/cli`) gives a smaller command: it signs in and works with sites on a
-running server, but it cannot install the server (`docker install`) or run the local development server (`dev`).
-Use the checkout above for this quickstart. If you installed the npm package earlier, remove it
-(`npm uninstall -g foliwake @foliwake/cli`) so it does not shadow the linked command.
-:::
+No global install? Use `npx foliwake` instead of `foliwake` in every command below.
 
-To update: `git pull && pnpm install && pnpm build` in the checkout. With nvm, `npm link` belongs to the current
-Node version: run it again after switching versions. If `npm link` fails with `EACCES`, point npm's global folder at
-your home once (`npm config set prefix "$HOME/.local"`, with `~/.local/bin` on your `PATH`) and link again;
-do not use `sudo`. Use `npm link`, not a shell alias: tools started by npm scripts cannot see aliases.
+If `npm install -g` fails with `EACCES`, point npm's global folder at your home once
+(`npm config set prefix "$HOME/.local"`, with `~/.local/bin` on your `PATH`) and install again; do not use `sudo`.
+To update later: `npm install -g foliwake@latest`.
 
 ## 2. Start the server
 
@@ -116,16 +107,20 @@ Git, Google Drive or Drupal instead of `content/` ([content sources](/guide/sour
 foliwake dev --watch          # http://127.0.0.1:3000/, block catalog at /_dev/blocks
 ```
 
-The development server renders your pages as you save them. Try both kinds of change:
+The development server renders your pages as you save them. It runs in a short-lived Docker container from the
+same image as the server, with this folder mounted, so the first start takes a few seconds. If a save does not
+show up, restart it with `--watch-polling`. Try both kinds of change:
 
 - **Text:** open `content/index.md`, change the first heading, save. The page in the browser follows.
 - **Look:** open `styles/styles.css`, change `--color-accent` (for example to `#c2410c`; in dark mode the value
   under `prefers-color-scheme: dark` a few lines below), save. Links change colour on every page.
 
-Stop it with Ctrl+C when you are done. Keep the text change, and **undo the style change** before you go on
-(`git checkout styles/styles.css`): in this beta, new site code goes live through a separate step
-([roll out frontend code](/guide/code-rollout)), and a preview built with code that is not live yet cannot be published
-yet ([#10](https://github.com/foliwake/foliwake/issues/10)).
+Stop it with Ctrl+C when you are done, and commit the style change: the server takes the site's code (styles,
+scripts, blocks) from your last commit, and the pages from `content/` as they are.
+
+```sh
+git commit -am "Orange accent"
+```
 
 ## 5. Preview and publish
 
@@ -134,8 +129,13 @@ foliwake preview              # http://mytest.preview.localhost:8080/
 foliwake publish              # http://mytest.live.localhost:8080/
 ```
 
-`preview` sends the pages of `content/` to the server and builds a preview of them. The preview is for signed-in accounts of the site; open it in the browser you signed in with. `publish`
-lists the pages it will put live and asks first. The live site is open to everyone who can reach the port.
+`preview` sends the pages of `content/` and the code of your last commit to the server and builds a preview. The
+preview is for signed-in accounts of the site; open it in the browser you signed in with.
+
+`publish` lists the pages it will put live and asks first. When the preview has new site code (your style change),
+it says so and asks once to release the code together with the pages, because new code changes every page of the
+site. In scripts, `--yes` alone never releases code: use `foliwake publish --yes --with-code`. The live site is open
+to everyone who can reach the port.
 
 Browsers resolve `*.localhost` to your computer, so no DNS is needed. On some Linux set-ups Node.js and other
 programs do not; then add `127.0.0.1 mytest.live.localhost mytest.preview.localhost` to `/etc/hosts`
