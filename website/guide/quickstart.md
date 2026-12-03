@@ -89,8 +89,7 @@ The two parts you will touch:
 | `content/` | The pages, one Markdown file each. This is what authors write. |
 | `components/` | The site's **blocks** (see below): how special parts of a page look and behave. This is what developers write. |
 
-The rest (`styles/`, `scripts/`, `site.yaml`, `tests/`) is the site's look and settings; you can leave it alone for
-now.
+The rest (`styles/`, `scripts/`, `site.yaml`, `tests/`) is the site's look and settings; more on `styles/` below.
 
 **Pages and blocks, in one minute.** A page is ordinary Markdown: headings, paragraphs, lists, pictures. Sometimes
 a page needs something more than plain text, such as a highlighted note, a quiz or a list of steps. Such a piece
@@ -102,7 +101,12 @@ Don't forget to commit your changes.
 :::
 ```
 
-The site's code decides how a `note` looks. The author only writes the text. The sample site comes with three blocks
+The site's code decides how a `note` looks. The author only writes the text.
+
+**How it looks.** Authors never style anything: the Markdown becomes plain HTML, and the site's CSS styles it.
+`styles/styles.css` is linked by every page and styles the ordinary parts (fonts, colours, headings, paragraphs,
+lists, pictures). Each block brings its own CSS next to it, for example `components/note/note.css`. Change the CSS
+and every page follows; change a page and its look stays the same. The sample site comes with three blocks
 (`note`, `quiz`, `steps`); you do not need to write one for this quickstart. On a real site, pages can also come from
 Git, Google Drive or Drupal instead of `content/` ([content sources](/guide/sources)).
 
@@ -112,8 +116,14 @@ Git, Google Drive or Drupal instead of `content/` ([content sources](/guide/sour
 foliwake dev --watch          # http://127.0.0.1:3000/, block catalog at /_dev/blocks
 ```
 
-The development server renders your pages as you save them. Open `content/index.md`, change the first heading,
-save, and the page in the browser follows. Stop it with Ctrl+C when you are done.
+The development server renders your pages as you save them. Try both kinds of change:
+
+- **Text:** open `content/index.md`, change the first heading, save. The page in the browser follows.
+- **Look:** open `styles/styles.css`, change `--color-accent` (for example to `#c2410c`; in dark mode the value
+  under `prefers-color-scheme: dark` a few lines below), save. Links change colour on every page.
+
+Stop it with Ctrl+C when you are done, and commit the style change (`git commit -am "Orange accent"`): the server
+takes the site's code from your last commit.
 
 ## 5. Preview and publish
 
