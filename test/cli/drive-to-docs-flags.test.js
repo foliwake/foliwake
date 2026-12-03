@@ -90,3 +90,12 @@ test('drive strip-ids: exactly one of --manifest, --folder, --doc; --code; an OA
   assert.match(noClient.output, /FOLIWAKE_GOOGLE_OAUTH_CLIENT_ID/);
   assert.equal(noClient.status, 2);
 });
+
+test('--replace-content needs --doc, takes none of the upload or move flags; --if-revision goes with it', () => {
+  assert.match(toDocs('--replace-content'), /--replace-content needs --doc/);
+  assert.match(toDocs('--replace-content', '--doc', 'x', '--upload', '--folder', 'y'), /takes no --upload/);
+  assert.match(toDocs('--replace-content', '--doc', 'x', '--accept-diff'), /takes no --upload, --commit/);
+  assert.match(toDocs('--if-revision', 'r1'), /--if-revision goes with --replace-content/);
+  assert.match(tree('--mappings', 'r.json', '--replace-content').output, /do not apply/);
+  assert.match(tree('--mappings', 'r.json', '--if-revision', 'r1').output, /do not apply/);
+});
