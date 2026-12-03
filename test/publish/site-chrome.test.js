@@ -212,6 +212,7 @@ test('local dev shell: the same landmarks around <main>, the fragment from the w
   assert.match(local, /<\/header>\n {2}<main>\n<h1>A<\/h1>\n {2}<\/main>\n<\/body>/);
   const broken = { ...nav, body: null };
   assert.doesNotMatch(await localPageHtml(page, 'en', siteCode, null, [page, broken]), /<header>/, 'nav with errors');
+  assert.doesNotMatch(await localPageHtml(nav, 'en', siteCode, null, [page, nav]), /<header>/, 'the nav alone');
   const noChrome = await localPageHtml(page, 'en', { ...siteCode, chrome: null }, null, [page, nav]);
   assert.equal(noChrome, renderPageShell({ page, lang: 'en', htmlContract: HTML_CONTRACT, componentCss: [] }));
 });

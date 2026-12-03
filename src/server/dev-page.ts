@@ -1,7 +1,12 @@
 // The HTML of a working page in `foliwake dev`: the local shell (html.ts) with what the site code gives the page.
 import { HTML_CONTRACT } from '@foliwake/release-formats/constants';
 import { shellStylesheets } from '@foliwake/release-formats/descriptor';
-import { type ChromeHtml, pageChromePaths, readPageChrome } from '@foliwake/release-formats/site-chrome';
+import {
+  type ChromeHtml,
+  isFragmentPage,
+  pageChromePaths,
+  readPageChrome,
+} from '@foliwake/release-formats/site-chrome';
 import { pageTemplate } from '@foliwake/release-formats/templates';
 
 import type { PageResult } from '../content/page.js';
@@ -15,6 +20,9 @@ import { renderPageShell } from './html.js';
  */
 async function localChrome(page: PageResult, siteCode: SiteCode | null, pages: readonly PageResult[]) {
   if (!siteCode?.chrome) return null;
+  // A fragment page is shown alone, so that it can be edited; preview and live answer 404 for it.
+  const entries = Object.fromEntries(pages.map((other) => [other.path ?? '', { metadata: { fields: other.fields } }]));
+  if (page.path !== null && isFragmentPage(siteCode.chrome, entries, page.path)) return null;
   const paths = pageChromePaths(siteCode.chrome, page.fields);
   const find = (path: string) => pages.find((other) => other.path === path && other.body != null) ?? null;
   return readPageChrome(paths, find, (fragment) => String(fragment.body));
