@@ -20,7 +20,7 @@ import { READ_FIXES, type SourceRead, readSource } from './page-source.js';
 import { renderBody, type RenderOptions } from './render.js';
 import type { ComponentName } from './schemas.js';
 import { remarkTables } from './tables.js';
-import { checkHeadings } from './page-headings.js';
+import { checkHeadings, isFragmentField } from './page-headings.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 import type { MediaProvider } from '../media/index.js';
 import { type PageTask, type Report, readPageBlocks, retype, walkPage } from './page-walk.js';
@@ -248,7 +248,7 @@ export async function processPage({
   checkQuestionIds(questionIds, report);
   await placeSiteImages(facts, siteImages);
 
-  checkHeadings(headings, report);
+  if (!isFragmentField(result.fields, report)) checkHeadings(headings, report);
 
   result.components = components;
   result.images = [...images].sort();

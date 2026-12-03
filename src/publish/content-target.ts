@@ -6,6 +6,7 @@ import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
 import { putContentRelease, putSiteRelease } from '@foliwake/versioned-repository/foliwake-records';
 
 import { assertComponentsDeclared, assertTemplateRules, readCodeDescriptor } from './code.js';
+import { chromeChanged } from './chrome-purge.js';
 import { codeChangeWarnings } from './compilation-code.js';
 import type { PublishIntent, SnapshotEntry } from './db.js';
 import { PublishError } from './errors.js';
@@ -259,12 +260,12 @@ export function targetRecords(
 }
 
 export type ContentTargetSteps = TargetCodeSteps &
-  Pick<PublisherSteps, 'upload' | 'prepareIndexes' | 'uploadIndexes' | 'verifyIndexes'>;
+  Pick<PublisherSteps, 'upload' | 'prepareIndexes' | 'uploadIndexes' | 'verifyIndexes' | 'chromeOf'>;
 
 /** buildTarget: the target of a content publish, an unpublish or a full rollback. */
 export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
   const { readRecord } = core;
-  const { prepareIndexes } = steps;
+  const { prepareIndexes, chromeOf } = steps;
   const { checkTargetCode } = targetCode(core, steps);
   const { writeTargetRecords } = targetRecords(core, steps);
 
@@ -299,11 +300,19 @@ export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
     throw new TypeError(`buildTarget: unsupported kind ${intent.kind}`);
   }
 
+  // Every page shows the site's header and footer fragments: a change to one refreshes all HTML.
+  async function touchesChrome(live: LiveState, basis: TargetBasis): Promise<boolean> {
+    const before = { chrome: await chromeOf(live.sr.code_release), entries: live.cr.entries };
+    const after = { chrome: await chromeOf(basis.codeRelease), entries: basis.crRecord.entries };
+    return chromeChanged(before, after, basis.urls);
+  }
+
   // Builds the new content release from the CURRENT live entries plus the
   // intent's selected changes (§6 selected-page rule), uploads records, and
   // records `prepared`. Throws PublishError for conflicts in the data.
   async function buildTarget(intent: PublishIntent, live: LiveState): Promise<void> {
     const basis = await basisOf(intent, live);
+    if (!basis.allHtml) basis.allHtml = await touchesChrome(live, basis);
     const cd = await checkTargetCode(intent, live, basis);
     // Query indexes of the final pair (a full rollback copies the target's, verified below),
     // and their purge scope against the base, saved with the target before commit_pending.

@@ -2,6 +2,7 @@
 // snapshot, every code URL pinned to the branch's code release.
 import type { SiteRefRecord } from '@foliwake/versioned-repository/foliwake-records';
 import { type BranchLabel, type BranchRefRecord, branchReviewTarget } from '@foliwake/release-formats/branches';
+import { isFragmentPage } from '@foliwake/release-formats/site-chrome';
 import { entryTemplateProblems } from '@foliwake/release-formats/templates';
 import {
   type ExplicitBranchHost,
@@ -170,11 +171,14 @@ async function serveBranchPage(
   if (missing.length > 0) return refuseUndeclaredComponents(state, exchange, refusal, missing);
   const problems = templateProblems(records);
   if (problems.length > 0) return refuseTemplateProblems(state, exchange, refusal, problems);
-  const entry = entryAt(records.contentRelease.entries, pathname);
-  if (!entry) return send(state, exchange, 404, { ...HTML_404_HEADERS, ...headers }, NOT_FOUND_PAGE);
+  const { entries } = records.contentRelease;
+  const entry = entryAt(entries, pathname);
+  const isFragment = isFragmentPage(records.shell.chrome, entries, pathname);
+  if (!entry || isFragment) return send(state, exchange, 404, { ...HTML_404_HEADERS, ...headers }, NOT_FOUND_PAGE);
   return respondPage(state, exchange, {
     path: pathname,
     entry,
+    entries,
     codeReleaseId,
     shell: records.shell,
     htmlContract: records.contentRelease.html_contract,

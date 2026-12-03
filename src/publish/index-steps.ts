@@ -18,6 +18,7 @@ import {
   sitemapScope,
 } from './indexes.js';
 import { QUERY_FILE, parseQueryConfig } from '@foliwake/release-formats/query';
+import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
 import { putEntryObject } from '@foliwake/versioned-repository/foliwake-records';
 
 import type { PublishIntent } from './db.js';
@@ -63,6 +64,14 @@ export function indexScope(before: ReleaseIndexes, after: ReleaseIndexes): strin
   return [...new Set([...scope, ...sitemapScope(before.sitemap, after.sitemap)])].sort();
 }
 
+/** What an index takes from the shell: its `lang`, and its `chrome` (fragment pages are not listed). */
+function shellIndexInputs(shell: unknown): Omit<IndexCodeInputs, 'config'> {
+  const lang = optionalPropertyOf(shell, 'lang');
+  const chrome = optionalPropertyOf(shell, 'chrome');
+  const hasChrome = chrome !== null && typeof chrome === 'object';
+  return { shellLang: typeof lang === 'string' ? lang : '', ...(hasChrome ? { chrome: chrome as SiteChrome } : {}) };
+}
+
 /** The index inputs of code releases (read once per code ID) and the indexes built from them. */
 export function indexBuilds(core: PublisherCore) {
   const { store, readStoredRecord } = core;
@@ -101,13 +110,9 @@ export function indexBuilds(core: PublisherCore) {
         );
       config = parsed.config;
     }
-    let shellLang = '';
-    if (config !== null) {
-      const shell: unknown = JSON.parse((await codeFileOf(cdId, record, record.shell)).toString('utf8'));
-      const lang = optionalPropertyOf(shell, 'lang');
-      shellLang = typeof lang === 'string' ? lang : '';
-    }
-    const inputs: IndexCodeInputs = { config, shellLang };
+    let shell: unknown = null;
+    if (config !== null) shell = JSON.parse((await codeFileOf(cdId, record, record.shell)).toString('utf8'));
+    const inputs: IndexCodeInputs = { config, ...shellIndexInputs(shell) };
     indexInputs.set(cdId, inputs);
     return inputs;
   }

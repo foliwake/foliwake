@@ -102,6 +102,16 @@ async function routeIsOpen(state: HandlerState, pathname: string, siteRef: SiteR
   });
 }
 
+/**
+ * Whether a chrome fragment page may be shown on the pages of the release `siteRef` pins: anyone may read
+ * its route and no emergency restriction covers it. A fragment the rules close is not shown on any page,
+ * since a page's token says nothing about the fragment.
+ */
+export async function fragmentIsShown(state: HandlerState, path: string, siteRef: SiteRefRecord): Promise<boolean> {
+  if (emergencyRestriction(state, path) === 'forbidden') return false;
+  return state.access === null || routeIsOpen(state, path, siteRef);
+}
+
 export async function tokenAccepted(
   state: HandlerState,
   req: IncomingMessage,

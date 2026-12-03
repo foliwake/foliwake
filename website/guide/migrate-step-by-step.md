@@ -184,10 +184,14 @@ section's code may load. Test it in the preview of a branch first.
 
 ## 6. Header and footer
 
-The shared header and footer belong to the CMS, and Foliwake has no place in the page frame to insert
-another system's markup. Choose one:
+The shared header and footer belong to the CMS, and Foliwake does not insert another system's markup into
+its pages. Choose one:
 
-- **Build them in the site code** (recommended for the first section). A [page template](/guide/templates)
+- **Write them as Foliwake pages** (recommended). Copy the CMS's navigation and footer into two pages of the
+  section, `/nav` and `/footer`, and name them in `site.yaml` `chrome`: every page of the section gets them
+  around its content, from the same release ([header and footer](/guide/header-and-footer)). Authors change the
+  navigation like a page and publish it once; when the CMS's header changes, change the page too.
+- **Build them in the site code**. A [page template](/guide/templates)
   with the header and footer markup and styles, applied to the section's pages. Fast and stable; when
   the CMS's header changes, change the template too.
 - **Load them in the browser.** A small script of the site code fetches the header and footer from a CMS

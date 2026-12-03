@@ -74,9 +74,9 @@ async function writeLesson(ws, source, file = 'one.md') {
   await writeFile(path.join(ws, 'content/lessons', file), source);
 }
 
-test('compose/4 (canonical links need no new version) and cache format v7', () => {
-  assert.equal(COMPOSE_VERSION, 'compose/4');
-  assert.match(routeCacheKey('s', '/x'), /^v7\//);
+test('compose/5 (site chrome; canonical links needed no new version) and cache format v8', () => {
+  assert.equal(COMPOSE_VERSION, 'compose/5');
+  assert.match(routeCacheKey('s', '/x'), /^v8\//);
 });
 
 describe('live', () => {

@@ -16,6 +16,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { BlocksEntry } from '@foliwake/release-formats/blocks-entry';
+import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
 import { isCodeExtension } from '@foliwake/release-formats/code-files';
 import { HTML_CONTRACT } from '@foliwake/release-formats/constants';
 import { TEMPLATES_SCHEMA, TEMPLATE_NAME_PATTERN, type TemplateRecord, type TemplateRegistry, parseTemplateDefinition } from '@foliwake/release-formats/templates';
@@ -75,6 +76,8 @@ export interface SiteCode {
   /** the `head.fields` of site.yaml: page fields each page names in <head>; empty with no file, no key or an invalid
    * file */
   headFields: string[];
+  /** the `chrome` of site.yaml: the pages whose bodies are every page's header and footer; null with none */
+  chrome: SiteChrome | null;
   /** the valid inline reference tables by kind (`references/<kind>.json`, references.ts); null when there are none */
   references: ReferenceTables | null;
 }
@@ -243,6 +246,7 @@ export async function siteCodeOf(tree: CodeTree, htmlContract: number): Promise<
     authoringDefault,
     externalLinks,
     headFields: settings.headFields,
+    chrome: settings.chrome,
     references: references.tables,
   };
 }

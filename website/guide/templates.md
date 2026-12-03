@@ -77,6 +77,10 @@ With `template: lesson` (both files present):
 
 The body is the same. The template stylesheet comes after the site's and before the block stylesheets.
 
+A template holds no markup. A header and footer that authors edit, shared by every page, are pages of their own:
+see [header and footer](/guide/header-and-footer). A template's stylesheet can style them per template
+(`[data-template="lesson"] > body > header`).
+
 ## Example: lessons, handbook and question lists
 
 One Drive folder per lesson holds `lesson/ru.md`, `handbook/ru.md` and `questions.md`. Only the lesson pages use the `lesson` template, and the rule says so once:

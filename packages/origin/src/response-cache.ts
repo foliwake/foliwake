@@ -9,8 +9,9 @@ import type { OutgoingHttpHeaders } from 'node:http';
 // Raise when stored bytes or headers would change without a new release: a deployment that renders
 // differently must not keep serving what an earlier one stored.
 // v5: plain/2 (X-Code-Release, code release in the ETag); v6: compose/4 (import map);
-// v7: `fw:` Cache-Tag headers, live delivery settings (asset prefix, CSP, canonical link).
-const CACHE_FORMAT = 'v7';
+// v7: `fw:` Cache-Tag headers, live delivery settings (asset prefix, CSP, canonical link);
+// v8: compose/5 (site chrome: header and footer fragments, part of the page ETag).
+const CACHE_FORMAT = 'v8';
 
 /** How long a mutable entry may be served at most, counted from before its release was read. */
 export const FRESH_MS = 5 * 60 * 1000;

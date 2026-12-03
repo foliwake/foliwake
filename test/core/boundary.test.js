@@ -75,7 +75,7 @@ const LONGEST_FUNCTIONS = {
   'admin-ui/src/screens/path/use-pending.ts': 114,
   'admin-ui/src/screens/path/use-site-path.ts': 107,
   'admin-ui/src/screens/useSiteForm.ts': 106,
-  'packages/origin/src/read-broker.ts': 156,
+  'packages/origin/src/read-broker.ts': 154,
   'packages/versioned-repository/src/store/capabilities.ts': 107,
   'packages/versioned-repository/src/store/filesystem.ts': 157,
   'packages/versioned-repository/src/store/s3.ts': 327,

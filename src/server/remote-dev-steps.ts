@@ -298,6 +298,7 @@ export function renderSteps(core: RemoteCore) {
       devBanner: bannerHtml,
       componentCss: shellStylesheets(page.components, descriptor),
       template,
+      chrome: page.chrome,
     });
   }
   return { descriptorState, renderRemote };

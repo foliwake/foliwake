@@ -2,6 +2,7 @@
 // built from it and the review route serves it. Only immutable records and
 // digest-checked bodies are read; the mutable refs/preview.json is never
 // consulted here.
+import { type ChromeHtml, pageChromePaths, readPageChrome } from '@foliwake/release-formats/site-chrome';
 import { TEMPLATES_FILE } from '@foliwake/release-formats/templates';
 import type { ShellRecord } from '../publish/code.js';
 import {
@@ -63,6 +64,24 @@ export async function readPreviewBody(store: Pick<Store, 'get'>, digest: Digest)
 
 export async function readShell(store: Pick<Store, 'get'>, release: PreviewRelease): Promise<ShellRecord> {
   return (await readJson(createRawReader(store).readRecord(`code/${release.sr.code_release}/${release.cd.shell}`))) as ShellRecord;
+}
+
+/**
+ * The shell of the release and the chrome of one of its pages (release-formats site-chrome.ts): the
+ * fragment bodies come from this same preview release, so a review shows the header it will publish with.
+ */
+export async function readReviewFrame(
+  store: Pick<Store, 'get'>,
+  release: PreviewRelease,
+  entry: ContentEntry,
+): Promise<{ shell: ShellRecord; chrome: ChromeHtml | null }> {
+  const shell = await readShell(store, release);
+  if (!shell.chrome) return { shell, chrome: null };
+  const { entries } = release.cr;
+  const find = (path: string): ContentEntry | null => (Object.hasOwn(entries, path) ? (entries[path] ?? null) : null);
+  const paths = pageChromePaths(shell.chrome, entry.metadata.fields);
+  const read = async (fragment: ContentEntry) => (await readPreviewBody(store, fragment.body)).toString('utf8');
+  return { shell, chrome: await readPageChrome(paths, find, read) };
 }
 
 /** The code release's component descriptor as stored (unchecked), or null when it names none. */

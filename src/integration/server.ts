@@ -18,13 +18,13 @@ import { type IncomingMessage, type Server, type ServerResponse, createServer } 
 import path from 'node:path';
 
 import { tokenMatches } from '../admin/auth.js';
-import { composeReleasePage } from '@foliwake/origin/server';
+import { composeReleasePage, insertAfterBodyStart } from '@foliwake/origin/server';
 import { canonicalJson } from '../shared/canonical.js';
 import { escapeHtml } from '../server/html.js';
 import { type AssertionKind, verifyAssertion } from './assertion.js';
 import { type ConnectionSecrets, INTEGRATION_PROTOCOL } from './config.js';
 import { FRESHNESS_PROTOCOL, RelatedNotVerifiable } from './freshness.js';
-import { type PreviewRelease, readChannel, readDescriptor, readPreviewBody, readPreviewRelease, readShell, readTemplates } from './release.js';
+import { type PreviewRelease, readChannel, readDescriptor, readPreviewBody, readPreviewRelease, readReviewFrame, readTemplates } from './release.js';
 import { type Actor, type CommandRow, IdempotencyConflict, type PageRef, type ReviewRecord, type ReviewTarget, newId } from './store.js';
 import { type ConnectionRuntime, type Worker } from './worker.js';
 import { CODE_ASSET_TYPES, codeFileHeaders } from '@foliwake/release-formats/code-files';
@@ -484,11 +484,11 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
     const entry = pageId ? Object.entries(release.cr.entries).find(([p, e]) => p === rest && e.page_id === pageId)?.[1] : undefined;
     if (!entry) return sendText(res, 404, 'Not found\n', method);
     const body = await readPreviewBody(rt.engine.store, entry.body);
-    const shell = await readShell(rt.engine.store, release);
+    const { shell, chrome } = await readReviewFrame(rt.engine.store, release, entry);
     const descriptor = (entry.metadata.components ?? []).length > 0 ? await reviewDescriptor(rt, release) : null;
     const templates = entry.metadata.template ? await readTemplates(rt.engine.store, release) : null;
-    const html = composeReleasePage({ entry, codeBase: `/review/${target.targetId}/code/${release.sr.code_release}/`, shell, htmlContract: release.cr.html_contract, body, env: 'preview', descriptor, templates })
-      .replace('<body>\n<main>', `<body>\n${toolbar(rt, target, rest, page?.nid ?? (related?.proof?.kind === 'article' ? related.proof.proof.nid : null), entry.metadata.title ?? '', related !== null && related !== undefined)}\n<main>`);
+    const html = insertAfterBodyStart(composeReleasePage({ entry, codeBase: `/review/${target.targetId}/code/${release.sr.code_release}/`, shell, htmlContract: release.cr.html_contract, body, env: 'preview', descriptor, templates, chrome }),
+      toolbar(rt, target, rest, page?.nid ?? (related?.proof?.kind === 'article' ? related.proof.proof.nid : null), entry.metadata.title ?? '', related !== null && related !== undefined));
     res.writeHead(200, {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',

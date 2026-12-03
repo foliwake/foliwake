@@ -6,6 +6,7 @@ import { parse, serialize, type DefaultTreeAdapterMap } from 'parse5';
 import { HTML_CONTRACT } from '../content/index.js';
 import type { Diagnostic } from '../content/diagnostics.js';
 import { DESCRIPTOR_PATH } from '@foliwake/release-formats/descriptor';
+import { CHROME_SLOTS, type ChromeHtml } from '@foliwake/release-formats/site-chrome';
 import { toProblem } from './dev-checks.js';
 import type { DevProblem } from './dev-reload.js';
 import { escapeHtml } from './html.js';
@@ -29,7 +30,9 @@ export interface RemotePage {
   description: string | null;
   /** The children of <main>, serialized. */
   body: string;
-  /** data-component values used in <main>, in document order, without duplicates. */
+  /** The children of the <header> and <footer> around <main> (site chrome), serialized; {} without them. */
+  chrome: ChromeHtml;
+  /** data-component values used in <main> and the chrome, in document order, without duplicates. */
   components: string[];
 }
 
@@ -70,6 +73,21 @@ function textOf(node: Node): string {
   return children(node).map(textOf).join('');
 }
 
+/** The <header> and <footer> children of <body>, as composeReleasePage wrote them around <main>. */
+function chromeLandmarks(body: Element | undefined): Map<keyof ChromeHtml, Element> {
+  const landmarks = new Map<keyof ChromeHtml, Element>();
+  for (const slot of CHROME_SLOTS) {
+    const landmark = body?.childNodes.find((n): n is Element => isElement(n) && n.tagName === slot);
+    if (landmark) landmarks.set(slot, landmark);
+  }
+  return landmarks;
+}
+
+// The fragment HTML of a landmark: its children without the line breaks the shell puts around them.
+function fragmentHtml(landmark: Element): string {
+  return serialize(landmark).replace(/^\n/, '').replace(/\n$/, '');
+}
+
 /** Extracts the content of a deployed page; null when the document has no <main>. */
 export function extractRemotePage(html: string): RemotePage | null {
   const document = parse(html);
@@ -83,11 +101,15 @@ export function extractRemotePage(html: string): RemotePage | null {
   const meta = head
     ? find(head, (e) => e.tagName === 'meta' && (attr(e, 'name') ?? '').toLowerCase() === 'description')
     : null;
+  const landmarks = chromeLandmarks(body);
   const components: string[] = [];
-  walk(main, (element) => {
-    const name = attr(element, 'data-component')?.trim();
-    if (name && !components.includes(name)) components.push(name);
-  });
+  for (const part of [landmarks.get('header'), main, landmarks.get('footer')]) {
+    if (!part) continue;
+    walk(part, (element) => {
+      const name = attr(element, 'data-component')?.trim();
+      if (name && !components.includes(name)) components.push(name);
+    });
+  }
   return {
     lang: attr(root, 'lang'),
     htmlContract: attr(root, 'data-html-contract'),
@@ -95,6 +117,7 @@ export function extractRemotePage(html: string): RemotePage | null {
     title: title ? textOf(title).trim() : '',
     description: meta ? attr(meta, 'content') : null,
     body: serialize(main),
+    chrome: Object.fromEntries([...landmarks].map(([slot, landmark]) => [slot, fragmentHtml(landmark)])),
     components,
   };
 }

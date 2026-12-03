@@ -19,6 +19,9 @@ links:
     - /shop/**
 head:
   fields: [topic_title, number]
+chrome:
+  header: /nav
+  footer: /footer
 ```
 
 | Key | Default | Meaning |
@@ -30,6 +33,7 @@ head:
 | `links.external` | none | Path globs of pages another system serves on the same host. Links to them are not reported as `CONTENT_LINK_UNKNOWN_PATH`. Same glob grammar as `query.yaml`: `*` within a segment, `**` for whole segments, at most 200 globs. |
 | `blocks` | none | For an app that embeds the site's pages (`@foliwake/next`): `entry` (the blocks module, such as `scripts/blocks.js`), `contract` (the blocks contract major, `2`) and `eventPrefix`. It goes into the descriptor the engine generates from the block folders, and every `.plain.html` answer names it in `X-Foliwake-Blocks`. A site with a hand-written `components/components.json` names it there instead (both is an error). |
 
+| `chrome` | none | The pages whose bodies every page shows in its `<header>` and `<footer>`: `header`, `footer` or both, each a page path other than `/`. See [below](#chrome). |
 | `head.fields` | none | Page fields (front matter or a path mapping rule's `metadata`) that every page names in its `<head>`, so the site's scripts can read them: see [below](#head-fields). At most 32 page field names; `title`, `description`, `lang`, `template`, `id`, `path` and `authoring` are not page fields. |
 
 Any other key refuses the code release.
@@ -98,6 +102,22 @@ from a query index instead.
 Every delivery service that serves the site must know the key before a code release uses it: an older engine
 refuses the code release, and an older [Worker origin](/guide/deploy-cloudflare-worker) answers `503` for the
 site's pages, since it reads `site.yaml` too. Update the engine and the Worker first.
+
+### `chrome`
+
+The site's header and footer, written by authors as ordinary pages: see the guide
+[header and footer](/guide/header-and-footer). With the key, every full page of the site gets the body of the
+`header` page in a `<header>` before its `<main>` and the body of the `footer` page in a `<footer>` after it, from
+the same release as the page; a page may name others with its own `header` / `footer` page field. A named page
+the release does not have gives no landmark. Without the key the pages are exactly as before, and `header` and
+`footer` are ordinary page fields.
+
+The pages named this way are not pages of their own: their address answers `404` on preview and live, and no
+query index or sitemap lists them. Their `.plain.html` stays. Publishing or rolling back one of them refreshes
+every page in the caches.
+
+Every delivery service that serves the site must know the key before a code release uses it, as for `head`:
+an older engine refuses the code release, and an older Worker origin answers `503` for live pages.
 
 ## `query.yaml`: `sitemap.target`
 

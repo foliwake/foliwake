@@ -400,6 +400,22 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `@foliwake/next`) have no `<head>` and no envelope field for them: an app reads the fields from a query index. A
   delivery service older than the key refuses a `site.yaml` that has it (live pages answer `503`): update the engine
   and the Worker origin before a code release uses it.
+- Header and footer pages (`site.yaml` `chrome`, [header and footer](/guide/header-and-footer)):
+  - Unpublishing a page that the navigation links to is not caught: the nav's link checks run when the nav is
+    compiled, so the live navigation keeps a link to a page that now answers `404` until the nav is edited. Planned:
+    a warning on unpublish for every live page that links to the page ([#20](https://github.com/foliwake/foliwake/issues/20)).
+  - A preview shows every unpublished change, the navigation included: a page reviewed with a new navigation and
+    published alone goes live with the navigation live already has. `publish` and the dashboard do not say yet that
+    the preview holds an unpublished change to a header or footer page ([#21](https://github.com/foliwake/foliwake/issues/21)).
+  - Blocks in a header or footer page get their stylesheets from the loader script, after the first paint:
+    `<head>` links only the page's own blocks ([#21](https://github.com/foliwake/foliwake/issues/21)).
+  - `page check` and `foliwake dev` do not warn when `chrome` or a page's `header` / `footer` names a page that does
+    not exist; preview and live then show no landmark ([#21](https://github.com/foliwake/foliwake/issues/21)).
+  - The author's view of one document (`/_foliwake/view/…`) shows the page without its header and footer.
+  - With an emergency restriction on a header or footer page, pages served after it no longer show it, but copies
+    cached before stay until they expire or the next purge of all HTML.
+  - A delivery service older than the key refuses a `site.yaml` that has it (live pages answer `503`): update the
+    engine and the Worker origin before a code release uses it.
 - `/.well-known/foliwake.json` is not registered with IANA (RFC 8615) yet. On the Worker origin it names only
   the live address (`preview: null`, `media.cdn: null`): the Worker has no table of site settings. A change of a
   site's preview address or image CDN reaches cached copies within `max-age=300`; it is not purged by itself.

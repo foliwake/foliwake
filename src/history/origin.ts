@@ -14,15 +14,15 @@ import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerRespon
 
 import { createRawReader } from '@foliwake/versioned-repository/foliwake-records';
 
-import { digestBytes } from '../shared/canonical.js';
 import type { ContentEntry } from '../publish/records.js';
 import type { ShellRecord } from '../publish/code.js';
 import { composeReleasePage, normalizeHost } from '@foliwake/origin/server';
+import { isFragmentPage } from '@foliwake/release-formats/site-chrome';
 import { HISTORY_COOKIE, HistoryAccess, type HistorySession, historyCookie } from './access.js';
 import { ASSET_PREFIX, BANNER_CSS, BANNER_CSS_PATH, PAGE_CSS, PAGE_CSS_PATH, WRAPPER_VERSION, bannerHtml, messageDocument, wrapDocument } from './banner.js';
 import { type HistoryEntry, SiteHistory, stateDatabaseLookup } from './chain.js';
 import { DEFAULT_HISTORY_DOMAIN, historyDomainProblem, historyHostName, historySiteProblem, parseHistoryHost } from './hosts.js';
-import { rewriteBody } from './rewrite.js';
+import { historicalBody, historicalChrome } from './page-body.js';
 import { BASE_HEADERS, HTML_NO_STORE, TEXT_NO_STORE, pageCsp } from './headers.js';
 import {
   type Availability,
@@ -35,8 +35,10 @@ import {
   HISTORY_PAGES_DEFAULT,
   HistoryProblem,
 } from './origin-types.js';
-import { checkAvailability, listPages, readDescriptor, readObject, readShell, readTemplates, readView } from './origin-records.js';
+import { checkAvailability, listPages, readDescriptor, readShell, readTemplates, readView } from './origin-records.js';
 import { type HistoryAssetSteps, historyAssetStep, historyAssetSteps } from './origin-assets.js';
+
+const NOTHING_SHOWN = 'Nothing from the current website is shown in its place.';
 
 export {
   type Availability,
@@ -180,10 +182,6 @@ export class HistoryService {
   }
 
   // ------------------------------------------------------------ store reads
-
-  #read(state: SiteState, key: string): Promise<Buffer | null> {
-    return readObject(state, key);
-  }
 
   #shell(state: SiteState, view: ReleaseView): Promise<ShellRecord> {
     return readShell(state, view);
@@ -334,20 +332,26 @@ export class HistoryService {
 
   async #page(req: IncomingMessage, res: ServerResponse, state: SiteState, view: ReleaseView, session: HistorySession, pathname: string, headers: Record<string, string>): Promise<void> {
     const entry: ContentEntry | null = Object.hasOwn(view.cr.entries, pathname) ? (view.cr.entries[pathname] ?? null) : null;
-    if (!entry) {
-      return this.#message(req, res, 404, 'page-not-in-version', 'Page not in this version', [`${pathname} did not exist in this published version.`, 'Nothing from the current website is shown in its place.'], this.#banner(state, view, session, 'This page did not exist in this version.'));
+    const shell = entry ? await this.#shell(state, view) : null;
+    // A chrome fragment is part of the other pages of the version, not a page of its own.
+    if (!entry || !shell || isFragmentPage(shell.chrome, view.cr.entries, pathname)) {
+      const what = entry ? 'was the header or footer of other pages' : 'did not exist';
+      const lines = [`${pathname} ${what} in this published version.`, NOTHING_SHOWN];
+      const banner = this.#banner(state, view, session, 'This page did not exist in this version.');
+      return this.#message(req, res, 404, 'page-not-in-version', 'Page not in this version', lines, banner);
     }
-    const shell = await this.#shell(state, view);
     const versions = new Set([view.sr.html_contract, view.cr.html_contract, view.cd.html_contract, shell.html_contract]);
     if (versions.size !== 1) throw new HistoryProblem(500, 'incompatible-release', `The records of this version disagree on html_contract (${[...versions].join(', ')}).`);
-    const stored = await this.#read(state, `blobs/sha256/${String(entry.body).replace(/^sha256:/, '')}`);
-    if (!stored) throw new HistoryProblem(404, 'missing-object', `The stored body of ${pathname} is missing from storage.`);
-    if (digestBytes(stored) !== entry.body) throw new HistoryProblem(500, 'integrity', `The stored body of ${pathname} failed its digest check.`);
-    const rewritten = rewriteBody(stored.toString('utf8'), state.hosts);
+    const rewritten = await historicalBody(state, pathname, entry);
+    const chrome = await historicalChrome(state, view, shell, entry);
     // Read only for a page that uses components (its stylesheet links).
     const descriptor = (entry.metadata?.components ?? []).length > 0 ? await this.#descriptor(state, view) : null;
     const templates = entry.metadata?.template ? await this.#templates(state, view) : null;
-    const document = composeReleasePage({ entry, codeBase: `/code/${view.sr.code_release}/`, shell, htmlContract: view.cr.html_contract, body: Buffer.from(rewritten.html, 'utf8'), env: 'live', descriptor, templates });
+    const body = Buffer.from(rewritten.html, 'utf8');
+    const codeBase = `/code/${view.sr.code_release}/`;
+    const htmlContract = view.cr.html_contract;
+    const page = { entry, codeBase, shell, htmlContract, body, descriptor, templates, chrome };
+    const document = composeReleasePage({ ...page, env: 'live' });
     const html = wrapDocument(document, this.#banner(state, view, session));
     return this.#send(req, res, 200, {
       ...HTML_NO_STORE,
