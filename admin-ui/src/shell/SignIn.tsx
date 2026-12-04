@@ -18,7 +18,7 @@ export function SignIn({ error }: { error?: string | undefined }) {
       <Card className="w-full max-w-md gap-6 py-8" aria-labelledby="sign-in-title">
         <CardHeader className="justify-items-center gap-4 text-center">
           <Brand />
-          <h1 id="sign-in-title" className="text-2xl font-semibold tracking-tight">
+          <h1 id="sign-in-title" className="text-3xl leading-tight">
             Sign in to the admin
           </h1>
           <CardDescription>We e-mail you a one-time link to sign in with your account.</CardDescription>
@@ -36,8 +36,8 @@ export function SignIn({ error }: { error?: string | undefined }) {
             </a>
           </Button>
           <p className="text-muted-foreground text-xs leading-relaxed">
-            On a server without mail, run <code className="bg-muted rounded px-1 py-0.5 font-mono text-[11px] break-all">foliwake account link --email you@example.com</code> there (Docker:{' '}
-            <code className="bg-muted rounded px-1 py-0.5 font-mono text-[11px] break-all">docker exec foliwake foliwake account link --email …</code>).
+            On a server without mail, run <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs break-all">foliwake account link --email you@example.com</code> there (Docker:{' '}
+            <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs break-all">docker exec foliwake foliwake account link --email …</code>).
           </p>
         </CardContent>
       </Card>

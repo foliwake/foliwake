@@ -42,7 +42,7 @@ export const optionCardClass =
   'has-[:checked]:border-primary has-[:checked]:bg-accent/60 hover:bg-accent/40 flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors';
 
 /** A full-width message block standing in for a screen (not available, nothing to show). */
-export const noticeBlockClass = 'bg-card grid gap-2 rounded-xl border p-5 text-sm [&_h1]:text-xl [&_h1]:font-semibold';
+export const noticeBlockClass = 'bg-card grid gap-2 rounded-xl border p-5 text-sm [&_h1]:text-2xl';
 
 /**
  * A plain <table> styled like the shadcn Table (for tables that keep their own markup). Below 768 px

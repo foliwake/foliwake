@@ -62,7 +62,7 @@ export function ViewTabs({ view, chooseView, names }: { view: View; chooseView: 
         data-testid="view-named"
       >
         Named versions{' '}
-        <span className="bg-accent text-accent-foreground rounded px-1.5 text-[11px] font-semibold">
+        <span className="bg-accent text-accent-foreground rounded px-1.5 text-xs font-semibold">
           {namesReady ? names.total : '…'}
         </span>
       </button>
@@ -209,7 +209,7 @@ export function AllList({
                   <span
                     className={cn(
                       'text-primary bg-accent mt-1.5 inline-flex max-w-full items-center gap-1 justify-self-start rounded border px-1.5 py-0.5',
-                      'text-[11px] font-semibold wrap-anywhere',
+                      'text-xs font-semibold wrap-anywhere',
                     )}
                     data-slot="named-chip"
                   >

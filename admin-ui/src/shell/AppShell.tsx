@@ -55,7 +55,7 @@ export function WorkspaceNav({ selectedId, section }: { selectedId: string | nul
 export function InstallationNav({ route, sites = true }: { route: Route; sites?: boolean }) {
   return (
     <nav aria-label="Installation" className="grid gap-0.5">
-      <span className="text-muted-foreground px-2.5 pb-1 text-[11px] font-semibold tracking-wider uppercase">Installation</span>
+      <span className="text-muted-foreground px-2.5 pb-1 text-xs font-semibold tracking-wider uppercase">Installation</span>
       <div className="-mx-1 flex gap-0.5 overflow-x-auto px-1 md:mx-0 md:flex-col md:overflow-visible md:px-0">
         {sites ? (
           <a href={INSTALLATION_SITES_HASH} className={navLink} aria-current={route.kind === 'installation-sites' ? 'page' : undefined} data-testid="nav-sites">
@@ -140,7 +140,7 @@ export function AppShell({
                 <span className="max-w-48 truncate text-xs font-medium" data-testid="session-email">
                   {email}
                 </span>
-                <Badge variant="neutral" className="px-1 py-0 text-[10px]" data-testid="session-role">
+                <Badge variant="neutral" className="px-1 py-0 text-xs" data-testid="session-role">
                   {role}
                 </Badge>
               </span>

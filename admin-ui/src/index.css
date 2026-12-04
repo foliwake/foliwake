@@ -11,6 +11,24 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* The two faces of foliwake.org, self-hosted (SIL OFL 1.1; licences in assets/fonts/). Newsreader sets
+   screen titles only; Schibsted Grotesk sets everything else. Only the upright files are shipped. */
+@font-face {
+  font-family: 'Newsreader';
+  src: url('./assets/fonts/newsreader-latin-opsz-normal.woff2') format('woff2');
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  src: url('./assets/fonts/schibsted-grotesk-latin-wght-normal.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* Brand tokens from the Foliwake logo (design/brand-src/README.md): deep green #0B603C, leaf cream
    #FDF7EC, vein green #4BB138, stem #1F8C2E. Mapped to the shadcn variable names. */
 :root {
@@ -83,7 +101,8 @@
 }
 
 @theme inline {
-  --font-sans: 'Avenir Next', Avenir, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -135,6 +154,20 @@
   }
   h3 {
     @apply text-sm font-semibold;
+  }
+  /* The 12 px floor (DESIGN.md): <small> never shrinks text below the label size. */
+  small {
+    font-size: max(0.75rem, 0.875em);
+  }
+  /* Screen titles: the serif of foliwake.org, the one display voice of the dashboard. */
+  h1 {
+    @apply font-display tracking-[-0.02em] text-balance;
+    font-weight: 450;
+  }
+  /* Numbers that are compared line up (tables, times, counts). */
+  table,
+  time {
+    font-variant-numeric: tabular-nums;
   }
   /* Inline code (commands, paths, IDs) without a class of its own. */
   :not(pre) > code:not([class]) {

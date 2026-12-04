@@ -20,7 +20,7 @@ export function Brand() {
   return (
     <div className="flex items-center gap-2">
       <Lockup />
-      <span className="text-muted-foreground rounded border px-1.5 py-px text-[10px] font-semibold tracking-wide uppercase">admin</span>
+      <span className="text-muted-foreground rounded border px-1.5 py-px text-xs font-semibold tracking-wide uppercase">admin</span>
     </div>
   );
 }

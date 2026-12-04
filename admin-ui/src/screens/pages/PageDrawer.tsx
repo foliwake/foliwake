@@ -352,7 +352,7 @@ function CompareView({ compare, onRefresh }: { compare: Loaded<PageCompare> | nu
 function CompareColumn({ label, side, empty, testId, prepared = false }: { label: string; side: CompareSide | null; empty: string; testId: string; prepared?: boolean }) {
   return (
     <div className={cn('grid content-start gap-1.5 rounded-lg border p-3 text-sm', prepared && 'bg-accent/40')} data-testid={testId}>
-      <span className="text-muted-foreground text-[11px] font-semibold tracking-wider uppercase">{label}</span>
+      <span className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">{label}</span>
       {side ? (
         <>
           <strong className="font-semibold">{side.title ?? side.path}</strong>

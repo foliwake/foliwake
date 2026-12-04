@@ -25,7 +25,7 @@ export function SetupHeader({
   saveLater: () => Promise<void>;
 }) {
   return (
-    <header className="flex flex-wrap items-start justify-between gap-4 [&_h1]:mb-2 [&_h1]:text-3xl [&_h1]:font-semibold [&_h1]:tracking-tight">
+    <header className="flex flex-wrap items-start justify-between gap-4 [&_h1]:mb-2 [&_h1]:text-3xl">
       <div>
         <h1>{title}</h1>
         <p className="text-muted-foreground">Connect content and code, then review a preview before publishing.</p>
@@ -130,7 +130,7 @@ export function StageNav({
               disabled={busy !== null || jobRunning}
             >
               <span
-                className="bg-card grid size-6 shrink-0 place-items-center rounded-full border text-[11px]"
+                className="bg-card grid size-6 shrink-0 place-items-center rounded-full border text-xs"
                 aria-hidden="true"
               >
                 {i + 1}
