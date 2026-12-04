@@ -419,6 +419,18 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     cached before stay until they expire or the next purge of all HTML.
   - A delivery service older than the key refuses a `site.yaml` that has it (live pages answer `503`): update the
     engine and the Worker origin before a code release uses it.
+- Icons and link previews (`site.yaml` `head` settings and a page's `image`,
+  [icons and link previews](/guide/head-and-social-previews)):
+  - `og:url` and `og:image` need the site's public address (`liveUrl`): preview, branch previews, the author's view
+    and `foliwake dev` leave them out, and so does live without it.
+  - No `og:image:width`, `og:image:height` or `og:image:alt`, no `twitter:site`, no per-page `og:type` (always
+    `website`) and no web app manifest. Theme colours are hex colours only.
+  - A page names its own image only in front matter: the Google Docs and Drupal sources write no `image` field, so
+    their pages use the site's image.
+  - `/favicon.ico` is answered on live and the preview host, not on branch hosts or by `foliwake dev`; their pages
+    link the icon, which is what browsers read. `foliwake dev --remote` writes none of these tags.
+  - A delivery service older than the keys refuses a `site.yaml` that has them (live pages answer `503`), and an
+    older one ignores a page's `image`: update the engine and the Worker origin before using them.
 - `/.well-known/foliwake.json` is not registered with IANA (RFC 8615) yet. On the Worker origin it names only
   the live address (`preview: null`, `media.cdn: null`): the Worker has no table of site settings. A change of a
   site's preview address or image CDN reaches cached copies within `max-age=300`; it is not purged by itself.

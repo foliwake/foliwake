@@ -3,7 +3,7 @@ import { canonicalBytes, digestRecord, sha256Hex } from '@foliwake/versioned-rep
 import type { ContentEntry, SiteRefRecord } from '@foliwake/versioned-repository/foliwake-records';
 import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
 import { previewMediaUrls } from '@foliwake/release-formats/media-urls';
-import { COMPOSE_VERSION, composeReleasePage } from '@foliwake/release-formats/release-page';
+import { COMPOSE_VERSION, composeReleasePage, headValidator } from '@foliwake/release-formats/release-page';
 import type { ShellRecord } from '@foliwake/release-formats/shell';
 import { isFragmentPage } from '@foliwake/release-formats/site-chrome';
 import { type TemplateProblem, type TemplateRegistry, entryTemplateProblems } from '@foliwake/release-formats/templates';
@@ -81,7 +81,7 @@ export function entryPathOf(entries: PageEntries, pagePath: string): string | nu
 
 function pageEtag(
   state: HandlerState,
-  { entry, codeReleaseId, htmlContract, delivery }: PageParts,
+  { entry, codeReleaseId, htmlContract, delivery, shell }: PageParts,
   chrome: PageChrome,
 ): string {
   const entryDigest = digestRecord({
@@ -100,6 +100,8 @@ function pageEtag(
     ...(delivery?.canonicalUrl ? { canonical: delivery.canonicalUrl } : {}),
     // The fragments are composed per request, so an edit of one changes every page that shows it.
     ...chromeValidator(chrome),
+    // Icons and the social preview are composed per request from the shell and the entry.
+    ...headValidator(shell, entry),
   };
   return `"h1-${sha256Hex(canonicalBytes(validator))}"`;
 }
@@ -142,8 +144,8 @@ export async function respondPage(state: HandlerState, exchange: Exchange, parts
     return send(state, exchange, 304, headers, '');
   }
   const { env } = state.layout;
-  const canonicalUrl = delivery.canonicalUrl;
-  const page = { entry, codeBase, shell, htmlContract, body, env, descriptor, templates, canonicalUrl };
+  const { canonicalUrl, assetPrefix } = delivery;
+  const page = { entry, codeBase, shell, htmlContract, body, env, descriptor, templates, canonicalUrl, assetPrefix };
   const html = composeReleasePage({ ...page, chrome: chrome.html });
   send(state, exchange, 200, { ...headers, 'Content-Length': Buffer.byteLength(html) }, html);
 }
@@ -228,7 +230,12 @@ export async function servePage(
   return serveEntry(state, exchange, siteRef, releases, pathname, entry);
 }
 
-function answerPageNotFound(state: HandlerState, exchange: Exchange, pathname: string, siteRef: SiteRefRecord): void {
+export function answerPageNotFound(
+  state: HandlerState,
+  exchange: Exchange,
+  pathname: string,
+  siteRef: SiteRefRecord,
+): void {
   const tags = cacheTagHeader(state.site, pathname);
   const headers = { ...HTML_404_HEADERS, ...tags, 'X-Site-Generation': String(siteRef.generation) };
   send(state, exchange, 404, headers, NOT_FOUND_PAGE);

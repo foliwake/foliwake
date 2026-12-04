@@ -11,7 +11,8 @@ import type { OutgoingHttpHeaders } from 'node:http';
 // v5: plain/2 (X-Code-Release, code release in the ETag); v6: compose/4 (import map);
 // v7: `fw:` Cache-Tag headers, live delivery settings (asset prefix, CSP, canonical link);
 // v8: compose/5 (site chrome: header and footer fragments, part of the page ETag).
-const CACHE_FORMAT = 'v8';
+// v9: site head settings and the page image (icons, social preview; `head` in the page ETag).
+const CACHE_FORMAT = 'v9';
 
 /** How long a mutable entry may be served at most, counted from before its release was read. */
 export const FRESH_MS = 5 * 60 * 1000;

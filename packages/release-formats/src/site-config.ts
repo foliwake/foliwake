@@ -14,6 +14,7 @@
 //     eventPrefix: demo
 //   head:
 //     fields: [topic_title, number]   # page fields each page names in <head> (`foliwake:field:<name>` meta)
+//     icon: styles/icons/favicon.svg  # icons, theme colour and social preview defaults (site-head.ts)
 //   chrome:                       # the pages whose bodies are every page's <header> and <footer>
 //     header: /nav
 //     footer: /footer
@@ -25,6 +26,7 @@ import { AUTHORING_DIALECTS, PAGE_FIELD_NAME_MAX_LENGTH, PAGE_FIELD_NAME_PATTERN
 import { assetPrefixProblem } from './delivery-paths.js';
 import { globProblem } from './query.js';
 import { CHROME_SLOTS, type SiteChrome, chromePathProblem } from './site-chrome.js';
+import { HEAD_SETTING_KEYS, type SiteHead, readHeadSettings } from './site-head.js';
 import { type ParsedYaml, describeNode, isMap, isPair, isScalar, isSeq, nodeOffset, parseYaml } from './yaml.js';
 
 /** The release-root file name (git.ts captures exactly this path). */
@@ -54,6 +56,8 @@ export interface SiteConfig {
   blocks: BlocksEntry | null;
   /** The page fields a page names in its <head> (`head.fields`), in this order; empty: none. */
   headFields: string[];
+  /** The icons, theme colour and social preview defaults of `head` (site-head.ts); null: none. */
+  head: SiteHead | null;
   /** The fragment pages of the site's header and footer (`chrome`); null: pages have none. */
   chrome: SiteChrome | null;
 }
@@ -64,6 +68,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = Object.freeze({
   externalLinks: [],
   blocks: null,
   headFields: [],
+  head: null,
   chrome: null,
 });
 
@@ -75,7 +80,7 @@ type Pair = { key: unknown; value: unknown };
 const ROOT_KEYS = ['version', 'authoring', 'delivery', 'links', 'blocks', 'head', 'chrome'];
 const DELIVERY_KEYS = ['assetPrefix', 'csp'];
 const LINKS_KEYS = ['external'];
-const HEAD_KEYS = ['fields'];
+const HEAD_KEYS = ['fields', ...HEAD_SETTING_KEYS];
 // Front matter keys with a place of their own: never page fields, so never in `head.fields`.
 const NOT_PAGE_FIELDS = ['id', 'path', 'title', 'description', 'lang', 'template', 'authoring'];
 
@@ -219,14 +224,18 @@ function readFieldList(node: unknown, report: Report): string[] {
   return names;
 }
 
-function readHead(pair: Pair | undefined, report: Report): string[] {
-  if (!pair) return [];
+type HeadConfig = Pick<SiteConfig, 'headFields' | 'head'>;
+
+function readHead(pair: Pair | undefined, report: Report): HeadConfig {
+  if (!pair) return { headFields: [], head: null };
   if (!isMap(pair.value)) {
     report(pair.value ?? pair.key, `head must be a mapping, found ${describeNode(pair.value)}`);
-    return [];
+    return { headFields: [], head: null };
   }
-  const fields = pairsOf(pair.value, HEAD_KEYS, 'head: ', report).get('fields');
-  return fields ? readFieldList(fields.value, report) : [];
+  const pairs = pairsOf(pair.value, HEAD_KEYS, 'head: ', report);
+  const fields = pairs.get('fields');
+  const head = readHeadSettings(pairs, (node, field, message) => report(node, `${field}: ${message}`));
+  return { headFields: fields ? readFieldList(fields.value, report) : [], head };
 }
 
 function readChromePath(pair: Pair, slot: string, report: Report): string | null {
@@ -283,7 +292,7 @@ export function parseSiteConfig(bytes: Uint8Array): SiteConfigResult {
     delivery: readDelivery(fields.get('delivery'), report),
     externalLinks: readLinks(fields.get('links'), report),
     blocks: readBlocks(fields.get('blocks'), report),
-    headFields: readHead(fields.get('head'), report),
+    ...readHead(fields.get('head'), report),
     chrome: readChrome(fields.get('chrome'), report),
   };
   return problems.length > 0 ? { problems } : { config };

@@ -1,6 +1,7 @@
 // site.yaml as the site code reader (site-code.ts) takes it: its settings, or its problems as issues of the
 // file; and its `blocks` entry merged into the descriptor the engine generates.
 import type { BlocksEntry } from '@foliwake/release-formats/blocks-entry';
+import { headFiles } from '@foliwake/release-formats/site-head';
 import {
   DEFAULT_SITE_CONFIG,
   SITE_FILE,
@@ -14,11 +15,21 @@ import type { CodeTree, SiteCodeIssue, SiteDescriptor } from './site-code.js';
 export async function readSiteSettings(tree: CodeTree, issues: SiteCodeIssue[]): Promise<SiteConfig> {
   if (!(await tree.isFile(SITE_FILE))) return DEFAULT_SITE_CONFIG;
   const { config, problems } = parseSiteConfig(await tree.readBytes(SITE_FILE));
-  if (config) return config;
-  for (const message of problems) {
+  const missing = config ? await missingHeadFiles(tree, config) : [];
+  if (config && missing.length === 0) return config;
+  for (const message of [...(problems ?? []), ...missing]) {
     issues.push({ code: 'SITE_CONFIG_INVALID', pointer: '', message, fix: null, file: SITE_FILE });
   }
   return DEFAULT_SITE_CONFIG;
+}
+
+// The files `head` names that the site code does not have: a page would link a file no release serves.
+async function missingHeadFiles(tree: CodeTree, config: SiteConfig): Promise<string[]> {
+  const missing: string[] = [];
+  for (const { key, file } of headFiles(config.head)) {
+    if (!(await tree.isFile(file))) missing.push(`head.${key}: the site code has no file ${file}`);
+  }
+  return missing;
 }
 
 // site.yaml `blocks` goes into the descriptor the engine generates (a site without block folders gets one with
