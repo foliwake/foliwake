@@ -58,7 +58,7 @@ function DialogContent({
       data-slot="dialog-content"
       aria-labelledby={titleId}
       className={cn(
-        'bg-popover text-popover-foreground backdrop:bg-black/50 fixed inset-0 m-auto grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] gap-4 overflow-y-auto rounded-lg border p-6 shadow-lg sm:max-w-lg',
+        'bg-popover text-popover-foreground backdrop:bg-scrim fixed inset-0 m-auto grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] gap-4 overflow-y-auto rounded-lg border p-6 shadow-lg sm:max-w-lg',
         className,
       )}
       onKeyDown={(event) => trapTab(event, ref.current)}

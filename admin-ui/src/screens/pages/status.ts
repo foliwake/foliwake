@@ -1,9 +1,9 @@
 import type { ReleasePage } from '../../api/types';
 
-export const STATUS: Record<ReleasePage['state'], { label: string; kind: 'good' | 'warning' | 'neutral' | 'info' }> = {
-  changed: { label: 'Changed', kind: 'warning' },
-  new: { label: 'New page', kind: 'info' },
-  moved: { label: 'Address changed', kind: 'warning' },
+export const STATUS: Record<ReleasePage['state'], { label: string; kind: 'good' | 'warning' | 'neutral' | 'info' | 'changed' }> = {
+  changed: { label: 'Changed', kind: 'changed' },
+  new: { label: 'New page', kind: 'changed' },
+  moved: { label: 'Address changed', kind: 'changed' },
   same: { label: 'Unchanged', kind: 'neutral' },
   'live-only': { label: 'Live only (not in preview)', kind: 'neutral' },
 };

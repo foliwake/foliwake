@@ -181,7 +181,8 @@ Both are SIL OFL 1.1 and self-hosted in `src/assets/fonts/` with their licences.
 
 **The 12 px Floor.** No functional text is smaller than 0.75rem (12 px), `<small>` included.
 
-**The Tabular Rule.** Numbers that are compared (tables, times, counts, versions) use tabular figures.
+**The Proportional Time Rule.** Times keep proportional figures: Schibsted Grotesk's tabular colon opens
+"10:14" into "10 : 14". Use `tabular-nums` only on a column of plain numbers.
 
 ## Layout
 

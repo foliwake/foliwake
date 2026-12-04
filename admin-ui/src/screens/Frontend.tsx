@@ -37,7 +37,7 @@ function BranchPreviews({ rollout }: { rollout: ReturnType<typeof useCodeRollout
       <CardHeader>
         <CardTitle>
           <h2 id="branch-heading" data-testid="branch-heading" className="flex items-center gap-2">
-            <TitleIcon icon={ICON.code} />
+            <TitleIcon icon={ICON.code} className="text-process" />
             Branch previews
           </h2>
         </CardTitle>
