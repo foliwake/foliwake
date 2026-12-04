@@ -17,6 +17,7 @@ import {
   assertDashboard,
   assertCiKey,
   assertDashboardCore,
+  assertDashboardLinks,
   assertHistory,
   assertIntegration,
   CONNECTIONS,
@@ -137,6 +138,7 @@ describe('foliwake server: one port, first start, restart', () => {
     await publishFromProject(client);
     await assertLive(target);
     await assertPreview(target, session);
+    await assertDashboardLinks(target, session);
   });
 
   test('one address: `site status --server`; Bearer /api/rpc to the API, the cookie to the dashboard', async () => {

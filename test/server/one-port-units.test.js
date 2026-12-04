@@ -20,7 +20,7 @@ import { startOriginSet } from '../../dist/server/one-port/origins.js';
 import { loadProjectConfig } from '../../dist/sites/config.js';
 import { createPreviewGate } from '../../dist/server/one-port/preview-gate.js';
 import { PREVIEW_ACCESS_PATH, routeOf } from '../../dist/server/one-port/routes.js';
-import { SettingsError, serverSettings } from '../../dist/server/one-port/settings.js';
+import { SettingsError, publicPortOf, serverSettings } from '../../dist/server/one-port/settings.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'foliwake-one-port-units-'));
@@ -533,5 +533,15 @@ describe('the VCL of an own Varnish', () => {
     const env = { FOLIWAKE_CACHE_VCL_OUTPUT: '/v.vcl', FOLIWAKE_CACHE_BACKEND: 'foliwake:8080' };
     assert.equal(vclTargetOf(env, 9000).backendHost, 'foliwake');
     assert.throws(() => vclTargetOf({ ...env, FOLIWAKE_CACHE_BACKEND: 'foliwake' }, 9000), /host:port/);
+  });
+});
+
+describe('the public port of live and preview links (#26)', () => {
+  test('the port browsers use: the origin\'s own, else its scheme\'s default', () => {
+    assert.equal(publicPortOf('http://localhost:18560'), 18560);
+    assert.equal(publicPortOf('http://localhost'), 80);
+    assert.equal(publicPortOf('https://foliwake.example.com'), 443);
+    const docker = serverSettings({ FOLIWAKE_PORT: '8080', FOLIWAKE_PUBLIC_ORIGIN: 'http://localhost:9000' });
+    assert.equal(publicPortOf(docker.publicOrigin), 9000);
   });
 });

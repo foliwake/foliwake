@@ -118,7 +118,10 @@ export interface LinkSite {
   previewTokenEnv?: string | null;
   /** Every preview base host of the project (the shared preview listener routes among them); default: this site's. */
   previewBaseHosts?: readonly string[];
-  /** Listener ports of the project (`listeners.previewPort` / `livePort`). */
+  /**
+   * Ports browsers reach preview and live on: the listener ports of the project (`listeners.previewPort` /
+   * `livePort`), or the one public port of `foliwake server` (FOLIWAKE_PUBLIC_SITE_PORT).
+   */
   previewPort: number;
   originPort: number;
 }
@@ -131,8 +134,8 @@ function channel(explicit: string | null | undefined, host: string | undefined, 
   }
   // Confirmed local mode (§4.1): a `localhost` name always reaches this machine, and the listener of
   // `foliwake serve` binds to loopback (live always; preview unless it is started with --preview-host,
-  // which needs HTTPS — then set the public address explicitly). The listener port is appended only here,
-  // never to a public or CDN host.
+  // which needs HTTPS — then set the public address explicitly). `foliwake server` serves both on its one
+  // public port, which the site carries instead. The port is appended only here, never to a public or CDN host.
   if (host && isLocalhostName(host) && Number.isInteger(port) && port > 0 && port <= 65535) {
     return { base: `http://${host}:${port}`, origin: 'derived', missing: null };
   }

@@ -127,6 +127,13 @@ function reviewHostOf(env: Env, domain: string, taken: { adminHost: string; doma
   return host;
 }
 
+/** The browsers' port of the public origin (its scheme's default when it names none). */
+export function publicPortOf(publicOrigin: string): number {
+  const url = new URL(publicOrigin);
+  if (url.port) return Number(url.port);
+  return url.protocol === 'https:' ? 443 : 80;
+}
+
 /** The server's settings; `dataDir` from --data, else FOLIWAKE_DATA_DIR, else /data. */
 export function serverSettings(env: Env = process.env, overrides: { dataDir?: string; port?: number } = {}): ServerSettings {
   const dataDir = path.resolve(overrides.dataDir ?? get('DATA_DIR', env) ?? '/data');

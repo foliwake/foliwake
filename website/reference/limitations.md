@@ -29,8 +29,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `@foliwake/cli` release: inside the Docker image (which sets `FOLIWAKE_CONFIG` for its own commands) a command
   meant for a server needs `--server`. The image keeps `FOLIWAKE_CONFIG`: `docker exec … foliwake account link` and
   the other in-container commands find the server's configuration with it.
-- In website history on `foliwake server`, the banner's «Open current website» link uses the live address the site's
-  configuration resolves (port 8080 when it names none), not the server's public port.
+- On `foliwake server`, links to live and preview (dashboard, history banner, branch previews) name the public port
+  only for `localhost` site domains. A site domain of its own on a port other than 80/443 (for example
+  `FOLIWAKE_PUBLIC_ORIGIN=http://foliwake.lan:8080`) gets links without the port: set the site's public addresses in
+  Addresses & access. Commands run in the container (`foliwake docker exec -- publish`) still print the container's
+  listener ports (8080/8081).
 - Content-source plugins are not isolated. A plugin runs inside the engine process: it can read every site's
   credentials, the installation's secrets (`FOLIWAKE_AUTH_SECRET`, `FOLIWAKE_PREVIEW_SECRET`, storage keys) and
   every site's storage. Put only plugins you have reviewed into the plugin list file (`FOLIWAKE_PLUGINS`); the
