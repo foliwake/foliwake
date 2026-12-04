@@ -228,6 +228,21 @@ export async function assertLive(target) {
   }
 }
 
+/**
+ * The dashboard's "Open preview" / "Open live" addresses (#26): the public origin's port, never the
+ * listener defaults 8080/8081 (in Docker the published port differs from the container's).
+ */
+export async function assertDashboardLinks(target, session) {
+  const url = `${target.origin}/api/sites/mytest/release`;
+  const view = await request(target.port, url, { headers: { cookie: session } });
+  assert.equal(view.status, 200, view.body);
+  const { links } = JSON.parse(view.body);
+  assert.equal(new URL(links.live.base).port, String(target.port), links.live.base);
+  assert.equal(new URL(links.preview.base).port, String(target.port), links.preview.base);
+  assert.match(links.live.base, /^http:\/\/mytest(--default)?\.live\.localhost:/);
+  assert.equal(links.preview.base, `http://mytest.preview.localhost:${target.port}`);
+}
+
 /** Preview: closed without credentials; a signed-in browser gets in through the hand-over. */
 export async function assertPreview(target, session) {
   const url = `http://mytest.preview.localhost:${target.port}/`;
