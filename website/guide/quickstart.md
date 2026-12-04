@@ -79,7 +79,8 @@ When it asks "Connect to a Foliwake server?", answer `http://localhost:8080`. Th
 `http://<your name>.live.localhost:8080/`).
 
 `create` makes a folder with a small sample site, signs the command line in when needed, creates the site `mytest`
-on the server and links the folder to it.
+on the server and links the folder to it. On a computer without a system keychain (a Linux server or a container)
+the sign-in keeps its token in `~/.config/foliwake/credentials.json`, readable only by you, and says so.
 
 The two parts you will touch:
 
