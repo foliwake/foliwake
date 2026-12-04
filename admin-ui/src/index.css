@@ -173,6 +173,27 @@
     background: var(--primary);
     color: var(--primary-foreground);
   }
+  /* Disclosures: a drawn chevron in the icon stroke instead of the browser's triangle; it turns when open. */
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary::before {
+    content: '';
+    display: inline-block;
+    width: 0.4rem;
+    height: 0.4rem;
+    margin: 0 0.6rem 0.12rem 0.1rem;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform 150ms ease-out;
+  }
+  details[open] > summary::before {
+    transform: rotate(45deg);
+  }
   /* The theme switch changes every colour in the same frame (shell/theme.tsx). */
   .theme-switching,
   .theme-switching * {
