@@ -136,8 +136,9 @@ Paper and ink are near-neutral; colour arrives only as an ink with a job.
 
 ### Tertiary
 
-- **Process cyan** (`process-cyan`, dark `night-cyan`): site code. The Frontend and code states (commit,
-  release of code, branch previews). Never used for text links.
+- **Process cyan** (`process-cyan`, dark `night-cyan`): site code. Today: the code state cluster at rest
+  (Overview's Code card), the Frontend title and the frontend node of the site diagram; the `code` badge
+  variant is there for code states. Never used for text links.
 
 ### Neutral
 
@@ -213,6 +214,15 @@ cards and dialogs. Pills only for avatars and the running-operations chip.
 - **Outline:** a sheet with a rule; the default for secondary actions.
 - **Hover / Focus:** hover deepens the fill or tints with leaf wash; focus is a 3 px leaf-green ring.
 - **Text buttons and links:** leaf green, underline on hover, a hit area of at least 24 px (44 px on touch).
+
+### Disclosures
+
+- A `<summary>` carries a small chevron drawn in the icon stroke (no browser triangle); it turns when open.
+
+### Plain server pages (sign-in, /device)
+
+- The same tokens inline (`src/shared/plain-page-style.ts`), a sheet on paper, Approve as the primary.
+- Their policy loads no fonts, so the title falls back to Georgia and the text to the system sans.
 
 ### Chips (badges)
 
