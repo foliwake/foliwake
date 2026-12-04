@@ -256,7 +256,7 @@ export function SourceStatesList({ source }: { source: SourceView }) {
       >
         <dt>Configuration</dt>
         <dd>
-          {source.enabled ? 'Enabled' : 'Disabled'} · revision{' '}
+          {source.enabled ? 'Enabled' : 'Paused'} · revision{' '}
           <span className={monoClass}>{states.config.revision ? shortRevision(states.config.revision) : 'not resolved'}</span>
           <small>Saved settings are not a successful connection or sync.</small>
         </dd>

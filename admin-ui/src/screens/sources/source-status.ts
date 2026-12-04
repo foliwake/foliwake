@@ -12,9 +12,13 @@ export function pageCount(view: View, sourceId: string): string {
   return `${plural(view.pages.filter((p) => p.source === sourceId && p.state !== 'live-only').length, 'page')} in the current preview`;
 }
 
-/** A diagnostic without its machine code (`CODE: message`, `(CODE)`): the code stays in the details. */
+/**
+ * A diagnostic without its machine code (`CODE: message`, `(CODE)`) and the plugin call it came from
+ * (`plugin "git-markdown" scan: CODE: …`): the code stays in the details.
+ */
 export function plainReason(text: string): string {
   return text
+    .replace(/^plugin "[^"]+" [A-Za-z]+(?: failed)?:\s*/, '')
     .replace(/^[A-Z][A-Z0-9_]{3,}:\s*/, '')
     .replace(/\s*\([A-Z][A-Z0-9_]{3,}\)/g, '')
     .trim();
@@ -39,7 +43,7 @@ export function statusParts(
       : source.states.plugin !== 'installed'
         ? { kind: 'warning', text: 'Plugin unavailable' }
         : !source.enabled
-          ? { kind: 'neutral', text: 'Disabled' }
+          ? { kind: 'neutral', text: 'Paused' }
           : failed
             ? { kind: 'warning', text: 'Update failed' }
             : source.mode === 'working-folder'

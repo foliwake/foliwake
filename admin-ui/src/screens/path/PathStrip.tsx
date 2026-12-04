@@ -17,7 +17,7 @@ import { type SourceRow, type Step1, type Step2, type Step3, countLine, sourceLa
 import { StepCard } from './PathCard';
 import { FileList, time } from './pending-files';
 import { PreviewProgress } from './PreviewProgress';
-import { SourceRows } from './SourceRows';
+import { SourceRows, plainReason } from './SourceRows';
 
 import { ICON, iconForSources } from '@/components/icons';
 import { Spinner } from '@/components/spinner';
@@ -128,7 +128,7 @@ export function PathStrip(props: PathStripProps) {
       card1.push(
         <p key={`n-${note.source}`} role="alert" className="text-warning text-xs" data-testid="pending-unreachable">
           {who}
-          {label.short === 'Drive' ? 'Drive' : sourceName(note.source)} is unreachable: {note.reason ?? note.code}.{props.checkedAt ? ` Showing data from ${time(props.checkedAt)}.` : ''}
+          {label.short === 'Drive' ? 'Drive' : sourceName(note.source)} is unreachable: {note.reason ? plainReason(note.reason) : note.code}.{props.checkedAt ? ` Showing data from ${time(props.checkedAt)}.` : ''}
           {note.retryAfterMs ? ` Checked again in ${Math.ceil(note.retryAfterMs / 1000)} s.` : ''}
         </p>,
       );

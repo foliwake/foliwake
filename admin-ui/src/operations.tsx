@@ -88,7 +88,7 @@ export function jobStatus(job: Job): { label: string; kind: 'good' | 'info' | 'n
   if (job.state === 'running') return { label: `Running${job.stage ? ` · ${job.stage}` : ''}`, kind: 'info' };
   if (job.state === 'succeeded') return { label: 'Done', kind: 'good' };
   if (job.state === 'cancelled') return { label: 'Cancelled', kind: 'neutral' };
-  return { label: `Failed${job.code ? ` · ${job.code}` : ''}`, kind: 'warning' };
+  return { label: 'Failed', kind: 'warning' }; // the code is under Details
 }
 
 
@@ -102,6 +102,16 @@ export const REFUSAL: Record<string, string> = {
   // W5 (scoped Drupal updates): a selected page was kept from an earlier read, not read again; publishing it would not prove its current version.
   SOURCE_PAGE_NOT_REREAD: 'A selected page was not read again from its source by the latest update, so the version you reviewed cannot be proven current. Update that page (or the whole source) first.',
 };
+
+/** Why a sync or preview failed, in plain words (`: …`), for the codes that have them; the code is under Details. */
+function failureReason(job: Pick<Job, 'code' | 'message'>): string {
+  if (job.code === 'OPERATION_DEADLINE') return ': other operations of this site took too long. Try again';
+  if (job.code !== 'SOURCE_NOT_SYNCED') return '';
+  const id = /source "([^"]+)"/.exec(job.message)?.[1];
+  const source = id ? `source “${id}”` : 'a source';
+  const what = 'Pause it on Sources to preview the others, or fix its update';
+  return `: ${source} has never been fetched successfully. ${what}`;
+}
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
@@ -204,12 +214,14 @@ export function jobSummary(job: Job, jobs: readonly Job[] = [], seconds: number 
     return `${count(pages, 'page')} published.${job.result?.refresh === 'pending' || job.delivery?.state === 'pending' ? ' Cache update not confirmed yet; visitors may still see the previous version.' : ''}`;
   }
   const reason = job.code ? (REFUSAL[job.code] ?? null) : null;
-  const code = job.code ? ` (${job.code})` : '';
-  if (job.kind === 'sync') return `Fetching ${sources} failed${code}; the previously fetched version is kept.`;
-  if (job.kind === 'preview') return `The preview update failed${code}; the previous preview is kept.`;
-  if (job.delivery?.committedAt && job.delivery.state === 'complete') return `Published${code}. Cache update complete.${job.delivery.settled ? ` ${settledNote(job.delivery)}` : ''}`;
-  if (job.delivery?.committedAt) return `Published${code}, but the cache update did not complete. The publication is not undone.`;
-  return `Not published${code}.${reason ? ` ${reason} Live is unchanged.` : ''}`;
+  const why = failureReason(job);
+  if (job.kind === 'sync') return `Fetching ${sources} failed${why}; the previously fetched version is kept.`;
+  if (job.kind === 'preview') return `The preview update failed${why}; the previous preview is kept.`;
+  const settled = job.delivery?.settled ? ` ${settledNote(job.delivery)}` : '';
+  const committed = Boolean(job.delivery?.committedAt);
+  if (committed && job.delivery?.state === 'complete') return `Published. Cache update complete.${settled}`;
+  if (committed) return 'Published, but the cache update did not complete. The publication is not undone.';
+  return `Not published.${reason ? ` ${reason} Live is unchanged.` : ''}`;
 }
 
 /**

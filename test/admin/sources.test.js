@@ -246,13 +246,15 @@ describe('admin: editing sources (decision B narrowed, Q2)', () => {
     assert.equal(await readFile(file, 'utf8'), before, 'nothing written');
   });
 
+  // In plain words at the field: which source already owns the paths, without the code.
+  const OVERLAP_TEXT = /^Source "[a-z-]+" already owns \/lessons\. Paths of different sources must not overlap\.$/;
   test('field errors come from the same loader and plugin (no second schema): owns overlap, env names, plugin validateConfig, unknown keys', async () => {
     const { client, file } = await setup();
     const alpha = (await client.get('/api/sites/alpha')).json.raw;
     const revision = await revisionOf(client);
     const before = await readFile(file, 'utf8');
     const cases = [
-      [(s) => (s.sources[1].owns = ['/lessons/x']), 'CONFIG_INVALID', 'sources.guides.owns', /both own the same pages/],
+      [(s) => (s.sources[1].owns = ['/lessons/x']), 'CONFIG_INVALID', 'sources.guides.owns', OVERLAP_TEXT],
       [(s) => (s.sources[1].owns = ['/Bad Path']), 'CONFIG_INVALID', 'sources.guides.owns', /normalized page path/],
       [(s) => (s.sources[1].credentials = { token: 'not a name' }), 'CONFIG_INVALID', 'sources.guides.credentials.token', /environment variable name/],
       [(s) => (s.sources[1].settings.surprise = 1), 'SOURCE_CONFIG_INVALID', 'sources.guides.settings', /surprise/],

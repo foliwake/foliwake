@@ -8,6 +8,7 @@ import {
   type SourceView,
   type UnavailablePlugin,
 } from '../../api/types';
+import { OptionalFields, needsShowing } from '../../forms/OptionalFields';
 import { SchemaFields } from '../../forms/SchemaForm';
 import type { FieldErrors } from '../../forms/schema';
 
@@ -169,6 +170,7 @@ export function PluginFields({
           path={`${base}.settings`}
           errors={errors}
           onChange={onSettings}
+          split
         />
       </div>
       {plugin.credentialSchema.length > 0 ? (
@@ -178,22 +180,65 @@ export function PluginFields({
           <p className={sectionIntroClass}>
             Environment-variable names only. Secret values stay on the server and are never shown.
           </p>
-          {plugin.credentialSchema.map((field) => (
-            <CredentialField
-              key={field.name}
-              label={field.label}
-              name={`${base}.credentials.${field.name}`}
-              value={credentials[field.name] ?? ''}
-              onChange={(env) => onCredential(field.name, env)}
-              status={view?.credentials[field.name]?.status ?? null}
-              savedName={view?.credentials[field.name]?.env ?? null}
-              required={field.required}
-              error={errors[`${base}.credentials.${field.name}`]}
-              help={field.description}
-            />
-          ))}
+          <CredentialFields
+            plugin={plugin}
+            base={base}
+            credentials={credentials}
+            errors={errors}
+            view={view}
+            onCredential={onCredential}
+          />
         </>
       ) : null}
+    </>
+  );
+}
+
+type CredentialSpec = PluginDescriptor['credentialSchema'][number];
+
+/** The required credential references, then the optional ones folded away unless one is set or has a problem. */
+function CredentialFields({
+  plugin,
+  base,
+  credentials,
+  errors,
+  view,
+  onCredential,
+}: {
+  plugin: PluginDescriptor;
+  base: string;
+  credentials: Record<string, string>;
+  errors: FieldErrors;
+  view?: SourceView | undefined;
+  onCredential: (name: string, env: string) => void;
+}) {
+  const path = (field: CredentialSpec) => `${base}.credentials.${field.name}`;
+  const one = (field: CredentialSpec) => (
+    <CredentialField
+      key={field.name}
+      label={field.label}
+      name={path(field)}
+      value={credentials[field.name] ?? ''}
+      onChange={(env) => onCredential(field.name, env)}
+      status={view?.credentials[field.name]?.status ?? null}
+      savedName={view?.credentials[field.name]?.env ?? null}
+      required={field.required}
+      error={errors[path(field)]}
+      help={field.description}
+    />
+  );
+  const optional = plugin.credentialSchema.filter((field) => !field.required);
+  return (
+    <>
+      {plugin.credentialSchema.filter((field) => field.required).map(one)}
+      <OptionalFields
+        label="More credential references"
+        count={optional.length}
+        open={optional.some((field) => needsShowing(credentials[field.name], errors, path(field)))}
+        testId="optional-credentials"
+      >
+        {optional.map(one)}
+      </OptionalFields>
     </>
   );
 }

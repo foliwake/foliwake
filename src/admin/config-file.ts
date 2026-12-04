@@ -20,6 +20,7 @@ import { ConfigError, type ProjectConfig, parseProjectConfig } from '../sites/co
 import { ApiError } from './errors.js';
 import { FileLockBusy, withFileLock } from '../shared/file-lock.js';
 import { type SourceEditCode, fieldOfSourceProblem, mergeSources } from './sources.js';
+import { sourceFieldText } from '../sources/problem-fields.js';
 
 export type JsonObject = Record<string, unknown>;
 export const isObject = (v: unknown): v is JsonObject => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -91,6 +92,14 @@ function replaceOrdered(current: unknown, requested: unknown): unknown {
   return out;
 }
 
+/**
+ * A read-only key the browser sent back exactly as the entry has it (`org` on a server whose sites are in
+ * its database): not an edit. The entry keeps the stored value either way.
+ */
+function sentBackUnchanged(current: JsonObject, requested: JsonObject, key: string): boolean {
+  return Object.hasOwn(current, key) && isDeepStrictEqual(requested[key], current[key]);
+}
+
 /** An edited site entry and the refusals found while building it. */
 export interface SiteEdit {
   entry: JsonObject;
@@ -125,6 +134,7 @@ export function editSiteEntry(current: JsonObject, requested: unknown): SiteEdit
   let removedSources: string[] = [];
   for (const key of Object.keys(requested)) {
     if (key === 'id' || key === 'stateDir' || key === 'storage' || editable.has(key)) continue;
+    if (sentBackUnchanged(current, requested, key)) continue;
     fields[key] = `"${key}" cannot be changed through the dashboard.`;
   }
   let mergedSources: unknown[] | null = null;
@@ -208,6 +218,7 @@ export async function validateCandidate({ raw, file, env, siteIndex = null, site
   const fields: Record<string, string> = {};
   const problems: string[] = [];
   const add = (field: string, message: string): void => {
+    if (fields[field]?.split('; ').includes(message)) return; // the same text once (two overlapping paths)
     fields[field] = fields[field] ? `${fields[field]}; ${message}` : message;
   };
   try {
@@ -222,8 +233,8 @@ export async function validateCandidate({ raw, file, env, siteIndex = null, site
         const rawSite = own && isObject(raw) && Array.isArray(raw.sites) ? raw.sites[siteIndex ?? -1] : null;
         const sourceField = own ? fieldOfSourceProblem(site[2] ?? '', isObject(rawSite) ? rawSite.sources : undefined) : null;
         const field = sourceField ?? (own ? fieldOfSiteProblem(site[2] ?? '') : null);
-        // A source problem is shown at its field without the "CODE: sources[i] (id): " prefix.
-        if (field) add(field, sourceField ? (site[2] ?? '').replace(/^(SOURCE_[A-Z_]+): sources\[\d+\](?: \([^)]*\))?: /, '') : (site[2] ?? problem));
+        // A source problem is shown at its field in plain words (sourceFieldText).
+        if (field) add(field, sourceField ? sourceFieldText(site[2] ?? '') : (site[2] ?? problem));
         else problems.push(problem);
         continue;
       }

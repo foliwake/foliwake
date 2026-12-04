@@ -5,8 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminApi, ApiError } from './api/client';
 import { CoreClient } from './api/core';
 import type { CdnProvidersView, PluginRegistryView, ProjectView, RawSiteConfig, SharedSettings, SiteStatus, SiteView } from './api/types';
-import { AppContext, outcomeFromError, type AppState, type CheckRun, type SaveOutcome, type SavedNotice } from './app-context';
+import { AppContext, outcomeFromError, type AppState, type CheckRun, type SavedNotice } from './app-context';
 import { roleLabel, useOrganizations } from './organizations';
+import { writeSite } from './site-save';
 import { INSTALLATION_SITES_HASH, SECTIONS, SETTINGS_TABS, parseRoute, siteHash, type Route, type Section } from './routes';
 import { PeopleApp, PeopleScreen } from './people/PeopleArea';
 import { ActivityScreen } from './screens/Activity';
@@ -203,14 +204,13 @@ export function App() {
     async (siteId, raw: RawSiteConfig, what, baseRevision, onWritten) => {
       if (!project) return { kind: 'error', message: 'Not loaded.' };
       try {
-        const validation = await api.validate(siteId ? { siteId, site: raw } : { site: raw });
-        if (!validation.valid) return { kind: 'invalid', fields: validation.fields, problems: validation.problems } satisfies SaveOutcome;
         // A form sends the revision its draft was started from: a stale draft gets 409 CONFIG_CONFLICT.
         const expected = baseRevision !== undefined ? baseRevision : project.revision;
-        const response = siteId ? await api.updateSite(siteId, expected ?? '', raw) : await api.createSite(project.revision, raw);
-        // The notice appears only once the saved configuration is loaded: until then the screen still
-        // shows the previous revision, and edits typed there would be dropped when it reloads (review
-        // P3-D). A save that changed nothing (same revision) says so instead of "saved".
+        const written = await writeSite(api, { siteId, raw, expected, projectRevision: project.revision });
+        if (written.kind !== 'saved') return written;
+        // The notice appears only once the saved configuration is loaded: edits typed on the previous revision would
+        // be dropped when it reloads (review P3-D). A save that changed nothing (same revision) says so.
+        const { response } = written;
         const unchanged = siteId !== null && response.revision === expected;
         onWritten?.();
         try {
@@ -218,7 +218,7 @@ export function App() {
         } finally {
           setSaved((s) => ({ ...s, [raw.id]: { response, what, unchanged } }));
         }
-        return { kind: 'saved', response };
+        return written;
       } catch (error) {
         return outcomeFromError(error);
       }

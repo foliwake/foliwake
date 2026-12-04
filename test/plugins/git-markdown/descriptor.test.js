@@ -28,6 +28,9 @@ test('descriptor passes the engine validator; immutable-revision; one optional c
   const settings = ['repository', 'branch', 'subfolder', 'username', 'provider', 'driveImages'];
   assert.deepEqual(Object.keys(checked.configSchema.properties), settings);
   assert.deepEqual(checked.configSchema.properties.provider.enum, ['auto', 'github', 'gitlab']);
+  // The branch a new source's form starts with (a string `default`; the setting stays required).
+  assert.equal(checked.configSchema.properties.branch.default, 'main');
+  assert.ok(checked.configSchema.required.includes('branch'));
   assert.notEqual(engineValidate.parseObjectSchema(descriptor.configSchema).schema, null);
   assert.equal(createPlugin().descriptor, descriptor);
 });

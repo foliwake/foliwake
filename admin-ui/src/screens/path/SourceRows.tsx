@@ -6,7 +6,10 @@
 import type { SiteView } from '../../api/types';
 import { siteHash } from '../../routes';
 import { DisabledSourcesNote } from '../sources/disabled-note';
+import { plainReason } from '../sources/source-status';
 import type { SourceRow, SourceRowState } from './path-state';
+
+export { plainReason };
 
 import { iconForSource } from '@/components/icons';
 import { linkClass } from '@/lib/classes';
@@ -25,7 +28,7 @@ const STATE_CLASS: Record<SourceRowState, string> = {
 /** «unreachable: timeout», «access lost (SOURCE_FORBIDDEN)», or the state alone. */
 function stateText(row: SourceRow): string {
   if (!row.detail) return row.text;
-  return row.state === 'access' ? `${row.text} (${row.detail})` : `${row.text}: ${row.detail}`;
+  return row.state === 'access' ? `${row.text} (${row.detail})` : `${row.text}: ${plainReason(row.detail)}`;
 }
 
 function RowState({ row }: { row: SourceRow }) {

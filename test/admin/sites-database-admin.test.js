@@ -9,7 +9,7 @@ import { after, test } from 'node:test';
 
 import { readProjectSnapshot } from '../../dist/admin/project-snapshot.js';
 import { readProject } from '../../dist/admin/views.js';
-import { createSite, updateShared, updateSite } from '../../dist/admin/writes.js';
+import { createSite, updateShared, updateSite, validateRequest } from '../../dist/admin/writes.js';
 import { SqliteSiteStore } from '../../dist/sites/store/sqlite.js';
 import { closeSiteStores, serverDatabaseFile } from '../../dist/sites/store/open.js';
 import { hostedCopy, hostedServer, plainSite } from '../sites/sites-database-helpers.js';
@@ -62,4 +62,28 @@ test('shared settings go to the file, which keeps naming the database; a new sit
   assert.equal((await store.history('fresh', 1))[0].action, 'create');
   store.close();
   assert.equal(JSON.parse(await readFile(file, 'utf8')).sites, undefined);
+});
+
+test('a site edit that sends back the stored `org` unchanged is saved; a changed `org` is refused', async () => {
+  const { ctx, file } = await server();
+  const snapshot = await readProjectSnapshot(file);
+  const state = await readProject(snapshot, {});
+  // The dashboard's forms send the whole entry as they read it, `org` included.
+  const gadget = state.entries[1].raw;
+  assert.equal(gadget.org, 'gadget');
+  const edited = { ...gadget, media: { resize: 'engine' } };
+  const check = await validateRequest(ctx, { siteId: 'gadget', site: edited });
+  assert.deepEqual(check.fields, {});
+  assert.equal(check.valid, true);
+  await updateSite(ctx, 'gadget', { revision: snapshot.revision, site: edited });
+  const store = new SqliteSiteStore(serverDatabaseFile(file));
+  const stored = await store.get('gadget');
+  assert.deepEqual(stored.entry.media, { resize: 'engine' });
+  assert.equal(stored.org, 'gadget');
+  store.close();
+  const next = await readProjectSnapshot(file);
+  const moved = { ...edited, org: 'ultra' };
+  const refused = await validateRequest(ctx, { siteId: 'gadget', site: moved });
+  assert.equal(refused.fields.org, '"org" cannot be changed through the dashboard.');
+  await assert.rejects(updateSite(ctx, 'gadget', { revision: next.revision, site: moved }), { code: 'CONFIG_INVALID' });
 });

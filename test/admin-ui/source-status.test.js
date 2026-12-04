@@ -29,6 +29,8 @@ describe('source status', () => {
   test('a diagnostic loses its machine codes', () => {
     assert.equal(plainReason('SOURCE_FETCH_FAILED: the folder is gone (ENOENT_FOLDER)'), 'the folder is gone');
     assert.equal(plainReason('Plain words stay.'), 'Plain words stay.');
+    const limited = 'plugin "git-markdown" scan: SOURCE_RATE_LIMITED: the host\'s remaining request budget is low';
+    assert.equal(plainReason(limited), "the host's remaining request budget is low", 'nor the plugin call');
   });
 
   test('the page count covers this source in the preview, not live-only pages', () => {
@@ -50,7 +52,7 @@ describe('source status', () => {
       text: 'Disabled by configuration',
     });
     assert.deepEqual(badge(source({ plugin: 'unavailable' }), null), { kind: 'warning', text: 'Plugin unavailable' });
-    assert.deepEqual(badge(source({ enabled: false }), null), { kind: 'neutral', text: 'Disabled' });
+    assert.deepEqual(badge(source({ enabled: false }), null), { kind: 'neutral', text: 'Paused' });
     const failed = { failed: true, at: null, reason: 'x', selected: { at: null } };
     assert.deepEqual(badge(source({ sync: failed }), null), { kind: 'warning', text: 'Update failed' });
   });

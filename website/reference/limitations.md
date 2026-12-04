@@ -87,7 +87,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - A disabled source (`"enabled": false`) has no `foliwake source disable|enable` command yet: use
   `foliwake site set … sources.<n>.enabled`, the dashboard or core `sources.disable` / `sources.enable`. A local
   Markdown folder cannot be disabled. A Drupal editor integration bound to a disabled source fails its «Update
-  preview» with the sync's reason.
+  preview» with the sync's reason. The dashboard calls a disabled source *paused*.
+- An enabled source that has never been fetched successfully (no selected snapshot, for example after a Git host's
+  rate limit) makes every preview of its site fail with `SOURCE_NOT_SYNCED`, also the source previews of the other
+  sources. The dashboard says so and offers «Pause this source»; once it is paused, the preview is built from the
+  other sources. A preview does not yet leave such a source out by itself and name it
+  ([#32](https://github.com/foliwake/foliwake/issues/32)).
 - Each connector supports a defined part of its source: published Drupal articles, explicitly mapped Google Docs, Markdown from Git or a Drive folder.
 - Git text with Drive images (`git-markdown` with `driveImages`, not accepted yet; see
   [connect a Git repository](/guide/connect-git#images-from-a-google-drive-folder)):

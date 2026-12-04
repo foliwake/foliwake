@@ -91,6 +91,13 @@ function join(path: string, key: string | number): string {
 
 const isEmpty = (value: unknown): boolean => value === undefined || value === null || value === '';
 
+/** A value someone entered: not empty, a non-empty list, or a group with such a value. */
+export function hasValue(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  if (value && typeof value === 'object') return Object.values(value).some(hasValue);
+  return !isEmpty(value);
+}
+
 /**
  * Structural validation of `value` against `schema`. Returns errors by path
  * (prefixed with `basePath`). An unknown property is an error, as on the server.
@@ -189,6 +196,7 @@ export function pruneEmpty(schema: ObjectSchema, value: Record<string, unknown>)
     const childSchema = schema.properties[key];
     if (isEmpty(child) && !required.has(key)) continue;
     if (childSchema?.type === 'object' && child && typeof child === 'object' && !Array.isArray(child)) {
+      if (!required.has(key) && !hasValue(child)) continue; // an optional group nobody filled in: left out
       out[key] = pruneEmpty(childSchema, child as Record<string, unknown>);
     } else {
       out[key] = child;

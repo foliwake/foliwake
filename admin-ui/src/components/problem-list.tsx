@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 
 import type { Problem } from '../api/types';
 import { groupProblems, problemCount, problemMark } from '../../../src/shared/problem-groups';
+import { whenPrepared } from '../screens/when';
 import { codeClass, linkClass, monoClass } from '@/lib/classes';
 
 /** `text with `code` spans`: backticks of the engine's plain texts as inline code. */
@@ -17,6 +18,17 @@ function withCode(text: string): ReactNode[] {
     ) : (
       part
     ),
+  );
+}
+
+/** When a rate-limited source may be asked again (the engine's `retryAt` fact), in the viewer's time. */
+function RetryAt({ problem }: { problem: Problem }) {
+  const at = problem.facts.retryAt;
+  if (typeof at !== 'string') return null;
+  return (
+    <span className="text-muted-foreground col-start-2 text-xs" data-testid="problem-retry-at">
+      → Try again from {whenPrepared(at)}.
+    </span>
   );
 }
 
@@ -51,6 +63,7 @@ export function ProblemList({ problems, support, testId = 'problem-list' }: { pr
                   {withCode(problem.message)}
                 </span>
                 {problem.hint ? <span className="text-muted-foreground col-start-2 text-xs">→ {withCode(problem.hint)}</span> : null}
+                <RetryAt problem={problem} />
               </li>
             ))}
           </ul>

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import type { OperatorSettings, SourceView } from '../../api/types';
 import { useDisclosure, whenPrepared } from '../shared';
+import { failedSync, syncFailureText } from './source-failure';
 import { plainReason, statusParts, type View } from './source-status';
 
 import { Badge } from '@/components/ui/badge';
@@ -65,7 +66,7 @@ export function SourceFacts({ source, view }: { source: SourceView; view: View |
               ? 'Plugin unavailable'
               : source.enabled
                 ? 'Enabled'
-                : 'Disabled'}
+                : 'Paused'}
         </dd>
       </div>
       <div>
@@ -101,7 +102,7 @@ export function SourceFacts({ source, view }: { source: SourceView; view: View |
           {!view?.preview
             ? 'Not read'
             : !source.enabled
-              ? 'Not prepared (disabled)'
+              ? 'Not prepared (paused)'
               : source.states.plugin !== 'installed'
                 ? 'Not prepared (plugin unavailable)'
                 : source.mode === 'snapshot'
@@ -115,8 +116,19 @@ export function SourceFacts({ source, view }: { source: SourceView; view: View |
   );
 }
 
-/** Failures that need the operator, visible without opening the details. */
-export function SourceIssues({ source, testId }: { source: SourceView; testId: string }) {
+/**
+ * Failures that need the operator, visible without opening the details. A paused source's old failures are
+ * not shown (its badge says Paused); `syncShown`: a failed job on the same card already says the update failed.
+ */
+export function SourceIssues({
+  source,
+  testId,
+  syncShown = false,
+}: {
+  source: SourceView;
+  testId: string;
+  syncShown?: boolean;
+}) {
   const issues: string[] = [];
   // The remedy stays visible; the registry path and the loader's own message are in the details (SourceErrors).
   if (source.states.plugin === 'disabled')
@@ -127,17 +139,10 @@ export function SourceIssues({ source, testId }: { source: SourceView; testId: s
     issues.push(
       'The plugin for this source is not available on this server, so it cannot be checked or updated. Ask the operator to install a compatible plugin; other sources are not affected.',
     );
-  const sync = source.states.sync;
-  if (sync !== 'never' && 'failed' in sync) {
-    const reason = plainReason(sync.reason).replace(/\.?$/, '.');
-    issues.push(
-      sync.selected
-        ? `The latest update was not accepted: ${reason} The preview keeps the copy fetched ${whenPrepared(sync.selected.at)}.`
-        : `The latest update was not accepted: ${reason} Nothing from this source has been accepted yet, so the preview cannot take content from it until an update succeeds.`,
-    );
-  }
+  const failed = source.enabled && !syncShown ? failedSync(source) : null;
+  if (failed) issues.push(syncFailureText(failed));
   const check = source.states.check;
-  if (check !== 'never' && !check.ok && check.code !== 'SOURCE_UNSUPPORTED')
+  if (source.enabled && check !== 'never' && !check.ok && check.code !== 'SOURCE_UNSUPPORTED')
     issues.push(`The last connection check failed${check.message ? `: ${plainReason(check.message)}` : '.'}`);
   if (issues.length === 0) return null;
   return (

@@ -49,6 +49,7 @@ export function JobRow({ job, jobs = [], onCancel, testId }: { job: Job; jobs?: 
       onCancel={job.state === 'running' && job.cancellable && onCancel ? () => onCancel(job) : undefined}
       details={
         <>
+          {job.code ? <p>code {job.code}</p> : null}
           <p>{job.message}</p>
           {job.trace ? <p>trace {job.trace.id}</p> : null}
           {job.steps.length > 1

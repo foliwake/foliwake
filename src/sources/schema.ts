@@ -17,7 +17,7 @@ const MAX_DEPTH = 4;
 const MAX_TEXT = 2000;
 
 const KEYS: Readonly<Record<string, readonly string[]>> = {
-  string: ['type', 'title', 'description', 'minLength', 'maxLength', 'enum', 'pattern', 'kind'],
+  string: ['type', 'title', 'description', 'minLength', 'maxLength', 'enum', 'pattern', 'kind', 'default'],
   boolean: ['type', 'title', 'description'],
   integer: ['type', 'title', 'description', 'minimum', 'maximum'],
   array: ['type', 'title', 'description', 'items', 'maxItems'],
@@ -59,37 +59,7 @@ export function parseSchema(value: unknown, where = 'configSchema', depth = 0): 
   };
   let schema: Schema | null = null;
   if (type === 'string') {
-    const minLength = count('minLength');
-    const maxLength = count('maxLength');
-    let enumValues: string[] | undefined;
-    if (value.enum !== undefined) {
-      const list = value.enum;
-      if (!Array.isArray(list) || list.length === 0 || !list.every((v): v is string => typeof v === 'string')) problems.push(`${where}.enum must be a non-empty list of strings`);
-      else enumValues = [...list];
-    }
-    let pattern: string | undefined;
-    if (value.pattern !== undefined) {
-      if (typeof value.pattern !== 'string') problems.push(`${where}.pattern must be a string`);
-      else {
-        try {
-          new RegExp(value.pattern, 'u');
-          pattern = value.pattern;
-        } catch {
-          problems.push(`${where}.pattern is not a valid regular expression`);
-        }
-      }
-    }
-    const kind = value.kind;
-    if (kind !== undefined && kind !== 'text' && kind !== 'server-path' && kind !== 'url') problems.push(`${where}.kind must be text, server-path or url`);
-    schema = {
-      type: 'string',
-      ...common,
-      ...(minLength === undefined ? {} : { minLength }),
-      ...(maxLength === undefined ? {} : { maxLength }),
-      ...(enumValues === undefined ? {} : { enum: enumValues }),
-      ...(pattern === undefined ? {} : { pattern }),
-      ...(kind === 'text' || kind === 'server-path' || kind === 'url' ? { kind } : {}),
-    };
+    schema = { type: 'string', ...common, ...parseStringBody(value, where, count, problems) };
   } else if (type === 'boolean') {
     schema = { type: 'boolean', ...common };
   } else if (type === 'integer') {
@@ -117,6 +87,67 @@ export function parseSchema(value: unknown, where = 'configSchema', depth = 0): 
     if (parsed.schema) schema = { ...parsed.schema, ...(title === undefined ? {} : { title }) };
   }
   return problems.length ? { schema: null, problems } : { schema, problems };
+}
+
+type StringBody = Omit<Extract<Schema, { type: 'string' }>, 'type' | 'title' | 'description'>;
+
+// The constraints of a string schema; its problems go to `problems`.
+function parseStringBody(
+  value: Record<string, unknown>,
+  where: string,
+  count: (key: string) => number | undefined,
+  problems: string[],
+): StringBody {
+  const minLength = count('minLength');
+  const maxLength = count('maxLength');
+  let enumValues: string[] | undefined;
+  if (value.enum !== undefined) {
+    const list = value.enum;
+    const strings = Array.isArray(list) && list.length > 0 && list.every((v): v is string => typeof v === 'string');
+    if (strings) enumValues = [...list];
+    else problems.push(`${where}.enum must be a non-empty list of strings`);
+  }
+  const pattern = parsePattern(value.pattern, where, problems);
+  const kind = value.kind;
+  const knownKind = kind === undefined || kind === 'text' || kind === 'server-path' || kind === 'url';
+  if (!knownKind) problems.push(`${where}.kind must be text, server-path or url`);
+  const body: StringBody = {
+    ...(minLength === undefined ? {} : { minLength }),
+    ...(maxLength === undefined ? {} : { maxLength }),
+    ...(enumValues === undefined ? {} : { enum: enumValues }),
+    ...(pattern === undefined ? {} : { pattern }),
+    ...(kind === 'text' || kind === 'server-path' || kind === 'url' ? { kind } : {}),
+  };
+  const fallback = parseDefault(value.default, body, where, problems);
+  return fallback === undefined ? body : { ...body, default: fallback };
+}
+
+function parsePattern(pattern: unknown, where: string, problems: string[]): string | undefined {
+  if (pattern === undefined) return undefined;
+  if (typeof pattern !== 'string') {
+    problems.push(`${where}.pattern must be a string`);
+    return undefined;
+  }
+  try {
+    new RegExp(pattern, 'u');
+    return pattern;
+  } catch {
+    problems.push(`${where}.pattern is not a valid regular expression`);
+    return undefined;
+  }
+}
+
+// `default`: the value a form starts with (the engine never fills it in), so it must be a valid value itself.
+function parseDefault(fallback: unknown, body: StringBody, where: string, problems: string[]): string | undefined {
+  if (fallback === undefined) return undefined;
+  const out: FieldDiagnostic[] = [];
+  const field = { type: 'string' as const, title: 'default', ...body };
+  if (typeof fallback === 'string') validateValue(field, fallback, `${where}.default`, { configDir: '/' }, out);
+  if (typeof fallback !== 'string' || out.length > 0) {
+    problems.push(`${where}.default must be a string that is a valid value of the field`);
+    return undefined;
+  }
+  return fallback;
 }
 
 function parseObjectBody(value: Record<string, unknown>, where: string, depth: number): { schema: ObjectSchema | null; problems: string[] } {
