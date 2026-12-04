@@ -20,7 +20,7 @@ export const monoClass = 'font-mono text-xs break-all';
 export const sectionIntroClass = 'text-muted-foreground text-sm';
 
 /** A card-like panel holding one form or one topic. */
-export const panelClass = 'bg-card text-card-foreground grid gap-4 rounded-xl border p-5 shadow-xs';
+export const panelClass = 'bg-card text-card-foreground grid gap-4 rounded-xl border p-5';
 
 /** A definition list shown as label / value rows. */
 export const reviewListClass = cn(

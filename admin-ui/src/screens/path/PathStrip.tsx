@@ -14,7 +14,7 @@ import { formatElapsed, useElapsed } from '../../operations';
 import { siteHash } from '../../routes';
 import { plural, whenPrepared } from '../shared';
 import { type SourceRow, type Step1, type Step2, type Step3, countLine, sourceLabel, stepTone } from './path-state';
-import { StepCard } from './PathCard';
+import { STEP_LIST_CLASS, StepCard } from './PathCard';
 import { FileList, time } from './pending-files';
 import { PreviewProgress } from './PreviewProgress';
 import { SourceRows } from './SourceRows';
@@ -324,7 +324,7 @@ export function PathStrip(props: PathStripProps) {
       <h2 id={headingId} className="sr-only">
         Path of an edit: {label.long}, preview, live
       </h2>
-      <ol className="grid gap-6 md:grid-cols-3 md:gap-8">
+      <ol className={STEP_LIST_CLASS}>
         <StepCard n={1} title={`In ${label.long}`} icon={iconForSources(props.sources)} tone={stepTone({ step: 1, state: one.state })} testId="step-source" state={one.state} action={take} reason={one.button.disabled && one.button.reason !== statusLine ? one.button.reason : null} reasonId={reason1}>
           {card1}
         </StepCard>

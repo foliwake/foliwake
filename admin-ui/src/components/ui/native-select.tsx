@@ -10,7 +10,7 @@ function NativeSelect({ className, ...props }: ComponentProps<'select'>) {
       <select
         data-slot="native-select"
         className={cn(
-          'border-input h-9 w-full min-w-0 appearance-none rounded-md border bg-card py-1 pr-9 pl-3 text-sm shadow-xs transition-[color,box-shadow] outline-none disabled:pointer-events-none disabled:cursor-not-allowed',
+          'border-input h-9 w-full min-w-0 appearance-none rounded-md border bg-card py-1 pr-9 pl-3 text-sm transition-[color,box-shadow] outline-none disabled:pointer-events-none disabled:cursor-not-allowed',
           'focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]',
           className,
         )}

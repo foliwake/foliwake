@@ -27,7 +27,13 @@ const SECTION_ICONS: Record<Section, LucideIcon> = {
 
 const navItem =
   'flex shrink-0 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4 [&_svg]:shrink-0';
-const navLink = cn(navItem, 'text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground aria-[current=page]:font-semibold');
+// Hover tints the rail; the current page is a sheet of its own with a rule and leaf-green ink, so the two
+// never look alike (#31). Hover leaves the current page as it is.
+const navLink = cn(
+  navItem,
+  'text-sidebar-foreground/85 border border-transparent not-aria-[current=page]:hover:bg-sidebar-accent not-aria-[current=page]:hover:text-sidebar-foreground',
+  'aria-[current=page]:bg-card aria-[current=page]:border-sidebar-border aria-[current=page]:text-primary aria-[current=page]:font-semibold',
+);
 
 /** The site destinations. Without a selected site they are shown, not linked. */
 export function WorkspaceNav({ selectedId, section }: { selectedId: string | null; section: Section | null }) {
@@ -55,7 +61,7 @@ export function WorkspaceNav({ selectedId, section }: { selectedId: string | nul
 export function InstallationNav({ route, sites = true }: { route: Route; sites?: boolean }) {
   return (
     <nav aria-label="Installation" className="grid gap-0.5">
-      <span className="text-muted-foreground px-2.5 pb-1 text-xs font-semibold tracking-wider uppercase">Installation</span>
+      <span className="text-muted-foreground px-2.5 pb-1 text-xs font-semibold tracking-wider uppercase max-md:hidden">Installation</span>
       <div className="-mx-1 flex gap-0.5 overflow-x-auto px-1 md:mx-0 md:flex-col md:overflow-visible md:px-0">
         {sites ? (
           <a href={INSTALLATION_SITES_HASH} className={navLink} aria-current={route.kind === 'installation-sites' ? 'page' : undefined} data-testid="nav-sites">

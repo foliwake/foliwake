@@ -10,6 +10,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import { magicLink } from 'better-auth/plugins';
 
 import { FAVICON_LINK } from '../shared/favicon.js';
+import { PLAIN_PAGE_BRAND, PLAIN_PAGE_STYLE } from '../shared/plain-page-style.js';
 import { RateLimit } from '../shared/rate-limit.js';
 import type { AuthenticationAdapter, Identity } from './adapter.js';
 import type { MailSender } from './mail.js';
@@ -185,7 +186,7 @@ const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCode
 
 function html(status: number, body: string): Response {
   const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · Foliwake</title>${FAVICON_LINK}
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:30rem;margin:3rem auto;padding:0 1rem}input,button{font:inherit;padding:.4rem}input{width:100%;box-sizing:border-box}</style></head><body>${body}</body></html>`;
+${PLAIN_PAGE_STYLE}</head><body><main>${PLAIN_PAGE_BRAND}${body}</main></body></html>`;
   // Its own policy: the page has inline styles, an inline favicon and posts to itself; nothing else. Its own
   // referrer policy too, whichever listener serves it: `same-origin`, because under
   // `no-referrer` the browser posts the form with `Origin: null` and the check above refuses it.
