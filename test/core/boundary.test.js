@@ -101,7 +101,7 @@ const LONGEST_FUNCTIONS = {
   'src/observability/span-layer.ts': 124,
   'src/publish/code-artifact.ts': 84,
   'src/publish/pending-preview.ts': 114,
-  'src/publish/snapshot.ts': 124,
+  'src/publish/snapshot.ts': 123,
   'src/server/code-watcher.ts': 125,
   'src/server/dev-reload.ts': 114,
   'src/server/one-port/server.ts': 83,

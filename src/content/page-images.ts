@@ -159,6 +159,37 @@ export async function prepareImageTask(
   node.data = data;
 }
 
+/** The front matter field that names the page image (its social preview, og:image). */
+export const PAGE_IMAGE_FIELD = 'image';
+
+// The field's position is not kept (page fields have none), so its problems point at the front matter.
+const FRONT_MATTER_START = { line: 1, column: 1 };
+
+/**
+ * The page image: the image the page field `image` names, checked and described like a body image (so it is
+ * published with the page), its largest variant recorded as `result.image`. A page without the field has none.
+ */
+export async function preparePageImage(facts: PageTaskFacts): Promise<void> {
+  const { contentRoot, absoluteFile, report, describeMedia, result } = facts;
+  if (!Object.hasOwn(result.fields ?? {}, PAGE_IMAGE_FIELD)) return;
+  const reference = result.fields?.[PAGE_IMAGE_FIELD];
+  const extra = { field: PAGE_IMAGE_FIELD };
+  if (typeof reference !== 'string') {
+    const fix = 'Write one image path relative to this file, e.g. `image: ./images/cover.jpg`.';
+    report('CONTENT_IMAGE_PATH', FRONT_MATTER_START, 'The page image must be one image path, not a list.', fix, extra);
+    return;
+  }
+  const input = { contentRoot, sourceFile: absoluteFile, reference, country: countryOf(facts), artRoot: facts.artRoot };
+  const checked = await checkImageReference(input);
+  if (!checked.ok) return void report(checked.code, FRONT_MATTER_START, checked.message, checked.fix, extra);
+  const description = await describeMedia(checked.source);
+  if (!description.ok) {
+    const fix = IMAGE_FIXES[description.code] ?? null;
+    return void report(description.code, FRONT_MATTER_START, description.message, fix, extra);
+  }
+  result.image = description.src;
+}
+
 export async function checkFenceImages(
   facts: PageImageFacts,
   validated: ComponentValidation,

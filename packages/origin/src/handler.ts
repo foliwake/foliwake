@@ -22,6 +22,7 @@ import { pinCacheTarget } from './cache-targets.js';
 import { answerRouteFromCache } from './cached-responses.js';
 import { DISCOVERY_PATH, serveDiscovery } from './discovery.js';
 import { NotFound, Unavailable } from './errors.js';
+import { FAVICON_PATH, serveFavicon } from './favicon.js';
 import { type HandlerState, type SiteHandlerOptions, createHandlerState } from './handler-state.js';
 import type { BranchHost } from './hosts.js';
 import { indexCacheQuery, serveIndex, serveSitemap } from './index-routes.js';
@@ -174,6 +175,8 @@ function serveForBranch(
   }
 
   const isPreview = state.channel === 'preview';
+  // Branch hosts have no favicon route: their pages link the branch code's icon themselves.
+  if (pathname === FAVICON_PATH && !branch.host.explicit) return serveFavicon(state, exchange, pinnedRef);
   if (isPreview && !branch.host.explicit && (pathname === BLOCK_CATALOG_PATH || pathname.startsWith(`${BLOCK_CATALOG_PATH}/`))) return serveBlockCatalog(state, exchange, pathname, pinnedRef);
   const markdownPath = isPreview ? markdownPagePath(pathname) : null;
   if (markdownPath !== null) return serveMarkdownRoute(state, exchange, markdownPath, branch);

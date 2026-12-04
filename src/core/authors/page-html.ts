@@ -42,6 +42,7 @@ function entryOf(page: PageResult, pageId: string): ContentEntry {
     ...(page.lang ? { lang: page.lang } : {}),
     ...(page.template ? { template: page.template } : {}),
     ...(page.fields ? { fields: page.fields } : {}),
+    ...(page.image ? { image: page.image } : {}),
   };
   return { page_id: pageId, body: 'sha256:view' as ContentEntry['body'], metadata, media: [], source_digest: 'sha256:view' as ContentEntry['body'] };
 }

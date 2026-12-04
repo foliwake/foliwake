@@ -73,6 +73,7 @@ export default defineConfig({
           { text: 'Frontend components', link: '/guide/frontend-components' },
           { text: 'Page templates', link: '/guide/templates' },
           { text: 'Header and footer', link: '/guide/header-and-footer' },
+          { text: 'Icons and link previews', link: '/guide/head-and-social-previews' },
           { text: 'Block examples and Storybook', link: '/guide/block-examples' },
           { text: 'Roll out frontend code', link: '/guide/code-rollout' },
           { text: 'Branch previews', link: '/guide/branch-previews' },
