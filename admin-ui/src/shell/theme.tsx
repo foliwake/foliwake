@@ -33,6 +33,24 @@ interface Theme {
 }
 
 const ThemeContext = createContext<Theme | null>(null);
+
+/**
+ * Sets the theme class with transitions held for one frame, so every colour changes at once instead of
+ * each element fading at its own speed (#31: the switch animated unevenly for about a second).
+ */
+function switchTheme(dark: boolean) {
+  const root = document.documentElement;
+  root.classList.add('theme-switching');
+  root.classList.toggle('dark', dark);
+  const release = () => root.classList.remove('theme-switching');
+  let inner = 0;
+  const outer = requestAnimationFrame(() => (inner = requestAnimationFrame(release)));
+  return () => {
+    cancelAnimationFrame(outer);
+    cancelAnimationFrame(inner);
+    release();
+  };
+}
 const systemDark = () => window.matchMedia('(prefers-color-scheme: dark)');
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
@@ -45,9 +63,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => query.removeEventListener('change', onChange);
   }, []);
   const dark = choice === 'dark' || (choice === 'system' && prefersDark);
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark);
-  }, [dark]);
+  useEffect(() => switchTheme(dark), [dark]);
   const setChoice = useCallback((next: ThemeChoice) => {
     storeChoice(next);
     setChoiceState(next);

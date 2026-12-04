@@ -163,6 +163,21 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* Browser surfaces in the palette: selection, caret, native controls and scrollbars. */
+  :root {
+    accent-color: var(--primary);
+    caret-color: var(--primary);
+    scrollbar-color: var(--input) transparent;
+  }
+  ::selection {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  /* The theme switch changes every colour in the same frame (shell/theme.tsx). */
+  .theme-switching,
+  .theme-switching * {
+    transition: none !important;
+  }
   body {
     @apply bg-background text-foreground font-sans text-sm antialiased;
   }

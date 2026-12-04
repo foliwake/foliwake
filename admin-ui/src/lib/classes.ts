@@ -10,8 +10,21 @@ export const codeBlockClass = 'bg-muted mt-1 block w-fit max-w-full overflow-x-a
 /** A link inside text. */
 export const linkClass = 'text-primary font-medium underline-offset-4 hover:underline';
 
+/**
+ * A hit area larger than the visible mark (#31: targets of at least 24 px, 44 px on touch), drawn by an
+ * empty ::after so the text keeps its place in its line.
+ */
+export const hitAreaClass = cn(
+  "relative after:absolute after:-inset-x-1 after:-inset-y-1 after:content-['']",
+  'pointer-coarse:after:-inset-y-3',
+);
+
 /** A button that looks like a link inside text (Dismiss, Show all …). */
-export const textButtonClass = 'text-primary cursor-pointer font-medium underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:opacity-50';
+export const textButtonClass = cn(
+  'text-primary cursor-pointer font-medium underline-offset-4 hover:underline',
+  'disabled:cursor-not-allowed disabled:opacity-50',
+  hitAreaClass,
+);
 
 /** Monospace text that may wrap anywhere (IDs, hashes, engine messages). */
 export const monoClass = 'font-mono text-xs break-all';

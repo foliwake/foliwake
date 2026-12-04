@@ -120,8 +120,8 @@ export function AppShell({
       <div className="flex min-w-0 flex-col">
         <header
           className={cn(
-            'bg-background/90 supports-[backdrop-filter]:bg-background/70 sticky top-0 z-30 flex min-h-14 flex-wrap items-center',
-            'gap-x-3 gap-y-1 border-b px-4 py-2 backdrop-blur md:px-8',
+            'bg-background sticky top-0 z-30 flex min-h-14 flex-wrap items-center',
+            'gap-x-3 gap-y-1 border-b px-4 py-2 md:px-8',
           )}
         >
           <Breadcrumb className="min-w-0">
