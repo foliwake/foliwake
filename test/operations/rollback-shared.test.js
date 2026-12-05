@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
+import '../isolate-ledger.js';
 import { ordinaryPages, sharedSlot } from '../../dist/operations/rollback-shared.js';
 
 const page = (fields) => ({ metadata: { fields } });
