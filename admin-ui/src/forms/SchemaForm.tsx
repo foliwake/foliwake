@@ -2,14 +2,22 @@
 // `configSchema` (plugin contract §3). No plugin
 // browser code and no provider-specific branches: every plugin, bundled or
 // community, gets the same controls for the same schema vocabulary.
-import { useId, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
-import { isSupported, defaultValue, type ArraySchema, type FieldErrors, type FieldSchema, type ObjectSchema } from './schema';
+import { BooleanField, SelectField, helpFor, type FieldProps } from './controls';
+import { OptionalFields, needsShowing } from './OptionalFields';
+import {
+  hasValue,
+  isSupported,
+  defaultValue,
+  type ArraySchema,
+  type FieldErrors,
+  type FieldSchema,
+  type ObjectSchema,
+} from './schema';
 
-import { FieldError, FieldHelp, FieldLabel, TextField } from '@/components/fields';
+import { FieldError, FieldHelp, TextField } from '@/components/fields';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { NativeSelect } from '@/components/ui/native-select';
 import { textButtonClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
 
@@ -30,98 +38,7 @@ function Legend({ required, children }: { required: boolean; children: ReactNode
   );
 }
 
-const KIND_HELP: Record<string, string> = {
-  'server-path': 'A path on the machine running Foliwake (or inside its container), not on this browser’s computer.',
-  url: 'Full address including https://.',
-};
-
-function helpFor(schema: FieldSchema): ReactNode {
-  const parts: string[] = [];
-  if (schema.description) parts.push(schema.description);
-  if (schema.type === 'string' && schema.kind) parts.push(KIND_HELP[schema.kind] ?? '');
-  if (schema.type === 'integer' && (schema.minimum !== undefined || schema.maximum !== undefined)) {
-    parts.push(`Allowed: ${schema.minimum ?? '…'}–${schema.maximum ?? '…'}.`);
-  }
-  if (schema.type === 'array' && (schema.minItems !== undefined || schema.maxItems !== undefined)) {
-    parts.push(`${schema.minItems ?? 0}–${schema.maxItems ?? 'any number of'} item(s).`);
-  }
-  return parts.filter(Boolean).join(' ') || undefined;
-}
-
 const join = (path: string, key: string | number) => (path ? `${path}.${key}` : String(key));
-
-interface FieldProps {
-  schema: FieldSchema;
-  name: string;
-  label: string;
-  path: string;
-  value: unknown;
-  required: boolean;
-  errors: FieldErrors;
-  onChange: (value: unknown) => void;
-}
-
-function SelectField({ label, path, value, required, errors, onChange, schema, name }: FieldProps & { schema: { enum: (string | number)[] } & FieldSchema }) {
-  const id = useId();
-  const error = errors[path];
-  const help = helpFor(schema);
-  const options = schema.enum;
-  return (
-    <div className="grid gap-1.5" data-slot="field" data-invalid={error ? true : undefined}>
-      <FieldLabel htmlFor={id} required={required}>
-        {label}
-      </FieldLabel>
-      <NativeSelect
-        className="w-full"
-        id={id}
-        name={name}
-        data-path={path}
-        value={value === undefined || value === null ? '' : String(value)}
-        required={required}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={[help ? `${id}-help` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined}
-        onChange={(event) => {
-          const raw = event.target.value;
-          if (raw === '') onChange(undefined);
-          else onChange(schema.type === 'integer' ? Number(raw) : raw);
-        }}
-      >
-        {!required ? <option value="">— Not set —</option> : null}
-        {options.map((option, index) => (
-          <option key={String(option)} value={String(option)}>
-            {String(option)}
-          </option>
-        ))}
-      </NativeSelect>
-      {help ? <FieldHelp id={`${id}-help`}>{help}</FieldHelp> : null}
-      {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
-    </div>
-  );
-}
-
-function BooleanField({ label, path, value, errors, onChange, schema, name }: FieldProps) {
-  const id = useId();
-  const error = errors[path];
-  const help = helpFor(schema);
-  return (
-    <div className="flex items-start gap-2.5" data-slot="field" data-invalid={error ? true : undefined}>
-      <Checkbox
-        id={id}
-        className="mt-0.5"
-        name={name}
-        data-path={path}
-        checked={value === true}
-        aria-describedby={help ? `${id}-help` : undefined}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <div className="grid gap-1">
-        <FieldLabel htmlFor={id}>{label}</FieldLabel>
-        {help ? <FieldHelp id={`${id}-help`}>{help}</FieldHelp> : null}
-        {error ? <FieldError>{error}</FieldError> : null}
-      </div>
-    </div>
-  );
-}
 
 function ArrayField({ label, path, value, required, errors, onChange, schema }: FieldProps & { schema: ArraySchema }) {
   const items = Array.isArray(value) ? value : [];
@@ -229,49 +146,75 @@ export function SchemaField(props: FieldProps) {
           <Legend required={required}>{label}</Legend>
           {schema.description ? <FieldHelp>{schema.description}</FieldHelp> : null}
           {errors[path] ? <FieldError>{errors[path]}</FieldError> : null}
-          <SchemaFields schema={schema} value={value} path={path} errors={errors} onChange={onChange} />
+          {/* An optional group's own required fields are required only once the group is used. */}
+          <SchemaFields
+            schema={schema}
+            value={value}
+            path={path}
+            errors={errors}
+            onChange={onChange}
+            used={required || hasValue(value)}
+          />
         </fieldset>
       );
   }
 }
 
-/** All properties of an object schema, in schema order. */
+/**
+ * All properties of an object schema, in schema order. `split`: the required ones, then the optional ones
+ * under «More settings». `used`: false for an optional group nobody filled in, whose fields are not required.
+ */
 export function SchemaFields({
   schema,
   value,
   path,
   errors,
   onChange,
+  split = false,
+  used = true,
 }: {
   schema: ObjectSchema;
   value: unknown;
   path: string;
   errors: FieldErrors;
   onChange: (value: Record<string, unknown>) => void;
+  split?: boolean;
+  used?: boolean;
 }) {
   const record = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
   const required = new Set(schema.required ?? []);
   const unknownKeys = Object.keys(record).filter((key) => !(key in schema.properties));
+  const field = ([key, child]: [string, FieldSchema]) => (
+    <SchemaField
+      key={key}
+      schema={child}
+      name={join(path, key)}
+      label={child.title ?? key}
+      path={join(path, key)}
+      value={record[key]}
+      required={used && required.has(key)}
+      errors={errors}
+      onChange={(next) => {
+        const copy = { ...record };
+        if (next === undefined) delete copy[key];
+        else copy[key] = next;
+        onChange(copy);
+      }}
+    />
+  );
+  const entries = Object.entries(schema.properties);
+  const optional = split ? entries.filter(([key]) => !required.has(key)) : [];
   return (
     <>
-      {Object.entries(schema.properties).map(([key, child]) => (
-        <SchemaField
-          key={key}
-          schema={child}
-          name={join(path, key)}
-          label={child.title ?? key}
-          path={join(path, key)}
-          value={record[key]}
-          required={required.has(key)}
-          errors={errors}
-          onChange={(next) => {
-            const copy = { ...record };
-            if (next === undefined) delete copy[key];
-            else copy[key] = next;
-            onChange(copy);
-          }}
-        />
-      ))}
+      {entries.filter((entry) => !optional.includes(entry)).map(field)}
+      <OptionalFields
+        label="More settings"
+        count={optional.length}
+        open={optional.some(([key]) => needsShowing(record[key], errors, join(path, key)))}
+        testId="optional-settings"
+      >
+        {optional.map(field)}
+      </OptionalFields>
       {unknownKeys.map((key) => (
         <div className="grid justify-items-start gap-1" key={key} data-path={join(path, key)} data-invalid>
           <span className="text-sm font-medium">{key}</span>

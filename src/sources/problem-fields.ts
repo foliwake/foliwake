@@ -31,6 +31,28 @@ export function fieldOfSourceProblem(message: string, rawSources: unknown): stri
   return null;
 }
 
+const SOURCE_PREFIX = /^SOURCE_[A-Z_]+: sources\[\d+\](?: \([^)]*\))?: /;
+const OVERLAP = new RegExp(
+  '^SOURCE_OWNERSHIP_OVERLAP: sources "([^"]+)" \\(([^)]*)\\) and "([^"]+)" \\([^)]*\\) both own the same pages' +
+    '(?:; "([^"]+)" owns the whole site)?',
+);
+const NARROW = 'for example to "=/" plus its own paths.';
+
+// The overlap as the later source's owner reads it: which source already has these pages, and what to do.
+function overlapText(other: string, otherPaths: string, self: string, whole: string | undefined): string {
+  if (whole === self)
+    return `This source owns the whole site (/), which overlaps source "${other}". Narrow it first, ${NARROW}`;
+  if (whole === other) return `Source "${other}" owns the whole site (/). Narrow "${other}" first, ${NARROW}`;
+  return `Source "${other}" already owns ${otherPaths}. Paths of different sources must not overlap.`;
+}
+
+/** A loader problem about a source as its field shows it: plain words, without the code and the list index. */
+export function sourceFieldText(message: string): string {
+  const overlap = OVERLAP.exec(message);
+  if (overlap) return overlapText(overlap[1] ?? '', overlap[2] ?? '', overlap[3] ?? '', overlap[4]);
+  return message.replace(SOURCE_PREFIX, '');
+}
+
 /** Field of a checkSourcesWithRegistry() problem (`source "id": …`). */
 export function fieldOfRegistryProblem(problem: SourceProblem): string {
   const m = /^source "([^"]+)": (.*)$/s.exec(problem.message);

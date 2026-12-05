@@ -24,37 +24,7 @@ import { ReadError } from './path/ReadError';
 import { TakeOutcome } from './path/TakeOutcome';
 import { useSitePath } from './path/use-site-path';
 import { SiteDiagram } from './SiteDiagram';
-
-import { shortSha } from '@/lib/commit';
-
-type ReleaseReady = Extract<ReleaseView, { available: true }>;
-type RolloutReady = Extract<CodeRolloutView, { available: true }>;
-
-/** What this site needs from someone, each with the screen that deals with it. */
-type AttentionItem = { text: string; href: string };
-
-function attentionItems(site: SiteView, view: ReleaseReady | null, code: RolloutReady | null): AttentionItem[] {
-  const items: AttentionItem[] = [];
-  if (site.binding.status === 'unbound') {
-    items.push({ text: 'This site has no publication storage yet.', href: siteHash(site.id, 'pages') });
-  }
-  for (const source of site.sources.filter((s) => s.stale)) {
-    const text = `The latest update of “${source.displayName}” failed.`;
-    items.push({ text, href: siteHash(site.id, 'sources', source.id) });
-  }
-  const attempt = view?.lastAttempt ?? null;
-  if (attempt && (attempt.outcome === 'failed' || attempt.outcome === 'cancelled')) {
-    items.push({ text: `The last preview update failed: ${attempt.message}`, href: siteHash(site.id, 'pages') });
-  }
-  if (code?.pending) {
-    const commit = shortSha(code.pending.sourceRevision) ?? 'unknown commit';
-    items.push({ text: `New code (${commit}) waits for its release.`, href: siteHash(site.id, 'frontend') });
-  }
-  if (view?.live?.delivery?.state === 'pending') {
-    items.push({ text: 'A cache update of live is still pending.', href: siteHash(site.id, 'pages') });
-  }
-  return items;
-}
+import { attentionItems, type AttentionItem } from './overview-attention';
 
 const failedRead = (e: unknown) => (e instanceof Error ? e.message : 'the request failed');
 

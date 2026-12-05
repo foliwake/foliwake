@@ -40,14 +40,25 @@ export function stepProblems(site: Site, result: SyncResult): Problem[] {
   const source = site.sources.find((s) => s.id === result.source);
   const url = sourceFolderUrl(source);
   const text = (value: string | null): string | null => (value === null ? null : withoutPaths(value, site));
+  const retryAt = retryAtOf(result);
   return syncProblems(result.diagnostics, source ?? { id: result.source }).map((problem) => ({
     ...problem,
     message: withoutPaths(problem.message, site),
     hint: text(problem.hint),
     details: text(problem.details),
     url: problem.url ?? url,
-    ...(url && !problem.url ? { facts: { ...problem.facts, urlIs: 'source-folder' } } : {}),
+    facts: {
+      ...problem.facts,
+      ...(url && !problem.url ? { urlIs: 'source-folder' } : {}),
+      ...(retryAt && problem.code === 'SOURCE_RATE_LIMITED' ? { retryAt } : {}),
+    },
   }));
+}
+
+/** When a rate-limited host may be asked again (ISO time), as the sync reported it; else null. */
+function retryAtOf(result: Pick<SyncResult, 'code' | 'retryAfterMs'>): string | null {
+  if (result.code !== 'SOURCE_RATE_LIMITED' || typeof result.retryAfterMs !== 'number') return null;
+  return new Date(Date.now() + result.retryAfterMs).toISOString();
 }
 
 /** The items of `pages` in the selection before the sync ("Preview this page"); null: no scope, an ordinary sync. */

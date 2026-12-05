@@ -20,6 +20,8 @@ import { SiteSavedNotice } from '../../components/save';
 import { type Operations, useOperations } from '../../operations';
 import { ProblemNotice, SiteDiagnostics, pluginName } from '../shared';
 import { SourceDrawer } from './SourceDrawer';
+import { PauseOffer } from './SourceSwitch';
+import { cardJob } from './source-failure';
 import { SourceIssues, SourceStatus } from './SourceFacts';
 import { SourcesMore, UpdatePreviewCallout } from './SourcesSections';
 import { pageCount, type View } from './source-status';
@@ -169,7 +171,8 @@ function SourceCard({
   const { plugins, api, sourcesAvailable } = useApp();
   const plugin = installed.find((p) => p.id === source.plugin);
   const canRun = sourcesAvailable && source.states.plugin === 'installed' && !site.problem;
-  const job = ops.jobs.find((j) => j.sources.includes(source.id));
+  const job = cardJob(ops, source);
+  const jobShown = job !== null && drawerSource?.id !== source.id;
   return (
     <article
       className={cn(panelClass, focus === source.id && 'border-primary')}
@@ -233,11 +236,10 @@ function SourceCard({
           </button>
         </div>
       </div>
-      <SourceIssues source={source} testId={`issues-${source.id}`} />
+      <SourceIssues source={source} testId={`issues-${source.id}`} syncShown={jobShown && job?.state === 'failed'} />
+      <PauseOffer site={site} source={source} />
       {/* A running or finished job is shown once: in the drawer while it is open for this source, otherwise here. */}
-      {job && drawerSource?.id !== source.id ? (
-        <JobRow job={job} onCancel={(j) => void ops.cancel(j)} testId={`sync-${source.id}`} />
-      ) : null}
+      {job && jobShown ? <JobRow job={job} onCancel={(j) => void ops.cancel(j)} testId={`sync-${source.id}`} /> : null}
     </article>
   );
 }

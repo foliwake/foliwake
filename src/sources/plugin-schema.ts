@@ -14,6 +14,8 @@ export interface StringSchema {
   pattern?: string;
   /** `server-path`: resolved against the configuration file's directory; `url`: http(s) without credentials. */
   kind?: 'text' | 'server-path' | 'url';
+  /** The value a settings form starts with; it must be a valid value. The engine never fills it in. */
+  default?: string;
 }
 
 export interface BooleanSchema {

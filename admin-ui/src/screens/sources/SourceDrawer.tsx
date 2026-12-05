@@ -14,7 +14,8 @@ import { pluginName } from '../shared';
 import { Drawer } from './Drawer';
 import { SourceEditor } from './SourceEditor';
 import { SourceIssues } from './SourceFacts';
-import { SourceSwitch } from './SourceSwitch';
+import { PauseOffer, SourceSwitch } from './SourceSwitch';
+import { cardJob } from './source-failure';
 import { SourceTroubleshooting } from './SourceTroubleshooting';
 import { pageCount, plainReason, statusParts, type View } from './source-status';
 
@@ -62,7 +63,7 @@ export function SourceDrawer({
   const anyPlugin = plugins.plugins.find((p) => p.id === source.plugin);
   const raw = site.raw.sources?.find((s) => s.id === source.id);
   const canRun = sourcesAvailable && source.states.plugin === 'installed' && !site.problem;
-  const job = ops.jobs.find((j) => j.sources.includes(source.id));
+  const job = cardJob(ops, source) ?? undefined;
   const editable = Boolean(plugin);
   const provider = plugin ? plugin.displayName : pluginName(plugins, source.plugin);
   const status = statusParts(source, view);
@@ -154,7 +155,8 @@ function DrawerContent({
           <dd>{status.connection}</dd>
         </div>
       </dl>
-      <SourceIssues source={source} testId={`drawer-issues-${source.id}`} />
+      <SourceIssues source={source} testId={`drawer-issues-${source.id}`} syncShown={job?.state === 'failed'} />
+      <PauseOffer site={site} source={source} />
       {source.mode === 'snapshot' ? (
         <>
           <div className="flex flex-wrap gap-2">

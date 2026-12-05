@@ -119,29 +119,31 @@ A sync reads a source into a private snapshot. Preview and live do not change un
 
 See [preview and publish](/guide/preview-publish) for the details.
 
-## Disable a source
+## Pause a source
 
-Disable a source when its pages should stay as they are while nothing is read from it any more, for example an old
-source whose pages moved to a new one at another path. A disabled source:
+Pause a source (`"enabled": false`; the CLI and core call it disabling) when its pages should stay as they are while
+nothing is read from it, for example an old source whose pages moved to a new one at another path, or a new source
+that keeps failing (a Git host's rate limit) and blocks every preview. A paused source:
 
 - is not synced: **Update preview** and `foliwake source sync` skip it, and a sync or push that names it is refused;
   its errors no longer block a preview or a publication of the site;
 - keeps its pages in the preview from its last accepted snapshot (no new read), and keeps its pages on live until
   someone unpublishes them; publishing one of them publishes that kept version;
 - keeps its page paths: no other source can take them;
-- shows as **Disabled** on **Sources** and in `foliwake source list`.
+- shows as **Paused** on **Sources**, and its old failures leave **Needs attention** on **Overview**.
 
-In the dashboard, open the source on **Sources** and choose **Disable source…** (site admins). **Enable source…**
-switches it back; its next sync continues from its kept snapshot. On a server, both are recorded with who changed
-it (the site's history and audit). Clients of the server's API call core `sources.disable` and `sources.enable`. On a server that keeps its
-sites in the site database, the CLI can set the flag directly:
+In the dashboard, open the source on **Sources** and choose **Pause source…** (site admins). A source that has never
+been fetched successfully blocks every preview of its site; its card then offers **Pause this source**. **Resume
+source…** switches it back; its next sync continues from its kept snapshot. On a server, both are recorded with who
+changed it (the site's history and audit). Clients of the server's API call core `sources.disable` and
+`sources.enable`. On a server that keeps its sites in the site database, the CLI can set the flag directly:
 
 ```sh
 foliwake site set --site my-site sources.<n>.enabled false   # what sources.disable writes (n: the source's index)
 foliwake site set --site my-site sources.<n>.enabled --unset # enabled again
 ```
 
-In a project file, write `"enabled": false` on the source's entry. A local Markdown folder cannot be disabled: it has no kept
+In a project file, write `"enabled": false` on the source's entry. A local Markdown folder cannot be paused: it has no kept
 snapshot, preview reads the folder itself.
 
 ## Credentials

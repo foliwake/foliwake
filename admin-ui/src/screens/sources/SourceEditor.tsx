@@ -71,7 +71,7 @@ export function SourceEditor(props: SourceEditorProps) {
             Include this source in updates
           </label>
           <small className="text-muted-foreground block text-xs">
-            A disabled source keeps its published pages and ownership; it is not synced.
+            A paused source keeps its published pages and ownership; it is not fetched.
           </small>
         </div>
       </div>

@@ -533,7 +533,8 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
     assert.equal(guides.states.check.ok, true);
     assert.equal(guides.states.check.configRevision, digest, 'labelled with the configDigest it tested (Q7)');
     assert.equal(guides.states.sync, 'never', 'a passed check is not a sync');
-    // Changing a setting → new digest → the earlier check is stale.
+    // Changing a setting → new digest → the earlier check is stale. Optional settings are folded under «More settings».
+    await schema.getByTestId('optional-settings').locator('summary').click();
     await schema.getByLabel('Items per listing batch').fill('9');
     await card.getByRole('button', { name: 'Save source settings' }).click();
     await page.getByTestId('saved-notice').first().waitFor();

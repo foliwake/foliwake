@@ -124,13 +124,12 @@ const LONGEST_FUNCTIONS = {
   'src/sources/local-markdown/index.ts': 185,
   'src/sources/provenance.ts': 90,
   'src/sources/registry.ts': 109,
-  'src/sources/schema.ts': 93,
   'src/sources/snapshots.ts': 78,
 };
 
 // Files whose longest React component is above MAX_COMPONENT_LINES: its exact length. Only down.
 const LONGEST_COMPONENTS = {
-  'admin-ui/src/App.tsx': 374,
+  'admin-ui/src/App.tsx': 373,
   'admin-ui/src/people/MembersScreen.tsx': 203,
   'admin-ui/src/screens/Addresses.tsx': 292,
   'admin-ui/src/screens/Cdn.tsx': 155,

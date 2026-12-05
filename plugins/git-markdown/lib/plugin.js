@@ -106,7 +106,7 @@ export const descriptor = {
     title: 'Git repository',
     properties: {
       repository: { type: 'string', title: 'Repository URL', description: 'https address of the content repository, e.g. https://github.com/acme/site-content or https://gitlab.com/acme/site-content. No user name, password or token in the address.', kind: 'url', pattern: '^https://', minLength: 9, maxLength: 2048 },
-      branch: { type: 'string', title: 'Branch', description: 'Content branch to read, e.g. main. It is resolved to one commit per sync; it is independent of the frontend code branch.', minLength: 1, maxLength: 255 },
+      branch: { type: 'string', title: 'Branch', description: 'Content branch to read, e.g. main. It is resolved to one commit per sync; it is independent of the frontend code branch.', minLength: 1, maxLength: 255, default: 'main' },
       subfolder: { type: 'string', title: 'Subfolder', description: 'Folder inside the repository that holds the pages (empty: the repository root).', maxLength: 1000 },
       username: { type: 'string', title: 'Token user name', description: 'Optional user name sent with the token for Git over HTTPS (ls-refs). Default: x-access-token (GitHub), oauth2 (GitLab). Only used when a token is set. Note: GitLab deploy tokens are NOT supported — the engine also reads the GitLab REST API, which does not accept deploy tokens; use a personal, project or group access token (read_api, read_repository).', minLength: 1, maxLength: 256 },
       provider: { type: 'string', title: 'Provider', description: 'auto (default): github.com is read as GitHub and gitlab.com as GitLab. Set "gitlab" for a self-managed GitLab on another host. Other hosts are not supported.', enum: ['auto', 'github', 'gitlab'] },

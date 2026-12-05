@@ -74,6 +74,30 @@ const nearName = (fix: string | null | undefined): string | null => (fix && /^(D
 
 type AuthorText = (input: ProblemInput, context: ProblemContext) => { message: string; hint: string | null; facts?: Record<string, unknown> };
 
+// Whole-source failures: what happened in plain words and what to do; the engine's text stays in `details`.
+const SOURCE_TEXTS: Readonly<Record<string, AuthorText>> = {
+  SOURCE_RATE_LIMITED: () => ({
+    message: 'The source’s host is limiting requests from this server, so nothing new was fetched.',
+    hint: 'Try again later. If the source has no access token, adding one to its settings usually raises the limit.',
+  }),
+  SOURCE_NOT_SYNCED: () => ({
+    message: 'This source has not been fetched successfully yet, so no preview can include it.',
+    hint: 'Fix its update, or pause the source so that the other sources can be previewed.',
+  }),
+  SOURCE_UNAUTHORIZED: () => ({
+    message: 'The source refused the credentials of this site.',
+    hint: 'Check the source’s credential references, then update the source again.',
+  }),
+  SOURCE_FORBIDDEN: () => ({
+    message: 'The source’s account has no access to this content.',
+    hint: 'Give the account read access, then update the source again.',
+  }),
+  SOURCE_UNAVAILABLE: () => ({
+    message: 'The source could not be reached.',
+    hint: 'Try again later; if it keeps failing, check the source’s address.',
+  }),
+};
+
 /** Plain texts by code; a code without one keeps the engine's message and fix. */
 const AUTHOR_TEXTS: Readonly<Record<string, AuthorText>> = {
   CONTENT_IMAGE_NOT_FOUND: (input) => {
@@ -119,6 +143,7 @@ const AUTHOR_TEXTS: Readonly<Record<string, AuthorText>> = {
   MAPPINGS_RULE_UNUSED: (input) => ({ message: `${input.message.replace(/ fits no document of the source\.$/, '')} matches no file of the source.`, hint: input.fix ?? null }),
   SOURCE_PUBLISHED_PATH_CONFLICT: (input) => ({ message: 'Two files want the same web address; neither is published there.', hint: input.fix ?? 'Give one of the pages another address (or remove one of the files).' }),
   SOURCE_PATH_CONFLICT: (input) => ({ message: 'Another source already has a page at this web address.', hint: input.fix ?? 'Give the page another address, or ask your administrator which source owns it.' }),
+  ...SOURCE_TEXTS,
 };
 
 /** A problem from a diagnostic: plain texts where the engine has them, its own text kept in `details`. */

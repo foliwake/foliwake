@@ -262,6 +262,8 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     guides = await openSource(page, 'guides', 'configure');
     const form = guides.locator('form');
     const schema = form.locator('[data-plugin="fixture-pages"]');
+    // An optional setting is under «More settings», folded while it has no value.
+    await schema.getByTestId('optional-settings').locator('summary').click();
     await schema.getByLabel('Items per listing batch').fill('60');
     await form.getByRole('button', { name: 'Save source settings' }).click();
     await form.getByText(/pageSize must be at most 50/).waitFor(); // the plugin's validateConfig, via the server

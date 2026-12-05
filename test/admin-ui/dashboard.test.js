@@ -1250,7 +1250,7 @@ describe('admin dashboard (fixture API)', () => {
     const issues = await page.getByTestId('issues-help').innerText();
     assert.match(issues, /The latest update was not accepted/);
     // No snapshot was ever accepted: the remedy says so and never claims the preview keeps earlier content.
-    assert.match(issues, /Nothing from this source has been accepted yet, so the preview cannot take content from it until an update succeeds\./);
+    assert.match(issues, /Nothing from this source has been fetched yet\./);
     assert.doesNotMatch(issues, /keeps the previously accepted|preview keeps/);
     assert.doesNotMatch(issues, /SOURCE_UNAUTHORIZED/);
     const drawerIssues = await page.getByTestId('drawer-issues-help').innerText();
@@ -1783,7 +1783,8 @@ describe('admin dashboard (fixture API)', () => {
     await openDetails(page, 'recent-activity');
     const summary = page.getByTestId('job-preview').getByTestId('job-summary');
     await page.waitForFunction(() => document.querySelector('[data-testid="job-preview"] [data-testid="job-summary"]')?.textContent?.startsWith('The preview update failed'));
-    assert.equal(await summary.innerText(), 'The preview update failed (OPERATION_DEADLINE); the previous preview is kept.');
+    const failed = 'The preview update failed: other operations of this site took too long. Try again';
+    assert.equal(await summary.innerText(), `${failed}; the previous preview is kept.`);
     assert.equal(await page.getByTestId('overdue').count(), 0);
     await page.collectCsp();
     await context.close();
