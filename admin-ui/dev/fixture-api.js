@@ -16,6 +16,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { FIXTURE_PAGES_PROCEDURES, FixturePagesError, fixturePages } from './fixture-pages.js';
+
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
 /** @param {string} name */
 const load = (name) => JSON.parse(readFileSync(path.join(FIXTURES, name), 'utf8'));
@@ -224,6 +226,27 @@ export function createFixtureApi(options = {}) {
     return site;
   }
 
+  /**
+   * `pages.*` and `channels.changes` over the sample release of a site (fixture-pages.js); a site without
+   * one has no pages yet. @param {import('node:http').IncomingMessage} req @param {string} procedure
+   */
+  function fixturePagesRoute(req, procedure) {
+    const input = JSON.parse(new URL(req.url ?? '/', 'http://fixture.invalid').searchParams.get('input') ?? '{}');
+    findSite(input.site);
+    const sample = fixtureRelease(input.site);
+    const release = sample
+      ? { pages: sample.view.pages, preview: sample.view.preview.release, live: sample.view.live.release }
+      : { pages: [], preview: null, live: null };
+    const api = /** @type {Record<string, (input: any) => unknown>} */ (fixturePages(release));
+    const method = FIXTURE_PAGES_PROCEDURES[/** @type {keyof typeof FIXTURE_PAGES_PROCEDURES} */ (procedure)];
+    try {
+      return [200, { result: { data: api[method]?.(input) } }];
+    } catch (error) {
+      if (error instanceof FixturePagesError) throw new HttpError(error.status, error.code, error.message);
+      throw error;
+    }
+  }
+
   // ------------------------------------------------------------ validation
 
   /**
@@ -401,6 +424,8 @@ export function createFixtureApi(options = {}) {
       const input = JSON.parse(new URL(req.url ?? '/', 'http://fixture.invalid').searchParams.get('input') ?? '{}');
       return [200, { result: { data: { site: findSite(input.site).id, operations: [] } } }];
     }
+    const pagesProcedure = /^\/api\/rpc\/([a-z.]+)$/i.exec(pathname)?.[1] ?? '';
+    if (pagesProcedure in FIXTURE_PAGES_PROCEDURES && method === 'GET') return fixturePagesRoute(req, pagesProcedure);
     if (pathname === '/api/rpc/sites.resetStoragePlan' && method === 'GET') {
       const input = JSON.parse(new URL(req.url ?? '/', 'http://fixture.invalid').searchParams.get('input') ?? '{}');
       const id = findSite(input.site).id;

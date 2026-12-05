@@ -1,207 +1,166 @@
-// Pages: review and explicitly publish (the workspace's default destination).
-// Rebuilt from the former Preview & publish screen with its rules unchanged: one preparation action ("Update
-// preview", the one verb for it on every screen); review links built by the server; the selection is never hidden
-// by a filter and survives filter changes; a new preview clears it and says
-// so; blocked reasons are shown before submission; the confirmation names
-// every selected page and the exact prepared version (`expect`), which the
-// engine re-checks (PUBLISH_PREVIEW_CHANGED, …). Release, snapshot and code
-// IDs appear only under Technical details. shadcn/ui prototype (2026-11-12):
-// same state and rules, new components.
+// Pages, the site home (approved mock 2026-12-05, ~/sandbox/admin-mock NOTES.md): what needs attention, the
+// strip Sources → Preview → Live with its one action, the result of the last action, and the pages as a tree
+// or a list read a part at a time from the Pages API (use-pages-data.ts), with a proof mark per page.
 //
-// Path strip (design 2026-11-13): the header is the path of an edit, source → preview → live
-// (../path/PathStrip.tsx, states in path-state.ts); «Reload» is gone. The screen reads its state
-// itself, exactly like Overview (../path/use-site-path.ts): the cheap pending check every 60 s while
-// the tab is visible (and on return to it), the release view again when that check's refs moved,
-// when an operation ends, and while a cache update of live is pending. Besides that, only the jobs
-// of this site are polled while one runs (and an elapsed-time display of a running job).
-import { useMemo } from 'react';
+// Publishing keeps its rules: the selection belongs to the preview it was made in (a new preview resets it and
+// says so); it may name whole folders or «everything except» (select-rules.ts), and the server resolves it
+// against the reviewed preview before the confirmation lists every page; the publication sends that list with
+// the reviewed `expect`, which the engine re-checks. Blocked reasons are shown before submission.
+//
+// The screen reads its state itself (../path/use-site-path.ts): the cheap pending check every 60 s while the
+// tab is visible, the release view again when that check's refs moved or an operation ends.
+import { useCallback, useMemo } from 'react';
 
+import { CoreClient } from '../../api/core';
 import type { SiteView } from '../../api/types';
 import { useApp } from '../../app-context';
 import { PageHeader } from '../../components/page-header';
 import { CacheRefreshWarning, ProblemNotice } from '../shared';
-import { PathStrip } from '../path/PathStrip';
 import { pendingByPage, sourceLabel } from '../path/path-state';
 import { ReadError } from '../path/ReadError';
 import { type SitePath, useSitePath } from '../path/use-site-path';
 import { blockedReasons, staleSelectedSources } from './blocked-reasons';
-import { filterPages, pageFolders, sortedPages, sourcesWithPages as sourcesOf } from './filters';
-import { PageFilterBar, PageListView, PreviewStatus } from './PageList';
+import { EmptyPages } from './EmptyPages';
+import { PagesLiveDialogs, usePagesLiveChanges } from './live-changes';
+import { NeedsAttention, useRollout } from './NeedsAttention';
 import { PagesActivity } from './PagesActivity';
 import { PagesDrawer } from './PagesDrawer';
-import { PagesLiveDialogs, usePagesLiveChanges } from './live-changes';
-import { previewPage } from './preview-page';
+import { PagesSheet } from './PagesSheet';
+import { PreviewStatus } from './PreviewNotices';
+import { ProofStrip, type StripActionProps } from './ProofStrip';
 import { AttemptFailed, PublishBanners, SiteNotices } from './PublishBanners';
+import { BlockedReasonList, StaleSources } from './PublishBlocks';
 import { PublishConfirm } from './PublishConfirm';
-import { hiddenCount } from './selection';
-import { BlockedReasonList, SelectionFooter, StaleSources } from './SelectionFooter';
-import { usePageFilters } from './usePageFilters';
+import { liveSegment, sourcesSegment, stripAction } from './strip-state';
+import { usePagesData } from './use-pages-data';
+import { usePagesQuery } from './use-pages-query';
+import { type PageRules, usePageRules } from './use-page-rules';
 import { usePageRoute } from './usePageRoute';
-import { usePageSelection } from './usePageSelection';
+import { usePublishFlow } from './use-publish-flow';
 import { usePublishFollow } from './usePublishFollow';
 
-import { Card } from '@/components/ui/card';
+/** The last preview update failed, and none runs now. */
+function previewFailed(path: SitePath): boolean {
+  const attempt = path.view?.lastAttempt;
+  return Boolean(attempt && (attempt.outcome === 'failed' || attempt.outcome === 'cancelled') && !path.runningPreview);
+}
 
-/** «Update preview» from Pages: the notice of a selection cleared by the previous preview goes away. */
-function startPreviewOf(path: SitePath, setCleared: (cleared: boolean) => void) {
-  return () => {
-    setCleared(false);
-    path.startTake();
-  };
+/** Why Publish is refused now (the server's evidence, the running jobs and this tab's selection). */
+function usePublishBlocked(site: SiteView, path: SitePath, rules: PageRules) {
+  const staleSources = site.sources.filter((s) => s.mode === 'snapshot' && s.stale);
+  const staleSelected = staleSelectedSources(staleSources, rules.selectedPages, rules.useSelected);
+  const selected = rules.selectedPages.map((p) => p.pageId);
+  const facts = { site, view: path.view, runningPreview: path.runningPreview, runningPublish: path.runningPublish };
+  const reasons = blockedReasons({ ...facts, selected, cleared: rules.cleared, staleSelected });
+  const blocked = reasons.some((r) => r.code !== 'NOTHING_SELECTED') || Boolean(site.problem) || !path.view?.expect;
+  return { reasons, blocked, staleSources };
+}
+
+function stripOf(site: SiteView, path: SitePath, rules: PageRules, extra: Pick<StripActionProps, 'onPublish' | 'stamp'> & { blocked: boolean }): StripActionProps {
+  const { one, two, three } = path.strip;
+  const quiet = new Set(site.sources.filter((s) => !s.enabled).map((s) => s.id));
+  const facts = { one, two, three, previewFailed: previewFailed(path), sourceHeldUp: site.sources.some((s) => s.stale && !quiet.has(s.id)) };
+  const action = stripAction({
+    hasPreview: two.state !== 'none',
+    previewRunning: Boolean(path.runningPreview),
+    publishRunning: Boolean(path.runningPublish),
+    differing: two.differing,
+    selected: rules.count,
+    waiting: one.waiting,
+    updateOffered: one.button.primary && !one.button.disabled,
+    publishing: path.runningPublish?.pages?.length ?? 0,
+  });
+  const firstSource = site.sources.find((s) => s.enabled)?.displayName ?? null;
+  const segments = { sources: sourcesSegment(facts), live: liveSegment(facts) };
+  return { action, segments, publishBlocked: extra.blocked, onPublish: extra.onPublish, resolving: rules.resolving, stamp: extra.stamp, firstSource };
 }
 
 export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string | null }) {
   const app = useApp();
-  const path = useSitePath(site);
-  const { release, view, ops, pending, runningPreview, runningPublish, followedPreview, loadRelease, one } = path;
-  const { selected, setSelected, confirm, setConfirm, useSelected, setUseSelected, cleared, setCleared, publishable, toggle } =
-    usePageSelection(site, view);
-  const { followed, setFollowed, settle, followedPublish, dismissPublish } = usePublishFollow({ ...path, view });
+  const core = useMemo(() => new CoreClient(app.api), [app.api]);
+  const code = useRollout(site);
+  const path = useSitePath(site, code.load);
+  const { view, ops, loadRelease } = path;
+  const onStale = useCallback(() => void loadRelease(), [loadRelease]);
+  const { query, setQuery } = usePagesQuery(site.id, view?.pages.length ?? null);
+  const releases = { site: site.id, preview: view?.preview?.release ?? null, live: view?.live?.release ?? null };
+  const data = usePagesData(core, releases, query, onStale);
+  const summaries = data.tree.data.summaries;
+  const rules = usePageRules(site, view, (folder) => summaries.get(folder)?.toPublish);
+  const follow = usePublishFollow({ ...path, view });
   const changes = usePagesLiveChanges(site, view, loadRelease);
-  const filters = usePageFilters(site, view?.pages.length ?? 0);
-  const { statusFilter, setStatusFilter, viewMode } = filters;
-
-  const pendingPages = useMemo(() => pendingByPage(pending.data), [pending.data]);
-  const snapshotSources = site.sources.filter((s) => s.mode === 'snapshot');
-  const staleSources = snapshotSources.filter((s) => s.stale);
-
-  const startPreview = startPreviewOf(path, setCleared);
-
-  // ---- pages, filters and selection (§1, §1.1): rows sorted by path; folder, source and status
-  // filters and the search combine; filtering never changes the selection.
-  const pages = sortedPages(view?.pages ?? []);
-  const folders = pageFolders(pages);
-  const sourceName = (id: string) => site.sources.find((s) => s.id === id)?.displayName ?? id;
-  const sourcesWithPages = sourcesOf(pages, sourceName);
-  const { needle, visible, visibleIds, nothingDiffers } = filterPages(pages, filters);
-  const hidden = hiddenCount(selected, visibleIds);
-  const differing = pages.filter((p) => p.selectable).length;
-
-  // ---- blocked reasons (§5): the server's evidence, the running jobs, and this tab's selection
-  const selectedPages = pages.filter((p) => selected.includes(p.pageId));
-  const staleSelected = staleSelectedSources(staleSources, selectedPages, useSelected);
-  const reasons = blockedReasons({ site, view, runningPreview, runningPublish, selected, cleared, staleSelected });
-  const blocked = reasons.length > 0 || Boolean(site.problem) || !view?.expect;
-
-  const openConfirm = () => {
-    if (blocked || !view?.expect || !view.preview) return;
-    setConfirm({ pages: [...selectedPages], expect: view.expect, useSelected: useSelected.filter((id) => staleSources.some((s) => s.id === id)), previewAt: view.preview.at, others: pages.filter((p) => p.selectable && !selected.includes(p.pageId)).length });
-  };
-
-  // ---- the page drawer follows the route (usePageRoute.ts).
+  const pendingPages = useMemo(() => pendingByPage(path.pending.data), [path.pending.data]);
+  const { reasons, blocked, staleSources } = usePublishBlocked(site, path, rules);
+  const openConfirm = usePublishFlow(core, site, path, rules, blocked);
   const route = usePageRoute(site, view, pageId);
-
-  const label = sourceLabel(snapshotSources.length ? snapshotSources : site.sources);
+  const label = sourceLabel(path.strip.sources);
+  const startPreview = () => {
+    rules.setCleared(false);
+    path.startTake();
+  };
+  const published = follow.followedPublish;
+  const stamp = published?.state === 'succeeded' && published.result?.siteRelease === view?.live?.release;
+  const strip = stripOf(site, path, rules, { onPublish: openConfirm, stamp, blocked });
+  const sources = site.sources.map((s) => ({ id: s.id, name: s.displayName }));
+  const failed = previewFailed(path) ? <AttemptFailed view={view} runningPreview={path.runningPreview} followedPreview={path.followedPreview} ops={ops} /> : null;
 
   return (
     <>
-      <PageHeader title="Pages" description={`An edit travels ${label.long} → preview → live. Live changes only when you publish.`} />
-      <PathStrip {...path.strip} nextLink={{ href: '#pages-list', text: 'select them below' }} />
-      <ReadError
-        error={path.loadError}
-        okAt={path.releaseOkAt}
-        loading={path.loading}
-        onRetry={() => void loadRelease()}
-      />
+      <PageHeader title="Pages" />
+      <NeedsAttention site={site} view={view} rollout={code.rollout} failed={failed} />
+      <ReadError error={path.loadError} okAt={path.releaseOkAt} loading={path.loading} onRetry={() => void loadRelease()} />
       <ProblemNotice site={site} />
       <CacheRefreshWarning site={site} />
       <SiteNotices site={site} ops={ops} />
-
+      <ProofStrip props={{ ...path.strip, onTake: startPreview }} strip={strip} />
       <PublishBanners
         site={site}
         path={path}
         view={view}
-        followed={followed}
-        followedPublish={followedPublish}
-        dismissPublish={dismissPublish}
-        runningPublish={runningPublish}
-        cleared={cleared}
-        setCleared={setCleared}
+        followed={follow.followed}
+        followedPublish={follow.followedPublish}
+        dismissPublish={follow.dismissPublish}
+        runningPublish={path.runningPublish}
+        cleared={rules.cleared}
+        setCleared={rules.setCleared}
         startPreview={startPreview}
         changes={changes}
       />
-
-      <AttemptFailed view={view} runningPreview={runningPreview} followedPreview={followedPreview} ops={ops} />
-
-      <Card className="gap-0 py-0" aria-labelledby="pages-title" data-testid="pages-panel">
-        <h2 id="pages-title" className="sr-only">
-          Pages
-        </h2>
-        <PreviewStatus site={site} release={release} view={view} />
-
-        <PageFilterBar view={view} filters={filters} folders={folders} sourcesWithPages={sourcesWithPages} sourceName={sourceName} />
-
-        <PageListView
-          site={site}
-          view={view}
-          visible={visible}
-          viewMode={viewMode}
-          needle={needle}
-          selected={selected}
-          setCleared={setCleared}
-          setSelected={setSelected}
-          sourceName={sourceName}
-          openPage={route.openPage}
-          previewPage={(page) => previewPage(app.api, site, ops, page)}
-          pendingPages={pendingPages}
-          label={label}
-          toggle={toggle}
-          nothingDiffers={nothingDiffers}
-          statusFilter={statusFilter}
-          setStatusFilter={setStatusFilter}
-          waiting={path.one.waiting}
+      {rules.resolveError ? (
+        <p role="alert" className="text-destructive mb-4 text-sm" data-testid="selection-error">
+          {rules.resolveError}
+        </p>
+      ) : null}
+      <StaleSources staleSources={staleSources} selectedPages={rules.selectedPages} useSelected={rules.useSelected} setUseSelected={rules.setUseSelected} />
+      <BlockedReasonList site={site} view={view} reasons={reasons} startPreview={startPreview} runningPreview={path.runningPreview} runningPublish={path.runningPublish} ops={ops} sourceName={(id) => sources.find((s) => s.id === id)?.name ?? id} />
+      <PreviewStatus site={site} release={path.release} view={view} />
+      {view && !view.preview ? <EmptyPages /> : null}
+      {view?.preview ? (
+        <PagesSheet
+          data={data}
+          query={query}
+          setQuery={setQuery}
+          selection={rules}
+          canPick={!site.problem && Boolean(view.expect)}
+          sources={sources}
+          pending={new Set(pendingPages.keys())}
+          onOpen={route.openPage}
         />
-
-        <SelectionFooter
-          site={site}
-          view={view}
-          selected={selected}
-          setSelected={setSelected}
-          hidden={hidden}
-          differing={differing}
-          setCleared={setCleared}
-          publishable={publishable}
-          blocked={blocked}
-          openConfirm={openConfirm}
-        />
-        <StaleSources staleSources={staleSources} selectedPages={selectedPages} useSelected={useSelected} setUseSelected={setUseSelected} />
-        <BlockedReasonList
-          site={site}
-          view={view}
-          reasons={reasons}
-          startPreview={startPreview}
-          runningPreview={runningPreview}
-          runningPublish={runningPublish}
-          ops={ops}
-          sourceName={sourceName}
-        />
-      </Card>
-
-      <PagesActivity site={site} view={view} ops={ops} settle={settle} snapshotSources={snapshotSources} />
-
+      ) : null}
+      <PagesActivity site={site} view={view} ops={ops} settle={follow.settle} snapshotSources={site.sources.filter((s) => s.mode === 'snapshot')} />
       <PagesDrawer
         site={site}
         path={path}
         pageId={pageId}
         route={route}
-        selected={selected}
-        toggle={toggle}
+        selected={rules.selectedPages.map((p) => p.pageId)}
+        toggle={rules.toggle}
         pendingPages={pendingPages}
         label={label}
         startPreview={startPreview}
         unpublishFor={changes.unpublishFor}
       />
-
-      <PublishConfirm
-        site={site}
-        view={view}
-        confirm={confirm}
-        setConfirm={setConfirm}
-        one={one}
-        label={label}
-        ops={ops}
-        setFollowed={setFollowed}
-      />
+      <PublishConfirm site={site} view={view} confirm={rules.confirm} setConfirm={rules.setConfirm} one={path.one} label={label} ops={ops} setFollowed={follow.setFollowed} />
       <PagesLiveDialogs state={changes} view={view} />
     </>
   );

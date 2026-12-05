@@ -190,7 +190,7 @@ export function AttemptFailed({
   return (
     <>
       {attemptFailed && attempt ? (
-        <Alert variant="warning" className="mb-4" role="alert" data-testid="attempt-failed">
+        <Alert variant="destructive" className="mb-4" role="alert" data-testid="attempt-failed">
           <TriangleAlert aria-hidden="true" />
           <AlertDescription>
             {attempt.problems?.length ? (
