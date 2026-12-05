@@ -10,8 +10,21 @@ export const codeBlockClass = 'bg-muted mt-1 block w-fit max-w-full overflow-x-a
 /** A link inside text. */
 export const linkClass = 'text-primary font-medium underline-offset-4 hover:underline';
 
+/**
+ * A hit area larger than the visible mark (#31: targets of at least 24 px, 44 px on touch), drawn by an
+ * empty ::after so the text keeps its place in its line.
+ */
+export const hitAreaClass = cn(
+  "relative after:absolute after:-inset-x-1 after:-inset-y-1 after:content-['']",
+  'pointer-coarse:after:-inset-y-3',
+);
+
 /** A button that looks like a link inside text (Dismiss, Show all …). */
-export const textButtonClass = 'text-primary cursor-pointer font-medium underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:opacity-50';
+export const textButtonClass = cn(
+  'text-primary cursor-pointer font-medium underline-offset-4 hover:underline',
+  'disabled:cursor-not-allowed disabled:opacity-50',
+  hitAreaClass,
+);
 
 /** Monospace text that may wrap anywhere (IDs, hashes, engine messages). */
 export const monoClass = 'font-mono text-xs break-all';
@@ -20,7 +33,7 @@ export const monoClass = 'font-mono text-xs break-all';
 export const sectionIntroClass = 'text-muted-foreground text-sm';
 
 /** A card-like panel holding one form or one topic. */
-export const panelClass = 'bg-card text-card-foreground grid gap-4 rounded-xl border p-5 shadow-xs';
+export const panelClass = 'bg-card text-card-foreground grid gap-4 rounded-xl border p-5';
 
 /** A definition list shown as label / value rows. */
 export const reviewListClass = cn(
@@ -42,7 +55,7 @@ export const optionCardClass =
   'has-[:checked]:border-primary has-[:checked]:bg-accent/60 hover:bg-accent/40 flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors';
 
 /** A full-width message block standing in for a screen (not available, nothing to show). */
-export const noticeBlockClass = 'bg-card grid gap-2 rounded-xl border p-5 text-sm [&_h1]:text-xl [&_h1]:font-semibold';
+export const noticeBlockClass = 'bg-card grid gap-2 rounded-xl border p-5 text-sm [&_h1]:text-2xl';
 
 /**
  * A plain <table> styled like the shadcn Table (for tables that keep their own markup). Below 768 px

@@ -2,6 +2,7 @@
 // nothing from the content security policy but inline styles and the inline favicon.
 
 import { FAVICON_LINK } from '../shared/favicon.js';
+import { PLAIN_PAGE_BRAND, PLAIN_PAGE_STYLE } from '../shared/plain-page-style.js';
 import type { PendingRequest } from './device-flow.js';
 
 const escape = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -10,12 +11,7 @@ function page(title: string, body: string): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)} · Foliwake</title>${FAVICON_LINK}
-<style>
-body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;color:#1d1d1f;background:#fafafa}
-h1{font-size:1.4rem}code{font-size:1.3rem;letter-spacing:.1em}
-label{display:block;margin:.8rem 0 .3rem}input{font:inherit;padding:.4rem;width:100%;box-sizing:border-box}
-button{font:inherit;padding:.4rem 1rem;margin:.8rem .5rem 0 0}.note{color:#555;font-size:.9rem}.error{color:#a00}
-</style></head><body>${body}</body></html>`;
+${PLAIN_PAGE_STYLE}</head><body><main>${PLAIN_PAGE_BRAND}${body}</main></body></html>`;
 }
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escape(value)}">`;
@@ -77,8 +73,8 @@ export function approvePage({ csrf, request, browserAddress, email, memberships,
 ${requestFacts(request, browserAddress, now)}
 <p>It will act as <strong>${escape(email)}</strong>,
 with what your account may do now and later: ${escape(memberships)}.</p>
-<form method="post" action="/device/approve">${fields}<button type="submit">Approve</button></form>
-<form method="post" action="/device/deny">${fields}<button type="submit">Deny</button></form>`,
+<div class="actions"><form method="post" action="/device/approve">${fields}<button type="submit">Approve</button></form>
+<form method="post" action="/device/deny">${fields}<button type="submit" class="secondary">Deny</button></form></div>`,
   );
 }
 

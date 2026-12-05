@@ -11,79 +11,111 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Brand tokens from the Foliwake logo (design/brand-src/README.md): deep green #0B603C, leaf cream
-   #FDF7EC, vein green #4BB138, stem #1F8C2E. Mapped to the shadcn variable names. */
+/* The two faces of foliwake.org, self-hosted (SIL OFL 1.1; licences in assets/fonts/). Newsreader sets
+   screen titles only; Schibsted Grotesk sets everything else. Only the upright files are shipped. */
+@font-face {
+  font-family: 'Newsreader';
+  src: url('./assets/fonts/newsreader-latin-opsz-normal.woff2') format('woff2');
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  src: url('./assets/fonts/schibsted-grotesk-latin-wght-normal.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* The proof room of foliwake.org (admin-ui/DESIGN.md): near-neutral paper and press ink, and three inks
+   with one job each: leaf green (#0B603C, the logo) for the brand and every action, vermilion for changes
+   waiting to go live, process cyan for site code. State colours (done, waiting, failed) only where they
+   carry a state. Mapped to the shadcn variable names; every text pair is at least 4.5:1 in both themes. */
 :root {
-  --radius: 0.625rem;
-  --background: #f8f6f0;
-  --foreground: #14261d;
-  --card: #ffffff;
-  --card-foreground: #14261d;
-  --popover: #ffffff;
-  --popover-foreground: #14261d;
+  --radius: 0.375rem;
+  --background: #f2f3ef;
+  --foreground: #17201b;
+  --card: #fcfcfa;
+  --card-foreground: #17201b;
+  --popover: #fcfcfa;
+  --popover-foreground: #17201b;
   --primary: #0b603c;
-  --primary-foreground: #fdf7ec;
-  --secondary: #eef3ec;
-  --secondary-foreground: #0b603c;
-  --muted: #f1efe8;
-  --muted-foreground: #5f6f66;
-  --accent: #e7f2e3;
+  --primary-foreground: #f7f8f4;
+  --secondary: #e4ebe5;
+  --secondary-foreground: #0b4a2f;
+  --muted: #e8eae5;
+  --muted-foreground: #4d5651;
+  --accent: #e2ece4;
   --accent-foreground: #0b4a2f;
-  --destructive: #b3261e;
-  --destructive-foreground: #ffffff;
-  --success: #1f8c2e;
-  --warning: #9a5b0f;
-  --warning-surface: #fdf3e2;
-  --info-surface: #e9f4ec;
-  --danger-surface: #fbecea;
-  --border: #e3e0d6;
-  --input: #d9d6cb;
-  --ring: #4bb138;
-  --sidebar: #fdf7ec;
-  --sidebar-foreground: #1d3328;
-  --sidebar-accent: #ecf1e4;
-  --sidebar-accent-foreground: #0b603c;
-  --sidebar-border: #e8e1d2;
+  --destructive: #a4202e;
+  --destructive-foreground: #fcfcfa;
+  --danger-surface: #f7e4e5;
+  --success: #1a6b3a;
+  --info-surface: #e1eee4;
+  --warning: #875008;
+  --warning-surface: #f5ead6;
+  --mark: #b23a1d;
+  --mark-surface: #f7e6df;
+  --process: #0a6584;
+  --process-surface: #e0eef2;
+  --border: #d9dcd5;
+  --input: #b9bfb7;
+  --ring: #0b603c;
+  --scrim: rgb(23 32 27 / 0.45);
+  --sidebar: #e9ebe5;
+  --sidebar-foreground: #17201b;
+  --sidebar-accent: #dde1d9;
+  --sidebar-accent-foreground: #0b4a2f;
+  --sidebar-border: #d9dcd5;
   --brand-vein: #4bb138;
   --brand-stem: #1f8c2e;
 }
 
+/* The press room at night: the same roles, composed for dark, not inverted. */
 .dark {
-  --background: #0c1511;
-  --foreground: #ece8dc;
-  --card: #121e18;
-  --card-foreground: #ece8dc;
-  --popover: #15231c;
-  --popover-foreground: #ece8dc;
-  --primary: #4bb138;
-  --primary-foreground: #06200f;
-  --secondary: #1b2c23;
-  --secondary-foreground: #d9eed2;
-  --muted: #18251f;
-  --muted-foreground: #9aaa9f;
-  --accent: #1d3328;
-  --accent-foreground: #d9eed2;
-  --destructive: #ef6a5f;
+  --background: #101312;
+  --foreground: #ebe8df;
+  --card: #161a18;
+  --card-foreground: #ebe8df;
+  --popover: #1b201d;
+  --popover-foreground: #ebe8df;
+  --primary: #8fd6a9;
+  --primary-foreground: #0c1a12;
+  --secondary: #1d2a22;
+  --secondary-foreground: #cfe9d7;
+  --muted: #1f2421;
+  --muted-foreground: #a9b0ab;
+  --accent: #1c2b22;
+  --accent-foreground: #cfe9d7;
+  --destructive: #f2848c;
   --destructive-foreground: #1b0605;
-  --success: #6cc95a;
+  --danger-surface: #391b1f;
+  --success: #7fd39a;
+  --info-surface: #15281d;
   --warning: #e7b05b;
   --warning-surface: #2e2412;
-  --info-surface: #16291f;
-  --danger-surface: #34171a;
-  --border: #25362d;
-  --input: #2d4036;
-  --ring: #4bb138;
-  --sidebar: #0f1a15;
-  --sidebar-foreground: #d8d4c8;
-  --sidebar-accent: #1a2b22;
-  --sidebar-accent-foreground: #b8e3ab;
-  --sidebar-border: #1f2e26;
+  --mark: #ff8d6b;
+  --mark-surface: #38201a;
+  --process: #6ec8e3;
+  --process-surface: #122f38;
+  --border: #2a302c;
+  --input: #3d4540;
+  --ring: #8fd6a9;
+  --scrim: rgb(0 0 0 / 0.6);
+  --sidebar: #0c0f0e;
+  --sidebar-foreground: #d9d6cd;
+  --sidebar-accent: #1a1f1c;
+  --sidebar-accent-foreground: #b9e6c7;
+  --sidebar-border: #222825;
 
   color-scheme: dark;
 }
 
 @theme inline {
-  --font-sans: 'Avenir Next', Avenir, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -110,6 +142,11 @@
   --color-warning-surface: var(--warning-surface);
   --color-info-surface: var(--info-surface);
   --color-danger-surface: var(--danger-surface);
+  --color-mark: var(--mark);
+  --color-mark-surface: var(--mark-surface);
+  --color-process: var(--process);
+  --color-process-surface: var(--process-surface);
+  --color-scrim: var(--scrim);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -126,6 +163,42 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* Browser surfaces in the palette: selection, caret, native controls and scrollbars. */
+  :root {
+    accent-color: var(--primary);
+    caret-color: var(--primary);
+    scrollbar-color: var(--input) transparent;
+  }
+  ::selection {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  /* Disclosures: a drawn chevron in the icon stroke instead of the browser's triangle; it turns when open. */
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary::before {
+    content: '';
+    display: inline-block;
+    width: 0.4rem;
+    height: 0.4rem;
+    margin: 0 0.6rem 0.12rem 0.1rem;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform 150ms ease-out;
+  }
+  details[open] > summary::before {
+    transform: rotate(45deg);
+  }
+  /* The theme switch changes every colour in the same frame (shell/theme.tsx). */
+  .theme-switching,
+  .theme-switching * {
+    transition: none !important;
+  }
   body {
     @apply bg-background text-foreground font-sans text-sm antialiased;
   }
@@ -135,6 +208,15 @@
   }
   h3 {
     @apply text-sm font-semibold;
+  }
+  /* The 12 px floor (DESIGN.md): <small> never shrinks text below the label size. */
+  small {
+    font-size: max(0.75rem, 0.875em);
+  }
+  /* Screen titles: the serif of foliwake.org, the one display voice of the dashboard. */
+  h1 {
+    @apply font-display tracking-[-0.02em] text-balance;
+    font-weight: 450;
   }
   /* Inline code (commands, paths, IDs) without a class of its own. */
   :not(pre) > code:not([class]) {

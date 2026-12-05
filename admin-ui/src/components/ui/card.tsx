@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 
 /** A bordered surface that groups one topic of a screen. */
 function Card({ className, ...props }: ComponentProps<'div'>) {
-  return <div data-slot="card" className={cn('bg-card text-card-foreground flex flex-col gap-5 rounded-xl border py-5 shadow-xs', className)} {...props} />;
+  return <div data-slot="card" className={cn('bg-card text-card-foreground flex flex-col gap-5 rounded-xl border py-5', className)} {...props} />;
 }
 
 /** The card's heading area: title, description and an optional action on the right. */

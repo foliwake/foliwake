@@ -71,7 +71,7 @@ export function MembersScreen({ core, org, orgs, me, onOrg, onMembershipChanged 
     <section data-testid="members-screen">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div className="grid gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Members</h1>
+          <h1 className="text-2xl leading-tight md:text-3xl">Members</h1>
           <p className="text-muted-foreground text-sm">
             People of the organisation {org.name} and what they may do. A changed role counts at once, also for signed-in computers.
           </p>

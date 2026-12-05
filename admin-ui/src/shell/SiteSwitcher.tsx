@@ -44,7 +44,7 @@ export function SiteSwitcher({ selectedId, section, setup }: { selectedId: strin
       <button
         ref={button}
         type="button"
-        className="hover:bg-sidebar-accent focus-visible:ring-ring/50 flex w-full cursor-pointer items-center gap-2.5 rounded-lg border bg-card p-2 text-left shadow-xs outline-none focus-visible:ring-[3px]"
+        className="hover:bg-sidebar-accent focus-visible:ring-ring/50 flex w-full cursor-pointer items-center gap-2.5 rounded-lg border bg-card p-2 text-left outline-none focus-visible:ring-[3px]"
         data-testid="site-switcher"
         aria-expanded={open}
         aria-controls="site-menu"

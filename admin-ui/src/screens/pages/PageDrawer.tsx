@@ -128,7 +128,7 @@ export function PageDrawer({
       ref={ref}
       className={cn(
         'bg-card text-card-foreground fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-2xl',
-        'overflow-y-auto border-l p-0 shadow-xl backdrop:bg-black/40',
+        'overflow-y-auto border-l p-0 shadow-xl backdrop:bg-scrim',
       )}
       aria-labelledby={titleId}
       data-testid="page-drawer"
@@ -352,7 +352,7 @@ function CompareView({ compare, onRefresh }: { compare: Loaded<PageCompare> | nu
 function CompareColumn({ label, side, empty, testId, prepared = false }: { label: string; side: CompareSide | null; empty: string; testId: string; prepared?: boolean }) {
   return (
     <div className={cn('grid content-start gap-1.5 rounded-lg border p-3 text-sm', prepared && 'bg-accent/40')} data-testid={testId}>
-      <span className="text-muted-foreground text-[11px] font-semibold tracking-wider uppercase">{label}</span>
+      <span className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">{label}</span>
       {side ? (
         <>
           <strong className="font-semibold">{side.title ?? side.path}</strong>

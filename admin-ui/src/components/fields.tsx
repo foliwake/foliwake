@@ -50,7 +50,7 @@ export function FieldLabel({
         </span>
       ) : null}
       {fixed ? (
-        <span className="text-muted-foreground ml-2 inline-flex items-center gap-1 text-[11px] font-semibold">
+        <span className="text-muted-foreground ml-2 inline-flex items-center gap-1 text-xs font-semibold">
           <Lock className="size-3" aria-hidden="true" />
           <span>Fixed</span>
         </span>

@@ -26,7 +26,7 @@ export function DraftLinks({ current, refreshKey }: { current: string | null; re
   if (drafts.length === 0) return null;
   return (
     <div className="grid gap-1" data-testid="draft-links">
-      <span className="text-muted-foreground px-2.5 text-[11px] font-semibold tracking-wider uppercase">Unfinished setups</span>
+      <span className="text-muted-foreground px-2.5 text-xs font-semibold tracking-wider uppercase">Unfinished setups</span>
       <ul className="grid gap-0.5">
         {drafts.map((d) => (
           <li key={d.id}>

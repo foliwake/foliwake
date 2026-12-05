@@ -10,8 +10,14 @@ import { ICON, PAGE_STATE_ICON, pendingIcon } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { hitAreaClass } from '@/lib/classes';
+import { cn } from '@/lib/utils';
 
-const link = 'text-primary inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap underline-offset-4 hover:underline';
+const link = cn(
+  'text-primary inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap',
+  'underline-offset-4 hover:underline',
+  hitAreaClass,
+);
 
 /** The header checkbox: selects every selectable page the filters show; mixed when only some of them are selected. */
 function SelectShown({ state, onChange }: { state: 'none' | 'some' | 'all'; onChange: () => void }) {
@@ -113,7 +119,7 @@ export function PageRow({ page, sourceName, checked, onChange, onOpen, onPreview
       </TableCell>
       <TableCell className="text-muted-foreground hidden md:table-cell">{sourceName}</TableCell>
       <TableCell className="pr-4">
-        <div className="flex flex-col items-end gap-0.5 sm:flex-row sm:justify-end sm:gap-3">
+        <div className="flex flex-col items-end gap-2 sm:flex-row sm:justify-end sm:gap-3 pointer-coarse:gap-4">
           <PreviewThisPage page={page} name={name} onPreview={onPreview} />
           {page.links.preview ? (
             <a className={link} href={page.links.preview} target="_blank" rel="noopener noreferrer" data-link="preview">

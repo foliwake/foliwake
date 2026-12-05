@@ -42,7 +42,7 @@ export function Drawer({
       ref={ref}
       className={cn(
         'bg-card text-card-foreground fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-2xl',
-        'overflow-y-auto border-l p-0 shadow-xl backdrop:bg-black/40',
+        'overflow-y-auto border-l p-0 shadow-xl backdrop:bg-scrim',
       )}
       aria-labelledby={titleId}
       data-testid={testId}

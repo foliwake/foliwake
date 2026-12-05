@@ -101,7 +101,7 @@ export function SiteDiagram({ site, release, onRetry }: { site: SiteView; releas
             <h3>Frontend</h3>
             <a className={nodeClass} href={siteHash(site.id, 'frontend')} data-node="frontend">
               <strong>
-                <ICON.code className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
+                <ICON.code className="text-process size-4 shrink-0" aria-hidden="true" />
                 Frontend code
               </strong>
               <small>{raw.code.repository ? raw.code.repository.replace(/^https?:\/\//, '') : 'Local code folder'}</small>

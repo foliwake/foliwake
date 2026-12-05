@@ -64,7 +64,7 @@ const TAB_ICON = { addresses: ICON.addresses, storage: ICON.storage, delivery: I
 function SummaryCard({ site, tab, children, status }: { site: SiteView; tab: SettingsTab; children: ReactNode; status: ReactNode }) {
   return (
     <a
-      className="bg-card hover:border-primary/60 hover:bg-accent/30 grid content-start gap-3 rounded-xl border p-5 shadow-xs transition-colors"
+      className="bg-card hover:border-primary/60 hover:bg-accent/30 grid content-start gap-3 rounded-xl border p-5 transition-colors"
       href={siteHash(site.id, 'settings', tab)}
       data-settings={tab}
     >
