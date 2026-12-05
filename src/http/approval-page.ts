@@ -1,20 +1,23 @@
-// The HTML of the approval page. No script: plain forms, so the page needs
-// nothing from the content security policy but inline styles and the inline favicon.
+// The HTML of the approval page. No script: plain forms, so the page needs nothing from the content
+// security policy but inline styles, the inline mark and favicon, and this server's two faces.
 
-import { FAVICON_LINK } from '../shared/favicon.js';
-import { PLAIN_PAGE_BRAND, PLAIN_PAGE_STYLE } from '../shared/plain-page-style.js';
+import { plainPage } from '../shared/plain-page.js';
 import type { PendingRequest } from './device-flow.js';
 
 const escape = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-function page(title: string, body: string): string {
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escape(title)} · Foliwake</title>${FAVICON_LINK}
-${PLAIN_PAGE_STYLE}</head><body><main>${PLAIN_PAGE_BRAND}${body}</main></body></html>`;
-}
-
 const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escape(value)}">`;
+
+const ALERT_GLYPH =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3z M12 10v4.5 M12 17.2v.1" fill="none" ' +
+  'stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+
+/** A register mark with a check: the computer is signed in. */
+const DONE_GLYPH =
+  '<svg class="mark done" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="10" fill="none" ' +
+  'stroke="currentColor" stroke-width="1.8"/><path d="M20 3v34 M3 20h34" stroke="currentColor" stroke-width="1.3"/>' +
+  '<path d="M15.5 20.5l3.2 3.2 6-6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" ' +
+  'stroke-linejoin="round"/></svg>';
 
 export interface EnterCodePageInput {
   csrf: string;
@@ -23,17 +26,19 @@ export interface EnterCodePageInput {
   fromLink?: boolean;
 }
 
+const LINK_NOTE =
+  `<p class="caution">${ALERT_GLYPH}<span>A link cannot approve a sign-in: type the code from your own ` +
+  'terminal. If someone sent you this link, do not continue.</span></p>';
+
 export function enterCodePage({ csrf, error, fromLink = false }: EnterCodePageInput): string {
-  const linkNote = fromLink
-    ? '<p class="note">A link cannot approve a sign-in. If someone sent you this link, do not continue.</p>'
-    : '';
-  return page(
-    'Enter code',
+  return plainPage(
+    'Sign in a computer',
     `<h1>Enter the code from your terminal</h1>
-${error ? `<p class="error">${escape(error)}</p>` : ''}${linkNote}
-<p>Type the code shown where you started the sign-in: your own terminal, or the extension's panel.</p>
-<form method="post" action="/device">${hidden('csrf', csrf)}<label for="code">Code</label>
-<input id="code" name="code" autocomplete="off" placeholder="XXXX-XXXX" required>
+${error ? `<p class="error">${escape(error)}</p>` : ''}${fromLink ? LINK_NOTE : ''}
+<form method="post" action="/device">${hidden('csrf', csrf)}<div class="field"><label for="code">Code</label>
+<input class="code" id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"
+ placeholder="XXXX-XXXX" required aria-describedby="code-hint">
+<p class="hint" id="code-hint">Shown where you ran <code>foliwake login</code>, or in the extension's panel.</p></div>
 <button type="submit">Continue</button></form>`,
   );
 }
@@ -45,13 +50,19 @@ function startedText(startedAt: number, now: number): string {
   return `${utc} UTC (${minutes === 0 ? 'less than a minute' : `${minutes} minute${minutes === 1 ? '' : 's'}`} ago)`;
 }
 
-/** What the server saw of the request, then what the device says about itself, marked as such. */
-function requestFacts(request: PendingRequest, browserAddress: string, now: number): string {
+const reported = (text: string): string => `<span class="rep">· ${text}</span>`;
+
+/** What the server saw of the request, what the device says about itself (marked as such), and who it acts as. */
+function requestFacts({ request, browserAddress, email, memberships, now }: Omit<ApprovePageInput, 'csrf'>): string {
   const address = request.address ?? 'not recorded';
-  return `<p>Started from: <strong>${escape(address)}</strong> (this browser: ${escape(browserAddress)})<br>
-Started at: ${startedText(request.startedAt, now)}</p>
-<p class="note">Reported by the device, not checked by this server:<br>
-Computer: ${escape(request.host)}<br>Client: ${escape(request.client)}</p>`;
+  const device = `${escape(request.host)}, ${escape(request.client)}`;
+  return `<dl class="facts">
+<dt>Computer</dt><dd>${device} ${reported('reported by the device, not checked by this server')}</dd>
+<dt>Started</dt><dd>${startedText(request.startedAt, now)}</dd>
+<dt>From</dt><dd>${escape(address)} ${reported(`this browser: ${escape(browserAddress)}`)}</dd>
+<dt>Acts as</dt><dd><strong>${escape(email)}</strong></dd>
+<dt>May do</dt><dd>${escape(memberships)} ${reported('now, and later as your account changes')}</dd>
+</dl>`;
 }
 
 export interface ApprovePageInput {
@@ -63,28 +74,44 @@ export interface ApprovePageInput {
   now: number;
 }
 
-export function approvePage({ csrf, request, browserAddress, email, memberships, now }: ApprovePageInput): string {
-  const fields = hidden('csrf', csrf) + hidden('code', request.userCode);
-  return page(
+const decision = (action: string, fields: string, label: string, secondary = false): string =>
+  `<form method="post" action="${action}">${fields}<button type="submit"${secondary ? ' class="secondary"' : ''}>` +
+  `${label}</button></form>`;
+
+export function approvePage(input: ApprovePageInput): string {
+  const code = escape(input.request.userCode);
+  const fields = hidden('csrf', input.csrf) + hidden('code', input.request.userCode);
+  return plainPage(
     'Approve sign-in',
     `<h1>Approve this sign-in?</h1>
-<p>Code <code>${escape(request.userCode)}</code></p>
-<p>Approve only a sign-in you started yourself, just now, on a computer in front of you.</p>
-${requestFacts(request, browserAddress, now)}
-<p>It will act as <strong>${escape(email)}</strong>,
-with what your account may do now and later: ${escape(memberships)}.</p>
-<div class="actions"><form method="post" action="/device/approve">${fields}<button type="submit">Approve</button></form>
-<form method="post" action="/device/deny">${fields}<button type="submit" class="secondary">Deny</button></form></div>`,
+<p class="codebox"><span>Code</span><strong>${code}</strong><span>Check that your terminal shows the same.</span></p>
+${requestFacts(input)}
+<p class="caution">${ALERT_GLYPH}<span>Approve only a sign-in you started yourself, just now, on a computer in front
+ of you.</span></p>
+<div class="actions">${decision('/device/approve', fields, 'Approve')}
+${decision('/device/deny', fields, 'Deny', true)}</div>`,
   );
 }
 
 export function refusedPage(message: string): string {
-  return page('Not signed in', `<h1>This sign-in cannot approve computers</h1><p class="error">${escape(message)}</p>`);
+  return plainPage(
+    'Not signed in',
+    `<h1>This sign-in cannot approve computers</h1><p class="error">${escape(message)}</p>`,
+  );
 }
 
-export function donePage(approved: boolean): string {
-  return page(
-    approved ? 'Approved' : 'Denied',
-    approved ? '<h1>Signed in</h1><p>You can close this page and return to your terminal.</p>' : '<h1>Sign-in denied</h1><p>The computer was not signed in. You can close this page.</p>',
+/** `computer`: the name the device reported, when the request was still known. */
+export function donePage(approved: boolean, computer?: string | null): string {
+  if (!approved) {
+    return plainPage(
+      'Denied',
+      '<h1>Sign-in denied</h1><p>The computer was not signed in. You can close this page.</p>',
+    );
+  }
+  const name = computer ? escape(computer) : 'The computer';
+  return plainPage(
+    'Signed in',
+    `${DONE_GLYPH}<h1>${name} is signed in</h1><p>Return to your terminal. You can close this page.</p>
+<p class="hint">Sign it out any time in the dashboard, under Signed-in computers.</p>`,
   );
 }

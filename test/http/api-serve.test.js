@@ -15,7 +15,7 @@ test('starts, answers core with a null grant as UNAUTHORIZED, prints the login c
   assert.match(server.output.stdout, new RegExp(`foliwake login ${base}`));
   assert.doesNotMatch(server.output.stdout, new RegExp(AUTH_ENV.FOLIWAKE_AUTH_SECRET));
   // The adapter's sign-in page is served by the same listener.
-  assert.match(await (await fetch(`${base}/auth/sign-in?returnTo=%2Fdevice`)).text(), /E-mail me a sign-in link/);
+  assert.match(await (await fetch(`${base}/auth/sign-in?returnTo=%2Fdevice`)).text(), /Email me a sign-in link/);
   const response = await fetch(`${base}/api/rpc/sites.list`);
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error.data.coreError.code, 'UNAUTHORIZED');

@@ -74,6 +74,16 @@ test('npm pack contains the compiled engine, its launchers, exports and runtime 
   // keeps; src/create/files.ts renames them). The `create` command itself is @foliwake/cli's (create-foliwake).
   assert.deepEqual(missing(['dist/create/index.js']), []);
   assert.deepEqual(missing(['dist/vendor/react/react.js', 'dist/vendor/react/react.LICENSE.txt']), [], 'the vendored React of `create --react`, with its license');
+  // The faces of the sign-in and /device pages with their licences, and the mark (src/shared/page-assets.ts).
+  const pageAssets = [
+    'newsreader-latin-opsz-normal.woff2',
+    'newsreader.LICENSE.txt',
+    'schibsted-grotesk-latin-wght-normal.woff2',
+    'schibsted-grotesk.LICENSE.txt',
+    'foliwake-mark-on-light.svg',
+    'foliwake-mark-on-dark.svg',
+  ];
+  assert.deepEqual(missing(pageAssets.map((file) => `dist/page-assets/${file}`)), [], 'the page assets');
   const starters = readdirSync(path.join(REPO, 'starters'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(REPO, path.join(e.parentPath, e.name)).split(path.sep).join('/'));
   assert.ok(starters.includes('starters/shared/_gitignore') && starters.includes('starters/shared/_github/workflows/production.yml'), starters.join(', '));
   assert.deepEqual(missing(starters), [], 'every starter file is in the tarball');

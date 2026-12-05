@@ -122,7 +122,7 @@ class ApprovalPages {
     }
     const details = { computer: request?.host ?? null, address: request?.address ?? null };
     accounts.store.audit({ accountId: account.id, action: approve ? 'cli_key.approved' : 'cli_key.denied', details });
-    sendHtml(res, 200, donePage(approve));
+    sendHtml(res, 200, donePage(approve, request?.host));
   }
 
   /** A form post of these pages: same origin, this page's CSRF value, a signed-in account we accept. */

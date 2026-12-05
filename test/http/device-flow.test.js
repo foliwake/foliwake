@@ -123,7 +123,7 @@ describe('approval page', () => {
     assert.equal(page.status, 303);
     assert.equal(page.location, `/auth/sign-in?returnTo=${encodeURIComponent('/device')}`);
     const signIn = await fetch(`${t.base}${page.location}`);
-    assert.match(await signIn.text(), /E-mail me a sign-in link/);
+    assert.match(await signIn.text(), /Email me a sign-in link/);
   });
 
   test('form posts need the same origin, the page’s CSRF value and a signed-in account', async () => {

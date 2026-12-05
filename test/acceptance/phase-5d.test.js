@@ -421,7 +421,7 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
     await page.goto(`${a.origin}/`);
     await page.getByRole('heading', { name: 'Sign in to the admin' }).waitFor();
     await page.getByRole('link', { name: 'Sign in by e-mail' }).click();
-    await page.getByText('E-mail me a sign-in link').waitFor();
+    await page.getByText('Email me a sign-in link').waitFor();
 
     await signInPage(page, a, 'alpha');
     const cookie = (await context.cookies()).find((c) => c.name.endsWith('session_token'));

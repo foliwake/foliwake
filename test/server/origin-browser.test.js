@@ -76,8 +76,8 @@ describe('public origin in a browser: forms and writes carry the real Origin', (
   });
 
   /** A browser context of this origin; with the owner's session cookie when `signedIn`. */
-  async function openPage(signedIn) {
-    const context = await browser.newContext();
+  async function openPage(signedIn, colorScheme = 'light') {
+    const context = await browser.newContext({ colorScheme });
     if (signedIn) {
       const at = session.indexOf('=');
       await context.addCookies([{ name: session.slice(0, at), value: session.slice(at + 1), url: origin, httpOnly: true, sameSite: 'Lax' }]);
@@ -99,6 +99,44 @@ describe('public origin in a browser: forms and writes carry the real Origin', (
     } finally {
       await context.close();
     }
+  });
+
+  /** What a plain page looks like as loaded: its faces, its paper, and what the browser said about it. */
+  async function plainPageLook(page, url) {
+    const messages = [];
+    page.on('console', (message) => messages.push(message.text()));
+    const fonts = [];
+    page.on('response', (response) => {
+      if (new URL(response.url()).pathname.startsWith('/auth/fonts/')) fonts.push(response.status());
+    });
+    assert.equal((await page.goto(url)).status(), 200);
+    await page.evaluate(() => document.fonts.ready);
+    const look = await page.evaluate(() => ({
+      paper: getComputedStyle(document.body).backgroundColor,
+      loaded: [...document.fonts].filter((face) => face.status === 'loaded').map((face) => face.family),
+      mark: document.querySelector('.brand img').currentSrc.startsWith('data:image/svg+xml'),
+    }));
+    return { ...look, fonts, violations: messages.filter((text) => /Content Security Policy/i.test(text)) };
+  }
+
+  test('the sign-in and code pages load their two faces under their policy, light and dark', async () => {
+    const papers = {};
+    for (const scheme of ['light', 'dark']) {
+      const { context, page } = await openPage(true, scheme);
+      try {
+        for (const url of [`${origin}/auth/sign-in`, `${origin}/device`]) {
+          const look = await plainPageLook(page, url);
+          assert.deepEqual(look.violations, [], `${url} (${scheme})`);
+          assert.deepEqual(look.loaded.sort(), ['Newsreader', 'Schibsted Grotesk'], `${url} (${scheme})`);
+          assert.ok(look.mark, `${url}: the inline mark`);
+          assert.ok(look.fonts.every((status) => status === 200), `${url}: ${look.fonts.join(' ')}`);
+          papers[scheme] = look.paper;
+        }
+      } finally {
+        await context.close();
+      }
+    }
+    assert.deepEqual(papers, { light: 'rgb(242, 243, 239)', dark: 'rgb(16, 19, 18)' });
   });
 
   test('foliwake login: the approval form posts with the real Origin; then the dashboard signs that computer out through its fetch', async () => {
@@ -131,7 +169,7 @@ describe('public origin in a browser: forms and writes carry the real Origin', (
       assert.equal(approved.origin, origin, 'the approval form names this origin (not "null")');
       assert.equal(approved.status, 200, await page.content());
       assert.equal(shown.headers()['referrer-policy'], 'same-origin');
-      assert.equal(await page.locator('h1').innerText(), 'Signed in');
+      assert.match(await page.locator('h1').innerText(), /^\S+ is signed in$/);
       assert.equal(await exited, 0, stderr);
 
       // The dashboard (served with its own referrer policy) writes through the SPA's fetch.
