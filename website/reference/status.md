@@ -42,7 +42,7 @@ Foliwake is an **early beta**: everything below may still change between version
 | `foliwake create` | A new frontend project with sample content, tests and GitHub workflows. See [create a site frontend](/guide/create-a-site). |
 | Local development | `foliwake dev` with local, preview or live content. See [develop a frontend](/guide/frontend-development). |
 | Dashboard | Configuration, sources, preview, publication and new code, behind account sign-in. |
-| Docker package | `foliwake docker install`: dashboard, CLI API (`foliwake login` works against it), live, preview, website history and the Drupal editor integration on one address (local or behind your own HTTPS proxy); optional Jaeger traces and Varnish; `docker backup`/`restore`; `update` backs up first and drops cached HTML after. Image published to `ghcr.io/foliwake/foliwake` (private, amd64 and arm64). See [install with Docker](/guide/docker-installation). |
+| Docker package | `foliwake docker install`: dashboard, CLI API (`foliwake login` works against it), live, preview, website history and the Drupal editor integration on one address (local or behind your own HTTPS proxy); optional Jaeger traces and Varnish; `docker backup`/`restore`; `update` backs up first and drops cached HTML after. Image published to `ghcr.io/foliwake/foliwake` (public, amd64 and arm64). See [install with Docker](/guide/docker-installation). |
 | Code releases from CI | `code deploy --server` with a CI key (`account keys create`, role `ci`: code and branch previews of named sites only); the server fetches the commit from the site's repository with a read token. See [release code from CI](/guide/docker-installation#release-code-from-ci). |
 
 ### Delivery
