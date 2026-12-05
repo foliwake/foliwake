@@ -8,7 +8,7 @@ import { useApp } from '../../app-context';
 import { plural, whenPrepared } from '../shared';
 import type { SitePath } from '../path/use-site-path';
 import { pageName, sharedChange } from './status';
-import type { PublishRequest } from './usePageSelection';
+import type { PublishRequest } from './use-page-rules';
 
 import { ICON } from '@/components/icons';
 import { Alert, AlertDescription } from '@/components/ui/alert';

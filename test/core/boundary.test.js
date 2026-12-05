@@ -31,7 +31,6 @@ const LARGE_FILES = {
   'admin-ui/src/screens/Addresses.tsx': 409,
   'admin-ui/src/screens/NewCode.tsx': 512,
   'admin-ui/src/screens/addresses-managed.tsx': 317,
-  'admin-ui/src/screens/path/PathStrip.tsx': 322,
   'admin-ui/src/screens/setup/stages.tsx': 434,
   'admin-ui/src/screens/shared.tsx': 354,
   'packages/release-formats/src/branches.ts': 407,
@@ -134,9 +133,6 @@ const LONGEST_COMPONENTS = {
   'admin-ui/src/screens/Media.tsx': 168,
   'admin-ui/src/screens/Storage.tsx': 194,
   'admin-ui/src/screens/pages/PageDrawer.tsx': 196,
-  'admin-ui/src/screens/pages/PageTree.tsx': 180,
-  'admin-ui/src/screens/pages/PagesScreen.tsx': 156,
-  'admin-ui/src/screens/path/PathStrip.tsx': 257,
   'admin-ui/src/screens/setup/PreviewStage.tsx': 185,
 };
 

@@ -1,115 +1,13 @@
-// Below the list of Pages: the selection and Publish, the stale-source opt-in and the blocked reasons.
-import { useRef } from 'react';
-
+// Under the strip of Pages: why Publish is refused now, with the action that helps, and the opt-in to publish
+// the pages of a source whose latest update failed from its previously accepted version.
 import type { Job, ReleasePage, SiteView, SourceView } from '../../api/types';
 import { useApp } from '../../app-context';
 import { siteHash } from '../../routes';
-import { plural } from '../shared';
 import type { SitePath } from '../path/use-site-path';
 import type { PageReason } from './blocked-reasons';
 import { link, textButton } from './links';
 
-import { ICON } from '@/components/icons';
-import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-
-/** How many pages are selected (and hidden by the filters), Select changed, Clear and Publish. */
-export function SelectionFooter({
-  site,
-  view,
-  selected,
-  setSelected,
-  hidden,
-  differing,
-  setCleared,
-  publishable,
-  blocked,
-  openConfirm,
-}: {
-  site: SiteView;
-  view: SitePath['view'];
-  selected: string[];
-  setSelected: (next: string[]) => void;
-  hidden: number;
-  differing: number;
-  setCleared: (cleared: boolean) => void;
-  publishable: Set<string>;
-  blocked: boolean;
-  openConfirm: () => void;
-}) {
-  /** The selection count: focus lands here after «Select changed» or «Clear», which hide themselves. */
-  const summaryRef = useRef<HTMLParagraphElement>(null);
-  return (
-    <>
-      {site.problem ? null : (
-        // On a phone the footer stays at the bottom of the screen while the list is in view (§2).
-        <div
-          className="bg-muted/95 max-md:supports-[backdrop-filter]:bg-muted/80 flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 max-md:sticky max-md:bottom-0 max-md:z-20 max-md:backdrop-blur md:bg-muted/40 md:px-5"
-          data-testid="selection-footer"
-        >
-          <p
-            className="text-sm outline-none"
-            aria-live="polite"
-            data-testid="selection-summary"
-            id="selection-summary"
-            ref={summaryRef}
-            tabIndex={-1}
-          >
-            {view?.preview && differing === 0 && selected.length === 0
-              ? 'Nothing to publish'
-              : `${plural(selected.length, 'page')} selected`}
-            {hidden ? <span data-testid="selection-hidden"> ({hidden} hidden by the filters)</span> : null}
-            {view?.preview && differing > selected.length ? (
-              <>
-                {' '}
-                ·{' '}
-                <button
-                  type="button"
-                  className={textButton}
-                  onClick={() => {
-                    setCleared(false);
-                    setSelected([...publishable]);
-                    summaryRef.current?.focus();
-                  }}
-                >
-                  Select changed
-                </button>
-              </>
-            ) : null}
-            {selected.length ? (
-              <>
-                {' '}
-                ·{' '}
-                <button
-                  type="button"
-                  className={textButton}
-                  aria-label="Clear selection"
-                  onClick={() => {
-                    setSelected([]);
-                    summaryRef.current?.focus();
-                  }}
-                >
-                  Clear
-                </button>
-              </>
-            ) : null}
-          </p>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              type="button"
-              disabled={blocked}
-              aria-describedby="selection-summary blocked-reasons"
-              onClick={openConfirm}
-            >
-              <ICON.publish aria-hidden="true" />
-              {selected.length ? `Publish ${plural(selected.length, 'page')}…` : 'Publish…'}
-            </Button>
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
 
 /** Publishing the selected pages of a source whose update failed from its previously accepted version. */
 export function StaleSources({

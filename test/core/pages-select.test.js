@@ -64,6 +64,16 @@ describe('channels.changes and channels.publish with select', () => {
     );
   });
 
+  test('excludeFolders leaves a folder out of a named one; the nearest named folder decides', async () => {
+    const select = { folders: ['/', '/lessons/ge/topic-0/lesson-1'], excludeFolders: ['/lessons/ge/topic-0'] };
+    const changes = await core.channels.changes({ site: 'acme', preview, select });
+    assert.deepEqual(ids(changes.selected), ['t0-l1-ru', 't2-l0-ru', 'header']);
+    const unknown = await coreErrorOf(
+      core.channels.changes({ site: 'acme', preview, select: { folders: ['/'], excludeFolders: ['/nowhere'] } }),
+    );
+    assert.equal(unknown.coreError.code, 'FOLDER_UNKNOWN');
+  });
+
   test('the whole site is the folder `/`', async () => {
     const changes = await core.channels.changes({ site: 'acme', preview, select: { folders: ['/'] } });
     assert.equal(changes.selected.length, 6);

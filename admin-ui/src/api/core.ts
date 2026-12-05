@@ -2,6 +2,7 @@
 // signed-in account's grant. Queries are GETs, mutations POSTs; both carry the
 // session's CSRF header, which the admin requires of every core call.
 import { ApiError, type AdminApi } from './client';
+import type { PageSelect, PagesFilter, PagesList, PagesSearch, PagesTree, SelectedChanges } from './pages-types';
 import type { Trace } from './types';
 
 export type Role = 'admin' | 'developer' | 'author';
@@ -213,6 +214,18 @@ export class CoreClient {
   rollback = (site: string, to: string, live: string) => this.call<CoreOperation>('mutation', 'channels.rollback', { site, to, expect: { live } });
   /** Takes pages off live; refused when live is no longer `live`. Answers the operation. */
   unpublish = (site: string, pages: string[], live: string) => this.call<CoreOperation>('mutation', 'channels.unpublish', { site, pages, expect: { live } });
+  /** One folder of the site's pages: its subfolders with their counts and a page of its pages. */
+  pagesTree = (site: string, path: string, preview: string | null, cursor?: string) =>
+    this.call<PagesTree>('query', 'pages.tree', { site, path, preview, limit: 100, ...(cursor ? { cursor } : {}) });
+  /** Every page in path order, 50 at a time; `filter` and `source` narrow it. */
+  pagesList = (site: string, query: { preview: string | null; filter?: PagesFilter; source?: string; cursor?: string; limit?: number }) =>
+    this.call<PagesList>('query', 'pages.list', { site, limit: 50, ...query });
+  /** Pages whose title or path holds `q`, with the folders above them. */
+  pagesSearch = (site: string, q: string, preview: string | null, source?: string) =>
+    this.call<PagesSearch>('query', 'pages.search', { site, q, preview, limit: 50, ...(source ? { source } : {}) });
+  /** What a publication of `select` from the reviewed `preview` would send. Read-only. */
+  selectedChanges = (site: string, preview: string, select: PageSelect) =>
+    this.call<SelectedChanges>('query', 'channels.changes', { site, preview, select });
   /** Accepts the reset of the site's storage; `confirm` is the site id typed again. Answers the operation. */
   resetStorage = (site: string, confirm: string) => this.call<CoreOperation>('mutation', 'sites.resetStorage', { site, confirm });
 }

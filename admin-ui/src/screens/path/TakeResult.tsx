@@ -56,7 +56,7 @@ export function TakeResult({ job, expected, pages, focus, busy, cleared = false,
             </p>
           );
         })}
-        {cleared ? <p data-testid="selection-cleared">Your previous selection was cleared — review the pages and select them again.</p> : null}
+        {cleared ? <p data-testid="selection-cleared">Your selection was reset: every page to publish is ticked again. Review them before you publish.</p> : null}
         <p>
           Live is unchanged. {summary.noop ? '' : 'Select pages, then Publish…. '}
           {deferred.length ? (
