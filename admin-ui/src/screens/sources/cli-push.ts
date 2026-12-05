@@ -21,8 +21,11 @@ export function waitingForPush<T extends PushSource>(sources: readonly T[]): T[]
   return sources.filter((source) => source.enabled && awaitingPush(source));
 }
 
-/** What the path strip says of a `cli-push` source it cannot check: how its pages arrive. */
-export function cliPushLine(source: Pick<SourceView, 'plugin' | 'pushed'> | undefined): string {
-  if (source && awaitingPush(source)) return NOTHING_SENT_REASON;
+/**
+ * What the path strip says of a `cli-push` source it cannot check: how its pages arrive. Nothing before the first
+ * push, when the strip's disabled preview action already gives that reason.
+ */
+export function cliPushLine(source: Pick<SourceView, 'plugin' | 'pushed'> | undefined): string | null {
+  if (source && awaitingPush(source)) return null;
   return `Pages arrive when you run ${PUSH_COMMAND} in the project folder`;
 }

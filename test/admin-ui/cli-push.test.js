@@ -27,7 +27,7 @@ describe('cli-push before the first push', () => {
   });
 
   test('the path strip names the real command, never `foliwake source push`', () => {
-    assert.equal(cliPushLine(push()), 'Nothing sent yet: run foliwake preview in the project folder.');
+    assert.equal(cliPushLine(push()), null, 'before the first push the disabled action gives the reason once');
     assert.equal(
       cliPushLine(push({ pushed: true })),
       'Pages arrive when you run foliwake preview in the project folder',
