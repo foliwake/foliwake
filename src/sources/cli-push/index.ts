@@ -20,7 +20,14 @@ export const descriptor: PluginDescriptor = {
     type: 'object',
     title: 'Pushed from a project folder',
     properties: {
-      root: { type: 'string', title: 'Pushed pages', description: 'Where the server keeps the pages pushed by `foliwake preview` (the current push).', kind: 'server-path', minLength: 1, maxLength: 4096 },
+      root: {
+        type: 'string',
+        title: 'Pushed pages',
+        description: 'Where the server keeps the pages pushed by `foliwake preview` (the current push).',
+        kind: 'server-path',
+        minLength: 1,
+        maxLength: 4096,
+      },
     },
     required: ['root'],
   },
@@ -29,7 +36,10 @@ export const descriptor: PluginDescriptor = {
   help: {
     summary: "Pages and images of a project's content/ folder, sent by `foliwake preview` from the project folder.",
     links: [],
-    supported: ['Foliwake Markdown with front matter (id, path, title) and component fences', 'Local raster images referenced relative to the page'],
+    supported: [
+      'Foliwake Markdown with front matter (id, path, title) and component fences',
+      'Local raster images referenced relative to the page',
+    ],
     unsupported: ['Files and folders whose names start with "."', 'Symbolic links', 'Remote images'],
   },
 };
@@ -38,7 +48,14 @@ export function createPlugin(): SourcePlugin {
   return {
     descriptor,
     validateConfig(settings) {
-      return typeof settings.root === 'string' && settings.root !== '' ? { ok: true } : { ok: false, diagnostics: [{ field: 'root', code: 'SOURCE_CONFIG_INVALID', message: '"root" must name the folder of pushed pages' }] };
+      return typeof settings.root === 'string' && settings.root !== ''
+        ? { ok: true }
+        : {
+            ok: false,
+            diagnostics: [
+              { field: 'root', code: 'SOURCE_CONFIG_INVALID', message: '"root" must name the folder of pushed pages' },
+            ],
+          };
     },
     async create(settings, ctx) {
       return createSession(settings, ctx);
