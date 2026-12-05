@@ -1,6 +1,6 @@
 {
   "api": 1,
-  "digest": "f4461f14b7e5747c",
+  "digest": "9f69ade6b6bb60cd",
   "procedures": {
     "account.keys.ci": "query",
     "account.keys.create": "mutation",
@@ -50,6 +50,9 @@
     "org.members.list": "query",
     "org.members.remove": "mutation",
     "org.members.update": "mutation",
+    "pages.list": "query",
+    "pages.search": "query",
+    "pages.tree": "query",
     "sites.access": "query",
     "sites.adopt": "mutation",
     "sites.create": "mutation",

@@ -1,0 +1,49 @@
+// What the Pages answers keep between requests, in this process: the pages of a site as one view, by the
+// releases and snapshots it was built from. Release records and snapshots never change once written,
+// so a kept view is right for as long as its key names the current ones; nothing is ever invalidated,
+// the oldest views are dropped. Kept per runtime: two servers in one process share nothing.
+import type { CoreRuntime } from '../runtime.js';
+
+/** Views kept per site: the current one and a few before it (a publication moves live). */
+const VIEWS_PER_SITE = 4;
+
+type Entries<T> = Map<string, Promise<T>>;
+
+const kept = new WeakMap<CoreRuntime, Map<string, Entries<unknown>>>();
+
+function entriesOf<T>(runtime: CoreRuntime, site: string): Entries<T> {
+  let sites = kept.get(runtime);
+  if (!sites) {
+    sites = new Map();
+    kept.set(runtime, sites);
+  }
+  let entries = sites.get(site);
+  if (!entries) {
+    entries = new Map();
+    sites.set(site, entries);
+  }
+  return entries as Entries<T>;
+}
+
+function remember<T>(entries: Entries<T>, key: string, value: Promise<T>): void {
+  entries.set(key, value);
+  while (entries.size > VIEWS_PER_SITE) entries.delete(entries.keys().next().value as string);
+}
+
+/**
+ * The value kept for `key`, or the one `build` gives (kept, the most recent last). Requests that miss
+ * together share one build; a build that fails is not kept.
+ */
+export function keptOr<T>(runtime: CoreRuntime, site: string, key: string, build: () => Promise<T>): Promise<T> {
+  const entries = entriesOf<T>(runtime, site);
+  const known = entries.get(key);
+  if (known) {
+    entries.delete(key);
+    entries.set(key, known);
+    return known;
+  }
+  const value = build();
+  remember(entries, key, value);
+  value.catch(() => entries.get(key) === value && entries.delete(key));
+  return value;
+}

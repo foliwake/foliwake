@@ -8,10 +8,9 @@ import {
   fragmentPaths,
   pageChromePaths,
 } from '@foliwake/release-formats/site-chrome';
-import { type CodeReleaseId, codeFileKey, createRawReader } from '@foliwake/versioned-repository/foliwake-records';
+import { readChrome } from '../operations/shell-chrome.js';
 
-import type { Store } from '../store/types.js';
-import { isObject } from './config-file.js';
+export { readChrome };
 
 /** A page used as a shared part: where it is shown and on how many pages. */
 export interface SharedPart {
@@ -26,17 +25,6 @@ type PageFields = Readonly<Record<string, unknown>> | undefined;
 type Entries = Record<string, { metadata?: { fields?: PageFields } }>;
 /** One side as release.ts reads it: page ID → its path and entry. */
 type Side = ReadonlyMap<string, { path: string; entry: { page_id: string; metadata: unknown } }>;
-
-/** The `chrome` of a code release's shell; null without one, or when its records cannot be read. */
-export async function readChrome(store: Pick<Store, 'get'>, code: string | null): Promise<SiteChrome | null> {
-  if (code === null) return null;
-  const reader = createRawReader(store);
-  const release = await reader.readCodeReleaseRecord(code as CodeReleaseId);
-  if (release.status !== 'ok' || !isObject(release.value) || typeof release.value.shell !== 'string') return null;
-  const shell = await reader.readRecord(codeFileKey(code as CodeReleaseId, release.value.shell));
-  if (shell.status !== 'ok' || !isObject(shell.value) || !isObject(shell.value.chrome)) return null;
-  return shell.value.chrome as SiteChrome;
-}
 
 function byPath(side: Side): Entries {
   const entries: Entries = {};

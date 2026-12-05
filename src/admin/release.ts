@@ -31,6 +31,7 @@ import { blockedReasons } from './release-blocked.js';
 import { type SharedPart, readChrome, reviewPaths, sharedParts } from './release-chrome.js';
 import { type LiveDelivery, liveDelivery } from './release-delivery.js';
 import { waitingPages } from './release-waiting.js';
+import { type RecordedPreview, recordedPreview } from '../operations/recorded-preview.js';
 
 export interface Entry {
   page_id: string;
@@ -90,37 +91,7 @@ const titleOf = (entry: Entry | undefined): string | null => {
   return typeof title === 'string' && title.trim() ? title.trim() : null;
 };
 
-export interface RecordedPreview {
-  pages: string[];
-  inputs: SourceInputs | null;
-  /** Pages the preview operation omitted (page IDs or source files); see LEFT_OUT for what is known. */
-  skipped: string[];
-  /** Why each was omitted (recorded since 2026-11-16; [] for older previews). */
-  skippedProblems: SkippedPage[];
-}
-
-/** The preview operation recorded in the site's state database (read-only open): its pages and source snapshots. */
-export async function recordedPreview(dbPath: string, siteRelease: string): Promise<RecordedPreview | null> {
-  if (!existsSync(dbPath)) return null;
-  const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(dbPath, { readOnly: true });
-  try {
-    db.exec('PRAGMA busy_timeout = 5000;');
-    const hasTable = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'operations'").get();
-    if (!hasTable) return null;
-    const rows = db.prepare("SELECT intent FROM operations WHERE kind = 'preview' AND state IN ('committed', 'invalidation_pending', 'done') ORDER BY created_at DESC, rowid DESC").all();
-    for (const row of rows) {
-      const intent: unknown = JSON.parse(String((row as { intent: unknown }).intent));
-      if (!isObject(intent) || !isObject(intent.target) || intent.target.site_release !== siteRelease) continue;
-      const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((p): p is string => typeof p === 'string') : []);
-      const skippedProblems = Array.isArray(intent.skipped_problems) ? (intent.skipped_problems.filter(isObject) as unknown as SkippedPage[]) : [];
-      return { pages: strings(intent.pages), inputs: isObject(intent.inputs) ? (intent.inputs as SourceInputs) : null, skipped: strings(intent.skipped), skippedProblems };
-    }
-    return null;
-  } finally {
-    db.close();
-  }
-}
+export { type RecordedPreview, recordedPreview };
 
 /** The newest preview operation of the state database (any state): what the CLI or any admin process last tried. */
 async function latestRecordedAttempt(dbPath: string): Promise<{ state: string; createdAt: string; code: string | null; message: string | null; release: string | null } | null> {
