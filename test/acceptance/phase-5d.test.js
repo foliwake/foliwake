@@ -1787,7 +1787,7 @@ describe('acceptance: sync, reviewed preview and publish with the expected versi
     assert.equal((await page.getByTestId('live-code-release').innerText()).trim(), previewCode);
     // The limits are stated on the page.
     assert.match(await page.getByTestId('operations-note').innerText(), /kept in memory[\s\S]*lost when the admin restarts[\s\S]*Only a sync can be cancelled/);
-    assert.match(await page.getByTestId('cli-only').innerText(), /CLI-only/);
+    assert.match(await page.getByTestId('undo-where').innerText(), /Take off live…[\s\S]*History/);
     await tab2.goto(`${a.origin}/#/sites/p/pages`);
     await openDisclosure(tab2, 'technical-details');
     await openDisclosure(tab2, 'recent-activity');
