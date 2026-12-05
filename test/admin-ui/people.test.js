@@ -51,7 +51,7 @@ async function headerRole(page, role) {
 
 /** Opens Members from the rail's installation group (on a phone, from the menu sheet). */
 async function openMembers(page) {
-  if (await page.getByTestId('menu-button').isVisible()) await page.getByTestId('menu-button').click();
+  if (page.viewportSize().width < 768) await page.getByTestId('menu-button').click();
   const group = page.getByTestId('installation-group');
   if (!(await group.evaluate((details) => details.open))) await group.locator('summary').click();
   await page.getByTestId('nav-members').click();
