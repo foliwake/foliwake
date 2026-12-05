@@ -107,7 +107,7 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
       }, 20);
     });
     await signInBrowser(page, admin);
-    await page.getByRole('heading', { level: 1, name: 'Overview' }).waitFor();
+    await page.getByRole('heading', { level: 1, name: 'Pages' }).waitFor();
     await page.evaluate(() => (window.location.hash = '#/sites/p/pages'));
     await page.getByTestId('pages-panel').waitFor();
   }

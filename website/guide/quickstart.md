@@ -155,8 +155,7 @@ to everyone who can reach the port.
 files on your computer: the pages of `content/` reach it when you run `foliwake preview` in the folder. Pages from Git
 or Google Drive arrive when the source syncs (**Sources** › **Update this source**). **Update preview** builds
 the preview from what the server has, **Select changed** picks the pages that differ from live, and **Publish N
-pages…** asks once and puts them live. **Overview** has the same three columns and links to open the preview and the
-live site.
+pages…** asks once and puts them live. The three columns link to the preview and the live site.
 :::
 
 Browsers and `curl` resolve `*.localhost` to your computer, so no DNS is needed. Other programs may not: Node.js uses

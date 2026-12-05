@@ -142,7 +142,7 @@ async function newPage(viewport = { width: 1440, height: 900 }) {
 
 async function signIn(page) {
   await signInBrowser(page, admin);
-  await page.getByRole('heading', { level: 1, name: 'Overview', exact: true }).waitFor();
+  await page.getByRole('heading', { level: 1, name: 'Pages', exact: true }).waitFor();
 }
 
 async function openHistory(page) {

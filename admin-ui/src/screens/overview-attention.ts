@@ -64,7 +64,7 @@ export function attentionItems(site: SiteView, view: ReleaseReady | null, code: 
   }
   if (code?.pending) {
     const commit = shortSha(code.pending.sourceRevision) ?? 'unknown commit';
-    items.push({ text: `New code (${commit}) waits for its release.`, href: siteHash(site.id, 'frontend') });
+    items.push({ text: `New code (${commit}) waits for its release.`, href: siteHash(site.id, 'code') });
   }
   if (view?.live?.delivery?.state === 'pending') {
     items.push({ text: 'A cache update of live is still pending.', href: siteHash(site.id, 'pages') });

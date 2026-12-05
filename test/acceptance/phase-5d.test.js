@@ -336,16 +336,16 @@ async function openPage({ viewport = { width: 1280, height: 900 }, context: shar
   return { page, context };
 }
 
-/** The screen's h1 (Pages unless named; the workspace opens on Overview) and the selected site in the site switcher. */
+/** The screen's h1 (Pages unless named; the workspace opens on Pages) and the selected site in the site switcher. */
 async function waitForSite(page, id, heading = 'Pages') {
   await page.getByRole('heading', { level: 1, name: heading, exact: true }).waitFor();
   await page.getByTestId('site-name').filter({ hasText: new RegExp(`^${id}$`) }).waitFor();
 }
 
-/** Signs in (the workspace opens on the first site's Overview), then opens Pages. */
+/** Signs in: the workspace opens on the first site's Pages. */
 async function signInPage(page, a, firstSite) {
   await signInBrowser(page, a);
-  await waitForSite(page, firstSite, 'Overview');
+  await waitForSite(page, firstSite);
   await go(page, `#/sites/${encodeURIComponent(firstSite)}/pages`);
   await waitForSite(page, firstSite);
 }
@@ -394,7 +394,7 @@ async function openSourceDetails(page, id) {
 }
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'));
 // Redesign: five destinations; Settings has the tabs addresses | storage | delivery | media.
-const NAV = ['Pages', 'Sources', 'Frontend', 'History', 'Settings'];
+const NAV = ['Pages', 'Sources', 'Code', 'History', 'Settings'];
 const SETTINGS_TABS = ['Addresses & access', 'Storage', 'Delivery & cache', 'Media'];
 const SCREENS = ['pages', 'sources', 'frontend', 'history', 'settings', 'settings/addresses', 'settings/storage', 'settings/delivery', 'settings/media'];
 
@@ -675,8 +675,8 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
     await page.reload();
     const hosts = page.getByLabel('Live hosts');
     await hosts.waitFor();
-    // Tab reaches, in this order, the skip link, the site switcher, the navigation (Pages … Settings),
-    // the Settings tabs, the fields and the save button (redesigned shell; order derived from the DOM).
+    // Tab reaches, in this order, the skip link, the rail (Pages … Settings), the site switcher in the
+    // topbar, the Settings tabs, the fields and the save button (order derived from the DOM).
     const stops = [];
     for (let i = 0; i < 80; i += 1) {
       await page.keyboard.press('Tab');
@@ -687,7 +687,7 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
       });
       if (!stops.includes(stop)) stops.push(stop);
     }
-    const expected = ['A:Skip to content', '[site-switcher]', 'A:Pages', 'A:Sources', 'A:Frontend', 'A:History', 'A:Settings', 'A:Addresses & access', 'A:Storage', 'INPUT:liveHosts', 'INPUT:previewBaseHost', 'BUTTON:Save changes'];
+    const expected = ['A:Skip to content', 'A:Pages', 'A:Sources', 'A:Code', 'A:History', 'A:Settings', '[site-switcher]', 'A:Addresses & access', 'A:Storage', 'INPUT:liveHosts', 'INPUT:previewBaseHost', 'BUTTON:Save changes'];
     for (const stop of expected) assert.ok(stops.includes(stop), `Tab reaches ${stop}: ${stops.join(' | ')}`);
     const order = expected.map((stop) => stops.indexOf(stop));
     assert.deepEqual([...order].sort((x, y) => x - y), order, `tab order: ${stops.join(' | ')}`);
@@ -729,8 +729,10 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
       await go(page, `#/sites/${id}/pages`);
       await waitForSite(page, id);
       await fits(`${id} / site menu closed`);
-      const nav = page.getByRole('navigation', { name: 'Workspace' });
+      // At phone width the rail is a menu sheet opened from the topbar.
+      const nav = page.getByRole('navigation', { name: 'Site sections' });
       for (const name of NAV) {
+        await page.getByTestId('menu-button').click();
         await nav.getByRole('link', { name, exact: true }).click();
         await page.getByRole('heading', { level: 1, name, exact: true }).waitFor();
         await fits(`${id} / ${name}`);
@@ -749,7 +751,8 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
     const menuWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(menuWidth <= 390, `open site menu: page is ${menuWidth}px wide`);
     await page.keyboard.press('Escape');
-    assert.ok(await page.getByRole('button', { name: 'Sign out' }).last().isVisible());
+    await page.getByTestId('account-button').click();
+    assert.ok(await page.locator('#account-menu').getByRole('button', { name: 'Sign out' }).isVisible());
     await page.collect();
     await context.close();
   });
@@ -757,7 +760,8 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
   test('AC7 logout ends the session in the browser and on the server', async () => {
     const { page, context } = await openPage();
     await signInPage(page, a, 'alpha');
-    await page.getByRole('button', { name: 'Sign out' }).first().click();
+    await page.getByTestId('account-button').click();
+    await page.locator('#account-menu').getByRole('button', { name: 'Sign out' }).click();
     await page.getByRole('heading', { name: 'Sign in to the admin' }).waitFor();
     assert.equal(await page.evaluate(async () => (await fetch('/api/project')).status), 401);
     await page.reload();
@@ -809,7 +813,7 @@ describe('dashboard acceptance: per-site problems, bindings and configuration-fi
     // The healthy site still works: navigation, a diagnostic and its data.
     await switchSite(page, 'alpha');
     await page.waitForFunction(() => window.location.hash.startsWith('#/sites/alpha/'));
-    await go(page, '#/sites/alpha/frontend');
+    await go(page, '#/sites/alpha/code');
     await openDisclosure(page, 'frontend-setup'); // the repository check is under "Repository and development setup"
     await page.getByRole('button', { name: 'Check repository' }).click();
     await page.getByTestId('check-repository').filter({ hasText: 'Passed' }).waitFor();
@@ -831,10 +835,10 @@ describe('dashboard acceptance: per-site problems, bindings and configuration-fi
     assert.deepEqual((await readJson(p.file)).sites[1].liveHosts, ['broken.localhost']);
     // The saved notice appears before the project (and its revision) is reloaded: wait for the
     // reloaded project — the switcher no longer marks "broken" as needing attention — instead of racing it.
-    await page.getByTestId('site-switcher').filter({ hasText: 'Switch site' }).waitFor();
+    await page.getByTestId('site-switcher').filter({ hasText: 'broken.localhost' }).waitFor();
     assert.deepEqual(await siteMenuItems(page), ['alpha', 'broken', 'offline']);
     // The earlier repository result of alpha was tested at the previous revision: now marked stale.
-    await go(page, '#/sites/alpha/frontend');
+    await go(page, '#/sites/alpha/code');
     await openDisclosure(page, 'frontend-setup');
     const stale = page.getByTestId('check-repository');
     await stale.filter({ hasText: 'Stale — configuration changed since this check' }).waitFor();
@@ -901,10 +905,10 @@ describe('dashboard acceptance: per-site problems, bindings and configuration-fi
     assert.match(results.missing.items.find((i) => i.name === 'Folder').message, /does not exist/);
     for (const r of Object.values(results)) assert.equal(r.revision, sha(json2(config)), 'labelled with the configuration revision tested');
 
-    // In the dashboard: the mismatch is shown on the Frontend screen.
+    // In the dashboard: the mismatch is shown on the Code screen.
     const { page, context } = await openPage();
     await signInPage(page, a, 'wt');
-    await go(page, '#/sites/mismatch/frontend');
+    await go(page, '#/sites/mismatch/code');
     await openDisclosure(page, 'frontend-setup');
     await page.getByRole('button', { name: 'Check repository' }).click();
     await page.getByTestId('check-repository').filter({ hasText: /Failed[\s\S]*CODE_REPOSITORY_MISMATCH/ }).waitFor();
@@ -1058,7 +1062,7 @@ describe('dashboard acceptance: per-site problems, bindings and configuration-fi
     await a.stop();
     const b = await admin(file);
     await signInBrowser(page, b);
-    await waitForSite(page, 'first', 'Overview');
+    await waitForSite(page, 'first');
     if (!STORE_SKIP) assert.ok(!(await ourBuckets()).includes(bucket), 'saving did not create the bucket');
     await page.collect();
     await context.close();
@@ -1203,16 +1207,16 @@ describe('dashboard acceptance: two sites sharing /help and one frontend reposit
     await context.close();
   });
 
-  test('AC1 (Q9) the default branch only, labelled “Default branch” on Frontend (Overview became Pages, which shows no branch) — never a full branch list', async () => {
+  test('AC1 (Q9) the default branch only, labelled “Default branch” on Code (Pages shows no branch) — never a full branch list', async () => {
     const client = await apiSignIn(a);
     const status = (await client.get('/api/sites/a/status')).json;
     assert.equal(status.branchScope, 'default-only');
     assert.deepEqual(status.branches.map((b) => b.branch), ['main']);
     const { page, context } = await openPage();
     await signInPage(page, a, 'a');
-    // Redesign: the default branch is shown only on Frontend, in the section labelled “Default branch”.
-    await go(page, '#/sites/a/frontend');
-    await waitForSite(page, 'a', 'Frontend');
+    // Redesign: the default branch is shown only on Code, in the section labelled “Default branch”.
+    await go(page, '#/sites/a/code');
+    await waitForSite(page, 'a', 'Code');
     // Since the Frontend redesign (2026-11-11): «Branch previews» lists the previews the engine knows
     // (core branches.list); this site has none, so nothing is listed and no CLI is suggested.
     await page.getByTestId('branch-heading').filter({ hasText: /^Branch previews$/ }).waitFor();
@@ -1452,7 +1456,7 @@ describe('dashboard acceptance: two sites sharing /help and one frontend reposit
     a = await admin(file);
     // The account session is the server's, not the process's: it outlives the restart.
     await page.goto(`${a.origin}/`);
-    await waitForSite(page, 'a', 'Overview');
+    await waitForSite(page, 'a');
     const link = new URL(await a.signInLink());
     assert.equal((await request(a, { path: link.pathname + link.search, headers: { 'X-Forwarded-For': '10.200.0.1' } })).status, 302);
     const again = await request(a, { path: link.pathname + link.search, headers: { 'X-Forwarded-For': '10.200.0.2' } });

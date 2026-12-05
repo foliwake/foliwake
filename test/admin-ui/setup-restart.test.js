@@ -73,7 +73,7 @@ describe('setup preview across an admin restart (real admin, SeaweedFS)', { skip
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await signInBrowser(page, admin);
-    await page.getByRole('heading', { level: 1, name: 'Overview', exact: true }).waitFor();
+    await page.getByRole('heading', { level: 1, name: 'Pages', exact: true }).waitFor();
     await page.evaluate((id) => (window.location.hash = `#/setup/${id}`), draft.id);
     const setup = page.getByTestId('setup-page');
     await setup.getByRole('heading', { level: 2, name: 'Preview' }).waitFor();
@@ -94,7 +94,7 @@ describe('setup preview across an admin restart (real admin, SeaweedFS)', { skip
     // The restarted admin (a new process: sessions are in memory, so sign in again). The draft is durable.
     admin = await startAdmin(project.file, { env: env() });
     await signInBrowser(page, admin);
-    await page.getByRole('heading', { level: 1, name: 'Overview', exact: true }).waitFor();
+    await page.getByRole('heading', { level: 1, name: 'Pages', exact: true }).waitFor();
     await page.evaluate((id) => (window.location.hash = `#/setup/${id}`), draft.id);
     await setup.getByRole('heading', { level: 2, name: 'Preview' }).waitFor();
     await setup.getByText('Interrupted.').waitFor();

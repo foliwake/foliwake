@@ -120,17 +120,15 @@ async function openSourceDetails(page, id) {
   return drawer;
 }
 const readConfig = async () => JSON.parse(await readFile(project.file, 'utf8'));
-/** The screen's h1 (Pages unless named; the workspace opens on Overview) and the selected site in the site switcher. */
+/** The screen's h1 (Pages unless named; the workspace opens on Pages) and the selected site in the site switcher. */
 async function waitForSite(page, id, heading = 'Pages') {
   await page.getByRole('heading', { level: 1, name: heading }).waitFor();
   await page.getByTestId('site-name').filter({ hasText: new RegExp(`^${id}$`) }).waitFor();
 }
 
-/** Signs in (the workspace opens on the first site's Overview), then opens Pages. */
+/** Signs in: the workspace opens on the first site's Pages. */
 async function signIn(page, a = admin) {
   await signInBrowser(page, a);
-  await waitForSite(page, 'alpha', 'Overview');
-  await go(page, '#/sites/alpha/pages');
   await waitForSite(page, 'alpha');
 }
 
@@ -355,7 +353,8 @@ describe('admin dashboard against a real `foliwake admin`', () => {
   test('logout ends the session in the browser and on the server', async () => {
     const { page, context } = await openPage();
     await signIn(page);
-    await page.getByRole('button', { name: 'Sign out' }).first().click();
+    await page.getByTestId('account-button').click();
+    await page.locator('#account-menu').getByRole('button', { name: 'Sign out' }).click();
     await page.getByRole('heading', { name: 'Sign in to the admin' }).waitFor();
     assert.equal(await page.evaluate(async () => (await fetch('/api/project')).status), 401);
     await page.reload();
@@ -378,11 +377,13 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       const { page, context } = await openPage();
       await signInBrowser(page, admin);
       await page.getByRole('heading', { level: 1 }).first().waitFor();
-      // `overview` is a destination of its own since the shadcn prototype (no longer an older name of Pages).
+      // Overview is retired: its address opens Pages; the old Frontend address opens Code.
       await go(page, '#/sites/delta/overview');
-      await page.getByRole('heading', { level: 1, name: 'Overview' }).waitFor();
-      assert.match(page.url(), /#\/sites\/delta\/overview$/, 'Overview is not redirected');
+      await page.getByRole('heading', { level: 1, name: 'Pages' }).waitFor();
+      assert.match(page.url(), /#\/sites\/delta\/pages$/, 'Overview opens Pages');
       await go(page, '#/sites/delta/frontend');
+      await page.getByRole('heading', { level: 1, name: 'Code' }).waitFor();
+      assert.match(page.url(), /#\/sites\/delta\/code$/, 'Frontend opens Code');
       await page.getByTestId('branch-heading').filter({ hasText: 'Branch previews' }).waitFor();
       await page.getByTestId('branch-previews').getByText(/No branch previews yet|Not read:/).first().waitFor();
       assert.equal(await page.locator('select').count(), 0, 'no branch picker implying a list');
@@ -439,7 +440,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       a2 = await startAdmin(p.file, { env: { FOLIWAKE_PLUGINS: registry, UI_DOCS_TOKEN: secret, FOLIWAKE_SETTLE_DELAY_MS: '20' } });
       const { page, context } = await openPage();
       await signInBrowser(page, a2);
-      await waitForSite(page, 'a', 'Overview');
+      await waitForSite(page, 'a');
       await go(page, '#/sites/a/pages');
       await page.getByTestId('preview-none').waitFor();
       // Redesign §3: no source Check (connection) / Sync on Preview & publish; they live on Content sources.
@@ -635,7 +636,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       api = await apiSignIn(a3);
       ({ page: tab1, context } = await openPage());
       await signInBrowser(tab1, a3);
-      await waitForSite(tab1, 'a', 'Overview');
+      await waitForSite(tab1, 'a');
       tab2 = await context.newPage(); // the same session in a second tab
       tab2.on('console', (m) => {
         if (m.type() === 'error' || m.type() === 'warning') tab1.record.console.push(`tab2 ${m.type()}: ${m.text()}`);
@@ -872,7 +873,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       admin4 = await startAdmin(p.file, { env: { FOLIWAKE_SETTLE_DELAY_MS: '20', FOLIWAKE_ADMIN_REFRESH_TIMEOUT_MS: '1500', UX_PURGE_TOKEN: 'ux-purge-token-value', UX_PREVIEW_TOKEN: PREVIEW_SECRET } });
       ({ page, context } = await openPage());
       await signInBrowser(page, admin4);
-      await waitForSite(page, 'l', 'Overview');
+      await waitForSite(page, 'l');
       await go(page, '#/sites/l/pages');
       await page.getByTestId('preview-none').waitFor();
     });
@@ -1073,7 +1074,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       try {
         await phone.setViewportSize({ width: 390, height: 844 });
         await signInBrowser(phone, admin4);
-        await waitForSite(phone, 'l', 'Overview');
+        await waitForSite(phone, 'l');
         await go(phone, '#/sites/l/pages');
         await phone.locator('tr[data-page]').first().waitFor();
         await phone.getByLabel('Show').selectOption('all');

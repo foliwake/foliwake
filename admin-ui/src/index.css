@@ -223,3 +223,11 @@
     @apply bg-muted rounded px-1 py-0.5 font-mono text-xs wrap-anywhere;
   }
 }
+
+/* The phone's action bar (shell/ActionBar.tsx) covers the bottom of the screen while it holds an action:
+   the content keeps room for it below its last line. */
+@media (max-width: 767px) {
+  body:has([data-testid='action-bar']:not(:empty)) .shell-main {
+    padding-bottom: 7rem;
+  }
+}

@@ -1,7 +1,7 @@
 // The closed cards at the end of Pages: recent activity of this admin process and technical details.
 import type { Job, SiteView } from '../../api/types';
 import { JobRow } from '../../components/job-row';
-import { siteHash } from '../../routes';
+import { ACTIVITY_TAB, siteHash } from '../../routes';
 import { useDisclosure } from '../shared';
 import type { SitePath } from '../path/use-site-path';
 import { link } from './links';
@@ -40,7 +40,7 @@ export function PagesActivity({
               process does not show it. The preview and live are never lost with it.{' '}
               {snapshotSources.length ? 'Only a sync can be cancelled; a' : 'A'} preview or a publication runs to its
               commit point or fails before it. All operations:{' '}
-              <a className={link} href={siteHash(site.id, 'activity')}>
+              <a className={link} href={siteHash(site.id, 'history', ACTIVITY_TAB)}>
                 Activity
               </a>
               .

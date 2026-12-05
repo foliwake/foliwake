@@ -83,12 +83,10 @@ async function openPage({ viewport = { width: 1280, height: 900 }, context: shar
   return { page, context };
 }
 
-/** Signs in (the workspace opens on the first site's Overview), then opens Pages. */
+/** Signs in: the workspace opens on the first site's Pages. */
 async function signIn(opts) {
   const opened = await openPage(opts);
   await opened.page.goto(server.loginUrl);
-  await waitForSite(opened.page, 'learn', 'Overview');
-  await go(opened.page, '#/sites/learn/pages');
   await waitForSite(opened.page, 'learn');
   return opened;
 }
@@ -125,6 +123,11 @@ async function openSourceDetails(page, id) {
   const drawer = await openSource(page, id);
   await openDetails(page, `details-${id}`);
   return drawer;
+}
+/** Signs out through the account menu. */
+async function signOut(page) {
+  await page.getByTestId('account-button').click();
+  await page.locator('#account-menu').getByRole('button', { name: 'Sign out' }).click();
 }
 async function switchSite(page, id) {
   await page.getByTestId('site-switcher').click();
@@ -184,7 +187,7 @@ describe('admin dashboard (fixture API)', () => {
     assert.equal(bad?.status(), 401);
 
     await page.goto(server.loginUrl);
-    await waitForSite(page, 'learn', 'Overview');
+    await waitForSite(page, 'learn');
     assert.ok(!page.url().includes(server.api.token), `the link leaves the address bar: ${page.url()}`);
     const cookies = await context.cookies();
     const session = cookies.find((c) => c.name === 'foliwake_admin');
@@ -198,8 +201,8 @@ describe('admin dashboard (fixture API)', () => {
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')), 'site-switcher', 'Escape returns focus to the switcher');
     // Reload keeps the session; logout ends it.
     await page.reload();
-    await waitForSite(page, 'learn', 'Overview');
-    await page.getByRole('button', { name: 'Sign out' }).first().click();
+    await waitForSite(page, 'learn');
+    await signOut(page);
     await page.getByRole('heading', { name: 'Sign in to the admin' }).waitFor();
     await page.collectCsp();
     await context.close();
@@ -319,7 +322,7 @@ describe('admin dashboard (fixture API)', () => {
 
   test('credential status shows variable names and set/missing, never values', async () => {
     const { page, context } = await signIn();
-    for (const screen of ['sources', 'storage', 'addresses', 'cdn', 'pages', 'frontend', 'history', 'settings']) {
+    for (const screen of ['sources', 'storage', 'addresses', 'cdn', 'pages', 'code', 'history', 'history/activity', 'settings']) {
       await go(page, `#/sites/learn/${screen}`);
       await page.waitForTimeout(150);
     }
@@ -726,7 +729,7 @@ describe('admin dashboard (fixture API)', () => {
   test('mobile viewport: every screen fits 390px without horizontal scrolling', async () => {
     const { page, context } = await signIn({ viewport: { width: 390, height: 844 } });
     for (const site of ['learn', 'hello-world']) {
-      for (const screen of ['pages', 'sources', 'frontend', 'history', 'settings', 'settings/addresses', 'settings/storage', 'settings/delivery', 'settings/media']) {
+      for (const screen of ['pages', 'sources', 'code', 'history', 'history/activity', 'settings', 'settings/addresses', 'settings/storage', 'settings/delivery', 'settings/media']) {
         await go(page, `#/sites/${site}/${screen}`);
         await page.waitForTimeout(120);
         const width = await page.evaluate(() => document.documentElement.scrollWidth);
@@ -830,8 +833,6 @@ describe('admin dashboard (fixture API)', () => {
         const { page, context } = await openPage({ context: shared });
         await twoSources(page);
         await page.goto(server.loginUrl);
-        await waitForSite(page, 'learn', 'Overview');
-        await go(page, '#/sites/learn/pages');
         await waitForSite(page, 'learn');
         const source = page.getByTestId('step-source');
         await source.getByTestId('source-rows').waitFor();
@@ -1294,63 +1295,6 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
-  test('"How this site works" is on Overview, not Pages: collapsed by default, remembered for the tab, real delivery details; nodes link to the screens and never publish', async () => {
-    const { page, context } = await signIn();
-    await page.locator('tr[data-page]').first().waitFor();
-    assert.equal(await page.getByTestId('site-diagram').count(), 0, 'Pages is about reviewing and publishing pages');
-    await go(page, '#/sites/learn/overview');
-    await page.getByRole('heading', { level: 1, name: 'Overview' }).waitFor();
-    const diagram = page.getByTestId('site-diagram');
-    assert.equal(await diagram.evaluate((d) => d.open), false, 'collapsed by default');
-    await diagram.locator('summary').first().click();
-    await page.waitForFunction(() => sessionStorage.getItem('foliwake:diagram:learn') === 'open');
-    await page.reload();
-    await page.getByRole('heading', { level: 1, name: 'Overview' }).waitFor();
-    assert.equal(await page.getByTestId('site-diagram').evaluate((d) => d.open), true, 'remembered in this tab');
-    assert.match(await page.getByTestId('diagram-cache').textContent(), /Local Varnish/, 'the configured cache, not an invented CDN');
-    await page.locator('[data-node="preview"] small').filter({ hasText: /^Prepared / }).waitFor();
-    assert.equal(await page.locator('[data-node="publish"]').getAttribute('href'), '#/sites/learn/pages');
-    await page.locator('[data-node="publish"]').click();
-    await page.getByRole('heading', { level: 1, name: 'Pages' }).waitFor();
-    assert.equal(await page.getByRole('dialog').count(), 0);
-    assert.equal(page.record.api.filter((r) => r.endsWith('/publish')).length, 0, 'the diagram never publishes');
-    await go(page, '#/sites/learn/overview');
-    await page.locator('[data-node="source"]').first().click();
-    await page.getByRole('heading', { level: 1, name: 'Sources' }).waitFor();
-    assert.match(page.url(), /#\/sites\/learn\/sources\/lessons$/);
-    // The source address opens that source's drawer.
-    await page.locator('[data-testid="source-drawer"][data-source="lessons"]').waitFor();
-    await page.collectCsp();
-    await context.close();
-  });
-
-  test('"How this site works" on Overview: a failed or unavailable release read says so with a retry, never "Not prepared yet"', async () => {
-    const { page, context } = await signIn();
-    await page.evaluate(() => sessionStorage.setItem('foliwake:diagram:learn', 'open'));
-    const unavailable = page.getByTestId('diagram-unavailable');
-    const previewNode = page.locator('[data-node="preview"] small');
-    for (const [label, answer] of [
-      ['a rejected request', { status: 501, json: { error: { code: 'NOT_AVAILABLE_IN_FIXTURES', message: 'Release state read failed (test).' } } }],
-      ['{ available: false }', { json: { available: false, reason: 'the state database is locked (test)', selections: {} } }],
-    ]) {
-      await page.route('**/api/sites/learn/release', (route) => route.fulfill(answer));
-      await go(page, '#/sites/learn/pages');
-      await page.getByRole('heading', { level: 1, name: 'Pages' }).waitFor();
-      await go(page, '#/sites/learn/overview');
-      await unavailable.waitFor();
-      assert.match(await unavailable.innerText(), answer.status ? /^The preview state is unavailable: Release state read failed \(test\)\. Try again$/ : /^The preview state is unavailable: the state database is locked \(test\) Try again$/, label);
-      assert.equal(await previewNode.innerText(), 'Unknown', `${label}: not "Not prepared yet"`);
-      assert.equal(await page.locator('[data-node="live"] small').innerText(), 'Unknown', label);
-      // Retry reads again; the real answer replaces the unavailable state.
-      await page.unroute('**/api/sites/learn/release');
-      await unavailable.getByRole('button', { name: 'Try again' }).click();
-      await unavailable.waitFor({ state: 'detached' });
-      assert.match(await previewNode.innerText(), /^Prepared /, label);
-    }
-    await page.collectCsp();
-    await context.close();
-  });
-
   test('Sources: configured, connection checked, fetched and preview prepared are separate facts; failures are visible; troubleshooting stays closed', async () => {
     const { page, context } = await signIn();
     await go(page, '#/sites/learn/sources');
@@ -1724,8 +1668,6 @@ describe('admin dashboard (fixture API)', () => {
       await route.fulfill({ response, json: body });
     });
     await page.goto(server.loginUrl);
-    await waitForSite(page, 'learn', 'Overview');
-    await go(page, '#/sites/learn/pages');
     await waitForSite(page, 'learn');
     const action = page.locator('[data-testid="live-delivery"][data-delivery="pending"]').getByTestId('live-delivery-action');
     await action.waitFor();
@@ -2010,9 +1952,9 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
-  // The Frontend's "Release policy" link must not touch the route, and the
+  // The Code screen's "Release policy" link must not touch the route, and the
   // «Deploying» card is read again until the code preparation ends.
-  test('Frontend: «Deploying» turns into the next state when the preparation ends; "Release policy" focuses the card and keeps the route', async () => {
+  test('Code: «Deploying» turns into the next state when the preparation ends; "Release policy" focuses the card and keeps the route', async () => {
     const { page, context } = await signIn();
     const at = new Date().toISOString();
     const base = rolloutView(at);
@@ -2065,7 +2007,7 @@ describe('admin dashboard (fixture API)', () => {
       reads += 1;
       return route.fulfill({ json: answer });
     });
-    await go(page, '#/sites/learn/frontend');
+    await go(page, '#/sites/learn/code');
     const next = page.getByTestId('next-release');
     await page.locator('[data-testid="next-release"][data-next-state="deploying"]').waitFor();
     await next.getByTestId('next-deploying').waitFor();
@@ -2082,12 +2024,12 @@ describe('admin dashboard (fixture API)', () => {
     await next.getByTestId('to-release-policy').click();
     assert.equal(await page.evaluate(() => window.location.hash), hash, 'the route is unchanged');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'release-policy', 'the Release policy card has the focus');
-    await page.getByRole('heading', { level: 1, name: 'Frontend' }).waitFor();
+    await page.getByRole('heading', { level: 1, name: 'Code' }).waitFor();
     await page.collectCsp();
     await context.close();
   });
 
-  test('Frontend: «Deploying» shows the step and stage of the running code deploy; Activity lists the recorded operations', async () => {
+  test('Code: «Deploying» shows the step and stage of the running code deploy; Activity lists the recorded operations', async () => {
     const { page, context } = await signIn();
     const at = new Date().toISOString();
     await page.route('**/api/sites/learn/code-rollout', (route) => route.fulfill({ json: rolloutView(at) }));
@@ -2108,13 +2050,13 @@ describe('admin dashboard (fixture API)', () => {
       assert.deepEqual(JSON.parse(new URL(route.request().url()).searchParams.get('input')), { site: 'learn', limit: 50 });
       return route.fulfill({ json: { result: { data: { site: 'learn', operations } } } });
     });
-    await go(page, '#/sites/learn/frontend');
+    await go(page, '#/sites/learn/code');
     const next = page.locator('[data-testid="next-release"][data-next-state="deploying"]');
     await next.getByTestId('deploy-progress').filter({ hasText: /^Step 4 of 5 · rebuild: 120 of 900 pages$/ }).waitFor();
     assert.match(await next.getByTestId('next-deploying').innerText(), /Live is unchanged until the new code is released/);
 
     // Activity: the deploy with its stage and steps, and the failed publish with its error.
-    await go(page, '#/sites/learn/activity');
+    await go(page, '#/sites/learn/history/activity');
     const recorded = page.getByTestId('recorded-list');
     const deployRow = recorded.locator('[data-operation="op_fixture_deploy"]');
     await deployRow.waitFor();
@@ -2136,12 +2078,12 @@ describe('admin dashboard (fixture API)', () => {
     assert.match(await publishRow.innerText(), /^Publish\s+Failed[\s\S]*The storage refused the write\./);
     assert.equal(await publishRow.getByTestId('operation-stage').count(), 0, 'no stage once finished');
 
-    // The deploy ends: Activity shows it done, and the Frontend card goes (nothing waits).
+    // The deploy ends: Activity shows it done, and the Code card goes (nothing waits).
     operations = [{ ...deploy, state: 'succeeded', stage: undefined, steps: deploySteps(Array(5).fill('succeeded')), finishedAt: at }, publish];
     await recorded.locator('[data-operation="op_fixture_deploy"][data-state="succeeded"]').waitFor({ timeout: 10_000 });
     assert.match(await deployRow.innerText(), /^Deploy code\s+Done/);
-    await go(page, '#/sites/learn/frontend');
-    await page.getByRole('heading', { level: 1, name: 'Frontend' }).waitFor();
+    await go(page, '#/sites/learn/code');
+    await page.getByRole('heading', { level: 1, name: 'Code' }).waitFor();
     await page.getByTestId('live-card').waitFor();
     assert.equal(await page.getByTestId('next-release').count(), 0, 'no «Deploying» card once the deploy ended');
     await page.collectCsp();
@@ -2164,13 +2106,13 @@ describe('admin dashboard (fixture API)', () => {
       const job = { id: 'job_fixture_traced', site: 'learn', kind: 'publish', sources: [], pages: ['home'], state: 'succeeded', stage: null, cancellable: false, startedAt: at, finishedAt: at, code: null, message: 'Published.', steps: [], progress: [], result: null, delivery: null, trace: { id: id('c'), url: url(id('c')) } };
       await page.route('**/api/sites/learn/operations', (route) => route.fulfill({ json: { operations: [job] } }));
 
-      await go(page, '#/sites/learn/frontend');
+      await go(page, '#/sites/learn/code');
       const deploying = page.getByTestId('next-deploying');
       await deploying.getByTestId('deploy-progress').waitFor();
       const deployingLink = deploying.getByRole('link', { name: /^Trace/ });
       assert.equal(await deployingLink.getAttribute('href'), url(id('a')));
 
-      await go(page, '#/sites/learn/activity');
+      await go(page, '#/sites/learn/history/activity');
       const recorded = page.getByTestId('recorded-list');
       const deployRow = recorded.locator('[data-operation="op_fixture_deploy"]');
       await deployRow.waitFor();
@@ -2205,14 +2147,14 @@ describe('admin dashboard (fixture API)', () => {
     }
   });
 
-  test('Frontend: Reload reads the operations again (after a failed read, a deploy started since); a running deploy names no earlier commit', async () => {
+  test('Code: Reload reads the operations again (after a failed read, a deploy started since); a running deploy names no earlier commit', async () => {
     const { page, context } = await signIn();
     const at = new Date().toISOString();
     let rollout = rolloutView(at);
     await page.route('**/api/sites/learn/code-rollout', (route) => route.fulfill({ json: rollout }));
     let answer = { status: 501, json: { error: { code: 'NOT_AVAILABLE', message: 'Core is not reachable.' } } };
     await page.route(/\/api\/rpc\/operations\.list\?/, (route) => route.fulfill(answer));
-    await go(page, '#/sites/learn/frontend');
+    await go(page, '#/sites/learn/code');
     await page.getByTestId('operations-problem').filter({ hasText: 'Core is not reachable.' }).waitFor();
     assert.equal(await page.getByTestId('next-release').count(), 0);
 
@@ -2317,156 +2259,6 @@ describe('admin dashboard (fixture API)', () => {
     list = [running];
     await go(page, '#/sites/learn/pages');
     await page.getByTestId('running-strip').filter({ hasText: 'Running: Preview (preparing)' }).waitFor({ timeout: 10_000 });
-    await page.collectCsp();
-    await context.close();
-  });
-
-  // When a job of the site ends, Overview reads live, the
-  // preview and the code again (what needs attention may have changed).
-  test('Overview: reads its state again when a job of the site ends', async () => {
-    const { page, context } = await signIn();
-    const job = {
-      id: 'job_fixture_overview',
-      site: 'learn',
-      kind: 'publish',
-      sources: [],
-      pages: ['roundabouts'],
-      state: 'running',
-      stage: 'uploading',
-      cancellable: false,
-      startedAt: new Date().toISOString(),
-      finishedAt: null,
-      code: null,
-      message: 'Publishing…',
-      steps: [],
-      progress: [],
-      result: null,
-      delivery: null,
-    };
-    let list = [job];
-    await page.route('**/api/sites/learn/operations', (route) => route.fulfill({ json: { operations: list } }));
-    let releaseReads = 0;
-    await page.route('**/api/sites/learn/release', (route) => {
-      releaseReads += 1;
-      return route.continue();
-    });
-    await go(page, '#/sites/learn/overview');
-    await page.getByRole('heading', { level: 1, name: 'Overview' }).waitFor();
-    await page.getByTestId('running-strip').waitFor();
-    await page.waitForFunction(() => document.querySelector('[data-testid="step-preview"]')?.textContent?.includes('Prepared'));
-    const before = releaseReads;
-    list = [{ ...job, state: 'succeeded', stage: 'done', finishedAt: new Date().toISOString(), message: 'Published.' }];
-    await page.getByTestId('running-strip').waitFor({ state: 'detached', timeout: 10_000 });
-    for (let i = 0; i < 50 && releaseReads === before; i += 1) await page.waitForTimeout(100);
-    assert.ok(releaseReads > before, `the release state was read again (${before} → ${releaseReads})`);
-    await page.collectCsp();
-    await context.close();
-  });
-
-  // A sync that ends, and a re-read on demand, also read the site
-  // view again, so a source's failed update appears in (and leaves) "Needs attention". Overview has
-  // no Reload: «Check now» of the path strip re-reads everything, as on Pages.
-  test('Overview: a finished sync and «Check now» read the sources again ("Needs attention")', async () => {
-    const { page, context } = await signIn();
-    const job = {
-      id: 'job_fixture_sync',
-      site: 'learn',
-      kind: 'sync',
-      sources: ['lessons'],
-      pages: null,
-      state: 'running',
-      stage: 'fetching',
-      cancellable: true,
-      startedAt: new Date().toISOString(),
-      finishedAt: null,
-      code: null,
-      message: 'Fetching.',
-      steps: [],
-      progress: [],
-      result: null,
-      delivery: null,
-    };
-    let list = [job];
-    let stale = false;
-    await page.route('**/api/sites/learn/operations', (route) => route.fulfill({ json: { operations: list } }));
-    await page.route('**/api/sites/learn', async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
-      for (const source of body.sources) source.stale = stale && source.id === 'lessons';
-      await route.fulfill({ response, json: body });
-    });
-    await go(page, '#/sites/learn/overview');
-    await page.getByRole('heading', { level: 1, name: 'Overview' }).waitFor();
-    await page.getByTestId('running-strip').waitFor();
-    const failed = page.getByTestId('overview-attention').filter({ hasText: /The latest update of “.+” failed\./ });
-    assert.equal(await failed.count(), 0, 'no failed update before the sync ends');
-    // The sync ends with the source's update rejected: the site view now says the source is stale.
-    stale = true;
-    list = [{ ...job, state: 'failed', stage: null, finishedAt: new Date().toISOString(), code: 'SOURCE_SYNC_REJECTED', message: 'Rejected.' }];
-    await failed.waitFor({ timeout: 10_000 });
-    // Fixed meanwhile (another tab, the CLI): «Check now» reads the site view again.
-    stale = false;
-    await page.getByTestId('check-now').click();
-    await failed.waitFor({ state: 'detached', timeout: 10_000 });
-    await page.collectCsp();
-    await context.close();
-  });
-
-  // Overview says "Nothing needs attention" only after both reads answered.
-  test('Overview: a failed read is shown as such, never as "Nothing needs attention"', async () => {
-    const { page, context } = await signIn();
-    const failure = { error: { code: 'NOT_AVAILABLE_IN_FIXTURES', message: 'Code state read failed (test).' } };
-    await page.route('**/api/sites/learn/code-rollout', (route) => route.fulfill({ status: 501, json: failure }));
-    await go(page, '#/sites/learn/overview');
-    await page.getByRole('heading', { level: 1, name: 'Overview' }).waitFor();
-    await page.getByTestId('overview-read-problem').filter({ hasText: /^The code state could not be read: Code state read failed \(test\)\.$/ }).waitFor();
-    assert.equal(await page.getByText('Nothing needs attention.').count(), 0);
-    await page.collectCsp();
-    await context.close();
-  });
-
-  // Overview shows the very path strip of Pages — the same steps,
-  // the same links out, the same self-refresh, no Reload — and its Code card links out as well.
-  test('Overview: the path strip of Pages, links out, no Reload; the Code card links to the commit or the next release', async () => {
-    const { page, context } = await signIn();
-    const live = { siteRelease: 'sr1', codeRelease: 'cr1', sourceRevision: 'git:abcdef1234567', committedAt: new Date().toISOString() };
-    const rollout = { available: true, live, pending: null, lastAttempt: null, rollbackTo: null, liveIsRollback: false, mode: 'manual', pages: null, run: null };
-    let answer = rollout;
-    await page.route('**/api/sites/learn/code-rollout', (route) => route.fulfill({ json: answer }));
-    await go(page, '#/sites/learn/overview');
-    await page.getByRole('heading', { level: 1, name: 'Overview' }).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Reload', exact: true }).count(), 0, 'no Reload: the screen refreshes itself');
-    const strip = page.getByTestId('path-strip');
-    const steps = await strip.locator('ol > li').evaluateAll((items) => items.map((li) => li.dataset.testid));
-    assert.deepEqual(steps, ['step-source', 'step-preview', 'step-live'], 'the three ordered steps of Pages');
-    await strip.getByTestId('take-into-preview').waitFor();
-    await strip.getByTestId('pending-checked').filter({ hasText: /checked at/ }).waitFor();
-    // Links out, built from the site configuration like on Pages.
-    assert.match(await strip.locator('[data-link="site-preview"]').getAttribute('href'), /^https?:\/\/.+\/$/);
-    assert.match(await strip.locator('[data-link="site-live"]').getAttribute('href'), /^https?:\/\/.+\/$/);
-    // Each link's address is written beside it (host and port), as the server resolved it.
-    for (const kind of ['site-preview', 'site-live']) {
-      const href = await strip.locator(`[data-link="${kind}"]`).getAttribute('href');
-      assert.equal(await strip.getByTestId(`${kind}-address`).innerText(), new URL(href).host);
-    }
-    assert.match(await strip.getByTestId('live-pages').innerText(), /^\d+ pages? live$/, 'the live page count stays');
-    assert.equal(await strip.getByTestId('live-next').locator('a').getAttribute('href'), '#/sites/learn/pages', 'what goes live: chosen on Pages');
-    // The Code card: live commit, next release, release policy; its link goes to the commit on the repository.
-    const code = page.getByTestId('overview-code');
-    await code.filter({ hasText: 'abcdef1' }).waitFor();
-    assert.match(await code.innerText(), /Next release\s+none/);
-    assert.match(await code.innerText(), /Release policy\s+by hand/);
-    const commit = code.locator('[data-link="live-commit"]');
-    assert.equal(await commit.getAttribute('href'), 'https://github.com/example/learn-frontend/commit/abcdef1234567');
-    // New code waits: «Check now» reads the code again; the link goes to the next release's preview.
-    const pending = { codeRelease: 'cr2', sourceRevision: 'git:9876543fedcba', previewRelease: 'sr2', preparedAt: new Date().toISOString(), liveCodeRelease: 'cr1' };
-    answer = { ...rollout, pending };
-    await strip.getByTestId('check-now').click();
-    await page.locator('[data-testid="overview-code"][data-state="pending"]').waitFor();
-    assert.match(await code.innerText(), /waiting · 9876543/);
-    const preview = await strip.locator('[data-link="site-preview"]').getAttribute('href');
-    assert.equal(await code.locator('[data-link="next-release"]').getAttribute('href'), preview);
-    assert.equal(await code.locator('[data-link="live-commit"]').count(), 0);
     await page.collectCsp();
     await context.close();
   });

@@ -15,6 +15,7 @@ import { useApp } from '../../app-context';
 import { versionActions } from './actions';
 import { ZONE } from './format';
 import { FindAt, HistoryNotices, SelectedVersion } from './HistorySections';
+import { HistoryTabs } from './HistoryTabs';
 import { MakeLiveOverlays, useMakeLive } from './MakeLive';
 import { NameDialogs } from './NameDialog';
 import { useVersions } from './useVersions';
@@ -64,6 +65,7 @@ export function HistoryScreen({ site, release: routeRelease = null }: { site: Si
         title="History"
         description={`Keep meaningful versions easy to find. Every publication stays in the history. Times are shown in ${ZONE}.`}
       />
+      <HistoryTabs siteId={site.id} activity={false} />
       <HistoryNotices
         page={page}
         browsable={browsable}

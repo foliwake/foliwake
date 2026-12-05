@@ -1,28 +1,39 @@
 // Hash routes of the workspace.
 //
-//   #/sites/<id>/overview                  Overview (default): live, preview, code and running work at a glance
-//   #/sites/<id>/pages[/<pageId>]          Pages: review and publish; a page ID opens its drawer
+//   #/sites/<id>/pages[/<pageId>]          Pages (default): review and publish; a page ID opens its drawer
 //   #/sites/<id>/sources[/<sourceId>]      Sources; a source ID focuses that source
-//   #/sites/<id>/frontend                  Frontend
-//   #/sites/<id>/activity                  Activity: the site's operations in this admin process
-//   #/sites/<id>/history[/<siteRelease>]   History; a release selects that version
+//   #/sites/<id>/code                      Code: the site's frontend code and its releases
+//   #/sites/<id>/history[/<siteRelease>]   History › Versions; a release selects that version
+//   #/sites/<id>/history/activity          History › Activity: the site's operations
 //   #/sites/<id>/settings[/<tab>]          Settings: addresses | storage | delivery | media
-//   #/setup                                Add site (owned by the setup work; placeholder here)
+//   #/setup                                Add site
 //   #/installation/sites                   Installation › Sites
-//   #/org[/<org>]/members                  Organisation › Members
+//   #/org[/<org>]/members                  Installation › Members
 //   #/account/computers                    Account › Signed-in computers
 //
-// An incomplete hash is replaced by its canonical one (history.replaceState), so Back never loops.
+// Older addresses stay valid: overview opens Pages, frontend opens Code, activity opens History › Activity.
+// An incomplete or older hash is replaced by its canonical one (history.replaceState), so Back never loops.
 export const SECTIONS = {
-  overview: 'Overview',
   pages: 'Pages',
   sources: 'Sources',
-  frontend: 'Frontend',
-  activity: 'Activity',
+  code: 'Code',
   history: 'History',
   settings: 'Settings',
 } as const;
 export type Section = keyof typeof SECTIONS;
+
+/** The History tab of a site's operations; any other History sub-path is a release. */
+export const ACTIVITY_TAB = 'activity';
+
+/** Retired destinations and where they went: [section, sub]. */
+const ALIASES: Record<string, [Section, string | null]> = {
+  overview: ['pages', null],
+  frontend: ['code', null],
+  activity: ['history', ACTIVITY_TAB],
+};
+
+/** Destinations that take no sub-path. */
+const WITHOUT_SUB: readonly Section[] = ['code'];
 
 export const SETTINGS_TABS = {
   addresses: 'Addresses & access',
@@ -52,39 +63,45 @@ export const INSTALLATION_SITES_HASH = '#/installation/sites';
 
 export const setupHash = (draftId: string | null = null) => (draftId ? `#/setup/${enc(draftId)}` : '#/setup');
 
+/** The section and sub-path a site's screen segment names; an unknown or missing one opens Pages. */
+function siteDestination(screen: string | undefined, sub: string | null): [Section, string | null] {
+  if (screen && Object.hasOwn(ALIASES, screen)) return ALIASES[screen]!;
+  if (!screen || !Object.hasOwn(SECTIONS, screen)) return ['pages', null];
+  const section = screen as Section;
+  if (WITHOUT_SUB.includes(section)) return [section, null];
+  if (section === 'settings' && sub !== null && !Object.hasOwn(SETTINGS_TABS, sub)) return [section, null];
+  return [section, sub];
+}
+
+function siteRoute(raw: string, hash: string, parts: string[]): { route: Route; canonical: string | null } {
+  const siteId = parts[1]!;
+  const [section, sub] = siteDestination(parts[2], parts[3] ?? null);
+  const route: Route = { kind: 'site', siteId, section, sub };
+  const canonical = siteHash(siteId, section, sub);
+  return { route, canonical: canonical === `#/${raw}` || canonical === hash ? null : canonical };
+}
+
+function hashParts(raw: string): string[] | null {
+  try {
+    return raw.split('/').filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Parses a hash. `canonical` is set when the address bar should be replaced
- * (an incomplete hash); the route is already the canonical one.
+ * (an incomplete or older hash); the route is already the canonical one.
  */
 export function parseRoute(hash: string): { route: Route; canonical: string | null } {
   const raw = hash.replace(/^#\/?/, '');
-  let parts: string[];
-  try {
-    parts = raw.split('/').filter(Boolean).map(decodeURIComponent);
-  } catch {
-    return { route: { kind: 'none' }, canonical: null };
-  }
-  if (parts[0] === 'org') return parts[1] && parts[1] !== 'members' ? { route: { kind: 'org', org: parts[1] }, canonical: null } : { route: { kind: 'org', org: null }, canonical: null };
-  if (parts[0] === 'account') return { route: { kind: 'account' }, canonical: null };
-  if (parts[0] === 'installation' && parts[1] === 'sites') return { route: { kind: 'installation-sites' }, canonical: null };
-  if (parts[0] === 'setup') return { route: { kind: 'setup', draftId: parts[1] ?? null }, canonical: null };
-  if (parts[0] === 'sites' && parts[1]) {
-    const siteId = parts[1];
-    const screen = parts[2];
-    let section: Section;
-    let sub: string | null = parts[3] ?? null;
-    if (screen && Object.hasOwn(SECTIONS, screen)) {
-      section = screen as Section;
-    } else {
-      // A site without a (known) destination opens on its Overview.
-      section = 'overview';
-      sub = null;
-    }
-    if (section === 'settings' && sub !== null && !Object.hasOwn(SETTINGS_TABS, sub)) sub = null;
-    if (section === 'frontend' || section === 'overview' || section === 'activity') sub = null;
-    const route: Route = { kind: 'site', siteId, section, sub };
-    const canonical = siteHash(siteId, section, sub);
-    return { route, canonical: canonical === `#/${raw}` || canonical === hash ? null : canonical };
-  }
-  return { route: { kind: 'none' }, canonical: null };
+  const parts = hashParts(raw);
+  const plain = (route: Route) => ({ route, canonical: null });
+  if (!parts) return plain({ kind: 'none' });
+  if (parts[0] === 'org') return plain({ kind: 'org', org: parts[1] && parts[1] !== 'members' ? parts[1] : null });
+  if (parts[0] === 'account') return plain({ kind: 'account' });
+  if (parts[0] === 'installation' && parts[1] === 'sites') return plain({ kind: 'installation-sites' });
+  if (parts[0] === 'setup') return plain({ kind: 'setup', draftId: parts[1] ?? null });
+  if (parts[0] === 'sites' && parts[1]) return siteRoute(raw, hash, parts);
+  return plain({ kind: 'none' });
 }
