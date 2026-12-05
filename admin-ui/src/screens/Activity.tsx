@@ -1,71 +1,59 @@
-// History › Activity: what runs and ran on the site, in two lists. "In this admin":
-// the jobs this admin process runs (sync, preview, publish; kept in memory, lost on restart). "All
-// recorded operations": what core records in the site's state database (core_operations) — also
-// operations started by the CLI, a code deploy, Release and Roll back — with their stage and steps.
-import { CircleAlert, RefreshCw } from 'lucide-react';
+// History › Activity: one list, by day, of what ran on the site (activity/activity-rows.ts): the operations
+// core records (also those started with the `foliwake` command, code deploys and changes to live) and the
+// jobs of this admin (fetching sources, preview updates, publications). A row that made a version links to
+// it; a failure is said once, with what, where and the fix.
+import { CircleAlert } from 'lucide-react';
 
 import type { SiteView } from '../api/types';
-import { CoreOperationRow } from '../components/core-operation-row';
-import { JobRow } from '../components/job-row';
 import { PageHeader } from '../components/page-header';
 import { useCoreOperations } from '../core-operations';
 import { useOperations } from '../operations';
+import { ActivityList } from './activity/ActivityList';
+import { type ActivityRow, activityDays, jobRow, operationRow } from './activity/activity-rows';
 import { HistoryTabs } from './history/HistoryTabs';
+import { zoneLabel } from './history/version-text';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
+
+const recordedText = (error: string) => `The recorded operations could not be read: ${error}`;
+
+function ReadError({ testId, children }: { testId: string; children: string }) {
+  return (
+    <Alert variant="destructive" role="alert" data-testid={testId}>
+      <CircleAlert aria-hidden="true" />
+      <AlertDescription>{children}</AlertDescription>
+    </Alert>
+  );
+}
 
 export function ActivityScreen({ site }: { site: SiteView }) {
   const ops = useOperations(site.id);
   const recorded = useCoreOperations(site.id);
+  const sourceName = (id: string) => site.sources.find((s) => s.id === id)?.displayName ?? id;
+  const rows = [...(recorded.operations ?? []).map(operationRow), ...ops.jobs.map((job) => jobRow(job, sourceName))];
+  const cancel = (row: ActivityRow) => {
+    const job = ops.jobs.find((j) => j.id === row.id);
+    if (job) void ops.cancel(job);
+  };
+  const reading = recorded.operations === null && !recorded.error;
   return (
     <>
       <PageHeader
         title="History"
-        description="What runs and ran on this site: fetching content, preview updates, publications, code deploys and releases."
-        actions={
-          <Button type="button" variant="outline" onClick={() => void Promise.all([ops.refresh(), recorded.reload()])}>
-            <RefreshCw aria-hidden="true" />
-            Reload
-          </Button>
-        }
+        actions={<span className="text-muted-foreground text-[0.8125rem]">{zoneLabel()}</span>}
       />
       <HistoryTabs siteId={site.id} activity />
-      <section className="grid gap-2" aria-labelledby="activity-admin-title">
-        <h2 id="activity-admin-title">In this admin</h2>
-        <p className="text-muted-foreground text-xs">Kept in memory by this admin process: lost when the admin restarts.</p>
-        {ops.error ? (
-          <Alert variant="destructive" role="alert">
-            <CircleAlert aria-hidden="true" />
-            <AlertDescription>{ops.error}</AlertDescription>
-          </Alert>
+      <div className="grid gap-3">
+        {ops.error ? <ReadError testId="jobs-error">{ops.error}</ReadError> : null}
+        {recorded.error ? <ReadError testId="recorded-error">{recordedText(recorded.error)}</ReadError> : null}
+        {reading ? <p className="text-muted-foreground">Reading…</p> : null}
+        {!reading && rows.length === 0 ? (
+          <p className="text-muted-foreground" data-testid="activity-empty">
+            Nothing has run on this site yet.
+          </p>
         ) : null}
-        <div className="grid gap-2" data-testid="activity-list">
-          {ops.jobs.length === 0 ? <p className="text-muted-foreground text-sm">No operations in this admin session.</p> : null}
-          {ops.jobs.map((job) => (
-            <JobRow key={job.id} job={job} jobs={ops.jobs} onCancel={(j) => void ops.cancel(j)} testId={`activity-${job.kind}`} />
-          ))}
-        </div>
-      </section>
-      <section className="mt-8 grid gap-2" aria-labelledby="activity-recorded-title">
-        <h2 id="activity-recorded-title">All recorded operations</h2>
-        <p className="text-muted-foreground text-xs">
-          From the site’s state database: also operations started with the <code>foliwake</code> command, code deploys, releases and roll backs.
-        </p>
-        {recorded.error ? (
-          <Alert variant="destructive" role="alert" data-testid="recorded-error">
-            <CircleAlert aria-hidden="true" />
-            <AlertDescription>The recorded operations could not be read: {recorded.error}</AlertDescription>
-          </Alert>
-        ) : null}
-        <div className="grid gap-2" data-testid="recorded-list">
-          {recorded.operations === null && !recorded.error ? <p className="text-muted-foreground text-sm">Reading…</p> : null}
-          {recorded.operations?.length === 0 ? <p className="text-muted-foreground text-sm">No operation is recorded for this site.</p> : null}
-          {recorded.operations?.map((operation) => (
-            <CoreOperationRow key={operation.id} operation={operation} testId={`recorded-${operation.kind}`} />
-          ))}
-        </div>
-      </section>
+        {rows.length > 0 ? <ActivityList siteId={site.id} days={activityDays(rows)} onCancel={cancel} /> : null}
+      </div>
     </>
   );
 }

@@ -1,6 +1,8 @@
 // What making an earlier site release live again would change on live, page by page, and whether its
 // code differs: the same comparison the publisher makes for a full rollback (entry digests by path),
 // told by page so a person can read it before confirming. Read-only.
+import type { ChromeSlot } from '@foliwake/release-formats/site-chrome';
+
 import { contentReleaseKey, createRecordReader, entryDigest, refKey, siteReleaseKey } from '../publish/records.js';
 import type {
   ContentEntry,
@@ -12,6 +14,8 @@ import type {
 import type { CredentialedSite } from '../sites/config.js';
 import { openStore } from '../store/index.js';
 import type { Store } from '../store/types.js';
+import { type ChromeSide, ordinaryPages, sharedSlot } from './rollback-shared.js';
+import { readChrome } from './shell-chrome.js';
 
 /** `returns`: not on live, back with the rollback; `removed`: on live, gone after it; `moved`: another address. */
 export type PageChange = 'returns' | 'removed' | 'changed' | 'moved';
@@ -24,6 +28,8 @@ export interface RollbackPage {
   change: PageChange;
   /** Its address on live now (null: not live). */
   livePath: string | null;
+  /** The header or footer of every page (on either side): changing it changes every page. */
+  shared: ChromeSlot | null;
 }
 
 export interface RollbackChanges {
@@ -31,6 +37,8 @@ export interface RollbackChanges {
   to: string;
   code: { changes: boolean; live: string; to: string };
   pages: RollbackPage[];
+  /** The pages of their own live serves after the rollback (the header and footer are not counted). */
+  pagesAfter: number;
 }
 
 /** Which release to go to: one by its ID, or the one before a given release (its parent). */
@@ -42,6 +50,7 @@ export type RollbackChangesProblem = 'not-live' | 'unknown-target' | 'no-earlier
 interface Side {
   sr: SiteReleaseRecord;
   cr: ContentReleaseRecord;
+  chrome: ChromeSide;
 }
 
 type Located = { path: string; entry: ContentEntry };
@@ -76,11 +85,12 @@ export function pageChanges(live: ContentReleaseRecord, target: ContentReleaseRe
   for (const [id, now] of after) {
     const was = before.get(id);
     const change = was ? compared(was, now, contracts) : 'returns';
-    if (change) pages.push({ id, path: now.path, title: titleOf(now.entry), change, livePath: was?.path ?? null });
+    if (!change) continue;
+    pages.push({ id, path: now.path, title: titleOf(now.entry), change, livePath: was?.path ?? null, shared: null });
   }
   for (const [id, was] of before) {
-    if (!after.has(id))
-      pages.push({ id, path: was.path, title: titleOf(was.entry), change: 'removed', livePath: was.path });
+    if (after.has(id)) continue;
+    pages.push({ id, path: was.path, title: titleOf(was.entry), change: 'removed', livePath: was.path, shared: null });
   }
   return pages.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
@@ -89,7 +99,8 @@ async function sideOf(store: Pick<Store, 'get'>, id: string): Promise<Side | nul
   const sr = await jsonAt<SiteReleaseRecord>(store, siteReleaseKey(id as SiteReleaseId));
   if (!sr) return null;
   const cr = (await createRecordReader(store)(contentReleaseKey(sr.content_release))) as ContentReleaseRecord;
-  return { sr, cr };
+  const chrome = await readChrome(store, sr.code_release).catch(() => null);
+  return { sr, cr, chrome: { chrome, entries: cr.entries } };
 }
 
 async function targetId(store: Pick<Store, 'get'>, target: RollbackTarget): Promise<string | RollbackChangesProblem> {
@@ -117,5 +128,10 @@ export async function rollbackChanges(
     live: live.sr.code_release,
     to: chosen.sr.code_release,
   };
-  return { live: ref.site_release, to, code, pages: pageChanges(live.cr, chosen.cr) };
+  const sides = [live.chrome, chosen.chrome];
+  const pages = pageChanges(live.cr, chosen.cr).map((page) => ({ ...page, shared: sharedSlot(sides, pathsOf(page)) }));
+  return { live: ref.site_release, to, code, pages, pagesAfter: ordinaryPages(chosen.chrome) };
 }
+
+/** Every address a page has in the comparison: after the rollback and on live now. */
+const pathsOf = (page: RollbackPage): string[] => (page.livePath ? [page.path, page.livePath] : [page.path]);

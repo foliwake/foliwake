@@ -11,6 +11,7 @@ import type {
 } from '../../api/types';
 import { EVENTS, ZONE, formatWhen } from './format';
 import type { Editing, Fetched, Names } from './useVersions';
+import { type Generations, liveAgainAs } from './version-text';
 import { VersionPanel } from './VersionPanel';
 
 import { ICON } from '@/components/icons';
@@ -18,7 +19,7 @@ import { Note } from '@/components/note';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { panelClass, textButtonClass } from '@/lib/classes';
+import { disclosureClass, panelClass, textButtonClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
 
 export function HistoryNotices({
@@ -69,9 +70,15 @@ export function HistoryNotices({
   );
 }
 
+/** The live version, and one a later rollback made live again, are live already: no action. */
+const offersMakeLive = (entry: HistoryEntry, entries: HistoryEntry[]): boolean =>
+  !entry.current && liveAgainAs(entry, entries) === null;
+
 /** The selected version, or why it cannot be shown. */
 export function SelectedVersion({
   site,
+  entries,
+  generations,
   selectedEntry,
   selectedName,
   namesReady,
@@ -88,6 +95,8 @@ export function SelectedVersion({
   makeLive,
 }: {
   site: SiteView;
+  entries: HistoryEntry[];
+  generations: Generations;
   selectedEntry: HistoryEntry | null;
   selectedName: NamedVersion | undefined;
   namesReady: boolean;
@@ -110,6 +119,8 @@ export function SelectedVersion({
           key={selectedEntry.release}
           site={site}
           entry={selectedEntry}
+          entries={entries}
+          generations={generations}
           named={selectedName}
           canName={namesReady}
           browsable={browsable}
@@ -126,7 +137,7 @@ export function SelectedVersion({
             })
           }
           onRemoveName={() => selectedName && setEditing({ kind: 'remove', version: selectedName })}
-          makeLive={makeLive(selectedEntry)}
+          makeLive={offersMakeLive(selectedEntry, entries) ? makeLive(selectedEntry) : null}
         />
       ) : selectedName && fetchedSelected?.state === 'failed' ? (
         <section
@@ -190,7 +201,7 @@ export function SelectedVersion({
   );
 }
 
-/** "What was live at…": the version live at a date and time. */
+/** "Find the version live at a time": closed under the list, with the zone of the time entered. */
 export function FindAt({
   findAt,
   when,
@@ -205,50 +216,52 @@ export function FindAt({
   entries: HistoryEntry[];
 }) {
   return (
-    <form
-      className={cn(panelClass, 'mt-5')}
-      onSubmit={(e) => void findAt(e)}
-      aria-label="Find the version live at a time"
-    >
-      <h2>What was live at…</h2>
-      <div className="grid gap-1.5">
-        <label className="text-sm font-medium" htmlFor="history-at">
-          Date and time ({ZONE})
-        </label>
-        <Input
-          id="history-at"
-          className="w-fit"
-          type="datetime-local"
-          step={60}
-          value={when}
-          onChange={(e) => setWhen(e.target.value)}
-        />
-      </div>
-      <Button type="submit" variant="outline" className="w-fit">
-        Find version
-      </Button>
-      {at ? (
-        <div
-          className="grid gap-1.5 text-sm"
-          data-testid="history-at-result"
-          data-release={at.entry?.release ?? undefined}
-        >
-          {at.entry ? (
-            <p>
-              At {formatWhen(at.time)} the live version was the one published {formatWhen(at.entry.liveFrom)} (
-              {EVENTS[at.entry.event]}).
-              {at.approximate
-                ? ' The publication times this relies on are approximate (only the preparation time was recorded).'
-                : ''}
-              {!entries.some((e) => e.release === at.entry!.release)
-                ? ' It is older than the versions listed; load older versions to select it.'
-                : ''}
-            </p>
-          ) : (
-            <p>{at.reason}</p>
-          )}
+    <details className={cn(disclosureClass, 'mt-2')} data-testid="find-at">
+      <summary className="text-primary min-h-11 content-center underline underline-offset-4">
+        Find the version live at a time
+      </summary>
+      <form className="grid gap-3" onSubmit={(e) => void findAt(e)} aria-label="Find the version live at a time">
+        <div className="grid gap-1.5">
+          <label className="text-sm font-medium" htmlFor="history-at">
+            Date and time ({ZONE})
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Input
+              id="history-at"
+              className="w-fit"
+              type="datetime-local"
+              step={60}
+              value={when}
+              onChange={(e) => setWhen(e.target.value)}
+            />
+            <Button type="submit" variant="outline" className="w-fit">
+              Find version
+            </Button>
+          </div>
         </div>
-      ) : null}
-    </form>
+        {at ? <FoundAt at={at} entries={entries} /> : null}
+      </form>
+    </details>
+  );
+}
+
+function FoundAt({ at, entries }: { at: HistoryAt; entries: HistoryEntry[] }) {
+  const entry = at.entry;
+  const listed = entry !== null && entries.some((e) => e.release === entry.release);
+  return (
+    <div className="grid gap-1.5 text-sm" data-testid="history-at-result" data-release={entry?.release ?? undefined}>
+      {entry ? (
+        <p>
+          At {formatWhen(at.time)} the live version was the one published {formatWhen(entry.liveFrom)} (
+          {EVENTS[entry.event]}).
+          {at.approximate
+            ? ' The publication times this relies on are approximate (only the preparation time was recorded).'
+            : ''}
+          {!listed ? ' It is older than the versions listed; load older versions to select it.' : ''}
+        </p>
+      ) : (
+        <p>{at.reason}</p>
+      )}
+    </div>
   );
 }

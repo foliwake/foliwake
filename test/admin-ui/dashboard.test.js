@@ -12,6 +12,8 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { launchBrowser } from '../helpers/browser.js';
+import { RELEASE, routeHistory } from './history-routes.js';
+import { routeActivity } from './sources-routes.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // Simulated server environment: these values must never reach the browser.
@@ -104,7 +106,7 @@ async function openDetails(page, testId) {
   if (!(await details.evaluate((d) => d.open))) await details.locator('summary').first().click();
   await page.locator(`[data-testid="${testId}"][open]`).waitFor({ state: 'attached' });
 }
-/** A source opens in a drawer (by its name, or by Configure); any other open source drawer is closed first. */
+/** A source opens in a drawer (by its name, or on Edit settings from its ⋯); any other open drawer is closed first. */
 async function openSource(page, id, via = 'name') {
   const drawer = page.locator(`[data-testid="source-drawer"][data-source="${id}"]`);
   if ((await drawer.count()) > 0) return drawer;
@@ -112,15 +114,21 @@ async function openSource(page, id, via = 'name') {
     await page.keyboard.press('Escape');
     await page.getByTestId('source-drawer').waitFor({ state: 'detached' });
   }
-  const card = page.locator(`article[data-source="${id}"]`);
-  if (via === 'configure') await card.getByRole('button', { name: /^Configure/ }).click();
-  else await card.locator(`[data-open-source="${id}"]`).click();
+  const row = page.locator(`li[data-source="${id}"]`);
+  if (via === 'configure') {
+    await row.getByTestId('source-menu-button').click();
+    await row.getByTestId('source-menu').getByRole('button', { name: 'Edit settings' }).click();
+  } else await row.locator(`[data-open-source="${id}"]`).click();
   await drawer.waitFor();
   return drawer;
 }
-/** The source's closed "Connection and troubleshooting" disclosure, inside its drawer. */
+/** The source's closed Details, inside its drawer's status view. */
 async function openSourceDetails(page, id) {
   const drawer = await openSource(page, id);
+  if ((await drawer.getAttribute('data-mode')) === 'settings') {
+    await drawer.getByRole('button', { name: 'Back to status' }).click();
+    await page.locator(`[data-testid="source-drawer"][data-source="${id}"][data-mode="source"]`).waitFor();
+  }
   await openDetails(page, `details-${id}`);
   return drawer;
 }
@@ -298,7 +306,8 @@ describe('admin dashboard (fixture API)', () => {
     await page.getByTestId('check-lessons').filter({ hasText: 'Passed' }).waitFor();
     assert.doesNotMatch(await page.getByTestId('states-lessons').innerText(), /Stale/);
     assert.match(await page.getByTestId('check-lessons').innerText(), /configuration revision sha256:/);
-    // The settings form is in the same drawer.
+    // The settings form is in the same drawer, on demand.
+    await drawer.getByRole('button', { name: 'Edit settings' }).click();
     await drawer.getByLabel('Content folder').fill('/workspace/learn-content-2');
     await drawer.getByRole('button', { name: 'Save source settings' }).click();
     await page.getByTestId('saved-notice').waitFor();
@@ -307,15 +316,20 @@ describe('admin dashboard (fixture API)', () => {
     await page.getByTestId('states-lessons').filter({ hasText: 'Stale' }).waitFor();
     await page.keyboard.press('Escape');
     await page.getByTestId('source-drawer').waitFor({ state: 'detached' });
-    // No sync or publish controls for a Markdown folder; the only preview control is the approved mock's
-    // "Update preview" (the same operation as on Pages), below the list.
-    assert.equal(await page.getByRole('button', { name: /sync|publish/i }).count(), 0);
-    assert.equal(await page.locator('article[data-source="lessons"]').getByRole('button', { name: /preview/i }).count(), 0, 'no source preview control for a Markdown folder');
-    // The snapshot sources (fetched into a private copy) each have their own "Update this source".
-    assert.equal(await page.getByRole('button', { name: /preview/i }).count(), 1, 'one «Update preview» for the whole site');
-    assert.ok((await page.getByRole('button', { name: /^Update this source/ }).count()) > 0);
-    assert.equal(await page.locator('article[data-source="lessons"]').getByRole('button', { name: /^Update this source/ }).count(), 0);
-    assert.equal(await page.getByTestId('update-preview-callout').getByRole('button', { name: 'Update preview' }).count(), 1);
+    // No filled button on Sources: updating every source is on Pages, one quiet link says so.
+    assert.equal(await page.locator('main .bg-primary').count(), 0, 'no filled primary');
+    assert.equal(await page.getByRole('button', { name: /sync|publish|preview/i }).count(), 0);
+    assert.equal(await page.getByTestId('update-all-note').getByRole('link', { name: 'Pages' }).getAttribute('href'), '#/sites/learn/pages');
+    // A snapshot source has Update under its ⋯; a Markdown folder, read with each preview, has none.
+    const menuOf = async (id) => {
+      const row = page.locator(`li[data-source="${id}"]`);
+      await row.getByTestId('source-menu-button').click();
+      const labels = await row.getByTestId('source-menu').getByRole('button').allInnerTexts();
+      await page.keyboard.press('Escape');
+      return labels;
+    };
+    assert.deepEqual(await menuOf('lessons'), ['Edit settings'], 'a Markdown folder is not paused');
+    assert.deepEqual(await menuOf('help'), ['Update', 'Edit settings', 'Pause…']);
     await page.collectCsp();
     await context.close();
   });
@@ -393,7 +407,7 @@ describe('admin dashboard (fixture API)', () => {
   test('planned/incompatible/disabled plugins and cloud CDNs are unavailable and cannot be selected', async () => {
     const { page, context } = await signIn();
     await go(page, '#/sites/learn/sources');
-    await page.getByRole('button', { name: 'Add a source' }).click();
+    await page.getByRole('button', { name: 'Add source' }).click();
     const picker = page.getByTestId('plugin-picker');
     await picker.waitFor();
     for (const id of ['legacy-wiki', 'google-docs', 'git-markdown', 'drupal']) {
@@ -408,13 +422,14 @@ describe('admin dashboard (fixture API)', () => {
     assert.match((await picker.getByTestId('plugin-details-git-markdown').textContent()) ?? '', /cannot be loaded/, 'the loader error is under Details');
     await page.getByTestId('source-drawer').getByRole('button', { name: 'Cancel' }).click();
     await page.getByTestId('source-drawer').waitFor({ state: 'detached' });
-    // The Google Docs source (connector disabled by configuration) cannot be edited or enabled: its drawer
-    // opens (Configure) to show why, with no settings form, no save and no enable control.
+    // The Google Docs source (connector disabled by configuration) cannot be edited or enabled: Edit settings
+    // opens to show why, with no settings form, no save and no enable control.
     const docs = await openSource(page, 'docs', 'configure');
     assert.equal(await docs.locator('form').count(), 0, 'no settings form');
     assert.equal(await docs.getByRole('button', { name: /Save/ }).count(), 0, 'nothing to save');
     assert.equal(await docs.getByRole('checkbox', { name: /Include this source/ }).count(), 0, 'cannot be enabled');
     assert.match(await docs.getByTestId('not-editable-docs').innerText(), /disabled by configuration.*plugin registry/s);
+    await docs.getByRole('button', { name: 'Back to status' }).click();
     await openDetails(page, 'details-docs');
     assert.equal(await docs.getByRole('button', { name: /Check connection/ }).isDisabled(), true);
     assert.match(await page.getByTestId('states-docs').innerText(), /Disabled by configuration/);
@@ -1295,62 +1310,46 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
-  test('Sources: configured, connection checked, fetched and preview prepared are separate facts; failures are visible; troubleshooting stays closed', async () => {
+  test('Sources: one status per source on its leg; the failure is said once, plainly; the separate facts stay under Details', async () => {
     const { page, context } = await signIn();
     await go(page, '#/sites/learn/sources');
-    // Compact status (approved mock): one evidenced badge, the connection check and the content update with times.
-    const status = page.getByTestId('status-help');
-    await status.waitFor();
-    const summary = await status.innerText();
-    assert.match(summary, /Update failed/);
-    assert.match(summary, /Connection: Passed/);
-    assert.match(summary, /Latest attempt/);
-    assert.doesNotMatch(summary, /Content available/, 'a failed update is never shown as available content');
-    // The four separate facts are kept, in the drawer's closed troubleshooting details.
-    assert.equal(await page.getByTestId('details-help').count(), 0, 'no inline details on the card');
-    await openSource(page, 'help');
+    // One leg and one status per source (approved mock): the failed update of Help, inked crimson.
+    const help = page.locator('li[data-source="help"]');
+    await help.locator('[data-leg="failed"]').waitFor();
+    assert.match(await help.getByTestId('source-leg').innerText(), /^Update failed/);
+    assert.doesNotMatch(await help.innerText(), /Content available|\bConnected\b/, 'a failed update is never shown as content');
+    // What needs the reader is said once, under its row, in plain words: the machine code stays in Details.
+    const band = help.getByTestId('source-attention');
+    assert.equal(await band.getAttribute('data-tone'), 'failed');
+    assert.doesNotMatch(await band.innerText(), /SOURCE_UNAUTHORIZED/);
+    assert.equal(await page.getByTestId('source-attention').count(), 1, 'said once on the screen');
+    // Names, not types: the subtitle names the plugin, the paths and the pages of the current preview.
+    assert.match(await page.locator('[data-source="lessons"] [data-slot="source-meta"]').innerText(), /^Markdown folder · \/lessons · \d+ pages?$/);
+    // The drawer is a status view: the leg, the band, Pages and Last change; the four facts are under Details.
+    const drawer = await openSource(page, 'help');
+    assert.match(await drawer.getByTestId('drawer-status-help').innerText(), /^Update failed/);
+    assert.equal(await drawer.getByTestId('source-attention').count(), 1);
+    const facts = await drawer.getByTestId('drawer-facts-help').innerText();
+    assert.match(facts, /Pages\s+\/help/);
+    assert.match(facts, /Last change\s+Latest attempt/);
     assert.equal(await page.getByTestId('details-help').evaluate((d) => d.open), false);
     await openDetails(page, 'details-help');
-    const facts = page.getByTestId('facts-help');
-    await facts.waitFor();
-    const text = await facts.innerText();
+    const text = await page.getByTestId('facts-help').innerText();
     assert.match(text, /Configured\s+Enabled/);
     assert.match(text, /Connection\s+Passed/);
     assert.match(text, /Content\s+Last update failed/);
     assert.match(text, /Preview\s+/);
-    assert.doesNotMatch(await page.locator('main').innerText(), /\bConnected\b/);
-    // The failure and its remedy stay visible in plain words; the machine code is in the details.
-    const issues = await page.getByTestId('issues-help').innerText();
-    assert.match(issues, /The latest update was not accepted/);
-    // No snapshot was ever accepted: the remedy says so and never claims the preview keeps earlier content.
-    assert.match(issues, /Nothing from this source has been fetched yet\./);
-    assert.doesNotMatch(issues, /keeps the previously accepted|preview keeps/);
-    assert.doesNotMatch(issues, /SOURCE_UNAUTHORIZED/);
-    const drawerIssues = await page.getByTestId('drawer-issues-help').innerText();
-    assert.match(drawerIssues, /The latest update was not accepted/);
-    assert.doesNotMatch(drawerIssues, /SOURCE_UNAUTHORIZED/);
-    // The drawer's content section: paths, the compact last-update and connection lines, the badge.
-    const content = await page.getByTestId('drawer-status-help').innerText();
-    assert.match(content, /Page paths\s+\/help/);
-    assert.match(content, /Last update\s+Latest attempt/);
-    assert.match(content, /Connection check\s+Passed/);
     assert.match(await page.getByTestId('errors-help').innerText(), /SOURCE_UNAUTHORIZED/);
-    // Page counts come from the current preview; the clear Update preview action is below the list.
-    assert.match(await page.locator('[data-source="lessons"] [data-slot="source-meta"]').innerText(), /· \d+ pages? in the current preview$/);
-    assert.match(await page.getByTestId('source-drawer').locator('[data-slot="drawer-subtitle"]').innerText(), /· \d+ pages? in the current preview$/);
-    // Modes from the server (fixture as src/admin/sources.ts): a snapshot source offers its own source preview; a Markdown folder is read as the preview is prepared.
-    assert.equal(await page.locator('article[data-source="help"]').getByRole('button', { name: /^Update this source/ }).count(), 1);
-    assert.equal(await page.locator('article[data-source="lessons"]').getByRole('button', { name: /^Update this source/ }).count(), 0);
-    assert.match(await (await openSource(page, 'lessons')).innerText(), /Read from its folder on the server when the preview is prepared\./);
-    const callout = page.getByTestId('update-preview-callout');
-    assert.match(await callout.innerText(), /Ready to see your changes\?/);
-    assert.equal(await callout.getByRole('button', { name: 'Update preview' }).count(), 1);
+    // Update, Edit settings and Pause… at the foot; no source preview control for a Markdown folder.
+    assert.deepEqual(await drawer.locator('[data-slot="drawer-footer"] button').allInnerTexts(), ['Update', 'Edit settings', 'Pause…']);
+    const lessons = await openSource(page, 'lessons');
+    assert.deepEqual(await lessons.locator('[data-slot="drawer-footer"] button').allInnerTexts(), ['Edit settings']);
     assert.equal(await page.getByRole('button', { name: 'Check connections' }).count(), 0, 'connection checks are under Plugins and troubleshooting');
     await page.collectCsp();
     await context.close();
   });
 
-  test('Sources: a source opens in a drawer by its name, by Configure and by its address; Escape and the backdrop close it and focus returns; opening writes nothing', async () => {
+  test('Sources: a source opens in a drawer by its name, by ⋯ › Edit settings and by its address; Escape and the backdrop close it and focus returns; opening writes nothing', async () => {
     const { page, context } = await signIn();
     await go(page, '#/sites/learn/sources');
     const name = page.locator('[data-open-source="help"]');
@@ -1364,9 +1363,10 @@ describe('admin dashboard (fixture API)', () => {
     assert.equal(await help.evaluate((d) => d.open && d.matches(':modal')), true);
     assert.equal(await help.getByRole('heading', { level: 2 }).first().innerText(), 'Help centre');
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Close source details');
-    // Content first, then the settings, then the closed troubleshooting disclosure.
-    const order = await help.evaluate((d) => [...d.querySelectorAll('h3, details > summary')].map((e) => e.textContent?.trim()));
-    assert.ok(order.indexOf('Content') < order.indexOf('Settings') && order.indexOf('Settings') < order.indexOf('Connection and troubleshooting'), order.join(' | '));
+    // The status first (the leg), then the closed Details; the settings are on demand, not in the status view.
+    assert.equal(await help.locator('form').count(), 0, 'no form in the status view');
+    const order = await help.evaluate((d) => [...d.querySelectorAll('[data-leg], details > summary')].map((e) => e.dataset.leg ?? e.textContent?.trim()));
+    assert.deepEqual(order.slice(0, 2), ['failed', 'Details'], order.join(' | '));
     assert.equal(await help.getByTestId('details-help').evaluate((d) => d.open), false);
     // Tab stays inside the drawer (focus trap).
     await page.keyboard.press('Shift+Tab');
@@ -1380,14 +1380,19 @@ describe('admin dashboard (fixture API)', () => {
     await help.waitFor({ state: 'detached' });
     assert.match(page.url(), /#\/sites\/learn\/sources$/);
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-open-source') === 'help');
-    // By Configure; the backdrop closes it and focus returns to Configure.
-    await page.locator('article[data-source="lessons"]').getByRole('button', { name: /^Configure/ }).click();
+    // By ⋯ › Edit settings: the form, with Back to the status; the backdrop closes it and focus returns to ⋯.
+    const row = page.locator('li[data-source="lessons"]');
+    await row.getByTestId('source-menu-button').click();
+    await row.getByTestId('source-menu').getByRole('button', { name: 'Edit settings' }).click();
     const lessons = page.locator('[data-testid="source-drawer"][data-source="lessons"]');
     await lessons.waitFor();
+    assert.equal(await lessons.getAttribute('data-mode'), 'settings');
     assert.match(page.url(), /#\/sites\/learn\/sources\/lessons$/);
+    await lessons.getByRole('button', { name: 'Back to status' }).click();
+    await page.locator('[data-testid="source-drawer"][data-source="lessons"][data-mode="source"]').waitFor();
     await page.mouse.click(30, 450);
     await lessons.waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement?.closest('article')?.getAttribute('data-source') === 'lessons' && /^Configure/.test(document.activeElement.textContent ?? ''));
+    await page.waitForFunction(() => document.activeElement?.closest('li')?.getAttribute('data-source') === 'lessons' && document.activeElement?.dataset.testid === 'source-menu-button');
     // By its address, also on load; an unknown source returns to the list without a drawer.
     await go(page, '#/sites/learn/sources/docs');
     await page.locator('[data-testid="source-drawer"][data-source="docs"]').waitFor();
@@ -1400,7 +1405,7 @@ describe('admin dashboard (fixture API)', () => {
     assert.equal(await page.getByTestId('source-drawer').count(), 0);
     await page.getByRole('heading', { level: 1, name: 'Sources' }).waitFor();
     // Add a source: the drawer holds only the new-source form; Cancel closes it and creates nothing.
-    await page.getByRole('button', { name: 'Add a source' }).click();
+    await page.getByRole('button', { name: 'Add source' }).click();
     const add = page.locator('[data-testid="source-drawer"][data-mode="new"]');
     await add.waitFor();
     assert.equal(await add.getByRole('form', { name: 'New content source' }).count(), 1);
@@ -1409,8 +1414,8 @@ describe('admin dashboard (fixture API)', () => {
     await add.getByLabel('Source ID').fill('throwaway');
     await add.getByRole('button', { name: 'Cancel' }).click();
     await add.waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement?.textContent === 'Add a source');
-    assert.equal(await page.locator('article[data-source="throwaway"]').count(), 0);
+    await page.waitForFunction(() => document.activeElement?.textContent === 'Add source');
+    assert.equal(await page.locator('li[data-source="throwaway"]').count(), 0);
     assert.match(page.url(), /#\/sites\/learn\/sources$/);
     // Opening and closing drawers sent no write: only reads.
     assert.deepEqual(page.record.api.slice(before).filter((r) => !r.startsWith('GET')), [], 'no write, check, sync or preview request');
@@ -1430,7 +1435,7 @@ describe('admin dashboard (fixture API)', () => {
     assert.equal(await noOverflow(), true, 'drawer open: no horizontal scroll');
     assert.equal(await drawer.evaluate((d) => d.scrollWidth <= d.clientWidth), true, 'the drawer itself does not scroll sideways');
     await openDetails(page, 'details-help');
-    for (const name of ['Save source settings', 'Cancel', /Check connection/]) {
+    for (const name of ['Edit settings', 'Pause…', /Check connection/]) {
       const button = drawer.getByRole('button', { name });
       await button.scrollIntoViewIfNeeded();
       const b = await button.boundingBox();
@@ -1442,19 +1447,21 @@ describe('admin dashboard (fixture API)', () => {
   });
 
   for (const width of [1440, 390]) {
-    test(`Sources drawer focus trap at ${width}px: Tab from the closed "Connection and troubleshooting" summary wraps to the close button; Shift+Tab wraps back; open details too`, async () => {
+    test(`Sources drawer focus trap at ${width}px: Tab from the last action at the foot wraps to the close button; Shift+Tab wraps back; open details too`, async () => {
       const { page, context } = await signIn({ viewport: { width, height: 900 } });
       await go(page, '#/sites/learn/sources');
       for (const id of ['help', 'lessons']) {
         const drawer = await openSource(page, id);
         const inDrawer = () => page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="source-drawer"]')));
-        const active = () => page.evaluate(() => (document.activeElement?.tagName === 'SUMMARY' ? `summary:${document.activeElement.textContent}` : (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName)));
-        // The summary of the closed disclosure is the last tabbable element: Tab wraps to the first one (Close).
-        await drawer.getByTestId(`details-${id}`).locator('summary').focus();
+        const active = () => page.evaluate(() => (document.activeElement?.tagName === 'SUMMARY' ? `summary:${document.activeElement.textContent}` : (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent)));
+        // The last action at the foot is the last tabbable element: Tab wraps to the first one (Close).
+        const lastAction = drawer.locator('[data-slot="drawer-footer"] button:not([disabled])').last();
+        const lastLabel = await lastAction.innerText();
+        await lastAction.focus();
         await page.keyboard.press('Tab');
-        assert.equal(await active(), 'Close source details', `${id}: Tab from the summary wraps to Close`);
+        assert.equal(await active(), 'Close source details', `${id}: Tab from the foot wraps to Close`);
         await page.keyboard.press('Shift+Tab');
-        assert.equal(await active(), 'summary:Connection and troubleshooting', `${id}: Shift+Tab from Close wraps to the summary`);
+        assert.equal(await active(), lastLabel, `${id}: Shift+Tab from Close wraps to the foot`);
         // Every Tab through the whole drawer stays inside it.
         for (let i = 0; i < 40; i += 1) {
           await page.keyboard.press('Tab');
@@ -1482,7 +1489,7 @@ describe('admin dashboard (fixture API)', () => {
   test('source picker: a plugin that cannot be chosen shows a short state and remedy; the loader error is only under Details; planned providers are only in the catalogue', async () => {
     const { page, context } = await signIn();
     await go(page, '#/sites/learn/sources');
-    await page.getByRole('button', { name: 'Add a source' }).click();
+    await page.getByRole('button', { name: 'Add source' }).click();
     const picker = page.getByTestId('plugin-picker');
     await picker.waitFor();
     assert.equal(await picker.locator('legend').innerText(), 'Source type');
@@ -1516,7 +1523,7 @@ describe('admin dashboard (fixture API)', () => {
     await page.reload();
     await waitForSite(page, 'learn');
     await go(page, '#/sites/learn/sources');
-    await page.getByRole('button', { name: 'Add a source' }).click();
+    await page.getByRole('button', { name: 'Add source' }).click();
     const picker = page.getByTestId('plugin-picker');
     await picker.waitFor();
     const state = picker.getByTestId('plugin-state-git-markdown');
@@ -1890,21 +1897,115 @@ describe('admin dashboard (fixture API)', () => {
     await go(page, '#/sites/learn/history');
     const panel = page.getByTestId('version-panel');
     await panel.filter({ hasText: 'live now' }).waitFor();
-    await page.getByTestId('browse-start').filter({ hasText: 'Starts at /.' }).waitFor();
+    // The zone is said once, in the header; the live version has its stamp and no make-live action.
+    assert.match(await page.getByTestId('history-zone').innerText(), /^Times in .+ \(UTC[+-]\d+(:\d\d)?\)$/);
+    assert.equal(await panel.getByTestId('make-live').count(), 0);
     assert.equal(await panel.getByTestId('version-technical').evaluate((d) => d.open), false, 'IDs under details');
+    await openDetails(page, 'version-technical');
+    await page.getByTestId('browse-start').filter({ hasText: 'Starts at /.' }).waitFor();
     await page.locator('li[data-release="sr_fixture_live_0001"] button').click();
     assert.match(page.url(), /#\/sites\/learn\/history\/sr_fixture_live_0001$/);
+    await openDetails(page, 'version-technical');
     await page.getByTestId('browse-start').filter({ hasText: 'Starts at /lessons/parking (this version has no start page /)' }).waitFor();
     await openDetails(page, 'choose-page');
     assert.equal(await page.locator('input[name="history-start"][value="/lessons/weird path"]').isDisabled(), true, 'unsafe path not offered');
     await page.locator('input[name="history-start"][value="/lessons/roundabouts"]').check();
     const opened = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/history/sr_fixture_live_0001/open'));
-    await page.getByRole('button', { name: 'Open website' }).click();
+    await page.getByTestId('browse-version').click();
     const body = JSON.parse((await opened).postData() ?? '{}');
     assert.equal(body.path, '/lessons/roundabouts');
     assert.ok(body.timeZone);
     // The fixture cannot open history: the error is shown, nothing else is substituted.
     await page.getByRole('alert').filter({ hasText: /needs a real/ }).waitFor();
+    await page.collectCsp();
+    await context.close();
+  });
+
+  test('History: the thread, the make-live dialog says which version goes live and that every page changes; the confirm names it and keeps the guard; the result offers Undo', async () => {
+    const { page, context } = await signIn();
+    const history = await routeHistory(page);
+    await go(page, `#/sites/learn/history/${RELEASE(3)}`);
+    await page.reload();
+    const rows = page.locator('[data-testid="all-list"] li[data-release]');
+    await rows.first().waitFor();
+    assert.equal(await rows.count(), 8);
+    assert.equal(await rows.first().getAttribute('data-live'), 'true');
+    assert.match(await rows.first().innerText(), /Version\s+8[\s\S]*Published 3 pages[\s\S]*LIVE[\s\S]*live now[\s\S]*today 09:52/);
+    assert.match(await page.locator(`li[data-release="${RELEASE(6)}"]`).innerText(), /Made version 4 live again\s+Undid version 5/);
+    const panel = page.locator(`[data-testid="version-panel"][data-release="${RELEASE(3)}"]`);
+    // The panel says the fact before the action: every page changes, and why.
+    await panel.getByTestId('make-live-diff').filter({ hasText: 'Every page changes (8): the header and the code differ from live.' }).waitFor();
+    await panel.getByTestId('make-live-button').click();
+    const dialog = page.getByTestId('make-live-dialog');
+    await dialog.getByTestId('rollback-changes').waitFor();
+    assert.equal(await dialog.getByRole('heading').first().innerText(), 'Make version 3 live again?');
+    assert.match(await dialog.getByTestId('rollback-lead').innerText(), /^From .+ 15:30\. It becomes version 9 on [^ ]+\.$/);
+    assert.equal(
+      await dialog.getByTestId('rollback-every-page').innerText(),
+      'Every page changes (8): the header and the code differ from live.',
+    );
+    assert.doesNotMatch(await dialog.innerText(), /Other pages stay as they are/, 'never while every page changes');
+    const marks = await dialog.locator('li[data-change]').evaluateAll((rows) => rows.map((r) => `${r.dataset.change}:${r.dataset.shared ?? ''}`));
+    assert.deepEqual(marks, ['changed:header', 'changed:', 'changed:', 'returns:', 'removed:', 'removed:']);
+    assert.match(await dialog.getByTestId('rollback-code').innerText(), /Back to\s+7e21b04\s+from\s+a91f3c2/);
+    const confirm = dialog.getByTestId('make-live-confirm');
+    assert.equal(await confirm.innerText(), 'Make version 3 live again');
+    await confirm.click();
+    // The rollback names the version reviewed, and expects the live version the screen showed.
+    assert.deepEqual(history.calls, [{ site: 'learn', to: RELEASE(3), expect: { live: RELEASE(8) } }]);
+    const result = page.locator('[data-testid="live-change-result"][data-state="succeeded"]');
+    await result.waitFor();
+    assert.match(await result.innerText(), /^Version 9 is live: version 3 is back on [^ ]+ at \d\d:\d\d\./);
+    assert.equal(await result.getByTestId('history-undo').innerText(), 'Undo: make version 8 live');
+    // Version 3 now reads live again as version 9, with the stamp and no make-live action.
+    await panel.getByTestId('version-stamp').filter({ hasText: 'Live as version 9' }).waitFor();
+    assert.match(await panel.getByTestId('version-event').innerText(), /live again as version 9/);
+    assert.equal(await panel.getByTestId('make-live').count(), 0);
+    // Undo asks again, for version 8, expecting version 9.
+    await result.getByTestId('history-undo').click();
+    await dialog.getByTestId('rollback-changes').waitFor();
+    assert.equal(await dialog.getByRole('heading').first().innerText(), 'Undo: make version 8 live again?');
+    assert.equal(await dialog.getByTestId('make-live-confirm').innerText(), 'Make version 8 live again');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await page.collectCsp();
+    await context.close();
+  });
+
+  test('History at 390px: the list first, the make-live action in the phone action bar, nothing scrolls sideways', async () => {
+    const { page, context } = await signIn({ viewport: { width: 390, height: 844 } });
+    await routeHistory(page);
+    await go(page, `#/sites/learn/history/${RELEASE(3)}`);
+    await page.reload();
+    await page.getByTestId('make-live-diff').waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    const listTop = (await page.getByTestId('all-list').boundingBox())?.y ?? 0;
+    const panelTop = (await page.getByTestId('version-panel').boundingBox())?.y ?? 0;
+    assert.ok(listTop < panelTop, 'the list comes first');
+    const bar = page.getByTestId('action-bar').getByRole('button', { name: 'Make version 3 live again…' });
+    await bar.click();
+    await page.getByTestId('make-live-dialog').getByTestId('rollback-changes').waitFor();
+    await page.collectCsp();
+    await context.close();
+  });
+
+  test('History › Activity: one list by day; a row that made a version links to it; a fixed failure says so, once', async () => {
+    const { page, context } = await signIn();
+    await routeActivity(page);
+    await go(page, '#/sites/learn/history/activity');
+    await page.reload();
+    const list = page.getByTestId('activity-list');
+    await list.waitFor();
+    assert.deepEqual(await list.locator('section > h2').allInnerTexts(), ['Today', 'Yesterday']);
+    const publish = list.locator('[data-operation="op_publish_8"]');
+    assert.equal(await publish.getByRole('link', { name: 'Version 8' }).getAttribute('href'), `#/sites/learn/history/${RELEASE(8)}`);
+    const failed = list.locator('[data-operation="op_preview_1"]');
+    assert.match(await failed.innerText(), /Preview failed[\s\S]*Failed[\s\S]*Fixed 09:48/);
+    assert.equal(await failed.getByTestId('activity-problem').count(), 0, 'collapsed to one row');
+    await failed.getByRole('button', { name: 'Show' }).click();
+    const problem = await failed.getByTestId('activity-problem').innerText();
+    assert.match(problem, /What\s+a page has no title \(content\/notes\.md\)\./);
+    assert.doesNotMatch(problem.split('Details')[0], /PREVIEW_FAILED/, 'the code only under Details');
+    assert.doesNotMatch(await list.innerText(), /Live is unchanged/);
     await page.collectCsp();
     await context.close();
   });
@@ -2055,12 +2156,12 @@ describe('admin dashboard (fixture API)', () => {
     await next.getByTestId('deploy-progress').filter({ hasText: /^Step 4 of 5 · rebuild: 120 of 900 pages$/ }).waitFor();
     assert.match(await next.getByTestId('next-deploying').innerText(), /Live is unchanged until the new code is released/);
 
-    // Activity: the deploy with its stage and steps, and the failed publish with its error.
+    // Activity, one list: the deploy with its stage and steps, and the failed publish with what went wrong.
     await go(page, '#/sites/learn/history/activity');
-    const recorded = page.getByTestId('recorded-list');
+    const recorded = page.getByTestId('activity-list');
     const deployRow = recorded.locator('[data-operation="op_fixture_deploy"]');
     await deployRow.waitFor();
-    assert.match(await deployRow.innerText(), /^Deploy code\s+Running · step 4 of 5/);
+    assert.match(await deployRow.innerText(), /^\d\d:\d\d\s+Deployed code[\s\S]*Running/);
     assert.equal(await deployRow.getByTestId('operation-stage').innerText(), 'rebuild: 120 of 900 pages');
     assert.deepEqual(
       await deployRow.locator('[data-step]').evaluateAll((chips) => chips.map((c) => `${c.dataset.step}:${c.dataset.state}`)),
@@ -2075,13 +2176,16 @@ describe('admin dashboard (fixture API)', () => {
       'verify: waiting',
     ]);
     const publishRow = recorded.locator('[data-operation="op_fixture_publish"]');
-    assert.match(await publishRow.innerText(), /^Publish\s+Failed[\s\S]*The storage refused the write\./);
+    assert.match(await publishRow.innerText(), /Publication failed[\s\S]*Failed/);
     assert.equal(await publishRow.getByTestId('operation-stage').count(), 0, 'no stage once finished');
+    // The failure opens in place: what, then the fix; the code under Details.
+    await publishRow.getByRole('button', { name: 'Show' }).click();
+    assert.match(await publishRow.getByTestId('activity-problem').innerText(), /What\s+The storage refused the write\.[\s\S]*Fix\s+/);
 
     // The deploy ends: Activity shows it done, and the Code card goes (nothing waits).
     operations = [{ ...deploy, state: 'succeeded', stage: undefined, steps: deploySteps(Array(5).fill('succeeded')), finishedAt: at }, publish];
     await recorded.locator('[data-operation="op_fixture_deploy"][data-state="succeeded"]').waitFor({ timeout: 10_000 });
-    assert.match(await deployRow.innerText(), /^Deploy code\s+Done/);
+    assert.doesNotMatch(await deployRow.innerText(), /Running/);
     await go(page, '#/sites/learn/code');
     await page.getByRole('heading', { level: 1, name: 'Code' }).waitFor();
     await page.getByTestId('live-card').waitFor();
@@ -2113,9 +2217,11 @@ describe('admin dashboard (fixture API)', () => {
       assert.equal(await deployingLink.getAttribute('href'), url(id('a')));
 
       await go(page, '#/sites/learn/history/activity');
-      const recorded = page.getByTestId('recorded-list');
+      const recorded = page.getByTestId('activity-list');
       const deployRow = recorded.locator('[data-operation="op_fixture_deploy"]');
       await deployRow.waitFor();
+      // The trace is with the row's details, behind Show.
+      await deployRow.getByRole('button', { name: 'Show' }).click();
       // A link with a text label, to a new tab, without the opener or the referrer.
       const link = deployRow.getByRole('link', { name: `Trace ${id('a')} (opens in a new tab)` });
       assert.equal(await link.getAttribute('href'), url(id('a')));
@@ -2124,19 +2230,21 @@ describe('admin dashboard (fixture API)', () => {
       assert.equal(await deployRow.getByTestId('trace-id').count(), 0, 'a link, not the copyable ID');
       // Without a template: the ID and a Copy button, no link.
       const publishRow = recorded.locator('[data-operation="op_fixture_publish"]');
+      await publishRow.getByRole('button', { name: 'Show' }).click();
+      await publishRow.getByTestId('job-details').locator('summary').click();
       assert.equal(await publishRow.getByRole('link').count(), 0);
       assert.match(await publishRow.getByTestId('trace-id').innerText(), new RegExp(`^Trace\\s+${id('b')}\\s+Copy$`));
       await publishRow.getByRole('button', { name: 'Copy trace ID' }).click();
       await publishRow.getByRole('button', { name: 'Copy trace ID' }).filter({ hasText: 'Copied' }).waitFor();
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), id('b'));
       // The operation's details name its trace too; an operation without one shows none.
-      await publishRow.getByTestId('job-details').locator('summary').click();
       assert.match(await publishRow.getByTestId('job-details').innerText(), new RegExp(`trace ${id('b')}`));
       const syncRow = recorded.locator('[data-operation="op_fixture_sync"]');
       assert.equal((await syncRow.getByTestId('trace-link').count()) + (await syncRow.getByTestId('trace-id').count()), 0);
       assert.doesNotMatch(await syncRow.innerText(), /Trace/);
       // A dashboard job links to its trace as well.
       const jobRow = page.getByTestId('activity-list').locator('[data-job="job_fixture_traced"]');
+      await jobRow.getByRole('button', { name: 'Show' }).click();
       assert.equal(await jobRow.getByRole('link', { name: /^Trace/ }).getAttribute('href'), url(id('c')));
 
       if (process.env.FOLIWAKE_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.FOLIWAKE_SCREENSHOT_DIR, `obs4-activity-${colorScheme}.png`), fullPage: true });

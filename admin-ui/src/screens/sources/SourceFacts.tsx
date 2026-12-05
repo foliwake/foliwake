@@ -1,26 +1,13 @@
-// The status, facts, issues and diagnostics of one content source (the list and the drawer of Sources).
+// The facts and diagnostics of one content source, under Details in its drawer on Sources.
 import type { ReactNode } from 'react';
 
 import type { OperatorSettings, SourceView } from '../../api/types';
 import { useDisclosure, whenPrepared } from '../shared';
-import { awaitingPush } from './cli-push';
-import { failedSync, syncFailureText } from './source-failure';
-import { plainReason, statusParts, type View } from './source-status';
+import type { View } from './source-status';
 
 import { Badge } from '@/components/ui/badge';
 import { disclosureClass, monoClass, reviewListClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
-
-export function SourceStatus({ source, view, testId }: { source: SourceView; view: View | null; testId: string }) {
-  const { badge, connection, content } = statusParts(source, view);
-  return (
-    <div className="text-muted-foreground grid justify-items-start gap-1 text-xs" data-testid={testId}>
-      <Badge variant={badge.kind}>{badge.text}</Badge>
-      <small>Connection: {connection}</small>
-      <small>{content}</small>
-    </div>
-  );
-}
 
 /** The full diagnostic text with its codes, for troubleshooting (closed by default). */
 export function SourceErrors({ source }: { source: SourceView }) {
@@ -117,59 +104,16 @@ export function SourceFacts({ source, view }: { source: SourceView; view: View |
   );
 }
 
-/**
- * Failures that need the operator, visible without opening the details. A paused source's old failures are
- * not shown (its badge says Paused); `syncShown`: a failed job on the same card already says the update failed.
- */
-export function SourceIssues({
-  source,
-  testId,
-  syncShown = false,
-}: {
-  source: SourceView;
-  testId: string;
-  syncShown?: boolean;
-}) {
-  const issues: string[] = [];
-  // The remedy stays visible; the registry path and the loader's own message are in the details (SourceErrors).
-  if (source.states.plugin === 'disabled')
-    issues.push(
-      'This connector is turned off on this server, so this source cannot be checked or updated. Ask the operator to enable it; other sources are not affected.',
-    );
-  else if (source.states.plugin !== 'installed')
-    issues.push(
-      'The plugin for this source is not available on this server, so it cannot be checked or updated. Ask the operator to install a compatible plugin; other sources are not affected.',
-    );
-  // Before the first push the card's empty state says how pages arrive: an update or check failure adds nothing.
-  const current = source.enabled && !awaitingPush(source);
-  const failed = current && !syncShown ? failedSync(source) : null;
-  if (failed) issues.push(syncFailureText(failed));
-  const check = source.states.check;
-  if (current && check !== 'never' && !check.ok && check.code !== 'SOURCE_UNSUPPORTED')
-    issues.push(`The last connection check failed${check.message ? `: ${plainReason(check.message)}` : '.'}`);
-  if (issues.length === 0) return null;
-  return (
-    <ul
-      className="bg-warning-surface text-warning list-disc rounded-lg py-2.5 pr-3.5 pl-7 text-xs"
-      data-testid={testId}
-    >
-      {issues.map((i) => (
-        <li key={i}>{i}</li>
-      ))}
-    </ul>
-  );
-}
-
 export function SourceDetails({ id, testId, children }: { id: string; testId: string; children: ReactNode }) {
   const [open, setOpen] = useDisclosure(`source-details:${id}`);
   return (
     <details
-      className={cn(disclosureClass, 'mt-3')}
+      className={cn(disclosureClass, 'border-t pt-1')}
       data-testid={testId}
       open={open}
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >
-      <summary>Connection and troubleshooting</summary>
+      <summary className="text-primary min-h-11 content-center underline underline-offset-4">Details</summary>
       {children}
     </details>
   );

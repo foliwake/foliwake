@@ -4,6 +4,7 @@
 //
 // Both are long operations (src/core/operations): the answer is the operation, and its result is
 // the operation result every long write gives (src/core/operation-result.ts).
+import { CHROME_SLOTS } from '@foliwake/release-formats/site-chrome';
 import { z } from 'zod';
 
 import { isValidId } from '../../content/paths.js';
@@ -98,6 +99,8 @@ const rollbackPage = z.object({
   title: z.string().nullable(),
   change: z.enum(['returns', 'removed', 'changed', 'moved']),
   livePath: z.string().nullable(),
+  /** The header or footer of every page: changing it changes every page. */
+  shared: z.enum(CHROME_SLOTS).nullable(),
 });
 export const rollbackChangesSchema = z.object({
   /** The live release this was compared with: the `expect.live` of the rollback. */
@@ -107,6 +110,8 @@ export const rollbackChangesSchema = z.object({
   code: z.object({ changes: z.boolean(), live: z.string(), to: z.string() }),
   /** Pages that differ, by address; none (and no code change): live already is that release. */
   pages: z.array(rollbackPage),
+  /** The pages of their own live serves after the rollback (the header and footer are not counted). */
+  pagesAfter: z.number().int().nonnegative(),
 });
 
 /**
