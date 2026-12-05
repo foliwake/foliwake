@@ -6,6 +6,7 @@
 import type { RawSiteConfig, SiteView } from '../api/types';
 import { ExternalChangeNotice, SaveRow } from '../components/save';
 import { siteFieldErrors } from '../validation';
+import { InlineSaved } from '../components/inline-saved';
 import { useSiteForm } from './useSiteForm';
 
 import { TextField } from '@/components/fields';
@@ -89,7 +90,15 @@ export function ImagesForm({ site }: { site: SiteView }) {
           </p>
         </>
       ) : null}
-      <SaveRow outcome={form.outcome} busy={form.busy} onReload={form.reload} otherProblems={form.otherProblems} />
+      <SaveRow
+              outcome={form.outcome}
+              busy={form.busy}
+              onReload={form.reload}
+              otherProblems={form.otherProblems}
+              label="Save media"
+              compact
+              aside={<InlineSaved siteId={site.id} what="Image settings" after="Applies from the next preview." />}
+            />
     </form>
   );
 }

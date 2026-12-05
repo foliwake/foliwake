@@ -2,21 +2,22 @@ import { useState } from 'react';
 
 import { useApp } from '../app-context';
 import type { SiteView } from '../api/types';
-import { CheckResultView, ExternalChangeNotice, SaveRow, SiteSavedNotice } from '../components/save';
+import { CheckResultView, ExternalChangeNotice, SaveRow } from '../components/save';
 import { siteFieldErrors } from '../validation';
 import { ResetStorageSection } from './reset-storage';
-import { ProblemNotice, checkKey } from './shared';
+import { checkKey } from './shared';
+import { InlineSaved } from '../components/inline-saved';
 import { useSiteForm } from './useSiteForm';
 
 import { CredentialField, TextField } from '@/components/fields';
 import { ICON } from '@/components/icons';
 import { Modal } from '@/components/modal';
 import { Note } from '@/components/note';
-import { PageHeader } from '@/components/page-header';
+
 import { TitleIcon } from '@/components/title-icon';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
-import { panelClass, sectionIntroClass, settingsLayoutClass, sideNoteClass } from '@/lib/classes';
+import { panelClass, sectionIntroClass } from '@/lib/classes';
 
 const BOUND_REASON = 'Fixed once the site is bound. Moving storage needs a migration (CLI adoption), not an edit.';
 
@@ -34,10 +35,7 @@ export function StorageScreen({ site }: { site: SiteView }) {
 
   return (
     <>
-      <PageHeader title="Publication storage" description="Where Foliwake keeps the files it serves to visitors." />
-      <ProblemNotice site={site} />
-      <SiteSavedNotice siteId={site.id} />
-      <div className={settingsLayoutClass}>
+      <div className="grid gap-4">
         <div className="grid gap-4">
           <form className={panelClass} onSubmit={(e) => void form.submit(e)} noValidate aria-label="Storage connection">
             {form.externalChange && form.outcome?.kind !== 'conflict' ? <ExternalChangeNotice onReread={form.reload} /> : null}
@@ -127,7 +125,15 @@ export function StorageScreen({ site }: { site: SiteView }) {
                 error={errors['storage.secretKeyEnv']}
               />
             </div>
-            <SaveRow outcome={form.outcome} busy={form.busy} onReload={form.reload} otherProblems={form.otherProblems} />
+            <SaveRow
+              outcome={form.outcome}
+              busy={form.busy}
+              onReload={form.reload}
+              otherProblems={form.otherProblems}
+              label="Save storage"
+              compact
+              aside={<InlineSaved siteId={site.id} what="Storage settings" />}
+            />
           </form>
           <section className={panelClass}>
             <h2 className="flex items-center gap-2">
@@ -171,14 +177,6 @@ export function StorageScreen({ site }: { site: SiteView }) {
           </section>
           <ResetStorageSection site={site} />
         </div>
-        <aside className={sideNoteClass}>
-          <h3>One site, one boundary</h3>
-          <p>This site’s bucket holds its own live and preview pointers. Other sites keep separate buckets and state.</p>
-          <hr />
-          <h3>Configured ≠ verified</h3>
-          <p>Having credential variables doesn’t prove access. Reading a bucket doesn’t prove that conditional writes work.</p>
-          <p>Checks run only when you request them. No background bucket scans.</p>
-        </aside>
       </div>
       {confirmWrite ? (
         <Modal

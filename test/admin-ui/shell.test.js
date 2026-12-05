@@ -143,7 +143,7 @@ describe('dashboard shell', () => {
     assert.equal(await hash(page), '#/account/computers');
     assert.equal(await siteName(page), 'learn');
     await button.click();
-    await menu.getByRole('button', { name: 'Sign out' }).click();
+    await menu.getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.getByRole('heading', { name: 'Sign in to the admin' }).waitFor();
     await context.close();
   });

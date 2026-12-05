@@ -5,7 +5,7 @@
 //   #/sites/<id>/code                      Code: the site's frontend code and its releases
 //   #/sites/<id>/history[/<siteRelease>]   History › Versions; a release selects that version
 //   #/sites/<id>/history/activity          History › Activity: the site's operations
-//   #/sites/<id>/settings[/<tab>]          Settings: addresses | storage | delivery | media
+//   #/sites/<id>/settings[/<tab>]          Settings: addresses (default) | token | storage | delivery | media
 //   #/setup                                Add site
 //   #/installation/sites                   Installation › Sites
 //   #/org[/<org>]/members                  Installation › Members
@@ -36,7 +36,8 @@ const ALIASES: Record<string, [Section, string | null]> = {
 const WITHOUT_SUB: readonly Section[] = ['code'];
 
 export const SETTINGS_TABS = {
-  addresses: 'Addresses & access',
+  addresses: 'Addresses',
+  token: 'Preview token',
   storage: 'Storage',
   delivery: 'Delivery & cache',
   media: 'Media',

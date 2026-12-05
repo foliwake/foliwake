@@ -54,6 +54,13 @@ class HttpError extends Error {
   }
 }
 
+/** The members of the fixture organisation. */
+const FIXTURE_MEMBERS = [
+  { account: 'acc_owner', email: 'owner@example.com', name: null, role: 'admin', live: true, sites: null, disabled: false, joinedAt: Date.parse('2026-10-12T09:00:00Z') },
+  { account: 'acc_sam', email: 'sam@example.com', name: 'Sam Okafor', role: 'developer', live: false, sites: ['learn'], disabled: false, joinedAt: Date.parse('2026-11-20T09:00:00Z') },
+  { account: 'acc_jo', email: 'jo@example.com', name: 'Jo Lindqvist', role: 'author', live: false, sites: null, disabled: false, joinedAt: Date.parse('2026-12-01T09:00:00Z') },
+];
+
 /**
  * @param {{ token?: string, env?: Record<string, string>, delayMs?: number, createMode?: boolean }} [options]
  *   env: simulated server environment (name → value). Values are only used to
@@ -76,8 +83,12 @@ export function createFixtureApi(options = {}) {
   /** @type {Record<string, any>} */ let extras;
   /** @type {any} */ let plugins;
 
+  /** @type {{ id: string, name: string, client: string, createdAt: number, lastUsedAt: number, expiresAt: number }[]} */
+  let cliKeys = [];
+
   function reset() {
     sessions.clear();
+    cliKeys = [{ id: 'key_fixture_1', name: 'studio-mini', client: 'foliwake 0.11', createdAt: Date.parse('2026-11-20T10:00:00Z'), lastUsedAt: Date.parse('2026-12-02T16:40:00Z'), expiresAt: Date.parse('2027-03-02T16:40:00Z') }];
     drafts.clear(); // Worker B: fixture setup drafts
     plugins = load('plugins.json');
     exists = !options.createMode;
@@ -421,6 +432,18 @@ export function createFixtureApi(options = {}) {
     // Core through /api/rpc (tRPC wire). The fixture account has installation authority and no
     // membership; the fixture has no engine, so no operation is recorded.
     if (pathname === '/api/rpc/org.list' && method === 'GET') return [200, { result: { data: [{ id: 'default', name: 'Default', membership: null }] } }];
+    // The organisation's people (read-only in the fixture): who is a member, no open invitations.
+    if (pathname === '/api/rpc/org.members.list' && method === 'GET') return [200, { result: { data: FIXTURE_MEMBERS } }];
+    if (pathname === '/api/rpc/org.invitations.list' && method === 'GET') return [200, { result: { data: [] } }];
+    if (pathname === '/api/rpc/sites.list' && method === 'GET') {
+      return [200, { result: { data: { sites: config.sites.map((/** @type {{ id: string }} */ s) => ({ id: s.id, org: 'default' })) } } }];
+    }
+    // The account's signed-in computers (CLI keys), in memory; Sign out removes one.
+    if (pathname === '/api/rpc/account.keys.list' && method === 'GET') return [200, { result: { data: cliKeys } }];
+    if (pathname === '/api/rpc/account.keys.revoke' && method === 'POST') {
+      cliKeys = cliKeys.filter((key) => key.id !== body?.key);
+      return [200, { result: { data: null } }];
+    }
     if (pathname === '/api/rpc/operations.list' && method === 'GET') {
       const input = JSON.parse(new URL(req.url ?? '/', 'http://fixture.invalid').searchParams.get('input') ?? '{}');
       return [200, { result: { data: { site: findSite(input.site).id, operations: [] } } }];

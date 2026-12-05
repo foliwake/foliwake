@@ -86,7 +86,7 @@ export function PeopleApp({
   const core = useMemo(() => new CoreClient(api), [api]);
   const organizations = useOrganizations(core, true);
   const mainRef = useRef<HTMLElement>(null);
-  const account = { email, role: roleLabel(organizations, false, null), onSignOut };
+  const account = { email, role: roleLabel(organizations, false, null), onSignOut, core };
   return (
     <AppShell rail={<PeopleRail route={people} />} topbar={<AccountMenu {...account} />} mainRef={mainRef}>
       <PeopleScreen core={core} route={people} email={email} installation={false} organizations={organizations} />

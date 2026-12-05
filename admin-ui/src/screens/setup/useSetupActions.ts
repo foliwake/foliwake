@@ -1,13 +1,13 @@
-// What the setup buttons do: move between stages, continue, check, add the website, prepare storage and the
-// preview, finish, save for later and discard. Every action saves the draft first (useDraft.ts).
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+// What the setup buttons do besides Create (useCreateSite.ts): check, finish, save for later and discard.
+// Every action saves the draft first (useDraft.ts).
+import { type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 
 import { ApiError } from '../../api/client';
 import type { DraftStage, DraftView, Job, RestartRequirement, SiteIdRules } from '../../api/types';
 import type { AppState } from '../../app-context';
 import type { FieldErrors } from '../../forms/schema';
 import { siteHash } from '../../routes';
-import { STAGES, stageIndex, type SetupForm } from './model';
+import type { SetupForm } from './model';
 import { describe } from './useDraft';
 
 type Set<T> = Dispatch<SetStateAction<T>>;
@@ -43,57 +43,12 @@ export interface SetupDeps {
 }
 
 export function useSetupActions(deps: SetupDeps) {
-  const { busy, setErrors, setProblems, draftRef, setBusy, save, setStage } = deps;
-  const goTo = useCallback(
-    async (next: DraftStage) => {
-      if (busy) return;
-      setErrors({});
-      setProblems([]);
-      if (draftRef.current) {
-        setBusy('save');
-        const saved = await save(next);
-        setBusy(null);
-        if (!saved) return;
-      }
-      setStage(next);
-    },
-    [busy, save],
-  );
-  return { goTo, ...stageActions(deps), ...leaveActions(deps), ...siteActions(deps), ...previewActions(deps) };
+  return { ...checkActions(deps), ...leaveActions(deps), ...finishActions(deps) };
 }
 
-/** Continue to the next stage (validated on the server) and the read-only checks. */
-function stageActions(deps: SetupDeps) {
-  const { api, form, stage, setStage, setErrors, setProblems, setBusy, setBanner, save, keep, refresh } = deps;
-  const onContinue = async () => {
-    setErrors({});
-    setProblems([]);
-    if (stage === 'website' && !form.name.trim()) {
-      setErrors({ name: 'Enter a website name.' });
-      return;
-    }
-    const next = STAGES[stageIndex(stage) + 1]?.id;
-    if (!next) return;
-    setBusy('save');
-    try {
-      const saved = await save();
-      if (!saved) return;
-      if (!saved.finalized) {
-        const v = await api.validateDraft(saved.id, stage);
-        if (!v.valid) {
-          setErrors(v.fields);
-          setProblems(v.problems);
-          return;
-        }
-      }
-      if (await save(next)) setStage(next);
-    } catch (error) {
-      setBanner({ kind: 'error', message: describe(error) });
-    } finally {
-      setBusy(null);
-    }
-  };
-
+/** The read-only checks of a group (on the saved draft). */
+function checkActions(deps: SetupDeps) {
+  const { api, setErrors, setProblems, setBusy, setBanner, save, keep, refresh } = deps;
   const onCheck = async (kind: 'repository' | 'storage-access' | { source: string }) => {
     const key = typeof kind === 'string' ? kind : `source:${kind.source}`;
     setErrors({});
@@ -114,7 +69,7 @@ function stageActions(deps: SetupDeps) {
       setBusy(null);
     }
   };
-  return { onContinue, onCheck };
+  return { onCheck };
 }
 
 /** Save for later, discard (or close) the setup, and load the saved version after a conflict. */
@@ -160,78 +115,9 @@ function leaveActions(deps: SetupDeps) {
   return { saveLater, discard, reloadSaved };
 }
 
-/** Add the website to the configuration (finalize) and prepare its storage. */
-function siteActions(deps: SetupDeps) {
-  const { api, project, reloadAll, toast, setBusy, save, keep, refresh, draftRef, loadRelease } = deps;
-  const { setFinalizeErrors, setActionError, setRestartSteps } = deps;
-  const onFinalize = async () => {
-    setFinalizeErrors(null);
-    setActionError(null);
-    setBusy('finalize');
-    try {
-      const saved = await save();
-      if (!saved) return;
-      const result = await api.finalizeDraft(saved.id, saved.revision, project.revision);
-      keep(result.draft);
-      setRestartSteps((result.result.restart ?? []).filter((r) => r.command));
-      await reloadAll();
-      toast(`${result.draft.name || result.result.siteId} was added to the configuration. Nothing was published.`);
-    } catch (error) {
-      if (error instanceof ApiError && Object.keys(error.fields).length)
-        setFinalizeErrors({ fields: error.fields, problems: [] });
-      else if (error instanceof ApiError && error.code === 'CONFIG_CONFLICT') {
-        await reloadAll();
-        setActionError({
-          step: 'finalize',
-          message:
-            'The configuration file changed (another tab or an editor). It was reloaded; nothing was added. Try again.',
-        });
-      } else setActionError({ step: 'finalize', message: describe(error) });
-      await refresh();
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const onInitialize = async () => {
-    const siteId = draftRef.current?.finalized?.siteId;
-    if (!siteId) return;
-    setActionError(null);
-    setBusy('initialize');
-    try {
-      await api.initializeSite(siteId);
-      await loadRelease(siteId);
-    } catch (error) {
-      setActionError({ step: 'initialize', message: describe(error) });
-    } finally {
-      await refresh();
-      setBusy(null);
-    }
-  };
-  return { onFinalize, onInitialize };
-}
-
-/** Prepare the preview and finish the setup. */
-function previewActions(deps: SetupDeps) {
-  const { api, reloadAll, navigate, setBusy, keep, refresh, draftRef, setFollow, setJob, setActionError } = deps;
-  const onPreview = async () => {
-    const d = draftRef.current;
-    if (!d) return;
-    setActionError(null);
-    setBusy('preview');
-    try {
-      const started = await api.prepareDraftPreview(d.id);
-      keep(started.draft);
-      setFollow(null);
-      setJob(started.job);
-    } catch (error) {
-      setActionError({ step: 'preview', message: describe(error) });
-      await refresh();
-    } finally {
-      setBusy(null);
-    }
-  };
-
+/** Finish: the setup is completed and the new site's Pages open. */
+function finishActions(deps: SetupDeps) {
+  const { api, reloadAll, navigate, setBusy, draftRef, setActionError } = deps;
   const onFinish = async () => {
     const d = draftRef.current;
     if (!d?.finalized) return;
@@ -246,5 +132,5 @@ function previewActions(deps: SetupDeps) {
       setBusy(null);
     }
   };
-  return { onPreview, onFinish };
+  return { onFinish };
 }

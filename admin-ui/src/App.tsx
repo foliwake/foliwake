@@ -19,7 +19,7 @@ import { writeSite } from './site-save';
 import { parseRoute, siteHash, type Route } from './routes';
 import { PeopleApp, PeopleScreen } from './people/PeopleArea';
 import { SetupScreen } from './screens/setup/SetupScreen';
-import { InstallationSites } from './screens/InstallationSites';
+import { InstallationSites } from './screens/installation/InstallationSites';
 import { EmptyProject } from './shell/EmptyProject';
 import { CenterScreen, SignIn } from './shell/SignIn';
 import { fallbackSite, readLastSite, rememberSite } from './shell/site-memory';

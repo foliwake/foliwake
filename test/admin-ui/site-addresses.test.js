@@ -80,7 +80,7 @@ describe('managed site addresses in the dashboard', () => {
     await page.getByTestId('site-switcher').click();
     await page.getByRole('button', { name: 'Add site' }).click();
     const setup = page.getByTestId('setup-page');
-    await setup.getByLabel('Website name').fill('Gadget');
+    await setup.getByLabel('Site name').fill('Gadget');
     assert.equal(await setup.getByLabel('Site ID').inputValue(), 'gadget');
     await waitText(page, 'generated-live', 'https://gadget--default.live.foliwake.test');
     assert.equal(await text(page, 'generated-preview'), 'https://gadget.preview.foliwake.test');
@@ -110,7 +110,7 @@ describe('managed site addresses in the dashboard', () => {
     await page.getByLabel('Public live address override').fill('https://www.ultra.test');
     await waitText(page, 'generated-live', 'https://www.ultra.test');
     assert.equal(await text(page, 'generated-preview'), 'https://ultra.preview.foliwake.test', 'preview stays managed');
-    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Save addresses' }).click();
     await untilConfig((c) => c.sites.find((s) => s.id === 'ultra').liveHosts !== undefined);
     await page.getByTestId('saved-notice').first().waitFor();
     let ultra = (await readConfig()).sites.find((s) => s.id === 'ultra');
@@ -122,7 +122,7 @@ describe('managed site addresses in the dashboard', () => {
     await page.getByTestId('reset-live').click();
     await waitText(page, 'generated-live', 'https://ultra--default.live.foliwake.test');
     await shot(page, '05-reset-preview-of-result');
-    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Save addresses' }).click();
     await untilConfig((c) => c.sites.find((s) => s.id === 'ultra').liveHosts === undefined);
     ultra = (await readConfig()).sites.find((s) => s.id === 'ultra');
     assert.equal(ultra.liveHosts, undefined);
@@ -148,7 +148,8 @@ describe('managed site addresses in the dashboard', () => {
     assert.deepEqual(await readFile(project.file), before, 'the file is unchanged after refused saves');
 
     const { page, context, errors } = await openPage();
-    await go(page, '#/sites/ultra/settings/addresses');
+    await go(page, '#/installation/sites'); // the hosting domains are shared by all sites
+    await page.getByRole('button', { name: 'Edit shared settings' }).click();
     const form = page.getByTestId('hosting-domains');
     await form.getByLabel('Live domain').fill('live2.foliwake.test');
     await form.getByRole('button', { name: 'Review impact' }).click();

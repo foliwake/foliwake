@@ -136,7 +136,7 @@ async function openSourceDetails(page, id) {
 /** Signs out through the account menu. */
 async function signOut(page) {
   await page.getByTestId('account-button').click();
-  await page.locator('#account-menu').getByRole('button', { name: 'Sign out' }).click();
+  await page.locator('#account-menu').getByRole('button', { name: 'Sign out', exact: true }).click();
 }
 async function switchSite(page, id) {
   await page.getByTestId('site-switcher').click();
@@ -422,10 +422,10 @@ describe('admin dashboard (fixture API)', () => {
     await a.getByLabel('Signing region').waitFor();
     await b.getByLabel('Signing region').waitFor();
     await b.getByLabel('Signing region').fill('eu-west-1');
-    await b.getByRole('button', { name: 'Save changes' }).click();
+    await b.getByRole('button', { name: 'Save storage' }).click();
     await b.getByTestId('saved-notice').waitFor();
     await a.getByLabel('Signing region').fill('us-west-2');
-    await a.getByRole('button', { name: 'Save changes' }).click();
+    await a.getByRole('button', { name: 'Save storage' }).click();
     await a.getByTestId('conflict').waitFor();
     assert.equal(await a.getByLabel('Signing region').inputValue(), 'us-west-2', 'edit kept after the conflict');
     await a.getByRole('button', { name: 'Reload configuration' }).click();
@@ -597,10 +597,13 @@ describe('admin dashboard (fixture API)', () => {
     const { page, context } = await signIn();
     await go(page, '#/sites/learn/settings/addresses');
     await page.getByLabel('Preview base host').fill('review.example.com');
-    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Save addresses' }).click();
     const notice = page.getByTestId('saved-notice').first();
     await notice.waitFor();
     assert.match(await notice.innerText(), /Restart serve/);
+    // Shared settings are on Installation › Sites.
+    await go(page, '#/installation/sites');
+    await page.getByRole('button', { name: 'Edit shared settings' }).click();
     assert.match(await page.getByTestId('shared-affects').innerText(), /learn, hello-world/);
     await page.getByLabel('Live origin port').fill('8082');
     await page.getByRole('button', { name: 'Save shared settings' }).click();
@@ -609,42 +612,42 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
-  test('add site: a continuous full-page setup — server ID rules, field validation, explicit checks, save and resume, two tabs, finalize', async () => {
+  test('add site: one sheet — server ID rules, field validation, explicit checks, save and resume, two tabs, create', async () => {
     const { page, context } = await signIn();
     const drafts = () => page.evaluate(async () => (await (await fetch('/api/drafts')).json()).drafts);
+    const create = () => setup.getByRole('button', { name: 'Create site and prepare preview' }).click();
     // Cancelling a setup that was never saved creates nothing.
     await page.getByTestId('site-switcher').click();
     await page.getByRole('button', { name: 'Add site' }).click();
     const setup = page.getByTestId('setup-page');
-    await setup.getByRole('heading', { level: 1, name: 'Set up a website' }).waitFor();
+    await setup.getByRole('heading', { level: 1, name: 'New site' }).waitFor();
     assert.ok(page.url().endsWith('#/setup'), page.url());
-    await setup.getByLabel('Website name').fill('Throwaway');
+    // One sheet: Name, Pages, Code and Storage, no steps to walk through.
+    assert.deepEqual(await setup.locator('section[aria-labelledby^="setup-group-"] > h2').allInnerTexts(), ['Name', 'Pages', 'Code', 'Storage']);
+    await setup.getByLabel('Site name').fill('Throwaway');
     await setup.getByRole('button', { name: 'Cancel setup' }).click();
     await page.getByTestId('site-name').filter({ hasText: /^learn$/ }).waitFor();
     assert.deepEqual(await drafts(), []);
     await go(page, '#/setup');
-    await setup.getByRole('heading', { level: 1, name: 'Set up a website' }).waitFor();
+    await setup.getByRole('heading', { level: 1, name: 'New site' }).waitFor();
     await page.waitForFunction(() => window.location.hash === '#/setup');
 
-    // Website: the ID follows the name; the served rules are shown; the server reports a duplicate at the field.
-    await setup.getByLabel('Website name').fill('My website');
+    // Name: the ID follows the name; the served rules are shown; the server reports a duplicate at the field.
+    await setup.getByLabel('Site name').fill('My website');
     assert.equal(await setup.getByLabel('Site ID').inputValue(), 'my-website');
-    // The diagram claims no content source before one is configured: a preselected plugin with its schema defaults is not "configured".
-    assert.match(await page.getByTestId('diagram-content').innerText(), /^Content source\s+Not configured yet$/);
     assert.match(await setup.getByTestId('site-id-rules').innerText(), /1 to 40 characters/);
     await setup.getByLabel('Site ID').fill('Bad ID');
     await setup.locator('[data-slot="field-error"]').filter({ hasText: /lowercase/ }).first().waitFor();
     await setup.getByLabel('Site ID').fill('learn');
     await setup.getByLabel(/^Live hosts/).fill('www.my-website.example');
     await setup.getByLabel(/^Preview host/).fill('preview.my-website.example');
-    await setup.getByRole('button', { name: 'Continue' }).click();
+    await create();
     await setup.locator('[data-slot="field-error"]').filter({ hasText: /already exists/ }).first().waitFor();
     await page.waitForFunction(() => /^#\/setup\/dr_[0-9a-f]{32}$/.test(window.location.hash));
+    assert.equal(await setup.getByTestId('setup-finalized').count(), 0, 'nothing was added');
     await setup.getByLabel('Site ID').fill('my-website');
-    await setup.getByRole('button', { name: 'Continue' }).click();
-    await setup.getByRole('heading', { level: 2, name: 'Content' }).waitFor();
 
-    // Content: provider-specific fields from the plugin schema; an explicit check; an edit invalidates it.
+    // Pages: provider-specific fields from the plugin schema; an explicit check; an edit invalidates it.
     await setup.getByLabel('Content folder').fill('/workspace/my-website-content');
     const sourceCheck = setup.getByTestId('setup-check-source');
     assert.match(await sourceCheck.innerText(), /Not checked/);
@@ -652,20 +655,9 @@ describe('admin dashboard (fixture API)', () => {
     await sourceCheck.getByText('Check passed', { exact: true }).waitFor();
     await setup.getByLabel('Content folder').fill('/workspace/my-website-pages');
     await sourceCheck.getByText('Settings changed: check again').waitFor();
-    assert.match(await page.getByTestId('diagram-content').innerText(), /not checked/);
-    await setup.getByRole('button', { name: 'Continue' }).click();
-    await setup.getByRole('heading', { level: 2, name: 'Frontend' }).waitFor();
+    // Code and Storage on the same sheet.
     await setup.getByLabel('Local folder only').check();
     await setup.getByLabel('Code folder on the server').fill('../my-website-code');
-    // Back keeps values.
-    await setup.getByRole('button', { name: 'Back' }).click();
-    await setup.getByRole('heading', { level: 2, name: 'Content' }).waitFor();
-    assert.equal(await setup.getByLabel('Content folder').inputValue(), '/workspace/my-website-pages');
-    await setup.getByRole('button', { name: 'Continue' }).click();
-    await setup.getByRole('heading', { level: 2, name: 'Frontend' }).waitFor();
-    assert.equal(await setup.getByLabel('Code folder on the server').inputValue(), '../my-website-code');
-    await setup.getByRole('button', { name: 'Continue' }).click();
-    await setup.getByRole('heading', { level: 2, name: 'Hosting' }).waitFor();
     await setup.getByLabel('Bucket name').fill('my-website-site');
     await setup.getByLabel('Storage service endpoint').fill('http://127.0.0.1:8333');
 
@@ -676,20 +668,21 @@ describe('admin dashboard (fixture API)', () => {
     await page.reload();
     await page.getByTestId('draft-links').getByRole('link', { name: /My website/ }).click();
     await setup.getByRole('heading', { level: 1, name: 'Continue setting up My website' }).waitFor();
-    await setup.getByRole('heading', { level: 2, name: 'Hosting' }).waitFor();
     assert.equal(await setup.getByLabel('Bucket name').inputValue(), 'my-website-site');
+    assert.equal(await setup.getByLabel('Content folder').inputValue(), '/workspace/my-website-pages');
+    assert.equal(await setup.getByLabel('Code folder on the server').inputValue(), '../my-website-code');
     const draftHash = await page.evaluate(() => window.location.hash);
 
     // Two tabs: the second tab's stale save is refused, nothing is overwritten.
     const other = await context.newPage();
     await other.goto(`${server.origin}/${draftHash}`);
     const otherSetup = other.getByTestId('setup-page');
-    await otherSetup.getByRole('heading', { level: 2, name: 'Hosting' }).waitFor();
+    await otherSetup.getByLabel('Bucket name').waitFor();
     await otherSetup.getByLabel('Bucket name').fill('other-tab-bucket');
     await otherSetup.getByRole('button', { name: 'Save and finish later' }).click();
     await other.getByTestId('site-name').filter({ hasText: /^learn$/ }).waitFor();
     await setup.getByLabel('Bucket name').fill('this-tab-bucket');
-    await setup.getByRole('button', { name: 'Continue' }).click();
+    await create();
     await setup.getByTestId('setup-banner').filter({ hasText: /changed in another tab/ }).waitFor();
     await setup.getByRole('button', { name: 'Load the saved version' }).click();
     await page.waitForFunction(() => document.querySelector('input[name="storage.bucket"]')?.value === 'other-tab-bucket');
@@ -703,47 +696,35 @@ describe('admin dashboard (fixture API)', () => {
     await dialog.waitFor({ state: 'detached' });
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Discard setup');
 
-    // Preview: "Add website" validates the whole configuration on the server, then the site exists.
-    await setup.getByRole('button', { name: 'Continue' }).click();
-    await setup.getByRole('heading', { level: 2, name: 'Preview' }).waitFor();
-    assert.match(await setup.getByTestId('setup-readiness').innerText(), /Content source\s*Not checked/);
-    // The restart limitation is stated as a known limitation with the exact command, before and after the website is added.
-    const limitation = setup.getByTestId('serve-limitation');
-    assert.match(await limitation.innerText(), /^Known limitation: a restart is needed to serve this website\.[\s\S]*Once the website is added, restart them to serve it/);
-    assert.equal(await limitation.getByTestId('serve-command').first().innerText(), 'pnpm foliwake serve all --config /workspace/config/foliwake.config.json');
-    await setup.getByRole('button', { name: 'Add website' }).click();
+    // Create: the server validates the whole configuration, then the site exists. The fixture has no
+    // storage, so the next step stops with its reason; the restart limitation names the exact command.
+    await create();
     await setup.getByTestId('setup-finalized').waitFor();
+    assert.match(await setup.getByTestId('setup-finalized').innerText(), /my-website/);
+    const limitation = setup.getByTestId('serve-limitation');
     assert.match(await limitation.innerText(), /Restart them now to serve this website/);
     assert.equal(await limitation.getByTestId('serve-command').first().innerText(), 'pnpm foliwake serve all --config /workspace/config/foliwake.config.json');
-    assert.match(await setup.getByTestId('setup-finalized').innerText(), /my-website/);
-    // Enabled once the finalize request has settled (the button is briefly disabled while it runs).
-    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="setup-page"] button')].some((b) => b.textContent === 'Prepare storage' && !b.disabled));
-    assert.equal(await setup.getByRole('button', { name: 'Prepare storage' }).isDisabled(), false);
-    // The website exists now: it is in the site picker, and the earlier steps are read-only.
+    await setup.getByRole('button', { name: 'Try again' }).waitFor();
+    // The site exists now: it is in the site picker; its settings are not edited on this page any more.
     await page.getByTestId('site-switcher').click();
     const options = (await page.locator('#site-menu a[data-site]').allTextContents()).map((t) => t.trim());
     assert.ok(options.includes('my-website'), options.join(','));
     await page.keyboard.press('Escape');
-    await setup.getByRole('navigation', { name: 'Setup steps' }).getByRole('button', { name: 'Website' }).click();
-    await setup.getByRole('heading', { level: 2, name: 'Website' }).waitFor();
-    assert.equal(await setup.getByLabel('Site ID').isDisabled(), true);
+    assert.equal(await setup.getByLabel('Site ID').count(), 0, 'the sheet became the progress list');
     await page.collectCsp();
     await context.close();
   });
 
-  test('setup page at 390px: stacked steps and diagram, no horizontal scrolling, primary actions visible', async () => {
+  test('setup page at 390px: one stacked sheet, no horizontal scrolling, primary actions visible', async () => {
     const { page, context } = await signIn({ viewport: { width: 390, height: 844 } });
     await go(page, '#/setup');
     const setup = page.getByTestId('setup-page');
-    await setup.getByRole('heading', { level: 1, name: 'Set up a website' }).waitFor();
-    await setup.getByLabel('Website name').fill('My website');
-    for (const stage of ['Website', 'Content', 'Frontend', 'Hosting', 'Preview']) {
-      await setup.getByRole('navigation', { name: 'Setup steps' }).getByRole('button', { name: stage }).click();
-      await setup.getByRole('heading', { level: 2, name: stage }).waitFor();
-      const width = await page.evaluate(() => document.documentElement.scrollWidth);
-      assert.ok(width <= 390, `${stage} is ${width}px wide`);
-    }
+    await setup.getByRole('heading', { level: 1, name: 'New site' }).waitFor();
+    await setup.getByLabel('Site name').fill('My website');
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(width <= 390, `the sheet is ${width}px wide`);
     assert.ok(await setup.getByRole('button', { name: 'Save and finish later' }).isVisible());
+    assert.ok(await setup.getByRole('button', { name: 'Create site and prepare preview' }).isEnabled());
     await page.collectCsp();
     await context.close();
   });
@@ -752,9 +733,7 @@ describe('admin dashboard (fixture API)', () => {
     const { page, context } = await signIn({ viewport: { width: 390, height: 844 } });
     await go(page, '#/setup');
     const setup = page.getByTestId('setup-page');
-    await setup.getByLabel('Website name').fill('My website');
-    await setup.getByRole('navigation', { name: 'Setup steps' }).getByRole('button', { name: 'Content' }).click();
-    await setup.getByRole('heading', { level: 2, name: 'Content' }).waitFor();
+    await setup.getByLabel('Site name').fill('My website');
     await setup.getByLabel('Content folder').fill('/workspace/my-website-content');
     const sourceCheck = setup.getByTestId('setup-check-source');
     await sourceCheck.getByRole('button', { name: 'Check connection' }).click();
@@ -1568,9 +1547,8 @@ describe('admin dashboard (fixture API)', () => {
     const purgeField = setup.locator('[data-credential="cache.purgeTokenEnv"]');
     const openHosting = async () => {
       await go(page, '#/setup');
-      await setup.getByRole('heading', { level: 1, name: 'Set up a website' }).waitFor();
-      await setup.getByRole('navigation', { name: 'Setup steps' }).getByRole('button', { name: 'Hosting' }).click();
-      await setup.getByRole('heading', { level: 2, name: 'Hosting' }).waitFor();
+      await setup.getByRole('heading', { level: 1, name: 'New site' }).waitFor();
+      await setup.getByRole('heading', { level: 2, name: 'Storage' }).waitFor();
     };
     // No cache in this installation: no field, no warning.
     await page.route('**/api/cdn-providers', async (route) => {
@@ -1606,38 +1584,30 @@ describe('admin dashboard (fixture API)', () => {
     await waitForSite(page, 'learn');
     assert.equal(await page.getByTestId('cache-not-refreshed').count(), 0);
 
-    // Add site: the Hosting step asks for the purge token variable (a name only); it is saved in the draft and written by "Add website".
+    // Add site: the Storage group asks for the purge token variable (a name only); it is saved in the draft and written on Create.
     await openHosting();
     await purgeField.waitFor();
     assert.match(await purgeField.innerText(), /without a purge token, the cache is not refreshed after publishing/i);
-    await setup.getByRole('navigation', { name: 'Setup steps' }).getByRole('button', { name: 'Website' }).click();
-    await setup.getByLabel('Website name').fill('Cached site');
+    await setup.getByLabel('Site name').fill('Cached site');
     await setup.getByLabel(/^Live hosts/).fill('www.cached-site.example');
     await setup.getByLabel(/^Preview host/).fill('preview.cached-site.example');
-    await setup.getByRole('button', { name: 'Continue' }).click();
-    await setup.getByRole('heading', { level: 2, name: 'Content' }).waitFor();
     await setup.getByLabel('Content folder').fill('/workspace/cached-site-content');
-    await setup.getByRole('button', { name: 'Continue' }).click();
-    await setup.getByRole('heading', { level: 2, name: 'Frontend' }).waitFor();
     await setup.getByLabel('Local folder only').check();
     await setup.getByLabel('Code folder on the server').fill('../cached-site-code');
-    await setup.getByRole('button', { name: 'Continue' }).click();
-    await setup.getByRole('heading', { level: 2, name: 'Hosting' }).waitFor();
     await setup.getByLabel('Bucket name').fill('cached-site-bucket');
     await setup.getByLabel('Storage service endpoint').fill('http://127.0.0.1:8333');
     // A value instead of a name is refused at the field and never saved.
     await setup.getByLabel('Cache purge token variable').fill('s3cr3t-token-value');
-    await setup.getByRole('button', { name: 'Continue' }).click();
+    await setup.getByRole('button', { name: 'Create site and prepare preview' }).click();
     await purgeField.locator('[data-slot="field-error"]').waitFor();
+    assert.equal(await setup.getByTestId('setup-finalized').count(), 0, 'nothing was added');
     await setup.getByLabel('Cache purge token variable').fill('CACHED_SITE_PURGE_TOKEN');
-    await setup.getByRole('button', { name: 'Continue' }).click();
-    await setup.getByRole('heading', { level: 2, name: 'Preview' }).waitFor();
+    await setup.getByRole('button', { name: 'Create site and prepare preview' }).click();
+    await setup.getByTestId('setup-finalized').waitFor();
     const drafts = await page.evaluate(async () => (await (await fetch('/api/drafts')).json()).drafts);
     const saved = await page.evaluate(async (id) => (await (await fetch(`/api/drafts/${id}`)).json()).site, drafts.find((d) => d.name === 'Cached site').id);
     assert.deepEqual(saved.cache, { purgeTokenEnv: 'CACHED_SITE_PURGE_TOKEN' });
     assert.ok(!JSON.stringify(saved).includes('s3cr3t-token-value'));
-    await setup.getByRole('button', { name: 'Add website' }).click();
-    await setup.getByTestId('setup-finalized').waitFor();
     const site = await page.evaluate(async () => (await (await fetch('/api/sites/cached-site')).json()));
     assert.deepEqual(site.raw.cache, { purgeTokenEnv: 'CACHED_SITE_PURGE_TOKEN' });
     assert.equal(site.cachePurgeToken, 'variable');
@@ -2032,19 +2002,22 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
-  test('Settings: summaries first, a tab hash lands on the focused tab, the configuration file is under Technical details', async () => {
+  test('Settings: five tabs, Addresses first, a tab hash lands on its tab; the configuration file is under Installation › Sites', async () => {
     const { page, context } = await signIn();
     assert.equal(await page.locator('.config-banner').count(), 0, 'no configuration banner in the main flow');
     await go(page, '#/sites/learn/settings');
     await page.getByRole('heading', { level: 1, name: 'Settings' }).waitFor();
-    assert.deepEqual(await page.locator('[data-settings]').evaluateAll((cards) => cards.map((c) => c.dataset.settings)), ['addresses', 'storage', 'delivery', 'media']);
-    await openDetails(page, 'settings-technical');
+    const tabs = page.getByRole('navigation', { name: 'Settings sections' });
+    assert.deepEqual(await tabs.getByRole('link').allInnerTexts(), ['Addresses', 'Preview token', 'Storage', 'Delivery & cache', 'Media']);
+    assert.equal(await tabs.locator('a[aria-current="page"]').innerText(), 'Addresses');
+    await go(page, '#/installation/sites');
+    await openDetails(page, 'installation-details');
     assert.match(await page.getByTestId('config-file').innerText(), /foliwake\.config\.json/);
     assert.match(await page.getByTestId('config-revision').innerText(), /^sha256:/);
     await go(page, '#/sites/learn/settings/delivery');
     await page.getByTestId('cdn-providers').waitFor();
     assert.match(page.url(), /#\/sites\/learn\/settings\/delivery$/);
-    assert.equal(await page.getByRole('navigation', { name: 'Settings' }).locator('a[aria-current="page"]').innerText(), 'Delivery & cache');
+    assert.equal(await page.getByRole('navigation', { name: 'Settings sections' }).locator('a[aria-current="page"]').innerText(), 'Delivery & cache');
     await page.collectCsp();
     await context.close();
   });
@@ -2277,7 +2250,7 @@ describe('admin dashboard (fixture API)', () => {
     }
   });
 
-  test('Code: Reload reads the operations again (after a failed read, a deploy started since); a running deploy names no earlier commit', async () => {
+  test('Code: a reload reads the operations again (after a failed read, a deploy started since); a running deploy names no earlier commit', async () => {
     const { page, context } = await signIn();
     const at = new Date().toISOString();
     let rollout = rolloutView(at);
@@ -2292,7 +2265,7 @@ describe('admin dashboard (fixture API)', () => {
     answer = { json: { result: { data: { site: 'learn', operations: [runningDeploy(at)] } } } };
     const earlier = { operationId: 'op_fixture_earlier', state: 'running', message: null, codeRelease: null, sourceRevision: 'git:3333333ccccccc', at };
     rollout = { ...rolloutView(at), lastAttempt: earlier };
-    await page.getByRole('button', { name: 'Reload' }).click();
+    await page.reload();
     const next = page.locator('[data-testid="next-release"][data-next-state="deploying"]');
     await next.getByTestId('deploy-progress').filter({ hasText: /^Step 4 of 5 · rebuild: 120 of 900 pages$/ }).waitFor();
     assert.equal(await page.getByTestId('operations-problem').count(), 0, 'the failed read is not shown any more');

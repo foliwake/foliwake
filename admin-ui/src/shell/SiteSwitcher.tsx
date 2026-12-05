@@ -18,7 +18,7 @@ interface Shown {
 }
 
 function shownSite(siteId: string | null, summary: SiteSummary | undefined, setup: boolean): Shown {
-  if (setup) return { label: 'New site', detail: 'Setting up', warn: false };
+  if (setup && !siteId) return { label: 'New site', detail: 'Setting up', warn: false };
   if (!siteId) return { label: 'No site', detail: 'Add one to start', warn: false };
   if (summary?.problem) return { label: siteId, detail: 'Needs attention', warn: true };
   return { label: siteId, detail: summary?.liveHosts?.[0] ?? 'Switch site', warn: false };
@@ -79,7 +79,7 @@ export function SiteSwitcher({ siteId, section, setup }: { siteId: string | null
         onClick={popover.toggle}
       >
         <span className={siteTile} aria-hidden="true">
-          {setup ? <Plus className="size-4" /> : shown.label.slice(0, 1).toUpperCase()}
+          {setup && !siteId ? <Plus className="size-4" /> : shown.label.slice(0, 1).toUpperCase()}
         </span>
         <span className="grid min-w-0 leading-tight">
           <strong className="truncate text-[0.9375rem] font-semibold" data-testid="site-name">

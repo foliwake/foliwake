@@ -1,8 +1,10 @@
 // The account in the topbar: who is signed in and their role (said once, here), the theme, this account's
-// signed-in computers and Sign out.
+// signed-in computers (each with Sign out) and Sign out.
 import { ChevronDown, Laptop, LogOut } from 'lucide-react';
 
+import type { CoreClient } from '../api/core';
 import { ACCOUNT_HASH } from '../routes';
+import { AccountComputers } from './AccountComputers';
 import { popoverItem, popoverPanel, topbarTrigger } from './shell-classes';
 import { useTheme, type ThemeChoice } from './theme';
 import { usePopover } from './use-popover';
@@ -56,7 +58,15 @@ function Who({ email, role }: { email: string; role: string }) {
   );
 }
 
-export function AccountMenu({ email, role, onSignOut }: { email: string; role: string; onSignOut: () => void }) {
+interface AccountMenuProps {
+  email: string;
+  role: string;
+  onSignOut: () => void;
+  /** Lists the signed-in computers in the menu (left out: only the link to their screen). */
+  core?: CoreClient;
+}
+
+export function AccountMenu({ email, role, onSignOut, core }: AccountMenuProps) {
   const popover = usePopover();
   return (
     <div className="relative ml-auto" onKeyDown={popover.onKeyDown} data-testid="session-account">
@@ -85,6 +95,7 @@ export function AccountMenu({ email, role, onSignOut }: { email: string; role: s
         >
           <Who email={email} role={role} />
           <ThemePicker />
+          {core ? <AccountComputers core={core} /> : null}
           <a
             className={popoverItem}
             href={ACCOUNT_HASH}
@@ -92,7 +103,7 @@ export function AccountMenu({ email, role, onSignOut }: { email: string; role: s
             onClick={() => popover.close(false)}
           >
             <Laptop className="size-4 shrink-0" aria-hidden="true" />
-            Signed-in computers
+            {core ? 'All signed-in computers' : 'Signed-in computers'}
           </a>
           <div className="mt-1 border-t pt-1">
             <button type="button" className={cn(popoverItem, 'text-primary')} onClick={onSignOut}>

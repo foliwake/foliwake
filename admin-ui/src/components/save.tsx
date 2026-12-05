@@ -143,6 +143,8 @@ export function SaveRow({
   label = 'Save changes',
   scope = 'Updates this site’s configuration only.',
   disabled = false,
+  compact = false,
+  aside,
 }: {
   outcome: SaveOutcome | null;
   busy: boolean;
@@ -151,6 +153,10 @@ export function SaveRow({
   label?: string;
   scope?: ReactNode;
   disabled?: boolean;
+  /** Only the button and `aside` (the redesigned Settings and Code forms): no scope line, no save note. */
+  compact?: boolean;
+  /** Feedback next to the button (a saved confirmation, a count of fields to fix). */
+  aside?: ReactNode;
 }) {
   return (
     <div className="grid gap-3">
@@ -171,6 +177,14 @@ export function SaveRow({
           problems={otherProblems.length > 0 ? otherProblems : Object.keys(outcome.fields).length > 0 ? ['See the highlighted fields.'] : outcome.problems}
         />
       ) : null}
+      {compact ? (
+        <div className="flex flex-wrap items-center gap-3 border-t pt-4">
+          <Button type="submit" disabled={busy || disabled} aria-busy={busy || undefined}>
+            {busy ? 'Saving…' : label}
+          </Button>
+          {aside}
+        </div>
+      ) : (
       <div className="flex flex-wrap items-end justify-between gap-3 border-t pt-4">
         <span className="grid max-w-2xl gap-1 text-sm">
           {scope}
@@ -183,6 +197,7 @@ export function SaveRow({
           {busy ? 'Saving…' : label}
         </Button>
       </div>
+      )}
     </div>
   );
 }

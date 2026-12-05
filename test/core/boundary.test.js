@@ -28,8 +28,7 @@ const DATA_FILES = [];
 // that shortens one of them lowers its number here, so it cannot grow back. Never raise one.
 const LARGE_FILES = {
   'admin-ui/src/App.tsx': 381,
-  'admin-ui/src/screens/Addresses.tsx': 409,
-  'admin-ui/src/screens/NewCode.tsx': 512,
+  'admin-ui/src/screens/Addresses.tsx': 320,
   'admin-ui/src/screens/addresses-managed.tsx': 317,
   'admin-ui/src/screens/setup/stages.tsx': 434,
   'admin-ui/src/screens/shared.tsx': 354,
@@ -127,13 +126,12 @@ const LONGEST_FUNCTIONS = {
 // Files whose longest React component is above MAX_COMPONENT_LINES: its exact length. Only down.
 const LONGEST_COMPONENTS = {
   'admin-ui/src/App.tsx': 333,
-  'admin-ui/src/people/MembersScreen.tsx': 203,
-  'admin-ui/src/screens/Addresses.tsx': 292,
-  'admin-ui/src/screens/Cdn.tsx': 155,
-  'admin-ui/src/screens/Media.tsx': 168,
-  'admin-ui/src/screens/Storage.tsx': 194,
+  'admin-ui/src/people/MembersScreen.tsx': 185,
+  'admin-ui/src/screens/Addresses.tsx': 281,
+  'admin-ui/src/screens/Cdn.tsx': 142,
+  'admin-ui/src/screens/Media.tsx': 157,
+  'admin-ui/src/screens/Storage.tsx': 191,
   'admin-ui/src/screens/pages/PageDrawer.tsx': 196,
-  'admin-ui/src/screens/setup/PreviewStage.tsx': 185,
 };
 
 const shapes = await measure();
