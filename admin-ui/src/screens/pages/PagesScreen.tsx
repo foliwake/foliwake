@@ -56,10 +56,21 @@ function usePublishBlocked(site: SiteView, path: SitePath, rules: PageRules) {
   return { reasons, blocked, staleSources };
 }
 
-function stripOf(site: SiteView, path: SitePath, rules: PageRules, extra: Pick<StripActionProps, 'onPublish' | 'stamp'> & { blocked: boolean }): StripActionProps {
+function stripOf(
+  site: SiteView,
+  path: SitePath,
+  rules: PageRules,
+  extra: Pick<StripActionProps, 'onPublish' | 'stamp'> & { blocked: boolean },
+): StripActionProps {
   const { one, two, three } = path.strip;
   const quiet = new Set(site.sources.filter((s) => !s.enabled).map((s) => s.id));
-  const facts = { one, two, three, previewFailed: previewFailed(path), sourceHeldUp: site.sources.some((s) => s.stale && !quiet.has(s.id)) };
+  const facts = {
+    one,
+    two,
+    three,
+    previewFailed: previewFailed(path),
+    sourceHeldUp: site.sources.some((s) => s.stale && !quiet.has(s.id)),
+  };
   const action = stripAction({
     hasPreview: two.state !== 'none',
     previewRunning: Boolean(path.runningPreview),
@@ -72,7 +83,15 @@ function stripOf(site: SiteView, path: SitePath, rules: PageRules, extra: Pick<S
   });
   const firstSource = site.sources.find((s) => s.enabled)?.displayName ?? null;
   const segments = { sources: sourcesSegment(facts), live: liveSegment(facts) };
-  return { action, segments, publishBlocked: extra.blocked, onPublish: extra.onPublish, resolving: rules.resolving, stamp: extra.stamp, firstSource };
+  return {
+    action,
+    segments,
+    publishBlocked: extra.blocked,
+    onPublish: extra.onPublish,
+    resolving: rules.resolving,
+    stamp: extra.stamp,
+    firstSource,
+  };
 }
 
 export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string | null }) {
@@ -102,13 +121,20 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
   const stamp = published?.state === 'succeeded' && published.result?.siteRelease === view?.live?.release;
   const strip = stripOf(site, path, rules, { onPublish: openConfirm, stamp, blocked });
   const sources = site.sources.map((s) => ({ id: s.id, name: s.displayName }));
-  const failed = previewFailed(path) ? <AttemptFailed view={view} runningPreview={path.runningPreview} followedPreview={path.followedPreview} ops={ops} /> : null;
+  const failed = previewFailed(path) ? (
+    <AttemptFailed view={view} runningPreview={path.runningPreview} followedPreview={path.followedPreview} ops={ops} />
+  ) : null;
 
   return (
     <>
       <PageHeader title="Pages" />
       <NeedsAttention site={site} view={view} rollout={code.rollout} failed={failed} />
-      <ReadError error={path.loadError} okAt={path.releaseOkAt} loading={path.loading} onRetry={() => void loadRelease()} />
+      <ReadError
+        error={path.loadError}
+        okAt={path.releaseOkAt}
+        loading={path.loading}
+        onRetry={() => void loadRelease()}
+      />
       <ProblemNotice site={site} />
       <CacheRefreshWarning site={site} />
       <SiteNotices site={site} ops={ops} />
@@ -131,8 +157,22 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
           {rules.resolveError}
         </p>
       ) : null}
-      <StaleSources staleSources={staleSources} selectedPages={rules.selectedPages} useSelected={rules.useSelected} setUseSelected={rules.setUseSelected} />
-      <BlockedReasonList site={site} view={view} reasons={reasons} startPreview={startPreview} runningPreview={path.runningPreview} runningPublish={path.runningPublish} ops={ops} sourceName={(id) => sources.find((s) => s.id === id)?.name ?? id} />
+      <StaleSources
+        staleSources={staleSources}
+        selectedPages={rules.selectedPages}
+        useSelected={rules.useSelected}
+        setUseSelected={rules.setUseSelected}
+      />
+      <BlockedReasonList
+        site={site}
+        view={view}
+        reasons={reasons}
+        startPreview={startPreview}
+        runningPreview={path.runningPreview}
+        runningPublish={path.runningPublish}
+        ops={ops}
+        sourceName={(id) => sources.find((s) => s.id === id)?.name ?? id}
+      />
       <PreviewStatus site={site} release={path.release} view={view} />
       {view && !view.preview ? <EmptyPages /> : null}
       {view?.preview ? (
@@ -147,7 +187,13 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
           onOpen={route.openPage}
         />
       ) : null}
-      <PagesActivity site={site} view={view} ops={ops} settle={follow.settle} snapshotSources={site.sources.filter((s) => s.mode === 'snapshot')} />
+      <PagesActivity
+        site={site}
+        view={view}
+        ops={ops}
+        settle={follow.settle}
+        snapshotSources={site.sources.filter((s) => s.mode === 'snapshot')}
+      />
       <PagesDrawer
         site={site}
         path={path}
@@ -160,7 +206,16 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
         startPreview={startPreview}
         unpublishFor={changes.unpublishFor}
       />
-      <PublishConfirm site={site} view={view} confirm={rules.confirm} setConfirm={rules.setConfirm} one={path.one} label={label} ops={ops} setFollowed={follow.setFollowed} />
+      <PublishConfirm
+        site={site}
+        view={view}
+        confirm={rules.confirm}
+        setConfirm={rules.setConfirm}
+        one={path.one}
+        label={label}
+        ops={ops}
+        setFollowed={follow.setFollowed}
+      />
       <PagesLiveDialogs state={changes} view={view} />
     </>
   );

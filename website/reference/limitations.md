@@ -89,9 +89,17 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 
 ## Dashboard
 
-- The dashboard does not show what a site needs from someone («Needs attention») or the «How this site works»
-  diagram: both were on the retired Overview screen. Pages takes over the attention list next; the live commit and
-  the next release are on Code ([#47](https://github.com/foliwake/foliwake/issues/47)).
+- The «How this site works» diagram of the retired Overview screen is gone; the live commit and the next release
+  are on Code ([#47](https://github.com/foliwake/foliwake/issues/47)). «Needs attention» is on Pages.
+- Pages reads its rows a part at a time (`pages.tree`, `pages.list`, `pages.search`), but the strip, the page
+  drawer and the blocked reasons still read the release view, which lists every page of the site.
+- Pages resolves a selection of folders with `channels.changes` and publishes the resolved pages through the
+  dashboard's own publish job (progress, Undo, the reviewed source snapshots); it does not call `channels.publish`
+  with `select`.
+- On Pages, the tree under a search, «To publish» or a source filter shows the matching pages grouped by folder,
+  every folder open; those folders cannot be closed. Rows are not virtualised (folders and pages are read 50 to
+  100 at a time instead). The publish moment of the design (the ink run, the rolling version number, the pressed
+  stamp) is a static «Live · version N» stamp. «Update this page» is in the page drawer only.
 - The account menu links to **Signed-in computers**; it does not list them itself.
 - **History › Activity** keeps two lists (this admin's jobs, the recorded operations) instead of one list by day.
 - The site switcher names a site by its ID and first live host: sites have no display name.

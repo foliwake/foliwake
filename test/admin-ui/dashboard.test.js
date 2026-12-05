@@ -11,6 +11,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { fixturePages } from '../../admin-ui/dev/fixture-pages.js';
 import { launchBrowser } from '../helpers/browser.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -132,6 +133,37 @@ async function signOut(page) {
 async function switchSite(page, id) {
   await page.getByTestId('site-switcher').click();
   await page.locator(`#site-menu a[data-site="${id}"]`).click();
+}
+
+/** Pages: untick everything (the selection starts as every page to publish), then tick `ids`. */
+async function selectOnly(page, ids) {
+  await page.getByRole('button', { name: 'Select none' }).click();
+  for (const id of ids) await page.locator(`tr[data-page="${id}"]`).getByRole('checkbox').check();
+}
+/** The proof strip's register line: each segment's state, sources → preview, preview → live. */
+const segments = (page) => page.getByTestId('path-strip').locator('[data-segment]').evaluateAll((els) => els.map((el) => el.dataset.segment));
+/** Routes the release view through `change`, and the Pages API over the changed pages (fixture-pages.js). */
+async function withRelease(page, change) {
+  let view = null;
+  await page.route('**/api/sites/learn/release', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const before = body.preview?.release;
+    change(body);
+    // Pages change only with a new preview: a routed view is another one, so the Pages API is read again.
+    if (body.preview && body.preview.release === before) body.preview.release = body.expect.preview = 'sr_fixture_preview_0099';
+    view = body;
+    await route.fulfill({ response, json: body });
+  });
+  await page.route('**/api/rpc/{pages.tree,pages.list,pages.search,channels.changes}*', async (route) => {
+    const url = new URL(route.request().url());
+    const procedure = url.pathname.split('/').pop();
+    const input = JSON.parse(url.searchParams.get('input') ?? '{}');
+    if (!view) return route.continue();
+    const api = fixturePages({ pages: view.pages, preview: view.preview?.release ?? null, live: view.live?.release ?? null });
+    const method = { 'pages.tree': 'tree', 'pages.list': 'list', 'pages.search': 'search', 'channels.changes': 'changes' }[procedure];
+    await route.fulfill({ json: { result: { data: api[method](input) } } });
+  });
 }
 
 /** The steps of a code deploy with these states, in order. */
@@ -742,14 +774,13 @@ describe('admin dashboard (fixture API)', () => {
 
   // ---- Workspace redesign (fixture release of "learn", admin-ui/dev/fixture-api.js fixtureRelease).
   // Path strip (design 2026-11-13): source → preview → live instead of the header buttons; the screen reads its state itself.
-  test('Pages: the path strip — three ordered steps, pending edits with editor names as plain text, row and drawer badges, the publish warning, no Reload', async () => {
+  test('Pages: the strip — Sources, Preview, Live with the register line, pending edits as plain text, the proof marks with their meaning, the publish warning, no Reload', async () => {
     const { page, context } = await signIn();
     assert.equal(await page.getByRole('button', { name: 'Reload', exact: true }).count(), 0, 'no Reload: the screen refreshes itself');
-    await page.getByText(/^An edit travels .+ → preview → live\. Live changes only when you publish\.$/).waitFor();
     const strip = page.getByTestId('path-strip');
     assert.equal(await strip.evaluate((el) => el.tagName), 'SECTION');
     assert.ok(await strip.getAttribute('aria-labelledby'));
-    assert.equal(await strip.locator('ol > li').count(), 3, 'an ordered list of the three steps');
+    assert.equal(await strip.locator('ol > li').count(), 3, 'an ordered list of the three stations');
     const source = page.getByTestId('step-source');
     await source.getByTestId('pending-count').filter({ hasText: '3 pages waiting: 2 changed · 1 new' }).waitFor();
     assert.equal(await source.getByTestId('pending-count').getAttribute('aria-live'), 'polite');
@@ -757,37 +788,45 @@ describe('admin dashboard (fixture API)', () => {
     // One source in the strip (Learn today): no per-source rows, no source labels on the files.
     assert.equal(await source.getByTestId('source-rows').count(), 0);
     assert.equal(await source.getByTestId('pending-file-source').count(), 0);
-    assert.equal(await page.getByTestId('take-into-preview').innerText(), 'Update preview (3)');
-    assert.equal(await page.getByTestId('take-into-preview').isEnabled(), true);
+    // One action: Publish leads (the preview differs from live); «Update preview (3)» stays in the Sources station.
+    await page.getByTestId('publish-button').filter({ hasText: 'Publish 4 pages…' }).waitFor();
+    assert.equal(await source.getByTestId('take-into-preview').innerText(), 'Update preview (3)');
+    assert.match(await page.getByTestId('strip-action').innerText(), /^Publish 4 pages…\s+Live changes only when you publish\.$/);
     await page.getByTestId('step-preview').filter({ hasText: /Prepared today at .+/ }).waitFor();
-    assert.match(await page.getByTestId('step-live').innerText(), /Version 2 · .+[\s\S]*What goes live: 4 pages/);
+    assert.equal(await page.getByTestId('preview-diff').innerText(), '4 differ from live');
+    assert.match(await page.getByTestId('step-live').innerText(), /^Live\n2\nVersion · .+/);
     assert.equal(await page.getByTestId('live-delivery').count(), 0);
-    // Each card's state cluster (design 2026-11-16 §3): edits wait in the source, the preview differs from live, live is current.
-    const tones = () => Promise.all(['step-source', 'step-preview', 'step-live'].map((id) => page.getByTestId(id).locator('[data-tone]').first().getAttribute('data-tone')));
-    assert.deepEqual(await tones(), ['changed', 'changed', 'ok']);
-    assert.equal(await page.getByTestId('step-source').locator('[data-tone] svg').count(), 2, 'the kind icon and its state overlay');
-    // Row badge (row.pending) and the drawer section (drawer.pending).
-    assert.match(await page.locator('tr[data-page="roundabouts"]').getByTestId('row-pending').innerText(), /^newer in .+ · .+ · Anna$/);
-    assert.equal(await page.locator('tr[data-page="night-driving"]').getByTestId('row-pending').count(), 0);
+    assert.deepEqual(await segments(page), ['waiting', 'waiting'], 'edits wait in the source; pages wait to be published');
+    // The proof mark: one status per page, with its meaning in plain words (the row is described by it).
+    const row = page.locator('tr[data-page="roundabouts"]');
+    assert.equal(await row.getByTestId('page-mark').getAttribute('data-mark'), 'changed');
+    const tip = row.getByRole('tooltip');
+    assert.equal(await tip.textContent(), 'Changed: the preview of this page differs from the live site. Publishing replaces the live page.');
+    assert.equal(await row.getAttribute('aria-describedby'), await tip.getAttribute('id'));
+    assert.equal(await tip.isVisible(), false);
+    await row.getByTestId('page-mark').hover();
+    assert.equal(await tip.isVisible(), true, 'shown on hover');
+    assert.equal(await page.locator('tr[data-page="night-driving"]').getByTestId('page-mark').innerText(), 'New');
+    assert.match(await page.locator('tr[data-page="night-driving"]').getByRole('tooltip').textContent(), /^New: this page is in the preview but not on the live site yet/);
+    assert.equal(await page.locator('tr[data-page="parking"]').getByTestId('page-mark').count(), 0, 'unchanged pages show nothing');
     // «Check now» asks the sources again (force) and re-reads the release view.
-    // Waits for each request (a fixed 500 ms pause could end before a loaded machine sent them).
     const asked = (pathname) => page.waitForRequest((r) => r.method() === 'GET' && new URL(r.url()).pathname === pathname);
     const reads = Promise.all([asked('/api/sites/learn/pending'), asked('/api/sites/learn/release')]);
     await page.getByTestId('check-now').click();
     await reads;
-    await page.locator('tr[data-page="roundabouts"] [data-open-page]').click();
+    await row.locator('[data-open-page]').click();
     const drawer = page.getByTestId('drawer-pending');
     await drawer.waitFor();
     assert.match(await drawer.innerText(), /has a version newer than the preview: lessons\/roundabouts/);
     await page.keyboard.press('Escape');
     // Newer edits only warn in the confirmation; publishing stays allowed.
-    await page.locator('tr[data-page="roundabouts"]').getByRole('checkbox').check();
+    await selectOnly(page, ['roundabouts']);
     await page.getByRole('button', { name: 'Publish 1 page…', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Publish 1 page?' });
     assert.match(await dialog.getByTestId('confirm-pending-edits').innerText(), /has 3 pages newer than this preview; they do not go live with this publication\./);
     assert.equal(await dialog.getByRole('button', { name: 'Publish 1 page', exact: true }).isEnabled(), true);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
-    // No edit waits any more: the source card's cluster turns quiet; the preview still differs from live.
+    // No edit waits any more: the line from the sources is done; the preview still differs from live.
     await page.route('**/api/sites/learn/pending*', async (route) => {
       const response = await route.fetch();
       const body = await response.json();
@@ -796,11 +835,10 @@ describe('admin dashboard (fixture API)', () => {
     });
     await page.getByTestId('check-now').click();
     await page.getByTestId('pending-count').filter({ hasText: /^No new edits in / }).waitFor();
-    assert.deepEqual(await tones(), ['quiet', 'changed', 'ok']);
+    assert.deepEqual(await segments(page), ['done', 'waiting']);
     await page.collectCsp();
     await context.close();
   });
-
   // Several sources: card 1 has one row per source; the waiting files name their source.
   /** Learn with two snapshot sources, Drive (three edits) and Git (unreachable); the local folder stays. */
   async function twoSources(page) {
@@ -836,7 +874,7 @@ describe('admin dashboard (fixture API)', () => {
         await waitForSite(page, 'learn');
         const source = page.getByTestId('step-source');
         await source.getByTestId('source-rows').waitFor();
-        assert.match(await source.locator('h3').innerText(), /^1 · In your sources$/);
+        assert.equal(await source.locator('h3').innerText(), 'Sources');
         const count = source.getByTestId('pending-count');
         await count.filter({ hasText: '3 pages waiting: 2 changed · 1 new' }).waitFor();
         const rows = source.getByTestId('source-row');
@@ -882,12 +920,13 @@ describe('admin dashboard (fixture API)', () => {
     await page.route('**/api/sites/learn/operations', (route) => route.fulfill({ json: { operations: list } }));
     await page.getByTestId('take-into-preview').click();
     const source = page.getByTestId('step-source');
-    await source.locator('[data-state="running"]').first().waitFor();
+    await page.locator('[data-testid="step-source"][data-state="running"]').waitFor();
     await source.getByTestId('preview-progress').locator('li[data-step="fetching"]').filter({ hasText: 'Fetching from Help centre: 2 of 3' }).waitFor();
     assert.equal(await page.getByTestId('take-into-preview').isDisabled(), true);
     assert.match(await page.getByTestId('take-into-preview').innerText(), /^Updating… \d+ s$/);
     assert.equal(await source.getByTestId('preview-progress').getAttribute('role'), null, 'the elapsed time is outside any live region');
-    assert.equal(await page.getByRole('button', { name: 'Publish…', exact: true }).isDisabled(), true);
+    assert.equal(await page.getByTestId('publish-button').count(), 0, 'one action: the running update');
+    assert.deepEqual(await segments(page), ['running', 'waiting']);
     list = [ended];
     const result = page.getByTestId('take-result');
     await result.waitFor();
@@ -902,14 +941,6 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
-  /** Routes the release view through `change` (the fixture's view, changed in place). */
-  const withRelease = (page, change) =>
-    page.route('**/api/sites/learn/release', async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
-      change(body);
-      await route.fulfill({ response, json: body });
-    });
   const navPage = (body) => {
     const shownOn = 'https://preview.example.com/lessons/roundabouts';
     const nav = { ...body.pages[0], pageId: 'nav', title: 'Navigation', path: '/nav', previewPath: '/nav', livePath: '/nav', state: 'changed', selectable: true, source: 'lessons' };
@@ -921,11 +952,11 @@ describe('admin dashboard (fixture API)', () => {
     await withRelease(page, navPage);
     await page.getByTestId('check-now').click();
     const row = page.locator('tr[data-page="nav"]');
-    assert.equal(await row.getByTestId('row-shared').innerText(), 'Header — on every page');
-    const preview = row.locator('a[data-link="preview"]');
-    assert.match(await preview.innerText(), /^How it looks on a page/, 'no dead link to /nav (fragments answer 404)');
-    assert.equal(await preview.getAttribute('href'), 'https://preview.example.com/lessons/roundabouts');
-    assert.match(await row.locator('a[data-link="live"]').innerText(), /^How it looks on live/);
+    assert.equal(await row.getByTestId('row-shared').innerText(), 'on every page');
+    const preview = row.locator('a[data-link="preview"]').first();
+    assert.match(await preview.innerText(), /^Preview\s+with Navigation$/);
+    assert.equal(await preview.getAttribute('href'), 'https://preview.example.com/lessons/roundabouts', 'no dead link to /nav');
+    assert.equal(await row.locator('a[data-link="live"]').first().getAttribute('href'), 'https://learn.example.com/lessons/roundabouts');
     assert.equal(await page.locator('tr[data-page="roundabouts"]').getByTestId('row-shared').count(), 0, 'ordinary pages are not marked');
     // The drawer says what it is and what publishing it changes.
     await row.locator('[data-open-page="nav"]').click();
@@ -934,8 +965,7 @@ describe('admin dashboard (fixture API)', () => {
     assert.equal(await drawer.locator('[data-link="drawer-preview"]').innerText(), 'How it looks on a page');
     await drawer.getByRole('button', { name: 'Close page details' }).click();
     // Selected with an ordinary page: the dialog no longer says «Other pages stay unchanged».
-    await row.getByRole('checkbox').check();
-    await page.locator('tr[data-page="roundabouts"]').getByRole('checkbox').check();
+    await selectOnly(page, ['nav', 'roundabouts']);
     await page.getByRole('button', { name: 'Publish 2 pages…', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Publish 2 pages?' });
     assert.equal(await dialog.getByTestId('confirm-shared').innerText(), 'Navigation is the header of every page. This changes the header of all 6 pages.');
@@ -968,13 +998,13 @@ describe('admin dashboard (fixture API)', () => {
     });
     await page.getByTestId('check-now').click();
     await page.getByTestId('pending-count').filter({ hasText: '4 pages waiting: 4 fetched, not in the preview yet' }).waitFor();
-    assert.equal(await page.getByTestId('take-into-preview').innerText(), 'Update preview (4)');
-    assert.equal(await page.getByTestId('preview-diff').innerText(), 'Matches live; 4 pages waiting in step 1');
-    assert.equal(await page.getByTestId('live-next').innerText(), 'Nothing to publish yet: 4 pages wait to be taken into the preview');
-    assert.match(await page.getByTestId('no-pages').innerText(), /No page differs from live\. 4 pages wait in step 1: update the preview to review them\./);
-    // One line says there is nothing to publish (not three).
-    assert.equal(await page.getByTestId('selection-summary').innerText(), 'Nothing to publish');
-    assert.equal(await page.getByTestId('publish-hint').count(), 0);
+    // The one action is «Update preview (4)»; nothing is offered for publishing.
+    assert.equal(await page.getByTestId('strip-action').getByTestId('take-into-preview').innerText(), 'Update preview (4)');
+    assert.equal(await page.getByTestId('preview-diff').innerText(), 'Same as live');
+    assert.deepEqual(await segments(page), ['waiting', 'done']);
+    assert.equal(await page.getByTestId('publish-button').count(), 0);
+    assert.equal(await page.getByTestId('selection-summary').count(), 0, 'no selection while nothing can be published');
+    assert.equal(await page.locator('tr[data-page] input[type="checkbox"]').count(), 0);
     assert.equal(await page.getByTestId('blocked-reasons').locator('li').count(), 0);
     await page.collectCsp();
     await context.close();
@@ -1001,7 +1031,7 @@ describe('admin dashboard (fixture API)', () => {
     assert.equal(await result.getByTestId('take-result-title').innerText(), 'Preview updated in 10 s: 1 changed · 3 added · 0 removed');
     assert.equal(await result.getByTestId('take-result-basis').innerText(), 'Compared with the previous preview.');
     assert.equal(await result.getAttribute('data-noop'), 'false');
-    await page.locator('tr[data-page="roundabouts"]').getByRole('checkbox').check();
+    await selectOnly(page, ['roundabouts']);
     await page.getByRole('button', { name: 'Publish 1 page…', exact: true }).click();
     await page.getByRole('dialog', { name: 'Publish 1 page?' }).getByRole('button', { name: 'Publish 1 page', exact: true }).click();
     await page.locator('[data-testid="publish-result"][data-phase="delivered"]').waitFor();
@@ -1030,62 +1060,70 @@ describe('admin dashboard (fixture API)', () => {
   });
 
   // Tree view: pages grouped by path segments, an ARIA treegrid.
-  test('Pages › Tree: List | Tree remembered per site; folders named by segment with counts and a tri-state checkbox; leaves by last segment (title as tooltip); keyboard; search keeps matches open', async () => {
+  test('Pages › Tree: List | Tree remembered per site; the branches that need attention open, partly read («3 of 5 · show all»); a folder tick; keyboard; search on the server', async () => {
     const { page, context } = await signIn();
     const toggle = page.getByTestId('view-toggle');
-    assert.equal(await toggle.getByRole('button', { name: 'List' }).getAttribute('aria-pressed'), 'true', 'a site with 50 pages or fewer opens as a list');
+    assert.equal(await toggle.getByRole('button', { name: 'List' }).getAttribute('aria-pressed'), 'true', 'a site of 60 pages or fewer opens as a list');
+    const reads = (procedure) => page.record.api.filter((r) => r.includes(`/api/rpc/${procedure}`)).length;
+    const trees = reads('pages.tree');
+    const lists = reads('pages.list');
     await toggle.getByRole('button', { name: 'Tree' }).click();
-    await page.getByRole('treegrid', { name: 'Pages by folder' }).waitFor();
-    assert.deepEqual(await page.locator('tr[data-folder]').evaluateAll((rows) => rows.map((r) => r.dataset.folder)), ['/help', '/lessons'], 'Changed pages: only folders with changed pages');
-    await page.getByRole('combobox', { name: 'Show' }).selectOption('all');
     const grid = page.getByRole('treegrid', { name: 'Pages by folder' });
     await grid.waitFor();
+    assert.deepEqual(await page.locator('tr[data-folder]').evaluateAll((rows) => rows.map((r) => r.dataset.folder)), ['/help', '/lessons']);
     const lessons = grid.locator('tr[data-folder="/lessons"]');
     assert.equal(await lessons.getAttribute('aria-level'), '1');
-    assert.equal(await lessons.getAttribute('aria-expanded'), 'true', 'the top level is open');
-    assert.match(await lessons.getByTestId('folder-counts').innerText(), /^5 pages · 3 changed · 1 newer in .+$/);
-    assert.equal(await grid.locator('tr[data-page="roundabouts"]').getAttribute('aria-level'), '2');
-    const leaf = grid.locator('tr[data-page="roundabouts"] [data-open-page]');
-    assert.equal(await leaf.innerText(), 'roundabouts', 'the last path segment, not the title');
-    assert.equal(await leaf.getAttribute('title'), 'Roundabouts · /lessons/roundabouts');
-    assert.equal(await lessons.locator('[data-testid="folder-toggle"]').innerText(), 'lessons');
-    // «Changed pages» hides folders without changed pages; «All pages» shows the whole tree.
-    assert.equal(await grid.locator('tr[data-folder="/help"]').count(), 1, 'All pages: /help is listed');
-    assert.ok(await grid.locator('tr[data-page="roundabouts"]').getByTestId('row-pending').count(), 'leaf rows are the list rows (pending badge)');
-    // Tri-state: one ticked page makes the folder mixed; the folder ticks every publishable page beneath it.
-    await grid.locator('tr[data-page="roundabouts"]').getByRole('checkbox').check();
+    assert.equal(await lessons.getAttribute('aria-expanded'), 'true', 'a branch that needs attention is open on arrival');
+    assert.equal(await lessons.getByTestId('folder-counts').innerText(), '3 of 5 · show all', 'only the pages that need attention are read');
+    assert.equal(await lessons.getByTestId('folder-mark').innerText(), '3 to publish');
+    assert.equal(await grid.locator('tr[data-page="parking"]').count(), 0);
+    await lessons.getByTestId('show-all').click();
+    await grid.locator('tr[data-page="parking"]').waitFor();
+    assert.equal(await lessons.getByTestId('folder-counts').innerText(), '5 pages');
+    assert.ok(reads('pages.tree') > trees, 'one folder per request');
+    assert.equal(reads('pages.list'), lists, 'never the whole tree');
+    const leaf = grid.locator('tr[data-page="roundabouts"]');
+    assert.equal(await leaf.getAttribute('aria-level'), '2');
+    assert.equal(await leaf.locator('[data-open-page]').innerText(), 'Roundabouts', 'the title, then the last segment');
+    assert.match(await leaf.innerText(), /Roundabouts\s+roundabouts/);
+    // Tri-state: everything to publish starts ticked; one page off makes its folder mixed; the folder ticks all.
     const box = lessons.getByRole('checkbox');
-    assert.equal(await box.getAttribute('aria-checked'), 'mixed');
-    await box.check();
     assert.equal(await box.getAttribute('aria-checked'), 'true');
-    assert.match(await page.getByTestId('selection-summary').innerText(), /^3 pages selected/);
+    await leaf.getByRole('checkbox').uncheck();
+    assert.equal(await box.getAttribute('aria-checked'), 'mixed');
+    assert.equal(await page.getByTestId('selection-summary').innerText(), '3 selected');
+    await box.check();
+    assert.equal(await page.getByTestId('selection-summary').innerText(), '4 selected');
     await box.uncheck();
-    assert.match(await page.getByTestId('selection-summary').innerText(), /^0 pages selected/);
-    // Keyboard: ← closes the folder, → opens it, ↓ moves to the next row, Space ticks, Enter opens the page.
+    assert.equal(await page.getByTestId('selection-summary').innerText(), '1 selected');
+    // Keyboard: one tab stop; ← closes the folder, → opens it, ↓ moves to the next row, Space ticks.
     await lessons.focus();
     await page.keyboard.press('ArrowLeft');
     assert.equal(await lessons.getAttribute('aria-expanded'), 'false');
     assert.equal(await grid.locator('tr[data-page="roundabouts"]').count(), 0, 'rows of a closed folder are not rendered');
     await page.keyboard.press('ArrowRight');
     assert.equal(await lessons.getAttribute('aria-expanded'), 'true');
+    await page.keyboard.press('Space');
+    assert.equal(await page.getByTestId('selection-summary').innerText(), '4 selected', 'Space ticks the folder');
     await page.keyboard.press('ArrowDown');
-    // Focus moves on the next animation frame.
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-tree-key')?.startsWith('page:'));
-    // Search: the folders holding a match stay open even when closed before.
-    await lessons.focus();
-    await page.keyboard.press('ArrowLeft');
+    assert.equal(await grid.locator('tr[tabindex="0"]').count(), 1, 'the table is one tab stop');
+    // Search on the server: the matches and the folders above them.
     await page.getByRole('searchbox', { name: 'Search pages' }).fill('night');
     await grid.locator('tr[data-page="night-driving"]').waitFor();
     assert.equal(await grid.locator('tr[data-page="opening-hours"]').count(), 0);
-    await page.getByRole('searchbox', { name: 'Search pages' }).fill('');
+    assert.equal(await grid.locator('tr[data-page="night-driving"] [data-testid="search-hit"]').first().innerText(), 'night');
+    assert.match(await page.getByTestId('count-line').innerText(), /^1 of 7 pages/);
+    await page.getByRole('searchbox', { name: 'Search pages' }).fill('zzzz');
+    await page.getByTestId('no-pages').filter({ hasText: 'No pages match “zzzz”.' }).waitFor();
+    await page.getByRole('button', { name: 'Clear search' }).click();
     // Remembered per site.
     await page.reload();
     await page.getByRole('treegrid', { name: 'Pages by folder' }).waitFor();
     await page.collectCsp();
     await context.close();
   });
-
-  test('Pages: «Update this page» is on the rows of the Tree view and in the page drawer; it previews that page alone', async () => {
+  test('Pages: «Update this page» is in the page drawer; it previews that page alone', async () => {
     const { page, context } = await signIn();
     const running = { id: 'job_fixture_one_page', site: 'learn', kind: 'preview', sources: [], pages: ['roundabouts'], state: 'running', stage: 'preview', cancellable: true, startedAt: new Date().toISOString(), finishedAt: null, code: null, message: 'Preparing…', steps: [], progress: [], result: null, delivery: null };
     const bodies = [];
@@ -1098,11 +1136,7 @@ describe('admin dashboard (fixture API)', () => {
     assert.equal(bodies.length, 1, 'the drawer sent a preview; it is disabled while one runs');
     await page.keyboard.press('Escape');
     await drawer.waitFor({ state: 'detached' });
-    await page.getByTestId('view-toggle').getByRole('button', { name: 'Tree' }).click();
-    const grid = page.getByRole('treegrid', { name: 'Pages by folder' });
-    await grid.locator('tr[data-page="roundabouts"] [data-action="preview-page"]').click();
-    for (let wait = 0; wait < 100 && bodies.length < 2; wait += 1) await page.waitForTimeout(20);
-    assert.equal(bodies.length, 2, 'the Tree row sent a preview');
+    assert.equal(await page.locator('tr[data-page] [data-action="preview-page"]').count(), 0, 'rows keep four controls');
     for (const body of bodies) {
       assert.deepEqual(body.pages, ['roundabouts'], 'that page alone');
       assert.equal(body.syncPages === true, body.syncFirst.length > 0, 'a synced source reads only this page');
@@ -1111,80 +1145,90 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
-  test('Pages › Tree: ~1,000 pages open as a tree by default and expand smoothly', async () => {
+  test('Pages › Tree: a large site opens as a tree; Expand all is one request up to 500 pages; over that, folders open one at a time', async () => {
     const { page, context } = await signIn();
-    await page.route('**/api/sites/learn/release', async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
+    let size = 400;
+    await withRelease(page, (body) => {
       const template = body.pages[0];
+      if (size > 500) body.preview.release = body.expect.preview = 'sr_fixture_preview_0008';
       body.pages = [];
-      for (let t = 0; t < 20; t += 1) for (let l = 0; l < 25; l += 1) for (const lang of ['en', 'ka']) {
+      for (let t = 0; t < size / 20; t += 1) for (let l = 0; l < 10; l += 1) for (const lang of ['en', 'ka']) {
         const path = `/lessons/ge/topic-${t}/lesson-${l}/${lang}`;
         body.pages.push({ ...template, pageId: `p-${t}-${l}-${lang}`, title: `Lesson ${l} (${lang})`, path, previewPath: path, livePath: path, state: l % 3 ? 'same' : 'changed', selectable: l % 3 === 0, links: { preview: null, live: null } });
       }
-      await route.fulfill({ response, json: body });
     });
     await page.evaluate(() => window.localStorage.removeItem('foliwake:pages-view:learn'));
     await page.getByTestId('check-now').click();
     const grid = page.getByRole('treegrid', { name: 'Pages by folder' });
-    await grid.waitFor();
-    assert.equal(await page.getByTestId('view-toggle').getByRole('button', { name: 'Tree' }).getAttribute('aria-pressed'), 'true', 'more than 50 pages: Tree by default');
-    await page.getByRole('combobox', { name: 'Show' }).selectOption('all');
+    await grid.locator('tr[data-folder="/lessons/ge"]').waitFor();
+    assert.equal(await page.getByTestId('view-toggle').getByRole('button', { name: 'Tree' }).getAttribute('aria-pressed'), 'true', 'more than 60 pages: Tree by default');
+    // /lessons holds only ge/: a single-child chain, folded into one row.
+    const ge = grid.locator('tr[data-folder="/lessons/ge"]');
+    assert.equal(await ge.getByTestId('folder-toggle').innerText(), 'lessons/ge/');
+    assert.match(await ge.getByTestId('folder-counts').innerText(), /^160 of 400 · show all/, 'the changed pages are known, the rest is not read');
+    const lists = page.record.api.filter((r) => r.includes('/api/rpc/pages.list')).length;
     const started = Date.now();
     await page.getByRole('button', { name: 'Expand all' }).click();
-    await grid.locator('tr[data-page="p-19-24-ka"]').waitFor();
+    await grid.locator('tr[data-page="p-19-9-ka"]').waitFor();
     const ms = Date.now() - started;
-    assert.equal(await grid.locator('tr[data-page]').count(), 1000);
-    assert.ok(ms < 3000, `expanding 1,000 pages took ${ms} ms`);
-    assert.match(await grid.locator('tr[data-folder="/lessons"]').getByTestId('folder-counts').innerText(), /^1000 pages · 360 changed/);
+    assert.equal(await grid.locator('tr[data-page]').count(), 400);
+    assert.ok(ms < 3000, `expanding 400 pages took ${ms} ms`);
+    assert.equal(page.record.api.filter((r) => r.includes('/api/rpc/pages.list')).length, lists + 1, 'one request');
+    assert.equal(await ge.getByTestId('folder-counts').innerText(), '400 pages');
     await page.getByRole('button', { name: 'Collapse all' }).click();
     assert.equal(await grid.locator('tr[data-page]').count(), 0);
-    assert.equal(await page.getByTestId('tree-expand-all').innerText(), 'Expand all', 'one button that switches');
+    // Over the cap: no Expand all, a quiet note instead.
+    size = 1000;
+    await page.getByTestId('check-now').click();
+    await page.getByText('Too many pages to expand all').waitFor();
+    assert.equal(await page.getByTestId('tree-expand-all').count(), 0);
     await page.collectCsp();
     await context.close();
   });
-
-  test('Pages: selection survives filters with a hidden count; the confirmation names every page and the exact preview; Cancel publishes nothing', async () => {
+  test('Pages: All | To publish, source and search narrow the rows, never the selection; the confirmation names every page the server resolved and the exact preview; Cancel publishes nothing', async () => {
     const { page, context } = await signIn();
     await go(page, '#/sites/learn/pages');
     await page.locator('tr[data-page]').first().waitFor();
     const paths = () => page.locator('tr[data-page]').evaluateAll((rows) => rows.map((r) => r.dataset.path));
     const summary = () => page.getByTestId('selection-summary').innerText();
-    assert.equal(await page.getByLabel('Show').inputValue(), 'changed', 'changed pages by default');
+    const show = page.getByRole('group', { name: 'Show' });
+    assert.equal(await show.getByRole('button', { name: /^All/ }).getAttribute('aria-pressed'), 'true', 'every page by default');
+    assert.equal(await paths().then((p) => p.length), 7);
+    await show.getByRole('button', { name: /^To publish/ }).click();
+    await page.locator('tr[data-page="parking"]').waitFor({ state: 'detached' });
     assert.deepEqual(await paths(), ['/help/opening-hours', '/lessons/night-driving', '/lessons/roundabouts', '/lessons/signals']);
-    // Title first, path secondary, human status and source.
-    assert.match(await page.locator('tr[data-page="roundabouts"]').innerText(), /Roundabouts[\s\S]*\/lessons\/roundabouts[\s\S]*Changed[\s\S]*Lessons/);
-    await page.locator('tr[data-page="roundabouts"]').getByRole('checkbox').check();
-    await page.locator('tr[data-page="opening-hours"]').getByRole('checkbox').check();
-    await page.getByLabel('Source').selectOption('lessons');
-    assert.equal(await summary(), '2 pages selected (1 hidden by the filters) · Select changed · Clear');
-    await page.getByLabel('Search pages').fill('night');
-    assert.deepEqual(await paths(), ['/lessons/night-driving']);
-    assert.equal(await summary(), '2 pages selected (2 hidden by the filters) · Select changed · Clear');
-    const publish = page.getByRole('button', { name: 'Publish 2 pages…', exact: true });
-    await publish.click();
-    const dialog = page.getByRole('dialog', { name: 'Publish 2 pages?' });
-    // Every selected page with its path (hidden selections too); the changed pages not selected are counted as staying unpublished.
-    assert.deepEqual(await dialog.getByTestId('confirm-publish').locator('li').allInnerTexts(), ['Opening hours /help/opening-hours', 'Roundabouts /lessons/roundabouts'], 'hidden selections are listed too');
-    assert.match(await dialog.getByTestId('confirm-publish').innerText(), /Publish the preview prepared today at .+ to learn\.example\.com\. 2 other changed pages stay unpublished\. Other pages stay unchanged\./);
-    assert.equal(await dialog.getByTestId('confirm-others').innerText(), '2 other changed pages stay unpublished.');
+    // Title first, path secondary, the proof mark and the source.
+    assert.match(await page.locator('tr[data-page="roundabouts"]').innerText(), /Changed[\s\S]*Roundabouts[\s\S]*\/lessons\/roundabouts[\s\S]*Lessons/);
+    assert.equal(await summary(), '4 selected', 'everything to publish is selected');
+    await page.locator('tr[data-page="night-driving"]').getByRole('checkbox').uncheck();
+    await page.getByLabel('Source', { exact: true }).selectOption('lessons');
+    await page.locator('tr[data-page="opening-hours"]').waitFor({ state: 'detached' });
+    await page.getByLabel('Search pages').fill('round');
+    await page.locator('tr[data-page="signals"]').waitFor({ state: 'detached' });
+    assert.deepEqual(await paths(), ['/lessons/roundabouts']);
+    assert.equal(await summary(), '3 selected', 'rows hidden by the filters stay selected');
+    const changes = page.waitForRequest((r) => r.url().includes('/api/rpc/channels.changes'));
+    await page.getByRole('button', { name: 'Publish 3 pages…', exact: true }).click();
+    const input = JSON.parse(new URL((await changes).url()).searchParams.get('input'));
+    assert.deepEqual(input, { site: 'learn', preview: 'sr_fixture_preview_0007', select: { folders: ['/'], exclude: ['night-driving'] } });
+    const dialog = page.getByRole('dialog', { name: 'Publish 3 pages?' });
+    assert.deepEqual(await dialog.getByTestId('confirm-publish').locator('li').allInnerTexts(), ['Opening hours /help/opening-hours', 'Roundabouts /lessons/roundabouts', 'Traffic signals /lessons/signals (address changes from /lessons/lights to /lessons/signals)'], 'the pages the server resolved, hidden ones too');
+    assert.equal(await dialog.getByTestId('confirm-others').innerText(), '1 other changed page stays unpublished.');
     assert.match(await dialog.getByTestId('confirm-stale-note').innerText(), /related pages you did not select are not included/);
     assert.equal(await dialog.getByTestId('confirm-technical').evaluate((d) => d.open), false, 'technical details closed by default');
     assert.match(await dialog.getByTestId('confirm-technical').textContent(), /sr_fixture_preview_0007/);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await dialog.waitFor({ state: 'detached' });
     assert.equal(page.record.api.filter((r) => r.endsWith('/publish')).length, 0, 'Cancel published nothing');
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Publish 2 pages…', 'focus returns to the button');
-    // All pages: published and live-only pages are listed but cannot be selected.
+    // Pages that cannot be published have no checkbox.
     await page.getByLabel('Search pages').fill('');
-    await page.getByLabel('Source').selectOption('');
-    await page.getByLabel('Show').selectOption('all');
+    await page.getByLabel('Source', { exact: true }).selectOption('');
+    await show.getByRole('button', { name: /^All/ }).click();
+    await page.locator('tr[data-page="old-quiz"]').waitFor();
     for (const id of ['parking', 'contact', 'old-quiz']) assert.equal(await page.locator(`tr[data-page="${id}"]`).getByRole('checkbox').count(), 0, id);
-    assert.match(await page.locator('tr[data-page="old-quiz"]').innerText(), /Live only \(not in preview\)/);
     await page.collectCsp();
     await context.close();
   });
-
   test('page drawer: equal text with another structure is shown as changed, with the sections of each side', async () => {
     const { page, context } = await signIn();
     const side = (sections) => ({ release: 'sr_x', path: '/opening-hours', title: 'Opening hours', description: null, text: 'Same text', truncated: false, bytes: 10, sections });
@@ -1222,7 +1266,7 @@ describe('admin dashboard (fixture API)', () => {
     // The comparison says what it compares: the stored prepared and live versions, not the latest source; with both times.
     assert.match(await drawer.getByTestId('compare-scope').innerText(), /^This compares the stored versions: the one prepared for the preview \(today at .+\) and the one on live\. It does not read the latest source from Help centre; edits saved there since appear only after you update the preview\.$/);
     assert.match(await drawer.getByTestId('compare-facts').innerText(), /Preview prepared\s+today at .+\s+Live published\s+Current live version published (yesterday at|on) .+/);
-    assert.equal(await page.getByTestId('selection-summary').innerText(), '0 pages selected · Select changed', 'opening a page selects nothing');
+    assert.equal(await page.getByTestId('selection-summary').innerText(), '4 selected', 'opening a page changes no selection');
     await page.keyboard.press('Escape');
     await drawer.waitFor({ state: 'detached' });
     assert.match(page.url(), /#\/sites\/learn\/pages$/);
@@ -1243,58 +1287,33 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
-  test('Pages: the header checkbox selects the shown publishable pages, mixed when some are; «Select changed» and Clear; the publish request stays the explicit list', async () => {
+  test('Pages: Select none and Select all; everything except a page; the publish request is the explicit list the server resolved, with the reviewed version', async () => {
     const { page, context } = await signIn();
     await page.locator('tr[data-page]').first().waitFor();
-    const header = page.getByRole('checkbox', { name: 'Select all listed pages' });
-    const state = () => header.evaluate((c) => (c.indeterminate ? 'mixed' : c.checked ? 'all' : 'none'));
     const summary = () => page.getByTestId('selection-summary').innerText();
-    assert.equal(await state(), 'none');
-    assert.equal(await summary(), '0 pages selected · Select changed');
-    // Keyboard: the header checkbox is the first control of the table and toggles with Space.
-    await page.locator('tr[data-page="roundabouts"]').getByRole('checkbox').check();
-    assert.equal(await state(), 'mixed', 'some shown pages selected');
-    await header.focus();
+    assert.equal(await summary(), '4 selected');
+    await page.getByRole('button', { name: 'Select none' }).click();
+    assert.equal(await summary(), '0 selected');
+    assert.equal(await page.getByTestId('publish-button').isDisabled(), true, 'nothing ticked: nothing to publish');
+    await page.getByRole('button', { name: 'Select all' }).click();
+    assert.equal(await summary(), '4 selected');
+    // Keyboard: Space on a focused row ticks it.
+    await page.locator('tr[data-page="roundabouts"]').focus();
     await page.keyboard.press('Space');
-    assert.equal(await state(), 'all');
-    assert.equal(await summary(), '4 pages selected · Clear');
-    assert.equal(await page.getByRole('button', { name: 'Publish 4 pages…', exact: true }).count(), 1, 'the count is on the publish button');
-    await page.keyboard.press('Space');
-    assert.equal(await summary(), '0 pages selected · Select changed', 'all → none of the shown');
-    // A search narrows what the header checkbox selects; other selections stay.
-    await page.getByLabel('Search pages').fill('night');
-    await header.check();
-    await page.getByLabel('Search pages').fill('');
-    assert.equal(await summary(), '1 page selected · Select changed · Clear');
-    // All pages: pages that cannot be published have no checkbox and are never selected, also by «Select changed».
-    await page.getByLabel('Show').selectOption('all');
-    // Keyboard: «Select changed» hides itself; focus moves to the selection count, and Tab goes on to Clear.
-    await page.getByRole('button', { name: 'Select changed' }).focus();
-    await page.keyboard.press('Enter');
-    assert.equal(await summary(), '4 pages selected · Clear');
-    assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'selection-summary', 'focus is not lost');
-    await page.keyboard.press('Tab');
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Clear selection');
-    assert.equal(await state(), 'all', 'unpublishable rows do not keep it mixed');
-    for (const id of ['parking', 'contact', 'old-quiz']) assert.equal(await page.locator(`tr[data-page="${id}"]`).getByRole('checkbox').count(), 0, id);
-    await page.keyboard.press('Enter');
-    assert.equal(await summary(), '0 pages selected · Select changed');
-    assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'selection-summary', 'focus is not lost after Clear');
-    // Publish sends the explicit page IDs and the reviewed version.
-    await page.getByRole('button', { name: 'Select changed' }).click();
-    await page.getByRole('button', { name: 'Publish 4 pages…', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Publish 4 pages?' });
+    assert.equal(await summary(), '3 selected');
+    assert.equal(await page.locator('tr[data-page="roundabouts"]').getByRole('checkbox').isChecked(), false);
+    await page.getByRole('button', { name: 'Publish 3 pages…', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Publish 3 pages?' });
     const request = page.waitForRequest((r) => r.url().endsWith('/publish') && r.method() === 'POST');
-    await dialog.getByRole('button', { name: 'Publish 4 pages', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Publish 3 pages', exact: true }).click();
     const body = (await request).postDataJSON();
-    assert.deepEqual(body.pages, ['night-driving', 'opening-hours', 'roundabouts', 'signals']);
+    assert.deepEqual(body.pages, ['night-driving', 'opening-hours', 'signals']);
     assert.equal(body.expect.preview, 'sr_fixture_preview_0007');
     // The fixture API has no engine: it refuses the publication (a real admin runs it; real-server.test.js).
     await page.getByTestId('operation-error').waitFor();
     await page.collectCsp();
     await context.close();
   });
-
   test('Sources: configured, connection checked, fetched and preview prepared are separate facts; failures are visible; troubleshooting stays closed', async () => {
     const { page, context } = await signIn();
     await go(page, '#/sites/learn/sources');
@@ -1707,7 +1726,7 @@ describe('admin dashboard (fixture API)', () => {
     });
     await page.route('**/api/sites/learn/operations', (route) => route.fulfill({ json: { operations: posted ? [ended] : [] } }));
     await page.getByTestId('check-now').click();
-    await page.locator('tr[data-page="roundabouts"]').getByRole('checkbox').check();
+    await selectOnly(page, ['roundabouts']);
     await page.getByRole('button', { name: 'Publish 1 page…', exact: true }).click();
     await page.getByRole('dialog', { name: 'Publish 1 page?' }).getByRole('button', { name: 'Publish 1 page', exact: true }).click();
     // The job ended unconfirmed and the durable state is pending too: the recovery instruction is shown.
@@ -1786,7 +1805,7 @@ describe('admin dashboard (fixture API)', () => {
     await page.route('**/api/sites/learn/publish', (route) => ((current = base), route.fulfill({ status: 202, json: { job: base } })));
     await page.route('**/api/sites/learn/operations', (route) => route.fulfill({ json: { operations: current ? [current] : [] } }));
     await page.getByTestId('check-now').click();
-    await page.locator('tr[data-page="roundabouts"]').getByRole('checkbox').check();
+    await selectOnly(page, ['roundabouts']);
     await page.getByRole('button', { name: 'Publish 1 page…', exact: true }).click();
     await page.getByRole('dialog', { name: 'Publish 1 page?' }).getByRole('button', { name: 'Publish 1 page', exact: true }).click();
     const card = page.getByTestId('publish-result');

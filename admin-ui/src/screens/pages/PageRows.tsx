@@ -44,6 +44,10 @@ function ReviewLinks({ page, name }: { page: PageAnswer; name: string }) {
   );
 }
 
+/** Below 600 px the row wraps: the name takes the first line; mark and links the second. */
+const ROW_PHONE = 'max-sm:flex max-sm:flex-wrap max-sm:items-center';
+const NAME_PHONE = 'max-sm:order-1 max-sm:grow max-sm:basis-[calc(100%-3rem)]';
+
 /** What a page row shows after its title: the full path, or in the tree its last segment. */
 function pathTail(page: PageAnswer, inTree: boolean, top: boolean): string {
   if (!inTree || top || page.path === page.folder) return page.path;
@@ -75,7 +79,7 @@ export function PageRowView(props: PageRowViewProps) {
   return (
     <tr
       {...props.row}
-      className={ROW}
+      className={cn(ROW, ROW_PHONE)}
       data-page={page.id}
       data-path={page.path}
       data-status={page.status}
@@ -94,8 +98,8 @@ export function PageRowView(props: PageRowViewProps) {
           ) : null}
         </td>
       ) : null}
-      {columns.mark ? <td className={cn(CELL, 'w-28 max-sm:hidden')}>{mark}</td> : null}
-      <td className={cn(CELL, props.inTree && INDENT)} style={indent(props.depth)}>
+      {columns.mark ? <td className={cn(CELL, 'w-28 max-sm:order-2 max-sm:pt-0 max-sm:pl-12')}>{mark}</td> : null}
+      <td className={cn(CELL, NAME_PHONE, props.inTree && INDENT)} style={indent(props.depth)}>
         <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <button
             type="button"
@@ -121,15 +125,11 @@ export function PageRowView(props: PageRowViewProps) {
             </span>
           )}
         </span>
-        <span className="mt-1 flex items-center justify-between gap-3 sm:hidden">
-          {mark ?? <span />}
-          <ReviewLinks page={page} name={name} />
-        </span>
       </td>
       {columns.source ? (
         <td className={cn(CELL, 'text-muted-foreground hidden text-sm md:table-cell')}>{props.sourceName}</td>
       ) : null}
-      <td className={cn(CELL, 'w-36 pr-4 max-sm:hidden')}>
+      <td className={cn(CELL, 'w-36 pr-4 max-sm:order-3 max-sm:ml-auto max-sm:pt-0')}>
         <ReviewLinks page={page} name={name} />
       </td>
     </tr>

@@ -120,6 +120,7 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     await row('/help').waitFor();
   }
   async function publishHelp() {
+    await page.getByRole('button', { name: 'Select none' }).click();
     await row('/help').getByRole('checkbox').check();
     await page.getByRole('button', { name: 'Publish 1 page…', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Publish 1 page', exact: true }).click();

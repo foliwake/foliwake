@@ -56,8 +56,14 @@ function FolderCount(props: Pick<FolderRowViewProps, 'summary' | 'known' | 'load
       {known !== null ? (
         <>
           {known} of {summary.pages} ·{' '}
-          <button type="button" className={textButtonClass} onClick={props.onShowAll} data-testid="show-all">
-            show all<span className="sr-only"> pages of {props.label}</span>
+          <button
+            type="button"
+            className={textButtonClass}
+            onClick={props.onShowAll}
+            aria-label={`Show all pages of ${props.label}`}
+            data-testid="show-all"
+          >
+            show all
           </button>
         </>
       ) : (

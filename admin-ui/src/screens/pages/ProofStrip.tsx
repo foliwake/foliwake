@@ -16,6 +16,7 @@ import { SourceNotes } from '../path/source-notes';
 import type { PathStripProps } from '../path/strip-props';
 import { RegisterHead, SegmentLabel } from './RegisterLine';
 import { type Segment, type StripAction, actionNote, stripTime } from './strip-state';
+import { TakeButton, UpdateProgress } from './TakeButton';
 
 import { ICON } from '@/components/icons';
 import { Spinner } from '@/components/spinner';
@@ -80,34 +81,6 @@ function OpenLink({ href, label, kind }: { href: string; label: string; kind: st
   );
 }
 
-/** «Update preview (N)»: the main action, or a quieter button in the Sources station while Publish leads. */
-function TakeButton({ props, main, first }: { props: PathStripProps; main: boolean; first: boolean }) {
-  const { one, runningPreview } = props;
-  const elapsed = useElapsed(runningPreview?.startedAt, runningPreview?.finishedAt ?? null);
-  const label = first ? 'Build first preview' : one.button.label;
-  return (
-    <Button
-      type="button"
-      size={main ? 'lg' : 'sm'}
-      variant={main ? 'default' : 'outline'}
-      className={cn(main ? 'w-full' : 'w-fit')}
-      disabled={one.button.disabled}
-      onClick={props.onTake}
-      data-testid="take-into-preview"
-      data-kind={one.button.kind}
-    >
-      {one.state === 'running' ? (
-        <>
-          <Spinner />
-          Updating… {formatElapsed(elapsed)}
-        </>
-      ) : (
-        label
-      )}
-    </Button>
-  );
-}
-
 function SourcesStation({ props, strip }: { props: PathStripProps; strip: StripActionProps }) {
   const { one } = props;
   const short = sourceLabel(props.sources).short;
@@ -130,6 +103,7 @@ function SourcesStation({ props, strip }: { props: PathStripProps; strip: StripA
       <p className="text-muted-foreground text-xs" aria-live="polite" data-testid="pending-count">
         {statusOf(one, short)}
       </p>
+      {one.state === 'running' && props.runningPreview ? <UpdateProgress props={props} short={short} /> : null}
       <SourceNotes props={props} short={short} />
       {takeHere ? <TakeButton props={props} main={false} first={false} /> : null}
     </Station>
@@ -159,6 +133,16 @@ function PreviewStation({ props, strip }: { props: PathStripProps; strip: StripA
       {two.code === 'pending' || two.code === 'other' ? (
         <p className="text-muted-foreground text-xs" data-testid="preview-code-state" data-code={two.code}>
           {two.code === 'pending' ? 'New code is waiting for its release' : 'Code other than live: update the preview'}
+        </p>
+      ) : null}
+      {two.outdated.map((message) => (
+        <p key={message} className="text-warning text-xs" data-testid="preview-outdated">
+          Outdated: {message}
+        </p>
+      ))}
+      {two.liveMoved ? (
+        <p className="text-muted-foreground text-xs" data-testid="preview-live-moved">
+          Live was published after this preview
         </p>
       ) : null}
       {props.previewBase && !none ? (

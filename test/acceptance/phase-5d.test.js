@@ -1814,14 +1814,12 @@ describe('acceptance: sync, reviewed preview and publish with the expected versi
     assert.deepEqual(await object('refs/live.json'), liveBefore, 'live changes only through Publish');
     const reviewed = await page.getByTestId('preview-release').innerText();
 
-    // Tab 2 still shows the older preview: its publication is refused; live unchanged.
+    // Tab 2 still shows the older preview: the server refuses to resolve its selection against it (the
+    // selection is bound to the reviewed preview), so nothing is submitted; live unchanged.
     await tab2.locator('tr[data-path="/questions"]').getByRole('checkbox').check();
     await tab2.getByRole('button', { name: /^Publish \d+ pages?…$/ }).click();
-    await tab2.getByRole('dialog').getByRole('button', { name: /^Publish \d+ pages?$/ }).click();
-    const refused = tab2.locator('[data-testid="job-publish"][data-state="failed"]').first();
-    await refused.waitFor();
-    await refused.getByTestId('job-details').locator('summary').click(); // the engine's message (with release IDs) is under Details
-    assert.match(await refused.innerText(), new RegExp(`PUBLISH_PREVIEW_CHANGED[\\s\\S]*you reviewed ${seenByTab2}, the current preview is ${reviewed}`));
+    await tab2.getByTestId('selection-error').filter({ hasText: 'The preview changed since you reviewed it: review the pages again.' }).waitFor();
+    assert.equal(await tab2.getByRole('dialog').count(), 0, 'no confirmation for an older preview');
     assert.deepEqual(await object('refs/live.json'), liveBefore);
 
     // A failed sync (alone and before a preview) keeps the selection and refs/preview.json.

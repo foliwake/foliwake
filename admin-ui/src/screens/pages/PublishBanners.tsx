@@ -132,8 +132,8 @@ function SelectionCleared({ onDismiss }: { onDismiss: () => void }) {
       <Info aria-hidden="true" />
       <AlertDescription>
         <p>
-          <strong>Preview updated.</strong> Your previous selection was cleared — review the pages and select them
-          again.{' '}
+          <strong>Preview updated.</strong> Your selection was reset: every page to publish is ticked again. Review them
+          before you publish.{' '}
           <button type="button" className={textButton} onClick={onDismiss}>
             Dismiss
           </button>
