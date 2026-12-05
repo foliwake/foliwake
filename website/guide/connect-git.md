@@ -6,13 +6,79 @@ repository. Each sync reads one commit: the commit the branch points to when the
 The connector is on by default. `foliwake source plugins` lists it as **Git repository (Markdown)**.
 
 This guide uses a site called `my-site` and a repository `https://github.com/example/my-site-content`, published
-under `/docs`.
+under `/docs`. To try it first with a public repository that works as it is, see
+[try it on the quickstart site](#try-it-on-the-quickstart-site).
+
+## Try it on the quickstart site
+
+The public repository [foliwake/foliwake-demo-content](https://github.com/foliwake/foliwake-demo-content) holds three
+example pages and a picture in its `content/` folder, with no site code. These steps add it to the site `mytest` of
+the [quickstart](/guide/quickstart) under `/demo`, next to the pages of the project's `content/` folder. Run them in
+the `mytest` folder, signed in as in the quickstart. A public repository needs no token.
+
+1. **Make room for the new source.** The project's source `content` owns the whole site (`/`); narrow it to the home
+   page, the only page of the sample site ([why](/guide/sources#second-source)):
+
+   ```sh
+   foliwake site set --site mytest sources.0.owns '["=/"]'
+   ```
+
+2. **Give the pages their addresses.** The demo pages have an `id:` but no `path:` line, so the source's mapping rules
+   decide where they are published. Save the rules in a file:
+
+   ```sh
+   cat > demo-mappings.json <<'EOF'
+   [
+     { "match": "index.md", "path": "/demo" },
+     { "match": "{page}.md", "path": "/demo/{page}" }
+   ]
+   EOF
+   ```
+
+3. **Add the source.** It is checked first: the command lists each file with its address, then asks before it saves:
+
+   ```sh
+   foliwake source add --site mytest --plugin git-markdown --id demo --owns /demo \
+     --repository https://github.com/foliwake/foliwake-demo-content --subfolder content \
+     --mappings demo-mappings.json
+   ```
+
+   ```text
+   3 file(s)
+     getting-started.md → /demo/getting-started
+     index.md → /demo
+     writing-pages.md → /demo/writing-pages
+   Owned paths that cover these addresses: /demo · no overlap with other sources
+   ```
+
+4. **Sync, preview, publish.** The sync reads the branch into the source's snapshot; `preview` builds a preview with
+   these pages and the ones of `content/`; `publish` lists the three new pages and asks:
+
+   ```sh
+   foliwake source sync --site mytest --source demo
+   foliwake preview
+   foliwake publish
+   ```
+
+   The pages are live at `http://mytest.live.localhost:8080/demo`, `/demo/getting-started` and
+   `/demo/writing-pages`. In the dashboard, the source is on **Sources**; **Update this source** does the sync and
+   the preview in one step.
+
+To edit the pages yourself, fork the repository and give your fork's address in step 3 instead. After each push to
+the fork, run the three commands of step 4 again.
+
+The repository [foliwake/foliwake-demo](https://github.com/foliwake/foliwake-demo) is a different thing: a complete
+site with its own templates and blocks, whose home page fixes `path: /` in its front matter. Its pages do not render
+on the quickstart site.
 
 ## What it reads
 
 - **Pages:** every `.md` file in the configured folder and below. The files use the same Markdown and front matter as
   [local pages](/guide/writing-content). Each file needs an `id:` line in its front matter: the `id` is the page's
-  stable identity. A file without a valid `id` is an error; it is never dropped silently.
+  stable identity. A file without a valid `id` is an error; it is never dropped silently. So is a `README.md` or any
+  other Markdown file that is not a page: keep the pages in their own folder and set `subfolder`.
+- **Blocks:** a page that uses the site's blocks (`:::note` … `:::`) says so with `authoring: blocks-v3` in its front
+  matter. Without it, the markers stay plain text on the page.
 - **Images:** JPEG, PNG, GIF, WebP and AVIF files that a page references with a relative path.
 - **Not read:** other file types, and any path where a file or folder name below the configured folder starts with
   `.`. A page that references such an image is refused.
@@ -46,19 +112,27 @@ tokens.
 
 ## 2. Give the token to the server
 
-The site configuration names an **environment variable**; the server reads the token from it. Choose a name such as
-`MY_SITE_GIT_TOKEN`. It must be upper case, must not start with `FOLIWAKE_`, and must not be a system variable such as
-`PATH` or start with `GIT_`, `SSH_` or `NODE_`.
+The site configuration names the token by a **credential name**, such as `MY_SITE_GIT_TOKEN`; the server looks the
+value up at each sync ([credentials](/guide/sources#credentials)). The name must be upper case, must not be one of
+Foliwake's own variables (such as `FOLIWAKE_TOKEN`), and must not be a system variable such as `PATH` or start with
+`GIT_`, `SSH_` or `NODE_`.
 
-On a server installed with `foliwake docker`, add a line to the instance's `.env` file
-(`~/.config/foliwake/docker/<name>/.env`), above the block that `foliwake docker` manages:
+Store the token on the server (the installation's owner; the next sync uses it, no restart):
+
+```sh
+printf %s "$TOKEN" | foliwake credential set MY_SITE_GIT_TOKEN --from-stdin
+```
+
+Or set an environment variable of that name, which wins over a stored value. On a server installed with
+`foliwake docker`, add a line to the instance's `.env` file (`~/.config/foliwake/docker/<name>/.env`), above the block
+that `foliwake docker` manages, then run `foliwake docker update` to recreate the container with it:
 
 ```sh
 MY_SITE_GIT_TOKEN=github_pat_…
 ```
 
-Then run `foliwake docker update` to recreate the container with it. On other installations, set the variable in the
-environment of the process that runs syncs. The token is sent only to the repository's host.
+On other installations, set the variable in the environment of the process that runs syncs. The token is sent only to
+the repository's host.
 
 ## 3. Add the source
 
@@ -98,7 +172,8 @@ In the dashboard, open the source and use **Check connection** before the first 
 ## Page paths
 
 Each file says where it is published with a `path:` line in its front matter. To derive paths from the folder layout
-instead, add `mappings` rules to the source. They work the same as for Drive; see
+instead, add `mappings` rules to the source, and leave `path:` out of the files: a `path:` line in a file wins over
+the rules (`CONTENT_PATH_OVERRIDES_MAPPING`). They work the same as for Drive; see
 [map folders to page paths](/guide/connect-google-drive#map-folders-to-page-paths). Paths in the rules are relative to
 `subfolder`. Check rules with `foliwake source mappings check --source docs`.
 

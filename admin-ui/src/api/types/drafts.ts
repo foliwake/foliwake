@@ -14,6 +14,10 @@ export interface SiteIdRules {
   /** With installation addresses: the limit for keeping generated branch preview hosts. */
   managedMaxLength?: number;
   managedPattern?: string;
+  /** The server creates its sites: the stricter rule of `sites.create` (starts with a letter, single hyphens). */
+  created?: true;
+  /** The rules in one line, for the hint under the field (absent from an older server). */
+  summary?: string;
   rules: string[];
 }
 

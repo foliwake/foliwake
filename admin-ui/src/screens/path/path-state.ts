@@ -9,6 +9,7 @@
 // and the confirmation stay as they were.
 import type { BlockedReason, Job, PendingChange, PendingView, ReleaseView, SourcePendingView, SourceView } from '../../api/types';
 import type { Tone } from '../../components/icons';
+import { NOTHING_SENT_REASON, waitingForPush } from '../sources/cli-push';
 
 type View = Extract<ReleaseView, { available: true }>;
 
@@ -140,36 +141,47 @@ export function step1(input: StripInput): Step1 {
   return { state, total, fetched, waiting, counts, files, notes, fetchedElsewhere, button };
 }
 
-const UPDATE = 'Update preview';
-
-/** Why the update cannot start now (null: it can). */
-function blockedBy(input: StripInput): string | null {
+/** Why no preview can be started now (null: it can). */
+function previewBlockedBy(input: StripInput): string | null {
   if (input.unusable) return 'This site cannot prepare a preview now.';
   if (input.readFailed) return 'The site state could not be read.';
-  return input.runningPublish ? 'A publication is in progress.' : null;
+  if (input.runningPublish) return 'A publication is in progress.';
+  // A source waiting for its first push has nothing to fetch: the preview would only fail on it.
+  if (waitingForPush(input.sources).length > 0) return NOTHING_SENT_REASON;
+  return null;
 }
 
-/** Card 1's one action: «Update preview», with the count of waiting pages when known. */
-function step1Button(args: {
+const UPDATE = 'Update preview';
+
+/** «Update preview (N)» with the pages waiting, or «Build first preview» while there is no preview. */
+function updateLabel(view: View | null, waiting: number): string {
+  if (!view?.preview) return 'Build first preview';
+  return waiting > 0 ? `${UPDATE} (${waiting})` : UPDATE;
+}
+
+interface ButtonInput {
   input: StripInput;
   state: Step1State;
   waiting: number;
   rebuild: boolean;
   notes: Step1['notes'];
   label: { short: string };
-}): Step1['button'] {
-  const { state, waiting, notes } = args;
-  const reason = blockedBy(args.input);
-  const counted = waiting > 0 ? `${UPDATE} (${waiting})` : UPDATE;
+}
+
+/** Card 1's one action: «Update preview» (the one verb), with the count of waiting pages when known. */
+function step1Button({ input, state, waiting, rebuild, notes, label }: ButtonInput): Step1['button'] {
+  const reason = previewBlockedBy(input);
+  const counted = updateLabel(input.view, waiting);
+  const take = (primary: boolean, disabled = reason !== null, why = reason): Step1['button'] => ({ label: counted, kind: 'take', primary, disabled, reason: why });
   if (state === 'running') return { label: 'Updating preview…', kind: 'take', primary: true, disabled: true, reason: 'The preview is being prepared.' };
-  if (state === 'busy') return { label: UPDATE, kind: 'take', primary: false, disabled: true, reason: 'Already being fetched (CLI or another tab)…' };
-  if (args.rebuild) return { label: counted, kind: 'rebuild', primary: true, disabled: reason !== null, reason };
-  if (waiting > 0) return { label: counted, kind: 'take', primary: true, disabled: reason !== null, reason };
+  if (state === 'busy') return take(false, true, 'Already being fetched (CLI or another tab)…');
+  if (rebuild) return { ...take(true), kind: 'rebuild' };
+  if (waiting > 0) return take(true);
   // A source that cannot be checked (a local folder, CLI push) may hold edits nobody can count: the update stays allowed.
   const uncounted = notes.some((n) => n.kind === 'unsupported' && n.code !== 'DISABLED');
-  if (state === 'none' && !uncounted) return { label: UPDATE, kind: 'take', primary: false, disabled: true, reason: reason ?? `No new edits in ${args.label.short}` };
+  if (state === 'none' && !uncounted) return take(false, true, reason ?? `No new edits in ${label.short}`);
   // Not known (checking, unreachable, access, unsupported): the update is allowed; it reads and reports itself.
-  return { label: UPDATE, kind: 'take', primary: false, disabled: reason !== null, reason };
+  return take(false);
 }
 
 // ---- card 1's rows of a site with several sources: one per source, each with its own state
@@ -293,6 +305,8 @@ export function step2(input: Pick<StripInput, 'view' | 'runningPreview'>): Step2
 
 export interface Step3 {
   state: 'none' | 'live' | 'publishing';
+  /** Pages live now (null: not known). */
+  livePages: number | null;
   cache: 'complete' | 'pending' | 'unknown' | 'no-cache' | 'no-token' | null;
   /** «What goes live: N pages» (null: nothing to publish, or no preview). */
   next: number | null;
@@ -308,7 +322,8 @@ export function step3(input: Pick<StripInput, 'view' | 'runningPublish'> & { cac
   else if (delivery?.state === 'not_required') cache = input.cacheConfigured ? 'no-token' : 'no-cache';
   if (cache === null && input.cacheConfigured && input.cachePurgeToken === 'none') cache = 'no-token';
   const differing = (input.view?.pages ?? []).filter((p) => p.selectable).length;
-  return { state: input.runningPublish ? 'publishing' : live ? 'live' : 'none', cache, next: input.view?.preview && differing > 0 ? differing : null };
+  const state = input.runningPublish ? 'publishing' : live ? 'live' : 'none';
+  return { state, livePages: live?.pages ?? null, cache, next: input.view?.preview && differing > 0 ? differing : null };
 }
 
 /** The tone of a step card's state cluster (design 2026-11-16 §3): the overlay and the circle's colour. */

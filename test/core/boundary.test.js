@@ -31,8 +31,8 @@ const LARGE_FILES = {
   'admin-ui/src/screens/Addresses.tsx': 409,
   'admin-ui/src/screens/NewCode.tsx': 512,
   'admin-ui/src/screens/addresses-managed.tsx': 317,
-  'admin-ui/src/screens/path/PathStrip.tsx': 324,
-  'admin-ui/src/screens/setup/stages.tsx': 439,
+  'admin-ui/src/screens/path/PathStrip.tsx': 323,
+  'admin-ui/src/screens/setup/stages.tsx': 434,
   'admin-ui/src/screens/shared.tsx': 354,
   'packages/release-formats/src/branches.ts': 407,
   'packages/release-formats/src/catalog-nav.ts': 463,
@@ -42,7 +42,7 @@ const LARGE_FILES = {
   'packages/versioned-repository/src/store/s3.ts': 534,
   'src/admin/operations.ts': 483,
   'src/admin/server.ts': 451,
-  'src/admin/sources.ts': 454,
+  'src/admin/sources.ts': 428,
   'src/admin/writes.ts': 444,
   'src/content/blocks.ts': 463,
   'src/content/references.ts': 426,
@@ -137,7 +137,7 @@ const LONGEST_COMPONENTS = {
   'admin-ui/src/screens/pages/PageDrawer.tsx': 245,
   'admin-ui/src/screens/pages/PageTree.tsx': 180,
   'admin-ui/src/screens/pages/PagesScreen.tsx': 160,
-  'admin-ui/src/screens/path/PathStrip.tsx': 260,
+  'admin-ui/src/screens/path/PathStrip.tsx': 258,
   'admin-ui/src/screens/setup/PreviewStage.tsx': 185,
 };
 

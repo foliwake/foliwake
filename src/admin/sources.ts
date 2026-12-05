@@ -26,6 +26,7 @@ import { EMPTY_IDENTITY, type IdentityState, boundSourceProblems, readIdentityFi
 import { LOCAL_MARKDOWN_ID } from '../sources/local-markdown/index.js';
 import { type PluginRegistry, loadRegistry } from '../sources/registry.js';
 import { type SourceSummary, summarizeSources } from '../sources/snapshots.js';
+import { pushedSources, syncState } from './source-sync-state.js';
 import { Coalescer } from './checks.js';
 import type { JsonObject } from './config-file.js';
 import { ApiError } from './errors.js';
@@ -187,35 +188,6 @@ const IDENTITY_CODES = new Set([
   'SOURCE_OWNERSHIP_UNACCEPTED',
 ]);
 
-/** The pinned revision of a snapshot-mode source (its selected snapshot). */
-interface PinnedState {
-  snapshot: string;
-  sequence: number;
-  /** Upstream revision (commit SHA, Drive version…) when the plugin reports one. */
-  revision: string | null;
-  at: string;
-  items: number;
-}
-
-type SyncState =
-  | 'never'
-  | ({ errors: number; current: boolean } & PinnedState)
-  | { failed: true; at: string; reason: string; code: string | null; attempt: number; selected: PinnedState | null };
-
-function pinned(summary: SourceSummary): PinnedState | null {
-  const s = summary.selected;
-  return s ? { snapshot: s.snapshot, sequence: s.sequence, revision: s.revision, at: s.selected_at, items: s.items } : null;
-}
-
-function syncState(summary: SourceSummary | undefined): SyncState {
-  if (!summary) return 'never';
-  const latest = summary.latestAttempt;
-  if (summary.stale && latest) return { failed: true, at: latest.finished_at ?? '', code: latest.code, attempt: latest.sequence, selected: pinned(summary), reason: `${latest.code ?? latest.status}: the latest sync (attempt ${latest.sequence}) was not accepted; ${latest.errors} error(s)${summary.selected ? `; snapshot ${summary.selected.snapshot} stays selected` : '; nothing is selected'}.` };
-  const selected = pinned(summary);
-  if (selected && summary.selected) return { ...selected, errors: 0, current: summary.selected.current };
-  return 'never';
-}
-
 type CredentialStatus = { env: string; status: 'set' | 'missing' };
 
 /** Whether each credential name of these source entries has a value, through the credential resolver. */
@@ -263,6 +235,7 @@ export async function siteSources(raw: JsonObject, site: Site | null, { registry
     for (const p of boundSourceProblems(identity, site.sources)) diagnostics.push({ code: p.code, severity: 'error', source: null, message: `${p.message} Sync, preview and publish of this site refuse until it is fixed; delivery is not affected.` });
   }
   const resolved = new Map<string, SourceConfig>((site?.sources ?? []).map((s) => [s.id, s]));
+  const pushed = await pushedSources(site?.sources ?? []);
   const states = await credentialStates(rawSourcesOf(raw), env);
   const sources = rawSourcesOf(raw).map((entry) => {
     const id = typeof entry.id === 'string' ? entry.id : '';
@@ -305,6 +278,7 @@ export async function siteSources(raw: JsonObject, site: Site | null, { registry
       },
       latestAttempt: summary?.latestAttempt ?? null,
       stale: summary?.stale ?? false,
+      ...(pushed.has(id) ? { pushed: pushed.get(id) } : {}),
     };
   });
   const count = (state: string) => identity.ledger.filter((r) => r.state === state).length;

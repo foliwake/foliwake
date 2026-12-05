@@ -151,7 +151,7 @@ export async function sourcePending(site: SourceSite, sourceId: string, options:
   const answer = (status: SourcePending['status'], code: string | null, reason: string | null, extra: Partial<SourcePending> = {}): SourcePending => ({ source: source.id, status, code, reason, checkedAt: now, retryAfterMs: null, counts: { ...NONE }, changes: [], ...extra });
   if (!source.enabled) return answer('unsupported', 'DISABLED', 'the source is disabled');
   if (isWorkingFolder(source)) return answer('unsupported', 'WORKING_FOLDER', 'a local folder is read when the preview is prepared');
-  if (source.plugin === 'cli-push') return answer('unsupported', 'CLI_PUSH', 'content arrives from the CLI (foliwake source push)');
+  if (source.plugin === 'cli-push') return answer('unsupported', 'CLI_PUSH', 'pages arrive when `foliwake preview` runs in the project folder');
   if (await syncRunning(site, source.id)) return answer('busy', 'SOURCE_SYNC_BUSY', 'a sync of this source is running');
   const listed = await (options.list ?? ((s, id) => listSourceItems(s, id, options)))(site, source.id);
   if (!listed.ok) return answer('unavailable', listed.code, listed.message, { retryAfterMs: listed.retryAfterMs });

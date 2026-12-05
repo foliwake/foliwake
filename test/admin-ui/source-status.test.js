@@ -107,4 +107,15 @@ describe('source status', () => {
     );
     assert.equal(statusParts(source({ check: passed }), null).badge.text, 'Not fetched yet');
   });
+
+  test('a CLI-push source nothing was sent to: «Nothing sent yet» and how pages arrive, even after a failed update', () => {
+    const failed = { failed: true, at: null, reason: 'x', code: 'SOURCE_SYNC_FAILED', attempt: 1, selected: null };
+    const push = { ...source({ sync: failed }), plugin: 'cli-push', pushed: false };
+    assert.deepEqual(statusParts(push, null), {
+      badge: { kind: 'neutral', text: 'Nothing sent yet' },
+      connection: 'Nothing to check before the first push',
+      content: 'Pages arrive with foliwake preview',
+    });
+    assert.equal(badge({ ...push, pushed: true }, null).text, 'Update failed', 'after a push, a failure is a failure');
+  });
 });

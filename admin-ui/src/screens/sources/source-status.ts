@@ -2,6 +2,7 @@
 // diagnostic without its machine code. Pure (no React): test/admin-ui/source-status.test.js runs it in node.
 import type { ReleaseView, SourceView } from '../../api/types';
 import { whenPrepared } from '../when';
+import { PUSH_COMMAND, awaitingPush } from './cli-push';
 
 export type View = Extract<ReleaseView, { available: true }>;
 
@@ -24,6 +25,59 @@ export function plainReason(text: string): string {
     .trim();
 }
 
+type Badge = { kind: 'good' | 'warning' | 'neutral' | 'info'; text: string };
+type FailedSync = Extract<SourceView['states']['sync'], { failed: true }>;
+
+function failedOf(source: SourceView): FailedSync | null {
+  const sync = source.states.sync;
+  return sync !== 'never' && 'failed' in sync ? sync : null;
+}
+
+/** The badge of a source that can run: what its content is now. */
+function contentBadge(source: SourceView, view: View | null): Badge {
+  if (awaitingPush(source)) return { kind: 'neutral', text: 'Nothing sent yet' };
+  if (failedOf(source)) return { kind: 'warning', text: 'Update failed' };
+  if (source.mode === 'working-folder') {
+    return view?.preview ? { kind: 'good', text: 'In the preview' } : { kind: 'neutral', text: 'No preview yet' };
+  }
+  if (source.states.sync === 'never') return { kind: 'neutral', text: 'Not fetched yet' };
+  if (view?.preview?.inputs?.[source.id]) return { kind: 'good', text: 'Content available' };
+  if (view?.preview && view.preview.inputs === null) return { kind: 'neutral', text: 'Preview inputs not recorded' };
+  return { kind: 'info', text: 'Fetched, not in the preview' };
+}
+
+function badgeOf(source: SourceView, view: View | null): Badge {
+  if (source.states.plugin === 'disabled') return { kind: 'neutral', text: 'Disabled by configuration' };
+  if (source.states.plugin !== 'installed') return { kind: 'warning', text: 'Plugin unavailable' };
+  if (!source.enabled) return { kind: 'neutral', text: 'Paused' };
+  return contentBadge(source, view);
+}
+
+function connectionOf(source: SourceView): string {
+  const { check, config } = source.states;
+  if (awaitingPush(source)) return 'Nothing to check before the first push';
+  if (check === 'never') return 'Not checked';
+  const stale = config.revision !== null && check.configRevision !== config.revision;
+  const since = stale ? ' · settings changed since' : '';
+  if (check.ok) return `Passed ${whenPrepared(check.at)}${since}`;
+  if (check.code === 'SOURCE_UNSUPPORTED') return 'Not supported on this server';
+  return `Failed ${whenPrepared(check.at)}${since}`;
+}
+
+function contentOf(source: SourceView, view: View | null): string {
+  if (source.mode === 'working-folder') {
+    return view?.preview ? `Read ${whenPrepared(view.preview.at)}` : 'Read when the preview is prepared';
+  }
+  if (awaitingPush(source)) return `Pages arrive with ${PUSH_COMMAND}`;
+  const failed = failedOf(source);
+  if (failed) {
+    const previous = failed.selected ? ` · previous version ${whenPrepared(failed.selected.at)}` : '';
+    return `Latest attempt ${whenPrepared(failed.at)}${previous}`;
+  }
+  const sync = source.states.sync;
+  return sync === 'never' ? 'No content update yet' : `Updated ${whenPrepared(sync.at)}`;
+}
+
 /**
  * The approved compact status: ONE badge for the most useful evidenced state, then the connection
  * check and the content update with their times. Unknown or stale evidence says so; a passed check
@@ -32,48 +86,6 @@ export function plainReason(text: string): string {
 export function statusParts(
   source: SourceView,
   view: View | null,
-): { badge: { kind: 'good' | 'warning' | 'neutral' | 'info'; text: string }; connection: string; content: string } {
-  const { check, sync, config } = source.states;
-  const stale = check !== 'never' && config.revision !== null && check.configRevision !== config.revision;
-  const input = view?.preview?.inputs?.[source.id] ?? null;
-  const failed = sync !== 'never' && 'failed' in sync ? sync : null;
-  const badge: { kind: 'good' | 'warning' | 'neutral' | 'info'; text: string } =
-    source.states.plugin === 'disabled'
-      ? { kind: 'neutral', text: 'Disabled by configuration' }
-      : source.states.plugin !== 'installed'
-        ? { kind: 'warning', text: 'Plugin unavailable' }
-        : !source.enabled
-          ? { kind: 'neutral', text: 'Paused' }
-          : failed
-            ? { kind: 'warning', text: 'Update failed' }
-            : source.mode === 'working-folder'
-              ? view?.preview
-                ? { kind: 'good', text: 'In the preview' }
-                : { kind: 'neutral', text: 'No preview yet' }
-              : sync === 'never'
-                ? { kind: 'neutral', text: 'Not fetched yet' }
-                : input
-                  ? { kind: 'good', text: 'Content available' }
-                  : view?.preview && view.preview.inputs === null
-                    ? { kind: 'neutral', text: 'Preview inputs not recorded' }
-                    : { kind: 'info', text: 'Fetched, not in the preview' };
-  const connection =
-    check === 'never'
-      ? 'Not checked'
-      : check.ok
-        ? `Passed ${whenPrepared(check.at)}${stale ? ' · settings changed since' : ''}`
-        : check.code === 'SOURCE_UNSUPPORTED'
-          ? 'Not supported on this server'
-          : `Failed ${whenPrepared(check.at)}${stale ? ' · settings changed since' : ''}`;
-  const content =
-    source.mode === 'working-folder'
-      ? view?.preview
-        ? `Read ${whenPrepared(view.preview.at)}`
-        : 'Read when the preview is prepared'
-      : failed
-        ? `Latest attempt ${whenPrepared(failed.at)}${failed.selected ? ` · previous version ${whenPrepared(failed.selected.at)}` : ''}`
-        : sync === 'never'
-          ? 'No content update yet'
-          : `Updated ${whenPrepared(sync.at)}`;
-  return { badge, connection, content };
+): { badge: Badge; connection: string; content: string } {
+  return { badge: badgeOf(source, view), connection: connectionOf(source), content: contentOf(source, view) };
 }

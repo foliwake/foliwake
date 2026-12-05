@@ -5,7 +5,9 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import {
+import { importSource } from './ts-source.js';
+
+const {
   MAX_BACKOFF_MS,
   POLL_MS,
   nextDelay,
@@ -18,9 +20,9 @@ import {
   step2,
   step3,
   stepTone,
-} from '../../admin-ui/src/screens/path/path-state.ts';
-import { countLine, nothingToPublish, previewDiffLine, statusLine } from '../../admin-ui/src/screens/path/path-texts.ts';
-import { resultSummary } from '../../admin-ui/src/screens/path/result-summary.ts';
+} = await importSource('screens/path/path-state.ts');
+const { countLine, nothingToPublish, previewDiffLine, statusLine } = await importSource('screens/path/path-texts.ts');
+const { resultSummary } = await importSource('screens/path/result-summary.ts');
 
 const drive = { id: 'lessons', plugin: 'google-drive-markdown', displayName: 'Lessons', enabled: true, mode: 'snapshot', latestAttempt: null };
 const counts = (changed = 0, added = 0, removed = 0, unknown = 0) => ({ changed, new: added, removed, unknown });
@@ -73,7 +75,6 @@ describe('step 1: the source', () => {
     const one = step1(input({ pending: pendingOf(answer()), view: view({ blocked: [{ code: 'SNAPSHOT_CHANGED', message: 'A newer version of "lessons" was fetched after this preview was prepared.', action: '', evidence: {} }] }) }));
     assert.deepEqual([one.button.kind, one.button.label, one.button.disabled], ['rebuild', 'Update preview', false]);
     assert.equal(one.fetchedElsewhere, true);
-    assert.equal(step1(input({ pending: pendingOf(answer()), view: view({ preview: false, blocked: [{ code: 'NO_PREVIEW', message: '', action: '', evidence: {} }] }) })).button.label, 'Update preview');
   });
 
   test('pages fetched but not in the preview (a push or a CLI sync): «N pages waiting», never «No new edits»', () => {
@@ -95,6 +96,24 @@ describe('step 1: the source', () => {
     // Nothing fetched and nothing pending: «No new edits».
     const none = step1(input({ pending: pendingOf(answer()), view: view({ waiting: { pages: 0, sources: [] } }) }));
     assert.deepEqual([none.state, none.waiting, statusLine(none, 'Drive')], ['none', 0, 'No new edits in Drive']);
+  });
+
+  test('no preview yet (NO_PREVIEW): «Build first preview», never «Rebuild»', () => {
+    const none = view({ preview: false, blocked: [{ code: 'NO_PREVIEW', message: '', action: '', evidence: {} }] });
+    const one = step1(input({ pending: pendingOf(answer()), view: none }));
+    assert.deepEqual([one.button.kind, one.button.label, one.button.disabled], ['rebuild', 'Build first preview', false]);
+  });
+
+  test('a CLI-push source nothing was sent to: the preview waits for `foliwake preview`, with that reason', () => {
+    const push = { id: 'content', plugin: 'cli-push', displayName: 'Project pages', enabled: true, mode: 'snapshot', latestAttempt: null, pushed: false };
+    const none = view({ preview: false, blocked: [{ code: 'NO_PREVIEW', message: '', action: '', evidence: {} }] });
+    const pending = pendingOf(answer({ source: 'content', status: 'unsupported', code: 'CLI_PUSH' }));
+    const waiting = step1(input({ sources: [push], pending, view: none }));
+    assert.deepEqual([waiting.button.label, waiting.button.disabled], ['Build first preview', true]);
+    assert.equal(waiting.button.reason, 'Nothing sent yet: run foliwake preview in the project folder.');
+    const sent = step1(input({ sources: [{ ...push, pushed: true }], pending, view: none }));
+    assert.deepEqual([sent.button.disabled, sent.button.reason], [false, null]);
+    assert.equal(step1(input({ sources: [{ ...push, pushed: false, enabled: false }], pending, view: none })).button.disabled, false, 'a paused source is skipped');
   });
 
   test('Drive unreachable or access lost: a note, the fetch still allowed (it reports itself)', () => {
@@ -153,6 +172,8 @@ describe('steps 2 and 3: preview and live', () => {
     assert.equal(step3({ view: view(), runningPublish: null, cacheConfigured: true }).next, 1);
     assert.equal(step3({ view: view({ pages: [page('a', 'same')] }), runningPublish: null, cacheConfigured: true }).next, null);
     assert.equal(step3({ view: view(), runningPublish: job('publish'), cacheConfigured: true }).state, 'publishing');
+    assert.equal(step3({ view: view(), runningPublish: null, cacheConfigured: true }).livePages, 1, 'the pages live now');
+    assert.equal(step3({ view: { ...view(), live: null }, runningPublish: null, cacheConfigured: true }).livePages, null, 'nothing live');
     const delivery = (state) => ({ operation: 'op', state, pending: 0, lastError: null, finalDueAt: null, pendingAll: 0 });
     assert.equal(step3({ view: view({ delivery: delivery('complete') }), runningPublish: null, cacheConfigured: true }).cache, 'complete');
     assert.equal(step3({ view: view({ delivery: delivery('pending') }), runningPublish: null, cacheConfigured: true }).cache, 'pending');

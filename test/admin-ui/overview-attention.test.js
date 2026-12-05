@@ -55,4 +55,21 @@ describe('needs attention', () => {
     ]);
     assert.deepEqual(attentionItems(site(false), view(attempt), null), []);
   });
+
+  test('a CLI-push source nothing was sent to: one plain item with the command, no engine text', () => {
+    const scanFailed = {
+      ...notSynced,
+      code: 'SOURCE_SYNC_FAILED',
+      message: 'plugin "cli-push" scan failed: content folder /data/state/pushed/content/current does not exist',
+      problems: [{ source: 'content', message: 'content folder /data/state/pushed/content/current does not exist' }],
+    };
+    const push = { id: 'content', plugin: 'cli-push', displayName: 'Project pages', enabled: true, stale: true };
+    const newSite = { id: 'demo', binding: { status: 'bound' }, sources: [{ ...push, pushed: false }] };
+    assert.deepEqual(texts(attentionItems(newSite, view(scanFailed), null)), [
+      'Project pages: Nothing sent yet: run foliwake preview in the project folder.',
+    ]);
+    assert.equal(attentionItems(newSite, view(scanFailed), null)[0].href, '#/sites/demo/sources/content');
+    const sent = { ...newSite, sources: [{ ...push, pushed: true }] };
+    assert.match(texts(attentionItems(sent, view(scanFailed), null)).join('\n'), /The last preview update failed/);
+  });
 });

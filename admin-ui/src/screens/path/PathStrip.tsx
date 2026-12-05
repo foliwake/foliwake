@@ -13,12 +13,13 @@ import type { Job, SiteView } from '../../api/types';
 import { formatElapsed, useElapsed } from '../../operations';
 import { siteHash } from '../../routes';
 import { plural, whenPrepared } from '../shared';
+import { cliPushLine } from '../sources/cli-push';
 import { type SourceRow, type Step1, type Step2, type Step3, sourceLabel, stepTone } from './path-state';
 import { nothingToPublish, previewDiffLine, statusLine as statusOf } from './path-texts';
 import { STEP_LIST_CLASS, StepCard } from './PathCard';
 import { FileList, time } from './pending-files';
 import { PreviewProgress } from './PreviewProgress';
-import { SiteLinkButton } from './SiteLink';
+import { OpenLiveButton, SiteLinkButton } from './SiteLink';
 import { SourceRows, plainReason } from './SourceRows';
 
 import { ICON, iconForSources } from '@/components/icons';
@@ -131,7 +132,7 @@ export function PathStrip(props: PathStripProps) {
         note.code === 'WORKING_FOLDER'
           ? 'Local folder: read when the preview is prepared'
           : note.code === 'CLI_PUSH'
-            ? 'Content arrives from the CLI (foliwake source push)'
+            ? cliPushLine(source)
             : note.code === 'DISABLED'
               ? null
               : `Pending edits cannot be checked for ${source?.displayName ?? note.source}; a fetch reads the whole source.`;
@@ -299,9 +300,7 @@ export function PathStrip(props: PathStripProps) {
       </p>,
     );
   }
-  const showLive = props.liveBase && props.liveGeneration !== null;
-  const liveHref = `${props.liveBase}/`;
-  const openLive = showLive ? <SiteLinkButton href={liveHref} label="Open live" kind="site-live" /> : null;
+  const openLive = <OpenLiveButton base={props.liveBase} livePages={three.livePages} />;
 
   return (
     <section aria-labelledby={headingId} className="mb-4" data-testid="path-strip">
