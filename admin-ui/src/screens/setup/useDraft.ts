@@ -122,7 +122,7 @@ function useDraftLoad(
 ) {
   const { api } = useApp();
   useEffect(() => {
-    document.title = 'Set up a website · Foliwake admin';
+    document.title = 'New site · Foliwake admin';
     let cancelled = false;
     void (async () => {
       const r = await api.siteIdRules().catch(() => null);

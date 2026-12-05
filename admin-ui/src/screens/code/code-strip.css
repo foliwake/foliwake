@@ -1,0 +1,322 @@
+/* The code strip (CodeStrip.tsx): Next release → Live on one ruled sheet, the register line across the
+   top, the waiting release as a proof with cyan crop marks (cyan is code), the printed sheet on Live.
+   Plain CSS because crop marks and the register line are drawings, not utility layouts. */
+
+.code-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 14.5rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  overflow: hidden;
+}
+
+.code-station {
+  position: relative;
+  padding: 1.5rem 1.25rem 1.375rem;
+}
+
+.code-station + .code-station {
+  border-left: 1px solid var(--border);
+}
+
+/* The register row: a mark at each station; the segment runs to the next station's mark. */
+.code-reg {
+  position: relative;
+  height: 28px;
+  margin: 0 -1.25rem 0.75rem;
+}
+
+.code-reg-mark {
+  position: absolute;
+  left: 1.25rem;
+  top: 0;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  color: var(--foreground);
+}
+
+.code-reg-mark circle {
+  fill: var(--card);
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+
+.code-reg-mark path {
+  stroke: currentColor;
+  stroke-width: 1.3;
+}
+
+.code-reg-mark[data-tone='code'] {
+  color: var(--process);
+}
+
+.code-reg-mark[data-tone='quiet'] {
+  color: var(--input);
+}
+
+.code-reg-mark[data-tone='done'] {
+  color: var(--success);
+}
+
+.code-seg {
+  position: absolute;
+  left: calc(1.25rem + 28px);
+  right: -1.25rem;
+  top: 13px;
+  height: 2px;
+  background: var(--input);
+}
+
+.code-seg[data-state='waiting'] {
+  top: 12px;
+  height: 4px;
+  background: var(--mark);
+  color: var(--mark);
+}
+
+.code-seg[data-state='none'] {
+  height: 0;
+  background: none;
+  border-top: 2px dotted var(--input);
+}
+
+.code-strip[data-released] .code-seg {
+  top: 12px;
+  height: 4px;
+  border-top: 0;
+  background: var(--success);
+  transform-origin: left center;
+  animation: code-ink 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.code-seg-label {
+  position: absolute;
+  right: 1.25rem;
+  top: -1.4rem;
+  padding: 0 0.375rem;
+  background: var(--card);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The serif figure of a station. */
+.code-figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0.125rem 0 0.25rem;
+  font-family: var(--font-display);
+  font-weight: 420;
+  font-size: clamp(2.25rem, 4vw, 3.25rem);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: lining-nums;
+}
+
+.code-figure.is-zero {
+  color: var(--muted-foreground);
+}
+
+.code-unit {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--muted-foreground);
+}
+
+/* The release sheet. */
+.code-slip {
+  position: relative;
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--input);
+  border-radius: 2px;
+  background: var(--card);
+}
+
+.code-slip.is-proof {
+  margin: 10px 10px 6px;
+  border-color: color-mix(in srgb, var(--process) 35%, var(--border));
+  background: color-mix(in srgb, var(--process) 4%, var(--card));
+}
+
+.code-slip.is-print {
+  margin: 10px 0 6px;
+}
+
+.code-crop {
+  --c: linear-gradient(var(--process), var(--process));
+  position: absolute;
+  inset: -11px;
+  pointer-events: none;
+  background:
+    var(--c) 0 10px / 9px 1.5px no-repeat,
+    var(--c) 10px 0 / 1.5px 9px no-repeat,
+    var(--c) right 0 bottom 10px / 9px 1.5px no-repeat,
+    var(--c) right 10px bottom 0 / 1.5px 9px no-repeat;
+}
+
+.code-strip[data-released] .is-print {
+  animation: code-land 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* The one action column. */
+.code-action {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.625rem;
+  padding: 1.5rem 1.25rem;
+  border-left: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background) 55%, var(--card));
+}
+
+/* The result slot across the bottom of the sheet. */
+.code-slot {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0 1.25rem;
+  border-top: 1px solid transparent;
+}
+
+.code-slot:not(:empty) {
+  min-height: 52px;
+  padding: 0.5rem 1.25rem;
+  border-top-color: var(--border);
+  background: var(--info-surface);
+  animation: code-fade 220ms 900ms both;
+}
+
+.code-slot[data-tone='failed'] {
+  background: var(--danger-surface);
+}
+
+.code-slot[data-tone='running'] {
+  background: var(--card);
+  animation: none;
+}
+
+/* The "Code live" stamp, in done green (live is a done state). */
+.code-stamp {
+  align-self: flex-start;
+  margin: 0.5rem 0 0 0.25rem;
+  padding: 0.35rem 0.6rem 0.4rem;
+  border: 2px solid var(--success);
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 0 2px var(--card),
+    inset 0 0 0 3px var(--success);
+  background: color-mix(in srgb, var(--success) 6%, var(--card));
+  color: var(--success);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: rotate(-4deg);
+  animation: code-stamp 620ms 600ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes code-ink {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes code-land {
+  from {
+    transform: translateX(-2rem);
+    opacity: 0;
+  }
+}
+
+@keyframes code-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes code-stamp {
+  0% {
+    opacity: 0;
+    transform: rotate(-9deg) scale(1.28);
+  }
+  35% {
+    opacity: 1;
+    transform: rotate(-6deg) scale(1.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .code-strip[data-released] .code-seg,
+  .code-strip[data-released] .is-print,
+  .code-stamp {
+    animation: code-fade 200ms both;
+  }
+}
+
+@media (max-width: 1100px) {
+  .code-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .code-action {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .code-action > button {
+    width: auto;
+  }
+}
+
+@media (max-width: 767px) {
+  .code-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .code-station + .code-station {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .code-reg {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 0 0.25rem;
+  }
+
+  .code-reg-mark {
+    position: static;
+  }
+
+  .code-seg,
+  .code-seg[data-state] {
+    position: static;
+    height: auto;
+    border: 0;
+    background: none;
+  }
+
+  .code-seg-label {
+    position: static;
+    padding: 0;
+  }
+
+  .code-action {
+    display: none;
+  }
+}

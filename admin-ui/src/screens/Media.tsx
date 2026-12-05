@@ -5,17 +5,17 @@
 
 import { useApp } from '../app-context';
 import type { SiteView } from '../api/types';
-import { SiteSavedNotice } from '../components/save';
+
 import { ImagesForm } from './media-images';
 import { siteHash } from '../routes';
-import { ProblemNotice, pluginName } from './shared';
+import { pluginName } from './shared';
 
 import { ICON } from '@/components/icons';
-import { PageHeader } from '@/components/page-header';
+
 import { TitleIcon } from '@/components/title-icon';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
-import { monoClass, panelClass, reviewListClass, sectionIntroClass, settingsLayoutClass, sideNoteClass } from '@/lib/classes';
+import { monoClass, panelClass, reviewListClass, sectionIntroClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
 
 export function MediaScreen({ site }: { site: SiteView }) {
@@ -24,9 +24,6 @@ export function MediaScreen({ site }: { site: SiteView }) {
   const cdn = site.raw.media?.resize === 'cdn';
   return (
     <>
-      <PageHeader title="Media" description="Your originals, their image variants, and where visitors receive them." />
-      <ProblemNotice site={site} />
-      <SiteSavedNotice siteId={site.id} />
       <div
         className={cn(
           'bg-muted/50 mb-6 flex flex-col items-stretch gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between',
@@ -63,7 +60,7 @@ export function MediaScreen({ site }: { site: SiteView }) {
           </span>
         </div>
       </div>
-      <div className={settingsLayoutClass}>
+      <div className="grid gap-4">
         <div className="grid gap-4">
           <ImagesForm site={site} />
           <section className={panelClass}>
@@ -168,14 +165,6 @@ export function MediaScreen({ site }: { site: SiteView }) {
             </div>
           </section>
         </div>
-        <aside className={sideNoteClass}>
-          <h3>Originals and delivery differ</h3>
-          <p>Your source is where you edit images. The publication bucket holds the exact generated versions used by a release.</p>
-          <hr />
-          <h3>Replace, review, publish</h3>
-          <p>Changing a source image does not change live by itself. Sync takes a private snapshot; preview and publication are separate, explicit steps.</p>
-          <p>Retained releases keep their image variants available for rollback.</p>
-        </aside>
       </div>
       <section className="mt-6 grid gap-1">
         <h2>Other places for originals</h2>

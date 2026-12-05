@@ -3,21 +3,23 @@ import { useEffect, useState, type FormEvent } from 'react';
 
 import { useApp, type SaveOutcome, splitFieldErrors } from '../app-context';
 import type { SiteView } from '../api/types';
-import { ExternalChangeNotice, SaveRow, SavedBanner, SiteSavedNotice } from '../components/save';
-import { GeneratedAddresses, HostingDomainsForm, useAddressPreview } from './addresses-managed';
+import { ExternalChangeNotice, SaveRow, SavedBanner } from '../components/save';
+import { INSTALLATION_SITES_HASH } from '../routes';
+import { GeneratedAddresses, useAddressPreview } from './addresses-managed';
 import type { FieldErrors } from '../forms/schema';
 import { parseHosts, siteFieldErrors, urlError } from '../validation';
-import { ProblemNotice } from './shared';
+
+import { InlineSaved } from '../components/inline-saved';
 import { useSiteForm } from './useSiteForm';
 
 import { CredentialField, FieldError, TextField } from '@/components/fields';
 import { ICON } from '@/components/icons';
-import { PageHeader } from '@/components/page-header';
+
 import { TitleIcon } from '@/components/title-icon';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { NativeSelect } from '@/components/ui/native-select';
-import { codeBlockClass, disclosureClass, monoClass, panelClass, sectionIntroClass, settingsLayoutClass, sideNoteClass, textButtonClass } from '@/lib/classes';
+import { codeBlockClass, disclosureClass, linkClass, monoClass, panelClass, sectionIntroClass, textButtonClass } from '@/lib/classes';
 
 // An optional text field: empty removes the key from the site entry.
 function withOptional(draft: SiteView['raw'], key: 'previewUrl' | 'liveUrl', value: string): SiteView['raw'] {
@@ -61,7 +63,7 @@ export function AddressesScreen({ site }: { site: SiteView }) {
   const branchChoice = draft.branchHostDomain === null ? 'off' : typeof draft.branchHostDomain === 'string' ? 'custom' : 'managed';
   const branchHelp = shown?.branchUrlPattern
     ? `Branch code is shown on ${shown.branchUrlPattern} and on a collision-safe label below the preview host (<label>.${shown.previewBaseHost}).`
-    : 'Branch code — the default branch included — is shown only on a collision-safe label below it (<label>.<this host>).';
+    : 'Branch code is shown on a label below this host (<label>.<this host>).';
 
   const liveHostsField = (label: string, required: boolean, help: string) => (
     <TextField
@@ -119,14 +121,11 @@ export function AddressesScreen({ site }: { site: SiteView }) {
     />
   );
   const previewUrlHelp =
-    'The public address of the author preview (http or https, host only — no path, query or credentials). It must reach the plain preview host: a branch preview host (<label>.<preview host>, <branch>--<site>.<domain>, <label>.localhost) is refused, and a CDN or alias must forward to the plain preview host — Foliwake cannot verify what an external address forwards to.';
+    'The address reviewers use: http or https, host only. It must reach the plain preview host, not a branch preview host.';
 
   return (
     <>
-      <PageHeader title="Addresses & access" description="Where visitors arrive and collaborators review changes." />
-      <ProblemNotice site={site} />
-      <SiteSavedNotice siteId={site.id} />
-      <div className={settingsLayoutClass}>
+      <div className="grid gap-4">
         <div className="grid gap-4">
           <form className={panelClass} onSubmit={(e) => void form.submit(e)} noValidate aria-label="Site addresses">
             {form.externalChange && form.outcome?.kind !== 'conflict' ? <ExternalChangeNotice onReread={form.reload} /> : null}
@@ -232,7 +231,7 @@ export function AddressesScreen({ site }: { site: SiteView }) {
                   <Badge variant="neutral">Visitors</Badge>
                 </div>
                 {liveHostsField('Live hosts', true, 'Hostnames only, separated by commas. Saving does not configure DNS or issue a certificate.')}
-                {liveUrlField('Public live address', 'Optional. The address visitors use (http or https, host only — no path, query or credentials). Used for the “Open live” links on Pages.')}
+                {liveUrlField('Public live address', 'Optional. The address visitors use: http or https, host only.')}
                 <hr />
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="flex items-center gap-2">
@@ -240,8 +239,8 @@ export function AddressesScreen({ site }: { site: SiteView }) {
                     Preview
                   </h2>
                 </div>
-                {previewHostField('Preview base host', true, `The author preview: draft content with the code it was prepared against (what Publish puts live). ${branchHelp}`)}
-                {previewUrlField('Public preview address', `Optional. ${previewUrlHelp} Without it, review links are shown only for a local preview host under localhost.`)}
+                {previewHostField('Preview base host', true, `Where authors review what Publish puts live. ${branchHelp}`)}
+                {previewUrlField('Public preview address', `Optional. ${previewUrlHelp}`)}
               </>
             )}
             <hr />
@@ -259,26 +258,20 @@ export function AddressesScreen({ site }: { site: SiteView }) {
               error={errors.previewTokenEnv}
               help="Separate from the dashboard’s admin credential. Environment-variable name only."
             />
-            <Alert variant="info" data-testid="preview-protection">
-              <Lock aria-hidden="true" />
-              <AlertDescription>
-                <p>
-                  {!token ? (
-                    <>
-                      <strong>No preview password configured.</strong> The preview listener does not ask for one; without it, `foliwake serve` serves the
-                      preview on this machine only (loopback).
-                    </>
-                  ) : (
-                    <>
-                      <strong>Preview password configured</strong> (variable <span className={monoClass}>{token.env}</span>). When `foliwake serve` runs with
-                      that variable, the preview listener asks for it (user name “preview”).
-                    </>
-                  )}{' '}
-                  Protection of a public preview address is not verified by Foliwake; access may also be controlled by the CDN or your sign-in system. Drafts
-                  never appear on live addresses. A “live” address is not necessarily public either: a gateway may protect it with a password.
-                </p>
-              </AlertDescription>
-            </Alert>
+            <p className="text-muted-foreground text-sm" data-testid="preview-protection">
+              {token ? (
+                <>
+                  <strong className="text-foreground">Preview password configured (variable {token.env}).</strong> The preview asks for it (user
+                  “preview”).
+                </>
+              ) : (
+                <>
+                  <strong className="text-foreground">No preview password configured.</strong> Without one, the preview is served on this machine
+                  only.
+                </>
+              )}{' '}
+              Show it on the Preview token tab.
+            </p>
             <hr />
             <h2 className="flex items-center gap-2">
               <TitleIcon icon={ICON.credentials} />
@@ -303,107 +296,25 @@ export function AddressesScreen({ site }: { site: SiteView }) {
                 </small>
               </details>
             ) : null}
-            <SaveRow outcome={form.outcome} busy={form.busy} onReload={form.reload} otherProblems={form.otherProblems} />
+            <SaveRow
+              outcome={form.outcome}
+              busy={form.busy}
+              onReload={form.reload}
+              otherProblems={form.otherProblems}
+              label="Save addresses"
+              compact
+              aside={<InlineSaved siteId={site.id} what="Addresses & access" />}
+            />
           </form>
-          <HostingDomainsForm />
-          <SharedSettingsForm />
+          <p className="text-muted-foreground text-sm" data-testid="shared-link">
+            Host domains and ports are shared by all sites:{' '}
+            <a className={linkClass} href={INSTALLATION_SITES_HASH}>
+              Installation › Sites
+            </a>
+            .
+          </p>
         </div>
-        <aside className={sideNoteClass}>
-          <h3>Three separate doors</h3>
-          <p>
-            <strong>Live</strong> is for visitors.
-          </p>
-          <p>
-            <strong>Preview</strong> is where frontend developers and content editors meet.
-          </p>
-          <p>
-            <strong>Admin</strong> manages configuration on its own local listener.
-          </p>
-          <hr />
-          <h3>Addresses are configuration</h3>
-          <p>A saved address is not proof that DNS, TLS or the service is ready. Apply service changes explicitly: restart serve, regenerate the gateway and cache configuration.</p>
-        </aside>
       </div>
     </>
-  );
-}
-
-function SharedSettingsForm() {
-  const app = useApp();
-  const { project } = app;
-  const [livePort, setLivePort] = useState(String(project.listeners.livePort ?? 8080));
-  const [previewPort, setPreviewPort] = useState(String(project.listeners.previewPort ?? 8081));
-  const [cacheUrl, setCacheUrl] = useState(project.cacheUrl);
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const [outcome, setOutcome] = useState<SaveOutcome | null>(null);
-  const [busy, setBusy] = useState(false);
-  const notice = app.saved['*shared'];
-
-  const port = (text: string, label: string) => {
-    const n = Number(text);
-    return Number.isInteger(n) && n >= 1 && n <= 65535 ? undefined : `${label} must be a port number between 1 and 65535.`;
-  };
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setOutcome(null);
-    const client: FieldErrors = {};
-    const a = port(livePort, 'Live origin port');
-    if (a) client['listeners.livePort'] = a;
-    const b = port(previewPort, 'Preview origin port');
-    if (b) client['listeners.previewPort'] = b;
-    if (!a && !b && livePort === previewPort) client['listeners.previewPort'] = 'Live and preview listeners need different ports.';
-    const c = urlError(cacheUrl, 'Cache address');
-    if (c) client['cache.url'] = c;
-    setErrors(client);
-    if (Object.keys(client).length > 0) {
-      setOutcome({ kind: 'invalid', fields: client, problems: [] });
-      return;
-    }
-    setBusy(true);
-    const result = await app.saveShared({ listeners: { livePort: Number(livePort), previewPort: Number(previewPort) }, cache: { url: cacheUrl } });
-    setBusy(false);
-    if (result.kind === 'invalid') setErrors(result.fields);
-    if (result.kind !== 'saved') setOutcome(result);
-  };
-  const { other } = splitFieldErrors(errors, '', (p) => p.startsWith('listeners.') || p === 'cache.url');
-
-  return (
-    <form className={panelClass} onSubmit={(e) => void submit(e)} noValidate aria-label="Shared services">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2">
-          <TitleIcon icon={ICON.installation} />
-          Shared services
-        </h2>
-        <Badge variant="warning">All sites</Badge>
-      </div>
-      <p className={sectionIntroClass} data-testid="shared-affects">
-        These settings are shared by every site in this file: <strong>{project.sites.map((s) => s.id).join(', ') || 'none yet'}</strong>. Host and port are separate
-        settings.
-      </p>
-      {notice ? <SavedBanner notice={notice} onDismiss={() => app.dismissSaved('*shared')} /> : null}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <TextField label="Live origin port" name="listeners.livePort" type="number" value={livePort} onChange={setLivePort} min={1} max={65535} error={errors['listeners.livePort']} />
-        <TextField label="Preview origin port" name="listeners.previewPort" type="number" value={previewPort} onChange={setPreviewPort} min={1} max={65535} error={errors['listeners.previewPort']} />
-      </div>
-      <TextField
-        label="Cache address"
-        name="cache.url"
-        value={cacheUrl}
-        onChange={setCacheUrl}
-        mono
-        error={errors['cache.url']}
-        help="The local cache (Varnish) in front of the live origin. Changing it requires regenerating the cache configuration."
-      />
-      <SaveRow
-        outcome={outcome}
-        busy={busy}
-        onReload={() => void app.reloadAll()}
-        otherProblems={other}
-        label="Save shared settings"
-        scope="Changes every site’s listeners. Running services keep their settings until restarted."
-        disabled={!project.revision}
-      />
-    </form>
   );
 }

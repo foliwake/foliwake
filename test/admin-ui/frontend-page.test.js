@@ -1,4 +1,4 @@
-// The Frontend page (code rollout through preview) in a real browser against a real
+// The Code screen (code rollout through preview) in a real browser against a real
 // `foliwake admin`, engine and local SeaweedFS: one story per state, no contradictory or stale lines.
 //   nothing waiting → code waiting (manual) → auto release held → after Release (transient line, gone after
 //   Refresh or reload, never beside new waiting code).
@@ -21,7 +21,7 @@ const reachable = await fetch('http://127.0.0.1:8333', { signal: AbortSignal.tim
 const skip = process.env.FOLIWAKE_SKIP_STORE === '1' || !reachable ? 'local SeaweedFS not reachable or FOLIWAKE_SKIP_STORE=1' : false;
 const SHOTS = process.env.FOLIWAKE_SCREENSHOT_DIR;
 
-describe('admin Frontend page states (SeaweedFS, browser)', { skip }, () => {
+describe('admin Code screen states (SeaweedFS, browser)', { skip }, () => {
   let project;
   let admin;
   let browser;
@@ -84,18 +84,19 @@ describe('admin Frontend page states (SeaweedFS, browser)', { skip }, () => {
     await project.cleanup();
   });
 
-  test('nothing waiting: Live with its commit and how it got there, no Next release, the last push, branch previews', async () => {
+  test('nothing waiting: Live with its commit and how it got there, no waiting release, the last push, branch previews', async () => {
     const { page, context } = await open();
     const live = page.getByTestId('live-card');
-    assert.match(await live.getByTestId('live-since').innerText(), /released automatically after a push/);
-    assert.match(await live.innerText(), /Automatic release/);
+    assert.match(await live.getByTestId('live-since').innerText(), /Released automatically after a push/);
+    assert.ok(await page.getByTestId('code-release').getByLabel('Releases automatically').isChecked());
     assert.equal(await page.getByTestId('next-release').count(), 0);
     assert.match(await page.getByTestId('automation-last').innerText(), /Last push: [0-9a-f]{7} released/);
+    await page.getByTestId('frontend-setup').locator('summary').click(); // branch previews are under Developers
     const branches = page.getByTestId('branch-previews');
     await branches.locator('li[data-branch="feature-x"]').waitFor();
     const text = await page.locator('main').innerText();
     for (const stale of [/Unknown/, /does not read CI/, /foliwake branch list/, /Publishing is refused/, /Differs from live/]) assert.doesNotMatch(text, stale);
-    // Roll back one step is confirmed and names where it goes.
+    // Make previous code live… is confirmed and names where it goes.
     await live.getByTestId('rollback').click();
     const dialog = page.getByTestId('rollback-dialog');
     await dialog.waitFor();
@@ -105,18 +106,18 @@ describe('admin Frontend page states (SeaweedFS, browser)', { skip }, () => {
     await shoot('nothing-waiting');
   });
 
-  test('code waiting (manual): Next release with commit, scope and Release; Automation says it waits', async () => {
+  test('code waiting (manual): Next release with commit, scope and Release; the last push says it waits', async () => {
     await setMode('manual');
     const deployed = cli('code', 'deploy', '--rev', newCode('waits for release'), '--sequence', '200');
     assert.equal(deployed.json.result, 'prepared');
     const { page, context } = await open();
     const next = page.getByTestId('next-release');
     await next.waitFor();
-    assert.match(await next.getByTestId('new-code-scope').innerText(), /The new code applies to (the 1 page|all \d+ pages); page text: 0 changed since live\./);
+    assert.match(await next.getByTestId('new-code-scope').innerText(), /^(The 1 page|All \d+ pages) built without problems\.$/);
     assert.equal(await next.getByTestId('next-held').count(), 0);
-    assert.ok(await next.getByTestId('release').isEnabled());
+    assert.ok(await page.getByTestId('release').isEnabled());
     assert.match(await page.getByTestId('automation-last').innerText(), /waiting for Release/);
-    assert.match(await page.getByTestId('live-card').innerText(), /Release by hand/);
+    assert.ok(await page.getByTestId('code-release').getByLabel('Waits for Release').isChecked());
     assert.equal(await page.getByTestId('preview-other-code').count(), 0, 'waiting code is the Next release, not a content-preview warning');
     // Activity lists the CLI's code deploy as core recorded it (operations.list), newest first, with its steps.
     await page.goto(`${admin.origin}/#/sites/a/history/activity`);
@@ -140,21 +141,22 @@ describe('admin Frontend page states (SeaweedFS, browser)', { skip }, () => {
     await next.getByTestId('next-held').waitFor();
     assert.match(await next.getByTestId('next-held').innerText(), /Not released automatically: this push is older than the code live runs\./);
     assert.match(await page.getByTestId('automation-last').innerText(), /held/);
-    assert.equal(await page.getByTestId('code-release').getByRole('button', { name: 'Save changes' }).count(), 0, 'no save row until the choice changes');
+    assert.equal(await page.getByTestId('code-release').getByRole('button', { name: 'Save release policy' }).count(), 0, 'no save row until the choice changes');
     assert.equal(await page.getByTestId('rollout-result').count(), 0);
     await context.close();
     await shoot('auto-held');
   });
 
-  test('after Release: a transient success line, the card goes; after a reload neither shows', async () => {
+  test('after Release: a transient success line with Undo, the waiting release goes; after a reload neither shows', async () => {
     const { page, context } = await open();
     // Release is confirmed, like Roll back.
-    await page.getByTestId('next-release').getByTestId('release').click();
+    await page.getByTestId('release').click();
     const confirm = page.getByTestId('release-dialog');
     await confirm.waitFor();
-    assert.match(await confirm.innerText(), /Live switches to commit [0-9a-f]{7}/);
+    assert.match(await confirm.innerText(), /Release [0-9a-f]{7}\?/);
     await confirm.getByTestId('release-confirm').click();
-    await page.getByTestId('rollout-result').filter({ hasText: 'Released.' }).waitFor({ timeout: 60_000 });
+    await page.getByTestId('rollout-result').filter({ hasText: /[0-9a-f]{7} is live/ }).waitFor({ timeout: 60_000 });
+    await page.getByTestId('rollout-undo').waitFor();
     await page.getByTestId('next-release').waitFor({ state: 'detached' });
     if (SHOTS) {
       await page.screenshot({ path: path.join(SHOTS, 'frontend-after-release-desktop.png'), fullPage: true });
@@ -162,12 +164,9 @@ describe('admin Frontend page states (SeaweedFS, browser)', { skip }, () => {
       await page.screenshot({ path: path.join(SHOTS, 'frontend-after-release-mobile.png'), fullPage: true });
     }
     assert.match(await page.getByTestId('automation-last').innerText(), /held .*, then released by hand/);
-    // Another deploy meanwhile (new code waits): after Refresh the old "Released." is not shown beside it.
+    // Another deploy meanwhile (new code waits): after a reload the old result is not shown beside it.
     await setMode('manual');
     assert.equal(cli('code', 'deploy', '--rev', newCode('deployed after the release'), '--sequence', '400').json.result, 'prepared');
-    await page.getByRole('button', { name: 'Reload' }).click();
-    await page.getByTestId('next-release').waitFor();
-    assert.equal(await page.getByTestId('rollout-result').count(), 0, 'no old run result beside new waiting code');
     await page.reload();
     await page.getByTestId('live-card').getByTestId('live-commit').waitFor();
     await page.getByTestId('next-release').waitFor();
