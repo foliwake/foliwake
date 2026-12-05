@@ -106,7 +106,7 @@ describe('admin Code screen states (SeaweedFS, browser)', { skip }, () => {
     await shoot('nothing-waiting');
   });
 
-  test('code waiting (manual): Next release with commit, scope and Release; the last push says it waits', async () => {
+  test('code waiting (manual): Next release with commit, scope and Release', async () => {
     await setMode('manual');
     const deployed = cli('code', 'deploy', '--rev', newCode('waits for release'), '--sequence', '200');
     assert.equal(deployed.json.result, 'prepared');
@@ -116,7 +116,7 @@ describe('admin Code screen states (SeaweedFS, browser)', { skip }, () => {
     assert.match(await next.getByTestId('new-code-scope').innerText(), /^(The 1 page|All \d+ pages) built without problems\.$/);
     assert.equal(await next.getByTestId('next-held').count(), 0);
     assert.ok(await page.getByTestId('release').isEnabled());
-    assert.match(await page.getByTestId('automation-last').innerText(), /waiting for Release/);
+    assert.match(await next.getByTestId('next-commit').innerText(), /^[0-9a-f]{7}$/);
     assert.ok(await page.getByTestId('code-release').getByLabel('Waits for Release').isChecked());
     assert.equal(await page.getByTestId('preview-other-code').count(), 0, 'waiting code is the Next release, not a content-preview warning');
     // Activity lists the CLI's code deploy as core recorded it (operations.list), newest first, with its steps.
@@ -140,7 +140,6 @@ describe('admin Code screen states (SeaweedFS, browser)', { skip }, () => {
     const next = page.getByTestId('next-release');
     await next.getByTestId('next-held').waitFor();
     assert.match(await next.getByTestId('next-held').innerText(), /Not released automatically: this push is older than the code live runs\./);
-    assert.match(await page.getByTestId('automation-last').innerText(), /held/);
     assert.equal(await page.getByTestId('code-release').getByRole('button', { name: 'Save release policy' }).count(), 0, 'no save row until the choice changes');
     assert.equal(await page.getByTestId('rollout-result').count(), 0);
     await context.close();

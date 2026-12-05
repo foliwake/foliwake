@@ -81,7 +81,7 @@ test('invite → accept by signing in → change the role → remove', async () 
   const dev = await openPage();
   await signInBrowser(dev, admin, 'dev@example.com');
   await row(dev, 'dev@example.com').waitFor();
-  assert.match(await row(dev, 'dev@example.com').innerText(), /developer[\s\S]*alpha/);
+  assert.match(await row(dev, 'dev@example.com').innerText(), /Developer[\s\S]*alpha/);
   assert.equal(await dev.getByTestId('invite-open').count(), 0, 'a developer does not invite');
   assert.equal(await dev.getByTestId('site-switcher').count(), 0, 'no installation screens');
   await headerRole(dev, 'Developer');

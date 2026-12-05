@@ -184,8 +184,15 @@ function ConfigDetails() {
   );
 }
 
+/** The shared editor stays open across the remount that follows its own save (a new revision). */
+let editorOpen = false;
+
 function SharedSettings() {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditingState] = useState(editorOpen);
+  const setEditing = (open: boolean) => {
+    editorOpen = open;
+    setEditingState(open);
+  };
   return (
     <section className="bg-card grid gap-4 rounded-xl border p-5" aria-labelledby="shared-title">
       <h2 id="shared-title">Shared by all sites</h2>

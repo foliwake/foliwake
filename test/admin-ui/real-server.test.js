@@ -354,7 +354,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     const { page, context } = await openPage();
     await signIn(page);
     await page.getByTestId('account-button').click();
-    await page.locator('#account-menu').getByRole('button', { name: 'Sign out' }).click();
+    await page.locator('#account-menu').getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.getByRole('heading', { name: 'Sign in to the admin' }).waitFor();
     assert.equal(await page.evaluate(async () => (await fetch('/api/project')).status), 401);
     await page.reload();
@@ -384,6 +384,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await go(page, '#/sites/delta/frontend');
       await page.getByRole('heading', { level: 1, name: 'Code' }).waitFor();
       assert.match(page.url(), /#\/sites\/delta\/code$/, 'Frontend opens Code');
+      await openDisclosure(page, 'frontend-setup'); // branch previews are under Developers
       await page.getByTestId('branch-heading').filter({ hasText: 'Branch previews' }).waitFor();
       await page.getByTestId('branch-previews').getByText(/No branch previews yet|Not read:/).first().waitFor();
       assert.equal(await page.locator('select').count(), 0, 'no branch picker implying a list');
@@ -393,10 +394,9 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.match(await page.getByTestId('cdn-verification').innerText(), /Configured, not verified/);
       assert.match(await page.getByTestId('cdn-current').innerText(), /configured, not verified/);
       await go(page, '#/sites/delta/settings/addresses');
-      await page.getByTestId('save-note').first().waitFor();
-      const note = await page.getByTestId('save-note').first().innerText();
-      assert.match(note, /no code promotion, no change of page owners, no publication/);
-      assert.match(note, /2-space/);
+      // The redesigned Settings forms keep only the button next to the form: no save note.
+      await page.getByRole('button', { name: 'Save addresses' }).waitFor();
+      assert.equal(await page.getByTestId('save-note').count(), 0);
       await page.collectCsp();
       await context.close();
     } finally {
@@ -1181,7 +1181,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await one.getByTestId('external-change').filter({ hasText: 'The configuration changed outside this form.' }).waitFor();
       assert.equal(await region.inputValue(), 'eu-north-1', 'the unsaved value is kept');
       // Saving the stale draft without re-reading: 409, nothing written.
-      await one.getByRole('button', { name: 'Save addresses' }).click();
+      await one.getByRole('button', { name: 'Save storage' }).click();
       await one.getByTestId('conflict').waitFor();
       assert.equal(await readFile(project.file, 'utf8'), afterTwo, 'the other tab’s bytes are untouched');
       assert.equal(await region.inputValue(), 'eu-north-1', 'still kept after the refusal');
@@ -1199,7 +1199,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await returnTo(one);
       await one.getByTestId('external-change').waitFor();
       assert.equal(await one.getByLabel('Signing region').inputValue(), 'ap-east-1', 'the unsaved value is kept');
-      await one.getByRole('button', { name: 'Save addresses' }).click();
+      await one.getByRole('button', { name: 'Save storage' }).click();
       await one.getByTestId('conflict').waitFor();
       assert.equal(await readFile(project.file, 'utf8'), externalBytes, 'the external edit is untouched');
       await one.getByRole('button', { name: 'Reload configuration' }).click();
@@ -1223,6 +1223,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await previewHost.waitFor();
       await previewHost.fill('typed.beta.localhost');
       await two.goto(`${admin.origin}/#/installation/sites`);
+      await two.reload(); // a hash change alone keeps the revision tab two loaded before the file edit
       await two.getByRole('button', { name: 'Edit shared settings' }).click();
       const livePort = two.getByLabel('Live origin port');
       await livePort.fill(String(Number(await livePort.inputValue()) + 10));

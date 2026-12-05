@@ -21,7 +21,7 @@ export async function setupSite(page, o) {
   if (o.previewHost) await setup.getByLabel(/^Preview host/).fill(o.previewHost);
   await setup.getByLabel('Content folder').fill(o.content);
   if (o.repository) {
-    await setup.getByLabel('Git repository').check();
+    await setup.locator('input[name="frontend-mode"][value="repository"]').check();
     await setup.getByLabel(/^Repository/).fill(o.repository);
   } else await setup.getByLabel('Local folder only').check();
   await setup.getByLabel('Code folder on the server').fill(o.code);

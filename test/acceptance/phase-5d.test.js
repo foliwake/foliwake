@@ -751,7 +751,7 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
     assert.ok(menuWidth <= 390, `open site menu: page is ${menuWidth}px wide`);
     await page.keyboard.press('Escape');
     await page.getByTestId('account-button').click();
-    assert.ok(await page.locator('#account-menu').getByRole('button', { name: 'Sign out' }).isVisible());
+    assert.ok(await page.locator('#account-menu').getByRole('button', { name: 'Sign out', exact: true }).isVisible());
     await page.collect();
     await context.close();
   });
@@ -760,7 +760,7 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
     const { page, context } = await openPage();
     await signInPage(page, a, 'alpha');
     await page.getByTestId('account-button').click();
-    await page.locator('#account-menu').getByRole('button', { name: 'Sign out' }).click();
+    await page.locator('#account-menu').getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.getByRole('heading', { name: 'Sign in to the admin' }).waitFor();
     assert.equal(await page.evaluate(async () => (await fetch('/api/project')).status), 401);
     await page.reload();
@@ -1218,6 +1218,7 @@ describe('dashboard acceptance: two sites sharing /help and one frontend reposit
     await waitForSite(page, 'a', 'Code');
     // Since the Frontend redesign (2026-11-11): «Branch previews» lists the previews the engine knows
     // (core branches.list); this site has none, so nothing is listed and no CLI is suggested.
+    await openDisclosure(page, 'frontend-setup'); // branch previews are under Developers
     await page.getByTestId('branch-heading').filter({ hasText: /^Branch previews$/ }).waitFor();
     const section = page.getByTestId('branch-previews');
     await section.getByTestId('branches-none').waitFor();

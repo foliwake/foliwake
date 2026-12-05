@@ -127,7 +127,7 @@ async function openSourceDetails(page, id) {
 /** Signs out through the account menu. */
 async function signOut(page) {
   await page.getByTestId('account-button').click();
-  await page.locator('#account-menu').getByRole('button', { name: 'Sign out' }).click();
+  await page.locator('#account-menu').getByRole('button', { name: 'Sign out', exact: true }).click();
 }
 async function switchSite(page, id) {
   await page.getByTestId('site-switcher').click();
