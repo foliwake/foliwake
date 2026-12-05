@@ -1,14 +1,16 @@
 // The organisation and account destinations: in the
 // installation's workspace beside the site destinations, and on their own for
 // an account without installation authority.
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 
 import type { AdminApi } from '../api/client';
 import { CoreClient } from '../api/core';
 import { roleLabel, useOrganizations, type Organizations } from '../organizations';
 import { type Route, orgHash } from '../routes';
-import { AppShell, InstallationNav } from '../shell/AppShell';
+import { AccountMenu } from '../shell/AccountMenu';
+import { AppShell } from '../shell/AppShell';
 import { Brand } from '../shell/Brand';
+import { InstallationGroup } from '../shell/RailNav';
 import { ComputersScreen } from './ComputersScreen';
 import { MembersScreen } from './MembersScreen';
 
@@ -32,8 +34,18 @@ export function PeopleScreen({
 }) {
   const { orgs, error } = organizations;
   if (route.kind === 'account') return <ComputersScreen core={core} />;
-  if (error) return <p className="text-destructive text-sm" role="alert">{error}</p>;
-  if (!orgs) return <p className="text-muted-foreground" role="status">Loading…</p>;
+  if (error)
+    return (
+      <p className="text-destructive text-sm" role="alert">
+        {error}
+      </p>
+    );
+  if (!orgs)
+    return (
+      <p className="text-muted-foreground" role="status">
+        Loading…
+      </p>
+    );
   // Authors see no member list: their page work comes to the dashboard with the Sites slice.
   const visible = orgs.filter((o) => installation || (o.membership && o.membership.role !== 'author'));
   const org = visible.find((o) => o.id === route.org) ?? visible[0];
@@ -59,27 +71,37 @@ export function PeopleScreen({
 }
 
 /** The dashboard of an account without installation authority: its organisations and its computers. */
-export function PeopleApp({ api, route, email, onSignOut }: { api: AdminApi; route: Route; email: string; onSignOut: () => void }) {
+export function PeopleApp({
+  api,
+  route,
+  email,
+  onSignOut,
+}: {
+  api: AdminApi;
+  route: Route;
+  email: string;
+  onSignOut: () => void;
+}) {
   const people: PeopleRoute = route.kind === 'org' || route.kind === 'account' ? route : { kind: 'org', org: null };
   const core = useMemo(() => new CoreClient(api), [api]);
   const organizations = useOrganizations(core, true);
+  const mainRef = useRef<HTMLElement>(null);
+  const account = { email, role: roleLabel(organizations, false, null), onSignOut };
   return (
-    <AppShell
-      sidebar={
-        <>
-          <Brand />
-          <InstallationNav route={people} sites={false} />
-          <p className="text-muted-foreground mt-auto text-xs">
-            Page work for your sites: use the <code className="font-mono">foliwake</code> command for now.
-          </p>
-        </>
-      }
-      crumbs={[{ label: people.kind === 'org' ? 'Members' : 'Signed-in computers' }]}
-      email={email}
-      role={roleLabel(organizations, false, null)}
-      onSignOut={onSignOut}
-    >
+    <AppShell rail={<PeopleRail route={people} />} topbar={<AccountMenu {...account} />} mainRef={mainRef}>
       <PeopleScreen core={core} route={people} email={email} installation={false} organizations={organizations} />
     </AppShell>
+  );
+}
+
+function PeopleRail({ route }: { route: PeopleRoute }) {
+  return (
+    <>
+      <Brand />
+      <p className="text-muted-foreground px-2.5 text-xs">
+        Page work for your sites: use the <code className="font-mono">foliwake</code> command for now.
+      </p>
+      <InstallationGroup route={route} sites={false} />
+    </>
   );
 }

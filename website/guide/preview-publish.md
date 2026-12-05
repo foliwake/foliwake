@@ -91,6 +91,11 @@ second and a half (Google's answers), a second view of an unchanged document a f
 The dashboard is part of the server: with the Docker package it is at the server's address (`http://localhost:8080`
 by default; `foliwake docker link` prints a sign-in link). See [accounts, roles and sign-in](/guide/accounts).
 
+A site has five screens in the rail on the left: Pages, Sources, Code, History and Settings. The site switcher at
+the top changes the site and remembers the last one; **All sites** and **Members** are under **Installation** at the
+foot of the rail. The account menu at the top right holds the theme, your signed-in computers and **Sign out**. On a
+phone the rail opens from the menu button.
+
 - **Pages**: each page in the project, the preview and live. **Update preview** builds the preview, **Select
   changed** picks the pages that differ from live, **Publish N pages…** confirms and publishes them. A newer preview
   clears your selection; a stale confirmation is rejected rather than publishing an unseen version.
@@ -101,10 +106,12 @@ by default; `foliwake docker link` prints a sign-in link). See [accounts, roles 
   — on every page». They have no address of their own, so their links open a page that shows them, and the
   confirmation says that publishing one changes the header or footer of all live pages. The page drawer marks the
   lines that differ between live and the preview.
-- **History**: every published version, numbered (version 1, 2, …); **Open website** shows the whole site as it
-  was. **Make this version live** makes an earlier version live again, its pages and its frontend code, as a new
-  version.
-- **Frontend**: the live code, new code waiting for **Release**, the release policy, and **Roll back one step**.
+- **History** › **Versions**: every published version, numbered (version 1, 2, …); **Open website** shows the whole
+  site as it was. **Make this version live** makes an earlier version live again, its pages and its frontend code,
+  as a new version. **History** › **Activity**: what runs and ran on the site (syncs, previews, publications, code
+  deploys and releases).
+- **Code**: the live frontend code, new code waiting for **Release**, the release policy, and **Roll back one
+  step**.
 - **Sources**: add and check content sources. **Settings**: the preview token, storage and more.
 
 ### Undo a publication, take a page off live

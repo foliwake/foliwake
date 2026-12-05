@@ -143,7 +143,7 @@ The site screens still manage the whole installation, so they need the owner acc
 
 ### Members
 
-**Members** lists the people of your organisation: e-mail, role, live access for developers, and the sites they may act on (all, or some).
+**Members** (under **Installation** at the foot of the rail) lists the people of your organisation: e-mail, role, live access for developers, and the sites they may act on (all, or some).
 
 - **Invite someone:** e-mail, role, live access, sites. When the server sends mail, the person gets an invitation mail. Without mail, the dashboard shows the sign-in address to pass on. The invitation is accepted when that address signs in within 7 days.
 - **Invitations:** open ones, with who invited and when they expire. **Resend** replaces an invitation with a new one for another 7 days (expired ones stay listed for 30 days, so you can resend them). **Revoke** ends it. To protect the server's mail and the people invited, an admin can send at most 30 invitations an hour in an organisation, and one address gets at most 3 an hour; beyond that the dashboard asks you to try again later.
@@ -155,7 +155,7 @@ Only an admin over all sites of the organisation manages people. Every change is
 
 ### Signed-in computers
 
-**Signed-in computers** lists the computers where you ran `foliwake login`: the computer's name, when it signed in, when it was last used and when it ends (90 days after its last use; 30 days for an account with installation authority, which may run the whole server). **Revoke** signs one computer out; **Sign out everywhere** signs out all of them. A revoked computer stops at its next command.
+**Signed-in computers** (in the account menu at the top right) lists the computers where you ran `foliwake login`: the computer's name, when it signed in, when it was last used and when it ends (90 days after its last use; 30 days for an account with installation authority, which may run the whole server). **Revoke** signs one computer out; **Sign out everywhere** signs out all of them. A revoked computer stops at its next command.
 
 Behind a gateway or reverse proxy, set:
 

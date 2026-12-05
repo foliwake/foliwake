@@ -1,4 +1,4 @@
-// Activity: what runs and ran on the site, in two lists. "In this admin":
+// History › Activity: what runs and ran on the site, in two lists. "In this admin":
 // the jobs this admin process runs (sync, preview, publish; kept in memory, lost on restart). "All
 // recorded operations": what core records in the site's state database (core_operations) — also
 // operations started by the CLI, a code deploy, Release and Roll back — with their stage and steps.
@@ -10,6 +10,7 @@ import { JobRow } from '../components/job-row';
 import { PageHeader } from '../components/page-header';
 import { useCoreOperations } from '../core-operations';
 import { useOperations } from '../operations';
+import { HistoryTabs } from './history/HistoryTabs';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -20,7 +21,7 @@ export function ActivityScreen({ site }: { site: SiteView }) {
   return (
     <>
       <PageHeader
-        title="Activity"
+        title="History"
         description="What runs and ran on this site: fetching content, preview updates, publications, code deploys and releases."
         actions={
           <Button type="button" variant="outline" onClick={() => void Promise.all([ops.refresh(), recorded.reload()])}>
@@ -29,6 +30,7 @@ export function ActivityScreen({ site }: { site: SiteView }) {
           </Button>
         }
       />
+      <HistoryTabs siteId={site.id} activity />
       <section className="grid gap-2" aria-labelledby="activity-admin-title">
         <h2 id="activity-admin-title">In this admin</h2>
         <p className="text-muted-foreground text-xs">Kept in memory by this admin process: lost when the admin restarts.</p>

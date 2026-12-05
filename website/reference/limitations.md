@@ -87,6 +87,15 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - The dashboard's session cookie is `SameSite=Lax`, not `Strict`: the preview sign-in hand-over reaches the
   dashboard by a link opened from mail or chat, and a `Strict` cookie would not come with it.
 
+## Dashboard
+
+- The dashboard does not show what a site needs from someone («Needs attention») or the «How this site works»
+  diagram: both were on the retired Overview screen. Pages takes over the attention list next; the live commit and
+  the next release are on Code ([#47](https://github.com/foliwake/foliwake/issues/47)).
+- The account menu links to **Signed-in computers**; it does not list them itself.
+- **History › Activity** keeps two lists (this admin's jobs, the recorded operations) instead of one list by day.
+- The site switcher names a site by its ID and first live host: sites have no display name.
+
 ## Content
 
 - Local images must be raster images. SVG and remote image URLs are refused.

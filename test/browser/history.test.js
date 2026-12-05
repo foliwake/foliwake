@@ -92,7 +92,7 @@ async function newPage() {
 
 async function signIn(page) {
   await signInBrowser(page, admin);
-  await page.getByRole('heading', { level: 1, name: 'Overview', exact: true }).waitFor();
+  await page.getByRole('heading', { level: 1, name: 'Pages', exact: true }).waitFor();
   await page.getByTestId('site-name').filter({ hasText: new RegExp(`^${SITE}$`) }).waitFor();
 }
 

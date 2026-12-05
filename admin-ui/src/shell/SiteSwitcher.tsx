@@ -1,101 +1,124 @@
-// The selected site stays visible; its menu lists the sites and "Add site" (the setup page). Escape
-// closes the menu and returns focus to the button. A disclosure of links (not a Radix menu): the sites
-// are ordinary links, so they open in a new tab and keep their place in the tab order.
-import { ChevronsUpDown } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+// The site in the topbar and its popover: the sites (links to the same screen of each), "Add site" and
+// "All sites" (Installation › Sites). On installation pages it keeps naming the last site, never "No site"
+// while a site exists (site-memory.ts).
+import { Check, ChevronDown, Plus } from 'lucide-react';
 
+import type { SiteSummary } from '../api/types';
 import { useApp } from '../app-context';
-import { setupHash, siteHash, type Section } from '../routes';
+import { INSTALLATION_SITES_HASH, setupHash, siteHash, type Section } from '../routes';
+import { popoverHead, popoverItem, popoverPanel, siteTile, topbarTrigger } from './shell-classes';
+import { usePopover } from './use-popover';
 
-import { ICON } from '@/components/icons';
 import { cn } from '@/lib/utils';
 
-export function SiteSwitcher({ selectedId, section, setup }: { selectedId: string | null; section: Section | null; setup: boolean }) {
-  const { project, navigate } = useApp();
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const summary = project.sites.find((s) => s.id === selectedId);
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: MouseEvent) => {
-      if (!menu.current?.contains(event.target as Node) && !button.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', outside);
-    (menu.current?.querySelector<HTMLElement>('a[aria-current]') ?? menu.current?.querySelector<HTMLElement>('a, button'))?.focus();
-    return () => document.removeEventListener('mousedown', outside);
-  }, [open]);
-  const close = (focus: boolean) => {
-    setOpen(false);
-    if (focus) button.current?.focus();
-  };
-  const label = setup ? 'New site' : (selectedId ?? 'No site');
-  const state = setup ? 'Setting up' : summary?.problem ? 'Needs attention' : 'Switch site';
+interface Shown {
+  label: string;
+  detail: string;
+  warn: boolean;
+}
+
+function shownSite(siteId: string | null, summary: SiteSummary | undefined, setup: boolean): Shown {
+  if (setup) return { label: 'New site', detail: 'Setting up', warn: false };
+  if (!siteId) return { label: 'No site', detail: 'Add one to start', warn: false };
+  if (summary?.problem) return { label: siteId, detail: 'Needs attention', warn: true };
+  return { label: siteId, detail: summary?.liveHosts?.[0] ?? 'Switch site', warn: false };
+}
+
+function SiteRow({
+  site,
+  current,
+  href,
+  onPick,
+}: {
+  site: SiteSummary;
+  current: boolean;
+  href: string;
+  onPick: () => void;
+}) {
   return (
-    <div
-      className="relative"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && open) {
-          e.stopPropagation();
-          close(true);
-        }
-      }}
-    >
-      <button
-        ref={button}
-        type="button"
-        className="hover:bg-sidebar-accent focus-visible:ring-ring/50 flex w-full cursor-pointer items-center gap-2.5 rounded-lg border bg-card p-2 text-left outline-none focus-visible:ring-[3px]"
-        data-testid="site-switcher"
-        aria-expanded={open}
-        aria-controls="site-menu"
-        onClick={() => setOpen((o) => !o)}
+    <li>
+      <a
+        className={popoverItem}
+        data-site={site.id}
+        href={href}
+        aria-current={current ? 'true' : undefined}
+        onClick={onPick}
       >
-        <span className="bg-primary text-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-md text-sm font-semibold" aria-hidden="true">
-          {label.slice(0, 1).toUpperCase()}
+        {/* The initial is drawn, not text: the row's text (and accessible name) is the site alone. */}
+        <span
+          className={cn(siteTile, 'size-7 before:content-[attr(data-initial)]')}
+          data-initial={site.id.slice(0, 1).toUpperCase()}
+          aria-hidden="true"
+        />
+        <span className="min-w-0 truncate">{site.id}</span>
+        {site.problem ? <small className="text-warning"> (problem)</small> : null}
+        {current ? <Check className="text-primary ml-auto size-4 shrink-0" aria-hidden="true" /> : null}
+      </a>
+    </li>
+  );
+}
+
+export function SiteSwitcher({ siteId, section, setup }: { siteId: string | null; section: Section; setup: boolean }) {
+  const { project, navigate } = useApp();
+  const popover = usePopover();
+  const summary = project.sites.find((s) => s.id === siteId);
+  const shown = shownSite(siteId, summary, setup);
+  const addSite = () => {
+    popover.close(false);
+    navigate(setupHash());
+  };
+  return (
+    <div className="relative min-w-0" onKeyDown={popover.onKeyDown}>
+      <button
+        ref={popover.button}
+        type="button"
+        className={topbarTrigger}
+        data-testid="site-switcher"
+        aria-expanded={popover.open}
+        aria-controls="site-menu"
+        onClick={popover.toggle}
+      >
+        <span className={siteTile} aria-hidden="true">
+          {setup ? <Plus className="size-4" /> : shown.label.slice(0, 1).toUpperCase()}
         </span>
-        <span className="grid min-w-0 flex-1 leading-tight">
-          <strong className="truncate text-sm font-semibold" data-testid="site-name">
-            {label}
+        <span className="grid min-w-0 leading-tight">
+          <strong className="truncate text-[0.9375rem] font-semibold" data-testid="site-name">
+            {shown.label}
           </strong>
-          <small className={cn('text-xs', summary?.problem && !setup ? 'text-warning' : 'text-muted-foreground')}>{state}</small>
+          <small
+            className={cn('truncate font-mono max-md:sr-only', shown.warn ? 'text-warning' : 'text-muted-foreground')}
+          >
+            {shown.detail}
+          </small>
         </span>
-        <ChevronsUpDown className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
+        <ChevronDown className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
       </button>
-      {open ? (
-        <div className="bg-popover text-popover-foreground absolute inset-x-0 top-full z-40 mt-1 rounded-lg border p-1 shadow-md" id="site-menu" ref={menu} role="group" aria-label="Sites">
-          <ul>
-            {selectedId && !summary ? (
-              <li>
-                <span className="text-muted-foreground block px-2 py-1.5 text-sm">{selectedId} (unknown)</span>
-              </li>
+      {popover.open ? (
+        <div className={cn(popoverPanel, 'left-0')} id="site-menu" ref={popover.panel} role="group" aria-label="Sites">
+          <p className={popoverHead}>Sites</p>
+          <ul className="max-h-[min(20rem,50dvh)] overflow-y-auto">
+            {siteId && !summary && !setup ? (
+              <li className="text-muted-foreground px-2 py-1.5">{siteId} (unknown)</li>
             ) : null}
             {project.sites.map((s) => (
-              <li key={s.id}>
-                <a
-                  className="hover:bg-accent focus-visible:bg-accent aria-[current]:text-primary flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm outline-none aria-[current]:font-semibold"
-                  data-site={s.id}
-                  href={siteHash(s.id, section ?? 'pages')}
-                  aria-current={s.id === selectedId ? 'true' : undefined}
-                  onClick={() => close(false)}
-                >
-                  {s.id}
-                  {s.problem ? <small className="text-warning"> (problem)</small> : null}
-                </a>
-              </li>
+              <SiteRow
+                key={s.id}
+                site={s}
+                current={!setup && s.id === siteId}
+                href={siteHash(s.id, section)}
+                onPick={() => popover.close(false)}
+              />
             ))}
           </ul>
-          <div className="bg-border -mx-1 my-1 h-px" />
-          <button
-            type="button"
-            className="hover:bg-accent focus-visible:bg-accent text-primary flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-medium outline-none"
-            onClick={() => {
-              close(false);
-              navigate(setupHash());
-            }}
-          >
-            <ICON.add className="size-4 shrink-0" aria-hidden="true" />
-            Add site
-          </button>
+          <div className="mt-1 grid border-t pt-1">
+            <button type="button" className={cn(popoverItem, 'text-primary')} onClick={addSite}>
+              <Plus className="size-4 shrink-0" aria-hidden="true" />
+              Add site
+            </button>
+            <a className={popoverItem} href={INSTALLATION_SITES_HASH} onClick={() => popover.close(false)}>
+              All sites
+            </a>
+          </div>
         </div>
       ) : null}
     </div>

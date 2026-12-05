@@ -205,11 +205,10 @@ export function PathStrip(props: PathStripProps) {
       <p key="code" className="text-muted-foreground text-xs" data-testid="preview-code-state" data-code={two.code ?? 'unknown'}>
         {two.code === 'pending' ? (
           <>
-            Code: new code waiting for release (
-            <a className={linkClass} href={siteHash(site.id, 'frontend')}>
-              Frontend
+            Code: new code{' '}
+            <a className={linkClass} href={siteHash(site.id, 'code')}>
+              waiting for release
             </a>
-            )
           </>
         ) : two.code === 'same' ? (
           'Code: same as live'

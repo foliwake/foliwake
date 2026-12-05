@@ -1,7 +1,7 @@
 // The first run and the content path in a real browser against a REAL `foliwake admin` (#27): a fresh
 // installation shows the first-run empty state and no error; a created site's «Project pages» says how
-// pages arrive (`foliwake preview`), keeps its updates off until a push, and Overview says the same in plain
-// words; the setup page shows the site-ID rules in one line and only the rule a typed ID breaks.
+// pages arrive (`foliwake preview`) and keeps its updates off until a push; the setup page shows the site-ID
+// rules in one line and only the rule a typed ID breaks.
 import assert from 'node:assert/strict';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -118,18 +118,6 @@ describe('a created site before and after its first push', () => {
       await card.getByRole('button', { name: /^Update this source/ }).waitFor();
       assert.equal(await card.getByRole('button', { name: /^Update this source/ }).isDisabled(), false);
       assert.equal(await card.getByTestId('push-empty-content').count(), 0);
-    });
-  });
-
-  test('Overview: one plain item with the command, never the engine text', async () => {
-    await withDashboard(config, async (page) => {
-      await go(page, '#/sites/demo/overview');
-      const item = page
-        .getByTestId('overview-attention')
-        .getByRole('link', { name: /^Project pages: Nothing sent yet/ });
-      await item.waitFor();
-      assert.match(await item.getAttribute('href'), /#\/sites\/demo\/sources\/content$/);
-      assert.doesNotMatch(await page.locator('main').innerText(), /scan failed|source push/);
     });
   });
 });

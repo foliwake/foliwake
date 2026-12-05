@@ -40,16 +40,28 @@ async function openPage() {
 
 const row = (page, email) => page.locator(`[data-testid="members"] tr[data-email="${email}"]`);
 
-/** Waits until the header names exactly this role. */
+/** Waits until the account menu names exactly this role (it says the role once, there). */
 async function headerRole(page, role) {
-  await page.getByTestId('session-role').filter({ hasText: new RegExp(`^${role}$`) }).waitFor();
+  const menu = page.locator('#account-menu');
+  if (!(await menu.isVisible())) await page.getByTestId('account-button').click();
+  await menu.getByTestId('session-role').filter({ hasText: new RegExp(`^${role}$`) }).waitFor();
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+}
+
+/** Opens Members from the rail's installation group (on a phone, from the menu sheet). */
+async function openMembers(page) {
+  if (await page.getByTestId('menu-button').isVisible()) await page.getByTestId('menu-button').click();
+  const group = page.getByTestId('installation-group');
+  if (!(await group.evaluate((details) => details.open))) await group.locator('summary').click();
+  await page.getByTestId('nav-members').click();
 }
 
 test('invite → accept by signing in → change the role → remove', async () => {
   const owner = await openPage();
   await signInBrowser(owner, admin);
-  await owner.getByRole('heading', { level: 1, name: 'Overview' }).waitFor();
-  await owner.getByTestId('nav-members').click();
+  await owner.getByRole('heading', { level: 1, name: 'Pages' }).waitFor();
+  await openMembers(owner);
   await row(owner, 'owner@example.com').waitFor();
   assert.match(await row(owner, 'owner@example.com').innerText(), /you/);
   // The header names the role from the membership (org.list), after the installation authority.
@@ -107,7 +119,7 @@ test('invite → accept by signing in → change the role → remove', async () 
 test('an admin who demotes themself (another full admin remains) loses the admin controls at once, without a reload', async () => {
   const owner = await openPage();
   await signInBrowser(owner, admin);
-  await owner.getByTestId('nav-members').click();
+  await openMembers(owner);
   await row(owner, 'owner@example.com').waitFor();
   for (const [email, role] of [['second@example.com', 'admin'], ['waiting@example.com', 'author']]) {
     await owner.getByTestId('invite-open').click();
@@ -143,7 +155,7 @@ test('an admin who demotes themself (another full admin remains) loses the admin
 test('after a self-demotion whose memberships cannot be read again, the header says the role is unknown, not Admin', async () => {
   const owner = await openPage();
   await signInBrowser(owner, admin);
-  await owner.getByTestId('nav-members').click();
+  await openMembers(owner);
   await row(owner, 'owner@example.com').waitFor();
   await owner.getByTestId('invite-open').click();
   await owner.getByTestId('invite-email').fill('third@example.com');
@@ -174,7 +186,7 @@ test('at 390 px the members and invitations tables fit the screen with their act
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   await signInBrowser(page, admin);
-  await page.getByTestId('nav-members').click();
+  await openMembers(page);
   await row(page, 'owner@example.com').waitFor();
   await page.getByTestId('invite-open').click();
   await page.getByTestId('invite-email').fill('phone@example.com');
@@ -193,6 +205,7 @@ test('at 390 px the members and invitations tables fit the screen with their act
 test('signed-in computers: an account without CLI keys sees none', async () => {
   const page = await openPage();
   await signInBrowser(page, admin);
+  await page.getByTestId('account-button').click();
   await page.getByTestId('nav-computers').click();
   await page.getByTestId('no-computers').waitFor();
 });

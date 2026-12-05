@@ -39,7 +39,7 @@ async function openImages() {
   });
   page.on('pageerror', (e) => console.push(e.message));
   await signInBrowser(page, admin);
-  await page.getByRole('heading', { level: 1, name: 'Overview' }).waitFor();
+  await page.getByRole('heading', { level: 1, name: 'Pages' }).waitFor();
   await page.evaluate(() => (window.location.hash = '#/sites/alpha/settings/media'));
   const form = page.getByTestId('media-images');
   await form.waitFor();

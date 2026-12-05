@@ -1,4 +1,4 @@
-// Frontend: one story of the site's code. «Live» says which
+// Code: one story of the site's code. «Live» says which
 // commit and code run now; «Next release» appears only while new code is deployed or waits in preview;
 // «Last deploy» is what the last push to main did and «Release policy» what a push does; «Branch
 // previews» lists those the engine knows. shadcn/ui prototype (2026-11-12).
@@ -104,7 +104,7 @@ export function FrontendScreen({ site }: { site: SiteView }) {
   return (
     <>
       <PageHeader
-        title="Frontend"
+        title="Code"
         description={
           <>
             Website code, separate from your content.{' '}

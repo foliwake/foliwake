@@ -158,7 +158,7 @@ that keeps failing (a Git host's rate limit) and blocks every preview. A paused 
 - keeps its pages in the preview from its last accepted snapshot (no new read), and keeps its pages on live until
   someone unpublishes them; publishing one of them publishes that kept version;
 - keeps its page paths: no other source can take them;
-- shows as **Paused** on **Sources**, and its old failures leave **Needs attention** on **Overview**.
+- shows as **Paused** on **Sources**; its old failures no longer count as something that needs attention.
 
 In the dashboard, open the source on **Sources** and choose **Pause source…** (site admins). A source that has never
 been fetched successfully blocks every preview of its site; its card then offers **Pause this source**. **Resume

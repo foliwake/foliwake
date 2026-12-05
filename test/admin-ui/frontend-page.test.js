@@ -48,7 +48,7 @@ describe('admin Frontend page states (SeaweedFS, browser)', { skip }, () => {
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => m.type() === 'error' && !/status of (4\d\d)/.test(m.text()) && errors.push(m.text()));
     await signInBrowser(page, admin);
-    await page.goto(`${admin.origin}/#/sites/a/frontend`);
+    await page.goto(`${admin.origin}/#/sites/a/code`);
     await page.getByTestId('live-card').getByTestId('live-commit').waitFor();
     return { page, context };
   }
@@ -119,7 +119,7 @@ describe('admin Frontend page states (SeaweedFS, browser)', { skip }, () => {
     assert.match(await page.getByTestId('live-card').innerText(), /Release by hand/);
     assert.equal(await page.getByTestId('preview-other-code').count(), 0, 'waiting code is the Next release, not a content-preview warning');
     // Activity lists the CLI's code deploy as core recorded it (operations.list), newest first, with its steps.
-    await page.goto(`${admin.origin}/#/sites/a/activity`);
+    await page.goto(`${admin.origin}/#/sites/a/history/activity`);
     const newest = page.getByTestId('recorded-list').locator('[data-kind]').first();
     await newest.waitFor();
     assert.equal(await newest.getAttribute('data-kind'), 'code.deploy');

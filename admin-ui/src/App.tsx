@@ -1,38 +1,43 @@
-// Workspace shell: sign-in, data loading, hash routing, the site switcher and
-// the five destinations (Pages, Sources, Frontend, History, Settings).
+// The dashboard: sign-in, data loading, hash routing and the workspace around the open screen (the five
+// destinations of a site: Pages, Sources, Code, History, Settings; the installation pages).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AdminApi, ApiError } from './api/client';
 import { CoreClient } from './api/core';
-import type { CdnProvidersView, PluginRegistryView, ProjectView, RawSiteConfig, SharedSettings, SiteStatus, SiteView } from './api/types';
+import type {
+  CdnProvidersView,
+  PluginRegistryView,
+  ProjectView,
+  RawSiteConfig,
+  SharedSettings,
+  SiteStatus,
+  SiteView,
+} from './api/types';
 import { AppContext, outcomeFromError, type AppState, type CheckRun, type SavedNotice } from './app-context';
 import { roleLabel, useOrganizations } from './organizations';
 import { writeSite } from './site-save';
-import { INSTALLATION_SITES_HASH, SECTIONS, SETTINGS_TABS, parseRoute, siteHash, type Route, type Section } from './routes';
+import { parseRoute, siteHash, type Route } from './routes';
 import { PeopleApp, PeopleScreen } from './people/PeopleArea';
-import { ActivityScreen } from './screens/Activity';
-import { DraftLinks } from './screens/setup/DraftLinks';
 import { SetupScreen } from './screens/setup/SetupScreen';
-import { FrontendScreen } from './screens/Frontend';
-import { HistoryScreen } from './screens/history/HistoryScreen';
 import { InstallationSites } from './screens/InstallationSites';
-import { OverviewScreen } from './screens/Overview';
-import { PagesScreen } from './screens/pages/PagesScreen';
-import { SettingsScreen } from './screens/Settings';
-import { SourcesScreen } from './screens/sources';
-import { AppShell, InstallationNav, WorkspaceNav, type Crumb } from './shell/AppShell';
-import { Lockup } from './shell/Brand';
 import { EmptyProject } from './shell/EmptyProject';
-import { RunningStrip } from './shell/RunningStrip';
 import { CenterScreen, SignIn } from './shell/SignIn';
-import { SiteSwitcher } from './shell/SiteSwitcher';
+import { fallbackSite, readLastSite, rememberSite } from './shell/site-memory';
+import { ProjectProblems, SiteUnavailable, Toast } from './shell/workspace-notices';
+import { Workspace } from './shell/Workspace';
+import { SiteScreen, screenLabel } from './site-screens';
 
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 
 const NO_PLUGINS: PluginRegistryView = { plugins: [], planned: [] };
 
-type Phase = { kind: 'starting' } | { kind: 'signed-out'; error?: string } | { kind: 'loading' } | { kind: 'ready' } | { kind: 'people' } | { kind: 'failed'; message: string };
+type Phase =
+  | { kind: 'starting' }
+  | { kind: 'signed-out'; error?: string }
+  | { kind: 'loading' }
+  | { kind: 'ready' }
+  | { kind: 'people' }
+  | { kind: 'failed'; message: string };
 
 export function App() {
   const api = useMemo(() => new AdminApi(), []);
@@ -66,7 +71,10 @@ export function App() {
   const loadAll = useCallback(async () => {
     const p = await api.project();
     // A server without content-source integration has no plugin registry (501); don't ask it.
-    const [pl, c] = await Promise.all([p.features?.sourceIntegration === false ? Promise.resolve(NO_PLUGINS) : api.plugins(), api.cdnProviders()]);
+    const [pl, c] = await Promise.all([
+      p.features?.sourceIntegration === false ? Promise.resolve(NO_PLUGINS) : api.plugins(),
+      api.cdnProviders(),
+    ]);
     setProject(p);
     setPlugins(pl);
     setCdn(c);
@@ -80,7 +88,11 @@ export function App() {
       setPhase({ kind: 'ready' });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) setPhase({ kind: 'signed-out' });
-      else setPhase({ kind: 'failed', message: error instanceof Error ? error.message : 'Could not load the configuration.' });
+      else
+        setPhase({
+          kind: 'failed',
+          message: error instanceof Error ? error.message : 'Could not load the configuration.',
+        });
     }
   }, [loadAll]);
 
@@ -119,21 +131,22 @@ export function App() {
     else window.location.hash = hash;
   }, []);
 
-  // Default route: the first site's Overview (never a fallback for an unknown ID).
-  useEffect(() => {
-    if (phase.kind !== 'ready' || !project) return;
-    if (route.kind === 'none' && project.sites.length > 0) {
-      window.history.replaceState(null, '', siteHash(project.sites[0]!.id, 'overview'));
-      setRoute(readRoute(window.location.hash));
-    }
-  }, [phase.kind, project, route.kind]);
-
+  const siteIds = useMemo(() => project?.sites.map((s) => s.id) ?? [], [project]);
   const selectedId = route.kind === 'site' ? route.siteId : null;
-  const section: Section | null = route.kind === 'site' ? route.section : null;
-  const settingsTab = route.kind === 'site' && route.section === 'settings' ? route.sub : null;
-  // The site the user came from, for leaving the setup page.
-  const lastSite = useRef<string | null>(null);
-  if (selectedId) lastSite.current = selectedId;
+  // The site named where none is selected (installation pages, setup): the last one shown, else the first.
+  const shownSite = selectedId ?? fallbackSite(siteIds, readLastSite());
+
+  // Default route: the last site's (or the first site's) Pages; never a fallback for an unknown ID.
+  useEffect(() => {
+    if (phase.kind !== 'ready' || route.kind !== 'none' || !shownSite) return;
+    window.history.replaceState(null, '', siteHash(shownSite));
+    setRoute(readRoute(window.location.hash));
+  }, [phase.kind, route.kind, shownSite]);
+
+  useEffect(() => {
+    if (selectedId && siteIds.includes(selectedId)) rememberSite(selectedId);
+  }, [selectedId, siteIds]);
+
   const revision = project?.revision ?? null;
   revisionRef.current = revision;
 
@@ -151,7 +164,13 @@ export function App() {
       setSiteError(null);
     } catch (error) {
       setSite(null);
-      setSiteError(error instanceof ApiError && error.code === 'SITE_UNKNOWN' ? `There is no site “${selectedId}” in this configuration.` : error instanceof Error ? error.message : 'Could not load this site.');
+      setSiteError(
+        error instanceof ApiError && error.code === 'SITE_UNKNOWN'
+          ? `There is no site “${selectedId}” in this configuration.`
+          : error instanceof Error
+            ? error.message
+            : 'Could not load this site.',
+      );
     }
   }, [api, selectedId]);
 
@@ -162,11 +181,12 @@ export function App() {
   }, [phase.kind, reloadSite, revision, selectedId]);
 
   // Focus moves to the workspace when the destination changes (not when a drawer opens inside it).
+  const label = screenLabel(route);
   useEffect(() => {
     mainRef.current?.focus({ preventScroll: true });
-    const label = screenLabel(route, section, settingsTab);
-    document.title = selectedId ? `${label} · ${selectedId} · Foliwake admin` : label ? `${label} · Foliwake admin` : 'Foliwake admin';
-  }, [route.kind, section, settingsTab, selectedId]);
+    const parts = [label, selectedId, 'Foliwake admin'].filter(Boolean);
+    document.title = parts.join(' · ');
+  }, [label, selectedId]);
 
   const reloadAll = useCallback(async () => {
     try {
@@ -183,7 +203,10 @@ export function App() {
         const result: SiteStatus = await api.siteStatus(siteId);
         setStatus((s) => ({ ...s, [siteId]: result }));
       } catch (error) {
-        setStatus((s) => ({ ...s, [siteId]: { error: error instanceof Error ? error.message : 'Status unavailable.' } }));
+        setStatus((s) => ({
+          ...s,
+          [siteId]: { error: error instanceof Error ? error.message : 'Status unavailable.' },
+        }));
       }
     },
     [api],
@@ -196,7 +219,10 @@ export function App() {
       setChecks((c) => ({ ...c, [key]: { state: 'done', result } }));
     } catch (error) {
       const code = error instanceof ApiError ? error.code : 'ERROR';
-      setChecks((c) => ({ ...c, [key]: { state: 'failed', code, message: error instanceof Error ? error.message : 'Check failed.' } }));
+      setChecks((c) => ({
+        ...c,
+        [key]: { state: 'failed', code, message: error instanceof Error ? error.message : 'Check failed.' },
+      }));
     }
   }, []);
 
@@ -228,7 +254,8 @@ export function App() {
 
   const saveShared = useCallback<AppState['saveShared']>(
     async (shared: SharedSettings) => {
-      if (!project?.revision) return { kind: 'error', message: 'Shared settings can be saved after the first site exists.' };
+      if (!project?.revision)
+        return { kind: 'error', message: 'Shared settings can be saved after the first site exists.' };
       try {
         const validation = await api.validate({ shared });
         if (!validation.valid) return { kind: 'invalid', fields: validation.fields, problems: validation.problems };
@@ -268,7 +295,8 @@ export function App() {
     );
   }
   if (phase.kind === 'signed-out') return <SignIn error={phase.error} />;
-  if (phase.kind === 'people') return <PeopleApp api={api} route={route} email={account.email} onSignOut={() => void signOut()} />;
+  if (phase.kind === 'people')
+    return <PeopleApp api={api} route={route} email={account.email} onSignOut={() => void signOut()} />;
   if (phase.kind === 'failed' || !project || !plugins || !cdn) {
     return (
       <CenterScreen role="alert">
@@ -307,69 +335,22 @@ export function App() {
 
   return (
     <AppContext.Provider value={state}>
-      <a
-        className="bg-card fixed -top-24 left-4 z-50 rounded-md border px-3 py-2 shadow focus:top-3"
-        href="#main"
-        onClick={(e) => {
-          e.preventDefault();
-          mainRef.current?.focus();
+      <Workspace
+        route={route}
+        siteId={shownSite}
+        account={{
+          email: account.email,
+          role: roleLabel(organizations, account.installation, selectedId),
+          onSignOut: () => void signOut(),
         }}
-      >
-        Skip to content
-      </a>
-      <AppShell
-        sidebar={
-          <>
-            <a
-              className="w-fit rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              href={selectedId ? siteHash(selectedId, 'overview') : '#/'}
-              aria-label="Foliwake: overview of the selected site"
-            >
-              <Lockup />
-            </a>
-            <SiteSwitcher selectedId={selectedId} section={section} setup={route.kind === 'setup'} />
-            {/* Unfinished setups resume their setup page, never a publishing dashboard. */}
-            <DraftLinks
-              current={route.kind === 'setup' ? route.draftId : null}
-              refreshKey={`${route.kind === 'setup' ? (route.draftId ?? 'new') : ''}:${selectedId ?? ''}:${project.revision ?? ''}`}
-            />
-            <WorkspaceNav selectedId={selectedId} section={section} />
-            <div className="md:mt-auto">
-              <InstallationNav route={route} />
-            </div>
-            <p className="text-muted-foreground hidden items-center gap-2 text-xs md:flex">
-              <span className="bg-brand-vein size-1.5 rounded-full" aria-hidden="true" />
-              Local admin · this computer only
-            </p>
-          </>
-        }
-        crumbs={crumbsFor(route, selectedId, section, settingsTab)}
-        status={<RunningStrip siteId={selectedId} />}
-        email={account.email}
-        role={roleLabel(organizations, account.installation, selectedId)}
-        onSignOut={() => void signOut()}
         mainRef={mainRef}
       >
-        {project.problems && project.problems.length > 0 ? (
-          <Alert variant="destructive" className="mb-6" role="alert" data-testid="project-problems">
-            <AlertTitle>
-              <h2>The configuration file has problems</h2>
-            </AlertTitle>
-            <AlertDescription>
-              <ul className="list-disc pl-5">
-                {project.problems.map((p) => (
-                  <li key={p}>{p}</li>
-                ))}
-              </ul>
-              <p className="text-muted-foreground">The CLI refuses this file until they are fixed. Saving through the dashboard is refused while they remain.</p>
-            </AlertDescription>
-          </Alert>
-        ) : null}
+        <ProjectProblems problems={project.problems} />
         {route.kind === 'setup' ? (
           <SetupScreen
             key={route.draftId ?? 'new'}
             draftId={route.draftId}
-            onLeave={() => navigate(lastSite.current && project.sites.some((x) => x.id === lastSite.current) ? siteHash(lastSite.current) : project.sites[0] ? siteHash(project.sites[0].id) : '#/')}
+            onLeave={() => navigate(shownSite ? siteHash(shownSite) : '#/')}
           />
         ) : route.kind === 'org' || route.kind === 'account' ? (
           <PeopleScreen core={core} route={route} email={account.email} installation organizations={organizations} />
@@ -378,54 +359,18 @@ export function App() {
         ) : project.sites.length === 0 ? (
           <EmptyProject />
         ) : route.kind !== 'site' ? null : siteError ? (
-          <Alert variant="destructive" role="alert">
-            <AlertTitle>
-              <h1 className="text-lg">Site not available</h1>
-            </AlertTitle>
-            <AlertDescription>
-              <p>{siteError}</p>
-              <p className="text-muted-foreground">
-                Choose another site in the site switcher, or see <a className="text-primary underline-offset-4 hover:underline" href={INSTALLATION_SITES_HASH}>all sites</a>. Other sites are unaffected.
-              </p>
-            </AlertDescription>
-          </Alert>
+          <SiteUnavailable message={siteError} />
         ) : !state.site ? (
           <p className="text-muted-foreground" role="status">
             Loading {selectedId}…
           </p>
         ) : (
-          <Screen key={screenKey} route={route} site={state.site} />
+          <SiteScreen key={screenKey} route={route} site={state.site} />
         )}
-      </AppShell>
-      <div
-        role="status"
-        aria-live="polite"
-        className={toastText ? 'bg-foreground text-background fixed right-4 bottom-4 z-50 max-w-sm rounded-lg px-4 py-3 text-sm shadow-lg' : 'sr-only'}
-      >
-        {toastText}
-      </div>
+      </Workspace>
+      <Toast text={toastText} />
     </AppContext.Provider>
   );
-}
-
-/** The name of the open screen, for the document title ('' when there is none). */
-function screenLabel(route: Route, section: Section | null, settingsTab: string | null): string {
-  if (route.kind === 'setup') return 'Add site';
-  if (route.kind === 'installation-sites') return 'Sites';
-  if (!section) return '';
-  if (settingsTab && settingsTab in SETTINGS_TABS) return SETTINGS_TABS[settingsTab as keyof typeof SETTINGS_TABS];
-  return SECTIONS[section];
-}
-
-function crumbsFor(route: Route, selectedId: string | null, section: Section | null, settingsTab: string | null): Crumb[] {
-  if (route.kind === 'setup') return [{ label: 'Add site' }];
-  if (route.kind === 'org') return [{ label: 'Installation' }, { label: 'Members' }];
-  if (route.kind === 'account') return [{ label: 'Installation' }, { label: 'Signed-in computers' }];
-  if (route.kind === 'installation-sites') return [{ label: 'Installation' }, { label: 'Sites' }];
-  const crumbs: Crumb[] = [{ label: selectedId ?? '—' }];
-  if (section) crumbs.push({ label: SECTIONS[section] });
-  if (settingsTab && settingsTab in SETTINGS_TABS) crumbs.push({ label: SETTINGS_TABS[settingsTab as keyof typeof SETTINGS_TABS] });
-  return crumbs;
 }
 
 /** Parses the hash; an older or incomplete hash is replaced in the address bar (no new history entry). */
@@ -433,23 +378,4 @@ function readRoute(hash: string): Route {
   const { route, canonical } = parseRoute(hash);
   if (canonical && hash) window.history.replaceState(null, '', canonical);
   return route;
-}
-
-function Screen({ route, site }: { route: Extract<Route, { kind: 'site' }>; site: SiteView }) {
-  switch (route.section) {
-    case 'overview':
-      return <OverviewScreen site={site} />;
-    case 'activity':
-      return <ActivityScreen site={site} />;
-    case 'pages':
-      return <PagesScreen site={site} pageId={route.sub} />;
-    case 'sources':
-      return <SourcesScreen site={site} focus={route.sub} />;
-    case 'frontend':
-      return <FrontendScreen site={site} />;
-    case 'history':
-      return <HistoryScreen site={site} release={route.sub} />;
-    case 'settings':
-      return <SettingsScreen site={site} tab={route.sub} />;
-  }
 }

@@ -40,7 +40,7 @@ export function InstallationSites() {
             {project.sites.map((s) => (
               <TableRow key={s.id} data-site={s.id}>
                 <TableCell className="pl-4">
-                  <a className="text-primary font-medium underline-offset-4 hover:underline" href={siteHash(s.id, 'overview')}>
+                  <a className="text-primary font-medium underline-offset-4 hover:underline" href={siteHash(s.id, 'pages')}>
                     {s.id}
                   </a>
                 </TableCell>

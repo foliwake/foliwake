@@ -136,9 +136,8 @@ Paper and ink are near-neutral; colour arrives only as an ink with a job.
 
 ### Tertiary
 
-- **Process cyan** (`process-cyan`, dark `night-cyan`): site code. Today: the code state cluster at rest
-  (Overview's Code card), the Frontend title and the frontend node of the site diagram; the `code` badge
-  variant is there for code states. Never used for text links.
+- **Process cyan** (`process-cyan`, dark `night-cyan`): site code. Today: the Code screen's title icons; the
+  `code` badge variant is there for code states. Never used for text links.
 
 ### Neutral
 
@@ -187,10 +186,14 @@ Both are SIL OFL 1.1 and self-hosted in `src/assets/fonts/` with their licences.
 
 ## Layout
 
-A sidebar of 16rem and a content column of at most 72rem (`max-w-6xl`) with 32px gutters; at 768 px and
-below the sidebar becomes a block above the header. Spacing comes from a 4 px base: 8 inside a group,
-16 between groups, 24 between sections, 32 around the page. A page header has more space below the
-description than above the title.
+A rail of 15rem (the five site screens, and Installation closed at its foot) beside a column of the topbar
+(site switcher, running work, account menu) and the content. The content is centred in the area right of the
+rail, at most as wide as its screen needs: 75rem for Pages, 68rem for History's two panes, 60rem for the
+others; below that width it fills the area, with 32 px gutters (16 px on a phone). At 767 px and below the
+rail is a sheet opened from the topbar's menu button, and a screen may put its main action into the sticky
+action bar at the bottom (`PhoneActionBar`). Spacing comes from a 4 px base: 8 inside a group, 16 between
+groups, 24 between sections, 32 around the page. A page header has more space below the description than
+above the title.
 
 ## Elevation & Depth
 
@@ -245,6 +248,9 @@ cards and dialogs. Pills only for avatars and the running-operations chip.
 
 ### Navigation
 
+- **One stop per item:** each destination is one link; the current one carries `aria-current="page"`.
+- **Topbar popovers** (sites, account) are disclosures of links and buttons, not ARIA menus; Escape closes
+  them and returns focus to their button. The role is said once, in the account menu.
 - **Default:** ink at 80 % on the rail.
 - **Hover:** a deeper rail tint.
 - **Current page:** a proof sheet with a rule, leaf-green text and icon, semibold. Never the same as hover.
