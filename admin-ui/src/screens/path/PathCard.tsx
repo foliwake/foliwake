@@ -48,7 +48,18 @@ function CardHead({ title, icon, tone, rule }: { title: string; icon: LucideIcon
   );
 }
 
-function PathCardBody({ title, icon, tone, children, action, reason, reasonId, testId, className, rule }: PathCardProps & { rule?: ReactNode }) {
+function PathCardBody({
+  title,
+  icon,
+  tone,
+  children,
+  action,
+  reason,
+  reasonId,
+  testId,
+  className,
+  rule,
+}: PathCardProps & { rule?: ReactNode }) {
   return (
     <div className={cn(CARD_CLASS, className)}>
       <CardHead title={title} icon={icon} tone={tone} rule={rule} />

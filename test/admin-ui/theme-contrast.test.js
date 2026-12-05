@@ -51,11 +51,17 @@ const PAIRS = [
 ];
 
 describe('dashboard colour tokens', () => {
-  for (const [theme, selector] of [['light', ':root'], ['dark', '.dark']]) {
+  for (const [theme, selector] of [
+    ['light', ':root'],
+    ['dark', '.dark'],
+  ]) {
     test(`${theme}: every text pair is at least 4.5:1`, () => {
       const tokens = tokensOf(selector);
       const failing = PAIRS.filter(([text, surface]) => contrast(tokens[text], tokens[surface]) < 4.5);
-      assert.deepEqual(failing.map(([text, surface]) => `${text} on ${surface}`), []);
+      assert.deepEqual(
+        failing.map(([text, surface]) => `${text} on ${surface}`),
+        [],
+      );
     });
   }
 });
