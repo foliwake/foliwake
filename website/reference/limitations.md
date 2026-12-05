@@ -236,6 +236,16 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   the old one; there is no rebind that keeps the old page IDs and history at the old addresses. `source add` has no
   flag for `"docs": "read"`: it is set with `site set` after the source is added. A long upload asks for consent
   again after 50 minutes (no stored token).
+- `foliwake drive to-docs --doc <ID> --replace-content` rewrites the whole document: comment anchors may detach (the
+  commented text is replaced; a comment stays in the document), named ranges and the pictures' bytes are not kept
+  (Google re-encodes the pictures, so their media names change once), and a document with open suggestions, more
+  than one tab or a page that does not compile is refused rather than merged. A changed slide heading changes the
+  slide's ID (its slug; only noted), as in any Docs edit. Drive's files.update takes no revision precondition: the
+  revision is checked just before the write, so an edit in the moment between is overwritten (Drive's version
+  history keeps it). With the `drive.file` scope it reaches only documents this OAuth client created (`--upload`,
+  `--tree --upload`): a lesson document made by hand in Docs cannot be written in place by it. It writes one document
+  per run; there is no `--tree` form. `drive check` has no
+  `--write-markdown` yet to export a document's Markdown and pictures as files for such an edit.
 - In `foliwake server`, the Drupal editor integration reads `/data/foliwake.connections.json` when the server
   starts: a changed file, or a new site it names, needs a restart. It does not follow the site store, and the
   connections are not managed from the dashboard or the CLI.

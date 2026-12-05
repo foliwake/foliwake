@@ -12,12 +12,16 @@ export default class DriveToDocs extends Command {
   static description = `Writes the lesson in the block-table convention of Google Docs lessons and checks that the document compiles to the same page (body, title, description) as the Markdown file, with the site's blocks from --code. Without --upload nothing leaves this computer: the Word file is written to --out for inspection (a dry run).
 --upload --folder <ID> uploads it into the lesson's Drive folder as a Google Docs document named like the file ("ru"), with your OAuth client (FOLIWAKE_GOOGLE_OAUTH_CLIENT_ID, FOLIWAKE_GOOGLE_OAUTH_CLIENT_SECRET; a "Desktop app" client; scope drive.file: the tool sees only the files it creates), reads it back and checks it again.
 --tree <dir> moves every page of a folder in one language (--lang) into a NEW Drive folder tree: the files the source's rules (--mappings) publish in that language are written as Word files under --out, mirroring the folders, and checked; with --upload --to <ID of the new root> the folders are mirrored there (a folder named like --tree, then the same folder names) and each document is uploaded, read back and checked again. A manifest (--manifest, default <out>/manifest.json) records each lesson, so a rerun skips what is done and retries the rest. The source tree is never changed; there is no --commit in this mode. --path-prefix /v2 makes the new tree a second source beside the old one: its rules put every page under /v2, and <out>/<source-id>.source.json and .mappings.json are written with the commands that add it (the old source and its pages stay as they are).
+--doc <ID> --replace-content writes the lesson into that EXISTING document in place: the same Drive file ID, so the same page, and its version history kept (use it to edit a Docs lesson through its Markdown, e.g. one exported with drive check). The local check runs first; then the document's current page is compared with the Markdown's and every difference printed: what the write changes (the same page: nothing is written). It is refused when the document has open suggestions, more than one tab, or a page that does not compile, or is at another revision than --if-revision (the revision a dry run with --doc alone printed), or changed since this run checked it. The Word file is then written with Drive files.update and the document read back: its page must equal the Markdown's, else the differences are listed and the exit status is 1 (Drive's version history has the earlier version). Comment anchors may detach (the commented text is replaced), and named ranges are not kept. With your OAuth client (drive.file: documents it created).
 --commit --archive <dir> then moves the Markdown file out of the source folder, so the next sync lets the document take over the page (SOURCE_PAGE_REPLACED: same page ID, address and history). A slide's ID is the slug of its heading text in the document (a heading whose ID changes is only noted); an answer whose text or place would not give it its ID gets it typed at the end of its text ({#left}); --stamp-ids writes no ID and keeps the lesson's IDs as invisible named ranges instead, as before 2026-11-21. Every difference is listed; pictures Google re-encoded are compared by their pixels (the same picture is a note, not a difference; --save-images <dir> writes the document's pictures to look at). A difference stops the run unless --accept-diff. Exit status 1 when the lesson cannot move or the pages differ.`;
 
   static examples = [
     '<%= config.bin %> drive to-docs --file "<Drive>/Lessons/<topic>/<lesson>/lesson/ru.md" --code ../site/build',
     '<%= config.bin %> drive to-docs --file …/lesson/ru.md --code ../site/build --upload --folder <lesson/ folder ID>',
     '<%= config.bin %> drive to-docs --file …/lesson/ru.md --code ../site/build --doc <document ID> --commit --archive "<Drive>/Lessons/archive/<lesson>/lesson"',
+    '<%= config.bin %> drive to-docs --file ./ru.md --code ../site/build --doc <document ID>',
+    '<%= config.bin %> drive to-docs --file ./ru.md --code ../site/build --doc <document ID> --replace-content'
+      + ' --if-revision <revision>',
     '<%= config.bin %> drive to-docs --tree "<Drive>/Lessons/Georgia" --mappings rules.json --code ../site/build --lang ru --out ./to-docs --path-prefix /v2 --site-url https://lessons.example.org',
     '<%= config.bin %> drive to-docs --tree "<Drive>/Lessons/Georgia" --mappings rules.json --code ../site/build --lang ru --out ./to-docs --path-prefix /v2 --site-url https://lessons.example.org --upload --to <new root folder ID>',
   ];
@@ -39,6 +43,12 @@ export default class DriveToDocs extends Command {
     upload: Flags.boolean({ description: 'upload the Word file as a Google Docs document and check the real document' }),
     folder: Flags.string({ description: "with --upload: the Drive folder ID of the lesson's lesson/ folder" }),
     doc: Flags.string({ description: 'check a document this tool uploaded before (its Drive file ID) instead of uploading again' }),
+    'replace-content': Flags.boolean({
+      description: 'with --doc: write the lesson into that existing document in place (same file ID), checked first',
+    }),
+    'if-revision': Flags.string({
+      description: 'with --replace-content: write only if the document is still at this revision (a dry run prints it)',
+    }),
     'stamp-ids': Flags.boolean({ description: "keep the lesson's slide and answer IDs as invisible named ranges (default: slides get the slug of their heading, answers that need it a typed {#id})" }),
     'accept-diff': Flags.boolean({ description: 'go on although the pages differ (the differences are listed)' }),
     'save-images': Flags.string({ description: "with --upload or --doc: write the document's pictures, as Google serves them, to this folder" }),
@@ -57,6 +67,7 @@ export default class DriveToDocs extends Command {
     if (committing !== (flags.archive !== undefined)) this.error('--commit and --archive go together', { exit: 2 });
     if (flags.commit && !flags.upload && !flags.doc) this.error('--commit needs a checked document: --upload or --doc', { exit: 2 });
     if (flags.upload && !flags.folder) this.error('--upload needs --folder <Drive folder ID>', { exit: 2 });
+    this.checkReplaceFlags(flags);
     const file = path.resolve(flags.file ?? '');
     const remote = flags.upload || flags.doc !== undefined;
     const { toDocs } = await import('../../../sources/docs-migration/to-docs.js');
@@ -67,6 +78,8 @@ export default class DriveToDocs extends Command {
       upload: remote ? { folderId: flags.folder ?? '', client: this.client() } : null,
       siteUrl: this.siteUrl(flags['site-url']),
       documentId: flags.doc ?? null,
+      replaceContent: flags['replace-content'] === true,
+      ifRevision: flags['if-revision'] ?? null,
       acceptDiff: flags['accept-diff'],
       stampIds: flags['stamp-ids'] === true,
       saveImages: flags['save-images'] ? path.resolve(flags['save-images']) : null,
@@ -79,10 +92,27 @@ export default class DriveToDocs extends Command {
     process.exitCode = report.problems.length > 0 || (different && !flags['accept-diff']) ? 1 : 0;
   }
 
+  /** --replace-content writes one checked document: --doc, and none of the flags of an upload or a move. */
+  private checkReplaceFlags(flags: Interfaces.InferredFlags<typeof DriveToDocs.flags>): void {
+    const replacing = flags['replace-content'] === true;
+    if (!replacing) {
+      if (flags['if-revision'] !== undefined) this.error('--if-revision goes with --replace-content', { exit: 2 });
+      return;
+    }
+    if (flags.doc === undefined) this.error('--replace-content needs --doc <document ID>', { exit: 2 });
+    const others = [flags.upload, flags.commit, flags['stamp-ids'], flags['accept-diff']];
+    if (others.some((v) => v === true)) {
+      this.error('--replace-content takes no --upload, --commit, --stamp-ids or --accept-diff', { exit: 2 });
+    }
+  }
+
   /** --tree: every page of the folder in one language (src/sources/docs-migration/bulk.ts). */
   private async runTree(flags: Interfaces.InferredFlags<typeof DriveToDocs.flags>): Promise<void> {
-    if (flags.commit || flags.archive || flags.doc || flags.folder || flags['accept-diff']) {
-      this.error('--tree moves into a new folder tree: --commit, --archive, --doc, --folder and --accept-diff do not apply', { exit: 2 });
+    const replacing = [flags['replace-content'], flags['if-revision']];
+    const oneLesson = [flags.commit, flags.archive, flags.doc, flags.folder, flags['accept-diff'], ...replacing];
+    if (oneLesson.some((v) => v !== undefined && v !== false)) {
+      const flagsOfOne = '--commit, --archive, --doc, --folder, --replace-content, --if-revision and --accept-diff';
+      this.error(`--tree moves into a new folder tree: ${flagsOfOne} do not apply`, { exit: 2 });
     }
     if (!flags.mappings) this.error("--tree needs --mappings <file>: the source's mappings rules", { exit: 2 });
     if (flags.upload && !flags.to) this.error('--tree --upload needs --to <Drive folder ID of the new root>', { exit: 2 });
