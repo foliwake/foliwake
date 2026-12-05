@@ -82,3 +82,38 @@ const REFUSALS: Record<string, string> = {
 export function refusalText(code: string | null | undefined, message: string | null | undefined): string {
   return (code && REFUSALS[code]) ?? message ?? 'The change did not complete; live is unchanged.';
 }
+
+/** The proof mark of one page of a rollback: Changed, Back (it returns), Off (it goes) or Moved. */
+export const PAGE_MARK: Record<PageChange['change'], string> = {
+  changed: 'Changed',
+  returns: 'Back',
+  removed: 'Off',
+  moved: 'Moved',
+};
+
+/** A code release ID as people read it: its first 7 hex digits («a91f3c2»). */
+export const shortCode = (id: string): string => id.replace(/^cd_/, '').slice(0, 7);
+
+const SLOT_WORDS = { header: 'the header', footer: 'the footer' } as const;
+
+/** What a rollback changes on every page: the shared parts that change, then the code. Empty: nothing. */
+export function everyPageCauses(plan: Pick<RollbackChanges, 'pages' | 'code'>): string[] {
+  const slots = new Set(plan.pages.flatMap((page) => (page.shared ? [page.shared] : [])));
+  const causes = (['header', 'footer'] as const).filter((slot) => slots.has(slot)).map((slot) => SLOT_WORDS[slot]);
+  return plan.code.changes ? [...causes, 'the code'] : causes;
+}
+
+const joinWords = (words: string[]): string =>
+  words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+
+/**
+ * «Every page changes (8): the header and the code differ from live.» when the rollback changes a shared
+ * part or the code; null when only the listed pages change.
+ */
+export function everyPageText(plan: Pick<RollbackChanges, 'pages' | 'code' | 'pagesAfter'>): string | null {
+  const causes = everyPageCauses(plan);
+  if (causes.length === 0) return null;
+  const count = typeof plan.pagesAfter === 'number' ? ` (${plan.pagesAfter})` : '';
+  const verb = causes.length === 1 ? 'differs' : 'differ';
+  return `Every page changes${count}: ${joinWords(causes)} ${verb} from live.`;
+}

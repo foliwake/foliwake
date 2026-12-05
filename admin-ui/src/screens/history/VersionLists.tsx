@@ -1,7 +1,9 @@
 // The lists of History: the view switch, the named versions and all publications.
 import type { HistoryAvailability, HistoryEntry, HistoryPage, NamedVersion } from '../../api/types';
-import { EVENTS, shortWhen, versionPrefix } from './format';
+import { shortWhen } from './format';
 import type { Names, View } from './useVersions';
+import type { Generations } from './version-text';
+import { VersionThread } from './VersionThread';
 
 import { ICON } from '@/components/icons';
 import { EmptyState } from '@/components/empty-state';
@@ -44,40 +46,36 @@ const versionCardClass = cn(
   'text-xs aria-pressed:border-primary/60 aria-pressed:bg-accent [&_strong]:text-sm',
 );
 
-/** "Named versions" and "All publications". */
+/** A quiet filter above the thread: every version, or only the named ones. */
+const filterClass = cn(
+  'text-muted-foreground inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-[0.8125rem]',
+  'font-medium hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_0_0_1px_var(--border)]',
+  'disabled:cursor-not-allowed disabled:opacity-50 max-md:min-h-11',
+);
+
 export function ViewTabs({ view, chooseView, names }: { view: View; chooseView: (next: View) => void; names: Names }) {
   const namesReady = names.state === 'done';
   return (
-    <div className="mb-5 flex gap-6 border-b" role="group" aria-label="History views">
+    <div className="bg-muted/60 flex w-fit gap-1 rounded-lg p-1" role="group" aria-label="Show versions">
       <button
         type="button"
-        className={cn(
-          'text-muted-foreground aria-pressed:text-primary aria-pressed:after:bg-primary relative inline-flex',
-          'cursor-pointer items-center gap-1.5 pt-2.5 pb-3 text-sm font-semibold after:absolute after:inset-x-0',
-          'after:-bottom-px after:h-0.5 after:rounded',
-        )}
+        className={filterClass}
+        aria-pressed={view === 'all'}
+        onClick={() => chooseView('all')}
+        data-testid="view-all"
+      >
+        All versions
+      </button>
+      <button
+        type="button"
+        className={filterClass}
         aria-pressed={view === 'named'}
         onClick={() => chooseView('named')}
         disabled={!namesReady}
         data-testid="view-named"
       >
-        Named versions{' '}
-        <span className="bg-accent text-accent-foreground rounded px-1.5 text-xs font-semibold">
-          {namesReady ? names.total : '…'}
-        </span>
-      </button>
-      <button
-        type="button"
-        className={cn(
-          'text-muted-foreground aria-pressed:text-primary aria-pressed:after:bg-primary relative inline-flex',
-          'cursor-pointer items-center gap-1.5 pt-2.5 pb-3 text-sm font-semibold after:absolute after:inset-x-0',
-          'after:-bottom-px after:h-0.5 after:rounded',
-        )}
-        aria-pressed={view === 'all'}
-        onClick={() => chooseView('all')}
-        data-testid="view-all"
-      >
-        All publications
+        <ICON.name className="size-3.5" aria-hidden="true" />
+        Named <span className="tabular-nums">{namesReady ? names.total : '…'}</span>
       </button>
     </div>
   );
@@ -159,9 +157,8 @@ export function NamedList({
 }
 
 export function AllList({
-  namesReady,
-  namedVersions,
   entries,
+  generations,
   nameOf,
   selectedId,
   select,
@@ -169,9 +166,8 @@ export function AllList({
   page,
   load,
 }: {
-  namesReady: boolean;
-  namedVersions: NamedVersion[];
   entries: HistoryEntry[];
+  generations: Generations;
   nameOf: Map<string, NamedVersion>;
   selectedId: string | null;
   select: (release: string) => void;
@@ -182,58 +178,15 @@ export function AllList({
   return (
     <>
       <h2 className="sr-only">Published versions</h2>
-      {namesReady && namedVersions.length === 0 && entries.length > 0 ? (
-        <p className="text-muted-foreground mb-3 text-xs" data-testid="named-hint">
-          To find a version again quickly, select it and choose <strong>Name this version</strong>.
-        </p>
+      {entries.length > 0 ? (
+        <VersionThread
+          entries={entries}
+          generations={generations}
+          nameOf={nameOf}
+          selectedId={selectedId}
+          select={select}
+        />
       ) : null}
-      <ol className="grid gap-2" aria-label="Published versions" data-testid="all-list">
-        {entries.map((entry) => {
-          const named = nameOf.get(entry.release);
-          return (
-            <li key={entry.release} data-release={entry.release}>
-              <button
-                type="button"
-                className={versionCardClass}
-                aria-pressed={selectedId === entry.release}
-                onClick={() => select(entry.release)}
-              >
-                <strong>{shortWhen(entry.liveFrom)}</strong>
-                <span>
-                  {versionPrefix(entry)}
-                  {EVENTS[entry.event]}
-                  {entry.pages.length
-                    ? ` · ${entry.pages.length} page${entry.pages.length === 1 ? '' : 's'} changed`
-                    : ''}
-                </span>
-                {named ? (
-                  <span
-                    className={cn(
-                      'text-primary bg-accent mt-1.5 inline-flex max-w-full items-center gap-1 justify-self-start rounded border px-1.5 py-0.5',
-                      'text-xs font-semibold wrap-anywhere',
-                    )}
-                    data-slot="named-chip"
-                  >
-                    <ICON.name className="size-3 shrink-0" aria-hidden="true" />
-                    {named.name}
-                  </span>
-                ) : null}
-                <span className="mt-1 flex flex-wrap gap-1.5">
-                  {entry.current ? (
-                    <Badge variant="good">
-                      <ICON.live aria-hidden="true" />
-                      Live now
-                    </Badge>
-                  ) : (
-                    <Badge variant="neutral">Earlier version</Badge>
-                  )}
-                  {entry.timeQuality === 'approximate' ? <Badge variant="warning">Approximate time</Badge> : null}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
       {!loading && page && entries.length === 0 ? (
         <EmptyState icon={ICON.live} tone="quiet">
           Nothing has been published yet.
@@ -247,7 +200,7 @@ export function AllList({
       {page?.next ? (
         <button
           type="button"
-          className={buttonVariants({ variant: 'outline' })}
+          className={cn(buttonVariants({ variant: 'outline' }), 'w-fit')}
           disabled={loading}
           onClick={() => void load(page.next)}
         >

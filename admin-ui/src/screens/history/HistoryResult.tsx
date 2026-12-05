@@ -1,0 +1,76 @@
+// The result slot of History, above the versions: one line, the newest result only. While the change runs,
+// when it is refused or when its outcome is unknown, it is the shared result (LiveChangeResult.tsx); once it
+// succeeds it says which version is live and which one is back, with «Undo: make version 8 live», which
+// opens the same confirmation for the version that was live before.
+import { Check as Done } from 'lucide-react';
+
+import type { HistoryEntry, SiteView } from '../../api/types';
+import { isActive } from '../../core-operations';
+import { LiveChangeResult } from '../live-change/LiveChangeResult';
+import type { LiveChange } from '../live-change/use-live-change';
+import { timeOf } from './version-text';
+
+import { Button } from '@/components/ui/button';
+
+
+/** «Version 9 is live: version 3 is back on demo.foliwake.org at 10:04.» */
+export function madeLiveText(change: LiveChange, generation: number | null, host: string, at: string | null): string {
+  const now = generation === null ? 'A new version is live' : `Version ${generation} is live`;
+  const when = at ? ` at ${timeOf(at)}` : '';
+  return `${now}: ${change.what} is back on ${host}${when}.`;
+}
+
+export function HistoryResult({
+  change,
+  entries,
+  host,
+  site,
+  onUndo,
+  onDismiss,
+}: {
+  change: LiveChange;
+  entries: HistoryEntry[];
+  host: string;
+  site: SiteView;
+  /** Opens the confirmation to make `to` live again, expecting `expectLive` on live. */
+  onUndo: (to: HistoryEntry, expectLive: string) => void;
+  onDismiss: () => void;
+}) {
+  const { operation } = change;
+  const result = operation?.result ?? null;
+  const done = operation !== null && !isActive(operation) && operation.state === 'succeeded';
+  if (!done || !result || result.state === 'noop' || change.error) {
+    return <LiveChangeResult change={change} liveUrl={site.addresses?.liveUrl ?? null} onDismiss={onDismiss} />;
+  }
+  const before = entries.find((e) => e.release === result.previousSiteRelease) ?? null;
+  const text = madeLiveText(change, result.generation, host, operation.finishedAt ?? null);
+  return (
+    <div
+      className="bg-info-surface border-success/35 mb-4 flex flex-wrap items-center gap-3 rounded-xl border py-2.5 pr-3 pl-4"
+      role="status"
+      data-testid="live-change-result"
+      data-kind={change.kind}
+      data-state="succeeded"
+    >
+      <Done className="text-success size-4 shrink-0" aria-hidden="true" />
+      <p className="min-w-0 flex-[1_1_16rem]" data-testid="live-change-version">
+        {text}
+      </p>
+      {before && result.siteRelease ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="ml-auto max-md:ml-0 max-md:min-h-11"
+          onClick={() => onUndo(before, result.siteRelease!)}
+          data-testid="history-undo"
+        >
+          Undo: make {before.generation === null ? 'the previous version' : `version ${before.generation}`} live
+        </Button>
+      ) : (
+        <Button type="button" variant="link" size="sm" onClick={onDismiss}>
+          Dismiss
+        </Button>
+      )}
+    </div>
+  );
+}

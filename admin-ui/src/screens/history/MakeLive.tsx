@@ -1,94 +1,149 @@
-// «Make this version live» on History: an earlier version made live again (content and code), as a new
-// version, after a confirmation that shows what changes (../live-change/RollbackDialog.tsx). Guarded by
-// the live version History read (`page.head`): the server refuses it when live moved on since. Offered
-// to roles that may roll back (`release.rollback`); shown disabled with the reason to the others.
+// «Make live again…» on History: an earlier version made live again (content and code), as a new version,
+// after a confirmation that says which version goes live, what it becomes and what changes
+// (../live-change/RollbackDialog.tsx). The panel already says whether every page changes. Guarded by the
+// live version History read (`page.head`): the server refuses it when live moved on since. Offered to roles
+// that may roll back (`release.rollback`); shown disabled with the reason to the others. The result is one
+// slot above the list (HistoryResult.tsx) with its Undo.
 import { useState } from 'react';
 
 import type { HistoryEntry, HistoryPage, SiteView } from '../../api/types';
-import { LiveChangeResult } from '../live-change/LiveChangeResult';
-import { RollbackDialog, type RollbackRequest } from '../live-change/RollbackDialog';
-import { liveHostOf, roleReason, versionName } from '../live-change/texts';
+import { RollbackDialog, type RollbackRequest, usePlan } from '../live-change/RollbackDialog';
+import { EveryPageLine } from '../live-change/RollbackPlan';
+import { changesNothing, everyPageText, liveHostOf, roleReason, versionName } from '../live-change/texts';
 import { useCore, useLiveChange, useSiteAccess } from '../live-change/use-live-change';
-import { formatWhen } from './format';
+import { HistoryResult } from './HistoryResult';
+import { dayTime } from './version-text';
 
-import { ICON } from '@/components/icons';
+import { PhoneActionBar } from '@/shell/ActionBar';
 import { Button } from '@/components/ui/button';
 
-/** Why «Make this version live» is not offered for `entry` (null: it is). */
-function blockedReason(entry: HistoryEntry, head: string | null, role: string | null, running: boolean): string | null {
-  if (entry.current) return 'This version is live now.';
+/** Why «Make live again» is not offered for `entry` (null: it is). */
+function blockedReason(head: string | null, role: string | null, running: boolean): string | null {
   if (role) return role;
   if (running) return 'Another change to live is running; wait until it ends.';
   if (!head) return 'History could not tell which version is live now; reload History.';
   return null;
 }
 
-function requestFor(entry: HistoryEntry, head: string): RollbackRequest {
-  const what = versionName(entry.generation);
+/** What the confirmation says: which version, from when, what it becomes and where. */
+export function requestFor(
+  target: Pick<HistoryEntry, 'release' | 'generation' | 'liveFrom'>,
+  head: string,
+  next: { generation: number | null; host: string },
+  title?: string,
+): RollbackRequest {
+  const what = versionName(target.generation);
+  const becomes = next.generation === null ? 'a new version' : `version ${next.generation}`;
   return {
-    target: { to: entry.release },
+    target: { to: target.release },
     expectLive: head,
-    title: `Make ${what} (${formatWhen(entry.liveFrom)}) live again?`,
-    confirmLabel: `Make ${what} live`,
+    title: title ?? `Make ${what} live again?`,
+    lead: `From ${dayTime(target.liveFrom)}. It becomes ${becomes} on ${next.host}.`,
+    confirmLabel: `Make ${what} live again`,
     what,
   };
 }
 
+/** The version a new one gets: one more than the live version's. */
+const nextGeneration = (entries: HistoryEntry[]): number | null => {
+  const live = entries.find((e) => e.current)?.generation;
+  return typeof live === 'number' ? live + 1 : null;
+};
+
 /** The live change of History: the action per version, the dialog and the result. */
-export function useMakeLive(site: SiteView, page: HistoryPage | null, reload: () => void) {
+export function useMakeLive(site: SiteView, page: HistoryPage | null, entries: HistoryEntry[], reload: () => void) {
   const core = useCore();
   const access = useSiteAccess(site.id);
   const live = useLiveChange(site.id, reload);
   const [request, setRequest] = useState<RollbackRequest | null>(null);
   const head = page?.head ?? null;
-  const role = roleReason(access, 'release.rollback');
+  const host = liveHostOf(site);
+  const next = { generation: nextGeneration(entries), host };
+  const reason = blockedReason(head, roleReason(access, 'release.rollback'), live.running);
   const confirm = (to: string, expectLive: string) => {
     const what = request?.what ?? versionName(null);
     setRequest(null);
     void live.start('rollback', what, () => core.rollback(site.id, to, expectLive));
   };
-  const actionFor = (entry: HistoryEntry) => {
-    const reason = blockedReason(entry, head, role, live.running);
-    const open = () => head && setRequest(requestFor(entry, head));
-    return <MakeLiveAction reason={reason} current={entry.current} onOpen={open} />;
-  };
-  return { site, live, request, setRequest, confirm, actionFor };
+  const ask = (entry: HistoryEntry) => head && setRequest(requestFor(entry, head, next));
+  const actionFor = (entry: HistoryEntry) => (
+    <MakeLiveAction key={entry.release} siteId={site.id} entry={entry} reason={reason} onOpen={() => ask(entry)} />
+  );
+  return { site, live, request, setRequest, confirm, actionFor, entries, host };
 }
 
-function MakeLiveAction({ reason, current, onOpen }: { reason: string | null; current: boolean; onOpen: () => void }) {
-  if (current) return null;
+export type MakeLiveState = ReturnType<typeof useMakeLive>;
+
+/** What making `entry` live would change, in one line above the button (the dialog lists it all). */
+function PlanLine({ siteId, entry }: { siteId: string; entry: HistoryEntry }) {
+  const plan = usePlan(siteId, { to: entry.release });
+  if (plan.state !== 'done') return null;
+  const everyPage = everyPageText(plan.plan);
+  const count = plan.plan.pages.length;
+  const text = changesNothing(plan.plan)
+    ? 'Live already shows this version.'
+    : `${count} page${count === 1 ? '' : 's'} differ${count === 1 ? 's' : ''} from live.`;
   return (
-    <div className="grid gap-1" data-testid="make-live">
+    <p className="text-mark font-semibold" data-testid="make-live-diff">
+      {everyPage ? <EveryPageLine text={everyPage} /> : text}
+    </p>
+  );
+}
+
+function MakeLiveAction({
+  siteId,
+  entry,
+  reason,
+  onOpen,
+}: {
+  siteId: string;
+  entry: HistoryEntry;
+  reason: string | null;
+  onOpen: () => void;
+}) {
+  const label = entry.generation === null ? 'Make this version live again…' : `Make version ${entry.generation} live again…`;
+  return (
+    <div className="grid gap-2" data-testid="make-live">
+      <PlanLine siteId={siteId} entry={entry} />
       <Button
         type="button"
-        className="w-fit"
+        size="lg"
+        className="w-full max-md:hidden"
         disabled={reason !== null}
         onClick={onOpen}
         data-testid="make-live-button"
       >
-        <ICON.rollback aria-hidden="true" />
-        Make this version live
+        Make live again…
       </Button>
-      <p className="text-muted-foreground text-xs" data-testid="make-live-note">
-        {reason ?? 'Its pages and frontend code go live again as a new version; you confirm what changes first.'}
-      </p>
+      {reason ? (
+        <p className="text-muted-foreground text-xs" data-testid="make-live-note">
+          {reason}
+        </p>
+      ) : null}
+      <PhoneActionBar>
+        <Button type="button" className="min-h-11 flex-1" disabled={reason !== null} onClick={onOpen}>
+          {label}
+        </Button>
+      </PhoneActionBar>
     </div>
   );
 }
 
 /** The result of a change made here, and the confirmation while it is open. */
-export function MakeLiveOverlays({ state }: { state: ReturnType<typeof useMakeLive> }) {
-  const { site, live, request, setRequest, confirm } = state;
+export function MakeLiveOverlays({ state }: { state: MakeLiveState }) {
+  const { site, live, request, setRequest, confirm, entries, host } = state;
+  const undo = (to: HistoryEntry, expectLive: string) =>
+    setRequest(requestFor(to, expectLive, { generation: nextGeneration(entries), host }, `Undo: make ${versionName(to.generation)} live again?`));
   return (
     <>
       {live.change ? (
-        <LiveChangeResult change={live.change} liveUrl={site.addresses?.liveUrl ?? null} onDismiss={live.dismiss} />
+        <HistoryResult change={live.change} entries={entries} host={host} site={site} onUndo={undo} onDismiss={live.dismiss} />
       ) : null}
       {request ? (
         <RollbackDialog
           siteId={site.id}
           request={request}
-          liveHost={liveHostOf(site)}
+          liveHost={host}
           onClose={() => setRequest(null)}
           onConfirm={confirm}
         />

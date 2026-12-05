@@ -1,23 +1,23 @@
-// The confirmation of making an earlier version live again (History's «Make this version live», the
-// Undo of a publication), on the pattern of the publish dialog: what changes on live (each page, and
-// the code), where (the live host), and the guard: the live version the screen showed. The server
-// refuses the rollback when live is another version by then (`expect.live`, as for the CLI), and this
-// dialog already says so when live moved before it opened.
+// The confirmation of making an earlier version live again (History's «Make live again…», the Undo of a
+// publication), on the pattern of the publish dialog: which version and what happens (the lead), whether
+// every page changes (a shared header or footer, or the code), each page and the code (RollbackPlan.tsx),
+// and the guard: the live version the screen showed. The server refuses the rollback when live is another
+// version by then (`expect.live`, as for the CLI), and this dialog already says so when live moved before
+// it opened. The button names the version, and confirms exactly the release the plan was read for.
 import { useEffect, useState } from 'react';
 
 import type { RollbackChanges, RollbackTarget } from '../../api/core';
-import { plural } from '../shared';
-import { changesNothing, codeChangeText, pageChangeText } from './texts';
+import { PlanChanges } from './RollbackPlan';
+import { changesNothing } from './texts';
 import { useCore } from './use-live-change';
 
-import { ICON } from '@/components/icons';
 import { Spinner } from '@/components/spinner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { monoClass } from '@/lib/classes';
 
-type Plan = { state: 'loading' } | { state: 'done'; plan: RollbackChanges } | { state: 'failed'; message: string };
+export type Plan = { state: 'loading' } | { state: 'done'; plan: RollbackChanges } | { state: 'failed'; message: string };
 
 export interface RollbackRequest {
   target: RollbackTarget;
@@ -25,13 +25,15 @@ export interface RollbackRequest {
   expectLive: string;
   /** «Make version 3 live again?» */
   title: string;
-  /** The button: «Make version 3 live». */
+  /** «From 2 Dec 15:30. It becomes version 9 on demo.foliwake.org.»: which version and what happens. */
+  lead?: string;
+  /** The button, naming the version: «Make version 3 live again». */
   confirmLabel: string;
   /** «version 3», for the result. */
   what: string;
 }
 
-function usePlan(siteId: string, target: RollbackTarget): Plan {
+export function usePlan(siteId: string, target: RollbackTarget): Plan {
   const core = useCore();
   const [plan, setPlan] = useState<Plan>({ state: 'loading' });
   const key = JSON.stringify(target);
@@ -46,6 +48,11 @@ function usePlan(siteId: string, target: RollbackTarget): Plan {
     };
   }, [core, siteId, key]);
   return plan;
+}
+
+/** The plan was read for the release the request names (an Undo names the one before: any release). */
+function planMatches(plan: RollbackChanges, target: RollbackTarget): boolean {
+  return !('to' in target) || plan.to === target.to;
 }
 
 export function RollbackDialog({
@@ -63,7 +70,7 @@ export function RollbackDialog({
   onConfirm: (to: string, expectLive: string) => void;
 }) {
   const plan = usePlan(siteId, request.target);
-  const ready = plan.state === 'done' ? plan.plan : null;
+  const ready = plan.state === 'done' && planMatches(plan.plan, request.target) ? plan.plan : null;
   const moved = ready !== null && ready.live !== request.expectLive;
   const allowed = ready !== null && !moved && !changesNothing(ready);
   return (
@@ -71,13 +78,14 @@ export function RollbackDialog({
       <DialogContent className="sm:max-w-xl" data-testid="make-live-dialog" initialFocus="[data-cancel]">
         <DialogHeader>
           <DialogTitle>{request.title}</DialogTitle>
+          {request.lead ? (
+            <p className="text-muted-foreground" data-testid="rollback-lead">
+              {request.lead}
+            </p>
+          ) : null}
         </DialogHeader>
         <div className="grid gap-3 text-sm">
           <PlanBody plan={plan} liveHost={liveHost} moved={moved} />
-          <p className="text-muted-foreground text-xs" data-testid="rollback-guard">
-            This makes a new version with the content and code of that one; every version stays in History. If live
-            changes before you confirm, nothing is changed.
-          </p>
           {ready ? <PlanTechnical plan={ready} expectLive={request.expectLive} /> : null}
         </div>
         <DialogFooter>
@@ -90,7 +98,6 @@ export function RollbackDialog({
             data-testid="make-live-confirm"
             onClick={() => ready && onConfirm(ready.to, request.expectLive)}
           >
-            <ICON.rollback aria-hidden="true" />
             {request.confirmLabel}
           </Button>
         </DialogFooter>
@@ -125,43 +132,23 @@ function PlanBody({ plan, liveHost, moved }: { plan: Plan; liveHost: string; mov
       </Alert>
     );
   }
-  return <PlanChanges plan={plan.plan} liveHost={liveHost} />;
-}
-
-function PlanChanges({ plan, liveHost }: { plan: RollbackChanges; liveHost: string }) {
-  if (changesNothing(plan)) {
+  if (changesNothing(plan.plan)) {
     return (
       <p data-testid="rollback-nothing">Live already shows exactly this version: nothing would change on {liveHost}.</p>
     );
   }
-  return (
-    <div className="grid gap-3" data-testid="rollback-changes">
-      <p>
-        On {liveHost}, {plan.pages.length ? plural(plan.pages.length, 'page') : 'no page'}{' '}
-        {plan.pages.length === 1 ? 'changes' : 'change'}. Other pages stay as they are.
-      </p>
-      {plan.pages.length ? (
-        <ul className="bg-muted/50 grid max-h-56 gap-1 overflow-y-auto rounded-md border p-2">
-          {plan.pages.map((page) => (
-            <li key={page.id} data-change={page.change}>
-              <span className="font-medium">{page.title ?? page.path}</span>{' '}
-              <span className="text-muted-foreground font-mono text-xs">{page.path}</span> {pageChangeText(page)}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <p data-testid="rollback-code" data-code-changes={String(plan.code.changes)}>
-        {codeChangeText(plan.code)}
-      </p>
-    </div>
-  );
+  return <PlanChanges plan={plan.plan} liveHost={liveHost} />;
 }
 
 /** What the server re-checks, for support: closed by default. */
 function PlanTechnical({ plan, expectLive }: { plan: RollbackChanges; expectLive: string }) {
   return (
     <details className="text-xs" data-testid="rollback-technical">
-      <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">Technical details</summary>
+      <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">Details</summary>
+      <p className="mt-1" data-testid="rollback-guard">
+        A new version is made with the content and code of that one; every version stays in History. If live
+        changes before you confirm, nothing is changed.
+      </p>
       <p className="mt-1">
         Release <span className={monoClass}>{plan.to}</span> becomes live again, expecting live{' '}
         <span className={monoClass}>{expectLive}</span> (the same check as{' '}
