@@ -66,12 +66,15 @@ const MAX_SELECTED = 20_000;
 /**
  * What a publication takes, resolved on the server against the preview of `expect.preview`: the named
  * pages as they are, and the pages in the named folders that differ from live, less `exclude`.
+ * `excludeFolders` leaves out the pages of folders inside a named folder; for a page in both, the
+ * nearest of the folders around it decides.
  */
 export const selectSchema = z
   .strictObject({
     pages: z.array(pageIdSchema).max(MAX_SELECTED).optional(),
     folders: z.array(folderPath).max(1000).optional(),
     exclude: z.array(pageIdSchema).max(MAX_SELECTED).optional(),
+    excludeFolders: z.array(folderPath).max(1000).optional(),
   })
   .refine((select) => Boolean(select.pages?.length || select.folders?.length), {
     message: 'Name pages or folders.',
