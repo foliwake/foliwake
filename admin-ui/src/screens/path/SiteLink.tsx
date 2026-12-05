@@ -1,5 +1,7 @@
 // A link out to a site («Open preview», «Open live») with the address it opens written beside it: the
 // reader sees which host and port the server resolved, and can copy it when the link does not open.
+import { useId } from 'react';
+
 import { ICON } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 
@@ -34,6 +36,32 @@ export function SiteLinkButton({ href, label, kind }: { href: string; label: str
         </a>
       </Button>
       <SiteAddress href={href} kind={kind} />
+    </>
+  );
+}
+
+/** Why «Open live» has nothing to open (null: it has). */
+function nothingLive(livePages: number | null): string | null {
+  if (livePages === null) return 'Nothing is published yet.';
+  if (livePages === 0) return 'No pages are live yet: publish them on Pages.';
+  return null;
+}
+
+/** «Open live», or the same button disabled with its reason while no page is live. */
+export function OpenLiveButton({ base, livePages }: { base: string | null; livePages: number | null }) {
+  const reasonId = useId();
+  if (!base) return null;
+  const reason = nothingLive(livePages);
+  if (!reason) return <SiteLinkButton href={`${base}/`} label="Open live" kind="site-live" />;
+  return (
+    <>
+      <Button variant="outline" className="w-full md:w-fit" disabled aria-describedby={reasonId} data-link="site-live">
+        Open live
+        <ICON.external className="size-3.5 shrink-0" aria-hidden="true" />
+      </Button>
+      <span id={reasonId} className="text-muted-foreground text-xs" data-testid="site-live-reason">
+        {reason}
+      </span>
     </>
   );
 }

@@ -6,7 +6,8 @@ import type { DraftCheck, DraftView, PluginDescriptor, SiteIdRules } from '../..
 import { defaultValue, type FieldErrors } from '../../forms/schema';
 import { OwnsField, PluginFields, PluginPicker } from '../sources';
 import { GeneratedAddresses, useAddressPreview } from '../addresses-managed';
-import { SOURCE_ID, connectionOf, defaultStateDir, idHint, suggestId, type SetupForm } from './model';
+import { SOURCE_ID, connectionOf, defaultStateDir, suggestId, type SetupForm } from './model';
+import { idHint, idRulesLine } from './site-id-hint';
 
 import { CredentialField, FieldError, TextField } from '@/components/fields';
 import { Badge } from '@/components/ui/badge';
@@ -106,14 +107,8 @@ export function WebsiteStage({ form, set, errors, draft, site, rules, managed }:
         error={errors.id ?? hint}
         help={
           <>
-            Suggested from the name; you can change it. {managed ? 'Used in generated addresses and storage records.' : 'Used in storage records and to tell websites apart.'}
-            {rules ? (
-              <ul className="mt-1.5 list-disc pl-5" data-testid="site-id-rules">
-                {rules.rules.map((r) => (
-                  <li key={r}>{r}</li>
-                ))}
-              </ul>
-            ) : null}
+            Suggested from the name; you can change it, until the site is created. {managed ? 'Used in generated addresses and storage records.' : 'Used in storage records and to tell websites apart.'}
+            {rules ? <span className="mt-1 block" data-testid="site-id-rules">{idRulesLine(rules)}</span> : null}
           </>
         }
         onChange={(id) => set({ id: id.trim().toLowerCase(), idEdited: true })}

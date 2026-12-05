@@ -8,6 +8,7 @@
 // and the confirmation stay as they were.
 import type { BlockedReason, Job, PendingChange, PendingView, ReleaseView, SourcePendingView, SourceView } from '../../api/types';
 import type { Tone } from '../../components/icons';
+import { NOTHING_SENT_REASON, waitingForPush } from '../sources/cli-push';
 
 type View = Extract<ReleaseView, { available: true }>;
 
@@ -139,19 +140,44 @@ export function step1(input: StripInput): Step1 {
 
   const rebuild = rebuildReasons(view);
   const fetchedElsewhere = !input.runningPreview && rebuild.some((b) => b.code === 'SNAPSHOT_CHANGED');
-  const publishing = Boolean(input.runningPublish);
-  const blockedBy = input.unusable ? 'This site cannot prepare a preview now.' : input.readFailed ? 'The site state could not be read.' : publishing ? 'A publication is in progress.' : null;
-  let button: Step1['button'];
-  if (state === 'running') button = { label: 'Fetching…', kind: 'take', primary: true, disabled: true, reason: 'The preview is being prepared.' };
-  else if (state === 'busy') button = { label: `Take into preview`, kind: 'take', primary: false, disabled: true, reason: `Already being fetched (CLI or another tab)…` };
-  else if (total !== null && total > 0) button = { label: `Take into preview (${total})`, kind: 'take', primary: true, disabled: blockedBy !== null, reason: blockedBy };
-  else if (rebuild.length > 0) button = { label: 'Rebuild preview', kind: 'rebuild', primary: true, disabled: blockedBy !== null, reason: blockedBy };
-  // A source that cannot be checked (a local folder, CLI push) may hold edits nobody can count: the fetch stays allowed.
-  else if (state === 'none' && notes.some((n) => n.kind === 'unsupported' && n.code !== 'DISABLED')) button = { label: 'Take into preview', kind: 'take', primary: false, disabled: blockedBy !== null, reason: blockedBy };
-  else if (state === 'none') button = { label: 'Take into preview', kind: 'take', primary: false, disabled: true, reason: blockedBy ?? `No new edits in ${label.short}` };
-  // Not known (checking, unreachable, access, unsupported): the fetch is allowed; it reads and reports itself.
-  else button = { label: 'Take into preview', kind: 'take', primary: false, disabled: blockedBy !== null, reason: blockedBy };
+  const button = step1Button({ input, state, total, notes, rebuild, label });
   return { state, total, counts, files, notes, fetchedElsewhere, button };
+}
+
+/** Why no preview can be started now (null: it can). */
+function previewBlockedBy(input: StripInput): string | null {
+  if (input.unusable) return 'This site cannot prepare a preview now.';
+  if (input.readFailed) return 'The site state could not be read.';
+  if (input.runningPublish) return 'A publication is in progress.';
+  // A source waiting for its first push has nothing to fetch: the preview would only fail on it.
+  if (waitingForPush(input.sources).length > 0) return NOTHING_SENT_REASON;
+  return null;
+}
+
+/** «Rebuild preview», or «Build first preview» while there is none. */
+const rebuildLabel = (view: View | null): string => (view?.preview ? 'Rebuild preview' : 'Build first preview');
+
+interface ButtonInput {
+  input: StripInput;
+  state: Step1State;
+  total: number | null;
+  notes: Step1['notes'];
+  rebuild: BlockedReason[];
+  label: { short: string };
+}
+
+function step1Button({ input, state, total, notes, rebuild, label }: ButtonInput): Step1['button'] {
+  const blockedBy = previewBlockedBy(input);
+  const take = (primary: boolean, disabled = blockedBy !== null, reason = blockedBy): Step1['button'] => ({ label: 'Take into preview', kind: 'take', primary, disabled, reason });
+  if (state === 'running') return { label: 'Fetching…', kind: 'take', primary: true, disabled: true, reason: 'The preview is being prepared.' };
+  if (state === 'busy') return take(false, true, 'Already being fetched (CLI or another tab)…');
+  if (total !== null && total > 0) return { ...take(true), label: `Take into preview (${total})` };
+  if (rebuild.length > 0) return { label: rebuildLabel(input.view), kind: 'rebuild', primary: true, disabled: blockedBy !== null, reason: blockedBy };
+  // A source that cannot be checked (a local folder, CLI push) may hold edits nobody can count: the fetch stays allowed.
+  if (state === 'none' && notes.some((n) => n.kind === 'unsupported' && n.code !== 'DISABLED')) return take(false);
+  if (state === 'none') return take(false, true, blockedBy ?? `No new edits in ${label.short}`);
+  // Not known (checking, unreachable, access, unsupported): the fetch is allowed; it reads and reports itself.
+  return take(false);
 }
 
 // ---- card 1's rows of a site with several sources: one per source, each with its own state
@@ -275,6 +301,8 @@ export function step2(input: Pick<StripInput, 'view' | 'runningPreview'>): Step2
 
 export interface Step3 {
   state: 'none' | 'live' | 'publishing';
+  /** Pages live now (null: not known). */
+  livePages: number | null;
   cache: 'complete' | 'pending' | 'unknown' | 'no-cache' | 'no-token' | null;
   /** «What goes live: N pages» (null: nothing to publish, or no preview). */
   next: number | null;
@@ -290,7 +318,8 @@ export function step3(input: Pick<StripInput, 'view' | 'runningPublish'> & { cac
   else if (delivery?.state === 'not_required') cache = input.cacheConfigured ? 'no-token' : 'no-cache';
   if (cache === null && input.cacheConfigured && input.cachePurgeToken === 'none') cache = 'no-token';
   const differing = (input.view?.pages ?? []).filter((p) => p.selectable).length;
-  return { state: input.runningPublish ? 'publishing' : live ? 'live' : 'none', cache, next: input.view?.preview && differing > 0 ? differing : null };
+  const state = input.runningPublish ? 'publishing' : live ? 'live' : 'none';
+  return { state, livePages: live?.pages ?? null, cache, next: input.view?.preview && differing > 0 ? differing : null };
 }
 
 /** The tone of a step card's state cluster (design 2026-11-16 §3): the overlay and the circle's colour. */

@@ -11,7 +11,7 @@
 // via the engine-owned SchemaFields controls — no per-provider code here.
 // Removing a source stays CLI-only (Q2 working answer); operator-only settings are shown read-only.
 import { Info } from 'lucide-react';
-import { useCallback, useEffect, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useId, useState, type MouseEvent } from 'react';
 
 import { useApp } from '../../app-context';
 import { isInstalled, type PluginDescriptor, type ReleaseView, type SiteView, type SourceView } from '../../api/types';
@@ -19,6 +19,8 @@ import { JobRow } from '../../components/job-row';
 import { SiteSavedNotice } from '../../components/save';
 import { type Operations, useOperations } from '../../operations';
 import { ProblemNotice, SiteDiagnostics, pluginName } from '../shared';
+import { awaitingPush } from './cli-push';
+import { PushEmptyState } from './PushEmptyState';
 import { SourceDrawer } from './SourceDrawer';
 import { PauseOffer } from './SourceSwitch';
 import { cardJob } from './source-failure';
@@ -173,6 +175,8 @@ function SourceCard({
   const canRun = sourcesAvailable && source.states.plugin === 'installed' && !site.problem;
   const job = cardJob(ops, source);
   const jobShown = job !== null && drawerSource?.id !== source.id;
+  const waiting = awaitingPush(source);
+  const waitingId = useId();
   return (
     <article
       className={cn(panelClass, focus === source.id && 'border-primary')}
@@ -219,7 +223,8 @@ function SourceCard({
             <button
               type="button"
               className={buttonVariants()}
-              disabled={!canRun || !source.enabled || ops.runningFor(source.id) !== null}
+              disabled={!canRun || !source.enabled || waiting || ops.runningFor(source.id) !== null}
+              aria-describedby={waiting ? waitingId : undefined}
               onClick={() => void ops.start(() => api.preview(site.id, null, [source.id]))}
             >
               <ICON.take aria-hidden="true" />
@@ -236,6 +241,7 @@ function SourceCard({
           </button>
         </div>
       </div>
+      {waiting ? <PushEmptyState source={source} id={waitingId} /> : null}
       <SourceIssues source={source} testId={`issues-${source.id}`} syncShown={jobShown && job?.state === 'failed'} />
       <PauseOffer site={site} source={source} />
       {/* A running or finished job is shown once: in the drawer while it is open for this source, otherwise here. */}

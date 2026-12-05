@@ -42,6 +42,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 ## People and sign-in
 
 - Sign-in is by e-mail link only. Without mail on the server, an operator prints the links.
+- On a server that creates its sites (`provisioning`, every Docker instance), the dashboard's «Add site» shows the
+  `sites.create` ID rule (up to 12 characters, a letter first, single hyphens) but does not refuse an ID that breaks
+  it yet ([#41](https://github.com/foliwake/foliwake/issues/41)); `foliwake create … --create-site` does.
 - The dashboard manages the whole installation, so only the owner (or another account with installation authority) can use it. Other roles work through the CLI against a server.
 - A site belongs to exactly one organisation, for good: `site set org` is refused (`SITE_ORG_FIXED`); delete the
   site and create it again instead. The server has `org.create` (the installation's owner only), `org.list` and
@@ -96,6 +99,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   sources. The dashboard says so and offers «Pause this source»; once it is paused, the preview is built from the
   other sources. A preview does not yet leave such a source out by itself and name it
   ([#32](https://github.com/foliwake/foliwake/issues/32)).
+- A created site's «Project pages» (`cli-push`) gets its pages only from `foliwake preview` in the linked project
+  folder, which also builds the preview; there is no push-only command yet
+  ([foliwake-js#96](https://github.com/foliwake/foliwake-js/issues/96)). Until the first push the dashboard keeps
+  its updates and previews of that site off and says so.
 - Each connector supports a defined part of its source: published Drupal articles, explicitly mapped Google Docs, Markdown from Git or a Drive folder.
 - Git text with Drive images (`git-markdown` with `driveImages`, not accepted yet; see
   [connect a Git repository](/guide/connect-git#images-from-a-google-drive-folder)):

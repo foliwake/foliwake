@@ -200,14 +200,3 @@ export function stageOfField(field: string): DraftStage {
   if (/^(storage|stateDir|cache)\b/.test(field)) return 'hosting';
   return 'website';
 }
-
-/** Client hint from the SERVED rules (the server stays authoritative). */
-export function idHint(id: string, rules: SiteIdRules | null, managed: boolean, branchOff: boolean): string | undefined {
-  if (!rules) return undefined;
-  if (!id) return 'Enter a site ID.';
-  if (id.length < rules.minLength || id.length > rules.maxLength || !new RegExp(rules.pattern).test(id)) return rules.rules.slice(0, 2).join(' ');
-  if (managed && !branchOff && rules.managedMaxLength !== undefined && (id.length > rules.managedMaxLength || (rules.managedPattern && !new RegExp(rules.managedPattern).test(id)))) {
-    return rules.rules.find((r) => r.includes('branch preview')) ?? `Use at most ${rules.managedMaxLength} characters, or turn branch previews off under Advanced.`;
-  }
-  return undefined;
-}
