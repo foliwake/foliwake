@@ -22,7 +22,8 @@ export function usePublishFlow(core: CoreClient, site: SiteView, path: SitePath,
   const differing = view?.pages.filter((p) => p.selectable).length ?? 0;
 
   return useCallback(() => {
-    if (blocked || !view?.expect || !view.preview) return;
+    // A second click while the server resolves the selection does nothing (the button keeps its focus).
+    if (blocked || rules.resolving || !view?.expect || !view.preview) return;
     const { expect, preview } = view;
     rules.setResolving(true);
     rules.setResolveError(null);

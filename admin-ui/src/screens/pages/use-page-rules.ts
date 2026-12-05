@@ -17,6 +17,7 @@ import {
   folderState,
   isEverything,
   isPageSelected,
+  keepPublishable,
   nothing,
   parentOf,
   selectedCount,
@@ -71,6 +72,13 @@ export function usePageRules(
   }, [previewRelease]);
 
   const folders = useMemo(() => releaseFolders(view?.pages ?? []), [view]);
+  // A page that can no longer be published (it went live, or left the preview) drops out of the selection.
+  const publishable = useMemo(
+    () => new Set((view?.pages ?? []).filter((p) => p.selectable).map((p) => p.pageId)),
+    [view],
+  );
+  useEffect(() => setSelection((current) => keepPublishable(current, publishable)), [publishable]);
+
   /** The release view's pages the selection publishes (for the blocked reasons and the stale-source opt-in). */
   const selectedPages = useMemo(() => {
     const isOn = (page: ReleasePage) =>

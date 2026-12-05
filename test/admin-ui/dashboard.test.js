@@ -794,20 +794,20 @@ describe('admin dashboard (fixture API)', () => {
     assert.match(await page.getByTestId('strip-action').innerText(), /^Publish 4 pages…\s+Live changes only when you publish\.$/);
     await page.getByTestId('step-preview').filter({ hasText: /Prepared today at .+/ }).waitFor();
     assert.equal(await page.getByTestId('preview-diff').innerText(), '4 differ from live');
-    assert.match(await page.getByTestId('step-live').innerText(), /^Live\n2\nVersion · .+/);
+    assert.match(await page.getByTestId('step-live').innerText(), /^Live\s+2\s+Version · .+/);
     assert.equal(await page.getByTestId('live-delivery').count(), 0);
     assert.deepEqual(await segments(page), ['waiting', 'waiting'], 'edits wait in the source; pages wait to be published');
     // The proof mark: one status per page, with its meaning in plain words (the row is described by it).
     const row = page.locator('tr[data-page="roundabouts"]');
     assert.equal(await row.getByTestId('page-mark').getAttribute('data-mark'), 'changed');
-    const tip = row.getByRole('tooltip');
+    const tip = row.locator('[role="tooltip"]');
     assert.equal(await tip.textContent(), 'Changed: the preview of this page differs from the live site. Publishing replaces the live page.');
     assert.equal(await row.getAttribute('aria-describedby'), await tip.getAttribute('id'));
     assert.equal(await tip.isVisible(), false);
     await row.getByTestId('page-mark').hover();
     assert.equal(await tip.isVisible(), true, 'shown on hover');
     assert.equal(await page.locator('tr[data-page="night-driving"]').getByTestId('page-mark').innerText(), 'New');
-    assert.match(await page.locator('tr[data-page="night-driving"]').getByRole('tooltip').textContent(), /^New: this page is in the preview but not on the live site yet/);
+    assert.match(await page.locator('tr[data-page="night-driving"] [role="tooltip"]').textContent(), /^New: this page is in the preview but not on the live site yet/);
     assert.equal(await page.locator('tr[data-page="parking"]').getByTestId('page-mark').count(), 0, 'unchanged pages show nothing');
     // «Check now» asks the sources again (force) and re-reads the release view.
     const asked = (pathname) => page.waitForRequest((r) => r.method() === 'GET' && new URL(r.url()).pathname === pathname);
@@ -1169,7 +1169,7 @@ describe('admin dashboard (fixture API)', () => {
     const lists = page.record.api.filter((r) => r.includes('/api/rpc/pages.list')).length;
     const started = Date.now();
     await page.getByRole('button', { name: 'Expand all' }).click();
-    await grid.locator('tr[data-page="p-19-9-ka"]').waitFor();
+    await grid.locator('tr[data-page="p-19-8-ka"]').waitFor();
     const ms = Date.now() - started;
     assert.equal(await grid.locator('tr[data-page]').count(), 400);
     assert.ok(ms < 3000, `expanding 400 pages took ${ms} ms`);
@@ -1204,6 +1204,7 @@ describe('admin dashboard (fixture API)', () => {
     await page.getByLabel('Source', { exact: true }).selectOption('lessons');
     await page.locator('tr[data-page="opening-hours"]').waitFor({ state: 'detached' });
     await page.getByLabel('Search pages').fill('round');
+    await page.locator('tr[data-page="roundabouts"]').waitFor();
     await page.locator('tr[data-page="signals"]').waitFor({ state: 'detached' });
     assert.deepEqual(await paths(), ['/lessons/roundabouts']);
     assert.equal(await summary(), '3 selected', 'rows hidden by the filters stay selected');
@@ -1212,6 +1213,7 @@ describe('admin dashboard (fixture API)', () => {
     const input = JSON.parse(new URL((await changes).url()).searchParams.get('input'));
     assert.deepEqual(input, { site: 'learn', preview: 'sr_fixture_preview_0007', select: { folders: ['/'], exclude: ['night-driving'] } });
     const dialog = page.getByRole('dialog', { name: 'Publish 3 pages?' });
+    await dialog.getByTestId('confirm-publish').locator('li').first().waitFor();
     assert.deepEqual(await dialog.getByTestId('confirm-publish').locator('li').allInnerTexts(), ['Opening hours /help/opening-hours', 'Roundabouts /lessons/roundabouts', 'Traffic signals /lessons/signals (address changes from /lessons/lights to /lessons/signals)'], 'the pages the server resolved, hidden ones too');
     assert.equal(await dialog.getByTestId('confirm-others').innerText(), '1 other changed page stays unpublished.');
     assert.match(await dialog.getByTestId('confirm-stale-note').innerText(), /related pages you did not select are not included/);

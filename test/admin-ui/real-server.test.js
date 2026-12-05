@@ -473,7 +473,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.match(await page.getByTestId('preview-inputs').innerText(), /docs: ss_[0-9a-f]+ · upstream r1/);
       await page.getByTestId('preview-current').filter({ hasText: 'Matches the selected snapshots' }).waitFor();
       const statusBefore = await page.getByTestId('step-preview').innerText();
-      assert.match(statusBefore, /\d+ differs? from live\nPrepared today at .+/);
+      assert.match(statusBefore, /\d+ differs? from live\s+Prepared today at .+/);
 
       // Publish only the selected page, after the confirmation naming the pages (IDs only under Technical details).
       await page.getByRole('button', { name: 'Select none' }).click();
@@ -577,7 +577,9 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     const row = (tab, pagePath) => tab.locator(`tr[data-path="${pagePath}"]`).getByRole('checkbox');
     /** Ticks only this page (the selection starts as every page to publish). */
     const tick = async (tab, pagePath) => {
-      await tab.getByRole('button', { name: 'Select none' }).click();
+      await tab.getByTestId('selection-summary').waitFor();
+      const none = tab.getByRole('button', { name: 'Select none' });
+      if (await none.count()) await none.click();
       await row(tab, pagePath).check();
     };
     /** A new preview resets the selection to every page to publish. */
@@ -882,7 +884,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await signInBrowser(page, admin4);
       await waitForSite(page, 'l');
       await go(page, '#/sites/l/pages');
-      await page.getByTestId('preview-none').waitFor();
+      await page.getByTestId('pages-empty').waitFor();
     });
 
     after(async () => {
@@ -906,7 +908,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
         assert.equal(await row(pagePath).locator('a[data-link="live"]').count(), 0, 'a new page has no live link');
       }
       // Path strip: step 2 describes the preview; step 1 has a row per local folder (two sources): it cannot be checked.
-      assert.match(await page.getByTestId('step-preview').innerText(), /7 differ from live\nPrepared today at .+/);
+      assert.match(await page.getByTestId('step-preview').innerText(), /7 differ from live\s+Prepared today at .+/);
       const rowStates = await page.getByTestId('source-row-state').allInnerTexts();
       assert.deepEqual(rowStates, ["can't be checked (local folder)", "can't be checked (local folder)"]);
       assert.equal(await page.getByTestId('pending-unsupported').count(), 0, 'said once, in the rows');
@@ -977,6 +979,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
 
     test('the tree: a folder holds its own page first, a folder tick selects every page to publish beneath it; search and source narrow the rows, never the selection; keyboard order', async () => {
       // Keyboard order: the filters, the selection line, then the table as one stop.
+      await page.getByRole('button', { name: 'Select all' }).click();
       await page.getByLabel('Search pages').focus();
       const order = [];
       for (let i = 0; i < 7; i += 1) {
@@ -987,7 +990,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.match(order[1], /^To publish/);
       assert.deepEqual(order.slice(2, 6), ['Source', 'Tree', 'List', 'Select none']);
       assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'TR', 'then the table, one stop');
-      assert.deepEqual(await page.getByLabel('Source', { exact: true }).locator('option').allInnerTexts(), ['All sources', 'Lessons', 'Pages']);
+      assert.deepEqual(await page.getByLabel('Source', { exact: true }).locator('option').allInnerTexts(), ['All sources', 'Pages', 'Lessons'], 'in the order of the configuration');
 
       await page.getByTestId('view-toggle').getByRole('button', { name: 'Tree' }).click();
       const grid = page.getByRole('treegrid', { name: 'Pages by folder' });
@@ -1005,6 +1008,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.equal(await summary(), '4 selected');
       // Search matches the path as well as the title; the selection stays.
       await page.getByLabel('Search pages').fill('/lessons/sig');
+      await grid.locator('tr[data-path="/lessons/signals"]').waitFor();
       await grid.locator('tr[data-path="/questions"]').waitFor({ state: 'detached' });
       assert.deepEqual(await paths(), ['/lessons/signals']);
       assert.equal(await summary(), '4 selected');
@@ -1017,6 +1021,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await page.getByLabel('Search pages').fill('');
       // The confirmation lists every concrete page the server resolved, the folder's pages included.
       await page.getByRole('button', { name: 'Publish 4 pages…', exact: true }).click();
+      await page.getByRole('dialog').getByTestId('confirm-publish').locator('li').first().waitFor();
       assert.deepEqual(await page.getByRole('dialog').getByTestId('confirm-publish').locator('li').allInnerTexts(), ['Lessons /lessons', 'Beacons /lessons/beacons', 'Signals /lessons/signals', 'Questions /questions']);
       await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
       // Nothing ticked: Publish is disabled, and it is not said again as a blocked reason.
@@ -1037,7 +1042,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       const moved = row('/support');
       assert.equal(await moved.getAttribute('data-status'), 'moved');
       assert.match(await moved.innerText(), /Moved[\s\S]*Help\s+\/support/);
-      assert.equal(await moved.getByRole('tooltip').textContent(), 'Moved: this page has a new address in the preview (live: /help). Publishing moves it.');
+      assert.equal(await moved.locator('[role="tooltip"]').textContent(), 'Moved: this page has a new address in the preview (live: /help). Publishing moves it.');
       assert.equal(await moved.locator('a[data-link="preview"]').getAttribute('href'), 'http://preview.l.localhost:28581/support');
       assert.equal(await moved.locator('a[data-link="live"]').getAttribute('href'), 'http://l.localhost:28580/help', 'live: the old address');
       await page.getByRole('button', { name: 'Select none' }).click();

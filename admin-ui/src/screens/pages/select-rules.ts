@@ -123,3 +123,11 @@ export function toSelect(selection: Selection): PageSelect | null {
 export function isEverything(selection: Selection): boolean {
   return selection.pages.size === 0 && selection.folders.size === 1 && selection.folders.get(ROOT) === true;
 }
+
+/** The selection without the page rules of pages that can no longer be published; the same object when none. */
+export function keepPublishable(selection: Selection, publishable: ReadonlySet<string>): Selection {
+  const stale = [...selection.pages.keys()].filter((id) => !publishable.has(id));
+  if (stale.length === 0) return selection;
+  const pages = new Map([...selection.pages].filter(([id]) => publishable.has(id)));
+  return { folders: selection.folders, pages };
+}

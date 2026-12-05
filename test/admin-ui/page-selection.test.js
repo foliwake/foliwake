@@ -9,8 +9,18 @@ import { importSource } from './ts-source.js';
 
 const rules = await importSource('screens/pages/select-rules.ts');
 const { previewChanged } = await importSource('screens/pages/selection.ts');
-const { everything, nothing, folderState, isPageSelected, selectedCount, setFolder, setPages, toSelect, isEverything } =
-  rules;
+const {
+  everything,
+  nothing,
+  folderState,
+  isPageSelected,
+  keepPublishable,
+  selectedCount,
+  setFolder,
+  setPages,
+  toSelect,
+} = rules;
+const { isEverything } = rules;
 
 // toPublish per folder: / 7, /lessons 5, /lessons/ge 3, /lessons/ge/signs 2, /help 2
 const TO_PUBLISH = { '/': 7, '/lessons': 5, '/lessons/ge': 3, '/lessons/ge/signs': 2, '/help': 2 };
@@ -71,6 +81,13 @@ describe('Pages selection rules', () => {
       selectedCount(s, (folder) => TO_PUBLISH[folder]),
       null,
     );
+  });
+
+  test('a page that can no longer be published drops out; nothing else changes', () => {
+    const s = setPages(nothing(), [ka, faq], true);
+    const kept = keepPublishable(s, new Set(['faq']));
+    assert.deepEqual(toSelect(kept), { pages: ['faq'] });
+    assert.equal(keepPublishable(kept, new Set(['faq'])), kept, 'the same selection when nothing drops out');
   });
 
   test('a new preview resets the selection; the screen says so only after a change by hand', () => {

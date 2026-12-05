@@ -80,7 +80,7 @@ export function FolderRowView(props: FolderRowViewProps) {
   return (
     <tr
       {...props.row}
-      className={ROW}
+      className={cn(ROW, 'max-sm:flex max-sm:items-center')}
       data-folder={props.path}
       aria-expanded={props.open}
       aria-describedby={summary.toPublish ? tipId : undefined}
@@ -101,7 +101,11 @@ export function FolderRowView(props: FolderRowViewProps) {
           <FolderMark toPublish={summary.toPublish} tipId={tipId} />
         </td>
       ) : null}
-      <td className={cn(CELL, INDENT)} style={indent(props.depth)} colSpan={(columns.source ? 1 : 0) + 2}>
+      <td
+        className={cn(CELL, INDENT, 'max-sm:grow')}
+        style={indent(props.depth)}
+        colSpan={(columns.source ? 1 : 0) + 2}
+      >
         <span className="flex flex-wrap items-center gap-x-2">
           <button
             type="button"

@@ -33,16 +33,22 @@ export function CountLine({
         <>
           {' · '}
           <span data-testid="selection-summary">{selection.count} selected</span>
-          {' · '}
           {selection.count < (root?.toPublish ?? 0) ? (
-            <button type="button" className={textButtonClass} onClick={selection.selectAll}>
-              Select all
-            </button>
-          ) : (
-            <button type="button" className={textButtonClass} onClick={selection.selectNone}>
-              Select none
-            </button>
-          )}
+            <>
+              {' · '}
+              <button type="button" className={textButtonClass} onClick={selection.selectAll}>
+                Select all
+              </button>
+            </>
+          ) : null}
+          {selection.count > 0 ? (
+            <>
+              {' · '}
+              <button type="button" className={textButtonClass} onClick={selection.selectNone}>
+                Select none
+              </button>
+            </>
+          ) : null}
         </>
       ) : null}
     </span>

@@ -45,8 +45,8 @@ function ReviewLinks({ page, name }: { page: PageAnswer; name: string }) {
 }
 
 /** Below 600 px the row wraps: the name takes the first line; mark and links the second. */
-const ROW_PHONE = 'max-sm:flex max-sm:flex-wrap max-sm:items-center';
-const NAME_PHONE = 'max-sm:order-1 max-sm:grow max-sm:basis-[calc(100%-3rem)]';
+const ROW_PHONE = 'max-sm:flex max-sm:w-full max-sm:flex-wrap max-sm:items-center';
+const NAME_PHONE = 'max-sm:order-1 max-sm:min-w-0 max-sm:flex-1 max-sm:basis-[calc(100%-3rem)]';
 
 /** What a page row shows after its title: the full path, or in the tree its last segment. */
 function pathTail(page: PageAnswer, inTree: boolean, top: boolean): string {

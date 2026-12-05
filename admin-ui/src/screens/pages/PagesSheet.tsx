@@ -188,7 +188,7 @@ export function PagesSheet(props: PagesSheetProps) {
         <table
           role={inTree ? 'treegrid' : 'grid'}
           aria-label={inTree ? 'Pages by folder' : 'Pages'}
-          className="w-full text-sm"
+          className="w-full text-sm max-sm:block max-sm:[&>tbody]:block"
         >
           <tbody ref={keys.body}>{rows.map(renderRow)}</tbody>
         </table>

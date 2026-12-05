@@ -109,7 +109,7 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     await signInBrowser(page, admin);
     await page.getByRole('heading', { level: 1, name: 'Pages' }).waitFor();
     await page.evaluate(() => (window.location.hash = '#/sites/p/pages'));
-    await page.getByTestId('pages-panel').waitFor();
+    await page.getByTestId('path-strip').waitFor();
   }
   const phases = () => page.evaluate(() => window.__phases);
   const row = (pagePath) => page.locator(`tr[data-path="${pagePath}"]`);

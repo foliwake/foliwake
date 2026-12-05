@@ -222,7 +222,8 @@ function MainAction({ props, strip }: { props: PathStripProps; strip: StripActio
       type="button"
       size="lg"
       className="w-full"
-      disabled={publishing || strip.publishBlocked || strip.resolving || action.count === 0}
+      disabled={publishing || strip.publishBlocked || action.count === 0}
+      aria-busy={strip.resolving || undefined}
       aria-describedby="blocked-reasons"
       onClick={strip.onPublish}
       data-testid="publish-button"
