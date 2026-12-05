@@ -17,7 +17,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { monoClass } from '@/lib/classes';
 
-export type Plan = { state: 'loading' } | { state: 'done'; plan: RollbackChanges } | { state: 'failed'; message: string };
+export type Plan =
+  { state: 'loading' } | { state: 'done'; plan: RollbackChanges } | { state: 'failed'; message: string };
 
 export interface RollbackRequest {
   target: RollbackTarget;
@@ -146,8 +147,8 @@ function PlanTechnical({ plan, expectLive }: { plan: RollbackChanges; expectLive
     <details className="text-xs" data-testid="rollback-technical">
       <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">Details</summary>
       <p className="mt-1" data-testid="rollback-guard">
-        A new version is made with the content and code of that one; every version stays in History. If live
-        changes before you confirm, nothing is changed.
+        A new version is made with the content and code of that one; every version stays in History. If live changes
+        before you confirm, nothing is changed.
       </p>
       <p className="mt-1">
         Release <span className={monoClass}>{plan.to}</span> becomes live again, expecting live{' '}

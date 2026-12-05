@@ -51,11 +51,11 @@ export function historyEntries({ madeLive = false } = {}) {
   return list.map((v, i) => entry(v, i === 0 ? null : list[i - 1][1], i === 0));
 }
 
-/** What making version 3 live again changes while version 8 is live. */
-export function rollbackPlan(to = sr(3)) {
+/** What making version 3 live again changes while version 8 (or `live`) is live. */
+export function rollbackPlan(to = sr(3), live = sr(8)) {
   const page = (id, path, title, change, shared = null) => ({ id, path, title, change, livePath: path, shared });
   return {
-    live: sr(8),
+    live,
     to,
     code: { changes: true, live: CODE_NEW, to: CODE_OLD },
     pages: [
@@ -89,7 +89,7 @@ export async function routeHistory(page) {
   );
   await page.route(/\/api\/rpc\/channels\.rollbackChanges\?/, (route) => {
     const input = JSON.parse(new URL(route.request().url()).searchParams.get('input') ?? '{}');
-    return route.fulfill(rpc(rollbackPlan(input.to)));
+    return route.fulfill(rpc(rollbackPlan(input.to, state.madeLive ? sr(9) : sr(8))));
   });
   const operation = (stateName) => ({
     id: 'op_fixture_rollback',
@@ -100,7 +100,14 @@ export async function routeHistory(page) {
     cancelRequested: false,
     startedAt: new Date().toISOString(),
     finishedAt: new Date().toISOString(),
-    result: { state: 'committed', code: null, message: null, siteRelease: sr(9), generation: 9, previousSiteRelease: sr(8) },
+    result: {
+      state: 'committed',
+      code: null,
+      message: null,
+      siteRelease: sr(9),
+      generation: 9,
+      previousSiteRelease: sr(8),
+    },
     delivery: { state: 'done' },
   });
   await page.route(/\/api\/rpc\/channels\.rollback$/, (route) => {

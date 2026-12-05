@@ -12,7 +12,6 @@ import { timeOf } from './version-text';
 
 import { Button } from '@/components/ui/button';
 
-
 /** «Version 9 is live: version 3 is back on demo.foliwake.org at 10:04.» */
 export function madeLiveText(change: LiveChange, generation: number | null, host: string, at: string | null): string {
   const now = generation === null ? 'A new version is live' : `Version ${generation} is live`;

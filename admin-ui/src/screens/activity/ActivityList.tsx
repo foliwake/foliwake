@@ -29,7 +29,12 @@ function Steps({ row }: { row: ActivityRow }) {
   return (
     <ul className="mt-1 flex flex-wrap gap-1.5">
       {row.steps.map((step) => (
-        <StepChip key={step.name} state={STEP_CHIP[step.state] ?? 'waiting'} data-step={step.name} data-state={step.state}>
+        <StepChip
+          key={step.name}
+          state={STEP_CHIP[step.state] ?? 'waiting'}
+          data-step={step.name}
+          data-state={step.state}
+        >
           {step.name}
           <span className="sr-only">: {STEP_WORD[step.state] ?? step.state}</span>
         </StepChip>
@@ -58,7 +63,12 @@ function What({ row }: { row: ActivityRow }) {
 function Failed({ row }: { row: ActivityRow }) {
   return (
     <>
-      <span className={cn('inline-flex items-center gap-1 text-[0.8125rem] font-semibold', row.fixedAt ? 'text-muted-foreground' : 'text-destructive')}>
+      <span
+        className={cn(
+          'inline-flex items-center gap-1 text-[0.8125rem] font-semibold',
+          row.fixedAt ? 'text-muted-foreground' : 'text-destructive',
+        )}
+      >
         <TriangleAlert className="size-4" aria-hidden="true" />
         Failed
       </span>
@@ -90,14 +100,24 @@ function End({ siteId, row, open, toggle, onCancel }: EndProps) {
         </button>
       ) : null}
       {row.version ? (
-        <a className={cn(linkClass, 'text-[0.8125rem] underline')} href={siteHash(siteId, 'history', row.version.release)}>
+        <a
+          className={cn(linkClass, 'text-[0.8125rem] underline')}
+          href={siteHash(siteId, 'history', row.version.release)}
+        >
           Version {row.version.generation}
         </a>
       ) : null}
       {row.state === 'failed' ? <Failed row={row} /> : null}
-      {STATE_WORDS[row.state] ? <span className="text-muted-foreground text-[0.8125rem]">{STATE_WORDS[row.state]}</span> : null}
+      {STATE_WORDS[row.state] ? (
+        <span className="text-muted-foreground text-[0.8125rem]">{STATE_WORDS[row.state]}</span>
+      ) : null}
       {row.failure || row.trace ? (
-        <button type="button" className={cn(textButtonClass, 'text-[0.8125rem] underline')} aria-expanded={open} onClick={toggle}>
+        <button
+          type="button"
+          className={cn(textButtonClass, 'text-[0.8125rem] underline')}
+          aria-expanded={open}
+          onClick={toggle}
+        >
           {open ? 'Hide' : 'Show'}
         </button>
       ) : null}
@@ -170,7 +190,13 @@ function Row({ siteId, row, onCancel }: { siteId: string; row: ActivityRow; onCa
         {timeOf(row.at)}
       </time>
       <What row={row} />
-      <End siteId={siteId} row={row} open={open} toggle={() => setOpen(!open)} onCancel={onCancel ? () => onCancel(row) : undefined} />
+      <End
+        siteId={siteId}
+        row={row}
+        open={open}
+        toggle={() => setOpen(!open)}
+        onCancel={onCancel ? () => onCancel(row) : undefined}
+      />
       {open ? <Problem row={row} /> : null}
     </li>
   );

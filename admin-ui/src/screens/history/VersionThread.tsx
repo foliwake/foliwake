@@ -62,7 +62,10 @@ function What({ entry, generations, named }: { entry: HistoryEntry; generations:
       </strong>
       {sub ? <span className="text-muted-foreground text-[0.8125rem] wrap-anywhere">{sub}</span> : null}
       {named ? (
-        <span className="text-primary inline-flex items-center gap-1 text-xs font-semibold wrap-anywhere" data-slot="named-chip">
+        <span
+          className="text-primary inline-flex items-center gap-1 text-xs font-semibold wrap-anywhere"
+          data-slot="named-chip"
+        >
           <ICON.name className="size-3 shrink-0" aria-hidden="true" />
           {named.name}
         </span>
@@ -93,9 +96,18 @@ export function VersionThread({
   select: (release: string) => void;
 }) {
   return (
-    <ol className="bg-card overflow-hidden rounded-xl border py-1.5" aria-label="Published versions" data-testid="all-list">
+    <ol
+      className="bg-card overflow-hidden rounded-xl border py-1.5"
+      aria-label="Published versions"
+      data-testid="all-list"
+    >
       {entries.map((entry) => (
-        <li key={entry.release} data-release={entry.release} className="group/row not-first:border-t" data-live={entry.current || undefined}>
+        <li
+          key={entry.release}
+          data-release={entry.release}
+          className="group/row not-first:border-t"
+          data-live={entry.current || undefined}
+        >
           <button
             type="button"
             className={rowClass}

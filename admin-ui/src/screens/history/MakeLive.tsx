@@ -101,7 +101,8 @@ function MakeLiveAction({
   reason: string | null;
   onOpen: () => void;
 }) {
-  const label = entry.generation === null ? 'Make this version live again…' : `Make version ${entry.generation} live again…`;
+  const label =
+    entry.generation === null ? 'Make this version live again…' : `Make version ${entry.generation} live again…`;
   return (
     <div className="grid gap-2" data-testid="make-live">
       <PlanLine siteId={siteId} entry={entry} />
@@ -133,11 +134,25 @@ function MakeLiveAction({
 export function MakeLiveOverlays({ state }: { state: MakeLiveState }) {
   const { site, live, request, setRequest, confirm, entries, host } = state;
   const undo = (to: HistoryEntry, expectLive: string) =>
-    setRequest(requestFor(to, expectLive, { generation: nextGeneration(entries), host }, `Undo: make ${versionName(to.generation)} live again?`));
+    setRequest(
+      requestFor(
+        to,
+        expectLive,
+        { generation: nextGeneration(entries), host },
+        `Undo: make ${versionName(to.generation)} live again?`,
+      ),
+    );
   return (
     <>
       {live.change ? (
-        <HistoryResult change={live.change} entries={entries} host={host} site={site} onUndo={undo} onDismiss={live.dismiss} />
+        <HistoryResult
+          change={live.change}
+          entries={entries}
+          host={host}
+          site={site}
+          onUndo={undo}
+          onDismiss={live.dismiss}
+        />
       ) : null}
       {request ? (
         <RollbackDialog

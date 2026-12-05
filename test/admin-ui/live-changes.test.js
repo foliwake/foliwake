@@ -1,5 +1,5 @@
 // The dashboard's changes to live in a real browser against a real `foliwake admin`, engine and local
-// SeaweedFS: Undo on a publication's result, «Make this version live» on History, the live-version guard
+// SeaweedFS: Undo on a publication's result, «Make live again…» on History, the live-version guard
 // (live changed while the dialog was open: refused, nothing changed), «Take off live…» in the page drawer,
 // and the actions shown disabled with the reason to a role that may not.
 // FOLIWAKE_SCREENSHOT_DIR: a screenshot of each dialog and result.
@@ -99,10 +99,13 @@ describe('changes to live from the dashboard (SeaweedFS, browser)', { skip, time
       await dialog.innerText(),
       new RegExp(`Undo this publication: make version ${before.generation} live again\\?`),
     );
+    // Only Help changes (no shared part, same code): so, and only so, the other pages stay as they are.
     assert.match(
-      await dialog.getByTestId('rollback-changes').innerText(),
-      /On a\.localhost(:\d+)?, 1 page changes\.[\s\S]*Help \/help is taken off live[\s\S]*The frontend code stays as it is\./,
+      await dialog.getByTestId('rollback-only-listed').innerText(),
+      /^On a\.localhost(:\d+)?, 1 page changes\. Other pages stay as they are\.$/,
     );
+    assert.deepEqual(await dialog.locator('li[data-change]').evaluateAll((rows) => rows.map((r) => r.dataset.change)), ['removed']);
+    assert.match(await dialog.getByTestId('rollback-changes').innerText(), /Help \/help[\s\S]*Off[\s\S]*Code\s+Stays as it is/);
     await shoot(page, 'undo-dialog');
     await dialog.getByTestId('make-live-confirm').click();
     await page.locator('[data-testid="live-change-result"][data-state="succeeded"]').waitFor({ timeout: 60_000 });
@@ -117,7 +120,7 @@ describe('changes to live from the dashboard (SeaweedFS, browser)', { skip, time
     await context.close();
   });
 
-  test('History: «Make this version live» brings back an earlier version, content and code', async () => {
+  test('History: «Make live again…» brings back an earlier version, content and code, naming it', async () => {
     assert.equal(cli('publish', 'help').status, 0);
     const target = live();
     assert.equal(cli('page', 'unpublish', 'help', '--latest-live').status, 0);
@@ -127,13 +130,19 @@ describe('changes to live from the dashboard (SeaweedFS, browser)', { skip, time
     await button.click();
     const dialog = page.getByTestId('make-live-dialog');
     await dialog.getByTestId('rollback-changes').waitFor();
-    assert.match(await dialog.getByTestId('rollback-changes').innerText(), /Help \/help comes back to live/);
+    assert.match(await dialog.getByTestId('rollback-changes').innerText(), /Help \/help[\s\S]*Back/);
+    assert.equal(await dialog.getByTestId('make-live-confirm').innerText(), `Make version ${target.generation} live again`);
+    assert.match(await dialog.getByTestId('rollback-lead').innerText(), /It becomes version \d+ on a\.localhost/);
     await dialog.getByTestId('rollback-technical').locator('summary').click();
     assert.match(await dialog.getByTestId('rollback-technical').innerText(), /--expect sr_[0-9a-f]{32}/);
     await shoot(page, 'history-dialog');
     await dialog.getByTestId('make-live-confirm').click();
     await page.locator('[data-testid="live-change-result"][data-state="succeeded"]').waitFor({ timeout: 60_000 });
     await shoot(page, 'history-result');
+    assert.match(
+      await page.getByTestId('live-change-result').innerText(),
+      new RegExp(`^Version \\d+ is live: version ${target.generation} is back on a\\.localhost`),
+    );
     const now = live();
     assert.deepEqual([now.content_release, now.code_release], [target.content_release, target.code_release]);
     assert.notEqual(now.site_release, target.site_release, 'a new version');

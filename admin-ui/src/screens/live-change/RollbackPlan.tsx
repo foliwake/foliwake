@@ -55,7 +55,11 @@ function PageRow({ page }: { page: RollbackPageChange }) {
     <span className="text-muted-foreground font-mono text-xs">{page.path}</span>
   );
   return (
-    <li className="flex min-h-10 items-center justify-between gap-3" data-change={page.change} data-shared={page.shared ?? undefined}>
+    <li
+      className="flex min-h-10 items-center justify-between gap-3"
+      data-change={page.change}
+      data-shared={page.shared ?? undefined}
+    >
       <span className="min-w-0 wrap-anywhere">
         <span className="font-semibold">{page.title ?? page.path}</span> {where}
         <span className="sr-only"> {pageChangeText(page)}</span>

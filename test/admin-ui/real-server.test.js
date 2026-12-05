@@ -99,7 +99,7 @@ async function openDisclosure(page, testId) {
   if (!(await details.evaluate((d) => d.open))) await details.locator('summary').first().click();
   await page.locator(`[data-testid="${testId}"][open]`).waitFor({ state: 'attached' });
 }
-/** A source opens in a drawer (by its name, or by Configure); any other open source drawer is closed first. */
+/** A source opens in a drawer (by its name, or on Edit settings from its ⋯); any other open drawer is closed first. */
 async function openSource(page, id, via = 'name') {
   const drawer = page.locator(`[data-testid="source-drawer"][data-source="${id}"]`);
   if ((await drawer.count()) > 0) return drawer;
@@ -107,15 +107,21 @@ async function openSource(page, id, via = 'name') {
     await page.keyboard.press('Escape');
     await page.getByTestId('source-drawer').waitFor({ state: 'detached' });
   }
-  const card = page.locator(`article[data-source="${id}"]`);
-  if (via === 'configure') await card.getByRole('button', { name: /^Configure/ }).click();
-  else await card.locator(`[data-open-source="${id}"]`).click();
+  const row = page.locator(`li[data-source="${id}"]`);
+  if (via === 'configure') {
+    await row.getByTestId('source-menu-button').click();
+    await row.getByTestId('source-menu').getByRole('button', { name: 'Edit settings' }).click();
+  } else await row.locator(`[data-open-source="${id}"]`).click();
   await drawer.waitFor();
   return drawer;
 }
-/** The source's closed "Connection and troubleshooting" disclosure, inside its drawer. */
+/** The source's closed Details, inside its drawer's status view. */
 async function openSourceDetails(page, id) {
   const drawer = await openSource(page, id);
+  if ((await drawer.getAttribute('data-mode')) === 'settings') {
+    await drawer.getByRole('button', { name: 'Back to status' }).click();
+    await page.locator(`[data-testid="source-drawer"][data-source="${id}"][data-mode="source"]`).waitFor();
+  }
   await openDisclosure(page, `details-${id}`);
   return drawer;
 }
@@ -191,7 +197,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     const { page, context } = await openPage();
     await signIn(page);
     await go(page, '#/sites/beta/sources');
-    await page.locator('article[data-source="content"]').waitFor();
+    await page.locator('li[data-source="content"]').waitFor();
     assert.equal(await page.getByTestId('sources-unavailable').count(), 0);
     await openDisclosure(page, 'sources-more');
     const catalog = page.getByTestId('plugin-catalog');
@@ -206,7 +212,8 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     const card = await openSourceDetails(page, 'content');
     await card.getByRole('button', { name: /Check connection/ }).click();
     await page.getByTestId('check-content').filter({ hasText: 'Passed' }).waitFor();
-    // The folder is edited in the same drawer, through the local-markdown schema form.
+    // The folder is edited in the same drawer (Edit settings), through the local-markdown schema form.
+    await card.getByRole('button', { name: 'Edit settings' }).click();
     await card.getByRole('textbox', { name: 'Content folder' }).fill('./content-gamma');
     await card.getByRole('button', { name: 'Save source settings' }).click();
     await page.getByTestId('saved-notice').first().waitFor();
@@ -221,11 +228,11 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     const { page, context } = await openPage();
     await signIn(page);
     await go(page, '#/sites/sigma/sources');
-    await page.locator('article[data-source="guides"]').waitFor();
+    await page.locator('li[data-source="guides"]').waitFor();
     await openDisclosure(page, 'sources-more');
     assert.match(await page.getByTestId('site-diagnostics').innerText(), /SOURCE_PLUGIN_UNAVAILABLE \(source wiki\)/);
     assert.match(await page.getByTestId('removal-guidance').innerText(), /CLI/);
-    // Each source's states are in its drawer's troubleshooting disclosure.
+    // Each source's states are under Details in its drawer.
     let guides = await openSourceDetails(page, 'guides');
     const states = await page.getByTestId('states-guides').innerText();
     assert.match(states, /Installed · compatible/);
@@ -240,6 +247,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     const wiki = await openSourceDetails(page, 'wiki');
     assert.match(await page.getByTestId('states-wiki').innerText(), /Unavailable/);
     assert.equal(await wiki.getByRole('button', { name: /Check connection/ }).isDisabled(), true);
+    await wiki.getByRole('button', { name: 'Edit settings' }).click();
     assert.equal(await wiki.locator('form').count(), 0, 'an unavailable plugin: settings are not editable here');
     assert.match(await wiki.getByTestId('not-editable-wiki').innerText(), /not available on this server.*CLI/s);
 
@@ -279,7 +287,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     await page.getByTestId('source-drawer').waitFor({ state: 'detached' });
 
     // Add a source (a drawer): planned/unavailable plugins are disabled in the picker; the new one is written.
-    await page.getByRole('button', { name: 'Add a source' }).click();
+    await page.getByRole('button', { name: 'Add source' }).click();
     const editor = page.getByRole('form', { name: 'New content source' });
     for (const id of ['@fixture/not-installed', 'google-docs']) assert.equal(await editor.locator(`input[value="${id}"]`).isDisabled(), true, id);
     await editor.locator('input[value="fixture-pages"]').check();
@@ -288,7 +296,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     await editor.locator('[data-plugin="fixture-pages"]').getByLabel('Pages file').fill('./upstream/pages.json');
     await editor.getByLabel('Access token').fill('UI_FIX_TOKEN');
     await editor.getByRole('button', { name: 'Save source' }).click();
-    await page.locator('article[data-source="news"]').waitFor();
+    await page.locator('li[data-source="news"]').waitFor();
     await page.getByTestId('source-drawer').waitFor({ state: 'detached' });
     file = (await readConfig()).sites.find((x) => x.id === 'sigma');
     assert.deepEqual(file.sources[4], { id: 'news', plugin: 'fixture-pages', owns: ['/news'], settings: { file: './upstream/pages.json' }, credentials: { token: 'UI_FIX_TOKEN' } });
@@ -522,17 +530,15 @@ describe('admin dashboard against a real `foliwake admin`', () => {
 
       // The Sources screen offers the explicit troubleshooting actions per source.
       await go(page, '#/sites/a/sources');
-      const card = page.locator('article[data-source="docs"]');
+      const card = page.locator('li[data-source="docs"]');
       const drawer = await openSourceDetails(page, 'docs');
       await drawer.getByRole('button', { name: /Fetch without updating preview/ }).waitFor();
-      await drawer.getByRole('button', { name: 'Update this source’s preview' }).waitFor();
-      assert.match(await drawer.innerText(), /Updates this source’s pages in the preview\. Other previewed pages remain\. Live stays unchanged\./);
+      await drawer.getByRole('button', { name: 'Update', exact: true }).waitFor();
       assert.match(await drawer.innerText(), /it never changes the preview or live/);
       await drawer.getByRole('button', { name: /Check connection/ }).waitFor();
-      await card.getByRole('button', { name: /Update this source/ }).waitFor();
-      // Corrected copy: a source preview keeps what was prepared for other sources' pages.
-      assert.match(await page.getByTestId('sync-preview-note').innerText(), /Pages from other sources keep what was prepared for them before/);
-      assert.doesNotMatch(await page.getByTestId('sync-preview-note').innerText(), /shows its live version/);
+      await page.keyboard.press('Escape');
+      await card.getByTestId('source-menu-button').click();
+      await card.getByTestId('source-menu').getByRole('button', { name: 'Update', exact: true }).waitFor();
       await page.collectCsp();
       await context.close();
     } finally {

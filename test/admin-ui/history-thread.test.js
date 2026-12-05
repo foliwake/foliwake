@@ -7,11 +7,20 @@ import { describe, test } from 'node:test';
 import { importSource } from './ts-source.js';
 
 process.env.TZ = 'Europe/Berlin';
-const { dayTime, liveAgainAs, pageList, versionSubtitle, versionTitle, zoneLabel } =
-  await importSource('screens/history/version-text.ts');
+const { dayTime, liveAgainAs, pageList, versionSubtitle, versionTitle, zoneLabel } = await importSource(
+  'screens/history/version-text.ts',
+);
 
 const now = new Date('2026-12-05T12:00:00+01:00');
-const entry = (over) => ({ event: 'content_publish', pages: [], rollbackTo: null, generation: 3, release: 'sr_3', current: false, ...over });
+const entry = (over) => ({
+  event: 'content_publish',
+  pages: [],
+  rollbackTo: null,
+  generation: 3,
+  release: 'sr_3',
+  current: false,
+  ...over,
+});
 
 describe('History thread texts', () => {
   test('times: today, yesterday, a date, another year; the zone once', () => {
@@ -25,8 +34,14 @@ describe('History thread texts', () => {
   test('what a version did', () => {
     const generations = new Map([['sr_4', 4]]);
     assert.equal(versionTitle(entry({ pages: ['a', 'b', 'c'] }), generations), 'Published 3 pages');
-    assert.equal(versionTitle(entry({ event: 'rollback_full', rollbackTo: 'sr_4', generation: 6 }), generations), 'Made version 4 live again');
-    assert.equal(versionTitle(entry({ event: 'rollback_full', rollbackTo: 'sr_x' }), generations), 'Made an earlier version live again');
+    assert.equal(
+      versionTitle(entry({ event: 'rollback_full', rollbackTo: 'sr_4', generation: 6 }), generations),
+      'Made version 4 live again',
+    );
+    assert.equal(
+      versionTitle(entry({ event: 'rollback_full', rollbackTo: 'sr_x' }), generations),
+      'Made an earlier version live again',
+    );
     assert.equal(versionTitle(entry({ event: 'init' }), generations), 'First version');
     assert.equal(versionTitle(entry({ event: 'unpublish', pages: ['a'] }), generations), 'Took 1 page off');
     assert.equal(versionSubtitle(entry({ event: 'rollback_full', generation: 6 }), generations), 'Undid version 5');

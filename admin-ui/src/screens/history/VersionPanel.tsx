@@ -79,7 +79,13 @@ function Figure({ entry, again }: { entry: HistoryEntry; again: HistoryEntry | n
   );
 }
 
-function Links({ named, canName, onName, onRemoveName, children }: {
+function Links({
+  named,
+  canName,
+  onName,
+  onRemoveName,
+  children,
+}: {
   named: NamedVersion | undefined;
   canName: boolean;
   onName: () => void;
@@ -134,7 +140,10 @@ export function VersionPanel(props: PanelProps) {
       {stamp ? <Stamp>{stamp}</Stamp> : null}
       <Figure entry={entry} again={again} />
       {named ? (
-        <p className="text-primary inline-flex items-center gap-1.5 font-semibold wrap-anywhere" data-testid="version-name">
+        <p
+          className="text-primary inline-flex items-center gap-1.5 font-semibold wrap-anywhere"
+          data-testid="version-name"
+        >
           <ICON.name className="size-4 shrink-0" aria-hidden="true" />
           {named.name}
         </p>

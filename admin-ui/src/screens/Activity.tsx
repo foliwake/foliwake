@@ -28,10 +28,7 @@ export function ActivityScreen({ site }: { site: SiteView }) {
   const ops = useOperations(site.id);
   const recorded = useCoreOperations(site.id);
   const sourceName = (id: string) => site.sources.find((s) => s.id === id)?.displayName ?? id;
-  const rows = [
-    ...(recorded.operations ?? []).map(operationRow),
-    ...ops.jobs.map((job) => jobRow(job, sourceName)),
-  ];
+  const rows = [...(recorded.operations ?? []).map(operationRow), ...ops.jobs.map((job) => jobRow(job, sourceName))];
   const cancel = (row: ActivityRow) => {
     const job = ops.jobs.find((j) => j.id === row.id);
     if (job) void ops.cancel(job);

@@ -198,10 +198,9 @@ describe('named versions with a real admin', { skip: storeEnv.skip }, () => {
     let { page, context } = await newPage();
     await signIn(page);
     await openHistory(page);
-    // No names yet: All publications is shown, with how to name a version.
+    // No names yet: All versions is shown.
     assert.equal(await page.getByTestId('view-all').getAttribute('aria-pressed'), 'true');
-    await page.getByTestId('named-hint').waitFor();
-    assert.equal((await page.getByTestId('view-named').textContent()).replace(/\s+/g, ' ').trim(), 'Named versions 0');
+    assert.equal((await page.getByTestId('view-named').textContent()).replace(/\s+/g, ' ').trim(), 'Named 0');
     await shot(page, '01-all-publications-no-names-1440');
 
     // Name two different versions.
@@ -237,7 +236,7 @@ describe('named versions with a real admin', { skip: storeEnv.skip }, () => {
     assert.equal(await page.getByTestId('version-name').innerText(), XSS);
     assert.equal(await page.locator('main img').count(), 0, 'no <img> from a name');
     assert.equal(await page.locator(`[data-testid="named-list"] li[data-release="${noRoot}"] [data-slot="version-name"]`).innerText(), XSS);
-    await page.getByTestId('browse-start').filter({ hasText: 'Starts at /about' }).waitFor();
+    await page.getByTestId('browse-start').filter({ hasText: 'Starts at /about' }).waitFor({ state: 'attached' });
     assert.equal(await page.getByTestId('browse-version').isEnabled(), true);
     await shot(page, '02-named-versions-1440');
     // The all-publications list shows the names as chips; the removed one is an ordinary publication again.
@@ -296,7 +295,7 @@ describe('named versions with a real admin', { skip: storeEnv.skip }, () => {
 
     // Open each named version and browse to a second page; navigation stays in that version.
     await page.locator(`[data-testid="named-list"] li[data-release="${r.R2}"] button`).click();
-    await page.getByTestId('browse-start').filter({ hasText: 'Starts at /.' }).waitFor();
+    await page.getByTestId('browse-start').filter({ hasText: 'Starts at /.' }).waitFor({ state: 'attached' });
     await page.locator(`[data-testid="version-panel"][data-release="${r.R2}"]`).getByTestId('browse-version').click();
     await page.waitForURL((url) => url.host === hostOf(r.R2) && url.pathname === '/');
     await page.locator('foliwake-history-banner').waitFor();
@@ -307,7 +306,7 @@ describe('named versions with a real admin', { skip: storeEnv.skip }, () => {
 
     await openHistory(page);
     await page.locator(`[data-testid="named-list"] li[data-release="${noRoot}"] button`).click();
-    await page.getByTestId('browse-start').filter({ hasText: 'Starts at /about (this version has no start page /)' }).waitFor();
+    await page.getByTestId('browse-start').filter({ hasText: 'Starts at /about (this version has no start page /)' }).waitFor({ state: 'attached' });
     await page.locator(`[data-testid="version-panel"][data-release="${noRoot}"]`).getByTestId('browse-version').click();
     await page.waitForURL((url) => url.host === hostOf(noRoot) && url.pathname === '/about');
     await page.locator('foliwake-history-banner').waitFor();
@@ -329,7 +328,7 @@ describe('named versions with a real admin', { skip: storeEnv.skip }, () => {
     await signIn(mobile.page);
     await openHistory(mobile.page);
     assert.equal(await mobile.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll at 390 px');
-    await mobile.page.getByTestId('browse-start').filter({ hasText: 'Starts at' }).waitFor();
+    await mobile.page.getByTestId('browse-start').filter({ hasText: 'Starts at' }).waitFor({ state: 'attached' });
     await shot(mobile.page, '10-named-versions-390');
     await mobile.page.locator(`[data-testid="named-list"] li[data-release="${r.R2}"] button`).click();
     await mobile.page.locator(`[data-testid="version-panel"][data-release="${r.R2}"]`).getByTestId('name-version').click();

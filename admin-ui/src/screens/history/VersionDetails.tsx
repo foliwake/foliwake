@@ -92,7 +92,8 @@ function startText(browse: BrowsePages): string {
   if (pages.state === 'unsupported') {
     return 'Opens at the start page (/). This admin server cannot list the pages of a version.';
   }
-  if (pages.state === 'failed') return `The pages of this version could not be listed (${pages.message}); it opens at /.`;
+  if (pages.state === 'failed')
+    return `The pages of this version could not be listed (${pages.message}); it opens at /.`;
   if (noPage) return 'No page of this version can be opened.';
   const noRoot = listed && !listed.hasRoot ? ' (this version has no start page /)' : '';
   return `Starts at ${start}${noRoot}. Links stay in this version; pages it did not have are shown as missing.`;

@@ -211,7 +211,10 @@ const newestFirst = (a: ActivityRow, b: ActivityRow) => Date.parse(b.at) - Date.
 function markFixed(rows: ActivityRow[]): ActivityRow[] {
   return rows.map((row, index) => {
     if (row.state !== 'failed') return row;
-    const later = rows.slice(0, index).reverse().find((r) => r.kind === row.kind && r.state === 'done');
+    const later = rows
+      .slice(0, index)
+      .reverse()
+      .find((r) => r.kind === row.kind && r.state === 'done');
     return later ? { ...row, fixedAt: later.at } : row;
   });
 }
