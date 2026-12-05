@@ -393,10 +393,10 @@ async function openSourceDetails(page, id) {
   return drawer;
 }
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'));
-// Redesign: five destinations; Settings has the tabs addresses | storage | delivery | media.
+// Redesign: five destinations; Settings has the tabs addresses | token | storage | delivery | media.
 const NAV = ['Pages', 'Sources', 'Code', 'History', 'Settings'];
-const SETTINGS_TABS = ['Addresses & access', 'Storage', 'Delivery & cache', 'Media'];
-const SCREENS = ['pages', 'sources', 'frontend', 'history', 'settings', 'settings/addresses', 'settings/storage', 'settings/delivery', 'settings/media'];
+const SETTINGS_TABS = ['Addresses', 'Preview token', 'Storage', 'Delivery & cache', 'Media'];
+const SCREENS = ['pages', 'sources', 'frontend', 'history', 'settings', 'settings/addresses', 'settings/token', 'settings/storage', 'settings/delivery', 'settings/media'];
 
 // ============================================================================
 // Store-independent suites: session, security, per-site problems, unavailable
@@ -607,17 +607,16 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
     for (const id of PLANNED) assert.match(await catalog.locator(`[data-plugin="${id}"]`).innerText(), /Not available yet/, id);
     for (const id of [...SHIPPED, ...PLANNED]) assert.equal(await catalog.locator(`[data-plugin="${id}"]`).getAttribute('aria-disabled'), 'true', id);
     assert.equal(await catalog.locator('input, button, select').count(), 0, 'nothing in the catalog can be selected');
-    // The source picker of the full-page setup (Add site, Content step): shipped connectors are disabled options with
-    // that reason; planned ones too. The configuration file is not changed (only a setup draft is saved).
+    // The source picker of the one-step setup (Add site, Pages group): shipped connectors are disabled options with
+    // that reason; planned ones too. The configuration file is not changed.
     const revisionBefore = (await client.get('/api/project')).json.revision;
     await page.getByTestId('site-switcher').click();
     await page.getByRole('button', { name: 'Add site' }).first().click();
     const setup = page.getByTestId('setup-page');
-    await setup.getByLabel('Website name').fill('Zeta');
+    await setup.getByLabel('Site name').fill('Zeta');
     await setup.getByLabel(/^Live hosts/).fill('zeta.localhost');
     await setup.getByLabel(/^Preview host/).fill('preview.zeta.localhost');
-    await setup.getByRole('button', { name: 'Continue' }).click();
-    await setup.getByRole('heading', { level: 2, name: 'Content' }).waitFor();
+    await setup.getByRole('heading', { level: 2, name: 'Pages' }).waitFor();
     const picker = setup.getByTestId('plugin-picker');
     await picker.waitFor();
     for (const id of SHIPPED) assert.equal(await picker.locator(`input[value="${id}"]`).isDisabled(), true, `${id} cannot be selected`);
@@ -687,7 +686,7 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
       });
       if (!stops.includes(stop)) stops.push(stop);
     }
-    const expected = ['A:Skip to content', 'A:Pages', 'A:Sources', 'A:Code', 'A:History', 'A:Settings', '[site-switcher]', 'A:Addresses & access', 'A:Storage', 'INPUT:liveHosts', 'INPUT:previewBaseHost', 'BUTTON:Save changes'];
+    const expected = ['A:Skip to content', 'A:Pages', 'A:Sources', 'A:Code', 'A:History', 'A:Settings', '[site-switcher]', 'A:Addresses', 'A:Preview token', 'A:Storage', 'INPUT:liveHosts', 'INPUT:previewBaseHost', 'BUTTON:Save addresses'];
     for (const stop of expected) assert.ok(stops.includes(stop), `Tab reaches ${stop}: ${stops.join(' | ')}`);
     const order = expected.map((stop) => stops.indexOf(stop));
     assert.deepEqual([...order].sort((x, y) => x - y), order, `tab order: ${stops.join(' | ')}`);
@@ -738,7 +737,7 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
         await fits(`${id} / ${name}`);
       }
       // Every Settings tab, reached through its tab link.
-      await page.locator('a[data-settings="addresses"]').click();
+      // Settings opens on its first tab.
       const tabs = page.getByRole('navigation', { name: 'Settings' });
       for (const name of SETTINGS_TABS) {
         await tabs.getByRole('link', { name, exact: true }).click();
@@ -752,7 +751,7 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
     assert.ok(menuWidth <= 390, `open site menu: page is ${menuWidth}px wide`);
     await page.keyboard.press('Escape');
     await page.getByTestId('account-button').click();
-    assert.ok(await page.locator('#account-menu').getByRole('button', { name: 'Sign out' }).isVisible());
+    assert.ok(await page.locator('#account-menu').getByRole('button', { name: 'Sign out', exact: true }).isVisible());
     await page.collect();
     await context.close();
   });
@@ -761,7 +760,7 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
     const { page, context } = await openPage();
     await signInPage(page, a, 'alpha');
     await page.getByTestId('account-button').click();
-    await page.locator('#account-menu').getByRole('button', { name: 'Sign out' }).click();
+    await page.locator('#account-menu').getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.getByRole('heading', { name: 'Sign in to the admin' }).waitFor();
     assert.equal(await page.evaluate(async () => (await fetch('/api/project')).status), 401);
     await page.reload();
@@ -823,14 +822,14 @@ describe('dashboard acceptance: per-site problems, bindings and configuration-fi
     // visibly (the CLI would refuse the file too) and nothing is written …
     const before = await readFile(p.file, 'utf8');
     await page.getByLabel('Preview base host').fill('x.alpha.localhost');
-    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Save addresses' }).click();
     await page.locator('[data-slot="error-summary"]').filter({ hasText: /broken[\s\S]*invalid live host/ }).waitFor();
     assert.equal(await page.getByLabel('Preview base host').inputValue(), 'x.alpha.localhost', 'the edit stays in the form');
     assert.equal(await readFile(p.file, 'utf8'), before);
     // … and the broken site itself can be corrected through the dashboard.
     await go(page, '#/sites/broken/settings/addresses');
     await page.getByLabel('Live hosts').fill('broken.localhost');
-    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Save addresses' }).click();
     await page.getByTestId('saved-notice').first().waitFor();
     assert.deepEqual((await readJson(p.file)).sites[1].liveHosts, ['broken.localhost']);
     // The saved notice appears before the project (and its revision) is reloaded: wait for the
@@ -1219,6 +1218,7 @@ describe('dashboard acceptance: two sites sharing /help and one frontend reposit
     await waitForSite(page, 'a', 'Code');
     // Since the Frontend redesign (2026-11-11): «Branch previews» lists the previews the engine knows
     // (core branches.list); this site has none, so nothing is listed and no CLI is suggested.
+    await openDisclosure(page, 'frontend-setup'); // branch previews are under Developers
     await page.getByTestId('branch-heading').filter({ hasText: /^Branch previews$/ }).waitFor();
     const section = page.getByTestId('branch-previews');
     await section.getByTestId('branches-none').waitFor();
@@ -1282,15 +1282,15 @@ describe('dashboard acceptance: two sites sharing /help and one frontend reposit
     await signInPage(page, a, 'a');
     await go(page, '#/sites/b/settings/addresses');
     await page.getByLabel('Preview base host').fill('review.b.localhost');
-    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Save addresses' }).click();
     const notice = page.getByTestId('saved-notice').first();
     await notice.waitFor();
-    assert.match(await notice.innerText(), /nothing was checked, synced, promoted, previewed, published or restarted/);
+    assert.match(await notice.innerText(), /^Saved\./);
     assert.match(await page.getByTestId('restart-requirements').innerText(), /Restart serve/);
     await go(page, '#/sites/b/settings/storage');
     await page.getByLabel('Signing region').fill('eu-west-1');
-    await page.getByRole('button', { name: 'Save changes' }).click();
-    await page.getByTestId('saved-notice').filter({ hasText: 'Storage settings saved' }).waitFor();
+    await page.getByRole('button', { name: 'Save storage' }).click();
+    await page.getByTestId('saved-notice').filter({ hasText: 'Saved.' }).waitFor();
     await page.collect();
     await context.close();
 
@@ -1372,11 +1372,11 @@ describe('dashboard acceptance: two sites sharing /help and one frontend reposit
     await two.getByLabel('Signing region').waitFor();
     // Tab two saves first.
     await two.getByLabel('Signing region').fill('us-east-2');
-    await two.getByRole('button', { name: 'Save changes' }).click();
+    await two.getByRole('button', { name: 'Save storage' }).click();
     await two.getByTestId('saved-notice').waitFor();
     // Tab one still holds the old revision.
     await one.getByLabel('Signing region').fill('us-west-2');
-    await one.getByRole('button', { name: 'Save changes' }).click();
+    await one.getByRole('button', { name: 'Save storage' }).click();
     await one.getByTestId('conflict').waitFor();
     assert.match(await one.getByTestId('conflict').innerText(), /changed after you loaded it[\s\S]*Nothing was saved/);
     assert.equal(await one.getByLabel('Signing region').inputValue(), 'us-west-2', 'edit kept');
@@ -1390,7 +1390,7 @@ describe('dashboard acceptance: two sites sharing /help and one frontend reposit
     external.sites[1].storage.region = 'eu-central-1';
     const externalBytes = `${JSON.stringify(external, null, 4)}\n`;
     await writeFile(file, externalBytes);
-    await one.getByRole('button', { name: 'Save changes' }).click();
+    await one.getByRole('button', { name: 'Save storage' }).click();
     await one.getByTestId('conflict').waitFor();
     assert.equal(await one.getByLabel('Signing region').inputValue(), 'ap-south-1');
     assert.equal(await readFile(file, 'utf8'), externalBytes, 'external edit untouched');
@@ -1428,7 +1428,7 @@ describe('dashboard acceptance: two sites sharing /help and one frontend reposit
     await signInPage(page, a, 'a');
     await go(page, '#/sites/a/settings/addresses');
     await page.getByLabel('Live hosts').fill('a.localhost, a2.localhost');
-    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Save addresses' }).click();
     const requirements = page.getByTestId('restart-requirements');
     await requirements.waitFor();
     const text = await requirements.innerText();

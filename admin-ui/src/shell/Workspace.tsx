@@ -1,10 +1,11 @@
 // The installation's workspace in its frame: the rail (brand, the site's screens, unfinished setups, the
 // installation group) and the topbar (site switcher, running work, account) around the open screen.
-import type { ReactNode, RefObject } from 'react';
+import { useMemo, type ReactNode, type RefObject } from 'react';
 
 import { useApp } from '../app-context';
 import { ACTIVITY_TAB, siteHash, type Route } from '../routes';
 import { DraftLinks } from '../screens/setup/DraftLinks';
+import { CoreClient } from '../api/core';
 import { AccountMenu } from './AccountMenu';
 import { AppShell, type ContentWidth } from './AppShell';
 import { Lockup } from './Brand';
@@ -66,6 +67,8 @@ export function Workspace({
   children: ReactNode;
 }) {
   const section = route.kind === 'site' ? route.section : 'pages';
+  const { api } = useApp();
+  const core = useMemo(() => new CoreClient(api), [api]);
   return (
     <AppShell
       rail={<Rail route={route} siteId={siteId} />}
@@ -75,7 +78,7 @@ export function Workspace({
           <div className="min-w-0">
             <RunningStrip siteId={route.kind === 'site' ? route.siteId : null} />
           </div>
-          <AccountMenu {...account} />
+          <AccountMenu {...account} core={core} />
         </>
       }
       width={widthOf(route)}

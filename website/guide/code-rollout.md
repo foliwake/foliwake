@@ -26,9 +26,9 @@ Change the setting in the dashboard (**Code › Code release**), with `foliwake 
 1. **Push to `main`.** The frontend repository's production workflow asks the Foliwake server to deploy that commit (`foliwake code deploy --rev <sha>`). The server makes a code release from it and rebuilds every live page against it in the site's preview. With `auto` it then runs the checks and releases; the workflow's summary shows `released`, or `prepared` with the reason and the checks that failed.
 
    The pages are rebuilt from their **current** sources, not from the text that is live. If someone edited a live page since it was published, that edit goes live with the release. Pages that were never published stay out, unless you add them with `migration prepare --add`.
-2. **Review the preview** (when the code waits). In the dashboard, open **Code › New code**. It shows the commit, the code release, when the pages were rebuilt, why an automatic release was held, and a link to the preview. It also says what the release changes: the new code applies to all pages, and the page text that changed since live, page by page. It lists pages new on the site, pages leaving it, and pages with problems.
-3. **Release.** **Release** makes the reviewed code and pages live as one site release. It is refused if live or the preview changed since you looked, or if a page still has problems.
-4. **Roll back if needed.** **Roll back one step** makes the release before live again: code and pages as they were.
+2. **Review the preview** (when the code waits). In the dashboard, open **Code**. **Next release** shows the commit, when the pages were rebuilt, why an automatic release was held, and a link to the preview; the code release is under **Details**. It also says what the release changes: whether every page built without problems, how many pages' text changed since live, pages new on the site and pages leaving it.
+3. **Release.** **Release…** (confirmed) makes the reviewed code and pages live as one site release. It is refused if live or the preview changed since you looked, or if a page still has problems.
+4. **Roll back if needed.** **Make previous code live…** (or **Undo** right after a release) makes the release before live again: code and pages as they were.
 
 The same steps from the CLI:
 

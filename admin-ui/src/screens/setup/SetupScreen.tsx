@@ -1,24 +1,22 @@
-// "Add site" as one continuous, full-page journey (`#/setup`, resume
-// `#/setup/<draftId>`): Website → Content → Frontend → Hosting → Preview.
+// "Add site" as one sheet (`#/setup`, resume `#/setup/<draftId>`): Name, Pages, Code and Storage, then
+// one primary, "Create site and prepare preview" (useCreateSite.ts).
 //
-// - The setup is a durable server-side draft (src/admin/drafts.ts): created on
-//   the first save, revision-checked on every save (another tab's change is
-//   reported, never overwritten). Cancelling a setup that was never saved
-//   creates nothing.
-// - Checks run on the saved draft with the server's existing checks; a result
-//   applies only while its connection fields are unchanged.
-// - Only "Add website" (finalize) writes the configuration; "Prepare storage"
-//   initializes the existing bucket; "Prepare preview" runs the normal preview
-//   operation. Nothing is published.
-import { useEffect, useRef, useState } from 'react';
+// - The setup is a durable server-side draft (src/admin/drafts.ts): created on the first save,
+//   revision-checked on every save (another tab's change is reported, never overwritten). Cancelling a
+//   setup that was never saved creates nothing.
+// - Checks run on the saved draft with the server's existing checks; a result applies only while its
+//   connection fields are unchanged.
+// - Only finalize writes the configuration; storage preparation initializes the existing bucket; the
+//   preview is the normal preview operation. Nothing is published.
+import { useState } from 'react';
 
 import { useApp } from '../../app-context';
 import type { RestartRequirement } from '../../api/types';
 import type { FieldErrors } from '../../forms/schema';
-import { STAGES, stageIndex } from './model';
-import { SetupDiagram } from './SetupDiagram';
-import { DiscardDialog, SetupBanners, SetupHeader, StageNav } from './SetupParts';
-import { StagePanel } from './StagePanel';
+import { DiscardDialog, SetupBanners, SetupHeader } from './SetupParts';
+import { SetupProgress } from './SetupProgress';
+import { SetupSheet } from './SetupSheet';
+import { useCreateSite } from './useCreateSite';
 import { useDraft, useDraftRef, useDraftSave } from './useDraft';
 import { useSetupActions } from './useSetupActions';
 import { useSetupJob } from './useSetupJob';
@@ -37,25 +35,17 @@ export function SetupScreen({ draftId, onLeave }: { draftId: string | null; onLe
   const { rules, managed, loading, loadError, form, set, site, stage, errors, setErrors, problems, banner, setBanner } = setup;
   const { save, refresh } = useDraftSave(draftState, { form, site, stage }, setBanner, setErrors);
   const [busy, setBusy] = useState<string | null>(null);
-  const [finalizeErrors, setFinalizeErrors] = useState<{ fields: FieldErrors; problems: string[] } | null>(null);
+  const [, setFinalizeErrors] = useState<{ fields: FieldErrors; problems: string[] } | null>(null);
   const [actionError, setActionError] = useState<{ step: 'finalize' | 'initialize' | 'preview' | 'finish'; message: string } | null>(null);
   // Restart steps the server returned when the website was added (null: not added in this tab).
   const [restartSteps, setRestartSteps] = useState<RestartRequirement[] | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const firstRender = useRef(true);
 
-  useEffect(() => {
-    if (firstRender.current) {
-      firstRender.current = false;
-      return;
-    }
-    headingRef.current?.focus();
-  }, [stage]);
-
-  const actions = useSetupActions({ ...app, ...setup, ...setupJob, onLeave, draftRef, keep, save, refresh, busy, setBusy,
-    setFinalizeErrors, setActionError, setRestartSteps, setConfirmDiscard });
-  const { goTo, onContinue, onCheck, onFinalize, onInitialize, onPreview, onFinish, saveLater, discard, reloadSaved } = actions;
+  const deps = { ...app, ...setup, ...setupJob, onLeave, draftRef, keep, save, refresh, busy, setBusy,
+    setFinalizeErrors, setActionError, setRestartSteps, setConfirmDiscard };
+  const actions = useSetupActions(deps);
+  const { onCheck, onFinish, saveLater, discard, reloadSaved } = actions;
+  const { onCreate } = useCreateSite(deps);
 
   if (loading) {
     return (
@@ -76,17 +66,13 @@ export function SetupScreen({ draftId, onLeave }: { draftId: string | null; onLe
     );
   }
 
-  const index = stageIndex(stage);
-  const meta = STAGES[index]!;
   const operationRunning = Boolean(draft?.operation) || jobRunning;
   const locked = busy !== null || operationRunning || Boolean(draft?.finalized);
   const stageProps = { form, set, errors, draft, site, busy, onCheck: (k: 'repository' | 'storage-access' | { source: string }) => void onCheck(k) };
-  const title = draft ? `Continue setting up ${draft.name || 'a website'}` : 'Set up a website';
-
-  const preview = { site, job, follow, release, finalizeErrors, actionError, restartSteps, project, onFinalize, onInitialize, onPreview, onFinish };
+  const title = draft && !draft.finalized && draft.name ? `Continue setting up ${draft.name}` : 'New site';
 
   return (
-    <div className="grid max-w-6xl gap-5" data-testid="setup-page">
+    <div className="grid gap-5" data-testid="setup-page">
       <SetupHeader
         title={title}
         draft={draft}
@@ -97,31 +83,38 @@ export function SetupScreen({ draftId, onLeave }: { draftId: string | null; onLe
         saveLater={saveLater}
       />
       <SetupBanners draft={draft} banner={banner} reloadSaved={reloadSaved} />
-      <div className="grid items-start gap-6 md:grid-cols-[12rem_minmax(0,1fr)]">
-        <StageNav stage={stage} busy={busy} jobRunning={jobRunning} goTo={goTo} />
-        <StagePanel
-          stage={stage}
-          index={index}
-          meta={meta}
-          managed={managed}
+      {draft?.finalized ? (
+        <SetupProgress
           draft={draft}
-          problems={problems}
-          headingRef={headingRef}
-          stageProps={stageProps}
-          rules={rules}
-          locked={locked}
+          job={job}
+          follow={follow}
+          release={release}
           busy={busy}
-          operationRunning={operationRunning}
-          jobRunning={jobRunning}
-          goTo={goTo}
-          onContinue={onContinue}
-          preview={preview}
+          actionError={actionError}
+          restartSteps={restartSteps}
+          configFile={project.configFile}
+          onCreate={() => void onCreate()}
+          onFinish={() => void onFinish()}
         />
-      </div>
-      <SetupDiagram form={form} draft={draft} site={site} release={release} job={job} onStage={(s) => void goTo(s)} />
-      {confirmDiscard ? (
-        <DiscardDialog draft={draft} setConfirmDiscard={setConfirmDiscard} discard={discard} />
-      ) : null}
+      ) : (
+        <>
+          {actionError ? (
+            <p className="text-destructive text-sm" role="alert" data-testid="setup-finalize-errors">
+              {actionError.message}
+            </p>
+          ) : null}
+          <SetupSheet
+            stageProps={stageProps}
+            rules={rules}
+            managed={managed}
+            problems={problems}
+            locked={locked}
+            busy={busy}
+            onCreate={() => void onCreate()}
+          />
+        </>
+      )}
+      {confirmDiscard ? <DiscardDialog draft={draft} setConfirmDiscard={setConfirmDiscard} discard={discard} /> : null}
     </div>
   );
 }

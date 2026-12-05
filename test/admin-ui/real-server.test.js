@@ -136,15 +136,15 @@ describe('admin dashboard against a real `foliwake admin`', () => {
   test('login → load configuration → save a change → restart the server process → the saved data is present', async () => {
     const { page, context } = await openPage();
     await signIn(page);
-    await go(page, '#/sites/alpha/settings');
-    await openDisclosure(page, 'settings-technical');
+    await go(page, '#/installation/sites');
+    await openDisclosure(page, 'installation-details');
     assert.equal(await page.getByTestId('config-file').innerText(), project.file);
     await go(page, '#/sites/alpha/settings/addresses');
     const field = page.getByLabel('Preview base host');
     await field.waitFor();
     assert.equal(await field.inputValue(), 'preview.alpha.localhost');
     await field.fill('review.alpha.localhost');
-    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Save addresses' }).click();
     const notice = page.getByTestId('saved-notice').first();
     await notice.waitFor();
     assert.match(await notice.innerText(), /Restart serve/);
@@ -175,7 +175,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     config.sites[0].storage.region = 'eu-central-1';
     const externalBytes = `${JSON.stringify(config, null, 4)}\n`;
     await writeFile(project.file, externalBytes);
-    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Save storage' }).click();
     await page.getByTestId('conflict').waitFor();
     assert.match(await page.getByTestId('conflict').innerText(), /changed after you loaded it[\s\S]*Nothing was saved/);
     assert.equal(await region.inputValue(), 'us-west-2', 'the edit is kept');
@@ -354,7 +354,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     const { page, context } = await openPage();
     await signIn(page);
     await page.getByTestId('account-button').click();
-    await page.locator('#account-menu').getByRole('button', { name: 'Sign out' }).click();
+    await page.locator('#account-menu').getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.getByRole('heading', { name: 'Sign in to the admin' }).waitFor();
     assert.equal(await page.evaluate(async () => (await fetch('/api/project')).status), 401);
     await page.reload();
@@ -384,6 +384,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await go(page, '#/sites/delta/frontend');
       await page.getByRole('heading', { level: 1, name: 'Code' }).waitFor();
       assert.match(page.url(), /#\/sites\/delta\/code$/, 'Frontend opens Code');
+      await openDisclosure(page, 'frontend-setup'); // branch previews are under Developers
       await page.getByTestId('branch-heading').filter({ hasText: 'Branch previews' }).waitFor();
       await page.getByTestId('branch-previews').getByText(/No branch previews yet|Not read:/).first().waitFor();
       assert.equal(await page.locator('select').count(), 0, 'no branch picker implying a list');
@@ -393,10 +394,9 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.match(await page.getByTestId('cdn-verification').innerText(), /Configured, not verified/);
       assert.match(await page.getByTestId('cdn-current').innerText(), /configured, not verified/);
       await go(page, '#/sites/delta/settings/addresses');
-      await page.getByTestId('save-note').first().waitFor();
-      const note = await page.getByTestId('save-note').first().innerText();
-      assert.match(note, /no code promotion, no change of page owners, no publication/);
-      assert.match(note, /2-space/);
+      // The redesigned Settings forms keep only the button next to the form: no save note.
+      await page.getByRole('button', { name: 'Save addresses' }).waitFor();
+      assert.equal(await page.getByTestId('save-note').count(), 0);
       await page.collectCsp();
       await context.close();
     } finally {
@@ -1100,7 +1100,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.equal(await page.getByText(/^Protected$/).count(), 0, 'no "Protected" badge');
       await page.getByLabel('Live hosts').fill('l.example');
       await page.getByLabel('Preview base host').fill('preview.l.example');
-      await page.getByRole('button', { name: 'Save changes' }).click();
+      await page.getByRole('button', { name: 'Save addresses' }).click();
       await page.getByTestId('saved-notice').first().waitFor();
       await go(page, '#/sites/l/pages');
       await page.getByTestId('check-now').click();
@@ -1111,13 +1111,13 @@ describe('admin dashboard against a real `foliwake admin`', () => {
 
       await go(page, '#/sites/l/settings/addresses');
       await page.getByLabel('Public preview address').fill(`https://preview:${PREVIEW_SECRET}@preview.l.example`);
-      await page.getByRole('button', { name: 'Save changes' }).click();
+      await page.getByRole('button', { name: 'Save addresses' }).click();
       await page.locator('[data-slot="field-error"]').filter({ hasText: /credentials are never allowed/ }).first().waitFor();
       assert.ok(!(await readFile(p.file, 'utf8')).includes(PREVIEW_SECRET), 'nothing written');
       await page.getByLabel('Public preview address').fill('https://preview.l.example');
       await page.getByLabel('Public live address').fill('https://l.example/');
       await page.getByLabel('Preview token variable').fill('UX_PREVIEW_TOKEN');
-      await page.getByRole('button', { name: 'Save changes' }).click();
+      await page.getByRole('button', { name: 'Save addresses' }).click();
       await page.getByTestId('saved-notice').first().waitFor();
       await page.getByTestId('preview-protection').filter({ hasText: 'Preview password configured (variable UX_PREVIEW_TOKEN)' }).waitFor();
       assert.doesNotMatch(await page.getByTestId('preview-protection').innerText(), /\bprotected\b|\bset\b/i);
@@ -1126,8 +1126,8 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.equal(saved.liveUrl, 'https://l.example/');
       // Follow-up 1 (P3-D): a save that changes nothing says so instead of "saved".
       const revisionBefore = createHash('sha256').update(await readFile(p.file)).digest('hex');
-      await page.getByRole('button', { name: 'Save changes' }).click();
-      await page.getByTestId('saved-notice').filter({ hasText: 'Addresses & access: no changes to save' }).waitFor();
+      await page.getByRole('button', { name: 'Save addresses' }).click();
+      await page.getByTestId('saved-notice').filter({ hasText: 'Nothing changed.' }).waitFor();
       assert.equal(createHash('sha256').update(await readFile(p.file)).digest('hex'), revisionBefore, 'nothing written');
 
       await go(page, '#/sites/l/pages');
@@ -1174,14 +1174,14 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await region.fill('eu-north-1');
       await two.goto(`${admin.origin}/#/sites/beta/settings/addresses`);
       await two.getByLabel('Preview base host').fill('preview2.beta.localhost');
-      await two.getByRole('button', { name: 'Save changes' }).click();
-      await two.getByTestId('saved-notice').filter({ hasText: 'Addresses & access saved' }).waitFor();
+      await two.getByRole('button', { name: 'Save addresses' }).click();
+      await two.getByTestId('saved-notice').filter({ hasText: 'Saved.' }).waitFor();
       const afterTwo = await readFile(project.file, 'utf8');
       await returnTo(one);
       await one.getByTestId('external-change').filter({ hasText: 'The configuration changed outside this form.' }).waitFor();
       assert.equal(await region.inputValue(), 'eu-north-1', 'the unsaved value is kept');
       // Saving the stale draft without re-reading: 409, nothing written.
-      await one.getByRole('button', { name: 'Save changes' }).click();
+      await one.getByRole('button', { name: 'Save storage' }).click();
       await one.getByTestId('conflict').waitFor();
       assert.equal(await readFile(project.file, 'utf8'), afterTwo, 'the other tab’s bytes are untouched');
       assert.equal(await region.inputValue(), 'eu-north-1', 'still kept after the refusal');
@@ -1199,7 +1199,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await returnTo(one);
       await one.getByTestId('external-change').waitFor();
       assert.equal(await one.getByLabel('Signing region').inputValue(), 'ap-east-1', 'the unsaved value is kept');
-      await one.getByRole('button', { name: 'Save changes' }).click();
+      await one.getByRole('button', { name: 'Save storage' }).click();
       await one.getByTestId('conflict').waitFor();
       assert.equal(await readFile(project.file, 'utf8'), externalBytes, 'the external edit is untouched');
       await one.getByRole('button', { name: 'Reload configuration' }).click();
@@ -1217,19 +1217,23 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await one.getByTestId('external-change').waitFor({ state: 'detached' });
       assert.equal(await one.getByLabel('Signing region').inputValue(), 'af-south-1', 'the draft is replaced by the file’s value');
 
-      // (3) Another form of this tab saves (the screen remounts with the new revision): the draft survives.
+      // (3) The shared settings are saved on Installation › Sites (another tab): the draft survives.
       await go(one, '#/sites/beta/settings/addresses');
       const previewHost = one.getByLabel('Preview base host');
       await previewHost.waitFor();
       await previewHost.fill('typed.beta.localhost');
-      const livePort = one.getByLabel('Live origin port');
+      await two.goto(`${admin.origin}/#/installation/sites`);
+      await two.reload(); // a hash change alone keeps the revision tab two loaded before the file edit
+      await two.getByRole('button', { name: 'Edit shared settings' }).click();
+      const livePort = two.getByLabel('Live origin port');
       await livePort.fill(String(Number(await livePort.inputValue()) + 10));
-      await one.getByRole('button', { name: 'Save shared settings' }).click();
-      await one.getByTestId('saved-notice').filter({ hasText: 'Shared settings saved' }).waitFor();
+      await two.getByRole('button', { name: 'Save shared settings' }).click();
+      await two.getByTestId('saved-notice').filter({ hasText: 'Shared settings saved' }).waitFor();
+      await returnTo(one);
       await one.getByTestId('external-change').waitFor();
-      assert.equal(await one.getByLabel('Preview base host').inputValue(), 'typed.beta.localhost', 'kept across the remount');
+      assert.equal(await one.getByLabel('Preview base host').inputValue(), 'typed.beta.localhost', 'the unsaved value is kept');
       const beforeStale = await readFile(project.file, 'utf8');
-      await one.getByRole('button', { name: 'Save changes' }).click();
+      await one.getByRole('button', { name: 'Save addresses' }).click();
       await one.getByTestId('conflict').waitFor();
       assert.equal(await readFile(project.file, 'utf8'), beforeStale, 'nothing written by the stale draft');
       await one.getByRole('button', { name: 'Reload configuration' }).click();

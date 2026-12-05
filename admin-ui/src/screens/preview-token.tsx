@@ -1,4 +1,4 @@
-// «Preview token» of the Settings summary: an admin of the site reads its preview token, for an app that
+// Settings › Preview token: an admin of the site reads its preview token, for an app that
 // embeds the site (`FOLIWAKE_PREVIEW_TOKEN`) or a script. Core (sites.previewToken) checks the role and
 // writes the audit line; this asks first, then shows the token once, with copy. Nothing is kept here.
 import { useMemo, useState } from 'react';
@@ -11,7 +11,7 @@ import { CopyButton } from '@/components/copy-button';
 import { Modal } from '@/components/modal';
 import { Note } from '@/components/note';
 import { buttonVariants } from '@/components/ui/button';
-import { codeClass, panelClass } from '@/lib/classes';
+import { codeClass, panelClass, reviewListClass } from '@/lib/classes';
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : 'The token could not be read.');
 
@@ -42,6 +42,37 @@ function ConfirmText({ siteId }: { siteId: string }) {
   );
 }
 
+function TokenFacts({ site }: { site: SiteView }) {
+  const env = site.raw.previewTokenEnv ?? null;
+  const missing = site.previewToken?.status === 'missing';
+  return (
+    <dl className={reviewListClass}>
+      <div>
+        <dt>Token</dt>
+        <dd data-testid="preview-token-status">
+          {!env
+            ? 'Not set. Name its variable on the Addresses tab.'
+            : missing
+              ? 'Variable not set on the server'
+              : 'Set'}
+        </dd>
+      </div>
+      <div>
+        <dt>Who can show it</dt>
+        <dd>Admins of {site.id}</dd>
+      </div>
+      {env ? (
+        <div>
+          <dt>Server variable</dt>
+          <dd>
+            <code className={codeClass}>{env}</code>
+          </dd>
+        </div>
+      ) : null}
+    </dl>
+  );
+}
+
 export function PreviewTokenSection({ site }: { site: SiteView }) {
   const { api } = useApp();
   const core = useMemo(() => new CoreClient(api), [api]);
@@ -68,22 +99,21 @@ export function PreviewTokenSection({ site }: { site: SiteView }) {
     setShown(null);
   };
 
+  const env = site.raw.previewTokenEnv ?? null;
   return (
-    <section className={`${panelClass} mt-4`} aria-label="Preview token" data-testid="preview-token">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2>Preview token</h2>
-          <p>For an app or a script that reads this site&rsquo;s preview. Admins of the site only.</p>
+    <section className={panelClass} aria-labelledby="preview-token-title" data-testid="preview-token">
+      <header className="grid gap-1">
+        <h2 id="preview-token-title">Preview token</h2>
+        <p className="text-muted-foreground">Lets an app or a script read the preview of {site.id}.</p>
+      </header>
+      <TokenFacts site={site} />
+      {env ? (
+        <div className="border-t pt-4">
+          <button type="button" className={buttonVariants({})} disabled={busy} onClick={() => setAsking(true)}>
+            Show token…
+          </button>
         </div>
-        <button
-          type="button"
-          className={buttonVariants({ variant: 'outline' })}
-          disabled={busy}
-          onClick={() => setAsking(true)}
-        >
-          Show preview token…
-        </button>
-      </div>
+      ) : null}
       {error ? (
         <Note title="Preview token" warning>
           {error}

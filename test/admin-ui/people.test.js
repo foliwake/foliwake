@@ -70,7 +70,7 @@ test('invite → accept by signing in → change the role → remove', async () 
   // Invite a developer of the one site.
   await owner.getByTestId('invite-open').click();
   await owner.getByTestId('invite-email').fill('dev@example.com');
-  await owner.getByTestId('invite-form').getByTestId('role').selectOption('developer');
+  await owner.getByTestId('invite-form').getByRole('radio', { name: /^Developer/ }).check();
   await owner.getByTestId('invite-form').getByTestId('narrow').check();
   await owner.getByTestId('invite-send').click();
   await owner.getByTestId('invite-sent').waitFor();
@@ -81,7 +81,7 @@ test('invite → accept by signing in → change the role → remove', async () 
   const dev = await openPage();
   await signInBrowser(dev, admin, 'dev@example.com');
   await row(dev, 'dev@example.com').waitFor();
-  assert.match(await row(dev, 'dev@example.com').innerText(), /developer[\s\S]*alpha/);
+  assert.match(await row(dev, 'dev@example.com').innerText(), /Developer[\s\S]*alpha/);
   assert.equal(await dev.getByTestId('invite-open').count(), 0, 'a developer does not invite');
   assert.equal(await dev.getByTestId('site-switcher').count(), 0, 'no installation screens');
   await headerRole(dev, 'Developer');
@@ -89,14 +89,14 @@ test('invite → accept by signing in → change the role → remove', async () 
   // The owner sees the accepted invitation as a member and makes them admin.
   await owner.reload();
   await row(owner, 'dev@example.com').waitFor();
-  assert.equal(await owner.getByTestId('no-invitations').count(), 1, 'the invitation was accepted');
+  assert.equal(await owner.getByTestId('invitations').count(), 0, 'the invitation was accepted: no open invitations are listed');
   await row(owner, 'dev@example.com').getByTestId('member-change').click();
   const editor = owner.getByTestId('member-editor');
-  await editor.getByTestId('role').selectOption('admin');
+  await editor.getByRole('radio', { name: /^Admin/ }).check();
   await editor.getByRole('radio', { name: /All sites/ }).check();
   await owner.getByTestId('member-save').click();
   await owner.getByTestId('people-notice').filter({ hasText: 'dev@example.com is now admin' }).waitFor();
-  assert.match(await row(owner, 'dev@example.com').getByTestId('member-role').innerText(), /^admin$/);
+  assert.match(await row(owner, 'dev@example.com').getByTestId('member-role').innerText(), /^Admin$/);
   await dev.reload();
   await dev.getByTestId('invite-open').waitFor(); // the new role counts at once
   await headerRole(dev, 'Admin');
@@ -109,10 +109,9 @@ test('invite → accept by signing in → change the role → remove', async () 
   await dev.reload();
   await dev.getByText(/belongs to no organisation/).waitFor();
 
-  // The last admin cannot be removed.
-  await row(owner, 'owner@example.com').getByTestId('member-remove').click();
-  await owner.getByTestId('remove-confirm').click();
-  await owner.getByTestId('people-error').filter({ hasText: /at least one admin/ }).waitFor();
+  // The last admin is not offered Remove on their own row (core refuses it too).
+  await row(owner, 'owner@example.com').getByTestId('only-admin').filter({ hasText: 'The only admin' }).waitFor();
+  assert.equal(await row(owner, 'owner@example.com').getByTestId('member-remove').count(), 0);
   assert.deepEqual(problems, []);
 });
 
@@ -124,7 +123,7 @@ test('an admin who demotes themself (another full admin remains) loses the admin
   for (const [email, role] of [['second@example.com', 'admin'], ['waiting@example.com', 'author']]) {
     await owner.getByTestId('invite-open').click();
     await owner.getByTestId('invite-email').fill(email);
-    await owner.getByTestId('invite-form').getByTestId('role').selectOption(role);
+    await owner.getByTestId('invite-form').getByRole('radio', { name: new RegExp(`^${role}`, 'i') }).check();
     await owner.getByTestId('invite-send').click();
     await owner.locator(`[data-testid="invitations"] tr[data-email="${email}"]`).waitFor();
   }
@@ -136,11 +135,11 @@ test('an admin who demotes themself (another full admin remains) loses the admin
   await headerRole(second, 'Admin');
   await second.locator('[data-testid="invitations"] tr[data-email="waiting@example.com"]').waitFor();
   await row(second, 'second@example.com').getByTestId('member-change').click();
-  await second.getByTestId('member-editor').getByTestId('role').selectOption('developer');
+  await second.getByTestId('member-editor').getByRole('radio', { name: /^Developer/ }).check();
   await second.getByTestId('member-save').click();
 
   await second.getByTestId('people-notice').filter({ hasText: 'second@example.com is now developer' }).waitFor();
-  assert.match(await row(second, 'second@example.com').getByTestId('member-role').innerText(), /^developer/);
+  assert.match(await row(second, 'second@example.com').getByTestId('member-role').innerText(), /^Developer/);
   await headerRole(second, 'Developer');
   assert.equal(await row(second, 'owner@example.com').count(), 1, 'the member list is still shown');
   assert.equal(await second.getByTestId('invite-open').count(), 0, 'no invite button');
@@ -159,7 +158,7 @@ test('after a self-demotion whose memberships cannot be read again, the header s
   await row(owner, 'owner@example.com').waitFor();
   await owner.getByTestId('invite-open').click();
   await owner.getByTestId('invite-email').fill('third@example.com');
-  await owner.getByTestId('invite-form').getByTestId('role').selectOption('admin');
+  await owner.getByTestId('invite-form').getByRole('radio', { name: /^Admin/ }).check();
   await owner.getByTestId('invite-send').click();
   await owner.locator('[data-testid="invitations"] tr[data-email="third@example.com"]').waitFor();
 
@@ -171,7 +170,7 @@ test('after a self-demotion whose memberships cannot be read again, the header s
   await third.route(/\/api\/rpc\/org\.list/, (route) => route.fulfill({ status: 503, json: { error: { message: 'Core is restarting.' } } }));
   const before = problems.length;
   await row(third, 'third@example.com').getByTestId('member-change').click();
-  await third.getByTestId('member-editor').getByTestId('role').selectOption('developer');
+  await third.getByTestId('member-editor').getByRole('radio', { name: /^Developer/ }).check();
   await third.getByTestId('member-save').click();
   await headerRole(third, 'Role unknown');
   // The only console errors are the refused org.list reads this test caused.
@@ -188,7 +187,7 @@ test('at 390 px the members and invitations tables fit the screen with their act
   await signInBrowser(page, admin);
   await openMembers(page);
   await row(page, 'owner@example.com').waitFor();
-  await page.getByTestId('invite-open').click();
+  await page.getByTestId('invite-open-phone').click();
   await page.getByTestId('invite-email').fill('phone@example.com');
   await page.getByTestId('invite-send').click();
   await page.locator('[data-testid="invitations"] tr[data-email="phone@example.com"]').waitFor();

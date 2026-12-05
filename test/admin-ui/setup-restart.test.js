@@ -76,7 +76,7 @@ describe('setup preview across an admin restart (real admin, SeaweedFS)', { skip
     await page.getByRole('heading', { level: 1, name: 'Pages', exact: true }).waitFor();
     await page.evaluate((id) => (window.location.hash = `#/setup/${id}`), draft.id);
     const setup = page.getByTestId('setup-page');
-    await setup.getByRole('heading', { level: 2, name: 'Preview' }).waitFor();
+    await setup.getByTestId('setup-finalized').waitFor();
     await setup.getByRole('button', { name: 'Prepare preview' }).click();
     const progress = setup.getByTestId('setup-progress');
     await setup.locator('[data-testid="setup-progress"][data-state="running"]').waitFor();
@@ -89,17 +89,17 @@ describe('setup preview across an admin restart (real admin, SeaweedFS)', { skip
     const text = await progress.innerText();
     assert.doesNotMatch(text, /Running/, 'an unanswered poll is never shown as running');
     assert.match(text, /No answer from the admin/);
-    assert.equal(await setup.getByTestId('setup-finish').isDisabled(), true, 'nothing is offered as finished');
+    assert.equal(await setup.getByTestId('setup-finish').count(), 0, 'nothing is offered as finished');
 
     // The restarted admin (a new process: sessions are in memory, so sign in again). The draft is durable.
     admin = await startAdmin(project.file, { env: env() });
     await signInBrowser(page, admin);
     await page.getByRole('heading', { level: 1, name: 'Pages', exact: true }).waitFor();
     await page.evaluate((id) => (window.location.hash = `#/setup/${id}`), draft.id);
-    await setup.getByRole('heading', { level: 2, name: 'Preview' }).waitFor();
-    await setup.getByText('Interrupted.').waitFor();
+    await setup.getByTestId('setup-finalized').waitFor();
+    await setup.getByText(/^Interrupted\./).waitFor();
     assert.equal(await setup.locator('[data-testid="setup-progress"][data-state="running"]').count(), 0, 'not running after the restart');
-    assert.equal(await setup.getByRole('button', { name: 'Prepare preview' }).isDisabled(), false, 'it can be prepared again');
+    assert.equal(await setup.getByRole('button', { name: 'Try again' }).isDisabled(), false, 'it can be prepared again');
     const after = await (await signIn(admin)).get(`/api/drafts/${draft.id}`);
     assert.equal(after.json.operation, null);
     assert.equal(after.json.lastOperation.kind, 'preview');

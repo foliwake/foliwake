@@ -1,6 +1,5 @@
-// The frame of the setup page: header actions, banners, the stage list and the discard dialog.
-import type { DraftStage, DraftView } from '../../api/types';
-import { STAGES } from './model';
+// The frame of the setup page: header actions, banners and the discard dialog.
+import type { DraftView } from '../../api/types';
 
 import { Modal } from '@/components/modal';
 import { Note } from '@/components/note';
@@ -28,7 +27,6 @@ export function SetupHeader({
     <header className="flex flex-wrap items-start justify-between gap-4 [&_h1]:mb-2 [&_h1]:text-3xl">
       <div>
         <h1>{title}</h1>
-        <p className="text-muted-foreground">Connect content and code, then review a preview before publishing.</p>
       </div>
       <div className="flex flex-wrap gap-2.5">
         {draft ? (
@@ -98,49 +96,6 @@ export function SetupBanners({
         </Note>
       ) : null}
     </>
-  );
-}
-
-export function StageNav({
-  stage,
-  busy,
-  jobRunning,
-  goTo,
-}: {
-  stage: DraftStage;
-  busy: string | null;
-  jobRunning: boolean;
-  goTo: (next: DraftStage) => Promise<void>;
-}) {
-  return (
-    <nav className="[&_ol]:grid [&_ol]:gap-1" aria-label="Setup steps">
-      <ol>
-        {STAGES.map((s, i) => (
-          <li key={s.id}>
-            <button
-              type="button"
-              className={cn(
-                'hover:bg-accent aria-[current=step]:bg-accent aria-[current=step]:text-primary flex w-full cursor-pointer',
-                'items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm font-medium aria-[current=step]:font-bold',
-                'disabled:cursor-not-allowed disabled:opacity-60 [&[aria-current=step]>span]:bg-primary',
-                '[&[aria-current=step]>span]:border-primary [&[aria-current=step]>span]:text-primary-foreground',
-              )}
-              aria-current={s.id === stage ? 'step' : undefined}
-              onClick={() => void goTo(s.id)}
-              disabled={busy !== null || jobRunning}
-            >
-              <span
-                className="bg-card grid size-6 shrink-0 place-items-center rounded-full border text-xs"
-                aria-hidden="true"
-              >
-                {i + 1}
-              </span>
-              {s.title}
-            </button>
-          </li>
-        ))}
-      </ol>
-    </nav>
   );
 }
 

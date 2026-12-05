@@ -2,19 +2,9 @@
 // site entry (the configuration's own shape). Only values the user entered are
 // sent; the server decides what is missing or invalid (POST /api/drafts/:id/validate,
 // finalize). Credential fields hold environment-variable NAMES only.
-import type { DraftStage, DraftView, PluginDescriptor, ProjectView, SiteIdRules } from '../../api/types';
+import type { DraftView, PluginDescriptor, ProjectView, SiteIdRules } from '../../api/types';
 import { defaultValue, pruneEmpty } from '../../forms/schema';
 import { parseHosts, parseList } from '../../validation';
-
-export const STAGES: { id: DraftStage; title: string; intro: string }[] = [
-  { id: 'website', title: 'Website', intro: 'Name the website and choose its stable ID. Addresses are generated from the ID.' },
-  { id: 'content', title: 'Content', intro: 'Connect the content source this website’s pages come from.' },
-  { id: 'frontend', title: 'Frontend', intro: 'Point to the website code (templates, styles and scripts) on this server.' },
-  { id: 'hosting', title: 'Hosting', intro: 'Published pages, images and code versions are stored in an existing S3-compatible bucket.' },
-  { id: 'preview', title: 'Preview', intro: 'Add the website, prepare its storage, then prepare a first preview. Nothing is published.' },
-];
-
-export const stageIndex = (stage: DraftStage): number => STAGES.findIndex((s) => s.id === stage);
 
 /** The primary content source of a new site (the configuration’s convention). */
 export const SOURCE_ID = 'content';
@@ -191,12 +181,4 @@ export function connectionOf(site: Record<string, unknown>, key: string): string
   if (key === 'storage-access') return JSON.stringify([s.id ?? null, s.storage ?? null, s.stateDir ?? null]);
   const source = s.sources?.find((x) => x.id === key.slice('source:'.length));
   return JSON.stringify(source ? [source.plugin ?? null, source.settings ?? null, source.credentials ?? null] : null);
-}
-
-/** Field paths of each stage (to send a server error to the stage that owns it). */
-export function stageOfField(field: string): DraftStage {
-  if (/^sources\b/.test(field)) return 'content';
-  if (/^code\b/.test(field)) return 'frontend';
-  if (/^(storage|stateDir|cache)\b/.test(field)) return 'hosting';
-  return 'website';
 }

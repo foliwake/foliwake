@@ -92,7 +92,15 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - The dashboard does not show what a site needs from someone («Needs attention») or the «How this site works»
   diagram: both were on the retired Overview screen. Pages takes over the attention list next; the live commit and
   the next release are on Code ([#47](https://github.com/foliwake/foliwake/issues/47)).
-- The account menu links to **Signed-in computers**; it does not list them itself.
+- **Code** shows a release by its commit and time: the commit message and its author are not read, so the waiting
+  and live sheets have no title of their own.
+- **Undo** after a Release is the ordinary one step back (**Make previous code live…**): code and pages return as they
+  were before the release.
+- **Add site** keeps the engine's own fields (a content plugin and its settings, a code folder on the server, an
+  S3-compatible bucket): there is no starter design, no folder-to-path mapping field and no prefilled data volume.
+  A new site still needs a restart of the live and preview servers before its addresses answer.
+- **Installation › Members** has no owner role (admins are the top role), and the dashboard does not show names it
+  does not have; the last full admin is not offered Remove on their own row.
 - **History › Activity** keeps two lists (this admin's jobs, the recorded operations) instead of one list by day.
 - The site switcher names a site by its ID and first live host: sites have no display name.
 

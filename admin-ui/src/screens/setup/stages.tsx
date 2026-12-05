@@ -88,12 +88,12 @@ export function WebsiteStage({ form, set, errors, draft, site, rules, managed }:
   return (
     <>
       <TextField
-        label="Website name"
+        label="Site name"
         name="name"
         value={form.name}
         required
         error={errors.name}
-        help="For example, My website. Shown in this dashboard while you set the website up."
+        help="For example, Field guide."
         onChange={(name) => set({ name, ...(form.idEdited || fixed ? {} : { id: suggestId(name, rules), ...(form.stateDirEdited ? {} : { stateDir: defaultStateDir(suggestId(name, rules)) }) }) })}
       />
       <TextField
@@ -251,8 +251,8 @@ export function ContentStage({ form, set, errors, draft, site, busy, onCheck }: 
 export function FrontendStage({ form, set, errors, draft, site, busy, onCheck }: StageProps) {
   return (
     <>
-      <fieldset className="mb-4 grid gap-2 [&_legend]:mb-2 [&_legend]:font-semibold">
-        <legend>Where the website code comes from</legend>
+      <fieldset className="mb-4 grid gap-2 sm:grid-cols-2 [&_legend]:mb-2 [&_legend]:font-semibold">
+        <legend>How the pages look</legend>
         <label className={optionCardClass}>
           <input
             type="radio"
@@ -262,9 +262,9 @@ export function FrontendStage({ form, set, errors, draft, site, busy, onCheck }:
             checked={form.frontendMode === 'repository'}
             onChange={() => set({ frontendMode: 'repository' })}
           />
-          <span>
+          <span className="grid gap-0.5">
             <strong>Git repository</strong>
-            <small>A checkout on this server whose origin is the repository below.</small>
+            <small className="text-muted-foreground">A checkout on this server of the repository below.</small>
           </span>
         </label>
         <label className={optionCardClass}>
@@ -276,9 +276,9 @@ export function FrontendStage({ form, set, errors, draft, site, busy, onCheck }:
             checked={form.frontendMode === 'local'}
             onChange={() => set({ frontendMode: 'local' })}
           />
-          <span>
+          <span className="grid gap-0.5">
             <strong>Local folder only</strong>
-            <small>A Git checkout on this server without a remote.</small>
+            <small className="text-muted-foreground">A Git checkout on this server without a remote.</small>
           </span>
         </label>
       </fieldset>
@@ -363,7 +363,7 @@ export function HostingStage({ form, set, errors, draft, site, busy, onCheck }: 
         className={cn(disclosureClass, 'mt-4 border-t pt-3')}
         open={Boolean(errors['storage.accessKeyEnv'] || errors['storage.secretKeyEnv'] || errors.stateDir || errors['storage.region'])}
       >
-        <summary>Advanced</summary>
+        <summary>Advanced storage</summary>
         <TextField
           label="Signing region"
           name="storage.region"
