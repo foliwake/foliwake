@@ -109,7 +109,7 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     await signInBrowser(page, admin);
     await page.getByRole('heading', { level: 1, name: 'Pages' }).waitFor();
     await page.evaluate(() => (window.location.hash = '#/sites/p/pages'));
-    await page.getByTestId('pages-panel').waitFor();
+    await page.getByTestId('path-strip').waitFor();
   }
   const phases = () => page.evaluate(() => window.__phases);
   const row = (pagePath) => page.locator(`tr[data-path="${pagePath}"]`);
@@ -120,6 +120,7 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     await row('/help').waitFor();
   }
   async function publishHelp() {
+    await page.getByRole('button', { name: 'Select none' }).click();
     await row('/help').getByRole('checkbox').check();
     await page.getByRole('button', { name: 'Publish 1 page…', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Publish 1 page', exact: true }).click();

@@ -1,56 +1,99 @@
-// Bulk selection rules of the Pages screen (admin-ui/src/screens/pages/selection.ts):
-// the header checkbox state and toggling the listed rows («Select changed» is covered in dashboard.test.js),
-// and the rules of usePageSelection.ts: filters never hide the selection; a new preview clears it.
+// The selection of Pages (admin-ui/src/screens/pages/select-rules.ts and selection.ts): it starts as every page
+// to publish; folder and page rules, the nearest one deciding as the server resolves `select`; the count from
+// the folders' counts; the `select` sent; and a new preview that resets it.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import {
-  hiddenCount,
+import { importSource } from './ts-source.js';
+
+const rules = await importSource('screens/pages/select-rules.ts');
+const { previewChanged } = await importSource('screens/pages/selection.ts');
+const {
+  everything,
+  nothing,
+  folderState,
+  isPageSelected,
   keepPublishable,
-  previewChanged,
-  shownState,
-  toggleShown,
-  toggled,
-} from '../../admin-ui/src/screens/pages/selection.ts';
+  selectedCount,
+  setFolder,
+  setPages,
+  toSelect,
+} = rules;
+const { isEverything } = rules;
 
-const page = (pageId, selectable = true) => ({ pageId, selectable });
-const shown = [page('a'), page('b'), page('same', false)];
+// toPublish per folder: / 7, /lessons 5, /lessons/ge 3, /lessons/ge/signs 2, /help 2
+const TO_PUBLISH = { '/': 7, '/lessons': 5, '/lessons/ge': 3, '/lessons/ge/signs': 2, '/help': 2 };
+const count = (selection) => selectedCount(selection, (folder) => TO_PUBLISH[folder]);
+const ka = { id: 'signs-ka', folder: '/lessons/ge/signs' };
+const faq = { id: 'faq', folder: '/help' };
 
-describe('Pages bulk selection', () => {
-  test('header state counts only the selectable shown pages', () => {
-    assert.equal(shownState(shown, []), 'none');
-    assert.equal(shownState(shown, ['a']), 'some');
-    assert.equal(shownState(shown, ['a', 'b']), 'all', 'a page that cannot be published does not keep it mixed');
-    assert.equal(shownState(shown, ['hidden']), 'none', 'a selection hidden by the filters does not count');
+describe('Pages selection rules', () => {
+  test('everything to publish is the folder / ticked', () => {
+    const all = everything();
+    assert.equal(isEverything(all), true);
+    assert.equal(isPageSelected(all, ka), true);
+    assert.equal(folderState(all, '/lessons'), 'all');
+    assert.equal(count(all), 7);
+    assert.deepEqual(toSelect(all), { folders: ['/'] });
   });
 
-  test('toggling the shown rows adds only selectable pages and keeps hidden selections', () => {
-    assert.deepEqual(toggleShown(shown, ['hidden']), ['hidden', 'a', 'b']);
-    assert.deepEqual(toggleShown(shown, ['a']), ['a', 'b'], 'mixed → all');
-    assert.deepEqual(toggleShown(shown, ['hidden', 'a', 'b']), ['hidden'], 'all → none of the shown');
+  test('everything except a page and a folder', () => {
+    let s = setPages(everything(), [faq], false);
+    s = setFolder(s, '/lessons/ge', false);
+    assert.equal(isPageSelected(s, faq), false);
+    assert.equal(isPageSelected(s, ka), false);
+    assert.equal(folderState(s, '/'), 'some');
+    assert.equal(folderState(s, '/lessons'), 'some');
+    assert.equal(folderState(s, '/lessons/ge'), 'none');
+    assert.equal(count(s), 7 - 1 - 3);
+    assert.deepEqual(toSelect(s), { folders: ['/'], excludeFolders: ['/lessons/ge'], exclude: ['faq'] });
   });
 
-  test('a filter never drops a selected page: it is counted as hidden', () => {
-    const selected = ['a', 'hidden'];
-    assert.equal(hiddenCount(selected, new Set(['a', 'b'])), 1);
-    assert.equal(hiddenCount(selected, new Set(['a', 'hidden'])), 0);
-    assert.deepEqual(selected, ['a', 'hidden']);
+  test('a folder ticked again inside an unticked one: the nearest rule decides', () => {
+    let s = setFolder(everything(), '/lessons', false);
+    s = setFolder(s, '/lessons/ge/signs', true);
+    assert.equal(isPageSelected(s, ka), true);
+    assert.equal(isPageSelected(s, { id: 'x', folder: '/lessons/am' }), false);
+    assert.equal(count(s), 7 - 5 + 2);
+    assert.deepEqual(toSelect(s), { folders: ['/', '/lessons/ge/signs'], excludeFolders: ['/lessons'] });
   });
 
-  test('a new preview clears the selection and says so only when one was shown', () => {
-    assert.equal(previewChanged('p1', 'p2', true), true);
-    assert.equal(previewChanged('p1', 'p2', false), false, 'nothing was selected: nothing to say');
-    assert.equal(previewChanged('p1', 'p1', true), false, 'the same preview read again');
-    assert.equal(previewChanged(null, 'p1', true), false, 'the first read is not a change');
-    assert.equal(previewChanged('p1', null, true), false);
+  test('ticking a folder drops the rules beneath it; a rule equal to its parent is not kept', () => {
+    let s = setPages(everything(), [ka], false);
+    s = setFolder(s, '/lessons/ge', true);
+    assert.equal(isEverything(s), true, 'the page exception went with the folder tick');
+    s = setFolder(nothing(), '/help', true);
+    assert.deepEqual(toSelect(s), { folders: ['/help'] });
+    assert.equal(count(s), 2);
   });
 
-  test('pages that are no longer publishable drop out; toggling keeps the order', () => {
-    assert.deepEqual(keepPublishable(['a', 'gone', 'b'], new Set(['a', 'b'])), ['a', 'b']);
-    const list = ['a'];
-    assert.equal(toggled(list, 'a', true), list, 'ticking a ticked page changes nothing');
-    assert.deepEqual(toggled(list, 'b', true), ['a', 'b']);
-    assert.deepEqual(toggled(['a', 'b'], 'a', false), ['b']);
+  test('pages ticked one by one from nothing are named pages', () => {
+    const s = setPages(nothing(), [ka, faq], true);
+    assert.deepEqual(toSelect(s), { pages: ['signs-ka', 'faq'] });
+    assert.equal(count(s), 2);
+    assert.equal(toSelect(setPages(s, [ka, faq], false)), null, 'nothing ticked: no select');
+  });
+
+  test('a count needs every ruled folder counted', () => {
+    const s = setFolder(everything(), '/unknown', false);
+    assert.equal(
+      selectedCount(s, (folder) => TO_PUBLISH[folder]),
+      null,
+    );
+  });
+
+  test('a page that can no longer be published drops out; nothing else changes', () => {
+    const s = setPages(nothing(), [ka, faq], true);
+    const kept = keepPublishable(s, new Set(['faq']));
+    assert.deepEqual(toSelect(kept), { pages: ['faq'] });
+    assert.equal(keepPublishable(kept, new Set(['faq'])), kept, 'the same selection when nothing drops out');
+  });
+
+  test('a new preview resets the selection; the screen says so only after a change by hand', () => {
+    assert.equal(previewChanged(null, 'sr_b', true), false, 'the first read is not a change');
+    assert.equal(previewChanged('sr_a', 'sr_b', false), false);
+    assert.equal(previewChanged('sr_a', 'sr_b', true), true);
+    assert.equal(previewChanged('sr_a', 'sr_a', true), false);
   });
 });

@@ -5,7 +5,7 @@
 import type { PluginRegistryView, ReleasePage, SourceLink } from '../../api/types';
 import { pluginName } from '../shared';
 import type { UnpublishOffer } from './live-changes';
-import { reviewLinkText } from './PageTable';
+import { reviewLinkText } from './row-texts';
 
 import { ICON } from '@/components/icons';
 import { Button, buttonVariants } from '@/components/ui/button';

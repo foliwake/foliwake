@@ -450,7 +450,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await signInBrowser(page, a2);
       await waitForSite(page, 'a');
       await go(page, '#/sites/a/pages');
-      await page.getByTestId('preview-none').waitFor();
+      await page.getByTestId('pages-empty').waitFor();
       // Redesign §3: no source Check (connection) / Sync on Preview & publish; they live on Content sources.
       // The path strip's «Check now» (design 2026-11-13 §6) re-reads the pending edits and is allowed: exactly that one.
       assert.equal(await page.getByRole('button', { name: /^(Check|Sync)/ }).filter({ hasNotText: /^Check now$/ }).count(), 0, 'no source Check/Sync on Pages');
@@ -481,9 +481,10 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.match(await page.getByTestId('preview-inputs').innerText(), /docs: ss_[0-9a-f]+ · upstream r1/);
       await page.getByTestId('preview-current').filter({ hasText: 'Matches the selected snapshots' }).waitFor();
       const statusBefore = await page.getByTestId('step-preview').innerText();
-      assert.match(statusBefore, /Prepared today at .+\n+\d+ pages? differs? from live\n+Code: same as live/);
+      assert.match(statusBefore, /\d+ differs? from live\s+Prepared today at .+/);
 
       // Publish only the selected page, after the confirmation naming the pages (IDs only under Technical details).
+      await page.getByRole('button', { name: 'Select none' }).click();
       await page.locator('tr[data-path="/docs/a"]').getByRole('checkbox').check();
       await page.getByRole('button', { name: 'Publish 1 page…', exact: true }).click();
       const dialog = page.getByRole('dialog');
@@ -507,6 +508,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await page.getByTestId('preview-outdated').filter({ hasText: 'A newer version of "docs" was fetched after this preview was prepared.' }).waitFor();
       const liveBefore = await bytes('refs/live.json');
       const publishRequests = page.record.api.filter((r) => r.endsWith('/publish')).length;
+      await page.getByRole('button', { name: 'Select none' }).click();
       await page.locator('tr[data-path="/help"]').getByRole('checkbox').check();
       await page.getByTestId('blocked-reasons').locator('li[data-code="SNAPSHOT_CHANGED"]').filter({ hasText: /A newer version of "docs" was fetched[\s\S]*Update the preview and review it again/ }).waitFor();
       assert.equal(await page.getByRole('button', { name: 'Publish 1 page…', exact: true }).isDisabled(), true, 'blocked before submission');
@@ -579,6 +581,15 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     // Redesign: rows carry their path (data-path); release IDs sit under Technical details; the job log
     // is under Recent activity; syncs are started on Content sources (job entries `sync-<source>`).
     const row = (tab, pagePath) => tab.locator(`tr[data-path="${pagePath}"]`).getByRole('checkbox');
+    /** Ticks only this page (the selection starts as every page to publish). */
+    const tick = async (tab, pagePath) => {
+      await tab.getByTestId('selection-summary').waitFor();
+      const none = tab.getByRole('button', { name: 'Select none' });
+      if (await none.count()) await none.click();
+      await row(tab, pagePath).check();
+    };
+    /** A new preview resets the selection to every page to publish. */
+    const reset = (tab) => tab.getByRole('button', { name: 'Select none' }).waitFor();
     const previewRelease = async (tab) => {
       await openDisclosure(tab, 'technical-details');
       return (await tab.getByTestId('preview-release').innerText()).trim();
@@ -589,8 +600,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await details.locator('summary').click();
       return details.innerText();
     };
-    // With nothing selected the button says "Publish…" (never "Publish 0 pages").
-    const publishButton = (tab, n) => tab.getByRole('button', { name: n === 0 ? 'Publish…' : `Publish ${n} page${n === 1 ? '' : 's'}…`, exact: true });
+    const publishButton = (tab, n) => tab.getByRole('button', { name: `Publish ${n} page${n === 1 ? '' : 's'}…`, exact: true });
     const confirmButton = (tab, n) => tab.getByRole('dialog').getByRole('button', { name: `Publish ${n} page${n === 1 ? '' : 's'}`, exact: true });
     async function syncDocs(tab) {
       await go(tab, '#/sites/a/sources');
@@ -673,7 +683,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.equal((await startedJob(tab1, 'preview', () => tab1.getByTestId('take-into-preview').click())).state, 'succeeded');
       await technical(tab1);
       await tab1.getByTestId('preview-current').filter({ hasText: 'Matches the selected snapshots' }).waitFor();
-      await row(tab1, '/docs/a').check();
+      await tick(tab1, '/docs/a');
       await publishButton(tab1, 1).click();
       const published = await startedJob(tab1, 'publish', () => confirmButton(tab1, 1).click());
       assert.equal(published.state, 'succeeded', published.text);
@@ -694,7 +704,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.equal(listed.find((j) => j.id === published.id).state, 'succeeded');
       assert.equal(await tab1.getByTestId('operations').getByText(/^Running/).count(), 0, 'no job is shown as running');
       // The page is usable again: tick another page → "Publish selected (1)" is enabled; so is "Update preview".
-      await row(tab1, '/help').check();
+      await tick(tab1, '/help');
       assert.equal(await publishButton(tab1, 1).isEnabled(), true);
       assert.equal(await tab1.getByTestId('take-into-preview').isEnabled(), true);
     });
@@ -706,10 +716,10 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.equal((await startedJob(tab1, 'preview', () => tab1.getByTestId('take-into-preview').click())).state, 'succeeded');
       await tab1.getByTestId('preview-release').filter({ hasNotText: old }).waitFor();
       const mine = await previewRelease(tab1);
-      assert.equal(await row(tab1, '/help').isChecked(), false, 'the ticked page was reset');
-      assert.equal(await publishButton(tab1, 0).isDisabled(), true);
+      await reset(tab1);
+      assert.equal(await row(tab1, '/help').isChecked(), true, 'reset to every page to publish');
       // Redesign §5: the cleared selection is explained.
-      await tab1.getByTestId('selection-cleared').filter({ hasText: 'Your previous selection was cleared — review the pages and select them again.' }).waitFor();
+      await tab1.getByTestId('selection-cleared').filter({ hasText: 'Your selection was reset: every page to publish is ticked again. Review them before you publish.' }).waitFor();
 
       // Another tab's preview while this tab's confirmation is open. This tab learns about it when it
       // reloads the release view: when a job it follows ends. Its sync's progress responses are held
@@ -728,7 +738,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
         await tab1.locator('[data-source="docs"]').getByRole('button', { name: /^Fetch without updating preview/ }).click();
         const syncId = await tab1.locator('[data-testid="sync-docs"][data-state="running"]').first().getAttribute('data-job');
         await go(tab1, '#/sites/a/pages');
-        await row(tab1, '/help').check();
+        await tick(tab1, '/help');
         await publishButton(tab1, 1).click();
         assert.match(await confirmTechnical(tab1), new RegExp(`from preview ${mine}`));
         // Update preview fetches docs first: wait (server state, not time) until this tab's sync has ended there.
@@ -753,8 +763,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
         release();
         await tab1.unroute('**/api/sites/a/operations', held);
       }
-      assert.equal(await row(tab1, '/help').isChecked(), false, 'the page ticked for the old preview was reset');
-      assert.equal(await publishButton(tab1, 0).isDisabled(), true);
+      await reset(tab1);
       assert.equal(await tab1.getByRole('dialog').count(), 0, 'the old confirmation is gone');
     });
 
@@ -763,7 +772,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await technical(tab1);
       await tab1.getByTestId('preview-current').filter({ hasText: 'Matches the selected snapshots' }).waitFor();
       const reviewed = await previewRelease(tab1);
-      await row(tab1, '/help').check();
+      await tick(tab1, '/help');
       await publishButton(tab1, 1).click();
       assert.match(await confirmTechnical(tab1), new RegExp(`from preview ${reviewed} built from docs ss_[0-9a-f]+`));
       const before = await refs();
@@ -787,7 +796,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await tab1.getByTestId('preview-current').filter({ hasText: 'Matches the selected snapshots' }).waitFor();
       const second = await previewRelease(tab1);
       assert.notEqual(second, reviewed);
-      await row(tab1, '/help').check();
+      await tick(tab1, '/help');
       await publishButton(tab1, 1).click();
       assert.match(await confirmTechnical(tab1), new RegExp(`from preview ${second}`));
       await go(tab2, '#/sites/a/pages');
@@ -806,7 +815,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.deepEqual(await liveKeys(), liveBefore, 'nothing new is live');
       // tab 1 then reloads the release (its publish job ended): the newer preview is shown, nothing is ticked.
       await tab1.getByTestId('preview-release').filter({ hasText: newer }).waitFor();
-      assert.equal(await row(tab1, '/help').isChecked(), false);
+      await reset(tab1);
     });
   });
 
@@ -881,7 +890,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await signInBrowser(page, admin4);
       await waitForSite(page, 'l');
       await go(page, '#/sites/l/pages');
-      await page.getByTestId('preview-none').waitFor();
+      await page.getByTestId('pages-empty').waitFor();
     });
 
     after(async () => {
@@ -894,24 +903,25 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       }
     });
 
-    test('the changed-pages default and "All pages"; links from the configuration with "Local preview, no password"; the confirmation text; dialog keyboard (focus trap, Escape, Enter on the primary action); the result with a pending CDN refresh; no sync/snapshot/pinned wording', async () => {
+    test('every page by default, To publish narrows; links from the configuration with "Local preview, no password"; the confirmation text; dialog keyboard (focus trap, Escape, Enter on the primary action); the result with a pending CDN refresh; no sync/snapshot/pinned wording', async () => {
       assert.equal(await page.getByTestId('link-note').innerText(), 'Local preview, no password.');
       await previewOk();
-      // Sorted by path; every page differs from live (new), so the default filter shows them all.
-      assert.equal(await page.getByLabel('Show').inputValue(), 'changed');
+      // Sorted by path; every page differs from live (new).
+      assert.equal(await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^All/ }).getAttribute('aria-pressed'), 'true');
       assert.deepEqual(await paths(), ['/', '/help', '/lessons', '/lessons-old', '/lessons/beacons', '/lessons/signals', '/questions']);
       for (const pagePath of await paths()) {
         assert.equal(await row(pagePath).locator('a[data-link="preview"]').getAttribute('href'), `http://preview.l.localhost:28581${pagePath}`);
         assert.equal(await row(pagePath).locator('a[data-link="live"]').count(), 0, 'a new page has no live link');
       }
       // Path strip: step 2 describes the preview; step 1 has a row per local folder (two sources): it cannot be checked.
-      assert.match(await page.getByTestId('step-preview').innerText(), /Prepared today at .+\n+7 pages differ from live\n+Code: same as live/);
+      assert.match(await page.getByTestId('step-preview').innerText(), /7 differ from live\s+Prepared today at .+/);
       const rowStates = await page.getByTestId('source-row-state').allInnerTexts();
       assert.deepEqual(rowStates, ["can't be checked (local folder)", "can't be checked (local folder)"]);
       assert.equal(await page.getByTestId('pending-unsupported').count(), 0, 'said once, in the rows');
 
       // Keyboard: Space ticks a row, Enter opens the confirmation; Cancel has the focus; Tab stays inside the dialog.
-      await row('/help').getByRole('checkbox').focus();
+      await page.getByRole('button', { name: 'Select none' }).click();
+      await row('/help').focus();
       await page.keyboard.press('Space');
       assert.equal(await row('/help').getByRole('checkbox').isChecked(), true);
       const publish = page.getByRole('button', { name: 'Publish 1 page…', exact: true });
@@ -955,14 +965,15 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.match((await result.getByTestId('refresh-reason').textContent()) ?? '', /^Reason: the cache purge failed .+$/);
       assert.equal(await result.getByRole('link', { name: /Open live/ }).getAttribute('href'), 'http://l.localhost:28580/help');
 
-      // The published page leaves the default filter; "All pages" shows it with its live link.
-      await page.locator('tr[data-path="/help"]').waitFor({ state: 'detached' });
-      await page.getByLabel('Show').selectOption('all');
-      assert.equal(await row('/help').getAttribute('data-status'), 'same');
-      assert.match(await row('/help').innerText(), /Unchanged/);
+      // The published page carries no mark, has no checkbox and links to live; «To publish» leaves it out.
+      await page.locator('tr[data-path="/help"][data-status="same"]').waitFor();
+      assert.equal(await row('/help').getByTestId('page-mark').count(), 0);
       assert.equal(await row('/help').getByRole('checkbox').count(), 0, 'a published page is not selectable');
       assert.equal(await row('/help').locator('a[data-link="live"]').getAttribute('href'), 'http://l.localhost:28580/help');
-      await page.getByLabel('Show').selectOption('changed');
+      const show = page.getByRole('group', { name: 'Show' });
+      await show.getByRole('button', { name: /^To publish/ }).click();
+      await page.locator('tr[data-path="/help"]').waitFor({ state: 'detached' });
+      await show.getByRole('button', { name: /^All/ }).click();
 
       // Local folders only: no sync / snapshot / pinned wording anywhere on the screen.
       await openDisclosure(page, 'recent-activity');
@@ -972,81 +983,75 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.doesNotMatch(text, /\bprotected\b|compare|reviewed\b/i, 'no "protected" status, no Compare button, no Reviewed badge');
     });
 
-    test('folders, search, status and source filters combine; the selection is kept across filter changes (hidden count, Select changed, Clear); a parent page selects only itself; keyboard order', async () => {
-      // Keyboard order of the filters and the first row.
+    test('the tree: a folder holds its own page first, a folder tick selects every page to publish beneath it; search and source narrow the rows, never the selection; keyboard order', async () => {
+      // Keyboard order: the filters, the selection line, then the table as one stop.
+      await page.getByRole('button', { name: 'Select all' }).click();
       await page.getByLabel('Search pages').focus();
-      // Each stop's accessible name (aria-label, else its text): the List | Tree view buttons are named by their text.
       const order = [];
       for (let i = 0; i < 7; i += 1) {
         await page.keyboard.press('Tab');
         order.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim() ?? null));
       }
-      assert.deepEqual(order, ['List', 'Tree', 'Show', 'Folder', 'Source', 'Select all listed pages', 'Select Welcome']);
+      assert.match(order[0], /^All/);
+      assert.match(order[1], /^To publish/);
+      assert.deepEqual(order.slice(2, 6), ['Source', 'Tree', 'List', 'Select none']);
+      assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'TR', 'then the table, one stop');
+      assert.deepEqual(await page.getByLabel('Source', { exact: true }).locator('option').allInnerTexts(), ['All sources', 'Pages', 'Lessons'], 'in the order of the configuration');
 
-      assert.deepEqual(await page.getByLabel('Folder').locator('option').allInnerTexts(), ['All folders', '/lessons']);
-      assert.deepEqual(await page.getByLabel('Source', { exact: true }).locator('option').allInnerTexts(), ['All sources', 'Lessons', 'Pages']);
+      await page.getByTestId('view-toggle').getByRole('button', { name: 'Tree' }).click();
+      const grid = page.getByRole('treegrid', { name: 'Pages by folder' });
+      const lessons = grid.locator('tr[data-folder="/lessons"]');
+      await lessons.waitFor();
       // Prefix boundary: /lessons holds /lessons and /lessons/…, not /lessons-old.
-      await page.getByLabel('Folder').selectOption('/lessons');
-      assert.deepEqual(await paths(), ['/lessons', '/lessons/beacons', '/lessons/signals']);
-      // A parent page selects only itself.
-      await row('/lessons').getByRole('checkbox').check();
-      for (const child of ['/lessons/beacons', '/lessons/signals']) assert.equal(await row(child).getByRole('checkbox').isChecked(), false, child);
-      assert.equal(await summary(), '1 page selected · Select changed · Clear');
-      // Another selection outside the folder is kept when the filters change.
-      await page.getByLabel('Folder').selectOption('');
-      await row('/questions').getByRole('checkbox').check();
-      await page.getByLabel('Folder').selectOption('/lessons');
-      assert.equal(await summary(), '2 pages selected (1 hidden by the filters) · Select changed · Clear');
-      // Combined: folder + search.
-      await page.getByLabel('Search pages').fill('beac');
-      assert.deepEqual(await paths(), ['/lessons/beacons']);
-      assert.equal(await summary(), '2 pages selected (2 hidden by the filters) · Select changed · Clear');
-      // Search matches the path as well as the title.
+      assert.equal(await lessons.getByTestId('folder-counts').innerText(), '3 pages');
+      const own = grid.locator('tr[data-path="/lessons"]');
+      assert.equal(await own.getAttribute('aria-level'), '2', 'its own page is its first child');
+      assert.match(await own.innerText(), /Lessons\s+\/lessons/);
+      await page.getByRole('button', { name: 'Select none' }).click();
+      await lessons.getByRole('checkbox').check();
+      assert.equal(await summary(), '3 selected');
+      await grid.locator('tr[data-path="/questions"]').getByRole('checkbox').check();
+      assert.equal(await summary(), '4 selected');
+      // Search matches the path as well as the title; the selection stays.
       await page.getByLabel('Search pages').fill('/lessons/sig');
+      await grid.locator('tr[data-path="/lessons/signals"]').waitFor();
+      await grid.locator('tr[data-path="/questions"]').waitFor({ state: 'detached' });
       assert.deepEqual(await paths(), ['/lessons/signals']);
-      // Combined: source + status + search + folder.
-      await page.getByLabel('Folder').selectOption('');
-      await page.getByLabel('Search pages').fill('');
-      await page.getByLabel('Source', { exact: true }).selectOption('lessons');
-      assert.deepEqual(await paths(), ['/lessons', '/lessons-old', '/lessons/beacons', '/lessons/signals']);
+      assert.equal(await summary(), '4 selected');
       await page.getByLabel('Search pages').fill('old');
+      await grid.locator('tr[data-path="/lessons-old"]').waitFor();
       assert.deepEqual(await paths(), ['/lessons-old']);
       await page.getByLabel('Source', { exact: true }).selectOption('content');
-      assert.deepEqual(await paths(), []);
-      await page.getByTestId('no-pages').filter({ hasText: 'No page matches the filter.' }).waitFor();
-      await page.getByLabel('Show').selectOption('all');
-      await page.getByLabel('Search pages').fill('help');
-      assert.deepEqual(await paths(), ['/help'], 'All pages + source + search');
-      assert.equal(await summary(), '2 pages selected (2 hidden by the filters) · Select changed · Clear');
-      // The confirmation lists every concrete page, never a folder's children.
-      await page.getByRole('button', { name: 'Publish 2 pages…', exact: true }).click();
-      assert.deepEqual(await page.getByRole('dialog').getByTestId('confirm-publish').locator('li').allInnerTexts(), ['Lessons /lessons', 'Questions /questions']);
-      await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
-      // Clear selection, then the blocked reason before submission.
-      await page.getByRole('button', { name: 'Clear selection' }).click();
-      assert.equal(await summary(), '0 pages selected · Select changed');
-      assert.equal(await page.getByRole('button', { name: 'Publish…', exact: true }).isDisabled(), true);
-      // Nothing selected is said once, by the summary (not again as a blocked reason or a hint).
-      assert.equal(await page.getByTestId('blocked-reasons').locator('li[data-code="NOTHING_SELECTED"]').count(), 0);
-      await page.getByLabel('Search pages').fill('');
+      await page.getByTestId('no-pages').filter({ hasText: 'No pages match “old”.' }).waitFor();
       await page.getByLabel('Source', { exact: true }).selectOption('');
-      await page.getByLabel('Show').selectOption('changed');
+      await page.getByLabel('Search pages').fill('');
+      // The confirmation lists every concrete page the server resolved, the folder's pages included.
+      await page.getByRole('button', { name: 'Publish 4 pages…', exact: true }).click();
+      await page.getByRole('dialog').getByTestId('confirm-publish').locator('li').first().waitFor();
+      assert.deepEqual(await page.getByRole('dialog').getByTestId('confirm-publish').locator('li').allInnerTexts(), ['Lessons /lessons', 'Beacons /lessons/beacons', 'Signals /lessons/signals', 'Questions /questions']);
+      await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+      // Nothing ticked: Publish is disabled, and it is not said again as a blocked reason.
+      await page.getByRole('button', { name: 'Select none' }).click();
+      assert.equal(await summary(), '0 selected');
+      assert.equal(await page.getByTestId('publish-button').isDisabled(), true);
+      assert.equal(await page.getByTestId('blocked-reasons').locator('li[data-code="NOTHING_SELECTED"]').count(), 0);
+      await page.getByTestId('view-toggle').getByRole('button', { name: 'List' }).click();
     });
-
     test('a moved page: Open live goes to the old path, Open preview to the new one; a new preview clears the selection and says so', async () => {
       await row('/questions').getByRole('checkbox').check();
+      assert.equal(await summary(), '1 selected');
       await writeFile(path.join(content, 'help.md'), md('help', '/support', 'Help', 'Moved.'));
       await previewOk();
-      await page.getByTestId('selection-cleared').filter({ hasText: 'Your previous selection was cleared — review the pages and select them again.' }).waitFor();
-      assert.equal(await row('/questions').getByRole('checkbox').isChecked(), false);
-      await page.getByTestId('blocked-reasons').locator('li[data-code="SELECTION_CLEARED"]').filter({ hasText: 'The preview changed after your selection. Review the pages and select them again.' }).waitFor();
+      await page.getByTestId('selection-cleared').filter({ hasText: 'Your selection was reset: every page to publish is ticked again. Review them before you publish.' }).waitFor();
+      await page.locator('tr[data-path="/questions"]').getByRole('checkbox').and(page.locator(':checked')).waitFor();
+      assert.notEqual(await summary(), '1 selected', 'reset to every page to publish');
       const moved = row('/support');
       assert.equal(await moved.getAttribute('data-status'), 'moved');
-      assert.match(await moved.innerText(), /Help\s+\/help → \/support[\s\S]*Address changed/);
+      assert.match(await moved.innerText(), /Moved[\s\S]*Help\s+\/support/);
+      assert.equal(await moved.locator('[role="tooltip"]').textContent(), 'Moved: this page has a new address in the preview (live: /help). Publishing moves it.');
       assert.equal(await moved.locator('a[data-link="preview"]').getAttribute('href'), 'http://preview.l.localhost:28581/support');
-      assert.match(await moved.locator('a[data-link="preview"]').innerText(), /Open preview \(new\)/);
-      assert.equal(await moved.locator('a[data-link="live"]').getAttribute('href'), 'http://l.localhost:28580/help');
-      assert.match(await moved.locator('a[data-link="live"]').innerText(), /Open live \(old\)/);
+      assert.equal(await moved.locator('a[data-link="live"]').getAttribute('href'), 'http://l.localhost:28580/help', 'live: the old address');
+      await page.getByRole('button', { name: 'Select none' }).click();
       await moved.getByRole('checkbox').check();
       await page.getByRole('button', { name: 'Publish 1 page…', exact: true }).click();
       assert.match(await page.getByRole('dialog').getByTestId('confirm-publish').innerText(), /^Help \/support \(address changes from \/help to \/support\)/);
@@ -1083,11 +1088,11 @@ describe('admin dashboard against a real `foliwake admin`', () => {
         await waitForSite(phone, 'l');
         await go(phone, '#/sites/l/pages');
         await phone.locator('tr[data-page]').first().waitFor();
-        await phone.getByLabel('Show').selectOption('all');
         await openDisclosure(phone, 'recent-activity');
         await openDisclosure(phone, 'technical-details');
         const width = () => phone.evaluate(() => document.documentElement.scrollWidth);
         assert.ok((await width()) <= 390, `page is ${await width()}px wide`);
+        await phone.getByRole('button', { name: 'Select none' }).click();
         await phone.locator('tr[data-path="/questions"]').getByRole('checkbox').check();
         await phone.getByRole('button', { name: 'Publish 1 page…', exact: true }).click();
         await phone.getByRole('dialog').waitFor();
@@ -1139,7 +1144,6 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await go(page, '#/sites/l/pages');
       await page.getByTestId('check-now').click();
       await page.getByTestId('link-note').filter({ hasText: 'Protection of the public preview is not verified by Foliwake. Access may be controlled by the CDN or your sign-in system. Preview password configured.' }).waitFor();
-      await page.getByLabel('Show').selectOption('all');
       assert.equal(await row('/support').locator('a[data-link="preview"]').getAttribute('href'), 'https://preview.l.example/support');
       assert.equal(await row('/support').locator('a[data-link="live"]').getAttribute('href'), 'https://l.example/help');
       for (const href of await page.locator('a[data-link]').evaluateAll((links) => links.map((a) => a.getAttribute('href')))) {
