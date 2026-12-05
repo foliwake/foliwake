@@ -10,7 +10,6 @@ import { useApp } from '../../app-context';
 import { blocksPreviews } from './source-failure';
 
 import { Modal } from '@/components/modal';
-import { Note } from '@/components/note';
 import { buttonVariants } from '@/components/ui/button';
 
 const errorText = (error: unknown): string =>
@@ -38,17 +37,8 @@ function ConfirmText({ source }: { source: SourceView }) {
   );
 }
 
-function StateText({ source }: { source: SourceView }) {
-  if (source.enabled) return <p>Fetched by «Update preview» and by its own update.</p>;
-  return (
-    <p data-testid={`source-disabled-${source.id}`}>
-      <strong>Paused.</strong> Not fetched; its pages come from its kept copy, and live pages stay as they are.
-    </p>
-  );
-}
-
 /** Asking, applying and the error of one pause or resume. */
-function useSwitch(site: SiteView, source: SourceView) {
+export function useSwitch(site: SiteView, source: SourceView) {
   // The whole configuration is read again: the switch moved its revision, which the next form save expects.
   const { api, reloadAll } = useApp();
   const core = useMemo(() => new CoreClient(api), [api]);
@@ -72,9 +62,9 @@ function useSwitch(site: SiteView, source: SourceView) {
   return { asking, setAsking, busy, error, apply };
 }
 
-type Switch = ReturnType<typeof useSwitch>;
+export type Switch = ReturnType<typeof useSwitch>;
 
-function SwitchDialog({ source, run, verb }: { source: SourceView; run: Switch; verb: string }) {
+export function SwitchDialog({ source, run, verb }: { source: SourceView; run: Switch; verb: string }) {
   if (!run.asking) return null;
   return (
     <Modal
@@ -97,37 +87,7 @@ function SwitchDialog({ source, run, verb }: { source: SourceView; run: Switch; 
   );
 }
 
-const verbOf = (source: SourceView) => (source.enabled ? 'Pause' : 'Resume');
-
-/** The switch of one source, with its confirmation. Working folders have no kept copy: not shown for them. */
-export function SourceSwitch({ site, source }: { site: SiteView; source: SourceView }) {
-  const run = useSwitch(site, source);
-  if (source.mode === 'working-folder' && source.enabled) return null;
-  const verb = verbOf(source);
-  return (
-    <section className="grid min-w-0 gap-3 border-t pt-4" aria-labelledby={`drawer-switch-${source.id}`}>
-      <h3 id={`drawer-switch-${source.id}`}>Fetching</h3>
-      <StateText source={source} />
-      <div>
-        <button
-          type="button"
-          className={buttonVariants({ variant: 'outline' })}
-          disabled={run.busy}
-          data-testid={`source-switch-${source.id}`}
-          onClick={() => run.setAsking(true)}
-        >
-          {verb} source…
-        </button>
-      </div>
-      {run.error ? (
-        <Note title={`${verb} source`} warning>
-          {run.error}
-        </Note>
-      ) : null}
-      <SwitchDialog source={source} run={run} verb={verb} />
-    </section>
-  );
-}
+export const verbOf = (source: SourceView) => (source.enabled ? 'Pause' : 'Resume');
 
 /**
  * «Pause this source» under a source that has never been fetched successfully: until it is, no preview of

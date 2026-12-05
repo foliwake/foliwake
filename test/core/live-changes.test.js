@@ -54,6 +54,8 @@ describe('changes to live through core: plan, access, guards', { skip: SKIP_STOR
       plan.pages.map((page) => [page.id, page.change]),
       [['help', 'removed']],
     );
+    assert.equal(plan.pages[0].shared, null, 'help is a page of its own');
+    assert.equal(plan.pagesAfter, 2, 'home and questions stay live');
     const code = await admin().channels.rollbackChanges({ site: SITE_ID, to: v.three.site_release });
     assert.deepEqual([code.pages, code.code.changes], [[], true], 'only the code differs');
   });

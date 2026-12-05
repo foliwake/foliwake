@@ -4,88 +4,14 @@ import { useState } from 'react';
 
 import { useApp } from '../../app-context';
 import type { SiteView } from '../../api/types';
-import { JobRow } from '../../components/job-row';
 import { CheckResultView } from '../../components/save';
-import type { Operations } from '../../operations';
-import { siteHash } from '../../routes';
 import { IdentityPanel, SeparationNote, checkKey, useDisclosure } from '../shared';
-import { NOTHING_SENT_REASON, waitingForPush } from './cli-push';
-import { DisabledSourcesNote } from './disabled-note';
 import { PluginCatalog } from './PluginCatalog';
 
 import { ICON } from '@/components/icons';
 import { buttonVariants } from '@/components/ui/button';
 import { disclosureClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
-
-/** "Update preview" of the whole site (the same operation as on Pages) and the note on source previews. */
-export function UpdatePreviewCallout({ site, ops }: { site: SiteView; ops: Operations }) {
-  const { api, sourcesAvailable } = useApp();
-  // "Update preview" here is the same operation as on Pages: every enabled snapshot source is fetched first.
-  const [followedId, setFollowedId] = useState<string | null>(null);
-  const runningPreview =
-    ops.jobs.find((j) => j.kind === 'preview' && j.state === 'running' && j.sources.length !== 1) ?? null;
-  const followedPreview = ops.jobs.find((j) => j.id === followedId) ?? null;
-  // A source waiting for its first push has nothing to fetch: the preview would only fail on it.
-  const waiting = waitingForPush(site.sources).length > 0;
-  const startPreview = () => {
-    const snapshot = site.sources
-      .filter((s) => s.mode === 'snapshot' && s.enabled && s.states.plugin === 'installed')
-      .map((s) => s.id);
-    void ops
-      .start(() => api.preview(site.id, null, snapshot, 'site'))
-      .then((job) => {
-        if (job) setFollowedId(job.id);
-      });
-  };
-  return (
-    <>
-      <section
-        className="bg-accent border-primary/40 my-5 grid gap-2 rounded-r-lg border-l-4 px-5 py-4 [&_h2]:text-base"
-        data-testid="update-preview-callout"
-        aria-labelledby="update-preview-title"
-      >
-        <h2 id="update-preview-title">Ready to see your changes?</h2>
-        <p>
-          Update the website preview to bring in changes from all enabled sources
-          {site.sources.some((s) => s.mode === 'working-folder')
-            ? ' (Markdown folders are read as the preview is prepared)'
-            : ''}
-          . Live does not change until you publish on <a href={siteHash(site.id, 'pages')}>Pages</a>.
-        </p>
-        <button
-          type="button"
-          className={cn(buttonVariants({ variant: 'outline' }), 'w-fit')}
-          disabled={Boolean(site.problem) || !sourcesAvailable || waiting || runningPreview !== null}
-          aria-describedby={waiting ? 'update-preview-waiting' : undefined}
-          onClick={startPreview}
-        >
-          {runningPreview ? 'Updating the preview…' : 'Update preview'}
-        </button>
-        {waiting ? (
-          <p id="update-preview-waiting" className="text-muted-foreground text-xs">
-            {NOTHING_SENT_REASON}
-          </p>
-        ) : null}
-        <DisabledSourcesNote siteId={site.id} sources={site.sources} />
-        {followedPreview ? (
-          <JobRow
-            job={followedPreview}
-            jobs={ops.jobs}
-            onCancel={(j) => void ops.cancel(j)}
-            testId="sources-preview-job"
-          />
-        ) : null}
-      </section>
-      {site.sources.some((s) => s.mode === 'snapshot') ? (
-        <p className="text-muted-foreground text-xs" data-testid="sync-preview-note">
-          <strong>Update this source</strong> fetches that source and prepares its pages again. Pages from other sources
-          keep what was prepared for them before, including changes not yet published; live does not change.
-        </p>
-      ) : null}
-    </>
-  );
-}
 
 /** "Plugins and troubleshooting": read-only checks of every connection, guidance and the plugin catalogue. */
 export function SourcesMore({ site }: { site: SiteView }) {

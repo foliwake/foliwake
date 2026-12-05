@@ -8,10 +8,18 @@ export type View = Extract<ReleaseView, { available: true }>;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/** How many pages of this source the current preview has (live-only pages are not counted). */
+export function pageTotal(view: View, sourceId: string): number {
+  return view.pages.filter((p) => p.source === sourceId && p.state !== 'live-only').length;
+}
+
 /** Pages of this source in the current preview (live-only pages and pages available remotely are not counted). */
 export function pageCount(view: View, sourceId: string): string {
-  return `${plural(view.pages.filter((p) => p.source === sourceId && p.state !== 'live-only').length, 'page')} in the current preview`;
+  return `${plural(pageTotal(view, sourceId), 'page')} in the current preview`;
 }
+
+/** «7 pages»: the count of the row's subtitle. */
+export const pagesWord = (n: number): string => plural(n, 'page');
 
 /**
  * A diagnostic without its machine code (`CODE: message`, `(CODE)`) and the plugin call it came from

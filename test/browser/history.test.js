@@ -125,17 +125,20 @@ describe('website history in the browser', { skip: storeEnv.skip }, () => {
     const rows = page.locator('li[data-release]');
     assert.equal(await rows.count(), 7);
     assert.equal(await rows.first().getAttribute('data-release'), fx.releases.RB);
-    assert.match(await rows.first().innerText(), /24 Oct 2026, 09:30/);
-    assert.match(await rows.first().innerText(), /(Version \d+ · )?Earlier version made live again/);
-    // The explicit zone is in the selected version's heading.
+    assert.match(await rows.first().innerText(), /24 Oct( 2026)? 09:30/);
+    assert.match(await rows.first().innerText(), /Made (version \d+|an earlier version) live again/);
+    // The zone is said once, in the header; the exact time with its zone is the time's title.
+    assert.match(await page.getByTestId('history-zone').innerText(), /^Times in Europe\/Berlin \(UTC\+\d\)$/);
     const newest = await selectVersion(page, fx.releases.RB);
-    assert.match(await newest.getByRole('heading', { level: 2 }).innerText(), /24 Oct 2026, 09:30 \(Europe\/Berlin, UTC\+02:00\)/);
-    assert.match(await page.locator(`li[data-release="${fx.releases.R3}"]`).innerText(), /Code released \(content unchanged\)/);
+    assert.match(await newest.getByTestId('version-event').getAttribute('title'), /24 Oct 2026, 09:30 \(Europe\/Berlin, UTC\+02:00\)/);
+    assert.match(await page.locator(`li[data-release="${fx.releases.R3}"]`).innerText(), /Released code\s+Content unchanged/);
     const r1 = await selectVersion(page, fx.releases.R1);
+    await r1.getByTestId('version-technical').locator('summary').first().click();
     await r1.getByRole('button', { name: /Check that every file/ }).click();
     await r1.getByText('Available').waitFor();
     await shot(page, '01-history-list');
     // 18:30 in Berlin = 16:30Z: after the code-only publication R3 (16:05Z), before R4a (16:05Z+2h).
+    await page.getByTestId('find-at').locator('summary').click();
     await page.getByLabel(/Date and time/).fill('2026-10-23T18:30');
     await page.getByRole('button', { name: 'Find version' }).click();
     const result = page.getByTestId('history-at-result');

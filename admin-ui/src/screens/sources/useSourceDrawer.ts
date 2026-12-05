@@ -6,6 +6,8 @@ import { useApp } from '../../app-context';
 import type { SiteView } from '../../api/types';
 import { siteHash } from '../../routes';
 
+export type DrawerMode = 'status' | 'settings';
+
 /**
  * A source whose name button should get the focus once it exists. A save reloads the configuration and
  * the screen is mounted again (its key includes the configuration revision) only after the site is read
@@ -45,6 +47,8 @@ export function useSourceDrawer(site: SiteView, focus: string | null) {
   }, []);
   const { navigate } = useApp();
   const [adding, setAdding] = useState(false);
+  // The drawer of a source opens on its status, or straight on Edit settings (⋯, «Add a token»).
+  const [mode, setMode] = useState<DrawerMode>('status');
   const opener = useRef<HTMLElement | null>(null);
 
   // ---- the source drawer follows the route (#/sites/<id>/sources/<sourceId>); an unknown ID returns to the list.
@@ -52,8 +56,9 @@ export function useSourceDrawer(site: SiteView, focus: string | null) {
   useEffect(() => {
     if (focus && !site.sources.some((s) => s.id === focus)) navigate(siteHash(site.id, 'sources'), { replace: true });
   }, [focus, navigate, site.id, site.sources]);
-  const openSource = (id: string, event?: MouseEvent<HTMLElement>) => {
-    opener.current = event?.currentTarget ?? null;
+  const openSource = (id: string, event?: MouseEvent<HTMLElement>, next: DrawerMode = 'status') => {
+    opener.current = event?.currentTarget ?? (document.activeElement as HTMLElement | null);
+    setMode(next);
     navigate(siteHash(site.id, 'sources', id), { replace: true });
   };
   const closeSource = () => {
@@ -72,5 +77,5 @@ export function useSourceDrawer(site: SiteView, focus: string | null) {
     opener.current = null;
   };
   const drawerOpen = drawerSource !== null || adding;
-  return { adding, opener, drawerSource, openSource, closeSource, openNew, closeNew, drawerOpen };
+  return { adding, opener, drawerSource, openSource, closeSource, openNew, closeNew, drawerOpen, mode, setMode };
 }
