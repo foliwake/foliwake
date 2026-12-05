@@ -70,6 +70,9 @@ Every page in path order, `limit` (1–500, default 50) at a time. `total` count
 not change between pages of the same releases. `filter`: `toPublish` (publishable), `notLive`, `edited`, or
 `attention` (publishable or edited). `source`: only the pages of that source.
 
+A whole tree in one request ("Expand all" on a site of at most 500 pages): `pages.list` with `limit: 500`; every
+page carries its `folder` and status, so the client groups and counts them as it does today.
+
 ## `pages.search` (query)
 
 ```json
