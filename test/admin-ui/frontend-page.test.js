@@ -120,12 +120,18 @@ describe('admin Code screen states (SeaweedFS, browser)', { skip }, () => {
     assert.ok(await page.getByTestId('code-release').getByLabel('Waits for Release').isChecked());
     assert.equal(await page.getByTestId('preview-other-code').count(), 0, 'waiting code is the Next release, not a content-preview warning');
     // Activity lists the CLI's code deploy as core recorded it (operations.list), newest first, with its steps.
+    const listed = page.waitForResponse((r) => /\/api\/rpc\/operations\.list\?/.test(r.url()) && r.ok());
     await page.goto(`${admin.origin}/#/sites/a/history/activity`);
-    const newest = page.getByTestId('recorded-list').locator('[data-kind]').first();
+    const newest = page.getByTestId('activity-list').locator('[data-kind]').first();
     await newest.waitFor();
     assert.equal(await newest.getAttribute('data-kind'), 'code.deploy');
-    assert.match(await newest.innerText(), /^Deploy code\s+Done/);
-    const steps = await newest.locator('[data-step]').evaluateAll((chips) => chips.map((c) => c.dataset.state));
+    assert.equal(await newest.getAttribute('data-state'), 'succeeded');
+    assert.match(await newest.innerText(), /^\d\d:\d\d\s+Deployed code/);
+    assert.doesNotMatch(await newest.innerText(), /Failed|Running/);
+    // A finished deploy shows its steps only under a failure's Details: they reach the dashboard all done.
+    const id = await newest.getAttribute('data-operation');
+    const operation = (await (await listed).json()).result.data.operations.find((o) => o.id === id);
+    const steps = (operation?.steps ?? []).map((s) => s.state);
     assert.ok(steps.length > 0 && steps.every((s) => s === 'succeeded' || s === 'skipped'), `steps: ${steps.join(', ')}`);
     await context.close();
     await shoot('code-waiting');

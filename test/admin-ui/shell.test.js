@@ -80,7 +80,7 @@ describe('dashboard shell', () => {
     assert.equal(await hash(page), '#/sites/learn/code');
     assert.equal(await page.title(), 'Code · learn · Foliwake admin');
     await go(page, '#/sites/learn/activity');
-    await page.getByTestId('recorded-list').waitFor();
+    await page.getByTestId('activity-empty').waitFor(); // the fixture API records no operations
     assert.equal(await hash(page), '#/sites/learn/history/activity');
     assert.equal(await rail(page).locator('[aria-current="page"]').innerText(), 'History');
     const tabs = page.getByTestId('history-tabs');

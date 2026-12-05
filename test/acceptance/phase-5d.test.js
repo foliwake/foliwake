@@ -372,7 +372,7 @@ async function openDisclosure(page, testId) {
   if (!(await details.evaluate((d) => d.open))) await details.locator('summary').first().click();
   await page.locator(`[data-testid="${testId}"][open]`).waitFor({ state: 'attached' });
 }
-/** A source opens in a drawer (by its name, or by Configure); any other open source drawer is closed first. */
+/** A source opens in a drawer (by its name, or on Edit settings from its ⋯); any other open drawer is closed first. */
 async function openSource(page, id, via = 'name') {
   const drawer = page.locator(`[data-testid="source-drawer"][data-source="${id}"]`);
   if ((await drawer.count()) > 0) return drawer;
@@ -380,15 +380,21 @@ async function openSource(page, id, via = 'name') {
     await page.keyboard.press('Escape');
     await page.getByTestId('source-drawer').waitFor({ state: 'detached' });
   }
-  const card = page.locator(`article[data-source="${id}"]`);
-  if (via === 'configure') await card.getByRole('button', { name: /^Configure/ }).click();
-  else await card.locator(`[data-open-source="${id}"]`).click();
+  const row = page.locator(`li[data-source="${id}"]`);
+  if (via === 'configure') {
+    await row.getByTestId('source-menu-button').click();
+    await row.getByTestId('source-menu').getByRole('button', { name: 'Edit settings' }).click();
+  } else await row.locator(`[data-open-source="${id}"]`).click();
   await drawer.waitFor();
   return drawer;
 }
-/** The source's closed "Connection and troubleshooting" disclosure, inside its drawer. */
+/** The source's closed Details ("Connection and troubleshooting"), inside its drawer's status view. */
 async function openSourceDetails(page, id) {
   const drawer = await openSource(page, id);
+  if ((await drawer.getAttribute('data-mode')) === 'settings') {
+    await drawer.getByRole('button', { name: 'Back to status' }).click();
+    await page.locator(`[data-testid="source-drawer"][data-source="${id}"][data-mode="source"]`).waitFor();
+  }
   await openDisclosure(page, `details-${id}`);
   return drawer;
 }
@@ -515,24 +521,25 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
     const { page, context } = await openPage();
     await signInPage(page, a, 'alpha');
     await go(page, '#/sites/alpha/sources');
-    await page.locator('article[data-source="guides"]').waitFor();
-    // Redesign: a source opens in a drawer; the four states and "Check connection" are under its closed troubleshooting disclosure.
+    await page.locator('li[data-source="guides"]').waitFor();
+    // Redesign: a source opens in a drawer; the four states and "Check connection" are under its closed Details.
     const card = await openSourceDetails(page, 'guides');
     let states = await page.getByTestId('states-guides').innerText();
     assert.match(states, /Never checked/);
     assert.match(states, /Never synced/);
     assert.doesNotMatch(states, /Passed|Snapshot /);
-    // The form comes from the descriptor: the plugin's own field titles, engine-owned controls (in the same drawer).
-    const schema = card.locator('[data-plugin="fixture-pages"]');
-    assert.equal(await schema.getByLabel('Pages file').inputValue(), './upstream/pages.json');
-    assert.equal(await schema.getByLabel('Items per listing batch').getAttribute('type'), 'number');
-    assert.equal(await card.getByLabel('Access token').inputValue(), 'P5D_ACC_UPSTREAM');
     await card.getByRole('button', { name: /Check connection/ }).click();
     await page.getByTestId('check-guides').filter({ hasText: 'Passed' }).waitFor();
     guides = (await client.get('/api/sites/alpha')).json.sources.find((x) => x.id === 'guides');
     assert.equal(guides.states.check.ok, true);
     assert.equal(guides.states.check.configRevision, digest, 'labelled with the configDigest it tested (Q7)');
     assert.equal(guides.states.sync, 'never', 'a passed check is not a sync');
+    // The form comes from the descriptor: the plugin's own field titles, engine-owned controls (Edit settings, in the same drawer).
+    await card.getByRole('button', { name: 'Edit settings' }).click();
+    const schema = card.locator('[data-plugin="fixture-pages"]');
+    assert.equal(await schema.getByLabel('Pages file').inputValue(), './upstream/pages.json');
+    assert.equal(await schema.getByLabel('Items per listing batch').getAttribute('type'), 'number');
+    assert.equal(await card.getByLabel('Access token').inputValue(), 'P5D_ACC_UPSTREAM');
     // Changing a setting → new digest → the earlier check is stale. Optional settings are folded under «More settings».
     await schema.getByTestId('optional-settings').locator('summary').click();
     await schema.getByLabel('Items per listing batch').fill('9');
@@ -1801,10 +1808,10 @@ describe('acceptance: sync, reviewed preview and publish with the expected versi
     // Tab 1: sync & preview the docs source (two separate engine operations); live unchanged.
     const liveBefore = await object('refs/live.json');
     await docs('r4', 'Docs v4.');
-    // Redesign: "Update this source" (formerly Sync & preview, then Update source preview) is an action on Sources (its note, with corrected copy, moved there too).
+    // Redesign: "Update" (formerly Update this source, Sync & preview) is an action of the source's drawer on Sources.
     await go(page, '#/sites/p/sources');
-    assert.match(await page.getByTestId('sync-preview-note').innerText(), /fetches that source and prepares its pages again[\s\S]*live does not change/);
-    await page.locator('[data-source="docs"]').getByRole('button', { name: /^Update this source/ }).click();
+    await openSource(page, 'docs');
+    await page.getByTestId('source-update-docs').click();
     const job = page.locator('[data-testid="sync-docs"][data-state="succeeded"]').first();
     await job.waitFor();
     assert.match(await job.innerText(), /Sync docs succeeded[\s\S]*Preview succeeded/);
