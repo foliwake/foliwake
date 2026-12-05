@@ -160,7 +160,8 @@ function buildEngine() {
     return failed[1].status ?? 1;
   }
   mkdirSync(STAGING, { recursive: true });
-  copyPageAssets();
+  // With the dashboard: its faces and mark are the pages' (a build without admin-ui/ has neither).
+  if (existsSync(path.join(ROOT, 'admin-ui/vite.config.ts'))) copyPageAssets();
   writeFileSync(path.join(STAGING, STAMP_FILE), `${hash} ${currentPackageStamps()}\n`);
   writeManifest(STAGING);
   note('compiled');

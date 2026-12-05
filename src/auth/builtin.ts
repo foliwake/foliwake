@@ -53,6 +53,16 @@ export interface BuiltinAdapter extends AuthenticationAdapter {
 
 const safeReturn = (returnTo: string) => (returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/');
 
+/** Better Auth's own routes: only OPEN_ROUTES, with the caller's address as our listener saw it. */
+async function betterAuthRoute(handler: (request: Request) => Promise<Response>, request: Request, client: string) {
+  if (!OPEN_ROUTES.has(`${request.method} ${new URL(request.url).pathname}`)) {
+    return new Response('Not found', { status: 404 });
+  }
+  const headers = new Headers(request.headers);
+  headers.set(CLIENT_HEADER, client);
+  return handler(new Request(request, { headers }));
+}
+
 /**
  * The sign-in database. Other processes open this file too (`foliwake account link`, a second service, a test
  * issuing a link). Without these settings a reader met a writer's lock at once ("Failed to get session", a 500
@@ -135,12 +145,7 @@ export async function createBuiltinAdapter(options: BuiltinOptions): Promise<Bui
 
     async handle(request, client) {
       const url = new URL(request.url);
-      if (url.pathname.startsWith(`${BUILTIN_BASE_PATH}/`)) {
-        if (!OPEN_ROUTES.has(`${request.method} ${url.pathname}`)) return new Response('Not found', { status: 404 });
-        const headers = new Headers(request.headers);
-        headers.set(CLIENT_HEADER, client);
-        return auth.handler(new Request(request, { headers }));
-      }
+      if (url.pathname.startsWith(`${BUILTIN_BASE_PATH}/`)) return betterAuthRoute(auth.handler, request, client);
       const font = pageFontResponse(request.method, url.pathname);
       if (font) return font;
       if (url.pathname !== SIGN_IN_PAGE) return null;
