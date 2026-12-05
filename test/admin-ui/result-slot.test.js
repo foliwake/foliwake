@@ -31,3 +31,9 @@ test('nothing to show: null; absent and null times are no candidates', () => {
   assert.equal(newestResult({}), null);
   assert.equal(newestResult({ take: null, publish: null, cleared: null, running: null }), null);
 });
+
+test('a change to live made here (Undo, a page taken off live) replaces the publication it follows', () => {
+  assert.equal(newestResult({ publish: at(2), change: at(3) }), 'change');
+  assert.equal(newestResult({ change: at(3), publish: at(4) }), 'publish', 'a later publication replaces it');
+  assert.equal(newestResult({ change: at(3), publish: at(3) }), 'change', 'equal times: the change, which came after');
+});

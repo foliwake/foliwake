@@ -184,7 +184,7 @@ export function settledNote(delivery: PublishDelivery | null | undefined): strin
   if (!settled) return '';
   return settled.supersededBy === null
     ? `It finished after this operation ended (for example by foliwake operation recover); confirmed at ${clock(settled.at)}.`
-    : `Live has since moved on to release ${settled.supersededBy} and no cache update is pending any more; confirmed at ${clock(settled.at)}.`;
+    : `Live has since moved on to version ${settled.supersededBy} and no cache update is pending any more; confirmed at ${clock(settled.at)}.`;
 }
 
 /**

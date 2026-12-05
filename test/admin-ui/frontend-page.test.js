@@ -99,7 +99,7 @@ describe('admin Frontend page states (SeaweedFS, browser)', { skip }, () => {
     await live.getByTestId('rollback').click();
     const dialog = page.getByTestId('rollback-dialog');
     await dialog.waitFor();
-    assert.match(await dialog.innerText(), /goes back to the release before: commit [0-9a-f]{7}/);
+    assert.match(await dialog.innerText(), /goes back to the version before: commit [0-9a-f]{7}/);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await context.close();
     await shoot('nothing-waiting');

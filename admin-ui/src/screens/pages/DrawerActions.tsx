@@ -1,8 +1,10 @@
 // The action row of the page drawer (PageDrawer.tsx): «Update this page» (preview-page.ts), set apart
 // from the links that only open something: the preview and live links (for a shared part, a page that
-// shows it) and the original source when its provider supports a link.
+// shows it) and the original source when its provider supports a link. Last, for a live page, «Take off
+// live…» (live-changes.tsx), or why it is not offered.
 import type { PluginRegistryView, ReleasePage, SourceLink } from '../../api/types';
 import { pluginName } from '../shared';
+import type { UnpublishOffer } from './live-changes';
 import { reviewLinkText } from './PageTable';
 
 import { ICON } from '@/components/icons';
@@ -44,6 +46,7 @@ export function DrawerActions({
   plugins,
   onPreviewPage,
   disabled,
+  unpublish = null,
 }: {
   page: ReleasePage;
   /** The page's link in its source (null: not loaded or not available). */
@@ -53,6 +56,8 @@ export function DrawerActions({
   onPreviewPage?: (() => void) | undefined;
   /** A preview or publication is running. */
   disabled: boolean;
+  /** Taking the page off live (null: it is not live). */
+  unpublish?: UnpublishOffer | null;
 }) {
   const sourceUrl = link ? safeUrl(link.url) : null;
   const provider = link?.provider ? (PROVIDERS[link.provider] ?? pluginName(plugins, link.provider)) : null;
@@ -69,6 +74,25 @@ export function DrawerActions({
         {page.links.live ? <OutLink href={page.links.live} test="drawer-live">{reviewLinkText(page, 'live')}</OutLink> : null}
         {sourceUrl && provider ? <OutLink href={sourceUrl} test="source">{`Open in ${provider}`}</OutLink> : null}
       </div>
+      {unpublish ? <TakeOffLive offer={unpublish} /> : null}
+    </div>
+  );
+}
+
+/** «Take off live…»: confirmed first (UnpublishDialog.tsx); disabled with the reason when not offered. */
+function TakeOffLive({ offer }: { offer: UnpublishOffer }) {
+  const { reason } = offer;
+  return (
+    <div className="flex flex-wrap items-center gap-2 sm:ml-auto" data-testid="take-off-live">
+      <Button type="button" variant="outline" className="text-destructive" disabled={reason !== null} onClick={offer.onOpen} data-action="drawer-unpublish">
+        <ICON.danger aria-hidden="true" />
+        Take off live…
+      </Button>
+      {reason ? (
+        <span className="text-muted-foreground text-xs" data-testid="take-off-live-reason">
+          {reason}
+        </span>
+      ) : null}
     </div>
   );
 }

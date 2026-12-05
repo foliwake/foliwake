@@ -31,7 +31,7 @@ export function DeliveryTroubleshooting({ children }: { children?: ReactNode }) 
 export function LiveDeliveryNote({ site, delivery, generation, finishing }: { site: SiteView; delivery: LiveDelivery | null | undefined; generation: number | null; finishing: boolean }) {
   const cacheConfigured = useApp().cdn.current !== 'none';
   if (!delivery) return null;
-  const release = generation !== null ? `Live release ${generation}` : 'Live';
+  const release = generation !== null ? `Live version ${generation}` : 'Live';
   if (delivery.state === 'pending') {
     return (
       <Alert variant="warning" className="mb-4" role="status" data-testid="live-delivery" data-delivery="pending">

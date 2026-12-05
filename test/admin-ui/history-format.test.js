@@ -7,7 +7,8 @@ import { describe, test } from 'node:test';
 import { importSource } from './ts-source.js';
 
 process.env.TZ = 'Europe/Berlin';
-const { EVENTS, ZONE, formatWhen, nameProblem, shortWhen } = await importSource('screens/history/format.ts');
+const { EVENTS, ZONE, formatWhen, nameProblem, shortWhen, versionPrefix } =
+  await importSource('screens/history/format.ts');
 
 describe('History times', () => {
   test('a time names the browser zone and its offset', () => {
@@ -25,6 +26,9 @@ describe('History times', () => {
   test('every event has a label', () => {
     assert.equal(EVENTS.content_publish, 'Content published');
     assert.equal(EVENTS.unknown, 'Published');
+    assert.equal(EVENTS.site_migration, 'Frontend code released (pages rebuilt)', 'not "Whole site migrated"');
+    assert.equal(versionPrefix({ generation: 4 }), 'Version 4 · ', 'one noun for a published release');
+    assert.equal(versionPrefix({ generation: null }), '');
   });
 });
 

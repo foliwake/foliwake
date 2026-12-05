@@ -179,9 +179,9 @@ foliwake release rollback <rollbackTo> --expect <site_release>
 [preview and publish](/guide/preview-publish).
 
 ::: tip In the dashboard
-**History** lists every published version; **Open website** shows the whole site as it was then. Rolling a
-publication back is a command for now (above). **Frontend › Roll back one step** rolls back only the site's code,
-not the pages.
+**History** lists every published version; **Open website** shows the whole site as it was then, and **Make
+this version live** makes it live again (pages and code) after a confirmation. On **Pages**, the result of a
+publication offers **Undo**, and a page's details offer **Take off live…**.
 :::
 
 ## 7. Optional: see what the server refuses

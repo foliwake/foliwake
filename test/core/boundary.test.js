@@ -134,9 +134,9 @@ const LONGEST_COMPONENTS = {
   'admin-ui/src/screens/Media.tsx': 168,
   'admin-ui/src/screens/SiteDiagram.tsx': 173,
   'admin-ui/src/screens/Storage.tsx': 194,
-  'admin-ui/src/screens/pages/PageDrawer.tsx': 245,
+  'admin-ui/src/screens/pages/PageDrawer.tsx': 196,
   'admin-ui/src/screens/pages/PageTree.tsx': 180,
-  'admin-ui/src/screens/pages/PagesScreen.tsx': 160,
+  'admin-ui/src/screens/pages/PagesScreen.tsx': 156,
   'admin-ui/src/screens/path/PathStrip.tsx': 258,
   'admin-ui/src/screens/setup/PreviewStage.tsx': 185,
 };

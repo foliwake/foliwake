@@ -11,6 +11,8 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ApiError } from '../../api/client';
 import type { PageCompare, PendingChange, ReleasePage, ReleaseView, SiteView, SourceLink } from '../../api/types';
 import { DrawerActions } from './DrawerActions';
+import { DrawerTechnical } from './DrawerTechnical';
+import type { UnpublishOffer } from './live-changes';
 import { PendingSection } from './DrawerPending';
 import { CompareView, type Loaded } from './PageCompare';
 import { useApp } from '../../app-context';
@@ -21,7 +23,7 @@ import { PAGE_STATE_ICON } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { disclosureClass, monoClass, reviewListClass } from '@/lib/classes';
+import { monoClass, reviewListClass } from '@/lib/classes';
 import { trapTab } from '@/lib/focus-trap';
 import { cn } from '@/lib/utils';
 
@@ -49,6 +51,7 @@ export function PageDrawer({
   takeDisabled = true,
   onTake,
   onPreviewPage,
+  unpublish = null,
 }: {
   site: SiteView;
   view: View;
@@ -66,6 +69,8 @@ export function PageDrawer({
   onTake?: () => void;
   /** «Update this page»: sync this page from its source, then preview it alone (preview-page.ts). */
   onPreviewPage?: () => void;
+  /** Taking the page off live (live-changes.tsx); null: it is not live. */
+  unpublish?: UnpublishOffer | null;
 }) {
   const { api, plugins } = useApp();
   const ref = useRef<HTMLDialogElement>(null);
@@ -162,7 +167,7 @@ export function PageDrawer({
           </Button>
         </div>
 
-        <DrawerActions page={page} link={link?.state === 'done' ? link.value : null} plugins={plugins} onPreviewPage={onPreviewPage} disabled={takeDisabled} />
+        <DrawerActions page={page} link={link?.state === 'done' ? link.value : null} plugins={plugins} onPreviewPage={onPreviewPage} disabled={takeDisabled} unpublish={unpublish} />
         {page.selectable ? (
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={selected} onChange={(e) => onSelect(e.target.checked)} /> Select this page for publishing
@@ -223,59 +228,7 @@ export function PageDrawer({
           <p className="text-muted-foreground">Opening a page or its preview does not select, approve or publish it.</p>
         </section>
 
-        <details className={disclosureClass} data-testid="drawer-technical">
-          <summary>Technical details</summary>
-          <dl className={reviewListClass}>
-            <div>
-              <dt>Page ID</dt>
-              <dd className={monoClass}>{page.pageId}</dd>
-            </div>
-            <div>
-              <dt>Prepared path</dt>
-              <dd className={monoClass}>{page.previewPath ?? '—'}</dd>
-            </div>
-            <div>
-              <dt>Live path</dt>
-              <dd className={monoClass}>{page.livePath ?? '—'}</dd>
-            </div>
-            <div>
-              <dt>Preview release</dt>
-              <dd className={monoClass}>{view.preview?.release ?? '—'}</dd>
-            </div>
-            <div>
-              <dt>Live release</dt>
-              <dd className={monoClass}>{view.live?.release ?? '—'}</dd>
-            </div>
-            {page.source ? (
-              <div>
-                <dt>Source</dt>
-                <dd className={monoClass}>
-                  {page.source}
-                  {view.expect?.sources[page.source] ? ` · ${view.expect.sources[page.source]}` : ''}
-                </dd>
-              </div>
-            ) : null}
-            {compare?.state === 'done' ? (
-              <div>
-                <dt>Stored bytes</dt>
-                <dd className={monoClass}>
-                  live {compare.value.live?.bytes ?? '—'} · prepared {compare.value.preview?.bytes ?? '—'}
-                </dd>
-              </div>
-            ) : null}
-            {link?.state === 'done' && !link.value.url ? (
-              <div>
-                <dt>Original source link</dt>
-                <dd className={monoClass}>{link.value.reason ?? 'not available'}</dd>
-              </div>
-            ) : link?.state === 'failed' ? (
-              <div>
-                <dt>Original source link</dt>
-                <dd className={monoClass}>{link.code}</dd>
-              </div>
-            ) : null}
-          </dl>
-        </details>
+        <DrawerTechnical page={page} view={view} compare={compare} link={link} />
       </div>
     </dialog>
   );

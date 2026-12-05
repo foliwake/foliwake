@@ -67,7 +67,42 @@ export interface CoreOperation {
   finishedAt?: string;
   /** Its trace, recorded only while the server exports traces. */
   trace?: Trace;
+  /** What a finished operation that changes live answers (src/core/operation-result.ts). */
+  result?: OperationResult;
+  /** Its cache refresh after a live commit. */
+  delivery?: { state: 'not_required' | 'pending' | 'done' | 'failed' | 'unknown'; reason?: string };
 }
+
+/** The part of an operation's result the dashboard reads. */
+export interface OperationResult {
+  state: string;
+  code: string | null;
+  message: string | null;
+  siteRelease: string | null;
+  generation: number | null;
+  previousSiteRelease: string | null;
+}
+
+/** What the caller may do on one site (`sites.access`, src/core/sites/access.ts): action → allowed. */
+export interface SiteAccess {
+  site: string;
+  installation: boolean;
+  role: Role | 'ci' | null;
+  live: boolean;
+  actions: Record<string, boolean>;
+}
+
+/** What a rollback would change on live now (`channels.rollbackChanges`, src/operations/rollback-changes.ts). */
+export interface RollbackChanges {
+  /** The live release it was compared with: the rollback's `expect.live`. */
+  live: string;
+  to: string;
+  code: { changes: boolean; live: string; to: string };
+  pages: { id: string; path: string; title: string | null; change: 'returns' | 'removed' | 'changed' | 'moved'; livePath: string | null }[];
+}
+
+/** Where a rollback goes: a release, or the one before a release (the live one before a publication). */
+export type RollbackTarget = { to: string } | { before: string };
 
 interface ResetHead {
   siteRelease: string;
@@ -170,6 +205,14 @@ export class CoreClient {
   /** Switches a source off (not synced, not fetched by a preview) or on again. */
   setSourceEnabled = (site: string, source: string, enabled: boolean) =>
     this.call<SourceEnabled>('mutation', enabled ? 'sources.enable' : 'sources.disable', { site, source });
+  /** What the signed-in account may do on the site, by the role table. */
+  access = (site: string) => this.call<SiteAccess>('query', 'sites.access', { site });
+  /** What making an earlier release live again would change on live now. Read-only. */
+  rollbackChanges = (site: string, target: RollbackTarget) => this.call<RollbackChanges>('query', 'channels.rollbackChanges', { site, ...target });
+  /** Makes release `to` live again as a new release; refused when live is no longer `live`. Answers the operation. */
+  rollback = (site: string, to: string, live: string) => this.call<CoreOperation>('mutation', 'channels.rollback', { site, to, expect: { live } });
+  /** Takes pages off live; refused when live is no longer `live`. Answers the operation. */
+  unpublish = (site: string, pages: string[], live: string) => this.call<CoreOperation>('mutation', 'channels.unpublish', { site, pages, expect: { live } });
   /** Accepts the reset of the site's storage; `confirm` is the site id typed again. Answers the operation. */
   resetStorage = (site: string, confirm: string) => this.call<CoreOperation>('mutation', 'sites.resetStorage', { site, confirm });
 }

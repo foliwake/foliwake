@@ -1,5 +1,5 @@
 // Sections of History around the lists: notices, the selected version and "What was live at…".
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 
 import type {
   HistoryAt,
@@ -85,6 +85,7 @@ export function SelectedVersion({
   routeRelease,
   loading,
   page,
+  makeLive,
 }: {
   site: SiteView;
   selectedEntry: HistoryEntry | null;
@@ -100,6 +101,7 @@ export function SelectedVersion({
   routeRelease: string | null;
   loading: boolean;
   page: HistoryPage | null;
+  makeLive: (entry: HistoryEntry) => ReactNode;
 }) {
   return (
     <>
@@ -124,6 +126,7 @@ export function SelectedVersion({
             })
           }
           onRemoveName={() => selectedName && setEditing({ kind: 'remove', version: selectedName })}
+          makeLive={makeLive(selectedEntry)}
         />
       ) : selectedName && fetchedSelected?.state === 'failed' ? (
         <section

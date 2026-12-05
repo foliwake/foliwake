@@ -2,7 +2,8 @@ import { submitOperation } from '../operations/submit.js';
 import { procedure, router } from '../trpc.js';
 import { readChanges, submitPublish } from './publish.js';
 import { submitPreview } from './preview.js';
-import { changesInput, changesSchema, channelOperationSchema, previewInput, publishInput, rollbackInput, unpreviewInput, unpublishInput } from './schemas.js';
+import { readRollbackChanges } from './rollback-changes.js';
+import { changesInput, changesSchema, channelOperationSchema, previewInput, publishInput, rollbackChangesInput, rollbackChangesSchema, rollbackInput, unpreviewInput, unpublishInput } from './schemas.js';
 
 export const channelsRouter = router({
   /** What publishing the preview the caller saw would change on live, page by page. */
@@ -30,6 +31,11 @@ export const channelsRouter = router({
     .input(unpreviewInput)
     .output(channelOperationSchema)
     .mutation(async ({ ctx, input }) => channelOperationSchema.parse(await submitOperation(ctx, input, 'unpreview', 'preview'))),
+  /** What making an earlier site release live again would change on live now (pages and code). */
+  rollbackChanges: procedure
+    .input(rollbackChangesInput)
+    .output(rollbackChangesSchema)
+    .query(async ({ ctx, input }) => readRollbackChanges(ctx, input)),
   /** Makes an earlier site release live again, code and pages as they were, as a new release. */
   rollback: procedure
     .input(rollbackInput)
