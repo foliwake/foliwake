@@ -229,6 +229,7 @@ export function createFixtureApi(options = {}) {
   /**
    * `pages.*` and `channels.changes` over the sample release of a site (fixture-pages.js); a site without
    * one has no pages yet. @param {import('node:http').IncomingMessage} req @param {string} procedure
+   * @returns {[number, unknown]}
    */
   function fixturePagesRoute(req, procedure) {
     const input = JSON.parse(new URL(req.url ?? '/', 'http://fixture.invalid').searchParams.get('input') ?? '{}');
