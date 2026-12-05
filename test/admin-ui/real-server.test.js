@@ -941,7 +941,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       // W3 (in the redesigned Pages result): published (never failed); the refresh is reported as not confirmed after the bounded wait, with the recovery command.
       assert.equal(await result.getAttribute('data-delivery'), 'pending');
       assert.equal(await result.getAttribute('data-phase'), 'unconfirmed');
-      assert.match(await result.getByTestId('refresh-pending').innerText(), /^Cache update not confirmed yet\. Live is release \d+ and stays published \(nothing is rolled back\); visitors may still see the previous version until the update is finished\.$/);
+      assert.match(await result.getByTestId('refresh-pending').innerText(), /^Cache update not confirmed yet\. Live is version \d+ and stays published \(nothing is rolled back\); visitors may still see the previous version until the update is finished\.$/);
       // The recovery action is visible in the main view (not only in the closed Troubleshooting); the raw reason is in Troubleshooting.
       assert.match(await result.getByTestId('recovery-action').innerText(), /^To finish it, run foliwake operation recover --wait on the server, then Check now in step 1\. It completes the cache update; it does not publish again\.$/);
       assert.equal(await result.getByTestId('delivery-troubleshooting').getAttribute('open'), null, 'Troubleshooting stays closed');

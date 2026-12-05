@@ -1,6 +1,8 @@
-// The selected version on History: its time and name, browsing, naming and the file check.
+// The selected version on History: its time and name, browsing, making it live again, naming and the file check.
+import type { ReactNode } from 'react';
+
 import type { HistoryAvailability, HistoryEntry, NamedVersion, SiteView } from '../../api/types';
-import { EVENTS, formatWhen } from './format';
+import { EVENTS, formatWhen, versionPrefix } from './format';
 import { Availability } from './VersionLists';
 import { BrowseVersion, TechnicalDetails } from './VersionDetails';
 
@@ -21,6 +23,7 @@ export function VersionPanel({
   onBrowse,
   onName,
   onRemoveName,
+  makeLive,
 }: {
   site: SiteView;
   entry: HistoryEntry;
@@ -33,6 +36,8 @@ export function VersionPanel({
   onBrowse: (path: string | null) => void;
   onName: () => void;
   onRemoveName: () => void;
+  /** «Make this version live» (MakeLive.tsx), or why it is not offered. */
+  makeLive: ReactNode;
 }) {
   return (
     <section
@@ -55,7 +60,8 @@ export function VersionPanel({
       ) : (
         <h2 id="version-title">{formatWhen(entry.liveFrom)}</h2>
       )}
-      <p className="text-muted-foreground">
+      <p className="text-muted-foreground" data-testid="version-event">
+        {versionPrefix(entry)}
         {EVENTS[entry.event]}
         {entry.timeQuality === 'approximate' ? ' · approximate time: only the preparation time was recorded' : ''}
         {entry.current ? ' · live now' : entry.liveUntil ? ` · live until ${formatWhen(entry.liveUntil)}` : ''}
@@ -63,6 +69,7 @@ export function VersionPanel({
       {browsable ? (
         <BrowseVersion site={site} entry={entry} browsable={browsable} opening={opening} onBrowse={onBrowse} />
       ) : null}
+      {makeLive}
       <div className="my-1 flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -92,8 +99,8 @@ export function VersionPanel({
         </button>
       </p>
       <p className="text-muted-foreground text-xs">
-        Read-only: browsing an old version never changes the website, the preview or any content source. Restoring is
-        not offered here. A name is only a label: it does not keep stored files.
+        Browsing an old version never changes the website, the preview or any content source; only «Make this version
+        live» does, after you confirm it. A name is only a label: it does not keep stored files.
       </p>
       <TechnicalDetails entry={entry} named={named} />
     </section>

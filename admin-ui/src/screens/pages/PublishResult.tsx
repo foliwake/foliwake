@@ -45,7 +45,7 @@ export function PublishResult({ job, pages, view, onDismiss, actions = null }: {
       Dismiss
     </Button>
   );
-  const release = delivery?.generation !== null && delivery?.generation !== undefined ? `release ${delivery.generation}` : 'the new release';
+  const release = delivery?.generation !== null && delivery?.generation !== undefined ? `version ${delivery.generation}` : 'the new version';
   const attrs = { 'data-testid': 'publish-result', 'data-state': job.state, 'data-phase': phase, 'data-delivery': delivery?.state ?? (phase === 'unconfirmed' ? 'pending' : 'none') };
   const overdue = overdueLine(job);
   const overdueNote = overdue ? (

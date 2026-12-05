@@ -78,6 +78,31 @@ export const changesSchema = z.object({
   onlyLive: z.array(z.object({ id: z.string(), path: z.string() })),
 });
 
+/**
+ * `channels.rollbackChanges`: what making an earlier site release live again would change on live now.
+ * `to` names it; `before` names a release whose parent it is (the one live before a publication).
+ */
+export const rollbackChangesInput = z.union([
+  z.strictObject({ site: siteId, to: siteReleaseId }),
+  z.strictObject({ site: siteId, before: siteReleaseId }),
+]);
+const rollbackPage = z.object({
+  id: z.string(),
+  path: z.string(),
+  title: z.string().nullable(),
+  change: z.enum(['returns', 'removed', 'changed', 'moved']),
+  livePath: z.string().nullable(),
+});
+export const rollbackChangesSchema = z.object({
+  /** The live release this was compared with: the `expect.live` of the rollback. */
+  live: z.string(),
+  to: z.string(),
+  /** The target's code: `changes` when it is not live's (every page then renders with it). */
+  code: z.object({ changes: z.boolean(), live: z.string(), to: z.string() }),
+  /** Pages that differ, by address; none (and no code change): live already is that release. */
+  pages: z.array(rollbackPage),
+});
+
 /** `channels.publish`: these pages of the preview the caller reviewed go live. `expect.preview` is required. */
 export const publishInput = z.strictObject({
   site: siteId,

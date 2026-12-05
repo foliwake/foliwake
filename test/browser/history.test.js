@@ -126,7 +126,7 @@ describe('website history in the browser', { skip: storeEnv.skip }, () => {
     assert.equal(await rows.count(), 7);
     assert.equal(await rows.first().getAttribute('data-release'), fx.releases.RB);
     assert.match(await rows.first().innerText(), /24 Oct 2026, 09:30/);
-    assert.match(await rows.first().innerText(), /Rollback/);
+    assert.match(await rows.first().innerText(), /(Version \d+ · )?Earlier version made live again/);
     // The explicit zone is in the selected version's heading.
     const newest = await selectVersion(page, fx.releases.RB);
     assert.match(await newest.getByRole('heading', { level: 2 }).innerText(), /24 Oct 2026, 09:30 \(Europe\/Berlin, UTC\+02:00\)/);

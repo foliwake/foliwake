@@ -1,6 +1,6 @@
 {
   "api": 1,
-  "digest": "65ad87452dc6499d",
+  "digest": "f4461f14b7e5747c",
   "procedures": {
     "account.keys.ci": "query",
     "account.keys.create": "mutation",
@@ -22,6 +22,7 @@
     "channels.preview": "mutation",
     "channels.publish": "mutation",
     "channels.rollback": "mutation",
+    "channels.rollbackChanges": "query",
     "channels.unpreview": "mutation",
     "channels.unpublish": "mutation",
     "code.deploy": "mutation",
@@ -49,6 +50,7 @@
     "org.members.list": "query",
     "org.members.remove": "mutation",
     "org.members.update": "mutation",
+    "sites.access": "query",
     "sites.adopt": "mutation",
     "sites.create": "mutation",
     "sites.delete": "mutation",

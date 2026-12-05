@@ -9,7 +9,9 @@ import { PreviewProgress } from '../path/PreviewProgress';
 import { STEP_LABEL } from '../path/step-labels';
 import { TakeOutcome } from '../path/TakeOutcome';
 import type { SitePath } from '../path/use-site-path';
+import { LiveChangeResult } from '../live-change/LiveChangeResult';
 import { LiveDeliveryNote } from './delivery';
+import type { PagesLiveChanges } from './live-changes';
 import { textButton } from './links';
 import { PublishResult } from './PublishResult';
 import { type ResultTimes, newestResult } from './result-slot';
@@ -27,7 +29,7 @@ export function SiteNotices({ site, ops }: { site: SiteView; ops: SitePath['ops'
             <p>
               <strong>Not initialized.</strong> This site has no publication storage yet, so nothing can be prepared or
               published. Run <code className="font-mono text-xs">foliwake code prepare --site {site.id} --wait</code>{' '}
-              (release 1) on the server first. (A website added with Set up a website does this in its Prepare storage
+              (version 1) on the server first. (A website added with Set up a website does this in its Prepare storage
               step.)
             </p>
           </AlertDescription>
@@ -47,20 +49,26 @@ export function SiteNotices({ site, ops }: { site: SiteView; ops: SitePath['ops'
 }
 
 /** When each result Pages could show happened (result-slot.ts): the newest one is shown. */
-function resultTimes(path: SitePath, followedPublish: Job | null, cleared: boolean): ResultTimes {
+function resultTimes(
+  path: SitePath,
+  followedPublish: Job | null,
+  cleared: boolean,
+  changes: PagesLiveChanges,
+): ResultTimes {
   const take = path.take.resultJob?.state === 'succeeded' ? path.take.resultJob : null;
   return {
     running: path.runningPreview?.startedAt ?? null,
     take: take ? (take.finishedAt ?? take.startedAt) : null,
     publish: followedPublish?.startedAt ?? null,
+    change: changes.live.change?.startedAt ?? null,
     cleared: cleared ? (path.view?.preview?.at ?? null) : null,
   };
 }
 
 /**
- * One result slot (the newest of a publication, a preview update and a cleared selection replaces the
- * others), then the durable cache-update state of live. A result is one component per kind, so another
- * kind of result, or actions on one (PublishResult's `actions`), plug in here.
+ * One result slot (the newest of a publication, a preview update, a change to live made here and a
+ * cleared selection replaces the others), then the durable cache-update state of live. A publication's
+ * result carries its Undo (PublishResult's `actions`).
  */
 export function PublishBanners({
   site,
@@ -73,6 +81,7 @@ export function PublishBanners({
   cleared,
   setCleared,
   startPreview,
+  changes,
 }: {
   site: SiteView;
   path: SitePath;
@@ -84,13 +93,28 @@ export function PublishBanners({
   cleared: boolean;
   setCleared: (cleared: boolean) => void;
   startPreview: () => void;
+  changes: PagesLiveChanges;
 }) {
   const publish = followedPublish && followed.publish ? followedPublish : null;
-  const shown = newestResult(resultTimes(path, publish, cleared));
+  const shown = newestResult(resultTimes(path, publish, cleared, changes));
+  const change = changes.live.change;
   return (
     <>
       {shown === 'publish' && publish && followed.publish ? (
-        <PublishResult job={publish} pages={followed.publish.pages} view={view} onDismiss={dismissPublish} />
+        <PublishResult
+          job={publish}
+          pages={followed.publish.pages}
+          view={view}
+          onDismiss={dismissPublish}
+          actions={changes.undoFor(publish)}
+        />
+      ) : null}
+      {shown === 'change' && change ? (
+        <LiveChangeResult
+          change={change}
+          liveUrl={view?.links.live.base ? `${view.links.live.base}/` : null}
+          onDismiss={changes.live.dismiss}
+        />
       ) : null}
       {shown === 'take' ? (
         <TakeOutcome path={path} pages={view?.pages ?? []} cleared={cleared} onFetchAgain={startPreview} />

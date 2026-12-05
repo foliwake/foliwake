@@ -41,7 +41,7 @@ foliwake site status --json                        # codeRollout: mode, lastDepl
 foliwake release rollback <sr_…> --expect <live sr_…>
 ```
 
-`--expect` names what you reviewed. For a rollback it is the live release you saw, so a rollback never drops a release nobody looked at. When live is itself a rollback, there is no one-step roll back in the dashboard; name the release you want with `release rollback`.
+`--expect` names what you reviewed. For a rollback it is the live release you saw, so a rollback never drops a release nobody looked at. When live is itself a rollback, Frontend has no one-step roll back; choose the version you want in **History › Make this version live**, or name it with `release rollback`.
 
 ## Soft checks before the release
 

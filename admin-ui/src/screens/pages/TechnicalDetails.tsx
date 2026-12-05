@@ -117,7 +117,7 @@ export function TechnicalDetails({ view, site }: { view: View | null; site: Site
             ) : null}
           </>
         ) : (
-          'No live release yet (release 1: `foliwake code prepare`).'
+          'No live version yet (version 1: `foliwake code prepare`).'
         )}
       </Row>
       {view.lastAttempt ? (
@@ -126,8 +126,8 @@ export function TechnicalDetails({ view, site }: { view: View | null; site: Site
           {view.lastAttempt.code ? <span className="font-mono"> {view.lastAttempt.code}</span> : null} · {formatTime(view.lastAttempt.at)} · {view.lastAttempt.origin === 'dashboard' ? 'this dashboard' : 'recorded in the state database'}
         </Row>
       ) : null}
-      <Row label="Not here" testId="cli-only">
-        Unpublishing is not available here: it is CLI-only (`foliwake page unpublish`). The code can be rolled back on Frontend.
+      <Row label="Undo" testId="undo-where">
+        Take a live page off live from its details (Take off live…). Make an earlier version live again from History.
       </Row>
     </dl>
   );

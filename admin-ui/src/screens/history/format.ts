@@ -40,14 +40,18 @@ export function shortWhen(iso: string): string {
   }).format(date);
 }
 
+/** "Version 4 · " before the event (one noun for a published site release); empty when its number is unknown. */
+export const versionPrefix = (entry: Pick<HistoryEntry, 'generation'>): string =>
+  entry.generation === null ? '' : `Version ${entry.generation} · `;
+
 export const EVENTS: Record<HistoryEntry['event'], string> = {
-  init: 'First release',
+  init: 'First version',
   content_publish: 'Content published',
   unpublish: 'Pages removed',
   code_release: 'Code released (content unchanged)',
-  rollback_full: 'Rollback',
+  rollback_full: 'Earlier version made live again',
   rollback_code: 'Frontend code rolled back',
-  site_migration: 'Whole site migrated',
+  site_migration: 'Frontend code released (pages rebuilt)',
   unknown: 'Published',
 };
 

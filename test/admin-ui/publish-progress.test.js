@@ -194,7 +194,7 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     assert.equal(await result.getAttribute('data-delivery'), 'pending');
     assert.equal(await result.getAttribute('data-state'), 'running', 'the job still runs its own final refresh');
     assert.match(await result.innerText(), /^1 page published — cache update pending\. Open live/);
-    assert.match(await result.getByTestId('refresh-pending').innerText(), /^Live is release \d+ since .+\. Visitors may briefly see the previous version until the cache update is complete \(expected shortly after .+\)\. The publication itself is done and is not rolled back; the cache update continues on the server even if you close this page\.$/);
+    assert.match(await result.getByTestId('refresh-pending').innerText(), /^Live is version \d+ since .+\. Visitors may briefly see the previous version until the cache update is complete \(expected shortly after .+\)\. The publication itself is done and is not rolled back; the cache update continues on the server even if you close this page\.$/);
     // Live already changed at the commit (the bytes the store serves), before the final refresh.
     assert.equal((await liveRef()).generation, generation + 1);
     assert.match(await liveBody('/help'), /Help one/);
@@ -205,7 +205,7 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     await page.locator('[data-testid="publish-result"][data-phase="delivered"]').waitFor({ timeout: REFRESH_TIMEOUT_MS + 10_000 });
     assert.equal(await result.getAttribute('data-delivery'), 'complete');
     assert.match(await result.innerText(), /^1 page published\. Cache update complete\./);
-    assert.match(await result.getByTestId('refresh-complete').innerText(), /^Live is release \d+; the final cache update was acknowledged at .+\.$/);
+    assert.match(await result.getByTestId('refresh-complete').innerText(), /^Live is version \d+; the final cache update was acknowledged at .+\.$/);
 
     // Never "delivered" before the cache acknowledged the final (delayed) refresh.
     const seen = await phases();
@@ -242,7 +242,7 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     assert.equal(await result.getAttribute('data-state'), 'succeeded', 'a pending refresh never makes the publication a failure');
     assert.equal(await result.getAttribute('data-delivery'), 'pending');
     assert.match(await result.innerText(), /^1 page published\. Open live/);
-    assert.match(await result.getByTestId('refresh-pending').innerText(), /^Cache update not confirmed yet\. Live is release \d+ and stays published \(nothing is rolled back\); visitors may still see the previous version until the update is finished\.$/);
+    assert.match(await result.getByTestId('refresh-pending').innerText(), /^Cache update not confirmed yet\. Live is version \d+ and stays published \(nothing is rolled back\); visitors may still see the previous version until the update is finished\.$/);
     // The recovery action is visible in the main view (not only in the closed Troubleshooting); the raw reason is in Troubleshooting.
     assert.match(await result.getByTestId('recovery-action').innerText(), /^To finish it, run foliwake operation recover --wait on the server, then Check now in step 1\. It completes the cache update; it does not publish again\.$/);
     assert.equal(await result.getByTestId('delivery-troubleshooting').getAttribute('open'), null, 'Troubleshooting stays closed');
@@ -256,7 +256,7 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     await page.getByTestId('pages-panel').waitFor();
     const note = page.locator('[data-testid="live-delivery"][data-delivery="pending"]');
     await note.waitFor();
-    assert.match(await note.innerText(), new RegExp(`^Live release ${generation} is published — cache update pending\\.`));
+    assert.match(await note.innerText(), new RegExp(`^Live version ${generation} is published — cache update pending\\.`));
     assert.match(await note.getByTestId('live-delivery-action').innerText(), /run foliwake operation recover --wait on the server, then Check now in step 1\./);
     assert.equal(await page.getByTestId('publish-result').count(), 0, 'no stale per-job result after the reload');
 
@@ -285,7 +285,7 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     await openAdmin();
     const note = page.locator('[data-testid="live-delivery"][data-delivery="pending"]');
     await note.waitFor();
-    assert.match(await note.innerText(), new RegExp(`^Live release ${generation} is published — cache update pending\\.`));
+    assert.match(await note.innerText(), new RegExp(`^Live version ${generation} is published — cache update pending\\.`));
     assert.match(await note.getByTestId('live-delivery-action').innerText(), /No operation of this admin is finishing it \(it was published elsewhere, or the admin restarted\)\. It stays recorded: run foliwake operation recover --wait on the server, then Check now in step 1\./);
 
     // Past the time the final refresh was due, it is still pending: the restarted admin does not finish it.

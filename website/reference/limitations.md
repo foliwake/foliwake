@@ -252,6 +252,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 
 ## Publishing
 
+- The dashboard takes one page off live at a time (a page's details, **Take off live…**); several pages in one
+  version need `foliwake page unpublish a b c --expect <live sr_…>`. The confirmation of **Make this version live**
+  and **Undo** lists every page that changes but does not single out a header or footer page among them
+  ([#44](https://github.com/foliwake/foliwake/issues/44)).
 - A server fetches the commit CI names only over HTTPS, with a read token stored as `<SITE>__CODE_TOKEN`; SSH deploy
   keys are not supported. `credential list` does not show these tokens.
 - On a site with a repository, `code deploy`, `code prepare` and `branch update` release only a commit on the allowed

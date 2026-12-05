@@ -101,13 +101,38 @@ by default; `foliwake docker link` prints a sign-in link). See [accounts, roles 
   — on every page». They have no address of their own, so their links open a page that shows them, and the
   confirmation says that publishing one changes the header or footer of all live pages. The page drawer marks the
   lines that differ between live and the preview.
-- **History**: every published version; **Open website** shows the whole site as it was.
-- **Frontend**: the live code, new code waiting for **Release**, the release policy, and **Roll back one step**
-  (code only).
+- **History**: every published version, numbered (version 1, 2, …); **Open website** shows the whole site as it
+  was. **Make this version live** makes an earlier version live again, its pages and its frontend code, as a new
+  version.
+- **Frontend**: the live code, new code waiting for **Release**, the release policy, and **Roll back one step**.
 - **Sources**: add and check content sources. **Settings**: the preview token, storage and more.
 
-Unpublishing a page and rolling a publication back are CLI operations for now (`foliwake page unpublish`,
-`foliwake release rollback`).
+### Undo a publication, take a page off live
+
+- **Undo**: the result of a publication on Pages offers **Undo (make version N-1 live)**: the version before
+  this publication becomes live again.
+- **Make this version live** on History does the same for any earlier version.
+- **Take off live…** in a page's details removes that page from live; the preview and its source are not
+  changed, so publishing it again brings it back.
+
+Each one asks for a confirmation first. A rollback's confirmation lists every page that comes back, is taken off
+live, changes or moves, and says whether the frontend code changes too; it names the live host. Each one expects
+the live version the screen showed: if live changed in the meantime (another publication, another person), the
+server refuses it and nothing changes, exactly like `--expect` of `foliwake release rollback` and
+`foliwake page unpublish`. Every change is a new version in History, with who asked for it.
+
+A header or footer page (shared by every page) can be taken off live too, but its confirmation says that it
+removes the header or footer from every live page and asks you to tick that you understand before the button
+works.
+
+Making an earlier version live needs a role that may roll back (`release.rollback`: an admin, or a developer
+allowed to change live); taking a page off live needs a role that may publish. For other roles the buttons are
+shown disabled, with the reason. The same operations from the command line:
+
+```bash
+foliwake release rollback <sr_…> --expect <live sr_…>
+foliwake page unpublish <page> --expect <live sr_…>
+```
 
 ## Publish from Drupal
 

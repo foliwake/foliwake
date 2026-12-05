@@ -1,6 +1,6 @@
 // The lists of History: the view switch, the named versions and all publications.
 import type { HistoryAvailability, HistoryEntry, HistoryPage, NamedVersion } from '../../api/types';
-import { EVENTS, shortWhen } from './format';
+import { EVENTS, shortWhen, versionPrefix } from './format';
 import type { Names, View } from './useVersions';
 
 import { ICON } from '@/components/icons';
@@ -200,6 +200,7 @@ export function AllList({
               >
                 <strong>{shortWhen(entry.liveFrom)}</strong>
                 <span>
+                  {versionPrefix(entry)}
                   {EVENTS[entry.event]}
                   {entry.pages.length
                     ? ` · ${entry.pages.length} page${entry.pages.length === 1 ? '' : 's'} changed`

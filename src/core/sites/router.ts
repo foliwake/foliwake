@@ -1,5 +1,6 @@
 import { requireGrant, requireSiteAccess } from '../grants.js';
 import { procedure, router } from '../trpc.js';
+import { readSiteAccess, siteAccessInput, siteAccessSchema } from './access.js';
 import { adoptSite, siteAdoptInput, siteAdoptSchema } from './adopt.js';
 import { createSite } from './create.js';
 import { deleteSite } from './delete.js';
@@ -72,6 +73,11 @@ export const sitesRouter = router({
     .output(siteDeleteSchema)
     .mutation(({ ctx, input }) => deleteSite(ctx, input)),
   /** The site's preview token, shown to its admins; each answer is written to the audit (never the value). */
+  /** What the caller may do on the site, by the role table: for showing an action disabled with its reason. */
+  access: procedure
+    .input(siteAccessInput)
+    .output(siteAccessSchema)
+    .query(({ ctx, input }) => readSiteAccess(ctx, input)),
   previewToken: procedure
     .input(sitePreviewTokenInput)
     .output(sitePreviewTokenSchema)

@@ -26,7 +26,7 @@ function PlanView({ plan }: { plan: ResetStoragePlan }) {
   return (
     <div className="grid gap-2" data-testid="reset-storage-plan">
       <Note title="Live will be EMPTY (no pages) until you publish again." warning>
-        The reset makes release 1 with code only; visitors see no pages until you preview and publish.
+        The reset makes version 1 with code only; visitors see no pages until you preview and publish.
       </Note>
       {plan.storage?.kind !== 'local' ? <p>The site’s storage key (R2/S3) needs permission to delete objects; without it the reset stops at the storage step.</p> : null}
       <Note title="Lost: live, preview and the bucket's contents." warning>
@@ -47,7 +47,7 @@ function PlanView({ plan }: { plan: ResetStoragePlan }) {
         </ul>
       </Note>
       <p>
-        Then, in order: <code className={codeClass}>{plan.steps.join(' → ')}</code>. Code prepared again: <code className={codeClass}>{plan.code.rev ?? 'HEAD'}</code> (release 1, no
+        Then, in order: <code className={codeClass}>{plan.steps.join(' → ')}</code>. Code prepared again: <code className={codeClass}>{plan.code.rev ?? 'HEAD'}</code> (version 1, no
         pages). Sources synced again: {plan.sources.length ? plan.sources.join(', ') : 'none'}. Nothing is previewed or published.
       </p>
       {plan.unfinishedOperations > 0 ? <Note title={`${plan.unfinishedOperations} operation(s) of this site still run.`} warning>The reset is refused until they end.</Note> : null}

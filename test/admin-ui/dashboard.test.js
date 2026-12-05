@@ -1688,7 +1688,7 @@ describe('admin dashboard (fixture API)', () => {
       await deliver({ operation: 'op_fixture', state: 'pending', pending: 1, pendingAll: 1, lastError: 'ECONNREFUSED 127.0.0.1:6081', finalDueAt: null });
       const note = page.locator('[data-testid="live-delivery"][data-delivery="pending"]');
       await note.waitFor();
-      assert.match(await note.innerText(), /^Live release 2 is published — cache update pending\.\s+Some visitors may briefly see the previous version until it is complete\. The last update attempt failed \(see Troubleshooting\)\./);
+      assert.match(await note.innerText(), /^Live version 2 is published — cache update pending\.\s+Some visitors may briefly see the previous version until it is complete\. The last update attempt failed \(see Troubleshooting\)\./);
       assert.match(await note.getByTestId('live-delivery-action').innerText(), /run foliwake operation recover --wait on the server, then Check now in step 1\./);
       assert.equal(await note.getByTestId('live-delivery-action').isVisible(), true, 'the recovery action is visible, not only in Troubleshooting');
       assert.equal(await note.getByTestId('delivery-troubleshooting').evaluate((d) => d.open), false);
@@ -1784,7 +1784,7 @@ describe('admin dashboard (fixture API)', () => {
     const liveHref = new URL(await done.locator('[data-link="publish-live"]').getAttribute('href'));
     const liveText = `${liveHref.host}${liveHref.pathname.replace(/^\/$/, '')}`;
     assert.equal(await done.getByTestId('publish-live-address').innerText(), liveText);
-    assert.match(await done.getByTestId('refresh-complete').innerText(), /^Live is release 2\. It finished after this operation ended \(for example by foliwake operation recover\); confirmed at .+\.$/);
+    assert.match(await done.getByTestId('refresh-complete').innerText(), /^Live is version 2\. It finished after this operation ended \(for example by foliwake operation recover\); confirmed at .+\.$/);
     assert.equal(await page.getByTestId('recovery-action').count(), 0, 'no recover instruction once the durable state is complete');
     assert.doesNotMatch(await done.innerText(), /not confirmed|recover --wait/);
     assert.match(await activity.innerText(), /^1 page published\. Cache update complete\. It finished after this operation ended/);

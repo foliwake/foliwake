@@ -271,7 +271,7 @@ export function LiveCard({ site, rollout }: { site: SiteView; rollout: ReturnTyp
         ) : null}
         {live && ready?.liveIsRollback ? (
           <p className="text-muted-foreground text-xs" data-testid="live-is-rollback">
-            Live is a rollback; to go elsewhere name a release with <span className="font-mono">release rollback</span>.
+            Live is a rollback; to go elsewhere, choose a version in History (Make this version live).
           </p>
         ) : null}
       </CardContent>
@@ -285,7 +285,7 @@ export function LiveCard({ site, rollout }: { site: SiteView; rollout: ReturnTyp
           onConfirm={() => void act(() => api.rollBack(site.id, back.siteRelease, live.siteRelease))}
         >
           <p>
-            Live goes back to the release before: commit <Commit revision={back.sourceRevision} repository={repository} />, code <span className="font-mono">{shortCode(back.codeRelease)}</span>
+            Live goes back to the version before: commit <Commit revision={back.sourceRevision} repository={repository} />, code <span className="font-mono">{shortCode(back.codeRelease)}</span>
             {back.createdAt ? `, from ${formatTime(back.createdAt)}` : ''}. Code and pages return as they were then.
           </p>
         </Confirm>

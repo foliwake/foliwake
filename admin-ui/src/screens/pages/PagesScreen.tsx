@@ -26,10 +26,10 @@ import { ReadError } from '../path/ReadError';
 import { type SitePath, useSitePath } from '../path/use-site-path';
 import { blockedReasons, staleSelectedSources } from './blocked-reasons';
 import { filterPages, pageFolders, sortedPages, sourcesWithPages as sourcesOf } from './filters';
-import { textButton } from './links';
-import { PageDrawer } from './PageDrawer';
 import { PageFilterBar, PageListView, PreviewStatus } from './PageList';
 import { PagesActivity } from './PagesActivity';
+import { PagesDrawer } from './PagesDrawer';
+import { PagesLiveDialogs, usePagesLiveChanges } from './live-changes';
 import { previewPage } from './preview-page';
 import { AttemptFailed, PublishBanners, SiteNotices } from './PublishBanners';
 import { PublishConfirm } from './PublishConfirm';
@@ -40,7 +40,6 @@ import { usePageRoute } from './usePageRoute';
 import { usePageSelection } from './usePageSelection';
 import { usePublishFollow } from './usePublishFollow';
 
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Card } from '@/components/ui/card';
 
 /** «Update preview» from Pages: the notice of a selection cleared by the previous preview goes away. */
@@ -58,6 +57,7 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
   const { selected, setSelected, confirm, setConfirm, useSelected, setUseSelected, cleared, setCleared, publishable, toggle } =
     usePageSelection(site, view);
   const { followed, setFollowed, settle, followedPublish, dismissPublish } = usePublishFollow({ ...path, view });
+  const changes = usePagesLiveChanges(site, view, loadRelease);
   const filters = usePageFilters(site, view?.pages.length ?? 0);
   const { statusFilter, setStatusFilter, viewMode } = filters;
 
@@ -89,7 +89,7 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
   };
 
   // ---- the page drawer follows the route (usePageRoute.ts).
-  const { drawerPage, openPage, closePage } = usePageRoute(site, view, pageId);
+  const route = usePageRoute(site, view, pageId);
 
   const label = sourceLabel(snapshotSources.length ? snapshotSources : site.sources);
 
@@ -118,6 +118,7 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
         cleared={cleared}
         setCleared={setCleared}
         startPreview={startPreview}
+        changes={changes}
       />
 
       <AttemptFailed view={view} runningPreview={runningPreview} followedPreview={followedPreview} ops={ops} />
@@ -140,7 +141,7 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
           setCleared={setCleared}
           setSelected={setSelected}
           sourceName={sourceName}
-          openPage={openPage}
+          openPage={route.openPage}
           previewPage={(page) => previewPage(app.api, site, ops, page)}
           pendingPages={pendingPages}
           label={label}
@@ -178,25 +179,18 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
 
       <PagesActivity site={site} view={view} ops={ops} settle={settle} snapshotSources={snapshotSources} />
 
-      {pageId && view && !drawerPage ? <PageNotListed onBack={closePage} /> : null}
-      {drawerPage && view ? (
-        <PageDrawer
-          key={drawerPage.pageId}
-          site={site}
-          view={view}
-          page={drawerPage}
-          selected={selected.includes(drawerPage.pageId)}
-          onSelect={(on) => toggle(drawerPage.pageId, on)}
-          onClose={closePage}
-          onRefresh={() => void loadRelease()}
-          pending={pendingPages.get(drawerPage.pageId) ?? null}
-          sourceShort={label.short}
-          sourceLong={label.long}
-          takeDisabled={one.button.disabled || one.state === 'running'}
-          onTake={startPreview}
-          onPreviewPage={() => previewPage(app.api, site, ops, drawerPage)}
-        />
-      ) : null}
+      <PagesDrawer
+        site={site}
+        path={path}
+        pageId={pageId}
+        route={route}
+        selected={selected}
+        toggle={toggle}
+        pendingPages={pendingPages}
+        label={label}
+        startPreview={startPreview}
+        unpublishFor={changes.unpublishFor}
+      />
 
       <PublishConfirm
         site={site}
@@ -208,22 +202,7 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
         ops={ops}
         setFollowed={setFollowed}
       />
+      <PagesLiveDialogs state={changes} view={view} />
     </>
-  );
-}
-
-/** The route names a page the list does not have (#/sites/<id>/pages/<pageId>). */
-function PageNotListed({ onBack }: { onBack: () => void }) {
-  return (
-    <Alert variant="warning" className="mt-4" role="status" data-testid="page-not-listed">
-      <AlertDescription>
-        <p>
-          That page is not in the current list.{' '}
-          <button type="button" className={textButton} onClick={onBack}>
-            Back to all pages
-          </button>
-        </p>
-      </AlertDescription>
-    </Alert>
   );
 }
