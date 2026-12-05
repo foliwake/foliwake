@@ -77,7 +77,7 @@ export function PageTree({
   onSelect: (next: string[]) => void;
   sourceName: (id: string) => string;
   onOpen: (id: string) => void;
-  /** «Preview this page» of a row (preview-page.ts). */
+  /** «Update this page» of a row (preview-page.ts). */
   onPreview?: (page: ReleasePage) => void;
   pending: ReadonlyMap<string, PendingChange>;
   sourceShort: string;

@@ -91,9 +91,16 @@ second and a half (Google's answers), a second view of an unchanged document a f
 The dashboard is part of the server: with the Docker package it is at the server's address (`http://localhost:8080`
 by default; `foliwake docker link` prints a sign-in link). See [accounts, roles and sign-in](/guide/accounts).
 
-- **Pages**: each page in the project, the preview and live. **Take into preview** builds the preview, **Select
+- **Pages**: each page in the project, the preview and live. **Update preview** builds the preview, **Select
   changed** picks the pages that differ from live, **Publish N pages…** confirms and publishes them. A newer preview
   clears your selection; a stale confirmation is rejected rather than publishing an unseen version.
+  Step 1 counts the pages waiting: edits in the sources and pages already fetched (`foliwake source sync`, a push)
+  that the preview does not have yet. The result of **Update preview** counts the pages it changed against the
+  previous preview (against live when there was none); Pages shows one result at a time, the newest.
+- **Header and footer pages** (site chrome: `chrome` in `site.yaml`) are marked «Header — on every page» or «Footer
+  — on every page». They have no address of their own, so their links open a page that shows them, and the
+  confirmation says that publishing one changes the header or footer of all live pages. The page drawer marks the
+  lines that differ between live and the preview.
 - **History**: every published version; **Open website** shows the whole site as it was.
 - **Frontend**: the live code, new code waiting for **Release**, the release policy, and **Roll back one step**
   (code only).

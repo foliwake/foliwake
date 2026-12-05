@@ -136,7 +136,7 @@ rules; they work the same for every connector.
 
 A sync reads a source into a private snapshot. Preview and live do not change until you preview and publish:
 
-1. Sync the source: **Sources** › **Update source preview** in the dashboard, or `foliwake source sync`.
+1. Sync the source: **Sources** › **Update this source** in the dashboard, or `foliwake source sync`.
 2. Review the preview.
 3. Publish the pages you reviewed from **Pages** in the dashboard, or with `foliwake publish`.
 

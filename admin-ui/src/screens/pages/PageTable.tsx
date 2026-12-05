@@ -4,7 +4,7 @@ import { useEffect, useRef, type CSSProperties, type HTMLAttributes } from 'reac
 
 import type { PendingChange, ReleasePage } from '../../api/types';
 import { whenPrepared } from '../shared';
-import { STATUS, pageName } from './status';
+import { STATUS, pageName, sharedLabel } from './status';
 
 import { ICON, PAGE_STATE_ICON, pendingIcon } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
@@ -109,6 +109,7 @@ export function PageRow({ page, sourceName, checked, onChange, onOpen, onPreview
             <StateIcon aria-hidden="true" />
             {status.label}
           </Badge>
+          <SharedBadge page={page} />
           {pending ? (
             <Badge variant="info" className="max-w-56 shrink whitespace-normal text-left" data-testid="row-pending" title={pendingText(pending, sourceShort)}>
               {PendingIcon ? <PendingIcon aria-hidden="true" /> : null}
@@ -121,34 +122,55 @@ export function PageRow({ page, sourceName, checked, onChange, onOpen, onPreview
       <TableCell className="pr-4">
         <div className="flex flex-col items-end gap-2 sm:flex-row sm:justify-end sm:gap-3 pointer-coarse:gap-4">
           <PreviewThisPage page={page} name={name} onPreview={onPreview} />
-          {page.links.preview ? (
-            <a className={link} href={page.links.preview} target="_blank" rel="noopener noreferrer" data-link="preview">
-              {`Open preview${page.state === 'moved' ? ' (new)' : ''}`}
-              <ICON.external className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="sr-only"> of {name}</span>
-            </a>
-          ) : null}
-          {page.links.live ? (
-            <a className={link} href={page.links.live} target="_blank" rel="noopener noreferrer" data-link="live">
-              {`Open live${page.state === 'moved' ? ' (old)' : ''}`}
-              <ICON.external className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="sr-only"> of {name}</span>
-            </a>
-          ) : null}
+          <ReviewLink page={page} name={name} channel="preview" />
+          <ReviewLink page={page} name={name} channel="live" />
         </div>
       </TableCell>
     </TableRow>
   );
 }
 
-/** «Preview this page»: syncs and previews this page alone (preview-page.ts); not for a page without a source. */
+/** «Update this page»: fetches this page alone and updates its preview (preview-page.ts); not without a source. */
 function PreviewThisPage({ page, name, onPreview }: { page: ReleasePage; name: string; onPreview?: (() => void) | undefined }) {
   if (!onPreview || !page.source) return null;
   return (
-    <button type="button" className={link} onClick={onPreview} data-action="preview-page">
-      Preview this page
+    <button type="button" className={cn(link, 'sm:mr-1 sm:border-r sm:pr-4')} onClick={onPreview} data-action="preview-page">
+      <ICON.take className="size-3.5 shrink-0" aria-hidden="true" />
+      Update this page
       <span className="sr-only"> {name}</span>
     </button>
+  );
+}
+
+/** «Header — on every page»: the page is a shared part of the site, not a page of its own. */
+function SharedBadge({ page }: { page: ReleasePage }) {
+  const label = sharedLabel(page);
+  if (!label) return null;
+  return (
+    <Badge variant="neutral" data-testid="row-shared">
+      <ICON.shared aria-hidden="true" />
+      {label}
+    </Badge>
+  );
+}
+
+/** The text of a review link: a shared part has no address of its own, so it opens a page that shows it. */
+export function reviewLinkText(page: ReleasePage, channel: 'preview' | 'live'): string {
+  if (page.shared) return channel === 'preview' ? 'How it looks on a page' : 'How it looks on live';
+  const moved = page.state === 'moved' ? (channel === 'preview' ? ' (new)' : ' (old)') : '';
+  return `Open ${channel}${moved}`;
+}
+
+/** A row's link to the page in the preview or on live, built by the server; nothing when there is none. */
+function ReviewLink({ page, name, channel }: { page: ReleasePage; name: string; channel: 'preview' | 'live' }) {
+  const href = page.links[channel];
+  if (!href) return null;
+  return (
+    <a className={link} href={href} target="_blank" rel="noopener noreferrer" data-link={channel}>
+      {reviewLinkText(page, channel)}
+      <ICON.external className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="sr-only">{page.shared ? ` with ${name}` : ` of ${name}`}</span>
+    </a>
   );
 }
 
@@ -171,7 +193,7 @@ export function PageTable({
   isSelected: (id: string) => boolean;
   onToggle: (id: string, on: boolean) => void;
   onOpen: (id: string) => void;
-  /** «Preview this page» of a row. */
+  /** «Update this page» of a row. */
   onPreview?: (page: ReleasePage) => void;
   /** Page ID → its edit waiting in the source (row.pending). */
   pending: ReadonlyMap<string, PendingChange>;

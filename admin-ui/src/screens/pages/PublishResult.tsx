@@ -5,6 +5,7 @@
 // when the job ended is reported as such with the explicit recovery command — the publication stands;
 // it is never shown as failed, delivered or rolled back.
 import { CircleCheck, TriangleAlert } from 'lucide-react';
+import type { ReactNode } from 'react';
 
 import type { Job, ReleasePage, ReleaseView } from '../../api/types';
 import { useApp } from '../../app-context';
@@ -23,7 +24,8 @@ type View = Extract<ReleaseView, { available: true }>;
 const code = 'bg-muted rounded px-1 py-0.5 font-mono text-xs';
 const link = 'text-primary inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline';
 
-export function PublishResult({ job, pages, view, onDismiss }: { job: Job; pages: ReleasePage[]; view: View | null; onDismiss: () => void }) {
+/** `actions`: more actions on a published result, after «Open live» (Pages' result slot, PublishBanners.tsx). */
+export function PublishResult({ job, pages, view, onDismiss, actions = null }: { job: Job; pages: ReleasePage[]; view: View | null; onDismiss: () => void; actions?: ReactNode }) {
   const cacheConfigured = useApp().cdn.current !== 'none';
   const phase = publicationPhase(job);
   const delivery = job.delivery ?? null;
@@ -35,9 +37,9 @@ export function PublishResult({ job, pages, view, onDismiss }: { job: Job; pages
         Open live
         <ICON.external className="size-3.5 shrink-0" aria-hidden="true" />
       </a>{' '}
-      <SiteAddress href={live} kind="publish-live" />
+      <SiteAddress href={live} kind="publish-live" /> {actions}
     </>
-  ) : null;
+  ) : actions;
   const dismiss = (
     <Button type="button" variant="link" size="sm" onClick={onDismiss}>
       Dismiss

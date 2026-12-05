@@ -1,19 +1,19 @@
-// The result banner of «Take into preview» (design 2026-11-13 §3 result.*): the exact numbers of the
-// finished preview job (`result.changes`), why they differ from the count the check promised, the
-// files still being saved (deferred) with a way to fetch again, and that live is unchanged.
-// role="status"; focus moves here only when this tab started the fetch.
+// The result banner of «Update preview» (design 2026-11-13 §3 result.*): the pages the finished preview
+// job changed against what the site showed before it (`result.changes`, `against`), why files the check
+// counted changed no page, the files still being saved (deferred) with a way to update again, a cleared
+// selection, and that live is unchanged. role="status"; focus moves here only when this tab started it.
 import { Info, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
 import type { Job, ReleasePage } from '../../api/types';
 import { StepIcon } from '../../components/operation-row';
-import { resultSummary } from './path-state';
+import { resultSummary } from './result-summary';
 import { STEP_LABEL } from './step-labels';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { linkClass, textButtonClass } from '@/lib/classes';
 
-export function TakeResult({ job, expected, pages, focus, busy, onDismiss, onFetchAgain }: { job: Job; expected: number | null; pages: readonly ReleasePage[]; focus: boolean; busy: boolean; onDismiss: () => void; onFetchAgain: () => void }) {
+export function TakeResult({ job, expected, pages, focus, busy, cleared = false, onDismiss, onFetchAgain }: { job: Job; expected: number | null; pages: readonly ReleasePage[]; focus: boolean; busy: boolean; /** The new preview cleared the selection made in the previous one. */ cleared?: boolean; onDismiss: () => void; onFetchAgain: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const summary = resultSummary(job, expected);
   useEffect(() => {
@@ -28,6 +28,7 @@ export function TakeResult({ job, expected, pages, focus, busy, onDismiss, onFet
       {deferred.length ? <TriangleAlert aria-hidden="true" /> : <Info aria-hidden="true" />}
       <AlertTitle data-testid="take-result-title">{summary.title}</AlertTitle>
       <AlertDescription>
+        {summary.basis ? <p className="text-muted-foreground text-xs" data-testid="take-result-basis">{summary.basis}</p> : null}
         {summary.mismatch ? <p data-testid="take-result-mismatch">{summary.mismatch}</p> : null}
         {job.progress?.length ? (
           <ul className="text-muted-foreground flex flex-wrap gap-x-3 text-xs" aria-label="Steps" data-testid="take-result-steps">
@@ -51,16 +52,17 @@ export function TakeResult({ job, expected, pages, focus, busy, onDismiss, onFet
               ) : (
                 <span className="font-mono text-xs">{d.file}</span>
               )}{' '}
-              is still being saved to Google Drive; wait a moment, then fetch again. The preview keeps its previous version; it cannot go live until the next fetch.
+              is still being saved to Google Drive; wait a moment, then update the preview again. The preview keeps its previous version; it cannot go live until the next fetch.
             </p>
           );
         })}
+        {cleared ? <p data-testid="selection-cleared">Your previous selection was cleared — review the pages and select them again.</p> : null}
         <p>
           Live is unchanged. {summary.noop ? '' : 'Select pages, then Publish…. '}
           {deferred.length ? (
             <>
               <button type="button" className={textButtonClass} onClick={onFetchAgain} disabled={busy}>
-                Fetch again
+                Update preview again
               </button>{' '}
               ·{' '}
             </>

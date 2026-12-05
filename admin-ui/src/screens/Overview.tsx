@@ -1,7 +1,7 @@
 // Overview: the site at a glance — the path of an edit, the code, running
 // work, what needs attention, quick ways to act, and "How this site works". The path is the very strip
 // of Pages: the same component, the same self-refresh hook
-// (path/use-site-path.ts), no Reload. Its one action, «Take into preview», is the strip's own step
+// (path/use-site-path.ts), no Reload. Its one action, «Update preview», is the strip's own step
 // action (the same button and rules as on Pages); publishing stays on Pages and releasing code on
 // Frontend, which Overview only links to, so no rule is duplicated here.
 // PROTOTYPE: composed from the existing reads (release view, pending edits, code rollout, this

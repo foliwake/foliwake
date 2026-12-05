@@ -263,8 +263,9 @@ describe('admin sync, preview and publish jobs (SeaweedFS)', { skip }, () => {
     const good = await run(client, 'a', '/preview', { pages: null, syncFirst: ['docs'] });
     assert.equal(good.state, 'succeeded', JSON.stringify(good));
     assert.deepEqual(good.steps.map((s) => [s.kind, s.state]), [['sync', 'succeeded'], ['preview', 'succeeded']]);
-    // §8.2: the structured result of the syncs, by page ID (the docs page's text changed).
-    assert.deepEqual(Object.keys(good.result.changes).sort(), ['added', 'affected', 'changed', 'deferred', 'removed']);
+    // §8.2: the structured result, by page ID, against the previous preview (the docs page's text changed).
+    assert.deepEqual(Object.keys(good.result.changes).sort(), ['added', 'affected', 'against', 'changed', 'deferred', 'removed']);
+    assert.equal(good.result.changes.against, 'preview');
     assert.equal(good.result.changes.changed.length, 1, JSON.stringify(good.result.changes));
     assert.deepEqual([good.result.changes.added, good.result.changes.removed, good.result.changes.deferred], [[], [], []]);
     assert.deepEqual(await getBytes('a', 'refs/live.json'), before.live, 'live never changes without an explicit publish');
@@ -288,6 +289,28 @@ describe('admin sync, preview and publish jobs (SeaweedFS)', { skip }, () => {
     assert.deepEqual([sr.preview_update, sr.operation.pages], ['selected', [docsId]], 'only this page was prepared');
     const bad = await client.post('/api/sites/a/preview', { pages: null, syncFirst: ['docs'], syncPages: true });
     assert.equal(bad.status, 400, bad.text);
+  });
+
+  test('pages fetched by an earlier sync wait for the preview, and the next preview counts them against the previous one', async () => {
+    const before = (await client.get('/api/sites/a/release')).json;
+    assert.deepEqual(before.waiting, { pages: 0, sources: [] }, 'nothing waits right after a preview');
+    // A sync on its own (as the CLI's push or `source sync`): one page changed, one added; the preview is older.
+    const items = [
+      { nativeId: 'doc:a', path: '/docs/a', title: 'Doc A', body: 'Docs v6b.' },
+      { nativeId: 'doc:b', path: '/docs/b', title: 'Doc B', body: 'A new doc.' },
+    ];
+    await writeFixturePages(path.join(project.root, 'a-docs'), { revision: 'r6b', token: SECRET, items });
+    const sync = await run(client, 'a', '/sources/docs/sync', {});
+    assert.equal(sync.state, 'succeeded', JSON.stringify(sync));
+    const waiting = (await client.get('/api/sites/a/release')).json;
+    assert.deepEqual(waiting.waiting, { pages: 2, sources: ['docs'] });
+    assert.equal(waiting.pages.filter((p) => p.source === 'docs').length, 1, 'the new doc is not in the preview yet');
+    // The preview's own sync finds nothing new; the result still counts what the preview gained.
+    const job = await run(client, 'a', '/preview', { pages: null, syncFirst: ['docs'], scope: 'site' });
+    assert.equal(job.state, 'succeeded', JSON.stringify(job));
+    const { changed, added, removed, against } = job.result.changes;
+    assert.deepEqual([changed.length, added.length, removed, against], [1, 1, [], 'preview'], JSON.stringify(job.result.changes));
+    assert.deepEqual((await client.get('/api/sites/a/release')).json.waiting, { pages: 0, sources: [] });
   });
 
   test('`preview <page> --sync` on the command line: that page\'s source is synced for it, then only it is previewed', async () => {

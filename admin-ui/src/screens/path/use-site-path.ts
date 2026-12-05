@@ -5,7 +5,7 @@
 // operation of the site ends, and while a cache update of live is pending. A failed read keeps the
 // previous state («Showing data from …», ReadError.tsx).
 //
-// It also owns «Take into preview»: starting it, following the fetch, the result banner's numbers
+// It also owns «Update preview»: starting it, following the fetch, the result banner's numbers
 // (TakeOutcome.tsx) and the pending re-checks after it (at once; 10 s later for deferred files).
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -54,7 +54,7 @@ export interface SitePath {
   one: Step1;
   strip: StripBase;
   take: TakeState;
-  /** Starts «Take into preview» for every enabled snapshot source. */
+  /** Starts «Update preview» for every enabled snapshot source. */
   startTake: () => void;
   /** «Check now»: asks the sources again and re-reads everything the screen shows. */
   checkNow: () => void;

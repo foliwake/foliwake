@@ -103,7 +103,7 @@ describe('a created site before and after its first push', () => {
       await empty.waitFor();
       assert.match(await empty.innerText(), /Nothing sent yet[\s\S]*foliwake preview/);
       assert.match(await card.getByTestId('status-content').innerText(), /Nothing sent yet/);
-      const update = card.getByRole('button', { name: /^Update source preview/ });
+      const update = card.getByRole('button', { name: /^Update this source/ });
       assert.equal(await update.isDisabled(), true);
       assert.match(await update.getAttribute('aria-describedby'), /.+/, 'the disabled button names its reason');
       const callout = page.getByTestId('update-preview-callout');
@@ -115,8 +115,8 @@ describe('a created site before and after its first push', () => {
       await mkdir(current, { recursive: true });
       await writeFile(path.join(current, 'index.md'), '---\nid: home\npath: /\ntitle: Home\n---\n# Home\n');
       await page.reload();
-      await card.getByRole('button', { name: /^Update source preview/ }).waitFor();
-      assert.equal(await card.getByRole('button', { name: /^Update source preview/ }).isDisabled(), false);
+      await card.getByRole('button', { name: /^Update this source/ }).waitFor();
+      assert.equal(await card.getByRole('button', { name: /^Update this source/ }).isDisabled(), false);
       assert.equal(await card.getByTestId('push-empty-content').count(), 0);
     });
   });

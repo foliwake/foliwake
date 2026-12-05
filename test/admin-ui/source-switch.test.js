@@ -78,7 +78,7 @@ test('a never-fetched source offers «Pause this source»; its failure shows onc
   await signInBrowser(page, admin);
   await page.goto(`${admin.origin}/#/sites/alpha/sources`);
   const card = page.locator('article[data-source="docs"]');
-  await card.getByRole('button', { name: 'Update source preview Old docs' }).click();
+  await card.getByRole('button', { name: 'Update this source: Old docs' }).click();
   // This build has no Git transport: the update fails before anything was ever fetched.
   await card.locator('[data-testid="sync-docs"][data-state="failed"]').waitFor();
   await card.getByTestId('pause-offer-docs').waitFor();

@@ -15,7 +15,6 @@
 // credential (src/sites/urls.ts).
 import { existsSync } from 'node:fs';
 
-import { durableDeliveryState } from '../operations/delivery.js';
 import { type SourceInputs, readSourceInputs, sameInputs } from '../operations/source-inputs.js';
 import { assertCredentials, type Site } from '../sites/config.js';
 import { readIdentityFile } from '../sources/identity.js';
@@ -28,7 +27,10 @@ import { withoutPaths } from '../shared/without-paths.js';
 import { type Problem, problemOf } from '../shared/problems.js';
 import type { SkippedPage } from '../publish/db.js';
 import { type Job, type ProgressStepId } from './operations.js';
-import type { PendingRefreshes } from './refresh-retry.js';
+import { blockedReasons } from './release-blocked.js';
+import { type SharedPart, readChrome, reviewPaths, sharedParts } from './release-chrome.js';
+import { type LiveDelivery, liveDelivery } from './release-delivery.js';
+import { waitingPages } from './release-waiting.js';
 
 export interface Entry {
   page_id: string;
@@ -144,81 +146,25 @@ async function latestRecordedAttempt(dbPath: string): Promise<{ state: string; c
   }
 }
 
-/**
- * W3: the cache refresh of the live release, from the durable state (survives a closed browser and an
- * admin restart). `pending`: committed, the final refresh is not acknowledged yet (visitors may briefly
- * see the previous version); `complete`: acknowledged; `not_required`: committed with no cache
- * configured; `unknown`: the operation is not in this state database (another installation, a
- * restored database) — never presented as delivered.
- */
-export interface LiveDelivery {
-  operation: string | null;
-  state: 'pending' | 'complete' | 'not_required' | 'unknown';
-  /** Refresh rows of that operation still pending. */
-  pending: number;
-  /** The last purge error of those rows (paths removed), if any. */
-  lastError: string | null;
-  /** When the final refresh is due (pending only). */
-  finalDueAt: string | null;
-  /** Refresh rows of any operation still pending in this state database. */
-  pendingAll: number;
-}
-
-export async function liveDelivery(dbPath: string, operationId: string | null, site: Site): Promise<LiveDelivery> {
-  const unknown: LiveDelivery = { operation: operationId, state: 'unknown', pending: 0, lastError: null, finalDueAt: null, pendingAll: 0 };
-  if (!operationId || !existsSync(dbPath)) return unknown;
-  const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(dbPath, { readOnly: true });
-  try {
-    db.exec('PRAGMA busy_timeout = 5000;');
-    const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => String((r as { name: unknown }).name)));
-    if (!tables.has('operations') || !tables.has('invalidations')) return unknown;
-    const pendingAll = Number((db.prepare("SELECT COUNT(*) AS n FROM invalidations WHERE state = 'pending'").get() as { n: unknown }).n);
-    const row = db.prepare('SELECT state, intent FROM operations WHERE operation_id = ?').get(operationId) as { state: unknown; intent: unknown } | undefined;
-    if (!row) return { ...unknown, pendingAll };
-    const rows = db.prepare("SELECT phase, due_at, last_error FROM invalidations WHERE operation_id = ? AND state = 'pending' ORDER BY id").all(operationId) as Array<{ phase: unknown; due_at: unknown; last_error: unknown }>;
-    const intent: unknown = JSON.parse(String(row.intent));
-    const invalidation = isObject(intent) && isObject(intent.invalidation) ? intent.invalidation.state : null;
-    const final = rows.find((r) => r.phase === 'final');
-    const failed = rows.find((r) => typeof r.last_error === 'string' && r.last_error !== '');
-    const base = { operation: operationId, pending: rows.length, lastError: failed ? withoutPaths(String(failed.last_error), site) : null, finalDueAt: final && Number.isFinite(Number(final.due_at)) ? new Date(Number(final.due_at)).toISOString() : null, pendingAll };
-    return { ...base, state: durableDeliveryState({ state: String(row.state), invalidation: typeof invalidation === 'string' ? invalidation : null }, rows.length) };
-  } finally {
-    db.close();
-  }
-}
-
-/** The cache refreshes pending in a state database, for the refresh queue (refresh-retry.ts). */
-export async function pendingRefreshes(dbPath: string): Promise<PendingRefreshes> {
-  const nothing: PendingRefreshes = { count: 0, oldestQueuedAt: null, lastError: null };
-  if (!existsSync(dbPath)) return nothing;
-  const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(dbPath, { readOnly: true });
-  try {
-    db.exec('PRAGMA busy_timeout = 5000;');
-    const hasTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'invalidations'").get() !== undefined;
-    if (!hasTable) return nothing;
-    // A row's due time moves with each retry; its operation's creation time does not.
-    const rows = db.prepare(`
-      SELECT invalidations.last_error AS last_error, operations.created_at AS created_at
-      FROM invalidations LEFT JOIN operations ON operations.operation_id = invalidations.operation_id
-      WHERE invalidations.state = 'pending'
-      ORDER BY invalidations.id
-    `).all() as Array<{ last_error: string | null; created_at: string | null }>;
-    if (rows.length === 0) return nothing;
-    const queuedAt = rows.map((row) => Date.parse(row.created_at ?? '')).filter((time) => !Number.isNaN(time));
-    return {
-      count: rows.length,
-      oldestQueuedAt: queuedAt.length > 0 ? Math.min(...queuedAt) : null,
-      lastError: rows.find((row) => row.last_error)?.last_error ?? null,
-    };
-  } finally {
-    db.close();
-  }
-}
-
 /** Publication status of a page (§2.1). */
 export type PageStatus = 'new' | 'changed' | 'moved' | 'same' | 'live-only';
+
+/** One row of the release view's page list. */
+export interface ReleasePageView {
+  pageId: string;
+  title: string | null;
+  path: string;
+  previewPath: string | null;
+  livePath: string | null;
+  state: PageStatus;
+  selectable: boolean;
+  source: string | null;
+  previewed: boolean | null;
+  links: { preview: string | null; live: string | null };
+  problem: string | null;
+  /** The page is a shared part (the site's header or footer), not a page of its own; null otherwise. */
+  shared: SharedPart | null;
+}
 
 /** The last attempt to prepare the preview (§2.2): never presented as the current preview unless it produced it. */
 export interface PreviewAttempt {
@@ -237,14 +183,7 @@ export interface PreviewAttempt {
   origin: 'dashboard' | 'recorded';
 }
 
-/** A reason a publication would be refused now, with the evidence the server has (§5). */
-export interface BlockedReason {
-  code: 'NO_PREVIEW' | 'PREVIEW_RUNNING' | 'PUBLISH_RUNNING' | 'SNAPSHOT_CHANGED' | 'CODE_CHANGED' | 'PREVIEW_UNVERIFIED';
-  message: string;
-  /** What resolves it. */
-  action: string;
-  evidence: Record<string, string | null>;
-}
+export type { BlockedReason } from './release-blocked.js';
 
 /** A page the preview left out, as the dashboard lists it: file, page facts and its problems. */
 export interface OmittedPage {
@@ -336,19 +275,14 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
   // run, so a page differs from live by its text (source and path), and publishing builds it on live code.
   const pendingCode = live !== null && preview !== null && preview.update === 'migration' && preview.code !== null && preview.code !== live.code ? preview.code : null;
   const sameText = (a: { path: string; entry: Entry }, b: { path: string; entry: Entry }) => a.path === b.path && a.entry.source_digest !== null && a.entry.source_digest === b.entry.source_digest;
-  const pages: Array<{
-    pageId: string;
-    title: string | null;
-    path: string;
-    previewPath: string | null;
-    livePath: string | null;
-    state: PageStatus;
-    selectable: boolean;
-    source: string | null;
-    previewed: boolean | null;
-    links: { preview: string | null; live: string | null };
-    problem: string | null;
-  }> = [];
+  const chrome = preview ? await readChrome(store, preview.code).catch(() => null) : null;
+  const shared = sharedParts(chrome, preview?.entries ?? null, live?.entries ?? null);
+  const livePaths = new Set([...(live?.entries.values() ?? [])].map((e) => e.path));
+  const linksOf = (pageId: string, paths: { preview: string | null; live: string | null }) => {
+    const shown = reviewPaths(shared.get(pageId) ?? null, paths, livePaths);
+    return { preview: pageLink(links.preview.base, shown.preview), live: pageLink(links.live.base, shown.live) };
+  };
+  const pages: ReleasePageView[] = [];
   for (const { path, entry } of preview?.entries.values() ?? []) {
     const current = live?.entries.get(entry.page_id) ?? null;
     const state: PageStatus = !current ? 'new' : current.path !== path ? 'moved' : (pendingCode ? sameText(current, { path, entry }) : sameEntry(current.entry, entry)) ? 'same' : 'changed';
@@ -362,8 +296,9 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
       selectable: state !== 'same',
       source: sourceOf.get(entry.page_id) ?? single,
       previewed: recorded ? recorded.pages.includes(entry.page_id) : null,
-      links: { preview: pageLink(links.preview.base, path), live: pageLink(links.live.base, current?.path ?? null) },
+      links: linksOf(entry.page_id, { preview: path, live: current?.path ?? null }),
       problem: skipped.has(entry.page_id) ? LEFT_OUT : null,
+      shared: shared.get(entry.page_id) ?? null,
     });
   }
   // §2.1: live, but absent from the current preview — never claimed as deleted by its source.
@@ -380,8 +315,9 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
         selectable: false,
         source: sourceOf.get(entry.page_id) ?? single,
         previewed: null,
-        links: { preview: null, live: pageLink(links.live.base, path) },
+        links: linksOf(entry.page_id, { preview: null, live: path }),
         problem: skipped.has(entry.page_id) ? LEFT_OUT : null,
+        shared: shared.get(entry.page_id) ?? null,
       });
     }
   }
@@ -391,39 +327,7 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
   const codeCurrent = live !== null && preview !== null && preview.code !== null && preview.code === live.code;
 
   // §5: reasons a publication would be refused now, only those the server can prove.
-  const blocked: BlockedReason[] = [];
-  const running = jobs.filter((j) => j.state === 'running');
-  const previewJob = running.find((j) => j.kind === 'preview');
-  if (previewJob) blocked.push({ code: 'PREVIEW_RUNNING', message: 'A preview is being prepared.', action: 'Wait until it is ready, review it, then select the pages.', evidence: { job: previewJob.id } });
-  const publishJob = running.find((j) => j.kind === 'publish');
-  if (publishJob) {
-    // W3: a committed publication still runs until its own final cache refresh; the next one waits for it.
-    blocked.push(
-      publishJob.delivery?.state === 'pending'
-        ? { code: 'PUBLISH_RUNNING', message: 'The previous publication is live; its cache refresh is still running.', action: 'Wait until the cache refresh is complete (about the settle delay after the commit).', evidence: { job: publishJob.id } }
-        : { code: 'PUBLISH_RUNNING', message: 'A publication is in progress.', action: 'Wait until it finishes.', evidence: { job: publishJob.id } },
-    );
-  }
-  if (!preview) blocked.push({ code: 'NO_PREVIEW', message: 'There is no preview yet.', action: 'Update the preview, then review it.', evidence: {} });
-  else {
-    if (inputs === null && Object.keys(selections).length > 0) {
-      blocked.push({ code: 'PREVIEW_UNVERIFIED', message: 'The versions of the sources this preview was prepared from are not recorded here.', action: 'Update the preview and review it again.', evidence: { preview: preview.release } });
-    }
-    if (inputs !== null) {
-      for (const id of [...new Set([...Object.keys(inputs), ...Object.keys(selections)])].sort()) {
-        if (inputs[id]?.snapshot === selections[id]?.snapshot) continue;
-        blocked.push({
-          code: 'SNAPSHOT_CHANGED',
-          message: `A newer version of "${id}" was fetched after this preview was prepared.`,
-          action: 'Update the preview and review it again.',
-          evidence: { source: id, preview: inputs[id]?.snapshot ?? null, selected: selections[id]?.snapshot ?? null },
-        });
-      }
-    }
-    if (live && !codeCurrent && !pendingCode) {
-      blocked.push({ code: 'CODE_CHANGED', message: 'The site code changed after this preview was prepared.', action: 'Update the preview and review it again.', evidence: { preview: preview.code, live: live.code } });
-    }
-  }
+  const blocked = blockedReasons({ jobs, preview, live, inputs, selections, codeCurrent, pendingCode });
   return {
     available: true as const,
     live: live ? { release: live.release, generation: live.generation, at: live.at, code: live.code, pages: live.entries.size, delivery } : null,
@@ -465,6 +369,8 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
     expect: preview ? { preview: preview.release, sources: Object.fromEntries(Object.entries(inputs ?? {}).map(([s, i]) => [s, i.snapshot])) } : null,
     lastAttempt: attempt,
     blocked,
+    /** Pages fetched from the sources but not in the preview yet (null: cannot be told). */
+    waiting: await waitingPages(site, inputs, selections),
     links: linkInfo,
   };
 }

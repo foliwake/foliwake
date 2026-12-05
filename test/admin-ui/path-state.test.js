@@ -10,10 +10,8 @@ import { importSource } from './ts-source.js';
 const {
   MAX_BACKOFF_MS,
   POLL_MS,
-  countLine,
   nextDelay,
   pendingByPage,
-  resultSummary,
   rowCountText,
   sameRefs,
   sourceLabel,
@@ -23,13 +21,15 @@ const {
   step3,
   stepTone,
 } = await importSource('screens/path/path-state.ts');
+const { countLine, nothingToPublish, previewDiffLine, statusLine } = await importSource('screens/path/path-texts.ts');
+const { resultSummary } = await importSource('screens/path/result-summary.ts');
 
 const drive = { id: 'lessons', plugin: 'google-drive-markdown', displayName: 'Lessons', enabled: true, mode: 'snapshot', latestAttempt: null };
 const counts = (changed = 0, added = 0, removed = 0, unknown = 0) => ({ changed, new: added, removed, unknown });
 const answer = (extra = {}) => ({ source: 'lessons', status: 'ok', code: null, reason: null, checkedAt: 'now', retryAfterMs: null, counts: counts(), changes: [], ...extra });
 const pendingOf = (...sources) => ({ site: 's', checkedAt: 'now', sources, refs: { preview: 'p1', live: 'l1', selected: { lessons: 'snap1' } }, refsError: null });
 const page = (pageId, state = 'changed') => ({ pageId, title: pageId, path: `/${pageId}`, previewPath: `/${pageId}`, livePath: `/${pageId}`, state, selectable: state !== 'same' && state !== 'live-only', source: 'lessons', previewed: true, links: { preview: `https://p/${pageId}`, live: `https://l/${pageId}` }, problem: null });
-const view = ({ pages = [page('a')], blocked = [], preview = true, delivery = null } = {}) => ({
+const view = ({ pages = [page('a')], blocked = [], preview = true, delivery = null, waiting = null } = {}) => ({
   available: true,
   live: { release: 'l1', generation: 4, at: '2026-11-15T18:40:00Z', code: 'c1', pages: 1, delivery },
   preview: preview ? { release: 'p1', generation: 9, at: '2026-11-16T14:02:00Z', previewed: null, inputs: {}, current: true, code: 'c1', codeCurrent: true, liveChangedSince: false } : null,
@@ -39,6 +39,7 @@ const view = ({ pages = [page('a')], blocked = [], preview = true, delivery = nu
   expect: preview ? { preview: 'p1', sources: {} } : null,
   lastAttempt: null,
   blocked,
+  waiting,
   links: { mode: 'local-no-password', preview: { base: 'https://p', origin: 'explicit', missing: null }, live: { base: 'https://l', origin: 'explicit', missing: null }, previewPasswordConfigured: false },
 });
 const input = (extra = {}) => ({ sources: [drive], pending: null, pendingError: null, view: view(), runningPreview: null, runningPublish: null, unusable: false, readFailed: false, ...extra });
@@ -48,16 +49,16 @@ describe('step 1: the source', () => {
   test('first check running: «Checking…», the fetch allowed without a number', () => {
     const one = step1(input());
     assert.equal(one.state, 'checking');
-    assert.deepEqual([one.button.label, one.button.disabled, one.button.primary], ['Take into preview', false, false]);
+    assert.deepEqual([one.button.label, one.button.disabled, one.button.primary], ['Update preview', false, false]);
   });
 
   test('no new edits: disabled with the visible reason «No new edits in Drive»', () => {
     const one = step1(input({ pending: pendingOf(answer()) }));
     assert.equal(one.state, 'none');
-    assert.deepEqual([one.button.label, one.button.disabled, one.button.reason], ['Take into preview', true, 'No new edits in Drive']);
+    assert.deepEqual([one.button.label, one.button.disabled, one.button.reason], ['Update preview', true, 'No new edits in Drive']);
   });
 
-  test('edits waiting: «Take into preview (N)» primary, N counts changed + new + removed + unknown, files latest first', () => {
+  test('edits waiting: «Update preview (N)» primary, N counts changed + new + removed + unknown, files latest first', () => {
     const changes = [
       { nativeId: 'a', pageId: 'a', path: 'lessons/a.md', kind: 'changed', modifiedAt: '2026-11-16T14:21:00Z', modifiedBy: { name: 'Anna' } },
       { nativeId: 'n', pageId: null, path: 'lessons/n.md', kind: 'new', modifiedAt: '2026-11-16T14:25:00Z', modifiedBy: null },
@@ -65,15 +66,36 @@ describe('step 1: the source', () => {
     const one = step1(input({ pending: pendingOf(answer({ counts: counts(1, 1, 1, 1), changes })) }));
     assert.equal(one.state, 'pending');
     assert.equal(one.total, 4);
-    assert.deepEqual([one.button.label, one.button.primary, one.button.disabled], ['Take into preview (4)', true, false]);
+    assert.deepEqual([one.button.label, one.button.primary, one.button.disabled], ['Update preview (4)', true, false]);
     assert.deepEqual(one.files.map((f) => f.nativeId), ['n', 'a']);
     assert.deepEqual([...pendingByPage(pendingOf(answer({ changes }))).keys()], ['a'], 'new files have no page yet');
   });
 
-  test('nothing waits but the preview is outdated (SNAPSHOT_CHANGED from a CLI fetch): «Rebuild preview», fetched elsewhere', () => {
+  test('nothing waits but the preview is outdated (SNAPSHOT_CHANGED from a CLI fetch): «Update preview», fetched elsewhere', () => {
     const one = step1(input({ pending: pendingOf(answer()), view: view({ blocked: [{ code: 'SNAPSHOT_CHANGED', message: 'A newer version of "lessons" was fetched after this preview was prepared.', action: '', evidence: {} }] }) }));
-    assert.deepEqual([one.button.kind, one.button.label, one.button.disabled], ['rebuild', 'Rebuild preview', false]);
+    assert.deepEqual([one.button.kind, one.button.label, one.button.disabled], ['rebuild', 'Update preview', false]);
     assert.equal(one.fetchedElsewhere, true);
+  });
+
+  test('pages fetched but not in the preview (a push or a CLI sync): «N pages waiting», never «No new edits»', () => {
+    // The CLI pushed four pages; the source cannot be checked (CLI push), the release view counts them.
+    const cliPush = { ...drive, id: 'project', plugin: 'cli-push', displayName: 'Project pages' };
+    const unsupported = answer({ source: 'project', status: 'unsupported', code: 'CLI_PUSH' });
+    const snapshot = [{ code: 'SNAPSHOT_CHANGED', message: '', action: '', evidence: { source: 'project' } }];
+    const fetched = view({ pages: [page('a', 'same')], blocked: snapshot, waiting: { pages: 4, sources: ['project'] } });
+    const one = step1(input({ sources: [cliPush], pending: pendingOf(unsupported), view: fetched }));
+    assert.deepEqual([one.state, one.fetched, one.waiting], ['pending', 4, 4]);
+    assert.deepEqual([one.button.label, one.button.primary, one.button.disabled], ['Update preview (4)', true, false]);
+    assert.equal(statusLine(one, 'Project pages'), '4 pages waiting: 4 fetched, not in the preview yet');
+    // Card 2 no longer says only «Matches live», card 3 not «nothing to publish».
+    assert.equal(previewDiffLine(0, one.waiting), 'Matches live; 4 pages waiting in step 1');
+    assert.equal(nothingToPublish(one.waiting), 'Nothing to publish yet: 4 pages wait to be taken into the preview');
+    assert.equal(previewDiffLine(2, 4), '2 pages differ from live');
+    assert.equal(previewDiffLine(0, 0), 'Matches live');
+    assert.equal(nothingToPublish(0), 'Nothing to publish: the preview matches live');
+    // Nothing fetched and nothing pending: «No new edits».
+    const none = step1(input({ pending: pendingOf(answer()), view: view({ waiting: { pages: 0, sources: [] } }) }));
+    assert.deepEqual([none.state, none.waiting, statusLine(none, 'Drive')], ['none', 0, 'No new edits in Drive']);
   });
 
   test('no preview yet (NO_PREVIEW): «Build first preview», never «Rebuild»', () => {
@@ -124,10 +146,12 @@ describe('step 1: the source', () => {
     assert.deepEqual([one.state, one.button.disabled], ['unsupported', false]);
   });
 
-  test('texts: zero parts left out; the label is Google Drive for Drive sources', () => {
-    assert.equal(countLine(counts(3, 1, 2)), '3 files changed since the preview · 1 new · 2 removed');
-    assert.equal(countLine(counts(0, 1)), '1 new file');
-    assert.equal(countLine(counts(0, 0, 2)), '2 files removed');
+  test('texts: «N pages waiting», zero parts left out; the label is Google Drive for Drive sources', () => {
+    assert.equal(countLine(counts(3, 1, 2)), '6 pages waiting: 3 changed · 1 new · 2 removed');
+    assert.equal(countLine(counts(0, 1)), '1 page waiting: 1 new');
+    assert.equal(countLine(counts(0, 0, 2)), '2 pages waiting: 2 removed');
+    assert.equal(countLine(counts(), 4), '4 pages waiting: 4 fetched, not in the preview yet');
+    assert.equal(countLine(counts(1), 2), '3 pages waiting: 1 changed · 2 fetched, not in the preview yet');
     assert.equal(countLine(counts()), null);
     assert.deepEqual(sourceLabel([drive]), { long: 'Google Drive', short: 'Drive' });
     assert.deepEqual(sourceLabel([{ ...drive, plugin: 'drupal', displayName: 'CMS' }]), { long: 'CMS', short: 'CMS' });
@@ -161,13 +185,17 @@ describe('steps 2 and 3: preview and live', () => {
 describe('result banner and self-refresh', () => {
   const done = (changes) => ({ state: 'succeeded', startedAt: '2026-11-16T14:00:00Z', finishedAt: '2026-11-16T14:00:12Z', result: { state: 'committed', siteRelease: 'p2', generation: 10, inputs: null, warnings: [], changes } });
   const none = { changed: [], added: [], removed: [], deferred: [], affected: [] };
-  test('exact numbers, the mismatch with the promised count, noop', () => {
-    const r = resultSummary(done({ ...none, changed: ['a', 'b'], added: ['c'], deferred: [{ pageId: 'd', file: 'd.md', message: '' }] }), 3);
-    assert.equal(r.title, 'Taken into preview in 12 s: 2 changed · 1 added · 0 removed · 1 deferred');
-    assert.equal(r.mismatch, '4 files instead of 3: files changed after the check.');
-    assert.equal(resultSummary(done({ ...none, changed: ['a'] }), 1).mismatch, null);
-    const noop = resultSummary(done(none), 0);
-    assert.deepEqual([noop.title, noop.noop], ['The preview was already up to date', true]);
+  test('exact numbers against the previous preview (or live), what was compared, noop', () => {
+    const r = resultSummary(done({ ...none, changed: ['a', 'b'], added: ['c'], deferred: [{ pageId: 'd', file: 'd.md', message: '' }], against: 'preview' }), 3);
+    assert.equal(r.title, 'Preview updated in 12 s: 2 changed · 1 added · 0 removed · 1 deferred');
+    assert.equal(r.basis, 'Compared with the previous preview.');
+    assert.equal(r.mismatch, null, 'pages are not compared with the files the check counted');
+    assert.equal(resultSummary(done({ ...none, added: ['a'], against: 'live' }), 0).basis, 'Compared with live: there was no preview before.');
+    assert.equal(resultSummary(done({ ...none, changed: ['a'] }), 1).title, 'Preview updated in 12 s: 1 changed · 0 added · 0 removed');
+    assert.equal(resultSummary(done({ ...none, changed: ['a'] }), 1).basis, null, 'an older server: no basis');
+    const noop = resultSummary(done({ ...none, against: 'preview' }), 0);
+    assert.deepEqual([noop.title, noop.noop, noop.mismatch], ['The preview was already up to date', true, null]);
+    assert.equal(resultSummary(done(none), 2).mismatch, '2 files looked changed; their contents turned out to be the same as in the preview.');
     assert.equal(resultSummary({ ...done(none), state: 'failed' }, 1), null, 'a failed fetch keeps the existing failure notice');
     assert.equal(resultSummary(done(undefined), 1), null, 'an older server without result.changes');
   });

@@ -1,6 +1,6 @@
 // Sources: where the content comes from. The list leads with the provider,
 // the paths a source supplies, its last successful content update and any
-// issue; "Update source preview" is separate from "Configure". A source opens
+// issue; "Update this source" is separate from "Configure". A source opens
 // in a drawer (#/sites/<site>/sources/<sourceId>): its content, the source
 // preview action, its settings, and a closed "Connection and troubleshooting"
 // disclosure with connection checks, fetch-only and diagnostics. Opening or
@@ -226,9 +226,10 @@ function SourceCard({
               disabled={!canRun || !source.enabled || waiting || ops.runningFor(source.id) !== null}
               aria-describedby={waiting ? waitingId : undefined}
               onClick={() => void ops.start(() => api.preview(site.id, null, [source.id]))}
+              aria-label={`Update this source: ${source.displayName}`}
             >
               <ICON.take aria-hidden="true" />
-              Update source preview<span className="sr-only"> {source.displayName}</span>
+              Update this source
             </button>
           ) : null}
           <button

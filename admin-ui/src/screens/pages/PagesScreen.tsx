@@ -1,6 +1,6 @@
 // Pages: review and explicitly publish (the workspace's default destination).
 // Rebuilt from the former Preview & publish screen with its rules unchanged: one preparation action ("Update
-// preview"); review links built by the server; the selection is never hidden
+// preview", the one verb for it on every screen); review links built by the server; the selection is never hidden
 // by a filter and survives filter changes; a new preview clears it and says
 // so; blocked reasons are shown before submission; the confirmation names
 // every selected page and the exact prepared version (`expect`), which the
@@ -23,7 +23,7 @@ import { CacheRefreshWarning, ProblemNotice } from '../shared';
 import { PathStrip } from '../path/PathStrip';
 import { pendingByPage, sourceLabel } from '../path/path-state';
 import { ReadError } from '../path/ReadError';
-import { useSitePath } from '../path/use-site-path';
+import { type SitePath, useSitePath } from '../path/use-site-path';
 import { blockedReasons, staleSelectedSources } from './blocked-reasons';
 import { filterPages, pageFolders, sortedPages, sourcesWithPages as sourcesOf } from './filters';
 import { textButton } from './links';
@@ -43,6 +43,14 @@ import { usePublishFollow } from './usePublishFollow';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Card } from '@/components/ui/card';
 
+/** «Update preview» from Pages: the notice of a selection cleared by the previous preview goes away. */
+function startPreviewOf(path: SitePath, setCleared: (cleared: boolean) => void) {
+  return () => {
+    setCleared(false);
+    path.startTake();
+  };
+}
+
 export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string | null }) {
   const app = useApp();
   const path = useSitePath(site);
@@ -57,10 +65,7 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
   const snapshotSources = site.sources.filter((s) => s.mode === 'snapshot');
   const staleSources = snapshotSources.filter((s) => s.stale);
 
-  const startPreview = () => {
-    setCleared(false);
-    path.startTake();
-  };
+  const startPreview = startPreviewOf(path, setCleared);
 
   // ---- pages, filters and selection (§1, §1.1): rows sorted by path; folder, source and status
   // filters and the search combine; filtering never changes the selection.
@@ -143,6 +148,7 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
           nothingDiffers={nothingDiffers}
           statusFilter={statusFilter}
           setStatusFilter={setStatusFilter}
+          waiting={path.one.waiting}
         />
 
         <SelectionFooter

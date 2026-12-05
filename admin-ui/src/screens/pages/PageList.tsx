@@ -202,6 +202,7 @@ export function PageListView({
   nothingDiffers,
   statusFilter,
   setStatusFilter,
+  waiting = 0,
 }: {
   site: SiteView;
   view: SitePath['view'];
@@ -213,7 +214,7 @@ export function PageListView({
   setSelected: (next: string[] | ((list: string[]) => string[])) => void;
   sourceName: (id: string) => string;
   openPage: (id: string) => void;
-  /** «Preview this page» of a row (preview-page.ts). */
+  /** «Update this page» of a row (preview-page.ts). */
   previewPage: (page: ReleasePage) => void;
   pendingPages: Parameters<typeof PageTable>[0]['pending'];
   label: { short: string; long: string };
@@ -221,6 +222,8 @@ export function PageListView({
   nothingDiffers: boolean;
   statusFilter: 'changed' | 'all';
   setStatusFilter: (filter: 'changed' | 'all') => void;
+  /** Pages waiting in the sources or fetched but not in the preview yet (step 1's count). */
+  waiting?: number;
 }) {
   return (
     <>
@@ -264,6 +267,12 @@ export function PageListView({
             {...(nothingDiffers ? { tone: 'ok' as const } : { tone: 'quiet' as const, icon: ICON.noMatch })}
           >
             {nothingDiffers ? 'No page differs from live.' : 'No page matches the filter.'}{' '}
+            {nothingDiffers && waiting > 0 ? (
+              <span data-testid="no-pages-waiting">
+                {plural(waiting, 'page')} {waiting === 1 ? 'waits' : 'wait'} in step 1: update the preview to review{' '}
+                {waiting === 1 ? 'it' : 'them'}.{' '}
+              </span>
+            ) : null}
             {statusFilter === 'changed' ? (
               <button type="button" className={textButton} onClick={() => setStatusFilter('all')}>
                 Show all pages

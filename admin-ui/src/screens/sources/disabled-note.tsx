@@ -1,4 +1,4 @@
-// The line «Update preview» and «Take into preview» show when a site has paused sources (`enabled: false`): they
+// The line «Update preview» shows when a site has paused sources (`enabled: false`): they
 // are not fetched, and their pages stay as they are (preview from the kept copy, live until unpublished).
 import type { SourceView } from '../../api/types';
 import { siteHash } from '../../routes';

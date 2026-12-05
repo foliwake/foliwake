@@ -1,5 +1,5 @@
-// The banners of Pages above the list: the site's state, the followed publication, a cleared selection and a
-// failed preview update.
+// The banners of Pages above the list: the site's state, one result slot (the newest of a publication, a
+// preview update and a cleared selection), the durable cache-update state and a failed preview update.
 import { CircleAlert, Info, TriangleAlert } from 'lucide-react';
 
 import type { Job, ReleasePage, SiteView } from '../../api/types';
@@ -12,6 +12,7 @@ import type { SitePath } from '../path/use-site-path';
 import { LiveDeliveryNote } from './delivery';
 import { textButton } from './links';
 import { PublishResult } from './PublishResult';
+import { type ResultTimes, newestResult } from './result-slot';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 
@@ -45,7 +46,22 @@ export function SiteNotices({ site, ops }: { site: SiteView; ops: SitePath['ops'
   );
 }
 
-/** The followed publication, the durable cache-update state, a cleared selection and the fetch result. */
+/** When each result Pages could show happened (result-slot.ts): the newest one is shown. */
+function resultTimes(path: SitePath, followedPublish: Job | null, cleared: boolean): ResultTimes {
+  const take = path.take.resultJob?.state === 'succeeded' ? path.take.resultJob : null;
+  return {
+    running: path.runningPreview?.startedAt ?? null,
+    take: take ? (take.finishedAt ?? take.startedAt) : null,
+    publish: followedPublish?.startedAt ?? null,
+    cleared: cleared ? (path.view?.preview?.at ?? null) : null,
+  };
+}
+
+/**
+ * One result slot (the newest of a publication, a preview update and a cleared selection replaces the
+ * others), then the durable cache-update state of live. A result is one component per kind, so another
+ * kind of result, or actions on one (PublishResult's `actions`), plug in here.
+ */
 export function PublishBanners({
   site,
   path,
@@ -69,48 +85,67 @@ export function PublishBanners({
   setCleared: (cleared: boolean) => void;
   startPreview: () => void;
 }) {
+  const publish = followedPublish && followed.publish ? followedPublish : null;
+  const shown = newestResult(resultTimes(path, publish, cleared));
   return (
     <>
-      {/* W3 publication progress first (mock: the delivery banner sits under the heading): commit, cache update, recovery. */}
-      {followedPublish && followed.publish ? (
-        <PublishResult job={followedPublish} pages={followed.publish.pages} view={view} onDismiss={dismissPublish} />
+      {shown === 'publish' && publish && followed.publish ? (
+        <PublishResult job={publish} pages={followed.publish.pages} view={view} onDismiss={dismissPublish} />
       ) : null}
-
-      {/* W3: the durable state, unless the followed publication already says the same about the same release. */}
-      {/* A completed or not-required cache update is one line of card 3 («Cache updated»); pending and unknown stay notes here. */}
-      {view?.live?.delivery &&
-      (view.live.delivery.state === 'pending' || view.live.delivery.state === 'unknown') &&
-      !(
-        followedPublish?.delivery &&
-        followedPublish.delivery.siteRelease === view.live.release &&
-        followedPublish.delivery.state === view.live.delivery.state
-      ) ? (
-        <LiveDeliveryNote
-          site={site}
-          delivery={view.live.delivery}
-          generation={view.live.generation}
-          finishing={Boolean(runningPublish)}
-        />
+      {shown === 'take' ? (
+        <TakeOutcome path={path} pages={view?.pages ?? []} cleared={cleared} onFetchAgain={startPreview} />
       ) : null}
-
-      {cleared ? (
-        <Alert variant="info" className="mb-4" role="status" data-testid="selection-cleared">
-          <Info aria-hidden="true" />
-          <AlertDescription>
-            <p>
-              <strong>Preview updated.</strong> Your previous selection was cleared — review the pages and select them
-              again.{' '}
-              <button type="button" className={textButton} onClick={() => setCleared(false)}>
-                Dismiss
-              </button>
-            </p>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-
-      {/* §4: the progress of a fetch is card 1; its result is one banner here. */}
-      <TakeOutcome path={path} pages={view?.pages ?? []} onFetchAgain={startPreview} />
+      {shown === 'cleared' ? <SelectionCleared onDismiss={() => setCleared(false)} /> : null}
+      <DurableDelivery site={site} view={view} followedPublish={followedPublish} runningPublish={runningPublish} />
     </>
+  );
+}
+
+/** A new preview (made here or elsewhere) cleared the selection made in the previous one. */
+function SelectionCleared({ onDismiss }: { onDismiss: () => void }) {
+  return (
+    <Alert variant="info" className="mb-4" role="status" data-testid="selection-cleared">
+      <Info aria-hidden="true" />
+      <AlertDescription>
+        <p>
+          <strong>Preview updated.</strong> Your previous selection was cleared — review the pages and select them
+          again.{' '}
+          <button type="button" className={textButton} onClick={onDismiss}>
+            Dismiss
+          </button>
+        </p>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+/**
+ * W3: the durable cache-update state of live (pending or unknown; a completed one is a line of card 3),
+ * unless the followed publication already says the same about the same release.
+ */
+function DurableDelivery({
+  site,
+  view,
+  followedPublish,
+  runningPublish,
+}: {
+  site: SiteView;
+  view: SitePath['view'];
+  followedPublish: Job | null;
+  runningPublish: Job | null;
+}) {
+  const delivery = view?.live?.delivery;
+  if (!view?.live || !delivery || (delivery.state !== 'pending' && delivery.state !== 'unknown')) return null;
+  const followedSays = followedPublish?.delivery;
+  if (followedSays && followedSays.siteRelease === view.live.release && followedSays.state === delivery.state)
+    return null;
+  return (
+    <LiveDeliveryNote
+      site={site}
+      delivery={delivery}
+      generation={view.live.generation}
+      finishing={Boolean(runningPublish)}
+    />
   );
 }
 

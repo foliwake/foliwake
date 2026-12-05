@@ -153,7 +153,7 @@ to everyone who can reach the port.
 ::: tip In the dashboard
 **Pages** shows each page as the server last received it, in the preview and live. The dashboard does not see the
 files on your computer: the pages of `content/` reach it when you run `foliwake preview` in the folder. Pages from Git
-or Google Drive arrive when the source syncs (**Sources** › **Update source preview**). **Take into preview** builds
+or Google Drive arrive when the source syncs (**Sources** › **Update this source**). **Update preview** builds
 the preview from what the server has, **Select changed** picks the pages that differ from live, and **Publish N
 pages…** asks once and puts them live. **Overview** has the same three columns and links to open the preview and the
 live site.

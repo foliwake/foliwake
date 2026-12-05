@@ -1797,10 +1797,10 @@ describe('acceptance: sync, reviewed preview and publish with the expected versi
     // Tab 1: sync & preview the docs source (two separate engine operations); live unchanged.
     const liveBefore = await object('refs/live.json');
     await docs('r4', 'Docs v4.');
-    // Redesign: "Update source preview" (formerly Sync & preview) is an action on Sources (its note, with corrected copy, moved there too).
+    // Redesign: "Update this source" (formerly Sync & preview, then Update source preview) is an action on Sources (its note, with corrected copy, moved there too).
     await go(page, '#/sites/p/sources');
     assert.match(await page.getByTestId('sync-preview-note').innerText(), /fetches that source and prepares its pages again[\s\S]*live does not change/);
-    await page.locator('[data-source="docs"]').getByRole('button', { name: /^Update source preview/ }).click();
+    await page.locator('[data-source="docs"]').getByRole('button', { name: /^Update this source/ }).click();
     const job = page.locator('[data-testid="sync-docs"][data-state="succeeded"]').first();
     await job.waitFor();
     assert.match(await job.innerText(), /Sync docs succeeded[\s\S]*Preview succeeded/);
@@ -1829,7 +1829,7 @@ describe('acceptance: sync, reviewed preview and publish with the expected versi
     await page.locator('[data-testid="sync-docs"][data-state="failed"]').first().waitFor();
     await openSourceDetails(page, 'docs');
     await page.getByTestId('kept-docs').filter({ hasText: 'upstream r4' }).waitFor();
-    // «Take into preview» (step 1 of the Pages path strip, formerly «Update preview») always fetches the snapshot sources first.
+    // «Update preview» (step 1 of the Pages path strip) always fetches the snapshot sources first.
     await go(page, '#/sites/p/pages');
     await openDisclosure(page, 'technical-details');
     await openDisclosure(page, 'recent-activity');

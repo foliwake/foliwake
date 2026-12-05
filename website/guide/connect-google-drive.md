@@ -524,7 +524,7 @@ description, fields, body lines) when both versions compile without errors. `--j
 A sync reads the folder into a private snapshot. Nothing changes on the preview or live site until you preview and
 publish.
 
-- **Dashboard:** **Sources** › **Update source preview** syncs the source and updates its pages in the preview. Review
+- **Dashboard:** **Sources** › **Update this source** syncs the source and updates its pages in the preview. Review
   them, then publish from **Pages**.
 - **CLI:** sync with `foliwake source sync --site my-site --source docs`, then
   [preview and publish](/guide/preview-publish).

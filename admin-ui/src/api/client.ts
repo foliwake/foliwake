@@ -221,7 +221,7 @@ export class AdminApi {
 
   /**
    * Starts a preview; `syncFirst` sources are synced first as separate operations (a failed sync stops before the
-   * preview). `syncPages`: those syncs read only the items of `pages` («Preview this page»).
+   * preview). `syncPages`: those syncs read only the items of `pages` («Update this page»).
    */
   preview(siteId: string, pages: string[] | null, syncFirst: string[] = [], scope?: 'site', syncPages = false): Promise<{ job: Job }> {
     return this.request('POST', `/api/sites/${enc(siteId)}/preview`, { pages, syncFirst, ...(scope ? { scope } : {}), ...(syncPages ? { syncPages } : {}) });
