@@ -2,6 +2,7 @@
 import type { Channel, ContentEntry } from '@foliwake/versioned-repository/foliwake-records';
 
 import { type ComponentDescriptor, shellStylesheets } from './descriptor.js';
+import { siteHeadTags, socialTags } from './head-tags.js';
 import { escapeHtml } from './html.js';
 import { importMapScript } from './import-map.js';
 import type { ShellRecord } from './shell.js';
@@ -81,6 +82,24 @@ function seoLinks(canonicalUrl: string | null, entry: ContentEntry): string {
 }
 
 /**
+ * The marker a page's ETag validator gets when its head has the site head settings or a page image, so an
+ * engine that composes them never shares a validator with one that does not. Nothing for any other page.
+ */
+export function headValidator(shell: ShellRecord, entry: ContentEntry): { head?: string } {
+  return shell.head !== undefined || entry.metadata.image !== undefined ? { head: 'head/1' } : {};
+}
+
+type HeadPlace = { codeBase: string; assetPrefix: string; canonicalUrl: string | null };
+
+/** The icons, theme colour and social preview of a page (head-tags.ts); '' for a page with neither. */
+function headSettingTags(shell: ShellRecord, entry: ContentEntry, place: HeadPlace): string {
+  const { title, description, image } = entry.metadata;
+  const page = { title: title ?? null, description: description ?? null, image };
+  const tags = [...siteHeadTags(shell.head, place.codeBase), ...socialTags(shell.head, page, place)];
+  return tags.map((tag) => `\n${tag}`).join('');
+}
+
+/**
  * The HTML document of one release page: the stored body inside the code
  * release's page shell (title/description per the shell's metadata fields,
  * its stylesheets and module scripts under `codeBase`). Shared by the origin
@@ -108,13 +127,18 @@ function seoLinks(canonicalUrl: string | null, entry: ContentEntry): string {
  * `chrome` is the page's header and footer fragment HTML (site-chrome.ts readPageChrome), given only for a
  * shell with `chrome`: <header> before <main> and <footer> after it, each only when its fragment exists.
  * Without it the document is exactly as compose/4 made it.
+ *
+ * A shell with `head` (site.yaml head settings) or an entry with `image` adds the icon links, theme colour
+ * and social preview after the canonical link (headSettingTags); `assetPrefix` places the page image's URL.
+ * Without them the document is exactly as before.
  */
 export function composeReleasePage({
   entry, codeBase, shell, htmlContract, body, env, descriptor = null, templates = null, canonicalUrl = null,
-  chrome = null,
+  chrome = null, assetPrefix = '',
 }: {
   entry: ContentEntry; codeBase: string; shell: ShellRecord; htmlContract: number; body: Buffer; env: Channel;
   descriptor?: unknown; templates?: unknown; canonicalUrl?: string | null; chrome?: ChromeHtml | null;
+  assetPrefix?: string;
 }): string {
   const fields = new Set(shell.metadata_fields ?? []);
   const title = fields.has('title') ? `\n<title>${escapeHtml(entry.metadata.title ?? '')}</title>` : '';
@@ -131,7 +155,7 @@ export function composeReleasePage({
     .map((src) => `\n<script type="module" src="${escapeHtml(codeBase + src)}"></script>`)
     .join('');
   const template = templateMarkup(entry.metadata?.template, templates, codeBase);
-  const seo = seoLinks(canonicalUrl, entry);
+  const seo = seoLinks(canonicalUrl, entry) + headSettingTags(shell, entry, { codeBase, assetPrefix, canonicalUrl });
   const landmarks = shell.chrome ? chrome : null;
   return `<!doctype html>
 <html lang="${escapeHtml(entry.metadata.lang ?? shell.lang ?? 'en')}" data-env="${env}" data-html-contract="${htmlContract}"${template.attribute}>

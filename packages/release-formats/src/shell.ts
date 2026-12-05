@@ -1,5 +1,6 @@
 // The page shell record of a code release.
 import type { SiteChrome } from './site-chrome.js';
+import type { SiteHead } from './site-head.js';
 
 /** code/<cd>/shell.json (contract §3.2), generated for every code release. */
 export interface ShellRecord {
@@ -19,4 +20,9 @@ export interface ShellRecord {
    * shell of a release whose site.yaml has it, so every other shell.json keeps its bytes.
    */
   chrome?: SiteChrome;
+  /**
+   * The icons, theme colour and social preview defaults of every page (site.yaml `head`, site-head.ts). Only
+   * in the shell of a release whose site.yaml has some, so every other shell.json keeps its bytes.
+   */
+  head?: SiteHead;
 }

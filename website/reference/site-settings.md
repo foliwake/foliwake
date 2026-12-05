@@ -19,6 +19,11 @@ links:
     - /shop/**
 head:
   fields: [topic_title, number]
+  icon: styles/icons/favicon.svg
+  appleTouchIcon: styles/icons/apple-touch-icon.png
+  themeColor: "#1f6feb"
+  siteName: Example
+  image: styles/social.png
 chrome:
   header: /nav
   footer: /footer
@@ -35,6 +40,11 @@ chrome:
 
 | `chrome` | none | The pages whose bodies every page shows in its `<header>` and `<footer>`: `header`, `footer` or both, each a page path other than `/`. See [below](#chrome). |
 | `head.fields` | none | Page fields (front matter or a path mapping rule's `metadata`) that every page names in its `<head>`, so the site's scripts can read them: see [below](#head-fields). At most 32 page field names; `title`, `description`, `lang`, `template`, `id`, `path` and `authoring` are not page fields. |
+| `head.icon` | none | The site's icon, an `.svg` or `.png` file of the site code: `<link rel="icon">` on every page, and the target of `/favicon.ico`. See [below](#head-icons-and-link-previews). |
+| `head.appleTouchIcon` | none | A `.png` file of the site code: `<link rel="apple-touch-icon">`. |
+| `head.themeColor` | none | A hex colour (`"#1f6feb"`), or `light` and/or `dark` colours: `<meta name="theme-color">`, one per scheme. |
+| `head.siteName` | none | The site's name in link previews (`og:site_name`): one line of at most 100 characters. |
+| `head.image` | none | The link preview image of a page without its own `image`: a `.png`, `.jpg` or `.jpeg` file of the site code. |
 
 Any other key refuses the code release.
 
@@ -102,6 +112,27 @@ from a query index instead.
 Every delivery service that serves the site must know the key before a code release uses it: an older engine
 refuses the code release, and an older [Worker origin](/guide/deploy-cloudflare-worker) answers `503` for the
 site's pages, since it reads `site.yaml` too. Update the engine and the Worker first.
+
+### `head`: icons and link previews
+
+The other keys of `head` give every page an icon, a theme colour and a link preview: see the guide
+[icons and link previews](/guide/head-and-social-previews). Each file is a path in the site code under `components/`,
+`scripts/`, `styles/` or `templates/`, such as `styles/icons/favicon.svg`, and must be in the code release: a
+missing file refuses the release. Pages link the files of their own code release (`/code/<release>/…`), so a new
+icon goes live with the code.
+
+With `siteName` or `image`, or for a page that names an `image` in its front matter (a path relative to
+the page, published with the page like its other images), the page also gets `og:type`, `og:site_name`,
+`og:title`, `og:description` (the page's own title and description) and a `twitter:card`. On live with the site's
+[public address](#the-site-s-public-address), also `og:url` (the canonical address) and `og:image` (the page's
+image, else the site's, as an absolute address), and the card is `summary_large_image`; elsewhere it is `summary`.
+The tags follow the canonical link. Without these keys and page images, pages are exactly as before.
+
+`/favicon.ico` on live and the preview host answers `302` to the site's icon in the selected code release: a PNG
+`icon`, else `appleTouchIcon`, else the SVG `icon`. A site without an icon answers `404` there, as before.
+
+Every delivery service that serves the site must know the keys before a code release uses them, as for
+`head.fields`: an older engine refuses the code release, and an older Worker origin answers `503` for live pages.
 
 ### `chrome`
 

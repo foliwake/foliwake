@@ -14,7 +14,18 @@
 // Needs Docker and a built checkout (pnpm build) for the host CLI.
 import { execFileSync } from 'node:child_process';
 
-import { assertDashboard, assertLive, assertPreview, assertRestart, cliLogin, createSiteWithCli, publishFromProject, signInWithLink, waitReady } from '../../test/server/one-port-flow.js';
+import {
+  assertDashboard,
+  assertDashboardLinks,
+  assertLive,
+  assertPreview,
+  assertRestart,
+  cliLogin,
+  createSiteWithCli,
+  publishFromProject,
+  signInWithLink,
+  waitReady,
+} from '../../test/server/one-port-flow.js';
 
 const image = process.argv[2] ?? 'foliwake:test';
 const port = Number(process.argv[3] ?? 18480);
@@ -71,6 +82,9 @@ try {
   });
   await step('preview: closed without credentials; open after the hand-over', async () => {
     await assertPreview(target, session);
+  });
+  await step('the dashboard links preview and live on the published port, not 8080/8081', async () => {
+    await assertDashboardLinks(target, session);
   });
   await step('docker restart keeps data, session and site; no new owner link', async () => {
     await assertRestart(target, session);

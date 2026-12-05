@@ -13,6 +13,20 @@ import { storageTarget } from './storage-config.js';
 import { providerNamed, resolveSeveralCaches } from './cache-providers.js';
 import type { EffectiveSiteConfig, RawSiteStorage, Site, SiteStoreConfig, TopLevel } from './config-types.js';
 
+/**
+ * FOLIWAKE_PUBLIC_SITE_PORT: the port browsers reach live and preview on when one listener serves them
+ * all behind a published port (`foliwake server` sets it from FOLIWAKE_PUBLIC_ORIGIN). Null when unset;
+ * an invalid value is a problem of the configuration.
+ */
+export function publicSitePortOf(env: Env, problems: string[]): number | null {
+  const value = setting('PUBLIC_SITE_PORT', env);
+  if (value === undefined || value === '') return null;
+  const port = Number(value);
+  if (Number.isInteger(port) && port >= 1 && port <= 65535) return port;
+  problems.push(`FOLIWAKE_PUBLIC_SITE_PORT must be a port number from 1 to 65535; got ${JSON.stringify(value)}`);
+  return null;
+}
+
 export function resolveFrom(dir: string, value: string): string {
   return path.resolve(dir, value);
 }
@@ -88,8 +102,8 @@ export function siteRuntime({
     imageLoading: resolveImageLoading(site.media),
     settleDelayMs: Number(get('SETTLE_DELAY_MS', 15000)),
     lockWaitMs: Number(get('LOCK_WAIT_MS', 60000)),
-    originPort: top.livePort,
-    previewPort: top.previewPort,
+    originPort: top.sitePort ?? top.livePort,
+    previewPort: top.sitePort ?? top.previewPort,
     previewToken: site.previewTokenEnv ? (env[site.previewTokenEnv] ?? null) : null,
     previewTokenEnv: site.previewTokenEnv ?? null,
     previewUrl: site.previewUrl ?? null,

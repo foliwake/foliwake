@@ -30,7 +30,8 @@ async function localChrome(page: PageResult, siteCode: SiteCode | null, pages: r
 
 /**
  * The local shell of a compiled page, with what the site code gives it: the stylesheets of its blocks, its
- * template, the page fields site.yaml names in <head> and the site's header and footer from `pages`.
+ * template, the page fields site.yaml names in <head>, its head settings and the site's header and footer from
+ * `pages`.
  */
 export async function localPageHtml(
   page: PageResult,
@@ -44,5 +45,7 @@ export async function localPageHtml(
   const htmlContract = HTML_CONTRACT;
   const headFields = siteCode?.headFields;
   const chrome: ChromeHtml | null = await localChrome(page, siteCode, pages);
-  return renderPageShell({ page, lang: page.lang ?? lang, htmlContract, componentCss, template, headFields, chrome });
+  const head = siteCode?.head ?? null;
+  const shell = { page, lang: page.lang ?? lang, htmlContract, componentCss, template, headFields, chrome, head };
+  return renderPageShell(shell);
 }

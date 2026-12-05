@@ -24,7 +24,14 @@ import { checkHeadings, isFragmentField } from './page-headings.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 import type { MediaProvider } from '../media/index.js';
 import { type PageTask, type Report, readPageBlocks, retype, walkPage } from './page-walk.js';
-import { type PageTaskFacts, pageMedia, placeSiteImages, prepareBlockTask, prepareImageTask } from './page-images.js';
+import {
+  type PageTaskFacts,
+  pageMedia,
+  placeSiteImages,
+  prepareBlockTask,
+  prepareImageTask,
+  preparePageImage,
+} from './page-images.js';
 import { prepareFenceTask } from './page-fences.js';
 import { checkQuestionIds } from './page-questions.js';
 
@@ -56,6 +63,8 @@ export interface PageResult {
   template?: string;
   /** Page fields (open front matter keys); absent when the page has none, so other results stay as they were. */
   fields?: FrontMatterResult['fields'];
+  /** The URL of the page image (front matter `image`, page-images.ts); absent when the page names none. */
+  image?: string;
   /** The values a source path mapping rule gave this file (page-mapping.ts); absent without one. Part of its input digest. */
   mapped?: MappedValues;
   /**
@@ -144,7 +153,7 @@ export function toPosix(relative: string): string {
   return relative.split(path.sep).join('/');
 }
 
-/** Checks and prepares every block, image and fence of the page, in document order. */
+/** Checks and prepares every block, image and fence of the page, in document order, then the page image. */
 async function prepareTasks(facts: PageTaskFacts, tasks: readonly PageTask[]): Promise<void> {
   for (const task of tasks) {
     if (task.kind === 'block') {
@@ -157,6 +166,7 @@ async function prepareTasks(facts: PageTaskFacts, tasks: readonly PageTask[]): P
     }
     await prepareFenceTask(facts, task);
   }
+  await preparePageImage(facts);
 }
 
 /**

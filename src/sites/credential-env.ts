@@ -41,6 +41,7 @@ export const SITE_CREDENTIAL_DEFAULTS: ReadonlySet<string> = new Set(['S3_ACCESS
  */
 export const ENGINE_VARIABLES: ReadonlySet<string> = new Set([
   'CREDENTIALS_DIR', // the folder of stored credentials (src/credentials/file-backend.ts)
+  'PUBLIC_SITE_PORT', // the one public port of live and preview links (src/sites/config-resolve.ts)
   'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', // the owner's OAuth client of `drive to-docs` (local command)
   'ACME_EMAIL', 'ADMIN_CHECK_TIMEOUT_MS', 'ADMIN_DRAFTS_DIR', 'ADMIN_HIDE_LOGIN_LINK', 'ADMIN_LOCK_WAIT_MS', 'ADMIN_OPERATION_TIMEOUT_MS', 'ADMIN_PORT',
   'ADMIN_REFRESH_TIMEOUT_MS', 'ADMIN_SYNC_TIMEOUT_MS', 'ADMIN_TIMINGS_DIR', 'ADMIN_TOKEN', 'AUTH_ADAPTER', 'AUTH_SECRET', 'CACHE_BACKEND', 'CACHE_URL', 'CACHE_VCL_OUTPUT',

@@ -9,6 +9,7 @@ import { CircleCheck, TriangleAlert } from 'lucide-react';
 import type { Job, ReleasePage, ReleaseView } from '../../api/types';
 import { useApp } from '../../app-context';
 import { Elapsed, REFUSAL, clock, overdueLine, publicationPhase, settledNote } from '../../operations';
+import { SiteAddress } from '../path/SiteLink';
 import { plural } from '../shared';
 import { DeliveryTroubleshooting } from './delivery';
 
@@ -29,10 +30,13 @@ export function PublishResult({ job, pages, view, onDismiss }: { job: Job; pages
   const one = pages.length === 1 ? (view?.pages.find((p) => p.pageId === pages[0]?.pageId)?.links.live ?? null) : null;
   const live = one ?? (view?.links.live.base ? `${view.links.live.base}/` : null);
   const openLive = live ? (
-    <a className={link} href={live} target="_blank" rel="noopener noreferrer">
-      Open live
-      <ICON.external className="size-3.5 shrink-0" aria-hidden="true" />
-    </a>
+    <>
+      <a className={link} href={live} target="_blank" rel="noopener noreferrer" data-link="publish-live">
+        Open live
+        <ICON.external className="size-3.5 shrink-0" aria-hidden="true" />
+      </a>{' '}
+      <SiteAddress href={live} kind="publish-live" />
+    </>
   ) : null;
   const dismiss = (
     <Button type="button" variant="link" size="sm" onClick={onDismiss}>

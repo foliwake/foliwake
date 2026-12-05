@@ -125,6 +125,11 @@ async function pageReferenceUploads(
   return referenceMediaUploads(images, references, keyPrefix, readOnce);
 }
 
+// Page fields and the page image only on pages that have them, so other entries keep their digests.
+function pageFieldsRecord(page: PageResult): Pick<ContentEntry['metadata'], 'fields' | 'image'> {
+  return { ...(page.fields ? { fields: page.fields } : {}), ...(page.image ? { image: page.image } : {}) };
+}
+
 // Every entry records its effective dialect, null for none.
 function dialectRecord(page: PageResult): Pick<ContentEntry['metadata'], 'authoring'> {
   return { authoring: page.authoring ?? null };
@@ -297,8 +302,7 @@ export async function pinSnapshot({ cwd, contentRoot, pageIds, keyPrefix = '', a
               components: [...page.components],
               ...(page.lang ? { lang: page.lang } : {}),
               ...(page.template ? { template: page.template } : {}),
-              // Page fields only on pages that have them, so other entries keep their digests.
-              ...(page.fields ? { fields: page.fields } : {}),
+              ...pageFieldsRecord(page),
               ...codeProvenance(page, compilation.codeRelease),
               ...dialectRecord(page),
               ...problemsRecord(page.diagnostics),
