@@ -104,8 +104,13 @@ describe('changes to live from the dashboard (SeaweedFS, browser)', { skip, time
       await dialog.getByTestId('rollback-only-listed').innerText(),
       /^On a\.localhost(:\d+)?, 1 page changes\. Other pages stay as they are\.$/,
     );
-    assert.deepEqual(await dialog.locator('li[data-change]').evaluateAll((rows) => rows.map((r) => r.dataset.change)), ['removed']);
-    assert.match(await dialog.getByTestId('rollback-changes').innerText(), /Help \/help[\s\S]*Off[\s\S]*Code\s+Stays as it is/);
+    assert.deepEqual(await dialog.locator('li[data-change]').evaluateAll((rows) => rows.map((r) => r.dataset.change)), [
+      'removed',
+    ]);
+    assert.match(
+      await dialog.getByTestId('rollback-changes').innerText(),
+      /Help \/help[\s\S]*Off[\s\S]*Code\s+Stays as it is/,
+    );
     await shoot(page, 'undo-dialog');
     await dialog.getByTestId('make-live-confirm').click();
     await page.locator('[data-testid="live-change-result"][data-state="succeeded"]').waitFor({ timeout: 60_000 });
@@ -131,7 +136,10 @@ describe('changes to live from the dashboard (SeaweedFS, browser)', { skip, time
     const dialog = page.getByTestId('make-live-dialog');
     await dialog.getByTestId('rollback-changes').waitFor();
     assert.match(await dialog.getByTestId('rollback-changes').innerText(), /Help \/help[\s\S]*Back/);
-    assert.equal(await dialog.getByTestId('make-live-confirm').innerText(), `Make version ${target.generation} live again`);
+    assert.equal(
+      await dialog.getByTestId('make-live-confirm').innerText(),
+      `Make version ${target.generation} live again`,
+    );
     assert.match(await dialog.getByTestId('rollback-lead').innerText(), /It becomes version \d+ on a\.localhost/);
     await dialog.getByTestId('rollback-technical').locator('summary').click();
     assert.match(await dialog.getByTestId('rollback-technical').innerText(), /--expect sr_[0-9a-f]{32}/);
