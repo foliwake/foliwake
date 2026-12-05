@@ -1,6 +1,8 @@
 // Small HTTP helpers of the API listener.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+import { PLAIN_PAGE_CSP } from '../shared/plain-page.js';
+
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
@@ -31,9 +33,11 @@ export function sendJson(res: ServerResponse, status: number, payload?: unknown)
   res.end(JSON.stringify(payload));
 }
 
+/** One of the engine's plain pages (the approval pages), with their own policy (../shared/plain-page.ts). */
 export function sendHtml(res: ServerResponse, status: number, html: string): void {
   res.statusCode = status;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Content-Security-Policy', PLAIN_PAGE_CSP);
   res.end(html);
 }
 

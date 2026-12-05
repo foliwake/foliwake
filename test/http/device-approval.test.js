@@ -110,7 +110,7 @@ describe('device approval by typing the code', () => {
     const started = await startFrom(t.base, ATTACKER_ADDRESS);
     const typed = await typeCode(t.base, await signInAs(t), started.user_code);
     assert.equal(typed.status, 200, typed.page);
-    assert.match(typed.page, new RegExp(`Started from: <strong>${ATTACKER_ADDRESS.replaceAll('.', '\\.')}</strong>`));
+    assert.match(typed.page, new RegExp(`<dt>From</dt><dd>${ATTACKER_ADDRESS.replaceAll('.', '\\.')} `));
     const minute = new Date(before).toISOString().slice(0, 16).replace('T', ' ');
     assert.match(typed.page, new RegExp(`${minute}( |:)`), 'the start time, in UTC');
     assert.match(typed.page, /reported by the device/i);

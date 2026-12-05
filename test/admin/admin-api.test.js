@@ -124,7 +124,7 @@ describe('foliwake admin: authentication, Host, CSRF and headers', () => {
     assert.equal(session.email, 'owner@example.com');
     const page = await request(a, { path: '/auth/sign-in?returnTo=%2F' });
     assert.equal(page.status, 200);
-    assert.match(page.text, /E-mail me a sign-in link/);
+    assert.match(page.text, /Email me a sign-in link/);
   });
 
   test('an account without installation authority signs in but not to the installation’s routes; a disabled one is refused', async () => {

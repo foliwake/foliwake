@@ -9,8 +9,8 @@ import { betterAuth } from 'better-auth';
 import { getMigrations } from 'better-auth/db/migration';
 import { magicLink } from 'better-auth/plugins';
 
-import { FAVICON_LINK } from '../shared/favicon.js';
-import { PLAIN_PAGE_BRAND, PLAIN_PAGE_STYLE } from '../shared/plain-page-style.js';
+import { pageFontResponse } from '../shared/page-assets.js';
+import { PLAIN_PAGE_CSP, plainPage } from '../shared/plain-page.js';
 import { RateLimit } from '../shared/rate-limit.js';
 import type { AuthenticationAdapter, Identity } from './adapter.js';
 import type { MailSender } from './mail.js';
@@ -141,13 +141,15 @@ export async function createBuiltinAdapter(options: BuiltinOptions): Promise<Bui
         headers.set(CLIENT_HEADER, client);
         return auth.handler(new Request(request, { headers }));
       }
+      const font = pageFontResponse(request.method, url.pathname);
+      if (font) return font;
       if (url.pathname !== SIGN_IN_PAGE) return null;
       const returnTo = safeReturn(url.searchParams.get('returnTo') ?? '/');
       if (request.method === 'GET') return html(200, signInForm(returnTo));
       if (request.method !== 'POST') return new Response(null, { status: 405 });
       if (request.headers.get('origin') !== options.publicOrigin) return new Response('Cross-origin requests are refused.', { status: 403 });
       const email = String((await request.formData()).get('email') ?? '').trim().toLowerCase().slice(0, 254);
-      if (!perClient.hit(client)) return html(429, '<h1>Too many sign-in requests</h1><p>Wait a quarter of an hour and try again.</p>');
+      if (!perClient.hit(client)) return html(429, TOO_MANY);
       // Never refused per address (anyone may name it): past its limit no mail, a link already mailed still works.
       if (email.includes('@') && perEmail.hit(email)) {
         try {
@@ -156,7 +158,7 @@ export async function createBuiltinAdapter(options: BuiltinOptions): Promise<Bui
           options.log?.('error', `sign-in link failed: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
-      return html(200, '<h1>Check your mail</h1><p>If this address has an account here, a sign-in link is on its way. It works once, for 15 minutes.</p>');
+      return html(200, mailSent(returnTo), 'Check your mail');
     },
 
     signInUrl: (returnTo) => `${SIGN_IN_PAGE}?returnTo=${encodeURIComponent(safeReturn(returnTo))}`,
@@ -184,23 +186,46 @@ export async function createBuiltinAdapter(options: BuiltinOptions): Promise<Bui
 
 const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-function html(status: number, body: string): Response {
-  const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · Foliwake</title>${FAVICON_LINK}
-${PLAIN_PAGE_STYLE}</head><body><main>${PLAIN_PAGE_BRAND}${body}</main></body></html>`;
-  // Its own policy: the page has inline styles, an inline favicon and posts to itself; nothing else. Its own
-  // referrer policy too, whichever listener serves it: `same-origin`, because under
-  // `no-referrer` the browser posts the form with `Origin: null` and the check above refuses it.
-  return new Response(page, {
+function html(status: number, body: string, title = 'Sign in'): Response {
+  // Its own policy (../shared/plain-page.ts). Its own referrer policy too, whichever listener serves it:
+  // `same-origin`, because under `no-referrer` the browser posts the form with `Origin: null` and the check
+  // above refuses it.
+  return new Response(plainPage(title, body), {
     status,
     headers: {
       'content-type': 'text/html; charset=utf-8',
-      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'",
+      'content-security-policy': PLAIN_PAGE_CSP,
       'referrer-policy': 'same-origin',
     },
   });
 }
 
+const signInPath = (returnTo: string): string => `${SIGN_IN_PAGE}?returnTo=${escape(encodeURIComponent(returnTo))}`;
+
+/** For a server without mail: the commands that print a link instead, folded away. */
+const NO_MAIL =
+  '<details><summary>No email on this server?</summary>' +
+  '<p>Run <code>foliwake account link --email you@example.org</code> on the server. ' +
+  'With Docker: <code>foliwake docker link &lt;instance&gt;</code>.</p></details>';
+
 function signInForm(returnTo: string): string {
-  return `<h1>Sign in to Foliwake</h1><form method="post" action="${SIGN_IN_PAGE}?returnTo=${escape(encodeURIComponent(returnTo))}">
-<label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="email" required><p><button type="submit">E-mail me a sign-in link</button></p></form>`;
+  return `<h1>Sign in</h1><form method="post" action="${signInPath(returnTo)}">
+<div class="field"><label for="email">Email</label>
+<input id="email" name="email" type="email" autocomplete="email" required></div>
+<button type="submit">Email me a sign-in link</button></form>${NO_MAIL}`;
 }
+
+const MAIL_GLYPH =
+  '<svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><rect x="6" y="11" width="28" height="19" rx="2" ' +
+  'fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 12.5l13 9.5 13-9.5" fill="none" ' +
+  'stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+
+/** The same answer for any address (the address itself is not repeated): whether it has an account is never told. */
+function mailSent(returnTo: string): string {
+  return `${MAIL_GLYPH}<h1>Check your mail</h1>
+<p>If this address has an account here, a sign-in link is on its way.</p>
+<p class="hint">It works once, for ${LINK_TTL_S / 60} minutes.
+<a href="${signInPath(returnTo)}">Use another address</a></p>`;
+}
+
+const TOO_MANY = '<h1>Too many sign-in requests</h1><p>Wait a quarter of an hour and try again.</p>';

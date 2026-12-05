@@ -95,6 +95,25 @@ function buildVendorReact() {
   return result;
 }
 
+// The files of the engine's own HTML pages (sign-in, /device; src/shared/page-assets.ts): the dashboard's two
+// faces with their licences and the plant mark, copied from admin-ui/src/assets into <staging>/page-assets.
+const PAGE_ASSETS_DIR = 'page-assets';
+const PAGE_ASSETS = [
+  'fonts/newsreader-latin-opsz-normal.woff2',
+  'fonts/newsreader.LICENSE.txt',
+  'fonts/schibsted-grotesk-latin-wght-normal.woff2',
+  'fonts/schibsted-grotesk.LICENSE.txt',
+  'foliwake-mark-on-light.svg',
+  'foliwake-mark-on-dark.svg',
+];
+function copyPageAssets() {
+  const outDir = path.join(STAGING, PAGE_ASSETS_DIR);
+  mkdirSync(outDir, { recursive: true });
+  for (const file of PAGE_ASSETS) {
+    copyFileSync(path.join(ROOT, 'admin-ui/src/assets', file), path.join(outDir, path.basename(file)));
+  }
+}
+
 // One library package: compiled into <package>/dist.next-<pid>, stamped, manifested, swapped in.
 function buildPackage(library) {
   const dir = packageDir(library);
@@ -141,6 +160,7 @@ function buildEngine() {
     return failed[1].status ?? 1;
   }
   mkdirSync(STAGING, { recursive: true });
+  copyPageAssets();
   writeFileSync(path.join(STAGING, STAMP_FILE), `${hash} ${currentPackageStamps()}\n`);
   writeManifest(STAGING);
   note('compiled');
