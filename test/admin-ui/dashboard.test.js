@@ -176,6 +176,10 @@ describe('admin dashboard (fixture API)', () => {
     await page.goto(`${server.origin}/`);
     await page.getByRole('heading', { name: 'Sign in to the admin' }).waitFor();
     assert.equal(await page.getByRole('link', { name: 'Sign in by e-mail' }).getAttribute('href'), '/auth/sign-in?returnTo=%2F');
+    // Docker: the command that finds the instance's container itself, never a container name that may not exist.
+    const hint = await page.getByTestId('sign-in-hint').innerText();
+    assert.match(hint, /foliwake docker link <instance>/);
+    assert.doesNotMatch(hint, /docker exec foliwake/);
     const bad = await page.goto(`${server.origin}/auth/sign-in?token=not-the-token`);
     assert.equal(bad?.status(), 401);
 
@@ -1648,6 +1652,9 @@ describe('admin dashboard (fixture API)', () => {
     const done = page.locator('[data-testid="publish-result"][data-phase="delivered"][data-delivery="complete"]');
     await done.waitFor();
     assert.match(await done.innerText(), /1 page published\. Cache update complete\./);
+    const liveHref = new URL(await done.locator('[data-link="publish-live"]').getAttribute('href'));
+    const liveText = `${liveHref.host}${liveHref.pathname.replace(/^\/$/, '')}`;
+    assert.equal(await done.getByTestId('publish-live-address').innerText(), liveText);
     assert.match(await done.getByTestId('refresh-complete').innerText(), /^Live is release 2\. It finished after this operation ended \(for example by foliwake operation recover\); confirmed at .+\.$/);
     assert.equal(await page.getByTestId('recovery-action').count(), 0, 'no recover instruction once the durable state is complete');
     assert.doesNotMatch(await done.innerText(), /not confirmed|recover --wait/);
@@ -2308,6 +2315,11 @@ describe('admin dashboard (fixture API)', () => {
     // Links out, built from the site configuration like on Pages.
     assert.match(await strip.locator('[data-link="site-preview"]').getAttribute('href'), /^https?:\/\/.+\/$/);
     assert.match(await strip.locator('[data-link="site-live"]').getAttribute('href'), /^https?:\/\/.+\/$/);
+    // Each link's address is written beside it (host and port), as the server resolved it.
+    for (const kind of ['site-preview', 'site-live']) {
+      const href = await strip.locator(`[data-link="${kind}"]`).getAttribute('href');
+      assert.equal(await strip.getByTestId(`${kind}-address`).innerText(), new URL(href).host);
+    }
     assert.match(await strip.getByTestId('live-pages').innerText(), /^\d+ pages? live$/, 'the live page count stays');
     assert.equal(await strip.getByTestId('live-next').locator('a').getAttribute('href'), '#/sites/learn/pages', 'what goes live: chosen on Pages');
     // The Code card: live commit, next release, release policy; its link goes to the commit on the repository.

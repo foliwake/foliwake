@@ -8,6 +8,8 @@ import { escapeHtml } from '@foliwake/release-formats/html';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import { importMapScript } from '@foliwake/release-formats/import-map';
 import { pageFieldMetaTags } from '@foliwake/release-formats/release-page';
+import { siteHeadTags, socialTags } from '@foliwake/release-formats/head-tags';
+import type { SiteHead } from '@foliwake/release-formats/site-head';
 import { type ChromeHtml, chromeAfterMain, chromeBeforeMain } from '@foliwake/release-formats/site-chrome';
 
 
@@ -20,13 +22,15 @@ export { escapeHtml };
 // `template` is the page's template (pageTemplate in release-formats/templates.ts),
 // placed as composeReleasePage places it.
 /** What of a page the local shell renders. */
-export type ShellPage = Pick<PageResult, 'title' | 'description' | 'body'> & Partial<Pick<PageResult, 'fields'>>;
+export type ShellPage = Pick<PageResult, 'title' | 'description' | 'body'> &
+  Partial<Pick<PageResult, 'fields' | 'image'>>;
 
 // `devBanner` (dev server HTML, already escaped) is placed before <main>, so
 // the content inside <main> is exactly the page body; local Markdown pages
 // have none. `headFields` (site.yaml `head.fields`): the page fields named in
 // <head> after the description, as composeReleasePage names them. `chrome`: the site's header and footer
-// fragments (site.yaml `chrome`), around <main> as composeReleasePage places them.
+// fragments (site.yaml `chrome`), around <main> as composeReleasePage places them. `head`: site.yaml head
+// settings, written as composeReleasePage writes them for a page without a public address (no og:url, og:image).
 export interface PageShellOptions {
   page: ShellPage;
   lang?: string;
@@ -36,11 +40,20 @@ export interface PageShellOptions {
   template?: { name: string; css: boolean; js: boolean } | null;
   headFields?: readonly string[];
   chrome?: ChromeHtml | null;
+  head?: SiteHead | null;
+}
+
+// The icons, theme colour and social preview of a local page: its code base is `/`, it has no public address.
+function localHeadTags(page: ShellPage, head: SiteHead | null | undefined): string {
+  const social = { title: page.title, description: page.description ?? null, image: page.image };
+  const place = { codeBase: '/', assetPrefix: '', canonicalUrl: null };
+  const tags = [...siteHeadTags(head, '/'), ...socialTags(head, social, place)];
+  return tags.map((tag) => `\n  ${tag}`).join('');
 }
 
 export function renderPageShell(options: PageShellOptions): string {
   const { page, lang = SHELL_LANG, htmlContract, devBanner = '', componentCss = [], template = null } = options;
-  const { headFields = [], chrome = null } = options;
+  const { headFields = [], chrome = null, head = null } = options;
   const templateBase = template ? `/templates/${template.name}/${template.name}` : '';
   const templateAttribute = template ? ` data-template="${escapeHtml(template.name)}"` : '';
   const templateStyle = template?.css ? `\n  <link rel="stylesheet" href="${escapeHtml(`${templateBase}.css`)}" data-template-css>` : '';
@@ -51,13 +64,14 @@ export function renderPageShell(options: PageShellOptions): string {
       ? ''
       : `\n  <meta name="description" content="${escapeHtml(page.description)}">`;
   const pageFields = pageFieldMetaTags(page.fields, headFields).map((tag) => `\n  ${tag}`).join('');
+  const headTags = localHeadTags(page, head);
   return `<!doctype html>
 <html lang="${escapeHtml(lang)}" data-env="local" data-html-contract="${htmlContract}"${templateAttribute}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   ${importMapScript('/')}
-  <title>${escapeHtml(page.title)}</title>${description}${pageFields}
+  <title>${escapeHtml(page.title)}</title>${description}${pageFields}${headTags}
   <link rel="stylesheet" href="/styles/styles.css">${templateStyle}${componentStyles}
   <script type="module" src="/scripts/components.js"></script>${templateScript}
 </head>

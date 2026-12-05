@@ -8,6 +8,8 @@ import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/
 import { Brand } from './Brand';
 import { ThemeToggle } from './ThemeToggle';
 
+const hintCode = 'bg-muted rounded px-1 py-0.5 font-mono text-[11px] break-all';
+
 export function SignIn({ error }: { error?: string | undefined }) {
   // The server's sign-in page (its authentication adapter) brings the browser back here once signed in.
   return (
@@ -35,9 +37,12 @@ export function SignIn({ error }: { error?: string | undefined }) {
               Sign in by e-mail
             </a>
           </Button>
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            On a server without mail, run <code className="bg-muted rounded px-1 py-0.5 font-mono text-[11px] break-all">foliwake account link --email you@example.com</code> there (Docker:{' '}
-            <code className="bg-muted rounded px-1 py-0.5 font-mono text-[11px] break-all">docker exec foliwake foliwake account link --email …</code>).
+          <p className="text-muted-foreground text-xs leading-relaxed" data-testid="sign-in-hint">
+            On a server without mail, run{' '}
+            <code className={hintCode}>foliwake account link --email you@example.com</code> there. Installed with{' '}
+            <code className={hintCode}>foliwake docker</code>: run{' '}
+            <code className={hintCode}>foliwake docker link &lt;instance&gt;</code> on the computer that runs it (
+            <code className={hintCode}>foliwake docker list</code> names the instances).
           </p>
         </CardContent>
       </Card>

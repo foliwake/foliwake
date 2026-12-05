@@ -29,8 +29,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `@foliwake/cli` release: inside the Docker image (which sets `FOLIWAKE_CONFIG` for its own commands) a command
   meant for a server needs `--server`. The image keeps `FOLIWAKE_CONFIG`: `docker exec … foliwake account link` and
   the other in-container commands find the server's configuration with it.
-- In website history on `foliwake server`, the banner's «Open current website» link uses the live address the site's
-  configuration resolves (port 8080 when it names none), not the server's public port.
+- On `foliwake server`, links to live and preview (dashboard, history banner, branch previews) name the public port
+  only for `localhost` site domains. A site domain of its own on a port other than 80/443 (for example
+  `FOLIWAKE_PUBLIC_ORIGIN=http://foliwake.lan:8080`) gets links without the port: set the site's public addresses in
+  Addresses & access. Commands run in the container (`foliwake docker exec -- publish`) still print the container's
+  listener ports (8080/8081).
 - Content-source plugins are not isolated. A plugin runs inside the engine process: it can read every site's
   credentials, the installation's secrets (`FOLIWAKE_AUTH_SECRET`, `FOLIWAKE_PREVIEW_SECRET`, storage keys) and
   every site's storage. Put only plugins you have reviewed into the plugin list file (`FOLIWAKE_PLUGINS`); the
@@ -421,6 +424,18 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     cached before stay until they expire or the next purge of all HTML.
   - A delivery service older than the key refuses a `site.yaml` that has it (live pages answer `503`): update the
     engine and the Worker origin before a code release uses it.
+- Icons and link previews (`site.yaml` `head` settings and a page's `image`,
+  [icons and link previews](/guide/head-and-social-previews)):
+  - `og:url` and `og:image` need the site's public address (`liveUrl`): preview, branch previews, the author's view
+    and `foliwake dev` leave them out, and so does live without it.
+  - No `og:image:width`, `og:image:height` or `og:image:alt`, no `twitter:site`, no per-page `og:type` (always
+    `website`) and no web app manifest. Theme colours are hex colours only.
+  - A page names its own image only in front matter: the Google Docs and Drupal sources write no `image` field, so
+    their pages use the site's image.
+  - `/favicon.ico` is answered on live and the preview host, not on branch hosts or by `foliwake dev`; their pages
+    link the icon, which is what browsers read. `foliwake dev --remote` writes none of these tags.
+  - A delivery service older than the keys refuses a `site.yaml` that has them (live pages answer `503`), and an
+    older one ignores a page's `image`: update the engine and the Worker origin before using them.
 - `/.well-known/foliwake.json` is not registered with IANA (RFC 8615) yet. On the Worker origin it names only
   the live address (`preview: null`, `media.cdn: null`): the Worker has no table of site settings. A change of a
   site's preview address or image CDN reaches cached copies within `max-age=300`; it is not purged by itself.

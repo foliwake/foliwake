@@ -16,7 +16,7 @@ export default class Server extends Command {
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Server);
-    const { SettingsError, serverSettings } = await import('../../server/one-port/settings.js');
+    const { SettingsError, publicPortOf, serverSettings } = await import('../../server/one-port/settings.js');
     const { ownerSignIn, prepareDataDir } = await import('../../server/one-port/first-start.js');
     const { startOnePortServer } = await import('../../server/one-port/server.js');
     const { createCliRuntime } = await import('../core-runtime.js');
@@ -32,6 +32,8 @@ export default class Server extends Command {
     // Commands run in this process (account link, core operations) find the same configuration and origin.
     process.env.FOLIWAKE_CONFIG = configFile;
     process.env.FOLIWAKE_PUBLIC_ORIGIN = settings.publicOrigin;
+    // Live and preview answer on the same public port: the dashboard's links name it, not 8080/8081.
+    process.env.FOLIWAKE_PUBLIC_SITE_PORT = String(publicPortOf(settings.publicOrigin));
     const runtime = createCliRuntime({ configFile, contentFolder: null, debug: flags.debug });
     const server = await startOnePortServer({ settings, configFile, runtime }).catch(async (error: unknown) => {
       const { IntegrationConfigError } = await import('../../integration/index.js');

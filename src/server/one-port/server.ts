@@ -25,7 +25,7 @@ import { createAuthorView } from './author-view.js';
 import { createDispatch } from './dispatch.js';
 import { vclTargetOf, writeServerVcl } from './varnish-vcl.js';
 import type { ProjectConfig } from '../../sites/config.js';
-import type { ServerSettings } from './settings.js';
+import { type ServerSettings, publicPortOf } from './settings.js';
 
 export interface OnePortServer {
   server: Server;
@@ -43,13 +43,6 @@ export interface OnePortOptions {
   configFile: string;
   runtime: CoreRuntime;
   log?: (line: string) => void;
-}
-
-/** The browsers' port of the public origin (its scheme's default when it names none). */
-function publicPortOf(publicOrigin: string): number {
-  const url = new URL(publicOrigin);
-  if (url.port) return Number(url.port);
-  return url.protocol === 'https:' ? 443 : 80;
 }
 
 /**

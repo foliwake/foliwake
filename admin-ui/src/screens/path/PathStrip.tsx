@@ -17,6 +17,7 @@ import { type SourceRow, type Step1, type Step2, type Step3, countLine, sourceLa
 import { StepCard } from './PathCard';
 import { FileList, time } from './pending-files';
 import { PreviewProgress } from './PreviewProgress';
+import { SiteLinkButton } from './SiteLink';
 import { SourceRows, plainReason } from './SourceRows';
 
 import { ICON, iconForSources } from '@/components/icons';
@@ -246,15 +247,11 @@ export function PathStrip(props: PathStripProps) {
       </p>,
     );
   }
-  const openPreview =
-    props.previewBase && two.state !== 'none' ? (
-      <Button asChild variant="outline" className="w-full md:w-fit">
-        <a href={`${props.previewBase}/`} target="_blank" rel="noopener noreferrer" data-link="site-preview">
-          Open preview
-          <ICON.external className="size-3.5 shrink-0" aria-hidden="true" />
-        </a>
-      </Button>
-    ) : null;
+  const showPreview = props.previewBase && two.state !== 'none';
+  const previewHref = `${props.previewBase}/`;
+  const openPreview = showPreview ? (
+    <SiteLinkButton href={previewHref} label="Open preview" kind="site-preview" />
+  ) : null;
 
   // ---- card 3: live
   const card3: ReactNode[] = [];
@@ -310,14 +307,9 @@ export function PathStrip(props: PathStripProps) {
       </p>,
     );
   }
-  const openLive = props.liveBase && props.liveGeneration !== null ? (
-    <Button asChild variant="outline" className="w-full md:w-fit">
-      <a href={`${props.liveBase}/`} target="_blank" rel="noopener noreferrer" data-link="site-live">
-        Open live
-        <ICON.external className="size-3.5 shrink-0" aria-hidden="true" />
-      </a>
-    </Button>
-  ) : null;
+  const showLive = props.liveBase && props.liveGeneration !== null;
+  const liveHref = `${props.liveBase}/`;
+  const openLive = showLive ? <SiteLinkButton href={liveHref} label="Open live" kind="site-live" /> : null;
 
   return (
     <section aria-labelledby={headingId} className="mb-4" data-testid="path-strip">

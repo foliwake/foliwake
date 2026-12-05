@@ -46,6 +46,7 @@ export interface PublishConfig {
   imageLoading: ImageLoading;
   settleDelayMs: number;
   lockWaitMs: number;
+  /** The ports a link to live and preview names: the public port of `foliwake server`, else the listeners'. */
   originPort: number;
   previewPort: number;
   previewToken: string | null;

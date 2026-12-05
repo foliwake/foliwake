@@ -97,6 +97,14 @@
       "types": "./dist/site-chrome.d.ts",
       "default": "./dist/site-chrome.js"
     },
+    "./site-head": {
+      "types": "./dist/site-head.d.ts",
+      "default": "./dist/site-head.js"
+    },
+    "./head-tags": {
+      "types": "./dist/head-tags.d.ts",
+      "default": "./dist/head-tags.js"
+    },
     "./templates": {
       "types": "./dist/templates.d.ts",
       "default": "./dist/templates.js"

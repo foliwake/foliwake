@@ -211,6 +211,8 @@ export interface TopLevel {
   file: string;
   livePort: number;
   previewPort: number;
+  /** The one port browsers reach live and preview on (`foliwake server`); null: the listener ports. */
+  sitePort: number | null;
   cacheUrl: string;
   /** Every site's preview base host (the shared preview listener routes among them). */
   previewBaseHosts: string[];

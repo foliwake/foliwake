@@ -268,7 +268,7 @@ foliwake docker start
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `FOLIWAKE_PUBLIC_ORIGIN` | `http://localhost:8080` | Where browsers and the CLI reach the server. Set it when you publish another port (`-p 9000:8080` → `http://localhost:9000`) or use a domain (`https://foliwake.example.com`). |
+| `FOLIWAKE_PUBLIC_ORIGIN` | `http://localhost:8080` | Where browsers and the CLI reach the server. Set it when you publish another port (`-p 9000:8080` → `http://localhost:9000`) or use a domain (`https://foliwake.example.com`). The dashboard's «Open preview» and «Open live» links use its port. |
 | `FOLIWAKE_DOMAIN` | the public origin's host | Sites get `<site>.live.<domain>` and `<site>.preview.<domain>`. |
 | `FOLIWAKE_REVIEW_HOST` | `review.<domain>` | The Drupal editor integration's host (Drupal's API and the review pages), when `/data/foliwake.connections.json` exists ([connect the Drupal editor](/guide/drupal-integration)). |
 | `FOLIWAKE_HISTORY_DOMAIN` | `history.<domain>` | Website history: a past version opens on `r-<release>--<site>.<history domain>`, for signed-in admins only (History in the dashboard). Must not overlap the live and preview domains. |

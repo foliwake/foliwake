@@ -77,7 +77,7 @@ export async function buildCodeRelease({ inputs, htmlContract }: { inputs: Reado
   // the generated BLOCKS_FILE, and without a hand-written descriptor the
   // generated one is stored too (validated with the generated policy below).
   const site = await siteCodeOf(filesTree(files), htmlContract);
-  const shell = shellRecord(htmlContract, site.headFields, site.chrome);
+  const shell = shellRecord(htmlContract, site.headFields, site.chrome, site.head);
   files.set('shell.json', canonicalBytes(shell));
   for (const issue of site.issues) problems.push(`${issue.code} ${issue.file}${issue.pointer}: ${issue.message}`);
   // Block examples (components/<name>/<name>.example.md) become the author catalog; they are not release files.

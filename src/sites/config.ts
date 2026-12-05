@@ -36,7 +36,7 @@ import {
   ORG_ID,
   SITE_ID,
 } from './config-types.js';
-import { resolveFrom, siteRuntime } from './config-resolve.js';
+import { publicSitePortOf, resolveFrom, siteRuntime } from './config-resolve.js';
 
 export {
   type CredentialedSite,
@@ -303,6 +303,7 @@ export async function parseProjectConfig({ raw: parsed, file, env = process.env,
   if (!validateShape(raw, dir, problems, resolved, allowNoSites, localProjects)) throw new ConfigError(absolute, problems);
   const sitesOf = effectiveSites(raw, resolved);
   await validateRegistry({ sites: sitesOf }, dir, problems);
+  const sitePort = publicSitePortOf(env, problems);
   if (problems.length) throw new ConfigError(absolute, problems);
   const top: TopLevel = {
     file: absolute,
@@ -310,6 +311,7 @@ export async function parseProjectConfig({ raw: parsed, file, env = process.env,
     previewPort: raw.listeners?.previewPort ?? Number(setting('PREVIEW_PORT', env) ?? 8081),
     cacheUrl: raw.cache?.url ?? setting('CACHE_URL', env) ?? 'http://127.0.0.1:8090',
     previewBaseHosts: sitesOf.map((site) => site.previewBaseHost),
+    sitePort,
   };
   const sites = new Map(sitesOf.map((site, i) => [site.id, siteRuntime({ site, addresses: resolved[i] as ResolvedSiteAddresses, dir, env, top })]));
   return { file: absolute, dir, version: 1, livePort: top.livePort, previewPort: top.previewPort, cacheUrl: top.cacheUrl, addresses: parseAddressDefaults(raw.addresses), sites, siteStore: null, sitesRevision: null };
