@@ -39,7 +39,7 @@ it out; not ready for production. See [feature status](/reference/status) and
 
 ```sh
 npm install -g foliwake
-foliwake --version            # 0.11.0 or newer
+foliwake --version            # 0.12.0 or newer
 ```
 
 No global install? Use `npx foliwake` instead of `foliwake` in every command below.
@@ -51,7 +51,7 @@ To update later: `npm install -g foliwake@latest`.
 ## 2. Start the server
 
 ```sh
-foliwake docker install       # Enter accepts the defaults
+foliwake docker install       # Enter accepts the defaults; type the owner's e-mail address
 ```
 
 The image `ghcr.io/foliwake/foliwake` is public: no `docker login` is needed. `install` asks a few questions, starts
@@ -74,13 +74,16 @@ foliwake create mytest        # "mytest" is your site's name: pick any (lowercas
 cd mytest
 ```
 
-When it asks "Connect to a Foliwake server?", answer `http://localhost:8080`. This quickstart calls the site
+When it asks "Connect to a Foliwake server?", choose **Another server…** and press Enter to take the address it
+offers, `http://localhost:8080`. This quickstart calls the site
 `mytest`; if you chose another name, use it wherever `mytest` appears below (also in the addresses, such as
 `http://<your name>.live.localhost:8080/`).
 
 `create` makes a folder with a small sample site, signs the command line in when needed, creates the site `mytest`
 on the server and links the folder to it. On a computer without a system keychain (a Linux server or a container)
-the sign-in keeps its token in `~/.config/foliwake/credentials.json`, readable only by you, and says so.
+the sign-in keeps its token in `~/.config/foliwake/credentials.json`, readable only by you, and says so (CLI 0.12 or
+newer; with an older one, run `foliwake login http://localhost:8080 --insecure-storage`, then `foliwake site create
+mytest` in the folder).
 
 The two parts you will touch:
 
@@ -106,9 +109,10 @@ The site's code decides how a `note` looks. The author only writes the text.
 **How it looks.** Authors never style anything: the Markdown becomes plain HTML, and the site's CSS styles it.
 `styles/styles.css` is linked by every page and styles the ordinary parts (fonts, colours, headings, paragraphs,
 lists, pictures). Each block brings its own CSS next to it, for example `components/note/note.css`. Change the CSS
-and every page follows; change a page and its look stays the same. The sample site comes with three blocks
-(`note`, `quiz`, `steps`); you do not need to write one for this quickstart. On a real site, pages can also come from
-Git, Google Drive or Drupal instead of `content/` ([content sources](/guide/sources)).
+and every page follows; change a page and its look stays the same. The sample site comes with one block, `note`
+(the default template `minimal`); `foliwake create mytest --template examples` makes a site with two pages and
+three blocks (`note`, `quiz`, `steps`) instead. You do not need to write a block for this quickstart. On a real
+site, pages can also come from Git, Google Drive or Drupal instead of `content/` ([content sources](/guide/sources)).
 
 ## 4. See it while you work
 
@@ -147,14 +151,18 @@ site. In scripts, `--yes` alone never releases code: use `foliwake publish --yes
 to everyone who can reach the port.
 
 ::: tip In the dashboard
-**Pages** shows each page as it is in your project, in the preview and live. **Take into preview** builds the
-preview, **Select changed** picks the pages that differ from live, and **Publish N pages…** asks once and puts them
-live. **Overview** has the same three columns and links to open the preview and the live site.
+**Pages** shows each page as the server last received it, in the preview and live. The dashboard does not see the
+files on your computer: the pages of `content/` reach it when you run `foliwake preview` in the folder. Pages from Git
+or Google Drive arrive when the source syncs (**Sources** › **Update source preview**). **Take into preview** builds
+the preview from what the server has, **Select changed** picks the pages that differ from live, and **Publish N
+pages…** asks once and puts them live. **Overview** has the same three columns and links to open the preview and the
+live site.
 :::
 
-Browsers resolve `*.localhost` to your computer, so no DNS is needed. On some Linux set-ups Node.js and other
-programs do not; then add `127.0.0.1 mytest.live.localhost mytest.preview.localhost` to `/etc/hosts`
-([when `*.localhost` does not resolve](/guide/docker-installation#website-history)).
+Browsers and `curl` resolve `*.localhost` to your computer, so no DNS is needed. Other programs may not: Node.js uses
+the system resolver, which on Linux without systemd-resolved (Debian 12, most containers) answers nothing for these
+names. Then add `127.0.0.1 mytest.live.localhost mytest.preview.localhost` to `/etc/hosts`
+([when `*.localhost` does not resolve](/guide/docker-installation#localhost-names)).
 
 ## 6. Change a page and roll it back
 
@@ -208,8 +216,9 @@ from npm alone (note the `--` before `--template`), and `npx @foliwake/site-chec
 - **Your own blocks:** [the block tutorial](https://sdk.foliwake.org/blocks/tutorial.html),
   [write a block](https://sdk.foliwake.org/blocks/write-a-block.html),
   [the checks](https://sdk.foliwake.org/blocks/site-check.html).
-- **Content from elsewhere:** [Git](/guide/connect-git), [Google Drive](/guide/connect-google-drive),
-  [Drupal](/guide/drupal-integration).
+- **Content from elsewhere:** add the pages of a public Git repository to `mytest` under `/demo`
+  ([try it with the demo content](/guide/connect-git#try-it-on-the-quickstart-site)), or connect
+  [Git](/guide/connect-git), [Google Drive](/guide/connect-google-drive) or [Drupal](/guide/drupal-integration).
 - **Production:** run the server on a machine of your own and keep the sites in your own S3-compatible bucket
   (AWS S3, Cloudflare R2, MinIO; [storage settings](/guide/docker-installation#settings)), behind a CDN or a
   [Cloudflare Worker](/guide/deploy-cloudflare-worker). The bucket and its costs are yours.

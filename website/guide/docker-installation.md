@@ -163,7 +163,9 @@ Every published version of a site stays readable for the site's admins. In the d
 
 Links keep the port of the public address. A server whose configuration names `addresses.historyDomain` uses that, unless `FOLIWAKE_HISTORY_DOMAIN` is set.
 
-**When `*.localhost` does not resolve.** Chrome, Firefox and Edge send every `*.localhost` name to this computer. On macOS 26 the system resolver does too (checked with `dscacheutil -q host -a name a.b.localhost`), and so do `curl` 8.7 and Node.js; Safari uses that resolver, but it was not tried. A resolver that answers nothing for such names (some Linux set-ups without systemd-resolved) needs the name pinned per request or in `/etc/hosts`:
+### When `*.localhost` does not resolve {#localhost-names}
+
+Chrome, Firefox and Edge send every `*.localhost` name to this computer, and so does `curl` 8.7 or newer. Other programs ask the system resolver. On macOS 26 it answers for these names too (checked with `dscacheutil -q host -a name a.b.localhost`), so Node.js resolves them there; Safari uses that resolver, but it was not tried. On Linux it often does not: on Debian 12 without systemd-resolved (and in most containers) `getent hosts mytest.live.localhost` answers nothing, and Node.js programs such as `npx @foliwake/next init` fail with "no answer (TypeError)". Pin the name per request or in `/etc/hosts`:
 
 ```sh
 curl --resolve 'r-<release>--mytest.history.localhost:8080:127.0.0.1' http://r-<release>--mytest.history.localhost:8080/

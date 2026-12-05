@@ -1,12 +1,35 @@
 # Content sources
 
 A site reads its pages from one or more content sources. Each source is one entry in the site's `sources` list.
-It names a connector (`plugin`), the URL paths it owns (`owns`), the connector's `settings`, and the names of the
-names of its credentials (`credentials`). Secrets never go into the configuration itself: the server looks each name
+It names a connector (`plugin`), the URL paths it owns (`owns`), the connector's `settings`, and the names of its
+credentials (`credentials`). Secrets never go into the configuration itself: the server looks each name
 up in its environment, then among the values its owner stored with `foliwake credential set` (see
 [credentials](#credentials)).
 
-Each page belongs to exactly one source. The `owns` paths of two sources must not overlap.
+Each page belongs to exactly one source. The `owns` paths of two sources must not overlap. A path such as `/docs`
+owns that page and every page below it; `"=/"` owns only the home page.
+
+### A second source beside the project's pages {#second-source}
+
+A site made with `foliwake create` has one source, `content` (the pages of the project's `content/` folder), and it
+owns the whole site, `/`. Before another source can own `/docs`, narrow `content` to the paths its own pages use.
+`foliwake source add` refuses the new source until then and says so:
+
+```text
+sources.demo.owns: sources "content" (/) and "demo" (/demo) both own the same pages; "content" owns the whole site
+("/"), so narrow it first (e.g. "=/" plus explicit prefixes)
+```
+
+`foliwake source list --site my-site` shows the sources in order (`content` is `sources.0`). The sample site of
+`foliwake create` has only the home page, so `"=/"` is enough; add a prefix for every other path your pages use:
+
+```sh
+foliwake site set --site my-site sources.0.owns '["=/"]'                 # the home page only
+foliwake site set --site my-site sources.0.owns '["=/", "/blog"]'        # the home page and /blog/…
+```
+
+After that, a page in `content/` outside these paths makes `foliwake preview` fail with `SOURCE_PATH_NOT_OWNED`.
+The [Git guide](/guide/connect-git#try-it-on-the-quickstart-site) walks through the whole example.
 
 ## Available connectors
 
