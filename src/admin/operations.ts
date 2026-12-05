@@ -57,7 +57,7 @@ import { pluginState } from './sources.js';
 import type { Job, JobKind, JobState, JobStep, ProgressStepId } from './jobs.js';
 import { runSyncStep } from './sync-step.js';
 import { contentProblems, describeError, resultMessage } from './job-messages.js';
-import { mergeChanges } from './preview-changes.js';
+import { type ComparedOutcome, previewResultChanges, runComparedPreview } from './preview-result.js';
 import { adminLog, adminTimingsDir, observeJob } from '../observability/admin.js';
 
 export type { Job, JobKind, JobState, JobStep, ProgressStep, ProgressStepId, PublishDelivery } from './jobs.js';
@@ -341,7 +341,7 @@ export class Operations {
     this.#finish(job, 'failed', code, `${code}: ${message}`);
   }
 
-  #record(job: Job, kind: 'preview' | 'publish', outcome: ContentOperationOutcome, site: Site): void {
+  #record(job: Job, kind: 'preview' | 'publish', outcome: ComparedOutcome, site: Site): void {
     this.#committed.delete(job.id);
     const { result, inputs, warnings } = outcome;
     const pendingRefresh = outcome.refresh?.state === 'pending'
@@ -350,7 +350,7 @@ export class Operations {
     const ok = result.state === 'committed' || result.state === 'done' || result.state === 'noop';
     const message = resultMessage(result, job, site);
     const synced = job.steps.filter((s) => s.kind === 'sync' && s.changes);
-    job.result = { state: result.state, siteRelease: result.siteRelease ?? null, generation: result.generation ?? null, inputs, warnings, refresh: outcome.refresh?.state === 'done' || outcome.refresh?.state === 'pending' ? outcome.refresh.state : null, ...(kind === 'preview' ? { changes: synced.length ? mergeChanges(synced.map((s) => s.changes!)) : null } : {}) };
+    job.result = { state: result.state, siteRelease: result.siteRelease ?? null, generation: result.generation ?? null, inputs, warnings, refresh: outcome.refresh?.state === 'done' || outcome.refresh?.state === 'pending' ? outcome.refresh.state : null, ...(kind === 'preview' ? { changes: previewResultChanges(outcome, synced.map((s) => s.changes!)) } : {}) };
     job.steps.push({ kind, state: ok ? 'succeeded' : 'failed', code: result.code ?? null, message, siteRelease: result.siteRelease ?? null });
     if (job.delivery) {
       job.delivery.siteRelease ??= result.siteRelease ?? null;
@@ -409,7 +409,7 @@ export class Operations {
         this.#enter(job, 'checking');
         job.pages = previewPages;
         const run = this.#options.contentOperation ?? runContentOperation;
-        const outcome = await run(site as CredentialedSite, { kind: 'preview', pages: previewPages, requestedBy: 'admin', onProgress: this.#progress(job) });
+        const outcome = await runComparedPreview(run, site as CredentialedSite, { kind: 'preview', pages: previewPages, requestedBy: 'admin', onProgress: this.#progress(job) });
         this.#record(job, 'preview', outcome, site);
       } catch (error) {
         this.#thrown(job, 'preview', error, site);

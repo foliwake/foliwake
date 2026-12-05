@@ -51,10 +51,13 @@ export function SelectionFooter({
             className="text-sm outline-none"
             aria-live="polite"
             data-testid="selection-summary"
+            id="selection-summary"
             ref={summaryRef}
             tabIndex={-1}
           >
-            {plural(selected.length, 'page')} selected
+            {view?.preview && differing === 0 && selected.length === 0
+              ? 'Nothing to publish'
+              : `${plural(selected.length, 'page')} selected`}
             {hidden ? <span data-testid="selection-hidden"> ({hidden} hidden by the filters)</span> : null}
             {view?.preview && differing > selected.length ? (
               <>
@@ -92,12 +95,12 @@ export function SelectionFooter({
             ) : null}
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            {selected.length === 0 && view?.preview ? (
-              <span className="text-muted-foreground text-xs" data-testid="publish-hint">
-                {differing === 0 ? 'Nothing to publish' : 'Select pages to publish'}
-              </span>
-            ) : null}
-            <Button type="button" disabled={blocked} aria-describedby="blocked-reasons" onClick={openConfirm}>
+            <Button
+              type="button"
+              disabled={blocked}
+              aria-describedby="selection-summary blocked-reasons"
+              onClick={openConfirm}
+            >
               <ICON.publish aria-hidden="true" />
               {selected.length ? `Publish ${plural(selected.length, 'page')}…` : 'Publish…'}
             </Button>
@@ -174,7 +177,8 @@ export function BlockedReasonList({
       aria-live="polite"
     >
       {reasons
-        .filter((r) => r.code !== 'NOTHING_SELECTED' || view?.preview)
+        // «Nothing is selected» is the selection summary's own line; it is not said twice.
+        .filter((r) => r.code !== 'NOTHING_SELECTED')
         .map((r) => (
           <li key={`${r.code}-${r.evidence.source ?? ''}`} data-code={r.code}>
             {r.message} {r.action}{' '}
@@ -188,7 +192,7 @@ export function BlockedReasonList({
                 onClick={startPreview}
                 disabled={Boolean(runningPreview) || Boolean(runningPublish)}
               >
-                Rebuild preview
+                Update preview
               </button>
             ) : null}
             {r.code === 'STALE_SOURCE' && r.evidence.source ? (

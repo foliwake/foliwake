@@ -1,4 +1,4 @@
-// «Preview this page» (fast preview): the page's snapshot source is synced for this page only (its
+// «Update this page» (fast preview): the page's snapshot source is synced for this page only (its
 // item is read again; every other page is kept when unchanged upstream), then only this page is
 // previewed; the rest of the preview stays as it is. A page of a working folder is previewed directly.
 import type { AdminApi } from '../../api/client';

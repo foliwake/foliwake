@@ -528,7 +528,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.match(await drawer.innerText(), /Updates this source’s pages in the preview\. Other previewed pages remain\. Live stays unchanged\./);
       assert.match(await drawer.innerText(), /it never changes the preview or live/);
       await drawer.getByRole('button', { name: /Check connection/ }).waitFor();
-      await card.getByRole('button', { name: /Update source preview/ }).waitFor();
+      await card.getByRole('button', { name: /Update this source/ }).waitFor();
       // Corrected copy: a source preview keeps what was prepared for other sources' pages.
       assert.match(await page.getByTestId('sync-preview-note').innerText(), /Pages from other sources keep what was prepared for them before/);
       assert.doesNotMatch(await page.getByTestId('sync-preview-note').innerText(), /shows its live version/);
@@ -702,7 +702,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.equal(await row(tab1, '/help').isChecked(), false, 'the ticked page was reset');
       assert.equal(await publishButton(tab1, 0).isDisabled(), true);
       // Redesign §5: the cleared selection is explained.
-      await tab1.getByTestId('selection-cleared').filter({ hasText: 'Preview updated. Your previous selection was cleared — review the pages and select them again.' }).waitFor();
+      await tab1.getByTestId('selection-cleared').filter({ hasText: 'Your previous selection was cleared — review the pages and select them again.' }).waitFor();
 
       // Another tab's preview while this tab's confirmation is open. This tab learns about it when it
       // reloads the release view: when a job it follows ends. Its sync's progress responses are held
@@ -826,12 +826,13 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     async function updatePreview() {
       const before = await page.locator('[data-testid="preview-progress"]').getAttribute('data-job').catch(() => null);
       await page.getByTestId('take-into-preview').click();
-      await page.locator('[data-testid="preview-progress"][data-state="running"], [data-testid="preview-progress"][data-state="succeeded"], [data-testid="attempt-failed"]').first().waitFor();
+      await page.locator('[data-testid="preview-progress"][data-state="running"], [data-testid="preview-progress"][data-state="succeeded"], [data-testid="take-result"], [data-testid="attempt-failed"]').first().waitFor();
       return before;
     }
     async function previewOk() {
       await updatePreview();
-      await page.locator('[data-testid="preview-progress"][data-state="succeeded"]').waitFor();
+      // The result of a finished update: its pages against the previous preview (or its steps, without a count).
+      await page.locator('[data-testid="take-result"], [data-testid="preview-progress"][data-state="succeeded"]').first().waitFor();
     }
 
     before(async () => {
@@ -1018,7 +1019,8 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await page.getByRole('button', { name: 'Clear selection' }).click();
       assert.equal(await summary(), '0 pages selected · Select changed');
       assert.equal(await page.getByRole('button', { name: 'Publish…', exact: true }).isDisabled(), true);
-      await page.getByTestId('blocked-reasons').locator('li[data-code="NOTHING_SELECTED"]').filter({ hasText: 'Nothing is selected. Select the pages to publish.' }).waitFor();
+      // Nothing selected is said once, by the summary (not again as a blocked reason or a hint).
+      assert.equal(await page.getByTestId('blocked-reasons').locator('li[data-code="NOTHING_SELECTED"]').count(), 0);
       await page.getByLabel('Search pages').fill('');
       await page.getByLabel('Source', { exact: true }).selectOption('');
       await page.getByLabel('Show').selectOption('changed');
@@ -1028,7 +1030,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await row('/questions').getByRole('checkbox').check();
       await writeFile(path.join(content, 'help.md'), md('help', '/support', 'Help', 'Moved.'));
       await previewOk();
-      await page.getByTestId('selection-cleared').filter({ hasText: 'Preview updated. Your previous selection was cleared — review the pages and select them again.' }).waitFor();
+      await page.getByTestId('selection-cleared').filter({ hasText: 'Your previous selection was cleared — review the pages and select them again.' }).waitFor();
       assert.equal(await row('/questions').getByRole('checkbox').isChecked(), false);
       await page.getByTestId('blocked-reasons').locator('li[data-code="SELECTION_CLEARED"]').filter({ hasText: 'The preview changed after your selection. Review the pages and select them again.' }).waitFor();
       const moved = row('/support');

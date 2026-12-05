@@ -13,7 +13,8 @@ import type { Job, SiteView } from '../../api/types';
 import { formatElapsed, useElapsed } from '../../operations';
 import { siteHash } from '../../routes';
 import { plural, whenPrepared } from '../shared';
-import { type SourceRow, type Step1, type Step2, type Step3, countLine, sourceLabel, stepTone } from './path-state';
+import { type SourceRow, type Step1, type Step2, type Step3, sourceLabel, stepTone } from './path-state';
+import { nothingToPublish, previewDiffLine, statusLine as statusOf } from './path-texts';
 import { STEP_LIST_CLASS, StepCard } from './PathCard';
 import { FileList, time } from './pending-files';
 import { PreviewProgress } from './PreviewProgress';
@@ -69,7 +70,6 @@ export function PathStrip(props: PathStripProps) {
   const countId = useId();
   const elapsed = useElapsed(runningPreview?.startedAt, runningPreview?.finishedAt ?? null);
   const publishElapsed = useElapsed(runningPublish?.startedAt, runningPublish?.finishedAt ?? null);
-  const count = countLine(one.counts);
   const sourceName = (id: string) => site.sources.find((s) => s.id === id)?.displayName ?? id;
   const syncStep = runningPreview?.steps.find((s) => s.kind === 'sync' && s.state === 'running');
 
@@ -77,17 +77,9 @@ export function PathStrip(props: PathStripProps) {
   const card1: ReactNode[] = [];
   if (one.state === 'running' && runningPreview) {
     const fetching = syncStep?.progress ? `Fetching from ${label.short}: ${syncStep.progress.done} of ${syncStep.progress.total}` : `Fetching from ${label.short}`;
-    card1.push(<PreviewProgress key="progress" job={runningPreview} jobs={props.jobs} title="Take into preview" className="shadow-none" fetching={fetching} live={false} />);
+    card1.push(<PreviewProgress key="progress" job={runningPreview} jobs={props.jobs} title="Update preview" className="shadow-none" fetching={fetching} live={false} />);
   }
-  const statusLine = (() => {
-    if (one.state === 'checking') return `Checking ${label.short}…`;
-    if (one.state === 'busy') return 'Already being fetched (CLI or another tab)…';
-    if (one.state === 'running') return count ? `${count}: being taken into the preview` : 'Taking the latest edits into the preview';
-    if (count) return count;
-    if (one.state === 'none') return `No new edits in ${label.short}`;
-    if (one.state === 'unsupported') return null;
-    return one.total === null ? null : `No new edits in ${label.short}`;
-  })();
+  const statusLine = statusOf(one, label.short);
   card1.push(
     <p key="count" id={countId} aria-live="polite" className={cn(one.state === 'none' && 'text-muted-foreground')} data-testid="pending-count">
       {statusLine}
@@ -191,7 +183,7 @@ export function PathStrip(props: PathStripProps) {
       {one.state === 'running' ? (
         <>
           <Spinner />
-          Fetching… {formatElapsed(elapsed)}
+          Updating… {formatElapsed(elapsed)}
         </>
       ) : (
         <>
@@ -207,7 +199,7 @@ export function PathStrip(props: PathStripProps) {
   if (two.state === 'none') card2.push(<p key="none">No preview yet</p>);
   else {
     card2.push(<p key="at">Prepared {whenPrepared(props.previewAt)}</p>);
-    card2.push(<p key="diff">{two.differing > 0 ? `${plural(two.differing, 'page')} ${two.differing === 1 ? 'differs' : 'differ'} from live` : 'Matches live'}</p>);
+    card2.push(<p key="diff" data-testid="preview-diff">{previewDiffLine(two.differing, one.waiting)}</p>);
     card2.push(
       <p key="code" className="text-muted-foreground text-xs" data-testid="preview-code-state" data-code={two.code ?? 'unknown'}>
         {two.code === 'pending' ? (
@@ -302,7 +294,7 @@ export function PathStrip(props: PathStripProps) {
             </a>
           </>
         ) : (
-          'Nothing to publish: the preview matches live'
+          nothingToPublish(one.waiting)
         )}
       </p>,
     );

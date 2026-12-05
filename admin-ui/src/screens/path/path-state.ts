@@ -2,8 +2,9 @@
 // the preview, live — says and offers, decided from what the screen has read. Pure (no React, type
 // imports only) so the states of §4 are tested directly (test/admin-ui/path-state.test.js).
 //
-// Card 1 counts the edits waiting in the sources (GET …/pending); its one action takes every
-// enabled source into a new preview («Take into preview (N)»). Card 2 is the
+// Card 1 counts the pages waiting: edits in the sources (GET …/pending) and pages already fetched but not
+// in the preview (the release view's `waiting`); its one action updates the preview from every enabled
+// source («Update preview (N)», the one verb for it everywhere). Card 2 is the
 // prepared preview, card 3 live. Publish rules are not decided here: the footer's blocked reasons
 // and the confirmation stay as they were.
 import type { BlockedReason, Job, PendingChange, PendingView, ReleaseView, SourcePendingView, SourceView } from '../../api/types';
@@ -19,7 +20,6 @@ const DRIVE_PLUGINS: ReadonlySet<string> = new Set(['google-drive-markdown', 'go
 /** Blocked reasons after which the preview must be rebuilt even when no source has an edit. */
 const REBUILD: ReadonlySet<string> = new Set(['SNAPSHOT_CHANGED', 'CODE_CHANGED', 'NO_PREVIEW', 'PREVIEW_UNVERIFIED']);
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** How the sources are named in the strip: «Google Drive» (every snapshot source is on Drive), the one source's name, or «your sources». */
 export function sourceLabel(sources: readonly Pick<SourceView, 'plugin' | 'displayName' | 'enabled' | 'mode'>[]): { long: string; short: string } {
@@ -28,15 +28,6 @@ export function sourceLabel(sources: readonly Pick<SourceView, 'plugin' | 'displ
   const [only] = used;
   if (used.length === 1 && only) return { long: only.displayName, short: only.displayName };
   return { long: 'your sources', short: 'the sources' };
-}
-
-/** «3 files changed since the preview · 1 new · 2 removed» (zero parts left out), or null when nothing waits. */
-export function countLine(counts: { changed: number; new: number; removed: number }): string | null {
-  const parts: string[] = [];
-  if (counts.changed) parts.push(`${plural(counts.changed, 'file')} changed since the preview`);
-  if (counts.new) parts.push(parts.length ? `${counts.new} new` : plural(counts.new, 'new file'));
-  if (counts.removed) parts.push(parts.length ? `${counts.removed} removed` : `${plural(counts.removed, 'file')} removed`);
-  return parts.length ? parts.join(' · ') : null;
 }
 
 type NoteKind = 'unreachable' | 'access' | 'unsupported' | 'busy';
@@ -70,6 +61,10 @@ export interface Step1 {
   state: Step1State;
   /** Waiting files (changed, new, removed, unknown); null when not known. */
   total: number | null;
+  /** Pages already fetched from the sources but not in the preview yet (the release view's `waiting`). */
+  fetched: number;
+  /** Every page waiting: `total` (0 when not known) and `fetched`. */
+  waiting: number;
   counts: { changed: number; new: number; removed: number; unknown: number };
   /** Every waiting file of every source, latest edit first. */
   files: Array<PendingChange & { source: string }>;
@@ -127,11 +122,13 @@ export function step1(input: StripInput): Step1 {
   const ok = answers.filter((a) => a.status === 'ok').length;
   const total = pending && ok > 0 ? counts.changed + counts.new + counts.removed + counts.unknown : null;
   const busyElsewhere = !input.runningPreview && (notes.some((n) => n.kind === 'busy') || input.sources.some((s) => s.enabled && s.latestAttempt?.status === 'running'));
+  const fetched = view?.waiting?.pages ?? 0;
+  const waiting = (total ?? 0) + fetched;
   let state: Step1State;
   if (input.runningPreview) state = 'running';
   else if (busyElsewhere) state = 'busy';
+  else if (waiting > 0) state = 'pending';
   else if (!pending && !input.pendingError) state = 'checking';
-  else if (total !== null && total > 0) state = 'pending';
   else if (notes.some((n) => n.kind === 'access')) state = 'access';
   else if (input.pendingError || (ok === 0 && notes.some((n) => n.kind === 'unreachable'))) state = 'unreachable';
   else if (ok === 0 && answers.length > 0 && notes.every((n) => n.kind === 'unsupported')) state = 'unsupported';
@@ -139,19 +136,40 @@ export function step1(input: StripInput): Step1 {
 
   const rebuild = rebuildReasons(view);
   const fetchedElsewhere = !input.runningPreview && rebuild.some((b) => b.code === 'SNAPSHOT_CHANGED');
-  const publishing = Boolean(input.runningPublish);
-  const blockedBy = input.unusable ? 'This site cannot prepare a preview now.' : input.readFailed ? 'The site state could not be read.' : publishing ? 'A publication is in progress.' : null;
-  let button: Step1['button'];
-  if (state === 'running') button = { label: 'Fetching…', kind: 'take', primary: true, disabled: true, reason: 'The preview is being prepared.' };
-  else if (state === 'busy') button = { label: `Take into preview`, kind: 'take', primary: false, disabled: true, reason: `Already being fetched (CLI or another tab)…` };
-  else if (total !== null && total > 0) button = { label: `Take into preview (${total})`, kind: 'take', primary: true, disabled: blockedBy !== null, reason: blockedBy };
-  else if (rebuild.length > 0) button = { label: 'Rebuild preview', kind: 'rebuild', primary: true, disabled: blockedBy !== null, reason: blockedBy };
-  // A source that cannot be checked (a local folder, CLI push) may hold edits nobody can count: the fetch stays allowed.
-  else if (state === 'none' && notes.some((n) => n.kind === 'unsupported' && n.code !== 'DISABLED')) button = { label: 'Take into preview', kind: 'take', primary: false, disabled: blockedBy !== null, reason: blockedBy };
-  else if (state === 'none') button = { label: 'Take into preview', kind: 'take', primary: false, disabled: true, reason: blockedBy ?? `No new edits in ${label.short}` };
-  // Not known (checking, unreachable, access, unsupported): the fetch is allowed; it reads and reports itself.
-  else button = { label: 'Take into preview', kind: 'take', primary: false, disabled: blockedBy !== null, reason: blockedBy };
-  return { state, total, counts, files, notes, fetchedElsewhere, button };
+  const button = step1Button({ input, state, waiting, rebuild: rebuild.length > 0, notes, label });
+  return { state, total, fetched, waiting, counts, files, notes, fetchedElsewhere, button };
+}
+
+const UPDATE = 'Update preview';
+
+/** Why the update cannot start now (null: it can). */
+function blockedBy(input: StripInput): string | null {
+  if (input.unusable) return 'This site cannot prepare a preview now.';
+  if (input.readFailed) return 'The site state could not be read.';
+  return input.runningPublish ? 'A publication is in progress.' : null;
+}
+
+/** Card 1's one action: «Update preview», with the count of waiting pages when known. */
+function step1Button(args: {
+  input: StripInput;
+  state: Step1State;
+  waiting: number;
+  rebuild: boolean;
+  notes: Step1['notes'];
+  label: { short: string };
+}): Step1['button'] {
+  const { state, waiting, notes } = args;
+  const reason = blockedBy(args.input);
+  const counted = waiting > 0 ? `${UPDATE} (${waiting})` : UPDATE;
+  if (state === 'running') return { label: 'Updating preview…', kind: 'take', primary: true, disabled: true, reason: 'The preview is being prepared.' };
+  if (state === 'busy') return { label: UPDATE, kind: 'take', primary: false, disabled: true, reason: 'Already being fetched (CLI or another tab)…' };
+  if (args.rebuild) return { label: counted, kind: 'rebuild', primary: true, disabled: reason !== null, reason };
+  if (waiting > 0) return { label: counted, kind: 'take', primary: true, disabled: reason !== null, reason };
+  // A source that cannot be checked (a local folder, CLI push) may hold edits nobody can count: the update stays allowed.
+  const uncounted = notes.some((n) => n.kind === 'unsupported' && n.code !== 'DISABLED');
+  if (state === 'none' && !uncounted) return { label: UPDATE, kind: 'take', primary: false, disabled: true, reason: reason ?? `No new edits in ${args.label.short}` };
+  // Not known (checking, unreachable, access, unsupported): the update is allowed; it reads and reports itself.
+  return { label: UPDATE, kind: 'take', primary: false, disabled: reason !== null, reason };
 }
 
 // ---- card 1's rows of a site with several sources: one per source, each with its own state
@@ -324,19 +342,6 @@ export function pendingByPage(pending: PendingView | null): Map<string, PendingC
     for (const change of source.changes) if (change.pageId && !out.has(change.pageId)) out.set(change.pageId, change);
   }
   return out;
-}
-
-/** The result banner of a finished «Take into preview» (result.title / mismatch / noop), or null when the job has no structured result. */
-export function resultSummary(job: Pick<Job, 'state' | 'result' | 'startedAt' | 'finishedAt'>, expected: number | null): { title: string; noop: boolean; mismatch: string | null } | null {
-  const changes = job.result?.changes;
-  if (job.state !== 'succeeded' || !changes) return null;
-  const seconds = Math.max(0, Math.round((Date.parse(job.finishedAt ?? '') - Date.parse(job.startedAt)) / 1000));
-  const elapsed = Number.isFinite(seconds) ? (seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`) : 'a moment';
-  const taken = changes.changed.length + changes.added.length + changes.removed.length + changes.deferred.length;
-  if (taken === 0) return { title: 'The preview was already up to date', noop: true, mismatch: expected !== null && expected > 0 ? `${plural(expected, 'file')} looked changed; Drive's file contents turned out to be the same as in the preview.` : null };
-  const title = `Taken into preview in ${elapsed}: ${changes.changed.length} changed · ${changes.added.length} added · ${changes.removed.length} removed · ${changes.deferred.length} deferred`;
-  const mismatch = expected !== null && expected !== taken ? `${taken} ${taken === 1 ? 'file' : 'files'} instead of ${expected}: ${taken > expected ? 'files changed after the check' : 'some files had the same content as in the preview'}.` : null;
-  return { title, noop: false, mismatch };
 }
 
 // ---- self-refresh timing (use-pending.ts, §6)

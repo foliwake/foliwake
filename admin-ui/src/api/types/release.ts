@@ -153,6 +153,14 @@ export interface ReleasePage {
   links: { preview: string | null; live: string | null };
   /** A problem from the last preview attempt (shown next to the status, never instead of it). */
   problem: string | null;
+  /** A shared part (the site's header or footer): not a page of its own (absent from older servers). */
+  shared?: {
+    slot: 'header' | 'footer';
+    /** The pages that show it: on live (those publishing it changes), else in the preview. */
+    pages: number;
+    /** A preview page that shows it, where its review links lead (the home page when it does). */
+    shownOn: string | null;
+  } | null;
 }
 
 /** How the review links are presented (§4.3). */
@@ -231,5 +239,7 @@ export type ReleaseView =
       expect: ExpectedVersion | null;
       lastAttempt: PreviewAttempt | null;
       blocked: BlockedReason[];
+      /** Pages fetched from the sources but not in the preview yet (null: unknown; absent from older servers). */
+      waiting?: { pages: number; sources: string[] } | null;
       links: ReleaseLinks;
     };

@@ -40,7 +40,7 @@ import { type HistoryListenerOptions, startHistoryListener } from './history-sta
 import { cachePurger, needsRefreshRunner } from '../cdn/purger.js';
 import { assertCredentials, type Site } from '../sites/config.js';
 import { createSiteContext } from '../sites/context.js';
-import { pendingRefreshes } from './release.js';
+import { pendingRefreshes } from './release-delivery.js';
 import { type RefreshRetry, type RefreshRetrySite, startRefreshRetry } from './refresh-retry.js';
 // ---- Worker B: setup drafts, site-ID rules, storage preparation
 import { setting } from '@foliwake/release-formats/brand';

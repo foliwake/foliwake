@@ -308,10 +308,10 @@ describe('admin dashboard (fixture API)', () => {
     // "Update preview" (the same operation as on Pages), below the list.
     assert.equal(await page.getByRole('button', { name: /sync|publish/i }).count(), 0);
     assert.equal(await page.locator('article[data-source="lessons"]').getByRole('button', { name: /preview/i }).count(), 0, 'no source preview control for a Markdown folder');
-    // The snapshot sources (fetched into a private copy) each have their own "Update source preview".
-    const previewButtons = page.getByRole('button', { name: /preview/i });
-    assert.equal(await previewButtons.count(), 1 + (await page.getByRole('button', { name: /^Update source preview/ }).count()));
-    assert.equal(await page.locator('article[data-source="lessons"]').getByRole('button', { name: /^Update source preview/ }).count(), 0);
+    // The snapshot sources (fetched into a private copy) each have their own "Update this source".
+    assert.equal(await page.getByRole('button', { name: /preview/i }).count(), 1, 'one «Update preview» for the whole site');
+    assert.ok((await page.getByRole('button', { name: /^Update this source/ }).count()) > 0);
+    assert.equal(await page.locator('article[data-source="lessons"]').getByRole('button', { name: /^Update this source/ }).count(), 0);
     assert.equal(await page.getByTestId('update-preview-callout').getByRole('button', { name: 'Update preview' }).count(), 1);
     await page.collectCsp();
     await context.close();
@@ -748,13 +748,13 @@ describe('admin dashboard (fixture API)', () => {
     assert.ok(await strip.getAttribute('aria-labelledby'));
     assert.equal(await strip.locator('ol > li').count(), 3, 'an ordered list of the three steps');
     const source = page.getByTestId('step-source');
-    await source.getByTestId('pending-count').filter({ hasText: '2 files changed since the preview · 1 new' }).waitFor();
+    await source.getByTestId('pending-count').filter({ hasText: '3 pages waiting: 2 changed · 1 new' }).waitFor();
     assert.equal(await source.getByTestId('pending-count').getAttribute('aria-live'), 'polite');
     assert.match(await source.getByTestId('pending-files').innerText(), /roundabouts[\s\S]*Anna/);
     // One source in the strip (Learn today): no per-source rows, no source labels on the files.
     assert.equal(await source.getByTestId('source-rows').count(), 0);
     assert.equal(await source.getByTestId('pending-file-source').count(), 0);
-    assert.equal(await page.getByTestId('take-into-preview').innerText(), 'Take into preview (3)');
+    assert.equal(await page.getByTestId('take-into-preview').innerText(), 'Update preview (3)');
     assert.equal(await page.getByTestId('take-into-preview').isEnabled(), true);
     await page.getByTestId('step-preview').filter({ hasText: /Prepared today at .+/ }).waitFor();
     assert.match(await page.getByTestId('step-live').innerText(), /Version 2 · .+[\s\S]*What goes live: 4 pages/);
@@ -781,7 +781,7 @@ describe('admin dashboard (fixture API)', () => {
     await page.locator('tr[data-page="roundabouts"]').getByRole('checkbox').check();
     await page.getByRole('button', { name: 'Publish 1 page…', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Publish 1 page?' });
-    assert.match(await dialog.getByTestId('confirm-pending-edits').innerText(), /has 3 edits newer than this preview; they do not go live with this publication\./);
+    assert.match(await dialog.getByTestId('confirm-pending-edits').innerText(), /has 3 pages newer than this preview; they do not go live with this publication\./);
     assert.equal(await dialog.getByRole('button', { name: 'Publish 1 page', exact: true }).isEnabled(), true);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     // No edit waits any more: the source card's cluster turns quiet; the preview still differs from live.
@@ -837,7 +837,7 @@ describe('admin dashboard (fixture API)', () => {
         await source.getByTestId('source-rows').waitFor();
         assert.match(await source.locator('h3').innerText(), /^1 · In your sources$/);
         const count = source.getByTestId('pending-count');
-        await count.filter({ hasText: '2 files changed since the preview · 1 new' }).waitFor();
+        await count.filter({ hasText: '3 pages waiting: 2 changed · 1 new' }).waitFor();
         const rows = source.getByTestId('source-row');
         const states = await rows.evaluateAll((els) => els.map((el) => [el.dataset.source, el.dataset.state]));
         assert.deepEqual(states, [['drive', 'pending'], ['site-git', 'unreachable']]);
@@ -854,7 +854,7 @@ describe('admin dashboard (fixture API)', () => {
         assert.equal(await source.getByRole('alert').count(), 1);
         const folderLine = await source.getByTestId('pending-unsupported').innerText();
         assert.equal(folderLine, 'Lessons: Local folder: read when the preview is prepared', 'no row: its own line');
-        assert.equal(await page.getByTestId('take-into-preview').innerText(), 'Take into preview (3)');
+        assert.equal(await page.getByTestId('take-into-preview').innerText(), 'Update preview (3)');
         assert.equal(await page.getByTestId('check-now').count(), 1);
         const files = width > 700 ? source.getByTestId('pending-files') : source.getByTestId('pending-files-mobile');
         if (width <= 700) await files.locator('summary').click();
@@ -870,7 +870,7 @@ describe('admin dashboard (fixture API)', () => {
     }
   });
 
-  test('Pages: «Take into preview» shows its progress in step 1 and its exact result as one banner that takes focus; deferred files can be fetched again', async () => {
+  test('Pages: «Update preview» shows its progress in step 1 and its exact result as one banner that takes focus; deferred files can be fetched again', async () => {
     const { page, context } = await signIn();
     const startedAt = new Date(Date.now() - 12_000).toISOString();
     const running = { id: 'job_fixture_take', site: 'learn', kind: 'preview', sources: ['help'], pages: null, state: 'running', stage: 'sync help', cancellable: true, startedAt, finishedAt: null, code: null, message: 'Syncing…', steps: [{ kind: 'sync', source: 'help', state: 'running', code: null, message: 'Syncing help: 2 of 3 files read…', progress: { done: 2, total: 3 } }], progress: [{ id: 'fetching', state: 'running' }], result: null, delivery: null };
@@ -884,19 +884,146 @@ describe('admin dashboard (fixture API)', () => {
     await source.locator('[data-state="running"]').first().waitFor();
     await source.getByTestId('preview-progress').locator('li[data-step="fetching"]').filter({ hasText: 'Fetching from Help centre: 2 of 3' }).waitFor();
     assert.equal(await page.getByTestId('take-into-preview').isDisabled(), true);
-    assert.match(await page.getByTestId('take-into-preview').innerText(), /^Fetching… \d+ s$/);
+    assert.match(await page.getByTestId('take-into-preview').innerText(), /^Updating… \d+ s$/);
     assert.equal(await source.getByTestId('preview-progress').getAttribute('role'), null, 'the elapsed time is outside any live region');
     assert.equal(await page.getByRole('button', { name: 'Publish…', exact: true }).isDisabled(), true);
     list = [ended];
     const result = page.getByTestId('take-result');
     await result.waitFor();
-    assert.equal(await result.getByTestId('take-result-title').innerText(), 'Taken into preview in 12 s: 2 changed · 0 added · 0 removed · 1 deferred');
+    assert.equal(await result.getByTestId('take-result-title').innerText(), 'Preview updated in 12 s: 2 changed · 0 added · 0 removed · 1 deferred');
     assert.equal(await result.getAttribute('role'), 'status');
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')), 'take-result', 'focus moves to the result of this tab’s fetch');
     assert.match(await result.getByTestId('take-result-deferred').innerText(), /^Deferred: lessons\/roundabouts\.md is still being saved to Google Drive/);
     assert.match(await result.innerText(), /Live is unchanged\./);
     await result.getByRole('button', { name: 'Dismiss' }).click();
     assert.equal(await page.getByTestId('take-result').count(), 0);
+    await page.collectCsp();
+    await context.close();
+  });
+
+  /** Routes the release view through `change` (the fixture's view, changed in place). */
+  const withRelease = (page, change) =>
+    page.route('**/api/sites/learn/release', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      change(body);
+      await route.fulfill({ response, json: body });
+    });
+  const navPage = (body) => {
+    const shownOn = 'https://preview.example.com/lessons/roundabouts';
+    const nav = { ...body.pages[0], pageId: 'nav', title: 'Navigation', path: '/nav', previewPath: '/nav', livePath: '/nav', state: 'changed', selectable: true, source: 'lessons' };
+    body.pages.push({ ...nav, links: { preview: shownOn, live: 'https://learn.example.com/lessons/roundabouts' }, shared: { slot: 'header', pages: 6, shownOn: '/lessons/roundabouts' } });
+  };
+
+  test('Pages: the header page is a shared part — marked, its links open a page that shows it, the dialog says every page changes', async () => {
+    const { page, context } = await signIn();
+    await withRelease(page, navPage);
+    await page.getByTestId('check-now').click();
+    const row = page.locator('tr[data-page="nav"]');
+    assert.equal(await row.getByTestId('row-shared').innerText(), 'Header — on every page');
+    const preview = row.locator('a[data-link="preview"]');
+    assert.match(await preview.innerText(), /^How it looks on a page/, 'no dead link to /nav (fragments answer 404)');
+    assert.equal(await preview.getAttribute('href'), 'https://preview.example.com/lessons/roundabouts');
+    assert.match(await row.locator('a[data-link="live"]').innerText(), /^How it looks on live/);
+    assert.equal(await page.locator('tr[data-page="roundabouts"]').getByTestId('row-shared').count(), 0, 'ordinary pages are not marked');
+    // The drawer says what it is and what publishing it changes.
+    await row.locator('[data-open-page="nav"]').click();
+    const drawer = page.getByTestId('page-drawer');
+    assert.equal(await drawer.getByTestId('drawer-shared').innerText(), 'Header — on every page: it has no address of its own. This changes the header of all 6 pages.');
+    assert.equal(await drawer.locator('[data-link="drawer-preview"]').innerText(), 'How it looks on a page');
+    await drawer.getByRole('button', { name: 'Close page details' }).click();
+    // Selected with an ordinary page: the dialog no longer says «Other pages stay unchanged».
+    await row.getByRole('checkbox').check();
+    await page.locator('tr[data-page="roundabouts"]').getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Publish 2 pages…', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Publish 2 pages?' });
+    assert.equal(await dialog.getByTestId('confirm-shared').innerText(), 'Navigation is the header of every page. This changes the header of all 6 pages.');
+    const text = await dialog.getByTestId('confirm-publish').innerText();
+    assert.match(text, /The content of other pages stays unchanged\./);
+    assert.doesNotMatch(text, /Other pages stay unchanged/);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    // An ordinary page alone: the dialog says what it always said.
+    await row.getByRole('checkbox').uncheck();
+    await page.getByRole('button', { name: 'Publish 1 page…', exact: true }).click();
+    const single = page.getByRole('dialog', { name: 'Publish 1 page?' });
+    assert.equal(await single.getByTestId('confirm-shared').count(), 0);
+    assert.match(await single.getByTestId('confirm-publish').innerText(), /Other pages stay unchanged\./);
+    await single.getByRole('button', { name: 'Cancel' }).click();
+    await page.collectCsp();
+    await context.close();
+  });
+
+  test('Pages: pages fetched but not in the preview are «waiting» — step 1 counts them, the preview no longer just «matches live»', async () => {
+    const { page, context } = await signIn();
+    await withRelease(page, (body) => {
+      for (const p of body.pages) Object.assign(p, { state: p.state === 'live-only' ? p.state : 'same', selectable: false });
+      body.waiting = { pages: 4, sources: ['lessons'] };
+    });
+    await page.route('**/api/sites/learn/pending*', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      for (const answer of body.sources) if (answer.status === 'ok') Object.assign(answer, { counts: { changed: 0, new: 0, removed: 0, unknown: 0 }, changes: [] });
+      return route.fulfill({ response, json: body });
+    });
+    await page.getByTestId('check-now').click();
+    await page.getByTestId('pending-count').filter({ hasText: '4 pages waiting: 4 fetched, not in the preview yet' }).waitFor();
+    assert.equal(await page.getByTestId('take-into-preview').innerText(), 'Update preview (4)');
+    assert.equal(await page.getByTestId('preview-diff').innerText(), 'Matches live; 4 pages waiting in step 1');
+    assert.equal(await page.getByTestId('live-next').innerText(), 'Nothing to publish yet: 4 pages wait to be taken into the preview');
+    assert.match(await page.getByTestId('no-pages').innerText(), /No page differs from live\. 4 pages wait in step 1: update the preview to review them\./);
+    // One line says there is nothing to publish (not three).
+    assert.equal(await page.getByTestId('selection-summary').innerText(), 'Nothing to publish');
+    assert.equal(await page.getByTestId('publish-hint').count(), 0);
+    assert.equal(await page.getByTestId('blocked-reasons').locator('li').count(), 0);
+    await page.collectCsp();
+    await context.close();
+  });
+
+  test('Pages: one result slot — a publication replaces the preview update’s result; the result counts pages against the previous preview', async () => {
+    const { page, context } = await signIn();
+    const now = Date.now();
+    const iso = (ms) => new Date(now + ms).toISOString();
+    const changes = { changed: ['roundabouts'], added: ['night-driving', 'nav', 'blocks'], removed: [], deferred: [], affected: [], against: 'preview' };
+    const take = { id: 'job_fixture_take2', site: 'learn', kind: 'preview', sources: ['lessons'], pages: null, state: 'running', stage: 'preview', cancellable: false, startedAt: iso(-20_000), finishedAt: null, code: null, message: 'Previewing…', steps: [], progress: [{ id: 'checking', state: 'running' }], result: null, delivery: null };
+    const took = { ...take, state: 'succeeded', stage: null, finishedAt: iso(-10_000), message: 'Preview updated.', progress: [{ id: 'checking', state: 'done' }, { id: 'ready', state: 'done' }], result: { state: 'committed', siteRelease: 'sr_fixture_preview_0007', generation: 7, inputs: null, warnings: [], changes } };
+    const delivery = { state: 'not_required', committedAt: iso(-1_000), siteRelease: 'sr_fixture_live_0003', generation: 3, finalAfter: iso(-1_000), completedAt: null, reason: null };
+    const published = { id: 'job_fixture_pub2', site: 'learn', kind: 'publish', sources: [], pages: ['roundabouts'], state: 'succeeded', stage: null, cancellable: false, startedAt: iso(-5_000), finishedAt: iso(-1_000), code: null, message: 'Published.', steps: [], progress: [], result: { state: 'committed', siteRelease: 'sr_fixture_live_0003', generation: 3, inputs: null, warnings: [], refresh: null }, delivery };
+    let list = [];
+    await page.route('**/api/sites/learn/preview', (route) => ((list = [take]), route.fulfill({ status: 202, json: { job: take } })));
+    await page.route('**/api/sites/learn/publish', (route) => ((list = [published, took]), route.fulfill({ status: 202, json: { job: published } })));
+    await page.route('**/api/sites/learn/operations', (route) => route.fulfill({ json: { operations: list } }));
+    await page.getByTestId('take-into-preview').click();
+    list = [took];
+    const result = page.getByTestId('take-result');
+    await result.waitFor();
+    // The «already up to date» of a preview that added pages is gone: the pages are counted against the previous preview.
+    assert.equal(await result.getByTestId('take-result-title').innerText(), 'Preview updated in 10 s: 1 changed · 3 added · 0 removed');
+    assert.equal(await result.getByTestId('take-result-basis').innerText(), 'Compared with the previous preview.');
+    assert.equal(await result.getAttribute('data-noop'), 'false');
+    await page.locator('tr[data-page="roundabouts"]').getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Publish 1 page…', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Publish 1 page?' }).getByRole('button', { name: 'Publish 1 page', exact: true }).click();
+    await page.locator('[data-testid="publish-result"][data-phase="delivered"]').waitFor();
+    assert.equal(await page.getByTestId('take-result').count(), 0, 'the older result is replaced, not stacked');
+    assert.equal(await page.getByTestId('selection-cleared').count(), 0);
+    await page.collectCsp();
+    await context.close();
+  });
+
+  test('page drawer: the lines live and the preview do not share are marked in the change ink, with words for screen readers', async () => {
+    const { page, context } = await signIn();
+    await page.locator('tr[data-page="opening-hours"] [data-open-page="opening-hours"]').click();
+    const drawer = page.getByTestId('page-drawer');
+    await drawer.getByTestId('compare-diff-summary').waitFor();
+    assert.equal(await drawer.getByTestId('compare-diff-summary').innerText(), '2 lines added · 1 removed, marked below.');
+    const live = drawer.getByTestId('compare-live');
+    const preview = drawer.getByTestId('compare-preview');
+    assert.deepEqual(await live.locator('[data-mark]').allTextContents(), ['Removed: −Monday to Friday, 08:00–17:00.']);
+    assert.deepEqual(await preview.locator('[data-mark="added"]').allTextContents(), ['Added: +Monday to Friday, 08:00–18:00.', 'Added: +Saturday, 09:00–13:00.']);
+    // The vermilion «change» ink of DESIGN.md, and a sign besides the colour.
+    const ink = await preview.locator('[data-mark="added"]').first().evaluate((el) => [getComputedStyle(el).color, getComputedStyle(document.documentElement).getPropertyValue('--mark').trim()]);
+    assert.equal(ink[1], '#b23a1d');
+    assert.equal(ink[0], 'rgb(178, 58, 29)');
     await page.collectCsp();
     await context.close();
   });
@@ -957,7 +1084,7 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
-  test('Pages: «Preview this page» is on the rows of the Tree view and in the page drawer; it previews that page alone', async () => {
+  test('Pages: «Update this page» is on the rows of the Tree view and in the page drawer; it previews that page alone', async () => {
     const { page, context } = await signIn();
     const running = { id: 'job_fixture_one_page', site: 'learn', kind: 'preview', sources: [], pages: ['roundabouts'], state: 'running', stage: 'preview', cancellable: true, startedAt: new Date().toISOString(), finishedAt: null, code: null, message: 'Preparing…', steps: [], progress: [], result: null, delivery: null };
     const bodies = [];
@@ -1081,7 +1208,9 @@ describe('admin dashboard (fixture API)', () => {
     await drawer.getByTestId('compare-live').filter({ hasText: '08:00–17:00' }).waitFor();
     assert.match(await drawer.getByTestId('compare-preview').innerText(), /08:00–18:00[\s\S]*Saturday/);
     assert.ok((await drawer.locator('[data-slot="compare-text"]').count()) > 0, 'the stored texts are shown');
-    assert.equal(await drawer.locator('[data-slot="compare-text"] *').count(), 0, 'rendered as text, never as HTML');
+    // Rendered as text, never as HTML: the only elements are the line wrappers of the diff marks and their marks.
+    const foreign = await drawer.locator('[data-slot="compare-text"] *').evaluateAll((els) => els.filter((el) => !el.hasAttribute('data-line') && !el.parentElement?.hasAttribute('data-line')).length);
+    assert.equal(foreign, 0, 'rendered as text, never as HTML');
     const source = drawer.locator('a[data-link="source"]');
     await source.waitFor();
     assert.equal(await source.getAttribute('href'), 'https://cms.example.com/entries/opening-hours');
@@ -1266,8 +1395,8 @@ describe('admin dashboard (fixture API)', () => {
     assert.match(await page.locator('[data-source="lessons"] [data-slot="source-meta"]').innerText(), /· \d+ pages? in the current preview$/);
     assert.match(await page.getByTestId('source-drawer').locator('[data-slot="drawer-subtitle"]').innerText(), /· \d+ pages? in the current preview$/);
     // Modes from the server (fixture as src/admin/sources.ts): a snapshot source offers its own source preview; a Markdown folder is read as the preview is prepared.
-    assert.equal(await page.locator('article[data-source="help"]').getByRole('button', { name: /^Update source preview/ }).count(), 1);
-    assert.equal(await page.locator('article[data-source="lessons"]').getByRole('button', { name: /^Update source preview/ }).count(), 0);
+    assert.equal(await page.locator('article[data-source="help"]').getByRole('button', { name: /^Update this source/ }).count(), 1);
+    assert.equal(await page.locator('article[data-source="lessons"]').getByRole('button', { name: /^Update this source/ }).count(), 0);
     assert.match(await (await openSource(page, 'lessons')).innerText(), /Read from its folder on the server when the preview is prepared\./);
     const callout = page.getByTestId('update-preview-callout');
     assert.match(await callout.innerText(), /Ready to see your changes\?/);
@@ -1676,7 +1805,7 @@ describe('admin dashboard (fixture API)', () => {
     const preview = (startedAt) => ({ id: 'job_fixture_preview', site: 'learn', kind: 'preview', sources: [], pages: null, state: 'running', stage: null, cancellable: false, startedAt, finishedAt: null, code: null, message: 'Started.', steps: [], progress: [], result: null, delivery: null });
     const publish = { id: 'job_fixture_publish_running', site: 'learn', kind: 'publish', sources: [], pages: ['roundabouts'], state: 'running', stage: 'uploading', cancellable: false, startedAt: new Date(now - 5_000).toISOString(), finishedAt: null, code: null, message: 'Publishing…', steps: [], progress: [], result: null, delivery: null };
     // No job until this tab asks for the preview: the screen polls the jobs every second, and a listed running
-    // preview disables «Take into preview» before the click can reach it (the flake of 2026-11, 30 s click timeout).
+    // preview disables «Update preview» before the click can reach it (the flake of 2026-11, 30 s click timeout).
     let list = [];
     const started = preview(new Date(now).toISOString());
     await page.route('**/api/sites/learn/preview', (route) => ((list = [started]), route.fulfill({ status: 202, json: { job: started } })));

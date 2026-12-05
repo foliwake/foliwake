@@ -1,33 +1,31 @@
 // Page details drawer: what changed, the stored live and prepared versions
-// side by side (plain text from the server, never rendered as HTML), the
-// actions of DrawerActions.tsx («Preview this page», preview/live links, the
+// side by side with diff marks (PageCompare.tsx), the
+// actions of DrawerActions.tsx («Update this page», preview/live links, the
 // original source when its provider supports a link) and preparation details.
 // IDs, hashes and codes sit in a nested Technical details disclosure, closed
 // by default. Opening a page changes nothing: it neither updates the preview
 // nor selects or approves the page.
-import { Info, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 
 import { ApiError } from '../../api/client';
-import type { PageCompare, PendingChange, ReleasePage, ReleaseView, SiteView, SourceLink, CompareSide } from '../../api/types';
+import type { PageCompare, PendingChange, ReleasePage, ReleaseView, SiteView, SourceLink } from '../../api/types';
 import { DrawerActions } from './DrawerActions';
-import { pendingText } from './PageTable';
+import { PendingSection } from './DrawerPending';
+import { CompareView, type Loaded } from './PageCompare';
 import { useApp } from '../../app-context';
 import { whenPrepared } from '../shared';
-import { STATUS, pageName } from './status';
+import { STATUS, pageName, sharedChange, sharedLabel } from './status';
 
-import { ICON, PAGE_STATE_ICON } from '@/components/icons';
-import { SourceIcon } from '@/components/source-icon';
+import { PAGE_STATE_ICON } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { disclosureClass, monoClass, reviewListClass, textButtonClass } from '@/lib/classes';
+import { disclosureClass, monoClass, reviewListClass } from '@/lib/classes';
 import { trapTab } from '@/lib/focus-trap';
 import { cn } from '@/lib/utils';
 
 type View = Extract<ReleaseView, { available: true }>;
-
-type Loaded<T> = { state: 'loading' } | { state: 'done'; value: T } | { state: 'failed'; code: string; message: string };
 
 const CHANGE_TEXT: Record<ReleasePage['state'], string> = {
   new: 'A new page: it is not on live yet.',
@@ -66,7 +64,7 @@ export function PageDrawer({
   takeDisabled?: boolean;
   /** The ordinary fetch of every source (not scoped to this page: a scoped fetch verifies no other page). */
   onTake?: () => void;
-  /** «Preview this page»: sync this page from its source, then preview it alone (preview-page.ts). */
+  /** «Update this page»: sync this page from its source, then preview it alone (preview-page.ts). */
   onPreviewPage?: () => void;
 }) {
   const { api, plugins } = useApp();
@@ -174,6 +172,11 @@ export function PageDrawer({
         <section aria-labelledby={`${titleId}-changed`}>
           <h3 id={`${titleId}-changed`}>What changed</h3>
           <p>{CHANGE_TEXT[page.state]}</p>
+          {page.shared ? (
+            <p data-testid="drawer-shared">
+              {sharedLabel(page)}: it has no address of its own. {sharedChange(page.shared)}
+            </p>
+          ) : null}
           {page.state === 'moved' && page.livePath ? (
             <p>
               Address: <span className={monoClass}>{page.livePath}</span> → <span className={monoClass}>{page.path}</span>
@@ -187,23 +190,7 @@ export function PageDrawer({
         </section>
 
         {pending ? (
-          <section aria-labelledby={`${titleId}-source`} data-testid="drawer-pending">
-            <h3 id={`${titleId}-source`} className="flex items-center gap-2">
-              {pageSource ? <SourceIcon source={pageSource} className="text-muted-foreground size-5" /> : null}
-              In the source
-            </h3>
-            <p>
-              {pending.kind === 'removed' ? `The file of this page was removed in ${sourceLong}` : `${sourceLong} has a version newer than the preview`}: <span className={monoClass}>{pending.path}</span>
-              {' · '}
-              {pendingText(pending, sourceShort).split(' · ').slice(1).join(' · ') || 'time unknown'}.
-            </p>
-            {onTake ? (
-              <Button type="button" variant="outline" size="sm" className="w-fit" disabled={takeDisabled} onClick={onTake}>
-                <ICON.take aria-hidden="true" />
-                Take into preview
-              </Button>
-            ) : null}
-          </section>
+          <PendingSection id={`${titleId}-source`} pending={pending} source={pageSource} short={sourceShort} long={sourceLong} disabled={takeDisabled} onTake={onTake} />
         ) : null}
 
         <section aria-labelledby={`${titleId}-versions`} data-testid="page-compare">
@@ -300,82 +287,4 @@ function preparationText(view: View): string {
   if (view.preview.codeCurrent) return 'Prepared with the same code as live.';
   if (view.preview.pendingCode) return 'New code is waiting in preview; this page goes live on the current code — release first to publish it as previewed.';
   return 'Live now runs different code; update the preview before publishing.';
-}
-
-function CompareView({ compare, onRefresh }: { compare: Loaded<PageCompare> | null; onRefresh: () => void }) {
-  if (compare === null) return <p className="text-muted-foreground">No preview is prepared, so there is nothing to put side by side.</p>;
-  if (compare.state === 'loading')
-    return (
-      <p className="text-muted-foreground" role="status">
-        Reading the stored versions…
-      </p>
-    );
-  if (compare.state === 'failed') {
-    if (compare.code === 'PREVIEW_CHANGED') {
-      return (
-        <div className="bg-warning-surface rounded-lg p-3 text-sm" role="alert" data-testid="compare-preview-changed">
-          <p>
-            The preview changed after this list was read, so the version shown here is no longer current.{' '}
-            <button type="button" className={textButtonClass} onClick={onRefresh}>
-              Refresh the page list
-            </button>
-          </p>
-        </div>
-      );
-    }
-    if (compare.code === 'PAGE_UNKNOWN') return <p className="text-muted-foreground">This page is neither in the prepared preview nor on live.</p>;
-    if (compare.code === 'NOT_FOUND' || compare.code === 'HTTP_404')
-      return <p className="text-muted-foreground">This admin server cannot show stored page versions yet.</p>;
-    return (
-      <p className="text-warning text-sm" data-testid="compare-failed">
-        The stored versions could not be read: {compare.message}
-      </p>
-    );
-  }
-  const { live, preview, same } = compare.value;
-  return (
-    <>
-      {same ? <p data-testid="compare-same">The stored live and prepared versions are identical.</p> : null}
-      {!same && live && preview && live.text === preview.text ? (
-        <p className="text-warning text-sm" data-testid="compare-structure-note">
-          The text is the same, but these versions differ: sections, block settings or something else plain text cannot show. Check the page itself in the preview.
-        </p>
-      ) : null}
-      <div className="grid gap-3 md:grid-cols-2">
-        <CompareColumn label="Live" side={live} empty="Not on live yet." testId="compare-live" />
-        <CompareColumn label="Prepared preview" side={preview} empty="Removed from the preview." testId="compare-preview" prepared />
-      </div>
-    </>
-  );
-}
-
-function CompareColumn({ label, side, empty, testId, prepared = false }: { label: string; side: CompareSide | null; empty: string; testId: string; prepared?: boolean }) {
-  return (
-    <div className={cn('grid content-start gap-1.5 rounded-lg border p-3 text-sm', prepared && 'bg-accent/40')} data-testid={testId}>
-      <span className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">{label}</span>
-      {side ? (
-        <>
-          <strong className="font-semibold">{side.title ?? side.path}</strong>
-          {side.description ? <p className="text-muted-foreground">{side.description}</p> : null}
-          {side.sections ? (
-            <ul className="text-muted-foreground list-disc pl-5 text-xs" data-testid="compare-sections">
-              {side.sections.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          ) : null}
-          <div className="bg-muted/40 max-h-80 overflow-y-auto rounded-md p-2 text-xs whitespace-pre-wrap wrap-anywhere" data-slot="compare-text">
-            {side.text}
-          </div>
-          {side.truncated ? (
-            <small className="text-muted-foreground flex items-center gap-1 text-xs">
-              <Info className="size-3.5 shrink-0" aria-hidden="true" /> Shortened: only the beginning of this version is shown.
-            </small>
-          ) : null}
-        </>
-      ) : (
-        <p className="text-muted-foreground">{empty}</p>
-      )}
-    </div>
-  );
 }

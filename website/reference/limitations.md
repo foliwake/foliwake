@@ -100,7 +100,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - Git text with Drive images (`git-markdown` with `driveImages`, not accepted yet; see
   [connect a Git repository](/guide/connect-git#images-from-a-google-drive-folder)):
   - A change in the Drive art folder alone starts no sync (no Git push, no Drive notification is watched): run
-    `foliwake source sync` or **Update source preview**, or schedule syncs.
+    `foliwake source sync` or **Update this source**, or schedule syncs.
   - Every sync lists each Drive folder on the way to a referenced picture (one request per folder and page of 1,000
     files), even when nothing changed; only the downloads are saved.
   - A picture without Drive's `sha256Checksum` (verified by MD5) has no fingerprint: its page is read and the
@@ -288,7 +288,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   230 live pages (3.7 s and 481 requests before copies of live were trusted). A preview whose base
   was committed by another server or a restored state database still checks every object it keeps or copies from
   live, one request each. Publishing still compiles the page again instead of copying the previewed objects.
-- «Preview this page» (fast preview) is on each page row of the Pages table and the tree view, and
+- Pages learns about a preview, a push or a sync made elsewhere (the CLI, another admin) at its next check, at most a
+  minute later while the tab is visible, or at **Check now**; until then its steps and its result show the earlier
+  state. «N pages waiting» counts the edits of sources that can be checked and the pages a sync already fetched; the
+  edits of a local folder, or of a project not pushed yet, are only known when the preview is updated.
+- «Update this page» (fast preview) is on each page row of the Pages table and the tree view, and
   in the page drawer. It syncs the page's own source for that page, then previews that page; a page that is new
   upstream is in no selected snapshot yet, so it is found only by updating the whole preview. Core has no single
   operation for it: a client calls `sources.sync` with `scope.pages`, then `channels.preview` with the same `pages`
@@ -308,7 +312,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   the page cache by the document's digest instead of a parse each. A new CLI process no longer probes
   the store when a success of the same store configuration was recorded in the state directory within
   `FOLIWAKE_CAPABILITY_CACHE_TTL_MS` (default 10 minutes, at most 1 hour); a longer lifetime is not decided.
-- A sync of named Google Docs documents (`docs: read`, file-ID identity, as «Preview this page»
+- A sync of named Google Docs documents (`docs: read`, file-ID identity, as «Update this page»
   and `preview <page-id> --sync` do) finds them by file ID and does not list the Drive folder. Every other page is
   kept as the selected snapshot has it, not verified for live: publishing such a page syncs it by ID first. Until
   the next sync without a scope (the dashboard's Sync, `source sync`) lists the folder, such a sync does not see new

@@ -17,6 +17,8 @@ export interface PreviewChanges {
   removed: string[];
   deferred: Array<{ pageId: string; file: string; message: string }>;
   affected: string[];
+  /** What the pages were compared with (preview-result.ts); absent: counted by the syncs alone. */
+  against?: 'preview' | 'live' | 'nothing';
 }
 
 export const noChanges = (): PreviewChanges => ({ changed: [], added: [], removed: [], deferred: [], affected: [] });

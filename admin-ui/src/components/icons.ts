@@ -32,6 +32,7 @@ import {
   Lock,
   MoveRight,
   Package,
+  PanelTop,
   Plug,
   Plus,
   RefreshCw,
@@ -87,6 +88,8 @@ export const ICON = {
   name: Tag,
   /** A filter that matches nothing. */
   noMatch: SearchX,
+  /** A shared part of every page: the site's header or footer. */
+  shared: PanelTop,
 } as const satisfies Record<string, LucideIcon>;
 
 /** States (§2.3): the overlay of a StatusIcon, an EmptyState's icon, the colour of a stand-alone icon. */

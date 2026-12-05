@@ -1,7 +1,9 @@
-// The action row of the page drawer (PageDrawer.tsx): «Preview this page» (preview-page.ts), the
-// preview and live links, and the original source when its provider supports a link.
+// The action row of the page drawer (PageDrawer.tsx): «Update this page» (preview-page.ts), set apart
+// from the links that only open something: the preview and live links (for a shared part, a page that
+// shows it) and the original source when its provider supports a link.
 import type { PluginRegistryView, ReleasePage, SourceLink } from '../../api/types';
 import { pluginName } from '../shared';
+import { reviewLinkText } from './PageTable';
 
 import { ICON } from '@/components/icons';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -47,7 +49,7 @@ export function DrawerActions({
   /** The page's link in its source (null: not loaded or not available). */
   link: SourceLink | null;
   plugins: PluginRegistryView;
-  /** «Preview this page»: sync this page from its source, then preview it alone. */
+  /** «Update this page»: sync this page from its source, then preview it alone. */
   onPreviewPage?: (() => void) | undefined;
   /** A preview or publication is running. */
   disabled: boolean;
@@ -55,15 +57,18 @@ export function DrawerActions({
   const sourceUrl = link ? safeUrl(link.url) : null;
   const provider = link?.provider ? (PROVIDERS[link.provider] ?? pluginName(plugins, link.provider)) : null;
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       {onPreviewPage && page.source ? (
-        <Button type="button" variant="outline" disabled={disabled} onClick={onPreviewPage} data-action="drawer-preview-page">
-          Preview this page
+        <Button type="button" variant="outline" className="sm:mr-2" disabled={disabled} onClick={onPreviewPage} data-action="drawer-preview-page">
+          <ICON.take aria-hidden="true" />
+          Update this page
         </Button>
       ) : null}
-      {page.links.preview ? <OutLink href={page.links.preview} test="drawer-preview">Open preview</OutLink> : null}
-      {page.links.live ? <OutLink href={page.links.live} test="drawer-live">Open live</OutLink> : null}
-      {sourceUrl && provider ? <OutLink href={sourceUrl} test="source">{`Open in ${provider}`}</OutLink> : null}
+      <div className="flex flex-wrap gap-2 empty:hidden sm:border-l sm:pl-4" role="group" aria-label="Open">
+        {page.links.preview ? <OutLink href={page.links.preview} test="drawer-preview">{reviewLinkText(page, 'preview')}</OutLink> : null}
+        {page.links.live ? <OutLink href={page.links.live} test="drawer-live">{reviewLinkText(page, 'live')}</OutLink> : null}
+        {sourceUrl && provider ? <OutLink href={sourceUrl} test="source">{`Open in ${provider}`}</OutLink> : null}
+      </div>
     </div>
   );
 }

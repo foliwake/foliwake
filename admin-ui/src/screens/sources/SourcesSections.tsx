@@ -70,8 +70,8 @@ export function UpdatePreviewCallout({ site, ops }: { site: SiteView; ops: Opera
       </section>
       {site.sources.some((s) => s.mode === 'snapshot') ? (
         <p className="text-muted-foreground text-xs" data-testid="sync-preview-note">
-          <strong>Update source preview</strong> fetches that source and prepares its pages again. Pages from other
-          sources keep what was prepared for them before, including changes not yet published; live does not change.
+          <strong>Update this source</strong> fetches that source and prepares its pages again. Pages from other sources
+          keep what was prepared for them before, including changes not yet published; live does not change.
         </p>
       ) : null}
     </>

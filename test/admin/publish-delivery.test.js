@@ -12,7 +12,7 @@ import { after, test } from 'node:test';
 
 import { Operations } from '../../dist/admin/operations.js';
 import { configureLogging } from '../../dist/observability/logging.js';
-import { liveDelivery } from '../../dist/admin/release.js';
+import { liveDelivery } from '../../dist/admin/release-delivery.js';
 import { settleCommitted } from '../../dist/operations/content-operation.js';
 import { cleanupAll, dbIn, questionsPage, setup, writeContent } from '../publish/helpers.js';
 

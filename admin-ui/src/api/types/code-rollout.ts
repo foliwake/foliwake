@@ -123,6 +123,8 @@ export interface PreviewChanges {
   removed: string[];
   deferred: Array<{ pageId: string; file: string; message: string }>;
   affected: string[];
+  /** What the pages were compared with: the previous preview, live, or nothing (absent from older servers). */
+  against?: 'preview' | 'live' | 'nothing';
 }
 
 /** `GET /api/sites/:id/pending`: edits waiting in the sources (read-only, cached 25 s on the server). */

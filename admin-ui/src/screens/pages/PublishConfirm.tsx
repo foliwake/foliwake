@@ -1,12 +1,13 @@
 // The confirmation of a publication: every selected page, the exact prepared version (`expect`) the engine
-// re-checks, and newer edits or code that do not go live with it.
+// re-checks, what a selected shared part (header, footer) changes on every page, and newer edits or code
+// that do not go live with it.
 import type { Dispatch, SetStateAction } from 'react';
 
 import type { ReleasePage, SiteView } from '../../api/types';
 import { useApp } from '../../app-context';
 import { plural, whenPrepared } from '../shared';
 import type { SitePath } from '../path/use-site-path';
-import { pageName } from './status';
+import { pageName, sharedChange } from './status';
 import type { PublishRequest } from './usePageSelection';
 
 import { ICON } from '@/components/icons';
@@ -67,20 +68,22 @@ export function PublishConfirm({
                   </span>
                 ) : null}
                 {confirm.others > 0 ? ' ' : null}
-                Other pages stay unchanged.
+                {confirm.pages.some((p) => p.shared)
+                  ? 'The content of other pages stays unchanged.'
+                  : 'Other pages stay unchanged.'}
                 {confirm.useSelected.length
                   ? ` Pages of ${confirm.useSelected.join(', ')} are published from the previously accepted version.`
                   : ''}
               </p>
             </div>
+            <SharedParts pages={confirm.pages} />
             {/* Newer edits in the source only warn; the reviewed preview is what goes live. */}
-            {one.total ? (
+            {one.waiting ? (
               <Alert variant="warning" data-testid="confirm-pending-edits">
                 <AlertDescription>
                   <p>
-                    {label.long === 'Google Drive' ? 'Drive' : label.long} has{' '}
-                    {one.total === 1 ? '1 edit' : `${one.total} edits`} newer than this preview;{' '}
-                    {one.total === 1 ? 'it does' : 'they do'} not go live with this publication.
+                    {label.long === 'Google Drive' ? 'Drive' : label.long} has {plural(one.waiting, 'page')} newer than
+                    this preview; {one.waiting === 1 ? 'it does' : 'they do'} not go live with this publication.
                   </p>
                 </AlertDescription>
               </Alert>
@@ -100,37 +103,7 @@ export function PublishConfirm({
               Only the pages listed here go live, exactly as prepared in that preview; related pages you did not select
               are not included. If the preview changes before you confirm, nothing is published.
             </p>
-            <details className="text-xs" data-testid="confirm-technical">
-              <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">
-                Technical details
-              </summary>
-              <p className="mt-1">
-                A change by another tab or person, or a newer fetch, makes the server refuse this publication. This page
-                does not refresh itself: it learns about such changes when it reads the state again (every minute while
-                this tab is visible, on «Check now», or when an operation it follows ends).
-              </p>
-              <p className="mt-1 font-mono break-words">
-                Live changes only for{' '}
-                {confirm.pages
-                  .map((p) => p.pageId)
-                  .sort()
-                  .join(', ')}
-                , taken from preview <span className="font-mono">{confirm.expect.preview}</span>
-                {Object.keys(confirm.expect.sources).length ? (
-                  <>
-                    {' '}
-                    built from{' '}
-                    {Object.entries(confirm.expect.sources)
-                      .map(([id, snapshot]) => `${id} ${snapshot ?? '(none)'}`)
-                      .join(', ')}
-                  </>
-                ) : null}
-                {confirm.useSelected.length
-                  ? ` (previously accepted snapshot of ${confirm.useSelected.join(', ')} named explicitly)`
-                  : ''}
-                .
-              </p>
-            </details>
+            <ConfirmTechnical confirm={confirm} />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" data-cancel onClick={() => setConfirm(null)}>
@@ -162,5 +135,59 @@ export function PublishConfirm({
         </DialogContent>
       ) : null}
     </Dialog>
+  );
+}
+
+/** Each selected shared part: it is not a page of its own, so publishing it changes every page that shows it. */
+function SharedParts({ pages }: { pages: ReleasePage[] }) {
+  const shared = pages.filter((page) => page.shared);
+  if (!shared.length) return null;
+  return (
+    <Alert variant="warning" data-testid="confirm-shared">
+      <AlertDescription>
+        {shared.map((page) =>
+          page.shared ? (
+            <p key={page.pageId}>
+              <strong>{pageName(page)}</strong> is the {page.shared.slot} of every page. {sharedChange(page.shared)}
+            </p>
+          ) : null,
+        )}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+/** What the server re-checks, for support: closed by default. */
+function ConfirmTechnical({ confirm }: { confirm: PublishRequest }) {
+  return (
+    <details className="text-xs" data-testid="confirm-technical">
+      <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">Technical details</summary>
+      <p className="mt-1">
+        A change by another tab or person, or a newer fetch, makes the server refuse this publication. This page does
+        not refresh itself: it learns about such changes when it reads the state again (every minute while this tab is
+        visible, on «Check now», or when an operation it follows ends).
+      </p>
+      <p className="mt-1 font-mono break-words">
+        Live changes only for{' '}
+        {confirm.pages
+          .map((p) => p.pageId)
+          .sort()
+          .join(', ')}
+        , taken from preview <span className="font-mono">{confirm.expect.preview}</span>
+        {Object.keys(confirm.expect.sources).length ? (
+          <>
+            {' '}
+            built from{' '}
+            {Object.entries(confirm.expect.sources)
+              .map(([id, snapshot]) => `${id} ${snapshot ?? '(none)'}`)
+              .join(', ')}
+          </>
+        ) : null}
+        {confirm.useSelected.length
+          ? ` (previously accepted snapshot of ${confirm.useSelected.join(', ')} named explicitly)`
+          : ''}
+        .
+      </p>
+    </details>
   );
 }

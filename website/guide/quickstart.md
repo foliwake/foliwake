@@ -147,7 +147,7 @@ site. In scripts, `--yes` alone never releases code: use `foliwake publish --yes
 to everyone who can reach the port.
 
 ::: tip In the dashboard
-**Pages** shows each page as it is in your project, in the preview and live. **Take into preview** builds the
+**Pages** shows each page as it is in your project, in the preview and live. **Update preview** builds the
 preview, **Select changed** picks the pages that differ from live, and **Publish N pages…** asks once and puts them
 live. **Overview** has the same three columns and links to open the preview and the live site.
 :::
