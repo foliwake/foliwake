@@ -9,6 +9,7 @@ import { CheckResultView } from '../../components/save';
 import type { Operations } from '../../operations';
 import { siteHash } from '../../routes';
 import { IdentityPanel, SeparationNote, checkKey, useDisclosure } from '../shared';
+import { NOTHING_SENT_REASON, waitingForPush } from './cli-push';
 import { DisabledSourcesNote } from './disabled-note';
 import { PluginCatalog } from './PluginCatalog';
 
@@ -25,6 +26,8 @@ export function UpdatePreviewCallout({ site, ops }: { site: SiteView; ops: Opera
   const runningPreview =
     ops.jobs.find((j) => j.kind === 'preview' && j.state === 'running' && j.sources.length !== 1) ?? null;
   const followedPreview = ops.jobs.find((j) => j.id === followedId) ?? null;
+  // A source waiting for its first push has nothing to fetch: the preview would only fail on it.
+  const waiting = waitingForPush(site.sources).length > 0;
   const startPreview = () => {
     const snapshot = site.sources
       .filter((s) => s.mode === 'snapshot' && s.enabled && s.states.plugin === 'installed')
@@ -53,11 +56,17 @@ export function UpdatePreviewCallout({ site, ops }: { site: SiteView; ops: Opera
         <button
           type="button"
           className={cn(buttonVariants({ variant: 'outline' }), 'w-fit')}
-          disabled={Boolean(site.problem) || !sourcesAvailable || runningPreview !== null}
+          disabled={Boolean(site.problem) || !sourcesAvailable || waiting || runningPreview !== null}
+          aria-describedby={waiting ? 'update-preview-waiting' : undefined}
           onClick={startPreview}
         >
           {runningPreview ? 'Updating the preview…' : 'Update preview'}
         </button>
+        {waiting ? (
+          <p id="update-preview-waiting" className="text-muted-foreground text-xs">
+            {NOTHING_SENT_REASON}
+          </p>
+        ) : null}
         <DisabledSourcesNote siteId={site.id} sources={site.sources} />
         {followedPreview ? (
           <JobRow

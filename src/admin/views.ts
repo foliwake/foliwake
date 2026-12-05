@@ -105,7 +105,8 @@ export async function readProject(snapshot: ConfigSnapshot, env: Env): Promise<P
     } else resolved.site = result;
   }
   state.problems.push(...topLevel);
-  if (!Array.isArray(raw.sites) || raw.sites.length === 0) state.problems.push('"sites" must be a non-empty list');
+  // An empty list is the first run (the dashboard offers «Add your first site»), not a broken file.
+  if (!Array.isArray(raw.sites)) state.problems.push('"sites" must be a list');
   // Cross-site rules (duplicates, overlaps) of the whole registry, as the CLI applies them.
   if (state.entries.length > 1 && state.entries.every((e) => e.site)) {
     const whole = await validateCandidate({ raw, file: snapshot.file, env });
@@ -117,6 +118,11 @@ export async function readProject(snapshot: ConfigSnapshot, env: Env): Promise<P
 /** What this server supports (`ProjectView.features`): content sources are integrated. */
 export function features(): { sourceIntegration: true } {
   return { sourceIntegration: true };
+}
+
+/** The server creates sites (`provisioning`): `foliwake create … --create-site` works against it. */
+function createsSites(snapshot: ConfigSnapshot): boolean {
+  return snapshot.exists && isObject(snapshot.raw) && snapshot.raw.provisioning !== undefined;
 }
 
 /** `GET /api/project`. */
@@ -134,6 +140,7 @@ export function projectView(state: ProjectState) {
         : { id: e.id, problem: e.problem ?? { code: 'CONFIG_INVALID', message: 'The site could not be resolved.' } },
     ),
     problems: state.problems,
+    createsSites: createsSites(state.snapshot),
     features: features(),
   };
 }

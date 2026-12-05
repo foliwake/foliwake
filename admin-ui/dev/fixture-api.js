@@ -385,7 +385,7 @@ export function createFixtureApi(options = {}) {
     // ---- Worker B: setup drafts — FIXTURE stubs (in memory; no file, bucket, Git or CMS is touched;
     // checks answer "fixture" results; preview and storage preparation need a real `foliwake admin`).
     if (pathname === '/api/site-id-rules' && method === 'GET') {
-      return [200, { pattern: SITE_ID.source, minLength: 1, maxLength: 40, rules: ['1 to 40 characters: lowercase letters a–z, digits 0–9 and hyphens.', 'Starts with a lowercase letter or a digit.', 'Unique in this configuration: the server rejects an ID that another site already uses.', 'Fixed once the site is created (fixture).'] }];
+      return [200, { pattern: SITE_ID.source, minLength: 1, maxLength: 40, summary: '1 to 40 characters: lowercase letters, digits and hyphens; starts with a letter or digit.', rules: ['1 to 40 characters: lowercase letters a–z, digits 0–9 and hyphens.', 'Starts with a lowercase letter or a digit.', 'Unique in this configuration: the server rejects an ID that another site already uses.', 'Fixed once the site is created (fixture).'] }];
     }
     if (pathname === '/api/drafts' || pathname.startsWith('/api/drafts/')) return draftRoute(method, pathname.slice('/api/drafts'.length), body);
     if (/^\/api\/sites\/[^/]+\/initialize$/.test(pathname) && method === 'POST') throw new HttpError(501, 'NOT_AVAILABLE_IN_FIXTURES', 'Preparing storage needs a real `foliwake admin`.');

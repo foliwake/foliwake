@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import type { OperatorSettings, SourceView } from '../../api/types';
 import { useDisclosure, whenPrepared } from '../shared';
+import { awaitingPush } from './cli-push';
 import { failedSync, syncFailureText } from './source-failure';
 import { plainReason, statusParts, type View } from './source-status';
 
@@ -139,10 +140,12 @@ export function SourceIssues({
     issues.push(
       'The plugin for this source is not available on this server, so it cannot be checked or updated. Ask the operator to install a compatible plugin; other sources are not affected.',
     );
-  const failed = source.enabled && !syncShown ? failedSync(source) : null;
+  // Before the first push the card's empty state says how pages arrive: an update or check failure adds nothing.
+  const current = source.enabled && !awaitingPush(source);
+  const failed = current && !syncShown ? failedSync(source) : null;
   if (failed) issues.push(syncFailureText(failed));
   const check = source.states.check;
-  if (source.enabled && check !== 'never' && !check.ok && check.code !== 'SOURCE_UNSUPPORTED')
+  if (current && check !== 'never' && !check.ok && check.code !== 'SOURCE_UNSUPPORTED')
     issues.push(`The last connection check failed${check.message ? `: ${plainReason(check.message)}` : '.'}`);
   if (issues.length === 0) return null;
   return (

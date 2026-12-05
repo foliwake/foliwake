@@ -4,10 +4,22 @@
 // the Markdown folder reader. It is a snapshot source: a push is synced into a
 // snapshot and selected like a Drive or Git source, so preview, publish, `expect`
 // and the page ledger work as for those.
-import type { PluginDescriptor, SourcePlugin } from '../plugin-api.js';
+import { stat } from 'node:fs/promises';
+
+import type {
+  ConnectionResult,
+  PluginDescriptor,
+  SourceDiagnostic,
+  SourcePlugin,
+  SourceSession,
+} from '../plugin-api.js';
 import { LOCAL_MARKDOWN_NORMALIZATION, createSession } from '../local-markdown/index.js';
 
 export const CLI_PUSH_ID = 'cli-push';
+
+/** Why a source that was never pushed to has no pages: said in place of the folder reader's missing-folder error. */
+export const NOTHING_PUSHED =
+  'nothing has been sent yet: run `foliwake preview` in the project folder linked to this site';
 
 export const descriptor: PluginDescriptor = {
   id: CLI_PUSH_ID,
@@ -58,7 +70,46 @@ export function createPlugin(): SourcePlugin {
           };
     },
     async create(settings, ctx) {
-      return createSession(settings, ctx);
+      return withPushHint(createSession(settings, ctx), settings.root, ctx.sourceId);
+    },
+  };
+}
+
+/** Whether a push has made the folder of current pages (`root`, absolute: a link to the latest push). */
+export async function pushArrived(root: unknown): Promise<boolean> {
+  if (typeof root !== 'string') return false;
+  return stat(root).then(
+    () => true,
+    () => false,
+  );
+}
+
+function nothingPushedCheck(root: unknown, sourceId: string): ConnectionResult {
+  const diagnostic: SourceDiagnostic = {
+    code: 'SOURCE_UNAVAILABLE',
+    severity: 'error',
+    operation: 'checkConnection',
+    source: sourceId,
+    nativeId: null,
+    origin: null,
+    message: NOTHING_PUSHED,
+    fix: null,
+    retryable: false,
+  };
+  return { ok: false, target: String(root), revision: null, binding: null, diagnostics: [diagnostic] };
+}
+
+// Before the first push there is no folder to read: say how pages arrive instead of naming a server path.
+function withPushHint(session: SourceSession, root: unknown, sourceId: string): SourceSession {
+  return {
+    ...session,
+    async checkConnection(op) {
+      if (!(await pushArrived(root))) return nothingPushedCheck(root, sourceId);
+      return session.checkConnection(op);
+    },
+    async beginScan(scope, op) {
+      if (!(await pushArrived(root))) throw new Error(NOTHING_PUSHED);
+      return session.beginScan(scope, op);
     },
   };
 }

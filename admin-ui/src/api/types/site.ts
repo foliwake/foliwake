@@ -77,6 +77,8 @@ export interface SourceView {
   stale?: boolean;
   /** The latest sync attempt (running or finished). */
   latestAttempt?: SyncAttempt | null;
+  /** `cli-push` only: whether `foliwake preview` has sent pages yet (absent for other plugins). */
+  pushed?: boolean;
 }
 
 /** Site-level diagnostic (identity, provenance, unavailable plugins…); delivery is never affected by these. */

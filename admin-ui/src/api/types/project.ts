@@ -112,6 +112,8 @@ export interface ProjectView {
   sites: SiteSummary[];
   /** Problems of the file that belong to no single site (real server; absent in the fixture API). */
   problems?: string[];
+  /** The server creates sites (`provisioning`): `foliwake create … --create-site` works against it. */
+  createsSites?: boolean;
   /**
    * What this server supports (real server; absent in the fixture API = everything).
    * `sourceIntegration: false`: no plugin registry, no source checks, no

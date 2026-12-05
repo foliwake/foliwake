@@ -3,6 +3,7 @@
 // test/admin-ui/overview-attention.test.js runs it in node.
 import type { CodeRolloutView, PreviewAttempt, ReleaseView, SiteView } from '../api/types';
 import { siteHash } from '../routes';
+import { NOTHING_SENT_REASON, waitingForPush } from './sources/cli-push';
 import { plainReason } from './sources/source-status';
 
 import { shortSha } from '@/lib/commit';
@@ -16,6 +17,10 @@ type Sources = SiteView['sources'];
 
 const pausedIds = (sources: Sources): Set<string> => new Set(sources.filter((s) => !s.enabled).map((s) => s.id));
 
+// Sources whose failures say nothing new: paused ones, and ones still waiting for their first push (their own item).
+const quietIds = (sources: Sources): Set<string> =>
+  new Set([...pausedIds(sources), ...waitingForPush(sources).map((s) => s.id)]);
+
 // The sources a failed preview names: its problems' sources, or the source of a SOURCE_NOT_SYNCED refusal.
 function blamedSources(attempt: PreviewAttempt): string[] {
   const named = (attempt.problems ?? []).map((p) => p.source).filter((s): s is string => s !== null);
@@ -23,12 +28,20 @@ function blamedSources(attempt: PreviewAttempt): string[] {
   return notSynced ? [...named, notSynced] : named;
 }
 
-/** A failed or cancelled preview that still matters: not one caused only by sources paused since. */
+/** A failed or cancelled preview that still matters: not one caused only by paused or never-pushed sources. */
 function failedPreview(attempt: PreviewAttempt | null, sources: Sources): PreviewAttempt | null {
   if (!attempt || (attempt.outcome !== 'failed' && attempt.outcome !== 'cancelled')) return null;
   const blamed = blamedSources(attempt);
-  const paused = pausedIds(sources);
-  return blamed.length > 0 && blamed.every((id) => paused.has(id)) ? null : attempt;
+  const quiet = quietIds(sources);
+  return blamed.length > 0 && blamed.every((id) => quiet.has(id)) ? null : attempt;
+}
+
+/** One item per source still waiting for its first push: how its pages arrive, not why an update failed. */
+function waitingItems(site: SiteView): AttentionItem[] {
+  return waitingForPush(site.sources).map((source) => ({
+    text: `${source.displayName}: ${NOTHING_SENT_REASON}`,
+    href: siteHash(site.id, 'sources', source.id),
+  }));
 }
 
 /** The failure in plain words: its first problem for authors, else the engine's message without its codes. */
@@ -39,7 +52,9 @@ export function attentionItems(site: SiteView, view: ReleaseReady | null, code: 
   if (site.binding.status === 'unbound') {
     items.push({ text: 'This site has no publication storage yet.', href: siteHash(site.id, 'pages') });
   }
-  for (const source of site.sources.filter((s) => s.stale && s.enabled)) {
+  items.push(...waitingItems(site));
+  const quiet = quietIds(site.sources);
+  for (const source of site.sources.filter((s) => s.stale && !quiet.has(s.id))) {
     const text = `The latest update of “${source.displayName}” failed.`;
     items.push({ text, href: siteHash(site.id, 'sources', source.id) });
   }

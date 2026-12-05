@@ -233,7 +233,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     if (route === 'GET /api/site-id-rules') {
       const snapshot = await readProjectSnapshot(configFile);
       const raw = snapshot.exists && !snapshot.parseError && isObject(snapshot.raw) ? snapshot.raw : {};
-      return send(res, 200, siteIdRules(safeDefaults(raw.addresses)));
+      return send(res, 200, siteIdRules(safeDefaults(raw.addresses), raw.provisioning !== undefined));
     }
     if (pathname === '/api/drafts' || pathname.startsWith('/api/drafts/')) {
       const [status, payload] = await drafts.api({ method, rest: pathname.slice('/api/drafts'.length), body });
