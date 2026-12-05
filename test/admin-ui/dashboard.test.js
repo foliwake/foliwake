@@ -1930,7 +1930,7 @@ describe('admin dashboard (fixture API)', () => {
     await rows.first().waitFor();
     assert.equal(await rows.count(), 8);
     assert.equal(await rows.first().getAttribute('data-live'), 'true');
-    assert.match(await rows.first().innerText(), /Version 8,?\s*Published 3 pages[\s\S]*Live[\s\S]*today 09:52/);
+    assert.match(await rows.first().innerText(), /Version\s+8[\s\S]*Published 3 pages[\s\S]*LIVE[\s\S]*live now[\s\S]*today 09:52/);
     assert.match(await page.locator(`li[data-release="${RELEASE(6)}"]`).innerText(), /Made version 4 live again\s+Undid version 5/);
     const panel = page.locator(`[data-testid="version-panel"][data-release="${RELEASE(3)}"]`);
     // The panel says the fact before the action: every page changes, and why.
@@ -1947,7 +1947,7 @@ describe('admin dashboard (fixture API)', () => {
     assert.doesNotMatch(await dialog.innerText(), /Other pages stay as they are/, 'never while every page changes');
     const marks = await dialog.locator('li[data-change]').evaluateAll((rows) => rows.map((r) => `${r.dataset.change}:${r.dataset.shared ?? ''}`));
     assert.deepEqual(marks, ['changed:header', 'changed:', 'changed:', 'returns:', 'removed:', 'removed:']);
-    assert.match(await dialog.getByTestId('rollback-code').innerText(), /Back to 7e21b04 from a91f3c2/);
+    assert.match(await dialog.getByTestId('rollback-code').innerText(), /Back to\s+7e21b04\s+from\s+a91f3c2/);
     const confirm = dialog.getByTestId('make-live-confirm');
     assert.equal(await confirm.innerText(), 'Make version 3 live again');
     await confirm.click();

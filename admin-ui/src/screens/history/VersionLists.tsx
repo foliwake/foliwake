@@ -49,7 +49,8 @@ const versionCardClass = cn(
 /** A quiet filter above the thread: every version, or only the named ones. */
 const filterClass = cn(
   'text-muted-foreground inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-[0.8125rem]',
-  'font-medium hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_0_0_1px_var(--border)]',
+  'font-medium hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground',
+  'aria-pressed:shadow-[0_0_0_1px_var(--border)]',
   'disabled:cursor-not-allowed disabled:opacity-50 max-md:min-h-11',
 );
 

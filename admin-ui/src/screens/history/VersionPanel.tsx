@@ -38,7 +38,8 @@ function Stamp({ children }: { children: ReactNode }) {
     <p
       className={cn(
         'text-success border-success absolute top-5 right-5 -rotate-3 rounded-[3px] border-2 px-2 py-0.5',
-        'text-xs font-bold tracking-[0.12em] uppercase shadow-[inset_0_0_0_2px_var(--card),inset_0_0_0_3px_var(--success)]',
+        'text-xs font-bold tracking-[0.12em] uppercase',
+        'shadow-[inset_0_0_0_2px_var(--card),inset_0_0_0_3px_var(--success)]',
       )}
       data-testid="version-stamp"
     >

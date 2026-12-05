@@ -2,7 +2,7 @@
 // no filled button. A disclosure of buttons, as the topbar popovers: Escape and a click outside close it
 // and give the focus back to ⋯.
 import { MoreHorizontal } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { type RefObject, useEffect, useId, useRef, useState } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -14,7 +14,12 @@ export interface MenuItem {
   apart?: boolean;
 }
 
-function useCloseOutside(open: boolean, close: () => void, box: React.RefObject<HTMLElement | null>) {
+const itemClass = cn(
+  'hover:bg-accent flex min-h-10 w-full cursor-pointer items-center rounded px-2.5 text-left font-medium',
+  'disabled:cursor-not-allowed disabled:opacity-50',
+);
+
+function useCloseOutside(open: boolean, close: () => void, box: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!open) return undefined;
     const onDown = (event: PointerEvent) => {
@@ -34,6 +39,8 @@ export function SourceMenu({ label, items }: { label: string; items: MenuItem[] 
   useCloseOutside(open, close, box);
   const choose = (item: MenuItem) => {
     setOpen(false);
+    // ⋯ keeps the focus: a drawer opened from the menu gives it back there when it closes.
+    button.current?.focus();
     item.onSelect();
   };
   return (
@@ -65,17 +72,15 @@ export function SourceMenu({ label, items }: { label: string; items: MenuItem[] 
       <ul
         id={id}
         hidden={!open}
-        className="bg-popover absolute top-[calc(100%+4px)] right-0 z-30 grid min-w-48 rounded-lg border p-1.5 shadow-lg"
+        className={cn(
+          'bg-popover absolute top-[calc(100%+4px)] right-0 z-30 grid min-w-48',
+          'rounded-lg border p-1.5 shadow-lg',
+        )}
         data-testid="source-menu"
       >
         {items.map((item) => (
           <li key={item.label} className={cn(item.apart && 'mt-1 border-t pt-1')}>
-            <button
-              type="button"
-              className="hover:bg-accent flex min-h-10 w-full cursor-pointer items-center rounded px-2.5 text-left font-medium disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={item.disabled}
-              onClick={() => choose(item)}
-            >
+            <button type="button" className={itemClass} disabled={item.disabled} onClick={() => choose(item)}>
               {item.label}
             </button>
           </li>

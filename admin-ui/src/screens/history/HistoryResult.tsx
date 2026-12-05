@@ -11,6 +11,7 @@ import type { LiveChange } from '../live-change/use-live-change';
 import { timeOf } from './version-text';
 
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 
 /** «Version 9 is live: version 3 is back on demo.foliwake.org at 10:04.» */
 export function madeLiveText(change: LiveChange, generation: number | null, host: string, at: string | null): string {
@@ -45,7 +46,10 @@ export function HistoryResult({
   const text = madeLiveText(change, result.generation, host, operation.finishedAt ?? null);
   return (
     <div
-      className="bg-info-surface border-success/35 mb-4 flex flex-wrap items-center gap-3 rounded-xl border py-2.5 pr-3 pl-4"
+      className={cn(
+        'bg-info-surface border-success/35 mb-4 flex flex-wrap items-center gap-3',
+        'rounded-xl border py-2.5 pr-3 pl-4',
+      )}
       role="status"
       data-testid="live-change-result"
       data-kind={change.kind}

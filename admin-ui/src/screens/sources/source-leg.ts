@@ -96,7 +96,10 @@ export function sourceAttention(source: SourceView, job: Job | null = null, now:
   const failed = failedSync(source);
   if (!failed) return null;
   if (failed.code === RATE_LIMITED) {
-    const text = `The source’s host is limiting requests from this server, so this source was not updated after ${when(failed.at, now)}. A token lifts the limit.`;
+    const since = when(failed.at, now);
+    const text =
+      'The source’s host is limiting requests from this server, ' +
+      `so this source was not updated after ${since}. A token lifts the limit.`;
     return { tone: 'held', text, action: 'token', url: null };
   }
   return { tone: 'failed', text: failureText(failed.reason, failed.code), action: null, url: null };

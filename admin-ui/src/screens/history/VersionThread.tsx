@@ -39,12 +39,18 @@ function VersionNumber({ entry }: { entry: HistoryEntry }) {
   );
 }
 
+/** The thread: from the first row's mark down, to the last row's mark. */
+const threadLine = cn(
+  'bg-input absolute top-0 bottom-0 left-[13px] w-0.5',
+  'group-first/row:top-1/2 group-last/row:bottom-1/2',
+);
+
 function Thread({ entry }: { entry: HistoryEntry }) {
   const tone = entry.current ? 'text-success' : isCodeVersion(entry) ? 'text-process' : 'text-muted-foreground';
   const fill = entry.current ? 'var(--info-surface)' : 'var(--card)';
   return (
     <span className="relative w-7 self-stretch" aria-hidden="true" data-slot="thread">
-      <span className="bg-input absolute top-0 bottom-0 left-[13px] w-0.5 group-first/row:top-1/2 group-last/row:bottom-1/2" />
+      <span className={threadLine} />
       <RegisterMark className={cn('absolute top-1/2 left-0 -mt-3.5', tone)} fill={fill} />
     </span>
   );
@@ -78,9 +84,13 @@ const rowClass = cn(
   'bg-card hover:bg-accent/45 relative grid min-h-14 w-full cursor-pointer grid-cols-[28px_2.75rem_minmax(0,1fr)_auto]',
   'items-center gap-x-3 px-4 text-left max-md:min-h-15 max-md:grid-cols-[28px_2.25rem_minmax(0,1fr)_auto] max-md:px-3',
   'aria-pressed:bg-accent/80 aria-pressed:after:border-primary/55 aria-pressed:after:pointer-events-none',
-  'aria-pressed:after:absolute aria-pressed:after:inset-0 aria-pressed:after:border-[1.5px] aria-pressed:after:content-[""]',
+  'aria-pressed:after:absolute aria-pressed:after:inset-0 aria-pressed:after:border-[1.5px]',
+  'aria-pressed:after:content-[""]',
   'focus-visible:ring-ring/50 outline-none focus-visible:ring-[3px] focus-visible:ring-inset',
 );
+
+const whenClass =
+  'text-muted-foreground grid justify-items-end gap-0.5 text-[0.8125rem] whitespace-nowrap max-md:text-xs';
 
 export function VersionThread({
   entries,
@@ -117,7 +127,7 @@ export function VersionThread({
             <Thread entry={entry} />
             <VersionNumber entry={entry} />
             <What entry={entry} generations={generations} named={nameOf.get(entry.release)} />
-            <span className="text-muted-foreground grid justify-items-end gap-0.5 text-[0.8125rem] whitespace-nowrap max-md:text-xs">
+            <span className={whenClass}>
               {entry.current ? <LiveTag /> : null}
               {entry.current ? <span className="sr-only">, live now,</span> : null}
               <span>{dayTime(entry.liveFrom)}</span>

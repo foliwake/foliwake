@@ -106,7 +106,10 @@ export function Drawer(props: DrawerProps) {
       </div>
       {footer ? (
         <div
-          className="bg-card flex flex-wrap items-center gap-2 border-t px-6 py-4 max-md:px-4 max-md:pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+          className={cn(
+            'bg-card flex flex-wrap items-center gap-2 border-t px-6 py-4',
+            'max-md:px-4 max-md:pb-[calc(0.75rem+env(safe-area-inset-bottom))]',
+          )}
           data-slot="drawer-footer"
         >
           {footer}

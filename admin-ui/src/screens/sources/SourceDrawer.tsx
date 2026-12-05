@@ -161,7 +161,10 @@ function StatusFacts({ source, view }: { source: SourceView; view: View | null }
   const pages = view ? ` (${pagesWord(pageTotal(view, source.id))})` : '';
   return (
     <dl
-      className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-2 [&_dd]:wrap-anywhere [&_dt]:text-muted-foreground"
+      className={cn(
+        'grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-2',
+        '[&_dd]:wrap-anywhere [&_dt]:text-muted-foreground',
+      )}
       data-testid={`drawer-facts-${source.id}`}
     >
       <dt>Pages</dt>

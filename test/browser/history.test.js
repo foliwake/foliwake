@@ -133,7 +133,7 @@ describe('website history in the browser', { skip: storeEnv.skip }, () => {
     assert.match(await newest.getByTestId('version-event').getAttribute('title'), /24 Oct 2026, 09:30 \(Europe\/Berlin, UTC\+02:00\)/);
     assert.match(await page.locator(`li[data-release="${fx.releases.R3}"]`).innerText(), /Released code\s+Content unchanged/);
     const r1 = await selectVersion(page, fx.releases.R1);
-    await r1.getByTestId('version-technical').locator('summary').click();
+    await r1.getByTestId('version-technical').locator('summary').first().click();
     await r1.getByRole('button', { name: /Check that every file/ }).click();
     await r1.getByText('Available').waitFor();
     await shot(page, '01-history-list');
