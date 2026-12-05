@@ -135,7 +135,7 @@ With a domain behind your HTTPS proxy ([below](#on-a-server-with-a-domain)), use
 foliwake login https://foliwake.example.com
 ```
 
-The approval page and the token use the public address, so it must be the one you type (`foliwake docker configure --public-origin …` changes it). Without a system keychain add `--insecure-storage`. Which commands then go to the server: [accounts, roles and sign-in](/guide/accounts#which-commands-go-to-the-server).
+The approval page and the token use the public address, so it must be the one you type (`foliwake docker configure --public-origin …` changes it). Without a system keychain (on a server or in a container) the CLI keeps the token in a file only you can read and says so (before `@foliwake/cli` 0.12, add `--insecure-storage`). Which commands then go to the server: [accounts, roles and sign-in](/guide/accounts#which-commands-go-to-the-server).
 
 ## Create a site on it
 
