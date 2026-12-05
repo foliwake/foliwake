@@ -1,4 +1,4 @@
-// The release view's Pages facts that need no store (dashboard issue #28): shared parts of the site
+// The release view's Pages facts that need no store: shared parts of the site
 // chrome (header and footer pages: marked, counted, their review links on a page that shows them), the
 // chrome read from a code release's shell, a preview job's pages compared with the previous preview (or
 // live), and the reasons a publication is refused, moved out of release.ts unchanged.
