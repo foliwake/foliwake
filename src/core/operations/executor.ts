@@ -81,6 +81,8 @@ export interface Submission {
   site: CoreSite;
   kind: OperationKind;
   input: unknown;
+  /** What the retry key is checked against, when the input stored is not the request itself; default the input. */
+  request?: unknown;
   idempotencyKey: string | null;
 }
 
@@ -185,7 +187,7 @@ export function createExecutor({ handlers, leaseMs = DEFAULT_LEASE_MS, heartbeat
       table.close();
       throw new Error('the executor is closed');
     }
-    const { row, created } = table.accept({ kind: submission.kind, org: organizationOf(submission.site), site: submission.site.id, input: submission.input, principal: submission.grant.principal, idempotencyKey: submission.idempotencyKey, requestHash: requestHash(submission.kind, submission.input), leaseUntil: now().getTime() + leaseMs, now: now() });
+    const { row, created } = table.accept({ kind: submission.kind, org: organizationOf(submission.site), site: submission.site.id, input: submission.input, principal: submission.grant.principal, idempotencyKey: submission.idempotencyKey, requestHash: requestHash(submission.kind, submission.request ?? submission.input), leaseUntil: now().getTime() + leaseMs, now: now() });
     if (!created) {
       table.close();
       return row.operation;

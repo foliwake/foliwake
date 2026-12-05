@@ -3,7 +3,7 @@ import { procedure, router } from '../trpc.js';
 import { readChanges, submitPublish } from './publish.js';
 import { submitPreview } from './preview.js';
 import { readRollbackChanges } from './rollback-changes.js';
-import { changesInput, changesSchema, channelOperationSchema, previewInput, publishInput, rollbackChangesInput, rollbackChangesSchema, rollbackInput, unpreviewInput, unpublishInput } from './schemas.js';
+import { changesInput, changesSchema, channelOperationSchema, previewInput, publishAnswerSchema, publishInput, rollbackChangesInput, rollbackChangesSchema, rollbackInput, unpreviewInput, unpublishInput } from './schemas.js';
 
 export const channelsRouter = router({
   /** What publishing the preview the caller saw would change on live, page by page. */
@@ -11,11 +11,11 @@ export const channelsRouter = router({
     .input(changesInput)
     .output(changesSchema)
     .query(async ({ ctx, input }) => readChanges(ctx, input)),
-  /** Puts pages of the reviewed preview live (`expect.preview` required). Answers the operation. */
+  /** Puts pages of the reviewed preview live (`expect.preview` required). Answers the operation and its `select`. */
   publish: procedure
     .input(publishInput)
-    .output(channelOperationSchema)
-    .mutation(async ({ ctx, input }) => channelOperationSchema.parse(await submitPublish(ctx, input))),
+    .output(publishAnswerSchema)
+    .mutation(async ({ ctx, input }) => publishAnswerSchema.parse(await submitPublish(ctx, input))),
   /** Rebuilds the preview from the selected sources (optionally against a pushed commit). Answers the operation. */
   preview: procedure
     .input(previewInput)

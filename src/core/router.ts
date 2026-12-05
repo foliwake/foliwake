@@ -8,6 +8,7 @@ import { credentialsRouter } from './credentials/router.js';
 import { accountRouter, orgRouter } from './people/router.js';
 import { operationsRouter } from './operations/router.js';
 import { migrationRouter } from './migration/router.js';
+import { pagesRouter } from './pages/router.js';
 import { sitesRouter } from './sites/router.js';
 import { sourcesRouter } from './sources/router.js';
 import { procedure, router } from './trpc.js';
@@ -23,6 +24,7 @@ export const coreRouter = router({
   operations: operationsRouter,
   org: orgRouter,
   migration: migrationRouter,
+  pages: pagesRouter,
   sites: sitesRouter,
   sources: sourcesRouter,
   whoami: procedure.output(grantSchema).query(({ ctx }) => requireGrant(ctx.grant)),

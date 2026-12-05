@@ -1,0 +1,135 @@
+# Pages API
+
+The Pages screen of a site with hundreds or thousands of pages reads them a part at a time, over the plain tRPC
+HTTP API under `/api/rpc/` (as every core procedure): one folder of the tree, one page of a flat list, or a search.
+A publication names folders instead of every page ID, and the server resolves them. The generated `core-contract/`
+types describe the wire shapes; this page says what they mean.
+
+## Releases, counts and the `expect` guard
+
+Every answer names the `preview` and `live` site releases it was read from. A client sends that `preview` back
+as `expect.preview` when it publishes, and as `preview` on later reads: a read with `preview` is refused with
+`conflict` / `PREVIEW_CHANGED` when the preview is another one now. Counts, tree, list, search and the resolved
+publication all come from the same pages, so they agree.
+
+A page's status follows the release view (`GET /api/sites/:id/release`):
+
+| `status` | Meaning | `publishable` |
+| --- | --- | --- |
+| `new` | In the preview, not on live | yes |
+| `changed` | Live renders it otherwise | yes |
+| `moved` | Live has it at another path (`livePath`) | yes |
+| `same` | Live renders it the same way | no |
+| `live-only` | On live, not in the preview (publishing does not remove it) | no |
+
+While new code waits in the preview (`preview_update: migration` with code live does not run), a page differs from
+live by its text (source digest and path), as in the release view.
+
+`edited` is true when the page's source changed in the selected snapshot after the preview was built: the edit
+was fetched (a sync, a push) and a new preview would show it. Edits not fetched yet are `sources.pending`'s.
+`editsKnown` is false when this cannot be told (the preview's snapshots are not recorded in this state database,
+or a snapshot cannot be read); `edited` is then false everywhere. Working-folder sources have no snapshots.
+
+`shared` is `header` or `footer` for a page the site's chrome uses as a shared part. Such a page has no address of
+its own: its `links` open a preview page that shows it (the home page when it does), and live only when that page
+is live. `links` never carry a credential; they are null when the site has no address for that channel.
+
+## Folders
+
+Folders are path segments: `/lessons/ge/signs/ru` is in `/lessons/ge/signs`. A page whose path is also the folder
+of other pages is that folder's own page; its `folder` is its own path and it is listed first in it. Every page has
+a `folder`, so a client files any page without asking for its parents.
+
+A folder summary counts the pages beneath it at every depth: `pages`, `toPublish` (publishable), `notLive`
+(status `new`) and `edited`, and what it holds directly (`children.folders`, `children.pages`). A folder with one
+subfolder and no pages of its own (`children: { folders: 1, pages: 0 }`) is a single-child chain a client may fold.
+Paths are `/` (the whole site) or a page path without a trailing slash.
+
+## `pages.tree` (query)
+
+```json
+{ "site": "lessons", "path": "/lessons/ge", "preview": "sr_…", "cursor": "…", "limit": 100 }
+```
+
+Answers the folder's summary (`folder`), all its subfolders with their summaries (`folders`, sorted by path), a page
+of its pages (`pages`, its own page first, then by path; `limit` 1–500, default 100) and `cursor` (null: no more).
+`preview` and `cursor` are optional. An unknown folder, or a page path that is no folder, is `not_found` /
+`FOLDER_UNKNOWN`.
+
+The first answer of `/` also has `attention`: the pages that need attention (publishable or edited) at every depth,
+at most 500 of them, with `total`, and the summaries of every folder above them. A client opens those branches with
+one request; the other folders' counts are already right before they are opened.
+
+## `pages.list` (query)
+
+```json
+{ "site": "lessons", "filter": "toPublish", "source": "drive", "cursor": "…", "limit": 50 }
+```
+
+Every page in path order, `limit` (1–500, default 50) at a time. `total` counts every page the filter keeps and does
+not change between pages of the same releases. `filter`: `toPublish` (publishable), `notLive`, `edited`, or
+`attention` (publishable or edited). `source`: only the pages of that source.
+
+A whole tree in one request ("Expand all" on a site of at most 500 pages): `pages.list` with `limit: 500`; every
+page carries its `folder` and status, so the client groups and counts them as it does today.
+
+## `pages.search` (query)
+
+```json
+{ "site": "lessons", "q": "beacon", "source": "drive", "limit": 50 }
+```
+
+Pages whose title or path holds `q` (1–200 characters, ignoring case), in path order, at most `limit` (1–200,
+default 50); `total` counts every match. `folders` are the summaries of the folders above the pages answered, so a
+client opens only those branches. There is no cursor: a client narrows the query instead.
+
+## Cursors
+
+A cursor is opaque. It holds the releases it was given for, what it lists (the folder; the filter and source) and
+the last page given. A cursor of another list is `invalid` / `CURSOR_INVALID`; a cursor of releases that are no
+longer current is `conflict` / `CURSOR_STALE`: start again from the first page.
+
+## `select` of `channels.changes` and `channels.publish`
+
+```json
+{
+  "site": "lessons",
+  "select": { "folders": ["/lessons/ge/road-signs"], "pages": ["faq"], "exclude": ["road-signs-ka"] },
+  "expect": { "preview": "sr_…" }
+}
+```
+
+`channels.publish` takes `pages` (page IDs, as before) or `select`, not both. `select` names `pages`, `folders` or
+both (at least one), and may name `exclude`. On the server, against the preview of `expect.preview`:
+
+- a named page is taken as it is (as with `pages`); a page that is not in that preview is `invalid` /
+  `PAGE_NOT_IN_PREVIEW`;
+- a named folder adds its publishable pages at every depth (`/` is the whole site); an unknown folder is
+  `not_found` / `FOLDER_UNKNOWN`. A shared part in a named folder is taken like any page there;
+- `exclude` is taken out last.
+
+A selection with no page left is `refused` / `NOTHING_SELECTED`. A preview that moved on is `conflict` /
+`PREVIEW_CHANGED`, and the publisher's own guard still refuses the operation when it moves before the commit.
+
+`channels.publish` answers the operation and `selected`: the pages it publishes (`id`, `path`), in path order. The
+operation stores those page IDs. Its retry (the same `idempotencyKey` and request) answers the same operation and
+the same `selected`, also after live changed; another request with that key is `conflict` / `IDEMPOTENCY_CONFLICT`.
+
+`channels.changes` with `select` answers what a publication of it would send: `selected` (the full page answers, as
+`pages.list` gives them), `pages` (those of them that change live) and `onlyLive` (live-only pages in the named
+folders). It refuses unknown pages and folders as `channels.publish` does, and answers an empty selection.
+Without `select`, `channels.changes` is unchanged.
+
+## Access
+
+The reads need the site's `read` action (every role of the organisation, the `ci` key too), as `channels.changes`;
+`channels.publish` needs `publish.live`. A grant of another organisation is `forbidden` / `FORBIDDEN`, no grant is
+`unauthorized` / `UNAUTHORIZED`, and a role without the action is `forbidden` / `ROLE_FORBIDS`. An answer holds the
+pages of the named site only.
+
+## Cost
+
+Each request reads the two refs from the site's storage and the selection files of its sources. The rest, the pages
+with their statuses and every folder's counts, is built once per preview, live release and selected snapshots and
+kept in the server's memory (a few per site), so the answers after the first work on it. On 6,001 synthetic pages
+(`test/core/pages-tree-large.test.js`) the first answer took about 110 ms and every later one under 5 ms on a laptop.

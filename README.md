@@ -54,6 +54,7 @@ repository layout. Contributions are welcome — read [CONTRIBUTING.md](CONTRIBU
 | Contract | [Content and components](docs/contracts/content-components.md) | Markdown grammar, schemas, expected HTML, diagnostics, loader, local server |
 | Contract | [Releases and delivery](docs/contracts/releases-delivery.md) | Release records, commit point, recovery, rollback, HTTP/CDN behaviour |
 | Contract | [Content-source plugins](docs/contracts/content-source-plugins.md) | Plugin interface, registry, conformance kit |
+| Contract | [Pages API](docs/contracts/pages-api.md) | The Pages screen of a large site: tree, list, search, publishing folders |
 | Guide | [Quickstart](docs/quickstart.md) | Your own site from scratch: layout, configuration, publish, code, rollback, second site, backup, cache |
 | Guides | [website/](website/README.md) | Installation, authoring, deployment, CLI reference, feature status and limits |
 

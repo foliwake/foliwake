@@ -10,6 +10,7 @@ import { isValidId } from '../../content/paths.js';
 import { operationResultSchema } from '../operation-result.js';
 import { idempotencyKeySchema, operationSchemaOf } from '../operations/schemas.js';
 import { siteId, siteReleaseId } from '../release-ids.js';
+import { pageSchema, selectSchema } from '../pages/schemas.js';
 
 const expectLive = z.strictObject({ live: siteReleaseId });
 
@@ -67,15 +68,20 @@ export const previewWork = z.strictObject({
   code: z.strictObject({ commit, bundleId: z.string().regex(/^[0-9a-f]{64}$/) }).nullable(),
 });
 
-/** `channels.changes`: what publishing the preview the caller saw would change on live. */
-export const changesInput = z.strictObject({ site: siteId, preview: siteReleaseId });
+/**
+ * `channels.changes`: what publishing the preview the caller saw would change on live. With `select`
+ * (pages/schemas.ts), only what a publication of that selection would change.
+ */
+export const changesInput = z.strictObject({ site: siteId, preview: siteReleaseId, select: selectSchema.optional() });
 export const changesSchema = z.object({
   preview: z.string(),
   live: z.string().nullable(),
   /** Pages of the preview that live lacks or renders otherwise: what a publication of them changes. */
   pages: z.array(z.object({ id: z.string(), path: z.string(), change: z.enum(['new', 'changed']) })),
-  /** Pages on live that the preview does not have (publishing does not remove them). */
+  /** Pages on live that the preview does not have (publishing does not remove them); with `select`, in its folders. */
   onlyLive: z.array(z.object({ id: z.string(), path: z.string() })),
+  /** With `select`: exactly the pages a publication of it sends, in path order. */
+  selected: z.array(pageSchema).optional(),
 });
 
 /**
@@ -103,10 +109,31 @@ export const rollbackChangesSchema = z.object({
   pages: z.array(rollbackPage),
 });
 
-/** `channels.publish`: these pages of the preview the caller reviewed go live. `expect.preview` is required. */
-export const publishInput = z.strictObject({
+/**
+ * `channels.publish`: pages of the preview the caller reviewed go live. `expect.preview` is required.
+ * Either `pages` (their IDs) or `select` (pages and folders, resolved on the server against that preview).
+ */
+export const publishInput = z
+  .strictObject({
+    site: siteId,
+    pages: z.array(z.string().refine(isValidId)).min(1).optional(),
+    select: selectSchema.optional(),
+    expect: z.strictObject({ preview: siteReleaseId }),
+    idempotencyKey: idempotencyKeySchema.optional(),
+  })
+  .refine((input) => (input.pages === undefined) !== (input.select === undefined), {
+    message: 'Give either pages or select.',
+  });
+
+const selectedPage = z.object({ id: z.string(), path: z.string() });
+
+/** What a publication stores as its input: the page IDs, and with `select` the pages it resolved to. */
+export const publishWork = z.strictObject({
   site: siteId,
-  pages: z.array(z.string().refine(isValidId)).min(1),
+  pages: z.array(z.string()).min(1),
   expect: z.strictObject({ preview: siteReleaseId }),
-  idempotencyKey: idempotencyKeySchema.optional(),
+  selected: z.array(selectedPage).optional(),
 });
+
+/** The answer of `channels.publish`: the operation; with `select`, the pages it publishes. */
+export const publishAnswerSchema = channelOperationSchema.extend({ selected: z.array(selectedPage).optional() });

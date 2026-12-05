@@ -14,27 +14,41 @@ import { credentialsOfRuntime } from '../credentials/uses.js';
 import { scrubberFor } from '../scrub.js';
 import { credentialedSite } from '../sites/settings.js';
 import { outcomeOf } from './publisher-work.js';
-import { type changesInput, changesSchema, publishInput } from './schemas.js';
+import type { changesInput, publishAnswerSchema, publishInput } from './schemas.js';
+import { changesSchema, publishWork } from './schemas.js';
+import { selectedChanges, selectedWork } from './select.js';
 import type { z } from 'zod';
 
 type Ctx = { runtime: CoreRuntime; grant: Grant | null };
 
 export async function readChanges(ctx: Ctx, input: z.output<typeof changesInput>): Promise<z.output<typeof changesSchema>> {
   const site = await requireSiteAccess(ctx, input.site, 'read');
+  if (input.select) return selectedChanges(ctx.runtime, site, { preview: input.preview, select: input.select });
   const changes = await previewChanges(await credentialedSite(ctx.runtime, site.id));
   if (changes.preview !== input.preview) throw refusal('PREVIEW_CHANGED', 'conflict', 'The preview changed since you read it; preview again.');
   return changesSchema.parse(changes);
 }
 
-export async function submitPublish(ctx: Ctx, input: z.output<typeof publishInput>): Promise<Operation> {
+type PublishAnswer = z.output<typeof publishAnswerSchema>;
+
+export async function submitPublish(
+  ctx: Ctx,
+  input: z.output<typeof publishInput>,
+): Promise<Operation | PublishAnswer> {
   const site = await requireSiteAccess(ctx, input.site, 'publish.live');
   if (!ctx.runtime.runContent) throw refusal('PUBLISH_UNAVAILABLE', 'refused', 'This server does not publish through core.');
   const { idempotencyKey = null, ...request } = input;
-  return executorOf(ctx.runtime).submit({ runtime: ctx.runtime, grant: requireGrant(ctx.grant), site, kind: 'publish', input: request, idempotencyKey });
+  const grant = requireGrant(ctx.grant);
+  const submission = { runtime: ctx.runtime, grant, site, kind: 'publish' as const, idempotencyKey };
+  if (!request.select) return executorOf(ctx.runtime).submit({ ...submission, input: request });
+  // The retry key is checked against the request; the input stored is the pages it resolved to.
+  const work = await selectedWork(ctx.runtime, site, { ...request, select: request.select }, idempotencyKey);
+  const operation = await executorOf(ctx.runtime).submit({ ...submission, input: work, request });
+  return { ...operation, selected: work.selected ?? [] };
 }
 
 export const publishHandler: Handler = async (work) => {
-  const { pages, expect } = publishInput.parse(work.input);
+  const { pages, expect } = publishWork.parse(work.input);
   const scrub = scrubberFor(work.site.privateValues);
   const outcome = await work.runtime.runContent!(work.site.id, {
     kind: 'publish',
