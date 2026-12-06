@@ -5,6 +5,7 @@ import type { ProbeReport } from '../../../operations/storage-move/target-check.
 import { probeStorage } from '../../../operations/storage-move/target-check.js';
 import { recordStorageCheck, recordStorageUsage, type StorageUsage } from '../../../operations/storage-move/ledger.js';
 import type { CoreContext } from '../../trpc.js';
+import { diagnosticOf } from '../../../operations/storage-move/provider-answer.js';
 import { requireOwner } from '../reset-storage.js';
 import { countUsage, keyNamesOf, kindOf, probeSubjectOf, siteWithStorage, type SiteWithStorage } from './place.js';
 import type { CheckStorageResult } from './schemas.js';
@@ -21,7 +22,7 @@ async function countIfListed(
   try {
     return await countUsage(site);
   } catch (error) {
-    log(`count: ${error instanceof Error ? error.message : String(error)}`);
+    log(diagnosticOf('count', error));
     return null;
   }
 }

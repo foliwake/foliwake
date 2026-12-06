@@ -31,7 +31,10 @@ describe('who may check storage', () => {
     checkStorageTarget: (grant) => createCaller(runtime, { grant }).sites.checkStorageTarget({ site: 'acme', target }),
   };
   for (const [name, call] of Object.entries(calls)) {
-    test(`${name}: another organisation FORBIDDEN, no grant UNAUTHORIZED, a developer ROLE_FORBIDS, an organisation admin INSTALLATION_REQUIRED`, async () => {
+    const title =
+      `${name}: another organisation FORBIDDEN, no grant UNAUTHORIZED, a developer ROLE_FORBIDS, ` +
+      'an organisation admin INSTALLATION_REQUIRED';
+    test(title, async () => {
       assert.equal((await coreErrorOf(call(memberOf('other-org')))).coreError.code, 'FORBIDDEN');
       assert.equal((await coreErrorOf(call(null))).coreError.code, 'UNAUTHORIZED');
       assert.equal((await coreErrorOf(call(asRole('acme', 'developer')))).coreError.code, 'ROLE_FORBIDS');
@@ -210,7 +213,7 @@ describe('storage summary and checks on real storage (a local folder, SeaweedFS)
     assert.equal(left.objects, 0);
   });
 
-  test('a target check passes on an empty bucket, with the endpoint as resolved and the key variable by name', async () => {
+  test('a target check passes on an empty bucket: endpoint as resolved, key variable by name', async () => {
     const { bucket, admin } = await freshBucket();
     const check = await call(owner.sites.checkStorageTarget({ site: 'a', target: otherTarget(bucket) }));
     assert.equal(check.ok, true, JSON.stringify(check.steps));
@@ -225,7 +228,7 @@ describe('storage summary and checks on real storage (a local folder, SeaweedFS)
     assert.equal((await admin.count()).objects, 0, 'the test files are deleted');
   });
 
-  test('a key that may not delete: the delete step fails with the provider code, the test files are named', async () => {
+  test('a key that may not delete: the delete step fails with its code, the test files are named', async () => {
     const { bucket, admin } = await freshBucket();
     const proxy = await denyingDeletes();
     try {
@@ -275,7 +278,7 @@ describe('storage summary and checks on real storage (a local folder, SeaweedFS)
     assert.deepEqual(await allKeys(admin), ['pages/old.html']);
   });
 
-  test("a bucket bound to another site is refused; this site's own earlier copy is recognised", async () => {
+  test("a bucket bound to another site is refused; so is this site's own copy while no move is recorded", async () => {
     const foreign = await freshBucket();
     await bindTo(foreign, 'b', otherTarget(foreign.bucket));
     const refused = await call(owner.sites.checkStorageTarget({ site: 'a', target: otherTarget(foreign.bucket) }));
@@ -284,9 +287,11 @@ describe('storage summary and checks on real storage (a local folder, SeaweedFS)
     await bindTo(own, 'a', otherTarget(own.bucket));
     await own.store.putCreateOnly('blobs/partial', Buffer.from('copied before a stop'));
     const check = await call(owner.sites.checkStorageTarget({ site: 'a', target: otherTarget(own.bucket) }));
-    assert.equal(check.ok, true, JSON.stringify(check.steps));
-    assert.equal(check.ownCopy, true);
-    assert.equal(stepOf(check, 'empty').ok, true);
+    assert.equal(check.ok, false);
+    assert.equal(check.ownCopy, false);
+    assert.equal(stepOf(check, 'empty').code, 'STORAGE_TARGET_NOT_EMPTY');
+    assert.match(stepOf(check, 'empty').message, /earlier copy of this site/);
+    assert.equal(stepOf(check, 'write').ok, null, 'nothing is written');
   });
 
   test("refusals: the site's own storage, another site's, a wrong region, an engine variable", async () => {
@@ -301,13 +306,15 @@ describe('storage summary and checks on real storage (a local folder, SeaweedFS)
     const engine = await code('a', { ...otherTarget('x-bucket'), keyIdEnv: 'FOLIWAKE_TOKEN' });
     assert.deepEqual([engine.code, engine.fields[0].path], ['STORAGE_TARGET_INVALID', 'target.keyIdEnv']);
     assert.equal((await code('a', { kind: 'local' })).code, 'STORAGE_TARGET_SAME', 'local to local is one place');
-    assert.equal((await code('b', { kind: 'local' })).code, 'STORAGE_LOCAL_UNAVAILABLE', 'no local template');
+    const noLocal = (await code('b', { kind: 'local' })).code;
+    assert.equal(noLocal, 'STORAGE_LOCAL_UNAVAILABLE', 'no local template and no installation folder');
   });
 
-  test("moving to this server's disk: the folder is made later, free space is checked", async () => {
-    const place = { endpoint: pathToFileURL(path.join(project.root, 'moved')).href, bucket: 'site-b' };
+  test("moving to the installation's own disk without a local template: made later, free space checked", async () => {
     await mkdir(path.join(project.root, 'moved'));
-    const homeRuntime = { ...runtime, localStorageHome: async () => place };
+    const localStorageRoot = pathToFileURL(path.join(project.root, 'moved')).href;
+    const options = { configFile: project.file, contentFolder: null, debug: false, localStorageRoot };
+    const homeRuntime = createCliRuntime(options);
     const withHome = createOperatorCaller(homeRuntime);
     const check = await call(withHome.sites.checkStorageTarget({ site: 'b', target: { kind: 'local' } }));
     assert.equal(check.ok, true, JSON.stringify(check.steps));

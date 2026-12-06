@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { ConfigError, parseProjectConfig, type Site } from './config.js';
-import { parseProvisioning, provisioningProblems } from './provisioning.js';
+import { parseProvisioning, type Provisioning, provisioningProblems } from './provisioning.js';
 import { isFileEndpoint } from './storage-config.js';
 import { localBucketName, type LocalStoragePlace } from './storage-target.js';
 import { withStoredSites } from './stored-project.js';
@@ -49,21 +49,35 @@ export async function candidateSiteSettings(configFile: string, siteId: string, 
   return site;
 }
 
+const BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
+
+/** The provisioning template of the file, when it is valid; null otherwise. */
+function templateOf(raw: JsonObject): Provisioning | null {
+  if (!isObject(raw.provisioning)) return null;
+  if (provisioningProblems(raw.provisioning, isObject(raw.addresses)).length > 0) return null;
+  return parseProvisioning(raw.provisioning);
+}
+
+function bucketFor(template: Provisioning | null, site: { id: string; org?: string | undefined }): string {
+  if (!template) return localBucketName(site.id);
+  const org = site.org ?? 'default';
+  const name = template.storage.bucket.replaceAll('{site}', site.id).replaceAll('{org}', org);
+  return BUCKET.test(name) ? name : localBucketName(site.id);
+}
+
 /**
- * Where a site's storage on this server's disk goes: the provisioning template's local endpoint and its
- * bucket pattern; null when the template names no local folder.
+ * Where a site's storage on this server's disk goes: the provisioning template's local folder when it
+ * names one, else `installationRoot` (the installation's own storage folder, as the one-port server knows
+ * it), with the template's bucket pattern; null when there is neither.
  */
 export async function localStoragePlace(
   configFile: string,
   site: { id: string; org?: string | undefined },
+  installationRoot: string | null = null,
 ): Promise<LocalStoragePlace | null> {
-  const raw = await readRaw(path.resolve(configFile));
-  if (!isObject(raw.provisioning)) return null;
-  if (provisioningProblems(raw.provisioning, isObject(raw.addresses)).length > 0) return null;
-  const template = parseProvisioning(raw.provisioning);
-  if (!template || !isFileEndpoint(template.storage.endpoint)) return null;
-  const org = site.org ?? 'default';
-  const pattern = template.storage.bucket.replaceAll('{site}', site.id).replaceAll('{org}', org);
-  const bucket = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(pattern) ? pattern : localBucketName(site.id);
-  return { endpoint: template.storage.endpoint, bucket };
+  const template = templateOf(await readRaw(path.resolve(configFile)));
+  const fromTemplate = template && isFileEndpoint(template.storage.endpoint) ? template.storage.endpoint : null;
+  const endpoint = fromTemplate ?? installationRoot;
+  if (!endpoint) return null;
+  return { endpoint, bucket: bucketFor(template, site) };
 }

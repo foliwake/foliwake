@@ -9,6 +9,7 @@ import { type CoreError, refusal } from '../../errors.js';
 import { requireGrant, requireSiteAccess } from '../../grants.js';
 import type { CoreRuntime } from '../../runtime.js';
 import type { CoreContext } from '../../trpc.js';
+import { diagnosticOf } from '../../../operations/storage-move/provider-answer.js';
 import { storageError } from './errors.js';
 import {
   type KeyNames,
@@ -66,7 +67,7 @@ async function localFacts(
     const free = await admin.freeBytes();
     return { usage: await countUsage(site), ...(free === null ? {} : { freeBytes: free }) };
   } catch (error) {
-    runtime.logDetail(`storage summary of ${site.id}: ${error instanceof Error ? error.message : String(error)}`);
+    runtime.logDetail(`storage summary of ${site.id}: ${diagnosticOf('count', error)}`);
     return { usage: null };
   }
 }

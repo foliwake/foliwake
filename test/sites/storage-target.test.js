@@ -10,6 +10,7 @@ import { after, test } from 'node:test';
 import { providerOf } from '../../dist/operations/storage-move/target-check.js';
 import { localStoragePlace } from '../../dist/sites/candidate-settings.js';
 import { localBucketName, storageEntryOf } from '../../dist/sites/storage-target.js';
+import { localStorageEndpoint } from '../../dist/server/one-port/settings.js';
 import { StoreError } from '../../dist/store/index.js';
 
 const ACCOUNT = '0123456789abcdef0123456789abcdef';
@@ -68,4 +69,29 @@ test('the provider answer is the status and S3 code only', () => {
   assert.deepEqual(providerOf(denied), { status: 403, code: 'AccessDenied' });
   assert.deepEqual(providerOf(new Error('listing the bucket failed with 401')), { status: 401, code: null });
   assert.equal(providerOf(new Error('socket hang up')), undefined);
+});
+
+test('a provider code outside the known S3 codes is dropped (a provider may echo the key as its code)', () => {
+  const echoed = new StoreError('unavailable', 'putCreateOnly _probe/x: HTTP 403 SecretKeyValue123', { status: 403 });
+  assert.deepEqual(providerOf(echoed), { status: 403, code: null });
+});
+
+test("the installation's own folder is the local place when the template is S3 or absent", async () => {
+  const root = 'file:///data/storage';
+  const s3 = {
+    sitesDir: './sites',
+    stateDir: './state',
+    storage: { endpoint: 'https://s3.example', bucket: 'f-{org}-{site}', accessKeyEnv: 'A', secretKeyEnv: 'B' },
+  };
+  const fromS3 = await localStoragePlace(configWith(s3), { id: 'blog', org: 'acme' }, root);
+  assert.deepEqual(fromS3, { endpoint: root, bucket: 'f-acme-blog' });
+  const none = await localStoragePlace(configWith(undefined), { id: 'b' }, root);
+  assert.deepEqual(none, { endpoint: root, bucket: 'foliwake-b' });
+  const local = { ...s3, storage: { endpoint: 'file:///srv/sites', bucket: 'f-{site}' } };
+  const fromLocal = await localStoragePlace(configWith(local), { id: 'blog' }, root);
+  assert.deepEqual(fromLocal, { endpoint: 'file:///srv/sites', bucket: 'f-blog' });
+});
+
+test("the one-port server names its data folder's storage as the local storage root", () => {
+  assert.equal(localStorageEndpoint('/data'), 'file:///data/storage');
 });

@@ -9,7 +9,16 @@ import { loadProject } from './config-file.js';
 import { detailLog } from '../observability/logging.js';
 import { storagePorts } from '../operations/storage-ports.js';
 
-export function createCliRuntime({ configFile, contentFolder, debug }: { configFile: string | undefined; contentFolder: string | null; debug: boolean }): CoreRuntime {
+export interface CliRuntimeOptions {
+  configFile: string | undefined;
+  contentFolder: string | null;
+  debug: boolean;
+  /** The installation's storage on its own disk (`file:` endpoint; the one-port server's data folder), if any. */
+  localStorageRoot?: string | null;
+}
+
+export function createCliRuntime(options: CliRuntimeOptions): CoreRuntime {
+  const { configFile, contentFolder, debug } = options;
   let loaded: Promise<ProjectConfig> | undefined;
   const load = () => loadProject(configFile);
   const project = async (): Promise<ProjectConfig> => {
@@ -44,28 +53,7 @@ export function createCliRuntime({ configFile, contentFolder, debug }: { configF
     const { storeSiteEntries } = await import('../sites/store/entries.js');
     return storeSiteEntries({ configFile: current.file, setting: current.siteStore });
   }
-  // Where sites.create registers sites: the site database on a server (`siteStore`), the file of a
-  // local project otherwise. Chosen per call: the file says which, and may change.
-  let fileRegistry: SiteRegistry | undefined;
-  const registry = async (): Promise<SiteRegistry> => {
-    const current = await project();
-    if (current.siteStore) {
-      const { storeSiteRegistry } = await import('../operations/site-registry.js');
-      return storeSiteRegistry({ file: current.file, setting: current.siteStore });
-    }
-    if (!fileRegistry) {
-      const { fileSiteRegistry } = await import('../operations/site-registry.js');
-      fileRegistry = fileSiteRegistry({ file: current.file, changed: () => (loaded = undefined) });
-    }
-    return fileRegistry;
-  };
-  const siteRegistry: SiteRegistry = {
-    enabled: async () => (await registry()).enabled(),
-    createsBuckets: async () => (await registry()).createsBuckets(),
-    entryFor: async (request) => (await registry()).entryFor(request),
-    registered: async (siteId) => (await registry()).registered(siteId),
-    register: async (entry, claim, actor) => (await registry()).register(entry, claim, actor),
-  };
+  const siteRegistry = projectRegistry(project, () => (loaded = undefined));
 
   // The site entries of a project file (a server keeps them in its database: siteEntries).
   const siteEntryFile = projectSiteEntries(async () => (await project()).file, () => (loaded = undefined));
@@ -127,18 +115,46 @@ export function createCliRuntime({ configFile, contentFolder, debug }: { configF
     },
   };
   // Present on every CLI runtime; each call says whether this configuration keeps its sites in a database.
-  return { ...runtime, siteEntries, addressDefaults: async () => (await project()).addresses, ...portsOf(project) };
+  const addressDefaults = async () => (await project()).addresses;
+  return { ...runtime, siteEntries, addressDefaults, ...portsOf(project, options.localStorageRoot ?? null) };
+}
+
+/**
+ * Where sites.create registers sites: the site database on a server (`siteStore`), the file of a
+ * local project otherwise. Chosen per call: the file says which, and may change.
+ */
+function projectRegistry(project: () => Promise<ProjectConfig>, changed: () => void): SiteRegistry {
+  let fileRegistry: SiteRegistry | undefined;
+  const registry = async (): Promise<SiteRegistry> => {
+    const current = await project();
+    if (current.siteStore) {
+      const { storeSiteRegistry } = await import('../operations/site-registry.js');
+      return storeSiteRegistry({ file: current.file, setting: current.siteStore });
+    }
+    if (!fileRegistry) {
+      const { fileSiteRegistry } = await import('../operations/site-registry.js');
+      fileRegistry = fileSiteRegistry({ file: current.file, changed });
+    }
+    return fileRegistry;
+  };
+  return {
+    enabled: async () => (await registry()).enabled(),
+    createsBuckets: async () => (await registry()).createsBuckets(),
+    entryFor: async (request) => (await registry()).entryFor(request),
+    registered: async (siteId) => (await registry()).registered(siteId),
+    register: async (entry, claim, actor) => (await registry()).register(entry, claim, actor),
+  };
 }
 
 /** The storage-move ports over the project's file; a site's organisation from its settings. */
-function portsOf(project: () => Promise<ProjectConfig>) {
+function portsOf(project: () => Promise<ProjectConfig>, localStorageRoot: string | null) {
   const file = async () => (await project()).file;
   const site = async (siteId: string) => {
     const found = (await project()).sites.get(siteId);
     if (!found) throw new Error(`site ${siteId} was not listed by this runtime`);
     return found;
   };
-  return storagePorts(file, site);
+  return storagePorts(file, site, localStorageRoot);
 }
 
 /**

@@ -19,66 +19,15 @@ import { type BucketAdmin, bucketAdmin } from '../../store/bucket-admin.js';
 import { checkStoreCapabilities, deleteProbeObject, ensureBucket, openStore, probeKeys } from '../../store/index.js';
 import type { S3StoreOptions } from '../../store/s3.js';
 import type { Store } from '../../store/types.js';
+import { PROBE_STEPS } from './probe-types.js';
+import type { KeyVariable, ProbeOptions, ProbeReport, ProbeStep, ProbeStepId, ProbeSubject } from './probe-types.js';
 import { STEP_TEXTS } from './probe-texts.js';
+import { diagnosticOf, providerOf, withoutValues } from './provider-answer.js';
 
-export const PROBE_STEPS = [
-  'env',
-  'reach',
-  'list',
-  'empty',
-  'write',
-  'read',
-  'conditional',
-  'delete',
-  'space',
-] as const;
-export type ProbeStepId = (typeof PROBE_STEPS)[number];
-export type KeyVariable = 'keyIdEnv' | 'secretEnv';
+export { providerOf };
 
-export interface ProbeStep {
-  id: ProbeStepId;
-  /** null: not run (an earlier step stopped the check), or not needed yet. */
-  ok: boolean | null;
-  message?: string;
-  /** What failed, as a stable code (`empty`: STORAGE_TARGET_NOT_EMPTY or STORAGE_TARGET_FOREIGN). */
-  code?: string;
-  variable?: KeyVariable;
-  provider?: { status: number; code: string | null };
-}
-
-export interface ProbeSubject {
-  siteId: string;
-  kind: StorageKind;
-  /** The store settings as the loader resolved them; key values may be null when a variable is not set. */
-  store: Omit<S3StoreOptions, 'accessKeyId' | 'secretAccessKey'> & {
-    accessKeyId: string | null;
-    secretAccessKey: string | null;
-  };
-  /** `<normalized endpoint>/<bucket>`: what this site's `site.json` names in its own copy. */
-  storageTarget: string;
-  /** The key variables that are named and not set. */
-  missing: readonly KeyVariable[];
-}
-
-export interface ProbeOptions {
-  /** `target`: storage to move to (also: empty, and space on local disk). `current`: the site's own storage. */
-  mode: 'target' | 'current';
-  /** Bytes the site holds now (the free-space step); null when not known. */
-  neededBytes?: number | null;
-}
-
-export interface ProbeReport {
-  ok: boolean;
-  steps: ProbeStep[];
-  /** The bucket is this site's own earlier copy (its `site.json` names this site and this target). */
-  own: boolean;
-  /** Test files that could not be proven deleted (`_probe/…` keys only). */
-  leftover: string[];
-  free?: number;
-  needed?: number;
-  /** The engine's own messages, for the server's log only (they can name the bucket). */
-  detail: string[];
-}
+export { PROBE_STEPS } from './probe-types.js';
+export type { KeyVariable, ProbeOptions, ProbeReport, ProbeStep, ProbeStepId, ProbeSubject } from './probe-types.js';
 
 /** Free space a move asks for, relative to the size of the site. */
 const SPACE_FACTOR = 1.2;
@@ -111,20 +60,8 @@ function set(run: Run, id: ProbeStepId, outcome: Omit<ProbeStep, 'id'>): void {
 function failed(run: Run, id: ProbeStepId, message: string, error?: unknown): false {
   const provider = error === undefined ? undefined : providerOf(error);
   set(run, id, { ok: false, message, ...(provider ? { provider } : {}) });
-  if (error !== undefined) run.report.detail.push(`${id}: ${error instanceof Error ? error.message : String(error)}`);
+  if (error !== undefined) run.report.detail.push(diagnosticOf(id, error));
   return false;
-}
-
-const S3_CODE = /HTTP \d{3} ([A-Za-z0-9.]{1,64})(?=\s|$)/;
-const LIST_STATUS = /failed with (\d{3})/;
-
-/** The provider's HTTP status and S3 error code of a failed request, when the error says them. */
-export function providerOf(error: unknown): ProbeStep['provider'] | undefined {
-  const message = error instanceof Error ? error.message : '';
-  const raw = (error as { status?: unknown } | null)?.status;
-  const status = typeof raw === 'number' ? raw : Number(LIST_STATUS.exec(message)?.[1] ?? Number.NaN);
-  if (!Number.isInteger(status) || status < 100 || status > 599) return undefined;
-  return { status, code: S3_CODE.exec(message)?.[1] ?? null };
 }
 
 function checkEnv(run: Run): boolean {
@@ -209,6 +146,9 @@ async function checkEmpty(run: Run, other: boolean): Promise<boolean> {
   if (binding) {
     const own = binding.site === run.subject.siteId && binding.storage_target === run.subject.storageTarget;
     if (!own) return failEmpty(run, 'STORAGE_TARGET_FOREIGN', STEP_TEXTS.emptyForeign);
+    // This site's copy, but only a recorded move may go on from it: anything else is refused like any files.
+    const recorded = (await run.options.ownCopyRecorded?.(binding)) ?? false;
+    if (!recorded) return failEmpty(run, 'STORAGE_TARGET_NOT_EMPTY', STEP_TEXTS.emptyOwnUnrecorded);
     run.report.own = true;
     set(run, 'empty', { ok: true, message: STEP_TEXTS.emptyOwn });
     return true;
@@ -251,15 +191,15 @@ async function checkConditional(run: Run, prefix: string): Promise<boolean> {
     failures: [error instanceof Error ? error.message : String(error)],
   }));
   if (!report.ok) {
-    run.report.detail.push(...report.failures.map((failure) => `conditional: ${failure}`));
+    run.report.detail.push(`conditional: ${report.failures.length} capability check(s) failed`);
     return failed(run, 'conditional', STEP_TEXTS.conditionalFailed);
   }
   set(run, 'conditional', { ok: true, message: STEP_TEXTS.conditionalOk });
   return true;
 }
 
-/** Deletes the probe's own keys (and only those), then proves each one gone. */
-async function checkDelete(run: Run, keys: readonly string[]): Promise<void> {
+/** Deletes the probe's own keys (and only those), then proves each one gone; the error of the delete. */
+async function removeProbeKeys(run: Run, keys: readonly string[]): Promise<unknown> {
   let error: unknown;
   try {
     if (run.local) await run.admin.remove(keys);
@@ -267,13 +207,26 @@ async function checkDelete(run: Run, keys: readonly string[]): Promise<void> {
   } catch (caught) {
     error = caught;
   }
-  const left = await leftovers(run, keys);
-  run.report.leftover = left;
-  if (error !== undefined || left.length > 0) {
+  run.report.leftover = await leftovers(run, keys);
+  return error;
+}
+
+async function checkDelete(run: Run, keys: readonly string[]): Promise<void> {
+  const error = await removeProbeKeys(run, keys);
+  if (error !== undefined || run.report.leftover.length > 0) {
     failed(run, 'delete', STEP_TEXTS.deleteFailed, error);
     return;
   }
   set(run, 'delete', { ok: true, message: STEP_TEXTS.deleteOk });
+}
+
+/**
+ * After a write that failed: it may still have been stored (an answer lost on the way back). The key is
+ * deleted all the same; only a key that is still there makes the delete step fail.
+ */
+async function cleanUpFailedWrite(run: Run, key: string): Promise<void> {
+  const error = await removeProbeKeys(run, [key]);
+  if (run.report.leftover.length > 0) failed(run, 'delete', STEP_TEXTS.deleteFailed, error);
 }
 
 async function leftovers(run: Run, keys: readonly string[]): Promise<string[]> {
@@ -291,7 +244,7 @@ async function checkWrites(run: Run): Promise<void> {
   const prefix = `${PROBE_PREFIX}move-${randomBytes(8).toString('hex')}/`;
   const key = `${prefix}write-check`;
   const body = randomBytes(32);
-  if (!(await checkWrite(run, key, body))) return;
+  if (!(await checkWrite(run, key, body))) return cleanUpFailedWrite(run, key);
   if (await checkRead(run, key, body)) await checkConditional(run, prefix);
   await checkDelete(run, [key, ...probeKeys(prefix).all]);
 }
@@ -342,6 +295,8 @@ async function runSteps(run: Run): Promise<void> {
 export async function probeStorage(subject: ProbeSubject, options: ProbeOptions): Promise<ProbeReport> {
   const run = runOf(subject, options);
   await runSteps(run);
+  const values = [subject.store.accessKeyId, subject.store.secretAccessKey];
+  run.report.detail = run.report.detail.map((line) => withoutValues(line, values));
   run.report.ok = run.report.steps.every((step) => step.ok !== false) && run.report.steps[0]?.ok === true;
   return run.report;
 }
