@@ -21,13 +21,12 @@ import { PeopleApp, PeopleScreen } from './people/PeopleArea';
 import { SetupScreen } from './screens/setup/SetupScreen';
 import { InstallationSites } from './screens/installation/InstallationSites';
 import { EmptyProject } from './shell/EmptyProject';
+import { LoadFailed } from './shell/LoadFailed';
 import { CenterScreen, SignIn } from './shell/SignIn';
 import { fallbackSite, readLastSite, rememberSite } from './shell/site-memory';
 import { ProjectProblems, SiteUnavailable, Toast } from './shell/workspace-notices';
 import { Workspace } from './shell/Workspace';
 import { SiteScreen, screenLabel } from './site-screens';
-
-import { Button } from '@/components/ui/button';
 
 const NO_PLUGINS: PluginRegistryView = { plugins: [], planned: [] };
 
@@ -299,12 +298,7 @@ export function App() {
     return <PeopleApp api={api} route={route} email={account.email} onSignOut={() => void signOut()} />;
   if (phase.kind === 'failed' || !project || !plugins || !cdn) {
     return (
-      <CenterScreen role="alert">
-        <p>{phase.kind === 'failed' ? phase.message : 'Not loaded.'}</p>
-        <Button type="button" variant="outline" onClick={() => void enter()}>
-          Try again
-        </Button>
-      </CenterScreen>
+      <LoadFailed message={phase.kind === 'failed' ? phase.message : 'Not loaded.'} onRetry={() => void enter()} />
     );
   }
 
