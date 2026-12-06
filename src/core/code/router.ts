@@ -1,4 +1,3 @@
-import { passPublishingGate } from '../sites/storage/publishing-gate.js';
 import { requireGrant, requireSiteAccess } from '../grants.js';
 import { submitOperation } from '../operations/submit.js';
 import { procedure, router } from '../trpc.js';
@@ -25,7 +24,6 @@ export const codeRouter = router({
     .output(codeDeploySchema)
     .mutation(async ({ ctx, input }) => {
       const site = await requireSiteAccess(ctx, input.site, 'code.prepare');
-      await passPublishingGate(ctx.runtime, site.id, 'code.deploy');
       // An automatic release makes code live: only who may release code may deploy such a site. The
       // deploy checks it on the very mode it acts on, and again right before it commits.
       return deployCode(ctx.runtime, site, requireGrant(ctx.grant), input, async () => void (await requireSiteAccess(ctx, input.site, 'code.release')));

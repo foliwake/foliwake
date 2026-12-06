@@ -4,11 +4,22 @@
 import { isMutableKey } from '@foliwake/versioned-repository/foliwake-records';
 
 import { type Row } from './move-ledger-rows.js';
-import { MoveError, SOURCE_OBJECT_MISSING, isMovedKey } from './records.js';
+import { MoveError, type Place, SOURCE_OBJECT_MISSING, isMovedKey } from './records.js';
 import type { MoveContext } from './run-types.js';
 
 /** Where refs live; a listing of these prefixes finds every mutable key. */
-const REF_PREFIXES = ['refs/', 'history/', 'branches/', 'branch-hosts/'];
+export const REF_PREFIXES = ['refs/', 'history/', 'branches/', 'branch-hosts/'];
+
+/** The refs a place holds now (keys only), by listing their prefixes. */
+export async function refKeysOf(place: Place): Promise<string[]> {
+  const keys: string[] = [];
+  for (const prefix of REF_PREFIXES) {
+    for await (const page of place.admin.list({ prefix })) {
+      keys.push(...page.filter((item) => isMutableKey(item.key) && isMovedKey(item.key)).map((item) => item.key));
+    }
+  }
+  return keys;
+}
 
 const VANISHED_SQL = `SELECT key, mutable FROM storage_move_objects WHERE move_id = ?
   AND pass < (SELECT last_pass FROM storage_moves WHERE id = ?) ORDER BY key`;
@@ -32,14 +43,7 @@ async function forgetVanished(context: MoveContext): Promise<void> {
 async function staleTargetRefs(context: MoveContext): Promise<string[]> {
   const { store, run, to } = context;
   const current = store.db.prepare(CURRENT_SQL);
-  const stale: string[] = [];
-  for (const prefix of REF_PREFIXES) {
-    for await (const page of to.admin.list({ prefix })) {
-      const refs = page.filter((item) => isMutableKey(item.key) && isMovedKey(item.key));
-      stale.push(...refs.filter((item) => !current.get(run.id, item.key, run.id)).map((item) => item.key));
-    }
-  }
-  return stale;
+  return (await refKeysOf(to)).filter((key) => !current.get(run.id, key, run.id));
 }
 
 /** Removes from the new storage every ref the current storage does not have now. */

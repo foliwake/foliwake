@@ -1,0 +1,144 @@
+// A storage move whose process dies, at each phase in turn (src/core/operations/recover.ts, verdict.ts,
+// src/core/sites/storage/move-recovery.ts): a child process starts or resumes the move and is killed when
+// the run reaches the phase; `operations.recover` gives the operation STORAGE_MOVE_INTERRUPTED and marks
+// the move failed; publishing the move paused is open again; the next resume goes on from there. Killed
+// between the fence and the commit, the site's writes are refused (the fence) and recovery still runs.
+// The last resume ends the move with every file in the new storage, byte for byte.
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import path from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { readStateBinding } from '../../dist/sites/binding-records.js';
+import { closeLocalStores } from '../../dist/store/index.js';
+import { closeSiteStores } from '../../dist/sites/store/open.js';
+import { deleteTestBucket } from '../store/helpers.js';
+import { coreErrorOf } from './helpers.js';
+import {
+  editContent,
+  finished,
+  freshBucket,
+  ok,
+  previewAndPublish,
+  s3Config,
+  s3Target,
+  seaweed,
+  skipStore,
+  snapshotOf,
+  storeOf,
+  twoLiveSites,
+  withCore,
+} from './storage-move-site.js';
+
+const CHILD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'storage-move-child.mjs');
+
+/** Runs the child until it is killed at `phase`; answers the operation it started. */
+function runUntilKilled(file, mode, input, phase) {
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, [CHILD, file, mode, JSON.stringify(input), phase], (error, stdout, stderr) => {
+      if (error?.signal !== 'SIGKILL') return reject(new Error(`not killed at ${phase}: ${stdout}${stderr}`));
+      resolve(JSON.parse(stdout.split('\n')[0]).operation);
+    });
+  });
+}
+
+const made = [];
+let fixture;
+
+describe('a storage move whose process dies at each phase', { skip: skipStore, timeout: 900_000 }, () => {
+  before(async () => {
+    fixture = await twoLiveSites(made);
+  });
+  after(async () => {
+    closeLocalStores();
+    closeSiteStores();
+    for (const bucket of made) await deleteTestBucket({ ...seaweed, bucket }).catch(() => {});
+    await fixture?.project.cleanup();
+  });
+
+  const file = () => fixture.project.file;
+
+  /** Recovery settles the dead run: its operation, the move row, and publishing open again. */
+  async function recoverDead(operationId) {
+    return withCore(file(), async (core) => {
+      const recovery = await core.operations.recover({ site: 'a', waitMs: null });
+      const settled = recovery.operations.find((operation) => operation.id === operationId);
+      assert.equal(settled?.state, 'failed', 'the dead run is settled');
+      assert.equal(settled.error.code, 'STORAGE_MOVE_INTERRUPTED');
+      const { move } = await core.sites.storageMove({ site: 'a' });
+      assert.deepEqual(
+        [move.state, move.stalled, move.error.code, move.can.resume],
+        ['failed', false, 'STORAGE_MOVE_INTERRUPTED', true],
+      );
+      return move;
+    });
+  }
+
+  test('killed at copied, verified, final, fenced, committed and swept; each resume goes on; the last ends it', async () => {
+    const from = await storeOf(file(), 'a');
+    const before = await snapshotOf(from);
+    const bucket = await freshBucket(made);
+    const target = s3Target(bucket);
+    const plan = await withCore(file(), (core) => core.sites.moveStoragePlan({ site: 'a', target }));
+    const start = { site: 'a', target, confirm: 'a', expect: plan.expect, pausePublishing: true };
+
+    // Killed during the copy of a move that paused publishing: recovery opens publishing again.
+    let operation = await runUntilKilled(file(), 'start', start, 'copied');
+    const move = await recoverDead(operation);
+    const published = await withCore(file(), (core) => previewAndPublish(core, 'a', fixture.project.root));
+    assert.ok(published, 'publishing is open again after recovery');
+
+    for (const phase of ['verified', 'final']) {
+      operation = await runUntilKilled(file(), 'resume', { site: 'a', move: move.id }, phase);
+      await recoverDead(operation);
+      assert.equal((await storeOf(file(), 'a')).bucket, from.bucket, `${phase}: the site still uses its storage`);
+    }
+
+    operation = await runUntilKilled(file(), 'resume', { site: 'a', move: move.id }, 'fenced');
+    const site = await withCore(file(), (_core, runtime) => runtime.siteSettings('a'));
+    assert.equal((await readStateBinding(site.stateDir)).storage_target, `${seaweed.endpoint}/${bucket}`, 'fenced');
+    const oldFiles = await snapshotOf(from);
+    await recoverDead(operation);
+    const fenced = await withCore(file(), async (core) => {
+      await editContent(fixture.project.root, 'a');
+      const status = await core.sites.status({ site: 'a' });
+      const accepted = await core.channels.preview({
+        site: 'a',
+        pages: null,
+        expect: { preview: status.preview.site_release },
+      });
+      return finished(core, accepted);
+    });
+    assert.equal(fenced.state, 'failed', 'a write with the old settings is refused');
+    assert.equal(fenced.error.code, 'SITE_STATE_CONFLICT');
+    assert.deepEqual(await snapshotOf(from), oldFiles, 'nothing was written to the old storage');
+
+    for (const phase of ['committed', 'swept']) {
+      operation = await runUntilKilled(file(), 'resume', { site: 'a', move: move.id }, phase);
+      const after = await recoverDead(operation);
+      assert.equal(after.serving, 'to', `${phase}: served from the new storage`);
+      assert.equal((await storeOf(file(), 'a')).bucket, bucket);
+    }
+
+    const done = await withCore(file(), async (core) =>
+      ok(await finished(core, await core.sites.resumeStorageMove({ site: 'a', move: move.id })), 'last resume'),
+    );
+    assert.equal(done.result.resumed, true);
+    const moved = await snapshotOf(s3Config(bucket));
+    for (const [key, sha] of Object.entries(oldFiles)) {
+      if (!key.startsWith('refs/')) assert.equal(moved[key], sha, key);
+    }
+    assert.ok(
+      Object.keys(before).every((key) => key in moved),
+      'every file of before the move',
+    );
+    const live = await withCore(file(), (core) => previewAndPublish(core, 'a', fixture.project.root));
+    assert.ok(live, 'publishing works after the move');
+    const refused = await withCore(file(), (core) =>
+      coreErrorOf(core.sites.resumeStorageMove({ site: 'a', move: move.id })),
+    );
+    assert.equal(refused.coreError.code, 'STORAGE_MOVE_NOT_RESUMABLE', 'a done move is not resumed');
+  });
+});

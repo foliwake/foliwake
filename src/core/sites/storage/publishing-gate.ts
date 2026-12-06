@@ -38,7 +38,11 @@ export async function passPublishingGate(
   waitMs = SWITCH_WAIT_MS,
 ): Promise<void> {
   if (!GATED_KINDS.has(kind)) return;
-  const { dbPath } = await runtime.siteSettings(siteId);
+  await passPublishingGateAt((await runtime.siteSettings(siteId)).dbPath, siteId, waitMs);
+}
+
+/** The gate on the site's state database at `dbPath` (a caller that has the site's settings already). */
+export async function passPublishingGateAt(dbPath: string, siteId: string, waitMs = SWITCH_WAIT_MS): Promise<void> {
   const deadline = Date.now() + waitMs;
   for (;;) {
     const hold = await publishingHold(dbPath, siteId);

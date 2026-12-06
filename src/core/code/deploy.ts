@@ -5,6 +5,7 @@
 // kept as the site's last deploy (deploy-record.ts), which `sites.status` shows. While it runs it is a
 // row of the operations table with its steps and progress (deploy-operation.ts).
 
+import { passPublishingGateAt } from '../sites/storage/publishing-gate.js';
 import { isFreshSite } from '../../operations/site-creation.js';
 import { CONTENT_ONLY } from '../../publish/pending-code.js';
 import { type SiteReleaseId, type SiteReleaseRecord, refKey, siteReleaseKey } from '../../publish/records.js';
@@ -248,6 +249,7 @@ async function measured(fn: () => Promise<CodeDeploy>): Promise<CodeDeploy> {
  */
 export async function deployCode(runtime: CoreRuntime, site: CoreSite, grant: Grant, input: z.output<typeof codeDeployInput>, authorizeRelease: () => Promise<void>): Promise<CodeDeploy> {
   const { stateDir, dbPath } = await credentialedSite(runtime, site.id);
+  await passPublishingGateAt(dbPath, site.id);
   const scrub = scrubberFor(site.privateValues);
   return asDeployOperation(dbPath, site, grant, input, async (operation, fence) => {
     try {

@@ -24,6 +24,8 @@ const CALL_SITES = [
   ['src/branches/deletion.ts', 'branchRefKey(label)', [branchRefKey(LABEL)]],
   ['src/branches/deletion.ts', 'branchHostKey(name)', [branchHostKey('feature')]],
   ['src/history/names.ts', 'NAMES_KEY', [NAMES_KEY]],
+  // A storage move copies a ref in place (copyMutable): only objects the rule calls mutable take that path.
+  ['src/operations/storage-move/transfer.ts', 'object.key', [refKey('live'), branchRefKey(LABEL), NAMES_KEY]],
 ];
 const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];
 
