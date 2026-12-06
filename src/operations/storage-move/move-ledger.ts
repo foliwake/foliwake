@@ -95,7 +95,7 @@ const INSERT_MOVE_SQL = `INSERT INTO storage_moves (id, site, state, step, from_
   from_target, to_target, onto_previous, requested_by, started_at, updated_at)
   VALUES (?, ?, 'copying', 'copy', ?, ?, ?, ?, ?, ?, ?, ?)`;
 
-function createMove(db: DatabaseSync, move: NewMove): MoveRecord {
+export function createMove(db: DatabaseSync, move: NewMove): MoveRecord {
   const at = now();
   const places = [JSON.stringify(move.from), JSON.stringify(move.to)];
   const targets = [move.fromTarget, move.toTarget];
@@ -119,7 +119,7 @@ function readMove(db: DatabaseSync, id: string): MoveRecord | null {
   return row ? moveOf(row) : null;
 }
 
-function moveOf(row: Row): MoveRecord {
+export function moveOf(row: Row): MoveRecord {
   return {
     id: String(row.id),
     site: String(row.site),

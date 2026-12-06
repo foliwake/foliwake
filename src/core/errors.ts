@@ -5,6 +5,8 @@ import { TRPCError } from '@trpc/server';
 import { ZodError } from 'zod';
 
 import { isBusyError } from '../operations/busy.js';
+import { MoveError } from '../operations/storage-move/records.js';
+import { PublishingHeldError } from '../operations/storage-move/publishing-hold.js';
 import { StorageResetError, type StorageResetErrorCode } from '../operations/storage-reset.js';
 import { PublishError } from '../publish/errors.js';
 import { StateLockedError } from '../shared/state-lock.js';
@@ -17,6 +19,7 @@ import { RepositoryError, type RepositoryErrorCode } from '../sites/repository.j
 import { SourceError } from '../sources/config.js';
 import { StoreError, type StoreErrorKind } from '../store/errors.js';
 import { engineError } from './operations/engine-errors.js';
+import { isStorageErrorCode, storageRefusal } from './sites/storage/errors.js';
 
 const TRPC_CODE_BY_CATEGORY = {
   invalid: 'BAD_REQUEST',
@@ -104,6 +107,8 @@ const STORAGE_RESET_ERRORS: Record<StorageResetErrorCode, Pick<CoreError, 'categ
   RESET_STORAGE_MARKER_INVALID: { category: 'internal', retryable: false, message: "The progress record of an earlier storage reset of this site cannot be used (unreadable, or written for other storage); the operator has to inspect the site's state folder." },
 };
 
+const withCause = (failure: CoreFailure, cause: unknown): CoreFailure => new CoreFailure(failure.coreError, cause);
+
 function storeErrorOf(error: unknown): StoreError | null {
   if (error instanceof StoreError) return error;
   const cause = error instanceof Error ? error.cause : undefined;
@@ -136,6 +141,9 @@ export function toCoreFailure(error: unknown): CoreFailure {
   if (error instanceof TRPCError && error.code === 'BAD_REQUEST' && cause instanceof ZodError) return invalidInput(cause);
   if (cause instanceof ProvisioningError) return new CoreFailure({ code: cause.code, ...PROVISIONING_ERRORS[cause.code] }, cause);
   if (cause instanceof StorageResetError) return new CoreFailure({ code: cause.code, ...STORAGE_RESET_ERRORS[cause.code] }, cause);
+  // A storage move's own errors and the publishing it holds: the fixed texts of the storage table.
+  if (cause instanceof MoveError && isStorageErrorCode(cause.code)) return withCause(storageRefusal(cause.code), cause);
+  if (cause instanceof PublishingHeldError) return withCause(storageRefusal('STORAGE_MOVE_IN_PROGRESS'), cause);
   if (cause instanceof ConfigSelectionError) return new CoreFailure({ code: cause.code, category: 'invalid', retryable: false, message: cause.message }, cause);
   // A local project entry (no storage) asked for work on a bucket: its text names only the site id.
   if (cause instanceof SiteHasNoStorageError) return new CoreFailure({ code: 'SITE_HAS_NO_STORAGE', category: 'refused', retryable: false, message: cause.message }, cause);

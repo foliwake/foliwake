@@ -110,6 +110,8 @@ export interface PublisherOptions {
   onProgress?: (event: PublishProgress) => void;
   repository?: RepositoryOption;
   lockWaitMs?: number;
+  /** Runs inside the state lease before every mutating call (the site's binding check: binding-guard.ts). */
+  writeGuard?: (() => Promise<void>) | null;
   /**
    * Query index sitemap: the site's canonical
    * origin (`sites[].sitemap.origin`, an https:// origin). Pinned on every new

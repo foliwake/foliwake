@@ -29,6 +29,7 @@ import { writeDeployRecord } from './deploy-record.js';
 import { ensureRevision } from './fetch-revision.js';
 import type { CodeDeploy, codeDeployInput } from './schemas.js';
 import type { z } from 'zod';
+import { passPublishingGateAt } from '../sites/storage/publishing-gate.js';
 
 type Gate = CodeDeploy['gates'][number];
 
@@ -248,6 +249,7 @@ async function measured(fn: () => Promise<CodeDeploy>): Promise<CodeDeploy> {
  */
 export async function deployCode(runtime: CoreRuntime, site: CoreSite, grant: Grant, input: z.output<typeof codeDeployInput>, authorizeRelease: () => Promise<void>): Promise<CodeDeploy> {
   const { stateDir, dbPath } = await credentialedSite(runtime, site.id);
+  await passPublishingGateAt(dbPath, site.id);
   const scrub = scrubberFor(site.privateValues);
   return asDeployOperation(dbPath, site, grant, input, async (operation, fence) => {
     try {

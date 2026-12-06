@@ -64,6 +64,7 @@ export const ACTION_OF_OPERATION = {
   'branches.remove': 'branches.write',
   'branches.bootstrap': 'branches.write',
   'site.reset-storage': 'site.reset-storage',
+  'site.move-storage': 'site.move-storage',
 } as const satisfies Record<string, Action>;
 
 /**

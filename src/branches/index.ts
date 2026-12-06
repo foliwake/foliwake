@@ -14,6 +14,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { type CodeReleaseId, type OperationId } from '../publish/records.js';
 import { type Env, setting } from '@foliwake/release-formats/brand';
 import { createStateLock } from '../shared/state-lock.js';
+import { guardedLock } from '../sites/binding-guard.js';
 import type { Store } from '../store/types.js';
 import { type BranchHistoryRow, type BranchIntent, type BranchOperationState, openBranchDatabase } from './db.js';
 import { createRemove } from './deletion.js';
@@ -171,6 +172,8 @@ export interface BranchManagerOptions {
   lockWaitMs?: number;
   /** Runs in the transaction that inserts each new intent, on its connection (core links its operation to it). */
   linkIntent?: ((db: DatabaseSync, intentId: string) => void) | null;
+  /** Runs inside the state lease before every mutating call (the site's binding check: binding-guard.ts). */
+  writeGuard?: (() => Promise<void>) | null;
 }
 
 /** A deployment ordering sequence: a positive safe integer. */
@@ -193,6 +196,16 @@ export interface BranchManager {
   close(): void;
 }
 
+/** The store and state database a branch manager needs, and a valid default branch; TypeError otherwise. */
+function requiredOptions(store: Store | undefined, dbPath: string | undefined, defaultBranch: string) {
+  if (!store) throw new TypeError('createBranchManager: `store` is required');
+  if (!dbPath) throw new TypeError('createBranchManager: `dbPath` is required');
+  const problem = branchNameProblem(defaultBranch);
+  const named = JSON.stringify(defaultBranch);
+  if (problem) throw new TypeError(`createBranchManager: invalid default branch ${named}: ${problem}`);
+  return { store, path: dbPath };
+}
+
 export async function createBranchManager({
   store: storeOption,
   dbPath,
@@ -201,17 +214,13 @@ export async function createBranchManager({
   defaultBranch = defaultBranchName(),
   lockWaitMs = 60000,
   linkIntent = null,
+  writeGuard = null,
 }: BranchManagerOptions = {}): Promise<BranchManager> {
-  if (!storeOption) throw new TypeError('createBranchManager: `store` is required');
-  if (!dbPath) throw new TypeError('createBranchManager: `dbPath` is required');
-  const store: Store = storeOption; // checked above
-  const defaultProblem = branchNameProblem(defaultBranch);
-  if (defaultProblem) throw new TypeError(`createBranchManager: invalid default branch ${JSON.stringify(defaultBranch)}: ${defaultProblem}`);
-
-  const db = openBranchDatabase(dbPath);
+  const { store, path } = requiredOptions(storeOption, dbPath, defaultBranch);
+  const db = openBranchDatabase(path);
   const ts = () => now().toISOString();
-  // Same state lease as the publisher: one writer per state directory.
-  const lock = createStateLock(db.raw, { waitMs: lockWaitMs, label: 'branches', now });
+  // Same state lease as the publisher: one writer per state directory, the site's binding checked inside it.
+  const lock = guardedLock(createStateLock(db.raw, { waitMs: lockWaitMs, label: 'branches', now }), writeGuard);
   const locked =
     <A extends unknown[], R>(command: string, fn: (...args: A) => Promise<R>) =>
     (...args: A): Promise<R> =>
