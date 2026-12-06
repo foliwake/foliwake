@@ -9,11 +9,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { AwsClient } from 'aws4fetch';
-
 import { SITE_BINDING_KEY, readSiteBinding, stateBindingPath } from '../sites/binding.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { ProvisioningError } from '../sites/provisioning.js';
+import { bucketAdmin, bucketClient } from '../store/bucket-admin.js';
 import { ensureBucket, isLocalStore, openStore, removeLocalBucket } from '../store/index.js';
 
 const run = promisify(execFile);
@@ -129,36 +128,13 @@ export async function prepareBucket(site: CredentialedSite, { create }: { create
   return created;
 }
 
-// The store hides deletes on purpose (only probes and ensureBucket may); these two are this module's own,
-// and the owner's storage reset (src/operations/storage-reset.ts) uses them for the site's own bucket.
-export function bucketClient(site: CredentialedSite): { client: AwsClient; base: string } {
-  const { endpoint, bucket, region, accessKeyId, secretAccessKey } = site.store;
-  return { client: new AwsClient({ accessKeyId, secretAccessKey, service: 's3', region, retries: 0 }), base: `${endpoint.replace(/\/+$/, '')}/${encodeURIComponent(bucket)}` };
-}
-
-export async function deleteKey(site: CredentialedSite, key: string): Promise<void> {
-  const { client, base } = bucketClient(site);
-  const res = await fetch(await client.sign(`${base}/${key.split('/').map(encodeURIComponent).join('/')}`, { method: 'DELETE' }));
-  await res.arrayBuffer();
-  if (!res.ok && res.status !== 404) throw new Error(`deleting ${key} failed with ${res.status}`);
-}
-
 /** Deletes every object of a bucket THIS creation made, then the bucket. Never called for another bucket. */
 export async function removeCreatedBucket(site: CredentialedSite): Promise<void> {
   const local = openStore(site.store);
   if (isLocalStore(local)) return removeLocalBucket(local); // a folder of the filesystem store (src/store/open.ts)
-  const { client, base } = bucketClient(site);
-  for (let page = 0; page < 10_000; page += 1) {
-    const url = new URL(base);
-    url.searchParams.set('list-type', '2');
-    const res = await fetch(await client.sign(url.toString(), { method: 'GET' }));
-    const xml = await res.text();
-    if (res.status === 404) return;
-    if (res.status !== 200) throw new Error(`listing the created bucket failed with ${res.status}`);
-    const keys = [...xml.matchAll(/<Key>([^<]*)<\/Key>/g)].map((m) => m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'));
-    if (keys.length === 0) break;
-    for (const key of keys) await deleteKey(site, key);
-  }
+  const admin = bucketAdmin(site.store);
+  for await (const page of admin.list()) await admin.remove(page.map((item) => item.key));
+  const { client, base } = bucketClient(site.store);
   await (await fetch(await client.sign(base, { method: 'DELETE' }))).arrayBuffer();
 }
 
@@ -315,7 +291,7 @@ export async function undoCreation(site: CredentialedSite, { bucketCreated, chec
     // A bucket the operator made: only the binding this attempt wrote (a local folder keeps it: it has no
     // delete, and a retry of this site accepts its own binding, prepareBucket).
     const binding = await readSiteBinding(store);
-    if (binding?.site === site.id && !isLocalStore(store)) await deleteKey(site, SITE_BINDING_KEY);
+    if (binding?.site === site.id && !isLocalStore(store)) await bucketAdmin(site.store).remove([SITE_BINDING_KEY]);
   }
   await rm(stateBindingPath(site.stateDir), { force: true });
   if (checkoutMade) await rm(site.codeRoot, { recursive: true, force: true });

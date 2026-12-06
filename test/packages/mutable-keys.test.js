@@ -1,0 +1,92 @@
+// The mutable-key rule (packages/versioned-repository/src/foliwake-records/mutable-keys.ts): the keys that
+// change in place are exactly those a `putIfMatch` call writes. A new call site fails here until the rule
+// and this list know its key.
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import { branchHostKey, branchLabel, branchRefKey, selectionKey } from '@foliwake/release-formats/branches';
+import { NAMED_VERSIONS_KEY, isMutableKey, refKey } from '@foliwake/versioned-repository/foliwake-records';
+
+import { NAMES_KEY } from '../../dist/history/names.js';
+import { PROJECT_ROOT } from '../integration/helpers.js';
+
+const LABEL = branchLabel('feature');
+
+// Each `putIfMatch` call outside the store adapters: its file, the key expression it writes, and a key of
+// that form. The store adapters (they implement `putIfMatch`) are not call sites.
+const CALL_SITES = [
+  ['packages/versioned-repository/src/foliwake-records/ref-write.ts', 'write.key', [refKey('live'), refKey('preview')]],
+  ['src/branches/branch-cas.ts', 'key', [branchRefKey(LABEL)]],
+  ['src/branches/branch-hosts.ts', 'branchHostKey(name)', [branchHostKey('feature')]],
+  ['src/branches/deletion.ts', 'branchRefKey(label)', [branchRefKey(LABEL)]],
+  ['src/branches/deletion.ts', 'branchHostKey(name)', [branchHostKey('feature')]],
+  ['src/history/names.ts', 'NAMES_KEY', [NAMES_KEY]],
+];
+const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];
+
+async function sources() {
+  const roots = ['src', 'packages'];
+  const files = [];
+  for (const root of roots) {
+    for (const entry of await readdir(path.join(PROJECT_ROOT, root), { recursive: true, withFileTypes: true })) {
+      const file = path.relative(PROJECT_ROOT, path.join(entry.parentPath, entry.name));
+      if (!entry.isFile() || !file.endsWith('.ts') || file.endsWith('.d.ts')) continue;
+      if (file.includes('/dist/') || file.includes('node_modules')) continue;
+      if (root === 'packages' && !file.includes('/src/')) continue;
+      files.push(file);
+    }
+  }
+  return files;
+}
+
+/** Every `putIfMatch(<key>, …)` call outside the adapters: `[file, key expression]`. */
+async function callSites() {
+  const found = [];
+  for (const file of await sources()) {
+    if (ADAPTERS.some((dir) => file.startsWith(dir))) continue;
+    const text = await readFile(path.join(PROJECT_ROOT, file), 'utf8');
+    for (const match of text.matchAll(/\.putIfMatch\(\s*([^,]+),/g)) found.push([file, match[1].trim()]);
+  }
+  return found;
+}
+
+test('every putIfMatch call writes a key the rule calls mutable', async () => {
+  const known = CALL_SITES.map(([file, expression]) => `${file} ${expression}`);
+  const found = (await callSites()).map(([file, expression]) => `${file} ${expression}`);
+  for (const site of found) assert.ok(known.includes(site), `${site}: a key written in place; add it to the rule`);
+  for (const site of known) assert.ok(found.includes(site), `${site}: no such call any more; remove it here`);
+  for (const [file, expression, keys] of CALL_SITES) {
+    for (const key of keys) assert.ok(isMutableKey(key), `${file} ${expression}: ${key}`);
+  }
+});
+
+test('the named-versions key is the one the history module writes', () => {
+  assert.equal(NAMED_VERSIONS_KEY, NAMES_KEY);
+});
+
+test('every write-once key is immutable', () => {
+  const immutable = [
+    'site.json',
+    'blobs/sha256/ab',
+    'media/ab.png',
+    'content-releases/cr.json',
+    'code-releases/cd.json',
+    'code/cd/app.js',
+    'site-releases/sr.json',
+    'indexes/sha256/ab',
+    'sitemaps/sha256/ab',
+    'code-provenance/cd/ab.json',
+    'preview/blobs/sha256/ab',
+    'preview/refs/live.json',
+    selectionKey(LABEL, 'sel_0123456789abcdef0123456789abcdef'),
+    `branches/${LABEL}/ref.json/x`,
+    'branch-hosts/a/b.json',
+    'refs/live.json.bak',
+    'history/other.json',
+    '_probe/x',
+  ];
+  for (const key of immutable) assert.equal(isMutableKey(key), false, key);
+});
