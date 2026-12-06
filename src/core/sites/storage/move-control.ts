@@ -89,11 +89,19 @@ async function checkTargetAgain(ctx: CoreContext, run: MoveRun): Promise<void> {
   }
 }
 
-/** A claimed run whose operation is gone, or an admitted operation (never claimed) whose process is gone. */
+/** The latest admission's operation never claimed the row, says it runs, and its process is gone. */
+function deadAdmission(run: MoveRun, { admitted }: MoveOperations): boolean {
+  if (admitted === null || admitted.operation.id === run.lastOperation) return false;
+  return ['queued', 'running'].includes(admitted.operation.state) && !isLive(admitted);
+}
+
+/**
+ * Whether recovery settles something first: a dead admission (the first one or a replacement: the switch
+ * waits for no dead work), or a claimed run whose operation is gone.
+ */
 function needsRecovery(run: MoveRun, operations: MoveOperations, neverStarted: boolean): boolean {
-  if (!neverStarted) return isStalled(run, operations.claimer);
-  const admitted = operations.admitted;
-  return admitted !== null && ['queued', 'running'].includes(admitted.operation.state) && !isLive(admitted);
+  if (deadAdmission(run, operations)) return true;
+  return !neverStarted && isStalled(run, operations.claimer);
 }
 
 /**

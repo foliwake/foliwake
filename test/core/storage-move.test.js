@@ -6,6 +6,7 @@
 // is carried over by the catch-up; one asked for at the switch waits for it and lands in the new storage.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, test } from 'node:test';
 
 import { isMutableKey } from '@foliwake/versioned-repository/foliwake-records';
@@ -290,6 +291,31 @@ describe(
         assert.equal((await core.sites.storageMove({ site: 'a' })).move.id, recorded, 'the same move');
       });
       assert.equal((await storeOf(fixture.project.file, 'a')).bucket, target.bucket);
+      await forgetKeptCopy(fixture.project.file, 'a');
+    });
+
+    // A request retried after its move succeeded: the same operation, and the move admits nothing more.
+    test('the same request again after the move succeeded: the same operation, no new admission', async () => {
+      const target = s3Target(await freshBucket(made));
+      const attempts = async () => {
+        const settings = await withCore(fixture.project.file, (_core, runtime) => runtime.siteSettings('a'));
+        const db = new DatabaseSync(settings.dbPath, { readOnly: true });
+        try {
+          return db.prepare('SELECT id, admission_attempt FROM storage_moves ORDER BY started_at DESC LIMIT 1').get();
+        } finally {
+          db.close();
+        }
+      };
+      await withCore(fixture.project.file, async (core) => {
+        const { expect } = await core.sites.moveStoragePlan({ site: 'a', target });
+        const request = { site: 'a', target, confirm: 'a', expect, idempotencyKey: 'client-key-retried-01' };
+        const first = ok(await finished(core, await core.sites.moveStorage(request)), 'move');
+        const before = await attempts();
+        const again = await core.sites.moveStorage(request);
+        assert.equal(again.id, first.id, 'the same operation');
+        assert.equal(again.state, 'succeeded');
+        assert.deepEqual(await attempts(), before, 'no admission added');
+      });
       await forgetKeptCopy(fixture.project.file, 'a');
     });
 

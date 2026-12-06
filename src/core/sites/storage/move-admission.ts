@@ -5,12 +5,15 @@
 //   - an admission reserved whose operation does not exist yet (its submission is in progress, or its
 //     submitter died first) is submitted again with the same key: the executor answers the one operation;
 //   - otherwise (none yet, or the last one ended or was abandoned) the next number is reserved.
+// A move that has ended (done, cancelled) admits nothing: the operation of its last run is the answer, so a
+// request retried after it succeeded gets that operation back.
 // The decision is one synchronous write transaction on the move row. The submission uses the operations
 // table's own connection, so it follows the transaction; the operation is then recorded on the row unless a
 // later admission was reserved meanwhile. Only the latest admission's operation may claim the row.
 import type { DatabaseSync } from 'node:sqlite';
 
-import { recordAdmission, reserveAdmission } from '../../../operations/storage-move/move-runs.js';
+import { UNFINISHED_STATES, recordAdmission, reserveAdmission } from '../../../operations/storage-move/move-runs.js';
+import type { MoveState } from '../../../operations/storage-move/records.js';
 import { withMoveStore } from '../../../operations/storage-move/move-store.js';
 import { requireGrant } from '../../grants.js';
 import { executorOf } from '../../operations/executor-of.js';
@@ -39,9 +42,19 @@ function admitted(table: OperationTable, site: string, moveId: string, attempt: 
   return { row, live };
 }
 
+const MOVE_SQL = 'SELECT state, admission_attempt, last_operation FROM storage_moves WHERE id = ? AND site = ?';
+
+/** A finished move admits nothing: its last run's operation is the answer (a retried request that succeeded). */
+function finishedRun(table: OperationTable, site: string, lastOperation: unknown): Decision {
+  const operation = typeof lastOperation === 'string' ? table.get(site, lastOperation)?.operation : undefined;
+  if (!operation) throw storageRefusal('STORAGE_MOVE_NOT_RESUMABLE');
+  return { operation };
+}
+
 function decide(db: DatabaseSync, table: OperationTable, site: string, moveId: string): Decision {
-  const row = db.prepare('SELECT admission_attempt FROM storage_moves WHERE id = ? AND site = ?').get(moveId, site);
+  const row = db.prepare(MOVE_SQL).get(moveId, site);
   if (!row) throw storageRefusal('STORAGE_MOVE_UNKNOWN');
+  if (!UNFINISHED_STATES.includes(row.state as MoveState)) return finishedRun(table, site, row.last_operation);
   const attempt = Number(row.admission_attempt);
   const last = admitted(table, site, moveId, attempt);
   if (last?.live) return { operation: last.row.operation };

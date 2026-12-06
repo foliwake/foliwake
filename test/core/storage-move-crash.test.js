@@ -311,4 +311,27 @@ describe('a storage move whose process dies at each phase', { skip: skipStore, t
     assert.equal(done.result.resumed, false, 'the first run that claimed the move');
     assert.equal((await storeOf(file(), 'a')).bucket, target.bucket);
   });
+
+  // The same window on a replacement admission: a claimed run failed, a resume was killed before its new
+  // operation claimed the row. The next Resume settles that dead admission itself and the move ends.
+  test('killed before the claim of a replacement admission: the next Resume settles it and goes on', async () => {
+    await forgetKeptCopy(file(), 'a');
+    const target = s3Target(await freshBucket(made));
+    const plan = await withCore(file(), (core) => core.sites.moveStoragePlan({ site: 'a', target }));
+    const start = { site: 'a', target, confirm: 'a', expect: plan.expect };
+    const claimed = await runUntilKilled(file(), 'start', start, 'copied');
+    const move = await recoverDead(claimed);
+    await runUntilKilled(file(), 'resume', { site: 'a', move: move.id }, 'before-claim');
+    const done = await withCore(file(), async (core) => {
+      const journal = (await core.operations.list({ site: 'a', limit: 200 })).operations;
+      const dead = journal.find((op) => op.kind === 'site.move-storage' && op.state === 'running');
+      assert.ok(dead && dead.id !== claimed, 'the replacement admission, never claimed');
+      assert.equal(dead.state, 'running', 'its process is gone, its row still says running');
+      const resumed = await core.sites.resumeStorageMove({ site: 'a', move: move.id });
+      assert.ok(![claimed, dead.id].includes(resumed.id), 'a new admission');
+      return ok(await finished(core, resumed), 'resume without an explicit recovery');
+    });
+    assert.equal(done.result.resumed, true);
+    assert.equal((await storeOf(file(), 'a')).bucket, target.bucket);
+  });
 });
