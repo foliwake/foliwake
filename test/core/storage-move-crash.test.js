@@ -22,6 +22,7 @@ import {
   freshBucket,
   ok,
   previewAndPublish,
+  readJsonKey,
   s3Config,
   s3Target,
   seaweed,
@@ -61,13 +62,13 @@ describe('a storage move whose process dies at each phase', { skip: skipStore, t
   const file = () => fixture.project.file;
 
   /** Recovery settles the dead run: its operation, the move row, and publishing open again. */
-  async function recoverDead(operationId) {
+  async function recoverDead(operationId, site = 'a') {
     return withCore(file(), async (core) => {
-      const recovery = await core.operations.recover({ site: 'a', waitMs: null });
+      const recovery = await core.operations.recover({ site, waitMs: null });
       const settled = recovery.operations.find((operation) => operation.id === operationId);
       assert.equal(settled?.state, 'failed', 'the dead run is settled');
       assert.equal(settled.error.code, 'STORAGE_MOVE_INTERRUPTED');
-      const { move } = await core.sites.storageMove({ site: 'a' });
+      const { move } = await core.sites.storageMove({ site });
       assert.deepEqual(
         [move.state, move.stalled, move.error.code, move.can.resume],
         ['failed', false, 'STORAGE_MOVE_INTERRUPTED', true],
@@ -141,5 +142,46 @@ describe('a storage move whose process dies at each phase', { skip: skipStore, t
       coreErrorOf(core.sites.resumeStorageMove({ site: 'a', move: move.id })),
     );
     assert.equal(refused.coreError.code, 'STORAGE_MOVE_NOT_RESUMABLE', 'a done move is not resumed');
+  });
+
+  // The windows between a switch write and its checkpoint: the binding rewritten, `fenced_at` not recorded;
+  // the site entry written, `committed_at` not recorded. Recovery and the next run go by the site itself.
+  test('killed right after the fence write and right after the commit write, before their checkpoints', async () => {
+    const from = await storeOf(file(), 'b');
+    const bucket = await freshBucket(made);
+    const target = s3Target(bucket);
+    const plan = await withCore(file(), (core) => core.sites.moveStoragePlan({ site: 'b', target }));
+    const start = { site: 'b', target, confirm: 'b', expect: plan.expect };
+
+    let operation = await runUntilKilled(file(), 'start', start, 'rebound');
+    const site = await withCore(file(), (_core, runtime) => runtime.siteSettings('b'));
+    assert.equal((await readStateBinding(site.stateDir)).storage_target, `${seaweed.endpoint}/${bucket}`, 'rebound');
+    const move = await recoverDead(operation, 'b');
+    assert.equal(move.serving, 'from');
+    const oldFiles = await snapshotOf(from);
+    const fenced = await withCore(file(), async (core) => {
+      await editContent(fixture.project.root, 'b');
+      const status = await core.sites.status({ site: 'b' });
+      const preview = { preview: status.preview.site_release };
+      return finished(core, await core.channels.preview({ site: 'b', pages: null, expect: preview }));
+    });
+    assert.equal(fenced.error?.code, 'SITE_STATE_CONFLICT', 'fenced although the row had not recorded it');
+
+    operation = await runUntilKilled(file(), 'resume', { site: 'b', move: move.id }, 'entry-committed');
+    const committed = await recoverDead(operation, 'b');
+    assert.equal(committed.serving, 'to', 'recovery records the commit the site entry shows');
+    assert.equal((await storeOf(file(), 'b')).bucket, bucket);
+    assert.deepEqual(await snapshotOf(from), oldFiles, 'nothing was written to the old storage');
+
+    // Published on the new storage before the resume: the resume goes on from the sweep and keeps it.
+    const onTarget = await withCore(file(), (core) => previewAndPublish(core, 'b', fixture.project.root));
+    assert.equal((await readJsonKey(s3Config(bucket), 'refs/live.json')).site_release, onTarget);
+    const done = await withCore(file(), async (core) => {
+      const resumed = await core.sites.resumeStorageMove({ site: 'b', move: move.id });
+      return ok(await finished(core, resumed), 'resume after the commit');
+    });
+    assert.equal(done.result.resumed, true);
+    assert.equal((await readJsonKey(s3Config(bucket), 'refs/live.json')).site_release, onTarget, 'not overwritten');
+    assert.deepEqual(await snapshotOf(from), oldFiles, 'the old storage is still untouched');
   });
 });

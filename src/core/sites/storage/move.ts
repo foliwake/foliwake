@@ -18,7 +18,7 @@ import { executorOf } from '../../operations/executor-of.js';
 import type { Operation } from '../../operations/schemas.js';
 import { readSiteEntry } from '../../sources/site-entry.js';
 import { requireOwner } from '../reset-storage.js';
-import { refuseWhileMoving } from './moving.js';
+import { refuseWhileKept, refuseWhileMoving } from './moving.js';
 import { probeTarget } from './check-target.js';
 import { type StorageErrorCode, isStorageErrorCode, storageRefusal } from './errors.js';
 import { recordedPlace } from './move-places.js';
@@ -47,6 +47,7 @@ export async function requireMovable(ctx: CoreContext, siteId: string) {
 
 async function refuseBusy(current: SiteWithStorage): Promise<void> {
   await refuseWhileMoving(current.dbPath, current.id);
+  await refuseWhileKept(current.dbPath, current.id);
   if (await readResetMarker(current.stateDir)) {
     const message = "A reset of this site's storage is not finished; run it to its end first. Nothing was changed.";
     throw refusal('RESET_STORAGE_BUSY', 'busy', message);

@@ -78,6 +78,13 @@ const ERRORS = [
     message: "A move of this site's storage is not finished; resume it or wait for it. Nothing was changed.",
   },
   {
+    code: 'STORAGE_PREVIOUS_KEPT',
+    category: 'refused',
+    message:
+      "The old copy from this site's last storage move is kept. Remove the old copy, or move back to it, " +
+      'before moving the site again. Nothing was changed.',
+  },
+  {
     code: 'STORAGE_MOVE_IN_PROGRESS',
     category: 'busy',
     message:

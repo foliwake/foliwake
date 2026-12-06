@@ -11,6 +11,7 @@ import { recoverSite } from '../../operations/recover.js';
 import { type OperationRow, openOperationTable } from '../../operations/table.js';
 import type { CoreContext } from '../../trpc.js';
 import { requireOwner } from '../reset-storage.js';
+import { diagnosticOf } from '../../../operations/storage-move/provider-answer.js';
 import { storageRefusal } from './errors.js';
 import { requireMovable, submitMove } from './move.js';
 import { settingsAt, storeConfigOf } from './move-places.js';
@@ -61,10 +62,13 @@ export async function stopStorageMove(ctx: CoreContext, input: z.output<typeof s
   }
 }
 
-/** The storage the site uses now must be the one the move left from (or, after its commit, went to). */
+/**
+ * The storage the site uses now must be the one the move left from, or the one it went to (its commit
+ * written, recorded or not: the next run goes on from the sweep). Before the commit only the first.
+ */
 function refuseChanged(current: SiteWithStorage, run: MoveRun): void {
-  const expected = run.committedAt ? run.toTarget : run.fromTarget;
-  if (current.storageTarget !== expected) throw storageRefusal('STORAGE_CHANGED');
+  const left = !run.committedAt && current.storageTarget === run.fromTarget;
+  if (!left && current.storageTarget !== run.toTarget) throw storageRefusal('STORAGE_CHANGED');
 }
 
 /** The new storage still answers with the keys named for it (a variable unset since: refused). */
@@ -74,7 +78,7 @@ async function checkTargetAgain(ctx: CoreContext, run: MoveRun): Promise<void> {
   try {
     await ensureBucket(openStore(storeConfigOf(target)), { create: false });
   } catch (error) {
-    ctx.runtime.logDetail(`storage move ${run.id}: the new storage does not answer: ${String(error)}`);
+    ctx.runtime.logDetail(`storage move ${run.id}: the new storage does not answer: ${diagnosticOf('reach', error)}`);
     throw storageRefusal('STORAGE_TARGET_CHECK_FAILED');
   }
 }

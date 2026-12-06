@@ -14,8 +14,10 @@ import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
 import { closeLocalStores } from '../../dist/store/index.js';
 import { closeSiteStores } from '../../dist/sites/store/open.js';
 import { deleteTestBucket } from '../store/helpers.js';
+import { coreErrorOf } from './helpers.js';
 import {
   finished,
+  forgetKeptCopy,
   freshBucket,
   ok,
   previewAndPublish,
@@ -94,6 +96,21 @@ describe(
       );
       assert.equal((await readJsonKey(to, 'refs/live.json')).site_release, published, 'live moved on there');
       assert.deepEqual(await snapshotOf(from), before.files, 'nothing reached the old storage');
+    });
+
+    test('one kept old copy at a time: a second move is refused until the first copy is gone', async () => {
+      const target = s3Target(await freshBucket(made));
+      await withCore(fixture.project.file, async (core) => {
+        const plan = await core.sites.moveStoragePlan({ site: 'a', target });
+        assert.equal(plan.problem.code, 'STORAGE_PREVIOUS_KEPT');
+        const input = { site: 'a', target, confirm: 'a', expect: plan.expect };
+        const refused = await coreErrorOf(core.sites.moveStorage(input));
+        assert.equal(refused.coreError.code, 'STORAGE_PREVIOUS_KEPT');
+        assert.match(refused.coreError.message, /Remove the old copy, or move back to it/);
+        const summary = await core.sites.storageSummary({ site: 'a' });
+        assert.deepEqual([summary.canMove, summary.moveUnavailable.code], [false, 'STORAGE_PREVIOUS_KEPT']);
+      });
+      await forgetKeptCopy(fixture.project.file, 'a');
     });
 
     test('S3 to S3, with publications during the copy and at the switch: none is lost', async () => {

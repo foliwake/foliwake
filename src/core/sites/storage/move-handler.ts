@@ -11,16 +11,21 @@ import { CoreFailure, type CoreError, refusal, toCoreFailure } from '../../error
 const OWNER_ONLY = "Only the installation's owner may move a site's storage.";
 import type { Handler, Work, WorkContext } from '../../operations/executor.js';
 import { openOperationTable } from '../../operations/table.js';
+import { diagnosticOf } from '../../../operations/storage-move/provider-answer.js';
 import { storageRefusal } from './errors.js';
 import { movePorts } from './move-ports.js';
+import { type SwitchFacts, reconcileRun, switchFacts } from './move-reconcile.js';
 import { stepsAt } from './move-steps.js';
 import { openPlaces } from './move-places.js';
 import { type MoveStorageResult, moveStorageWork } from './move-schemas.js';
 
-/** Where a run of this row starts: before the fence from the copy, after it from the switch. */
-function startOf(run: MoveRun): { state: MoveState; step: MoveStep } {
-  if (run.committedAt) return { state: 'finishing', step: 'switch' };
-  if (run.fencedAt) return { state: 'switching', step: 'switch' };
+/**
+ * Where a run of this row starts, by what the site says (the row may lag a crash behind): before the fence
+ * from the copy; fenced, from the switch; committed, from the sweep (target refs are never written again).
+ */
+function startOf(run: MoveRun, facts: SwitchFacts): { state: MoveState; step: MoveStep } {
+  if (run.committedAt || facts.committed) return { state: 'finishing', step: 'switch' };
+  if (run.fencedAt || facts.fenced) return { state: 'switching', step: 'switch' };
   return { state: 'copying', step: 'copy' };
 }
 
@@ -41,8 +46,10 @@ async function claim(work: WorkContext, store: MoveStore, moveId: string) {
   const found = readRun(store.db, moveId);
   if (!found || found.site !== work.site.id) throw storageRefusal('STORAGE_MOVE_UNKNOWN');
   if (await heldByOther(work, found)) throw storageRefusal('STORAGE_MOVE_NOT_RESUMABLE');
-  const { state, step } = startOf(found);
+  const facts = await switchFacts(work.runtime, found);
+  const { state, step } = startOf(found, facts);
   if (!claimRun(store.db, moveId, work.operation.id, state, step)) throw storageRefusal('STORAGE_MOVE_NOT_RESUMABLE');
+  reconcileRun(store.db, found, work.operation.id, facts);
   const resumed = found.lastOperation !== null && found.lastOperation !== work.operation.id;
   return { run: readRun(store.db, moveId) as MoveRun, resumed };
 }
@@ -98,7 +105,8 @@ function failRun(work: WorkContext, store: MoveStore, moveId: string, error: unk
     at,
     attempts: 1,
   });
-  work.runtime.logDetail(String(error instanceof Error ? error.stack : error));
+  // Fixed fields only: an error's own text may quote a provider's answer, which may echo a key.
+  work.runtime.logDetail(`storage move ${moveId}: ${diagnosticOf(step, error)} ${cause.code}`);
   work.steps(stepsAt(step, 'failed'));
   return stoppedAt(step, cause, error);
 }

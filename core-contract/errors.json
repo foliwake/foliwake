@@ -151,6 +151,7 @@
     "STORAGE_MOVE_UNKNOWN": "not_found",
     "STORAGE_MOVE_VERIFY_FAILED": "conflict",
     "STORAGE_MOVING": "busy",
+    "STORAGE_PREVIOUS_KEPT": "refused",
     "STORAGE_TARGET_CHECK_FAILED": "refused",
     "STORAGE_TARGET_FOREIGN": "conflict",
     "STORAGE_TARGET_INVALID": "invalid",

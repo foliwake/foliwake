@@ -5,7 +5,6 @@
 // kept as the site's last deploy (deploy-record.ts), which `sites.status` shows. While it runs it is a
 // row of the operations table with its steps and progress (deploy-operation.ts).
 
-import { passPublishingGateAt } from '../sites/storage/publishing-gate.js';
 import { isFreshSite } from '../../operations/site-creation.js';
 import { CONTENT_ONLY } from '../../publish/pending-code.js';
 import { type SiteReleaseId, type SiteReleaseRecord, refKey, siteReleaseKey } from '../../publish/records.js';
@@ -30,6 +29,7 @@ import { writeDeployRecord } from './deploy-record.js';
 import { ensureRevision } from './fetch-revision.js';
 import type { CodeDeploy, codeDeployInput } from './schemas.js';
 import type { z } from 'zod';
+import { passPublishingGateAt } from '../sites/storage/publishing-gate.js';
 
 type Gate = CodeDeploy['gates'][number];
 

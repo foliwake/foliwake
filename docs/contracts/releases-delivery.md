@@ -383,9 +383,13 @@ Everything above applies per site.
   makes two ordered writes under the site's deploy lock and state lease: first the **fence** (the state binding
   names the new storage target, so every process that still holds the old settings fails its binding check and
   writes nowhere), then the **commit** (the site entry's `storage`, written at its revision). A crash between
-  them leaves live served from the complete old bucket and every write refused until the move is resumed. After
-  the commit a sweep copies write-once objects a writer outside the locks still put into the old bucket; a ref
-  changed there is reported (`STORAGE_MOVE_LATE_WRITE`), not copied.
+  them leaves live served from the complete old bucket and every write refused until the move is resumed. Every
+  writer of a site's storage (publisher, branch manager, named versions) checks the state binding again inside
+  its state lease, right before it writes, so a writer opened with the old settings is refused once the fence is
+  written. Recovery and a resumed move read where the switch got from the binding and the site entry, not only
+  from the move's own checkpoints. After the commit a sweep copies write-once objects a writer outside any lease
+  still put into the old bucket; a ref changed there is reported (`STORAGE_MOVE_LATE_WRITE`), not copied. A site
+  keeps at most one old copy: a new move is refused while one is kept (`STORAGE_PREVIOUS_KEPT`).
 - **Provenance.** Code operations, code-provenance records and new init/promotion/code-rollback site releases record `source_repository: { mode: 'remote' | 'local', identity }` next to `source_revision`. Code IDs remain content-derived.
 - **Routing.** One live and one preview listener serve all sites. The normalized Host selects the site: exact `liveHosts` on live; `previewBaseHost` (default branch) or `<branch-label>.<previewBaseHost>` on preview. Unknown or malformed hosts get `404`/`400` with `no-store`; there is no default-site fallback, and forwarded-host or client site headers are ignored. Each site's preview token protects only that site. Record, body and eligibility caches are per site, and §2.1 eligibility is checked only within the routed site's committed history.
 - **Cache.** The shared cache keys entries by site and URL; unknown hosts are never cached. Every purge (selected paths including query variants, all HTML, immediate and final, retries) is scoped to one site through that site's purge token, so purging A never evicts B. `GET /__cache-probe` on a live host reports each site's store health separately.

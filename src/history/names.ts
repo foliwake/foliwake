@@ -159,12 +159,22 @@ function byPublication(a: NamedVersion, b: NamedVersion): number {
   return t !== 0 ? t : a.release < b.release ? -1 : a.release > b.release ? 1 : 0;
 }
 
+/** A change of the names record: the next document (null: nothing to write) and what the caller gets. */
+type NamesChange<R> = (
+  doc: NamesDocument,
+) => Promise<{ next: NamesDocument | null; result: R; applied?: (doc: NamesDocument) => boolean }>;
+
 export interface NamedVersionsOptions {
   site: string;
   store: Pick<Store, 'get' | 'putCreateOnly' | 'putIfMatch'>;
   now?: () => Date;
   /** Test hook: revision generator. */
   revision?: () => string;
+  /**
+   * Runs each change (its read, check and write) inside the site's state lease with the binding checked
+   * (./names-lease.ts), like every other writer of the site's storage; absent: the change runs as it is.
+   */
+  lease?: <T>(change: () => Promise<T>) => Promise<T>;
 }
 
 /** The named versions of one site. */
@@ -173,12 +183,20 @@ export class NamedVersions {
   readonly #store: NamedVersionsOptions['store'];
   readonly #now: () => Date;
   readonly #revision: () => string;
+  readonly #lease: NonNullable<NamedVersionsOptions['lease']>;
 
-  constructor({ site, store, now = () => new Date(), revision = () => `nv_${randomBytes(12).toString('hex')}` }: NamedVersionsOptions) {
+  constructor({
+    site,
+    store,
+    now = () => new Date(),
+    revision = () => `nv_${randomBytes(12).toString('hex')}`,
+    lease = (change) => change(),
+  }: NamedVersionsOptions) {
     this.site = site;
     this.#store = store;
     this.#now = now;
     this.#revision = revision;
+    this.#lease = lease;
   }
 
   async #read(): Promise<{ doc: NamesDocument; token: StoreToken | null }> {
@@ -252,11 +270,12 @@ export class NamedVersions {
     });
   }
 
-  async #mutate<R>(
-    release: string,
-    expected: string | null,
-    change: (doc: NamesDocument) => Promise<{ next: NamesDocument | null; result: R; applied?: (doc: NamesDocument) => boolean }>,
-  ): Promise<R> {
+  /** One change of the names record, inside the lease when there is one. */
+  #mutate<R>(release: string, expected: string | null, change: NamesChange<R>): Promise<R> {
+    return this.#lease(() => this.#mutateNow(release, expected, change));
+  }
+
+  async #mutateNow<R>(release: string, expected: string | null, change: NamesChange<R>): Promise<R> {
     if (!SITE_RELEASE_PATTERN.test(release)) throw new NameProblem(400, 'BAD_REQUEST', 'Malformed release ID.');
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
       const { doc, token } = await this.#read();

@@ -125,6 +125,7 @@ async function finalPass(context: MoveContext): Promise<void> {
 async function fence(context: MoveContext): Promise<void> {
   const { ports, run, store } = context;
   await rebindState(ports.site, run.toTarget, `move-${run.id}`);
+  await phaseReached('rebound');
   // The capability record is keyed by the store settings: the next process probes the new storage.
   await rm(path.join(ports.site.stateDir, 'cache', 'store-capabilities.json'), { force: true });
   markRun(store.db, run.id, ports.operation, 'fenced');
@@ -140,6 +141,7 @@ function forgetStore(config: S3StoreOptions): void {
 async function commit(context: MoveContext): Promise<void> {
   const { ports, run, store } = context;
   await ports.commitEntry();
+  await phaseReached('entry-committed');
   markRun(store.db, run.id, ports.operation, 'committed');
   setRunState(store.db, run.id, ports.operation, 'finishing', 'switch');
   forgetStore(ports.fromConfig);

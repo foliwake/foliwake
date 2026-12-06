@@ -65,12 +65,24 @@ export interface MoveRun extends MoveRecord {
   lastOperation: string | null;
 }
 
-/** Adds the run columns a `storage_moves` table lacks. */
+/** One kept old copy per site at most: a move that would leave a second one cannot end. */
+const ONE_KEPT_COPY = `CREATE UNIQUE INDEX IF NOT EXISTS storage_moves_previous ON storage_moves (site)
+  WHERE previous_state IN ('kept', 'removing')`;
+
+/** Adds the run columns a `storage_moves` table lacks, and the one-kept-copy index. */
 export function ensureRunColumns(db: DatabaseSync): void {
   const have = new Set((db.prepare('PRAGMA table_info(storage_moves)').all() as Row[]).map((row) => String(row.name)));
   for (const [name, type] of RUN_COLUMNS) {
     if (!have.has(name)) db.exec(`ALTER TABLE storage_moves ADD COLUMN ${name} ${type}`);
   }
+  db.exec(ONE_KEPT_COPY);
+}
+
+/** The done move whose old copy is kept (or being removed), or null. */
+export function keptRun(db: DatabaseSync, site: string): MoveRun | null {
+  const sql = "SELECT * FROM storage_moves WHERE site = ? AND previous_state IN ('kept', 'removing')";
+  const row = db.prepare(sql).get(site) as Row | undefined;
+  return row ? runOf(row) : null;
 }
 
 const parsed = <T>(value: unknown, fallback: T): T => (typeof value === 'string' ? (JSON.parse(value) as T) : fallback);

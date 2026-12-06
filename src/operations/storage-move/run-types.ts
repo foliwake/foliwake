@@ -69,7 +69,17 @@ export interface MoveTotals {
 export type RunOutcome = { stopped: true } | { stopped: false; totals: MoveTotals; caches: CacheResult[] };
 
 /** Where a run is (the points a test may stop a run at, to see that a resume goes on from there). */
-export type MovePhase = 'bound' | 'copied' | 'verified' | 'converged' | 'final' | 'fenced' | 'committed' | 'swept';
+export type MovePhase =
+  | 'bound'
+  | 'copied'
+  | 'verified'
+  | 'converged'
+  | 'final'
+  | 'rebound'
+  | 'fenced'
+  | 'entry-committed'
+  | 'committed'
+  | 'swept';
 
 /**
  * A test seam, never set by the engine: `atPhase` runs as a run reaches a phase (a test kills its process

@@ -1,15 +1,19 @@
 // The write-path audit of a storage move: every place the engine writes a site's storage, and why a move
-// cannot lose that write. The switch copies the last changes under the site's deploy lock and state lease
-// (src/operations/storage-move/switch.ts); a writer that holds neither is caught by the sweep after the
-// commit: a write-once object is copied, a changed ref is a warning. A new call site fails here until it is
-// classified. Then the sweep itself, on real storage: a file and a ref written to the old storage right
-// after the commit (a writer outside the locks).
+// cannot lose that write. Every writer holds the site's state lease and checks the site's binding again
+// inside it, right before it writes (src/sites/binding-guard.ts); the switch copies the last changes under
+// that lease and the deploy lock, then fences the old storage. A new call site fails here until it is
+// classified. Then writers racing the switch, on real storage: a publisher opened before the fence and used
+// after the move is refused; named versions created, renamed and removed during the move are kept or refused
+// to be tried again; a file written to the old storage after the commit (outside any lease) is copied.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 
+import { NameProblem, NamedVersions } from '../../dist/history/names.js';
+import { namesOptionsOf } from '../../dist/history/names-lease.js';
+import { openSitePublisher } from '../../dist/operations/site-content.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
 import { closeLocalStores, openStore } from '../../dist/store/index.js';
 import { closeSiteStores } from '../../dist/sites/store/open.js';
@@ -18,6 +22,7 @@ import { deleteTestBucket } from '../store/helpers.js';
 import {
   finished,
   freshBucket,
+  previewAndPublish,
   ok,
   readJsonKey,
   s3Config,
@@ -34,8 +39,9 @@ import {
 /**
  * Each file that writes a site's storage (outside the store adapters, which implement the writes), and how
  * a move covers it:
- *   lease    under the site's state lease (the publisher's and the branch manager's state lock): the final
- *            pass excludes it, and a write accepted later sees the new settings or is fenced;
+ *   lease    under the site's state lease, the binding checked again inside it right before the write
+ *            (src/sites/binding-guard.ts): the final pass excludes it, and a writer that opened with the old
+ *            settings and got the lease after the fence is refused (SITE_STATE_CONFLICT);
  *   binding  `site.json`, create-only, written at a site's first release or adoption: never copied (the
  *            move writes the new storage's own);
  *   move     the move's own writes to the new storage;
@@ -53,9 +59,8 @@ const WRITERS = {
   'src/branches/deletion.ts': 'lease',
   // Provenance records: written by the publisher's commit (src/publish/commit.ts), under its state lock.
   'src/sources/provenance.ts': 'lease',
-  // Named versions (the dashboard's history names): no state lock. Changed after the final pass, the
-  // sweep warns (STORAGE_MOVE_LATE_WRITE) and the owner names the version again.
-  'src/history/names.ts': 'sweep',
+  // Named versions (the dashboard's history names): each change inside the state lease (names-lease.ts).
+  'src/history/names.ts': 'lease',
   'src/sites/binding.ts': 'binding',
   'src/operations/storage-move/transfer.ts': 'move',
   'src/operations/storage-move/target-check.ts': 'probe',
@@ -93,7 +98,10 @@ test('every file that writes a site storage is classified; no new writer goes un
 const made = [];
 let fixture;
 
-describe('the sweep after the commit, on real storage', { skip: skipStore, timeout: 600_000 }, () => {
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const PROVED = async () => ({ liveFrom: new Date().toISOString(), timeQuality: 'exact', event: 'content_publish' });
+
+describe('writers that race the switch, on real storage', { skip: skipStore, timeout: 600_000 }, () => {
   before(async () => {
     fixture = await twoLiveSites(made);
   });
@@ -105,33 +113,110 @@ describe('the sweep after the commit, on real storage', { skip: skipStore, timeo
     await fixture?.project.cleanup();
   });
 
-  test('a file written to the old storage after the commit is copied; a changed ref is a warning', async () => {
+  const settingsOf = (site) => withCore(fixture.project.file, (_core, runtime) => runtime.siteSettings(site));
+  const liveOf = async (config) => (await readJsonKey(config, 'refs/live.json')).site_release;
+
+  test('a publisher opened before the fence and used after the sweep is refused; a late file is copied', async () => {
     const from = await storeOf(fixture.project.file, 'b');
+    const first = await liveOf(from);
+    const second = await withCore(fixture.project.file, (core) => previewAndPublish(core, 'b', fixture.project.root));
+    const settings = await settingsOf('b');
+    const opened = await openSitePublisher({
+      config: settings,
+      contentRoot: settings.contentRoot,
+      sourceRoots: null,
+      intent: 'use',
+    });
     const bucket = await freshBucket(made);
-    const old = openStore(from);
     moveTestHooks.atPhase = async (phase) => {
-      if (phase !== 'committed') return;
-      await old.putCreateOnly('media/late-writer.bin', Buffer.from('written outside the locks'));
-      const names = { schema: 'named-versions/1', versions: {} };
-      await old.putCreateOnly('history/named-versions.json', Buffer.from(JSON.stringify(names)), 'application/json');
+      if (phase === 'committed') await openStore(from).putCreateOnly('media/late-writer.bin', Buffer.from('late'));
     };
-    let done;
     try {
-      done = await withCore(fixture.project.file, async (core) =>
+      await withCore(fixture.project.file, async (core) =>
         ok(await finished(core, await startMove(core, 'b', s3Target(bucket))), 'move'),
       );
     } finally {
       moveTestHooks.atPhase = undefined;
     }
-    const moved = await snapshotOf(s3Config(bucket));
-    assert.ok('media/late-writer.bin' in moved, 'the late file is in the new storage');
-    assert.equal(done.warnings, undefined, 'the operation row carries no warning');
-    const { move } = await withCore(fixture.project.file, (core) => core.sites.storageMove({ site: 'b' }));
-    assert.equal(move.state, 'done');
-    assert.equal(await readJsonKey(s3Config(bucket), 'history/named-versions.json'), null, 'a late ref is not carried');
+    const before = await snapshotOf(from);
+    try {
+      // A rollback with the old settings: without the check inside the lease, it would move live back in the
+      // old storage.
+      await assert.rejects(opened.publisher.rollback({ to: first, expectLive: second }), {
+        code: 'SITE_STATE_CONFLICT',
+      });
+    } finally {
+      opened.publisher.close();
+    }
+    assert.deepEqual(await snapshotOf(from), before, 'nothing was written to the old storage');
+    assert.equal(await liveOf(s3Config(bucket)), second, 'live in the new storage is as it was');
+    assert.ok('media/late-writer.bin' in (await snapshotOf(s3Config(bucket))), 'the late file was copied');
+  });
+
+  const namesTitle = 'named versions changed while the move runs: kept, or refused to be tried again';
+  test(namesTitle, async () => {
+    const names = async (site) => new NamedVersions(namesOptionsOf(await settingsOf(site)));
+    const from = await storeOf(fixture.project.file, 'a');
+    const first = await liveOf(from);
+    const second = await withCore(fixture.project.file, (core) => previewAndPublish(core, 'a', fixture.project.root));
+    const oldNames = await names('a');
+    const one = await oldNames.set({ release: first, name: 'one', expected: null, prove: PROVED });
+    const revisions = {};
+    let racing = [];
+    moveTestHooks.atPhase = async (phase) => {
+      if (phase === 'copied') {
+        // During the copy: into the old storage, under the lease; the final pass carries them over.
+        revisions.uno = (
+          await oldNames.set({ release: first, name: 'uno', expected: one.version.revision, prove: PROVED })
+        ).version.revision;
+        revisions.two = (
+          await oldNames.set({ release: second, name: 'two', expected: null, prove: PROVED })
+        ).version.revision;
+      }
+      if (phase === 'final') {
+        // Under the switch's lease: they wait for it, then find the site moved.
+        const rename = oldNames.set({ release: first, name: 'eins', expected: revisions.uno, prove: PROVED });
+        const remove = oldNames.remove({ release: second, expected: revisions.two });
+        racing = [rename, remove].map((change) =>
+          change.then(
+            () => 'saved',
+            (error) => error,
+          ),
+        );
+        await sleep(500);
+      }
+    };
+    const bucket = await freshBucket(made);
+    try {
+      await withCore(fixture.project.file, async (core) =>
+        ok(await finished(core, await startMove(core, 'a', s3Target(bucket))), 'move'),
+      );
+    } finally {
+      moveTestHooks.atPhase = undefined;
+    }
+    for (const outcome of await Promise.all(racing)) {
+      assert.ok(outcome instanceof NameProblem, `refused, not lost: ${outcome}`);
+      assert.deepEqual([outcome.status, outcome.code], [503, 'NAMES_STORAGE_MOVED']);
+    }
+    const kept = await (await names('a')).all();
     assert.deepEqual(
-      move.warnings.map((warning) => warning.code),
-      ['STORAGE_MOVE_LATE_WRITE'],
+      kept.map((v) => [v.release, v.name]).sort(),
+      [
+        [first, 'uno'],
+        [second, 'two'],
+      ].sort(),
+      'kept',
     );
+    const newNames = await names('a');
+    await newNames.set({ release: first, name: 'eins', expected: revisions.uno, prove: PROVED });
+    await newNames.remove({ release: second, expected: revisions.two });
+    const after = await (await names('a')).all();
+    assert.deepEqual(
+      after.map((v) => [v.release, v.name]),
+      [[first, 'eins']],
+      'tried again: in the new storage',
+    );
+    const { move } = await withCore(fixture.project.file, (core) => core.sites.storageMove({ site: 'a' }));
+    assert.equal(move.warnings, undefined, 'nothing was left behind in the old storage');
   });
 });

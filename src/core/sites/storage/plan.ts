@@ -16,6 +16,7 @@ import { requireOwner } from '../reset-storage.js';
 import { storageError } from './errors.js';
 import { fingerprintOf, requireMovable } from './move.js';
 import { storeConfigOf } from './move-places.js';
+import { keepsOldCopy } from './moving.js';
 import type { MoveStoragePlan, moveStoragePlanInput } from './move-schemas.js';
 import { kindOf, siteWithStorage, type SiteWithStorage } from './place.js';
 import { resolveTarget } from './target.js';
@@ -107,6 +108,7 @@ async function problemOf(ctx: CoreContext, siteId: string, to: SiteWithStorage, 
     return toCoreFailure(error).coreError;
   }
   if (run) return storageError('STORAGE_MOVING');
+  if (await keepsOldCopy(to.dbPath, siteId)) return storageError('STORAGE_PREVIOUS_KEPT');
   return to.missingCredentials.length > 0 ? storageError('STORAGE_KEYS_MISSING') : null;
 }
 

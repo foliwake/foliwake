@@ -11,7 +11,7 @@ import type { CoreRuntime } from '../../runtime.js';
 import type { CoreContext } from '../../trpc.js';
 import { diagnosticOf } from '../../../operations/storage-move/provider-answer.js';
 import { storageError } from './errors.js';
-import { isMoving } from './moving.js';
+import { isMoving, keepsOldCopy } from './moving.js';
 import {
   type KeyNames,
   countUsage,
@@ -31,7 +31,8 @@ async function moveUnavailable(runtime: CoreRuntime, site: SiteWithStorage): Pro
   if (!runtime.candidateSiteSettings) return storageError('STORAGE_MOVE_UNAVAILABLE');
   const inDatabase = runtime.siteEntries !== undefined && (await runtime.siteEntries.available());
   if (!inDatabase) return storageError('SITES_IN_FILE');
-  return (await isMoving(site.dbPath, site.id)) ? storageError('STORAGE_MOVING') : null;
+  if (await isMoving(site.dbPath, site.id)) return storageError('STORAGE_MOVING');
+  return (await keepsOldCopy(site.dbPath, site.id)) ? storageError('STORAGE_PREVIOUS_KEPT') : null;
 }
 
 const R2_ACCOUNT = /^([0-9a-f]{32})\.r2\.cloudflarestorage\.com$/i;

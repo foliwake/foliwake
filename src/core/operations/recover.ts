@@ -28,7 +28,8 @@ import { DEFAULT_LEASE_MS, thisProcess } from './executor.js';
 import type { Operation } from './schemas.js';
 import { type OperationRow, type Owner, openOperationTable } from './table.js';
 import { deployInterrupted, intentDelivery, moveInterrupted, resetInterrupted, verdict } from './verdict.js';
-import { movePausesEngine, settleInterruptedMove } from '../sites/storage/move-recovery.js';
+import { settleInterruptedMove } from '../sites/storage/move-recovery.js';
+import { moveFencedOnly } from '../sites/storage/move-reconcile.js';
 import type { Site } from '../../sites/config.js';
 import type { OperationKind } from './schemas.js';
 
@@ -117,7 +118,7 @@ export async function recoverSite(runtime: CoreRuntime, site: CoreSite, { waitMs
       const code = toCoreFailure(error).coreError.code;
       if (taken.some(({ row }) => row.operation.kind === 'create') && (code === 'SITE_NOT_ADOPTED' || code === 'STORE_MISSING')) return NOTHING_TO_RECOVER;
       // A storage move stopped between its fence and its commit: no writer runs until it is resumed.
-      return movePausesEngine(code, settings).then((paused) => (paused ? NOTHING_TO_RECOVER : Promise.reject(error)));
+      return moveFencedOnly(code, settings).then((fenced) => (fenced ? NOTHING_TO_RECOVER : Promise.reject(error)));
     });
     const resolveBranch = async (branch: string) => {
       const branches = await runtime.openBranches(site.id);
@@ -142,7 +143,7 @@ export async function recoverSite(runtime: CoreRuntime, site: CoreSite, { waitMs
         const outcome = decided ?? (await verdict(input));
         if (table.finish(row.operation.id, generation, outcome, now())) changed.add(row.operation.id);
         const moving = row.operation.kind === 'site.move-storage';
-        if (moving) await settleInterruptedMove(settings.dbPath, site.id, row.operation.id);
+        if (moving) await settleInterruptedMove(settings, row.operation.id);
       }
       for (const row of table.deliveryPending(site.id)) {
         const intentLink = table.links(row.operation.id).filter((link) => link.kind === 'intent').at(-1);

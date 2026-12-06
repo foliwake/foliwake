@@ -124,12 +124,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   ([#61](https://github.com/foliwake/foliwake/issues/61)). The engine can move it (`sites.moveStorage` over the
   HTTP API); the dashboard and the CLI command follow. Its limits today: only sites kept in the site database
   move (a project that lists its sites in its file is refused); a stopped or failed move is resumed, not
-  cancelled, and the old copy is kept without a way to move back to it or remove it from Foliwake (both come
-  next); each file is copied whole in memory (one request, no multipart upload: at most 1 GB on this server's
-  disk, 5 GiB on S3 or R2); every file is read back to check it (on AWS S3 that traffic is billed); a version
-  name set in History while the move switches the site over is not carried over (the move warns,
-  `STORAGE_MOVE_LATE_WRITE`); and a Cloudflare Worker that reads the old bucket keeps reading it until its
-  settings are changed.
+  cancelled; the old copy is kept without a way to move back to it or remove it from Foliwake yet (both come
+  next), and while it is kept the site is not moved again (`STORAGE_PREVIOUS_KEPT`); each file is copied whole
+  in memory (one request, no multipart upload: at most 1 GB on this server's disk, 5 GiB on S3 or R2); every
+  file is read back to check it (on AWS S3 that traffic is billed); a version name saved in History at the
+  moment the move switches the site over is refused and must be saved again; and a Cloudflare Worker that
+  reads the old bucket keeps reading it until its settings are changed.
   The tab shows no stored size, file count, free space or time of the last check: the engine does not report them
   yet, and the connection checks are not kept after the page is left. Only the installation's owner sees the
   dashboard, so the «only the owner can move storage» line does not show yet.

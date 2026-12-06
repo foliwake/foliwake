@@ -1,30 +1,31 @@
-// Recovery of a `site.move-storage` whose process is gone: its move row is marked failed with the fixed
-// interrupted text, so the owner sees it stopped and Resume goes on from the row. The publishing the move
-// held is already open again (a hold needs a running operation).
-import { settleInterrupted } from '../../../operations/storage-move/move-runs.js';
+// Recovery of a `site.move-storage` whose process is gone: the switch writes the site shows done are
+// recorded on the move row first (a crash may have come between a write and its checkpoint), then the row
+// is marked failed with the fixed interrupted text, so the owner sees where it stopped and Resume goes on
+// from there. The publishing the move held is already open again (a hold needs a running operation).
+import { type MoveRun, readRun, settleInterrupted } from '../../../operations/storage-move/move-runs.js';
 import { withMoveStore } from '../../../operations/storage-move/move-store.js';
+import { readStateBinding } from '../../../sites/binding-records.js';
 import { storageError } from './errors.js';
+import { factsOf, reconcileRun } from './move-reconcile.js';
 
-export async function settleInterruptedMove(dbPath: string, siteId: string, operation: string): Promise<boolean> {
-  const { code, message } = storageError('STORAGE_MOVE_INTERRUPTED');
-  return withMoveStore(dbPath, ({ db }) => {
-    const step = (db
-      .prepare('SELECT step FROM storage_moves WHERE site = ? AND last_operation = ?')
-      .get(siteId, operation)?.step ?? 'copy') as 'copy' | 'verify' | 'switch' | 'caches';
-    const error = { step, code, message, at: new Date().toISOString(), attempts: 1 };
-    return settleInterrupted(db, siteId, operation, error);
-  });
+interface RecoveredSite {
+  id: string;
+  dbPath: string;
+  stateDir: string;
+  storageTarget: string | null;
 }
 
-const FENCED_SQL = `SELECT 1 FROM storage_moves WHERE site = ? AND fenced_at IS NOT NULL AND committed_at IS NULL
-  AND state IN ('switching', 'stopped', 'failed')`;
-
-/**
- * Whether the engine's own recovery is refused because a storage move of the site stopped between its fence
- * and its commit: the state is bound to the new storage, the settings still name the old one. Nothing can
- * write then (that is the fence); resuming the move commits it.
- */
-export async function movePausesEngine(code: string, site: { id: string; dbPath: string }): Promise<boolean> {
-  if (code !== 'SITE_STATE_CONFLICT') return false;
-  return withMoveStore(site.dbPath, ({ db }) => db.prepare(FENCED_SQL).get(site.id) !== undefined);
+export async function settleInterruptedMove(site: RecoveredSite, operation: string): Promise<boolean> {
+  const { code, message } = storageError('STORAGE_MOVE_INTERRUPTED');
+  const binding = await readStateBinding(site.stateDir).catch(() => null);
+  return withMoveStore(site.dbPath, ({ db }) => {
+    const row = db
+      .prepare('SELECT id FROM storage_moves WHERE site = ? AND last_operation = ?')
+      .get(site.id, operation);
+    const run = row ? (readRun(db, String(row.id)) as MoveRun) : null;
+    if (!run) return false;
+    reconcileRun(db, run, operation, factsOf(run, site.storageTarget, binding?.storage_target ?? null));
+    const error = { step: run.step, code, message, at: new Date().toISOString(), attempts: 1 };
+    return settleInterrupted(db, site.id, operation, error);
+  });
 }

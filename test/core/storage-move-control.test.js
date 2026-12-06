@@ -13,7 +13,8 @@ import { pathToFileURL } from 'node:url';
 
 import { createCaller } from '../../dist/core/index.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
-import { closeLocalStores, openStore } from '../../dist/store/index.js';
+import { refreshSiteCaches } from '../../dist/core/sites/storage/move-caches.js';
+import { StoreError, closeLocalStores, openStore } from '../../dist/store/index.js';
 import { closeSiteStores } from '../../dist/sites/store/open.js';
 import { makeProject } from '../publish/sites-helpers.js';
 import { deleteTestBucket } from '../store/helpers.js';
@@ -22,6 +23,7 @@ import {
   KEY_VALUES,
   editContent,
   finished,
+  forgetKeptCopy,
   freshBucket,
   ok,
   previewAndPublish,
@@ -251,6 +253,7 @@ describe('pause, stop and resume of a storage move', { skip: skipStore, timeout:
   });
 
   test('a target that holds another site, or other files, is refused; nothing is written to it', async () => {
+    await forgetKeptCopy(fixture.project.file, 'a');
     const foreign = await freshBucket(made);
     const record = {
       schema: 'site-binding/1',
@@ -297,6 +300,37 @@ describe('pause, stop and resume of a storage move', { skip: skipStore, timeout:
       const refused = await coreErrorOf(admin.operations.cancel({ site: 'b', id: move.id }));
       assert.equal(refused.coreError.code, 'INSTALLATION_REQUIRED');
     });
+  });
+
+  test('failures that quote the keys (a provider, a cache): the logs keep fixed fields only', async () => {
+    await forgetKeptCopy(fixture.project.file, 'a');
+    const bucket = await freshBucket(made);
+    const quoting = `AccessDenied for ${KEY_VALUES.join(' and ')}`;
+    const refuse = async () => {
+      throw new StoreError('integrity', `put: HTTP 403 ${quoting}`, { status: 403 });
+    };
+    moveTestHooks.places = (from, to) => [from, { ...to, store: { ...to.store, putCreateOnly: refuse } }];
+    let failed;
+    try {
+      failed = await core(async (caller) => finished(caller, await startMove(caller, 'a', s3Target(bucket))));
+    } finally {
+      moveTestHooks.places = undefined;
+    }
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.error.code, 'STORAGE_MOVE_STOPPED');
+    const view = await core((caller) => caller.sites.storageMove({ site: 'a' }));
+    assert.equal(view.move.state, 'failed');
+    const logs = [];
+    const purger = { kind: 'varnish', purge: async () => Promise.reject(new Error(quoting)) };
+    const caches = await refreshSiteCaches(
+      { id: 'a' },
+      view.move.id,
+      (line) => logs.push(line),
+      async () => purger,
+    );
+    assert.deepEqual(caches, [{ target: 'varnish', ok: false }]);
+    assert.ok(logs.length > 0, 'the cache failure is logged');
+    seen.push(logs, caches);
   });
 
   test('no key value in any answer, operation row, move record or log line', async () => {

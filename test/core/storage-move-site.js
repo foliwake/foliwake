@@ -184,3 +184,20 @@ export async function startMove(core, site, target, extra = {}) {
   assert.equal(plan.problem, null, JSON.stringify(plan.problem));
   return core.sites.moveStorage({ site, target, confirm: site, expect: plan.expect, ...extra });
 }
+
+/**
+ * The site keeps no old copy any more, as the removal of the old copy records it (a later part of the
+ * storage move): one kept copy at a time, so a test that moves a site again forgets the first one.
+ */
+export async function forgetKeptCopy(file, site) {
+  const { DatabaseSync } = await import('node:sqlite');
+  const settings = await withCore(file, (_core, runtime) => runtime.siteSettings(site));
+  const db = new DatabaseSync(settings.dbPath);
+  try {
+    db.prepare("UPDATE storage_moves SET previous_state = 'removed' WHERE site = ? AND previous_state = 'kept'").run(
+      site,
+    );
+  } finally {
+    db.close();
+  }
+}

@@ -1,6 +1,7 @@
 // The one sanctioned rewrite of a state binding (src/sites/binding-rebind.ts): the old record is archived
 // first, then replaced whole; done again it changes nothing; a state bound to another site is refused and
-// left as it is. After the rewrite, the binding check refuses the old storage settings (the fence).
+// left as it is. After the rewrite, the binding check refuses the old storage settings (the fence), also the
+// check every writer makes inside its state lease (src/sites/binding-guard.ts).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -9,6 +10,8 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { checkBinding, writeStateBinding, writeStoreBinding } from '../../dist/sites/binding.js';
+import { createBranchManager } from '../../dist/branches/index.js';
+import { guardStateBinding } from '../../dist/sites/binding-guard.js';
 import { rebindState, reboundArchive } from '../../dist/sites/binding-rebind.js';
 import { createMemoryStore } from '../../dist/store/index.js';
 
@@ -66,4 +69,29 @@ test('the fence: after the rebind, settings that still name the old storage cann
   await checkBinding({ store, site: old, intent: 'use' });
   await rebindState({ id: 'a', stateDir }, NEW, 'move-sm_3');
   await assert.rejects(checkBinding({ store, site: old, intent: 'use' }), { code: 'SITE_STATE_CONFLICT' });
+});
+
+test('the check inside the lease: settings that name other storage than the binding are refused', async () => {
+  const stateDir = path.join(dir, 'state-4');
+  const old = siteAt(stateDir, OLD);
+  await guardStateBinding(old);
+  await writeStateBinding(old, { createdAt, adopted: false });
+  await guardStateBinding(old);
+  await rebindState({ id: 'a', stateDir }, NEW, 'move-sm_4');
+  await assert.rejects(guardStateBinding(old), { code: 'SITE_STATE_CONFLICT' });
+  await guardStateBinding({ ...old, storageTarget: NEW });
+});
+
+test('the branch manager checks its guard inside its lease, before any write', async () => {
+  const stateDir = path.join(dir, 'state-5');
+  const store = createMemoryStore();
+  const refused = Object.assign(new Error('moved'), { code: 'SITE_STATE_CONFLICT' });
+  const writeGuard = async () => Promise.reject(refused);
+  const branches = await createBranchManager({ store, dbPath: path.join(stateDir, 'publisher.sqlite'), writeGuard });
+  try {
+    await assert.rejects(branches.bootstrap({ branch: 'main' }), refused);
+    assert.deepEqual(store.keys(), [], 'nothing written');
+  } finally {
+    branches.close();
+  }
 });

@@ -30,6 +30,7 @@ import {
   SiteBindingError,
 } from './binding.js';
 import type { CredentialedSite } from './config.js';
+import { guardStateBinding } from './binding-guard.js';
 import { type RepositoryIdentity, verifyRepositoryBinding } from './repository.js';
 
 export { SiteBindingError, readSiteBinding } from './binding.js';
@@ -86,6 +87,33 @@ export interface SiteContext {
   close(): void;
 }
 
+/** The publisher settings a site's own configuration gives (openPublisher adds the call's own). */
+function publisherSettingsOf(site: CredentialedSite, store: Store): PublisherOptions {
+  return {
+    store,
+    dbPath: site.dbPath,
+    cwd: site.codeRoot,
+    contentRoot: site.contentRoot,
+    sourcePlugins: site.sources.map((source) => source.plugin),
+    site: site.id,
+    settleDelayMs: site.settleDelayMs,
+    ...(site.lockWaitMs ? { lockWaitMs: site.lockWaitMs } : {}),
+    // Query index sitemap origin (query-index.md §3), pinned per operation by the publisher.
+    ...(site.sitemapOrigin ? { sitemapOrigin: site.sitemapOrigin } : {}),
+    // Who resizes images (site setting `media`, src/media/resize.ts).
+    imageResize: site.imageResize,
+    // How browsers load content images (site setting `media.loading`).
+    imageLoading: site.imageLoading,
+  };
+}
+
+/** The branch manager settings of a site; every mutating call checks the binding inside the lease. */
+function branchSettingsOf(site: CredentialedSite, store: Store, now: () => Date): BranchManagerOptions {
+  const lockWait = site.lockWaitMs ? { lockWaitMs: site.lockWaitMs } : {};
+  const writeGuard = () => guardStateBinding(site);
+  return { store, dbPath: site.dbPath, defaultBranch: site.defaultBranch, now, ...lockWait, writeGuard };
+}
+
 /** `site`: a Site from selectSite() (src/sites/config.ts), so its credentials are present. */
 export async function createSiteContext(site: CredentialedSite, { purger, store: injected, now = () => new Date(), ensure = true, create = false }: SiteContextOptions = {}): Promise<SiteContext> {
   if (!site || typeof site.id !== 'string' || !site.storageTarget || !site.stateDir || !site.dbPath) {
@@ -132,29 +160,12 @@ export async function createSiteContext(site: CredentialedSite, { purger, store:
     assertOpen();
     if (requireBinding && !stillChecked(checkedBinding)) await phase('store.binding.recheck', () => check({ intent: 'use' }));
     const activePurger = override !== undefined ? override : purger;
-    const publisher = await phase('publisher.create', () => createPublisher({
-      store,
-      dbPath: site.dbPath,
-      cwd: site.codeRoot,
-      contentRoot: site.contentRoot,
-      sourcePlugins: site.sources.map((source) => source.plugin),
-      site: site.id,
-      settleDelayMs: site.settleDelayMs,
-      ...(site.lockWaitMs ? { lockWaitMs: site.lockWaitMs } : {}),
-      // Query index sitemap origin (query-index.md §3), pinned per operation by the publisher.
-      ...(site.sitemapOrigin ? { sitemapOrigin: site.sitemapOrigin } : {}),
-      // Who resizes images (site setting `media`, src/media/resize.ts).
-      imageResize: site.imageResize,
-      // How browsers load content images (site setting `media.loading`).
-      imageLoading: site.imageLoading,
-      onProgress,
-      now,
-      // Verified lazily, only by operations that capture code (init,
-      // prepareCode): content publication does not need the checkout's remote.
-      repository: verifyRepository,
-      ...(activePurger !== undefined ? { purger: activePurger } : {}),
-      ...rest,
-    }));
+    // The checkout is verified lazily, only by operations that capture code (init, prepareCode). Every
+    // mutating call checks the binding again inside the state lease (binding-guard.ts).
+    const own = { onProgress, now, repository: verifyRepository, writeGuard: () => guardStateBinding(site) };
+    const cache = activePurger !== undefined ? { purger: activePurger } : {};
+    const options = { ...publisherSettingsOf(site, store), ...own, ...cache, ...rest };
+    const publisher = await phase('publisher.create', () => createPublisher(options));
     opened.push(publisher);
     return publisher;
   }
@@ -162,7 +173,7 @@ export async function createSiteContext(site: CredentialedSite, { purger, store:
   async function openBranches({ requireBinding = true, ...rest }: OpenBranchesOptions = {}): Promise<BranchManager> {
     assertOpen();
     if (requireBinding) await check({ intent: 'use' });
-    const branches = await createBranchManager({ store, dbPath: site.dbPath, defaultBranch: site.defaultBranch, now, ...(site.lockWaitMs ? { lockWaitMs: site.lockWaitMs } : {}), ...rest });
+    const branches = await createBranchManager({ ...branchSettingsOf(site, store, now), ...rest });
     opened.push(branches);
     return branches;
   }

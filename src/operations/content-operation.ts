@@ -2,7 +2,6 @@
 // dashboard, the Drupal integration and tools run it; the CLI shares its
 // openers and refresh wait. Ordering and retry boundaries are safety-relevant
 // (see runContentOperation).
-import { refuseWhilePaused } from './storage-move/publishing-hold.js';
 import type { PrecommitCheck, Publisher, PublisherOptions, PublishProgress, PublishResult } from '../publish/index.js';
 import type { ExpectedVersion } from '../publish/db.js';
 import { createOperationRecords, optionalPropertyOf, refKey } from '../publish/records.js';
@@ -15,6 +14,7 @@ import { retryBusy } from './busy.js';
 import { openSiteContentRoot, openSitePublisher } from './site-content.js';
 import { type SourceInputs, pinWithInputs } from './source-inputs.js';
 import { type PublishResync, openResynced } from './publish-resync.js';
+import { refuseWhilePaused } from './storage-move/publishing-hold.js';
 
 /** A preview or publication requested by the dashboard (no output; the caller reports). */
 export interface ContentOperationRequest {

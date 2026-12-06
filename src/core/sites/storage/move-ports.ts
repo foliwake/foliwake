@@ -11,6 +11,7 @@ import type { JsonObject } from '../../../sites/store/types.js';
 import { toCoreFailure } from '../../errors.js';
 import type { WorkContext } from '../../operations/executor.js';
 import { readSiteEntry, writeSiteEntry } from '../../sources/site-entry.js';
+import { withoutValues } from '../../../operations/storage-move/provider-answer.js';
 import { storageRefusal } from './errors.js';
 import { refreshSiteCaches } from './move-caches.js';
 import { type MovePlaces, entryOf, recordedPlace } from './move-places.js';
@@ -77,7 +78,9 @@ export const moveTestBounds: { pass?: Pick<PassOptions, 'concurrency' | 'retryDe
 export function movePorts(work: WorkContext, store: MoveStore, run: MoveRun, places: MovePlaces) {
   const { settings, runtime } = work;
   const shouldStop = stopWatch(work, store);
-  const log = (line: string): void => runtime.logDetail(line);
+  // A last guard: the keys of both places are hidden from any line (the lines hold fixed fields and keys).
+  const keys = [places.fromConfig, places.toConfig].flatMap((config) => [config.accessKeyId, config.secretAccessKey]);
+  const log = (line: string): void => runtime.logDetail(withoutValues(line, keys));
   const progress = (step: MoveStep, stage: string): void => {
     work.steps(stepsAt(step));
     work.stage(stage);
