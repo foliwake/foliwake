@@ -29,6 +29,8 @@ const unknown = () => refusal('OPERATION_UNKNOWN', 'not_found', 'This site has n
 const OWNER_ONLY_KINDS = {
   'site.reset-storage': 'site.reset-storage',
   'site.move-storage': 'site.move-storage',
+  'site.cancel-storage-move': 'site.move-storage',
+  'site.remove-old-storage': 'site.move-storage',
 } as const;
 
 const recoverInput = z.strictObject({ site: z.string().min(1), waitMs: z.number().int().min(0).max(60 * 60 * 1000).nullable() });
@@ -61,7 +63,8 @@ export const operationsRouter = router({
     .query(({ ctx, input }) => withTable(ctx, input.site, 'read', (table) => ({ site: input.site, operations: table.list(input.site, input.limit ?? 50).map((row) => row.operation) }))),
   /**
    * Records the request; the work stops when it can. A queued operation is cancelled at once. A storage
-   * reset or move is the installation owner's: only the owner stops it.
+   * reset or move (and a move's cancel, or the removal of its old copy) is the installation owner's: only the
+   * owner stops it.
    */
   cancel: procedure
     .input(operationCancelInput)

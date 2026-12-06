@@ -1,7 +1,8 @@
 // Storage a site could move to, as the owner names it, resolved the way the site will be after a move: the
 // target becomes a `storage` entry, the loader resolves it with every other site (CoreRuntime
 // .candidateSiteSettings), and storage the site or another site of this server uses is refused. Used by the
-// target check, the plan and the move's acceptance alike.
+// target check, the plan and the move's acceptance alike. `previous` (Move back) is the site's kept old copy,
+// with the place and key variable names its last move recorded.
 import type { z } from 'zod';
 
 import { ConfigError } from '../../../sites/config.js';
@@ -11,14 +12,19 @@ import { isTargetProblem, type LocalStoragePlace, storageEntryOf } from '../../.
 import type { JsonObject } from '../../../sites/store/types.js';
 import type { CoreRuntime } from '../../runtime.js';
 import { readSiteEntry } from '../../sources/site-entry.js';
+import { keptRun } from '../../../operations/storage-move/move-runs.js';
+import { withMoveStore } from '../../../operations/storage-move/move-store.js';
 import { storageRefusal } from './errors.js';
+import { entryOf } from './move-places.js';
 import { kindOf, type SiteWithStorage } from './place.js';
 import type { storageTargetSchema } from './schemas.js';
 
 export type Target = z.output<typeof storageTargetSchema>;
+/** A target the owner names by its fields. */
+type NamedTarget = Exclude<Target, { kind: 'previous' }>;
 
 /** Key variable names the loader would refuse (engine or system variables), as input fields. */
-function nameProblems(target: Target): { path: string; message: string }[] {
+function nameProblems(target: NamedTarget): { path: string; message: string }[] {
   if (target.kind === 'local') return [];
   const named = [
     ['keyIdEnv', target.keyIdEnv],
@@ -30,7 +36,11 @@ function nameProblems(target: Target): { path: string; message: string }[] {
   });
 }
 
-async function localPlace(runtime: CoreRuntime, siteId: string, target: Target): Promise<LocalStoragePlace | null> {
+async function localPlace(
+  runtime: CoreRuntime,
+  siteId: string,
+  target: NamedTarget,
+): Promise<LocalStoragePlace | null> {
   if (target.kind !== 'local') return null;
   const place = (await runtime.localStorageHome?.(siteId)) ?? null;
   if (!place) throw storageRefusal('STORAGE_LOCAL_UNAVAILABLE');
@@ -38,7 +48,7 @@ async function localPlace(runtime: CoreRuntime, siteId: string, target: Target):
 }
 
 /** The `storage` entry of the target; STORAGE_TARGET_INVALID with the fields that are wrong. */
-export async function targetStorage(runtime: CoreRuntime, siteId: string, target: Target): Promise<JsonObject> {
+export async function targetStorage(runtime: CoreRuntime, siteId: string, target: NamedTarget): Promise<JsonObject> {
   const fields = nameProblems(target);
   if (fields.length > 0) throw storageRefusal('STORAGE_TARGET_INVALID', fields);
   const storage = storageEntryOf(target, await localPlace(runtime, siteId, target));
@@ -78,6 +88,15 @@ export interface ResolvedTarget {
   storage: JsonObject;
   /** The site's settings there, keys resolved (a variable that is not set is in `missingCredentials`). */
   candidate: SiteWithStorage;
+  /** The target is the site's kept old copy (a move back). */
+  ontoPrevious: boolean;
+}
+
+/** The `storage` entry of the site's kept old copy; STORAGE_NO_PREVIOUS when it keeps none (or removes it). */
+export async function previousStorage(current: SiteWithStorage): Promise<JsonObject> {
+  const kept = await withMoveStore(current.dbPath, ({ db }) => keptRun(db, current.id));
+  if (kept?.previousState !== 'kept') throw storageRefusal('STORAGE_NO_PREVIOUS');
+  return entryOf(kept.from);
 }
 
 /** The target as the site would have it; refused when it is not valid, the same, or another site's. */
@@ -89,7 +108,8 @@ export async function resolveTarget(
   if (!runtime.candidateSiteSettings) throw storageRefusal('STORAGE_MOVE_UNAVAILABLE');
   // This server's disk is one place: local to local is not a move.
   if (target.kind === 'local' && kindOf(current) === 'local') throw storageRefusal('STORAGE_TARGET_SAME');
-  const storage = await targetStorage(runtime, current.id, target);
+  const ontoPrevious = target.kind === 'previous';
+  const storage = ontoPrevious ? await previousStorage(current) : await targetStorage(runtime, current.id, target);
   await refuseTaken(runtime, current, storage);
-  return { storage, candidate: await candidateOf(runtime, current.id, storage) };
+  return { storage, candidate: await candidateOf(runtime, current.id, storage), ontoPrevious };
 }

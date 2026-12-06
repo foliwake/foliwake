@@ -1,7 +1,8 @@
-// The one sanctioned rewrite of a state binding (src/sites/binding-rebind.ts): the old record is archived
+// The sanctioned rewrites of a state binding (src/sites/binding-rebind.ts): the old record is archived
 // first, then replaced whole; done again it changes nothing; a state bound to another site is refused and
 // left as it is. After the rewrite, the binding check refuses the old storage settings (the fence), also the
-// check every writer makes inside its state lease (src/sites/binding-guard.ts).
+// check every writer makes inside its state lease (src/sites/binding-guard.ts). A cancelled move puts the
+// archived record back (a new one when the archive is gone), and the old settings write again.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -12,7 +13,7 @@ import { after, test } from 'node:test';
 import { checkBinding, writeStateBinding, writeStoreBinding } from '../../dist/sites/binding.js';
 import { createBranchManager } from '../../dist/branches/index.js';
 import { guardStateBinding } from '../../dist/sites/binding-guard.js';
-import { rebindState, reboundArchive } from '../../dist/sites/binding-rebind.js';
+import { rebindState, reboundArchive, restoreState } from '../../dist/sites/binding-rebind.js';
 import { createMemoryStore } from '../../dist/store/index.js';
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'foliwake-rebind-'));
@@ -94,4 +95,37 @@ test('the branch manager checks its guard inside its lease, before any write', a
   } finally {
     branches.close();
   }
+});
+
+test('a cancel puts the archived record back whole; again: nothing changes; the old settings write again', async () => {
+  const stateDir = path.join(dir, 'state-6');
+  const old = siteAt(stateDir, OLD);
+  const store = createMemoryStore();
+  await writeStoreBinding(store, old, { createdAt, adopted: true });
+  await writeStateBinding(old, { createdAt, adopted: true });
+  const before = readFileSync(bindingFile(stateDir), 'utf8');
+  await rebindState({ id: 'a', stateDir }, NEW, 'move-sm_6');
+  const back = { from: OLD, to: NEW };
+  assert.equal(await restoreState({ id: 'a', stateDir }, back, 'move-sm_6'), 'restored');
+  assert.equal(readFileSync(bindingFile(stateDir), 'utf8'), before, 'the archived record, whole');
+  assert.equal(await restoreState({ id: 'a', stateDir }, back, 'move-sm_6'), 'already');
+  await checkBinding({ store, site: old, intent: 'use' });
+  assert.deepEqual(
+    readdirSync(stateDir).filter((name) => name.endsWith('.tmp')),
+    [],
+    'no temporary file left',
+  );
+});
+
+test('a cancel without its archive writes a new record; storage the move did not name is refused', async () => {
+  const stateDir = path.join(dir, 'state-7');
+  await writeStateBinding(siteAt(stateDir, OLD), { createdAt, adopted: false });
+  await rebindState({ id: 'a', stateDir }, NEW, 'move-sm_7');
+  rmSync(path.join(stateDir, 'archive'), { recursive: true });
+  assert.equal(await restoreState({ id: 'a', stateDir }, { from: OLD, to: NEW }, 'move-sm_7'), 'restored');
+  const now = JSON.parse(readFileSync(bindingFile(stateDir), 'utf8'));
+  assert.deepEqual([now.site, now.storage_target, now.adopted], ['a', OLD, false]);
+  const other = { from: 'http://127.0.0.1:8333/third', to: NEW };
+  await assert.rejects(restoreState({ id: 'a', stateDir }, other, 'move-sm_7'), { code: 'SITE_STATE_CONFLICT' });
+  assert.equal(JSON.parse(readFileSync(bindingFile(stateDir), 'utf8')).storage_target, OLD);
 });

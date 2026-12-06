@@ -1,6 +1,7 @@
-// `sites.storageSummary`: where the site's releases are kept, how much they are, the last check, and whether
-// the storage can be moved now. Organisation admins see the kind, usage and last check; the installation's
-// owner also sees the bucket, the address and the names of the key variables (never their values).
+// `sites.storageSummary`: where the site's releases are kept, how much they are, the last check, the old copy
+// a move kept, and whether the storage can be moved now. Organisation admins see the kind, usage, last check
+// and the old copy's kind and size; the installation's owner also sees the bucket, the address and the names
+// of the key variables (never their values).
 import { awsRegionOf, signingRegion } from '../../../shared/storage-kind.js';
 import { readStorageFacts, type StorageUsage } from '../../../operations/storage-move/ledger.js';
 import { fileBucketRoot } from '../../../sites/storage-config.js';
@@ -12,6 +13,7 @@ import type { CoreContext } from '../../trpc.js';
 import { diagnosticOf } from '../../../operations/storage-move/provider-answer.js';
 import { storageError } from './errors.js';
 import { isMoving, keepsOldCopy } from './moving.js';
+import { previousOf } from './previous.js';
 import {
   type KeyNames,
   countUsage,
@@ -83,8 +85,10 @@ export async function storageSummary(ctx: CoreContext, siteId: string): Promise<
   const kind = kindOf(site);
   const facts = await readStorageFacts(site.dbPath, site.id);
   const local = kind === 'local' ? await localFacts(site, runtime) : { usage: facts.usage };
-  const shared = { site: site.id, kind, lastCheck: facts.lastCheck, previous: null };
-  if (!requireGrant(ctx.grant).installation) {
+  const owner = requireGrant(ctx.grant).installation;
+  const previous = await previousOf(runtime, site, owner);
+  const shared = { site: site.id, kind, lastCheck: facts.lastCheck, previous };
+  if (!owner) {
     return {
       ...shared,
       details: 'hidden',

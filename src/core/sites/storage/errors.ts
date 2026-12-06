@@ -95,8 +95,9 @@ const ERRORS = [
     code: 'STORAGE_MOVE_BUSY',
     category: 'busy',
     message:
-      'Other work of the site did not end in time for the switch, or an operation awaits recovery ' +
-      '(`operation recover`); nothing was switched. Resume the move later.',
+      'Other work of the site did not end in time, an operation awaits recovery (`operation recover`), or the ' +
+      'last deletes of a stopped cancel or removal may still reach that storage. Nothing was changed: try ' +
+      'again in a minute (a stopped move: resume it).',
   },
   {
     code: 'STORAGE_MOVE_UNKNOWN',
@@ -150,6 +151,42 @@ const ERRORS = [
     code: 'STORAGE_MOVE_CLAIM_LOST',
     category: 'conflict',
     message: 'The move lost its operation to recovery (its process stalled); this run stopped. Resume the move.',
+    retryable: true,
+  },
+  {
+    code: 'STORAGE_MOVE_NOT_CANCELLABLE',
+    category: 'refused',
+    message:
+      'This storage move cannot be cancelled now: it runs, or it switched the site over already (move back ' +
+      'instead). Stop it first; only a stopped or failed move is cancelled. Nothing was changed.',
+  },
+  {
+    code: 'STORAGE_CANCEL_INTERRUPTED',
+    category: 'internal',
+    message: 'Cancelling the storage move stopped unexpectedly (its process is gone). Cancel it again: it goes on.',
+    retryable: true,
+  },
+  {
+    code: 'STORAGE_NO_PREVIOUS',
+    category: 'not_found',
+    message: 'This site keeps no old copy from a storage move (or it is being removed). Nothing was changed.',
+  },
+  {
+    code: 'STORAGE_PREVIOUS_FOREIGN',
+    category: 'conflict',
+    message:
+      "The old copy's storage does not hold only this site's old copy any more (the site or another site " +
+      'uses it, or it names another site). Nothing was deleted.',
+  },
+  {
+    code: 'STORAGE_REMOVE_CONFIRMATION_MISMATCH',
+    category: 'invalid',
+    message: "The confirmation is not this site's id; nothing was deleted. Type the site id exactly to remove.",
+  },
+  {
+    code: 'STORAGE_REMOVE_INTERRUPTED',
+    category: 'internal',
+    message: 'Removing the old copy stopped unexpectedly (its process is gone). Remove it again: it goes on.',
     retryable: true,
   },
 ] as const satisfies readonly Entry[];

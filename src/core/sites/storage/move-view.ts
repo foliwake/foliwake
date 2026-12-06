@@ -40,12 +40,25 @@ function stateOf(run: MoveRun, operation: OperationRow | null, stalled: boolean)
   return run.state;
 }
 
+/**
+ * What the owner may do: stop a running move; resume a stopped or failed one; cancel it too until its commit
+ * (after it, Move back is the way back), and cancel again a cancel that did not end.
+ */
+function actionsOf(run: MoveRun, state: MoveView['state'], operation: OperationRow | null): MoveView['can'] {
+  const resume = state === 'stopped' || state === 'failed';
+  return {
+    stop: state === 'running' && operation?.operation.cancellable === true,
+    resume,
+    cancel: (resume && !run.committedAt) || state === 'cancelling',
+  };
+}
+
 export function moveViewOf(run: MoveRun, operations: MoveOperations): MoveView {
   const starting = startingWith(run, operations);
   const operation = starting ?? operations.claimer ?? operations.admitted;
   const stalled = !starting && isStalled(run, operation);
   const state = starting ? 'running' : stateOf(run, operation, stalled);
-  const stoppable = !starting && state === 'running' && operation?.operation.cancellable === true;
+  const cancelling = run.state === 'cancelling' || run.state === 'cancelled';
   return {
     id: run.id,
     state,
@@ -59,9 +72,9 @@ export function moveViewOf(run: MoveRun, operations: MoveOperations): MoveView {
     updatedAt: run.updatedAt,
     ...(run.finishedAt ? { finishedAt: run.finishedAt } : {}),
     ...(run.committedAt ? { switchedAt: run.committedAt } : {}),
-    operation: operation?.operation.id ?? run.lastOperation,
+    operation: (cancelling ? run.cancelOperation : null) ?? operation?.operation.id ?? run.lastOperation,
     stalled,
-    can: { stop: stoppable, resume: state === 'stopped' || state === 'failed', cancel: false },
+    can: actionsOf(run, state, starting ? null : operation),
     serving: run.committedAt ? 'to' : 'from',
     ...(run.error ? { error: run.error } : {}),
     ...(run.warnings.length > 0 ? { warnings: run.warnings } : {}),

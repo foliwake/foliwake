@@ -123,16 +123,24 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   the connection, shows what moves, and starts the move after the site ID is typed (publishing may be paused for
   the whole move; it is not by default). The run shows on the tab: progress, Stop, Resume of a stopped or failed
   move, and the result. Not yet in the dashboard: cancelling a stopped or failed move (deleting the partial copy),
-  moving back to the old copy and removing it; the tab says so and offers no control for them. The done state does
-  not link to a guide for a Cloudflare Worker that reads the old bucket. Reset storage stays at the bottom of the
-  tab, not yet folded into a closed «Danger zone», and a non-owner is not told who the owner is. The CLI command
-  follows. The move's limits today: only sites kept in the site database move (a project that lists its sites in
-  its file is refused); the old copy is kept without a way to move back to it or remove it from Foliwake yet (both
-  come next), and while it is kept the site is not moved again (`STORAGE_PREVIOUS_KEPT`); each file is copied
-  whole in memory (one request, no multipart upload: at most 1 GB on this server's disk, 5 GiB on S3 or R2); every
-  file is read back to check it (on AWS S3 that traffic is billed); a version name saved in History at the moment
-  the move switches the site over is refused and must be saved again; and a Cloudflare Worker that reads the old
-  bucket keeps reading it until its settings are changed.
+  moving back to the old copy and removing it; the engine does them (below), the tab says so and offers no control
+  for them. The done state does not link to a guide for a Cloudflare Worker that reads the old bucket. Reset
+  storage stays at the bottom of the tab, not yet folded into a closed «Danger zone», and a non-owner is not told
+  who the owner is. The CLI command follows. The move's limits today: only sites kept in the site database move (a
+  project that lists its sites in its file is refused); a stopped or failed move is resumed or cancelled
+  (`sites.cancelStorageMove`) until it switches the site over, after that only moving back undoes it; one old copy
+  is kept at a time: the site moves back onto it (`target: { kind: 'previous' }`) or it is removed
+  (`sites.removePreviousStorage`), and until then the site is not moved elsewhere (`STORAGE_PREVIOUS_KEPT`); a move
+  whose server process stalled (recovery took it) but still runs may write a few more files to the new storage
+  after its cancel ended (write-once files only, never refs; they are unused and can be deleted by hand); a stopped
+  cancel or removal of an old copy is waited out by time: no move goes onto that storage until its last deletes
+  can no longer arrive (a 30 s deadline plus 30 s), but an S3 provider that applies an accepted delete even later
+  could still remove a file of a new copy there ([#74](https://github.com/foliwake/foliwake/issues/74) will fence
+  by storage generation or on the server); each file is copied whole in memory (one request, no multipart upload:
+  at most 1 GB on this server's disk, 5 GiB on S3 or R2); every file is read back to check it (on AWS S3 that
+  traffic is billed); a version name saved in History at the moment the move switches the site over is refused and
+  must be saved again; and a Cloudflare Worker that reads the old bucket keeps reading it until its settings are
+  changed.
 
 ## Content
 

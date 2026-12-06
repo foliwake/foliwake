@@ -57,6 +57,17 @@ export const MAX_COUNT_PAGES = 2000;
 /** Deletes sent at once to S3. */
 const DELETE_CONCURRENCY = 8;
 
+/**
+ * The longest a call of `remove` may take on S3: its requests are aborted after it (a request that has not
+ * been sent by then is never sent). Whoever stops a deleting process waits at least this long, plus a margin
+ * for a request the service took and acts on late, before it trusts that no delete of it lands any more.
+ * Tests set it lower.
+ */
+export const deleteBounds = { timeoutMs: 30_000 };
+
+/** A test seam, never set by the engine: runs for each S3 delete after it is signed, before it is sent. */
+export const bucketDeleteTestHooks: { beforeSend?: (key: string) => Promise<void> } = {};
+
 /** The admin of the bucket a site's store configuration names. */
 export function bucketAdmin(config: S3StoreOptions): BucketAdmin {
   return isFileEndpoint(config.endpoint) ? localAdmin(config) : s3Admin(config);
@@ -117,24 +128,39 @@ const objectUrl = (base: string, key: string): string => `${base}/${key.split('/
 function s3Admin(config: S3StoreOptions): BucketAdmin {
   const { client, base } = bucketClient(config);
   const store = createS3Store(config);
-  const removeOne = (key: string): Promise<void> => deleteS3Object(client, objectUrl(base, key), key);
+  const removeAll = (keys: readonly string[]): Promise<void> => {
+    // One deadline for the call, set as it starts: every request of it is aborted at the same moment.
+    const deadline = AbortSignal.timeout(deleteBounds.timeoutMs);
+    const removeOne = (key: string) => deleteS3Object(client, objectUrl(base, key), key, deadline);
+    return inBatches(keys, DELETE_CONCURRENCY, removeOne);
+  };
   return {
     kind: 's3',
     list: (options = {}) => listS3(client, base, options),
     read: (key) => readThrough(config, key),
     exists: async (key) => (await store.head(key)).status === 'ok',
-    remove: (keys) => inBatches(keys, DELETE_CONCURRENCY, removeOne),
+    remove: removeAll,
     count: (prefix = '') => countS3(listS3(client, base, { prefix })),
     freeBytes: async () => null,
   };
 }
 
+/**
+ * Runs `run` on the items, `size` at a time. A failure is answered only once every request of its batch has
+ * settled: no request of a call is still in flight when the call has answered.
+ */
 async function inBatches<T>(items: readonly T[], size: number, run: (item: T) => Promise<void>): Promise<void> {
-  for (let i = 0; i < items.length; i += size) await Promise.all(items.slice(i, i + size).map(run));
+  for (let i = 0; i < items.length; i += size) {
+    const settled = await Promise.allSettled(items.slice(i, i + size).map(run));
+    const failed = settled.find((result) => result.status === 'rejected');
+    if (failed) throw failed.reason;
+  }
 }
 
-async function deleteS3Object(client: AwsClient, url: string, key: string): Promise<void> {
-  const res = await fetch(await client.sign(url, { method: 'DELETE' }));
+async function deleteS3Object(client: AwsClient, url: string, key: string, deadline: AbortSignal): Promise<void> {
+  const request = await client.sign(url, { method: 'DELETE' });
+  await bucketDeleteTestHooks.beforeSend?.(key);
+  const res = await fetch(request, { signal: deadline });
   await res.arrayBuffer();
   if (!res.ok && res.status !== 404) throw new Error(`deleting ${key} failed with ${res.status}`);
 }

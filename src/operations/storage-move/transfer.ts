@@ -36,6 +36,8 @@ export interface TransferOptions {
    * the target held before the move that differs is a conflict. Write-once objects are never replaced.
    */
   ownPreviousCopy?: boolean;
+  /** Runs right before a ref is written (its key and the SHA-256 of the body): a move back records it. */
+  onRefWrite?(key: string, sha256: string): void;
   tries?: number;
   /** The wait before the second try; it doubles for each further try. */
   retryDelayMs?: number;
@@ -145,12 +147,14 @@ type SourceBody = { body: Buffer; contentType: string | undefined; sha256: strin
 async function writeRef({ to, object, options }: Transfer, source: SourceBody, there: Readable) {
   const copied = { size: source.body.length, sha256: source.sha256 };
   if (there.status === 'missing') {
+    options.onRefWrite?.(object.key, source.sha256);
     const put = await to.store.putCreateOnly(object.key, source.body, source.contentType);
     if (put.status === 'exists') throw new WriteRace('the target object appeared while it was copied');
     return { ...copied, wrote: true };
   }
   if (sha256Of(there.body) === source.sha256) return { ...copied, wrote: wroteIt(object, false) };
   if (object.preexisting && !options.ownPreviousCopy) throw targetConflict();
+  options.onRefWrite?.(object.key, source.sha256);
   const put = await to.store.putIfMatch(object.key, source.body, there.token, source.contentType);
   if (put.status !== 'ok') throw new WriteRace('the target object changed while it was copied');
   return { ...copied, wrote: wroteIt(object, false) };

@@ -13,9 +13,9 @@ import type { CoreRuntime } from '../../runtime.js';
 import type { CoreContext } from '../../trpc.js';
 import { requireOwner } from '../reset-storage.js';
 import { storageRefusal } from './errors.js';
-import { countUsage, kindOf, probeSubjectOf, siteWithStorage, type SiteWithStorage } from './place.js';
+import { type KeyNames, countUsage, kindOf, probeSubjectOf, siteWithStorage, type SiteWithStorage } from './place.js';
 import type { CheckStorageTargetResult, checkStorageTargetInput } from './schemas.js';
-import { type ResolvedTarget, type Target, resolveTarget } from './target.js';
+import { type ResolvedTarget, resolveTarget } from './target.js';
 
 /** The site's bytes now, for the free-space step: counted on local disk, else the last count. */
 async function neededBytes(current: SiteWithStorage): Promise<number | null> {
@@ -23,11 +23,19 @@ async function neededBytes(current: SiteWithStorage): Promise<number | null> {
   return (await readStorageFacts(current.dbPath, current.id)).usage?.bytes ?? null;
 }
 
-function answerOf(target: Target, candidate: SiteWithStorage, report: ProbeReport): CheckStorageTargetResult {
-  const local = target.kind === 'local';
+/** The key variable names of a resolved target's `storage` entry (none for local disk). */
+function namesOf({ storage }: ResolvedTarget): KeyNames {
+  const name = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+  return { keyIdEnv: name(storage.accessKeyEnv), secretEnv: name(storage.secretKeyEnv) };
+}
+
+function answerOf(resolved: ResolvedTarget, report: ProbeReport): CheckStorageTargetResult {
+  const { candidate } = resolved;
+  const kind = kindOf(candidate);
+  const local = kind === 'local';
   return {
     ok: report.ok,
-    kind: target.kind,
+    kind,
     steps: report.steps,
     ...(report.leftover.length > 0 ? { leftover: report.leftover } : {}),
     endpoint: local ? null : candidate.store.endpoint,
@@ -36,7 +44,7 @@ function answerOf(target: Target, candidate: SiteWithStorage, report: ProbeRepor
     ...(report.free === undefined ? {} : { free: report.free }),
     ...(report.needed === undefined ? {} : { needed: report.needed }),
     checkedAt: new Date().toISOString(),
-    checkedWith: local ? null : target.keyIdEnv,
+    checkedWith: local ? null : namesOf(resolved).keyIdEnv,
   };
 }
 
@@ -44,14 +52,8 @@ function answerOf(target: Target, candidate: SiteWithStorage, report: ProbeRepor
  * Runs the target check for a resolved target: what the browser's check showed is never trusted, the move's
  * acceptance runs it again. A bucket holding this site's own copy passes only with a move record for it.
  */
-export async function probeTarget(
-  runtime: CoreRuntime,
-  current: SiteWithStorage,
-  target: Target,
-  resolved: ResolvedTarget,
-) {
-  const names = target.kind === 'local' ? { keyIdEnv: null, secretEnv: null } : target;
-  const subject = probeSubjectOf(current.id, resolved.candidate, names);
+export async function probeTarget(runtime: CoreRuntime, current: SiteWithStorage, resolved: ResolvedTarget) {
+  const subject = probeSubjectOf(current.id, resolved.candidate, namesOf(resolved));
   const ownCopyRecorded = (binding: { storage_target: string }) =>
     withMoveStore(current.dbPath, ({ db }) => moveRecordedOnto(db, current.id, binding.storage_target));
   const options = { mode: 'target' as const, neededBytes: await neededBytes(current), ownCopyRecorded };
@@ -69,6 +71,6 @@ export async function checkStorageTarget(
   if (!runtime.candidateSiteSettings) throw storageRefusal('STORAGE_MOVE_UNAVAILABLE');
   const current = await siteWithStorage(runtime, site.id);
   const resolved = await resolveTarget(runtime, current, input.target);
-  const report = await probeTarget(runtime, current, input.target, resolved);
-  return answerOf(input.target, resolved.candidate, report);
+  const report = await probeTarget(runtime, current, resolved);
+  return answerOf(resolved, report);
 }

@@ -16,12 +16,16 @@ const bucket = z.string().regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/);
 const region = z.string().regex(/^[a-z0-9-]{1,32}$/);
 const keys = { bucket, keyIdEnv: envName, secretEnv: envName };
 
-/** Storage a site could move to: a kind and its fields; key variables by name. */
+/**
+ * Storage a site could move to: a kind and its fields; key variables by name. `previous`: the site's kept
+ * old copy (Move back), with the place and key variables its last move recorded.
+ */
 export const storageTargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('local') }),
   z.strictObject({ kind: z.literal('r2'), accountId: z.string().regex(/^[0-9a-f]{32}$/), ...keys }),
   z.strictObject({ kind: z.literal('s3'), region, ...keys }),
   z.strictObject({ kind: z.literal('other'), endpoint: z.string().url().max(300), region, ...keys }),
+  z.strictObject({ kind: z.literal('previous') }),
 ]);
 
 export const storageSummaryInput = z.strictObject({ site });
@@ -45,9 +49,15 @@ const lastCheckSchema = z.object({
   by: z.enum(['manual', 'move']),
 });
 
-/** The kept old copy after a move (always null until moves exist). */
+/**
+ * The old copy a move kept (the place it left), as it was at the move's switch: `objects` and `bytes` are
+ * what the move copied from it. Bucket and folder only for the installation's owner; `keys` null for local
+ * disk and when details are hidden. `removing`: its removal started and has not ended.
+ */
 const previousSchema = z.object({
+  move: z.string(),
   kind,
+  state: z.enum(['kept', 'removing']),
   bucket: z.string().optional(),
   folder: z.string().optional(),
   objects: z.number(),
@@ -55,6 +65,7 @@ const previousSchema = z.object({
   asOf: z.string(),
   keys: z.object({ keyId: setOrMissing, secret: setOrMissing }).nullable(),
 });
+export type PreviousCopy = z.output<typeof previousSchema>;
 
 export const storageSummarySchema = z.object({
   site: z.string(),

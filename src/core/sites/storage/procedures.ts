@@ -25,6 +25,16 @@ import {
   storageMoveSchema,
 } from './move-schemas.js';
 import { moveStoragePlan } from './plan.js';
+import { cancelStorageMove } from './cancel.js';
+import { removePreviousStorage, removePreviousStoragePlan } from './remove-previous.js';
+import {
+  cancelStorageMoveInput,
+  cancelStorageMoveOperationSchema,
+  removePreviousStorageInput,
+  removePreviousStorageOperationSchema,
+  removePreviousStoragePlanInput,
+  removePreviousStoragePlanSchema,
+} from './side-schemas.js';
 
 export const storageProcedures = {
   /**
@@ -85,4 +95,27 @@ export const storageProcedures = {
     .input(resumeStorageMoveInput)
     .output(moveStorageOperationSchema)
     .mutation(async ({ ctx, input }) => moveStorageOperationSchema.parse(await resumeStorageMove(ctx, input))),
+  /**
+   * Cancels a stopped or failed move before its switch (the installation's owner only): what it copied to
+   * the new storage is deleted, the site keeps its storage. After the switch, move back instead.
+   */
+  cancelStorageMove: procedure
+    .input(cancelStorageMoveInput)
+    .output(cancelStorageMoveOperationSchema)
+    .mutation(async ({ ctx, input }) => cancelStorageMoveOperationSchema.parse(await cancelStorageMove(ctx, input))),
+  /** The old copy a move kept, what removing it would delete, and why it would be refused (the owner only). */
+  removePreviousStoragePlan: procedure
+    .input(removePreviousStoragePlanInput)
+    .output(removePreviousStoragePlanSchema)
+    .query(({ ctx, input }) => removePreviousStoragePlan(ctx, input)),
+  /**
+   * Deletes the old copy a move kept, every file of it (the installation's owner only, `confirm` the site id,
+   * `previous` the plan's). Its storage must still hold only this site's old copy.
+   */
+  removePreviousStorage: procedure
+    .input(removePreviousStorageInput)
+    .output(removePreviousStorageOperationSchema)
+    .mutation(async ({ ctx, input }) => {
+      return removePreviousStorageOperationSchema.parse(await removePreviousStorage(ctx, input));
+    }),
 };

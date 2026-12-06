@@ -26,6 +26,8 @@ const CALL_SITES = [
   ['src/history/names.ts', 'NAMES_KEY', [NAMES_KEY]],
   // A storage move copies a ref in place (copyMutable): only objects the rule calls mutable take that path.
   ['src/operations/storage-move/transfer.ts', 'object.key', [refKey('live'), branchRefKey(LABEL), NAMES_KEY]],
+  // A cancelled move back puts the old copy's refs back: only the keys refKeysOf lists (mutable ones).
+  ['src/operations/storage-move/saved-refs.ts', 'ref.key', [refKey('live'), branchRefKey(LABEL), NAMES_KEY]],
 ];
 const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];
 

@@ -1,5 +1,7 @@
 // The move tables of a site's state database: `storage_moves` (one row per move), `storage_move_objects`
-// (one row per object of the source) and `storage_move_target_keys` (what the target held before the move).
+// (one row per object of the source), `storage_move_target_keys` (what the target held before the move) and
+// `storage_move_saved_refs` (the refs a move back found in the old copy, put back if it is cancelled) with
+// `storage_move_ref_writes` (what a move back wrote over them, or that it deleted one).
 // The listing passes are in ./move-ledger-passes.ts. The connection is the state database's own
 // (`openDatabase(path).raw`, src/publish/db.ts); this module opens none. The calls are async so that another
 // state store can take their place.
@@ -66,6 +68,19 @@ CREATE INDEX IF NOT EXISTS storage_move_objects_state ON storage_move_objects (m
 CREATE TABLE IF NOT EXISTS storage_move_target_keys (
   move_id TEXT NOT NULL,
   key TEXT NOT NULL,
+  PRIMARY KEY (move_id, key)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS storage_move_ref_writes (
+  move_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  PRIMARY KEY (move_id, key, sha256)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS storage_move_saved_refs (
+  move_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  body BLOB NOT NULL,
+  content_type TEXT,
   PRIMARY KEY (move_id, key)
 ) WITHOUT ROWID;
 `;

@@ -32,6 +32,18 @@ export function moveInterrupted(steps: readonly Step[] | undefined): Outcome {
   return { state: 'failed', error: storageError('STORAGE_MOVE_INTERRUPTED'), steps: after };
 }
 
+/**
+ * A storage move's cancel or the removal of its old copy whose process is gone: not run again. The move row
+ * still says it is cancelled or removed; asked for again, it goes on where it was.
+ */
+export function sideInterrupted(
+  steps: readonly Step[] | undefined,
+  code: 'STORAGE_CANCEL_INTERRUPTED' | 'STORAGE_REMOVE_INTERRUPTED',
+): Outcome {
+  const after = (steps ?? []).map((step) => (step.state === 'running' ? { ...step, state: 'failed' as const } : step));
+  return { state: 'failed', error: storageError(code), steps: after };
+}
+
 /** A `site.reset-storage` whose process is gone: it is not run again; its progress record says where the next run goes on. */
 export function resetInterrupted(steps: readonly Step[] | undefined): Outcome {
   const after = (steps ?? []).map((step) => (step.state === 'running' ? { ...step, state: 'failed' as const } : step));

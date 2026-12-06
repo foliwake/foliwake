@@ -19,7 +19,7 @@ import { storeConfigOf } from './move-places.js';
 import { keepsOldCopy } from './moving.js';
 import type { MoveStoragePlan, moveStoragePlanInput } from './move-schemas.js';
 import { kindOf, siteWithStorage, type SiteWithStorage } from './place.js';
-import { resolveTarget } from './target.js';
+import { type ResolvedTarget, resolveTarget } from './target.js';
 
 const BRANCH_REF = /^branches\/[^/]+\/ref\.json$/;
 
@@ -101,14 +101,16 @@ async function unfinishedOperations(current: SiteWithStorage): Promise<number> {
 }
 
 /** Why the move would be refused now, short of the target check; null when it would not. */
-async function problemOf(ctx: CoreContext, siteId: string, to: SiteWithStorage, run: MoveRun | null) {
+async function problemOf(ctx: CoreContext, siteId: string, resolved: ResolvedTarget, run: MoveRun | null) {
+  const to = resolved.candidate;
   try {
     await requireMovable(ctx, siteId);
   } catch (error) {
     return toCoreFailure(error).coreError;
   }
   if (run) return storageError('STORAGE_MOVING');
-  if (await keepsOldCopy(to.dbPath, siteId)) return storageError('STORAGE_PREVIOUS_KEPT');
+  // A move back goes onto the kept old copy (resolving it refused a site that keeps none).
+  if (!resolved.ontoPrevious && (await keepsOldCopy(to.dbPath, siteId))) return storageError('STORAGE_PREVIOUS_KEPT');
   return to.missingCredentials.length > 0 ? storageError('STORAGE_KEYS_MISSING') : null;
 }
 
@@ -118,10 +120,11 @@ export async function moveStoragePlan(
 ): Promise<MoveStoragePlan> {
   const site = await requireOwner(ctx, input.site, 'site.move-storage');
   const current = await siteWithStorage(ctx.runtime, site.id);
-  const { candidate } = await resolveTarget(ctx.runtime, current, input.target);
+  const resolved = await resolveTarget(ctx.runtime, current, input.target);
+  const { candidate } = resolved;
   const run = await withMoveStore(current.dbPath, ({ db }) => unfinishedRun(db, site.id));
   const listing = await listCurrent(current);
-  const problem: CoreError | null = await problemOf(ctx, site.id, candidate, run);
+  const problem: CoreError | null = await problemOf(ctx, site.id, resolved, run);
   return {
     site: site.id,
     confirm: site.id,
@@ -134,7 +137,7 @@ export async function moveStoragePlan(
     includes: listing.includes,
     largestObjectBytes: listing.largest,
     unfinishedOperations: await unfinishedOperations(current),
-    ontoPrevious: false,
+    ontoPrevious: resolved.ontoPrevious,
     resume: resumeOf(run),
     warnings: warningsOf(current, candidate),
     problem,
