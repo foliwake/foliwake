@@ -24,6 +24,7 @@ import { s3Environment } from '../store/helpers.js';
 import {
   BLOB_KEYS,
   allocationMeter,
+  changingBeforeRead,
   assertSameObjects,
   bodyOf,
   fill,
@@ -174,7 +175,50 @@ describe('objects the target held before the move', () => {
   });
 });
 
+/** Copied objects of 10 bytes become 400 in the target between the check's size lookup and its read. */
+async function targetGrowingBeforeTheRead(from, to) {
+  const keys = KEYS.slice(10, 18);
+  await fill(from.store, keys, () => Buffer.alloc(10, 1));
+  const { ledger, close } = ledgerOf();
+  const move = await newMove(ledger);
+  await copyOnly(ledger, move.id, from, to);
+  async function grow(key) {
+    await to.admin.remove([key]);
+    await to.store.putCreateOnly(key, Buffer.alloc(400, 9));
+  }
+  const metered = allocationMeter();
+  const source = { ...from, store: metered.store('from', from.store) };
+  const target = { ...to, store: metered.store('to', changingBeforeRead(to.store, grow)) };
+  const checked = await verifyPass(metered.ledger(ledger), move.id, source, target, { budgetBytes: 1000 });
+  assert.deepEqual([checked.verified, checked.recopied], [8, 8]);
+  assert.ok(metered.meter.peak <= 1000, `reads buffered at most ${metered.meter.peak} bytes`);
+  await assertSameObjects(from, to, keys);
+  close();
+}
+
+/** A bounded read loads a body only when it fits; otherwise it answers the size alone. */
+async function readsWithinBounds(place) {
+  await place.store.putCreateOnly('reads/eleven', Buffer.from('hello world'));
+  await place.store.putCreateOnly('reads/empty', Buffer.alloc(0));
+  assert.deepEqual(await place.store.readWithin('reads/eleven', 10), { status: 'larger', size: 11 });
+  const fits = await place.store.readWithin('reads/eleven', 11);
+  assert.deepEqual([fits.status, fits.body.toString(), typeof fits.token], ['ok', 'hello world', 'string']);
+  assert.equal((await place.store.readWithin('reads/eleven', 1000)).body.toString(), 'hello world');
+  assert.deepEqual(await place.store.readWithin('reads/none', 10), { status: 'missing' });
+  assert.equal((await place.store.readWithin('reads/empty', 0)).body.length, 0);
+  assert.deepEqual(await place.store.readWithin('reads/eleven', 0), { status: 'larger', size: 11 });
+}
+
 describe('the check within the byte budget', () => {
+  test('a local read within bounds', async () => {
+    await readsWithinBounds((await localPlace(dir, 'bounded-reads')).place);
+  });
+
+  test('a target object that grows between the size lookup and the read is not held beyond the budget', async () => {
+    const from = (await localPlace(dir, 'race-check-from')).place;
+    await targetGrowingBeforeTheRead(from, (await localPlace(dir, 'race-check-to')).place);
+  });
+
   test('target objects larger than copied are not read whole beyond the budget', async () => {
     const from = (await localPlace(dir, 'big-bad-from')).place;
     const to = (await localPlace(dir, 'big-bad-to')).place;
@@ -243,6 +287,18 @@ describe('the check on S3 (local SeaweedFS)', { skip: env.skip }, () => {
     const made = await s3Place(env);
     cleanups.push(made.cleanup);
     await corruptedCopyIsReplaced((await localPlace(dir, 's3-bad-from')).place, made.place);
+  });
+
+  test('S3: a target object that grows before the check reads it is not held beyond the budget', async () => {
+    const made = await s3Place(env);
+    cleanups.push(made.cleanup);
+    await targetGrowingBeforeTheRead((await localPlace(dir, 's3-race-from')).place, made.place);
+  });
+
+  test('an S3 read within bounds (a signed ranged GET)', async () => {
+    const made = await s3Place(env);
+    cleanups.push(made.cleanup);
+    await readsWithinBounds(made.place);
   });
 
   test('the whole move onto S3 reads every object back', async () => {

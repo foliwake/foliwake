@@ -21,6 +21,7 @@ import {
   assertSameObjects,
   bodyOf,
   allocationMeter,
+  changingBeforeRead,
   counting,
   dyingAfter,
   fill,
@@ -67,6 +68,29 @@ async function movesEverything(from, to) {
   }
 }
 
+/** Eight refs listed at 10 bytes grow to 400 between the size lookup and the read; budget 1,000 bytes. */
+async function refsGrowingBeforeTheRead(from, to) {
+  const refs = Array.from({ length: 8 }, (_, i) => `branches/g${i}/ref.json`);
+  await fill(from.store, refs, () => Buffer.alloc(10, 1));
+  const { ledger, close } = openLedger(dbFile());
+  const move = await newMove(ledger);
+  await listSource(ledger, move.id, from.admin);
+  await listTargetOnce(ledger, move.id, to.admin);
+  async function grow(key) {
+    const now = await from.store.get(key);
+    await from.store.putIfMatch(key, Buffer.alloc(400, 2), now.token);
+  }
+  const metered = allocationMeter();
+  const source = { ...from, store: metered.store('from', changingBeforeRead(from.store, grow)) };
+  const target = { ...to, store: metered.store('to', to.store) };
+  const options = { mutable: 'copy', budgetBytes: 1000, retryDelayMs: 1 };
+  const copy = await copyPass(metered.ledger(ledger), move.id, source, target, options);
+  assert.equal(copy.copied, 8);
+  assert.ok(metered.meter.peak <= 1000, `reads buffered at most ${metered.meter.peak} bytes`);
+  for (const key of refs) assert.equal((await to.store.get(key)).body.length, 400, `${key} copied as it is now`);
+  close();
+}
+
 describe('local disk to local disk', () => {
   test('a copy that died after 300 writes goes on with the rest; checked objects are not read again', async () => {
     const from = (await localPlace(dir, 'crash-from')).place;
@@ -95,7 +119,7 @@ describe('local disk to local disk', () => {
       'objects written before the crash count as this move’s',
     );
 
-    const dyingRead = { ...to, store: dyingAfter(to.store, 'get', 500) };
+    const dyingRead = { ...to, store: dyingAfter(to.store, 'read', 500) };
     await assert.rejects(verifyPass(second.ledger, move.id, from, dyingRead, options), /simulated crash/);
     const verifiedBefore = (await second.ledger.refreshCounts(move.id)).objectsVerified;
     assert.ok(verifiedBefore >= 490 && verifiedBefore <= 500, `${verifiedBefore} objects were checked`);
@@ -218,6 +242,13 @@ describe('local disk to local disk', () => {
     close();
   });
 
+  test('a ref that grows between its size lookup and its read is never held beyond the budget', async () => {
+    await refsGrowingBeforeTheRead(
+      (await localPlace(dir, 'race-from')).place,
+      (await localPlace(dir, 'race-to')).place,
+    );
+  });
+
   test('a read that fails for a moment is tried again', async () => {
     const from = (await localPlace(dir, 'flaky-from')).place;
     const to = (await localPlace(dir, 'flaky-to')).place;
@@ -264,6 +295,10 @@ describe('between local disk and S3 (local SeaweedFS)', { skip: env.skip }, () =
 
   test('S3 to local disk', async () => {
     await movesEverything(await s3(), (await localPlace(dir, 'from-s3')).place);
+  });
+
+  test('S3: a ref that grows between its size lookup and its read is never held beyond the budget', async () => {
+    await refsGrowingBeforeTheRead(await s3(), (await localPlace(dir, 'race-s3-to')).place);
   });
 
   test('one S3 bucket to another', async () => {

@@ -4,7 +4,7 @@
 //
 // The tables themselves are in ./move-ledger.ts; this file holds the shapes, the limits and the errors.
 import type { BucketAdmin } from '../../store/bucket-admin.js';
-import type { Store } from '../../store/types.js';
+import type { BoundedStore } from './bounded-read.js';
 
 /** Where a move is (`storage_moves.state`). */
 export type MoveState =
@@ -133,9 +133,9 @@ export interface MoveLedger {
   vanishedKeys(id: string, limit: number): Promise<string[]>;
 }
 
-/** The two ends of a copy: the store port for bytes, the admin for listings and deletes. */
+/** The two ends of a copy: the store port with bounded reads for bytes, the admin for listings and deletes. */
 export interface Place {
-  store: Store;
+  store: BoundedStore;
   admin: BucketAdmin;
 }
 

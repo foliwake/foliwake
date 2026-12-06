@@ -7,13 +7,13 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { bucketAdmin } from '../../dist/store/bucket-admin.js';
 import { StoreError, ensureBucket, openStore } from '../../dist/store/index.js';
 import { openDatabase } from '../../dist/publish/db.js';
 import { sqliteMoveLedger } from '../../dist/operations/storage-move/move-ledger.js';
 import { checkObjectLimits, listSource, listTargetOnce } from '../../dist/operations/storage-move/listing.js';
 import { copyPass } from '../../dist/operations/storage-move/copy.js';
 import { verifyPass } from '../../dist/operations/storage-move/verify.js';
+import { placeOf } from '../../dist/operations/storage-move/bounded-read.js';
 import { createTestBucket } from '../store/helpers.js';
 
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -44,8 +44,6 @@ export async function s3Place(env) {
   const bucket = await createTestBucket(env);
   return { config: bucket.config, place: placeOf(bucket.config), cleanup: bucket.cleanup };
 }
-
-export const placeOf = (config) => ({ store: openStore(config), admin: bucketAdmin(config) });
 
 export async function fill(store, keys, body = bodyOf) {
   for (let i = 0; i < keys.length; i += 25) {
@@ -99,50 +97,78 @@ export async function assertSameObjects(from, to, keys = MOVED_KEYS) {
   for (const key of SKIPPED_KEYS) assert.equal(await to.admin.exists(key), false, `${key} is not copied`);
 }
 
-/** A store that counts its reads and writes. */
-export function counting(store) {
-  const counts = { get: 0, put: 0, readsByKey: {} };
-  async function get(key) {
-    counts.get += 1;
-    counts.readsByKey[key] = (counts.readsByKey[key] ?? 0) + 1;
-    return store.get(key);
-  }
-  async function putCreateOnly(...args) {
-    counts.put += 1;
-    return store.putCreateOnly(...args);
-  }
-  async function putIfMatch(...args) {
-    counts.put += 1;
-    return store.putIfMatch(...args);
-  }
-  return { store: { kind: store.kind, get, putCreateOnly, putIfMatch }, counts };
+/**
+ * A store of a place with its two reads (`get`, and `readWithin`, the bounded read) and its two writes passed
+ * through `wrap(name, call)`. `head` is left out: sizes then come from the bucket listing.
+ */
+function wrapped(store, wrap) {
+  const through =
+    (name) =>
+    (...args) =>
+      wrap(name, () => store[name](...args), args);
+  const names = ['get', 'readWithin', 'putCreateOnly', 'putIfMatch'];
+  return { kind: store.kind, ...Object.fromEntries(names.map((name) => [name, through(name)])) };
 }
 
-/** The process "dies" after `n` calls of `method`: every later call throws (not a passing store failure). */
+const isRead = (name) => name === 'get' || name === 'readWithin';
+
+/** A store that counts its reads (either kind) and writes. */
+export function counting(store) {
+  const counts = { get: 0, put: 0, readsByKey: {} };
+  function count(name, call, [key]) {
+    if (isRead(name)) {
+      counts.get += 1;
+      counts.readsByKey[key] = (counts.readsByKey[key] ?? 0) + 1;
+    } else {
+      counts.put += 1;
+    }
+    return call();
+  }
+  return { store: wrapped(store, count), counts };
+}
+
+/**
+ * The process "dies" after `n` calls of `method` ('read': either read, or a write's name): every later call
+ * throws (not a passing store failure).
+ */
 export function dyingAfter(store, method, n) {
   let calls = 0;
-  async function dyingCall(...args) {
-    calls += 1;
-    if (calls > n) throw new Error('simulated crash');
-    return store[method](...args);
+  function dying(name, call) {
+    const counted = method === 'read' ? isRead(name) : name === method;
+    if (counted && (calls += 1) > n) throw new Error('simulated crash');
+    return call();
   }
-  return { ...counting(store).store, [method]: dyingCall };
+  return wrapped(store, dying);
 }
 
 /** A store whose first `n` reads fail as unavailable. */
 export function flakyReads(store, n) {
   let left = n;
-  const get = async (key) => {
-    if (left-- > 0) throw new StoreError('unavailable', 'simulated outage');
-    return store.get(key);
-  };
-  return { ...counting(store).store, get };
+  function flaky(name, call) {
+    if (isRead(name) && left-- > 0) throw new StoreError('unavailable', 'simulated outage');
+    return call();
+  }
+  return wrapped(store, flaky);
+}
+
+/** A store whose object at a key is changed by `change(key)` once, right before its first read. */
+export function changingBeforeRead(store, change) {
+  const changed = new Set();
+  async function changeFirst(name, call, [key]) {
+    if (isRead(name) && !changed.has(key)) {
+      changed.add(key);
+      await change(key);
+    }
+    return call();
+  }
+  return wrapped(store, changeFirst);
 }
 
 /**
- * Bodies a pass really holds: every body a store returns counts from its read until the pass marks the object
- * done in the ledger (or reads the same key from the same store again, which drops the earlier body). `peak` is
- * the most bytes held at one time. Wrap both stores and the ledger.
+ * Bodies a pass really holds. A read counts from the moment it starts: a bounded read for what it may buffer
+ * (its `maxBytes`), a plain read for the body it returns; when it ends, for the body it returned. A body is held
+ * until the pass marks the object done in the ledger (or the same store reads the key again, which drops it).
+ * `peak` is the most bytes held at one time. Wrap both stores and the ledger.
  */
 export function allocationMeter() {
   const live = new Map();
@@ -159,12 +185,15 @@ export function allocationMeter() {
     }
   }
   function store(side, inner) {
-    async function get(key) {
-      const got = await inner.get(key);
-      if (got.status === 'ok') hold(`${side}:${key}`, got.body.length);
+    async function metered(name, call, [key, maxBytes]) {
+      if (!isRead(name)) return call();
+      const id = `${side}:${key}`;
+      if (name === 'readWithin') hold(id, maxBytes);
+      const got = await call();
+      hold(id, got.status === 'ok' ? got.body.length : 0);
       return got;
     }
-    return { ...counting(inner).store, get, putCreateOnly: inner.putCreateOnly, putIfMatch: inner.putIfMatch };
+    return wrapped(inner, metered);
   }
   function ledger(inner) {
     async function markCopied(id, key, facts) {
