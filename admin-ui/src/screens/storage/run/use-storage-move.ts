@@ -1,13 +1,14 @@
 // The site's storage move as the Storage tab follows it (`sites.storageMove`): read every second while it
 // runs and every 5 seconds otherwise, with Stop and Resume. What was copied, and when, is kept while the copy
 // runs, so the time left is measured, never guessed. Only the answer to the latest read is shown, so a slow
-// older read never puts back a state the move has left. `onSettled` is called when a run ends, stops or
+// older read never puts back a state the move has left, and never holds up Stop or Resume (latest-read.ts). `onSettled` is called when a run ends, stops or
 // fails, or a move is first seen finished, so the summary is read again (after the switch it names the
 // new place).
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CoreClient } from '../../../api/core';
 import type { MoveView } from '../../../api/storage-move-types';
+import { latestReads } from './latest-read';
 import { isActive, settlesSummary, type CopySample } from './run-texts';
 
 const ACTIVE_MS = 1_000;
@@ -47,32 +48,14 @@ function usePolling(read: () => Promise<void>, delay: number) {
   }, [read, delay]);
 }
 
-/**
- * The reads of the move in order: only the answer to the latest read is shown, older ones are dropped. A
- * dropped read resolves when the read that replaced it does, so whoever waits for it sees the newer answer.
- */
-function useLatestRead(core: CoreClient, siteId: string, apply: (move: MoveView | null) => void) {
-  const issued = useRef(0);
-  const latest = useRef<Promise<void> | null>(null);
-  const read = useCallback((): Promise<void> => {
-    const mine = ++issued.current;
-    const own: { pending?: Promise<void> } = {};
-    own.pending = (async () => {
-      let move: MoveView | null;
-      try {
-        move = (await core.storageMove(siteId)).move;
-      } catch {
-        return; // A failed read keeps what was shown; the next one tries again.
-      }
-      if (mine === issued.current) return apply(move);
-      if (latest.current !== own.pending) await latest.current;
-    })();
-    latest.current = own.pending;
-    return own.pending;
+/** The reads of the move in order (latest-read.ts): `refresh` waits until it is settled, `poll` until answered. */
+function useMoveReads(core: CoreClient, siteId: string, apply: (move: MoveView | null) => void) {
+  return useMemo(() => {
+    const reads = latestReads(async () => (await core.storageMove(siteId)).move, apply);
+    const refresh = () => reads.read().settled;
+    const poll = () => reads.read().answered;
+    return { refresh, poll, invalidate: reads.invalidate };
   }, [core, siteId, apply]);
-  /** Drops every read still on its way (a Stop or Resume is about to change the move). */
-  const invalidate = useCallback(() => void (issued.current += 1), []);
-  return { read, invalidate };
 }
 
 export function useStorageMove(core: CoreClient, siteId: string, onSettled: () => void) {
@@ -90,7 +73,7 @@ export function useStorageMove(core: CoreClient, siteId: string, onSettled: () =
     setRead({ state: 'ready', move });
     if (before !== undefined && settlesSummary(before, move)) settled.current();
   }, []);
-  const { read: refresh, invalidate } = useLatestRead(core, siteId, apply);
+  const { refresh, poll, invalidate } = useMoveReads(core, siteId, apply);
 
   useEffect(() => {
     last.current = undefined;
@@ -98,7 +81,7 @@ export function useStorageMove(core: CoreClient, siteId: string, onSettled: () =
     void refresh();
   }, [refresh]);
   const active = read.state === 'ready' && isActive(read.move);
-  usePolling(refresh, active ? ACTIVE_MS : IDLE_MS);
+  usePolling(poll, active ? ACTIVE_MS : IDLE_MS);
   const act = useMoveAction(core, siteId, { last, setAction, invalidate, refresh });
 
   return { read, samples, action, refresh, stop: () => void act('stop'), resume: () => void act('resume') };

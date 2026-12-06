@@ -10,6 +10,26 @@ import { importSource } from './ts-source.js';
 
 const run = await importSource('screens/storage/run/run-texts.ts');
 const plan = await importSource('screens/storage/move/plan-texts.ts');
+const { latestReads } = await importSource('screens/storage/run/latest-read.ts');
+
+/** Reads whose answers the test gives, one by one and in any order. */
+function manualReads() {
+  const requests = [];
+  const shown = [];
+  const fetch = () =>
+    new Promise((resolve, reject) => {
+      requests.push({ resolve, reject });
+    });
+  return { requests, shown, reads: latestReads(fetch, (value) => shown.push(value)) };
+}
+
+/** Whether `promise` has settled by the next turn of the event loop. */
+async function isSettled(promise) {
+  let done = false;
+  void promise.then(() => (done = true));
+  await new Promise((resolve) => setImmediate(resolve));
+  return done;
+}
 
 test('a plan in words: the amount, what it includes, the places, publishing meanwhile', () => {
   assert.equal(plan.amountText(PLANS.copy), '3,912 files, 2.4 GB');
@@ -54,6 +74,46 @@ test('the summary is read again when a run ends, and when a move is first seen f
   assert.equal(run.settlesSummary(MOVES.done, MOVES.done), false, 'the same finished move again');
   assert.equal(run.settlesSummary(null, MOVES.progress), false, 'still running');
   assert.equal(run.settlesSummary(MOVES.done, null), false);
+});
+
+test('reads in order: a late older answer is ignored, the newer one stays shown', async () => {
+  const { requests, shown, reads } = manualReads();
+  const older = reads.read();
+  const newer = reads.read();
+  requests[1].resolve('stopping');
+  await newer.settled;
+  requests[0].resolve('running');
+  await older.answered;
+  assert.deepEqual(shown, ['stopping'], 'the older answer is never shown');
+  assert.equal(await isSettled(older.settled), true);
+});
+
+test('a read replaced by a newer one settles with it, even if its own answer never comes', async () => {
+  const { requests, shown, reads } = manualReads();
+  const stuck = reads.read();
+  assert.equal(await isSettled(stuck.settled), false);
+  const poll = reads.read();
+  assert.equal(await isSettled(stuck.settled), false, 'not before the newer read is shown');
+  requests[1].resolve('failed');
+  await poll.answered;
+  assert.equal(await isSettled(stuck.settled), true, 'settled although its request still waits');
+  assert.equal(await isSettled(stuck.answered), false);
+  assert.deepEqual(shown, ['failed']);
+});
+
+test('invalidate ignores reads on their way; the next read settles them; a failed read settles', async () => {
+  const { requests, shown, reads } = manualReads();
+  const before = reads.read();
+  reads.invalidate();
+  requests[0].resolve('running');
+  await before.answered;
+  assert.deepEqual(shown, []);
+  assert.equal(await isSettled(before.settled), false, 'it waits for the read that replaces it');
+  const after = reads.read();
+  requests[1].reject(new Error('offline'));
+  await after.settled;
+  assert.equal(await isSettled(before.settled), true);
+  assert.deepEqual(shown, []);
 });
 
 test('the four steps: done before the current one, its state, next after it', () => {

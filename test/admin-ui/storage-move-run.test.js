@@ -303,6 +303,23 @@ test('Resume clicked twice, its follow-up read delayed: one request, the button 
   await context.close();
 });
 
+test('a follow-up read that never answers: a newer poll that answers unlocks Resume', async () => {
+  const { page, context, moves } = await openStorage({ move: MOVES.stopped });
+  await runIn(page, 'stopped').waitFor();
+  moves.hold = true;
+  const resume = page.getByTestId('move-resume');
+  await resume.click();
+  await until(() => moves.held.some((read) => read.move.state === 'running'), 'the read after Resume waits');
+  assert.equal(await resume.innerText(), 'Resuming…');
+  moves.hold = false;
+  moves.move = MOVES.failed;
+  await runIn(page, 'failed').waitFor({ timeout: 10_000 });
+  await page.getByTestId('move-resume').filter({ hasText: 'Resume the move' }).waitFor();
+  assert.equal(await resume.isDisabled(), false, 'unlocked while the old read still has no answer');
+  assert.equal(moves.resumes.length, 1);
+  await context.close();
+});
+
 test('a move that is done before the first read after its start still reads the summary again', async () => {
   const { page, context, moves, storage } = await openStorage();
   moves.startsAs = MOVES.done;
