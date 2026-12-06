@@ -6,7 +6,7 @@
 //     submitter died first) is submitted again with the same key: the executor answers the one operation;
 //   - otherwise (none yet, or the last one ended or was abandoned) the next number is reserved.
 // A move that has ended (done, cancelled) admits nothing: the operation of its last run is the answer, so a
-// request retried after it succeeded gets that operation back.
+// request retried after it succeeded gets that operation back. A move being cancelled admits nothing either.
 // The decision is one synchronous write transaction on the move row. The submission uses the operations
 // table's own connection, so it follows the transaction; the operation is then recorded on the row unless a
 // later admission was reserved meanwhile. Only the latest admission's operation may claim the row.
@@ -34,7 +34,7 @@ type Decision = { operation: Operation } | { attempt: number };
 const LIVE = ['queued', 'running'];
 
 /** The admission's operation if it exists; whether it still runs (not ended, not abandoned). */
-function admitted(table: OperationTable, site: string, moveId: string, attempt: number) {
+export function admitted(table: OperationTable, site: string, moveId: string, attempt: number) {
   if (attempt === 0) return null;
   const row = table.byKey(site, 'site.move-storage', admissionKey(moveId, attempt))?.row ?? null;
   if (!row) return null;
@@ -55,6 +55,8 @@ function decide(db: DatabaseSync, table: OperationTable, site: string, moveId: s
   const row = db.prepare(MOVE_SQL).get(moveId, site);
   if (!row) throw storageRefusal('STORAGE_MOVE_UNKNOWN');
   if (!UNFINISHED_STATES.includes(row.state as MoveState)) return finishedRun(table, site, row.last_operation);
+  // A move being cancelled runs no more (the cancel's own operation works on it).
+  if (row.state === 'cancelling') throw storageRefusal('STORAGE_MOVE_NOT_RESUMABLE');
   const attempt = Number(row.admission_attempt);
   const last = admitted(table, site, moveId, attempt);
   if (last?.live) return { operation: last.row.operation };

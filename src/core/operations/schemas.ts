@@ -28,6 +28,8 @@ export const OPERATION_KINDS = [
   'branches.bootstrap',
   'site.reset-storage',
   'site.move-storage',
+  'site.cancel-storage-move',
+  'site.remove-old-storage',
 ] as const;
 
 export const operationKindSchema = z.enum(OPERATION_KINDS);

@@ -65,6 +65,9 @@ export const ACTION_OF_OPERATION = {
   'branches.bootstrap': 'branches.write',
   'site.reset-storage': 'site.reset-storage',
   'site.move-storage': 'site.move-storage',
+  /** Undoes a move, or deletes the old copy a move kept: the move's own action. */
+  'site.cancel-storage-move': 'site.move-storage',
+  'site.remove-old-storage': 'site.move-storage',
 } as const satisfies Record<string, Action>;
 
 /**

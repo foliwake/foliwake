@@ -9,6 +9,7 @@ import { ensureBucket, openStore } from '../../../store/index.js';
 import { requireSiteAccess } from '../../grants.js';
 import { recoverSite } from '../../operations/recover.js';
 import { openOperationTable } from '../../operations/table.js';
+import type { CoreSite } from '../../runtime.js';
 import type { CoreContext } from '../../trpc.js';
 import { requireOwner } from '../reset-storage.js';
 import { diagnosticOf } from '../../../operations/storage-move/provider-answer.js';
@@ -21,7 +22,7 @@ import { type MoveOperations, isLive, isStalled, moveViewOf } from './move-view.
 import type { SiteWithStorage } from './place.js';
 
 /** The operation that claimed the move last, and the one admitted last (recorded, or found by its key). */
-async function operationsOf(dbPath: string, siteId: string, run: MoveRun | null): Promise<MoveOperations> {
+export async function operationsOf(dbPath: string, siteId: string, run: MoveRun | null): Promise<MoveOperations> {
   if (!run) return { claimer: null, admitted: null };
   const table = await openOperationTable(dbPath);
   try {
@@ -44,7 +45,7 @@ export async function storageMove(ctx: CoreContext, siteId: string): Promise<{ s
   return { site: site.id, move: moveViewOf(run, await operationsOf(dbPath, site.id, run)) };
 }
 
-async function runOf(dbPath: string, siteId: string, moveId: string): Promise<MoveRun> {
+export async function runOf(dbPath: string, siteId: string, moveId: string): Promise<MoveRun> {
   const run = await withMoveStore(dbPath, ({ db }) => readRun(db, moveId));
   if (!run || run.site !== siteId) throw storageRefusal('STORAGE_MOVE_UNKNOWN');
   return run;
@@ -99,9 +100,24 @@ function deadAdmission(run: MoveRun, { admitted }: MoveOperations): boolean {
  * Whether recovery settles something first: a dead admission (the first one or a replacement: the switch
  * waits for no dead work), or a claimed run whose operation is gone.
  */
-function needsRecovery(run: MoveRun, operations: MoveOperations, neverStarted: boolean): boolean {
+export function needsRecovery(run: MoveRun, operations: MoveOperations, neverStarted: boolean): boolean {
   if (deadAdmission(run, operations)) return true;
   return !neverStarted && isStalled(run, operations.claimer);
+}
+
+/**
+ * The move row, after recovery settled what its process left (a dead admission, or a claimed run whose
+ * operation is gone): the switch waits for no dead work, and a cancel works on no live run.
+ * `neverStarted`: the move was recorded and no operation ever claimed it.
+ */
+export async function settledRun(ctx: CoreContext, site: CoreSite, dbPath: string, moveId: string) {
+  let run = await runOf(dbPath, site.id, moveId);
+  const neverStarted = run.lastOperation === null && RUNNING_STATES.includes(run.state);
+  if (needsRecovery(run, await operationsOf(dbPath, site.id, run), neverStarted)) {
+    await recoverSite(ctx.runtime, site, { waitMs: null });
+    run = await runOf(dbPath, site.id, moveId);
+  }
+  return { run, neverStarted };
 }
 
 /**
@@ -111,13 +127,7 @@ function needsRecovery(run: MoveRun, operations: MoveOperations, neverStarted: b
  */
 export async function resumeStorageMove(ctx: CoreContext, input: z.output<typeof resumeStorageMoveInput>) {
   const { site, current } = await requireMovable(ctx, input.site);
-  let run = await runOf(current.dbPath, site.id, input.move);
-  const neverStarted = run.lastOperation === null && RUNNING_STATES.includes(run.state);
-  // An operation whose process is gone is settled by recovery first: the switch waits for no dead work.
-  if (needsRecovery(run, await operationsOf(current.dbPath, site.id, run), neverStarted)) {
-    await recoverSite(ctx.runtime, site, { waitMs: null });
-    run = await runOf(current.dbPath, site.id, input.move);
-  }
+  const { run, neverStarted } = await settledRun(ctx, site, current.dbPath, input.move);
   const resumable = run.state === 'stopped' || run.state === 'failed';
   if (!neverStarted && !resumable) throw storageRefusal('STORAGE_MOVE_NOT_RESUMABLE');
   refuseChanged(current, run);

@@ -11,7 +11,9 @@ import { codePrepareHandler, codeReleaseHandler, codeRollbackHandler } from '../
 import type { CoreRuntime } from '../runtime.js';
 import { createHandler } from '../sites/create.js';
 import { resetStorageHandler } from '../sites/reset-storage.js';
+import { cancelMoveHandler } from '../sites/storage/cancel-handler.js';
 import { moveStorageHandler } from '../sites/storage/move-handler.js';
+import { removePreviousHandler } from '../sites/storage/remove-handler.js';
 import { passPublishingGate } from '../sites/storage/publishing-gate.js';
 import { syncHandler } from '../sources/sync.js';
 import { type Executor, type Handler, createExecutor } from './executor.js';
@@ -33,6 +35,8 @@ const HANDLERS = {
   'branches.bootstrap': branchBootstrapHandler,
   'site.reset-storage': resetStorageHandler,
   'site.move-storage': moveStorageHandler,
+  'site.cancel-storage-move': cancelMoveHandler,
+  'site.remove-old-storage': removePreviousHandler,
 };
 
 const executors = new WeakMap<CoreRuntime, Executor>();

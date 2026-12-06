@@ -49,9 +49,10 @@ export async function requireMovable(ctx: CoreContext, siteId: string) {
   return { site, current: await siteWithStorage(runtime, site.id) };
 }
 
-async function refuseBusy(current: SiteWithStorage): Promise<void> {
+/** Refused while a move or a reset is unfinished, or (but for a move back) while an old copy is kept. */
+async function refuseBusy(current: SiteWithStorage, back: boolean): Promise<void> {
   await refuseWhileMoving(current.dbPath, current.id);
-  await refuseWhileKept(current.dbPath, current.id);
+  if (!back) await refuseWhileKept(current.dbPath, current.id);
   if (await readResetMarker(current.stateDir)) {
     const message = "A reset of this site's storage is not finished; run it to its end first. Nothing was changed.";
     throw refusal('RESET_STORAGE_BUSY', 'busy', message);
@@ -89,7 +90,7 @@ async function insertRun({ id, current, entry, resolved, principal, pausePublish
     to: recordedPlace(resolved.storage),
     fromTarget: current.storageTarget,
     toTarget: resolved.candidate.storageTarget,
-    ontoPrevious: false,
+    ontoPrevious: resolved.ontoPrevious,
     requestedBy: principal,
   };
   await withMoveStore(current.dbPath, ({ db }) => recordMove(db, move, pausePublishing));
@@ -99,7 +100,7 @@ async function insertRun({ id, current, entry, resolved, principal, pausePublish
 function recordMove(db: DatabaseSync, move: NewMove, pausePublishing: boolean): void {
   db.exec('BEGIN IMMEDIATE');
   try {
-    refuseOtherMoves(db, move.site);
+    refuseOtherMoves(db, move);
     createMove(db, move);
     setPausePublishing(db, move.id, pausePublishing);
     db.exec('COMMIT');
@@ -109,10 +110,16 @@ function recordMove(db: DatabaseSync, move: NewMove, pausePublishing: boolean): 
   }
 }
 
-/** Refused while another move of the site is unfinished, or an earlier one keeps its old copy. */
-function refuseOtherMoves(db: DatabaseSync, siteId: string): void {
-  if (unfinishedRun(db, siteId)) throw storageRefusal('STORAGE_MOVING');
-  if (keptRun(db, siteId)) throw storageRefusal('STORAGE_PREVIOUS_KEPT');
+/**
+ * Refused while another move of the site is unfinished, or an earlier one keeps its old copy; a move back
+ * needs that old copy, kept (not being removed), at the place it goes to.
+ */
+function refuseOtherMoves(db: DatabaseSync, move: NewMove): void {
+  if (unfinishedRun(db, move.site)) throw storageRefusal('STORAGE_MOVING');
+  const kept = keptRun(db, move.site);
+  if (!move.ontoPrevious && kept) throw storageRefusal('STORAGE_PREVIOUS_KEPT');
+  if (!move.ontoPrevious) return;
+  if (kept?.previousState !== 'kept' || kept.fromTarget !== move.toTarget) throw storageRefusal('STORAGE_NO_PREVIOUS');
 }
 
 /**
@@ -148,9 +155,9 @@ export async function acceptMoveStorage(
   const retried = await withMoveStore(current.dbPath, ({ db }) => readRun(db, id));
   if (retried) return admitMove(ctx, site, id);
   if (fingerprintOf(current) !== input.expect.from) throw storageRefusal('STORAGE_CHANGED');
-  await refuseBusy(current);
+  await refuseBusy(current, input.target.kind === 'previous');
   const resolved = await resolveTarget(ctx.runtime, current, input.target);
-  const report = await probeTarget(ctx.runtime, current, input.target, resolved);
+  const report = await probeTarget(ctx.runtime, current, resolved);
   if (!report.ok) throw storageRefusal(checkRefusal(report));
   const confirmed = await confirmedStorage(ctx, site.id, input.expect.from);
   const { entry } = await readSiteEntry(ctx.runtime, site.id);

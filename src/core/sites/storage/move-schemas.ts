@@ -16,7 +16,7 @@ export const moveIdSchema = z.string().regex(/^sm_[0-9a-f]{32}$/);
 export const moveStoragePlanInput = z.strictObject({ site, target: storageTargetSchema });
 
 /** A client's retry key: never one of the keys the engine gives a move's operations itself. */
-const clientKey = idempotencyKeySchema.refine((key) => !key.startsWith('move-admit:'), {
+export const clientKey = idempotencyKeySchema.refine((key) => !key.startsWith('move-admit:'), {
   message: "This prefix is the engine's own.",
 });
 
@@ -99,9 +99,11 @@ export const moveViewSchema = z.object({
   updatedAt: z.string(),
   finishedAt: z.string().optional(),
   switchedAt: z.string().optional(),
+  /** The operation working on the move: its run's, or the cancel's while it is cancelled. */
   operation: z.string().nullable(),
   /** Its run is gone (its lease ran out) and nobody settled it yet: shown as failed; Resume settles it. */
   stalled: z.boolean(),
+  /** `cancel`: a stopped or failed move before its switch (Move back after it), or a cancel that did not end. */
   can: z.object({ stop: z.boolean(), resume: z.boolean(), cancel: z.boolean() }),
   /** Where live is served from: the old place until the commit. */
   serving: z.enum(['from', 'to']),

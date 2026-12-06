@@ -24,6 +24,12 @@ const RUN_COLUMNS: readonly (readonly [string, string])[] = [
   ['last_operation', 'TEXT'],
   ['admission_attempt', 'INTEGER NOT NULL DEFAULT 0'],
   ['admission_op', 'TEXT'],
+  ['cancel_attempt', 'INTEGER NOT NULL DEFAULT 0'],
+  ['cancel_op', 'TEXT'],
+  ['remove_attempt', 'INTEGER NOT NULL DEFAULT 0'],
+  ['remove_op', 'TEXT'],
+  ['previous_removed_at', 'TEXT'],
+  ['refs_saved_at', 'TEXT'],
 ];
 
 /** States of a move that is not finished: one per site (the unique index of the move ledger). */
@@ -69,6 +75,11 @@ export interface MoveRun extends MoveRecord {
   admissionAttempt: number;
   /** The operation admitted last, once recorded: it claims the row when it starts. */
   admissionOp: string | null;
+  /** The `site.cancel-storage-move` that works on the cancel (it claimed the row last). */
+  cancelOperation: string | null;
+  /** The `site.remove-old-storage` that works on the removal of this move's old copy. */
+  removeOperation: string | null;
+  previousRemovedAt: string | null;
 }
 
 /** One kept old copy per site at most: a move that would leave a second one cannot end. */
@@ -108,6 +119,9 @@ function runOf(row: Row): MoveRun {
     lastOperation: textOrNull(row.last_operation),
     admissionAttempt: Number(row.admission_attempt ?? 0),
     admissionOp: textOrNull(row.admission_op),
+    cancelOperation: textOrNull(row.cancel_op),
+    removeOperation: textOrNull(row.remove_op),
+    previousRemovedAt: textOrNull(row.previous_removed_at),
   };
 }
 
@@ -202,27 +216,44 @@ export function addWarning(db: DatabaseSync, id: string, warning: RunWarning): v
   run(db, 'UPDATE storage_moves SET warnings = ?, updated_at = ? WHERE id = ?', warnings, now(), id);
 }
 
+const FINISH_SQL = `UPDATE storage_moves SET state = 'done', previous_state = 'kept', finished_at = ?, updated_at = ?
+  WHERE id = ? AND last_operation = ? AND state = 'finishing'`;
+
+/** A move back ends the old copy it moved onto: that place is the site's storage again, not an old copy. */
+const RETURNED_SQL = `UPDATE storage_moves SET previous_state = NULL, updated_at = ?
+  WHERE site = ? AND previous_state = 'kept' AND from_target = ? AND id != ?`;
+
 /**
- * The move is done: the place it left is the kept old copy, and the per-object rows go (the counters on
- * the move row stay). One transaction.
+ * The move is done: the place it left is the kept old copy (after a move back, instead of the one it moved
+ * onto), and the per-object rows go (the counters on the move row stay). One transaction.
  */
 export function finishRun(db: DatabaseSync, id: string, operation: string): boolean {
-  const sql = `UPDATE storage_moves SET state = 'done', previous_state = 'kept', finished_at = ?, updated_at = ?
-    WHERE id = ? AND last_operation = ? AND state = 'finishing'`;
   db.exec('SAVEPOINT finish_move');
   try {
-    const at = now();
-    const finished = run(db, sql, at, at, id, operation) === 1;
-    if (finished) {
-      run(db, 'DELETE FROM storage_move_objects WHERE move_id = ?', id);
-      run(db, 'DELETE FROM storage_move_target_keys WHERE move_id = ?', id);
-    }
+    const finished = finishWrites(db, id, operation);
     db.exec('RELEASE finish_move');
     return finished;
   } catch (error) {
     db.exec('ROLLBACK TO finish_move; RELEASE finish_move');
     throw error;
   }
+}
+
+function finishWrites(db: DatabaseSync, id: string, operation: string): boolean {
+  const move = readRun(db, id);
+  if (move?.state !== 'finishing' || move.lastOperation !== operation) return false;
+  const at = now();
+  run(db, RETURNED_SQL, at, move.site, move.toTarget, id);
+  if (run(db, FINISH_SQL, at, at, id, operation) !== 1) return false;
+  forgetObjects(db, id);
+  return true;
+}
+
+/** The per-object rows of a move that has ended (done or cancelled). */
+export function forgetObjects(db: DatabaseSync, id: string): void {
+  run(db, 'DELETE FROM storage_move_objects WHERE move_id = ?', id);
+  run(db, 'DELETE FROM storage_move_target_keys WHERE move_id = ?', id);
+  run(db, 'DELETE FROM storage_move_saved_refs WHERE move_id = ?', id);
 }
 
 /** Recovery: the run of an operation whose process is gone failed; answers whether a run was changed. */
@@ -234,9 +265,11 @@ export function settleInterrupted(db: DatabaseSync, site: string, operation: str
 
 /**
  * Whether a move of this site onto `target` is recorded and not finished (a stopped or failed one goes on
- * from the copy it made there): what lets a bucket holding this site's own copy pass the target check.
+ * from the copy it made there), or `target` is the site's kept old copy (a move back goes onto it): what lets
+ * a bucket holding this site's own copy pass the target check.
  */
 export function moveRecordedOnto(db: DatabaseSync, site: string, target: string): boolean {
-  const sql = `SELECT 1 FROM storage_moves WHERE site = ? AND to_target = ? AND ${IN_UNFINISHED} LIMIT 1`;
-  return db.prepare(sql).get(site, target) !== undefined;
+  const sql = `SELECT 1 FROM storage_moves WHERE site = ? AND ((to_target = ? AND ${IN_UNFINISHED})
+    OR (from_target = ? AND previous_state = 'kept')) LIMIT 1`;
+  return db.prepare(sql).get(site, target, target) !== undefined;
 }

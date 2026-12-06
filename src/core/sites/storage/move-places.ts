@@ -1,6 +1,8 @@
 // The two places of a move as the move record keeps them (a `storage` entry's fields and its kind: names of
 // key variables, never their values), and the settings of each, resolved by the loader as the site would
 // have them there: the bytes are read and written with exactly the keys the site uses.
+import type { MoveTarget } from '../../../operations/storage-move/cancel.js';
+import type { MoveRun } from '../../../operations/storage-move/move-runs.js';
 import type { StoragePlace } from '../../../operations/storage-move/records.js';
 import { placeOf } from '../../../operations/storage-move/bounded-read.js';
 import type { Place } from '../../../operations/storage-move/records.js';
@@ -68,4 +70,16 @@ export async function openPlaces(runtime: CoreRuntime, siteId: string, from: Sto
   const toConfig = storeConfigOf(await settingsAt(runtime, siteId, to));
   const places: MovePlaces = { from: placeOf(fromConfig), to: placeOf(toConfig), fromConfig, toConfig };
   return places;
+}
+
+/**
+ * One end of a move (`from`, the place it left; `to`, the place it went to), opened with the keys the site
+ * uses there, and what marks that place as this site's copy (its storage target, a folder the move made).
+ */
+export async function runPlace(runtime: CoreRuntime, run: MoveRun, end: 'from' | 'to') {
+  const config = storeConfigOf(await settingsAt(runtime, run.site, run[end]));
+  const storageTarget = end === 'from' ? run.fromTarget : run.toTarget;
+  const createdFolder = end === 'to' && run.createdTarget;
+  const target: MoveTarget = { site: run.site, storageTarget, config, createdFolder };
+  return { target, place: placeOf(config) };
 }

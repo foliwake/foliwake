@@ -16,6 +16,7 @@ import { checkObjectLimits, listSource, listTargetOnce } from './listing.js';
 import { addWarning, finishRun, markRun, setCreatedTarget, setRunState } from './move-runs.js';
 import { type MoveContext, type MoveTotals, type RunOutcome, moveTestHooks, phaseReached } from './run-types.js';
 import type { MoveCounts } from './records.js';
+import { saveTargetRefs } from './saved-refs.js';
 import { sweep } from './sweep.js';
 import { switchStorage } from './switch.js';
 import { verifyPass } from './verify.js';
@@ -61,6 +62,8 @@ async function copyStep(context: MoveContext): Promise<boolean> {
   ports.progress('copy', 'copy: listing the files');
   await bindTarget(context);
   await listTargetOnce(store.ledger, run.id, to.admin);
+  // A move back writes its refs over the old copy's own: they are kept, so a cancel can put them back.
+  if (run.ontoPrevious) await saveTargetRefs(store.db, run.id, to);
   await listSource(store.ledger, run.id, from.admin);
   await checkObjectLimits(store.ledger, run.id, to.admin);
   const copied = await copyPass(store.ledger, run.id, from, to, { ...passFor(context, 'copy'), mutable: 'skip' });

@@ -1,0 +1,122 @@
+// The work of a `site.cancel-storage-move` operation (../../../operations/storage-move/cancel.ts): a move
+// that was not committed is undone, in an order that can run again from any point:
+//   restore  the state binding points at the site's storage again, if the move had fenced it (under the
+//            site's locks); a move back's refs of the old copy are put back as they were
+//   delete   every object the move added to the storage it was moving to, then its `site.json` (or the
+//            folder the move made); objects that storage held before the move stay
+// Then the move is `cancelled` and its per-object rows go. The operation claims the row first and checks
+// before each write that it still holds it.
+import { removeAdded, removeTargetRecord } from '../../../operations/storage-move/cancel.js';
+import { forgetObjects, type MoveRun, readRun } from '../../../operations/storage-move/move-runs.js';
+import { type MoveStore, withMoveStore } from '../../../operations/storage-move/move-store.js';
+import { restoreTargetRefs } from '../../../operations/storage-move/saved-refs.js';
+import { FileLockBusy, withFileLock } from '../../../shared/file-lock.js';
+import { inTransaction } from '../../../shared/sqlite-transaction.js';
+import { StateLockedError } from '../../../shared/state-lock.js';
+import { restoreState } from '../../../sites/binding-rebind.js';
+import { withStateLease } from '../../../sources/snapshots.js';
+import { deployLockOf } from '../../code/deploy-operation.js';
+import { refusal } from '../../errors.js';
+import type { Handler, Work, WorkContext } from '../../operations/executor.js';
+import type { Step } from '../../operations/schemas.js';
+import { storageError, storageRefusal } from './errors.js';
+import { runPlace } from './move-places.js';
+import { switchFacts } from './move-reconcile.js';
+import { CANCEL_SIDE, claimSide, stillHolds } from './side-claim.js';
+import { type CancelStorageMoveResult, sideWork } from './side-schemas.js';
+
+const OWNER_ONLY = "Only the installation's owner may cancel a move of a site's storage.";
+
+/** The steps of a cancel, `current` running (null: all done). */
+function stepsAt(current: 'restore' | 'delete' | null): Step[] {
+  const at = current === 'restore' ? 0 : current === 'delete' ? 1 : 2;
+  return ['restore', 'delete'].map((name, index) => ({
+    name,
+    state: index < at ? 'succeeded' : index === at ? 'running' : 'pending',
+  }));
+}
+
+/**
+ * The commit is written after all (the cancel's acceptance read it was not): the move goes on as failed, its
+ * commit recorded, so a resume finishes it; the cancel is refused.
+ */
+function reopenCommitted(store: MoveStore, run: MoveRun, operation: string): never {
+  const sql = `UPDATE storage_moves SET state = 'failed', step = 'switch', error = ?, updated_at = ?,
+    fenced_at = COALESCE(fenced_at, ?), committed_at = COALESCE(committed_at, ?)
+    WHERE id = ? AND state = 'cancelling' AND cancel_op = ?`;
+  const { code, message } = storageError('STORAGE_MOVE_NOT_CANCELLABLE');
+  const at = new Date().toISOString();
+  const error = JSON.stringify({ step: 'switch', code, message, at, attempts: 1 });
+  store.db.prepare(sql).run(error, at, at, at, run.id, operation);
+  throw storageRefusal('STORAGE_MOVE_NOT_CANCELLABLE');
+}
+
+/** Runs `fn` under the site's deploy lock and state lease (every writer holds one of them). */
+async function underSiteLocks<T>(work: WorkContext, fn: () => Promise<T>): Promise<T> {
+  const { settings } = work;
+  const waitMs = settings.lockWaitMs ?? 60_000;
+  try {
+    const leased = () => withStateLease(settings, 'cancel storage move', () => new Date(), fn);
+    return await withFileLock(deployLockOf(settings.stateDir), leased, { waitMs });
+  } catch (error) {
+    if (error instanceof FileLockBusy || error instanceof StateLockedError) throw storageRefusal('STORAGE_MOVE_BUSY');
+    throw error;
+  }
+}
+
+/** Points the state binding at the site's storage again when the move had fenced it; answers whether. */
+async function restoreBinding(work: WorkContext, store: MoveStore, run: MoveRun, holds: () => void) {
+  const facts = await switchFacts(work.runtime, run);
+  if (facts.committed) reopenCommitted(store, run, work.operation.id);
+  if (!facts.fenced) return false;
+  return underSiteLocks(work, async () => {
+    holds();
+    if ((await switchFacts(work.runtime, run)).committed) reopenCommitted(store, run, work.operation.id);
+    const site = { id: run.site, stateDir: work.settings.stateDir };
+    const back = { from: run.fromTarget, to: run.toTarget };
+    return (await restoreState(site, back, `move-${run.id}`)) === 'restored';
+  });
+}
+
+/** The move is cancelled, its per-object rows gone; only while this operation still works on it. */
+function endCancel(store: MoveStore, run: MoveRun, operation: string): void {
+  const sql = `UPDATE storage_moves SET state = 'cancelled', finished_at = ?, updated_at = ?
+    WHERE id = ? AND state = 'cancelling' AND cancel_op = ?`;
+  inTransaction(store.db, () => {
+    const at = new Date().toISOString();
+    if (Number(store.db.prepare(sql).run(at, at, run.id, operation).changes) !== 1) {
+      throw storageRefusal('STORAGE_MOVE_CLAIM_LOST');
+    }
+    forgetObjects(store.db, run.id);
+  });
+}
+
+async function undo(work: WorkContext, store: MoveStore, run: MoveRun): Promise<CancelStorageMoveResult> {
+  const holds = () => stillHolds(store.db, CANCEL_SIDE, run.id, work);
+  work.steps(stepsAt('restore'));
+  const bindingRestored = await restoreBinding(work, store, run, holds);
+  const { target, place } = await runPlace(work.runtime, run, 'to');
+  const refsRestored = run.ontoPrevious ? await restoreTargetRefs(store.db, run.id, place, holds) : 0;
+  work.steps(stepsAt('delete'));
+  const deleted = await removeAdded(store.db, run.id, place, holds);
+  // The kept old copy's own `site.json` stays: it is still the site's old copy.
+  if (!run.ontoPrevious) await removeTargetRecord(target, place, holds);
+  holds();
+  endCancel(store, run, work.operation.id);
+  return { site: run.site, move: run.id, deleted, bindingRestored, refsRestored };
+}
+
+async function cancelWork(work: WorkContext, store: MoveStore, moveId: string, attempt: number): Promise<Work> {
+  if (!claimSide(store.db, CANCEL_SIDE, moveId, attempt, work.operation.id)) {
+    throw storageRefusal('STORAGE_MOVE_NOT_CANCELLABLE');
+  }
+  const result = await undo(work, store, readRun(store.db, moveId) as MoveRun);
+  return { outcome: { state: 'succeeded', result, steps: stepsAt(null), delivery: { state: 'not_required' } } };
+}
+
+export const cancelMoveHandler: Handler = async (work) => {
+  const input = sideWork.parse(work.input);
+  if (!work.grant.installation) throw refusal('INSTALLATION_REQUIRED', 'forbidden', OWNER_ONLY);
+  work.cancellable(false);
+  return withMoveStore(work.settings.dbPath, (store) => cancelWork(work, store, input.move, input.attempt));
+};

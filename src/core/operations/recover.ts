@@ -28,6 +28,7 @@ import { DEFAULT_LEASE_MS, thisProcess } from './executor.js';
 import type { Operation } from './schemas.js';
 import { type OperationRow, type Owner, openOperationTable } from './table.js';
 import { deployInterrupted, intentDelivery, moveInterrupted, resetInterrupted, verdict } from './verdict.js';
+import { sideInterrupted } from './verdict.js';
 import { settleStrandedMoves } from '../sites/storage/move-recovery.js';
 import { moveFencedOnly } from '../sites/storage/move-reconcile.js';
 import type { Site } from '../../sites/config.js';
@@ -55,9 +56,18 @@ async function underDeployLock<T>(stateDir: string, take: () => T, lock = deploy
   }
 }
 
+/** Kinds whose work checks its claim under the state lock (a storage move's switch, a cancel's restore). */
+const STATE_LOCK_KINDS: ReadonlySet<OperationKind> = new Set<OperationKind>([
+  'sync',
+  'branches.remove',
+  'site.move-storage',
+  'site.cancel-storage-move',
+]);
+
 /**
- * Takes an abandoned row under the lock its kind checks its claim under: a sync, a branch deletion and a
- * storage move (its switch) under the state lock; a deploy and a storage reset under their own file locks.
+ * Takes an abandoned row under the lock its kind checks its claim under: a sync, a branch deletion, a
+ * storage move (its switch) and its cancel (the binding it restores) under the state lock; a deploy and a
+ * storage reset under their own file locks.
  */
 async function claimUnderItsLock<T>(
   kind: OperationKind,
@@ -65,8 +75,7 @@ async function claimUnderItsLock<T>(
   take: () => T,
   now: () => Date,
 ): Promise<T | null> {
-  const underStateLock = kind === 'sync' || kind === 'branches.remove' || kind === 'site.move-storage';
-  if (underStateLock) return withStateLease(settings, `recover ${kind}`, now, async () => take());
+  if (STATE_LOCK_KINDS.has(kind)) return withStateLease(settings, `recover ${kind}`, now, async () => take());
   if (kind === 'code.deploy') return underDeployLock(settings.stateDir, take);
   if (kind === 'site.reset-storage') return underDeployLock(settings.stateDir, take, resetLockOf(settings.stateDir));
   return take();
@@ -74,9 +83,12 @@ async function claimUnderItsLock<T>(
 
 /** Kinds that link no engine record: their row's steps are all recovery has. */
 function interruptedOutcome(row: OperationRow) {
-  if (row.operation.kind === 'code.deploy') return deployInterrupted(row.operation.steps);
-  if (row.operation.kind === 'site.reset-storage') return resetInterrupted(row.operation.steps);
-  if (row.operation.kind === 'site.move-storage') return moveInterrupted(row.operation.steps);
+  const { kind, steps } = row.operation;
+  if (kind === 'code.deploy') return deployInterrupted(steps);
+  if (kind === 'site.reset-storage') return resetInterrupted(steps);
+  if (kind === 'site.move-storage') return moveInterrupted(steps);
+  if (kind === 'site.cancel-storage-move') return sideInterrupted(steps, 'STORAGE_CANCEL_INTERRUPTED');
+  if (kind === 'site.remove-old-storage') return sideInterrupted(steps, 'STORAGE_REMOVE_INTERRUPTED');
   return null;
 }
 
