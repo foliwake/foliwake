@@ -65,6 +65,25 @@ export const SUMMARIES = {
     canMove: false,
     moveUnavailable: { code: 'INSTALLATION_REQUIRED', category: 'forbidden', message: 'Only the owner may move.' },
   },
+  /** After a move from this server's disk to R2: the old copy is kept, the last check is the move's. */
+  moved: {
+    ...shared,
+    kind: 'r2',
+    endpoint: `https://${ACCOUNT}.r2.cloudflarestorage.com`,
+    bucket: 'foliwake-learn2',
+    region: 'auto',
+    accountId: ACCOUNT,
+    ...keys('LEARN2_R2_KEY_ID', 'LEARN2_R2_SECRET'),
+    lastCheck: { at: today(10, 46), read: true, write: true, by: 'move' },
+    canMove: false,
+    moveUnavailable: {
+      code: 'STORAGE_PREVIOUS_KEPT',
+      category: 'refused',
+      message:
+        "The old copy from this site's last storage move is kept. Remove the old copy, or move back to it, " +
+        'before moving the site again. Nothing was changed.',
+    },
+  },
   inFile: {
     ...shared,
     kind: 'local',

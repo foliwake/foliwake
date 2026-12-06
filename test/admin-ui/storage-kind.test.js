@@ -33,10 +33,10 @@ test('the kinds as the summary and the move drawer name them', () => {
   for (const kind of ['r2', 's3', 'other']) assert.equal(usesKeys(kind), true);
 });
 
-test('the words of Move storage promise no move yet: who may move it, the hint, the docs', () => {
+test('the words of Move storage: who may move it, what a move does, the docs', () => {
   assert.equal(WHO_CAN_MOVE, 'Only the owner of this Foliwake installation can move storage.');
-  assert.match(MOVE_HINT, /check the connection/);
-  assert.match(MOVE_HINT, /arrives in the next update/);
-  assert.doesNotMatch(MOVE_HINT, /copies every|switches/i, 'no promise of a copy or a switch today');
+  assert.match(MOVE_HINT, /^Copies every release to a new place, checks each file, then switches\./);
+  assert.match(MOVE_HINT, /Visitors are not affected\./);
+  assert.doesNotMatch(MOVE_HINT, /next update/, 'the move itself is here now');
   assert.match(STORAGE_DOCS_URL, /^https:\/\/docs\.foliwake\.org\/guide\/docker-installation#settings$/);
 });

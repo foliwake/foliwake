@@ -47,10 +47,24 @@ test('StoreError and the moved functions are the package\'s own (same identity t
   assert.equal(viaRecords.LIVE_KEY, 'refs/live.json');
 });
 
-test('every name the old records module exported is exported by the package; the only additions are the P5 raw reader, the P7 write helpers and the P8 ref write', () => {
+test('every name the old records module exported is exported by the package; the only additions are the P5 raw reader, the P7 write helpers, the P8 ref write and the mutable-key rules', () => {
   const old = Object.keys(viaRecords).sort();
   assert.deepEqual(old.filter((name) => !(name in viaPackageLegacy)), [], 'nothing the engine imported is lost');
-  assert.deepEqual(Object.keys(viaPackageLegacy).filter((name) => !old.includes(name)).sort(), ['RefWriteIntegrityError', 'createRawReader', 'prepareRefWrite', 'putCodeRelease', 'putContentRelease', 'putEntryObject', 'putRecordAt', 'putSiteRelease', 'restoreRefWrite', 'writeRefOnce']);
+  const added = Object.keys(viaPackageLegacy).filter((name) => !old.includes(name)).sort();
+  assert.deepEqual(added, [
+    'NAMED_VERSIONS_KEY',
+    'RefWriteIntegrityError',
+    'createRawReader',
+    'isMutableKey',
+    'prepareRefWrite',
+    'putCodeRelease',
+    'putContentRelease',
+    'putEntryObject',
+    'putRecordAt',
+    'putSiteRelease',
+    'restoreRefWrite',
+    'writeRefOnce',
+  ]);
 });
 
 test('the record reader throws the package\'s StoreError for a missing record', async () => {

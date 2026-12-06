@@ -1,86 +1,35 @@
 // Settings › Storage in a real browser against the FIXTURE API, with core's storage procedures routed to
 // the synthetic answers of storage-routes.js: the summary of each kind and detail level, Check now, and the
 // "Move storage…" drawer up to the connection check (every outcome, focus and keyboard, a phone's width).
-// No key value may reach the page. System Chrome via playwright-core, like the other browser tests.
+// No key value may reach the page. System Chrome via playwright-core, like the other browser tests. The
+// rest of the drawer and the run are in storage-move-run.test.js.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 
-import { launchBrowser } from '../helpers/browser.js';
-import { routeStorage, SENTINEL } from './storage-routes.js';
+import {
+  assertNoSecret,
+  field,
+  fillR2,
+  openDrawer,
+  openStorage as openOn,
+  recordedPage,
+  startStorageBrowser,
+  text,
+} from './storage-browser.js';
+import { routeMove } from './storage-run-routes.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const ENV = { LEARN2_R2_KEY_ID: SENTINEL, LEARN_R2_ACCESS_KEY_ID: SENTINEL, LEARN_R2_SECRET_ACCESS_KEY: SENTINEL };
-
-let outDir;
-let server;
-let browser;
-const problems = [];
+let env;
 
 before(async () => {
-  outDir = await mkdtemp(path.join(tmpdir(), 'foliwake-admin-ui-storage-'));
-  const { build } = await import('vite');
-  const configFile = path.join(ROOT, 'admin-ui/vite.config.ts');
-  await build({ configFile, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
-  const { startFixtureServer } = await import('../../admin-ui/dev/serve-built.js');
-  server = await startFixtureServer({ dir: outDir, env: ENV, delayMs: 20 });
-  browser = await launchBrowser();
+  env = await startStorageBrowser();
 });
 
 after(async () => {
-  await browser?.close();
-  await server?.close();
-  if (outDir) await rm(outDir, { recursive: true, force: true });
+  await env?.close();
 });
 
-/** A page that records page errors and every API answer (to look for key values in them). */
-async function recordedPage(viewport) {
-  const context = await browser.newContext({ viewport });
-  const page = await context.newPage();
-  const bodies = [];
-  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-  page.on('console', (m) => {
-    if (m.type() !== 'error') return;
-    // Expected refusals of the fixture API (the same rule as dashboard.test.js) are not page errors.
-    if (/status of (403|404|409)/.test(m.text()) && m.location().url.includes('/api/')) return;
-    problems.push(`${m.text()} ${m.location().url}`);
-  });
-  page.on('response', async (r) => {
-    if (r.url().includes('/api/')) bodies.push(await r.text().catch(() => ''));
-  });
-  return { context, page, bodies };
-}
-
-/**
- * Signs in as the owner and opens learn's Storage tab. The storage procedures answer from storage-routes.js;
- * with `{ fixture: true }` the fixture API's own implementations answer instead.
- */
-async function openStorage(options = {}, viewport = { width: 1280, height: 900 }) {
-  const { context, page, bodies } = await recordedPage(viewport);
-  const storage = options.fixture ? null : await routeStorage(page, options);
-  await page.goto(server.loginUrl);
-  await page
-    .getByTestId('site-name')
-    .filter({ hasText: /^learn$/ })
-    .waitFor();
-  await page.evaluate(() => (window.location.hash = '#/sites/learn/settings/storage'));
-  await page.getByTestId('storage-summary').waitFor();
-  return { context, page, storage, bodies };
-}
-
-const text = (locator) => locator.innerText();
-
-/** No key value in the page, its storage or any API answer. */
-async function assertNoSecret(page, bodies) {
-  const kept = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
-  for (const haystack of [await page.content(), kept, ...bodies]) {
-    assert.ok(!haystack.includes(SENTINEL), 'a key value reached the browser');
-  }
-}
+const openStorage = (options, viewport) => openOn(env, options, viewport);
 
 test('summary of R2: the sentence, Stored, account, key names both set, Last check; Details closed', async () => {
   const { page, context, bodies } = await openStorage({ summary: 'r2' });
@@ -177,26 +126,6 @@ test('Check now asks first on a bucket, then checks and shows the result; on dis
   await context.close();
 });
 
-/** Opens the drawer from Move storage…. */
-async function openDrawer(page) {
-  await page.getByRole('button', { name: 'Move storage…' }).click();
-  const drawer = page.getByRole('dialog', { name: 'Move learn’s storage' });
-  await drawer.waitFor();
-  return drawer;
-}
-
-/** A field of the drawer by its exact label. */
-const field = (drawer, name) => drawer.getByRole('textbox', { name, exact: true });
-
-/** Picks R2 and fills its fields with variable names. */
-async function fillR2(drawer, { secret = 'LEARN2_R2_SECRET' } = {}) {
-  await drawer.getByRole('radio', { name: /Cloudflare R2/ }).check();
-  await field(drawer, 'Account ID').fill('4b1d9c07a2e5f86d31c0b9e7d4a2f1e9');
-  await field(drawer, 'Bucket').fill('foliwake-learn2');
-  await field(drawer, 'Key ID variable').fill('LEARN2_R2_KEY_ID');
-  await field(drawer, 'Secret variable').fill(secret);
-}
-
 const focused = (page) =>
   page.evaluate(() => document.activeElement?.getAttribute('name') ?? document.activeElement?.textContent);
 
@@ -217,7 +146,7 @@ test('the drawer: focus inside, the kinds, Continue explains why not, Escape ret
   assert.ok(await drawer.evaluate((d) => d.contains(document.activeElement)), 'Tab stays in the drawer');
   await go.focus();
   await page.keyboard.press('Enter');
-  assert.equal(await drawer.getByTestId('move-next-update').count(), 0, 'Continue does nothing before a pass');
+  assert.equal(await drawer.getByTestId('move-step-what').count(), 0, 'Continue does nothing before a pass');
   await page.keyboard.press('Escape');
   await drawer.waitFor({ state: 'detached' });
   const button = page.getByRole('button', { name: 'Move storage…' });
@@ -244,8 +173,9 @@ test('the same kind may be chosen for a bucket; R2 works out its endpoint; field
   await context.close();
 });
 
-test('a passing check opens Continue, a changed field closes it; then the honest next-update state', async () => {
-  const { page, context, storage, bodies } = await openStorage({ summary: 'local', check: 'pass' });
+test('a passing check opens Continue, a changed field closes it; Continue reads what moves', async () => {
+  const before = (page) => routeMove(page);
+  const { page, context, storage, bodies } = await openStorage({ summary: 'local', check: 'pass', before });
   const drawer = await openDrawer(page);
   await fillR2(drawer);
   await drawer.getByTestId('check-connection').click();
@@ -272,14 +202,11 @@ test('a passing check opens Continue, a changed field closes it; then the honest
   await drawer.getByTestId('target-check-stale').waitFor();
   await field(drawer, 'Bucket').fill('foliwake-learn2');
   await go.click();
-  const next = drawer.getByTestId('move-next-update');
-  await next.waitFor();
-  assert.match(await text(next), /The move itself arrives in the next update/);
-  assert.match(await text(next), /Nothing was changed\. learn still uses this server’s disk/);
-  assert.equal(await page.evaluate(() => document.activeElement?.id), 'move-next-title');
-  assert.match(await text(drawer.getByTestId('move-steps')), /What moves/);
-  const buttons = (await drawer.getByRole('button').allInnerTexts()).map((b) => b.trim()).filter(Boolean);
-  assert.deepEqual(buttons.sort(), ['Back', 'Close'], 'no button that pretends to move');
+  const what = drawer.getByTestId('move-step-what');
+  await what.getByTestId('move-plan-amount').waitFor();
+  assert.match(await text(what), /3,912 files, 2\.4 GB/);
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'move-what-title');
+  assert.match(await drawer.locator('[aria-current="step"]').innerText(), /What moves/);
   await drawer.getByRole('button', { name: 'Back' }).click();
   await drawer.getByTestId('move-step-where').waitFor();
   await assertNoSecret(page, bodies);
@@ -424,8 +351,8 @@ test('through the fixture’s own procedures, with key values set, no value reac
 });
 
 test('a real organisation admin never reaches the Storage tab, and the owner’s parts refuse it', async () => {
-  const { page, context, bodies } = await recordedPage({ width: 1280, height: 900 });
-  await page.goto(server.orgAdminLoginUrl);
+  const { page, context, bodies } = await recordedPage(env, { width: 1280, height: 900 });
+  await page.goto(env.server.orgAdminLoginUrl);
   await page.getByTestId('account-button').waitFor();
   await page.evaluate(() => (window.location.hash = '#/sites/learn/settings/storage'));
   await page.waitForTimeout(500);
@@ -465,5 +392,5 @@ test('a real organisation admin never reaches the Storage tab, and the owner’s
 });
 
 test('no page errors', () => {
-  assert.deepEqual(problems, []);
+  assert.deepEqual(env.problems, []);
 });
