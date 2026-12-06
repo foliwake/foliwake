@@ -25,6 +25,7 @@ import type { CoreSite } from '../../runtime.js';
 import type { CoreContext } from '../../trpc.js';
 import { storageRefusal } from './errors.js';
 import type { Side } from './side-claim.js';
+import { settleSideWork } from './side-work.js';
 
 /** What the rule finds on the row: `start` with the write that starts the work, or a refusal (thrown). */
 export type Phase = { start: (db: DatabaseSync) => void } | 'going' | 'ended';
@@ -99,6 +100,8 @@ export const sideAdmissionTestHooks: { afterDecide?: () => Promise<void> } = {};
 
 /** The operation that does the side's work for the move now: the live one, or a newly admitted one. */
 export async function admitSide(ctx: CoreContext, site: CoreSite, decision: Omit<Decide, 'site'>) {
+  // An earlier operation whose process is gone is settled first: no dead work stays `running`.
+  await settleSideWork(ctx, site);
   const { dbPath } = await ctx.runtime.siteSettings(site.id);
   const table = await openOperationTable(dbPath);
   let decided: Decision;

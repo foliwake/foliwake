@@ -33,6 +33,8 @@ export interface PassOptions {
    * date. Off by default: a ref the target held before the move that differs is a conflict.
    */
   ownPreviousCopy?: boolean;
+  /** Runs right before a ref is written to the target (a move back records what it wrote). */
+  onRefWrite?(key: string, sha256: string): void;
 }
 
 export interface CopyOptions extends PassOptions {

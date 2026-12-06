@@ -2,7 +2,10 @@
 // the operation row, a stop asked for, the commit boundary, the site entry written at its revision, the
 // settings read again, and the caches.
 import { deployLockOf } from '../../code/deploy-operation.js';
-import type { MoveRun } from '../../../operations/storage-move/move-runs.js';
+import type { DatabaseSync } from 'node:sqlite';
+
+import { type MoveRun, runHeld } from '../../../operations/storage-move/move-runs.js';
+import { recordRefWrite } from '../../../operations/storage-move/ref-writes.js';
 import type { MoveStore } from '../../../operations/storage-move/move-store.js';
 import type { MoveStep } from '../../../operations/storage-move/records.js';
 import type { PassOptions } from '../../../operations/storage-move/copy.js';
@@ -58,17 +61,30 @@ async function settingsFollow(work: WorkContext, run: MoveRun): Promise<boolean>
   }
 }
 
-/** A stop asked for: the signal (the executor's heartbeat), or the row itself, read at most twice a second. */
-function stopWatch(work: WorkContext, store: MoveStore): () => boolean {
+/**
+ * A stop asked for: the signal (the executor's heartbeat), or the cancel request on the operation row, read
+ * at most twice a second. And, before every object, whether the move row is still this operation's running
+ * move (recovery settled it, or a cancel took it): the run then takes no new object.
+ */
+function stopWatch(work: WorkContext, store: MoveStore, moveId: string): () => boolean {
   let checkedAt = 0;
   let requested = false;
   const sql = 'SELECT cancel_requested FROM core_operations WHERE id = ?';
   return () => {
     if (work.signal.aborted || requested) return true;
-    if (Date.now() - checkedAt < CANCEL_POLL_MS) return false;
+    requested = !runHeld(store.db, moveId, work.operation.id);
+    if (requested || Date.now() - checkedAt < CANCEL_POLL_MS) return requested;
     checkedAt = Date.now();
     requested = Number(store.db.prepare(sql).get(work.operation.id)?.cancel_requested) === 1;
     return requested;
+  };
+}
+
+/** The executor's commit boundary, and the move row still this operation's running move. */
+function commitBoundaryOf(work: WorkContext, run: MoveRun) {
+  return (db: DatabaseSync) => {
+    if (!runHeld(db, run.id, work.operation.id)) return 'claim-lost' as const;
+    return work.commitBoundary(db);
   };
 }
 
@@ -77,7 +93,7 @@ export const moveTestBounds: { pass?: Pick<PassOptions, 'concurrency' | 'retryDe
 
 export function movePorts(work: WorkContext, store: MoveStore, run: MoveRun, places: MovePlaces) {
   const { settings, runtime } = work;
-  const shouldStop = stopWatch(work, store);
+  const shouldStop = stopWatch(work, store, run.id);
   // A last guard: the keys of both places are hidden from any line (the lines hold fixed fields and keys).
   const keys = [places.fromConfig, places.toConfig].flatMap((config) => [config.accessKeyId, config.secretAccessKey]);
   const log = (line: string): void => runtime.logDetail(withoutValues(line, keys));
@@ -92,13 +108,16 @@ export function movePorts(work: WorkContext, store: MoveStore, run: MoveRun, pla
     ...places,
     shouldStop,
     progress,
-    commitBoundary: (db) => work.commitBoundary(db),
+    commitBoundary: commitBoundaryOf(work, run),
     commitEntry: () => commitEntry(work, run),
     settingsFollow: () => settingsFollow(work, run),
     refreshCaches: async () => refreshSiteCaches(await runtime.siteSettings(run.site), run.id, log),
     log,
     ...(moveTestBounds.switchWaitMs === undefined ? {} : { switchWaitMs: moveTestBounds.switchWaitMs }),
   };
-  const passOptions = { ...moveTestBounds.pass, shouldStop, ownPreviousCopy: run.ontoPrevious };
+  // A move back records each ref it writes over the old copy's own, before the write is sent.
+  const onRefWrite = (key: string, sha256: string) => recordRefWrite(store.db, run.id, key, sha256);
+  const recorded = run.ontoPrevious ? { onRefWrite } : {};
+  const passOptions = { ...moveTestBounds.pass, shouldStop, ownPreviousCopy: run.ontoPrevious, ...recorded };
   return { ...ports, passOptions };
 }

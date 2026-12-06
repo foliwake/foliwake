@@ -2,8 +2,10 @@
 // src/operations/storage-move/cancel.ts): who may; a stopped move cancelled leaves the new storage as it
 // was (no file, no site.json) and the old one untouched; a failed move cancelled after its fence gets its
 // state binding back and the site publishes again; refused while the move runs and after its commit;
-// a cancel and a resume at the same moment (one wins); a crash between the cancel's record and its operation,
-// a cancel whose process dies while it deletes, and a cancel that recovery took from its slow operation.
+// a cancel and a resume at the same moment (one wins); a crash between the cancel's record and its operation;
+// a cancel whose process dies while it deletes (cancelled again, the dead one is settled without a recovery
+// run first), and one that dies after its end was recorded (it succeeded); a cancel that recovery took from
+// its slow operation; and a target whose site.json names another site (nothing restored or deleted).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -13,7 +15,7 @@ import { sideAdmissionTestHooks } from '../../dist/core/sites/storage/side-admis
 import { deleteTestHooks } from '../../dist/operations/storage-move/cancel.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
 import { readStateBinding } from '../../dist/sites/binding-records.js';
-import { closeLocalStores } from '../../dist/store/index.js';
+import { closeLocalStores, openStore } from '../../dist/store/index.js';
 import { closeSiteStores } from '../../dist/sites/store/open.js';
 import { deleteTestBucket } from '../store/helpers.js';
 import { asRole, coreErrorOf, fakeRuntime, memberOf } from './helpers.js';
@@ -214,20 +216,66 @@ describe('cancel of a storage move', { skip: skipStore, timeout: 900_000 }, () =
     assert.deepEqual(await snapshotOf(s3Config(bucket)), {});
   });
 
-  test('its process dies while it deletes: recovery says so, cancelled again it goes on to the end', async () => {
+  test('its process dies while it deletes: cancelled again, no recovery first, the dead one settled', async () => {
     const { bucket, move } = await moveWith('a', async (phase) => {
       if (phase === 'verified') await stopRunning('a');
     });
     const dead = await runChildUntilKilled(file(), 'cancel', { site: 'a', move: move.id }, 'cancel-delete');
-    await expireLease('a', dead);
-    const recovery = await core((caller) => caller.operations.recover({ site: 'a', waitMs: null }));
-    const settled = recovery.operations.find((operation) => operation.id === dead);
-    assert.deepEqual([settled.state, settled.error.code], ['failed', 'STORAGE_CANCEL_INTERRUPTED']);
     const between = await viewOf('a');
     assert.deepEqual([between.state, between.can.cancel], ['cancelling', true]);
     const done = ok(await core(async (caller) => finished(caller, await cancelOf('a', move.id))), 'cancel again');
     assert.notEqual(done.id, dead);
+    const settled = await core((caller) => caller.operations.get({ site: 'a', id: dead }));
+    assert.deepEqual([settled.state, settled.error.code], ['failed', 'STORAGE_CANCEL_INTERRUPTED']);
+    const { operations } = await core((caller) => caller.operations.list({ site: 'a' }));
+    assert.deepEqual(
+      operations.filter((operation) => ['queued', 'running'].includes(operation.state)),
+      [],
+      'no dead work left running',
+    );
     assert.deepEqual(await snapshotOf(s3Config(bucket)), {});
+  });
+
+  test('its process dies after the cancel was recorded: recovery says it succeeded; a retry answers that', async () => {
+    const { bucket, move } = await moveWith('a', async (phase) => {
+      if (phase === 'verified') await stopRunning('a');
+    });
+    const dead = await runChildUntilKilled(file(), 'cancel', { site: 'a', move: move.id }, 'cancel-ended');
+    assert.equal((await viewOf('a')).state, 'cancelled');
+    const recovery = await core((caller) => caller.operations.recover({ site: 'a', waitMs: null }));
+    const settled = recovery.operations.find((operation) => operation.id === dead);
+    assert.equal(settled.state, 'succeeded', JSON.stringify(settled.error));
+    assert.ok(settled.result.deleted > 0);
+    const retried = await cancelOf('a', move.id);
+    assert.deepEqual([retried.id, retried.state], [dead, 'succeeded']);
+    assert.deepEqual(await snapshotOf(s3Config(bucket)), {});
+  });
+
+  test('a target whose site.json names another site: nothing is restored or deleted', async () => {
+    const { bucket, move } = await moveWith('a', async (phase) => {
+      if (phase === 'verified') await stopRunning('a');
+    });
+    const config = s3Config(bucket);
+    const before = await snapshotOf(config);
+    const own = await readSiteJson(config);
+    await writeSiteJson(config, { ...own.record, site: 'b' });
+    assert.equal((await coreErrorOf(cancelOf('a', move.id))).coreError.code, 'STORAGE_TARGET_FOREIGN');
+    assert.equal((await viewOf('a')).state, 'stopped', 'refused before it started');
+
+    // Taken over between the acceptance and the work: the work refuses too, before any delete.
+    await writeSiteJson(config, own.record);
+    sideAdmissionTestHooks.afterDecide = async () => {
+      sideAdmissionTestHooks.afterDecide = undefined;
+      await writeSiteJson(config, { ...own.record, site: 'b' });
+    };
+    const refused = await core(async (caller) => finished(caller, await cancelOf('a', move.id)));
+    assert.deepEqual([refused.state, refused.error.code], ['failed', 'STORAGE_TARGET_FOREIGN']);
+    assert.deepEqual(await snapshotOf(config), before, 'every file is still there');
+    assert.equal((await readSiteJson(config)).record.site, 'b', 'its site.json too');
+
+    await writeSiteJson(config, own.record);
+    ok(await core(async (caller) => finished(caller, await cancelOf('a', move.id))), 'cancel once it is ours');
+    assert.deepEqual(await snapshotOf(config), {});
   });
 
   test('a cancel recovery took from its slow operation: the slow one deletes nothing more', async () => {
@@ -262,6 +310,18 @@ describe('cancel of a storage move', { skip: skipStore, timeout: 900_000 }, () =
   async function cancelOperations(site) {
     const { operations } = await core((caller) => caller.operations.list({ site }));
     return operations.filter((operation) => operation.kind === 'site.cancel-storage-move');
+  }
+
+  async function readSiteJson(config) {
+    const got = await openStore(config).get('site.json');
+    return { record: JSON.parse(got.body.toString('utf8')), token: got.token };
+  }
+
+  /** Replaces the bucket's site.json (a bucket another site took over). */
+  async function writeSiteJson(config, record) {
+    const { token } = await readSiteJson(config);
+    const body = Buffer.from(JSON.stringify(record));
+    await openStore(config).putIfMatch('site.json', body, token, 'application/json');
   }
 
   /** Makes the operation's lease run out, as when its process stalls or dies. */

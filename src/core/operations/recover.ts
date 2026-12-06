@@ -28,7 +28,9 @@ import { DEFAULT_LEASE_MS, thisProcess } from './executor.js';
 import type { Operation } from './schemas.js';
 import { type OperationRow, type Owner, openOperationTable } from './table.js';
 import { deployInterrupted, intentDelivery, moveInterrupted, resetInterrupted, verdict } from './verdict.js';
-import { sideInterrupted } from './verdict.js';
+import type { DatabaseSync } from 'node:sqlite';
+
+import { sideOutcome } from '../sites/storage/side-recovery.js';
 import { settleStrandedMoves } from '../sites/storage/move-recovery.js';
 import { moveFencedOnly } from '../sites/storage/move-reconcile.js';
 import type { Site } from '../../sites/config.js';
@@ -81,14 +83,16 @@ async function claimUnderItsLock<T>(
   return take();
 }
 
-/** Kinds that link no engine record: their row's steps are all recovery has. */
-function interruptedOutcome(row: OperationRow) {
+/**
+ * Kinds that link no engine record: their row's steps are all recovery has (a storage move's cancel or
+ * removal also what its move row recorded, on the state database `db`).
+ */
+function interruptedOutcome(row: OperationRow, db: DatabaseSync) {
   const { kind, steps } = row.operation;
   if (kind === 'code.deploy') return deployInterrupted(steps);
   if (kind === 'site.reset-storage') return resetInterrupted(steps);
   if (kind === 'site.move-storage') return moveInterrupted(steps);
-  if (kind === 'site.cancel-storage-move') return sideInterrupted(steps, 'STORAGE_CANCEL_INTERRUPTED');
-  if (kind === 'site.remove-old-storage') return sideInterrupted(steps, 'STORAGE_REMOVE_INTERRUPTED');
+  if (kind === 'site.cancel-storage-move' || kind === 'site.remove-old-storage') return sideOutcome(db, row, kind);
   return null;
 }
 
@@ -149,7 +153,7 @@ export async function recoverSite(runtime: CoreRuntime, site: CoreSite, { waitMs
         // A deploy links no engine record (its steps are the engine's own operations): it stopped before it answered.
         const links = table.links(row.operation.id);
         const loadIntent = (id: string) => engineDb.loadIntent(id);
-        const decided = interruptedOutcome(row);
+        const decided = interruptedOutcome(row, engineDb.raw);
         const steps = row.operation.steps;
         const input = { links, db: engineDb.raw, loadIntent, settings, scrub, steps, resolveBranch };
         const outcome = decided ?? (await verdict(input));

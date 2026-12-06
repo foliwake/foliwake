@@ -4,8 +4,10 @@
 //            site's locks); a move back's refs of the old copy are put back as they were
 //   delete   every object the move added to the storage it was moving to, then its `site.json` (or the
 //            folder the move made); objects that storage held before the move stay
-// Then the move is `cancelled` and its per-object rows go. The operation claims the row first and checks
-// before each write that it still holds it.
+// Then the move is `cancelled` (with what was done) and its per-object rows go. Before anything: the storage
+// it was moving to must still be only this move's copy (no site uses it, its `site.json` names this site),
+// and the move's record of what that storage held before must still be there. The operation claims the row
+// first and checks right before each write is sent that it still holds it.
 import { removeAdded, removeTargetRecord } from '../../../operations/storage-move/cancel.js';
 import { forgetObjects, type MoveRun, readRun } from '../../../operations/storage-move/move-runs.js';
 import { type MoveStore, withMoveStore } from '../../../operations/storage-move/move-store.js';
@@ -21,8 +23,9 @@ import type { Handler, Work, WorkContext } from '../../operations/executor.js';
 import type { Step } from '../../operations/schemas.js';
 import { storageError, storageRefusal } from './errors.js';
 import { runPlace } from './move-places.js';
+import { refuseTargetTaken } from './previous.js';
 import { switchFacts } from './move-reconcile.js';
-import { CANCEL_SIDE, claimSide, stillHolds } from './side-claim.js';
+import { CANCEL_SIDE, claimSide, sideEndTestHooks, stillHolds } from './side-claim.js';
 import { type CancelStorageMoveResult, sideWork } from './side-schemas.js';
 
 const OWNER_ONLY = "Only the installation's owner may cancel a move of a site's storage.";
@@ -78,33 +81,49 @@ async function restoreBinding(work: WorkContext, store: MoveStore, run: MoveRun,
   });
 }
 
-/** The move is cancelled, its per-object rows gone; only while this operation still works on it. */
-function endCancel(store: MoveStore, run: MoveRun, operation: string): void {
-  const sql = `UPDATE storage_moves SET state = 'cancelled', finished_at = ?, updated_at = ?
+/**
+ * The move is cancelled with what was done, and only then its per-object rows go; only while this operation
+ * still works on it.
+ */
+function endCancel(store: MoveStore, run: MoveRun, operation: string, result: CancelStorageMoveResult): void {
+  const sql = `UPDATE storage_moves SET state = 'cancelled', cancel_result = ?, finished_at = ?, updated_at = ?
     WHERE id = ? AND state = 'cancelling' AND cancel_op = ?`;
   inTransaction(store.db, () => {
     const at = new Date().toISOString();
-    if (Number(store.db.prepare(sql).run(at, at, run.id, operation).changes) !== 1) {
+    const changes = store.db.prepare(sql).run(JSON.stringify(result), at, at, run.id, operation).changes;
+    if (Number(changes) !== 1) {
       throw storageRefusal('STORAGE_MOVE_CLAIM_LOST');
     }
     forgetObjects(store.db, run.id);
   });
 }
 
+/** Refused, nothing touched, when the move's record of what its target held before is gone. */
+function requireBaseline(run: MoveRun): void {
+  if (run.ledgerForgottenAt) throw storageRefusal('STORAGE_MOVE_NOT_CANCELLABLE');
+}
+
 async function undo(work: WorkContext, store: MoveStore, run: MoveRun): Promise<CancelStorageMoveResult> {
   const holds = () => stillHolds(store.db, CANCEL_SIDE, run.id, work);
   work.steps(stepsAt('restore'));
+  requireBaseline(run);
+  await refuseTargetTaken(work.runtime, run);
   const bindingRestored = await restoreBinding(work, store, run, holds);
   const { target, place } = await runPlace(work.runtime, run, 'to');
-  const refsRestored = run.ontoPrevious ? await restoreTargetRefs(store.db, run.id, place, holds) : 0;
+  const refs = run.ontoPrevious ? await restoreTargetRefs(store.db, run.id, place, holds) : NO_REFS;
   work.steps(stepsAt('delete'));
   const deleted = await removeAdded(store.db, run.id, place, holds);
   // The kept old copy's own `site.json` stays: it is still the site's old copy.
   if (!run.ontoPrevious) await removeTargetRecord(target, place, holds);
+  const result = { site: run.site, move: run.id, deleted, bindingRestored, refsRestored: refs.restored };
+  const done = { ...result, refsLeftChanged: refs.changed };
   holds();
-  endCancel(store, run, work.operation.id);
-  return { site: run.site, move: run.id, deleted, bindingRestored, refsRestored };
+  endCancel(store, run, work.operation.id, done);
+  await sideEndTestHooks.afterEnd?.('cancel');
+  return done;
 }
+
+const NO_REFS = { restored: 0, changed: 0 };
 
 async function cancelWork(work: WorkContext, store: MoveStore, moveId: string, attempt: number): Promise<Work> {
   if (!claimSide(store.db, CANCEL_SIDE, moveId, attempt, work.operation.id)) {

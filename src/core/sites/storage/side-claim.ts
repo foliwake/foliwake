@@ -51,3 +51,6 @@ export function stillHolds(db: DatabaseSync, side: Side, moveId: string, work: W
   const holds = db.prepare(sql).get(moveId, work.operation.id) !== undefined;
   if (!holds || work.commitBoundary(db) === 'claim-lost') throw storageRefusal('STORAGE_MOVE_CLAIM_LOST');
 }
+
+/** A test seam, never set by the engine: runs after a cancel or a removal recorded its end. */
+export const sideEndTestHooks: { afterEnd?: (work: 'cancel' | 'remove') => void | Promise<void> } = {};

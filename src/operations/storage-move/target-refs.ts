@@ -5,6 +5,7 @@ import { isMutableKey } from '@foliwake/versioned-repository/foliwake-records';
 
 import { type Row } from './move-ledger-rows.js';
 import { MoveError, type Place, SOURCE_OBJECT_MISSING, isMovedKey } from './records.js';
+import { REF_DELETED, recordRefWrite } from './ref-writes.js';
 import type { MoveContext } from './run-types.js';
 
 /** Where refs live; a listing of these prefixes finds every mutable key. */
@@ -46,10 +47,17 @@ async function staleTargetRefs(context: MoveContext): Promise<string[]> {
   return (await refKeysOf(to)).filter((key) => !current.get(run.id, key, run.id));
 }
 
+/** A move back records the old copy's refs it deletes, before it deletes them: a cancel may put them back. */
+function recordDeletions({ run, store }: MoveContext, keys: readonly string[]): void {
+  if (!run.ontoPrevious) return;
+  for (const key of keys) recordRefWrite(store.db, run.id, key, REF_DELETED);
+}
+
 /** Removes from the new storage every ref the current storage does not have now. */
 export async function dropStaleRefs(context: MoveContext): Promise<number> {
   await forgetVanished(context);
   const stale = await staleTargetRefs(context);
+  recordDeletions(context, stale);
   if (stale.length > 0) await context.to.admin.remove(stale);
   return stale.length;
 }

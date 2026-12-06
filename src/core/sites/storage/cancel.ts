@@ -16,6 +16,7 @@ import { requireMovable } from './move.js';
 import { admitted } from './move-admission.js';
 import { settledRun } from './move-control.js';
 import { switchFacts } from './move-reconcile.js';
+import { refuseTargetTaken } from './previous.js';
 import { type Phase, type SideRule, admitSide } from './side-admission.js';
 import { CANCEL_SIDE } from './side-claim.js';
 import type { cancelStorageMoveInput } from './side-schemas.js';
@@ -57,5 +58,7 @@ export async function cancelStorageMove(ctx: CoreContext, input: z.output<typeof
   // The site entry names the new storage (a commit the row may not show yet): only Move back goes back.
   const ended = run.state === 'cancelled' || run.state === 'cancelling';
   if (!ended && (await switchFacts(ctx.runtime, run)).committed) throw notCancellable();
+  // The storage it was moving to is still only this move's copy (checked again before any delete).
+  if (!ended) await refuseTargetTaken(ctx.runtime, run);
   return admitSide(ctx, site, { side: CANCEL_SIDE, rule: cancelRule, moveId: run.id, refusal: notCancellable });
 }

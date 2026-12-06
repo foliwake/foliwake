@@ -11,8 +11,11 @@ import type { S3StoreOptions } from '../../store/s3.js';
 import type { Row } from './move-ledger-rows.js';
 import { type Place, isMovedKey } from './records.js';
 
-/** Deletes sent at once (the bucket admin spreads them over its own connections). */
-export const DELETE_BATCH = 16;
+/**
+ * Deletes sent at once: as many as the bucket admin sends together, so every request of a batch is sent
+ * right after the check that the work still holds its claim.
+ */
+export const DELETE_BATCH = 8;
 
 /**
  * A test seam, never set by the engine: runs before each batch of deletes of a cancel or of the removal of

@@ -4,7 +4,7 @@
 // must not be the site's own storage again or another site's, and its `site.json` must name this site there.
 import { type MoveRun, keptRun } from '../../../operations/storage-move/move-runs.js';
 import { withMoveStore } from '../../../operations/storage-move/move-store.js';
-import { oldCopyOf } from '../../../operations/storage-move/remove-previous.js';
+import { oldCopyOf, siteRecordOf } from '../../../operations/storage-move/remove-previous.js';
 import type { StoragePlace } from '../../../operations/storage-move/records.js';
 import { fileBucketRoot } from '../../../sites/storage-config.js';
 import type { CoreRuntime } from '../../runtime.js';
@@ -57,12 +57,28 @@ export async function previousOf(
   return { ...base, ...where, keys: await keysAt(runtime, site.id, run.from) };
 }
 
-/** Refused when the old storage is the storage of this site or of another site of this server again. */
-export async function refusePreviousInUse(runtime: CoreRuntime, run: MoveRun): Promise<void> {
+/** Whether a site of this server (this one too) uses the storage target now. */
+export async function storageInUse(runtime: CoreRuntime, storageTarget: string): Promise<boolean> {
   for (const other of await runtime.sites()) {
     const settings = await runtime.siteSettings(other.id).catch(() => null);
-    if (settings?.storageTarget === run.fromTarget) throw storageRefusal('STORAGE_PREVIOUS_FOREIGN');
+    if (settings?.storageTarget === storageTarget) return true;
   }
+  return false;
+}
+
+/** Refused when the old storage is the storage of this site or of another site of this server again. */
+export async function refusePreviousInUse(runtime: CoreRuntime, run: MoveRun): Promise<void> {
+  if (await storageInUse(runtime, run.fromTarget)) throw storageRefusal('STORAGE_PREVIOUS_FOREIGN');
+}
+
+/**
+ * Refused (STORAGE_TARGET_FOREIGN) unless the storage a move went to is still only its copy: no site uses it,
+ * and its `site.json`, if there, names this site there. Checked before a cancel restores or deletes anything.
+ */
+export async function refuseTargetTaken(runtime: CoreRuntime, run: MoveRun): Promise<void> {
+  if (await storageInUse(runtime, run.toTarget)) throw storageRefusal('STORAGE_TARGET_FOREIGN');
+  const { target, place } = await runPlace(runtime, run, 'to');
+  if ((await siteRecordOf(target, place)) === 'foreign') throw storageRefusal('STORAGE_TARGET_FOREIGN');
 }
 
 /** Refused unless the old storage holds this site's old copy (or nothing any more: it was removed). */

@@ -12,11 +12,21 @@ const SITE_JSON = 'site.json';
 
 export type OldCopy = 'ours' | 'gone' | 'foreign';
 
+/**
+ * Whether the storage's `site.json` names this site and this storage target, names something else (or cannot
+ * be read as a record), or is not there. Read through the bucket admin: a bucket or folder that is gone has
+ * no `site.json` (no error).
+ */
+export async function siteRecordOf(target: MoveTarget, place: Place): Promise<'ours' | 'foreign' | 'none'> {
+  const bytes = await place.admin.read(SITE_JSON);
+  if (bytes === null) return 'none';
+  return isOurs(target, parse(bytes)) ? 'ours' : 'foreign';
+}
+
 /** Whether the storage holds this site's old copy, nothing at all any more, or something else. */
 export async function oldCopyOf(target: MoveTarget, place: Place): Promise<OldCopy> {
-  // Read through the bucket admin: a bucket or folder that is gone has no `site.json` (no error).
-  const bytes = await place.admin.read(SITE_JSON);
-  if (bytes !== null) return isOurs(target, parse(bytes)) ? 'ours' : 'foreign';
+  const record = await siteRecordOf(target, place);
+  if (record !== 'none') return record;
   for await (const page of place.admin.list()) if (page.some((item) => isMovedKey(item.key))) return 'foreign';
   return 'gone';
 }

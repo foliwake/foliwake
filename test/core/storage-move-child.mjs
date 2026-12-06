@@ -3,7 +3,8 @@
 // storage-move-cancel.test.js, storage-move-back.test.js). Prints the operation's id first, written
 // synchronously so it is out before the kill.
 //   node storage-move-child.mjs <config file> <start|resume|cancel|remove> <input JSON> <phase>
-// The phases of a cancel and a removal: `cancel-delete`, `remove-delete` (before their first batch of deletes).
+// The phases of a cancel and a removal: `cancel-delete`, `remove-delete` (before their first batch of deletes),
+// `cancel-ended`, `remove-ended` (after the move row recorded the end, before the operation did).
 import '../isolate-ledger.js';
 import { writeSync } from 'node:fs';
 
@@ -12,6 +13,7 @@ import { createOperatorCaller } from '../../dist/core/index.js';
 import { moveHandlerTestHooks } from '../../dist/core/sites/storage/move-handler.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
 import { deleteTestHooks } from '../../dist/operations/storage-move/cancel.js';
+import { sideEndTestHooks } from '../../dist/core/sites/storage/side-claim.js';
 
 const [configFile, mode, payload, phase] = process.argv.slice(2);
 moveTestHooks.atPhase = (reached) => {
@@ -23,6 +25,9 @@ moveHandlerTestHooks.beforeClaim = async () => {
 };
 deleteTestHooks.beforeBatch = (work) => {
   if (phase === `${work}-delete`) process.kill(process.pid, 'SIGKILL');
+};
+sideEndTestHooks.afterEnd = (work) => {
+  if (phase === `${work}-ended`) process.kill(process.pid, 'SIGKILL');
 };
 const core = createOperatorCaller(createCliRuntime({ configFile, contentFolder: null, debug: false }));
 const input = JSON.parse(payload);

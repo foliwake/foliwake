@@ -13,7 +13,7 @@ import type { Step } from '../../operations/schemas.js';
 import { storageRefusal } from './errors.js';
 import { runPlace } from './move-places.js';
 import { refusePreviousInUse } from './previous.js';
-import { REMOVE_SIDE, claimSide, stillHolds } from './side-claim.js';
+import { REMOVE_SIDE, claimSide, sideEndTestHooks, stillHolds } from './side-claim.js';
 import { type RemovePreviousStorageResult, sideWork } from './side-schemas.js';
 
 const OWNER_ONLY = "Only the installation's owner may remove a site's old storage copy.";
@@ -26,13 +26,17 @@ function stepsAt(current: 'check' | 'delete' | null): Step[] {
   }));
 }
 
-/** Writes the old copy's state, only while this operation still works on its removal. */
-function setPrevious(store: MoveStore, run: MoveRun, operation: string, state: 'kept' | 'removed'): boolean {
-  const removedAt = state === 'removed' ? new Date().toISOString() : null;
-  const sql = `UPDATE storage_moves SET previous_state = ?, previous_removed_at = ?, updated_at = ?
-    WHERE id = ? AND previous_state = 'removing' AND remove_op = ?`;
-  const changes = store.db.prepare(sql).run(state, removedAt, new Date().toISOString(), run.id, operation).changes;
-  return Number(changes) === 1;
+/**
+ * Writes the old copy's state (`removed` with what was done), only while this operation still works on its
+ * removal.
+ */
+function setPrevious(store: MoveStore, run: MoveRun, operation: string, result: RemovePreviousStorageResult | null) {
+  const state = result ? 'removed' : 'kept';
+  const removedAt = result ? new Date().toISOString() : null;
+  const sql = `UPDATE storage_moves SET previous_state = ?, previous_removed_at = ?, remove_result = ?,
+    updated_at = ? WHERE id = ? AND previous_state = 'removing' AND remove_op = ?`;
+  const values = [state, removedAt, result ? JSON.stringify(result) : null, new Date().toISOString()] as const;
+  return Number(store.db.prepare(sql).run(...values, run.id, operation).changes) === 1;
 }
 
 /** The checks before any delete; a refusal leaves the old copy kept, untouched. */
@@ -45,7 +49,7 @@ async function checkOldCopy(work: WorkContext, store: MoveStore, run: MoveRun) {
     return { target, place, copy };
   } catch (error) {
     if (toCoreFailure(error).coreError.code === 'STORAGE_PREVIOUS_FOREIGN') {
-      setPrevious(store, run, work.operation.id, 'kept');
+      setPrevious(store, run, work.operation.id, null);
     }
     throw error;
   }
@@ -57,9 +61,11 @@ async function remove(work: WorkContext, store: MoveStore, run: MoveRun): Promis
   const { target, place, copy } = await checkOldCopy(work, store, run);
   work.steps(stepsAt('delete'));
   const deleted = copy === 'ours' ? await emptyOldCopy(target, place, holds) : 0;
+  const result = { site: run.site, move: run.id, kind: run.from.kind, deleted };
   holds();
-  if (!setPrevious(store, run, work.operation.id, 'removed')) throw storageRefusal('STORAGE_MOVE_CLAIM_LOST');
-  return { site: run.site, move: run.id, kind: run.from.kind, deleted };
+  if (!setPrevious(store, run, work.operation.id, result)) throw storageRefusal('STORAGE_MOVE_CLAIM_LOST');
+  await sideEndTestHooks.afterEnd?.('remove');
+  return result;
 }
 
 async function removeWork(work: WorkContext, store: MoveStore, moveId: string, attempt: number): Promise<Work> {

@@ -24,6 +24,7 @@ import { requireOwner } from '../reset-storage.js';
 import { refuseWhileKept, refuseWhileMoving } from './moving.js';
 import { probeTarget } from './check-target.js';
 import { admitMove } from './move-admission.js';
+import { settleSideWork } from './side-work.js';
 import { type StorageErrorCode, isStorageErrorCode, storageRefusal } from './errors.js';
 import { recordedPlace } from './move-places.js';
 import type { moveStorageInput } from './move-schemas.js';
@@ -150,6 +151,8 @@ export async function acceptMoveStorage(
 ): Promise<Operation> {
   const { site, current } = await requireMovable(ctx, input.site);
   if (input.confirm !== site.id) throw storageRefusal('STORAGE_MOVE_CONFIRMATION_MISMATCH');
+  // No move while a cancel or a removal may still write (one whose process is gone is settled first).
+  if (await settleSideWork(ctx, site)) throw storageRefusal('STORAGE_MOVE_BUSY');
   const id = moveIdFor(site.id, input.idempotencyKey);
   // A retry of an accepted request: the same move, the same operation.
   const retried = await withMoveStore(current.dbPath, ({ db }) => readRun(db, id));
