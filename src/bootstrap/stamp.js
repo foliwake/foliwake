@@ -79,15 +79,6 @@ const INPUT = /\.ts$/;
 const UI_DIR = 'admin-ui';
 const UI_SKIPPED = new Set(['node_modules', '.DS_Store']);
 const LOCKFILE = 'pnpm-lock.yaml';
-// The vendored React of `foliwake create --react` (tools/build.mjs): its entry and Vite configuration
-// (every file of src/vendor/, not only .ts), and the installed react / react-dom it bundles.
-const VENDOR_DIR = 'src/vendor';
-const VENDORED_PACKAGES = ['node_modules/react/package.json', 'node_modules/react-dom/package.json'];
-const vendorInputs = () => [
-  ...(existsSync(path.join(ROOT, VENDOR_DIR)) ? walk(ROOT, VENDOR_DIR, [], (name) => name !== '.DS_Store') : []),
-  ...VENDORED_PACKAGES.filter((file) => existsSync(path.join(ROOT, file))),
-];
-
 function walk(base, relative, out, accept = (name) => INPUT.test(name)) {
   for (const entry of readdirSync(path.join(base, relative), { withFileTypes: true })) {
     const child = `${relative}/${entry.name}`;
@@ -114,7 +105,7 @@ const uiInputs = () => (existsSync(path.join(ROOT, UI_DIR)) ? walk(ROOT, UI_DIR,
 export function sourceHash() {
   if (!existsSync(path.join(ROOT, 'tsconfig.json'))) return null;
   const extra = existsSync(path.join(ROOT, LOCKFILE)) ? [LOCKFILE] : [];
-  return hashFiles(ROOT, ['tsconfig.json', ...walk(ROOT, 'src', []).sort(), ...uiInputs().sort(), ...vendorInputs().sort(), ...extra]);
+  return hashFiles(ROOT, ['tsconfig.json', ...walk(ROOT, 'src', []).sort(), ...uiInputs().sort(), ...extra]);
 }
 
 /**

@@ -5,7 +5,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { projectFiles } from '../../dist/create/files.js';
+import { projectFiles } from 'create-foliwake';
 import { HTML_CONTRACT } from '../../dist/content/index.js';
 import { buildCodeRelease } from '../../dist/publish/code.js';
 import { isCapturedInput } from '../../dist/publish/git.js';

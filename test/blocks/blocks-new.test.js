@@ -15,6 +15,7 @@ import { buildSite } from '../../dist/content/index.js';
 import { buildCodeRelease } from '../../dist/publish/code.js';
 import { startDevServer } from '../../dist/server/server.js';
 import { classifyRemoteRoute } from '../../dist/server/remote-dev.js';
+import { STARTERS_ROOT, VENDOR_ROOT } from 'create-foliwake/starters';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const KIT = await readFile(path.join(ROOT, 'site-kit/block-kit.js'));
@@ -22,8 +23,8 @@ const LIT = await readFile(path.join(ROOT, 'site-kit/lit-html.js'));
 
 async function codeFolder() {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'fw-blocks-new-'));
-  await cp(path.join(ROOT, 'starters/shared/scripts'), path.join(dir, 'scripts'), { recursive: true });
-  await cp(path.join(ROOT, 'starters/shared/styles'), path.join(dir, 'styles'), { recursive: true });
+  await cp(path.join(STARTERS_ROOT, 'shared/scripts'), path.join(dir, 'scripts'), { recursive: true });
+  await cp(path.join(STARTERS_ROOT, 'shared/styles'), path.join(dir, 'styles'), { recursive: true });
   await writeFile(path.join(dir, 'site.yaml'), 'version: 1\nauthoring: blocks-v3\n');
   return dir;
 }
@@ -54,7 +55,9 @@ test('blocks new: html, js and react blocks pass the engine, the example renders
     assert.match(css, /@layer blocks \{\n {2}\[data-component="callout"\] \{/);
     for (const name of ['toggle-note', 'rating']) assert.match(await readFile(path.join(dir, `components/${name}/${name}.js`), 'utf8'), new RegExp(`from '@foliwake/block-kit';[\\s\\S]*export default defineBlock\\('${name}', `));
     assert.match(await readFile(path.join(dir, 'components/rating/rating.js'), 'utf8'), /import \{ reactView \} from '\.\.\/\.\.\/scripts\/react-view\.js';/);
-    assert.equal(await readFile(path.join(dir, 'scripts/react-view.js'), 'utf8'), await readFile(path.join(ROOT, 'starters/react/scripts/react-view.js'), 'utf8'), 'the first --react block adds the React view');
+    const view = await readFile(path.join(STARTERS_ROOT, 'react/scripts/react-view.js'), 'utf8');
+    const added = await readFile(path.join(dir, 'scripts/react-view.js'), 'utf8');
+    assert.equal(added, view, 'the first --react block adds the React view');
     const toggle = JSON.parse(await readFile(path.join(dir, 'components/toggle-note/toggle-note.json'), 'utf8'));
     assert.deepEqual([toggle.ui, toggle.events], [{ en: { hide: 'Hide', show: 'Show' } }, { toggle: { detail: { hidden: 'boolean', title: 'string' } } }]);
 
@@ -107,7 +110,7 @@ test('blocks new --react: the vendored React when the project has it (create --r
     assert.match(hostOnly, /const react = ctx\.host\?\.has\?\.\('react'\) \? ctx\.host\.react : null;\n {2}if \(!react\) return;/);
     assert.doesNotMatch(hostOnly, /import\(/);
     await mkdir(path.join(dir, 'scripts/vendor'), { recursive: true });
-    await copyFile(path.join(ROOT, 'dist/vendor/react/react.js'), path.join(dir, 'scripts/vendor/react.js'));
+    await copyFile(path.join(VENDOR_ROOT, 'react.js'), path.join(dir, 'scripts/vendor/react.js'));
     await scaffoldBlock({ codeRoot: dir, name: 'rating', kind: 'react', withExample: true });
     const vendored = await readFile(path.join(dir, 'components/rating/rating.js'), 'utf8');
     assert.match(vendored, /export default defineBlock\('rating', async \(fields, ctx\) => \{\n {2}const react = ctx\.host\?\.has\?\.\('react'\) \? ctx\.host\.react : await import\('\.\.\/\.\.\/scripts\/vendor\/react\.js'\);/);

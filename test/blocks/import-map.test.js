@@ -17,6 +17,7 @@ import { pageCsp } from '../../dist/history/headers.js';
 import { parsePack } from '../../dist/content/pack.js';
 import { blockTypes } from '../../dist/blocks/types.js';
 import { startDevServer } from '../../dist/server/server.js';
+import { STARTERS_ROOT } from 'create-foliwake/starters';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CD = `cd_${'ab'.repeat(32)}`;
@@ -54,9 +55,9 @@ test('foliwake dev: pages and the block catalog carry the map', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'fw-import-map-'));
   let server;
   try {
-    await cp(path.join(ROOT, 'starters/shared/scripts'), path.join(dir, 'scripts'), { recursive: true });
-    await cp(path.join(ROOT, 'starters/shared/styles'), path.join(dir, 'styles'), { recursive: true });
-    await cp(path.join(ROOT, 'starters/minimal/components'), path.join(dir, 'components'), { recursive: true });
+    await cp(path.join(STARTERS_ROOT, 'shared/scripts'), path.join(dir, 'scripts'), { recursive: true });
+    await cp(path.join(STARTERS_ROOT, 'shared/styles'), path.join(dir, 'styles'), { recursive: true });
+    await cp(path.join(STARTERS_ROOT, 'minimal/components'), path.join(dir, 'components'), { recursive: true });
     await writeFile(path.join(dir, 'site.yaml'), 'version: 1\nauthoring: blocks-v3\n');
     await mkdir(path.join(dir, 'content'));
     await writeFile(path.join(dir, 'content', 'index.md'), '---\nid: home\npath: /\ntitle: Home\nlang: en\n---\n# Home\n');
@@ -141,7 +142,10 @@ test('the starter blocks typecheck against the kit\'s declaration and their gene
   const { writeBlockTypes } = await import('../../dist/blocks/types.js');
   const dir = await mkdtemp(path.join(os.tmpdir(), 'fw-kit-types-'));
   try {
-    for (const layer of ['shared', 'minimal', 'examples', 'react']) await cp(path.join(ROOT, 'starters', layer), dir, { recursive: true, filter: (from) => !from.includes(`${path.sep}tests`) });
+    const notTests = (from) => !from.includes(`${path.sep}tests`);
+    for (const layer of ['shared', 'minimal', 'examples', 'react']) {
+      await cp(path.join(STARTERS_ROOT, layer), dir, { recursive: true, filter: notTests });
+    }
     await mkdir(path.join(dir, 'scripts/vendor'), { recursive: true });
     // A stand-in for the vendored React (its own types are not checked here).
     const vendored = [

@@ -57,7 +57,6 @@
     "src/cli/foliwake.js",
     "src/cdn/setup.js",
     "config/varnish/",
-    "starters/",
     "site-kit/",
     "foliwake.plugins.json",
     "LICENSE"
@@ -123,6 +122,7 @@
     "aws4fetch": "1.0.20",
     "better-auth": "1.7.18",
     "chokidar": "6.0.0",
+    "create-foliwake": "0.11.0",
     "docx": "9.15.1",
     "hast-util-to-html": "9.0.5",
     "jose": "6.2.15",

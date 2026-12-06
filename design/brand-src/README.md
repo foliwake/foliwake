@@ -23,7 +23,7 @@ Published copies, made on 2026-11-12 with librsvg (`rsvg-convert`) and ImageMagi
 |---|---|
 | `website/public/brand/foliwake-logo.png` | `foliwake-logo.svg`, 960 px wide, 64-colour PNG8, 5.8 KB (docs header and home hero). |
 | `admin-ui/src/assets/foliwake-mark-on-light.svg`, `admin-ui/src/assets/foliwake-mark-on-dark.svg`, `admin-ui/src/assets/foliwake-wordmark.svg` | Copies of the sources of the same names (admin sidebar and sign-in since 2026-11-12: the lockup is composed in the page so it follows the light and dark theme). |
-| `starters/minimal/content/images/foliwake-logo.png` | `foliwake-logo.svg`, 480 px wide, 64-colour PNG8, 2.4 KB (welcome page of created sites). |
+| `packages/create-foliwake/starters/minimal/content/images/foliwake-logo.png` (repository foliwake/foliwake-js) | `foliwake-logo.svg`, 480 px wide, 64-colour PNG8, 2.4 KB (welcome page of created sites). |
 | `admin-ui/src/assets/favicon.svg`, `website/public/favicon.svg` | Copies of `foliwake-icon-small.svg`. |
 | `src/shared/favicon.ts` | `foliwake-icon-small.svg` inlined as a data: URI (engine sign-in and device-approval pages). |
 | `website/public/favicon.ico` | 16, 32 and 48 px: 16 and 32 from `foliwake-icon-small.svg`, 48 from `foliwake-icon.svg`. |

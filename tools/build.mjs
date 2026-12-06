@@ -80,21 +80,6 @@ function removeLeftovers(dir) {
 
 const tsc = () => createRequire(import.meta.url).resolve('typescript/bin/tsc');
 
-// The vendored React of `foliwake create --react` (src/vendor/react/): one minified ES module built
-// from the exact-pinned react and react-dom of this engine into <staging>/vendor/react/, with React's
-// MIT license next to it. create copies both into the new project's scripts/vendor/; nothing is
-// downloaded at create time.
-const VENDOR_REACT_DIR = 'vendor/react';
-function buildVendorReact() {
-  const require = createRequire(import.meta.url);
-  const vite = path.join(path.dirname(require.resolve('vite/package.json')), 'bin/vite.js');
-  const outDir = path.join(STAGING, VENDOR_REACT_DIR);
-  note('vendor-react');
-  const result = spawnSync(process.execPath, [vite, 'build', '--config', path.join(ROOT, 'src/vendor/react/vite.config.mjs'), '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn'], { cwd: ROOT, stdio: 'inherit' });
-  if (result.status === 0) copyFileSync(path.join(path.dirname(require.resolve('react/package.json')), 'LICENSE'), path.join(outDir, 'react.LICENSE.txt'));
-  return result;
-}
-
 // The files of the engine's own HTML pages (sign-in, /device; src/shared/page-assets.ts): the dashboard's two
 // faces with their licences and the plant mark, copied from admin-ui/src/assets into <staging>/page-assets.
 const PAGE_ASSETS_DIR = 'page-assets';
@@ -152,8 +137,7 @@ function buildEngine() {
   // The dashboard (admin-ui/, Vite + React) is built into the same
   // staging directory, so dist/ and dist/admin-ui are swapped in together.
   const ui = result.status === 0 && existsSync(path.join(ROOT, 'admin-ui/vite.config.ts')) ? buildDashboard() : { status: 0 };
-  const vendor = result.status === 0 && ui.status === 0 ? buildVendorReact() : { status: 0 };
-  const failed = [['engine', result], ['dashboard', ui], ['vendored React', vendor]].find(([, step]) => step.status !== 0);
+  const failed = [['engine', result], ['dashboard', ui]].find(([, step]) => step.status !== 0);
   if (failed) {
     rmSync(STAGING, { recursive: true, force: true });
     console.error(`Foliwake: the ${failed[0]} build failed; nothing was run.`);

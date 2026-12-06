@@ -182,7 +182,7 @@ Before 2026-11-16 the parser was CommonMark only: a table was one paragraph whos
 
 **Blocks.** Tables inside `:::` blocks stay unsupported: `MARKDOWN_BLOCK_UNSUPPORTED` in `blocks-v1`, `BLOCKS_CONTENT_UNEXPECTED` in site blocks (`blocks-v2`, `blocks-v3`; no field type reads a table). Before 2026-11-16 a site block took a table as a `text` field paragraph with its pipes; that is now an error. Markdown fields of YAML components (the lesson `body`, §4.5) keep their own CommonMark subset: a table there stays text.
 
-**Base styles.** `starters/shared/styles/styles.css` (and the repository's `styles/styles.css`) style the shape with the colour tokens: borders, cell padding, a bold header on the surface colour, `data-align`, and the scrolling container.
+**Base styles.** create-foliwake's starter `styles/styles.css` (and the repository's `styles/styles.css`) style the shape with the colour tokens: borders, cell padding, a bold header on the surface colour, `data-align`, and the scrolling container.
 
 ### 3.7 Inline references (amendment 2026-11-16, additive to HTML contract 2)
 

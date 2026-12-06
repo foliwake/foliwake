@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { BLOCK_KEYS, FIELD_KEYS, ARGUMENT_KEYS, CORRECT_RULES, ANSWER_ID_RULES } from '../../dist/content/pack.js';
 import { readSiteCode } from '../../dist/content/site-code.js';
 import { BLOCK_SCHEMA_FILE, blockDefinitionSchema, blockSchemaText } from '../../dist/blocks/schema.js';
+import { STARTERS_ROOT } from 'create-foliwake/starters';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -64,7 +65,7 @@ test('a `$schema` that is not a string stays an unknown key', async () => {
 
 test('the starters name the schema and pass the engine', async () => {
   for (const file of ['minimal/components/note/note.json', 'examples/components/steps/steps.json', 'examples/components/quiz/quiz.json']) {
-    const definition = JSON.parse(await readFile(path.join(ROOT, 'starters', file), 'utf8'));
+    const definition = JSON.parse(await readFile(path.join(STARTERS_ROOT, file), 'utf8'));
     assert.equal(definition.$schema, `../../.foliwake/schemas/${BLOCK_SCHEMA_FILE}`, file);
     assert.deepEqual((await siteWith(definition)).issues, [], file);
   }

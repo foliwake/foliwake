@@ -44,7 +44,7 @@ Created site my-site in organisation default on http://localhost:8080.
 
 The last question lists each server this computer is signed in to (with the account's e-mail and the one used last), servers you signed out of and Foliwake Cloud (marked "sign in"), "Another server…" (an address; `http://localhost:8080` is offered when you know no server yet) and "Not now". A server you are not signed in to is signed in to at once, as `foliwake login` does it (the browser opens with the code). Then: "Create a new site" (only for an organisation admin), "Link an existing site" or "Not now". "Not now", Ctrl+C in the sign-in or a failed sign-in keep the project and print how to connect it later.
 
-The template comes with the engine: its version is the engine's version, and it is checked with the same rules as `code prepare` and `page check` before anything is written.
+`foliwake create` runs create-foliwake (`npm create foliwake`): the template comes with it, and it checks the project with `@foliwake/site-check` before anything is written. The engine's tests render its starters with the rules of `code prepare` and `page check`.
 
 ## Questions and flags
 
@@ -67,24 +67,21 @@ The template comes with the engine: its version is the engine's version, and it 
 - **Inside an existing Git repository** (for example a monorepo) no repository is created and nothing is committed; review and commit the new files there.
 - **The first commit uses your Git identity** (`user.name` and `user.email` from your Git configuration). If none is configured, the project is still created; the command says so and exits 1.
 - The templates: `minimal` has one page and the block `note`; `examples` adds the blocks `steps` (CSS only) and `quiz` (JavaScript with [block-kit](https://sdk.foliwake.org/blocks/write-a-block.html#block-kit): it emits the `answer` and `complete` events of the blocks contract's assessment extension) and a second page.
-- **React support** adds React without npm and without a build step: `scripts/vendor/react.js`, React and ReactDOM in one ES module (production build of the exact versions this Foliwake release was built with, about 220 KB minified, 68 KB gzipped, loaded only on pages with a React block), its MIT license in the file's header comment (kept in code releases) and as `scripts/vendor/react.LICENSE.txt`, the example block `poll`, rendered with block-kit's `ctx.mount`, and `scripts/react-view.js`, the React view `ctx.mount` takes. `create` copies the files from the engine; nothing is downloaded. `foliwake blocks new <name> --react` then writes blocks that use it. [React in blocks](https://sdk.foliwake.org/blocks/write-a-block.html#react-in-blocks) explains it.
+- **React support** adds React without npm and without a build step: `scripts/vendor/react.js`, React and ReactDOM in one ES module (production build of the exact versions this create-foliwake release was built with, about 220 KB minified, 68 KB gzipped, loaded only on pages with a React block), its MIT license in the file's header comment (kept in code releases) and as `scripts/vendor/react.LICENSE.txt`, the example block `poll`, rendered with block-kit's `ctx.mount`, and `scripts/react-view.js`, the React view `ctx.mount` takes. `create` copies the files from create-foliwake; nothing is downloaded. `foliwake blocks new <name> --react` then writes blocks that use it. [React in blocks](https://sdk.foliwake.org/blocks/write-a-block.html#react-in-blocks) explains it.
 
 ## What you get
 
 ```text
 my-site/
-├── .github/
-│   ├── actions/foliwake-request/action.yml
-│   ├── scripts/foliwake-report.py
-│   └── workflows/  frontend-checks.yml, branch-preview.yml, production.yml
+├── .github/workflows/  frontend-checks.yml, branch-preview.yml, production.yml
 ├── components/note/  note.json (fields), note.css, note.example.md (examples)
 ├── content/index.md      local sample page (the welcome page; its logo in content/images/)
 ├── scripts/components.js the component loader (calls each block's init(root, host))
 ├── styles/styles.css
 ├── tests/                site.test.mjs, workflows.test.mjs
-├── site.yaml             authoring: blocks-v3
+├── site.yaml             no authoring default: each page names `authoring: blocks-v3`
 ├── foliwake.config.json  local configuration (found by commands run in this folder)
-├── package.json          scripts: dev, check, test (no dependencies)
+├── package.json          scripts: check, test, dev, check:pages (no dependencies)
 ├── README.md
 └── .gitignore
 ```

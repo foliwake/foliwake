@@ -1,14 +1,14 @@
 // `foliwake blocks new <name>`: the files of a new block, checked with the same
 // reading as `page check` and `code prepare` (content/site-code.ts) before
 // anything is written. Existing files are never replaced.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { NAME, SECTION_METADATA_BLOCK } from '../content/pack.js';
 import { type CodeTree, directoryTree, siteCodeOf } from '../content/site-code.js';
 import { HTML_CONTRACT } from '@foliwake/release-formats/constants';
+import { starterFile } from 'create-foliwake/starters';
 
-import { STARTERS_ROOT } from '../create/files.js';
 import { DEFINITION_SCHEMA_REF, writeLocalSchema } from './site-kit.js';
 import { writeBlockTypes } from './types.js';
 
@@ -70,9 +70,13 @@ function stylesheet(name: string, kind: BlockKind): string {
 
 /** The vendored React of `foliwake create --react`, relative to the code folder; a `--react` block uses it when present. */
 export const VENDORED_REACT = 'scripts/vendor/react.js';
-/** The React view of block-kit's ctx.mount that `--react` blocks import (starters/react/scripts/react-view.js). */
+/** The React view of block-kit's ctx.mount that `--react` blocks import (create-foliwake's react starter). */
 export const REACT_VIEW = 'scripts/react-view.js';
-const REACT_VIEW_SOURCE = path.join(STARTERS_ROOT, 'react', REACT_VIEW);
+
+/** The React view a project made with `create --react` has: create-foliwake's react starter file. */
+async function reactViewSource(): Promise<string> {
+  return (await starterFile('react', REACT_VIEW)).toString('utf8');
+}
 
 function script(name: string, kind: BlockKind, vendoredReact: boolean): string {
   if (kind === 'react') {
@@ -180,7 +184,7 @@ export async function scaffoldBlock({ codeRoot, name, kind, withExample }: { cod
   const tree = directoryTree(codeRoot);
   const files = blockFiles(name, kind, withExample, { vendoredReact: kind === 'react' && (await tree.isFile(VENDORED_REACT)) });
   // A --react block imports the project's React view; the first one adds it (an existing one is kept as it is).
-  if (kind === 'react' && !(await tree.isFile(REACT_VIEW))) files.set(REACT_VIEW, await readFile(REACT_VIEW_SOURCE, 'utf8'));
+  if (kind === 'react' && !(await tree.isFile(REACT_VIEW))) files.set(REACT_VIEW, await reactViewSource());
   const taken: string[] = [];
   for (const file of [...files.keys(), `components/${name}/${name}.js`]) if (await tree.isFile(file)) taken.push(file);
   if (taken.length) throw new ScaffoldError(`${[...new Set(taken)].join(', ')} already exist(s); nothing was written. Existing files are never replaced.`);

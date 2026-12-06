@@ -70,10 +70,9 @@ test('npm pack contains the compiled engine, its launchers, exports and runtime 
   // The dashboard bundle and the Varnish templates the engine reads at run time.
   assert.ok([...files].some((f) => f.startsWith('dist/admin-ui/') && f.endsWith('index.html')), 'dashboard bundle');
   assert.deepEqual(missing(['config/varnish/default.vcl.template', 'config/varnish/sites.vcl.template']), []);
-  // The engine's project writer and every starter file (dotfiles are stored as _gitignore and _github/, which npm
-  // keeps; src/create/files.ts renames them). The `create` command itself is @foliwake/cli's (create-foliwake).
-  assert.deepEqual(missing(['dist/create/index.js']), []);
-  assert.deepEqual(missing(['dist/vendor/react/react.js', 'dist/vendor/react/react.LICENSE.txt']), [], 'the vendored React of `create --react`, with its license');
+  // `create` is @foliwake/cli's (create-foliwake, a dependency): no project writer, starters or React here.
+  const writer = [...files].filter((f) => /^(dist\/create|dist\/vendor|starters)\//.test(f));
+  assert.deepEqual(writer, [], 'no copy of create-foliwake in the tarball');
   // The faces of the sign-in and /device pages with their licences, and the mark (src/shared/page-assets.ts).
   const pageAssets = [
     'newsreader-latin-opsz-normal.woff2',
@@ -84,9 +83,6 @@ test('npm pack contains the compiled engine, its launchers, exports and runtime 
     'foliwake-mark-on-dark.svg',
   ];
   assert.deepEqual(missing(pageAssets.map((file) => `dist/page-assets/${file}`)), [], 'the page assets');
-  const starters = readdirSync(path.join(REPO, 'starters'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(REPO, path.join(e.parentPath, e.name)).split(path.sep).join('/'));
-  assert.ok(starters.includes('starters/shared/_gitignore') && starters.includes('starters/shared/_github/workflows/production.yml'), starters.join(', '));
-  assert.deepEqual(missing(starters), [], 'every starter file is in the tarball');
 });
 
 test('npm pack leaves out repository-only material', async () => {
@@ -152,15 +148,23 @@ test('packed engine installed outside the repository runs its bin (offline insta
   const { staleReason } = await import(path.join(installed, 'src', 'bootstrap', 'stamp.js'));
   assert.equal(staleReason(), null);
 
-  // `foliwake create` from the installed package: the starters come from the tarball and the
-  // new project passes `page check` there (no Git step: this machine's identity is not assumed).
+  // `foliwake create` from the installed package: create-foliwake (with its starters and vendored React) is
+  // installed with the engine, and the new project passes `page check` there (no Git step: this machine's
+  // identity is not assumed).
   for (const template of ['minimal', 'examples']) {
-    const created = await run(bin, ['create', `created-${template}`, '--template', template, ...(template === 'examples' ? ['--react'] : []), '--no-git', '--no-interactive'], { cwd: work, env });
-    assert.match(created.stdout, new RegExp(`Created created-${template} \\(template ${template}${template === 'examples' ? ', React' : ''}, Foliwake `));
-    const files = readdirSync(path.join(work, `created-${template}`), { recursive: true }).map(String);
-    assert.ok(files.includes('.gitignore') && files.includes(path.join('.github', 'workflows', 'production.yml')) && !files.includes('_gitignore'), files.join(', '));
-    assert.equal(files.includes(path.join('scripts', 'vendor', 'react.js')), template === 'examples', 'the vendored React comes from the installed dist/');
-    const check = await run(bin, ['page', 'check'], { cwd: path.join(work, `created-${template}`), env });
+    const react = template === 'examples';
+    const folder = `created-${template}`;
+    const flags = [...(react ? ['--react'] : []), '--no-git', '--no-interactive'];
+    const args = ['create', folder, '--template', template, ...flags];
+    const created = await run(bin, args, { cwd: work, env });
+    const shown = `Created ${folder} \\(template ${template}${react ? ', React' : ''}, create-foliwake \\d`;
+    assert.match(created.stdout, new RegExp(shown));
+    const files = readdirSync(path.join(work, folder), { recursive: true }).map(String);
+    const workflow = path.join('.github', 'workflows', 'production.yml');
+    const dotfiles = files.includes('.gitignore') && files.includes(workflow) && !files.includes('_gitignore');
+    assert.ok(dotfiles, files.join(', '));
+    assert.equal(files.includes(path.join('scripts', 'vendor', 'react.js')), react, 'the vendored React with --react');
+    const check = await run(bin, ['page', 'check'], { cwd: path.join(work, folder), env });
     assert.match(check.stdout, /page\(s\) checked: 0 error\(s\), 0 warning\(s\)\./);
   }
 

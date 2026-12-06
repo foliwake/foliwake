@@ -14,8 +14,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   package's, run here with the engine's local runtime. The engine pins one exact version; a command the engine needs
   changed is changed in the public SDK repository and released there first. Core over HTTP is versioned
   (`GET /api/version`, API 1) but the server does not refuse an old CLI by version.
-- `foliwake create` writes the project with `create-foliwake`: its texts are create-foliwake's, and the engine's own
-  project writer (`src/create/`) stays only for `blocks new` starters and its tests until it is removed.
+- `foliwake create` is the `@foliwake/cli` command and writes the project with `create-foliwake`, the one project
+  writer: the engine has no starters of its own (`blocks new --react` takes `scripts/react-view.js` from
+  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (0.11.0), so `create`,
+  `blocks new --react` and the engine's tests use the same starters; the two move together to the next release.
+- The engine's own `scripts/components.js` (the loader of this repository's sample site) lags create-foliwake's
+  starter loader, which also refuses a block that declares another major of the blocks contract.
 - The Docker package runs the server only. Outside it stay: the HTTPS proxy with its certificates and wildcard DNS,
   the CMS (Drupal, its database and cron), and hosting of these docs. See [run Foliwake for a team](/guide/run-for-a-team).
 - The Docker package does not write the GitHub workflows of a frontend repository: add `code deploy` with a CI key

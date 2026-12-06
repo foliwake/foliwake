@@ -11,7 +11,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 const CHECKED = /\.(ts|tsx|js|mjs)$/;
-const SKIPPED = [/(^|\/)dist\//, /(^|\/)core-contract\//, /^src\/vendor\//, /\.d\.ts$/];
+const SKIPPED = [/(^|\/)dist\//, /(^|\/)core-contract\//, /\.d\.ts$/];
 
 const [base, flag] = process.argv.slice(2);
 if (!base) {
