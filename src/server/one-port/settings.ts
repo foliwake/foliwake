@@ -78,8 +78,13 @@ function originOf(value: string): URL {
   return url;
 }
 
+/** The installation's storage on its own disk: `<data folder>/storage`, as a `file:` endpoint. */
+export function localStorageEndpoint(dataDir: string): string {
+  return pathToFileURL(path.join(dataDir, 'storage')).href;
+}
+
 function storageOf(env: Env, dataDir: string): StorageTemplate {
-  const endpoint = get('STORAGE_ENDPOINT', env) || pathToFileURL(path.join(dataDir, 'storage')).href;
+  const endpoint = get('STORAGE_ENDPOINT', env) || localStorageEndpoint(dataDir);
   const bucket = get('STORAGE_BUCKET', env) || 'foliwake-{org}-{site}';
   const createBucket = (get('STORAGE_CREATE_BUCKETS', env) ?? '1') !== '0';
   if (/^file:/i.test(endpoint)) return { endpoint, bucket, createBucket: true };

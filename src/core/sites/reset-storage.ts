@@ -41,10 +41,19 @@ const STEP_WAIT_MS = 6 * 60 * 60 * 1000;
 
 const busy = () => refusal('RESET_STORAGE_BUSY', 'busy', 'Other operations of this site are queued or running, or another reset runs; wait for them (`operation list`), then reset again. Nothing was changed.');
 
-/** An organisation admin's role is not enough: the installation's owner resets storage. */
-export async function requireOwner(ctx: CoreContext, siteId: string): Promise<CoreSite> {
-  const site = await requireSiteAccess(ctx, siteId, 'site.reset-storage');
-  if (!requireGrant(ctx.grant).installation) throw refusal('INSTALLATION_REQUIRED', 'forbidden', "Only the installation's owner may reset a site's storage.");
+const OWNER_ONLY = {
+  'site.reset-storage': "Only the installation's owner may reset a site's storage.",
+  'site.move-storage': "Only the installation's owner may move a site's storage or check where it could go.",
+} as const;
+
+/** An organisation admin's role is not enough: the installation's owner resets or moves storage. */
+export async function requireOwner(
+  ctx: CoreContext,
+  siteId: string,
+  action: keyof typeof OWNER_ONLY = 'site.reset-storage',
+): Promise<CoreSite> {
+  const site = await requireSiteAccess(ctx, siteId, action);
+  if (!requireGrant(ctx.grant).installation) throw refusal('INSTALLATION_REQUIRED', 'forbidden', OWNER_ONLY[action]);
   return site;
 }
 

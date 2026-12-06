@@ -25,7 +25,7 @@ import { createAuthorView } from './author-view.js';
 import { createDispatch } from './dispatch.js';
 import { vclTargetOf, writeServerVcl } from './varnish-vcl.js';
 import type { ProjectConfig } from '../../sites/config.js';
-import { type ServerSettings, publicPortOf } from './settings.js';
+import { type ServerSettings, localStorageEndpoint, publicPortOf } from './settings.js';
 
 export interface OnePortServer {
   server: Server;
@@ -55,6 +55,11 @@ function historyOptions(settings: ServerSettings): HistoryListenerOptions {
   return { port: 0, domain, fallbackDomain: settings.historyDomain, scheme: settings.scheme, publicPort };
 }
 
+/** What the dashboard gets of the server's settings: its history listener and the local storage folder. */
+function adminSettings(settings: ServerSettings): { history: HistoryListenerOptions; localStorageRoot: string } {
+  return { history: historyOptions(settings), localStorageRoot: localStorageEndpoint(settings.dataDir) };
+}
+
 /** With a Varnish of its own: its VCL follows the sites, one write at a time; a failure is logged. */
 function vclWriter(settings: ServerSettings, log: (line: string) => void): (project: ProjectConfig) => void {
   const target = vclTargetOf(process.env, settings.port);
@@ -74,7 +79,7 @@ export async function startOnePortServer({ settings, configFile, runtime, log = 
   const shared = async (): Promise<ServerAuth> => ({ ...auth, close: async () => {} });
   const parts: Array<() => Promise<void>> = [];
   try {
-    const history = historyOptions(settings);
+    const adminExtras = adminSettings(settings);
     const admin = await startAdminServer({
       configFile,
       port: 0,
@@ -82,7 +87,7 @@ export async function startOnePortServer({ settings, configFile, runtime, log = 
       openAuth: shared,
       publicOrigin,
       trustProxy,
-      history,
+      ...adminExtras,
     });
     parts.push(() => admin.close());
     const api = await startApiServer({ runtime, openAuth: shared, port: 0, publicOrigin, trustProxy });
