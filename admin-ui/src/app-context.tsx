@@ -40,6 +40,8 @@ export type CheckRun =
 
 export interface AppState {
   api: AdminApi;
+  /** The signed-in account has installation authority: it is the installation's owner (moves and resets storage). */
+  owner: boolean;
   project: ProjectView;
   plugins: PluginRegistryView;
   /** False when the server reports no content-source integration (ProjectView.features). */

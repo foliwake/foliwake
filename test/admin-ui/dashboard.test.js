@@ -389,14 +389,20 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
-  test('bound storage fields are read-only, and the server refuses them too', async () => {
+  test('bound storage fields are not offered for editing, the summary shows them, and the server refuses them too', async () => {
     const { page, context } = await signIn();
     await go(page, '#/sites/learn/settings/storage');
+    await page.getByLabel('Signing region').waitFor();
     for (const label of ['Endpoint', 'Bucket', 'State folder']) {
-      const input = page.getByLabel(label, { exact: false }).first();
-      assert.equal(await input.getAttribute('readonly'), '', `${label} read-only`);
+      assert.equal(await page.getByRole('textbox', { name: label }).count(), 0, `${label} is not an input once bound`);
     }
     assert.equal(await page.getByLabel('Signing region').getAttribute('readonly'), null);
+    const details = page.getByTestId('storage-details');
+    await details.locator('summary').click();
+    const shown = await details.innerText();
+    assert.match(shown, /Endpoint\s+https:\/\/example-account\.r2\.cloudflarestorage\.com/);
+    assert.match(shown, /Bucket\s+learn-site/);
+    assert.match(shown, /State folder\s+\S*state\/learn/);
     const status = await page.evaluate(async () => {
       const s = await (await fetch('/api/session')).json();
       const p = await (await fetch('/api/project')).json();
@@ -409,6 +415,127 @@ describe('admin dashboard (fixture API)', () => {
       return [r.status, (await r.json()).error.code];
     });
     assert.deepEqual(status, [422, 'FIELD_BOUND']);
+    await page.collectCsp();
+    await context.close();
+  });
+
+  /** Shows `learn` with another storage entry, as the server would send it (read again on a reload). */
+  async function learnStoredAt(page, storage) {
+    await page.route('**/api/sites/learn', async (route) => {
+      const response = await route.fetch();
+      const view = await response.json();
+      view.raw.storage = storage;
+      await route.fulfill({ response, json: view });
+    });
+    await page.reload();
+    await waitForSite(page, 'learn');
+  }
+
+  const summaryOf = async (page, site) => {
+    await go(page, `#/sites/${site}/settings/storage`);
+    const summary = page.getByTestId('storage-summary');
+    await summary.waitFor();
+    return summary;
+  };
+
+  test('storage summary: one sentence per kind and only the facts of that kind, never a key value', async () => {
+    const { page, context } = await signIn();
+    const r2 = await summaryOf(page, 'learn');
+    assert.equal(await r2.getAttribute('data-kind'), 'r2');
+    assert.match(await r2.innerText(), /learn’s releases are in the Cloudflare R2 bucket learn-site\./);
+    const facts = await page.getByTestId('storage-facts').innerText();
+    assert.match(facts, /Access key variable\s+LEARN_R2_ACCESS_KEY_ID\s+Set on the server/);
+    assert.match(facts, /Secret key variable\s+LEARN_R2_SECRET_ACCESS_KEY\s+Set on the server/);
+    assert.equal(await page.getByTestId('storage-details').getAttribute('open'), null, 'Details starts closed');
+
+    const other = await summaryOf(page, 'hello-world');
+    assert.equal(await other.getAttribute('data-kind'), 'other');
+    assert.match(
+      await other.innerText(),
+      /on an S3-compatible service at http:\/\/127\.0\.0\.1:8333, bucket hello-world-site\./,
+    );
+    assert.match(await page.getByTestId('storage-facts').innerText(), /Region\s+us-east-1/);
+    assert.match(await page.getByTestId('storage-facts').innerText(), /HELLO_S3_ACCESS_KEY_ID\s+Not set on the server/);
+
+    for (const haystack of [await page.content(), ...page.record.bodies]) {
+      assert.ok(!haystack.includes(SENTINEL), 'a key value reached the page');
+    }
+    await page.collectCsp();
+    await context.close();
+  });
+
+  test('storage summary on this server’s disk: no region, no key variables, no fields for them', async () => {
+    const { page, context } = await signIn();
+    await learnStoredAt(page, { endpoint: 'file:///data/storage', bucket: 'foliwake-default-learn' });
+    const summary = await summaryOf(page, 'learn');
+    assert.equal(await summary.getAttribute('data-kind'), 'local');
+    const text = await summary.innerText();
+    assert.match(text, /learn’s releases are on this server’s disk\./);
+    assert.doesNotMatch(text, /Any S3-compatible service|key variable|Region/i);
+    assert.equal(await page.getByTestId('storage-facts').count(), 0);
+    assert.equal(await page.getByLabel('Signing region').count(), 0, 'no region field for local disk');
+    assert.equal(await page.getByLabel('Access key variable').count(), 0, 'no key fields for local disk');
+    await page.getByTestId('storage-details').locator('summary').click();
+    assert.match(
+      await page.getByTestId('storage-details').innerText(),
+      /Folder\s+\/data\/storage\/foliwake-default-learn/,
+    );
+    await page.collectCsp();
+    await context.close();
+  });
+
+  test('storage summary on AWS S3: the bucket and its region', async () => {
+    const { page, context } = await signIn();
+    await learnStoredAt(page, {
+      endpoint: 'https://s3.eu-west-1.amazonaws.com',
+      bucket: 'learn-site',
+      accessKeyEnv: 'LEARN_R2_ACCESS_KEY_ID',
+      secretKeyEnv: 'LEARN_R2_SECRET_ACCESS_KEY',
+    });
+    const summary = await summaryOf(page, 'learn');
+    assert.equal(await summary.getAttribute('data-kind'), 's3');
+    assert.match(await summary.innerText(), /learn’s releases are in the AWS S3 bucket learn-site in eu-west-1\./);
+    assert.match(await page.getByTestId('storage-facts').innerText(), /Access key variable\s+LEARN_R2_ACCESS_KEY_ID/);
+    await page.getByLabel('Signing region').waitFor();
+    await page.collectCsp();
+    await context.close();
+  });
+
+  test('Move storage… says moving is not available yet, what to do today, and moves nothing', async () => {
+    const { page, context } = await signIn();
+    await summaryOf(page, 'learn');
+    assert.doesNotMatch(
+      await page.locator('main').innerText(),
+      /needs a migration|CLI adoption|Any S3-compatible service/,
+    );
+    const move = page.getByRole('button', { name: 'Move storage…' });
+    const before = page.record.api.length;
+    await move.click();
+    const dialog = page.getByTestId('move-storage-dialog');
+    await dialog.waitFor();
+    assert.equal(await page.getByRole('dialog', { name: 'Moving storage is not available yet' }).count(), 1);
+    const text = await dialog.innerText();
+    assert.match(text, /cannot yet move a site between this server’s disk, Cloudflare R2 and AWS S3/);
+    assert.match(text, /learn stays on Cloudflare R2\./);
+    assert.match(text, /Create a new site on the storage you want/);
+    assert.match(text, /Reset storage/);
+    assert.match(text, /Visitors see an empty site until you preview and publish again/);
+    const docs = dialog.getByRole('link', { name: /Read about a site’s storage/ });
+    assert.equal(await docs.getAttribute('href'), 'https://docs.foliwake.org/guide/docker-installation#settings');
+    const buttons = await dialog.getByRole('button').allInnerTexts();
+    assert.deepEqual(
+      buttons
+        .map((b) => b.trim())
+        .filter(Boolean)
+        .sort(),
+      ['Close'],
+      'no button that pretends to move',
+    );
+    assert.ok(!(await page.content()).includes(SENTINEL));
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await move.evaluate((el) => el === document.activeElement), true, 'focus returns to Move storage…');
+    assert.deepEqual(page.record.api.slice(before), [], 'opening and closing the dialog sends nothing');
     await page.collectCsp();
     await context.close();
   });

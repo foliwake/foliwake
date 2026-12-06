@@ -1197,7 +1197,9 @@ describe('dashboard acceptance: two sites sharing /help and one frontend reposit
     else await page.getByTestId('live-panel').filter({ hasText: 'No live release yet' }).waitFor();
     assert.doesNotMatch(await page.getByTestId('live-panel').innerText(), new RegExp(status.a.live.release));
     await go(page, '#/sites/b/settings/storage');
-    assert.equal(await page.locator('input[name="storage.bucket"]').inputValue(), buckets.b);
+    // The summary names site b's own bucket (bound, so no longer an input).
+    await page.getByTestId('storage-summary').filter({ hasText: buckets.b }).waitFor();
+    assert.doesNotMatch(await page.getByTestId('storage-summary').innerText(), new RegExp(buckets.a));
     await page.getByRole('button', { name: 'Check access' }).click();
     await page.getByTestId('check-storage-access').filter({ hasText: buckets.b }).waitFor();
     await go(page, '#/sites/b/settings/addresses');
@@ -1320,18 +1322,20 @@ describe('dashboard acceptance: two sites sharing /help and one frontend reposit
     assert.deepEqual(list.sites.map((s) => s.id), ids, 'the CLI loads the saved file');
   });
 
-  test('AC5 bound fields (id, endpoint, bucket, state folder) are read-only in the UI and refused server-side with 422 FIELD_BOUND', async () => {
+  test('AC5 bound fields (id, endpoint, bucket, state folder) are not editable in the UI and refused server-side with 422 FIELD_BOUND', async () => {
     const before = await readFile(file, 'utf8');
     const { page, context } = await openPage();
     await signInPage(page, a, 'a');
     await go(page, '#/sites/a/settings/storage');
+    await page.getByLabel('Signing region').waitFor();
     for (const label of ['storage.endpoint', 'storage.bucket', 'stateDir']) {
-      const input = page.locator(`input[name="${label}"]`);
-      assert.equal(await input.getAttribute('readonly'), '', `${label} read-only`);
-      assert.equal(await input.getAttribute('aria-readonly'), 'true');
+      assert.equal(await page.locator(`input[name="${label}"]`).count(), 0, `${label} is not an input once bound`);
     }
     assert.equal(await page.getByLabel('Signing region').getAttribute('readonly'), null, 'region stays editable');
-    assert.match(await page.locator('main').innerText(), /Fixed once the site is bound/);
+    // The bound values are shown, read-only, under the summary's Details.
+    const details = page.getByTestId('storage-details');
+    await details.locator('summary').click();
+    assert.match(await details.innerText(), /Endpoint[\s\S]*Bucket[\s\S]*State folder/);
     // Bypassing the disabled inputs from the signed-in page itself.
     const statuses = await page.evaluate(async () => {
       const s = await (await fetch('/api/session')).json();

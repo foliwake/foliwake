@@ -3,6 +3,7 @@
 // `import * as`, never an icon looked up by a string name. Screens take `Image`, `Link` … through
 // `ICON.*` rather than as bare names (they shadow globals and types).
 import {
+  ArrowLeftRight,
   Check,
   Building2,
   CircleAlert,
@@ -10,6 +11,7 @@ import {
   CircleDashed,
   CircleX,
   Clock,
+  Cloud,
   CloudDownload,
   CloudUpload,
   Database,
@@ -63,6 +65,11 @@ export const ICON = {
   pages: FileText,
   code: GitBranch,
   storage: Database,
+  /** Where releases live: this server's disk, or a bucket in a cloud service. */
+  storageDisk: HardDrive,
+  storageCloud: Cloud,
+  /** Moving a site's storage elsewhere. */
+  move: ArrowLeftRight,
   cache: Zap,
   addresses: Link,
   media: Image,
