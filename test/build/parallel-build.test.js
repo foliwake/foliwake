@@ -13,7 +13,6 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { appendFile, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -53,9 +52,7 @@ async function assertCurrentEngineRuns() {
   assert.match(launcher.out, /^USAGE\n {2}\$ foliwake \[COMMAND\]/m);
   const { sourceHash, builtHash } = await import(path.join(dir, 'src/bootstrap/stamp.js') + `?${Math.random()}`);
   assert.equal(builtHash(), sourceHash(), 'dist/ matches the current sources');
-  // dist/vendor/ holds the vendored React of `create --react` (bundled by Vite, not compiled from a .ts file).
-  const modules = (await readdir(path.join(dir, 'dist'), { recursive: true })).filter((f) => f.endsWith('.js') && !f.startsWith(`vendor${path.sep}`));
-  assert.ok(existsSync(path.join(dir, 'dist/vendor/react/react.js')), 'the vendored React was built with the engine');
+  const modules = (await readdir(path.join(dir, 'dist'), { recursive: true })).filter((f) => f.endsWith('.js'));
   const sources = (await readdir(path.join(dir, 'src'), { recursive: true })).filter((f) => f.endsWith('.ts'));
   assert.equal(modules.length, sources.length, 'every engine module was emitted');
 }
@@ -189,25 +186,5 @@ test('the package swapped but the engine compile failing: the old engine is refu
   assert.match(refused.out, /built against another build of the storage package/);
   const next = await build({}).done;
   assert.equal(next.code, 0, next.out);
-  await assertCurrentEngineRuns();
-});
-
-
-test('the vendored React is a build input: an edit of its Vite configuration makes the engine stale, and --if-stale rebuilds the bundle', async () => {
-  const config = path.join(dir, 'src/vendor/react/vite.config.mjs');
-  const original = await readFile(config, 'utf8');
-  try {
-    assert.ok(original.includes('production build for Foliwake site blocks.'));
-    await writeFile(config, original.replace('production build for Foliwake site blocks.', 'production build for Foliwake site blocks (edited).'));
-    const { staleReason } = await import(path.join(dir, 'src/bootstrap/stamp.js') + `?${Math.random()}`);
-    assert.match(String(staleReason()), /sources changed/);
-    const rebuilt = await build().done;
-    assert.equal(rebuilt.code, 0, rebuilt.out);
-    assert.match(await readFile(path.join(dir, 'dist/vendor/react/react.js'), 'utf8'), /site blocks \(edited\)\./);
-  } finally {
-    await writeFile(config, original);
-  }
-  const restored = await build().done;
-  assert.equal(restored.code, 0, restored.out);
   await assertCurrentEngineRuns();
 });

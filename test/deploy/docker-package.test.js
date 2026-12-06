@@ -109,7 +109,7 @@ test('Dockerfile: the image copies exactly the library packages the engine fresh
   }
 });
 
-test('Dockerfile: the runtime stage copies every path the engine package ships (package.json "files"), except the authoring templates', async () => {
+test('Dockerfile: the runtime stage copies every path the engine package ships (package.json "files")', async () => {
   const dockerfile = await read('deploy/docker/Dockerfile');
   const runtime = dockerfile.slice(dockerfile.lastIndexOf('\nFROM '));
   const sources = new Set();
@@ -119,14 +119,10 @@ test('Dockerfile: the runtime stage copies every path the engine package ships (
       sources.add(source.replace(/^\/src\//, '').replace(/\/$/, ''));
     }
   }
-  // starters/: the templates of `foliwake create` and `blocks new`, run on an author's computer; the
-  // server image scaffolds nothing (no setup wizard, the test below).
-  const authoringOnly = new Set(['starters']);
   const { files } = JSON.parse(await read('package.json'));
   for (const entry of files) {
     if (entry.startsWith('!')) continue;
     const name = entry.replace(/\/$/, '');
-    if (authoringOnly.has(name)) continue;
     assert.ok(sources.has(name), `the runtime stage copies ${name} (package.json "files")`);
   }
 });

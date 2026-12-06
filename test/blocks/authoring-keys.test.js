@@ -11,6 +11,7 @@ import { parsePack } from '../../dist/content/pack.js';
 import { parseEditorConfig } from '../../dist/content/editor-config.js';
 import { buildCodeRelease } from '../../dist/publish/code.js';
 import { blockDefinitionSchema } from '../../dist/blocks/schema.js';
+import { STARTERS_ROOT } from 'create-foliwake/starters';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const pack = (blocks) => parsePack(JSON.stringify({ schema: 'foliwake-blocks/1', blocks }));
@@ -147,7 +148,7 @@ test('the schema describes every authoring key (block, field, argument)', () => 
 /** A code release of one quiz block with `definition`, its examples and an optional editor.json. */
 async function release(definition, { examples = null, editor = null } = {}) {
   const inputs = new Map([
-    ['scripts/components.js', Buffer.from(await readFile(path.join(ROOT, 'starters/shared/scripts/components.js')))],
+    ['scripts/components.js', Buffer.from(await readFile(path.join(STARTERS_ROOT, 'shared/scripts/components.js')))],
     ['styles/styles.css', Buffer.from('')],
     ['components/quiz/quiz.json', Buffer.from(JSON.stringify(definition))],
   ]);

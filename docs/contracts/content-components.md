@@ -182,7 +182,7 @@ Before 2026-11-16 the parser was CommonMark only: a table was one paragraph whos
 
 **Blocks.** Tables inside `:::` blocks stay unsupported: `MARKDOWN_BLOCK_UNSUPPORTED` in `blocks-v1`, `BLOCKS_CONTENT_UNEXPECTED` in site blocks (`blocks-v2`, `blocks-v3`; no field type reads a table). Before 2026-11-16 a site block took a table as a `text` field paragraph with its pipes; that is now an error. Markdown fields of YAML components (the lesson `body`, §4.5) keep their own CommonMark subset: a table there stays text.
 
-**Base styles.** `starters/shared/styles/styles.css` (and the repository's `styles/styles.css`) style the shape with the colour tokens: borders, cell padding, a bold header on the surface colour, `data-align`, and the scrolling container.
+**Base styles.** create-foliwake's starter `styles/styles.css` (and the repository's `styles/styles.css`) style the shape with the colour tokens: borders, cell padding, a bold header on the surface colour, `data-align`, and the scrolling container.
 
 ### 3.7 Inline references (amendment 2026-11-16, additive to HTML contract 2)
 
@@ -841,6 +841,7 @@ export default async function init(root) { /* enhance root; return nothing */ }
 - Components MUST enhance, not replace. Main content stays in the DOM. Build new UI first and attach it last, so that a failure partway through leaves the original content usable. Components must not remove or hide authored text before they succeed.
 - Imports MUST be relative (`./helper.js`, `../../scripts/util.js`), never root-absolute (`/components/…`), so that they stay inside the page's code release.
 - A missing default export, or a default export that is not a function → `LOADER_INIT_INVALID`.
+- 2026-12-06: a default export that declares another major of the blocks contract (`init.contract`, which block-kit's `defineBlock` sets to 2) → `LOADER_BLOCK_CONTRACT`; no declared major is accepted. The engine's `scripts/components.js` is create-foliwake's starter loader.
 
 Accordion enhancement:
 

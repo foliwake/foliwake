@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { buildSite } from '../../dist/content/index.js';
 import { parsePack } from '../../dist/content/pack.js';
 import { useBrowser } from '../browser/setup.js';
+import { STARTERS_ROOT } from 'create-foliwake/starters';
 
 const ctx = useBrowser();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -703,7 +704,7 @@ test('a setup that throws disposes what it added and may run again; a rejected a
 });
 
 test('mount with real React 19 through the starters\' React view: renders, updates, and a render error after the first commit shows the authored HTML again', async () => {
-  const view = await readFile(path.join(HERE, '../../starters/react/scripts/react-view.js'), 'utf8');
+  const view = await readFile(path.join(STARTERS_ROOT, 'react/scripts/react-view.js'), 'utf8');
   const page = await open({ '/vendor/react.js': { body: await reactBundle(), type: 'text/javascript' }, '/scripts/react-view.js': { body: view, type: 'text/javascript' } });
   const result = await page.evaluate(async () => {
     const { defineBlock } = window.kit;
@@ -762,8 +763,8 @@ test('`foliwake dev`: a block from `blocks new --js` through the import map, the
   const dir = await mkdtemp(path.join(os.tmpdir(), 'fw-block-kit-dev-'));
   let server;
   try {
-    await cp(path.join(root, 'starters/shared/scripts'), path.join(dir, 'scripts'), { recursive: true });
-    await cp(path.join(root, 'starters/shared/styles'), path.join(dir, 'styles'), { recursive: true });
+    await cp(path.join(STARTERS_ROOT, 'shared/scripts'), path.join(dir, 'scripts'), { recursive: true });
+    await cp(path.join(STARTERS_ROOT, 'shared/styles'), path.join(dir, 'styles'), { recursive: true });
     await writeFile(path.join(dir, 'site.yaml'), 'version: 1\nauthoring: blocks-v3\n');
     await scaffoldBlock({ codeRoot: dir, name: 'callout', kind: 'js', withExample: false });
     // A copy whose defineBlock names the callout: the loader refuses it (page check reports it too).

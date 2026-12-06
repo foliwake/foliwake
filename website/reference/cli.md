@@ -506,6 +506,7 @@ foliwake connect [flags]
 | --- | --- |
 | `--create <value>` | create this new site and link the folder to it |
 | `--force` | replace the link of a folder that is linked already |
+| `--insecure-storage` | keep the token of a sign-in in a 0600 file even when a system keychain works (without one, the file is used anyway) |
 | `--interactive` | ask for what the flags leave open (default: only when stdin and stdout are a terminal) |
 | `--json` | Format output as json. |
 | `--link <value>` | link the folder to this existing site |
@@ -536,6 +537,7 @@ foliwake create [FOLDER] [flags]
 | `--create-site` | at the end, create the site (id: --site, else the folder name) on your server, as `site create` |
 | `--git` | create a Git repository (branch main) and commit the project with your Git identity (default: yes); skipped inside an existing repository |
 | `--help` | Show CLI help. |
+| `--insecure-storage` | keep the token of a sign-in in a 0600 file even when a system keychain works (without one, the file is used anyway) |
 | `--install` | install Storybook's npm packages; default: asked in a terminal after Storybook, else no |
 | `--interactive` | ask for missing values (default: only when stdin and stdout are a terminal) |
 | `--keep-existing` | the folder is not empty: add the project next to its files (refused if one would be replaced) |
@@ -545,7 +547,7 @@ foliwake create [FOLDER] [flags]
 | `--react` | add React support: React and ReactDOM vendored in scripts/vendor/ and the React example block poll; default: asked in a terminal, else no |
 | `--relink` | with --create-site or --link-site in a folder already linked elsewhere: replace that link |
 | `--server <value>` | the Foliwake server to connect to (origin, host, or `cloud`; default: $FOLIWAKE_SERVER, else asked in a terminal; without one, the only server you are signed in to — several are refused) |
-| `--site <value>` | the site id on your Foliwake server, if you know it (the README uses it); empty: none |
+| `--site <value>` | the site id on your Foliwake server, if you know it (the README uses it); empty: none. A site this command creates needs at most 12 lowercase letters, digits and single inner hyphens, starting with a letter; a folder name that does not fit is asked about (a valid id suggested), or refused without a terminal |
 | `--storybook` | add Storybook for the blocks: .storybook/ and npm scripts; default: asked in a terminal, else no |
 | `--template <value>` | minimal: one page and one block (default); examples: two pages and three blocks, one with JavaScript |
 
@@ -1111,7 +1113,7 @@ foliwake login [SERVER] [flags]
 | --- | --- |
 | `--browser` | open the approval page in the browser (--no-browser only prints its address) |
 | `--default` | make this server the default of other commands (the first sign-in always is) |
-| `--insecure-storage` | keep the token in a 0600 file when there is no system keychain |
+| `--insecure-storage` | keep the token of a sign-in in a 0600 file even when a system keychain works (without one, the file is used anyway) |
 | `--json` | Format output as json. |
 
 ```bash

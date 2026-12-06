@@ -23,7 +23,9 @@ const PROD_SCRIPT = path.join(ROOT, 'deploy/frontend-production/frontend-product
 const CD = (c) => `cd_${c.repeat(64)}`;
 // A core operation as `--json` prints it: the engine's outcome in `result`, a failure also in `error`.
 const op = (kind, result) => ({ id: `co_${'2'.repeat(32)}`, kind, state: result.state === 'failed' ? 'failed' : 'succeeded', result, ...(result.state === 'failed' ? { error: { code: result.code, message: result.message ?? 'refused', category: 'conflict', retryable: false } } : {}) });
-const REPORT_SCRIPT = path.join(ROOT, 'starters/shared/_github/scripts/foliwake-report.py');
+// The CI-side reader of a forced command's answer (job summary and step outputs). New projects deploy with a CI
+// key (create-foliwake's workflows), so the script is kept here, next to the test of the answers it reads.
+const REPORT_SCRIPT = path.join(ROOT, 'test/deploy/fixtures/foliwake-report.py');
 const NO_PYTHON = spawnSync('python3', ['--version']).status !== 0 && 'python3 is not available';
 
 let dir;
