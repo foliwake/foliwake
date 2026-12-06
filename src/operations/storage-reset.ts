@@ -205,8 +205,11 @@ export async function readStateHistory(dbPath: string): Promise<StateHistory | n
 
 /** State of the old storage that moves into the archive (when present). */
 const MOVED = [STATE_BINDING_FILE, 'integration.db', 'integration.db-wal', 'integration.db-shm', 'sources', 'preview-code', 'code-deploy', 'cache'];
-/** Tables of the state database that stay: the operations journal and the state lock (held by the reset itself). */
-const KEPT_TABLES = new Set(['core_operations', 'core_operation_links', 'state_lock']);
+/**
+ * Tables of the state database that stay: the operations journal, the state lock (held by the reset itself)
+ * and the storage moves (a reset keeps the record of an old copy the site left behind).
+ */
+const KEPT_TABLES = new Set(['core_operations', 'core_operation_links', 'state_lock', 'storage_moves']);
 
 export const archiveDir = (stateDir: string, name: string): string => path.join(stateDir, 'archive', name);
 

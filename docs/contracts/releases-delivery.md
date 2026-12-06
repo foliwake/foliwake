@@ -45,6 +45,12 @@ refs/preview.json                     MUTABLE    preview reference (CAS only)
 - Unselected drafts stay in the working directory or under `preview/`. Preparing a selected publish may upload its bodies and media to immutable keys, but uploading does not authorize public delivery. Public routes never read `preview/` or `refs/preview.json`.
 - The backing store is private: browsers and the CDN access assets through the origin, never through a public bucket URL. Media enters `media/` during preparation; public eligibility begins only when a site release referencing it successfully commits. Section 2.1 defines this gate independently of SQLite.
 - Nothing is deleted in the MVP. Destructive garbage collection is deferred (09 §2).
+- **Storage move amendment (2026-12-06).** A move of a site's storage (`sites.moveStorage`) copies every key of
+  the bucket to an empty bucket of the same site (write-once keys create-only while the site is in use, refs last
+  under the site's deploy lock and state lease) and checks each by its own SHA-256 read back; it never deletes or
+  rewrites a key of the old bucket, which stays a complete, dormant copy. In the new bucket it deletes only refs
+  the old bucket no longer has, and objects it wrote itself that read back wrong. `site.json` and `_probe/` are
+  never copied: the move writes the new bucket's own `site.json`.
 
 ### 2.1 Public asset eligibility
 
@@ -372,6 +378,18 @@ Everything above applies per site.
 
 - **One bucket per site.** Each configured site has its own bucket (distinct normalized endpoint + bucket) and its own state directory and SQLite database. Keys inside a bucket are unchanged: `refs/live.json`, `refs/preview.json`, `branches/…`, releases, code and media. A shared bucket with per-site prefixes is not supported.
 - **Bindings.** `site.json` in the bucket — `{ schema: 'site-binding/1', site, storage_target, created_at, adopted }` — and `<stateDir>/site-binding.json` — `{ schema: 'site-state-binding/1', site, storage_target, created_at, adopted }` — are written create-only by `init` (empty bucket) or `site adopt` (an existing bucket; publishes nothing, keeps refs, history, pending jobs and provenance). Mutations require both to name the selected site and storage target; conflicts are refused before any write (`SITE_BINDING_CONFLICT`, `SITE_NOT_ADOPTED`, `SITE_STATE_CONFLICT`).
+- **Storage move amendment (2026-12-06).** A storage move is the one writer that rewrites the state binding
+  (`src/sites/binding-rebind.ts`; the old record is archived under `<stateDir>/archive/move-<id>/`). Its switch
+  makes two ordered writes under the site's deploy lock and state lease: first the **fence** (the state binding
+  names the new storage target, so every process that still holds the old settings fails its binding check and
+  writes nowhere), then the **commit** (the site entry's `storage`, written at its revision). A crash between
+  them leaves live served from the complete old bucket and every write refused until the move is resumed. Every
+  writer of a site's storage (publisher, branch manager, named versions) checks the state binding again inside
+  its state lease, right before it writes, so a writer opened with the old settings is refused once the fence is
+  written. Recovery and a resumed move read where the switch got from the binding and the site entry, not only
+  from the move's own checkpoints. After the commit a sweep copies write-once objects a writer outside any lease
+  still put into the old bucket; a ref changed there is reported (`STORAGE_MOVE_LATE_WRITE`), not copied. A site
+  keeps at most one old copy: a new move is refused while one is kept (`STORAGE_PREVIOUS_KEPT`).
 - **Provenance.** Code operations, code-provenance records and new init/promotion/code-rollback site releases record `source_repository: { mode: 'remote' | 'local', identity }` next to `source_revision`. Code IDs remain content-derived.
 - **Routing.** One live and one preview listener serve all sites. The normalized Host selects the site: exact `liveHosts` on live; `previewBaseHost` (default branch) or `<branch-label>.<previewBaseHost>` on preview. Unknown or malformed hosts get `404`/`400` with `no-store`; there is no default-site fallback, and forwarded-host or client site headers are ignored. Each site's preview token protects only that site. Record, body and eligibility caches are per site, and §2.1 eligibility is checked only within the routed site's committed history.
 - **Cache.** The shared cache keys entries by site and URL; unknown hosts are never cached. Every purge (selected paths including query variants, all HTML, immediate and final, retries) is scoped to one site through that site's purge token, so purging A never evicts B. `GET /__cache-probe` on a live host reports each site's store health separately.

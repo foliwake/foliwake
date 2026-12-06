@@ -34,6 +34,7 @@ import { scrubberFor } from '../scrub.js';
 import type { CoreContext } from '../trpc.js';
 import { type ResetStoragePlan, type ResetStorageResult, type resetStorageInput, resetStorageWork } from './reset-storage-schema.js';
 import { credentialedSite } from './settings.js';
+import { refuseWhileMoving } from './storage/moving.js';
 import type { z } from 'zod';
 
 /** How long the reset waits for its `code.prepare` and its `sync`. */
@@ -96,6 +97,7 @@ export async function acceptResetStorage(ctx: CoreContext, input: z.output<typeo
   const site = await requireOwner(ctx, input.site);
   if (input.confirm !== site.id) throw refusal('RESET_CONFIRMATION_MISMATCH', 'invalid', 'The confirmation is not this site\'s id; nothing was changed. Type the site id exactly to reset its storage.');
   const settings = await credentialedSite(ctx.runtime, site.id);
+  await refuseWhileMoving(settings.dbPath, site.id);
   const table = await openOperationTable(settings.dbPath);
   try {
     if (table.unfinished(site.id).length > 0) throw busy();

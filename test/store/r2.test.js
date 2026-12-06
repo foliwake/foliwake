@@ -9,6 +9,7 @@ import { StoreError } from '../../dist/store/errors.js';
 import { defineConformance } from './conformance.js';
 import { lostResponseFetch, isPut, rand } from './helpers.js';
 import { loadR2Env, r2Run } from './r2-env.js';
+import { defineRangedReads } from './ranged-reads.js';
 
 const r2 = loadR2Env();
 const skip = r2.missing ? `NOT VERIFIED: ${r2.missing}` : false;
@@ -58,4 +59,20 @@ describe('Cloudflare R2 ambiguous outcomes (C6)', { skip }, () => {
     lossy.cleanupTarget = key;
     await lossy.cleanup();
   });
+});
+
+describe('Cloudflare R2 ranged reads', { skip }, () => {
+  let run;
+  let store;
+  before(() => {
+    run = r2Run(r2.config);
+    store = {
+      putCreateOnly: (key, bytes, type) => run.base.putCreateOnly(run.prefix + key, bytes, type),
+      getStream: (key, options) => run.base.getStream(run.prefix + key, options),
+    };
+  });
+  after(async () => {
+    await run.cleanup();
+  });
+  defineRangedReads(() => ({ store }));
 });

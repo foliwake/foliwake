@@ -14,6 +14,7 @@ import { retryBusy } from './busy.js';
 import { openSiteContentRoot, openSitePublisher } from './site-content.js';
 import { type SourceInputs, pinWithInputs } from './source-inputs.js';
 import { type PublishResync, openResynced } from './publish-resync.js';
+import { refuseWhilePaused } from './storage-move/publishing-hold.js';
 
 /** A preview or publication requested by the dashboard (no output; the caller reports). */
 export interface ContentOperationRequest {
@@ -107,6 +108,8 @@ export async function settleCommitted(publisher: Pick<Publisher, 'settleInvalida
  * Throws the engine's coded errors (SourceError incl. SOURCE_SELECTION_CHANGED, PublishError…).
  */
 export async function runContentOperation(config: CredentialedSite, request: ContentOperationRequest): Promise<ContentOperationOutcome> {
+  // Also for writers outside core (the editor integration): a storage move the owner paused publishing for.
+  await refuseWhilePaused(config.dbPath, config.id);
   // Only the pin/open phase is retried on a busy state database (it
   // writes nothing to the store). The publisher call below is never re-run:
   // a throw after its commit must not turn a publication into a "noop".

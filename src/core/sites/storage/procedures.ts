@@ -11,6 +11,20 @@ import {
   storageSummarySchema,
 } from './schemas.js';
 import { storageSummary } from './summary.js';
+import { acceptMoveStorage } from './move.js';
+import { resumeStorageMove, stopStorageMove, storageMove } from './move-control.js';
+import {
+  moveStorageInput,
+  moveStorageOperationSchema,
+  moveStoragePlanInput,
+  moveStoragePlanSchema,
+  moveViewSchema,
+  resumeStorageMoveInput,
+  stopStorageMoveInput,
+  storageMoveInput,
+  storageMoveSchema,
+} from './move-schemas.js';
+import { moveStoragePlan } from './plan.js';
 
 export const storageProcedures = {
   /**
@@ -38,4 +52,37 @@ export const storageProcedures = {
     .input(checkStorageTargetInput)
     .output(checkStorageTargetSchema)
     .mutation(({ ctx, input }) => checkStorageTarget(ctx, input)),
+  /**
+   * What a move of the site's storage to `target` would copy, where from and where to, and why it would be
+   * refused now (the installation's owner only). Reads only.
+   */
+  moveStoragePlan: procedure
+    .input(moveStoragePlanInput)
+    .output(moveStoragePlanSchema)
+    .query(({ ctx, input }) => moveStoragePlan(ctx, input)),
+  /**
+   * Moves the site's storage to `target`: copies every file, checks each one, switches the site over and
+   * refreshes its caches; the old storage is kept (the installation's owner only, `confirm` the site id,
+   * `expect.from` the plan's). Publishing goes on during the copy unless `pausePublishing`. Answers the
+   * operation; `sites.storageMove` and `operations.wait` follow it.
+   */
+  moveStorage: procedure
+    .input(moveStorageInput)
+    .output(moveStorageOperationSchema)
+    .mutation(async ({ ctx, input }) => moveStorageOperationSchema.parse(await acceptMoveStorage(ctx, input))),
+  /** The site's unfinished storage move, else its last one, in kinds and numbers (the site's admins). */
+  storageMove: procedure
+    .input(storageMoveInput)
+    .output(storageMoveSchema)
+    .query(({ ctx, input }) => storageMove(ctx, input.site)),
+  /** Stops the running move between files, before its switch (the installation's owner only). */
+  stopStorageMove: procedure
+    .input(stopStorageMoveInput)
+    .output(moveViewSchema)
+    .mutation(({ ctx, input }) => stopStorageMove(ctx, input)),
+  /** Runs a stopped or failed move again from where it was (the installation's owner only). */
+  resumeStorageMove: procedure
+    .input(resumeStorageMoveInput)
+    .output(moveStorageOperationSchema)
+    .mutation(async ({ ctx, input }) => moveStorageOperationSchema.parse(await resumeStorageMove(ctx, input))),
 };

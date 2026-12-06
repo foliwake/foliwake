@@ -32,6 +32,7 @@ import { openablePath } from './access.js';
 import { HISTORY_PAGES_DEFAULT, type HistorySiteConfig, HistoryProblem, HistoryService } from './origin.js';
 import { NAME_MAX_LENGTH, NAMES_MAX, NameProblem, NamedVersions, expectedRevision, validateName } from './names.js';
 import { log as logOf } from '../observability/logging.js';
+import { namesOptionsOf } from './names-lease.js';
 
 export interface AdminHistoryOptions {
   /** The site of the current configuration (null: unknown or unresolved). */
@@ -145,8 +146,8 @@ export async function startAdminHistory(options: AdminHistoryOptions & { adminOr
     });
     return run;
   };
-  const namesOf = (current: Site): NamedVersions =>
-    new NamedVersions({ site: current.id, store: namesStore ? namesStore(current) : openStore(current.store as Parameters<typeof openStore>[0]) });
+  // Each change inside the site's state lease, its binding checked there (names-lease.ts).
+  const namesOf = (current: Site): NamedVersions => new NamedVersions(namesOptionsOf(current, namesStore));
   // ---- end named versions
 
   async function guarded<T>(work: () => Promise<T>): Promise<T> {

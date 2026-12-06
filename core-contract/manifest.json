@@ -1,6 +1,6 @@
 {
   "api": 1,
-  "digest": "5227c23d7383b2a8",
+  "digest": "fa98d88fb543bb6c",
   "procedures": {
     "account.keys.ci": "query",
     "account.keys.create": "mutation",
@@ -62,10 +62,15 @@
     "sites.get": "query",
     "sites.history": "query",
     "sites.list": "query",
+    "sites.moveStorage": "mutation",
+    "sites.moveStoragePlan": "query",
     "sites.previewToken": "mutation",
     "sites.resetStorage": "mutation",
     "sites.resetStoragePlan": "query",
+    "sites.resumeStorageMove": "mutation",
     "sites.status": "query",
+    "sites.stopStorageMove": "mutation",
+    "sites.storageMove": "query",
     "sites.storageSummary": "query",
     "sites.update": "mutation",
     "sources.add": "mutation",

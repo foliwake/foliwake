@@ -5,8 +5,6 @@
 // No request is ever retried here: a conditional write whose outcome is
 // unknown is reported as StoreError('ambiguous') and the caller resolves it
 // (contract §6.6). Tokens are the ETag header exactly as the store sent it.
-import { createHash } from 'node:crypto';
-
 import { AwsClient } from 'aws4fetch';
 
 import { performance } from 'node:perf_hooks';
@@ -14,6 +12,7 @@ import { performance } from 'node:perf_hooks';
 import { count, countAccess, storeRequest } from '../instrumentation.js';
 import { configIdentity, fetchIdentity, invalidateStoreCapabilities, setStoreIdentity } from './capability-cache.js';
 import { StoreError } from './errors.js';
+import { type RequestParts, signS3Request } from './s3-signing.js';
 import { type StoreMetrics, recordBackoff, recordLogical, recordPhysical } from './metrics.js';
 import type { ConditionalGetResult, GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
 
@@ -222,25 +221,12 @@ export function createS3Store({
     }
   }
 
-  async function signedRequest(
-    op: string,
-    key: string,
-    url: string,
-    { method, headers, body, signal }: { method: string; headers: Record<string, string>; body: Uint8Array | undefined; signal: AbortSignal },
-  ): Promise<Request> {
+  async function signedRequest(op: string, key: string, url: string, parts: RequestParts): Promise<Request> {
     try {
-      // identity: a compressed response can carry a weak ETag (W/"…"), and an
-      // If-Match with a weak tag never matches, so every CAS would fail with 412
-      // (seen on Cloudflare R2 for bodies large enough to be compressed).
-      const requestHeaders: Record<string, string> = { 'Accept-Encoding': 'identity', ...headers };
-      const init: RequestInit & { headers: Record<string, string> } = { method, headers: requestHeaders, signal };
-      if (body !== undefined) {
-        init.body = body;
-        requestHeaders['X-Amz-Content-Sha256'] = createHash('sha256').update(body).digest('hex');
-      }
-      return await client.sign(url, init);
+      return await signS3Request(client, url, parts);
     } catch (error) {
-      throw new StoreError('unavailable', `${op} ${key}: could not build request: ${describeError(error)}`, { cause: error });
+      const message = `${op} ${key}: could not build request: ${describeError(error)}`;
+      throw new StoreError('unavailable', message, { cause: error });
     }
   }
 

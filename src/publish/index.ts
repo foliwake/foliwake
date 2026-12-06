@@ -53,6 +53,7 @@ import { reconciliation, recoverOp, statusOp } from './recover.js';
 import { createRecordingPurger } from './recording-purger.js';
 import { createRowRunner, purgerTarget } from './refresh-rows.js';
 import { type StateLock, createStateLock } from '../shared/state-lock.js';
+import { guardedLock } from '../sites/binding-guard.js';
 
 // ---------------------------------------------------------------- public types (the barrel)
 
@@ -187,9 +188,11 @@ type PublisherRuns = ReturnType<typeof invalidationSteps> & ReturnType<typeof re
 export async function createPublisher(options: PublisherOptions = {}): Promise<Publisher> {
   const settings = publisherSettings(options);
   const { dbPath, linkIntent, site, now, lockWaitMs, purger, settleDelayMs } = settings;
+  const guard = options.writeGuard;
   const db: PublisherDatabase = openDatabase(dbPath, linkIntent ?? undefined);
   // One writer per state directory: every mutating call below holds the state lease.
-  const lock = createStateLock(db.raw, { waitMs: lockWaitMs, label: `publisher ${site}`, now });
+  // Each mutating call checks the site's binding again inside the lease (a storage move's fence).
+  const lock = guardedLock(createStateLock(db.raw, { waitMs: lockWaitMs, label: `publisher ${site}`, now }), guard);
   // settleInvalidation() waits for the lease at most a few seconds per pass (it retries until its own deadline).
   const refreshLock = createStateLock(db.raw, { waitMs: Math.min(lockWaitMs, 5000), label: `publisher ${site}`, now });
   const activePurger: Purger | null = purger === undefined ? createRecordingPurger() : purger;
