@@ -47,6 +47,15 @@ test('which states run, wait for the owner, or neither', () => {
   assert.equal(run.isActive(null), false);
 });
 
+test('the summary is read again when a run ends, and when a move is first seen finished', () => {
+  assert.equal(run.settlesSummary(MOVES.progress, MOVES.done), true, 'ran, then done');
+  assert.equal(run.settlesSummary(MOVES.progress, MOVES.stopped), true, 'ran, then stopped');
+  assert.equal(run.settlesSummary(null, MOVES.done), true, 'never seen running: done at the first read');
+  assert.equal(run.settlesSummary(MOVES.done, MOVES.done), false, 'the same finished move again');
+  assert.equal(run.settlesSummary(null, MOVES.progress), false, 'still running');
+  assert.equal(run.settlesSummary(MOVES.done, null), false);
+});
+
 test('the four steps: done before the current one, its state, next after it', () => {
   const states = (move) => run.stepLines('learn', move).map((s) => s.state);
   assert.deepEqual(states(MOVES.progress), ['run', 'todo', 'todo', 'todo']);

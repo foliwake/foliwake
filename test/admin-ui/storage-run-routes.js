@@ -165,7 +165,8 @@ function routeActions(page, state) {
   page.route(/\/api\/rpc\/sites\.moveStorage$/, (route) => {
     state.starts.push(body(route));
     if (state.startError) return route.fulfill(refusal(state.startError));
-    state.move = view({ pausePublishing: body(route).pausePublishing, objects: { ...base.objects, copied: 0 } });
+    const started = view({ pausePublishing: body(route).pausePublishing, objects: { ...base.objects, copied: 0 } });
+    state.move = state.startsAs ?? started;
     return route.fulfill(rpc(operation()));
   });
   page.route(/\/api\/rpc\/sites\.stopStorageMove$/, (route) => {
@@ -181,16 +182,30 @@ function routeActions(page, state) {
 }
 
 /**
+ * Answers `sites.storageMove` with the move as it is when the read arrives. While `state.hold` is true the
+ * answers wait in `state.held` (each with the move it read) until the test releases them, in any order.
+ */
+function routeReads(page, state) {
+  return page.route(/\/api\/rpc\/sites\.storageMove\?/, (route) => {
+    const answer = rpc({ site: SITE, move: state.move });
+    if (!state.hold) return route.fulfill(answer);
+    state.held.push({ move: state.move, release: () => route.fulfill(answer) });
+  });
+}
+
+/**
  * Routes learn's move procedures. `state.plan` (a PLANS key) and `state.move` (a move view or null) pick
  * the answers and may be changed between steps; `starts`, `stops`, `resumes` record the inputs sent.
+ * `state.startsAs` is the move a start leaves (default: running from file 0).
  */
 export async function routeMove(page, { plan: planKey = 'copy', move = null, startError = null } = {}) {
   const state = { plan: planKey, move, startError, plans: [], starts: [], stops: [], resumes: [] };
+  Object.assign(state, { startsAs: null, hold: false, held: [] });
   await page.route(/\/api\/rpc\/sites\.moveStoragePlan\?/, (route) => {
     state.plans.push(JSON.parse(new URL(route.request().url()).searchParams.get('input')));
     return route.fulfill(rpc(PLANS[state.plan]));
   });
-  await page.route(/\/api\/rpc\/sites\.storageMove\?/, (route) => route.fulfill(rpc({ site: SITE, move: state.move })));
+  await routeReads(page, state);
   await routeActions(page, state);
   return state;
 }

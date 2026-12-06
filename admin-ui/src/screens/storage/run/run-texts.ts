@@ -39,6 +39,16 @@ export function isPaused(move: MoveView | null): boolean {
   return move !== null && (move.state === 'stopped' || move.state === 'failed');
 }
 
+/**
+ * Whether a newly read move changes the summary: a run that ends, stops or fails, and a move that is first
+ * seen already finished (a small move can be done before the first read after its start).
+ */
+export function settlesSummary(before: MoveView | null, move: MoveView | null): boolean {
+  if (!move || isActive(move)) return false;
+  if (isActive(before)) return true;
+  return before?.id !== move.id || before.state !== move.state;
+}
+
 export type StepState = 'done' | 'run' | 'paused' | 'failed' | 'todo';
 
 export interface StepLine {

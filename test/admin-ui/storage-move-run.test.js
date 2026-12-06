@@ -257,6 +257,67 @@ test('done: the result on the summary, the summary read again, the old copy kept
   await context.close();
 });
 
+/** Waits until `check()` holds (a route's records, which live in this process). */
+async function until(check, what) {
+  for (let i = 0; i < 200 && !check(); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.ok(check(), what);
+}
+
+test('answers that arrive out of order: an older read never puts back a state the move has left', async () => {
+  const { page, context, moves } = await openStorage({ move: MOVES.progress });
+  await runIn(page, 'running').waitFor();
+  moves.hold = true;
+  await until(() => moves.held.length === 1, 'a poll is on its way');
+  await page.getByTestId('move-stop').click();
+  await until(() => moves.held.length === 2, 'the read after Stop is on its way');
+  const [older, newer] = moves.held;
+  assert.deepEqual([older.move.state, newer.move.state], ['running', 'stopping']);
+  moves.hold = false;
+  newer.release();
+  await runIn(page, 'stopping').waitFor();
+  older.release();
+  await page.waitForTimeout(300);
+  assert.equal(await run(page).getAttribute('data-state'), 'stopping', 'the older answer is dropped');
+  await context.close();
+});
+
+test('Resume clicked twice, its follow-up read delayed: one request, the button busy until the read', async () => {
+  const { page, context, moves } = await openStorage({ move: MOVES.stopped });
+  await runIn(page, 'stopped').waitFor();
+  moves.hold = true;
+  const resume = page.getByTestId('move-resume');
+  await resume.evaluate((button) => {
+    button.click();
+    button.click();
+  });
+  await until(() => moves.held.some((read) => read.move.state === 'running'), 'the read after Resume');
+  assert.equal(await resume.innerText(), 'Resuming…');
+  assert.equal(await resume.isDisabled(), true, 'busy until the move was read again');
+  await resume.evaluate((button) => button.click());
+  await page.waitForTimeout(200);
+  assert.equal(moves.resumes.length, 1, 'one Resume sent');
+  moves.hold = false;
+  for (const read of moves.held) read.release();
+  await runIn(page, 'running').waitFor();
+  assert.equal(moves.resumes.length, 1);
+  await context.close();
+});
+
+test('a move that is done before the first read after its start still reads the summary again', async () => {
+  const { page, context, moves, storage } = await openStorage();
+  moves.startsAs = MOVES.done;
+  const drawer = await toWhatMoves(page);
+  await drawer.getByTestId('move-plan-amount').waitFor();
+  await go(drawer).click();
+  await field(drawer, 'Type learn to confirm').fill('learn');
+  storage.summary = 'moved';
+  await go(drawer).click();
+  await page.getByTestId('move-done').waitFor();
+  await page.locator('[data-testid="storage-summary"][data-kind="r2"]').waitFor();
+  assert.match(await text(page.getByTestId('storage-sentence')), /Cloudflare R2 bucket foliwake-learn2/);
+  await context.close();
+});
+
 test('on a phone the run and its failure fit the screen, nothing scrolls sideways', async () => {
   for (const move of [MOVES.paused, MOVES.failed]) {
     const { page, context } = await openStorage({ move }, { width: 390, height: 844 });
