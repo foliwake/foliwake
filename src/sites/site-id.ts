@@ -4,7 +4,7 @@
 // dashboard uses them for help text and inline hints only: the server stays
 // authoritative (validation, collisions, managed host limits).
 import { DNS_LABEL_MAX, SITE_BRANCH_HOST_SITE_MAX, SITE_BRANCH_SITE_PATTERN } from '@foliwake/release-formats/branches';
-import { CREATED_SITE_ID } from '../core/sites/create-schema.js';
+import { CREATED_SITE_ID, CREATED_SITE_ID_MAX, CREATED_SITE_ID_RULE } from '../core/sites/create-schema.js';
 import type { AddressDefaults } from './addresses.js';
 import { SITE_ID } from './config.js';
 
@@ -28,8 +28,6 @@ export interface SiteIdRules {
   rules: string[];
 }
 
-const CREATED_SUMMARY =
-  'Up to 12 characters: lowercase letters, digits and single hyphens; starts with a letter, ends with a letter or digit.';
 const SITE_SUMMARY = '1 to 40 characters: lowercase letters, digits and hyphens; starts with a letter or digit.';
 const MANAGED_SUMMARY =
   'Up to 12 characters, single hyphens and none at either end keep branch preview addresses; up to 40 without them.';
@@ -37,12 +35,13 @@ const MANAGED_SUMMARY =
 /** The rules of a site created by this server (`sites.create`, src/core/sites/create-schema.ts). */
 function createdSiteIdRules(): SiteIdRules {
   const rules = [
-    '1 to 12 characters: lowercase letters a–z, digits 0–9 and single hyphens.',
+    `1 to ${CREATED_SITE_ID_MAX} characters: lowercase letters a–z, digits 0–9 and single hyphens.`,
     'Starts with a letter and ends with a letter or a digit.',
     'Unique on this server: the server rejects an ID that another site already uses.',
     'Fixed once the site is created: it names the site’s storage binding and state.',
   ];
-  return { pattern: CREATED_SITE_ID.source, minLength: 1, maxLength: 12, created: true, summary: CREATED_SUMMARY, rules };
+  const pattern = CREATED_SITE_ID.source;
+  return { pattern, minLength: 1, maxLength: CREATED_SITE_ID_MAX, created: true, summary: CREATED_SITE_ID_RULE, rules };
 }
 
 /**

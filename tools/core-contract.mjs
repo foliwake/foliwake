@@ -5,6 +5,10 @@
 //   manifest.json  the API version, the contract digest and each procedure's kind (query or mutation)
 //   errors.json    the error categories and the error codes found in the engine's sources, with their category
 //   index.d.ts     every procedure's input and output as TypeScript, and the nested CoreCaller
+//   rules.json     input rules a client checks before it asks (the ID of a site the server creates)
+//
+// The digest in manifest.json covers the procedures only: a change of rules.json does not make a server that
+// answers the same procedures look like another contract.
 //
 // `--check` writes nothing and exits 1 when a file differs from what the router gives now;
 // test/core/contract.test.js runs the same comparison.
@@ -73,6 +77,17 @@ function errorsJson({ categories, codes }) {
   return `{\n  "categories": [\n${list.join(',\n')}\n  ],\n  "codes": {\n${lines.join(',\n')}\n  }\n}\n`;
 }
 
+/** rules.json: the rule of a created site's ID (src/core/sites/create-schema.ts) as data. */
+async function rulesJson() {
+  const schema = await import(pathToFileURL(path.join(ROOT, 'dist/core/sites/create-schema.js')).href);
+  const createdSiteId = {
+    pattern: schema.CREATED_SITE_ID.source,
+    maxLength: schema.CREATED_SITE_ID_MAX,
+    rule: schema.CREATED_SITE_ID_RULE,
+  };
+  return `${JSON.stringify({ createdSiteId }, null, 2)}\n`;
+}
+
 /** The files of the contract, by name, as the router and the sources give them now. */
 export async function contractFiles() {
   const contract = await import(pathToFileURL(path.join(ROOT, 'dist/core/contract.js')).href);
@@ -86,6 +101,7 @@ export async function contractFiles() {
     'manifest.json': `${JSON.stringify(manifest, null, 2)}\n`,
     'errors.json': errorsJson(errors),
     'index.d.ts': types,
+    'rules.json': await rulesJson(),
   };
 }
 
