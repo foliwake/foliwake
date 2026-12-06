@@ -8,8 +8,10 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
-import { CORE_API, procedureManifest } from '../../dist/core/contract.js';
+import { CORE_API, contractDigest, procedureManifest, procedureSchemas } from '../../dist/core/contract.js';
 import { coreRouter } from '../../dist/core/router.js';
+import { CREATED_SITE_ID, CREATED_SITE_ID_MAX, CREATED_SITE_ID_RULE } from '../../dist/core/sites/create-schema.js';
+import { siteIdRules } from '../../dist/sites/site-id.js';
 import { CONTRACT_DIR, contractFiles } from '../../tools/core-contract.mjs';
 
 const readContract = async (name) => readFile(path.join(CONTRACT_DIR, name), 'utf8');
@@ -37,6 +39,24 @@ test('the error list names the categories and codes core raises', async () => {
   for (const code of ['INVALID_INPUT', 'SITE_UNKNOWN', 'TOKEN_INVALID', 'PROCEDURE_UNKNOWN', 'SERVER_UNREACHABLE']) {
     assert.ok(errors.codes[code], code);
   }
+});
+
+test('rules.json carries the rule of a created site ID, the one sites.create and the dashboard use', async () => {
+  const { createdSiteId } = JSON.parse(await readContract('rules.json'));
+  assert.deepEqual(createdSiteId, {
+    pattern: CREATED_SITE_ID.source,
+    maxLength: CREATED_SITE_ID_MAX,
+    rule: CREATED_SITE_ID_RULE,
+  });
+  const pattern = new RegExp(createdSiteId.pattern);
+  assert.ok(pattern.test('a'.repeat(createdSiteId.maxLength)));
+  assert.equal(pattern.test('a'.repeat(createdSiteId.maxLength + 1)), false);
+  assert.equal(siteIdRules(null, true).summary, createdSiteId.rule);
+});
+
+test('the digest covers the procedures only: rules.json does not change it', async () => {
+  const manifest = JSON.parse(await readContract('manifest.json'));
+  assert.equal(manifest.digest, contractDigest(procedureSchemas()));
 });
 
 test('every procedure the installed @foliwake/cli calls is in the router, with the same kind', async () => {
