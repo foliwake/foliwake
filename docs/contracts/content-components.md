@@ -841,6 +841,7 @@ export default async function init(root) { /* enhance root; return nothing */ }
 - Components MUST enhance, not replace. Main content stays in the DOM. Build new UI first and attach it last, so that a failure partway through leaves the original content usable. Components must not remove or hide authored text before they succeed.
 - Imports MUST be relative (`./helper.js`, `../../scripts/util.js`), never root-absolute (`/components/…`), so that they stay inside the page's code release.
 - A missing default export, or a default export that is not a function → `LOADER_INIT_INVALID`.
+- 2026-12-06: a default export that declares another major of the blocks contract (`init.contract`, which block-kit's `defineBlock` sets to 2) → `LOADER_BLOCK_CONTRACT`; no declared major is accepted. The engine's `scripts/components.js` is create-foliwake's starter loader.
 
 Accordion enhancement:
 

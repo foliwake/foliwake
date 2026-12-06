@@ -5,7 +5,7 @@
 // No store needed.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -14,7 +14,7 @@ import { projectFiles } from 'create-foliwake';
 
 import { buildCodeRelease } from '../../dist/publish/code.js';
 import { engineProblems, releaseInputs } from './engine-check.js';
-import { CLI, workspace } from './helpers.js';
+import { CLI, REPO, workspace } from './helpers.js';
 
 const cleanups = [];
 after(() => Promise.all(cleanups.map((fn) => fn())));
@@ -59,11 +59,14 @@ test('the engine check catches a broken starter: no loader, a bare import, a pag
   const lodash = "import x from 'lodash';\nexport default function init() {}\n";
   const badImport = replaced(files, 'components/quiz/quiz.js', lodash);
   assert.ok((await engineProblems(badImport)).some((p) => /code release: .*"lodash" is not relative/.test(p)));
-  const page = '---\nid: home\npath: /\ntitle: Home\n---\n\n# Home\n\n:::note\n\n### Only a title\n\n:::\n';
+  // The page opts in to blocks-v3, as the starter's pages do: create-foliwake's site.yaml names no default.
+  const frontMatter = '---\nid: home\npath: /\ntitle: Home\nauthoring: blocks-v3\n---\n';
+  const page = `${frontMatter}\n# Home\n\n:::note\n\n### Only a title\n\n:::\n`;
   const badPage = replaced(files, 'content/index.md', page);
+  const unfit = /^pages: content\/index\.md:\d+:\d+ error BLOCKS_CONTENT_UNEXPECTED note: /;
   assert.ok(
-    (await engineProblems(badPage)).some((p) => /^pages: content\/index\.md/.test(p)),
-    'a page that does not fit',
+    (await engineProblems(badPage)).some((p) => unfit.test(p)),
+    'a page that does not fit its block',
   );
 });
 
@@ -93,6 +96,11 @@ test("React: its files only with react; the engine's release keeps React's whole
     const comment = banner.split('\n').map((line) => line.replace(/^ \* ?/, ''));
     for (const line of license) assert.ok(comment.includes(line), `license line in the released file: ${line}`);
   }
+});
+
+test("the engine's sample loader is create-foliwake's starter loader (no drift)", async () => {
+  const starter = fileOf(await planned('minimal'), 'scripts/components.js').bytes.toString('utf8');
+  assert.equal(readFileSync(path.join(REPO, 'scripts/components.js'), 'utf8'), starter);
 });
 
 test('through the CLI: -h, refused values exit 2, a non-empty folder is refused, listed in the main help', async () => {

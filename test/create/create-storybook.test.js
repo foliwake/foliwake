@@ -38,6 +38,9 @@ test('create --storybook, then blocks render: the configuration loads the render
   assert.deepEqual(config.stories, [{ directory: '../.foliwake/stories', files: '*.stories.js' }]);
   const stories = json(path.join(target, '.foliwake/stories/manifest.json')).blocks.map((b) => b.stories);
   assert.deepEqual(stories, ['note.stories.js', 'quiz.stories.js', 'steps.stories.js']);
+  for (const file of stories) assert.ok(existsSync(path.join(target, '.foliwake/stories', file)), file);
+  const preview = readFileSync(path.join(target, '.storybook/preview.js'), 'utf8');
+  assert.match(preview, /import '\.\.\/styles\/styles\.css';/);
   // Blocks import block-kit as `@foliwake/block-kit`: blocks render copies it, the configuration aliases it there.
   const kitCopy = path.join(target, '.foliwake/stories/_foliwake/block-kit.js');
   assert.ok(same(kitCopy, path.join(REPO, 'site-kit/block-kit.js')));
@@ -47,4 +50,11 @@ test('create --storybook, then blocks render: the configuration loads the render
   assert.deepEqual(vite.resolve.alias[0], { find: '@app', replacement: '/app' }, 'existing aliases kept');
   const kit = vite.resolve.alias.at(-1);
   assert.equal('@foliwake/block-kit'.replace(kit.find, kit.replacement), kitCopy);
+  const onlyBare = !kit.find.test('@foliwake/block-kit-ui') && !kit.find.test('./@foliwake/block-kit');
+  assert.ok(onlyBare, 'only the bare specifier');
+  // /components is static only in a static build: in `storybook dev` it would shadow the block modules Vite
+  // transforms.
+  const staticBuild = [{ from: '../components', to: '/components' }];
+  assert.deepEqual(config.staticDirs([], { configType: 'PRODUCTION' }), staticBuild);
+  assert.deepEqual(config.staticDirs([], { configType: 'DEVELOPMENT' }), []);
 });

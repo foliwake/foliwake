@@ -12,25 +12,24 @@ foliwake create my-site
 ◇  Template
 │  minimal
 │
-◇  Site id on your Foliwake server (optional; Enter to skip)
-│  skip
-│
 ◇  Add React support? (React vendored in scripts/vendor/, no npm install, and a React example block)
 │  No
 │
-◇  Add Storybook for your blocks? (npm packages, installed by you later)
+◇  Add Storybook for your blocks? (needs the Foliwake CLI for `npm run stories`)
 │  No
 │
 ◇  Create a Git repository and the first commit?
 │  Yes
 
-Created my-site (template minimal, Foliwake 0.0.0).
+Checked with @foliwake/site-check 0.11.0: no problems.
+Created my-site (template minimal, create-foliwake 0.11.0).
 Git: new repository (branch main), first commit 3f9c2a1.
 
 Next:
   cd my-site
-  foliwake dev --watch
-  open http://127.0.0.1:3000/   (blocks and their examples: /_dev/blocks)
+  npx @foliwake/site-check            re-check after every change; the platform runs the same checks
+  …
+  Local preview and page checks need the Foliwake engine's CLI (not public yet): foliwake dev --watch
 
 ◇  Connect to a Foliwake server?
 │  http://localhost:8080
@@ -56,6 +55,7 @@ The last question lists each server this computer is signed in to (with the acco
 | Site id on your Foliwake server | `--site <id>` (`--site ""`: none) | none |
 | React support | `--react` / `--no-react` | no |
 | Storybook for the blocks | `--storybook` / `--no-storybook` | no |
+| Install Storybook's npm packages now (asked only after Storybook) | `--install` / `--no-install` | no |
 | Git repository and first commit | `--git` / `--no-git` | yes |
 | Connect to a Foliwake server | `--server <origin>` (or `cloud`; also `FOLIWAKE_SERVER`) skips the server question; `--no-connect` skips it all | not asked |
 | Create a new site / Link an existing site | `--create-site` (id: `--site`, else the folder name) or `--link-site <id>` | nothing; with one of them: the server of `--server`, `FOLIWAKE_SERVER`, else the only one you are signed in to (several: refused, name one) |
@@ -86,7 +86,7 @@ my-site/
 └── .gitignore
 ```
 
-With React the project also has `components/poll/` and `scripts/vendor/` (above). With Storybook the project also has `.storybook/`, a `pnpm-workspace.yaml` that lets pnpm run esbuild's install script, and the npm scripts `stories` and `build-stories` with Storybook as development dependencies; run `npm install && npm run stories` ([Block examples and Storybook](/guide/block-examples#storybook)). `create` never runs npm.
+With React the project also has `components/poll/` and `scripts/vendor/` (above). With Storybook the project also has `.storybook/`, a `pnpm-workspace.yaml` that lets pnpm run esbuild's install script, and the npm scripts `stories` and `build-stories` with Storybook as development dependencies; run `npm install && npm run stories` ([Block examples and Storybook](/guide/block-examples#storybook)). With Storybook, a terminal also asks "Install its npm packages now with npm?" (default No; the package manager is the one that runs `create`, else npm); `--install` installs them in the new folder; `--no-install`, or no terminal, never does. Without Storybook nothing is installed.
 
 There is no build step. Content stays local in this version: `content/` holds sample pages to develop against; the site's real content lives in its content source on the server.
 

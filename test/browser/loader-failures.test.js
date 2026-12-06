@@ -88,6 +88,16 @@ test('module without a default export function: LOADER_INIT_INVALID', async () =
   assert.ok(errors.every((m) => m.text.includes('LOADER_INIT_INVALID')));
 });
 
+test('a module that declares another major of the blocks contract: LOADER_BLOCK_CONTRACT', async () => {
+  const otherMajor = 'const init = () => {};\ninit.contract = 3;\nexport default init;\n';
+  ctx.server.override(ACCORDION_JS, { body: otherMajor });
+  const { page, consoleMessages } = await load(F11_BODY);
+  assert.deepEqual(await statuses(page), ['ready', 'error', 'error']);
+  const errors = loaderErrors(consoleMessages);
+  assert.equal(errors.length, 2);
+  assert.ok(errors.every((m) => m.text.includes('LOADER_BLOCK_CONTRACT')));
+});
+
 test('hero.css fails: hero visible but error, accordions unaffected', async () => {
   ctx.server.override('/components/hero/hero.css', { status: 500, body: 'boom', type: 'text/plain' });
   const { page, consoleMessages } = await load(F11_BODY);
