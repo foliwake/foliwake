@@ -9,7 +9,8 @@
 // error codes only; `detail` keeps the engine's own messages for the server's log.
 import { randomBytes } from 'node:crypto';
 import { constants, existsSync } from 'node:fs';
-import { access } from 'node:fs/promises';
+import { access, stat } from 'node:fs/promises';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { StorageKind } from '../../shared/storage-kind.js';
@@ -77,9 +78,16 @@ function failMissing(run: Run, variable: KeyVariable, message: string): false {
   return false;
 }
 
-async function isWritableFolder(folder: string): Promise<boolean> {
+/**
+ * Whether `folder` can be made: its nearest existing folder (itself, when it exists) is a folder this
+ * process may write in. Nothing is made here; the move makes the folder when it starts.
+ */
+async function canMakeFolder(folder: string): Promise<boolean> {
+  let nearest = folder;
+  while (!existsSync(nearest) && path.dirname(nearest) !== nearest) nearest = path.dirname(nearest);
   try {
-    await access(folder, constants.W_OK);
+    if (!(await stat(nearest)).isDirectory()) return false;
+    await access(nearest, constants.W_OK);
     return true;
   } catch {
     return false;
@@ -92,7 +100,7 @@ async function reachLocal(run: Run): Promise<boolean> {
     return true;
   }
   const home = fileURLToPath(run.config.endpoint);
-  if (run.options.mode === 'current' || !(await isWritableFolder(home)))
+  if (run.options.mode === 'current' || !(await canMakeFolder(home)))
     return failed(run, 'reach', STEP_TEXTS.reachNoFolder);
   run.folderLater = true;
   set(run, 'reach', { ok: true, message: STEP_TEXTS.reachLocalLater });

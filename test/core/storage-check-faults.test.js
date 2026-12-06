@@ -4,7 +4,7 @@
 // this site's own earlier copy, accepted only when a move of it is recorded.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
@@ -151,6 +151,32 @@ describe("the admin's runtime: a site whose key variables are not set", () => {
     } finally {
       await closeCore(runtime);
     }
+  });
+});
+
+describe('a local target whose storage folder is not there yet', () => {
+  const subjectAt = (folder) => {
+    const store = { endpoint: pathToFileURL(folder).href, bucket: 'site-a', region: 'us-east-1' };
+    const filled = { ...store, accessKeyId: '', secretAccessKey: '' };
+    return { siteId: 'a', kind: 'local', store: filled, storageTarget: storageTarget(store), missing: [] };
+  };
+
+  test('passes when the nearest existing folder may be written, and makes nothing', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'foliwake-e1-home-'));
+    roots.push(dir);
+    const home = path.join(dir, 'data', 'storage');
+    const report = await probeStorage(subjectAt(home), { mode: 'target', neededBytes: 0 });
+    assert.equal(stepOf(report, 'reach').ok, true, JSON.stringify(report.steps));
+    assert.equal(report.ok, true);
+    assert.equal(existsSync(path.join(dir, 'data')), false, 'no folder is made by the check');
+  });
+
+  test('fails when the nearest existing entry is a file', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'foliwake-e1-home-'));
+    roots.push(dir);
+    writeFileSync(path.join(dir, 'data'), 'not a folder');
+    const report = await probeStorage(subjectAt(path.join(dir, 'data', 'storage')), { mode: 'target' });
+    assert.equal(stepOf(report, 'reach').ok, false);
   });
 });
 

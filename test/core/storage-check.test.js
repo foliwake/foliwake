@@ -6,7 +6,8 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -311,8 +312,9 @@ describe('storage summary and checks on real storage (a local folder, SeaweedFS)
   });
 
   test("moving to the installation's own disk without a local template: made later, free space checked", async () => {
-    await mkdir(path.join(project.root, 'moved'));
-    const localStorageRoot = pathToFileURL(path.join(project.root, 'moved')).href;
+    // A fresh installation whose sites are on S3: its data folder has no `storage` folder yet.
+    const home = path.join(project.root, 'storage-home');
+    const localStorageRoot = pathToFileURL(home).href;
     const options = { configFile: project.file, contentFolder: null, debug: false, localStorageRoot };
     const homeRuntime = createCliRuntime(options);
     const withHome = createOperatorCaller(homeRuntime);
@@ -323,6 +325,7 @@ describe('storage summary and checks on real storage (a local folder, SeaweedFS)
     assert.equal(stepOf(check, 'space').ok, true);
     assert.equal(check.needed, 5, 'the size of site b from its last count');
     assert.equal(check.endpoint, null);
+    assert.equal(existsSync(home), false, 'the check makes no folder');
     await closeCore(homeRuntime);
   });
 
