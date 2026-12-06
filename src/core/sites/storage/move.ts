@@ -7,7 +7,9 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { z } from 'zod';
 
 import { readResetMarker } from '../../../operations/storage-reset.js';
+import { createMove } from '../../../operations/storage-move/move-ledger.js';
 import { keptRun, readRun, setPausePublishing, unfinishedRun } from '../../../operations/storage-move/move-runs.js';
+import type { NewMove } from '../../../operations/storage-move/records.js';
 import { withMoveStore } from '../../../operations/storage-move/move-store.js';
 import type { ProbeReport } from '../../../operations/storage-move/target-check.js';
 import { sha256Hex } from '../../../shared/canonical.js';
@@ -72,7 +74,11 @@ interface NewRun {
   pausePublishing: boolean;
 }
 
-/** The move row, `copying`; refused when another move of the site was recorded meanwhile. */
+/**
+ * The move row, `copying`; refused when another move of the site was recorded meanwhile. The slow checks
+ * ran before; here the checks and the insert run synchronously in one write transaction on one connection,
+ * so no other task's wait for the lock can come between them.
+ */
 async function insertRun({ id, current, entry, resolved, principal, pausePublishing }: NewRun): Promise<void> {
   const from = recordedPlace(entry.storage as JsonObject);
   const move = {
@@ -85,20 +91,21 @@ async function insertRun({ id, current, entry, resolved, principal, pausePublish
     ontoPrevious: false,
     requestedBy: principal,
   };
-  // One write transaction: the checks and the insert see the same rows (another move may have been
-  // recorded, or ended and left its old copy, while this one was checked).
-  await withMoveStore(current.dbPath, async ({ db, ledger }) => {
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      refuseOtherMoves(db, current.id);
-      await ledger.createMove(move);
-      setPausePublishing(db, id, pausePublishing);
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw String(error).includes('UNIQUE constraint failed') ? storageRefusal('STORAGE_MOVING') : error;
-    }
-  });
+  await withMoveStore(current.dbPath, ({ db }) => recordMove(db, move, pausePublishing));
+}
+
+/** Checks, inserts and commits without yielding: one synchronous transaction. */
+function recordMove(db: DatabaseSync, move: NewMove, pausePublishing: boolean): void {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    refuseOtherMoves(db, move.site);
+    createMove(db, move);
+    setPausePublishing(db, move.id, pausePublishing);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw String(error).includes('UNIQUE constraint failed') ? storageRefusal('STORAGE_MOVING') : error;
+  }
 }
 
 /** Refused while another move of the site is unfinished, or an earlier one keeps its old copy. */
@@ -107,8 +114,22 @@ function refuseOtherMoves(db: DatabaseSync, siteId: string): void {
   if (keptRun(db, siteId)) throw storageRefusal('STORAGE_PREVIOUS_KEPT');
 }
 
-/** A test seam, never set by the engine: runs after the target check, before the storage is read again. */
-export const moveAcceptTestHooks: { beforeInsert?: () => Promise<void> } = {};
+/**
+ * Test seams, never set by the engine: `beforeInsert` after the target check, before the storage is read
+ * again; `beforeRecord` after that read, before the move is recorded; `afterRecord` after the move is
+ * recorded, before its operation is submitted.
+ */
+export const moveAcceptTestHooks: {
+  beforeInsert?: () => Promise<void>;
+  beforeRecord?: () => Promise<void>;
+  afterRecord?: () => Promise<void>;
+} = {};
+
+/**
+ * The idempotency key of a move's first operation, derived from the move: whoever submits it (the
+ * acceptance, or a resume after a crash between the record and the submission) gets the one operation.
+ */
+export const admissionKey = (moveId: string): string => `move-admit:${moveId}`;
 
 /**
  * The site's storage read again after the slow checks: still the one the plan was made for (another move
@@ -121,7 +142,7 @@ async function confirmedStorage(ctx: CoreContext, siteId: string, expected: stri
   return now;
 }
 
-/** Accepts (or finds) the operation of a move row. */
+/** Accepts (or finds) the operation of a move row; `idempotencyKey` names the one operation it may be. */
 export function submitMove(ctx: CoreContext, site: CoreSite, move: string, idempotencyKey?: string) {
   const grant = requireGrant(ctx.grant);
   const input = { site: site.id, move };
@@ -138,7 +159,7 @@ export async function acceptMoveStorage(
   const id = moveIdFor(site.id, input.idempotencyKey);
   // A retry of an accepted request: the same move, the same operation.
   const retried = await withMoveStore(current.dbPath, ({ db }) => readRun(db, id));
-  if (retried) return submitMove(ctx, site, id, input.idempotencyKey);
+  if (retried) return submitMove(ctx, site, id, admissionKey(id));
   if (fingerprintOf(current) !== input.expect.from) throw storageRefusal('STORAGE_CHANGED');
   await refuseBusy(current);
   const resolved = await resolveTarget(ctx.runtime, current, input.target);
@@ -148,6 +169,8 @@ export async function acceptMoveStorage(
   const { entry } = await readSiteEntry(ctx.runtime, site.id);
   const principal = requireGrant(ctx.grant).principal;
   const pausePublishing = input.pausePublishing === true;
+  await moveAcceptTestHooks.beforeRecord?.();
   await insertRun({ id, current: confirmed, entry, resolved, principal, pausePublishing });
-  return submitMove(ctx, site, id, input.idempotencyKey);
+  await moveAcceptTestHooks.afterRecord?.();
+  return submitMove(ctx, site, id, admissionKey(id));
 }

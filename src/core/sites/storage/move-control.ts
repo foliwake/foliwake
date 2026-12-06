@@ -3,7 +3,8 @@
 // where it was. A run whose process is gone is settled by recovery before it is resumed.
 import type { z } from 'zod';
 
-import { type MoveRun, currentRun, readRun } from '../../../operations/storage-move/move-runs.js';
+import { type MoveRun, RUNNING_STATES, currentRun, readRun } from '../../../operations/storage-move/move-runs.js';
+import type { CoreSite } from '../../runtime.js';
 import { withMoveStore } from '../../../operations/storage-move/move-store.js';
 import { ensureBucket, openStore } from '../../../store/index.js';
 import { requireSiteAccess } from '../../grants.js';
@@ -13,20 +14,37 @@ import type { CoreContext } from '../../trpc.js';
 import { requireOwner } from '../reset-storage.js';
 import { diagnosticOf } from '../../../operations/storage-move/provider-answer.js';
 import { storageRefusal } from './errors.js';
-import { requireMovable, submitMove } from './move.js';
+import { admissionKey, requireMovable, submitMove } from './move.js';
 import { settingsAt, storeConfigOf } from './move-places.js';
 import type { MoveView, resumeStorageMoveInput, stopStorageMoveInput } from './move-schemas.js';
 import { isStalled, moveViewOf } from './move-view.js';
 import type { SiteWithStorage } from './place.js';
 
+/** The operation that works on the move; before one claimed it, the one submitted for it (if any). */
 async function operationOf(dbPath: string, siteId: string, run: MoveRun | null): Promise<OperationRow | null> {
-  if (!run?.lastOperation) return null;
+  if (!run) return null;
   const table = await openOperationTable(dbPath);
   try {
-    return table.get(siteId, run.lastOperation);
+    if (run.lastOperation) return table.get(siteId, run.lastOperation);
+    return table.byKey(siteId, 'site.move-storage', admissionKey(run.id))?.row ?? null;
   } finally {
     table.close();
   }
+}
+
+const UNFINISHED_OPERATION = ['queued', 'running', 'unknown'];
+
+/**
+ * A move recorded whose operation never claimed it (a crash between the record and the submission, or an
+ * operation that ended before it started): its first operation is submitted now, by its admission key, so
+ * there is never a second one; one that ended without starting is followed by a new one.
+ */
+async function admitAgain(ctx: CoreContext, site: CoreSite, current: SiteWithStorage, run: MoveRun, key?: string) {
+  const admitted = await operationOf(current.dbPath, site.id, run);
+  if (admitted && UNFINISHED_OPERATION.includes(admitted.operation.state)) return admitted.operation;
+  refuseChanged(current, run);
+  await checkTargetAgain(ctx, run);
+  return submitMove(ctx, site, run.id, admitted ? key : admissionKey(run.id));
 }
 
 /** The site's unfinished move, else its last one; null when its storage never moved. */
@@ -87,6 +105,8 @@ async function checkTargetAgain(ctx: CoreContext, run: MoveRun): Promise<void> {
 export async function resumeStorageMove(ctx: CoreContext, input: z.output<typeof resumeStorageMoveInput>) {
   const { site, current } = await requireMovable(ctx, input.site);
   let run = await runOf(current.dbPath, site.id, input.move);
+  const neverStarted = run.lastOperation === null && RUNNING_STATES.includes(run.state);
+  if (neverStarted) return admitAgain(ctx, site, current, run, input.idempotencyKey);
   if (isStalled(run, await operationOf(current.dbPath, site.id, run))) {
     await recoverSite(ctx.runtime, site, { waitMs: null });
     run = await runOf(current.dbPath, site.id, input.move);

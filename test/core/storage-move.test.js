@@ -142,6 +142,92 @@ describe(
       await forgetKeptCopy(fixture.project.file, 'a');
     });
 
+    // Two acceptances record their moves at the same moment, each on its own connection: the record is one
+    // synchronous transaction, so one is accepted and the other refused at once (no lock wait, no stall).
+    test('two acceptances record at the same moment: one move, the other refused at once', async () => {
+      const targets = [s3Target(await freshBucket(made)), s3Target(await freshBucket(made))];
+      let arrived = 0;
+      let release;
+      const together = new Promise((resolve) => (release = resolve));
+      moveAcceptTestHooks.beforeRecord = async () => {
+        arrived += 1;
+        if (arrived === 2) release();
+        await together;
+      };
+      const started = Date.now();
+      let answers;
+      try {
+        const accept = (target) =>
+          withCore(fixture.project.file, async (core) => {
+            const accepted = await startMove(core, 'a', target).catch((error) => error);
+            if (accepted.coreError) return accepted.coreError.code;
+            return ok(await finished(core, accepted), 'the accepted move').state;
+          });
+        answers = await Promise.all(targets.map(accept));
+      } finally {
+        moveAcceptTestHooks.beforeRecord = undefined;
+      }
+      assert.deepEqual(answers.sort(), ['STORAGE_MOVING', 'succeeded']);
+      assert.ok(Date.now() - started < 60_000);
+      await forgetKeptCopy(fixture.project.file, 'a');
+    });
+
+    // The overlap reaches the record itself: the storage was read again before the other move ended, so only
+    // the record's own transaction sees the old copy it left.
+    test('a move that ends between the fresh read and the record: refused as a kept copy', async () => {
+      const first = s3Target(await freshBucket(made));
+      const second = s3Target(await freshBucket(made));
+      let ran = false;
+      moveAcceptTestHooks.beforeRecord = async () => {
+        if (ran) return;
+        ran = true;
+        await withCore(fixture.project.file, async (core) =>
+          ok(await finished(core, await startMove(core, 'a', second)), 'other'),
+        );
+      };
+      let refused;
+      try {
+        refused = await withCore(fixture.project.file, async (core) => coreErrorOf(startMove(core, 'a', first)));
+      } finally {
+        moveAcceptTestHooks.beforeRecord = undefined;
+      }
+      assert.equal(ran, true);
+      assert.equal(refused.coreError.code, 'STORAGE_PREVIOUS_KEPT');
+      assert.equal((await storeOf(fixture.project.file, 'a')).bucket, second.bucket, 'the other move stands');
+      await forgetKeptCopy(fixture.project.file, 'a');
+    });
+
+    // Recorded, then the process died before its operation was submitted: Resume submits that very operation
+    // (by the move's admission key) and the move goes on; until then no other move starts.
+    test('a move recorded before its operation was submitted: Resume starts it', async () => {
+      const target = s3Target(await freshBucket(made));
+      moveAcceptTestHooks.afterRecord = async () => {
+        throw new Error('the process stopped here');
+      };
+      try {
+        await withCore(fixture.project.file, (core) => assert.rejects(startMove(core, 'a', target)));
+      } finally {
+        moveAcceptTestHooks.afterRecord = undefined;
+      }
+      const done = await withCore(fixture.project.file, async (core) => {
+        const { move } = await core.sites.storageMove({ site: 'a' });
+        assert.deepEqual([move.operation, move.can.resume], [null, true], 'recorded, never started');
+        const other = s3Target(await freshBucket(made));
+        assert.equal((await core.sites.moveStoragePlan({ site: 'a', target: other })).problem.code, 'STORAGE_MOVING');
+        const moves = async () =>
+          (await core.operations.list({ site: 'a', limit: 200 })).operations.filter(
+            (o) => o.kind === 'site.move-storage',
+          );
+        const before = (await moves()).length;
+        const resumed = await core.sites.resumeStorageMove({ site: 'a', move: move.id });
+        assert.equal((await moves()).length, before + 1, 'the failed acceptance had submitted none; now one');
+        return ok(await finished(core, resumed), 'resume');
+      });
+      assert.equal(done.result.resumed, false, 'its first run');
+      assert.equal((await storeOf(fixture.project.file, 'a')).bucket, target.bucket);
+      await forgetKeptCopy(fixture.project.file, 'a');
+    });
+
     test('S3 to S3, with publications during the copy and at the switch: none is lost', async () => {
       const from = await storeOf(fixture.project.file, 'a');
       const bucket = await freshBucket(made);

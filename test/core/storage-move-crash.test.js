@@ -12,7 +12,10 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { readStateBinding } from '../../dist/sites/binding-records.js';
+import { createCliRuntime } from '../../dist/cli/core-runtime.js';
+import { closeCore, createOperatorCaller } from '../../dist/core/index.js';
 import { moveRecoveryTestHooks } from '../../dist/core/sites/storage/move-recovery.js';
+import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
 import { closeLocalStores } from '../../dist/store/index.js';
 import { closeSiteStores } from '../../dist/sites/store/open.js';
 import { deleteTestBucket } from '../store/helpers.js';
@@ -222,5 +225,67 @@ describe('a storage move whose process dies at each phase', { skip: skipStore, t
     });
     assert.equal(done.result.resumed, true);
     assert.equal((await storeOf(file(), 'a')).bucket, bucket);
+  });
+
+  // A recovery finds a dead run, and before it settles the row, a resume settles it and starts a new run.
+  // The recovery must leave the live run alone (its row and its publishing hold).
+  test('a recovery that overlaps a resume leaves the resumed, live run alone', async () => {
+    await forgetKeptCopy(file(), 'a');
+    const target = s3Target(await freshBucket(made));
+    const plan = await withCore(file(), (core) => core.sites.moveStoragePlan({ site: 'a', target }));
+    const start = { site: 'a', target, confirm: 'a', expect: plan.expect, pausePublishing: true };
+    const dead = await runUntilKilled(file(), 'start', start, 'copied');
+    const moveId = await withCore(file(), async (core) => (await core.sites.storageMove({ site: 'a' })).move.id);
+
+    // The resumed run waits at `copied` until the test lets it go; its runtime stays open meanwhile.
+    let reached;
+    const atCopied = new Promise((resolve) => (reached = resolve));
+    let letGo;
+    const gate = new Promise((resolve) => (letGo = resolve));
+    moveTestHooks.atPhase = async (phase) => {
+      if (phase !== 'copied') return;
+      reached();
+      await gate;
+    };
+    const runtime = createCliRuntime({ configFile: file(), contentFolder: null, debug: false });
+    const resumer = createOperatorCaller(runtime);
+    let resumed = null;
+    let entered = false;
+    moveRecoveryTestHooks.afterSelect = async () => {
+      if (entered) return;
+      entered = true;
+      resumed = await resumer.sites.resumeStorageMove({ site: 'a', move: moveId });
+      await atCopied;
+    };
+    try {
+      await withCore(file(), (core) => core.operations.recover({ site: 'a', waitMs: null }));
+      const now = await withCore(file(), async (core) => ({
+        move: (await core.sites.storageMove({ site: 'a' })).move,
+        operation: await core.operations.get({ site: 'a', id: resumed.id }),
+      }));
+      assert.notEqual(resumed.id, dead);
+      assert.equal(now.operation.state, 'running');
+      assert.deepEqual([now.move.state, now.move.operation], ['running', resumed.id], 'the live run is left alone');
+      const held = await withCore(file(), async (core) => {
+        await editContent(fixture.project.root, 'a');
+        const status = await core.sites.status({ site: 'a' });
+        const preview = core.channels.preview({
+          site: 'a',
+          pages: null,
+          expect: { preview: status.preview.site_release },
+        });
+        return (await coreErrorOf(preview)).coreError.code;
+      });
+      assert.equal(held, 'STORAGE_MOVE_IN_PROGRESS', 'its publishing hold stands');
+    } finally {
+      moveRecoveryTestHooks.afterSelect = undefined;
+      letGo();
+    }
+    try {
+      ok(await resumer.operations.wait({ site: 'a', id: resumed.id, until: 'commit', timeoutMs: 600_000 }), 'resumed');
+    } finally {
+      moveTestHooks.atPhase = undefined;
+      await closeCore(runtime);
+    }
   });
 });
