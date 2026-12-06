@@ -10,6 +10,7 @@ import { after, before, describe, test } from 'node:test';
 
 import { isMutableKey } from '@foliwake/versioned-repository/foliwake-records';
 
+import { moveAcceptTestHooks } from '../../dist/core/sites/storage/move.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
 import { closeLocalStores } from '../../dist/store/index.js';
 import { closeSiteStores } from '../../dist/sites/store/open.js';
@@ -113,6 +114,34 @@ describe(
       await forgetKeptCopy(fixture.project.file, 'a');
     });
 
+    // Two acceptances overlap: the first passes its checks, the second runs to its end, then the first
+    // inserts its move. It must see the move that ended (its old copy is kept, the storage changed).
+    test('a move accepted while another one ends is refused: one old copy, one storage', async () => {
+      const first = s3Target(await freshBucket(made));
+      const second = s3Target(await freshBucket(made));
+      const secondBucket = second.bucket;
+      let ran = false;
+      moveAcceptTestHooks.beforeInsert = async () => {
+        if (ran) return;
+        ran = true;
+        await withCore(fixture.project.file, async (core) =>
+          ok(await finished(core, await startMove(core, 'a', second)), 'the other move'),
+        );
+      };
+      let refused;
+      try {
+        refused = await withCore(fixture.project.file, async (core) => coreErrorOf(startMove(core, 'a', first)));
+      } finally {
+        moveAcceptTestHooks.beforeInsert = undefined;
+      }
+      assert.equal(ran, true);
+      assert.equal(refused.coreError.code, 'STORAGE_CHANGED');
+      assert.equal((await storeOf(fixture.project.file, 'a')).bucket, secondBucket, 'the other move stands');
+      const view = await withCore(fixture.project.file, (core) => core.sites.storageMove({ site: 'a' }));
+      assert.equal(view.move.state, 'done');
+      await forgetKeptCopy(fixture.project.file, 'a');
+    });
+
     test('S3 to S3, with publications during the copy and at the switch: none is lost', async () => {
       const from = await storeOf(fixture.project.file, 'a');
       const bucket = await freshBucket(made);
@@ -178,6 +207,39 @@ describe(
       const summary = await withCore(fixture.project.file, (core) => core.sites.storageSummary({ site: 'b' }));
       assert.equal(summary.kind, 'local');
       assert.equal(summary.usage.objects, done.result.objects + 1, 'the files and its own site.json');
+    });
+
+    // The same overlap with a move that stops instead of ending: the storage is the same, so only the
+    // check made in the insert's own transaction sees the other, unfinished move.
+    test('a move accepted while another one was recorded and stopped is refused (STORAGE_MOVING)', async () => {
+      await forgetKeptCopy(fixture.project.file, 'b');
+      const first = s3Target(await freshBucket(made));
+      const second = s3Target(await freshBucket(made));
+      let ran = false;
+      moveAcceptTestHooks.beforeInsert = async () => {
+        if (ran) return;
+        ran = true;
+        moveTestHooks.atPhase = async (phase) => {
+          if (phase !== 'copied') return;
+          const { move } = await withCore(fixture.project.file, (core) => core.sites.storageMove({ site: 'b' }));
+          await withCore(fixture.project.file, (core) => core.sites.stopStorageMove({ site: 'b', move: move.id }));
+        };
+        const stopped = await withCore(fixture.project.file, async (core) =>
+          finished(core, await startMove(core, 'b', second)),
+        );
+        assert.equal(stopped.state, 'cancelled');
+      };
+      let refused;
+      try {
+        refused = await withCore(fixture.project.file, async (core) => coreErrorOf(startMove(core, 'b', first)));
+      } finally {
+        moveAcceptTestHooks.beforeInsert = undefined;
+        moveTestHooks.atPhase = undefined;
+      }
+      assert.equal(ran, true);
+      assert.equal(refused.coreError.code, 'STORAGE_MOVING');
+      const view = await withCore(fixture.project.file, (core) => core.sites.storageMove({ site: 'b' }));
+      assert.equal(view.move.state, 'stopped', 'only the other move is recorded');
     });
   },
 );

@@ -12,6 +12,7 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { readStateBinding } from '../../dist/sites/binding-records.js';
+import { moveRecoveryTestHooks } from '../../dist/core/sites/storage/move-recovery.js';
 import { closeLocalStores } from '../../dist/store/index.js';
 import { closeSiteStores } from '../../dist/sites/store/open.js';
 import { deleteTestBucket } from '../store/helpers.js';
@@ -19,6 +20,7 @@ import { coreErrorOf } from './helpers.js';
 import {
   editContent,
   finished,
+  forgetKeptCopy,
   freshBucket,
   ok,
   previewAndPublish,
@@ -183,5 +185,42 @@ describe('a storage move whose process dies at each phase', { skip: skipStore, t
     assert.equal(done.result.resumed, true);
     assert.equal((await readJsonKey(s3Config(bucket), 'refs/live.json')).site_release, onTarget, 'not overwritten');
     assert.deepEqual(await snapshotOf(from), oldFiles, 'the old storage is still untouched');
+  });
+
+  // Recovery itself stopped between finishing the move's operation and settling its row: the next recovery
+  // finds the row by its ended operation and settles it, and Resume goes on.
+  test('a recovery that stops before it settles the move row: the next one settles it, Resume goes on', async () => {
+    await forgetKeptCopy(file(), 'a');
+    const bucket = await freshBucket(made);
+    const target = s3Target(bucket);
+    const plan = await withCore(file(), (core) => core.sites.moveStoragePlan({ site: 'a', target }));
+    const start = { site: 'a', target, confirm: 'a', expect: plan.expect };
+    const operation = await runUntilKilled(file(), 'start', start, 'rebound');
+    moveRecoveryTestHooks.beforeSettle = () => {
+      throw new Error('recovery stopped here');
+    };
+    try {
+      await assert.rejects(withCore(file(), (core) => core.operations.recover({ site: 'a', waitMs: null })));
+    } finally {
+      moveRecoveryTestHooks.beforeSettle = undefined;
+    }
+    const stranded = await withCore(file(), async (core) => ({
+      operation: await core.operations.get({ site: 'a', id: operation }),
+      move: (await core.sites.storageMove({ site: 'a' })).move,
+    }));
+    assert.equal(stranded.operation.state, 'failed', 'the operation was finished');
+    assert.deepEqual([stranded.move.state, stranded.move.stalled], ['failed', true], 'its row was not settled');
+
+    const move = await withCore(file(), async (core) => {
+      await core.operations.recover({ site: 'a', waitMs: null });
+      return (await core.sites.storageMove({ site: 'a' })).move;
+    });
+    assert.deepEqual([move.state, move.stalled, move.error.code], ['failed', false, 'STORAGE_MOVE_INTERRUPTED']);
+    const done = await withCore(file(), async (core) => {
+      const resumed = await core.sites.resumeStorageMove({ site: 'a', move: move.id });
+      return ok(await finished(core, resumed), 'resume');
+    });
+    assert.equal(done.result.resumed, true);
+    assert.equal((await storeOf(file(), 'a')).bucket, bucket);
   });
 });

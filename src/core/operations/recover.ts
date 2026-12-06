@@ -28,7 +28,7 @@ import { DEFAULT_LEASE_MS, thisProcess } from './executor.js';
 import type { Operation } from './schemas.js';
 import { type OperationRow, type Owner, openOperationTable } from './table.js';
 import { deployInterrupted, intentDelivery, moveInterrupted, resetInterrupted, verdict } from './verdict.js';
-import { settleInterruptedMove } from '../sites/storage/move-recovery.js';
+import { settleStrandedMoves } from '../sites/storage/move-recovery.js';
 import { moveFencedOnly } from '../sites/storage/move-reconcile.js';
 import type { Site } from '../../sites/config.js';
 import type { OperationKind } from './schemas.js';
@@ -142,9 +142,9 @@ export async function recoverSite(runtime: CoreRuntime, site: CoreSite, { waitMs
         const input = { links, db: engineDb.raw, loadIntent, settings, scrub, steps, resolveBranch };
         const outcome = decided ?? (await verdict(input));
         if (table.finish(row.operation.id, generation, outcome, now())) changed.add(row.operation.id);
-        const moving = row.operation.kind === 'site.move-storage';
-        if (moving) await settleInterruptedMove(settings, row.operation.id);
       }
+      // Storage moves whose operation has ended: the ones just settled, and any an earlier recovery left.
+      await settleStrandedMoves(settings);
       for (const row of table.deliveryPending(site.id)) {
         const intentLink = table.links(row.operation.id).filter((link) => link.kind === 'intent').at(-1);
         const intent = intentLink && engineDb.loadIntent(intentLink.ref);

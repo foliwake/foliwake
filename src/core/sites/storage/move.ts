@@ -3,10 +3,11 @@
 // no unfinished move or reset, the target resolved as the site would have it, and the target check run
 // again here (never the browser's earlier one). Then the move row, then the `site.move-storage` operation.
 import { randomBytes } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
 import type { z } from 'zod';
 
 import { readResetMarker } from '../../../operations/storage-reset.js';
-import { readRun, setPausePublishing, unfinishedRun } from '../../../operations/storage-move/move-runs.js';
+import { keptRun, readRun, setPausePublishing, unfinishedRun } from '../../../operations/storage-move/move-runs.js';
 import { withMoveStore } from '../../../operations/storage-move/move-store.js';
 import type { ProbeReport } from '../../../operations/storage-move/target-check.js';
 import { sha256Hex } from '../../../shared/canonical.js';
@@ -84,14 +85,40 @@ async function insertRun({ id, current, entry, resolved, principal, pausePublish
     ontoPrevious: false,
     requestedBy: principal,
   };
+  // One write transaction: the checks and the insert see the same rows (another move may have been
+  // recorded, or ended and left its old copy, while this one was checked).
   await withMoveStore(current.dbPath, async ({ db, ledger }) => {
-    if (unfinishedRun(db, current.id)) throw storageRefusal('STORAGE_MOVING');
-    // Another process may record a move between the read and the insert: the unique index refuses it.
-    await ledger.createMove(move).catch((error: unknown) => {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      refuseOtherMoves(db, current.id);
+      await ledger.createMove(move);
+      setPausePublishing(db, id, pausePublishing);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
       throw String(error).includes('UNIQUE constraint failed') ? storageRefusal('STORAGE_MOVING') : error;
-    });
-    setPausePublishing(db, id, pausePublishing);
+    }
   });
+}
+
+/** Refused while another move of the site is unfinished, or an earlier one keeps its old copy. */
+function refuseOtherMoves(db: DatabaseSync, siteId: string): void {
+  if (unfinishedRun(db, siteId)) throw storageRefusal('STORAGE_MOVING');
+  if (keptRun(db, siteId)) throw storageRefusal('STORAGE_PREVIOUS_KEPT');
+}
+
+/** A test seam, never set by the engine: runs after the target check, before the storage is read again. */
+export const moveAcceptTestHooks: { beforeInsert?: () => Promise<void> } = {};
+
+/**
+ * The site's storage read again after the slow checks: still the one the plan was made for (another move
+ * may have ended meanwhile), else STORAGE_CHANGED.
+ */
+async function confirmedStorage(ctx: CoreContext, siteId: string, expected: string): Promise<SiteWithStorage> {
+  await moveAcceptTestHooks.beforeInsert?.();
+  const now = await siteWithStorage(ctx.runtime, siteId);
+  if (fingerprintOf(now) !== expected) throw storageRefusal('STORAGE_CHANGED');
+  return now;
 }
 
 /** Accepts (or finds) the operation of a move row. */
@@ -117,8 +144,10 @@ export async function acceptMoveStorage(
   const resolved = await resolveTarget(ctx.runtime, current, input.target);
   const report = await probeTarget(ctx.runtime, current, input.target, resolved);
   if (!report.ok) throw storageRefusal(checkRefusal(report));
+  const confirmed = await confirmedStorage(ctx, site.id, input.expect.from);
   const { entry } = await readSiteEntry(ctx.runtime, site.id);
   const principal = requireGrant(ctx.grant).principal;
-  await insertRun({ id, current, entry, resolved, principal, pausePublishing: input.pausePublishing === true });
+  const pausePublishing = input.pausePublishing === true;
+  await insertRun({ id, current: confirmed, entry, resolved, principal, pausePublishing });
   return submitMove(ctx, site, id, input.idempotencyKey);
 }
