@@ -17,6 +17,7 @@ import {
   LOCAL_OBJECT_LIMIT,
   OBJECT_TOO_LARGE,
   S3_OBJECT_LIMIT,
+  TARGET_CONFLICT,
   VERIFY_FAILED,
 } from '../../dist/operations/storage-move/records.js';
 import { s3Environment } from '../store/helpers.js';
@@ -44,10 +45,10 @@ after(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function copyOnly(ledger, moveId, from, to) {
+async function copyOnly(ledger, moveId, from, to, options = {}) {
   await listSource(ledger, moveId, from.admin);
   await listTargetOnce(ledger, moveId, to.admin);
-  return copyPass(ledger, moveId, from, to, { mutable: 'copy', retryDelayMs: 1 });
+  return copyPass(ledger, moveId, from, to, { mutable: 'copy', retryDelayMs: 1, ...options });
 }
 
 /** The move wrote an object, then it went bad in the target: the check copies it again. */
@@ -90,6 +91,81 @@ describe('the check on local disk', () => {
     assert.equal(sha256((await to.store.get(BAD_KEY)).body), sha256(theirs), 'never overwritten');
     const same = (await ledger.objectsIn(move.id, 'verified', '', 100)).find((o) => o.key === KEYS[3]);
     assert.deepEqual([same?.preexisting, same?.wrote], [true, false], 'an equal old object is kept, not ours');
+    close();
+  });
+});
+
+describe('objects the target held before the move', () => {
+  const REF = 'refs/live.json';
+  const theirs = Buffer.from('{"release":"old copy"}');
+
+  async function placesWithOldRef(name) {
+    const from = (await localPlace(dir, `${name}-from`)).place;
+    const to = (await localPlace(dir, `${name}-to`)).place;
+    await fill(from.store, [...KEYS.slice(0, 5), REF]);
+    await to.store.putCreateOnly(REF, theirs);
+    return { from, to };
+  }
+
+  test('a key only the target had, which the source shows in a later pass, stays the target’s', async () => {
+    const from = (await localPlace(dir, 'late-from')).place;
+    const to = (await localPlace(dir, 'late-to')).place;
+    await fill(from.store, KEYS.slice(0, 5));
+    const old = Buffer.from('the old copy has its own late object');
+    await to.store.putCreateOnly('blobs/late', old);
+    const { ledger, close } = ledgerOf();
+    const move = await newMove(ledger, { ontoPrevious: true });
+    await copyOnly(ledger, move.id, from, to);
+    await from.store.putCreateOnly('blobs/late', Buffer.from('the source writes it later'));
+    await listSource(ledger, move.id, from.admin);
+    const copy = await copyPass(ledger, move.id, from, to, { mutable: 'copy', retryDelayMs: 1 });
+    assert.equal(copy.wrote, 0, 'not claimed as written by the move');
+    const row = (await ledger.objectsIn(move.id, 'copied', '', 100)).find((o) => o.key === 'blobs/late');
+    assert.deepEqual([row?.preexisting, row?.wrote], [true, false]);
+    const failure = await verifyPass(ledger, move.id, from, to, { retryDelayMs: 1 }).catch((error) => error);
+    assert.equal(failure.code, VERIFY_FAILED);
+    assert.equal(sha256((await to.store.get('blobs/late')).body), sha256(old), 'never deleted or replaced');
+    close();
+  });
+
+  test('a differing ref the target held is a conflict and is not replaced', async () => {
+    const { from, to } = await placesWithOldRef('ref-conflict');
+    const { ledger, close } = ledgerOf();
+    const move = await newMove(ledger);
+    const failure = await copyOnly(ledger, move.id, from, to).catch((error) => error);
+    assert.equal(failure.code, TARGET_CONFLICT);
+    assert.equal(failure.retryable, false);
+    assert.equal(sha256((await to.store.get(REF)).body), sha256(theirs));
+    close();
+  });
+
+  test('the target named as this site’s own old copy may have its refs brought up to date', async () => {
+    const { from, to } = await placesWithOldRef('ref-own');
+    const { ledger, close } = ledgerOf();
+    const move = await newMove(ledger, { ontoPrevious: true });
+    const options = { ownPreviousCopy: true, retryDelayMs: 1 };
+    await copyOnly(ledger, move.id, from, to, options);
+    const checked = await verifyPass(ledger, move.id, from, to, options);
+    assert.equal(checked.verified, 6);
+    await assertSameObjects(from, to, [REF]);
+    const row = (await ledger.objectsIn(move.id, 'verified', '', 100)).find((o) => o.key === REF);
+    assert.deepEqual([row?.preexisting, row?.wrote], [true, false], 'still the old copy’s, not the move’s');
+    close();
+  });
+
+  test('a ref the target held that changes before the check is not replaced by the check', async () => {
+    const from = (await localPlace(dir, 'ref-late-from')).place;
+    const to = (await localPlace(dir, 'ref-late-to')).place;
+    await fill(from.store, [REF]);
+    await to.store.putCreateOnly(REF, (await from.store.get(REF)).body);
+    const { ledger, close } = ledgerOf();
+    const move = await newMove(ledger);
+    await copyOnly(ledger, move.id, from, to);
+    const there = await to.store.get(REF);
+    await to.store.putIfMatch(REF, theirs, there.token);
+    const failure = await verifyPass(ledger, move.id, from, to, { retryDelayMs: 1 }).catch((error) => error);
+    assert.equal(failure.code, TARGET_CONFLICT);
+    assert.equal(sha256((await to.store.get(REF)).body), sha256(theirs));
     close();
   });
 });

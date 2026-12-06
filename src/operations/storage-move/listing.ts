@@ -24,12 +24,12 @@ export function listSource(ledger: MoveLedger, moveId: string, source: BucketAdm
 }
 
 /**
- * Marks the objects the target held before the move: run once per move, after the first source listing and
- * before the first write. Later runs (a resume) do nothing, so what this move wrote is never taken for the
- * target's own.
+ * Records every key the target held before the move: run once per move, before the first write (the copy
+ * refuses to start without it). Later runs (a resume) do nothing, so what this move wrote is never taken for
+ * the target's own; a key recorded here stays the target's own whatever pass first lists it in the source.
  */
 export function listTargetOnce(ledger: MoveLedger, moveId: string, target: BucketAdmin): Promise<number> {
-  return ledger.markPreexisting(moveId, movedObjects(target.list()));
+  return ledger.recordTargetKeys(moveId, movedObjects(target.list()));
 }
 
 /** Refuses the move when an object of the source is larger than the target takes. */

@@ -101,24 +101,32 @@ export async function assertSameObjects(from, to, keys = MOVED_KEYS) {
 
 /** A store that counts its reads and writes. */
 export function counting(store) {
-  const counts = { get: 0, put: 0 };
-  const wrapped = {
-    kind: store.kind,
-    get: (key) => ((counts.get += 1), store.get(key)),
-    putCreateOnly: (...args) => ((counts.put += 1), store.putCreateOnly(...args)),
-    putIfMatch: (...args) => ((counts.put += 1), store.putIfMatch(...args)),
-  };
-  return { store: wrapped, counts };
+  const counts = { get: 0, put: 0, keysRead: new Set() };
+  async function get(key) {
+    counts.get += 1;
+    counts.keysRead.add(key);
+    return store.get(key);
+  }
+  async function putCreateOnly(...args) {
+    counts.put += 1;
+    return store.putCreateOnly(...args);
+  }
+  async function putIfMatch(...args) {
+    counts.put += 1;
+    return store.putIfMatch(...args);
+  }
+  return { store: { kind: store.kind, get, putCreateOnly, putIfMatch }, counts };
 }
 
 /** The process "dies" after `n` calls of `method`: every later call throws (not a passing store failure). */
 export function dyingAfter(store, method, n) {
   let calls = 0;
-  const crash = () => {
+  async function dyingCall(...args) {
     calls += 1;
     if (calls > n) throw new Error('simulated crash');
-  };
-  return { ...counting(store).store, [method]: async (...args) => (crash(), store[method](...args)) };
+    return store[method](...args);
+  }
+  return { ...counting(store).store, [method]: dyingCall };
 }
 
 /** A store whose first `n` reads fail as unavailable. */

@@ -86,8 +86,8 @@ describe('the move ledger', () => {
         { key: 'k/2', size: 1 },
       ]),
     );
-    assert.equal(await ledger.markPreexisting(move.id, pages([{ key: 'k/1' }])), 1);
-    assert.equal(await ledger.markPreexisting(move.id, pages([{ key: 'k/1' }, { key: 'k/2' }])), 0);
+    assert.equal(await ledger.recordTargetKeys(move.id, pages([{ key: 'k/1' }])), 1);
+    assert.equal(await ledger.recordTargetKeys(move.id, pages([{ key: 'k/1' }, { key: 'k/2' }])), 0);
     const rows = await ledger.objectsIn(move.id, 'listed', '', 10);
     assert.deepEqual(
       rows.map((row) => row.preexisting),
@@ -97,56 +97,126 @@ describe('the move ledger', () => {
     close();
   });
 
+  test('an interrupted listing pass is not a pass: the next one compares with the last complete pass', async () => {
+    const { ledger, close } = ledgerOf();
+    const move = await newMove(ledger);
+    await ledger.recordListing(
+      move.id,
+      pages([
+        { key: 'blobs/a', size: 1 },
+        { key: 'blobs/b', size: 1 },
+      ]),
+    );
+    const interrupted = async function* () {
+      yield [
+        { key: 'blobs/a', size: 1 },
+        { key: 'blobs/new', size: 1 },
+        { key: 'refs/gone', size: 1 },
+      ];
+      throw new Error('listing interrupted');
+    };
+    await assert.rejects(ledger.recordListing(move.id, interrupted()), /listing interrupted/);
+    assert.equal((await ledger.getMove(move.id)).lastPass, 1, 'the interrupted pass is not counted');
+
+    const retry = [
+      { key: 'blobs/a', size: 1 },
+      { key: 'blobs/b', size: 1 },
+      { key: 'blobs/new', size: 1 },
+    ];
+    const delta = await ledger.recordListing(move.id, pages(retry));
+    assert.deepEqual([delta.pass, delta.added, delta.changed, delta.vanished], [3, 1, 0, 1]);
+    assert.deepEqual(await ledger.vanishedKeys(move.id, 10), ['refs/gone'], 'seen only by the interrupted pass');
+    close();
+  });
+
+  test('a changed size seen by an interrupted pass still counts as changed in the next one', async () => {
+    const { ledger, close } = ledgerOf();
+    const move = await newMove(ledger);
+    await ledger.recordListing(move.id, pages([{ key: 'blobs/a', size: 1 }]));
+    await ledger.markCopied(move.id, 'blobs/a', { size: 1, sha256: 'aa', wrote: true });
+    const interrupted = async function* () {
+      yield [{ key: 'blobs/a', size: 2 }];
+      throw new Error('listing interrupted');
+    };
+    await assert.rejects(ledger.recordListing(move.id, interrupted()), /listing interrupted/);
+    const delta = await ledger.recordListing(move.id, pages([{ key: 'blobs/a', size: 2 }]));
+    assert.deepEqual([delta.added, delta.changed], [0, 1]);
+    close();
+  });
+
+  test('a mutable key’s size is refreshed on every pass, also while it waits to be copied', async () => {
+    const { ledger, close } = ledgerOf();
+    const move = await newMove(ledger);
+    await ledger.recordListing(move.id, pages([{ key: 'refs/live.json', size: 10 }]));
+    await ledger.recordListing(move.id, pages([{ key: 'refs/live.json', size: 400 }]));
+    const [ref] = await ledger.objectsIn(move.id, 'listed', '', 10);
+    assert.equal(ref.size, 400);
+    close();
+  });
+
   test('the move row keeps names of key variables, never values', async () => {
     const { ledger, close } = ledgerOf();
     const move = await newMove(ledger);
     assert.deepEqual([move.to.accessKeyEnv, move.to.secretKeyEnv], ['TO_KEY_ID', 'TO_SECRET']);
-    assert.deepEqual([move.state, move.step, move.passes, move.objectsTotal], ['copying', 'copy', 0, null]);
+    assert.deepEqual([move.state, move.step, move.lastPass, move.objectsTotal], ['copying', 'copy', 0, null]);
     close();
   });
 });
 
 describe('the bounded pool', () => {
-  const tracker = () => {
-    const seen = { running: 0, most: 0, bytes: 0, mostBytes: 0 };
-    const work = (size) => async () => {
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const bounds = (concurrency, budgetBytes) => ({ concurrency, budgetBytes, sizeOf: (size) => size });
+
+  function tracker() {
+    const seen = { running: 0, most: 0 };
+    async function work() {
       seen.running += 1;
-      seen.bytes += size;
       seen.most = Math.max(seen.most, seen.running);
-      seen.mostBytes = Math.max(seen.mostBytes, seen.bytes);
-      await new Promise((resolve) => setTimeout(resolve, 2));
+      await pause(2);
       seen.running -= 1;
-      seen.bytes -= size;
-    };
+    }
     return { seen, work };
-  };
+  }
 
   test('at most `concurrency` items at once', async () => {
     const { seen, work } = tracker();
     const items = Array.from({ length: 40 }, () => 1);
-    const outcome = await runBounded(items, { concurrency: 8, budgetBytes: 1000, sizeOf: (s) => s }, (s) => work(s)());
+    const outcome = await runBounded(items, bounds(8, 1000), work);
     assert.deepEqual([outcome.started, outcome.stopped, seen.most], [40, false, 8]);
   });
 
-  test('at most `budgetBytes` in flight; an item larger than the budget runs alone', async () => {
-    const { seen, work } = tracker();
-    const items = [30, 30, 30, 30, 500, 30, 30];
-    await runBounded(items, { concurrency: 8, budgetBytes: 100, sizeOf: (s) => s }, (s) => work(s)());
-    assert.equal(seen.mostBytes, 500, 'the large item alone');
-    const small = tracker();
-    await runBounded([30, 30, 30, 30], { concurrency: 8, budgetBytes: 100, sizeOf: (s) => s }, (s) => small.work(s)());
-    assert.equal(small.seen.mostBytes, 90);
+  test('the bytes held never pass the budget; an item larger than the budget runs alone', async () => {
+    const { work } = tracker();
+    const small = await runBounded([30, 30, 30, 30], bounds(8, 100), work);
+    assert.equal(small.peakBytes, 90);
+    const mixed = await runBounded([30, 30, 30, 30, 500, 30, 30], bounds(8, 100), work);
+    assert.equal(mixed.peakBytes, 500, 'the large item alone');
+  });
+
+  test('an item that needs more than it reserved gives its bytes back and waits for the larger share', async () => {
+    const grown = new Set();
+    const finished = [];
+    async function work(size, lease) {
+      lease.ensure(size === 30 && !grown.has(size) ? 70 : size);
+      grown.add(size);
+      await pause(2);
+      finished.push(lease.reserved);
+    }
+    const outcome = await runBounded([30, 20, 20, 20], bounds(8, 100), work);
+    assert.ok(outcome.peakBytes <= 100, `peak ${outcome.peakBytes}`);
+    assert.ok(finished.includes(70), 'the grown item ran with its larger share');
+    assert.equal(finished.length, 4);
   });
 
   test('the first failure stops new items, lets running ones finish, then is thrown', async () => {
     let finished = 0;
-    const work = async (n) => {
-      await new Promise((resolve) => setTimeout(resolve, n === 2 ? 1 : 5));
+    async function work(n) {
+      await pause(n === 2 ? 1 : 5);
       if (n === 2) throw new Error('item 2 failed');
       finished += 1;
-    };
+    }
     const items = Array.from({ length: 50 }, (_, i) => i);
-    await assert.rejects(runBounded(items, { concurrency: 4, budgetBytes: 10, sizeOf: () => 1 }, work), /item 2/);
+    await assert.rejects(runBounded(items, { ...bounds(4, 10), sizeOf: () => 1 }, work), /item 2/);
     assert.ok(finished >= 3 && finished < 10, `${finished} finished`);
   });
 });

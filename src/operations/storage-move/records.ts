@@ -41,8 +41,11 @@ export interface MoveRecord {
   objectsCopied: number;
   bytesCopied: number;
   objectsVerified: number;
-  /** Listings of the source done so far: the ledger point a delta pass compares with. */
-  passes: number;
+  /**
+   * The number of the last complete listing pass of the source (0: none yet): the ledger point a delta
+   * compares with. A pass that was interrupted is not complete; the next one gets a new number.
+   */
+  lastPass: number;
   /** When the target was listed to learn what it held before the move wrote anything. */
   targetListedAt: string | null;
   requestedBy: string;
@@ -81,12 +84,16 @@ export interface ListedObject {
 
 /** What one listing pass found against the ledger. */
 export interface ListingDelta {
+  /** This pass's number (passes that were interrupted used numbers too). */
   pass: number;
-  /** Keys the ledger did not have. */
+  /** Keys the last complete pass did not have. */
   added: number;
-  /** Keys whose size or recorded hash differ, and every mutable key (re-checked on each pass). */
+  /**
+   * Keys whose size or recorded hash differ from the last complete pass (also when an interrupted pass already
+   * recorded the change), and every mutable key copied since (re-checked on each pass).
+   */
   changed: number;
-  /** Keys of earlier passes that this listing no longer has. */
+  /** Keys of the ledger that this listing no longer has. */
   vanished: number;
   objects: number;
   bytes: number;
@@ -108,8 +115,11 @@ export interface MoveLedger {
   setMoveState(id: string, state: MoveState, step: MoveStep): Promise<void>;
   /** Records one listing pass (keys upserted, deltas counted); answers what changed since the last pass. */
   recordListing(id: string, pages: AsyncIterable<ListedObject[]>): Promise<ListingDelta>;
-  /** Marks the keys the target already holds (before the move writes anything); only once per move. */
-  markPreexisting(id: string, pages: AsyncIterable<{ key: string }[]>): Promise<number>;
+  /**
+   * Records every key the target holds, once per move and before the move writes anything. A key in that set
+   * is the target's own for the whole move, whichever pass first shows it in the source. Answers how many.
+   */
+  recordTargetKeys(id: string, pages: AsyncIterable<{ key: string }[]>): Promise<number>;
   /** Up to `limit` objects in `state`, after `afterKey` in key order. */
   objectsIn(id: string, state: ObjectState, afterKey: string, limit: number): Promise<LedgerObject[]>;
   markCopied(id: string, key: string, facts: { size: number; sha256: string; wrote: boolean }): Promise<void>;
@@ -158,13 +168,19 @@ export function isMovedKey(key: string): boolean {
 export const OBJECT_TOO_LARGE = 'STORAGE_MOVE_OBJECT_TOO_LARGE';
 /** An object read back from the target differs from what was copied, and the move may not replace it. */
 export const VERIFY_FAILED = 'STORAGE_MOVE_VERIFY_FAILED';
+/** The target holds its own, different version of an object (one it held before the move). */
+export const TARGET_CONFLICT = 'STORAGE_MOVE_TARGET_CONFLICT';
 /** A write-once object listed in the source is gone from it. */
 export const SOURCE_OBJECT_MISSING = 'STORAGE_MOVE_SOURCE_MISSING';
 /** The move row is not in the ledger. */
 export const MOVE_UNKNOWN = 'STORAGE_MOVE_UNKNOWN';
 
 export type MoveErrorCode =
-  typeof OBJECT_TOO_LARGE | typeof VERIFY_FAILED | typeof SOURCE_OBJECT_MISSING | typeof MOVE_UNKNOWN;
+  | typeof OBJECT_TOO_LARGE
+  | typeof VERIFY_FAILED
+  | typeof TARGET_CONFLICT
+  | typeof SOURCE_OBJECT_MISSING
+  | typeof MOVE_UNKNOWN;
 
 /** A failure of the copy or the check. The message names no key, bucket or path: callers may show it. */
 export class MoveError extends Error {

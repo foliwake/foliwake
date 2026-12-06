@@ -4,7 +4,7 @@
 //
 // Mutable objects (refs) are left for the final pass under the site's locks (`mutable: 'skip'`), unless the
 // caller holds those locks for the whole move (`mutable: 'copy'`).
-import { runBounded } from './pool.js';
+import { type Lease, runBounded } from './pool.js';
 import {
   COPY_CONCURRENCY,
   IN_FLIGHT_BYTES,
@@ -14,10 +14,11 @@ import {
   MoveError,
   type ObjectState,
   type Place,
+  MOVE_UNKNOWN,
   SOURCE_OBJECT_MISSING,
   objectLimitOf,
 } from './records.js';
-import { SOURCE_MISSING, type TransferOptions, transferObject } from './transfer.js';
+import { SOURCE_MISSING, type TransferOptions, bytesHeldBy, transferObject } from './transfer.js';
 
 export interface PassOptions {
   /** True stops taking new objects; those in flight finish. */
@@ -27,6 +28,11 @@ export interface PassOptions {
   concurrency?: number;
   budgetBytes?: number;
   retryDelayMs?: number;
+  /**
+   * The target is this site's own old copy (a move back, decided by the caller): its refs may be brought up to
+   * date. Off by default: a ref the target held before the move that differs is a conflict.
+   */
+  ownPreviousCopy?: boolean;
 }
 
 export interface CopyOptions extends PassOptions {
@@ -42,6 +48,8 @@ export interface CopyOutcome {
   /** Mutable objects the source no longer has (forgotten by the ledger). */
   forgotten: number;
   stopped: boolean;
+  /** The most bytes the pass held at one time. */
+  peakBytes: number;
 }
 
 /** Ledger rows read at a time. */
@@ -61,11 +69,12 @@ export function progressReporter(ledger: MoveLedger, moveId: string, options: Pa
 
 /** Copies every listed object of the move to the target. */
 export async function copyPass(ledger: MoveLedger, moveId: string, from: Place, to: Place, options: CopyOptions) {
-  const outcome: CopyOutcome = { copied: 0, wrote: 0, leftMutable: 0, forgotten: 0, stopped: false };
-  const transfer: TransferOptions = { limit: objectLimitOf(to.admin), retryDelayMs: options.retryDelayMs };
+  await requireTargetListed(ledger, moveId);
+  const outcome: CopyOutcome = { copied: 0, wrote: 0, leftMutable: 0, forgotten: 0, stopped: false, peakBytes: 0 };
+  const transfer: TransferOptions = { ...options, limit: objectLimitOf(to.admin) };
   const report = progressReporter(ledger, moveId, options);
-  const copyOne = async (object: LedgerObject): Promise<void> => {
-    const result = await transferObject(from.store, to.store, object, transfer);
+  const copyOne = async (object: LedgerObject, lease: Lease): Promise<void> => {
+    const result = await transferObject(from.store, to.store, object, transfer, lease);
     if (result === SOURCE_MISSING) return settleMissing(ledger, moveId, object, outcome);
     await ledger.markCopied(moveId, object.key, result);
     outcome.copied += 1;
@@ -75,7 +84,9 @@ export async function copyPass(ledger: MoveLedger, moveId: string, from: Place, 
   outcome.stopped = await forEachChunk(ledger, moveId, 'listed', async (rows) => {
     const work = rows.filter((row) => options.mutable === 'copy' || !row.mutable);
     outcome.leftMutable += rows.length - work.length;
-    return (await runBounded(work, boundsOf(options), copyOne)).stopped;
+    const pool = await runBounded(work, boundsOf(options), copyOne);
+    outcome.peakBytes = Math.max(outcome.peakBytes, pool.peakBytes);
+    return pool.stopped;
   });
   await report(true);
   return outcome;
@@ -101,9 +112,16 @@ export function boundsOf(options: PassOptions) {
   return {
     concurrency: options.concurrency ?? COPY_CONCURRENCY,
     budgetBytes: options.budgetBytes ?? IN_FLIGHT_BYTES,
-    sizeOf: (object: LedgerObject) => object.size,
+    sizeOf: bytesHeldBy,
     shouldStop: options.shouldStop,
   };
+}
+
+/** No copy writes before the target's own keys are recorded: they are what it may never replace. */
+async function requireTargetListed(ledger: MoveLedger, moveId: string): Promise<void> {
+  const move = await ledger.getMove(moveId);
+  if (!move) throw new MoveError(MOVE_UNKNOWN, 'This storage move is not recorded.');
+  if (!move.targetListedAt) throw new Error('the target must be listed (listTargetOnce) before the copy');
 }
 
 /** A mutable key may be removed from the source (a branch closed); a write-once object may not. */

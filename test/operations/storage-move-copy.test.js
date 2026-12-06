@@ -137,7 +137,12 @@ describe('local disk to local disk', () => {
       },
     );
     assert.equal(copied.copied, 3, 'the new object and the two refs');
-    assert.equal(source.counts.get, 3, 'nothing else is read');
+    // A ref may be read twice: once more after its share of the byte budget grew to hold the target's body.
+    assert.deepEqual(
+      [...source.counts.keysRead].sort(),
+      ['blobs/new-one', 'branches/draft/ref.json', 'refs/live.json'],
+      'nothing else is read',
+    );
     assert.equal(target.counts.put, 2, 'the new object and the changed ref are written; the same ref is not');
     await verifyPass(ledger, move.id, from, to, {});
     await assertSameObjects(from, to, [...MOVED_KEYS, 'blobs/new-one']);
@@ -159,6 +164,29 @@ describe('local disk to local disk', () => {
       ['branches/draft/ref.json', 'refs/live.json'],
     );
     assert.equal(await to.admin.exists('refs/live.json'), false);
+    close();
+  });
+
+  test('the bytes held by transfers stay within the budget: refs count twice, a grown ref its real size', async () => {
+    const from = (await localPlace(dir, 'budget-from')).place;
+    const to = (await localPlace(dir, 'budget-to')).place;
+    const body = (key) => Buffer.alloc(key.startsWith('refs/') ? 10 : 150, 7);
+    await fill(from.store, [...BLOB_KEYS.slice(0, 30), 'refs/live.json', 'refs/preview.json'], body);
+    await to.store.putCreateOnly('refs/preview.json', Buffer.alloc(10, 7));
+    const { ledger, close } = openLedger(dbFile());
+    const move = await newMove(ledger, { ontoPrevious: true });
+    await listSource(ledger, move.id, from.admin);
+    await listTargetOnce(ledger, move.id, to.admin);
+    const live = await from.store.get('refs/live.json');
+    await from.store.putIfMatch('refs/live.json', Buffer.alloc(400, 8), live.token);
+
+    const options = { mutable: 'copy', budgetBytes: 1000, retryDelayMs: 1 };
+    const copy = await copyPass(ledger, move.id, from, to, options);
+    assert.equal(copy.copied, 32);
+    assert.ok(copy.peakBytes <= 1000, `peak ${copy.peakBytes} is within the budget`);
+    assert.ok(copy.peakBytes >= 800, `the grown ref was charged for source and target (${copy.peakBytes})`);
+    const checked = await verifyPass(ledger, move.id, from, to, { budgetBytes: 1000, ownPreviousCopy: true });
+    assert.ok(checked.peakBytes <= 1000, `check peak ${checked.peakBytes}`);
     close();
   });
 
