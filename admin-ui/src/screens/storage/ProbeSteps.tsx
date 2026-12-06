@@ -23,7 +23,7 @@ function StepItem({ step, kind }: { step: ProbeStep; kind: StorageKind }) {
       <span className={cn('grid gap-0.5', step.ok === null && 'text-muted-foreground')}>
         <span>
           <span className="sr-only">{stepWord(step)}: </span>
-          <span className="font-medium">{STEP_NAME[step.id]}.</span> {step.message}
+          {step.message ?? STEP_NAME[step.id]}
         </span>
         {provider ? <span className="text-muted-foreground text-xs">{provider}</span> : null}
       </span>

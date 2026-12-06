@@ -66,7 +66,11 @@ function Footer(props: { pass: boolean; why: string; onClose: () => void; onCont
       </button>
       <span className="flex-1" />
       {props.pass ? null : (
-        <p className="text-muted-foreground text-sm" id="move-why-not" data-testid="move-why-not">
+        <p
+          className="text-muted-foreground text-sm max-sm:order-first max-sm:basis-full"
+          id="move-why-not"
+          data-testid="move-why-not"
+        >
           {props.why}
         </p>
       )}

@@ -1,7 +1,7 @@
 // "Check connection" and what it found: a pass, a refused permission (named, with the test files left
 // behind), a variable that is not set (the check stops before it connects), a bucket that is not empty or
 // holds another site, too little disk space, or a refusal of the check itself (the same storage …).
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
 import type { CheckStorageTargetResult, StorageKind } from '../../../api/storage-types';
 import { ProbeSteps } from '../ProbeSteps';
@@ -116,11 +116,29 @@ function Result({ check, draft, siteId }: Pick<TargetCheckProps, 'check' | 'draf
   return <Failed result={check.result} draft={draft} />;
 }
 
+/** Brings a new result into view: it lands below the fields, often under the fold. */
+function useShowResult(check: Check) {
+  const ref = useRef<HTMLDivElement>(null);
+  const ran = check.state === 'done' || check.state === 'refused';
+  useEffect(() => {
+    if (!ran) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    ref.current?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
+  }, [check, ran]);
+  return ref;
+}
+
+const HINT = {
+  local: 'Checks the storage folder and the free space. Writes nothing.',
+  bucket: 'Writes, reads and deletes one test file.',
+};
+
 export function TargetCheck({ check, stale, draft, siteId, onCheck }: TargetCheckProps) {
   const running = check.state === 'running';
   const ran = check.state === 'done' || check.state === 'refused';
+  const ref = useShowResult(check);
   return (
-    <div className="grid gap-3" data-testid="target-check-block">
+    <div ref={ref} className="grid scroll-mb-4 gap-3" data-testid="target-check-block">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <button
           type="button"
@@ -133,7 +151,7 @@ export function TargetCheck({ check, stale, draft, siteId, onCheck }: TargetChec
           {running ? 'Checking…' : ran ? 'Check again' : 'Check connection'}
         </button>
         {ran && !stale ? null : (
-          <p className="text-muted-foreground text-sm">Writes, reads and deletes one test file.</p>
+          <p className="text-muted-foreground text-sm">{draft.kind === 'local' ? HINT.local : HINT.bucket}</p>
         )}
       </div>
       {stale && ran ? (

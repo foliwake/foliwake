@@ -286,7 +286,7 @@ test('a refused delete names the permission and the test file left behind', asyn
   await result.waitFor();
   const shown = await text(result);
   assert.match(shown, /The key can’t delete files/);
-  assert.match(shown, /Delete the test file\./);
+  assert.match(shown, /Failed:\s+The key may not delete files/);
   assert.match(shown, /R2 answered 403 AccessDenied\./);
   assert.match(shown, /To fix: In Cloudflare, give this API token Object Read & Write on foliwake-learn2/);
   assert.match(shown, /_probe\/admin-7f3c\/check\.txt/);

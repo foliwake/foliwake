@@ -1,6 +1,8 @@
 // Step 1, the fields of the picked kind. R2: account ID (the endpoint follows from it, region auto) and
 // bucket. AWS S3: region and bucket. Another service: endpoint, region and bucket. Every bucket kind: the
 // NAMES of the two key variables on the server; the keys themselves never pass through this page.
+import { Fragment, type ReactNode } from 'react';
+
 import type { StorageKind } from '../../../api/storage-types';
 import { endpointPreview, type DraftField, type MoveDraft } from './move-draft';
 
@@ -32,6 +34,17 @@ function Field({ draft, errors, onField, field, label, help, placeholder }: Fiel
 
 const NO_BUCKET_MADE = 'Foliwake does not create buckets.';
 
+/** A long address may break after its dots, not inside a word. */
+function breakAtDots(address: string): ReactNode[] {
+  return address.split('.').map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 ? '.' : null}
+      {i > 0 ? <wbr /> : null}
+      {part}
+    </Fragment>
+  ));
+}
+
 function Derived({ draft }: { draft: MoveDraft }) {
   const endpoint = endpointPreview(draft);
   const wait = draft.kind === 'r2' ? 'Shown once the account ID is in' : 'Shown once the region is in';
@@ -40,7 +53,7 @@ function Derived({ draft }: { draft: MoveDraft }) {
       <dt className="text-muted-foreground">Endpoint</dt>
       <dd className="min-w-0">
         {endpoint ? (
-          <code className={codeClass}>{endpoint}</code>
+          <code className={codeClass}>{breakAtDots(endpoint)}</code>
         ) : (
           <span className="text-muted-foreground">{wait}</span>
         )}
@@ -141,7 +154,12 @@ export function TargetFields(props: TargetFieldsProps) {
     );
   }
   return (
-    <section className="grid gap-4" aria-labelledby="move-fields-title" data-testid="move-fields" data-kind={kind}>
+    <section
+      className="grid gap-4 max-sm:[&_input]:h-11"
+      aria-labelledby="move-fields-title"
+      data-testid="move-fields"
+      data-kind={kind}
+    >
       <h3 id="move-fields-title">{kind === 'other' ? 'The service and its bucket' : 'The bucket'}</h3>
       <Place {...props} kind={kind} />
       <Keys {...props} />

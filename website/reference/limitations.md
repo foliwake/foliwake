@@ -119,11 +119,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   does not have; the last full admin is not offered Remove on their own row.
 - The site switcher names a site by its ID and first live host: sites have no display name.
 - **Settings › Storage** cannot move a site between this server's disk, Cloudflare R2, AWS S3 or another
-  S3-compatible service: «Move storage…» says so and points to a new site on the other storage, or to Reset storage
-  (which starts the site again, empty, in the same place) ([#61](https://github.com/foliwake/foliwake/issues/61)).
-  The tab shows no stored size, file count, free space or time of the last check: the engine does not report them
-  yet, and the connection checks are not kept after the page is left. Only the installation's owner sees the
-  dashboard, so the «only the owner can move storage» line does not show yet.
+  S3-compatible service yet ([#61](https://github.com/foliwake/foliwake/issues/61)). «Move storage…» picks the new
+  place, takes its fields (key variables by name) and checks the connection; after a passing check it says that
+  the move itself arrives in the next update, and nothing is copied or switched. What moves, Confirm and the run
+  come with the move operation. Reset storage stays at the bottom of the tab, not yet folded into a closed
+  «Danger zone», and a non-owner is not told who the owner is.
 
 ## Content
 
