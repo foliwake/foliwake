@@ -310,6 +310,7 @@ export function App() {
 
   const state: AppState = {
     api,
+    owner: account.installation,
     project,
     plugins,
     sourcesAvailable: project.features?.sourceIntegration !== false,
