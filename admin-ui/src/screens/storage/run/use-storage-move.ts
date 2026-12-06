@@ -1,9 +1,9 @@
 // The site's storage move as the Storage tab follows it (`sites.storageMove`): read every second while it
 // runs and every 5 seconds otherwise, with Stop and Resume. What was copied, and when, is kept while the copy
 // runs, so the time left is measured, never guessed. Only the answer to the latest read is shown, so a slow
-// older read never puts back a state the move has left, and never holds up Stop or Resume (latest-read.ts). `onSettled` is called when a run ends, stops or
-// fails, or a move is first seen finished, so the summary is read again (after the switch it names the
-// new place).
+// older read never puts back a state the move has left, and never holds up Stop or Resume (latest-read.ts).
+// `onSettled` is called when a run ends, stops or fails, or a move is first seen finished, so the summary is
+// read again (after the switch it names the new place).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CoreClient } from '../../../api/core';
