@@ -81,6 +81,7 @@ export async function switchStorage(context: MoveContext): Promise<'switched' | 
   for (;;) {
     const attempt = await underLocks(context, deadline - Date.now(), (db) => switchLocked(context, db));
     if (attempt !== 'busy') return attempt;
+    if (ports.shouldStop()) return 'stopped';
     if (Date.now() >= deadline) throw busyError();
     ports.progress('switch', 'switch: waiting for other work of the site to end');
     await pause(BUSY_PAUSE_MS);

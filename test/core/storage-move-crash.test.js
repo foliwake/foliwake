@@ -76,7 +76,8 @@ describe('a storage move whose process dies at each phase', { skip: skipStore, t
     });
   }
 
-  test('killed at copied, verified, final, fenced, committed and swept; each resume goes on; the last ends it', async () => {
+  const title = 'killed at copied, verified, final, fenced, committed and swept; each resume goes on; the last ends it';
+  test(title, async () => {
     const from = await storeOf(file(), 'a');
     const before = await snapshotOf(from);
     const bucket = await freshBucket(made);

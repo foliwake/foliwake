@@ -1,15 +1,15 @@
-// The publishing gate of a storage move, as core applies it to every write it accepts: previews, publishes,
-// rollbacks, code releases, branch previews and syncs of the site. While the owner chose to pause publishing
-// for the move, they are refused at once (STORAGE_MOVE_IN_PROGRESS, retryable). While a move only switches
-// (seconds), they wait for the switch to end, then go on with the site's settings as they are after it.
+// The publishing gate of a storage move, as core applies it to the work it accepts. While the owner chose
+// to pause publishing for the move, previews, publishes, rollbacks, code releases and branch previews are
+// refused at once (STORAGE_MOVE_IN_PROGRESS, retryable); a sync only reads the storage and goes on. While a
+// move switches the site over (seconds), all of them, syncs too, wait for the switch to end, then go on with
+// the site's settings as they are after it.
 import { publishingHold } from '../../../operations/storage-move/publishing-hold.js';
 import type { OperationKind } from '../../operations/schemas.js';
 import type { CoreRuntime } from '../../runtime.js';
 import { storageRefusal } from './errors.js';
 
-/** The operations that write the site's storage or its state's view of it. */
+/** The operations that write the site's storage: refused while publishing is paused. */
 export const GATED_KINDS: ReadonlySet<OperationKind> = new Set<OperationKind>([
-  'sync',
   'unpublish',
   'unpreview',
   'rollback',
@@ -24,6 +24,9 @@ export const GATED_KINDS: ReadonlySet<OperationKind> = new Set<OperationKind>([
   'branches.bootstrap',
 ]);
 
+/** The operations that wait for a switch: the writes, and a sync (the switch waits for no new one). */
+const WAIT_KINDS: ReadonlySet<OperationKind> = new Set<OperationKind>([...GATED_KINDS, 'sync']);
+
 /** How long a write waits for a switch before it is refused (a switch takes seconds). */
 export const SWITCH_WAIT_MS = 90_000;
 const WAIT_EVERY_MS = 250;
@@ -37,17 +40,22 @@ export async function passPublishingGate(
   kind: OperationKind,
   waitMs = SWITCH_WAIT_MS,
 ): Promise<void> {
-  if (!GATED_KINDS.has(kind)) return;
-  await passPublishingGateAt((await runtime.siteSettings(siteId)).dbPath, siteId, waitMs);
+  if (!WAIT_KINDS.has(kind)) return;
+  await passPublishingGateAt((await runtime.siteSettings(siteId)).dbPath, siteId, waitMs, GATED_KINDS.has(kind));
 }
 
-/** The gate on the site's state database at `dbPath` (a caller that has the site's settings already). */
-export async function passPublishingGateAt(dbPath: string, siteId: string, waitMs = SWITCH_WAIT_MS): Promise<void> {
+/**
+ * The gate on the site's state database at `dbPath` (for a caller that has the site's settings already):
+ * `writes` (a write, not a sync) is refused while publishing is paused.
+ */
+export async function passPublishingGateAt(dbPath: string, siteId: string, waitMs = SWITCH_WAIT_MS, writes = true) {
   const deadline = Date.now() + waitMs;
   for (;;) {
     const hold = await publishingHold(dbPath, siteId);
     if (hold === null) return;
-    if (hold.reason === 'paused' || Date.now() >= deadline) throw storageRefusal('STORAGE_MOVE_IN_PROGRESS');
+    if (hold.paused && writes) throw storageRefusal('STORAGE_MOVE_IN_PROGRESS');
+    if (!hold.switching) return;
+    if (Date.now() >= deadline) throw storageRefusal('STORAGE_MOVE_IN_PROGRESS');
     await pause(WAIT_EVERY_MS);
   }
 }

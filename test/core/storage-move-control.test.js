@@ -47,7 +47,10 @@ describe('who may move storage', () => {
     resumeStorageMove: (core) => core.sites.resumeStorageMove({ site: 'acme', move }),
   };
   for (const [name, call] of Object.entries(calls)) {
-    test(`${name}: another organisation FORBIDDEN, no grant UNAUTHORIZED, a developer ROLE_FORBIDS, an organisation admin INSTALLATION_REQUIRED`, async () => {
+    const title =
+      `${name}: another organisation FORBIDDEN, no grant UNAUTHORIZED, a developer ROLE_FORBIDS, ` +
+      'an organisation admin INSTALLATION_REQUIRED';
+    test(title, async () => {
       const as = (grant) => call(createCaller(runtime, { grant }));
       assert.equal((await coreErrorOf(as(memberOf('other-org')))).coreError.code, 'FORBIDDEN');
       assert.equal((await coreErrorOf(as(null))).coreError.code, 'UNAUTHORIZED');

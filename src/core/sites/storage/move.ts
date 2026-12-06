@@ -85,7 +85,10 @@ async function insertRun({ id, current, entry, resolved, principal, pausePublish
   };
   await withMoveStore(current.dbPath, async ({ db, ledger }) => {
     if (unfinishedRun(db, current.id)) throw storageRefusal('STORAGE_MOVING');
-    await ledger.createMove(move);
+    // Another process may record a move between the read and the insert: the unique index refuses it.
+    await ledger.createMove(move).catch((error: unknown) => {
+      throw String(error).includes('UNIQUE constraint failed') ? storageRefusal('STORAGE_MOVING') : error;
+    });
     setPausePublishing(db, id, pausePublishing);
   });
 }

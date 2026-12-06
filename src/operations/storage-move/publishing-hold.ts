@@ -1,7 +1,7 @@
 // Whether a storage move holds the site's publishing now. A move holds it while its operation runs:
 //   - for the whole move when the owner chose to pause publishing (`paused`);
-//   - for the switch only otherwise (`switching`: seconds, while the last changes are copied under the
-//     site's locks and the site is pointed at the new storage).
+//   - for the switch in any case (`switching`: seconds, while the last changes are copied under the site's
+//     locks and the site is pointed at the new storage).
 // A move whose operation ended or whose process is gone (its lease ran out) holds nothing: a stop, a
 // failure and a crash release publishing without anyone running recovery first; a resume takes it again.
 import type { DatabaseSync } from 'node:sqlite';
@@ -11,7 +11,10 @@ import { RUNNING_STATES } from './move-runs.js';
 
 export interface PublishingHold {
   move: string;
-  reason: 'paused' | 'switching';
+  /** The owner paused publishing for the whole move. */
+  paused: boolean;
+  /** The move is switching the site over now. */
+  switching: boolean;
 }
 
 /** Refused while a storage move holds the site's publishing (core answers STORAGE_MOVE_IN_PROGRESS). */
@@ -20,7 +23,7 @@ export class PublishingHeldError extends Error {
   readonly hold: PublishingHold;
 
   constructor(hold: PublishingHold) {
-    super(`a storage move (${hold.move}) holds publishing of this site: ${hold.reason}`);
+    super(`a storage move (${hold.move}) holds publishing of this site`);
     this.name = 'PublishingHeldError';
     this.hold = hold;
   }
@@ -43,9 +46,9 @@ export function publishingHoldIn(db: DatabaseSync, site: string, nowMs = Date.no
   if (!hasTables(db)) return null;
   const row = db.prepare(HOLD_SQL).get(site, nowMs) as Record<string, unknown> | undefined;
   if (!row) return null;
-  const move = String(row.id);
-  if (Number(row.pause_publishing) === 1) return { move, reason: 'paused' };
-  return row.state === 'switching' ? { move, reason: 'switching' } : null;
+  const paused = Number(row.pause_publishing) === 1;
+  const switching = row.state === 'switching';
+  return paused || switching ? { move: String(row.id), paused, switching } : null;
 }
 
 export function publishingHold(dbPath: string, site: string): Promise<PublishingHold | null> {
@@ -58,5 +61,5 @@ export function publishingHold(dbPath: string, site: string): Promise<Publishing
  */
 export async function refuseWhilePaused(dbPath: string, site: string): Promise<void> {
   const hold = await publishingHold(dbPath, site);
-  if (hold?.reason === 'paused') throw new PublishingHeldError(hold);
+  if (hold?.paused) throw new PublishingHeldError(hold);
 }
