@@ -94,3 +94,22 @@ export async function localFreeBytes(root: string): Promise<number> {
   const stats = await statfs(folder);
   return Number(stats.bavail) * Number(stats.bsize);
 }
+
+/** A read of at most `maxBytes`: the object, or only its size when it is larger (its bytes are not loaded). */
+export type LocalBoundedRead =
+  | { status: 'ok'; body: Buffer; token: string; contentType: string | null }
+  | { status: 'missing' }
+  | { status: 'larger'; size: number };
+
+// The length is checked in the same query: a larger object's bytes are never materialised.
+const BOUNDED_SQL = `SELECT token, content_type, length(bytes) AS size,
+  CASE WHEN length(bytes) <= ? THEN bytes END AS bytes FROM objects WHERE key = ?`;
+
+/** The object at `key` if it has at most `maxBytes`; otherwise its size only. */
+export function readLocalBounded(root: string, key: string, maxBytes: number): LocalBoundedRead {
+  const row = withDatabase(root, true, (db) => db.prepare(BOUNDED_SQL).get(maxBytes, key));
+  if (!row) return { status: 'missing' };
+  if (row.bytes === null) return { status: 'larger', size: Number(row.size) };
+  const body = Buffer.from(row.bytes as Uint8Array);
+  return { status: 'ok', body, token: String(row.token), contentType: (row.content_type as string | null) ?? null };
+}
