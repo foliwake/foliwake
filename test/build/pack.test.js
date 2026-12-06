@@ -154,7 +154,7 @@ test('packed engine installed outside the repository runs its bin (offline insta
   for (const template of ['minimal', 'examples']) {
     const react = template === 'examples';
     const folder = `created-${template}`;
-    const flags = [...(react ? ['--react'] : []), '--no-git', '--no-interactive'];
+    const flags = [...(react ? ['--react'] : []), '--no-git', '--no-connect', '--no-interactive'];
     const args = ['create', folder, '--template', template, ...flags];
     const created = await run(bin, args, { cwd: work, env });
     const shown = `Created ${folder} \\(template ${template}${react ? ', React' : ''}, create-foliwake \\d`;

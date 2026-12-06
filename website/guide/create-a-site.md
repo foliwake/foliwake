@@ -90,7 +90,7 @@ my-site/
 └── .gitignore
 ```
 
-With React the project also has `components/poll/` and `scripts/vendor/` (above). With Storybook the project also has `.storybook/`, a `pnpm-workspace.yaml` that lets pnpm run esbuild's install script, and the npm scripts `stories` and `build-stories` with Storybook as development dependencies; run `npm install && npm run stories` ([Block examples and Storybook](/guide/block-examples#storybook)). With Storybook, a terminal also asks "Install its npm packages now with npm?" (default No; the package manager is the one that runs `create`, else npm); `--install` installs them in the new folder; `--no-install`, or no terminal, never does. Without Storybook nothing is installed.
+With React the project also has `components/poll/` and `scripts/vendor/` (above). With Storybook the project also has `.storybook/`, a `pnpm-workspace.yaml` that lets pnpm run esbuild's install script, and the npm scripts `stories` and `build-stories` with Storybook as development dependencies; run `npm install && npm run stories` ([Block examples and Storybook](/guide/block-examples#storybook)). With Storybook, a terminal also asks "Install its npm packages now with npm?" (default No; the package manager is the one that runs `create`, else npm); `--install` installs them in the new folder, with or without a terminal; `--no-install` never does, and without a terminal nothing is installed unless `--install` is given. Without Storybook nothing is installed.
 
 There is no build step. Content stays local in this version: `content/` holds sample pages to develop against; the site's real content lives in its content source on the server.
 
