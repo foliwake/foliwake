@@ -1,0 +1,42 @@
+// Signing one S3 request so that the signature covers exactly the headers that arrive.
+//
+// Accept-Encoding: identity is asked for on every request: a compressed response can carry a weak ETag
+// (W/"…"), and an If-Match with a weak tag never matches, so every CAS would fail with 412 (seen on
+// Cloudflare R2 for bodies large enough to be compressed).
+//
+// On a ranged request it is set after signing, so it is not signed: fetch adds `identity` to every ranged
+// request itself (Node's fetch appends it to a value already there, sending `identity, identity`), and a
+// signed header that arrives changed fails the signature (403 SignatureDoesNotMatch). Range itself is
+// never signed by aws4fetch, so a ranged request signs only what fetch leaves alone.
+import { createHash } from 'node:crypto';
+
+import type { AwsClient } from 'aws4fetch';
+
+export interface RequestParts {
+  method: string;
+  headers: Record<string, string>;
+  body: Uint8Array | undefined;
+  signal: AbortSignal;
+}
+
+const IDENTITY = 'identity';
+
+const isRanged = (headers: Record<string, string>): boolean =>
+  Object.keys(headers).some((name) => name.toLowerCase() === 'range');
+
+function signableHeaders(headers: Record<string, string>, body: Uint8Array | undefined): Record<string, string> {
+  const encoding: Record<string, string> = isRanged(headers) ? {} : { 'Accept-Encoding': IDENTITY };
+  const signable: Record<string, string> = { ...encoding, ...headers };
+  if (body !== undefined) signable['X-Amz-Content-Sha256'] = createHash('sha256').update(body).digest('hex');
+  return signable;
+}
+
+/** The request, signed, with Accept-Encoding: identity on it (signed only where fetch leaves it alone). */
+export async function signS3Request(client: AwsClient, url: string, parts: RequestParts): Promise<Request> {
+  const { method, headers, body, signal } = parts;
+  const init: RequestInit = { method, headers: signableHeaders(headers, body), signal };
+  if (body !== undefined) init.body = body;
+  const request = await client.sign(url, init);
+  if (isRanged(headers)) request.headers.set('Accept-Encoding', IDENTITY);
+  return request;
+}
