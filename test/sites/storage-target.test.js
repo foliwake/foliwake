@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
+import '../isolate-ledger.js';
+
 import { providerOf } from '../../dist/operations/storage-move/target-check.js';
 import { localStoragePlace } from '../../dist/sites/candidate-settings.js';
 import { localBucketName, storageEntryOf } from '../../dist/sites/storage-target.js';
@@ -34,7 +36,7 @@ test('a region that is no AWS region names its field', () => {
 });
 
 test('a local bucket name is the site ID, made long enough for the bucket rule', () => {
-  assert.equal(localBucketName('gaiare'), 'gaiare');
+  assert.equal(localBucketName('lessons'), 'lessons');
   assert.equal(localBucketName('a'), 'foliwake-a');
 });
 
