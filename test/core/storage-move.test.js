@@ -1,0 +1,166 @@
+// `sites.moveStorage` end to end (src/core/sites/storage/move*.ts, src/operations/storage-move/run.ts), on a
+// local folder and the local SeaweedFS with two live sites in a site database: local disk to S3, S3 to S3,
+// S3 to local disk. After each move the site's entry names the new storage, every file is there with the
+// same bytes, live and preview refs are the same, an origin on the new storage serves the same pages, the
+// old storage is untouched, and a publication lands in the new storage only. A publication during the copy
+// is carried over by the catch-up; one asked for at the switch waits for it and lands in the new storage.
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+
+import { isMutableKey } from '@foliwake/versioned-repository/foliwake-records';
+
+import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
+import { closeLocalStores } from '../../dist/store/index.js';
+import { closeSiteStores } from '../../dist/sites/store/open.js';
+import { deleteTestBucket } from '../store/helpers.js';
+import {
+  finished,
+  freshBucket,
+  ok,
+  previewAndPublish,
+  readJsonKey,
+  s3Config,
+  s3Target,
+  seaweed,
+  servedPage,
+  skipStore,
+  snapshotOf,
+  startMove,
+  storeOf,
+  twoLiveSites,
+  withCore,
+} from './storage-move-site.js';
+
+const made = [];
+let fixture;
+
+before(async () => {
+  if (!skipStore) fixture = await twoLiveSites(made);
+});
+after(async () => {
+  moveTestHooks.atPhase = undefined;
+  closeLocalStores();
+  closeSiteStores();
+  for (const bucket of made) await deleteTestBucket({ ...seaweed, bucket }).catch(() => {});
+  await fixture?.project.cleanup();
+});
+
+/** What a move must keep: every file and its bytes, both refs, the page an origin serves. */
+async function siteState(config, site) {
+  return {
+    files: await snapshotOf(config),
+    live: await readJsonKey(config, 'refs/live.json'),
+    preview: await readJsonKey(config, 'refs/preview.json'),
+    page: await servedPage(config, site, '/'),
+  };
+}
+
+async function assertMovedIntact(site, before, from, to) {
+  const moved = await siteState(to, site);
+  assert.deepEqual(moved.files, before.files, 'every file, the same bytes');
+  assert.deepEqual([moved.live, moved.preview], [before.live, before.preview], 'live and preview refs');
+  assert.equal(moved.page.status, 200);
+  assert.ok(moved.page.bytes.equals(before.page.bytes), 'the origin serves the same page');
+  assert.deepEqual(await snapshotOf(from), before.files, 'the old storage is untouched');
+}
+
+describe(
+  'a site moves between local disk and S3 storage, live all along',
+  { skip: skipStore, timeout: 900_000 },
+  () => {
+    test('local disk to S3: copied, checked, switched; publishing goes to the new storage', async () => {
+      const from = await storeOf(fixture.project.file, 'a');
+      const before = await siteState(from, 'a');
+      assert.equal(before.page.status, 200);
+      const bucket = await freshBucket(made);
+      const done = await withCore(fixture.project.file, async (core) => {
+        const accepted = await startMove(core, 'a', s3Target(bucket));
+        assert.equal(accepted.kind, 'site.move-storage');
+        return ok(await finished(core, accepted), 'move');
+      });
+      assert.deepEqual([done.result.from.kind, done.result.to.kind], ['local', 'other']);
+      assert.equal(done.result.objects, Object.keys(before.files).length);
+      assert.equal(done.result.copied, done.result.objects, 'every file written by the move');
+      assert.deepEqual(
+        done.steps.map((step) => step.state),
+        ['succeeded', 'succeeded', 'succeeded', 'succeeded'],
+      );
+      const to = await storeOf(fixture.project.file, 'a');
+      assert.equal(to.bucket, bucket, 'the site entry names the new storage');
+      await assertMovedIntact('a', before, from, to);
+      const published = await withCore(fixture.project.file, (core) =>
+        previewAndPublish(core, 'a', fixture.project.root),
+      );
+      assert.equal((await readJsonKey(to, 'refs/live.json')).site_release, published, 'live moved on there');
+      assert.deepEqual(await snapshotOf(from), before.files, 'nothing reached the old storage');
+    });
+
+    test('S3 to S3, with publications during the copy and at the switch: none is lost', async () => {
+      const from = await storeOf(fixture.project.file, 'a');
+      const bucket = await freshBucket(made);
+      const { root } = fixture.project;
+      let duringCopy = null;
+      let atSwitch = null;
+      moveTestHooks.atPhase = async (phase) => {
+        // While the copy runs, publishing goes on (into the old storage); the catch-up carries it over.
+        if (phase === 'copied')
+          duringCopy = await withCore(fixture.project.file, (core) => previewAndPublish(core, 'a', root));
+        // Under the switch's locks: a new publication waits for the switch, then goes to the new storage.
+        if (phase === 'final') atSwitch = withCore(fixture.project.file, (core) => previewAndPublish(core, 'a', root));
+      };
+      let done;
+      try {
+        done = await withCore(fixture.project.file, async (core) =>
+          ok(await finished(core, await startMove(core, 'a', s3Target(bucket))), 'move'),
+        );
+      } finally {
+        moveTestHooks.atPhase = undefined;
+      }
+      const to = await storeOf(fixture.project.file, 'a');
+      assert.equal(to.bucket, bucket);
+      const oldLive = await readJsonKey(from, 'refs/live.json');
+      assert.equal(oldLive.site_release, duringCopy, 'the old storage got the publication made during the copy');
+      const switchedLive = await atSwitch;
+      assert.equal(
+        (await readJsonKey(to, 'refs/live.json')).site_release,
+        switchedLive,
+        'the one at the switch is live',
+      );
+      assert.equal(
+        (await readJsonKey(from, 'refs/live.json')).site_release,
+        duringCopy,
+        'it never reached the old storage',
+      );
+      const files = await snapshotOf(to);
+      // Every write-once file of the old storage is in the new one, byte for byte (refs moved on since).
+      const writeOnce = Object.entries(await snapshotOf(from)).filter(([key]) => !isMutableKey(key));
+      for (const [key, sha] of writeOnce) assert.equal(files[key], sha, key);
+      const journal = await withCore(fixture.project.file, (core) => core.operations.list({ site: 'a', limit: 50 }));
+      const late = journal.operations.find(
+        (operation) => operation.kind === 'publish' && operation.result?.siteRelease === switchedLive,
+      );
+      assert.ok(late.startedAt >= done.result.switchedAt, 'the publication at the switch was accepted after it');
+    });
+
+    test('S3 to local disk: the folder is made, the site is served from it', async () => {
+      const from = await storeOf(fixture.project.file, 'b');
+      const before = await siteState(from, 'b');
+      const options = { localStorageRoot: fixture.homeRoot };
+      const done = await withCore(
+        fixture.project.file,
+        async (core) => ok(await finished(core, await startMove(core, 'b', { kind: 'local' })), 'move'),
+        options,
+      );
+      assert.deepEqual([done.result.from.kind, done.result.to.kind], ['other', 'local']);
+      const to = await storeOf(fixture.project.file, 'b');
+      assert.ok(to.endpoint.startsWith(fixture.homeRoot), 'the installation folder');
+      await assertMovedIntact('b', before, from, to);
+      const view = await withCore(fixture.project.file, (core) => core.sites.storageMove({ site: 'b' }));
+      assert.deepEqual([view.move.state, view.move.serving, view.move.stalled], ['done', 'to', false]);
+      const summary = await withCore(fixture.project.file, (core) => core.sites.storageSummary({ site: 'b' }));
+      assert.equal(summary.kind, 'local');
+      assert.equal(summary.usage.objects, done.result.objects + 1, 'the files and its own site.json');
+    });
+  },
+);

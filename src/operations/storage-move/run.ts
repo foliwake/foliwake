@@ -112,6 +112,13 @@ function totalsOf(context: MoveContext): MoveTotals {
   return { objects, bytes: Number(row.bytes), copied, alreadyThere: objects - copied };
 }
 
+/** What the new storage holds now, counted as the storage summary counts it (its test files left out). */
+async function usageOf({ to }: MoveContext) {
+  const all = await to.admin.count();
+  const probes = await to.admin.count('_probe/');
+  return { objects: all.objects - probes.objects, bytes: all.bytes - probes.bytes, truncated: all.truncated };
+}
+
 /** The caches, then the record of what the site's storage holds now, then the move is done. */
 async function finish(context: MoveContext) {
   const { ports, run, store } = context;
@@ -124,7 +131,7 @@ async function finish(context: MoveContext) {
   }
   const totals = totalsOf(context);
   const at = new Date().toISOString();
-  const usage = { objects: totals.objects, bytes: totals.bytes, truncated: false, countedAt: at };
+  const usage = { ...(await usageOf(context)), countedAt: at };
   await recordStorageUsage(ports.site.dbPath, run.site, usage);
   await recordStorageCheck(ports.site.dbPath, run.site, { at, read: true, write: true, by: 'move' });
   finishRun(store.db, run.id, ports.operation);
