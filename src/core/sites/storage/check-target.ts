@@ -53,15 +53,9 @@ async function targetStorage(runtime: CoreRuntime, siteId: string, target: Targe
 }
 
 /** Refuses the site's own storage and storage another site of this server uses. */
-async function refuseTaken(
-  runtime: CoreRuntime,
-  current: SiteWithStorage,
-  target: Target,
-  storage: JsonObject,
-): Promise<void> {
+async function refuseTaken(runtime: CoreRuntime, current: SiteWithStorage, storage: JsonObject): Promise<void> {
   const wanted = storageTarget({ endpoint: String(storage.endpoint), bucket: String(storage.bucket) });
-  const sameDisk = target.kind === 'local' && kindOf(current) === 'local';
-  if (sameDisk || wanted === current.storageTarget) throw storageRefusal('STORAGE_TARGET_SAME');
+  if (wanted === current.storageTarget) throw storageRefusal('STORAGE_TARGET_SAME');
   for (const other of await runtime.sites()) {
     if (other.id === current.id) continue;
     const settings = await runtime.siteSettings(other.id).catch(() => null);
@@ -115,8 +109,10 @@ export async function checkStorageTarget(
   const site = await requireOwner(ctx, input.site, 'site.move-storage');
   if (!runtime.candidateSiteSettings) throw storageRefusal('STORAGE_MOVE_UNAVAILABLE');
   const current = await siteWithStorage(runtime, site.id);
+  // This server's disk is one place: local to local is not a move.
+  if (input.target.kind === 'local' && kindOf(current) === 'local') throw storageRefusal('STORAGE_TARGET_SAME');
   const storage = await targetStorage(runtime, site.id, input.target);
-  await refuseTaken(runtime, current, input.target, storage);
+  await refuseTaken(runtime, current, storage);
   const candidate = await candidateOf(runtime, site.id, storage);
   const names = input.target.kind === 'local' ? { keyIdEnv: null, secretEnv: null } : input.target;
   const subject = probeSubjectOf(site.id, candidate, names);
