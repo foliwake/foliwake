@@ -1,0 +1,102 @@
+// The storage move's words and numbers without a browser: what a plan includes and its recap lines, the
+// typed site ID, the places' names, the four steps and their state, how far the line is inked, the measured
+// time left (never guessed), and the failure's headline, from the synthetic answers of storage-run-routes.js.
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { MOVES, PLANS } from './storage-run-routes.js';
+import { importSource } from './ts-source.js';
+
+const run = await importSource('screens/storage/run/run-texts.ts');
+const plan = await importSource('screens/storage/move/plan-texts.ts');
+
+test('a plan in words: the amount, what it includes, the places, publishing meanwhile', () => {
+  assert.equal(plan.amountText(PLANS.copy), '3,912 files, 2.4 GB');
+  assert.equal(plan.amountText({ ...PLANS.copy, truncated: true }), 'at least 3,912 files, 2.4 GB');
+  const none = { live: false, preview: false, branchPreviews: 0, media: 0, codeReleases: 0, releases: 0 };
+  assert.deepEqual(plan.includedItems(none), []);
+  assert.deepEqual(plan.includedItems({ ...none, live: true, media: 1, releases: 1 }), [
+    'Live',
+    '1 media file',
+    '1 site release, older ones too',
+  ]);
+  assert.equal(plan.placeLine(PLANS.copy.to), 'Cloudflare R2, bucket foliwake-learn2');
+  assert.equal(plan.placeLine(PLANS.copy.from), 'This server’s disk, folder /data/storage/foliwake-default-learn');
+  assert.equal(plan.placeLine({ kind: 's3' }), 'AWS S3');
+  assert.match(plan.meanwhileText('learn', false), /Publishing goes on while the files copy/);
+  assert.match(plan.meanwhileText('learn', true), /branch previews of learn wait until the move ends or is stopped/);
+  assert.equal(plan.typedMatches(' learn ', 'learn'), true);
+  assert.equal(plan.typedMatches('Learn', 'learn'), false);
+});
+
+test('places: the kind’s name; old and new bucket when both are of one kind', () => {
+  assert.equal(run.placeName(MOVES.progress, 'from'), 'this server’s disk');
+  assert.equal(run.placeName(MOVES.progress, 'to'), 'Cloudflare R2');
+  const r2ToR2 = { from: { kind: 'r2' }, to: { kind: 'r2' } };
+  assert.equal(run.placeName(r2ToR2, 'to'), 'the new R2 bucket');
+  assert.equal(run.placeName(r2ToR2, 'from'), 'the old R2 bucket');
+  assert.equal(run.capitalized('the new R2 bucket'), 'The new R2 bucket');
+});
+
+test('which states run, wait for the owner, or neither', () => {
+  for (const key of ['progress', 'stopping', 'finishing']) assert.equal(run.isActive(MOVES[key]), true, key);
+  for (const key of ['stopped', 'failed', 'stalled']) assert.equal(run.isPaused(MOVES[key]), true, key);
+  assert.equal(run.isActive(MOVES.done), false);
+  assert.equal(run.isPaused(MOVES.done), false);
+  assert.equal(run.isActive(null), false);
+});
+
+test('the four steps: done before the current one, its state, next after it', () => {
+  const states = (move) => run.stepLines('learn', move).map((s) => s.state);
+  assert.deepEqual(states(MOVES.progress), ['run', 'todo', 'todo', 'todo']);
+  assert.deepEqual(states(MOVES.verify), ['done', 'run', 'todo', 'todo']);
+  assert.deepEqual(states(MOVES.stopped), ['paused', 'todo', 'todo', 'todo']);
+  assert.deepEqual(states(MOVES.failed), ['failed', 'todo', 'todo', 'todo']);
+  assert.deepEqual(states(MOVES.done), ['done', 'done', 'done', 'done']);
+  const [copy, verify, swap] = run.stepLines('learn', MOVES.verify);
+  assert.equal(copy.sub, '3,912 of 3,912 files');
+  assert.equal(verify.sub, '1,700 of 3,912 files');
+  assert.equal(swap.name, 'Switch learn to Cloudflare R2');
+  const unknown = { ...MOVES.progress, objects: { total: null, copied: 12, verified: 0 } };
+  assert.equal(run.stepLines('learn', unknown)[0].sub, '12 so far');
+});
+
+test('the line is inked by what was copied, then by the steps after it', () => {
+  assert.equal(Math.round(run.inkedShare(MOVES.progress) * 1000) / 1000, 0.279);
+  assert.equal(run.inkedShare({ ...MOVES.progress, bytes: { total: null, copied: 0 } }), (1284 / 3912) * 0.85);
+  assert.ok(run.inkedShare(MOVES.verify) > 0.85 && run.inkedShare(MOVES.verify) < 0.9);
+  assert.equal(run.inkedShare(MOVES.switch), 0.92);
+  assert.equal(run.inkedShare(MOVES.done), 1);
+});
+
+test('time left is measured from what was copied, and not said before ten seconds of it', () => {
+  const at = (s, bytes) => ({ at: s * 1000, bytes });
+  assert.equal(run.timeLeft(MOVES.progress, []), null);
+  assert.equal(run.timeLeft(MOVES.progress, [at(0, 0), at(5, 100_000_000)]), null, 'too soon');
+  assert.equal(run.timeLeft(MOVES.progress, [at(0, 0), at(20, 0)]), null, 'nothing copied: no guess');
+  // 10 MB a second; 1,612 MB left: 161.2 s, about 3 minutes.
+  const samples = [at(0, 588_000_000), at(20, 788_000_000)];
+  assert.equal(run.timeLeft(MOVES.progress, samples), 'About 3 minutes of copying left.');
+  const nearly = { ...MOVES.progress, bytes: { total: 2_400_000_000, copied: 2_390_000_000 } };
+  assert.equal(run.timeLeft(nearly, samples), 'Less than a minute of copying left.');
+  assert.equal(run.timeLeft(MOVES.verify, samples), null, 'only while copying');
+  assert.equal(run.timeLeft(MOVES.stopped, samples), null);
+});
+
+test('a failure’s headline, the copied line and what Resume does', () => {
+  assert.equal(run.failedHeadline(MOVES.failed), 'The move stopped while copying.');
+  assert.equal(run.failedHeadline({ ...MOVES.failed, step: 'verify' }), 'The move stopped while checking the files.');
+  assert.equal(run.failedHeadline(MOVES.stalled), 'The move stopped unexpectedly.');
+  assert.equal(run.copiedLine(MOVES.failed), '2,140 of 3,912 files are on Cloudflare R2.');
+  assert.match(run.resumeHint(MOVES.stopped), /^Resume goes on from file 1,285;/);
+  assert.match(run.resumeHint({ ...MOVES.failed, step: 'verify' }), /^Resume goes on where the move stopped/);
+  assert.equal(run.resumeHint({ ...MOVES.failed, serving: 'to' }), 'Resume finishes the last steps.');
+});
+
+test('when a move finished: today at a time, or on a day', () => {
+  const now = new Date(2026, 11, 7, 12, 0);
+  assert.equal(run.doneWhen(new Date(2026, 11, 7, 10, 46).toISOString(), now), 'today at 10:46');
+  assert.equal(run.doneWhen(new Date(2026, 11, 3, 9, 5).toISOString(), now), 'on 3 Dec at 09:05');
+  assert.equal(run.doneWhen('not a time', now), '');
+});

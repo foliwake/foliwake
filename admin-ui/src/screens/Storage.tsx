@@ -1,6 +1,7 @@
 // Settings › Storage: where the site's releases live, from core's summary (one sentence, the facts of that
 // kind, Last check with "Check now"), what can still be edited, and the owner's Reset storage.
-// "Move storage…" opens the move drawer: pick a place, fill in its fields and check the connection.
+// "Move storage…" opens the move drawer (where to, what moves, confirm); a started move then shows here
+// instead of the summary while it runs or waits for the owner, and a finished one adds its result to it.
 import { useMemo, useState } from 'react';
 
 import { useApp } from '../app-context';
@@ -10,9 +11,12 @@ import type { SiteView } from '../api/types';
 import { siteFieldErrors } from '../validation';
 import { ResetStorageSection } from './reset-storage';
 import { MoveDrawer } from './storage/move/MoveDrawer';
+import { keepsOldCopy, MoveDoneLine, OldCopyKept } from './storage/run/MoveDone';
+import { CancellingNote, MoveStatus, showsMove } from './storage/run/MoveStatus';
+import { useStorageMove, type StorageMoveRun } from './storage/run/use-storage-move';
 import { StorageSettingsForm, hasStorageSettings } from './storage/StorageSettingsForm';
 import { StorageSummarySheet } from './storage/StorageSummary';
-import { useStorageSummary, type SummaryState } from './storage/use-storage-summary';
+import { useStorageSummary, type CheckNow, type SummaryState } from './storage/use-storage-summary';
 import { useSiteForm } from './useSiteForm';
 
 import { Modal } from '@/components/modal';
@@ -92,38 +96,90 @@ function SummaryPending({ state }: { state: Exclude<SummaryState, { state: 'read
   );
 }
 
+interface StorageSheetProps {
+  site: string;
+  summary: SummaryState;
+  run: StorageMoveRun;
+  owner: boolean;
+  /** Opens the move drawer; `started`: focus the move's steps once they show (the owner just started it). */
+  drawer: Pick<MoveDrawerState, 'show' | 'started'>;
+  stateDir: string;
+  check: CheckNow;
+  onCheckNow: (() => void) | null;
+}
+
+/** The move while it runs or waits; else the summary, with a finished move's result and its old copy. */
+function StorageSheet({ site, summary, run, owner, drawer, ...sheet }: StorageSheetProps) {
+  const move = run.read.state === 'ready' ? run.read.move : null;
+  if (move && showsMove(move)) {
+    const actions = { action: run.action, onStop: run.stop, onResume: run.resume };
+    return (
+      <MoveStatus site={site} move={move} samples={run.samples} owner={owner} focus={drawer.started} {...actions} />
+    );
+  }
+  if (summary.state !== 'ready') return <SummaryPending state={summary} />;
+  const done = move?.state === 'done' ? move : null;
+  const kept = done && keepsOldCopy(summary.summary);
+  return (
+    <>
+      <CancellingNote move={move} />
+      <StorageSummarySheet
+        summary={summary.summary}
+        lead={done ? <MoveDoneLine move={done} /> : null}
+        tail={kept ? <OldCopyKept move={done} /> : null}
+        onMove={drawer.show}
+        {...sheet}
+      />
+    </>
+  );
+}
+
+/** The move drawer: open or not, and whether the owner just started a move from it. */
+function useMoveDrawer(run: StorageMoveRun) {
+  const [open, setOpen] = useState(false);
+  const [started, setStarted] = useState(false);
+  const onStarted = () => {
+    setOpen(false);
+    setStarted(true);
+    void run.refresh();
+  };
+  return { open, started, show: () => setOpen(true), close: () => setOpen(false), onStarted };
+}
+
+type MoveDrawerState = ReturnType<typeof useMoveDrawer>;
+
 export function StorageScreen({ site }: { site: SiteView }) {
   const app = useApp();
   const core = useMemo(() => new CoreClient(app.api), [app.api]);
   const own = (p: string) => p.startsWith('storage.') || p === 'stateDir';
   const form = useSiteForm(site, 'Storage settings', own, (raw) => siteFieldErrors(raw, 'storage'));
-  const { summary, check, checkNow } = useStorageSummary(core, site.id);
-  const [moving, setMoving] = useState(false);
+  const { summary, check, checkNow, reload } = useStorageSummary(core, site.id);
+  const run = useStorageMove(core, site.id, reload);
+  const drawer = useMoveDrawer(run);
   const [confirming, setConfirming] = useState(false);
-  const stateDir = site.resolved.stateDir ?? site.raw.stateDir;
   const ready = summary.state === 'ready' ? summary.summary : null;
-  const owner = ready?.details === 'shown';
   const askCheckNow = () => (ready?.kind === 'local' ? void checkNow() : setConfirming(true));
 
   return (
     <>
       <div className="grid gap-4">
         <BindingNotice site={site} />
-        {ready ? (
-          <StorageSummarySheet
-            summary={ready}
-            stateDir={stateDir}
-            check={check}
-            onCheckNow={owner ? askCheckNow : null}
-            onMove={() => setMoving(true)}
-          />
-        ) : (
-          <SummaryPending state={summary as Exclude<SummaryState, { state: 'ready' }>} />
-        )}
+        <StorageSheet
+          site={site.id}
+          summary={summary}
+          run={run}
+          owner={app.owner}
+          drawer={drawer}
+          stateDir={site.resolved.stateDir ?? site.raw.stateDir}
+          check={check}
+          onCheckNow={ready?.details === 'shown' ? askCheckNow : null}
+        />
         {app.owner && hasStorageSettings(site, form.draft) ? <StorageSettingsForm site={site} form={form} /> : null}
         {app.owner ? <ResetStorageSection site={site} /> : null}
       </div>
-      {moving && ready ? <MoveDrawer core={core} summary={ready} onClose={() => setMoving(false)} /> : null}
+      {drawer.open && ready ? (
+        <MoveDrawer core={core} summary={ready} onClose={drawer.close} onStarted={drawer.onStarted} />
+      ) : null}
       {confirming && ready ? (
         <CheckNowConfirm
           summary={ready}

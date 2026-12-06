@@ -118,20 +118,21 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - **Installation › Members** has no owner role (admins are the top role), and the dashboard does not show names it
   does not have; the last full admin is not offered Remove on their own row.
 - The site switcher names a site by its ID and first live host: sites have no display name.
-- **Settings › Storage** cannot move a site between this server's disk, Cloudflare R2, AWS S3 or another
-  S3-compatible service yet ([#61](https://github.com/foliwake/foliwake/issues/61)). «Move storage…» picks the new
-  place, takes its fields (key variables by name) and checks the connection; after a passing check it says that
-  the move itself arrives in the next update, and nothing is copied or switched. What moves, Confirm and the run
-  come with the move operation. Reset storage stays at the bottom of the tab, not yet folded into a closed
-  «Danger zone», and a non-owner is not told who the owner is.
-  The engine can already move a site (`sites.moveStorage` over the HTTP API); the dashboard and the CLI command
-  follow. Its limits today: only sites kept in the site database move (a project that lists its sites in its file
-  is refused); a stopped or failed move is resumed, not cancelled; the old copy is kept without a way to move back
-  to it or remove it from Foliwake yet (both come next), and while it is kept the site is not moved again
-  (`STORAGE_PREVIOUS_KEPT`); each file is copied whole in memory (one request, no multipart upload: at most 1 GB on
-  this server's disk, 5 GiB on S3 or R2); every file is read back to check it (on AWS S3 that traffic is billed); a
-  version name saved in History at the moment the move switches the site over is refused and must be saved again;
-  and a Cloudflare Worker that reads the old bucket keeps reading it until its settings are changed.
+- **Settings › Storage** moves a site between this server's disk, Cloudflare R2, AWS S3 or another S3-compatible
+  service ([#61](https://github.com/foliwake/foliwake/issues/61)): «Move storage…» picks the new place and checks
+  the connection, shows what moves, and starts the move after the site ID is typed (publishing may be paused for
+  the whole move; it is not by default). The run shows on the tab: progress, Stop, Resume of a stopped or failed
+  move, and the result. Not yet in the dashboard: cancelling a stopped or failed move (deleting the partial copy),
+  moving back to the old copy and removing it; the tab says so and offers no control for them. The done state does
+  not link to a guide for a Cloudflare Worker that reads the old bucket. Reset storage stays at the bottom of the
+  tab, not yet folded into a closed «Danger zone», and a non-owner is not told who the owner is. The CLI command
+  follows. The move's limits today: only sites kept in the site database move (a project that lists its sites in
+  its file is refused); the old copy is kept without a way to move back to it or remove it from Foliwake yet (both
+  come next), and while it is kept the site is not moved again (`STORAGE_PREVIOUS_KEPT`); each file is copied
+  whole in memory (one request, no multipart upload: at most 1 GB on this server's disk, 5 GiB on S3 or R2); every
+  file is read back to check it (on AWS S3 that traffic is billed); a version name saved in History at the moment
+  the move switches the site over is refused and must be saved again; and a Cloudflare Worker that reads the old
+  bucket keeps reading it until its settings are changed.
 
 ## Content
 

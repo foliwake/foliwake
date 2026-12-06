@@ -3,6 +3,7 @@
 // session's CSRF header, which the admin requires of every core call.
 import { ApiError, type AdminApi } from './client';
 import type { PageSelect, PagesFilter, PagesList, PagesSearch, PagesTree, SelectedChanges } from './pages-types';
+import type { MoveStorageInput, MoveStoragePlan, MoveView, StorageMoveAnswer } from './storage-move-types';
 import type { CheckStorageResult, CheckStorageTargetResult, StorageSummary, StorageTarget } from './storage-types';
 import type { Trace } from './types';
 
@@ -285,6 +286,19 @@ export class CoreClient {
   /** Checks storage the site could move to, step by step; key variables by name only. Moves nothing. */
   checkStorageTarget = (site: string, target: StorageTarget) =>
     this.call<CheckStorageTargetResult>('mutation', 'sites.checkStorageTarget', { site, target });
+  /** What a move to `target` would copy, from where to where, and why it would be refused now. Reads only. */
+  moveStoragePlan = (site: string, target: StorageTarget) =>
+    this.call<MoveStoragePlan>('query', 'sites.moveStoragePlan', { site, target });
+  /** Starts the move; `confirm` is the site id typed again, `expect.from` the plan's. Answers the operation. */
+  moveStorage = (input: MoveStorageInput) => this.call<CoreOperation>('mutation', 'sites.moveStorage', input);
+  /** The site's unfinished storage move, else its last one (null: never moved). */
+  storageMove = (site: string) => this.call<StorageMoveAnswer>('query', 'sites.storageMove', { site });
+  /** Stops the running move between files, before its switch. */
+  stopStorageMove = (site: string, move: string) =>
+    this.call<MoveView>('mutation', 'sites.stopStorageMove', { site, move });
+  /** Runs a stopped or failed move again from where it was. Answers the operation. */
+  resumeStorageMove = (site: string, move: string) =>
+    this.call<CoreOperation>('mutation', 'sites.resumeStorageMove', { site, move });
 }
 
 /** A value as the server keeps it (sorted sites), to send back as `expect`. */
