@@ -99,7 +99,7 @@
   },
   "dependencies": {
     "@clack/prompts": "1.8.1",
-    "@foliwake/cli": "0.11.0",
+    "@foliwake/cli": "0.13.0",
     "@foliwake/blocks-contract": "0.11.0",
     "@foliwake/drupal": "workspace:*",
     "@foliwake/git-markdown": "workspace:*",
@@ -122,7 +122,7 @@
     "aws4fetch": "1.0.20",
     "better-auth": "1.7.18",
     "chokidar": "6.0.0",
-    "create-foliwake": "0.11.0",
+    "create-foliwake": "0.13.0",
     "docx": "9.15.1",
     "hast-util-to-html": "9.0.5",
     "jose": "6.2.15",
