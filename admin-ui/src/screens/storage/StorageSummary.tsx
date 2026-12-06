@@ -190,9 +190,14 @@ function Foot({ summary, onMove }: { summary: Summary; onMove: () => void }) {
 interface StorageSummaryProps extends LastCheckProps {
   stateDir: string;
   onMove: () => void;
+  /** At the top of the sheet: the result of a finished move. */
+  lead?: ReactNode;
+  /** At the bottom of the sheet's body: the old copy a finished move kept. */
+  tail?: ReactNode;
 }
 
-export function StorageSummarySheet({ summary, stateDir, check, onCheckNow, onMove }: StorageSummaryProps) {
+export function StorageSummarySheet(props: StorageSummaryProps) {
+  const { summary, stateDir, check, onCheckNow, onMove, lead, tail } = props;
   const KindIcon = summary.kind === 'local' ? ICON.storageDisk : ICON.storageCloud;
   return (
     <section
@@ -203,6 +208,7 @@ export function StorageSummarySheet({ summary, stateDir, check, onCheckNow, onMo
       data-details={summary.details}
     >
       <div className="grid gap-4 p-5 max-sm:p-4">
+        {lead}
         <div className="flex items-start gap-3">
           <span
             className="bg-muted text-muted-foreground grid size-10 shrink-0 place-items-center rounded-lg border"
@@ -217,6 +223,7 @@ export function StorageSummarySheet({ summary, stateDir, check, onCheckNow, onMo
         <Facts summary={summary} check={check} onCheckNow={onCheckNow} />
         <CheckNowResult check={check} />
         <Details summary={summary} stateDir={stateDir} />
+        {tail}
       </div>
       <div className="border-t px-5 py-4 max-sm:px-4">
         <Foot summary={summary} onMove={onMove} />

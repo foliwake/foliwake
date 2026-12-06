@@ -523,6 +523,11 @@ export function createFixtureApi(options = {}) {
       findSite(body?.site);
       return [200, { result: { data: fixtureCheckTarget(body?.target ?? {}, env) } }];
     }
+    // The fixture never moved a site's storage: no move to follow (moving needs a real `foliwake admin`).
+    if (pathname === '/api/rpc/sites.storageMove' && method === 'GET') {
+      const input = JSON.parse(new URL(req.url ?? '/', 'http://fixture.invalid').searchParams.get('input') ?? '{}');
+      return [200, { result: { data: { site: findSite(input.site).id, move: null } } }];
+    }
     if (pathname === '/api/rpc/sites.resetStorage' && method === 'POST') throw new HttpError(501, 'NOT_AVAILABLE_IN_FIXTURES', 'Resetting storage needs a real `foliwake admin`.');
     if (pathname === '/api/cdn-providers' && method === 'GET') {
       const cdn = load('cdn-providers.json');

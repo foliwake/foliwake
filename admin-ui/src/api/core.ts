@@ -3,6 +3,7 @@
 // session's CSRF header, which the admin requires of every core call.
 import { ApiError, type AdminApi } from './client';
 import type { PageSelect, PagesFilter, PagesList, PagesSearch, PagesTree, SelectedChanges } from './pages-types';
+import type { MoveStorageInput, MoveStoragePlan, MoveView, StorageMoveAnswer } from './storage-move-types';
 import type { CheckStorageResult, CheckStorageTargetResult, StorageSummary, StorageTarget } from './storage-types';
 import type { Trace } from './types';
 
@@ -131,7 +132,12 @@ export interface ResetStoragePlan {
   confirm: string;
   live: ResetHead | null;
   preview: ResetHead | null;
-  history: { publisherOperations: number; committedReleases: number; branchOperations: number; pageJournal: number } | null;
+  history: {
+    publisherOperations: number;
+    committedReleases: number;
+    branchOperations: number;
+    pageJournal: number;
+  } | null;
   storage: { kind: 'local' | 's3'; prefix: string; objects: number; bytes: number; truncated: boolean } | null;
   storageProblem: { code: string; message: string } | null;
   unfinishedOperations: number;
@@ -189,11 +195,20 @@ export class CoreClient {
     if (this.api.csrfToken) headers['X-Foliwake-CSRF'] = this.api.csrfToken;
     let response: Response;
     try {
-      response = await fetch(`/api/rpc/${path}${query}`, { method: kind === 'query' ? 'GET' : 'POST', headers, credentials: 'same-origin', cache: 'no-store', ...(kind === 'mutation' ? { body: JSON.stringify(input ?? null) } : {}) });
+      response = await fetch(`/api/rpc/${path}${query}`, {
+        method: kind === 'query' ? 'GET' : 'POST',
+        headers,
+        credentials: 'same-origin',
+        cache: 'no-store',
+        ...(kind === 'mutation' ? { body: JSON.stringify(input ?? null) } : {}),
+      });
     } catch {
       throw new ApiError(0, { code: 'NETWORK', message: 'The admin server could not be reached.' });
     }
-    const parsed = (await response.json().catch(() => null)) as { result?: { data?: T }; error?: TrpcError & { code?: string | number } } | null;
+    const parsed = (await response.json().catch(() => null)) as {
+      result?: { data?: T };
+      error?: TrpcError & { code?: string | number };
+    } | null;
     if (!response.ok) {
       if (response.status === 401) this.api.onUnauthorized?.();
       const error = parsed?.error;
@@ -210,17 +225,23 @@ export class CoreClient {
   organizations = () => this.call<Organization[]>('query', 'org.list');
   sites = () => this.call<{ sites: { id: string; org: string }[] }>('query', 'sites.list');
   members = (org: string) => this.call<Member[]>('query', 'org.members.list', { org });
-  updateMember = (org: string, account: string, value: MembershipValue, expect: MembershipValue) => this.call<Member>('mutation', 'org.members.update', { org, account, value, expect });
-  removeMember = (org: string, account: string, expect: MembershipValue) => this.call<void>('mutation', 'org.members.remove', { org, account, expect });
+  updateMember = (org: string, account: string, value: MembershipValue, expect: MembershipValue) =>
+    this.call<Member>('mutation', 'org.members.update', { org, account, value, expect });
+  removeMember = (org: string, account: string, expect: MembershipValue) =>
+    this.call<void>('mutation', 'org.members.remove', { org, account, expect });
   invitations = (org: string) => this.call<Invitation[]>('query', 'org.invitations.list', { org });
-  invite = (org: string, email: string, value: MembershipValue) => this.call<InvitationSent>('mutation', 'org.invitations.create', { org, email, value });
-  revokeInvitation = (org: string, invitation: string) => this.call<void>('mutation', 'org.invitations.revoke', { org, invitation });
-  resendInvitation = (org: string, invitation: string) => this.call<InvitationSent>('mutation', 'org.invitations.resend', { org, invitation });
+  invite = (org: string, email: string, value: MembershipValue) =>
+    this.call<InvitationSent>('mutation', 'org.invitations.create', { org, email, value });
+  revokeInvitation = (org: string, invitation: string) =>
+    this.call<void>('mutation', 'org.invitations.revoke', { org, invitation });
+  resendInvitation = (org: string, invitation: string) =>
+    this.call<InvitationSent>('mutation', 'org.invitations.resend', { org, invitation });
   keys = () => this.call<CliKey[]>('query', 'account.keys.list');
   revokeKey = (key: string) => this.call<void>('mutation', 'account.keys.revoke', { key });
   revokeAllKeys = () => this.call<{ revoked: number }>('mutation', 'account.keys.revokeAll');
   /** The site's recorded operations, newest first. */
-  operations = (site: string, limit = 50) => this.call<{ site: string; operations: CoreOperation[] }>('query', 'operations.list', { site, limit });
+  operations = (site: string, limit = 50) =>
+    this.call<{ site: string; operations: CoreOperation[] }>('query', 'operations.list', { site, limit });
   /** One recorded operation of the site. */
   operation = (site: string, id: string) => this.call<CoreOperation>('query', 'operations.get', { site, id });
   /** What a reset of the site's storage would lose and do; changes nothing (the installation's owner only). */
@@ -233,17 +254,22 @@ export class CoreClient {
   /** What the signed-in account may do on the site, by the role table. */
   access = (site: string) => this.call<SiteAccess>('query', 'sites.access', { site });
   /** What making an earlier release live again would change on live now. Read-only. */
-  rollbackChanges = (site: string, target: RollbackTarget) => this.call<RollbackChanges>('query', 'channels.rollbackChanges', { site, ...target });
+  rollbackChanges = (site: string, target: RollbackTarget) =>
+    this.call<RollbackChanges>('query', 'channels.rollbackChanges', { site, ...target });
   /** Makes release `to` live again as a new release; refused when live is no longer `live`. Answers the operation. */
-  rollback = (site: string, to: string, live: string) => this.call<CoreOperation>('mutation', 'channels.rollback', { site, to, expect: { live } });
+  rollback = (site: string, to: string, live: string) =>
+    this.call<CoreOperation>('mutation', 'channels.rollback', { site, to, expect: { live } });
   /** Takes pages off live; refused when live is no longer `live`. Answers the operation. */
-  unpublish = (site: string, pages: string[], live: string) => this.call<CoreOperation>('mutation', 'channels.unpublish', { site, pages, expect: { live } });
+  unpublish = (site: string, pages: string[], live: string) =>
+    this.call<CoreOperation>('mutation', 'channels.unpublish', { site, pages, expect: { live } });
   /** One folder of the site's pages: its subfolders with their counts and a page of its pages. */
   pagesTree = (site: string, path: string, preview: string | null, cursor?: string) =>
     this.call<PagesTree>('query', 'pages.tree', { site, path, preview, limit: 100, ...(cursor ? { cursor } : {}) });
   /** Every page in path order, 50 at a time; `filter` and `source` narrow it. */
-  pagesList = (site: string, query: { preview: string | null; filter?: PagesFilter; source?: string; cursor?: string; limit?: number }) =>
-    this.call<PagesList>('query', 'pages.list', { site, limit: 50, ...query });
+  pagesList = (
+    site: string,
+    query: { preview: string | null; filter?: PagesFilter; source?: string; cursor?: string; limit?: number },
+  ) => this.call<PagesList>('query', 'pages.list', { site, limit: 50, ...query });
   /** Pages whose title or path holds `q`, with the folders above them. */
   pagesSearch = (site: string, q: string, preview: string | null, source?: string) =>
     this.call<PagesSearch>('query', 'pages.search', { site, q, preview, limit: 50, ...(source ? { source } : {}) });
@@ -251,7 +277,8 @@ export class CoreClient {
   selectedChanges = (site: string, preview: string, select: PageSelect) =>
     this.call<SelectedChanges>('query', 'channels.changes', { site, preview, select });
   /** Accepts the reset of the site's storage; `confirm` is the site id typed again. Answers the operation. */
-  resetStorage = (site: string, confirm: string) => this.call<CoreOperation>('mutation', 'sites.resetStorage', { site, confirm });
+  resetStorage = (site: string, confirm: string) =>
+    this.call<CoreOperation>('mutation', 'sites.resetStorage', { site, confirm });
   /** Where the site's releases are kept, how much, the last check and whether they can be moved now. */
   storageSummary = (site: string) => this.call<StorageSummary>('query', 'sites.storageSummary', { site });
   /** "Check now" of the site's own storage: writes, reads and deletes test files under `_probe/`, counts. */
@@ -259,6 +286,19 @@ export class CoreClient {
   /** Checks storage the site could move to, step by step; key variables by name only. Moves nothing. */
   checkStorageTarget = (site: string, target: StorageTarget) =>
     this.call<CheckStorageTargetResult>('mutation', 'sites.checkStorageTarget', { site, target });
+  /** What a move to `target` would copy, from where to where, and why it would be refused now. Reads only. */
+  moveStoragePlan = (site: string, target: StorageTarget) =>
+    this.call<MoveStoragePlan>('query', 'sites.moveStoragePlan', { site, target });
+  /** Starts the move; `confirm` is the site id typed again, `expect.from` the plan's. Answers the operation. */
+  moveStorage = (input: MoveStorageInput) => this.call<CoreOperation>('mutation', 'sites.moveStorage', input);
+  /** The site's unfinished storage move, else its last one (null: never moved). */
+  storageMove = (site: string) => this.call<StorageMoveAnswer>('query', 'sites.storageMove', { site });
+  /** Stops the running move between files, before its switch. */
+  stopStorageMove = (site: string, move: string) =>
+    this.call<MoveView>('mutation', 'sites.stopStorageMove', { site, move });
+  /** Runs a stopped or failed move again from where it was. Answers the operation. */
+  resumeStorageMove = (site: string, move: string) =>
+    this.call<CoreOperation>('mutation', 'sites.resumeStorageMove', { site, move });
 }
 
 /** A value as the server keeps it (sorted sites), to send back as `expect`. */

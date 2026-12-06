@@ -372,6 +372,32 @@ async function openDisclosure(page, testId) {
   if (!(await details.evaluate((d) => d.open))) await details.locator('summary').first().click();
   await page.locator(`[data-testid="${testId}"][open]`).waitFor({ state: 'attached' });
 }
+/**
+ * The read-only storage access check of a site: Sources › Plugins and troubleshooting › Check connections
+ * (it moved there from the Storage tab, which now has "Check now"). Waits for the Storage access result that
+ * matches `expected`, then for every check of the run to end (the button is named again), and answers it.
+ */
+async function checkStorageAccess(page, siteId, expected) {
+  await go(page, `#/sites/${siteId}/sources`);
+  await openDisclosure(page, 'sources-more');
+  await page.getByRole('button', { name: 'Check connections' }).click();
+  const checks = page.getByRole('region', { name: 'Other connection checks' });
+  const result = checks.locator('div').filter({ has: page.getByRole('heading', { name: 'Storage access' }) });
+  await result.filter({ hasText: expected }).waitFor();
+  await page.locator('button:not([disabled])', { hasText: /^Check connections$/ }).waitFor({ timeout: 60000 });
+  return result;
+}
+/** Settings › Storage › Check now on a bucket: it asks first; answers the warning, or the result once run. */
+async function checkNow(page, { run = true } = {}) {
+  await page.getByTestId('storage-check-now').click();
+  const warning = page.getByTestId('storage-check-confirm');
+  await warning.waitFor();
+  if (!run) return warning;
+  await warning.getByRole('button', { name: 'Write and delete test files' }).click();
+  const result = page.locator('[data-testid="storage-check-result"][data-ok]');
+  await result.waitFor({ timeout: 30000 });
+  return result;
+}
 /** A source opens in a drawer (by its name, or on Edit settings from its ⋯); any other open drawer is closed first. */
 async function openSource(page, id, via = 'name') {
   const drawer = page.locator(`[data-testid="source-drawer"][data-source="${id}"]`);
@@ -808,8 +834,9 @@ describe('dashboard acceptance: per-site problems, bindings and configuration-fi
     await switchSite(page, 'broken');
     await page.getByTestId('site-problem').waitFor();
     assert.match(await page.getByTestId('site-problem').innerText(), /invalid live host[\s\S]*Other sites can still be viewed and checked; saving any site needs this one fixed first/);
-    await go(page, '#/sites/broken/settings/storage');
-    assert.equal(await page.getByRole('button', { name: 'Check access' }).isDisabled(), true, 'checks are unavailable for the broken site');
+    await go(page, '#/sites/broken/sources');
+    await openDisclosure(page, 'sources-more');
+    assert.equal(await page.getByRole('button', { name: 'Check connections' }).isDisabled(), true, 'checks are unavailable for the broken site');
     await switchSite(page, 'offline');
     await page.waitForFunction(() => window.location.hash.startsWith('#/sites/offline/'));
     await go(page, '#/sites/offline/pages');
@@ -1200,8 +1227,13 @@ describe('dashboard acceptance: two sites sharing /help and one frontend reposit
     // The summary names site b's own bucket (bound, so no longer an input).
     await page.getByTestId('storage-summary').filter({ hasText: buckets.b }).waitFor();
     assert.doesNotMatch(await page.getByTestId('storage-summary').innerText(), new RegExp(buckets.a));
-    await page.getByRole('button', { name: 'Check access' }).click();
-    await page.getByTestId('check-storage-access').filter({ hasText: buckets.b }).waitFor();
+    // Check now on b asks first, naming b's bucket and never a's (the write probe itself is the next describe's).
+    const warning = await checkNow(page, { run: false });
+    await warning.filter({ hasText: buckets.b }).waitFor();
+    assert.doesNotMatch(await warning.innerText(), new RegExp(buckets.a));
+    await warning.getByRole('button', { name: 'Cancel' }).click();
+    // The read-only access check of site b reports b's bucket.
+    await checkStorageAccess(page, 'b', buckets.b);
     await go(page, '#/sites/b/settings/addresses');
     assert.equal(await page.getByLabel('Preview base host').inputValue(), 'preview.b.localhost');
     await go(page, '#/sites/b/sources');
@@ -1245,12 +1277,8 @@ describe('dashboard acceptance: two sites sharing /help and one frontend reposit
   test('AC3 storage-access is read-only: bucket listings identical before and after, no bucket created (also for a site whose bucket does not exist)', async () => {
     const { page, context } = await openPage();
     await signInPage(page, a, 'a');
-    await go(page, '#/sites/a/settings/storage');
-    await page.getByRole('button', { name: 'Check access' }).click();
-    await page.getByTestId('check-storage-access').filter({ hasText: 'Passed' }).waitFor();
-    await go(page, '#/sites/c/settings/storage');
-    await page.getByRole('button', { name: 'Check access' }).click();
-    await page.getByTestId('check-storage-access').filter({ hasText: /Failed[\s\S]*does not exist/ }).waitFor();
+    await checkStorageAccess(page, 'a', 'Passed');
+    await checkStorageAccess(page, 'c', /Failed[\s\S]*does not exist/);
     await go(page, '#/sites/c/pages'); // the never-initialized site says so (no storage yet, `foliwake init` creates it)
     await waitForSite(page, 'c');
     await page.getByTestId('site-binding').filter({ hasText: /Not initialized[\s\S]*no publication storage yet[\s\S]*foliwake code prepare --site c/ }).waitFor();
@@ -1265,19 +1293,14 @@ describe('dashboard acceptance: two sites sharing /help and one frontend reposit
     const { page, context } = await openPage();
     await signInPage(page, a, 'a');
     await go(page, '#/sites/a/settings/storage');
-    await page.getByRole('button', { name: 'Test permissions…' }).click();
-    const warning = page.getByTestId('storage-write-warning');
-    await warning.waitFor();
-    assert.match(await warning.innerText(), /_probe\/admin-<random>\/[\s\S]*deletes exactly those objects/);
-    await page.getByRole('button', { name: 'Cancel' }).click();
-    assert.ok(!page.record.api.includes('POST /api/sites/a/checks/storage-write'), 'cancel sends nothing');
-    await page.getByRole('button', { name: 'Test permissions…' }).click();
-    await page.getByRole('button', { name: 'Write and delete test objects' }).click();
-    const result = page.getByTestId('check-storage-write').filter({ hasText: /Cleanup: complete/ });
-    await result.waitFor({ timeout: 30000 });
-    const text = await result.innerText();
-    assert.match(text, /Passed/);
-    assert.match(text, /under _probe\/admin-[0-9a-f]{16}\//);
+    const warning = await checkNow(page, { run: false });
+    assert.match(await warning.innerText(), /temporary files under _probe\/ in [\s\S]*deletes exactly those files/);
+    await warning.getByRole('button', { name: 'Cancel' }).click();
+    assert.ok(!page.record.api.includes('POST /api/rpc/sites.checkStorage'), 'cancel sends nothing');
+    // Check now: written, read back and deleted under _probe/ only; a complete cleanup leaves no file named.
+    const result = await checkNow(page);
+    assert.equal(await result.getAttribute('data-ok'), 'true');
+    assert.match(await result.innerText(), /can be read and written, and the test files are gone/);
     await page.collect();
     await context.close();
     assert.deepEqual(await snapshotBucket(buckets.a), snapshot.a, 'listing, ETags and pointers identical: probe objects removed, nothing else touched');
@@ -1568,15 +1591,15 @@ describe('dashboard acceptance: storage diagnostics under failure (SeaweedFS + t
     await page.locator('[data-credential="storage.accessKeyEnv"] [data-credential-status="missing"]').waitFor();
     await page.locator('[data-credential="storage.secretKeyEnv"] [data-credential-status="missing"]').waitFor();
     assert.equal(await page.getByLabel('Access key variable').inputValue(), 'P5D_ACC_UNSET_ACCESS');
-    await page.getByRole('button', { name: 'Check access' }).click();
-    await page.getByTestId('check-storage-access').filter({ hasText: /Failed[\s\S]*P5D_ACC_UNSET_ACCESS, P5D_ACC_UNSET_SECRET not set/ }).waitFor();
+    const missing = /Failed[\s\S]*P5D_ACC_UNSET_ACCESS, P5D_ACC_UNSET_SECRET not set/;
+    await checkStorageAccess(page, 'nocreds', missing);
     await go(page, '#/sites/denied/settings/storage');
     await page.locator('[data-credential="storage.accessKeyEnv"] [data-credential-status="set"]').waitFor();
-    await page.getByRole('button', { name: 'Check access' }).click();
-    await page.getByTestId('check-storage-access').filter({ hasText: 'Failed' }).waitFor();
-    await page.getByRole('button', { name: 'Test permissions…' }).click();
-    await page.getByRole('button', { name: 'Write and delete test objects' }).click();
-    await page.getByTestId('check-storage-write').filter({ hasText: /Failed/ }).waitFor();
+    await checkStorageAccess(page, 'denied', 'Failed');
+    await go(page, '#/sites/denied/settings/storage');
+    const probe = await checkNow(page);
+    assert.equal(await probe.getAttribute('data-ok'), 'false', 'the write probe with refused keys fails');
+    assert.match(await probe.innerText(), /The check found a problem/);
     for (const screen of SCREENS) {
       await go(page, `#/sites/denied/${screen}`);
       await page.waitForTimeout(120);
@@ -1592,14 +1615,11 @@ describe('dashboard acceptance: storage diagnostics under failure (SeaweedFS + t
     const { page, context } = await openPage();
     await signInPage(page, a, 'denied');
     await go(page, '#/sites/lax/settings/storage');
-    await page.getByRole('button', { name: 'Test permissions…' }).click();
-    await page.getByRole('button', { name: 'Write and delete test objects' }).click();
-    const result = page.getByTestId('check-storage-write').filter({ hasText: /Cleanup: complete/ });
-    await result.waitFor({ timeout: 30000 });
-    const text = await result.innerText();
-    assert.match(text, /Failed/);
-    assert.match(text, /does not support safe publication/);
-    assert.match(text, /If-None-Match ignored|If-Match ignored|creations/);
+    const result = await checkNow(page);
+    assert.equal(await result.getAttribute('data-ok'), 'false');
+    const conditional = result.locator('[data-step="conditional"][data-ok="false"]');
+    assert.match(await conditional.innerText(), /does not support the safe writes publishing needs/);
+    assert.doesNotMatch(await result.innerText(), /Test files still there/, 'the cleanup was complete');
     await page.collect();
     await context.close();
     assert.deepEqual(Object.keys((await snapshotBucket(b.lax)).objects), [], 'nothing left in the bucket');

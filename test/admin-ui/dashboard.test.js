@@ -528,7 +528,9 @@ describe('admin dashboard (fixture API)', () => {
     await page.keyboard.press('Escape');
     await drawer.waitFor({ state: 'detached' });
     assert.equal(await move.evaluate((el) => el === document.activeElement), true, 'focus returns to Move storage…');
-    assert.deepEqual(page.record.api.slice(before), [], 'opening and closing the drawer sends nothing');
+    // The tab reads the site's storage move every few seconds; that read is not something the drawer sent.
+    const sent = page.record.api.slice(before).filter((call) => !call.endsWith('/sites.storageMove'));
+    assert.deepEqual(sent, [], 'opening and closing the drawer sends nothing');
     await page.collectCsp();
     await context.close();
   });

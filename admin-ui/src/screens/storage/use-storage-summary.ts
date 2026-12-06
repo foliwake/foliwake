@@ -45,5 +45,5 @@ export function useStorageSummary(core: CoreClient, siteId: string) {
     await load();
   }, [core, load, siteId]);
 
-  return { summary, check, checkNow };
+  return { summary, check, checkNow, reload: load };
 }
