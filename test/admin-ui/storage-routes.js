@@ -147,6 +147,39 @@ export const CHECKS = {
       'empty',
     ),
   }),
+  badKey: answer({
+    ok: false,
+    steps: after(failAt('reach', { ok: false, provider: { status: 403, code: 'InvalidAccessKeyId' } }), 'reach'),
+  }),
+  invalid: {
+    error: {
+      code: 'STORAGE_TARGET_INVALID',
+      category: 'invalid',
+      message: 'The new storage is not valid; the fields say what is wrong. Nothing was changed.',
+      fields: [{ path: 'target.keyIdEnv', message: 'cannot name this variable' }],
+    },
+  },
+  localNoSpace: {
+    ok: false,
+    kind: 'local',
+    steps: [
+      ok('env', 'Storage on this server needs no keys.'),
+      ok('reach', 'The storage folder is made on this server when the move starts.'),
+      {
+        id: 'space',
+        ok: false,
+        code: 'STORAGE_TARGET_NO_SPACE',
+        message: 'There is not enough free disk space: a move needs about 1.2 times the size of the site.',
+      },
+    ],
+    endpoint: null,
+    region: null,
+    ownCopy: false,
+    free: 1_000_000_000,
+    needed: 2_400_000_000,
+    checkedAt: today(10, 31),
+    checkedWith: null,
+  },
   same: {
     error: { code: 'STORAGE_TARGET_SAME', message: 'The site already uses this storage. Choose other storage.' },
   },

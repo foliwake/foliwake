@@ -129,3 +129,18 @@ export function fixtureCheckStorage(site) {
   LAST_CHECKS.set(site.id, { at: checkedAt, read: true, write: true, by: 'manual' });
   return { ok: true, kind, steps: steps(ids, null), usage: { ...USAGE, countedAt: checkedAt }, checkedAt };
 }
+
+/**
+ * The summary as core answers an organisation admin: kind, usage and last check; no place, no key names.
+ * @param {any} summary
+ */
+export function hiddenStorageSummary(summary) {
+  const { site, kind, usage, lastCheck, previous } = summary;
+  const moveUnavailable = {
+    code: 'INSTALLATION_REQUIRED',
+    category: 'forbidden',
+    retryable: false,
+    message: "Only the installation's owner may move a site's storage.",
+  };
+  return { site, kind, details: 'hidden', keys: null, usage, lastCheck, previous, canMove: false, moveUnavailable };
+}

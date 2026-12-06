@@ -37,8 +37,8 @@ after(async () => {
   if (outDir) await rm(outDir, { recursive: true, force: true });
 });
 
-/** Signs in, routes the storage procedures and opens learn's Storage tab. */
-async function openStorage(options = {}, viewport = { width: 1280, height: 900 }) {
+/** A page that records page errors and every API answer (to look for key values in them). */
+async function recordedPage(viewport) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   const bodies = [];
@@ -46,13 +46,22 @@ async function openStorage(options = {}, viewport = { width: 1280, height: 900 }
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
     // Expected refusals of the fixture API (the same rule as dashboard.test.js) are not page errors.
-    if (/status of (404|409)/.test(m.text()) && m.location().url.includes('/api/')) return;
+    if (/status of (403|404|409)/.test(m.text()) && m.location().url.includes('/api/')) return;
     problems.push(`${m.text()} ${m.location().url}`);
   });
   page.on('response', async (r) => {
     if (r.url().includes('/api/')) bodies.push(await r.text().catch(() => ''));
   });
-  const storage = await routeStorage(page, options);
+  return { context, page, bodies };
+}
+
+/**
+ * Signs in as the owner and opens learn's Storage tab. The storage procedures answer from storage-routes.js;
+ * with `{ fixture: true }` the fixture API's own implementations answer instead.
+ */
+async function openStorage(options = {}, viewport = { width: 1280, height: 900 }) {
+  const { context, page, bodies } = await recordedPage(viewport);
+  const storage = options.fixture ? null : await routeStorage(page, options);
   await page.goto(server.loginUrl);
   await page
     .getByTestId('site-name')
@@ -127,7 +136,7 @@ test('summary of this server’s disk, AWS S3 and another service: only the fact
   await context.close();
 });
 
-test('an organisation admin sees the kind, Stored and Last check: no bucket, no Check now, no move', async () => {
+test('a summary with details hidden: kind, Stored and Last check; no bucket, no Check now, no move', async () => {
   const { page, context } = await openStorage({ summary: 'member' });
   const summary = page.getByTestId('storage-summary');
   assert.equal(await summary.getAttribute('data-details'), 'hidden');
@@ -360,6 +369,98 @@ test('on a phone the drawer fills the screen and nothing scrolls sideways', asyn
   assert.equal(wide, 0, 'nothing inside the drawer reaches past the screen');
   const foot = await drawer.locator('[data-slot="drawer-footer"]').boundingBox();
   assert.ok(foot.y + foot.height <= 844 + 1, 'the footer stays in view');
+  await context.close();
+});
+
+test('a key that is not accepted, too little disk space and a refused field each say what to do', async () => {
+  const { page, context, storage } = await openStorage({ summary: 'r2', check: 'badKey' });
+  const drawer = await openDrawer(page);
+  await fillR2(drawer);
+  await drawer.getByTestId('check-connection').click();
+  const badKey = drawer.locator('[data-outcome="bad-key"]');
+  await badKey.waitFor();
+  assert.match(await text(badKey), /The key was not accepted/);
+  assert.match(await text(badKey), /R2 answered 403 InvalidAccessKeyId\./);
+  assert.match(await text(badKey), /values of LEARN2_R2_KEY_ID and LEARN2_R2_SECRET on the server were refused/);
+
+  storage.check = 'invalid';
+  await drawer.getByTestId('check-connection').click();
+  await drawer.locator('[data-outcome="refused"]').filter({ hasText: 'Some fields are not right' }).waitFor();
+  const keyId = field(drawer, 'Key ID variable');
+  assert.equal(await keyId.getAttribute('aria-invalid'), 'true', 'core’s field problem marks the field');
+  const describedBy = await keyId.getAttribute('aria-describedby');
+  assert.match(await page.locator(`[id="${describedBy.split(' ').at(-1)}"]`).innerText(), /cannot use this variable/);
+
+  storage.check = 'localNoSpace';
+  await drawer.getByRole('radio', { name: /This server’s disk/ }).check();
+  await drawer.getByTestId('check-connection').click();
+  const space = drawer.locator('[data-outcome="space"]');
+  await space.waitFor();
+  assert.match(await text(space), /Not enough free disk space/);
+  assert.match(await text(space), /Free up space on the server’s disk, or choose a bucket instead/);
+  assert.equal(await drawer.getByTestId('move-continue').getAttribute('aria-disabled'), 'true');
+  await context.close();
+});
+
+test('through the fixture’s own procedures, with key values set, no value reaches the browser', async () => {
+  const { page, context, bodies } = await openStorage({ fixture: true });
+  assert.match(await text(page.getByTestId('storage-facts')), /LEARN_R2_ACCESS_KEY_ID[\s\S]*Both set on the server/);
+  await page.getByTestId('storage-check-now').click();
+  await page.getByRole('button', { name: 'Write and delete test files' }).click();
+  await page.getByTestId('storage-check-result').and(page.locator('[data-ok="true"]')).waitFor();
+  const drawer = await openDrawer(page);
+  await fillR2(drawer);
+  await field(drawer, 'Key ID variable').fill('LEARN_R2_ACCESS_KEY_ID');
+  await field(drawer, 'Secret variable').fill('LEARN_R2_SECRET_ACCESS_KEY');
+  await drawer.getByTestId('check-connection').click();
+  await drawer.locator('[data-outcome="pass"]').waitFor();
+  await field(drawer, 'Secret variable').fill('LEARN_R2_SECRET_NOT_SET');
+  await drawer.getByTestId('check-connection').click();
+  await drawer.locator('[data-outcome="missing"]').waitFor();
+  const answers = bodies.filter((body) => body.includes('"steps"') || body.includes('"details"'));
+  assert.ok(answers.length >= 4, 'summary, Check now and two target checks were answered by the fixture');
+  await assertNoSecret(page, bodies);
+  await context.close();
+});
+
+test('a real organisation admin never reaches the Storage tab, and the owner’s parts refuse it', async () => {
+  const { page, context, bodies } = await recordedPage({ width: 1280, height: 900 });
+  await page.goto(server.orgAdminLoginUrl);
+  await page.getByTestId('account-button').waitFor();
+  await page.evaluate(() => (window.location.hash = '#/sites/learn/settings/storage'));
+  await page.waitForTimeout(500);
+  const main = await page.locator('body').innerText();
+  for (const ownerOnly of ['Move storage…', 'Reset storage', 'Connection settings', 'Check now', 'Save storage']) {
+    assert.ok(!main.includes(ownerOnly), `${ownerOnly} is not offered to an organisation admin`);
+  }
+  assert.equal(await page.getByTestId('storage-summary').count(), 0);
+  assert.ok(!bodies.some((body) => body.includes('"configFile"')), 'the installation’s project was never sent');
+  const answers = await page.evaluate(async () => {
+    const { csrf } = await (await fetch('/api/session')).json();
+    const post = (url, body) =>
+      fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Foliwake-CSRF': csrf },
+        body: JSON.stringify(body),
+      }).then(async (r) => [r.status, await r.json()]);
+    const input = encodeURIComponent(JSON.stringify({ site: 'learn' }));
+    const summary = await (await fetch(`/api/rpc/sites.storageSummary?input=${input}`)).json();
+    return {
+      access: await post('/api/sites/learn/checks/storage-access', {}),
+      checkNow: await post('/api/rpc/sites.checkStorage', { site: 'learn' }),
+      target: await post('/api/rpc/sites.checkStorageTarget', { site: 'learn', target: { kind: 'local' } }),
+      summary: summary.result.data,
+    };
+  });
+  assert.deepEqual([answers.access[0], answers.access[1].error.code], [403, 'INSTALLATION_REQUIRED']);
+  assert.equal(answers.checkNow[1].error.data.coreError.code, 'INSTALLATION_REQUIRED');
+  assert.equal(answers.target[1].error.data.coreError.code, 'INSTALLATION_REQUIRED');
+  assert.equal(answers.summary.details, 'hidden');
+  assert.equal(answers.summary.canMove, false);
+  for (const key of ['bucket', 'endpoint', 'accountId', 'keyIdEnv', 'secretEnv', 'folder']) {
+    assert.equal(answers.summary[key], undefined, `${key} is not told to an organisation admin`);
+  }
+  await assertNoSecret(page, bodies);
   await context.close();
 });
 
