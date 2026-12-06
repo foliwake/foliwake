@@ -11,6 +11,7 @@ import { channel } from './release.js';
 import { releaseCode } from './live-code.js';
 import type { Store } from '../store/types.js';
 import { adminSiteEntries } from './site-entries.js';
+import { storagePorts } from '../operations/storage-ports.js';
 
 
 type Kind = 'release' | 'rollback';
@@ -36,9 +37,13 @@ const isObject = (value: unknown): value is Record<string, unknown> => value !==
 export function adminRuntime(sites: () => Promise<Site[]>, options: { configFile?: string } = {}): CoreRuntime {
   // The admin server always logs core's detail (internal errors) to its own stderr; it is never exported.
   const logDetail = detailLog(true);
-  const find = async (siteId: string): Promise<CredentialedSite> => {
+  const listed = async (siteId: string): Promise<Site> => {
     const site = (await sites()).find((candidate) => candidate.id === siteId);
     if (!site) throw new Error(`site ${siteId} was not listed by this runtime`);
+    return site;
+  };
+  const find = async (siteId: string): Promise<CredentialedSite> => {
+    const site = await listed(siteId);
     assertCredentials({ file: site.configFile }, site);
     return site;
   };
@@ -47,6 +52,7 @@ export function adminRuntime(sites: () => Promise<Site[]>, options: { configFile
   return {
     contentFolder: null,
     ...(options.configFile ? { siteEntries: adminSiteEntries(options.configFile) } : {}),
+    ...storagePorts(async (siteId) => (await listed(siteId)).configFile, listed),
     siteEntryFile: {
       read: async (siteId) => (await entries()).read(siteId),
       write: async (siteId, entry, options) => (await entries()).write(siteId, entry, options),

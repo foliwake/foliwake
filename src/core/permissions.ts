@@ -29,6 +29,8 @@ export const ACTIONS = {
   'site.admin': { roles: ['admin'] },
   /** Recreates the site's storage and state; also needs installation authority, the owner. */
   'site.reset-storage': { roles: ['admin'] },
+  /** Moves the site's storage elsewhere, and checks where it could go; also needs installation authority. */
+  'site.move-storage': { roles: ['admin'] },
   /** Members and invitations of an organisation. */
   'org.admin': { roles: ['admin'] },
   'org.members.read': { roles: ['admin', 'developer'] },

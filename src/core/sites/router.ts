@@ -15,8 +15,10 @@ import { acceptResetStorage, planResetStorage, requireOwner } from './reset-stor
 import { resetStorageInput, resetStorageOperationSchema, resetStoragePlanInput, resetStoragePlanSchema } from './reset-storage-schema.js';
 import { readSiteStatus } from './read-status.js';
 import { siteStatusInput, siteStatusSchema } from './status-schema.js';
+import { storageProcedures } from './storage/procedures.js';
 
 export const sitesRouter = router({
+  ...storageProcedures,
   /** Registers a new site in the caller's organisation and makes it (admin only). Answers the operation; `operations.wait` follows it. */
   create: procedure
     .input(siteCreateInput)

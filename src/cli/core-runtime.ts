@@ -7,6 +7,7 @@ import { coreSiteOf, openStatusReaderOf } from '../operations/core-sites.js';
 import type { ProjectConfig } from '../sites/config.js';
 import { loadProject } from './config-file.js';
 import { detailLog } from '../observability/logging.js';
+import { storagePorts } from '../operations/storage-ports.js';
 
 export function createCliRuntime({ configFile, contentFolder, debug }: { configFile: string | undefined; contentFolder: string | null; debug: boolean }): CoreRuntime {
   let loaded: Promise<ProjectConfig> | undefined;
@@ -126,7 +127,18 @@ export function createCliRuntime({ configFile, contentFolder, debug }: { configF
     },
   };
   // Present on every CLI runtime; each call says whether this configuration keeps its sites in a database.
-  return { ...runtime, siteEntries, addressDefaults: async () => (await project()).addresses };
+  return { ...runtime, siteEntries, addressDefaults: async () => (await project()).addresses, ...portsOf(project) };
+}
+
+/** The storage-move ports over the project's file; a site's organisation from its settings. */
+function portsOf(project: () => Promise<ProjectConfig>) {
+  const file = async () => (await project()).file;
+  const site = async (siteId: string) => {
+    const found = (await project()).sites.get(siteId);
+    if (!found) throw new Error(`site ${siteId} was not listed by this runtime`);
+    return found;
+  };
+  return storagePorts(file, site);
 }
 
 /**
