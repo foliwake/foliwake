@@ -89,6 +89,12 @@ describe('races around a move back', { skip: skipStore, timeout: 900_000 }, () =
   });
 
   test('a cancel that lost its claim while putting refs back never writes the refs of the live site', async () => {
+    // Run alone (a name pattern), it moves the site away first: the folder is then the kept old copy.
+    if (!folder) {
+      folder = await storeOf(file(), 'a');
+      ok(await moveTo(s3Target(await freshBucket(made))), 'a move away, the folder kept');
+      await core((caller) => previewAndPublish(caller, 'a', fixture.project.root));
+    }
     const failed = await moveTo(BACK, (phase) => {
       if (phase === 'final') throw new Error('injected after the final pass');
     });
