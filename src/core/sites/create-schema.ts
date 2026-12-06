@@ -9,7 +9,15 @@ import { idempotencyKeySchema, operationSchemaOf } from '../operations/schemas.j
  * exists and is a valid environment-variable name: `{SITE}__PREVIEW_TOKEN` of `123abc` would be
  * `123ABC__PREVIEW_TOKEN`, which no configuration accepts, and `a--b` has no namespace at all.
  */
-export const CREATED_SITE_ID = /^(?=.{1,12}$)[a-z](?:-?[a-z0-9])*$/;
+export const CREATED_SITE_ID_MAX = 12;
+export const CREATED_SITE_ID = new RegExp(`^(?=.{1,${CREATED_SITE_ID_MAX}}$)[a-z](?:-?[a-z0-9])*$`);
+/**
+ * CREATED_SITE_ID in one line, for people: the server's own hints use it, and core-contract/rules.json carries
+ * it to clients (with the pattern and the length), so no client writes the rule by hand.
+ */
+export const CREATED_SITE_ID_RULE =
+  `Up to ${CREATED_SITE_ID_MAX} characters: lowercase letters, digits and single hyphens; ` +
+  'starts with a letter, ends with a letter or digit.';
 const ORG_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** A bundle of the project's commit, base64: at most 512 KiB of bundle, under the API's 1 MB body. */
 export const MAX_BUNDLE_BASE64 = Math.ceil((512 * 1024) / 3) * 4;

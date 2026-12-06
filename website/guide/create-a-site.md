@@ -52,7 +52,7 @@ The last question lists each server this computer is signed in to (with the acco
 | Project folder | the argument (`.` for the current folder) | `foliwake-site` |
 | The folder is not empty | `--overwrite` (remove its files) or `--keep-existing` (add next to them) | refused |
 | Template | `--template minimal` or `--template examples` | `minimal` |
-| Site id on your Foliwake server | `--site <id>` (`--site ""`: none) | none |
+| Site id on your Foliwake server (at most 12 characters, see below) | `--site <id>` (`--site ""`: none) | none |
 | React support | `--react` / `--no-react` | no |
 | Storybook for the blocks | `--storybook` / `--no-storybook` | no |
 | Install Storybook's npm packages now (asked only after Storybook) | `--install` / `--no-install` | no |
@@ -63,6 +63,10 @@ The last question lists each server this computer is signed in to (with the acco
 
 `--no-interactive` never asks, even in a terminal; `--interactive` asks even when no terminal is detected. Ctrl+C or Escape in a question cancels the run: nothing is written (exit status 130).
 
+- **The site id** follows the server's rule: at most 12 characters, lowercase letters, digits and single inner hyphens,
+  starting with a letter (`docs`, `help-2`, `foli-test1`). Without `--site`, a new site takes the folder name: when
+  the folder name does not fit (`foli-test1-site` has 15 characters), give the site its own id with `--site
+  foli-test1`. The folder keeps its own name.
 - **`.git` is never touched.** A folder that holds only `.git` counts as empty; `--overwrite` removes everything else.
 - **Inside an existing Git repository** (for example a monorepo) no repository is created and nothing is committed; review and commit the new files there.
 - **The first commit uses your Git identity** (`user.name` and `user.email` from your Git configuration). If none is configured, the project is still created; the command says so and exits 1.
@@ -98,4 +102,4 @@ There is no build step. Content stays local in this version: `content/` holds sa
 - [Frontend components](/guide/frontend-components): how blocks, fields and the loader work.
 - [Block examples, catalog and Storybook](/guide/block-examples): `/_dev/blocks`, the authors' catalog on preview, `foliwake blocks render`.
 - **Connected folders**: `.foliwake/connection.json` binds the folder to its server and site (Foliwake Cloud is stored as `"server": "cloud"`, so it survives a move of the cloud to another domain); `preview` and `publish` use it. `foliwake site unlink` removes it (nothing changes on the server).
-- **Connect to GitHub**: see [branch previews](/guide/branch-previews#connect-the-repository) and [roll out frontend code](/guide/code-rollout). The project's README lists the GitHub environments, secrets and variables. The workflows stay inert until `FOLIWAKE_SITE_ID` and `BRANCH_PREVIEWS_ENABLED` / `FRONTEND_PRODUCTION_DEPLOY_ENABLED` are set. Then a branch push updates its branch preview, and a merge into `main` prepares the site's preview; you release it in the admin (Frontend → New code → Release).
+- **Connect to GitHub**: see [branch previews](/guide/branch-previews#connect-the-repository) and [roll out frontend code](/guide/code-rollout). The project's README lists the GitHub environments, secrets and variables. The workflows stay inert until `FOLIWAKE_SITE_ID` and `BRANCH_PREVIEWS_ENABLED` / `FRONTEND_PRODUCTION_DEPLOY_ENABLED` are set. Then a branch push updates its branch preview, and a merge into `main` prepares the site's preview; you release it in the admin (Code → Release…).
