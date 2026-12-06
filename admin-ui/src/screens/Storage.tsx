@@ -1,35 +1,25 @@
-// Settings › Storage: where the site's releases live (one sentence, the facts of that kind), what can still
-// be edited, the connection checks and the owner's Reset storage. "Move storage…" says that moving is not
-// available yet; the engine has no move operation.
-import { useState } from 'react';
+// Settings › Storage: where the site's releases live, from core's summary (one sentence, the facts of that
+// kind, Last check with "Check now"), what can still be edited, and the owner's Reset storage.
+// "Move storage…" opens the move drawer: pick a place, fill in its fields and check the connection.
+import { useMemo, useState } from 'react';
 
 import { useApp } from '../app-context';
+import { CoreClient } from '../api/core';
+import type { StorageSummary } from '../api/storage-types';
 import type { SiteView } from '../api/types';
-import { CheckResultView } from '../components/save';
 import { siteFieldErrors } from '../validation';
 import { ResetStorageSection } from './reset-storage';
-import { checkKey } from './shared';
-import { MoveStorageDialog } from './storage/MoveStorageDialog';
+import { MoveDrawer } from './storage/move/MoveDrawer';
 import { StorageSettingsForm, hasStorageSettings } from './storage/StorageSettingsForm';
 import { StorageSummarySheet } from './storage/StorageSummary';
-import { summarizeStorage, type StorageKind } from './storage/storage-kind';
+import { useStorageSummary, type SummaryState } from './storage/use-storage-summary';
 import { useSiteForm } from './useSiteForm';
 
-import { ICON } from '@/components/icons';
 import { Modal } from '@/components/modal';
 import { Note } from '@/components/note';
-
-import { TitleIcon } from '@/components/title-icon';
+import { Spinner } from '@/components/spinner';
 import { buttonVariants } from '@/components/ui/button';
-import { panelClass } from '@/lib/classes';
-
-function readAccessText(kind: StorageKind): string {
-  const what =
-    kind === 'local'
-      ? 'The folder can be read and belongs to this site.'
-      : 'The bucket answers, belongs to this site and the key variables are set.';
-  return `${what} Changes nothing. Does not prove that publishing works.`;
-}
+import { codeClass, panelClass } from '@/lib/classes';
 
 /** Said only when the site's storage is not bound to it as expected. */
 function BindingNotice({ site }: { site: SiteView }) {
@@ -44,120 +34,105 @@ function BindingNotice({ site }: { site: SiteView }) {
   );
 }
 
+/** "Check now" writes test files to a bucket: said before it runs. */
+function CheckNowConfirm({
+  summary,
+  onCancel,
+  onRun,
+}: {
+  summary: StorageSummary;
+  onCancel: () => void;
+  onRun: () => void;
+}) {
+  const footer = (
+    <>
+      <button type="button" className={buttonVariants({ variant: 'outline' })} onClick={onCancel}>
+        Cancel
+      </button>
+      <button type="button" className={buttonVariants()} onClick={onRun}>
+        Write and delete test files
+      </button>
+    </>
+  );
+  return (
+    <Modal title="Check the storage now" onClose={onCancel} footer={footer} testId="storage-check-confirm">
+      <Note title="This check writes to the bucket." warning>
+        It creates temporary files under <code className={codeClass}>_probe/</code>
+        {summary.bucket ? (
+          <>
+            {' '}
+            in <code className={codeClass}>{summary.bucket}</code>
+          </>
+        ) : null}
+        , reads them back, then deletes exactly those files.
+      </Note>
+      <p>
+        It never touches live, preview or releases, and never creates a bucket. It also counts the site’s files. If
+        cleanup is incomplete, the files left behind are listed.
+      </p>
+    </Modal>
+  );
+}
+
+function SummaryPending({ state }: { state: Exclude<SummaryState, { state: 'ready' }> }) {
+  if (state.state === 'failed') {
+    return (
+      <Note title="Where the releases live could not be read." warning>
+        {state.message}
+      </Note>
+    );
+  }
+  return (
+    <section className={panelClass} aria-busy="true" data-testid="storage-summary-loading">
+      <p className="text-muted-foreground flex items-center gap-2 text-sm">
+        <Spinner className="size-4" />
+        Reading where the releases live…
+      </p>
+    </section>
+  );
+}
+
 export function StorageScreen({ site }: { site: SiteView }) {
   const app = useApp();
+  const core = useMemo(() => new CoreClient(app.api), [app.api]);
   const own = (p: string) => p.startsWith('storage.') || p === 'stateDir';
   const form = useSiteForm(site, 'Storage settings', own, (raw) => siteFieldErrors(raw, 'storage'));
-  const [confirmWrite, setConfirmWrite] = useState(false);
+  const { summary, check, checkNow } = useStorageSummary(core, site.id);
   const [moving, setMoving] = useState(false);
-  const accessKey = checkKey(site.id, 'storage-access');
-  const writeKey = checkKey(site.id, 'storage-write');
-  const busy = app.checks[accessKey]?.state === 'running' || app.checks[writeKey]?.state === 'running';
-  const summary = summarizeStorage(site.raw.storage, site.credentials);
+  const [confirming, setConfirming] = useState(false);
   const stateDir = site.resolved.stateDir ?? site.raw.stateDir;
+  const ready = summary.state === 'ready' ? summary.summary : null;
+  const owner = ready?.details === 'shown';
+  const askCheckNow = () => (ready?.kind === 'local' ? void checkNow() : setConfirming(true));
 
   return (
     <>
       <div className="grid gap-4">
-        <div className="grid gap-4">
-          <BindingNotice site={site} />
+        <BindingNotice site={site} />
+        {ready ? (
           <StorageSummarySheet
-            siteId={site.id}
-            summary={summary}
+            summary={ready}
             stateDir={stateDir}
-            owner={app.owner}
+            check={check}
+            onCheckNow={owner ? askCheckNow : null}
             onMove={() => setMoving(true)}
           />
-          {app.owner && hasStorageSettings(site, form.draft) ? <StorageSettingsForm site={site} form={form} /> : null}
-          <section className={panelClass}>
-            <h2 className="flex items-center gap-2">
-              <TitleIcon icon={ICON.check} />
-              Connection checks
-            </h2>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h3>Read access</h3>
-                <p>{readAccessText(summary.kind)}</p>
-              </div>
-              <button
-                type="button"
-                className={buttonVariants({ variant: 'outline' })}
-                disabled={busy || Boolean(site.problem)}
-                onClick={() => void app.runCheck(accessKey, () => app.api.checkStorageAccess(site.id))}
-              >
-                <ICON.check aria-hidden="true" />
-                Check access
-              </button>
-            </div>
-            <CheckResultView
-              run={app.checks[accessKey]}
-              currentRevision={app.project.revision}
-              testId="check-storage-access"
-            />
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h3>Publishing permissions</h3>
-                <p>
-                  <strong>Writes to storage:</strong> creates temporary objects under <code>_probe/</code>, checks
-                  immutable creation and conditional updates, then deletes them.
-                </p>
-              </div>
-              <button
-                type="button"
-                className={buttonVariants({ variant: 'outline' })}
-                disabled={busy || Boolean(site.problem)}
-                onClick={() => setConfirmWrite(true)}
-              >
-                Test permissions…
-              </button>
-            </div>
-            <CheckResultView
-              run={app.checks[writeKey]}
-              currentRevision={app.project.revision}
-              testId="check-storage-write"
-            />
-          </section>
-          {app.owner ? <ResetStorageSection site={site} /> : null}
-        </div>
+        ) : (
+          <SummaryPending state={summary as Exclude<SummaryState, { state: 'ready' }>} />
+        )}
+        {app.owner && hasStorageSettings(site, form.draft) ? <StorageSettingsForm site={site} form={form} /> : null}
+        {app.owner ? <ResetStorageSection site={site} /> : null}
       </div>
-      {moving ? <MoveStorageDialog siteId={site.id} kind={summary.kind} onClose={() => setMoving(false)} /> : null}
-      {confirmWrite ? (
-        <Modal
-          title="Test publishing permissions"
-          onClose={() => setConfirmWrite(false)}
-          footer={
-            <>
-              <button
-                type="button"
-                className={buttonVariants({ variant: 'outline' })}
-                onClick={() => setConfirmWrite(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className={buttonVariants()}
-                onClick={() => {
-                  setConfirmWrite(false);
-                  void app.runCheck(writeKey, () => app.api.checkStorageWrite(site.id));
-                }}
-              >
-                Write and delete test objects
-              </button>
-            </>
-          }
-        >
-          <div data-testid="storage-write-warning">
-            <Note title="This test writes to the bucket." warning>
-              It creates temporary objects under <code>_probe/admin-&lt;random&gt;/</code> in{' '}
-              <code>{site.raw.storage.bucket}</code>, then deletes exactly those objects.
-            </Note>
-            <p>
-              It never touches live/preview references, releases or content, and never creates a bucket. If cleanup is
-              incomplete, the remaining keys are listed.
-            </p>
-          </div>
-        </Modal>
+      {moving && ready ? <MoveDrawer core={core} summary={ready} onClose={() => setMoving(false)} /> : null}
+      {confirming && ready ? (
+        <CheckNowConfirm
+          summary={ready}
+          onCancel={() => setConfirming(false)}
+          onRun={() => {
+            setConfirming(false);
+            void checkNow();
+          }}
+        />
       ) : null}
     </>
   );

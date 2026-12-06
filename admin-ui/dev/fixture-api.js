@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { FIXTURE_PAGES_PROCEDURES, FixturePagesError, fixturePages } from './fixture-pages.js';
+import { fixtureCheckStorage, fixtureCheckTarget, fixtureStorageSummary } from './fixture-storage.js';
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
 /** @param {string} name */
@@ -468,6 +469,18 @@ export function createFixtureApi(options = {}) {
         resume: null,
       };
       return [200, { result: { data: plan } }];
+    }
+    // Where a site's releases live and the storage checks (fixture-storage.js: no bucket is touched).
+    if (pathname === '/api/rpc/sites.storageSummary' && method === 'GET') {
+      const input = JSON.parse(new URL(req.url ?? '/', 'http://fixture.invalid').searchParams.get('input') ?? '{}');
+      return [200, { result: { data: fixtureStorageSummary(findSite(input.site), env) } }];
+    }
+    if (pathname === '/api/rpc/sites.checkStorage' && method === 'POST') {
+      return [200, { result: { data: fixtureCheckStorage(findSite(body?.site)) } }];
+    }
+    if (pathname === '/api/rpc/sites.checkStorageTarget' && method === 'POST') {
+      findSite(body?.site);
+      return [200, { result: { data: fixtureCheckTarget(body?.target ?? {}, env) } }];
     }
     if (pathname === '/api/rpc/sites.resetStorage' && method === 'POST') throw new HttpError(501, 'NOT_AVAILABLE_IN_FIXTURES', 'Resetting storage needs a real `foliwake admin`.');
     if (pathname === '/api/cdn-providers' && method === 'GET') {
