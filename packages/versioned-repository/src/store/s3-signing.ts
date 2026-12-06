@@ -10,7 +10,10 @@
 // never signed by aws4fetch, so a ranged request signs only what fetch leaves alone.
 import { createHash } from 'node:crypto';
 
-import type { AwsClient } from 'aws4fetch';
+/** What signing needs of aws4fetch's client: only s3.ts imports aws4fetch, so it is described here. */
+export interface RequestSigner {
+  sign(url: string, init: RequestInit): Promise<Request>;
+}
 
 export interface RequestParts {
   method: string;
@@ -32,7 +35,7 @@ function signableHeaders(headers: Record<string, string>, body: Uint8Array | und
 }
 
 /** The request, signed, with Accept-Encoding: identity on it (signed only where fetch leaves it alone). */
-export async function signS3Request(client: AwsClient, url: string, parts: RequestParts): Promise<Request> {
+export async function signS3Request(client: RequestSigner, url: string, parts: RequestParts): Promise<Request> {
   const { method, headers, body, signal } = parts;
   const init: RequestInit = { method, headers: signableHeaders(headers, body), signal };
   if (body !== undefined) init.body = body;
