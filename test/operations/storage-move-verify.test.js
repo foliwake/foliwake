@@ -23,6 +23,7 @@ import {
 import { s3Environment } from '../store/helpers.js';
 import {
   BLOB_KEYS,
+  allocationMeter,
   assertSameObjects,
   bodyOf,
   fill,
@@ -39,6 +40,9 @@ let dbNo = 0;
 const ledgerOf = () => openLedger(path.join(dir, `state-${(dbNo += 1)}`, 'publisher.sqlite'));
 const KEYS = BLOB_KEYS.slice(0, 40);
 const BAD_KEY = KEYS[7];
+
+// Probed before any test runs: the local tests keep the event loop busy enough to time the probe out.
+const env = await s3Environment();
 
 after(() => {
   closeLocalStores();
@@ -170,6 +174,31 @@ describe('objects the target held before the move', () => {
   });
 });
 
+describe('the check within the byte budget', () => {
+  test('target objects larger than copied are not read whole beyond the budget', async () => {
+    const from = (await localPlace(dir, 'big-bad-from')).place;
+    const to = (await localPlace(dir, 'big-bad-to')).place;
+    const keys = KEYS.slice(0, 8);
+    await fill(from.store, keys, () => Buffer.alloc(10, 1));
+    const { ledger, close } = ledgerOf();
+    const move = await newMove(ledger);
+    await copyOnly(ledger, move.id, from, to);
+    await to.admin.remove(keys);
+    for (const key of keys) await to.store.putCreateOnly(key, Buffer.alloc(400, 9));
+
+    const metered = allocationMeter();
+    const places = [
+      { ...from, store: metered.store('from', from.store) },
+      { ...to, store: metered.store('to', to.store) },
+    ];
+    const checked = await verifyPass(metered.ledger(ledger), move.id, ...places, { budgetBytes: 1000 });
+    assert.deepEqual([checked.verified, checked.recopied], [8, 8]);
+    assert.ok(metered.meter.peak <= 1000, `bodies held at most ${metered.meter.peak} bytes`);
+    await assertSameObjects(from, to, keys);
+    close();
+  });
+});
+
 describe('object size limits', () => {
   const listing = (sizes) => ({
     kind: 'local',
@@ -200,13 +229,11 @@ describe('object size limits', () => {
     const to = (await localPlace(dir, 'limit-to')).place;
     await from.store.putCreateOnly('media/large', Buffer.alloc(64, 1));
     const object = { key: 'media/large', size: 64, mutable: false, preexisting: false, wrote: false };
-    const refused = await transferObject(from.store, to.store, object, { limit: 63 }).catch((error) => error);
+    const refused = await transferObject(from, to, object, { limit: 63 }).catch((error) => error);
     assert.equal(refused.code, OBJECT_TOO_LARGE);
     assert.equal(await to.admin.exists('media/large'), false);
   });
 });
-
-const env = await s3Environment();
 
 describe('the check on S3 (local SeaweedFS)', { skip: env.skip }, () => {
   const cleanups = [];

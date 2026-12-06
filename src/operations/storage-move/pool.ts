@@ -79,24 +79,32 @@ function leaseOf(reserved: number): Lease {
   };
 }
 
-/** Runs one item holding `reserved` bytes (already acquired); a larger need gives them back and waits. */
+/**
+ * Runs one item holding `reserved` bytes (already acquired); a larger need gives them back and waits. Whether
+ * the item holds a share is tracked apart from its size: a share of 0 bytes still holds a slot.
+ */
 async function runHolding<T>(budget: Budget, item: T, reserved: number, work: Work<T>): Promise<void> {
-  let held = reserved;
+  const share = { bytes: reserved, holding: true };
   try {
     for (let regrows = 0; ; regrows += 1) {
       try {
-        return await work(item, leaseOf(held));
+        return await work(item, leaseOf(share.bytes));
       } catch (error) {
         if (!(error instanceof NeedsBytes) || regrows >= MAX_REGROWS) throw error;
-        release(budget, held);
-        held = 0;
-        await acquire(budget, error.bytes);
-        held = error.bytes;
+        await regrow(budget, share, error.bytes);
       }
     }
   } finally {
-    if (held > 0) release(budget, held);
+    if (share.holding) release(budget, share.bytes);
   }
+}
+
+async function regrow(budget: Budget, share: { bytes: number; holding: boolean }, bytes: number): Promise<void> {
+  release(budget, share.bytes);
+  share.holding = false;
+  await acquire(budget, bytes);
+  share.bytes = bytes;
+  share.holding = true;
 }
 
 type Work<T> = (item: T, lease: Lease) => Promise<void>;

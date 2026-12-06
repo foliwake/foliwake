@@ -74,7 +74,7 @@ export async function copyPass(ledger: MoveLedger, moveId: string, from: Place, 
   const transfer: TransferOptions = { ...options, limit: objectLimitOf(to.admin) };
   const report = progressReporter(ledger, moveId, options);
   const copyOne = async (object: LedgerObject, lease: Lease): Promise<void> => {
-    const result = await transferObject(from.store, to.store, object, transfer, lease);
+    const result = await transferObject(from, to, object, transfer, lease);
     if (result === SOURCE_MISSING) return settleMissing(ledger, moveId, object, outcome);
     await ledger.markCopied(moveId, object.key, result);
     outcome.copied += 1;

@@ -6,9 +6,17 @@
 import { createHash } from 'node:crypto';
 
 import { StoreError } from '../../store/errors.js';
-import type { Store } from '../../store/types.js';
+import type { S3Store } from '../../store/s3.js';
+import type { GetResult, Store } from '../../store/types.js';
 import type { Lease } from './pool.js';
-import { type LedgerObject, MoveError, OBJECT_TOO_LARGE, TARGET_CONFLICT, TRANSFER_TRIES } from './records.js';
+import {
+  type LedgerObject,
+  MoveError,
+  type Place,
+  OBJECT_TOO_LARGE,
+  TARGET_CONFLICT,
+  TRANSFER_TRIES,
+} from './records.js';
 
 /** What was copied: the bytes' size and hash, and whether this move made the object in the target. */
 export interface Transferred {
@@ -40,8 +48,8 @@ class WriteRace extends Error {}
 const UNBOUNDED: Lease = { reserved: Number.POSITIVE_INFINITY, ensure: () => undefined };
 
 interface Transfer {
-  from: Store;
-  to: Store;
+  from: Place;
+  to: Place;
   object: LedgerObject;
   options: TransferOptions;
   lease: Lease;
@@ -52,10 +60,34 @@ export const sha256Of = (bytes: Uint8Array): string => createHash('sha256').upda
 /** The bytes a transfer of `object` holds: a ref is compared with the target's, so it holds two bodies. */
 export const bytesHeldBy = (object: LedgerObject): number => (object.mutable ? 2 * object.size : object.size);
 
+/**
+ * An object's size without its bytes (null: no such object): the store's HEAD when it has one, else the first
+ * entry of a bucket listing from the key (a key sorts before every other key it is a prefix of).
+ */
+export async function objectSize(place: Place, key: string): Promise<number | null> {
+  const store = place.store as Store & Partial<Pick<S3Store, 'head'>>;
+  if (store.head) {
+    const head = await store.head(key);
+    return head.status === 'ok' ? head.size : null;
+  }
+  for await (const page of place.admin.list({ prefix: key })) return page[0]?.key === key ? page[0].size : null;
+  return null;
+}
+
+/**
+ * Reads an object whose size the lease was ensured for. A body larger than that (it changed since) is dropped
+ * at once: NeedsBytes gives the share back, and the read is made again with a larger one.
+ */
+export async function readWithin(store: Store, key: string, lease: Lease, alsoHeld = 0) {
+  const got = await store.get(key);
+  if (got.status === 'ok') lease.ensure(alsoHeld + got.body.length);
+  return got;
+}
+
 /** Copies one object; answers what was copied, or SOURCE_MISSING. */
 export function transferObject(
-  from: Store,
-  to: Store,
+  from: Place,
+  to: Place,
   object: LedgerObject,
   options: TransferOptions,
   lease: Lease = UNBOUNDED,
@@ -70,39 +102,50 @@ export function transferObject(
  */
 const wroteIt = (object: LedgerObject, created: boolean): boolean => created || !object.preexisting;
 
-/** The source's bytes, charged to the lease (twice for a ref: the target's body comes next). */
-async function readSource({ from, object, options, lease }: Transfer) {
-  const got = await from.get(object.key);
+/** The source's bytes, read within the lease; `alsoHeld`: bytes of the target's body to be held beside them. */
+async function readSource({ from, object, options, lease }: Transfer, alsoHeld = 0) {
+  const got = await readWithin(from.store, object.key, lease, alsoHeld);
   if (got.status === 'missing') return null;
   if (got.body.length > options.limit) throw tooLarge(options.limit);
-  lease.ensure(object.mutable ? 2 * got.body.length : got.body.length);
   return { body: got.body, contentType: got.contentType ?? undefined, sha256: sha256Of(got.body) };
 }
 
+/** A write-once object's listed size is its size: the lease (reserved by it) holds before the read. */
 async function copyWriteOnce(transfer: Transfer) {
   const { to, object } = transfer;
   const source = await readSource(transfer);
   if (!source) return SOURCE_MISSING;
-  const put = await to.putCreateOnly(object.key, source.body, source.contentType);
+  const put = await to.store.putCreateOnly(object.key, source.body, source.contentType);
   const wrote = wroteIt(object, put.status === 'created');
   return { size: source.body.length, sha256: source.sha256, wrote };
 }
 
+/** A ref may have changed since its listing: both sizes are asked first and the lease ensured for both. */
 async function copyMutable(transfer: Transfer) {
-  const { to, object, options, lease } = transfer;
-  const source = await readSource(transfer);
+  const { from, to, object, options, lease } = transfer;
+  const sourceSize = await objectSize(from, object.key);
+  if (sourceSize === null) return SOURCE_MISSING;
+  if (sourceSize > options.limit) throw tooLarge(options.limit);
+  const targetSize = (await objectSize(to, object.key)) ?? 0;
+  lease.ensure(sourceSize + targetSize);
+  const source = await readSource(transfer, targetSize);
   if (!source) return SOURCE_MISSING;
+  const there = await readWithin(to.store, object.key, lease, source.body.length);
+  return writeRef(transfer, source, there);
+}
+
+type SourceBody = { body: Buffer; contentType: string | undefined; sha256: string };
+
+async function writeRef({ to, object, options }: Transfer, source: SourceBody, there: GetResult) {
   const copied = { size: source.body.length, sha256: source.sha256 };
-  const there = await to.get(object.key);
   if (there.status === 'missing') {
-    const put = await to.putCreateOnly(object.key, source.body, source.contentType);
+    const put = await to.store.putCreateOnly(object.key, source.body, source.contentType);
     if (put.status === 'exists') throw new WriteRace('the target object appeared while it was copied');
     return { ...copied, wrote: true };
   }
-  lease.ensure(source.body.length + there.body.length);
   if (sha256Of(there.body) === source.sha256) return { ...copied, wrote: wroteIt(object, false) };
   if (object.preexisting && !options.ownPreviousCopy) throw targetConflict();
-  const put = await to.putIfMatch(object.key, source.body, there.token, source.contentType);
+  const put = await to.store.putIfMatch(object.key, source.body, there.token, source.contentType);
   if (put.status !== 'ok') throw new WriteRace('the target object changed while it was copied');
   return { ...copied, wrote: wroteIt(object, false) };
 }

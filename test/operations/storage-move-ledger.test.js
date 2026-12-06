@@ -208,6 +208,34 @@ describe('the bounded pool', () => {
     assert.equal(finished.length, 4);
   });
 
+  /** Fails instead of hanging when the pool never settles. */
+  function settlesWithin(promise, ms = 2000) {
+    const timeout = pause(ms).then(() => {
+      throw new Error('the pool did not settle');
+    });
+    return Promise.race([promise, timeout]);
+  }
+
+  test('zero-byte items give their slot back', async () => {
+    const done = [];
+    async function work(size) {
+      done.push(size);
+    }
+    const outcome = await settlesWithin(runBounded([0, 1, 0, 0, 2], bounds(1, 100), work));
+    assert.deepEqual(done, [0, 1, 0, 0, 2]);
+    assert.equal(outcome.peakBytes, 2);
+  });
+
+  test('a growing item gets its larger share after zero-byte items', async () => {
+    const shares = [];
+    async function work(size, lease) {
+      lease.ensure(size === 5 ? 50 : size);
+      shares.push(lease.reserved);
+    }
+    await settlesWithin(runBounded([0, 0, 5, 0], bounds(1, 100), work));
+    assert.deepEqual(shares, [0, 0, 50, 0]);
+  });
+
   test('the first failure stops new items, lets running ones finish, then is thrown', async () => {
     let finished = 0;
     async function work(n) {

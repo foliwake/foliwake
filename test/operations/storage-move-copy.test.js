@@ -20,6 +20,7 @@ import {
   SITE_KEYS,
   assertSameObjects,
   bodyOf,
+  allocationMeter,
   counting,
   dyingAfter,
   fill,
@@ -35,6 +36,9 @@ import {
 const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'foliwake-storage-move-')));
 let dbNo = 0;
 const dbFile = () => path.join(dir, `state-${(dbNo += 1)}`, 'publisher.sqlite');
+
+// Probed before any test runs: the local tests keep the event loop busy enough to time the probe out.
+const env = await s3Environment();
 
 after(() => {
   closeLocalStores();
@@ -137,12 +141,10 @@ describe('local disk to local disk', () => {
       },
     );
     assert.equal(copied.copied, 3, 'the new object and the two refs');
-    // A ref may be read twice: once more after its share of the byte budget grew to hold the target's body.
-    assert.deepEqual(
-      [...source.counts.keysRead].sort(),
-      ['blobs/new-one', 'branches/draft/ref.json', 'refs/live.json'],
-      'nothing else is read',
-    );
+    // Sizes are known before any body is read, so a ref whose share grows is not read twice.
+    const once = { 'blobs/new-one': 1, 'branches/draft/ref.json': 1, 'refs/live.json': 1 };
+    assert.deepEqual(source.counts.readsByKey, once, 'each of the three is read exactly once, nothing else');
+    assert.equal(source.counts.get, 3);
     assert.equal(target.counts.put, 2, 'the new object and the changed ref are written; the same ref is not');
     await verifyPass(ledger, move.id, from, to, {});
     await assertSameObjects(from, to, [...MOVED_KEYS, 'blobs/new-one']);
@@ -190,6 +192,32 @@ describe('local disk to local disk', () => {
     close();
   });
 
+  test('bodies held in memory stay within the budget when refs grew after their listing', async () => {
+    const from = (await localPlace(dir, 'grown-from')).place;
+    const to = (await localPlace(dir, 'grown-to')).place;
+    const refs = Array.from({ length: 8 }, (_, i) => `branches/b${i}/ref.json`);
+    await fill(from.store, refs, () => Buffer.alloc(10, 1));
+    const { ledger, close } = openLedger(dbFile());
+    const move = await newMove(ledger);
+    await listSource(ledger, move.id, from.admin);
+    await listTargetOnce(ledger, move.id, to.admin);
+    for (const key of refs) {
+      const now = await from.store.get(key);
+      await from.store.putIfMatch(key, Buffer.alloc(400, 2), now.token);
+    }
+    const metered = allocationMeter();
+    const places = [
+      { ...from, store: metered.store('from', from.store) },
+      { ...to, store: metered.store('to', to.store) },
+    ];
+    const options = { mutable: 'copy', budgetBytes: 1000, retryDelayMs: 1 };
+    const copy = await copyPass(metered.ledger(ledger), move.id, ...places, options);
+    assert.equal(copy.copied, 8);
+    assert.ok(metered.meter.peak <= 1000, `bodies held at most ${metered.meter.peak} bytes`);
+    assert.ok(copy.peakBytes <= 1000, `reserved at most ${copy.peakBytes}`);
+    close();
+  });
+
   test('a read that fails for a moment is tried again', async () => {
     const from = (await localPlace(dir, 'flaky-from')).place;
     const to = (await localPlace(dir, 'flaky-to')).place;
@@ -219,8 +247,6 @@ describe('local disk to local disk', () => {
     close();
   });
 });
-
-const env = await s3Environment();
 
 describe('between local disk and S3 (local SeaweedFS)', { skip: env.skip }, () => {
   const cleanups = [];

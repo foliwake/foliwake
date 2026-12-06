@@ -6,7 +6,15 @@
 import { type Lease, runBounded } from './pool.js';
 import { type LedgerObject, type MoveLedger, MoveError, type Place, VERIFY_FAILED, objectLimitOf } from './records.js';
 import { type PassOptions, boundsOf, forEachChunk, progressReporter } from './copy.js';
-import { SOURCE_MISSING, sha256Of, targetConflict, transferObject, withRetries } from './transfer.js';
+import {
+  SOURCE_MISSING,
+  objectSize,
+  readWithin,
+  sha256Of,
+  targetConflict,
+  transferObject,
+  withRetries,
+} from './transfer.js';
 
 export interface VerifyOutcome {
   verified: number;
@@ -48,11 +56,16 @@ export async function verifyPass(ledger: MoveLedger, moveId: string, from: Place
   return outcome;
 }
 
-/** Whether the target holds exactly the bytes whose hash is `sha256`. */
+/**
+ * Whether the target holds exactly the bytes whose hash is `sha256`. Its size is asked first: an object of
+ * another size differs without being read, and the lease covers the body before it is read.
+ */
 async function matches({ to, options }: Check, object: LedgerObject, sha256: string | null, lease: Lease) {
-  const got = await withRetries(() => to.store.get(object.key), options);
+  const size = await withRetries(() => objectSize(to, object.key), options);
+  if (size === null || size !== object.size) return false;
+  lease.ensure(size);
+  const got = await withRetries(() => readWithin(to.store, object.key, lease), options);
   if (got.status === 'missing') return false;
-  lease.ensure(got.body.length);
   return got.body.length === object.size && sha256Of(got.body) === sha256;
 }
 
@@ -77,7 +90,7 @@ async function recopy(check: Check, object: LedgerObject, lease: Lease) {
   if (present && !object.wrote) refuseTargetOwn(object, options);
   if (present && !object.mutable) await to.admin.remove([object.key]);
   const transfer = { ...options, limit: objectLimitOf(to.admin) };
-  const again = await transferObject(from.store, to.store, object, transfer, lease);
+  const again = await transferObject(from, to, object, transfer, lease);
   if (again === SOURCE_MISSING && object.mutable) return forget(ledger, moveId, object.key);
   if (again === SOURCE_MISSING) throw verifyFailed();
   await ledger.markCopied(moveId, object.key, again);

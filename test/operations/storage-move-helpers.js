@@ -101,10 +101,10 @@ export async function assertSameObjects(from, to, keys = MOVED_KEYS) {
 
 /** A store that counts its reads and writes. */
 export function counting(store) {
-  const counts = { get: 0, put: 0, keysRead: new Set() };
+  const counts = { get: 0, put: 0, readsByKey: {} };
   async function get(key) {
     counts.get += 1;
-    counts.keysRead.add(key);
+    counts.readsByKey[key] = (counts.readsByKey[key] ?? 0) + 1;
     return store.get(key);
   }
   async function putCreateOnly(...args) {
@@ -137,4 +137,45 @@ export function flakyReads(store, n) {
     return store.get(key);
   };
   return { ...counting(store).store, get };
+}
+
+/**
+ * Bodies a pass really holds: every body a store returns counts from its read until the pass marks the object
+ * done in the ledger (or reads the same key from the same store again, which drops the earlier body). `peak` is
+ * the most bytes held at one time. Wrap both stores and the ledger.
+ */
+export function allocationMeter() {
+  const live = new Map();
+  const meter = { held: 0, peak: 0 };
+  function hold(id, bytes) {
+    meter.held += bytes - (live.get(id) ?? 0);
+    live.set(id, bytes);
+    meter.peak = Math.max(meter.peak, meter.held);
+  }
+  function releaseKey(key) {
+    for (const side of ['from', 'to']) {
+      meter.held -= live.get(`${side}:${key}`) ?? 0;
+      live.delete(`${side}:${key}`);
+    }
+  }
+  function store(side, inner) {
+    async function get(key) {
+      const got = await inner.get(key);
+      if (got.status === 'ok') hold(`${side}:${key}`, got.body.length);
+      return got;
+    }
+    return { ...counting(inner).store, get, putCreateOnly: inner.putCreateOnly, putIfMatch: inner.putIfMatch };
+  }
+  function ledger(inner) {
+    async function markCopied(id, key, facts) {
+      await inner.markCopied(id, key, facts);
+      releaseKey(key);
+    }
+    async function markVerified(id, key) {
+      await inner.markVerified(id, key);
+      releaseKey(key);
+    }
+    return { ...inner, markCopied, markVerified };
+  }
+  return { meter, store, ledger };
 }
