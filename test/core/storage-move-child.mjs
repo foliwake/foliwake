@@ -7,11 +7,16 @@ import { writeSync } from 'node:fs';
 
 import { createCliRuntime } from '../../dist/cli/core-runtime.js';
 import { createOperatorCaller } from '../../dist/core/index.js';
+import { moveHandlerTestHooks } from '../../dist/core/sites/storage/move-handler.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
 
 const [configFile, mode, payload, phase] = process.argv.slice(2);
 moveTestHooks.atPhase = (reached) => {
   if (reached === phase) process.kill(process.pid, 'SIGKILL');
+};
+// `before-claim`: the work started, its operation admitted, the move row not claimed yet.
+moveHandlerTestHooks.beforeClaim = async () => {
+  if (phase === 'before-claim') process.kill(process.pid, 'SIGKILL');
 };
 const core = createOperatorCaller(createCliRuntime({ configFile, contentFolder: null, debug: false }));
 const input = JSON.parse(payload);

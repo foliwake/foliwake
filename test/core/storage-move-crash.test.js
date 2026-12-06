@@ -45,7 +45,9 @@ function runUntilKilled(file, mode, input, phase) {
   return new Promise((resolve, reject) => {
     execFile(process.execPath, [CHILD, file, mode, JSON.stringify(input), phase], (error, stdout, stderr) => {
       if (error?.signal !== 'SIGKILL') return reject(new Error(`not killed at ${phase}: ${stdout}${stderr}`));
-      resolve(JSON.parse(stdout.split('\n')[0]).operation);
+      // Killed before the work claimed the row, the child may not have printed the operation yet.
+      const first = stdout.split('\n')[0];
+      resolve(first ? JSON.parse(first).operation : null);
     });
   });
 }
@@ -287,5 +289,26 @@ describe('a storage move whose process dies at each phase', { skip: skipStore, t
       moveTestHooks.atPhase = undefined;
       await closeCore(runtime);
     }
+  });
+
+  // The process died after the operation was admitted and before it claimed the move row: the operation
+  // still says `running`, but its process is gone. Status offers Resume, and Resume admits a new operation.
+  test('killed after the admission, before the claim: Resume makes progress', async () => {
+    await forgetKeptCopy(file(), 'a');
+    const target = s3Target(await freshBucket(made));
+    const plan = await withCore(file(), (core) => core.sites.moveStoragePlan({ site: 'a', target }));
+    const start = { site: 'a', target, confirm: 'a', expect: plan.expect };
+    await runUntilKilled(file(), 'start', start, 'before-claim');
+    const done = await withCore(file(), async (core) => {
+      const { move } = await core.sites.storageMove({ site: 'a' });
+      const dead = await core.operations.get({ site: 'a', id: move.operation });
+      assert.equal(dead.state, 'running', 'the admitted operation, its process gone');
+      assert.deepEqual([move.state, move.stalled, move.can.resume], ['failed', true, true]);
+      const resumed = await core.sites.resumeStorageMove({ site: 'a', move: move.id });
+      assert.notEqual(resumed.id, dead.id, 'a new admission');
+      return ok(await finished(core, resumed), 'resume');
+    });
+    assert.equal(done.result.resumed, false, 'the first run that claimed the move');
+    assert.equal((await storeOf(file(), 'a')).bucket, target.bucket);
   });
 });

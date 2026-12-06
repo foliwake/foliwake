@@ -54,7 +54,7 @@ async function moveWithOperation({ paused = false, leaseMs = 60_000 } = {}) {
   };
   await store.ledger.createMove(move);
   setPausePublishing(store.db, id, paused);
-  claimRun(store.db, id, row.operation.id, 'copying', 'copy');
+  claimRun(store.db, id, { operation: row.operation.id, attempt: 0, state: 'copying', step: 'copy' });
   return { dbPath, id, operation: row.operation.id, store, table };
 }
 

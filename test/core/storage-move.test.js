@@ -11,6 +11,7 @@ import { after, before, describe, test } from 'node:test';
 import { isMutableKey } from '@foliwake/versioned-repository/foliwake-records';
 
 import { moveAcceptTestHooks } from '../../dist/core/sites/storage/move.js';
+import { moveHandlerTestHooks } from '../../dist/core/sites/storage/move-handler.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
 import { closeLocalStores } from '../../dist/store/index.js';
 import { closeSiteStores } from '../../dist/sites/store/open.js';
@@ -224,6 +225,70 @@ describe(
         return ok(await finished(core, resumed), 'resume');
       });
       assert.equal(done.result.resumed, false, 'its first run');
+      assert.equal((await storeOf(fixture.project.file, 'a')).bucket, target.bucket);
+      await forgetKeptCopy(fixture.project.file, 'a');
+    });
+
+    // The first operation ends before it claims the move; then two resumes while the replacement has not
+    // claimed it yet: one replacement, and the status says the move is starting (not resumable) and names it.
+    test('an admission that ended unclaimed, then two resumes before the claim: one replacement', async () => {
+      const target = s3Target(await freshBucket(made));
+      moveHandlerTestHooks.beforeClaim = async () => {
+        moveHandlerTestHooks.beforeClaim = undefined;
+        throw new Error('ended before it claimed the move');
+      };
+      const first = await withCore(fixture.project.file, async (core) =>
+        finished(core, await startMove(core, 'a', target)),
+      );
+      assert.equal(first.state, 'failed', 'the first operation ended without claiming');
+      let letGo;
+      const gate = new Promise((resolve) => (letGo = resolve));
+      moveHandlerTestHooks.beforeClaim = () => gate;
+      try {
+        await withCore(fixture.project.file, async (core) => {
+          const { move } = await core.sites.storageMove({ site: 'a' });
+          const resume = () => core.sites.resumeStorageMove({ site: 'a', move: move.id });
+          const [one, two] = await Promise.all([resume(), resume()]);
+          assert.equal(one.id, two.id, 'one operation');
+          assert.notEqual(one.id, first.id, 'a replacement');
+          const starting = (await core.sites.storageMove({ site: 'a' })).move;
+          assert.deepEqual([starting.state, starting.can.resume, starting.operation], ['running', false, one.id]);
+          assert.equal((await resume()).id, one.id, 'a third resume finds it too');
+          letGo();
+          ok(await finished(core, one), 'the one run');
+        });
+      } finally {
+        letGo();
+        moveHandlerTestHooks.beforeClaim = undefined;
+      }
+      assert.equal((await storeOf(fixture.project.file, 'a')).bucket, target.bucket);
+      await forgetKeptCopy(fixture.project.file, 'a');
+    });
+
+    test("client keys: the engine's own prefix is refused; a key reused after a failed admission goes on", async () => {
+      const target = s3Target(await freshBucket(made));
+      await withCore(fixture.project.file, async (core) => {
+        const { expect } = await core.sites.moveStoragePlan({ site: 'a', target });
+        const input = { site: 'a', target, confirm: 'a', expect };
+        const own = { ...input, idempotencyKey: 'move-admit:sm_00000000000000000000000000000000:1' };
+        assert.equal((await coreErrorOf(core.sites.moveStorage(own))).coreError.code, 'INVALID_INPUT');
+        const move = `sm_${'0'.repeat(32)}`;
+        const resume = { site: 'a', move, idempotencyKey: 'move-admit:x-y-z' };
+        assert.equal((await coreErrorOf(core.sites.resumeStorageMove(resume))).coreError.code, 'INVALID_INPUT');
+        const keyed = { ...input, idempotencyKey: 'client-key-0001' };
+        moveAcceptTestHooks.afterRecord = async () => {
+          throw new Error('the process stopped here');
+        };
+        try {
+          await assert.rejects(core.sites.moveStorage(keyed));
+        } finally {
+          moveAcceptTestHooks.afterRecord = undefined;
+        }
+        const recorded = (await core.sites.storageMove({ site: 'a' })).move.id;
+        const again = await core.sites.moveStorage(keyed);
+        ok(await finished(core, again), 'the same request again');
+        assert.equal((await core.sites.storageMove({ site: 'a' })).move.id, recorded, 'the same move');
+      });
       assert.equal((await storeOf(fixture.project.file, 'a')).bucket, target.bucket);
       await forgetKeptCopy(fixture.project.file, 'a');
     });

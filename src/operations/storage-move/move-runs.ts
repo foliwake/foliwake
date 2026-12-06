@@ -22,6 +22,8 @@ const RUN_COLUMNS: readonly (readonly [string, string])[] = [
   ['error', 'TEXT'],
   ['warnings', 'TEXT'],
   ['last_operation', 'TEXT'],
+  ['admission_attempt', 'INTEGER NOT NULL DEFAULT 0'],
+  ['admission_op', 'TEXT'],
 ];
 
 /** States of a move that is not finished: one per site (the unique index of the move ledger). */
@@ -63,6 +65,10 @@ export interface MoveRun extends MoveRecord {
   error: RunError | null;
   warnings: RunWarning[];
   lastOperation: string | null;
+  /** How many times an operation was admitted for the move (each run's operation is admitted anew). */
+  admissionAttempt: number;
+  /** The operation admitted last, once recorded: it claims the row when it starts. */
+  admissionOp: string | null;
 }
 
 /** One kept old copy per site at most: a move that would leave a second one cannot end. */
@@ -100,6 +106,8 @@ function runOf(row: Row): MoveRun {
     error: parsed<RunError | null>(row.error, null),
     warnings: parsed<RunWarning[]>(row.warnings, []),
     lastOperation: textOrNull(row.last_operation),
+    admissionAttempt: Number(row.admission_attempt ?? 0),
+    admissionOp: textOrNull(row.admission_op),
   };
 }
 
@@ -131,14 +139,34 @@ export function setPausePublishing(db: DatabaseSync, id: string, on: boolean): v
   run(db, 'UPDATE storage_moves SET pause_publishing = ? WHERE id = ?', Number(on), id);
 }
 
+export interface Claim {
+  operation: string;
+  /** The admission the operation was submitted for: only the latest one may claim the row. */
+  attempt: number;
+  state: MoveState;
+  step: MoveStep;
+}
+
 /**
- * Makes `operation` the one that works on the move, from a state it may go on from; answers whether it did.
- * A stopped or failed run goes on in the state its step had (the copy and the check from where they were).
+ * Makes the operation the one that works on the move, from a state it may go on from, when it was admitted
+ * by the latest admission; answers whether it did. A stopped or failed run goes on in the state its step had.
  */
-export function claimRun(db: DatabaseSync, id: string, operation: string, state: MoveState, step: MoveStep): boolean {
+export function claimRun(db: DatabaseSync, id: string, claim: Claim): boolean {
   const sql = `UPDATE storage_moves SET last_operation = ?, state = ?, step = ?, error = NULL, updated_at = ?
-    WHERE id = ? AND ${IN_UNFINISHED} AND state != 'cancelling'`;
-  return run(db, sql, operation, state, step, now(), id) === 1;
+    WHERE id = ? AND admission_attempt = ? AND ${IN_UNFINISHED} AND state != 'cancelling'`;
+  return run(db, sql, claim.operation, claim.state, claim.step, now(), id, claim.attempt) === 1;
+}
+
+/** Reserves the next admission of the move; answers its number. */
+export function reserveAdmission(db: DatabaseSync, id: string, attempt: number): number {
+  run(db, 'UPDATE storage_moves SET admission_attempt = ?, updated_at = ? WHERE id = ?', attempt, now(), id);
+  return attempt;
+}
+
+/** Records the operation of an admission, unless a later admission was reserved meanwhile. */
+export function recordAdmission(db: DatabaseSync, id: string, attempt: number, operation: string): boolean {
+  const sql = 'UPDATE storage_moves SET admission_op = ? WHERE id = ? AND admission_attempt = ?';
+  return run(db, sql, operation, id, attempt) === 1;
 }
 
 /** The state and step of a run its operation still works on. */

@@ -23,6 +23,7 @@ import { readSiteEntry } from '../../sources/site-entry.js';
 import { requireOwner } from '../reset-storage.js';
 import { refuseWhileKept, refuseWhileMoving } from './moving.js';
 import { probeTarget } from './check-target.js';
+import { admitMove } from './move-admission.js';
 import { type StorageErrorCode, isStorageErrorCode, storageRefusal } from './errors.js';
 import { recordedPlace } from './move-places.js';
 import type { moveStorageInput } from './move-schemas.js';
@@ -126,12 +127,6 @@ export const moveAcceptTestHooks: {
 } = {};
 
 /**
- * The idempotency key of a move's first operation, derived from the move: whoever submits it (the
- * acceptance, or a resume after a crash between the record and the submission) gets the one operation.
- */
-export const admissionKey = (moveId: string): string => `move-admit:${moveId}`;
-
-/**
  * The site's storage read again after the slow checks: still the one the plan was made for (another move
  * may have ended meanwhile), else STORAGE_CHANGED.
  */
@@ -140,14 +135,6 @@ async function confirmedStorage(ctx: CoreContext, siteId: string, expected: stri
   const now = await siteWithStorage(ctx.runtime, siteId);
   if (fingerprintOf(now) !== expected) throw storageRefusal('STORAGE_CHANGED');
   return now;
-}
-
-/** Accepts (or finds) the operation of a move row; `idempotencyKey` names the one operation it may be. */
-export function submitMove(ctx: CoreContext, site: CoreSite, move: string, idempotencyKey?: string) {
-  const grant = requireGrant(ctx.grant);
-  const input = { site: site.id, move };
-  const submission = { runtime: ctx.runtime, grant, site, kind: 'site.move-storage' as const, input };
-  return executorOf(ctx.runtime).submit({ ...submission, idempotencyKey: idempotencyKey ?? null });
 }
 
 export async function acceptMoveStorage(
@@ -159,7 +146,7 @@ export async function acceptMoveStorage(
   const id = moveIdFor(site.id, input.idempotencyKey);
   // A retry of an accepted request: the same move, the same operation.
   const retried = await withMoveStore(current.dbPath, ({ db }) => readRun(db, id));
-  if (retried) return submitMove(ctx, site, id, admissionKey(id));
+  if (retried) return admitMove(ctx, site, id);
   if (fingerprintOf(current) !== input.expect.from) throw storageRefusal('STORAGE_CHANGED');
   await refuseBusy(current);
   const resolved = await resolveTarget(ctx.runtime, current, input.target);
@@ -172,5 +159,5 @@ export async function acceptMoveStorage(
   await moveAcceptTestHooks.beforeRecord?.();
   await insertRun({ id, current: confirmed, entry, resolved, principal, pausePublishing });
   await moveAcceptTestHooks.afterRecord?.();
-  return submitMove(ctx, site, id, admissionKey(id));
+  return admitMove(ctx, site, id);
 }

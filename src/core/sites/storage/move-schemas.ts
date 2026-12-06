@@ -15,6 +15,11 @@ export const moveIdSchema = z.string().regex(/^sm_[0-9a-f]{32}$/);
 
 export const moveStoragePlanInput = z.strictObject({ site, target: storageTargetSchema });
 
+/** A client's retry key: never one of the keys the engine gives a move's operations itself. */
+const clientKey = idempotencyKeySchema.refine((key) => !key.startsWith('move-admit:'), {
+  message: "This prefix is the engine's own.",
+});
+
 export const moveStorageInput = z.strictObject({
   site,
   target: storageTargetSchema,
@@ -24,7 +29,7 @@ export const moveStorageInput = z.strictObject({
   expect: z.strictObject({ from: z.string().max(128) }),
   /** Publishing, previews, rollbacks, code releases and branch previews wait for the whole move. */
   pausePublishing: z.boolean().optional(),
-  idempotencyKey: idempotencyKeySchema.optional(),
+  idempotencyKey: clientKey.optional(),
 });
 
 export const storageMoveInput = z.strictObject({ site });
@@ -32,11 +37,12 @@ export const stopStorageMoveInput = z.strictObject({ site, move: moveIdSchema })
 export const resumeStorageMoveInput = z.strictObject({
   site,
   move: moveIdSchema,
-  idempotencyKey: idempotencyKeySchema.optional(),
+  /** Accepted for clients that send one; a resume needs none (it finds the move's live operation itself). */
+  idempotencyKey: clientKey.optional(),
 });
 
-/** What the operation hands its work: the site and the move row. */
-export const moveStorageWork = z.strictObject({ site, move: moveIdSchema });
+/** What the operation hands its work: the site, the move row, and the admission it was submitted for. */
+export const moveStorageWork = z.strictObject({ site, move: moveIdSchema, attempt: z.number().int().positive() });
 
 const place = z.object({
   kind,

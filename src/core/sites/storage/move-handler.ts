@@ -42,13 +42,14 @@ async function heldByOther(work: WorkContext, run: MoveRun): Promise<boolean> {
 }
 
 /** The row, taken for this operation; `resumed` when an earlier operation worked on it. */
-async function claim(work: WorkContext, store: MoveStore, moveId: string) {
+async function claim(work: WorkContext, store: MoveStore, moveId: string, attempt: number) {
   const found = readRun(store.db, moveId);
   if (!found || found.site !== work.site.id) throw storageRefusal('STORAGE_MOVE_UNKNOWN');
   if (await heldByOther(work, found)) throw storageRefusal('STORAGE_MOVE_NOT_RESUMABLE');
   const facts = await switchFacts(work.runtime, found);
   const { state, step } = startOf(found, facts);
-  if (!claimRun(store.db, moveId, work.operation.id, state, step)) throw storageRefusal('STORAGE_MOVE_NOT_RESUMABLE');
+  const claimed = claimRun(store.db, moveId, { operation: work.operation.id, attempt, state, step });
+  if (!claimed) throw storageRefusal('STORAGE_MOVE_NOT_RESUMABLE');
   reconcileRun(store.db, found, work.operation.id, facts);
   const resumed = found.lastOperation !== null && found.lastOperation !== work.operation.id;
   return { run: readRun(store.db, moveId) as MoveRun, resumed };
@@ -111,8 +112,12 @@ function failRun(work: WorkContext, store: MoveStore, moveId: string, error: unk
   return stoppedAt(step, cause, error);
 }
 
-async function moveWork(work: WorkContext, store: MoveStore, moveId: string): Promise<Work> {
-  const { run, resumed } = await claim(work, store, moveId);
+/** A test seam, never set by the engine: runs as the work starts, before it claims the move row. */
+export const moveHandlerTestHooks: { beforeClaim?: () => Promise<void> } = {};
+
+async function moveWork(work: WorkContext, store: MoveStore, moveId: string, attempt: number): Promise<Work> {
+  await moveHandlerTestHooks.beforeClaim?.();
+  const { run, resumed } = await claim(work, store, moveId, attempt);
   try {
     return await runClaimed(work, store, run, resumed);
   } catch (error) {
@@ -124,5 +129,5 @@ export const moveStorageHandler: Handler = async (work) => {
   const input = moveStorageWork.parse(work.input);
   // The role was checked again as the work started; the installation's authority is checked here.
   if (!work.grant.installation) throw refusal('INSTALLATION_REQUIRED', 'forbidden', OWNER_ONLY);
-  return withMoveStore(work.settings.dbPath, (store) => moveWork(work, store, input.move));
+  return withMoveStore(work.settings.dbPath, (store) => moveWork(work, store, input.move, input.attempt));
 };
