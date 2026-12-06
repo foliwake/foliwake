@@ -1059,6 +1059,8 @@ describe('admin dashboard (fixture API)', () => {
     const toggle = page.getByTestId('view-toggle');
     assert.equal(await toggle.getByRole('button', { name: 'List' }).getAttribute('aria-pressed'), 'true', 'a site of 60 pages or fewer opens as a list');
     const reads = (procedure) => page.record.api.filter((r) => r.includes(`/api/rpc/${procedure}`)).length;
+    // The list's own read is counted only once its rows are shown (under load it can still be on its way).
+    await page.locator('tr[data-page]').first().waitFor();
     const trees = reads('pages.tree');
     const lists = reads('pages.list');
     await toggle.getByRole('button', { name: 'Tree' }).click();
