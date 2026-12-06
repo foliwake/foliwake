@@ -187,6 +187,7 @@ function routeActions(page, state) {
  */
 function routeReads(page, state) {
   return page.route(/\/api\/rpc\/sites\.storageMove\?/, (route) => {
+    state.reads += 1;
     const answer = rpc({ site: SITE, move: state.move });
     if (!state.hold) return route.fulfill(answer);
     state.held.push({ move: state.move, release: () => route.fulfill(answer) });
@@ -195,12 +196,13 @@ function routeReads(page, state) {
 
 /**
  * Routes learn's move procedures. `state.plan` (a PLANS key) and `state.move` (a move view or null) pick
- * the answers and may be changed between steps; `starts`, `stops`, `resumes` record the inputs sent.
+ * the answers and may be changed between steps; `starts`, `stops`, `resumes` record the inputs sent,
+ * `reads` counts the reads of the move.
  * `state.startsAs` is the move a start leaves (default: running from file 0).
  */
 export async function routeMove(page, { plan: planKey = 'copy', move = null, startError = null } = {}) {
   const state = { plan: planKey, move, startError, plans: [], starts: [], stops: [], resumes: [] };
-  Object.assign(state, { startsAs: null, hold: false, held: [] });
+  Object.assign(state, { startsAs: null, hold: false, held: [], reads: 0 });
   await page.route(/\/api\/rpc\/sites\.moveStoragePlan\?/, (route) => {
     state.plans.push(JSON.parse(new URL(route.request().url()).searchParams.get('input')));
     return route.fulfill(rpc(PLANS[state.plan]));

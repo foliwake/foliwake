@@ -1,18 +1,22 @@
-// The site's storage move as the Storage tab follows it (`sites.storageMove`): read every second while it
-// runs and every 5 seconds otherwise, with Stop and Resume. What was copied, and when, is kept while the copy
-// runs, so the time left is measured, never guessed. Only the answer to the latest read is shown, so a slow
-// older read never puts back a state the move has left, and never holds up Stop or Resume (latest-read.ts).
-// `onSettled` is called when a run ends, stops or fails, or a move is first seen finished, so the summary is
-// read again (after the switch it names the new place).
+// The site's storage move as the Storage tab follows it (`sites.storageMove`), with Stop and Resume. It is
+// read every second while it runs or a Stop or Resume settles, and every 30 seconds otherwise, only while
+// the tab is mounted and the page visible, with a growing pause after failed reads (use-polling.ts); a
+// Start reads at once. What was copied, and when, is kept while the copy runs, so the time left is
+// measured, never guessed. Only the answer to the latest read is shown, so a slow older read never puts
+// back a state the move has left, and never holds up Stop or Resume (latest-read.ts). `onSettled` is called
+// when a run ends, stops or fails, or a move is first seen finished, so the summary is read again.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CoreClient } from '../../../api/core';
 import type { MoveView } from '../../../api/storage-move-types';
 import { latestReads } from './latest-read';
+import { usePolling } from './use-polling';
 import { isActive, settlesSummary, type CopySample } from './run-texts';
 
+/** While a move runs, or a Stop or Resume is on its way: every second. */
 const ACTIVE_MS = 1_000;
-const IDLE_MS = 5_000;
+/** Otherwise every 30 seconds, so a move started elsewhere (the CLI) shows within half a minute. */
+const IDLE_MS = 30_000;
 /** The samples kept for the time left: about the last minute. */
 const KEPT_SAMPLES = 60;
 
@@ -29,23 +33,6 @@ function nextSamples(samples: CopySample[], before: MoveView | null, move: MoveV
   const same = before?.id === move.id && before.step === 'copy';
   const sample = { at: Date.now(), bytes: move.bytes.copied };
   return [...(same ? samples : []), sample].slice(-KEPT_SAMPLES);
-}
-
-/** Reads the move again after `delay`, for as long as the tab is open. */
-function usePolling(read: () => Promise<void>, delay: number) {
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = async () => {
-      await read();
-      if (!stopped) timer = setTimeout(() => void tick(), delay);
-    };
-    timer = setTimeout(() => void tick(), delay);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [read, delay]);
 }
 
 /** The reads of the move in order (latest-read.ts): `refresh` waits until it is settled, `poll` until answered. */
@@ -80,8 +67,9 @@ export function useStorageMove(core: CoreClient, siteId: string, onSettled: () =
     setRead({ state: 'loading' });
     void refresh();
   }, [refresh]);
-  const active = read.state === 'ready' && isActive(read.move);
-  usePolling(poll, active ? ACTIVE_MS : IDLE_MS);
+  // Fast while a move runs, and while a Stop or Resume waits for the move to change.
+  const fast = (read.state === 'ready' && isActive(read.move)) || action.state === 'busy';
+  usePolling(poll, fast ? ACTIVE_MS : IDLE_MS);
   const act = useMoveAction(core, siteId, { last, setAction, invalidate, refresh });
 
   return { read, samples, action, refresh, stop: () => void act('stop'), resume: () => void act('resume') };

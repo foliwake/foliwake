@@ -10,7 +10,7 @@ import { importSource } from './ts-source.js';
 
 const run = await importSource('screens/storage/run/run-texts.ts');
 const plan = await importSource('screens/storage/move/plan-texts.ts');
-const { latestReads } = await importSource('screens/storage/run/latest-read.ts');
+const { latestReads, pollDelay, MAX_BACKOFF_MS } = await importSource('screens/storage/run/latest-read.ts');
 
 /** Reads whose answers the test gives, one by one and in any order. */
 function manualReads() {
@@ -114,6 +114,20 @@ test('invalidate ignores reads on their way; the next read settles them; a faile
   await after.settled;
   assert.equal(await isSettled(before.settled), true);
   assert.deepEqual(shown, []);
+});
+
+test('a poll pauses longer after each failed read, up to a minute; a failed read says it did not reach', async () => {
+  assert.equal(pollDelay(30_000, 0), 30_000);
+  assert.equal(pollDelay(30_000, 1), 60_000);
+  assert.equal(pollDelay(1_000, 3), 8_000);
+  assert.equal(pollDelay(1_000, 40), MAX_BACKOFF_MS);
+  const { requests, reads } = manualReads();
+  const failing = reads.read();
+  requests[0].reject(new Error('connection refused'));
+  assert.equal(await failing.answered, false);
+  const reaching = reads.read();
+  requests[1].resolve('running');
+  assert.equal(await reaching.answered, true);
 });
 
 test('the four steps: done before the current one, its state, next after it', () => {

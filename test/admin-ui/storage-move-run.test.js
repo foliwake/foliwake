@@ -229,6 +229,7 @@ test('failed: crimson, core’s fixed text and tries; a stalled run stopped unex
   assert.equal(await page.locator('[data-step="copy"]').getAttribute('data-state'), 'failed');
   assert.match(await text(page.getByTestId('move-where-now')), /learn still uses this server’s disk/);
   moves.move = MOVES.stalled;
+  await page.reload(); // a move that waits for the owner is read every 30 seconds only
   await page.getByText('The move stopped unexpectedly.').waitFor();
   assert.match(await text(page.getByTestId('move-error')), /Its process is gone\. Resume settles it/);
   await context.close();
@@ -332,6 +333,38 @@ test('a move that is done before the first read after its start still reads the 
   await page.getByTestId('move-done').waitFor();
   await page.locator('[data-testid="storage-summary"][data-kind="r2"]').waitFor();
   assert.match(await text(page.getByTestId('storage-sentence')), /Cloudflare R2 bucket foliwake-learn2/);
+  await context.close();
+});
+
+/** Makes the page hidden or shown, as a switch of browser tab does. */
+const setHidden = (page, hidden) =>
+  page.evaluate((value) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+
+test('polling: once a second while a move runs, nothing while the page is hidden, at once when shown again', async () => {
+  const { page, context, moves } = await openStorage({ move: MOVES.progress });
+  await runIn(page, 'running').waitFor();
+  await until(() => moves.reads >= 3, 'a read every second while it runs');
+  await setHidden(page, true);
+  await page.waitForTimeout(300);
+  const hidden = moves.reads;
+  await page.waitForTimeout(2500);
+  assert.equal(moves.reads, hidden, 'a hidden page reads nothing');
+  await setHidden(page, false);
+  await until(() => moves.reads === hidden + 1, 'shown again: one read at once');
+  await context.close();
+});
+
+test('polling: without a move only the first read in the first seconds; it stops when the tab is left', async () => {
+  const { page, context, moves } = await openStorage();
+  await page.getByTestId('storage-summary').waitFor();
+  await page.waitForTimeout(2500);
+  assert.equal(moves.reads, 1, 'no move: the next read is half a minute away');
+  await page.evaluate(() => (window.location.hash = '#/sites/learn/settings/addresses'));
+  await page.getByRole('button', { name: 'Save addresses' }).waitFor();
+  assert.equal(moves.reads, 1);
   await context.close();
 });
 
