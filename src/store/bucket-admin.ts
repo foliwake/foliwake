@@ -145,8 +145,16 @@ function s3Admin(config: S3StoreOptions): BucketAdmin {
   };
 }
 
+/**
+ * Runs `run` on the items, `size` at a time. A failure is answered only once every request of its batch has
+ * settled: no request of a call is still in flight when the call has answered.
+ */
 async function inBatches<T>(items: readonly T[], size: number, run: (item: T) => Promise<void>): Promise<void> {
-  for (let i = 0; i < items.length; i += size) await Promise.all(items.slice(i, i + size).map(run));
+  for (let i = 0; i < items.length; i += size) {
+    const settled = await Promise.allSettled(items.slice(i, i + size).map(run));
+    const failed = settled.find((result) => result.status === 'rejected');
+    if (failed) throw failed.reason;
+  }
 }
 
 async function deleteS3Object(client: AwsClient, url: string, key: string, deadline: AbortSignal): Promise<void> {

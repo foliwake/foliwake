@@ -7,7 +7,7 @@
 import { type MoveRun, readRun } from '../../../operations/storage-move/move-runs.js';
 import { type MoveStore, withMoveStore } from '../../../operations/storage-move/move-store.js';
 import { emptyOldCopy, oldCopyOf } from '../../../operations/storage-move/remove-previous.js';
-import { waitForDrain } from '../../../operations/storage-move/drain.js';
+import { deletingWithDrain, waitForDrain } from '../../../operations/storage-move/drain.js';
 import { refusal, toCoreFailure } from '../../errors.js';
 import type { Handler, Work, WorkContext } from '../../operations/executor.js';
 import type { Step } from '../../operations/schemas.js';
@@ -61,9 +61,10 @@ async function remove(work: WorkContext, store: MoveStore, run: MoveRun): Promis
   work.steps(stepsAt('check'));
   const { target, place, copy } = await checkOldCopy(work, store, run);
   work.steps(stepsAt('delete'));
-  // Deletes of an earlier removal that recovery took may still land: none of ours before they can't.
+  // Deletes of an earlier removal that stopped may still land: none of ours before they can't.
   await waitForDrain(store.db, run.id);
-  const deleted = copy === 'ours' ? await emptyOldCopy(target, place, holds) : 0;
+  const empty = () => emptyOldCopy(target, place, holds);
+  const deleted = copy === 'ours' ? await deletingWithDrain(store.db, run.id, 'from', empty) : 0;
   const result = { site: run.site, move: run.id, kind: run.from.kind, deleted };
   holds();
   if (!setPrevious(store, run, work.operation.id, result)) throw storageRefusal('STORAGE_MOVE_CLAIM_LOST');

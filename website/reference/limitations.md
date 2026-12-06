@@ -132,7 +132,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   not moved elsewhere (`STORAGE_PREVIOUS_KEPT`); the dashboard has no buttons for cancel, move back and removal
   yet; a move whose server process stalled (recovery took it) but still runs may write a few more files to the
   new storage after its cancel ended (write-once files only, never refs; they are unused and can be deleted by
-  hand); each file is copied whole in memory (one request, no multipart upload: at most 1 GB on
+  hand); a stopped cancel or removal of an old copy is waited out by time: no move goes onto that storage until
+  its last deletes can no longer arrive (a 30 s deadline plus 30 s), but an S3 provider that applies an accepted
+  delete even later could still remove a file of a new copy there
+  ([#74](https://github.com/foliwake/foliwake/issues/74) will fence by storage generation or on the server);
+  each file is copied whole in memory (one request, no multipart upload: at most 1 GB on
   this server's disk, 5 GiB on S3 or R2); every file is read back to check it (on AWS S3 that traffic is billed); a
   version name saved in History at the moment the move switches the site over is refused and must be saved again;
   and a Cloudflare Worker that reads the old bucket keeps reading it until its settings are changed.

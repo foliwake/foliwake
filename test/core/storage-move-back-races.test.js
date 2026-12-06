@@ -4,14 +4,16 @@
 //     longer bring the cancelled move back, and the old copy stays as it was;
 //   - a cancel that loses its claim while it puts the old copy's refs back, after which another cancel ends,
 //     and a new move back makes the old copy the site's storage: the slow cancel never writes the live refs;
-//   - a cancel whose delete was sent and stalled when recovery took it: no move goes onto that storage, and
-//     the replacement deletes nothing there, until the delete can no longer land; then the new move back's
-//     files stay.
+//   - a cancel whose delete passed its claim check and stalled before it was sent when recovery took it: no
+//     move goes onto that storage, and the replacement deletes nothing there, until the delete can no longer
+//     be sent; then the new move back's files stay;
+//   - a cancel whose batch of deletes fails fast on one request while another is still in flight: it answers
+//     once both settled, the storage drains, and the new move back's files stay.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
-import { drainBounds } from '../../dist/operations/storage-move/drain.js';
+import { drainBounds, drainingOnto } from '../../dist/operations/storage-move/drain.js';
 import { savedRefTestHooks } from '../../dist/operations/storage-move/saved-refs.js';
 import { bucketDeleteTestHooks, deleteBounds } from '../../dist/store/bucket-admin.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
@@ -45,6 +47,9 @@ const BACK = { kind: 'previous' };
 describe('races around a move back', { skip: skipStore, timeout: 900_000 }, () => {
   before(async () => {
     fixture = await twoLiveSites(made);
+    // A cancel that recovery took drains its storage first: short here (the later cases set their own).
+    Object.assign(deleteBounds, { timeoutMs: 1000 });
+    Object.assign(drainBounds, { marginMs: 1000 });
   });
   after(async () => {
     bucketDeleteTestHooks.beforeSend = undefined;
@@ -63,6 +68,19 @@ describe('races around a move back', { skip: skipStore, timeout: 900_000 }, () =
   const viewOf = async () => (await core((caller) => caller.sites.storageMove({ site: 'a' }))).move;
   const cancel = (move) => core((caller) => caller.sites.cancelStorageMove({ site: 'a', move }));
   const recover = () => core((caller) => caller.operations.recover({ site: 'a', waitMs: null }));
+  /** Waits until no storage of site `a` drains any more (the deletes of a stopped cancel can't land). */
+  async function drained() {
+    const sql = 'SELECT DISTINCT drain_target AS target FROM storage_moves WHERE drain_target IS NOT NULL';
+    const draining = () =>
+      withStateDb(file(), 'a', (db) =>
+        db
+          .prepare(sql)
+          .all()
+          .some(({ target }) => drainingOnto(db, 'a', target)),
+      );
+    while (await draining()) await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+
   const errorCode = async (promise) => (await coreErrorOf(promise)).coreError.code;
   const expireLease = (id) =>
     withStateDb(file(), 'a', (db) => db.prepare('UPDATE core_operations SET lease_until = 0 WHERE id = ?').run(id));
@@ -150,7 +168,9 @@ describe('races around a move back', { skip: skipStore, timeout: 900_000 }, () =
     assert.equal(failed.state, 'failed');
     const { id } = await viewOf();
 
-    // The first delete of the first cancel is signed and sent after its claim check; it stalls in transport.
+    // The first delete of the first cancel passes its claim check and is signed, then stalls before it is sent
+    // (in the client): it shows that a request not sent by the deadline is never sent. A request the service
+    // took and applies late is storage-move-drain-receiver.test.js.
     let release;
     const released = new Promise((resolve) => (release = resolve));
     let stalled = null;
@@ -187,6 +207,55 @@ describe('races around a move back', { skip: skipStore, timeout: 900_000 }, () =
     release();
     await first;
     assert.deepEqual(await snapshotOf(bucket), live, 'the stalled delete never landed');
+    assert.equal((await servedPage(bucket, 'a')).status, 200);
+  });
+
+  test('a delete batch that fails fast while a sibling is in flight: drained, nothing live deleted', async () => {
+    // The bucket is the site's storage, the folder its kept old copy (the test before): back to the folder.
+    Object.assign(deleteBounds, { timeoutMs: 10_000 });
+    Object.assign(drainBounds, { marginMs: 1000 });
+    bucketDeleteTestHooks.beforeSend = undefined;
+    // The first cancel of the case before ended failing after its deletes: its storage drains first.
+    await drained();
+    ok(await moveTo(BACK), 'back to the folder; the bucket is kept');
+    await core((caller) => previewAndPublish(caller, 'a', fixture.project.root));
+    const kept = (await core((caller) => caller.sites.storageSummary({ site: 'a' }))).previous;
+    const bucket = s3Config(kept.bucket);
+    const failed = await moveTo(BACK, (phase) => {
+      if (phase === 'final') throw new Error('injected after the final pass');
+    });
+    assert.equal(failed.state, 'failed');
+    const { id } = await viewOf();
+
+    // In the first batch, one request fails at once; its sibling is held until the new move back is live (or
+    // 8 s, under the 10 s deadline).
+    let release;
+    const released = new Promise((resolve) => (release = resolve));
+    const seen = [];
+    bucketDeleteTestHooks.beforeSend = async (key) => {
+      seen.push(key);
+      if (seen.length === 1) throw new Error('injected: the service answered 500');
+      if (seen.length === 2) await Promise.race([released, new Promise((resolve) => setTimeout(resolve, 8000))]);
+    };
+    let first;
+    try {
+      first = await core(async (caller) => finished(caller, await cancel(id)));
+    } finally {
+      bucketDeleteTestHooks.beforeSend = undefined;
+    }
+    assert.equal(first.state, 'failed');
+    const plan = await core((caller) => caller.sites.moveStoragePlan({ site: 'a', target: BACK }));
+    const early = core((caller) =>
+      caller.sites.moveStorage({ site: 'a', target: BACK, confirm: 'a', expect: plan.expect }),
+    );
+    assert.equal(await errorCode(early), 'STORAGE_MOVE_BUSY', 'the failed cancel drains first');
+
+    ok(await core(async (caller) => finished(caller, await cancel(id))), 'the cancel again');
+    ok(await moveTo(BACK), 'a new move back onto the old copy');
+    const live = await snapshotOf(bucket);
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.deepEqual(await snapshotOf(bucket), live, 'no delete of the failed batch landed later');
     assert.equal((await servedPage(bucket, 'a')).status, 200);
   });
 });
