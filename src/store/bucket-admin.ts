@@ -1,0 +1,204 @@
+// Administration of one site's own bucket, on local disk or on an S3-compatible service: list its objects
+// by key, read one, check one, delete some, count them, and (local disk) the free space. The store port
+// (./types.ts) only reads and writes, on purpose: a delete is never part of publishing. This module is for
+// the owner's operations on the site's own bucket (the storage reset, the rollback of a site's creation,
+// moving a site's storage); each caller checks first that the bucket is the site's (`site.json`).
+//
+// Errors name the bucket and the key: callers log them and answer with fixed texts.
+import { AwsClient } from 'aws4fetch';
+
+import { fileBucketRoot, isFileEndpoint } from '../sites/storage-config.js';
+import { countLocal, deleteLocalObjects, hasLocalObject, listLocalPage, localFreeBytes } from './local-admin.js';
+import { openStore } from './open.js';
+import { createS3Store, type S3StoreOptions } from './s3.js';
+
+/** One object of a listing. `sha256`: the hash the local store recorded (hex); S3 listings have none. */
+export interface BucketObject {
+  key: string;
+  size: number;
+  sha256?: string;
+}
+
+export interface StorageCount {
+  kind: 'local' | 's3';
+  objects: number;
+  bytes: number;
+  /** The listing stopped at its limit: there are more. */
+  truncated: boolean;
+}
+
+export interface ListOptions {
+  /** Only keys that start with it ('' for all). */
+  prefix?: string;
+  /** Only keys after this one, in byte order ('' or absent: from the start). */
+  after?: string;
+}
+
+export interface BucketAdmin {
+  readonly kind: 'local' | 's3';
+  /** The objects in key order, a page (at most 1,000) at a time. A missing bucket has no pages. */
+  list(options?: ListOptions): AsyncGenerator<BucketObject[]>;
+  /** The object's bytes; null when there is no such object or no such bucket. */
+  read(key: string): Promise<Buffer | null>;
+  /** Whether there is an object at `key` (false in a missing bucket). */
+  exists(key: string): Promise<boolean>;
+  /** Deletes these objects; a key without an object is no error. */
+  remove(keys: readonly string[]): Promise<void>;
+  /** The objects under `prefix` and their bytes (S3: stops after MAX_COUNT_PAGES pages, `truncated`). */
+  count(prefix?: string): Promise<StorageCount>;
+  /** Bytes free on the disk of a local bucket; null on S3. */
+  freeBytes(): Promise<number | null>;
+}
+
+/** Objects per listing page: what S3 answers at most. */
+export const PAGE_SIZE = 1000;
+/** Pages a count reads at most (two million objects). */
+export const MAX_COUNT_PAGES = 2000;
+/** Deletes sent at once to S3. */
+const DELETE_CONCURRENCY = 8;
+
+/** The admin of the bucket a site's store configuration names. */
+export function bucketAdmin(config: S3StoreOptions): BucketAdmin {
+  return isFileEndpoint(config.endpoint) ? localAdmin(config) : s3Admin(config);
+}
+
+/** A missing bucket: the local store says `missing_bucket`; S3 answers a read with 404 `NoSuchBucket`. */
+function isMissingBucket(error: unknown): boolean {
+  const { kind, status } = (error ?? {}) as { kind?: string; status?: number | null };
+  return kind === 'missing_bucket' || status === 404;
+}
+
+async function readThrough(config: S3StoreOptions, key: string): Promise<Buffer | null> {
+  try {
+    const got = await openStore(config).get(key);
+    return got.status === 'ok' ? got.body : null;
+  } catch (error) {
+    if (isMissingBucket(error)) return null;
+    throw error;
+  }
+}
+
+// ---------------------------------------------------------------- local disk
+
+function localAdmin(config: S3StoreOptions): BucketAdmin {
+  const root = fileBucketRoot(config.endpoint, config.bucket);
+  return {
+    kind: 'local',
+    list: (options = {}) => listLocal(root, options),
+    read: (key) => readThrough(config, key),
+    exists: async (key) => hasLocalObject(root, key),
+    remove: async (keys) => void deleteLocalObjects(root, keys),
+    count: async (prefix = '') => ({ kind: 'local', ...countLocal(root, prefix), truncated: false }),
+    freeBytes: () => localFreeBytes(root),
+  };
+}
+
+async function* listLocal(root: string, { prefix = '', after = '' }: ListOptions): AsyncGenerator<BucketObject[]> {
+  let cursor = after;
+  for (;;) {
+    const page = listLocalPage(root, { prefix, after: cursor, limit: PAGE_SIZE });
+    if (page.length > 0) yield page;
+    if (page.length < PAGE_SIZE) return;
+    cursor = page[page.length - 1]?.key ?? cursor;
+  }
+}
+
+// ---------------------------------------------------------------- S3
+
+/** A signer for the bucket and its base URL (path style: `<endpoint>/<bucket>`). */
+export function bucketClient(config: S3StoreOptions): { client: AwsClient; base: string } {
+  const { endpoint, bucket, region, accessKeyId, secretAccessKey } = config;
+  const client = new AwsClient({ accessKeyId, secretAccessKey, service: 's3', region, retries: 0 });
+  return { client, base: `${endpoint.replace(/\/+$/, '')}/${encodeURIComponent(bucket)}` };
+}
+
+const objectUrl = (base: string, key: string): string => `${base}/${key.split('/').map(encodeURIComponent).join('/')}`;
+
+function s3Admin(config: S3StoreOptions): BucketAdmin {
+  const { client, base } = bucketClient(config);
+  const store = createS3Store(config);
+  const removeOne = (key: string): Promise<void> => deleteS3Object(client, objectUrl(base, key), key);
+  return {
+    kind: 's3',
+    list: (options = {}) => listS3(client, base, options),
+    read: (key) => readThrough(config, key),
+    exists: async (key) => (await store.head(key)).status === 'ok',
+    remove: (keys) => inBatches(keys, DELETE_CONCURRENCY, removeOne),
+    count: (prefix = '') => countS3(listS3(client, base, { prefix })),
+    freeBytes: async () => null,
+  };
+}
+
+async function inBatches<T>(items: readonly T[], size: number, run: (item: T) => Promise<void>): Promise<void> {
+  for (let i = 0; i < items.length; i += size) await Promise.all(items.slice(i, i + size).map(run));
+}
+
+async function deleteS3Object(client: AwsClient, url: string, key: string): Promise<void> {
+  const res = await fetch(await client.sign(url, { method: 'DELETE' }));
+  await res.arrayBuffer();
+  if (!res.ok && res.status !== 404) throw new Error(`deleting ${key} failed with ${res.status}`);
+}
+
+async function countS3(pages: AsyncGenerator<BucketObject[]>): Promise<StorageCount> {
+  const count: StorageCount = { kind: 's3', objects: 0, bytes: 0, truncated: false };
+  let read = 0;
+  for await (const page of pages) {
+    count.objects += page.length;
+    count.bytes += page.reduce((sum, item) => sum + item.size, 0);
+    read += 1;
+    if (read >= MAX_COUNT_PAGES) return { ...count, truncated: true };
+  }
+  return count;
+}
+
+/** XML text to plain text: the five named entities and numeric character references. */
+function unescapeXml(text: string): string {
+  return text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, decimal: string) => String.fromCodePoint(Number(decimal)))
+    .replace(/&amp;/g, '&');
+}
+
+const tagText = (xml: string, tag: string): string | null =>
+  new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xml)?.[1] ?? null;
+
+function parseListPage(xml: string): { items: BucketObject[]; next: string | null } {
+  const items = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map((match) => ({
+    key: unescapeXml(tagText(match[1] ?? '', 'Key') ?? ''),
+    size: Number(tagText(match[1] ?? '', 'Size') ?? 0),
+  }));
+  const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
+  const next = truncated ? unescapeXml(tagText(xml, 'NextContinuationToken') ?? '') : '';
+  return { items, next: next || null };
+}
+
+function listUrl(base: string, prefix: string, after: string, continuation: string | null): string {
+  const url = new URL(base);
+  url.searchParams.set('list-type', '2');
+  if (prefix) url.searchParams.set('prefix', prefix);
+  if (continuation) url.searchParams.set('continuation-token', continuation);
+  else if (after) url.searchParams.set('start-after', after);
+  return url.toString();
+}
+
+/** ListObjectsV2 under `prefix`, page by page (a missing bucket: no pages). */
+async function* listS3(client: AwsClient, base: string, options: ListOptions): AsyncGenerator<BucketObject[]> {
+  const { prefix = '', after = '' } = options;
+  let continuation: string | null = null;
+  for (let page = 0; page < 1_000_000; page += 1) {
+    const res = await fetch(await client.sign(listUrl(base, prefix, after, continuation), { method: 'GET' }));
+    const xml = await res.text();
+    if (res.status === 404) return;
+    if (res.status !== 200) throw new Error(`listing the bucket failed with ${res.status}`);
+    const { items, next } = parseListPage(xml);
+    // Never a key outside the prefix or before the cursor, whatever the service answered.
+    const kept = items.filter((item) => item.key !== '' && item.key.startsWith(prefix) && item.key > after);
+    if (kept.length > 0) yield kept;
+    continuation = next;
+    if (!continuation) return;
+  }
+}

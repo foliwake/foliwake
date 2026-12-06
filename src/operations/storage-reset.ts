@@ -21,16 +21,16 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
 
-import { DATABASE_FILE } from '@foliwake/versioned-repository/store/filesystem';
-
 import { forgetStoreArtifacts } from '../publish/code-artifact.js';
 import { CONTENT_ONLY } from '../publish/pending-code.js';
 import { type SiteReleaseId, type SiteReleaseRecord, refKey, siteReleaseKey } from '../publish/records.js';
 import { SITE_BINDING_KEY, STATE_BINDING_FILE, readSiteBinding } from '../sites/binding.js';
 import type { CredentialedSite } from '../sites/config.js';
-import { ensureBucket, invalidateStoreCapabilities, isLocalStore, openStore } from '../store/index.js';
+import { type StorageCount, bucketAdmin } from '../store/bucket-admin.js';
+import { ensureBucket, invalidateStoreCapabilities, openStore } from '../store/index.js';
 import type { Store } from '../store/types.js';
-import { bucketClient, deleteKey } from './site-creation.js';
+
+export type { StorageCount };
 
 /** The steps of a reset, in order. */
 export const RESET_STEPS = ['archive-state', 'clear-state', 'clear-storage', 'bind', 'code-prepare', 'sync'] as const;
@@ -106,65 +106,9 @@ export function newArchiveName(now: Date): string {
 
 // ---------------------------------------------------------------- what a reset loses
 
-export interface StorageCount {
-  kind: 'local' | 's3';
-  objects: number;
-  bytes: number;
-  /** The listing stopped at its limit: there are more. */
-  truncated: boolean;
-}
-
-const MAX_LIST_PAGES = 2000;
-
 /** The site's objects under its prefix (none when the bucket does not exist). */
-export async function countStorage(site: CredentialedSite, prefix = STORAGE_PREFIX): Promise<StorageCount> {
-  const store = openStore(site.store);
-  if (isLocalStore(store)) {
-    const file = path.join(store.root, DATABASE_FILE);
-    if (!existsSync(file)) return { kind: 'local', objects: 0, bytes: 0, truncated: false };
-    const db = new DatabaseSync(file, { readOnly: true });
-    try {
-      const row = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(length(bytes)), 0) AS b FROM objects WHERE substr(key, 1, ?) = ?').get(prefix.length, prefix);
-      return { kind: 'local', objects: Number(row?.n ?? 0), bytes: Number(row?.b ?? 0), truncated: false };
-    } finally {
-      db.close();
-    }
-  }
-  let objects = 0;
-  let bytes = 0;
-  let pages = 0;
-  for await (const page of listS3(site, prefix)) {
-    objects += page.length;
-    bytes += page.reduce((sum, item) => sum + item.size, 0);
-    if (++pages >= MAX_LIST_PAGES) return { kind: 's3', objects, bytes, truncated: true };
-  }
-  return { kind: 's3', objects, bytes, truncated: false };
-}
-
-const unescapeXml = (text: string): string => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
-
-/** ListObjectsV2 of the site's bucket under `prefix`, page by page (a missing bucket: no pages). */
-async function* listS3(site: CredentialedSite, prefix: string): AsyncGenerator<Array<{ key: string; size: number }>> {
-  const { client, base } = bucketClient(site);
-  let continuation: string | null = null;
-  for (let page = 0; page < 1_000_000; page += 1) {
-    const url = new URL(base);
-    url.searchParams.set('list-type', '2');
-    if (prefix) url.searchParams.set('prefix', prefix);
-    if (continuation) url.searchParams.set('continuation-token', continuation);
-    const res = await fetch(await client.sign(url.toString(), { method: 'GET' }));
-    const xml = await res.text();
-    if (res.status === 404) return;
-    if (res.status !== 200) throw new Error(`listing the bucket failed with ${res.status}`);
-    const items = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map((match) => ({
-      key: unescapeXml(/<Key>([^<]*)<\/Key>/.exec(match[1] ?? '')?.[1] ?? ''),
-      size: Number(/<Size>(\d+)<\/Size>/.exec(match[1] ?? '')?.[1] ?? 0),
-    }));
-    // Never a key outside the prefix, whatever the service answered.
-    yield items.filter((item) => item.key !== '' && item.key.startsWith(prefix));
-    continuation = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? unescapeXml(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml)?.[1] ?? '') : null;
-    if (!continuation) return;
-  }
+export function countStorage(site: CredentialedSite, prefix = STORAGE_PREFIX): Promise<StorageCount> {
+  return bucketAdmin(site.store).count(prefix);
 }
 
 export interface ChannelHead {
@@ -333,44 +277,25 @@ export async function checkStorageOwner(site: CredentialedSite, { resuming }: { 
   }
 }
 
-const DELETE_CONCURRENCY = 8;
-
 /**
  * Deletes the site's objects under `prefix` in its own bucket, `site.json` last; answers how many.
  * Checks afterwards that nothing under the prefix is left (a writer during the reset: refused).
  */
 export async function sweepStorage(site: CredentialedSite, prefix = STORAGE_PREFIX): Promise<number> {
-  const store = openStore(site.store);
+  const admin = bucketAdmin(site.store);
   let deleted = 0;
-  if (isLocalStore(store)) {
-    const file = path.join(store.root, DATABASE_FILE);
-    if (!existsSync(file)) return 0;
-    const db = new DatabaseSync(file);
-    try {
-      db.exec('PRAGMA busy_timeout = 5000');
-      deleted += Number(db.prepare('DELETE FROM objects WHERE substr(key, 1, ?) = ? AND key <> ?').run(prefix.length, prefix, SITE_BINDING_KEY).changes);
-      if (SITE_BINDING_KEY.startsWith(prefix)) deleted += Number(db.prepare('DELETE FROM objects WHERE key = ?').run(SITE_BINDING_KEY).changes);
-    } finally {
-      db.close();
-    }
-  } else {
-    let binding = false;
-    for await (const page of listS3(site, prefix)) {
-      const keys = page.map((item) => item.key).filter((key) => {
-        if (key !== SITE_BINDING_KEY) return true;
-        binding = true;
-        return false;
-      });
-      for (let i = 0; i < keys.length; i += DELETE_CONCURRENCY) {
-        await Promise.all(keys.slice(i, i + DELETE_CONCURRENCY).map((key) => deleteKey(site, key)));
-      }
-      deleted += keys.length;
-    }
-    if (binding) {
-      await deleteKey(site, SITE_BINDING_KEY);
-      deleted += 1;
-    }
+  let binding = false;
+  for await (const page of admin.list({ prefix })) {
+    const keys = page.map((item) => item.key).filter((key) => key !== SITE_BINDING_KEY);
+    if (keys.length < page.length) binding = true;
+    await admin.remove(keys);
+    deleted += keys.length;
   }
+  if (binding) {
+    await admin.remove([SITE_BINDING_KEY]);
+    deleted += 1;
+  }
+  const store = openStore(site.store);
   // Nothing this process verified or probed against the bucket holds any more.
   invalidateStoreCapabilities(store);
   forgetStoreArtifacts(store);
