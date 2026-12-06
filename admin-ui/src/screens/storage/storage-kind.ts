@@ -1,8 +1,7 @@
-// What the Storage tab says about where a site's releases live. The kind itself is the engine's rule
-// (src/shared/storage-kind.ts, shared so that the dashboard and the engine agree); this file only words it.
-// Only names and states are read here: a key variable's value never reaches the dashboard.
-import type { CredentialRef, RawSiteStorage } from '../../api/types';
-import { awsRegionOf, storageKind, usesKeys, type StorageKind } from '../../../../src/shared/storage-kind';
+// The kinds of storage as the Storage tab names them. The kind itself is the engine's rule
+// (src/shared/storage-kind.ts, shared so that the dashboard and the engine agree); the summary of a site's
+// storage comes from core (`sites.storageSummary`), this file only words the kinds.
+import { storageKind, usesKeys, type StorageKind } from '../../../../src/shared/storage-kind';
 
 export { storageKind, usesKeys, type StorageKind };
 
@@ -14,72 +13,10 @@ export const KIND_NAME: Record<StorageKind, string> = {
   other: 'an S3-compatible service',
 };
 
-/** One key variable: its NAME and whether the server has it, never its value. */
-export interface KeyVariable {
-  label: 'Access key' | 'Secret key';
-  name: string | null;
-  status: 'set' | 'missing' | null;
-}
-
-export interface StorageSummary {
-  kind: StorageKind;
-  endpoint: string;
-  bucket: string;
-  /** The signing region; null for local disk, or when none is written or implied. */
-  region: string | null;
-  /** Local disk only: the folder the releases are in (`<endpoint path>/<bucket>`). */
-  folder: string | null;
-  /** The key variables; null for local disk, which needs no key. */
-  keys: KeyVariable[] | null;
-}
-
-/** The written region, or for AWS S3 the one its endpoint names. */
-function regionOf(kind: StorageKind, storage: RawSiteStorage): string | null {
-  if (kind === 'local') return null;
-  if (storage.region) return storage.region;
-  if (kind !== 's3') return null;
-  return awsRegionOf(storage.endpoint);
-}
-
-/** `<endpoint path>/<bucket>` of a `file:` endpoint, as the engine opens it. */
-function localFolder(storage: RawSiteStorage): string {
-  let path: string;
-  try {
-    path = decodeURIComponent(new URL(storage.endpoint).pathname);
-  } catch {
-    path = storage.endpoint.replace(/^file:\/*/i, '/');
-  }
-  return `${path.replace(/\/+$/, '')}/${storage.bucket}`;
-}
-
-function keyVariable(label: KeyVariable['label'], name: string | undefined, ref: CredentialRef | null): KeyVariable {
-  if (!name) return { label, name: null, status: null };
-  // The status belongs to the saved name only.
-  const status = ref && ref.env === name ? ref.status : null;
-  return { label, name, status };
-}
-
-export interface StorageCredentials {
-  accessKey: CredentialRef | null;
-  secretKey: CredentialRef | null;
-}
-
-/** What the Storage tab says about where the site's releases live. */
-export function summarizeStorage(storage: RawSiteStorage, credentials: StorageCredentials): StorageSummary {
-  const kind = storageKind(storage);
-  const local = kind === 'local';
-  const keys = local
-    ? null
-    : [
-        keyVariable('Access key', storage.accessKeyEnv, credentials.accessKey),
-        keyVariable('Secret key', storage.secretKeyEnv, credentials.secretKey),
-      ];
-  return {
-    kind,
-    endpoint: storage.endpoint,
-    bucket: storage.bucket,
-    region: regionOf(kind, storage),
-    folder: local ? localFolder(storage) : null,
-    keys,
-  };
-}
+/** The kind as a choice of "Move storage…" names it. */
+export const KIND_TITLE: Record<StorageKind, string> = {
+  local: 'This server’s disk',
+  r2: 'Cloudflare R2',
+  s3: 'AWS S3',
+  other: 'Other S3-compatible',
+};

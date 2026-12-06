@@ -3,6 +3,7 @@
 // session's CSRF header, which the admin requires of every core call.
 import { ApiError, type AdminApi } from './client';
 import type { PageSelect, PagesFilter, PagesList, PagesSearch, PagesTree, SelectedChanges } from './pages-types';
+import type { CheckStorageResult, CheckStorageTargetResult, StorageSummary, StorageTarget } from './storage-types';
 import type { Trace } from './types';
 
 export type Role = 'admin' | 'developer' | 'author';
@@ -166,7 +167,16 @@ export interface Me {
 
 interface TrpcError {
   message?: string;
-  data?: { code?: string; coreError?: { code: string; message: string } | null };
+  data?: {
+    code?: string;
+    coreError?: { code: string; message: string; fields?: { path: string; message: string }[] } | null;
+  };
+}
+
+/** Core's field problems (`target.bucket` → why) as the dashboard's field map. */
+function fieldsOf(error: TrpcError | undefined): Record<string, string> {
+  const fields = error?.data?.coreError?.fields ?? [];
+  return Object.fromEntries(fields.map((field) => [field.path, field.message]));
 }
 
 export class CoreClient {
@@ -189,7 +199,9 @@ export class CoreClient {
       const error = parsed?.error;
       // Admin refusals ({ error: { code, message } }) and core's (tRPC, with `data.coreError`).
       const code = error?.data?.coreError?.code ?? (typeof error?.code === 'string' ? error.code : error?.data?.code);
-      throw new ApiError(response.status, { code: code ?? `HTTP_${response.status}`, message: error?.data?.coreError?.message ?? error?.message ?? `Request failed (${response.status}).` });
+      const message = error?.data?.coreError?.message ?? error?.message ?? `Request failed (${response.status}).`;
+      const fields = fieldsOf(error);
+      throw new ApiError(response.status, { code: code ?? `HTTP_${response.status}`, message, fields });
     }
     return parsed?.result?.data as T;
   }
@@ -240,6 +252,13 @@ export class CoreClient {
     this.call<SelectedChanges>('query', 'channels.changes', { site, preview, select });
   /** Accepts the reset of the site's storage; `confirm` is the site id typed again. Answers the operation. */
   resetStorage = (site: string, confirm: string) => this.call<CoreOperation>('mutation', 'sites.resetStorage', { site, confirm });
+  /** Where the site's releases are kept, how much, the last check and whether they can be moved now. */
+  storageSummary = (site: string) => this.call<StorageSummary>('query', 'sites.storageSummary', { site });
+  /** "Check now" of the site's own storage: writes, reads and deletes test files under `_probe/`, counts. */
+  checkStorage = (site: string) => this.call<CheckStorageResult>('mutation', 'sites.checkStorage', { site });
+  /** Checks storage the site could move to, step by step; key variables by name only. Moves nothing. */
+  checkStorageTarget = (site: string, target: StorageTarget) =>
+    this.call<CheckStorageTargetResult>('mutation', 'sites.checkStorageTarget', { site, target });
 }
 
 /** A value as the server keeps it (sorted sites), to send back as `expect`. */

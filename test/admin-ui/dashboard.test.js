@@ -12,6 +12,7 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { fixturePages } from '../../admin-ui/dev/fixture-pages.js';
+import { fixtureStorageSummary } from '../../admin-ui/dev/fixture-storage.js';
 import { launchBrowser } from '../helpers/browser.js';
 import { RELEASE, routeHistory } from './history-routes.js';
 import { routeActivity } from './sources-routes.js';
@@ -419,7 +420,10 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
-  /** Shows `learn` with another storage entry, as the server would send it (read again on a reload). */
+  /**
+   * Shows `learn` with another storage entry, as the server would send it (read again on a reload): its
+   * view and core's summary of it (the fixture's answer for that entry).
+   */
   async function learnStoredAt(page, storage) {
     await page.route('**/api/sites/learn', async (route) => {
       const response = await route.fetch();
@@ -427,6 +431,9 @@ describe('admin dashboard (fixture API)', () => {
       view.raw.storage = storage;
       await route.fulfill({ response, json: view });
     });
+    await page.route(/\/api\/rpc\/sites\.storageSummary\?/, (route) =>
+      route.fulfill({ json: { result: { data: fixtureStorageSummary({ id: 'learn', storage }, ENV) } } }),
+    );
     await page.reload();
     await waitForSite(page, 'learn');
   }
@@ -442,10 +449,10 @@ describe('admin dashboard (fixture API)', () => {
     const { page, context } = await signIn();
     const r2 = await summaryOf(page, 'learn');
     assert.equal(await r2.getAttribute('data-kind'), 'r2');
-    assert.match(await r2.innerText(), /learn’s releases are in the Cloudflare R2 bucket learn-site\./);
+    assert.match(await r2.innerText(), /learn’s releases are in Cloudflare R2 bucket learn-site\./);
     const facts = await page.getByTestId('storage-facts').innerText();
-    assert.match(facts, /Access key variable\s+LEARN_R2_ACCESS_KEY_ID\s+Set on the server/);
-    assert.match(facts, /Secret key variable\s+LEARN_R2_SECRET_ACCESS_KEY\s+Set on the server/);
+    assert.match(facts, /Keys\s+LEARN_R2_ACCESS_KEY_ID\s+LEARN_R2_SECRET_ACCESS_KEY\s+Both set on the server/);
+    assert.match(facts, /Stored\s+3,912 files, 2\.4 GB/);
     assert.equal(await page.getByTestId('storage-details').getAttribute('open'), null, 'Details starts closed');
 
     const other = await summaryOf(page, 'hello-world');
@@ -455,7 +462,8 @@ describe('admin dashboard (fixture API)', () => {
       /on an S3-compatible service at http:\/\/127\.0\.0\.1:8333, bucket hello-world-site\./,
     );
     assert.match(await page.getByTestId('storage-facts').innerText(), /Region\s+us-east-1/);
-    assert.match(await page.getByTestId('storage-facts').innerText(), /HELLO_S3_ACCESS_KEY_ID\s+Not set on the server/);
+    const keys = await page.getByTestId('storage-facts').innerText();
+    assert.match(keys, /HELLO_S3_ACCESS_KEY_ID[\s\S]*is not set on the server/);
 
     for (const haystack of [await page.content(), ...page.record.bodies]) {
       assert.ok(!haystack.includes(SENTINEL), 'a key value reached the page');
@@ -471,8 +479,8 @@ describe('admin dashboard (fixture API)', () => {
     assert.equal(await summary.getAttribute('data-kind'), 'local');
     const text = await summary.innerText();
     assert.match(text, /learn’s releases are on this server’s disk\./);
-    assert.doesNotMatch(text, /Any S3-compatible service|key variable|Region/i);
-    assert.equal(await page.getByTestId('storage-facts').count(), 0);
+    assert.doesNotMatch(text, /Any S3-compatible service|Keys|Region/i);
+    assert.match(await page.getByTestId('storage-facts').innerText(), /Free space\s+38 GB left/);
     assert.equal(await page.getByLabel('Signing region').count(), 0, 'no region field for local disk');
     assert.equal(await page.getByLabel('Access key variable').count(), 0, 'no key fields for local disk');
     await page.getByTestId('storage-details').locator('summary').click();
@@ -494,48 +502,33 @@ describe('admin dashboard (fixture API)', () => {
     });
     const summary = await summaryOf(page, 'learn');
     assert.equal(await summary.getAttribute('data-kind'), 's3');
-    assert.match(await summary.innerText(), /learn’s releases are in the AWS S3 bucket learn-site in eu-west-1\./);
-    assert.match(await page.getByTestId('storage-facts').innerText(), /Access key variable\s+LEARN_R2_ACCESS_KEY_ID/);
+    assert.match(await summary.innerText(), /learn’s releases are in AWS S3 bucket learn-site in eu-west-1\./);
+    assert.match(await page.getByTestId('storage-facts').innerText(), /Keys\s+LEARN_R2_ACCESS_KEY_ID/);
     await page.getByLabel('Signing region').waitFor();
     await page.collectCsp();
     await context.close();
   });
 
-  test('Move storage… says moving is not available yet, what to do today, and moves nothing', async () => {
+  test('Move storage… opens the move drawer; closing it sends nothing and gives focus back', async () => {
     const { page, context } = await signIn();
     await summaryOf(page, 'learn');
     assert.doesNotMatch(
       await page.locator('main').innerText(),
-      /needs a migration|CLI adoption|Any S3-compatible service/,
+      /needs a migration|CLI adoption|Any S3-compatible service|not available yet/,
     );
     const move = page.getByRole('button', { name: 'Move storage…' });
     const before = page.record.api.length;
     await move.click();
-    const dialog = page.getByTestId('move-storage-dialog');
-    await dialog.waitFor();
-    assert.equal(await page.getByRole('dialog', { name: 'Moving storage is not available yet' }).count(), 1);
-    const text = await dialog.innerText();
-    assert.match(text, /cannot yet move a site between this server’s disk, Cloudflare R2 and AWS S3/);
-    assert.match(text, /learn stays on Cloudflare R2\./);
-    assert.match(text, /Create a new site on the storage you want/);
-    assert.match(text, /Reset storage/);
-    assert.match(text, /Visitors see an empty site until you preview and publish again/);
-    const docs = dialog.getByRole('link', { name: /Read about a site’s storage/ });
-    assert.equal(await docs.getAttribute('href'), 'https://docs.foliwake.org/guide/docker-installation#settings');
-    const buttons = await dialog.getByRole('button').allInnerTexts();
-    assert.deepEqual(
-      buttons
-        .map((b) => b.trim())
-        .filter(Boolean)
-        .sort(),
-      ['Close'],
-      'no button that pretends to move',
-    );
+    const drawer = page.getByRole('dialog', { name: 'Move learn’s storage' });
+    await drawer.waitFor();
+    assert.match(await drawer.innerText(), /Where should learn’s releases live\?/);
+    assert.match(await drawer.innerText(), /Cloudflare R2\s*Now/);
+    assert.equal(await drawer.getByTestId('move-continue').getAttribute('aria-disabled'), 'true');
     assert.ok(!(await page.content()).includes(SENTINEL));
     await page.keyboard.press('Escape');
-    await dialog.waitFor({ state: 'detached' });
+    await drawer.waitFor({ state: 'detached' });
     assert.equal(await move.evaluate((el) => el === document.activeElement), true, 'focus returns to Move storage…');
-    assert.deepEqual(page.record.api.slice(before), [], 'opening and closing the dialog sends nothing');
+    assert.deepEqual(page.record.api.slice(before), [], 'opening and closing the drawer sends nothing');
     await page.collectCsp();
     await context.close();
   });
@@ -670,23 +663,22 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
-  test('storage-write probe warns that it writes and deletes under _probe/ before running', async () => {
+  test('Check now warns that it writes and deletes under _probe/ before running', async () => {
     const { page, context } = await signIn();
-    await go(page, '#/sites/learn/settings/storage');
-    await page.getByRole('button', { name: 'Check access' }).click();
-    await page.getByTestId('check-storage-access').filter({ hasText: 'Passed' }).waitFor();
-    await page.getByRole('button', { name: 'Test permissions…' }).click();
-    const warning = page.getByTestId('storage-write-warning');
+    await summaryOf(page, 'learn');
+    await page.getByTestId('storage-check-now').click();
+    const warning = page.getByTestId('storage-check-confirm');
     await warning.waitFor();
     assert.match(await warning.innerText(), /writes to the bucket/i);
-    assert.match(await warning.innerText(), /_probe\/admin-<random>\//);
-    assert.match(await warning.innerText(), /deletes exactly those objects/);
+    assert.match(await warning.innerText(), /temporary files under _probe\/ in learn-site/);
+    assert.match(await warning.innerText(), /deletes exactly those files/);
     await page.getByRole('button', { name: 'Cancel' }).click();
-    assert.ok(!page.record.api.includes('POST /api/sites/learn/checks/storage-write'), 'cancel sends nothing');
-    await page.getByRole('button', { name: 'Test permissions…' }).click();
-    await page.getByRole('button', { name: 'Write and delete test objects' }).click();
-    await page.getByTestId('check-storage-write').filter({ hasText: 'Cleanup: complete' }).waitFor();
-    assert.ok(page.record.api.includes('POST /api/sites/learn/checks/storage-write'));
+    assert.ok(!page.record.api.includes('POST /api/rpc/sites.checkStorage'), 'cancel sends nothing');
+    await page.getByTestId('storage-check-now').click();
+    await page.getByRole('button', { name: 'Write and delete test files' }).click();
+    await page.getByTestId('storage-check-result').filter({ hasText: 'Checked just now' }).waitFor();
+    assert.ok(page.record.api.includes('POST /api/rpc/sites.checkStorage'));
+    assert.match(await page.getByTestId('storage-last-check').innerText(), /^Today \d\d:\d\d, readable and writable$/);
     await page.collectCsp();
     await context.close();
   });

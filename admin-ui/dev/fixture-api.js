@@ -17,6 +17,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { FIXTURE_PAGES_PROCEDURES, FixturePagesError, fixturePages } from './fixture-pages.js';
+import {
+  fixtureCheckStorage,
+  fixtureCheckTarget,
+  fixtureStorageSummary,
+  hiddenStorageSummary,
+} from './fixture-storage.js';
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
 /** @param {string} name */
@@ -54,6 +60,9 @@ class HttpError extends Error {
   }
 }
 
+/** The organisation admin of the fixture (no installation authority). */
+const ORG_ADMIN_EMAIL = 'admin@example.com';
+
 /** The members of the fixture organisation. */
 const FIXTURE_MEMBERS = [
   { account: 'acc_owner', email: 'owner@example.com', name: null, role: 'admin', live: true, sites: null, disabled: false, joinedAt: Date.parse('2026-10-12T09:00:00Z') },
@@ -70,10 +79,13 @@ const FIXTURE_MEMBERS = [
  */
 export function createFixtureApi(options = {}) {
   const token = options.token ?? randomBytes(24).toString('base64url');
+  // An organisation admin without installation authority signs in with its own link: like the real admin
+  // server, the dashboard then offers only the people screens and the admin API refuses everything else.
+  const orgAdminToken = randomBytes(24).toString('base64url');
   const delayMs = options.delayMs ?? 250;
   /** @type {Record<string, string>} */
   const env = options.env ?? Object.fromEntries(load('env.json').set.map((/** @type {string} */ n) => [n, 'fixture-value-never-returned']));
-  /** @type {Map<string, { csrf: string }>} */
+  /** @type {Map<string, { csrf: string, installation?: false }>} */
   const sessions = new Map();
   /** Named versions (FIXTURE, in memory per site). @type {Record<string, Map<string, any>>} */
   const fixtureNames = {};
@@ -373,6 +385,32 @@ export function createFixtureApi(options = {}) {
     });
   }
 
+  /**
+   * What an organisation admin may reach: core's procedures it is allowed (people, the storage summary
+   * with its details hidden); the admin API and the owner's storage checks are refused, as on the real server.
+   * @param {string} method @param {string} pathname @param {import('node:http').IncomingMessage} req
+   * @returns {[number, unknown]}
+   */
+  function orgAdminRoute(method, pathname, req) {
+    const message = "Only the installation's owner may do this.";
+    const refused = { code: 'INSTALLATION_REQUIRED', category: 'forbidden', retryable: false, message };
+    const answer = (/** @type {unknown} */ data) => /** @type {[number, unknown]} */ ([200, { result: { data } }]);
+    const membership = { role: 'admin', live: true, sites: null };
+    const org = { id: 'default', name: 'Default', membership };
+    if (method === 'GET' && pathname === '/api/rpc/org.list') return answer([org]);
+    if (method === 'GET' && pathname === '/api/rpc/org.members.list') return answer(FIXTURE_MEMBERS);
+    if (method === 'GET' && pathname === '/api/rpc/org.invitations.list') return answer([]);
+    if (method === 'GET' && pathname === '/api/rpc/account.keys.list') return answer([]);
+    if (pathname === '/api/rpc/sites.storageSummary' && method === 'GET') {
+      const input = JSON.parse(new URL(req.url ?? '/', 'http://fixture.invalid').searchParams.get('input') ?? '{}');
+      return [200, { result: { data: hiddenStorageSummary(fixtureStorageSummary(findSite(input.site), env)) } }];
+    }
+    const forbidden = { error: { message, data: { code: 'FORBIDDEN', coreError: refused } } };
+    if (pathname.startsWith('/api/rpc/')) return [403, forbidden];
+    const why = 'This part of the dashboard manages the whole installation; this account has no authority over it.';
+    throw new HttpError(403, 'INSTALLATION_REQUIRED', why);
+  }
+
   /** @param {import('node:http').IncomingMessage} req */
   function sessionOf(req) {
     const cookie = req.headers.cookie ?? '';
@@ -402,6 +440,9 @@ export function createFixtureApi(options = {}) {
   async function route(method, pathname, body, req, res) {
     if (pathname === '/api/session' && method === 'GET') {
       const s = sessionOf(req);
+      if (s?.installation === false) {
+        return [200, { authenticated: true, csrf: s.csrf, email: ORG_ADMIN_EMAIL, installation: false }];
+      }
       return [200, s ? { authenticated: true, csrf: s.csrf, email: 'owner@example.com' } : { authenticated: false, signIn: '/auth/sign-in?returnTo=%2F' }];
     }
     const session = sessionOf(req);
@@ -417,6 +458,7 @@ export function createFixtureApi(options = {}) {
       res.setHeader('Set-Cookie', 'foliwake_admin=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
       return [204, undefined];
     }
+    if (session.installation === false) return orgAdminRoute(method, pathname, req);
     // ---- Worker B: setup drafts — FIXTURE stubs (in memory; no file, bucket, Git or CMS is touched;
     // checks answer "fixture" results; preview and storage preparation need a real `foliwake admin`).
     if (pathname === '/api/site-id-rules' && method === 'GET') {
@@ -468,6 +510,18 @@ export function createFixtureApi(options = {}) {
         resume: null,
       };
       return [200, { result: { data: plan } }];
+    }
+    // Where a site's releases live and the storage checks (fixture-storage.js: no bucket is touched).
+    if (pathname === '/api/rpc/sites.storageSummary' && method === 'GET') {
+      const input = JSON.parse(new URL(req.url ?? '/', 'http://fixture.invalid').searchParams.get('input') ?? '{}');
+      return [200, { result: { data: fixtureStorageSummary(findSite(input.site), env) } }];
+    }
+    if (pathname === '/api/rpc/sites.checkStorage' && method === 'POST') {
+      return [200, { result: { data: fixtureCheckStorage(findSite(body?.site)) } }];
+    }
+    if (pathname === '/api/rpc/sites.checkStorageTarget' && method === 'POST') {
+      findSite(body?.site);
+      return [200, { result: { data: fixtureCheckTarget(body?.target ?? {}, env) } }];
     }
     if (pathname === '/api/rpc/sites.resetStorage' && method === 'POST') throw new HttpError(501, 'NOT_AVAILABLE_IN_FIXTURES', 'Resetting storage needs a real `foliwake admin`.');
     if (pathname === '/api/cdn-providers' && method === 'GET') {
@@ -805,13 +859,16 @@ export function createFixtureApi(options = {}) {
     if (url.pathname === '/auth/sign-in' && req.method === 'GET') {
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
       const given = Buffer.from(url.searchParams.get('token') ?? '');
-      const expected = Buffer.from(token);
-      if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+      const matches = (/** @type {string} */ known) =>
+        given.length === known.length && timingSafeEqual(given, Buffer.from(known));
+      const orgAdmin = matches(orgAdminToken);
+      if (!orgAdmin && !matches(token)) {
         res.statusCode = 401;
         return void res.end('This sign-in link is not valid.');
       }
       const id = randomBytes(24).toString('base64url');
-      sessions.set(id, { csrf: randomBytes(24).toString('base64url') });
+      const csrf = randomBytes(24).toString('base64url');
+      sessions.set(id, orgAdmin ? { csrf, installation: false } : { csrf });
       res.setHeader('Set-Cookie', `foliwake_admin=${id}; HttpOnly; SameSite=Strict; Path=/`);
       res.statusCode = 302;
       res.setHeader('Location', '/');
@@ -838,7 +895,7 @@ export function createFixtureApi(options = {}) {
   }
 
   reset();
-  return { token, middleware, reset, get revision() { return revision(); } };
+  return { token, orgAdminToken, middleware, reset, get revision() { return revision(); } };
 }
 
 /**

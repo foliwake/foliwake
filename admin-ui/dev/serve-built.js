@@ -56,6 +56,8 @@ export async function startFixtureServer(options = {}) {
     port,
     origin: `http://127.0.0.1:${port}`,
     loginUrl: `http://127.0.0.1:${port}/auth/sign-in?token=${api.token}`,
+    /** Signs in an organisation admin without installation authority. */
+    orgAdminLoginUrl: `http://127.0.0.1:${port}/auth/sign-in?token=${api.orgAdminToken}`,
     close: () => new Promise((resolve) => server.close(() => resolve(undefined))),
   };
 }
