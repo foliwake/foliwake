@@ -33,9 +33,9 @@ test('the owner confirms, then sees the token once', async () => {
   const page = await context.newPage();
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
   await signInBrowser(page, admin);
-  await page.goto(`${admin.origin}/#/sites/alpha/settings`);
+  await page.goto(`${admin.origin}/#/sites/alpha/settings/token`);
   const section = page.getByTestId('preview-token');
-  await section.getByRole('button', { name: 'Show preview token…' }).click();
+  await section.getByRole('button', { name: 'Show token…' }).click();
   const dialog = page.getByTestId('preview-token-dialog');
   await dialog.getByText('Showing it is recorded with your account').waitFor();
   assert.equal(await dialog.getByTestId('preview-token-value').count(), 0, 'nothing is shown before the confirmation');

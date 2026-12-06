@@ -80,7 +80,7 @@ describe('dashboard shell', () => {
     assert.equal(await hash(page), '#/sites/learn/code');
     assert.equal(await page.title(), 'Code · learn · Foliwake admin');
     await go(page, '#/sites/learn/activity');
-    await page.getByTestId('recorded-list').waitFor();
+    await page.getByTestId('activity-empty').waitFor(); // the fixture API records no operations
     assert.equal(await hash(page), '#/sites/learn/history/activity');
     assert.equal(await rail(page).locator('[aria-current="page"]').innerText(), 'History');
     const tabs = page.getByTestId('history-tabs');
@@ -143,7 +143,7 @@ describe('dashboard shell', () => {
     assert.equal(await hash(page), '#/account/computers');
     assert.equal(await siteName(page), 'learn');
     await button.click();
-    await menu.getByRole('button', { name: 'Sign out' }).click();
+    await menu.getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.getByRole('heading', { name: 'Sign in to the admin' }).waitFor();
     await context.close();
   });
@@ -195,11 +195,20 @@ describe('dashboard shell', () => {
     await context.close();
   });
 
-  test('phone (390 px): the rail is a menu sheet; the action bar slot stays hidden while empty', async () => {
+  test("phone (390 px): the rail is a menu sheet; the action bar holds Pages' one action and stays hidden while empty", async () => {
     const { page, context } = await signIn({ width: 390, height: 844 });
     const menuButton = page.getByTestId('menu-button');
     assert.equal(await rail(page).isVisible(), false, 'the rail is closed');
-    assert.equal(await page.getByTestId('action-bar').isVisible(), false);
+    await page.getByTestId('action-bar').getByTestId('publish-button').waitFor();
+    await page.evaluate(() => (window.location.hash = '#/sites/learn/history'));
+    await page.getByRole('heading', { level: 1, name: 'History' }).waitFor();
+    assert.equal(
+      await page.getByTestId('action-bar').isVisible(),
+      false,
+      'a screen without a main action leaves it empty',
+    );
+    await page.evaluate(() => (window.location.hash = '#/sites/learn/pages'));
+    await page.getByRole('heading', { level: 1, name: 'Pages' }).waitFor();
     assert.ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= 390);
     await menuButton.click();
     assert.equal(await menuButton.getAttribute('aria-expanded'), 'true');

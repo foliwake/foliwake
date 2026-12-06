@@ -3,13 +3,16 @@
 import type { MembershipValue, Role } from '../api/core';
 
 import { Checkbox } from '@/components/ui/checkbox';
-import { NativeSelect } from '@/components/ui/native-select';
+import { optionCardClass } from '@/lib/classes';
 
-export const ROLE_TEXT: Record<Role, string> = {
-  admin: 'Admin: sites, settings, sources, people',
-  developer: 'Developer: previews and code; live only with live access',
-  author: 'Author: preview, publish and unpublish pages',
-};
+/** Each role with its one-line description, in the order the choice lists them. */
+export const ROLES: [Role, string, string][] = [
+  ['author', 'Author', 'Updates the preview and publishes pages'],
+  ['developer', 'Developer', 'Previews code; releases it only with live access'],
+  ['admin', 'Admin', 'Everything on its sites, settings and people included'],
+];
+
+export const roleName = (role: Role): string => ROLES.find(([r]) => r === role)?.[1] ?? role;
 
 export function describeSites(sites: string[] | null): string {
   return sites === null ? 'All sites' : sites.join(', ');
@@ -25,21 +28,25 @@ export function MembershipFields({ value, onChange, sites, idPrefix }: { value: 
   };
   return (
     <div className="grid gap-2">
-      <label className="text-sm font-medium" htmlFor={`${idPrefix}-role`}>
-        Role
-      </label>
-      <NativeSelect
-        id={`${idPrefix}-role`}
-        data-testid="role"
-        value={value.role}
-        onChange={(e) => onChange({ ...value, role: e.target.value as Role, live: e.target.value === 'developer' && value.live })}
-      >
-        {(Object.keys(ROLE_TEXT) as Role[]).map((role) => (
-          <option key={role} value={role}>
-            {ROLE_TEXT[role]}
-          </option>
+      <fieldset className="grid gap-2 sm:grid-cols-3" data-testid="role">
+        <legend className="mb-1 text-sm font-medium">Role</legend>
+        {ROLES.map(([role, name, line]) => (
+          <label key={role} className={optionCardClass}>
+            <input
+              type="radio"
+              className="accent-primary mt-1 size-4"
+              name={`${idPrefix}-role`}
+              value={role}
+              checked={value.role === role}
+              onChange={() => onChange({ ...value, role, live: role === 'developer' && value.live })}
+            />
+            <span className="grid gap-0.5">
+              <strong className="text-sm font-semibold">{name}</strong>
+              <span className="text-muted-foreground text-xs">{line}</span>
+            </span>
+          </label>
         ))}
-      </NativeSelect>
+      </fieldset>
       {value.role === 'developer' ? (
         <label className="flex items-start gap-2.5">
           <Checkbox className="mt-0.5" data-testid="live" checked={value.live} onChange={(e) => onChange({ ...value, live: e.target.checked })} />
@@ -56,7 +63,7 @@ export function MembershipFields({ value, onChange, sites, idPrefix }: { value: 
             checked={!narrowed}
             onChange={() => onChange({ ...value, sites: null })}
           />
-          All sites of the organisation
+          All sites
         </label>
         <label className="flex items-start gap-2.5">
           <input

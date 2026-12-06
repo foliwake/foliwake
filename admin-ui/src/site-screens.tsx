@@ -2,7 +2,7 @@
 import type { SiteView } from './api/types';
 import { ACTIVITY_TAB, SECTIONS, SETTINGS_TABS, type Route } from './routes';
 import { ActivityScreen } from './screens/Activity';
-import { FrontendScreen } from './screens/Frontend';
+import { CodeScreen } from './screens/code/CodeScreen';
 import { HistoryScreen } from './screens/history/HistoryScreen';
 import { PagesScreen } from './screens/pages/PagesScreen';
 import { SettingsScreen } from './screens/Settings';
@@ -34,7 +34,7 @@ export function SiteScreen({ route, site }: { route: SiteRoute; site: SiteView }
     case 'sources':
       return <SourcesScreen site={site} focus={route.sub} />;
     case 'code':
-      return <FrontendScreen site={site} />;
+      return <CodeScreen site={site} />;
     case 'history':
       if (route.sub === ACTIVITY_TAB) return <ActivityScreen site={site} />;
       return <HistoryScreen site={site} release={route.sub} />;

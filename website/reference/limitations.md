@@ -89,11 +89,32 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 
 ## Dashboard
 
-- The dashboard does not show what a site needs from someone («Needs attention») or the «How this site works»
-  diagram: both were on the retired Overview screen. Pages takes over the attention list next; the live commit and
-  the next release are on Code ([#47](https://github.com/foliwake/foliwake/issues/47)).
-- The account menu links to **Signed-in computers**; it does not list them itself.
-- **History › Activity** keeps two lists (this admin's jobs, the recorded operations) instead of one list by day.
+- The «How this site works» diagram of the retired Overview screen is gone; the live commit and the next release
+  are on Code ([#47](https://github.com/foliwake/foliwake/issues/47)). «Needs attention» is on Pages.
+- Pages reads its rows a part at a time (`pages.tree`, `pages.list`, `pages.search`), but the strip, the page
+  drawer and the blocked reasons still read the release view, which lists every page of the site.
+- Pages resolves a selection of folders with `channels.changes` and publishes the resolved pages through the
+  dashboard's own publish job (progress, Undo, the reviewed source snapshots); it does not call `channels.publish`
+  with `select`.
+- On Pages, the tree under a search, «To publish» or a source filter shows the matching pages grouped by folder,
+  every folder open; those folders cannot be closed. Rows are not virtualised (folders and pages are read 50 to
+  100 at a time instead). The publish moment of the design (the ink run, the rolling version number, the pressed
+  stamp) is a static «Live · version N» stamp. «Update this page» is in the page drawer only.
+- **History › Activity** shows this admin's jobs only while this admin runs: they are kept in memory, and a restart
+  forgets them (the operations core records stay).
+- **History** has no make-live animation yet: after «Make live again» the list and the panel change at once.
+- **Sources › Edit settings** is still the form built from each plugin's settings: it has no «Where pages go» table
+  of repository folders and site paths, and «Add a token» opens the form without unfolding the token field. The
+  add form still names the plugin types.
+- **Code** shows a release by its commit and time: the commit message and its author are not read, so the waiting
+  and live sheets have no title of their own.
+- **Undo** after a Release is the ordinary one step back (**Make previous code live…**): code and pages return as they
+  were before the release.
+- **Add site** keeps the engine's own fields (a content plugin and its settings, a code folder on the server, an
+  S3-compatible bucket): there is no starter design, no folder-to-path mapping field and no prefilled data volume.
+  A new site still needs a restart of the live and preview servers before its addresses answer.
+- **Installation › Members** has no owner role (admins are the top role), and the dashboard does not show names it
+  does not have; the last full admin is not offered Remove on their own row.
 - The site switcher names a site by its ID and first live host: sites have no display name.
 
 ## Content

@@ -1,7 +1,7 @@
 // The page drawer's «In the source» section (moved out of PageDrawer.tsx): the page's file changed in the
 // source after this preview, and the «Update preview» that takes it in.
 import type { PendingChange, SiteView } from '../../api/types';
-import { pendingText } from './PageTable';
+import { pendingText } from './row-texts';
 
 import { ICON } from '@/components/icons';
 import { SourceIcon } from '@/components/source-icon';

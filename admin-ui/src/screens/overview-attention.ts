@@ -1,4 +1,5 @@
-// What a site needs from someone, for Overview's «Needs attention», each with the screen that deals with it.
+// What a site needs from someone, for the «Needs attention» block of Pages (it was Overview's), each with the
+// screen that deals with it, the fix's label, and its tone: held up (amber) or failed (crimson).
 // A paused source's old failures are left out: pausing it was the answer. Pure (no React):
 // test/admin-ui/overview-attention.test.js runs it in node.
 import type { CodeRolloutView, PreviewAttempt, ReleaseView, SiteView } from '../api/types';
@@ -11,7 +12,17 @@ import { shortSha } from '@/lib/commit';
 type ReleaseReady = Extract<ReleaseView, { available: true }>;
 type RolloutReady = Extract<CodeRolloutView, { available: true }>;
 
-export type AttentionItem = { text: string; href: string };
+export type AttentionKind =
+  'unbound' | 'waiting-push' | 'stale-source' | 'preview-failed' | 'code-waits' | 'cache-pending';
+
+export type AttentionItem = {
+  kind: AttentionKind;
+  text: string;
+  href: string;
+  /** The label of the one fix. */
+  action: string;
+  tone: 'held' | 'failed';
+};
 
 type Sources = SiteView['sources'];
 
@@ -39,8 +50,11 @@ function failedPreview(attempt: PreviewAttempt | null, sources: Sources): Previe
 /** One item per source still waiting for its first push: how its pages arrive, not why an update failed. */
 function waitingItems(site: SiteView): AttentionItem[] {
   return waitingForPush(site.sources).map((source) => ({
+    kind: 'waiting-push' as const,
     text: `${source.displayName}: ${NOTHING_SENT_REASON}`,
     href: siteHash(site.id, 'sources', source.id),
+    action: 'Open the source',
+    tone: 'held' as const,
   }));
 }
 
@@ -50,24 +64,41 @@ const attemptText = (attempt: PreviewAttempt): string => attempt.problems?.[0]?.
 export function attentionItems(site: SiteView, view: ReleaseReady | null, code: RolloutReady | null): AttentionItem[] {
   const items: AttentionItem[] = [];
   if (site.binding.status === 'unbound') {
-    items.push({ text: 'This site has no publication storage yet.', href: siteHash(site.id, 'pages') });
+    const href = siteHash(site.id, 'pages');
+    items.push({
+      kind: 'unbound',
+      text: 'This site has no publication storage yet.',
+      href,
+      action: 'Show how',
+      tone: 'failed',
+    });
   }
   items.push(...waitingItems(site));
   const quiet = quietIds(site.sources);
   for (const source of site.sources.filter((s) => s.stale && !quiet.has(s.id))) {
     const text = `The latest update of “${source.displayName}” failed.`;
-    items.push({ text, href: siteHash(site.id, 'sources', source.id) });
+    const href = siteHash(site.id, 'sources', source.id);
+    items.push({ kind: 'stale-source', text, href, action: 'Open the source', tone: 'held' });
   }
   const attempt = failedPreview(view?.lastAttempt ?? null, site.sources);
   if (attempt) {
-    items.push({ text: `The last preview update failed: ${attemptText(attempt)}`, href: siteHash(site.id, 'pages') });
+    const text = `The last preview update failed: ${attemptText(attempt)}`;
+    items.push({ kind: 'preview-failed', text, href: siteHash(site.id, 'pages'), action: 'Show why', tone: 'failed' });
   }
   if (code?.pending) {
     const commit = shortSha(code.pending.sourceRevision) ?? 'unknown commit';
-    items.push({ text: `New code (${commit}) waits for its release.`, href: siteHash(site.id, 'code') });
+    const text = `New code (${commit}) waits for its release.`;
+    items.push({ kind: 'code-waits', text, href: siteHash(site.id, 'code'), action: 'Open Code', tone: 'held' });
   }
   if (view?.live?.delivery?.state === 'pending') {
-    items.push({ text: 'A cache update of live is still pending.', href: siteHash(site.id, 'pages') });
+    const href = siteHash(site.id, 'pages');
+    items.push({
+      kind: 'cache-pending',
+      text: 'A cache update of live is still pending.',
+      href,
+      action: 'Show',
+      tone: 'held',
+    });
   }
   return items;
 }

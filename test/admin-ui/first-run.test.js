@@ -95,28 +95,31 @@ describe('a fresh installation', () => {
 describe('a created site before and after its first push', () => {
   const config = { version: 1, sites: [sourcesSite('demo', [pushSource])] };
 
-  test('Sources: «Nothing sent yet» with the real command; updates wait for a push', async () => {
+  test('Sources: «Nothing sent yet» with the real command; Update waits for a push', async () => {
     await withDashboard(config, async (page, { project }) => {
       await go(page, '#/sites/demo/sources');
-      const card = page.locator('article[data-source="content"]');
+      const card = page.locator('li[data-source="content"]');
       const empty = card.getByTestId('push-empty-content');
       await empty.waitFor();
       assert.match(await empty.innerText(), /Nothing sent yet[\s\S]*foliwake preview/);
-      assert.match(await card.getByTestId('status-content').innerText(), /Nothing sent yet/);
-      const update = card.getByRole('button', { name: /^Update this source/ });
-      assert.equal(await update.isDisabled(), true);
-      assert.match(await update.getAttribute('aria-describedby'), /.+/, 'the disabled button names its reason');
-      const callout = page.getByTestId('update-preview-callout');
-      assert.equal(await callout.getByRole('button', { name: 'Update preview' }).isDisabled(), true);
-      assert.match(await callout.innerText(), /Nothing sent yet: run foliwake preview in the project folder\./);
+      assert.match(await card.getByTestId('source-leg').innerText(), /Nothing sent yet/);
+      // Update waits for the first push: under ⋯ it is shown disabled.
+      const update = async () => {
+        await card.getByTestId('source-menu-button').click();
+        const button = card.getByTestId('source-menu').getByRole('button', { name: 'Update' });
+        const disabled = await button.isDisabled();
+        await page.keyboard.press('Escape');
+        return disabled;
+      };
+      assert.equal(await update(), true);
       assert.doesNotMatch(await page.locator('main').innerText(), /source push|pushed\/content\/current/);
 
       const current = path.join(project.dir, 'pushed', 'content', 'current');
       await mkdir(current, { recursive: true });
       await writeFile(path.join(current, 'index.md'), '---\nid: home\npath: /\ntitle: Home\n---\n# Home\n');
       await page.reload();
-      await card.getByRole('button', { name: /^Update this source/ }).waitFor();
-      assert.equal(await card.getByRole('button', { name: /^Update this source/ }).isDisabled(), false);
+      await card.locator('[data-open-source="content"]').waitFor();
+      assert.equal(await update(), false);
       assert.equal(await card.getByTestId('push-empty-content').count(), 0);
     });
   });

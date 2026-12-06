@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Job, ReleaseView, SiteView } from '../../api/types';
 import { useApp } from '../../app-context';
 import { useOperations, type Operations } from '../../operations';
-import type { PathStripProps } from './PathStrip';
+import type { PathStripProps } from './strip-props';
 import { sourceRows, step1, step2, step3, type Step1 } from './path-state';
 import { usePending, type PendingState } from './use-pending';
 
@@ -21,8 +21,8 @@ type View = Extract<ReleaseView, { available: true }>;
 /** A deferred file (still being saved during the fetch) is checked again this long after it. */
 const DEFERRED_RECHECK_MS = 10_000;
 
-/** What the path strip needs from the screen besides this hook: where card 3's «What goes live» points. */
-export type StripBase = Omit<PathStripProps, 'nextLink' | 'livePages'>;
+/** What the strip is drawn from. */
+export type StripBase = PathStripProps;
 
 export interface TakeState {
   /** The finished fetch whose result is shown (this tab's, else the last one seen ending here). */

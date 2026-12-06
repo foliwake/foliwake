@@ -6,16 +6,16 @@ import { ArrowRight } from 'lucide-react';
 
 import { useApp } from '../app-context';
 import type { CdnProvider, CdnProviderId, CdnProvidersView, SiteView } from '../api/types';
-import { siteHash } from '../routes';
+import { INSTALLATION_SITES_HASH } from '../routes';
 import { CloudflareDetails } from './cdn-cloudflare';
-import { CacheRefreshWarning, ProblemNotice } from './shared';
+import { CacheRefreshWarning } from './shared';
 
 import { ICON } from '@/components/icons';
 import { Note } from '@/components/note';
-import { PageHeader } from '@/components/page-header';
+
 import { TitleIcon } from '@/components/title-icon';
 import { Badge } from '@/components/ui/badge';
-import { linkClass, monoClass, panelClass, reviewListClass, sectionIntroClass, settingsLayoutClass, sideNoteClass } from '@/lib/classes';
+import { linkClass, monoClass, panelClass, reviewListClass, sectionIntroClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
 
 const STATE_TEXT: Record<string, string> = {
@@ -84,8 +84,6 @@ export function CdnScreen({ site }: { site: SiteView }) {
   const usedNames = used.map((p) => p.displayName).join(' + ');
   return (
     <>
-      <PageHeader title="Delivery &amp; cache" description="The cache in front of Foliwake’s live origin. Separate from publication storage." />
-      <ProblemNotice site={site} />
       <CacheRefreshWarning site={site} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
         <div className="grid gap-0.5">
@@ -122,7 +120,7 @@ export function CdnScreen({ site }: { site: SiteView }) {
           <small>{site.raw.storage.bucket}</small>
         </div>
       </div>
-      <div className={settingsLayoutClass}>
+      <div className="grid gap-4">
         <div className="grid gap-4">
           <section className={panelClass}>
             <h2 className="flex items-center gap-2">
@@ -199,8 +197,8 @@ export function CdnScreen({ site }: { site: SiteView }) {
             ) : null}
             <p className="text-muted-foreground text-xs">
               The cache address is a shared setting — edit it in{' '}
-              <a className={linkClass} href={siteHash(site.id, 'settings', 'addresses')}>
-                Addresses & access
+              <a className={linkClass} href={INSTALLATION_SITES_HASH}>
+                Installation › Sites
               </a> (currently <code>{project.cacheUrl}</code>).
               After changing it, regenerate the cache configuration with the CLI.
             </p>
@@ -212,17 +210,6 @@ export function CdnScreen({ site }: { site: SiteView }) {
             listener sends <code>no-store, private</code> on every response, and this admin listener sends <code>no-store</code>.
           </Note>
         </div>
-        <aside className={sideNoteClass}>
-          <h3>Saved ≠ applied ≠ verified</h3>
-          <p>
-            A cache named in the file is configured, not verified. Only Cloudflare’s Check contacts a provider:
-            it reads the token and the zone and never purges. DNS, certificates and provider settings are not
-            managed here.
-          </p>
-          <hr />
-          <h3>The CDN talks to Foliwake</h3>
-          <p>Origin requests go to the live origin, not to S3. Keep the public hostname distinct from the origin endpoint.</p>
-        </aside>
       </div>
     </>
   );

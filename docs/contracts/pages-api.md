@@ -100,12 +100,17 @@ longer current is `conflict` / `CURSOR_STALE`: start again from the first page.
 ```
 
 `channels.publish` takes `pages` (page IDs, as before) or `select`, not both. `select` names `pages`, `folders` or
-both (at least one), and may name `exclude`. On the server, against the preview of `expect.preview`:
+both (at least one), and may name `exclude` (page IDs) and `excludeFolders` (folder paths). On the server,
+against the preview of `expect.preview`:
 
 - a named page is taken as it is (as with `pages`); a page that is not in that preview is `invalid` /
   `PAGE_NOT_IN_PREVIEW`;
 - a named folder adds its publishable pages at every depth (`/` is the whole site); an unknown folder is
   `not_found` / `FOLDER_UNKNOWN`. A shared part in a named folder is taken like any page there;
+- a folder in `excludeFolders` leaves out the pages beneath it; for a page inside both a named folder and an
+  excluded one, the nearest of them decides: with `folders: ["/", "/lessons/ge"]` and
+  `excludeFolders: ["/lessons"]`, `/lessons/ge` goes live and the rest of `/lessons` does not. An unknown
+  folder is `not_found` / `FOLDER_UNKNOWN`;
 - `exclude` is taken out last.
 
 A selection with no page left is `refused` / `NOTHING_SELECTED`. A preview that moved on is `conflict` /

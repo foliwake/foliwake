@@ -1,55 +1,62 @@
-// The drawer of one content source (or of a new one) on the Sources screen.
+// The drawer of one content source (or of a new one) on the Sources screen: a status view, and Edit settings.
 import { useApp } from '../../app-context';
-import {
-  isInstalled,
-  type Job,
-  type PluginEntry,
-  type RawSourceConfig,
-  type SiteView,
-  type SourceView,
-} from '../../api/types';
+import { isInstalled, type PluginEntry, type RawSourceConfig, type SiteView, type SourceView } from '../../api/types';
 import { JobRow } from '../../components/job-row';
 import type { Operations } from '../../operations';
 import { pluginName } from '../shared';
+import { awaitingPush } from './cli-push';
 import { Drawer } from './Drawer';
+import { PushEmptyState } from './PushEmptyState';
 import { SourceEditor } from './SourceEditor';
-import { SourceIssues } from './SourceFacts';
-import { PauseOffer, SourceSwitch } from './SourceSwitch';
+import { AttentionBand, SourceLegView } from './SourceLeg';
+import { sourceAttention, sourceLeg } from './source-leg';
+import { AttentionAction, SourceTile } from './SourceList';
+import { PauseOffer, SwitchDialog, useSwitch, verbOf } from './SourceSwitch';
 import { cardJob } from './source-failure';
 import { SourceTroubleshooting } from './SourceTroubleshooting';
-import { pageCount, plainReason, statusParts, type View } from './source-status';
+import { pagesWord, pageTotal, plainReason, statusParts, type View } from './source-status';
+import type { DrawerMode } from './useSourceDrawer';
 
-import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
-import { reviewListClass } from '@/lib/classes';
+import { textButtonClass } from '@/lib/classes';
+import { cn } from '@/lib/utils';
+
+interface DrawerArgs {
+  site: SiteView;
+  source: SourceView;
+  view: View | null;
+  ops: Operations;
+  mode: DrawerMode;
+  setMode: (mode: DrawerMode) => void;
+  onClose: () => void;
+  onSaved: (sourceId: string) => void;
+}
 
 /**
- * One source: its content and status, the source preview action, its settings, and the closed
- * "Connection and troubleshooting" disclosure. A source whose connector is disabled by
- * configuration or unavailable shows why instead of an editable form.
+ * One source. Its status view: the leg and its status, what needs the reader, the pages and the last change,
+ * the folded Details (facts, checks, codes), and Update, Edit settings and Pause… at the foot. Edit settings
+ * is the form on demand, in the same drawer, with Back. A source whose connector is disabled by
+ * configuration or unavailable says why instead of the form.
  */
 export function SourceDrawer({
   site,
   source,
   view,
   ops,
+  mode = 'status',
+  setMode = () => undefined,
   onClose,
   onSaved,
-}: {
-  site: SiteView;
+}: Omit<DrawerArgs, 'source' | 'mode' | 'setMode'> & {
   source: SourceView | null;
-  view: View | null;
-  ops: Operations;
-  onClose: () => void;
-  onSaved: (sourceId: string) => void;
+  mode?: DrawerMode;
+  setMode?: (mode: DrawerMode) => void;
 }) {
-  const app = useApp();
-  const { plugins, sourcesAvailable } = app;
   if (!source) {
     return (
       <Drawer
-        title="New content source"
-        subtitle="Choose the provider, then its settings."
+        title="Add source"
+        subtitle="Choose its type, then its settings."
         closeLabel="Close new source"
         onClose={onClose}
         testId="source-drawer"
@@ -59,40 +66,82 @@ export function SourceDrawer({
       </Drawer>
     );
   }
+  const args = { site, source, view, ops, mode, setMode, onClose, onSaved };
+  return mode === 'settings' ? <SettingsDrawer {...args} /> : <StatusDrawer {...args} />;
+}
+
+function SettingsDrawer({ site, source, setMode, onClose, onSaved }: DrawerArgs) {
+  const { plugins } = useApp();
   const plugin = plugins.plugins.filter(isInstalled).find((p) => p.id === source.plugin);
   const anyPlugin = plugins.plugins.find((p) => p.id === source.plugin);
   const raw = site.raw.sources?.find((s) => s.id === source.id);
-  const canRun = sourcesAvailable && source.states.plugin === 'installed' && !site.problem;
-  const job = cardJob(ops, source) ?? undefined;
-  const editable = Boolean(plugin);
-  const provider = plugin ? plugin.displayName : pluginName(plugins, source.plugin);
-  const status = statusParts(source, view);
-  const close = () => onClose();
   return (
     <Drawer
       title={source.displayName}
-      subtitle={`${provider}${view ? ` · ${pageCount(view, source.id)}` : ''}`}
+      subtitle="Settings"
       closeLabel="Close source details"
-      onClose={close}
+      onClose={onClose}
+      onBack={() => setMode('status')}
       testId="source-drawer"
       source={source.id}
-      mode="source"
+      mode="settings"
     >
-      <DrawerContent site={site} source={source} status={status} canRun={canRun} job={job} ops={ops} />
-
-      <SourceSwitch site={site} source={source} />
-
       <DrawerSettings
         site={site}
         source={source}
         raw={raw}
-        editable={editable}
+        editable={Boolean(plugin)}
         anyPlugin={anyPlugin}
-        close={close}
+        close={() => setMode('status')}
         onClose={onClose}
         onSaved={onSaved}
       />
+    </Drawer>
+  );
+}
 
+function StatusDrawer({ site, source, view, ops, setMode, onClose }: DrawerArgs) {
+  const { plugins, sourcesAvailable } = useApp();
+  const plugin = plugins.plugins.filter(isInstalled).find((p) => p.id === source.plugin);
+  const anyPlugin = plugins.plugins.find((p) => p.id === source.plugin);
+  const canRun = sourcesAvailable && source.states.plugin === 'installed' && !site.problem;
+  const job = cardJob(ops, source);
+  const attention = sourceAttention(source, job);
+  const where = source.owns.length ? source.owns.join(', ') : pluginName(plugins, source.plugin);
+  return (
+    <Drawer
+      title={source.displayName}
+      subtitle={where}
+      closeLabel="Close source details"
+      onClose={onClose}
+      testId="source-drawer"
+      source={source.id}
+      mode="source"
+      lead={<SourceTile source={source} />}
+      narrow
+      footer={
+        <StatusActions site={site} source={source} ops={ops} canRun={canRun} onEdit={() => setMode('settings')} />
+      }
+    >
+      <div className="rounded-md border px-4 py-3.5" data-testid={`drawer-status-${source.id}`}>
+        <SourceLegView leg={sourceLeg(source, view, job)} />
+      </div>
+      {attention ? (
+        <AttentionBand
+          className="rounded-md border"
+          attention={attention}
+          action={<AttentionAction attention={attention} onToken={() => setMode('settings')} />}
+        />
+      ) : null}
+      <StatusFacts source={source} view={view} />
+      {awaitingPush(source) ? <PushEmptyState source={source} id={`drawer-push-${source.id}`} /> : null}
+      <PauseOffer site={site} source={source} />
+      {ops.error ? (
+        <div className="bg-warning-surface rounded-lg p-3 text-sm" role="alert" data-testid="operation-error">
+          <p>{ops.error}</p>
+        </div>
+      ) : null}
+      {job ? <JobRow job={job} onCancel={(j) => void ops.cancel(j)} testId={`sync-${source.id}`} /> : null}
       <SourceTroubleshooting
         site={site}
         source={source}
@@ -106,81 +155,79 @@ export function SourceDrawer({
   );
 }
 
-/** The content of one source in its drawer: status, page paths, issues and the source preview action. */
-function DrawerContent({
+/** Pages and the last change: two facts, the rest under Details. */
+function StatusFacts({ source, view }: { source: SourceView; view: View | null }) {
+  const status = statusParts(source, view);
+  const pages = view ? ` (${pagesWord(pageTotal(view, source.id))})` : '';
+  return (
+    <dl
+      className={cn(
+        'grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-2',
+        '[&_dd]:wrap-anywhere [&_dt]:text-muted-foreground',
+      )}
+      data-testid={`drawer-facts-${source.id}`}
+    >
+      <dt>Pages</dt>
+      <dd>
+        {source.owns.join(', ') || 'none yet'}
+        {pages}
+      </dd>
+      <dt>Last change</dt>
+      <dd>{status.content}</dd>
+    </dl>
+  );
+}
+
+/** Update, Edit settings and Pause… (or Resume…) at the foot of the status view. */
+function StatusActions({
   site,
   source,
-  status,
-  canRun,
-  job,
   ops,
+  canRun,
+  onEdit,
 }: {
   site: SiteView;
   source: SourceView;
-  status: ReturnType<typeof statusParts>;
-  canRun: boolean;
-  job: Job | undefined;
   ops: Operations;
+  canRun: boolean;
+  onEdit: () => void;
 }) {
   const { api } = useApp();
+  const run = useSwitch(site, source);
+  const outline = buttonVariants({ variant: 'outline' });
+  const busy = ops.runningFor(source.id) !== null;
+  const update = () => void ops.start(() => api.preview(site.id, null, [source.id]));
+  const pausable = !(source.mode === 'working-folder' && source.enabled);
   return (
-    <section className="grid min-w-0 gap-3" aria-labelledby={`drawer-content-${source.id}`}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 id={`drawer-content-${source.id}`}>Content</h3>
-        <Badge variant={status.badge.kind}>{status.badge.text}</Badge>
-      </div>
-      <p className="text-muted-foreground">
-        {source.mode === 'working-folder'
-          ? 'Read from its folder on the server when the preview is prepared.'
-          : 'Fetched into a private copy; the preview is prepared from the latest accepted copy.'}
-      </p>
-      <dl className={reviewListClass} data-testid={`drawer-status-${source.id}`}>
-        <div>
-          <dt>Page paths</dt>
-          <dd>
-            {source.owns.map((o, i) => (
-              <span key={o}>
-                {i > 0 ? ', ' : ''}
-                <code>{o}</code>
-              </span>
-            ))}
-          </dd>
-        </div>
-        <div>
-          <dt>Last update</dt>
-          <dd>{status.content}</dd>
-        </div>
-        <div>
-          <dt>Connection check</dt>
-          <dd>{status.connection}</dd>
-        </div>
-      </dl>
-      <SourceIssues source={source} testId={`drawer-issues-${source.id}`} syncShown={job?.state === 'failed'} />
-      <PauseOffer site={site} source={source} />
+    <>
       {source.mode === 'snapshot' ? (
-        <>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={buttonVariants()}
-              disabled={!canRun || !source.enabled || ops.runningFor(source.id) !== null}
-              onClick={() => void ops.start(() => api.preview(site.id, null, [source.id]))}
-            >
-              Update this source’s preview
-            </button>
-          </div>
-          <p className="text-muted-foreground text-xs">
-            Updates this source’s pages in the preview. Other previewed pages remain. Live stays unchanged.
-          </p>
-        </>
+        <button
+          type="button"
+          className={outline}
+          disabled={!canRun || !source.enabled || busy || awaitingPush(source)}
+          onClick={update}
+          data-testid={`source-update-${source.id}`}
+        >
+          {busy ? 'Updating…' : 'Update'}
+        </button>
       ) : null}
-      {ops.error ? (
-        <div className="bg-warning-surface rounded-lg p-3 text-sm" role="alert" data-testid="operation-error">
-          <p>{ops.error}</p>
-        </div>
+      <button type="button" className={outline} onClick={onEdit} data-testid={`source-edit-${source.id}`}>
+        Edit settings
+      </button>
+      {pausable ? (
+        <button
+          type="button"
+          className={cn(textButtonClass, 'ml-auto underline')}
+          disabled={run.busy}
+          onClick={() => run.setAsking(true)}
+          data-testid={`source-switch-${source.id}`}
+        >
+          {verbOf(source)}…
+        </button>
       ) : null}
-      {job ? <JobRow job={job} onCancel={(j) => void ops.cancel(j)} testId={`sync-${source.id}`} /> : null}
-    </section>
+      {run.error ? <p className="text-destructive w-full text-xs">{run.error}</p> : null}
+      <SwitchDialog source={source} run={run} verb={verbOf(source)} />
+    </>
   );
 }
 
@@ -205,8 +252,10 @@ function DrawerSettings({
   onSaved: (sourceId: string) => void;
 }) {
   return (
-    <section className="grid min-w-0 gap-3 border-t pt-4" aria-labelledby={`drawer-settings-${source.id}`}>
-      <h3 id={`drawer-settings-${source.id}`}>Settings</h3>
+    <section className="grid min-w-0 gap-3" aria-labelledby={`drawer-settings-${source.id}`}>
+      <h3 id={`drawer-settings-${source.id}`} className="sr-only">
+        Settings
+      </h3>
       {editable ? (
         <SourceEditor site={site} view={source} raw={raw} onCancel={close} onWritten={onClose} onSaved={onSaved} />
       ) : (

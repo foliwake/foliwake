@@ -58,3 +58,36 @@ test('the live host: of the live address, else the configured one', () => {
   );
   assert.equal(liveHostOf({ addresses: null, raw: { liveHosts: ['a.example'] } }), 'a.example');
 });
+
+test('every page changes when a shared part or the code changes, with the pages live after it', () => {
+  const { everyPageText, shortCode, PAGE_MARK } = texts;
+  const page = (change, shared = null) => ({
+    id: change,
+    path: `/${change}`,
+    title: null,
+    change,
+    livePath: null,
+    shared,
+  });
+  const code = (changes) => ({ changes, live: 'cd_a91f3c2ffff', to: 'cd_7e21b04eeee' });
+  assert.equal(
+    everyPageText({ pages: [page('changed', 'header'), page('removed')], code: code(true), pagesAfter: 8 }),
+    'Every page changes (8): the header and the code differ from live.',
+  );
+  assert.equal(
+    everyPageText({ pages: [page('removed', 'footer')], code: code(false), pagesAfter: 3 }),
+    'Every page changes (3): the footer differs from live.',
+  );
+  assert.equal(
+    everyPageText({ pages: [], code: code(true) }),
+    'Every page changes: the code differs from live.',
+    'an older server without the count',
+  );
+  assert.equal(
+    everyPageText({ pages: [page('changed')], code: code(false), pagesAfter: 4 }),
+    null,
+    'only listed pages',
+  );
+  assert.equal(shortCode('cd_a91f3c2ffff'), 'a91f3c2');
+  assert.deepEqual(PAGE_MARK, { changed: 'Changed', returns: 'Back', removed: 'Off', moved: 'Moved' });
+});

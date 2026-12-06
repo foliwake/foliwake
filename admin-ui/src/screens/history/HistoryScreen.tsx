@@ -1,10 +1,9 @@
-// Website history (src/history/*): the published versions of the site (the
-// committed live chain), newest first. The selected version leads with its
-// publication time and "Browse website at this time", which opens that exact
-// version read-only on its own history host, starting at a page that exists
-// in it; a missing page is never replaced by current content. «Make this
-// version live» (MakeLive.tsx) is the one action here that changes the
-// website, after a confirmation, as a new version.
+// Website history (src/history/*): the published versions of the site (the committed live chain), newest
+// first, on one thread (VersionThread.tsx), with the selected version in the panel beside it. «Browse
+// version 3» opens that exact version read-only on its own history host, starting at a page that exists in
+// it; a missing page is never replaced by current content. «Make live again…» (MakeLive.tsx) is the one
+// action here that changes the website, after a confirmation, as a new version. The zone of every time is
+// said once, in the header.
 //
 // Named versions (src/history/names.ts; overnight task 2026-10-25 §D): an
 // optional human-readable name on a published version — a label only, stored
@@ -13,12 +12,12 @@
 import type { SiteView } from '../../api/types';
 import { useApp } from '../../app-context';
 import { versionActions } from './actions';
-import { ZONE } from './format';
 import { FindAt, HistoryNotices, SelectedVersion } from './HistorySections';
 import { HistoryTabs } from './HistoryTabs';
 import { MakeLiveOverlays, useMakeLive } from './MakeLive';
 import { NameDialogs } from './NameDialog';
 import { useVersions } from './useVersions';
+import { zoneLabel } from './version-text';
 import { AllList, NamedList, ViewTabs } from './VersionLists';
 
 import { PageHeader } from '@/components/page-header';
@@ -54,7 +53,8 @@ export function HistoryScreen({ site, release: routeRelease = null }: { site: Si
     select,
   } = versions;
   const { check, browse, findAt, chooseView } = versionActions({ api, site, ...versions });
-  const makeLive = useMakeLive(site, page, () => void load(null));
+  const makeLive = useMakeLive(site, page, entries, () => void load(null));
+  const generations = new Map(entries.map((entry) => [entry.release, entry.generation]));
 
   const browsable = page?.browsable ?? true;
   const namesReady = names.state === 'done';
@@ -63,7 +63,11 @@ export function HistoryScreen({ site, release: routeRelease = null }: { site: Si
     <>
       <PageHeader
         title="History"
-        description={`Keep meaningful versions easy to find. Every publication stays in the history. Times are shown in ${ZONE}.`}
+        actions={
+          <span className="text-muted-foreground text-[0.8125rem]" data-testid="history-zone">
+            {zoneLabel()}
+          </span>
+        }
       />
       <HistoryTabs siteId={site.id} activity={false} />
       <HistoryNotices
@@ -75,9 +79,9 @@ export function HistoryScreen({ site, release: routeRelease = null }: { site: Si
         setNotice={setNotice}
       />
       <MakeLiveOverlays state={makeLive} />
-      <ViewTabs view={view} chooseView={chooseView} names={names} />
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
-        <div className="grid content-start gap-2">
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]">
+        <div className="grid min-w-0 content-start gap-3">
+          <ViewTabs view={view} chooseView={chooseView} names={names} />
           {view === 'named' ? (
             <NamedList
               namedVersions={namedVersions}
@@ -90,9 +94,8 @@ export function HistoryScreen({ site, release: routeRelease = null }: { site: Si
             />
           ) : (
             <AllList
-              namesReady={namesReady}
-              namedVersions={namedVersions}
               entries={entries}
+              generations={generations}
               nameOf={nameOf}
               selectedId={selectedId}
               select={select}
@@ -101,10 +104,13 @@ export function HistoryScreen({ site, release: routeRelease = null }: { site: Si
               load={load}
             />
           )}
+          <FindAt findAt={findAt} when={when} setWhen={setWhen} at={at} entries={entries} />
         </div>
         <div className="grid min-w-0 gap-4">
           <SelectedVersion
             site={site}
+            entries={entries}
+            generations={generations}
             selectedEntry={selectedEntry}
             selectedName={selectedName}
             namesReady={namesReady}
@@ -120,7 +126,6 @@ export function HistoryScreen({ site, release: routeRelease = null }: { site: Si
             page={page}
             makeLive={makeLive.actionFor}
           />
-          <FindAt findAt={findAt} when={when} setWhen={setWhen} at={at} entries={entries} />
         </div>
       </div>
       <NameDialogs
