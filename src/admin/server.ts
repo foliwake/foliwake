@@ -66,48 +66,13 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze(
 export const DEFAULT_ADMIN_PORT = 8099;
 const DEFAULT_UI_DIR = fileURLToPath(new URL('../admin-ui/', import.meta.url));
 
-export interface AdminOptions {
-  /** Absolute path of the configuration file (fixed for the process lifetime). */
-  configFile: string;
-  port?: number;
-  /** `--create`: the file may not exist yet; the first saved site creates it. */
-  create?: boolean;
-  /** Opens the server's accounts and sign-in for its public origin, known once bound (src/auth/server-auth.ts). */
-  openAuth: (publicOrigin: string) => Promise<ServerAuth>;
-  /** Where browsers reach the dashboard (behind a gateway); default http://127.0.0.1:<port>. Behind it, `trustProxy`: limits key by X-Forwarded-For. */
-  publicOrigin?: string;
-  trustProxy?: boolean;
-  env?: Env;
-  /** Built dashboard (default: dist/admin-ui next to this module). */
-  uiDir?: string;
-  checkTimeoutMs?: number;
-  /** Bound of one dashboard sync (default FOLIWAKE_ADMIN_SYNC_TIMEOUT_MS, else the coordinator's 10 min). */
-  syncTimeoutMs?: number;
-  /** Deadline of one dashboard preview/publication, queue wait included (default FOLIWAKE_ADMIN_OPERATION_TIMEOUT_MS, else 15 min). */
-  operationTimeoutMs?: number;
-  /** Bound of a dashboard publication's wait for its own cache refresh (default FOLIWAKE_ADMIN_REFRESH_TIMEOUT_MS, else the settle delay + 30 s). */
-  refreshTimeoutMs?: number;
-  /** Website history listener (./history-start.ts); `false`: no history. */
-  history?: HistoryListenerOptions | false;
-  /**
-   * Setup drafts directory (`--drafts-dir`; default FOLIWAKE_ADMIN_DRAFTS_DIR, else
-   * `<configDir>/.<configBasename>.admin-drafts/`). Created 0700 on first use; files 0600.
-   */
-  draftsDir?: string;
-}
+import { type AdminOptions, type AdminServer, runtimeOptionsOf } from './server-options.js';
 
-export interface AdminServer {
-  server: Server;
-  /** The website history listener (null when disabled). */
-  history: AdminHistory | null;
-  /** The real path of the configuration file (symlinks resolved at start). */
-  configFile: string;
-  port: number;
-  origin: string;
-  /** Where a browser signs in. */
-  signInUrl: string;
-  close(): Promise<void>;
-}
+export type { AdminOptions, AdminServer };
+
+/** The sites of the configuration that load without problems. */
+const usableSites = (state: Awaited<ReturnType<typeof readProject>>): Site[] =>
+  state.entries.flatMap((entry) => (entry.site && !entry.problem ? [entry.site] : []));
 
 function refreshRetrySiteOf(configFile: string, site: Site): RefreshRetrySite {
   async function runQueue(timeoutMs: number) {
@@ -172,7 +137,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     return { state, entry };
   };
   // Core in this process: the configuration's sites, the accounts once auth is open. Each call carries the session's grant.
-  const coreRuntime = adminRuntime(async () => (await project()).entries.flatMap((entry) => (entry.site && !entry.problem ? [entry.site] : [])), { configFile });
+  const coreRuntime = adminRuntime(async () => usableSites(await project()), runtimeOptionsOf(options, configFile));
   const codeRollout = new CodeRollout(coreRuntime);
   const rpcGrants = new WeakMap<IncomingMessage, Grant>();
   const rpc = coreHandler({ runtime: coreRuntime, basePath: '/api/rpc/', grantOf: (req) => rpcGrants.get(req) ?? null });

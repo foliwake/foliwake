@@ -11,6 +11,7 @@ import { channel } from './release.js';
 import { releaseCode } from './live-code.js';
 import type { Store } from '../store/types.js';
 import { adminSiteEntries } from './site-entries.js';
+import { storagePorts } from '../operations/storage-ports.js';
 
 
 type Kind = 'release' | 'rollback';
@@ -29,31 +30,45 @@ const FOLLOW_MS = 30 * 60 * 1000;
 const CODE_RELEASE = /^cd_[0-9a-f]{64}$/;
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
+/** What the admin's runtime knows besides its sites. */
+export interface AdminRuntimeOptions {
+  configFile?: string;
+  /** The installation's storage on its own disk (`file:` endpoint; the one-port server's data folder), if any. */
+  localStorageRoot?: string | null | undefined;
+}
+
 /**
  * The admin's runtime for core: the sites of its configuration, opened on demand. With `configFile`,
  * a site kept in the site database is read and written there (siteEntries), one in the file there.
+ * `siteSettings` answers a site whose key variables are not set too (as the CLI's runtime does): what uses
+ * its storage checks them (credentialedSite), and the storage summary and checks say which one is missing.
  */
-export function adminRuntime(sites: () => Promise<Site[]>, options: { configFile?: string } = {}): CoreRuntime {
+export function adminRuntime(sites: () => Promise<Site[]>, options: AdminRuntimeOptions = {}): CoreRuntime {
   // The admin server always logs core's detail (internal errors) to its own stderr; it is never exported.
   const logDetail = detailLog(true);
-  const find = async (siteId: string): Promise<CredentialedSite> => {
+  const listed = async (siteId: string): Promise<Site> => {
     const site = (await sites()).find((candidate) => candidate.id === siteId);
     if (!site) throw new Error(`site ${siteId} was not listed by this runtime`);
+    return site;
+  };
+  const find = async (siteId: string): Promise<CredentialedSite> => {
+    const site = await listed(siteId);
     assertCredentials({ file: site.configFile }, site);
     return site;
   };
-  const fileOf = async (siteId: string): Promise<string> => (await find(siteId)).configFile;
+  const fileOf = async (siteId: string): Promise<string> => (await listed(siteId)).configFile;
   const entries = async () => (await import('../operations/site-entry-file.js')).fileSiteEntries(fileOf);
   return {
     contentFolder: null,
     ...(options.configFile ? { siteEntries: adminSiteEntries(options.configFile) } : {}),
+    ...storagePorts(fileOf, listed, options.localStorageRoot ?? null),
     siteEntryFile: {
       read: async (siteId) => (await entries()).read(siteId),
       write: async (siteId, entry, options) => (await entries()).write(siteId, entry, options),
     },
     logDetail: (detail) => logDetail(`[admin] ${detail}`),
     sites: async () => (await sites()).map((site) => coreSiteOf(site, null)),
-    siteSettings: find,
+    siteSettings: listed,
     openStatusReader: async (siteId) => openStatusReaderOf(await find(siteId)),
     // Same as the CLI runtime (src/cli/core-runtime.ts): the admin's sites, opened on demand.
     async openPublisher(siteId, { linkIntent, onProgress }) {

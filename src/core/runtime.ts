@@ -7,6 +7,7 @@ import type { CredentialProvider } from '../credentials/provider.js';
 import type { BranchManager } from '../branches/index.js';
 import type { Publisher, PublishIntent, PublishProgress } from '../publish/index.js';
 import type { AddressDefaults } from '../sites/addresses.js';
+import type { LocalStoragePlace } from '../sites/storage-target.js';
 import type { Site } from '../sites/config.js';
 import type { ContentOperationOutcome, ContentOperationRequest } from '../operations/content-operation.js';
 import type { JsonObject, SiteRemoveResult, SiteRevision, StoredSite } from '../sites/store/types.js';
@@ -73,6 +74,14 @@ export interface CoreRuntime {
   siteEntryFile?: SiteEntryFile;
   /** The installation's managed address domains (top-level `addresses`); absent or null: none. */
   addressDefaults?(): Promise<AddressDefaults | null>;
+  /**
+   * The settings this site would have with this entry: validated with every other site by the loader, keys
+   * resolved as for any site (a named variable that is not set is in `missingCredentials`). ConfigError when
+   * the rules refuse it. Absent: this runtime cannot move a site's storage.
+   */
+  candidateSiteSettings?(siteId: string, entry: JsonObject): Promise<Site>;
+  /** Where this site's storage on this server's disk goes (endpoint and folder name); null: no local storage. */
+  localStorageHome?(siteId: string): Promise<LocalStoragePlace | null>;
 }
 
 /**
