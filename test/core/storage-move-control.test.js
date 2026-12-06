@@ -5,9 +5,11 @@
 // and no key value in any answer, operation row, state table or log line.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
 import { createCaller } from '../../dist/core/index.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
@@ -66,12 +68,13 @@ describe('who may move storage', () => {
 });
 
 test('a server that lists its sites in its file is refused (SITES_IN_FILE)', async () => {
-  const project = await makeProject({ ids: ['f'] });
+  // Its storage on a local folder: nothing here needs the S3 store.
+  const project = await makeProject({ ids: ['f'], endpoint: pathToFileURL(path.join(os.tmpdir(), 'e2b-unused')).href });
   try {
     await withCore(project.file, async (core) => {
       const target = s3Target('foliwake-test-never-made');
-      const plan = await core.sites.moveStoragePlan({ site: 'f', target }).catch((error) => error);
-      assert.equal((plan.problem ?? plan.coreError)?.code, 'SITES_IN_FILE');
+      const plan = await core.sites.moveStoragePlan({ site: 'f', target });
+      assert.equal(plan.problem.code, 'SITES_IN_FILE');
       const refused = await coreErrorOf(
         core.sites.moveStorage({ site: 'f', target, confirm: 'f', expect: { from: 'x' } }),
       );
