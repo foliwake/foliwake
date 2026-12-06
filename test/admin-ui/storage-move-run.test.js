@@ -185,6 +185,8 @@ test('progress: the four steps and the counts, the line inked; Stop asks core an
   assert.equal(ink, '27.9%', 'the copied share of 85% of the line');
   assert.match(await text(page.getByTestId('move-publishing')), /Publishing goes on while the files copy/);
   assert.equal(await page.locator('#move-run-status').getAttribute('role'), 'status');
+  assert.equal(await page.getByRole('button', { name: 'Reset storage…' }).count(), 0, 'no reset while it moves');
+  assert.match(await text(page.getByTestId('storage-owner-waits')), /come back once the move has ended/);
   await page.getByTestId('move-stop').click();
   await page.getByTestId('move-stop').filter({ hasText: 'Stopping…' }).waitFor();
   assert.deepEqual(moves.stops, [{ site: 'learn', move: MOVES.progress.id }]);

@@ -45,7 +45,7 @@ export function StepList({ steps }: { steps: StepLine[] }) {
           </span>
           <span
             className={cn(
-              'text-muted-foreground col-start-2 text-[0.8125rem] sm:col-start-3 sm:text-right',
+              'text-muted-foreground col-start-2 text-sm sm:col-start-3 sm:text-right',
               step.state === 'run' && 'text-foreground font-semibold',
             )}
           >

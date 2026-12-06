@@ -1,11 +1,12 @@
 // Step 3 of "Move storage…", Confirm: a recap (From, To, What, Meanwhile, After), the plan's warnings, the
 // owner's choice to pause publishing for the whole move (off by default), and the site ID typed again.
 // A refused start says core's fixed text; nothing was changed then.
+import { Check } from 'lucide-react';
+
 import type { MoveStoragePlan } from '../../../api/storage-move-types';
 import { amountText, meanwhileText, placeLine, placeName, typedMatches } from './plan-texts';
 import type { MoveStart } from './use-move-plan';
 
-import { ICON } from '@/components/icons';
 import { Note } from '@/components/note';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -51,18 +52,17 @@ function PausePublishing({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <div className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm" data-testid="move-pause">
-      <Checkbox
-        id="move-pause-publishing"
-        className="mt-0.5 max-sm:size-5"
-        checked={checked}
-        aria-describedby="move-pause-hint"
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <label htmlFor="move-pause-publishing" className="font-medium">
+    <div className="grid gap-0.5 text-sm" data-testid="move-pause">
+      <label className="flex min-h-11 w-fit cursor-pointer items-center gap-3 font-medium sm:min-h-6">
+        <Checkbox
+          className="max-sm:size-5"
+          checked={checked}
+          aria-describedby="move-pause-hint"
+          onChange={(event) => onChange(event.target.checked)}
+        />
         Pause publishing during the move
       </label>
-      <p className="text-muted-foreground col-start-2" id="move-pause-hint">
+      <p className="text-muted-foreground pl-7 max-sm:pl-8" id="move-pause-hint">
         Off: publishing goes on while the files copy; only the switch waits a moment. On: previews, publishing,
         rollbacks, code releases and branch previews of {site} wait until the move ends or is stopped.
       </p>
@@ -90,7 +90,7 @@ function TypedSiteId({ site, typed, onTyped }: { site: string; typed: string; on
         className={cn('flex items-center gap-1.5', ok ? 'text-success' : 'text-muted-foreground')}
         id="move-confirm-hint"
       >
-        {ok ? <ICON.check className="size-3.5" aria-hidden="true" /> : null}
+        {ok ? <Check className="size-3.5" aria-hidden="true" /> : null}
         {ok ? 'Matches the site ID.' : 'The site ID, as in the address bar.'}
       </p>
     </div>

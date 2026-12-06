@@ -134,6 +134,35 @@ function StorageSheet({ site, summary, run, owner, drawer, ...sheet }: StorageSh
   );
 }
 
+/**
+ * The owner's edits of the current storage and Reset storage; while a move is unfinished they wait (core
+ * refuses a reset then, and the move copies from the storage these settings name).
+ */
+function OwnerSections({
+  site,
+  form,
+  run,
+}: {
+  site: SiteView;
+  form: ReturnType<typeof useSiteForm>;
+  run: StorageMoveRun;
+}) {
+  const move = run.read.state === 'ready' ? run.read.move : null;
+  if (move && showsMove(move)) {
+    return (
+      <p className="text-muted-foreground text-sm" data-testid="storage-owner-waits">
+        Connection settings and Reset storage come back once the move has ended.
+      </p>
+    );
+  }
+  return (
+    <>
+      {hasStorageSettings(site, form.draft) ? <StorageSettingsForm site={site} form={form} /> : null}
+      <ResetStorageSection site={site} />
+    </>
+  );
+}
+
 /** The move drawer: open or not, and whether the owner just started a move from it. */
 function useMoveDrawer(run: StorageMoveRun) {
   const [open, setOpen] = useState(false);
@@ -174,8 +203,7 @@ export function StorageScreen({ site }: { site: SiteView }) {
           check={check}
           onCheckNow={ready?.details === 'shown' ? askCheckNow : null}
         />
-        {app.owner && hasStorageSettings(site, form.draft) ? <StorageSettingsForm site={site} form={form} /> : null}
-        {app.owner ? <ResetStorageSection site={site} /> : null}
+        {app.owner ? <OwnerSections site={site} form={form} run={run} /> : null}
       </div>
       {drawer.open && ready ? (
         <MoveDrawer core={core} summary={ready} onClose={drawer.close} onStarted={drawer.onStarted} />
