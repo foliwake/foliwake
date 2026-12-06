@@ -33,6 +33,8 @@ const RUN_COLUMNS: readonly (readonly [string, string])[] = [
   ['ledger_forgotten_at', 'TEXT'],
   ['cancel_result', 'TEXT'],
   ['remove_result', 'TEXT'],
+  ['drain_until', 'INTEGER'],
+  ['drain_target', 'TEXT'],
 ];
 
 /** States of a move that is not finished: one per site (the unique index of the move ledger). */

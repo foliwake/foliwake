@@ -13,6 +13,8 @@ import { after, before, describe, test } from 'node:test';
 import { createCaller } from '../../dist/core/index.js';
 import { sideAdmissionTestHooks } from '../../dist/core/sites/storage/side-admission.js';
 import { deleteTestHooks } from '../../dist/operations/storage-move/cancel.js';
+import { drainBounds } from '../../dist/operations/storage-move/drain.js';
+import { deleteBounds } from '../../dist/store/bucket-admin.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
 import { readStateBinding } from '../../dist/sites/binding-records.js';
 import { closeLocalStores, openStore } from '../../dist/store/index.js';
@@ -69,8 +71,13 @@ let fixture;
 describe('cancel of a storage move', { skip: skipStore, timeout: 900_000 }, () => {
   before(async () => {
     fixture = await twoLiveSites(made);
+    // A replacement cancel waits out the last deletes of the one it replaces: short here.
+    Object.assign(deleteBounds, { timeoutMs: 1000 });
+    Object.assign(drainBounds, { marginMs: 1000 });
   });
   after(async () => {
+    Object.assign(deleteBounds, { timeoutMs: 30_000 });
+    Object.assign(drainBounds, { marginMs: 30_000 });
     moveTestHooks.atPhase = undefined;
     deleteTestHooks.beforeBatch = undefined;
     sideAdmissionTestHooks.afterDecide = undefined;

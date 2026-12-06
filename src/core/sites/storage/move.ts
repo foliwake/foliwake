@@ -11,6 +11,7 @@ import { createMove } from '../../../operations/storage-move/move-ledger.js';
 import { keptRun, readRun, setPausePublishing, unfinishedRun } from '../../../operations/storage-move/move-runs.js';
 import type { NewMove } from '../../../operations/storage-move/records.js';
 import { withMoveStore } from '../../../operations/storage-move/move-store.js';
+import { drainingOnto } from '../../../operations/storage-move/drain.js';
 import type { ProbeReport } from '../../../operations/storage-move/target-check.js';
 import { sha256Hex } from '../../../shared/canonical.js';
 import { refusal } from '../../errors.js';
@@ -111,12 +112,19 @@ function recordMove(db: DatabaseSync, move: NewMove, pausePublishing: boolean): 
   }
 }
 
+/** Refused (busy) while deletes of a taken-over cancel or removal may still land in the target (drain.ts). */
+async function refuseDraining(current: SiteWithStorage, target: string): Promise<void> {
+  const draining = await withMoveStore(current.dbPath, ({ db }) => drainingOnto(db, current.id, target));
+  if (draining) throw storageRefusal('STORAGE_MOVE_BUSY');
+}
+
 /**
  * Refused while another move of the site is unfinished, or an earlier one keeps its old copy; a move back
  * needs that old copy, kept (not being removed), at the place it goes to.
  */
 function refuseOtherMoves(db: DatabaseSync, move: NewMove): void {
   if (unfinishedRun(db, move.site)) throw storageRefusal('STORAGE_MOVING');
+  if (drainingOnto(db, move.site, move.toTarget)) throw storageRefusal('STORAGE_MOVE_BUSY');
   const kept = keptRun(db, move.site);
   if (!move.ontoPrevious && kept) throw storageRefusal('STORAGE_PREVIOUS_KEPT');
   if (!move.ontoPrevious) return;
@@ -158,8 +166,9 @@ export async function acceptMoveStorage(
   const retried = await withMoveStore(current.dbPath, ({ db }) => readRun(db, id));
   if (retried) return admitMove(ctx, site, id);
   if (fingerprintOf(current) !== input.expect.from) throw storageRefusal('STORAGE_CHANGED');
-  await refuseBusy(current, input.target.kind === 'previous');
   const resolved = await resolveTarget(ctx.runtime, current, input.target);
+  await refuseDraining(current, resolved.candidate.storageTarget);
+  await refuseBusy(current, input.target.kind === 'previous');
   const report = await probeTarget(ctx.runtime, current, resolved);
   if (!report.ok) throw storageRefusal(checkRefusal(report));
   const confirmed = await confirmedStorage(ctx, site.id, input.expect.from);

@@ -130,7 +130,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   site over, after that only moving back undoes it; one old copy is kept at a time: the site moves back onto it
   (`target: { kind: 'previous' }`) or it is removed (`sites.removePreviousStorage`), and until then the site is
   not moved elsewhere (`STORAGE_PREVIOUS_KEPT`); the dashboard has no buttons for cancel, move back and removal
-  yet; each file is copied whole in memory (one request, no multipart upload: at most 1 GB on
+  yet; a move whose server process stalled (recovery took it) but still runs may write a few more files to the
+  new storage after its cancel ended (write-once files only, never refs; they are unused and can be deleted by
+  hand); each file is copied whole in memory (one request, no multipart upload: at most 1 GB on
   this server's disk, 5 GiB on S3 or R2); every file is read back to check it (on AWS S3 that traffic is billed); a
   version name saved in History at the moment the move switches the site over is refused and must be saved again;
   and a Cloudflare Worker that reads the old bucket keeps reading it until its settings are changed.

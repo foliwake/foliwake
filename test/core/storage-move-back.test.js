@@ -10,7 +10,9 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
+import { drainBounds } from '../../dist/operations/storage-move/drain.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
+import { deleteBounds } from '../../dist/store/bucket-admin.js';
 import { closeLocalStores, openStore } from '../../dist/store/index.js';
 import { closeSiteStores } from '../../dist/sites/store/open.js';
 import { deleteTestBucket } from '../store/helpers.js';
@@ -42,8 +44,13 @@ const BACK = { kind: 'previous' };
 describe('move back onto the old copy, and its removal', { skip: skipStore, timeout: 900_000 }, () => {
   before(async () => {
     fixture = await twoLiveSites(made);
+    // A replacement removal waits out the last deletes of the one it replaces: short here.
+    Object.assign(deleteBounds, { timeoutMs: 1000 });
+    Object.assign(drainBounds, { marginMs: 1000 });
   });
   after(async () => {
+    Object.assign(deleteBounds, { timeoutMs: 30_000 });
+    Object.assign(drainBounds, { marginMs: 30_000 });
     moveTestHooks.atPhase = undefined;
     moveTestHooks.places = undefined;
     closeLocalStores();
@@ -179,11 +186,8 @@ describe('move back onto the old copy, and its removal', { skip: skipStore, time
     const now = await store.get('site.json');
     await store.putIfMatch('site.json', own.body, now.token, 'application/json');
 
-    // Its process dies while it deletes.
+    // Its process dies while it deletes; asked for again with no recovery run first, the dead one is settled.
     const dead = await runChildUntilKilled(file(), 'remove', { site: 'a', confirm: 'a', previous }, 'remove-delete');
-    const recovery = await core((caller) => caller.operations.recover({ site: 'a', waitMs: null }));
-    const settled = recovery.operations.find((operation) => operation.id === dead);
-    assert.deepEqual([settled.state, settled.error.code], ['failed', 'STORAGE_REMOVE_INTERRUPTED']);
     const between = await summaryOf('a');
     assert.deepEqual([between.previous.state, between.moveUnavailable.code], ['removing', 'STORAGE_PREVIOUS_KEPT']);
     const back = core((caller) => caller.sites.moveStoragePlan({ site: 'a', target: BACK }));
@@ -194,6 +198,11 @@ describe('move back onto the old copy, and its removal', { skip: skipStore, time
       'removal',
     );
     assert.equal(done.kind, 'site.remove-old-storage');
+    const settled = await core((caller) => caller.operations.get({ site: 'a', id: dead }));
+    assert.deepEqual([settled.state, settled.error.code], ['failed', 'STORAGE_REMOVE_INTERRUPTED']);
+    const { operations } = await core((caller) => caller.operations.list({ site: 'a' }));
+    const unfinished = operations.filter((operation) => ['queued', 'running'].includes(operation.state));
+    assert.deepEqual(unfinished, [], 'no dead work left running');
     assert.ok(done.result.deleted > 0);
     assert.deepEqual(await snapshotOf(config), {}, 'every file is gone');
     assert.equal(await readJsonKey(config, 'site.json'), null, 'site.json too');
@@ -201,6 +210,20 @@ describe('move back onto the old copy, and its removal', { skip: skipStore, time
     assert.deepEqual([summary.previous, summary.canMove], [null, true]);
     assert.equal((await remove({ confirm: 'a', previous })).id, done.id, 'a retry answers the same operation');
     assert.ok(!JSON.stringify(done).includes(bucket), 'the operation row names no bucket');
+  });
+
+  test('its process dies after the removal was recorded: it succeeded; a retry answers that', async () => {
+    ok(await moveTo('a', s3Target(await freshBucket(made))), 'a move to keep an old copy');
+    const { previous } = await summaryOf('a');
+    const input = { site: 'a', confirm: 'a', previous: previous.move };
+    const dead = await runChildUntilKilled(file(), 'remove', input, 'remove-ended');
+    assert.equal((await summaryOf('a')).previous, null, 'the removal was recorded');
+    const recovery = await core((caller) => caller.operations.recover({ site: 'a', waitMs: null }));
+    const settled = recovery.operations.find((operation) => operation.id === dead);
+    assert.equal(settled.state, 'succeeded', JSON.stringify(settled.error));
+    assert.ok(settled.result.deleted > 0);
+    const retried = await core((caller) => caller.sites.removePreviousStorage(input));
+    assert.deepEqual([retried.id, retried.state], [dead, 'succeeded']);
   });
 
   test('a move back and a removal at the same moment: one of them wins', async () => {

@@ -95,8 +95,9 @@ const ERRORS = [
     code: 'STORAGE_MOVE_BUSY',
     category: 'busy',
     message:
-      'Other work of the site did not end in time for the switch, or an operation awaits recovery ' +
-      '(`operation recover`); nothing was switched. Resume the move later.',
+      'Other work of the site did not end in time, an operation awaits recovery (`operation recover`), or the ' +
+      'last deletes of a stopped cancel or removal may still reach that storage. Nothing was changed: try ' +
+      'again in a minute (a stopped move: resume it).',
   },
   {
     code: 'STORAGE_MOVE_UNKNOWN',

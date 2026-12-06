@@ -9,6 +9,7 @@
 // and the move's record of what that storage held before must still be there. The operation claims the row
 // first and checks right before each write is sent that it still holds it.
 import { removeAdded, removeTargetRecord } from '../../../operations/storage-move/cancel.js';
+import { waitForDrain } from '../../../operations/storage-move/drain.js';
 import { forgetObjects, type MoveRun, readRun } from '../../../operations/storage-move/move-runs.js';
 import { type MoveStore, withMoveStore } from '../../../operations/storage-move/move-store.js';
 import { restoreTargetRefs } from '../../../operations/storage-move/saved-refs.js';
@@ -112,6 +113,8 @@ async function undo(work: WorkContext, store: MoveStore, run: MoveRun): Promise<
   const { target, place } = await runPlace(work.runtime, run, 'to');
   const refs = run.ontoPrevious ? await restoreTargetRefs(store.db, run.id, place, holds) : NO_REFS;
   work.steps(stepsAt('delete'));
+  // Deletes of an earlier cancel that recovery took may still land: none of ours before they can't.
+  await waitForDrain(store.db, run.id);
   const deleted = await removeAdded(store.db, run.id, place, holds);
   // The kept old copy's own `site.json` stays: it is still the site's old copy.
   if (!run.ontoPrevious) await removeTargetRecord(target, place, holds);
