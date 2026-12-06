@@ -18,8 +18,6 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   writer: the engine has no starters of its own (`blocks new --react` takes `scripts/react-view.js` from
   create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (0.11.0), so `create`,
   `blocks new --react` and the engine's tests use the same starters; the two move together to the next release.
-- The engine's own `scripts/components.js` (the loader of this repository's sample site) lags create-foliwake's
-  starter loader, which also refuses a block that declares another major of the blocks contract.
 - The Docker package runs the server only. Outside it stay: the HTTPS proxy with its certificates and wildcard DNS,
   the CMS (Drupal, its database and cron), and hosting of these docs. See [run Foliwake for a team](/guide/run-for-a-team).
 - The Docker package does not write the GitHub workflows of a frontend repository: add `code deploy` with a CI key
