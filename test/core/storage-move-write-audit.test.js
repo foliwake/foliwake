@@ -44,7 +44,8 @@ import {
  *            settings and got the lease after the fence is refused (SITE_STATE_CONFLICT);
  *   binding  `site.json`, create-only, written at a site's first release or adoption: never copied (the
  *            move writes the new storage's own);
- *   move     the move's own writes to the new storage;
+ *   move     the move's own writes to the new storage (and a cancelled move back's refs put back into the
+ *            old copy, which no site uses then);
  *   probe    test files under `_probe/`: never copied;
  *   sweep    outside the lease: the sweep copies a write-once object, warns about a changed ref.
  */
@@ -63,6 +64,7 @@ const WRITERS = {
   'src/history/names.ts': 'lease',
   'src/sites/binding.ts': 'binding',
   'src/operations/storage-move/transfer.ts': 'move',
+  'src/operations/storage-move/saved-refs.ts': 'move',
   'src/operations/storage-move/target-check.ts': 'probe',
 };
 

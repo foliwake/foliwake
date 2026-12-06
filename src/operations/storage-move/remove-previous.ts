@@ -5,7 +5,7 @@
 // (test files of a storage check under `_probe/` aside).
 import { parse } from '../../sites/binding-records.js';
 import { isLocalStore, openStore, removeLocalBucket } from '../../store/index.js';
-import { DELETE_BATCH, type MoveTarget } from './cancel.js';
+import { DELETE_BATCH, type MoveTarget, deleteTestHooks } from './cancel.js';
 import { type Place, isMovedKey } from './records.js';
 
 const SITE_JSON = 'site.json';
@@ -33,6 +33,7 @@ async function removeObjects(place: Place, beforeDelete: () => void): Promise<nu
   for await (const page of place.admin.list()) {
     const keys = page.map((item) => item.key).filter((key) => key !== SITE_JSON);
     for (let start = 0; start < keys.length; start += DELETE_BATCH) {
+      await deleteTestHooks.beforeBatch?.('remove');
       beforeDelete();
       await place.admin.remove(keys.slice(start, start + DELETE_BATCH));
     }
@@ -46,6 +47,7 @@ export async function emptyOldCopy(target: MoveTarget, place: Place, beforeDelet
   const store = openStore(target.config);
   if (isLocalStore(store)) {
     const { objects } = await place.admin.count();
+    await deleteTestHooks.beforeBatch?.('remove');
     beforeDelete();
     await removeLocalBucket(store);
     return objects;

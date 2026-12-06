@@ -126,9 +126,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   «Danger zone», and a non-owner is not told who the owner is.
   The engine can already move a site (`sites.moveStorage` over the HTTP API); the dashboard and the CLI command
   follow. Its limits today: only sites kept in the site database move (a project that lists its sites in its file
-  is refused); a stopped or failed move is resumed, not cancelled; the old copy is kept without a way to move back
-  to it or remove it from Foliwake yet (both come next), and while it is kept the site is not moved again
-  (`STORAGE_PREVIOUS_KEPT`); each file is copied whole in memory (one request, no multipart upload: at most 1 GB on
+  is refused); a stopped or failed move is resumed or cancelled (`sites.cancelStorageMove`) until it switches the
+  site over, after that only moving back undoes it; one old copy is kept at a time: the site moves back onto it
+  (`target: { kind: 'previous' }`) or it is removed (`sites.removePreviousStorage`), and until then the site is
+  not moved elsewhere (`STORAGE_PREVIOUS_KEPT`); the dashboard has no buttons for cancel, move back and removal
+  yet; each file is copied whole in memory (one request, no multipart upload: at most 1 GB on
   this server's disk, 5 GiB on S3 or R2); every file is read back to check it (on AWS S3 that traffic is billed); a
   version name saved in History at the moment the move switches the site over is refused and must be saved again;
   and a Cloudflare Worker that reads the old bucket keeps reading it until its settings are changed.

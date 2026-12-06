@@ -19,7 +19,7 @@ import { type CoreFailure } from '../../errors.js';
 import { requireGrant } from '../../grants.js';
 import { executorOf } from '../../operations/executor-of.js';
 import { isAbandoned } from '../../operations/recover.js';
-import type { Operation, OperationKind } from '../../operations/schemas.js';
+import type { Operation } from '../../operations/schemas.js';
 import { type OperationTable, openOperationTable } from '../../operations/table.js';
 import type { CoreSite } from '../../runtime.js';
 import type { CoreContext } from '../../trpc.js';
@@ -94,6 +94,9 @@ function decideAtomically(db: DatabaseSync, table: OperationTable, decision: Dec
   }
 }
 
+/** A test seam, never set by the engine: runs after the decision is committed, before the submission. */
+export const sideAdmissionTestHooks: { afterDecide?: () => Promise<void> } = {};
+
 /** The operation that does the side's work for the move now: the live one, or a newly admitted one. */
 export async function admitSide(ctx: CoreContext, site: CoreSite, decision: Omit<Decide, 'site'>) {
   const { dbPath } = await ctx.runtime.siteSettings(site.id);
@@ -106,6 +109,7 @@ export async function admitSide(ctx: CoreContext, site: CoreSite, decision: Omit
     table.close();
   }
   if ('operation' in decided) return decided.operation;
+  await sideAdmissionTestHooks.afterDecide?.();
   const { side, moveId } = decision;
   const input = { site: site.id, move: moveId, attempt: decided.attempt };
   const grant = requireGrant(ctx.grant);

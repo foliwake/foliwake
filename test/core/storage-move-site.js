@@ -3,11 +3,12 @@
 // and every page published. Moves go to fresh SeaweedFS buckets (named key variables, test keys only) or
 // to a folder of the installation. Helpers read whole buckets, serve a page from a store, and run core.
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { startOrigin } from '@foliwake/origin/server';
 
@@ -197,6 +198,31 @@ export async function forgetKeptCopy(file, site) {
     db.prepare("UPDATE storage_moves SET previous_state = 'removed' WHERE site = ? AND previous_state = 'kept'").run(
       site,
     );
+  } finally {
+    db.close();
+  }
+}
+
+const CHILD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'storage-move-child.mjs');
+
+/** Runs storage-move-child.mjs until it is killed at `phase`; answers the operation it started (or null). */
+export function runChildUntilKilled(file, mode, input, phase) {
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, [CHILD, file, mode, JSON.stringify(input), phase], (error, stdout, stderr) => {
+      if (error?.signal !== 'SIGKILL') return reject(new Error(`not killed at ${phase}: ${stdout}${stderr}`));
+      const first = stdout.split('\n')[0];
+      resolve(first ? JSON.parse(first).operation : null);
+    });
+  });
+}
+
+/** The site's state database, opened directly (a test reads or changes its rows). */
+export async function withStateDb(file, site, fn) {
+  const { DatabaseSync } = await import('node:sqlite');
+  const settings = await withCore(file, (_core, runtime) => runtime.siteSettings(site));
+  const db = new DatabaseSync(settings.dbPath);
+  try {
+    return fn(db, settings);
   } finally {
     db.close();
   }

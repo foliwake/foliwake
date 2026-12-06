@@ -265,11 +265,12 @@ export function settleInterrupted(db: DatabaseSync, site: string, operation: str
 
 /**
  * Whether a move of this site onto `target` is recorded and not finished (a stopped or failed one goes on
- * from the copy it made there), or `target` is the site's kept old copy (a move back goes onto it): what lets
- * a bucket holding this site's own copy pass the target check.
+ * from the copy it made there), or `target` is the site's kept old copy (a move back goes onto it; one being
+ * removed is still its own, and the move back is refused for that): what lets a bucket holding this site's
+ * own copy pass the target check.
  */
 export function moveRecordedOnto(db: DatabaseSync, site: string, target: string): boolean {
   const sql = `SELECT 1 FROM storage_moves WHERE site = ? AND ((to_target = ? AND ${IN_UNFINISHED})
-    OR (from_target = ? AND previous_state = 'kept')) LIMIT 1`;
+    OR (from_target = ? AND previous_state IN ('kept', 'removing'))) LIMIT 1`;
   return db.prepare(sql).get(site, target, target) !== undefined;
 }

@@ -14,6 +14,12 @@ import { type Place, isMovedKey } from './records.js';
 /** Deletes sent at once (the bucket admin spreads them over its own connections). */
 export const DELETE_BATCH = 16;
 
+/**
+ * A test seam, never set by the engine: runs before each batch of deletes of a cancel or of the removal of
+ * an old copy (a test kills the process there, or takes the work from its operation).
+ */
+export const deleteTestHooks: { beforeBatch?: (work: 'cancel' | 'remove') => void | Promise<void> } = {};
+
 const LISTED_SQL = 'SELECT target_listed_at FROM storage_moves WHERE id = ?';
 const HELD_SQL = 'SELECT 1 FROM storage_move_target_keys WHERE move_id = ? AND key = ?';
 
@@ -38,6 +44,7 @@ export async function removeAdded(
     const added = page.map((item) => item.key).filter((key) => isMovedKey(key) && !held.get(moveId, key));
     for (let start = 0; start < added.length; start += DELETE_BATCH) {
       const batch = added.slice(start, start + DELETE_BATCH);
+      await deleteTestHooks.beforeBatch?.('cancel');
       beforeDelete();
       await target.admin.remove(batch);
       removed += batch.length;
