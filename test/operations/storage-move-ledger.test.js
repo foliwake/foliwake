@@ -1,0 +1,152 @@
+// The move ledger in the state database (src/operations/storage-move/move-ledger.ts) and the bounded pool the
+// copy runs on (pool.ts): rows by key in the byte order listings use, one unfinished move per site, the delta
+// of a listing pass, and the concurrency and byte bounds.
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, describe, test } from 'node:test';
+
+import { compareKeys } from '../../dist/store/bucket-admin.js';
+import { runBounded } from '../../dist/operations/storage-move/pool.js';
+import { newMove, openLedger } from './storage-move-helpers.js';
+
+const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'foliwake-move-ledger-')));
+let dbNo = 0;
+const ledgerOf = () => openLedger(path.join(dir, `state-${(dbNo += 1)}`, 'publisher.sqlite'));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+async function* pages(...lists) {
+  for (const list of lists) yield list;
+}
+
+describe('the move ledger', () => {
+  test('rows come back in UTF-8 byte order, the order of bucket listings, also across a cursor', async () => {
+    const { ledger, close } = ledgerOf();
+    const move = await newMove(ledger);
+    // UTF-16 order puts the emoji (a surrogate pair) before U+FFFD; byte order puts it after.
+    const keys = ['media/\u{1F600}.png', 'media/�.png', 'media/z.png', 'media/é.png', 'media/a.png'];
+    await ledger.recordListing(move.id, pages(keys.map((key) => ({ key, size: 1 }))));
+    const expected = [...keys].sort(compareKeys);
+    const all = (await ledger.objectsIn(move.id, 'listed', '', 10)).map((object) => object.key);
+    assert.deepEqual(all, expected);
+    const rest = await ledger.objectsIn(move.id, 'listed', expected[2], 10);
+    assert.deepEqual(
+      rest.map((object) => object.key),
+      expected.slice(3),
+    );
+    close();
+  });
+
+  test('one unfinished move per site; a finished one does not count', async () => {
+    const { ledger, close } = ledgerOf();
+    const first = await newMove(ledger, { site: 'alpha' });
+    await assert.rejects(newMove(ledger, { site: 'alpha' }), /UNIQUE/);
+    await newMove(ledger, { site: 'beta' });
+    await ledger.setMoveState(first.id, 'done', 'caches');
+    await newMove(ledger, { site: 'alpha' });
+    close();
+  });
+
+  test('a listing pass answers what is new, what changed and what is gone since the pass before', async () => {
+    const { ledger, close } = ledgerOf();
+    const move = await newMove(ledger);
+    const first = [
+      { key: 'blobs/a', size: 3, sha256: 'aa' },
+      { key: 'blobs/b', size: 3 },
+      { key: 'blobs/c', size: 3 },
+    ];
+    const one = await ledger.recordListing(move.id, pages(first));
+    assert.deepEqual(one, { pass: 1, added: 3, changed: 0, vanished: 0, objects: 3, bytes: 9 });
+    for (const { key } of first) await ledger.markCopied(move.id, key, { size: 3, sha256: 'aa', wrote: true });
+
+    const second = [
+      { key: 'blobs/a', size: 3, sha256: 'bb' },
+      { key: 'blobs/b', size: 4 },
+      { key: 'blobs/d', size: 1 },
+    ];
+    const two = await ledger.recordListing(move.id, pages(second));
+    assert.deepEqual(two, { pass: 2, added: 1, changed: 2, vanished: 1, objects: 4, bytes: 11 });
+    assert.deepEqual(await ledger.vanishedKeys(move.id, 10), ['blobs/c']);
+    const again = (await ledger.objectsIn(move.id, 'listed', '', 10)).map((object) => object.key);
+    assert.deepEqual(again, ['blobs/a', 'blobs/b', 'blobs/d'], 'changed objects are copied again');
+    const kept = await ledger.objectsIn(move.id, 'copied', '', 10);
+    assert.deepEqual([kept[0]?.key, kept[0]?.wrote], ['blobs/c', true]);
+    close();
+  });
+
+  test('the target is listed once: a resume does not take the move’s own objects for the target’s', async () => {
+    const { ledger, close } = ledgerOf();
+    const move = await newMove(ledger);
+    await ledger.recordListing(
+      move.id,
+      pages([
+        { key: 'k/1', size: 1 },
+        { key: 'k/2', size: 1 },
+      ]),
+    );
+    assert.equal(await ledger.markPreexisting(move.id, pages([{ key: 'k/1' }])), 1);
+    assert.equal(await ledger.markPreexisting(move.id, pages([{ key: 'k/1' }, { key: 'k/2' }])), 0);
+    const rows = await ledger.objectsIn(move.id, 'listed', '', 10);
+    assert.deepEqual(
+      rows.map((row) => row.preexisting),
+      [true, false],
+    );
+    assert.ok((await ledger.getMove(move.id)).targetListedAt);
+    close();
+  });
+
+  test('the move row keeps names of key variables, never values', async () => {
+    const { ledger, close } = ledgerOf();
+    const move = await newMove(ledger);
+    assert.deepEqual([move.to.accessKeyEnv, move.to.secretKeyEnv], ['TO_KEY_ID', 'TO_SECRET']);
+    assert.deepEqual([move.state, move.step, move.passes, move.objectsTotal], ['copying', 'copy', 0, null]);
+    close();
+  });
+});
+
+describe('the bounded pool', () => {
+  const tracker = () => {
+    const seen = { running: 0, most: 0, bytes: 0, mostBytes: 0 };
+    const work = (size) => async () => {
+      seen.running += 1;
+      seen.bytes += size;
+      seen.most = Math.max(seen.most, seen.running);
+      seen.mostBytes = Math.max(seen.mostBytes, seen.bytes);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      seen.running -= 1;
+      seen.bytes -= size;
+    };
+    return { seen, work };
+  };
+
+  test('at most `concurrency` items at once', async () => {
+    const { seen, work } = tracker();
+    const items = Array.from({ length: 40 }, () => 1);
+    const outcome = await runBounded(items, { concurrency: 8, budgetBytes: 1000, sizeOf: (s) => s }, (s) => work(s)());
+    assert.deepEqual([outcome.started, outcome.stopped, seen.most], [40, false, 8]);
+  });
+
+  test('at most `budgetBytes` in flight; an item larger than the budget runs alone', async () => {
+    const { seen, work } = tracker();
+    const items = [30, 30, 30, 30, 500, 30, 30];
+    await runBounded(items, { concurrency: 8, budgetBytes: 100, sizeOf: (s) => s }, (s) => work(s)());
+    assert.equal(seen.mostBytes, 500, 'the large item alone');
+    const small = tracker();
+    await runBounded([30, 30, 30, 30], { concurrency: 8, budgetBytes: 100, sizeOf: (s) => s }, (s) => small.work(s)());
+    assert.equal(small.seen.mostBytes, 90);
+  });
+
+  test('the first failure stops new items, lets running ones finish, then is thrown', async () => {
+    let finished = 0;
+    const work = async (n) => {
+      await new Promise((resolve) => setTimeout(resolve, n === 2 ? 1 : 5));
+      if (n === 2) throw new Error('item 2 failed');
+      finished += 1;
+    };
+    const items = Array.from({ length: 50 }, (_, i) => i);
+    await assert.rejects(runBounded(items, { concurrency: 4, budgetBytes: 10, sizeOf: () => 1 }, work), /item 2/);
+    assert.ok(finished >= 3 && finished < 10, `${finished} finished`);
+  });
+});

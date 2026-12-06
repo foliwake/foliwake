@@ -1,0 +1,180 @@
+// The records of a storage move: one move row per move and one ledger row per object of the site's bucket.
+// The copy and the check work object by object from the ledger, so a run that stops (a crash, a stop, a
+// failure) goes on later where it was: an object already checked is never read or written again.
+//
+// The tables themselves are in ./move-ledger.ts; this file holds the shapes, the limits and the errors.
+import type { BucketAdmin } from '../../store/bucket-admin.js';
+import type { Store } from '../../store/types.js';
+
+/** Where a move is (`storage_moves.state`). */
+export type MoveState =
+  'copying' | 'verifying' | 'switching' | 'finishing' | 'stopped' | 'failed' | 'done' | 'cancelling' | 'cancelled';
+
+/** What the owner sees as the current step. */
+export type MoveStep = 'copy' | 'verify' | 'switch' | 'caches';
+
+/** One object's progress: listed in the source, copied to the target, read back and found equal. */
+export type ObjectState = 'listed' | 'copied' | 'verified';
+
+/** A storage place as the move record keeps it: names of key variables, never their values. */
+export interface StoragePlace {
+  kind: 'local' | 'r2' | 's3' | 'other';
+  endpoint: string;
+  bucket: string;
+  region: string;
+  accessKeyEnv?: string;
+  secretKeyEnv?: string;
+}
+
+export interface MoveRecord {
+  id: string;
+  site: string;
+  state: MoveState;
+  step: MoveStep;
+  from: StoragePlace;
+  to: StoragePlace;
+  fromTarget: string;
+  toTarget: string;
+  ontoPrevious: boolean;
+  objectsTotal: number | null;
+  bytesTotal: number | null;
+  objectsCopied: number;
+  bytesCopied: number;
+  objectsVerified: number;
+  /** Listings of the source done so far: the ledger point a delta pass compares with. */
+  passes: number;
+  /** When the target was listed to learn what it held before the move wrote anything. */
+  targetListedAt: string | null;
+  requestedBy: string;
+  startedAt: string;
+  updatedAt: string;
+}
+
+/** What a new move row needs; the rest starts empty. */
+export type NewMove = Pick<
+  MoveRecord,
+  'id' | 'site' | 'from' | 'to' | 'fromTarget' | 'toTarget' | 'ontoPrevious' | 'requestedBy'
+>;
+
+/** One object in the ledger. */
+export interface LedgerObject {
+  key: string;
+  size: number;
+  /** SHA-256 (hex) of the bytes copied, or the one the local source recorded; null until known. */
+  sha256: string | null;
+  state: ObjectState;
+  /** This move created the object in the target (a cancel deletes exactly these). */
+  wrote: boolean;
+  /** The target held the object before the move wrote anything (a move onto the kept old copy). */
+  preexisting: boolean;
+  mutable: boolean;
+  /** The listing pass that last saw the object in the source. */
+  pass: number;
+}
+
+/** An object of a source listing as the ledger takes it. */
+export interface ListedObject {
+  key: string;
+  size: number;
+  sha256?: string;
+}
+
+/** What one listing pass found against the ledger. */
+export interface ListingDelta {
+  pass: number;
+  /** Keys the ledger did not have. */
+  added: number;
+  /** Keys whose size or recorded hash differ, and every mutable key (re-checked on each pass). */
+  changed: number;
+  /** Keys of earlier passes that this listing no longer has. */
+  vanished: number;
+  objects: number;
+  bytes: number;
+}
+
+/** The counters of the move row. */
+export interface MoveCounts {
+  objectsTotal: number;
+  bytesTotal: number;
+  objectsCopied: number;
+  bytesCopied: number;
+  objectsVerified: number;
+}
+
+/** The ledger of moves: the only way the copy and the check read and write state. Every call names its move. */
+export interface MoveLedger {
+  createMove(move: NewMove): Promise<MoveRecord>;
+  getMove(id: string): Promise<MoveRecord | null>;
+  setMoveState(id: string, state: MoveState, step: MoveStep): Promise<void>;
+  /** Records one listing pass (keys upserted, deltas counted); answers what changed since the last pass. */
+  recordListing(id: string, pages: AsyncIterable<ListedObject[]>): Promise<ListingDelta>;
+  /** Marks the keys the target already holds (before the move writes anything); only once per move. */
+  markPreexisting(id: string, pages: AsyncIterable<{ key: string }[]>): Promise<number>;
+  /** Up to `limit` objects in `state`, after `afterKey` in key order. */
+  objectsIn(id: string, state: ObjectState, afterKey: string, limit: number): Promise<LedgerObject[]>;
+  markCopied(id: string, key: string, facts: { size: number; sha256: string; wrote: boolean }): Promise<void>;
+  markVerified(id: string, key: string): Promise<void>;
+  /** Forgets an object the source no longer has (a mutable key that was removed). */
+  forget(id: string, key: string): Promise<void>;
+  /** The largest object of the move and how many are over `limit` bytes. */
+  sizeFacts(id: string, limit: number): Promise<{ largest: number; overLimit: number }>;
+  /** Recomputes the move row's counters from the ledger rows and answers them. */
+  refreshCounts(id: string): Promise<MoveCounts>;
+  vanishedKeys(id: string, limit: number): Promise<string[]>;
+}
+
+/** The two ends of a copy: the store port for bytes, the admin for listings and deletes. */
+export interface Place {
+  store: Store;
+  admin: BucketAdmin;
+}
+
+// ---------------------------------------------------------------- limits
+
+/** Objects transferred at once. */
+export const COPY_CONCURRENCY = 8;
+/** Bytes held in memory by transfers in flight (one object is read whole, as the store does). */
+export const IN_FLIGHT_BYTES = 256 * 1024 * 1024;
+/** The largest object a local bucket takes: SQLite's default limit for one BLOB. */
+export const LOCAL_OBJECT_LIMIT = 1_000_000_000;
+/** The largest object one S3 or R2 PUT takes (no multipart upload). */
+export const S3_OBJECT_LIMIT = 5 * 1024 * 1024 * 1024;
+/** Tries of one object's transfer when the store is unavailable or a write's outcome is unknown. */
+export const TRANSFER_TRIES = 3;
+
+/** The largest object the target takes. */
+export function objectLimitOf(target: BucketAdmin): number {
+  return target.kind === 'local' ? LOCAL_OBJECT_LIMIT : S3_OBJECT_LIMIT;
+}
+
+/** Keys a move never copies: probe objects and the bucket's own binding (the move writes the target's). */
+export function isMovedKey(key: string): boolean {
+  return !key.startsWith('_probe/') && key !== 'site.json';
+}
+
+// ---------------------------------------------------------------- errors
+
+/** An object is larger than the target takes. */
+export const OBJECT_TOO_LARGE = 'STORAGE_MOVE_OBJECT_TOO_LARGE';
+/** An object read back from the target differs from what was copied, and the move may not replace it. */
+export const VERIFY_FAILED = 'STORAGE_MOVE_VERIFY_FAILED';
+/** A write-once object listed in the source is gone from it. */
+export const SOURCE_OBJECT_MISSING = 'STORAGE_MOVE_SOURCE_MISSING';
+/** The move row is not in the ledger. */
+export const MOVE_UNKNOWN = 'STORAGE_MOVE_UNKNOWN';
+
+export type MoveErrorCode =
+  typeof OBJECT_TOO_LARGE | typeof VERIFY_FAILED | typeof SOURCE_OBJECT_MISSING | typeof MOVE_UNKNOWN;
+
+/** A failure of the copy or the check. The message names no key, bucket or path: callers may show it. */
+export class MoveError extends Error {
+  readonly code: MoveErrorCode;
+  readonly retryable: boolean;
+
+  constructor(code: MoveErrorCode, message: string, { retryable = false }: { retryable?: boolean } = {}) {
+    super(message);
+    this.name = 'MoveError';
+    this.code = code;
+    this.retryable = retryable;
+  }
+}
