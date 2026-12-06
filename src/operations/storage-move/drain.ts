@@ -6,11 +6,11 @@
 //
 // The guard is time-based. The wall-clock end is what the row keeps (it is shared by processes and survives a
 // restart); a wall clock may jump, so a process never trusts it alone. The rule, safe against both jumps:
-//   - a process measures every wait with its monotonic clock, from the moment it first sees a drain (the
-//     process that records one sees it as it records it);
-//   - it waits what the record says is left then (never more than one full drain: a clock set back cannot
-//     stretch it), or, when the recorded end has already passed by less than one full drain (a clock set
-//     forward, or a restart within the drain), one full drain from that moment;
+//   - a process measures every wait with its monotonic clock;
+//   - the process that records a drain waits exactly one full drain from the record;
+//   - any other process (another one, or this one after a restart) waits one full drain from the moment it
+//     first sees the record, whatever the wall clock says is left (a clock set forward or back changes
+//     nothing);
 //   - only a recorded end more than one full drain in the past is taken as over at once.
 // A forward jump of more than one full drain between the record and a restarted process's first sight is the
 // one case it cannot see.
@@ -37,11 +37,12 @@ export function forgetDrainSightings(): void {
   sightings.clear();
 }
 
-/** How long a drain recorded to end at `until` (wall time) still runs, seen now for the first time. */
+/**
+ * How long a drain recorded (by another process) to end at `until` (wall time) still runs, seen now for the
+ * first time: one full drain, unless the recorded end is more than one full drain in the past.
+ */
 function waitAtFirstSight(until: number): number {
-  const left = until - drainClock.wall();
-  if (left > 0) return Math.min(left, drainMs());
-  return -left > drainMs() ? 0 : drainMs();
+  return drainClock.wall() - until > drainMs() ? 0 : drainMs();
 }
 
 /** The monotonic time this process opens the drain of `moveId` recorded to end at `until`. */

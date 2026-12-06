@@ -1,8 +1,8 @@
 // The drain of a stopped cancel or removal (src/operations/storage-move/drain.ts) against clock jumps: a process
 // measures every wait with its monotonic clock from the moment it first sees a drain, so a wall clock set
 // forward does not end it early and one set back does not stretch it past one full drain; a restarted process
-// (it forgets what it saw) that finds a recorded end just passed keeps the storage closed for one full drain;
-// only an end more than one full drain in the past is over at once.
+// (it forgets what it saw) keeps the storage closed for one full drain from its first sight, wherever the wall
+// clock puts the recorded end; only an end more than one full drain in the past is over at once.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -76,6 +76,19 @@ test('a wall clock set forward does not end the drain; the monotonic time does',
   advance({ monotonic: DRAIN + 1 });
   assert.equal(drainingOnto(store.db, 'a', 't'), false);
   assert.equal(drainingOnto(store.db, 'a', 'f'), false, 'only the storage it was emptying');
+  store.close();
+});
+
+test('a restart after a forward step that leaves the end ahead still waits one full drain', async () => {
+  const { store, id } = await oneMove();
+  recordDrain(store.db, id, 'to');
+  forgetDrainSightings();
+  advance({ wall: (3 * DRAIN) / 4 });
+  assert.equal(drainingOnto(store.db, 'a', 't'), true);
+  advance({ monotonic: DRAIN - 1 });
+  assert.equal(drainingOnto(store.db, 'a', 't'), true, 'not only the wall-clock remainder');
+  advance({ monotonic: 2 });
+  assert.equal(drainingOnto(store.db, 'a', 't'), false);
   store.close();
 });
 
