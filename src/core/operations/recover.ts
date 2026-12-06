@@ -27,7 +27,10 @@ import { type EngineRecovery, recoverEngine } from './engine-recovery.js';
 import { DEFAULT_LEASE_MS, thisProcess } from './executor.js';
 import type { Operation } from './schemas.js';
 import { type OperationRow, type Owner, openOperationTable } from './table.js';
-import { deployInterrupted, intentDelivery, resetInterrupted, verdict } from './verdict.js';
+import { deployInterrupted, intentDelivery, moveInterrupted, resetInterrupted, verdict } from './verdict.js';
+import { movePausesEngine, settleInterruptedMove } from '../sites/storage/move-recovery.js';
+import type { Site } from '../../sites/config.js';
+import type { OperationKind } from './schemas.js';
 
 /** Proof that the owner stopped: a process on this host that no longer runs (or runs another program under its pid). */
 function ownerGone(owner: Owner | null): boolean {
@@ -49,6 +52,31 @@ async function underDeployLock<T>(stateDir: string, take: () => T, lock = deploy
     if (error instanceof FileLockBusy) return null;
     throw error;
   }
+}
+
+/**
+ * Takes an abandoned row under the lock its kind checks its claim under: a sync, a branch deletion and a
+ * storage move (its switch) under the state lock; a deploy and a storage reset under their own file locks.
+ */
+async function claimUnderItsLock<T>(
+  kind: OperationKind,
+  settings: Site,
+  take: () => T,
+  now: () => Date,
+): Promise<T | null> {
+  const underStateLock = kind === 'sync' || kind === 'branches.remove' || kind === 'site.move-storage';
+  if (underStateLock) return withStateLease(settings, `recover ${kind}`, now, async () => take());
+  if (kind === 'code.deploy') return underDeployLock(settings.stateDir, take);
+  if (kind === 'site.reset-storage') return underDeployLock(settings.stateDir, take, resetLockOf(settings.stateDir));
+  return take();
+}
+
+/** Kinds that link no engine record: their row's steps are all recovery has. */
+function interruptedOutcome(row: OperationRow) {
+  if (row.operation.kind === 'code.deploy') return deployInterrupted(row.operation.steps);
+  if (row.operation.kind === 'site.reset-storage') return resetInterrupted(row.operation.steps);
+  if (row.operation.kind === 'site.move-storage') return moveInterrupted(row.operation.steps);
+  return null;
 }
 
 export function isAbandoned(row: OperationRow, nowMs: number): boolean {
@@ -80,10 +108,7 @@ export async function recoverSite(runtime: CoreRuntime, site: CoreSite, { waitMs
         const generation = table.takeOver(row, { ownerGone: ownerGone(row.owner), nowMs: now().getTime() }, owner, now().getTime() + leaseMs);
         return generation === null ? null : { row, generation };
       };
-      // A sync and a branch deletion check their claim under the state lock before they write: their claim moves under it too.
-      const underLock = candidate.operation.kind === 'sync' || candidate.operation.kind === 'branches.remove';
-      const kind = candidate.operation.kind;
-      const claimed = underLock ? await withStateLease(settings, `recover ${kind}`, now, async () => take()) : kind === 'code.deploy' ? await underDeployLock(settings.stateDir, take) : kind === 'site.reset-storage' ? await underDeployLock(settings.stateDir, take, resetLockOf(settings.stateDir)) : take();
+      const claimed = await claimUnderItsLock(candidate.operation.kind, settings, take, now);
       if (claimed) taken.push(claimed);
     }
     // 2. The engine's own recovery.
@@ -91,7 +116,8 @@ export async function recoverSite(runtime: CoreRuntime, site: CoreSite, { waitMs
       // A site whose creation stopped before release 1 has no bucket or bindings yet: nothing of the engine's to recover.
       const code = toCoreFailure(error).coreError.code;
       if (taken.some(({ row }) => row.operation.kind === 'create') && (code === 'SITE_NOT_ADOPTED' || code === 'STORE_MISSING')) return NOTHING_TO_RECOVER;
-      throw error;
+      // A storage move stopped between its fence and its commit: no writer runs until it is resumed.
+      return movePausesEngine(code, settings).then((paused) => (paused ? NOTHING_TO_RECOVER : Promise.reject(error)));
     });
     const resolveBranch = async (branch: string) => {
       const branches = await runtime.openBranches(site.id);
@@ -108,8 +134,15 @@ export async function recoverSite(runtime: CoreRuntime, site: CoreSite, { waitMs
     try {
       for (const { row, generation } of taken) {
         // A deploy links no engine record (its steps are the engine's own operations): it stopped before it answered.
-        const outcome = row.operation.kind === 'code.deploy' ? deployInterrupted(row.operation.steps) : row.operation.kind === 'site.reset-storage' ? resetInterrupted(row.operation.steps) : await verdict({ links: table.links(row.operation.id), db: engineDb.raw, loadIntent: (id) => engineDb.loadIntent(id), settings, scrub, steps: row.operation.steps, resolveBranch });
+        const links = table.links(row.operation.id);
+        const loadIntent = (id: string) => engineDb.loadIntent(id);
+        const decided = interruptedOutcome(row);
+        const steps = row.operation.steps;
+        const input = { links, db: engineDb.raw, loadIntent, settings, scrub, steps, resolveBranch };
+        const outcome = decided ?? (await verdict(input));
         if (table.finish(row.operation.id, generation, outcome, now())) changed.add(row.operation.id);
+        const moving = row.operation.kind === 'site.move-storage';
+        if (moving) await settleInterruptedMove(settings.dbPath, site.id, row.operation.id);
       }
       for (const row of table.deliveryPending(site.id)) {
         const intentLink = table.links(row.operation.id).filter((link) => link.kind === 'intent').at(-1);

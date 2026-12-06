@@ -2,6 +2,7 @@
 // dashboard, the Drupal integration and tools run it; the CLI shares its
 // openers and refresh wait. Ordering and retry boundaries are safety-relevant
 // (see runContentOperation).
+import { refuseWhilePaused } from './storage-move/publishing-hold.js';
 import type { PrecommitCheck, Publisher, PublisherOptions, PublishProgress, PublishResult } from '../publish/index.js';
 import type { ExpectedVersion } from '../publish/db.js';
 import { createOperationRecords, optionalPropertyOf, refKey } from '../publish/records.js';
@@ -107,6 +108,8 @@ export async function settleCommitted(publisher: Pick<Publisher, 'settleInvalida
  * Throws the engine's coded errors (SourceError incl. SOURCE_SELECTION_CHANGED, PublishError…).
  */
 export async function runContentOperation(config: CredentialedSite, request: ContentOperationRequest): Promise<ContentOperationOutcome> {
+  // Also for writers outside core (the editor integration): a storage move the owner paused publishing for.
+  await refuseWhilePaused(config.dbPath, config.id);
   // Only the pin/open phase is retried on a busy state database (it
   // writes nothing to the store). The publisher call below is never re-run:
   // a throw after its commit must not turn a publication into a "noop".

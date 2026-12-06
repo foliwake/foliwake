@@ -4,6 +4,7 @@ import { refusal } from '../errors.js';
 import { requireSiteAccess } from '../grants.js';
 import type { Action } from '../permissions.js';
 import { procedure, router } from '../trpc.js';
+import { requireOwner } from '../sites/reset-storage.js';
 import { recoverSite } from './recover.js';
 import { operationCancelInput, operationGetInput, operationListInput, operationListSchema, operationSchema, operationWaitInput } from './schemas.js';
 import { type OperationTable, openOperationTable } from './table.js';
@@ -23,6 +24,12 @@ async function withTable<T>(ctx: Ctx, siteId: string, action: Action, fn: (table
 }
 
 const unknown = () => refusal('OPERATION_UNKNOWN', 'not_found', 'This site has no such operation.');
+
+/** Kinds only the installation's owner starts, and so stops: the action each needs. */
+const OWNER_ONLY_KINDS = {
+  'site.reset-storage': 'site.reset-storage',
+  'site.move-storage': 'site.move-storage',
+} as const;
 
 const recoverInput = z.strictObject({ site: z.string().min(1), waitMs: z.number().int().min(0).max(60 * 60 * 1000).nullable() });
 
@@ -52,11 +59,20 @@ export const operationsRouter = router({
     .input(operationListInput)
     .output(operationListSchema)
     .query(({ ctx, input }) => withTable(ctx, input.site, 'read', (table) => ({ site: input.site, operations: table.list(input.site, input.limit ?? 50).map((row) => row.operation) }))),
-  /** Records the request; the work stops when it can. A queued operation is cancelled at once. */
+  /**
+   * Records the request; the work stops when it can. A queued operation is cancelled at once. A storage
+   * reset or move is the installation owner's: only the owner stops it.
+   */
   cancel: procedure
     .input(operationCancelInput)
     .output(operationSchema)
-    .mutation(({ ctx, input }) => withTable(ctx, input.site, 'preview', (table) => table.requestCancel(input.site, input.id, new Date())?.operation ?? Promise.reject(unknown()))),
+    .mutation(({ ctx, input }) => withTable(ctx, input.site, 'preview', async (table) => {
+      const row = table.get(input.site, input.id);
+      if (!row) throw unknown();
+      const ownerAction = OWNER_ONLY_KINDS[row.operation.kind as keyof typeof OWNER_ONLY_KINDS];
+      if (ownerAction) await requireOwner(ctx, input.site, ownerAction);
+      return table.requestCancel(input.site, input.id, new Date())?.operation ?? Promise.reject(unknown());
+    })),
   wait: procedure
     .input(operationWaitInput)
     .output(operationSchema)

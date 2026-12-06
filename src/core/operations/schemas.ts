@@ -11,7 +11,7 @@ import { z } from 'zod';
  * The kinds of long operations core runs. A kind is added with its handler; `code.deploy` has none:
  * it runs in its caller to the end and records itself in the table (src/core/code/deploy-operation.ts).
  */
-export const OPERATION_KINDS = ['sync', 'unpublish', 'unpreview', 'rollback', 'create', 'preview', 'publish', 'code.prepare', 'code.release', 'code.rollback', 'code.deploy', 'branches.update', 'branches.remove', 'branches.bootstrap', 'site.reset-storage'] as const;
+export const OPERATION_KINDS = ['sync', 'unpublish', 'unpreview', 'rollback', 'create', 'preview', 'publish', 'code.prepare', 'code.release', 'code.rollback', 'code.deploy', 'branches.update', 'branches.remove', 'branches.bootstrap', 'site.reset-storage', 'site.move-storage'] as const;
 
 export const operationKindSchema = z.enum(OPERATION_KINDS);
 export type OperationKind = z.output<typeof operationKindSchema>;

@@ -119,7 +119,7 @@ function readMove(db: DatabaseSync, id: string): MoveRecord | null {
   return row ? moveOf(row) : null;
 }
 
-function moveOf(row: Row): MoveRecord {
+export function moveOf(row: Row): MoveRecord {
   return {
     id: String(row.id),
     site: String(row.site),

@@ -20,6 +20,7 @@ import type { CoreRuntime, SiteEntries } from '../runtime.js';
 import type { CoreContext } from '../trpc.js';
 import type { SiteDeleteInput, SiteDeleteResult } from './delete-schema.js';
 import { credentialedSite } from './settings.js';
+import { refuseWhileMoving } from './storage/moving.js';
 
 type Removable = SiteEntries & Required<Pick<SiteEntries, 'remove'>>;
 
@@ -93,6 +94,7 @@ export async function deleteSite(ctx: CoreContext, input: SiteDeleteInput): Prom
     path.join(settings.stateDir, 'creation.lock'),
     async () => {
       await refuseUnfinished(settings.dbPath, site.id);
+      await refuseWhileMoving(settings.dbPath, site.id);
       const livePages = await livePageCount(settings);
       if (livePages > 0 && !input.force)
         throw refusal(

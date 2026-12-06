@@ -10,6 +10,7 @@ import type { Site } from '../../sites/config.js';
 import type { Scrub } from '../scrub.js';
 import { type ResolveBranch, branchVerdict, isBranchWork } from './branch-verdict.js';
 import { engineError } from './engine-errors.js';
+import { storageError } from '../sites/storage/errors.js';
 import type { OperationResult } from '../operation-result.js';
 import type { Delivery, Step } from './schemas.js';
 import type { LinkKind, Outcome } from './table.js';
@@ -21,6 +22,15 @@ const NOT_STARTED: Outcome = { state: 'failed', error: { code: 'NOT_STARTED', ca
 const DEPLOY_INTERRUPTED = { code: 'DEPLOY_INTERRUPTED', category: 'internal', retryable: true, message: 'The deploy stopped before it answered. Run it again with the same commit and sequence: if it released already it answers ALREADY_LIVE, otherwise it prepares and checks again. `site status` shows what is live and in preview.' } as const;
 
 const RESET_INTERRUPTED = { code: 'RESET_STORAGE_INTERRUPTED', category: 'internal', retryable: true, message: 'The storage reset stopped before it ended (its process is gone). Run `site reset-storage` again: it goes on from the step it reached; nothing done before it is repeated.' } as const;
+
+/**
+ * A `site.move-storage` whose process is gone: it is not run again. Its move row says where a resume goes
+ * on (recovery marks it failed); the step that was running failed.
+ */
+export function moveInterrupted(steps: readonly Step[] | undefined): Outcome {
+  const after = (steps ?? []).map((step) => (step.state === 'running' ? { ...step, state: 'failed' as const } : step));
+  return { state: 'failed', error: storageError('STORAGE_MOVE_INTERRUPTED'), steps: after };
+}
 
 /** A `site.reset-storage` whose process is gone: it is not run again; its progress record says where the next run goes on. */
 export function resetInterrupted(steps: readonly Step[] | undefined): Outcome {

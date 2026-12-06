@@ -174,13 +174,22 @@ export const TARGET_CONFLICT = 'STORAGE_MOVE_TARGET_CONFLICT';
 export const SOURCE_OBJECT_MISSING = 'STORAGE_MOVE_SOURCE_MISSING';
 /** The move row is not in the ledger. */
 export const MOVE_UNKNOWN = 'STORAGE_MOVE_UNKNOWN';
+/** Other work of the site did not end in time for the switch (nothing was switched). */
+export const SWITCH_BUSY = 'STORAGE_MOVE_BUSY';
+/** Under the site's locks, an object of the current storage was not copied and checked. */
+export const MOVE_INCOMPLETE = 'STORAGE_MOVE_INCOMPLETE';
+/** Recovery took the move's operation (its process stalled); this run stops. */
+export const MOVE_CLAIM_LOST = 'STORAGE_MOVE_CLAIM_LOST';
 
 export type MoveErrorCode =
   | typeof OBJECT_TOO_LARGE
   | typeof VERIFY_FAILED
   | typeof TARGET_CONFLICT
   | typeof SOURCE_OBJECT_MISSING
-  | typeof MOVE_UNKNOWN;
+  | typeof MOVE_UNKNOWN
+  | typeof SWITCH_BUSY
+  | typeof MOVE_INCOMPLETE
+  | typeof MOVE_CLAIM_LOST;
 
 /** A failure of the copy or the check. The message names no key, bucket or path: callers may show it. */
 export class MoveError extends Error {

@@ -11,6 +11,7 @@ import type { CoreRuntime } from '../../runtime.js';
 import type { CoreContext } from '../../trpc.js';
 import { diagnosticOf } from '../../../operations/storage-move/provider-answer.js';
 import { storageError } from './errors.js';
+import { isMoving } from './moving.js';
 import {
   type KeyNames,
   countUsage,
@@ -26,10 +27,11 @@ const ownerOnly = (): CoreError =>
   refusal('INSTALLATION_REQUIRED', 'forbidden', "Only the installation's owner may move a site's storage.").coreError;
 
 /** Why this runtime cannot move the site's storage now; null when it can. */
-async function moveUnavailable(runtime: CoreRuntime): Promise<CoreError | null> {
+async function moveUnavailable(runtime: CoreRuntime, site: SiteWithStorage): Promise<CoreError | null> {
   if (!runtime.candidateSiteSettings) return storageError('STORAGE_MOVE_UNAVAILABLE');
   const inDatabase = runtime.siteEntries !== undefined && (await runtime.siteEntries.available());
-  return inDatabase ? null : storageError('SITES_IN_FILE');
+  if (!inDatabase) return storageError('SITES_IN_FILE');
+  return (await isMoving(site.dbPath, site.id)) ? storageError('STORAGE_MOVING') : null;
 }
 
 const R2_ACCOUNT = /^([0-9a-f]{32})\.r2\.cloudflarestorage\.com$/i;
@@ -91,7 +93,7 @@ export async function storageSummary(ctx: CoreContext, siteId: string): Promise<
       moveUnavailable: ownerOnly(),
     };
   }
-  const unavailable = await moveUnavailable(runtime);
+  const unavailable = await moveUnavailable(runtime, site);
   const move = unavailable ? { canMove: false, moveUnavailable: unavailable } : { canMove: true };
   const details = { ...addressOf(site), ...keysOf(site, await keyNamesOf(runtime, site.id)) };
   return { ...shared, ...local, ...details, details: 'shown', keys: details.keys ?? null, ...move };
