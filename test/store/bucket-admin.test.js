@@ -4,13 +4,14 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
-import { PAGE_SIZE, bucketAdmin } from '../../dist/store/bucket-admin.js';
+import { removeCreatedBucket } from '../../dist/operations/site-creation.js';
+import { PAGE_SIZE, bucketAdmin, compareKeys, decodeXmlText } from '../../dist/store/bucket-admin.js';
 import { closeLocalStores, ensureBucket, openStore } from '../../dist/store/index.js';
 import { createTestBucket, randomBucketName, s3Environment } from './helpers.js';
 
@@ -33,6 +34,32 @@ async function collect(admin, options) {
 }
 
 const keysOf = (pages) => pages.flat().map((item) => item.key);
+const numbered = (prefix, count) => Array.from({ length: count }, (_, i) => `${prefix}${String(i).padStart(5, '0')}`);
+
+/** Lists under `prefix` and deletes each page as it comes (the reset's sweep); answers the keys seen. */
+async function sweep(admin, prefix) {
+  const seen = [];
+  for await (const page of admin.list({ prefix })) {
+    seen.push(...page.map((item) => item.key));
+    await admin.remove(page.map((item) => item.key));
+  }
+  return seen;
+}
+
+test('XML text is decoded in one pass: decoded text is never decoded again', () => {
+  assert.equal(decodeXmlText('p/&#x26;#65;'), 'p/&#65;');
+  assert.equal(decodeXmlText('p/&amp;#65;'), 'p/&#65;');
+  assert.equal(decodeXmlText('p/&amp;lt;'), 'p/&lt;');
+  assert.equal(decodeXmlText('&lt;&gt;&quot;&apos;&amp;&#65;&#x42;&#x1F600;'), `<>"'&AB😀`);
+  assert.equal(decodeXmlText('a&b &unknown; &#xFFFFFFF;'), 'a&b &unknown; &#xFFFFFFF;');
+});
+
+test('keys compare in UTF-8 byte order, not in JS string order', () => {
+  assert.ok('p/😀' < 'p/\ue000', 'JS orders by UTF-16 units');
+  assert.ok(compareKeys('p/😀', 'p/\ue000') > 0, 'bytes: F0… after EE…');
+  assert.equal(compareKeys('p/a', 'p/a'), 0);
+  assert.ok(compareKeys('p/a', 'p/b') < 0);
+});
 
 /** The checks every backend must pass; `setup()` answers `{ config, missingConfig }` with a filled bucket. */
 function behaves(kind, setup) {
@@ -95,6 +122,36 @@ function behaves(kind, setup) {
     await admin.remove(['p/00001']);
   });
 
+  test(`${kind}: a cursor follows byte order, also past characters outside the BMP`, async () => {
+    const keys = ['u/a', 'u/\ue000', 'u/😀'];
+    await putAll(openStore(config), keys);
+    const admin = bucketAdmin(config);
+    assert.deepEqual(keysOf(await collect(admin, { prefix: 'u/' })), keys);
+    assert.deepEqual(keysOf(await collect(admin, { prefix: 'u/', after: 'u/' })), keys);
+    assert.deepEqual(keysOf(await collect(admin, { prefix: 'u/', after: 'u/a' })), keys.slice(1));
+    assert.deepEqual(keysOf(await collect(admin, { prefix: 'u/', after: 'u/\ue000' })), ['u/😀']);
+  });
+
+  test(`${kind}: keys that look like XML references are listed and deleted exactly`, async () => {
+    const keys = ['x/&#65;', 'x/&amp;', 'x/A', 'x/a<b>'];
+    await putAll(openStore(config), keys);
+    const admin = bucketAdmin(config);
+    assert.deepEqual(keysOf(await collect(admin, { prefix: 'x/' })).sort(compareKeys), [...keys].sort(compareKeys));
+    await admin.remove(['x/&#65;', 'x/&amp;']);
+    assert.equal(await admin.exists('x/&#65;'), false);
+    assert.equal(await admin.exists('x/A'), true, 'not the key the reference stands for');
+    assert.deepEqual(keysOf(await collect(admin, { prefix: 'x/' })).sort(compareKeys), ['x/A', 'x/a<b>']);
+  });
+
+  test(`${kind}: deleting each page while listing skips nothing and leaves nothing`, async () => {
+    const keys = numbered('sweep/', PAGE_SIZE + 150);
+    await putAll(openStore(config), keys);
+    const admin = bucketAdmin(config);
+    assert.deepEqual(await sweep(admin, 'sweep/'), keys);
+    assert.deepEqual(await admin.count('sweep/'), { kind, objects: 0, bytes: 0, truncated: false });
+    assert.equal((await admin.count('p/')).objects, MANY - 1, 'other keys untouched');
+  });
+
   return () => config;
 }
 
@@ -122,6 +179,16 @@ describe('a local bucket (filesystem store)', () => {
     assert.ok((await admin.freeBytes()) > 0);
     assert.ok((await bucketAdmin(local('foliwake-never-made')).freeBytes()) > 0, 'the nearest existing folder');
   });
+
+  test('local: the rollback of a creation removes the bucket folder whole', async () => {
+    const config = local('foliwake-created');
+    const store = openStore(config);
+    await ensureBucket(store, { create: true });
+    await putAll(store, numbered('c/', PAGE_SIZE + 50));
+    await removeCreatedBucket({ store: config });
+    assert.equal(existsSync(store.root), false);
+    assert.deepEqual(await collect(bucketAdmin(config)), []);
+  });
 });
 
 const env = await s3Environment();
@@ -141,5 +208,16 @@ describe('an S3 bucket (local SeaweedFS)', { skip: env.skip }, () => {
     const [first] = await collect(admin, { prefix: 'q/' });
     assert.deepEqual(first, [{ key: 'q/last', size: bodyOf('q/last').length }]);
     assert.equal(await admin.freeBytes(), null);
+  });
+
+  test('s3: the rollback of a creation deletes every object, over many pages, then the bucket', async () => {
+    const created = await createTestBucket(env);
+    try {
+      await putAll(created.makeStore(), numbered('c/', PAGE_SIZE + 150));
+      await removeCreatedBucket({ store: created.config });
+      await assert.rejects(ensureBucket(created.makeStore(), { create: false }), { kind: 'missing_bucket' });
+    } finally {
+      await created.cleanup().catch(() => {});
+    }
   });
 });

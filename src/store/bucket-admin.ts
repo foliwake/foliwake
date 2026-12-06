@@ -151,16 +151,23 @@ async function countS3(pages: AsyncGenerator<BucketObject[]>): Promise<StorageCo
   return count;
 }
 
-/** XML text to plain text: the five named entities and numeric character references. */
-function unescapeXml(text: string): string {
-  return text
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, decimal: string) => String.fromCodePoint(Number(decimal)))
-    .replace(/&amp;/g, '&');
+const NAMED_ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+const XML_REFERENCE = /&(?:(lt|gt|quot|apos|amp)|#x([0-9a-f]+)|#(\d+));/gi;
+
+function decodeReference(whole: string, name?: string, hex?: string, decimal?: string): string {
+  if (name) return NAMED_ENTITIES[name.toLowerCase()] ?? whole;
+  const code = hex ? Number.parseInt(hex, 16) : Number(decimal);
+  return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+}
+
+/** XML text to plain text in one pass: named entities and numeric references; decoded text stays as it is. */
+export function decodeXmlText(text: string): string {
+  return text.replace(XML_REFERENCE, decodeReference);
+}
+
+/** Keys in byte order (UTF-8), as S3 and the filesystem store sort them; JS string order is UTF-16. */
+export function compareKeys(a: string, b: string): number {
+  return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
 }
 
 const tagText = (xml: string, tag: string): string | null =>
@@ -168,11 +175,11 @@ const tagText = (xml: string, tag: string): string | null =>
 
 function parseListPage(xml: string): { items: BucketObject[]; next: string | null } {
   const items = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map((match) => ({
-    key: unescapeXml(tagText(match[1] ?? '', 'Key') ?? ''),
+    key: decodeXmlText(tagText(match[1] ?? '', 'Key') ?? ''),
     size: Number(tagText(match[1] ?? '', 'Size') ?? 0),
   }));
   const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
-  const next = truncated ? unescapeXml(tagText(xml, 'NextContinuationToken') ?? '') : '';
+  const next = truncated ? decodeXmlText(tagText(xml, 'NextContinuationToken') ?? '') : '';
   return { items, next: next || null };
 }
 
@@ -185,6 +192,8 @@ function listUrl(base: string, prefix: string, after: string, continuation: stri
   return url.toString();
 }
 
+const isAfter = (key: string, after: string): boolean => after === '' || compareKeys(key, after) > 0;
+
 /** ListObjectsV2 under `prefix`, page by page (a missing bucket: no pages). */
 async function* listS3(client: AwsClient, base: string, options: ListOptions): AsyncGenerator<BucketObject[]> {
   const { prefix = '', after = '' } = options;
@@ -196,7 +205,7 @@ async function* listS3(client: AwsClient, base: string, options: ListOptions): A
     if (res.status !== 200) throw new Error(`listing the bucket failed with ${res.status}`);
     const { items, next } = parseListPage(xml);
     // Never a key outside the prefix or before the cursor, whatever the service answered.
-    const kept = items.filter((item) => item.key !== '' && item.key.startsWith(prefix) && item.key > after);
+    const kept = items.filter((item) => item.key !== '' && item.key.startsWith(prefix) && isAfter(item.key, after));
     if (kept.length > 0) yield kept;
     continuation = next;
     if (!continuation) return;
