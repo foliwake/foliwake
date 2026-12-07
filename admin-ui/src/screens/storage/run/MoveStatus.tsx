@@ -5,7 +5,7 @@
 import { useEffect } from 'react';
 
 import type { MoveView } from '../../../api/storage-move-types';
-import { CancelRun, type CancelOperation } from './MoveCancel';
+import { CancelRun, type CancelMove, type CancelOperation } from './MoveCancel';
 import { MovePaused } from './MovePaused';
 import { MoveRun } from './MoveRun';
 import { isActive, isPaused, type CopySample } from './run-texts';
@@ -28,7 +28,7 @@ interface MoveStatusProps {
   focus: boolean;
   onStop: () => void;
   onResume: () => void;
-  onCancel: () => void;
+  onCancel: CancelMove;
 }
 
 export function MoveStatus({ focus, cancel, ...props }: MoveStatusProps) {

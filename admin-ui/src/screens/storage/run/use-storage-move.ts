@@ -87,7 +87,9 @@ export function useStorageMove(core: CoreClient, siteId: string, onSettled: () =
   usePolling(poll, fast ? ACTIVE_MS : IDLE_MS);
   const act = useMoveAction(core, siteId, { last, setAction, invalidate, refresh });
 
-  const run = { stop: () => void act('stop'), resume: () => void act('resume'), cancel: () => void act('cancel') };
+  // Cancel names the move the owner confirmed: it is sent for that move only, never for one read since.
+  const cancel = (confirmed: string) => void act('cancel', confirmed);
+  const run = { stop: () => void act('stop'), resume: () => void act('resume'), cancel };
   return { read, samples, action, refresh, ...run };
 }
 
@@ -100,14 +102,16 @@ interface ActionParts {
 
 /**
  * Stop, Resume and Cancel. One at a time: a lock taken at the click (before React draws the button busy) and held
- * until the move was read again, so a second click while the first one settles sends nothing.
+ * until the move was read again, so a second click while the first one settles sends nothing. `confirmed`: the
+ * move the owner confirmed the action for; when the move shown is another one by now, nothing is sent.
  */
 function useMoveAction(core: CoreClient, siteId: string, { last, setAction, invalidate, refresh }: ActionParts) {
   const locked = useRef(false);
   return useCallback(
-    async (what: MoveActionKind) => {
+    async (what: MoveActionKind, confirmed?: string) => {
       const move = last.current;
       if (!move || locked.current) return;
+      if (confirmed !== undefined && confirmed !== move.id) return;
       locked.current = true;
       setAction({ state: 'busy', what });
       invalidate();

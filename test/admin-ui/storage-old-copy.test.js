@@ -44,6 +44,21 @@ const run = (page) => page.getByTestId('move-run');
 const runIn = (page, state) => page.locator(`[data-testid="move-run"][data-state="${state}"]`);
 const oldCopy = (page) => page.getByTestId('move-old-copy');
 
+/** Opens "Cancel the move…", types the site ID and confirms. */
+async function confirmCancel(page) {
+  await page.getByTestId('move-cancel').click();
+  const dialog = page.getByTestId('move-cancel-dialog');
+  await dialog.getByRole('textbox', { name: 'Type learn to confirm' }).fill('learn');
+  await dialog.getByTestId('move-cancel-confirm').click();
+}
+
+/** Makes the page hidden or shown, as a switch of browser tab does. */
+const setHidden = (page, hidden) =>
+  page.evaluate((value) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+
 /** Waits until `check()` holds (a route's records, which live in this process). */
 async function until(check, what) {
   for (let i = 0; i < 200 && !check(); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
@@ -70,8 +85,7 @@ test('stopped: Cancel asks first, says what is deleted and what is not; Keep the
 test('cancel: its run takes the summary’s place, then its result stands above the summary', async () => {
   const { page, context, moves, side } = await openStorage({ move: CANCELLABLE.failed });
   await runIn(page, 'failed').waitFor();
-  await page.getByTestId('move-cancel').click();
-  await page.getByTestId('move-cancel-confirm').click();
+  await confirmCancel(page);
   await runIn(page, 'cancelling').waitFor();
   assert.deepEqual(side.cancels, [{ site: 'learn', move: MOVES.failed.id }]);
   const cancelling = await text(run(page));
@@ -91,6 +105,49 @@ test('cancel: its run takes the summary’s place, then its result stands above 
   await context.close();
 });
 
+test('Cancel needs the site ID typed; the dialog starts empty each time it opens', async () => {
+  const { page, context, side } = await openStorage({ move: CANCELLABLE.stopped });
+  await runIn(page, 'stopped').waitFor();
+  await page.getByTestId('move-cancel').click();
+  const dialog = page.getByTestId('move-cancel-dialog');
+  const typed = dialog.getByRole('textbox', { name: 'Type learn to confirm' });
+  await page.waitForFunction(() => document.activeElement?.id === 'move-cancel-typed');
+  const go = dialog.getByTestId('move-cancel-confirm');
+  assert.equal(await go.getAttribute('aria-disabled'), 'true');
+  assert.equal(await text(dialog.getByTestId('move-cancel-why')), 'Type the site ID first.');
+  await typed.fill('lear');
+  await go.click({ force: true }); // focusable while closed, so its reason is read; a click sends nothing
+  await dialog.getByRole('button', { name: 'Keep the move' }).click();
+  await page.getByTestId('move-cancel').click();
+  assert.equal(await typed.inputValue(), '', 'typed again from empty');
+  assert.deepEqual(side.cancels, [], 'nothing sent without the site ID');
+  await typed.fill('learn');
+  assert.equal(await go.getAttribute('aria-disabled'), null);
+  await go.click();
+  await until(() => side.cancels.length === 1, 'one cancel sent');
+  assert.deepEqual(side.cancels, [{ site: 'learn', move: MOVES.stopped.id }]);
+  await context.close();
+});
+
+test('the cancel dialog belongs to its move: another move read meanwhile closes it, nothing is sent', async () => {
+  const { page, context, moves, side } = await openStorage({ move: CANCELLABLE.stopped });
+  await runIn(page, 'stopped').waitFor();
+  await page.getByTestId('move-cancel').click();
+  const dialog = page.getByTestId('move-cancel-dialog');
+  await dialog.getByRole('textbox', { name: 'Type learn to confirm' }).fill('learn');
+  // Hidden meanwhile: another client cancels this move, then starts and stops another one.
+  await setHidden(page, true);
+  const other = { ...CANCELLABLE.stopped, id: 'sm_fedcba9876543210fedcba9876543210' };
+  moves.move = other;
+  await setHidden(page, false);
+  await dialog.waitFor({ state: 'detached' });
+  assert.deepEqual(side.cancels, [], 'the other move is never cancelled by this dialog');
+  await confirmCancel(page);
+  await until(() => side.cancels.length === 1, 'a cancel confirmed for the other move');
+  assert.deepEqual(side.cancels, [{ site: 'learn', move: other.id }]);
+  await context.close();
+});
+
 test('a cancelled move back: refs put back, and refs someone else changed left alone, said as such', async () => {
   const old = { cancelOp: CANCEL_OPS.refsLeft };
   const { page, context } = await openStorage({ move: CANCEL_MOVES.cancelled, old });
@@ -107,16 +164,14 @@ test('refused cancels say core’s fixed text: the new storage holds another sit
   const old = { cancelError: REFUSALS.foreign };
   const { page, context, side } = await openStorage({ move: CANCELLABLE.stopped, old });
   await runIn(page, 'stopped').waitFor();
-  await page.getByTestId('move-cancel').click();
-  await page.getByTestId('move-cancel-confirm').click();
+  await confirmCancel(page);
   const problem = page.getByTestId('move-action-problem');
   await problem.waitFor();
   assert.equal(await problem.getAttribute('data-code'), 'STORAGE_TARGET_FOREIGN');
   assert.equal(await text(problem), 'The new storage holds another Foliwake site.');
   await runIn(page, 'stopped').waitFor();
   side.cancelError = REFUSALS.busy;
-  await page.getByTestId('move-cancel').click();
-  await page.getByTestId('move-cancel-confirm').click();
+  await confirmCancel(page);
   await page.locator('[data-testid="move-action-problem"][data-code="STORAGE_MOVE_BUSY"]').waitFor();
   assert.match(await text(problem), /Nothing was changed: try again in a minute/);
   assert.equal(side.cancels.length, 2);
@@ -268,6 +323,26 @@ test('Remove old copy: what is deleted, the typed ID gates it, the plan’s move
   assert.equal(await text(removed), 'The old copy was removed: 3,912 files deleted from this server’s disk.');
   assert.equal(await oldCopy(page).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Move storage…' }).isDisabled(), false);
+  await context.close();
+});
+
+test('a slow summary read that still says removing never replaces the newer one: the removal stays done', async () => {
+  const { page, context, storage, side } = await openStorage({ summary: 'moved', move: MOVES.done });
+  await page.getByTestId('old-copy-remove').click();
+  const dialog = page.getByRole('dialog', { name: 'Remove the old copy' });
+  await dialog.getByRole('textbox', { name: 'Type learn to confirm' }).fill('learn');
+  side.holdSummary = true;
+  await dialog.getByTestId('remove-old-copy-go').click();
+  await dialog.waitFor({ state: 'detached' });
+  await until(() => typeof side.releaseSummary === 'function', 'the read after the start is held');
+  side.removeOp = { ...REMOVE_OPS.done, id: side.removeOp.id };
+  storage.summary = 'movedRemoved';
+  const removed = page.getByTestId('old-copy-removed');
+  await removed.waitFor();
+  side.releaseSummary(); // the older read answers last, with the old copy still `removing`
+  await page.waitForTimeout(500);
+  assert.equal(await oldCopy(page).count(), 0, 'no "being removed" from the older read');
+  assert.equal(await removed.count(), 1);
   await context.close();
 });
 

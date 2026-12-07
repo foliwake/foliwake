@@ -1,16 +1,17 @@
 // A move that waits for the owner: stopped (amber: a choice, never shown as a fault) or failed (crimson,
 // with core's fixed text of the error). Both say where the site is served from and offer Resume, which goes
-// on where the move was, and, before the switch, Cancel the move: it asks first, then deletes the partial copy
-// (MoveCancel.tsx). A refused Cancel (the new storage holds another site, other work is busy) says core's text.
+// on where the move was, and, before the switch, Cancel the move: it asks first, with the site ID typed, then
+// deletes the partial copy (CancelConfirm.tsx, MoveCancel.tsx). A refused Cancel (the new storage holds
+// another site, other work is busy) says core's text.
 import { Pause } from 'lucide-react';
-import { useState } from 'react';
 
 import type { MoveView } from '../../../api/storage-move-types';
 import { clock } from '../../../lib/time';
 import { RouteLine } from './RouteLine';
 import { ActionProblem, OwnerOnly, RunSheet } from './RunSheet';
 import { capitalized, copiedLine, failedHeadline, inkedShare, placeName, resumeHint, stepLines } from './run-texts';
-import { CancelConfirm } from './MoveCancel';
+import { CancelButton } from './CancelConfirm';
+import type { CancelMove } from './MoveCancel';
 import { StepList } from './StepList';
 import type { MoveAction } from './use-storage-move';
 
@@ -25,7 +26,7 @@ interface MovePausedProps {
   action: MoveAction;
   owner: boolean;
   onResume: () => void;
-  onCancel: () => void;
+  onCancel: CancelMove;
 }
 
 const at = (iso: string) => clock(new Date(iso));
@@ -88,31 +89,6 @@ function footHint(move: MoveView): string {
 }
 
 type FootProps = Pick<MovePausedProps, 'site' | 'move' | 'action' | 'onResume' | 'onCancel'>;
-
-function CancelButton({ site, move, action, onCancel }: Omit<FootProps, 'onResume'>) {
-  const [asking, setAsking] = useState(false);
-  const busy = action.state === 'busy' && action.what === 'cancel';
-  const cancel = () => {
-    setAsking(false);
-    onCancel();
-  };
-  return (
-    <>
-      <button
-        type="button"
-        className={cn(buttonVariants({ variant: 'outline' }), 'max-sm:h-11')}
-        disabled={action.state === 'busy'}
-        aria-describedby="move-resume-hint"
-        onClick={() => setAsking(true)}
-        data-testid="move-cancel"
-      >
-        {busy ? <Spinner className="size-4" /> : null}
-        {busy ? 'Cancelling…' : 'Cancel the move…'}
-      </button>
-      {asking ? <CancelConfirm site={site} move={move} onKeep={() => setAsking(false)} onCancel={cancel} /> : null}
-    </>
-  );
-}
 
 function PausedFoot({ site, move, action, onResume, onCancel }: FootProps) {
   const busy = action.state === 'busy' && action.what === 'resume';

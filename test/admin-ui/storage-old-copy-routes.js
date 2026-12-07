@@ -2,7 +2,7 @@
 // dashboard's browser tests and screenshots, as src/core/sites/storage/side-schemas.ts shapes them: the move
 // views of a cancel, the cancel's and the removal's operations with their results, the removal plan, and the
 // refusals in core's fixed words. Installed on top of storage-run-routes.js (it changes that file's move).
-import { OLD_COPY } from './storage-routes.js';
+import { OLD_COPY, SUMMARIES } from './storage-routes.js';
 import { MOVES } from './storage-run-routes.js';
 
 const SITE = 'learn';
@@ -205,6 +205,19 @@ function routeBackPlan(page, state) {
   });
 }
 
+/**
+ * With `state.holdSummary` set, the next `sites.storageSummary` read is answered with the summary as it is when
+ * it arrives, but only when the test calls `state.releaseSummary()` (a slow answer); other reads go on.
+ */
+function routeHeldSummary(page, storage, state) {
+  return page.route(/\/api\/rpc\/sites\.storageSummary\?/, (route) => {
+    if (!state.holdSummary) return route.fallback();
+    state.holdSummary = false;
+    const answer = rpc(SUMMARIES[storage.summary]);
+    state.releaseSummary = () => route.fulfill(answer);
+  });
+}
+
 /** `operations.get` and `operations.list` answer the cancel's and the removal's operations. */
 function routeOperations(page, state) {
   page.route(/\/api\/rpc\/operations\.list\?/, (route) => {
@@ -224,13 +237,15 @@ function routeOperations(page, state) {
  * Routes the cancel and the removal of learn's old copy. `moves` is storage-run-routes.js' state (a cancel
  * turns its move into `cancelling`), `storage` storage-routes.js' (a removal turns the summary into
  * `movedRemoving`). `state.cancelOp` and `state.removeOp` are the operations read back and may be changed
- * between steps; `cancels`, `removals` and `plans` record the inputs sent.
+ * between steps; `cancels`, `removals` and `plans` record the inputs sent. `holdSummary` delays the next
+ * summary read until `releaseSummary()`.
  */
 export async function routeOldCopy(page, { moves, storage }, options = {}) {
   const state = { cancels: [], removals: [], plans: [], backPlans: [], opReads: {}, plan: 'plain', ...options };
   state.backPlan ??= BACK_PLAN;
   await routeBackPlan(page, state);
   await routeOperations(page, state);
+  await routeHeldSummary(page, storage, state);
   await routeCancel(page, moves, state);
   await routeRemoval(page, storage, state);
   return state;
