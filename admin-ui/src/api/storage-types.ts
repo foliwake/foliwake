@@ -48,9 +48,29 @@ export interface StorageSummary {
   usage: StorageUsage | null;
   freeBytes?: number;
   lastCheck: StorageLastCheck | null;
+  /** The old copy the site's last move kept (null: none); its bucket or folder only for the owner. */
+  previous: PreviousCopy | null;
   canMove: boolean;
   /** Why the storage cannot be moved now, when `canMove` is false. */
   moveUnavailable?: CoreProblem;
+}
+
+/**
+ * The old copy a move kept: the place it left, as it was at the switch (`objects` and `bytes` are what the
+ * move copied from it). `removing`: its removal started and has not ended. `keys` null for local disk and
+ * when details are hidden.
+ */
+export interface PreviousCopy {
+  /** The move that left it: `sites.removePreviousStorage` names it as `previous`. */
+  move: string;
+  kind: StorageKind;
+  state: 'kept' | 'removing';
+  bucket?: string;
+  folder?: string;
+  objects: number;
+  bytes: number;
+  asOf: string;
+  keys: { keyId: SetOrMissing; secret: SetOrMissing } | null;
 }
 
 /** Storage a site could move to: a kind and its fields; key variables by name. */

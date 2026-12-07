@@ -129,7 +129,7 @@ const LONGEST_COMPONENTS = {
   'admin-ui/src/screens/Addresses.tsx': 281,
   'admin-ui/src/screens/Cdn.tsx': 142,
   'admin-ui/src/screens/Media.tsx': 157,
-  'admin-ui/src/screens/Storage.tsx': 44,
+  'admin-ui/src/screens/Storage.tsx': 38,
   'admin-ui/src/screens/pages/PageDrawer.tsx': 196,
 };
 

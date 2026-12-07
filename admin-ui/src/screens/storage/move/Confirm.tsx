@@ -1,17 +1,15 @@
 // Step 3 of "Move storage…", Confirm: a recap (From, To, What, Meanwhile, After), the plan's warnings, the
 // owner's choice to pause publishing for the whole move (off by default), and the site ID typed again.
 // A refused start says core's fixed text; nothing was changed then.
-import { Check } from 'lucide-react';
-
 import type { MoveStoragePlan } from '../../../api/storage-move-types';
-import { amountText, meanwhileText, placeLine, placeName, typedMatches } from './plan-texts';
+import { TypedSiteId } from '../TypedSiteId';
+import { amountText, meanwhileText, placeLine, placeName } from './plan-texts';
 import type { MoveStart } from './use-move-plan';
+import { PlanProblem } from './WhatMoves';
 
 import { Note } from '@/components/note';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
-import { codeClass, reviewListClass } from '@/lib/classes';
-import { cn } from '@/lib/utils';
+import { reviewListClass } from '@/lib/classes';
 
 interface ConfirmProps {
   plan: MoveStoragePlan;
@@ -22,11 +20,17 @@ interface ConfirmProps {
   onTyped: (typed: string) => void;
 }
 
+/** What the move copies; a move back copies only what the old copy lacks. */
+function whatText(plan: MoveStoragePlan): string {
+  const all = `Every release, older versions included: ${amountText(plan)}.`;
+  return plan.ontoPrevious ? `${all} Only what the old copy lacks is copied: anything published since.` : all;
+}
+
 function Recap({ plan, pausePublishing }: { plan: MoveStoragePlan; pausePublishing: boolean }) {
   const rows: [string, string][] = [
     ['From', placeLine(plan.from)],
     ['To', placeLine(plan.to)],
-    ['What', `Every release, older versions included: ${amountText(plan)}.`],
+    ['What', whatText(plan)],
     ['Meanwhile', meanwhileText(plan.site, pausePublishing)],
     ['After', `${plan.site} uses ${placeName(plan.to)}. The copy on ${placeName(plan.from)} is kept.`],
   ];
@@ -70,33 +74,6 @@ function PausePublishing({
   );
 }
 
-function TypedSiteId({ site, typed, onTyped }: { site: string; typed: string; onTyped: (v: string) => void }) {
-  const ok = typedMatches(typed, site);
-  return (
-    <div className="grid gap-1.5 text-sm">
-      <label htmlFor="move-confirm-typed" className="font-medium">
-        Type <code className={codeClass}>{site}</code> to confirm
-      </label>
-      <Input
-        id="move-confirm-typed"
-        className="font-mono max-sm:h-11"
-        value={typed}
-        autoComplete="off"
-        spellCheck={false}
-        aria-describedby="move-confirm-hint"
-        onChange={(event) => onTyped(event.target.value)}
-      />
-      <p
-        className={cn('flex items-center gap-1.5', ok ? 'text-success' : 'text-muted-foreground')}
-        id="move-confirm-hint"
-      >
-        {ok ? <Check className="size-3.5" aria-hidden="true" /> : null}
-        {ok ? 'Matches the site ID.' : 'The site ID, as in the address bar.'}
-      </p>
-    </div>
-  );
-}
-
 function StartRefused({ start }: { start: MoveStart }) {
   if (start.state !== 'refused') return null;
   return (
@@ -121,7 +98,8 @@ export function Confirm({ plan, pausePublishing, typed, start, onPause, onTyped 
         </Note>
       ))}
       <PausePublishing site={plan.site} checked={pausePublishing} onChange={onPause} />
-      <TypedSiteId site={plan.confirm} typed={typed} onTyped={onTyped} />
+      <PlanProblem plan={plan} />
+      <TypedSiteId id="move-confirm-typed" site={plan.confirm} typed={typed} onTyped={onTyped} />
       <StartRefused start={start} />
     </section>
   );

@@ -1,12 +1,13 @@
-// The site's storage move as the Storage tab follows it (`sites.storageMove`), with Stop and Resume. It is
-// read every second while it runs or a Stop or Resume settles, and every 30 seconds otherwise, only while
-// the tab is mounted and the page visible, with a growing pause after failed reads (use-polling.ts); a
-// Start reads at once. What was copied, and when, is kept while the copy runs, so the time left is
-// measured, never guessed. Only the answer to the latest read is shown, so a slow older read never puts
-// back a state the move has left, and never holds up Stop or Resume (latest-read.ts). `onSettled` is called
-// when a run ends, stops or fails, or a move is first seen finished, so the summary is read again.
+// The site's storage move as the Storage tab follows it (`sites.storageMove`), with Stop, Resume and Cancel.
+// It is read every second while it runs or is cancelled, or while a Stop, Resume or Cancel settles, and every
+// 30 seconds otherwise, only while the tab is mounted and the page visible, with a growing pause after failed
+// reads (use-polling.ts); a Start reads at once. What was copied, and when, is kept while the copy runs, so
+// the time left is measured, never guessed. Only the answer to the latest read is shown, so a slow older read
+// never puts back a state the move has left, and never holds up an action (latest-read.ts). `onSettled` is
+// called when a run ends, stops or fails, or a move is first seen finished, so the summary is read again.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { ApiError } from '../../../api/client';
 import type { CoreClient } from '../../../api/core';
 import type { MoveView } from '../../../api/storage-move-types';
 import { latestReads } from './latest-read';
@@ -22,10 +23,24 @@ const KEPT_SAMPLES = 60;
 
 export type MoveRead = { state: 'loading' } | { state: 'ready'; move: MoveView | null };
 
-export type MoveAction =
-  { state: 'idle' } | { state: 'busy'; what: 'stop' | 'resume' } | { state: 'failed'; message: string };
+export type MoveActionKind = 'stop' | 'resume' | 'cancel';
 
-const messageOf = (error: unknown, fallback: string): string => (error instanceof Error ? error.message : fallback);
+/** An action of the owner on the move; a refused one keeps core's code and fixed text. */
+export type MoveAction =
+  { state: 'idle' } | { state: 'busy'; what: MoveActionKind } | { state: 'failed'; code: string; message: string };
+
+function refusalOf(error: unknown): Extract<MoveAction, { state: 'failed' }> {
+  if (error instanceof ApiError) return { state: 'failed', code: error.code, message: error.message };
+  const message = error instanceof Error ? error.message : 'The move could not be reached.';
+  return { state: 'failed', code: 'UNKNOWN', message };
+}
+
+/** Asks core for one action on the move. */
+function send(core: CoreClient, siteId: string, move: string, what: MoveActionKind): Promise<unknown> {
+  if (what === 'stop') return core.stopStorageMove(siteId, move);
+  if (what === 'resume') return core.resumeStorageMove(siteId, move);
+  return core.cancelStorageMove(siteId, move);
+}
 
 /** Keeps the copy's samples of the same move; starts again on another move or step. */
 function nextSamples(samples: CopySample[], before: MoveView | null, move: MoveView | null): CopySample[] {
@@ -72,7 +87,8 @@ export function useStorageMove(core: CoreClient, siteId: string, onSettled: () =
   usePolling(poll, fast ? ACTIVE_MS : IDLE_MS);
   const act = useMoveAction(core, siteId, { last, setAction, invalidate, refresh });
 
-  return { read, samples, action, refresh, stop: () => void act('stop'), resume: () => void act('resume') };
+  const run = { stop: () => void act('stop'), resume: () => void act('resume'), cancel: () => void act('cancel') };
+  return { read, samples, action, refresh, ...run };
 }
 
 interface ActionParts {
@@ -83,13 +99,13 @@ interface ActionParts {
 }
 
 /**
- * Stop and Resume. One at a time: a lock taken at the click (before React draws the button busy) and held
+ * Stop, Resume and Cancel. One at a time: a lock taken at the click (before React draws the button busy) and held
  * until the move was read again, so a second click while the first one settles sends nothing.
  */
 function useMoveAction(core: CoreClient, siteId: string, { last, setAction, invalidate, refresh }: ActionParts) {
   const locked = useRef(false);
   return useCallback(
-    async (what: 'stop' | 'resume') => {
+    async (what: MoveActionKind) => {
       const move = last.current;
       if (!move || locked.current) return;
       locked.current = true;
@@ -97,10 +113,9 @@ function useMoveAction(core: CoreClient, siteId: string, { last, setAction, inva
       invalidate();
       let outcome: MoveAction = { state: 'idle' };
       try {
-        if (what === 'stop') await core.stopStorageMove(siteId, move.id);
-        else await core.resumeStorageMove(siteId, move.id);
+        await send(core, siteId, move.id, what);
       } catch (error) {
-        outcome = { state: 'failed', message: messageOf(error, 'The move could not be reached.') };
+        outcome = refusalOf(error);
       }
       await refresh();
       setAction(outcome);

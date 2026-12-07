@@ -47,17 +47,23 @@ function Remarks({ site, plan }: { site: string; plan: MoveStoragePlan }) {
           The copy starts anyway; the switch waits for {waiting === 1 ? 'it' : 'them'}.
         </Note>
       ) : null}
-      {plan.problem ? (
-        <div
-          className="bg-danger-surface rounded-md px-3.5 py-3 text-sm"
-          role="alert"
-          data-testid="move-plan-problem"
-          data-code={plan.problem.code}
-        >
-          <strong>This move can’t start now.</strong> {plan.problem.message}
-        </div>
-      ) : null}
+      <PlanProblem plan={plan} />
     </>
+  );
+}
+
+/** Why core would refuse this move now, in its fixed words (also on Confirm, where Move back opens). */
+export function PlanProblem({ plan }: { plan: MoveStoragePlan }) {
+  if (!plan.problem) return null;
+  return (
+    <div
+      className="bg-danger-surface rounded-md px-3.5 py-3 text-sm"
+      role="alert"
+      data-testid="move-plan-problem"
+      data-code={plan.problem.code}
+    >
+      <strong>This move can’t start now.</strong> {plan.problem.message}
+    </div>
   );
 }
 
@@ -66,10 +72,16 @@ function Plan({ site, plan }: { site: string; plan: MoveStoragePlan }) {
   return (
     <>
       <p>
-        Every release of {site}, older versions included, is copied to {placeName(plan.to)}:{' '}
-        <strong data-testid="move-plan-amount">{amountText(plan)}</strong>. Any version can still be made live after the
-        move.
+        Every release of {site}, older versions included, {plan.ontoPrevious ? 'goes back' : 'is copied'} to{' '}
+        {placeName(plan.to)}: <strong data-testid="move-plan-amount">{amountText(plan)}</strong>. Any version can still
+        be made live after the move.
       </p>
+      {plan.ontoPrevious ? (
+        <p data-testid="move-plan-back">
+          The old copy there already holds most of it: only what it lacks, anything published since the last move, is
+          copied.
+        </p>
+      ) : null}
       {items.length > 0 ? (
         <ul className="grid list-disc gap-1 pl-5" aria-label="What is copied" data-testid="move-plan-includes">
           {items.map((item) => (
