@@ -113,7 +113,8 @@ function footerOf(flow: MoveFlow, onClose: () => void): ReactNode {
     return <StepFooter left={left} label="Continue" why={whatWhyNot(flow)} onGo={flow.toConfirm} />;
   }
   const busy = flow.start.state === 'starting';
-  return <StepFooter left={back} label="Move storage" why={confirmWhyNot(flow)} busy={busy} onGo={flow.begin} />;
+  const label = flow.toOldCopy ? 'Move back' : 'Move storage';
+  return <StepFooter left={back} label={label} why={confirmWhyNot(flow)} busy={busy} onGo={flow.begin} />;
 }
 
 function bodyOf(flow: MoveFlow, summary: StorageSummary): ReactNode {

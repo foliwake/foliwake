@@ -130,6 +130,7 @@ test('a cancel that stopped says core’s text; Cancel again asks core once more
   await error.waitFor();
   assert.equal(await error.getAttribute('data-code'), 'STORAGE_CANCEL_INTERRUPTED');
   assert.match(await text(error), /The cancel stopped\. Cancelling the storage move stopped unexpectedly/);
+  assert.match(await text(page.getByTestId('move-cancelling')), /The move to Cloudflare R2 is not cancelled yet\./);
   await page.getByTestId('move-cancel-again').click();
   await until(() => side.cancels.length === 1, 'one cancel sent');
   await page.getByTestId('move-cancelling').waitFor();
@@ -198,12 +199,13 @@ test('Move back opens at Confirm with the old copy, the pause choice off, and st
   assert.match(recap, /Only what the old copy lacks is copied: anything published since\./);
   const pause = drawer.getByRole('checkbox', { name: 'Pause publishing during the move' });
   assert.equal(await pause.isChecked(), false, 'off by default');
-  await drawer.getByRole('button', { name: 'Back' }).click();
+  await drawer.getByRole('button', { name: 'Back', exact: true }).click();
   await drawer.getByTestId('move-plan-back').waitFor();
   assert.match(await text(drawer.getByTestId('move-step-what')), /goes back to this server’s disk: 3,920 files/);
   await drawer.getByTestId('move-continue').click();
   await pause.check();
   await drawer.getByRole('textbox', { name: 'Type learn to confirm' }).fill('learn');
+  assert.equal(await text(drawer.getByTestId('move-continue')), 'Move back');
   await drawer.getByTestId('move-continue').click();
   await drawer.waitFor({ state: 'detached' });
   assert.equal(moves.starts.length, 1);
@@ -226,7 +228,7 @@ test('Move back that core would refuse says why on Confirm and keeps the button 
   assert.equal(await problem.getAttribute('data-code'), 'STORAGE_MOVING');
   await drawer.getByRole('textbox', { name: 'Type learn to confirm' }).fill('learn');
   assert.equal(await drawer.getByTestId('move-continue').getAttribute('aria-disabled'), 'true');
-  await drawer.getByRole('button', { name: 'Back' }).click();
+  await drawer.getByRole('button', { name: 'Back', exact: true }).click();
   await drawer.getByRole('button', { name: 'Cancel' }).click();
   await drawer.waitFor({ state: 'detached' });
   assert.equal(moves.starts.length, 0);

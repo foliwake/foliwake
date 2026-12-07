@@ -35,12 +35,12 @@ export function CancelConfirm({ site, move, onKeep, onCancel }: CancelConfirmPro
   const to = placeName(move, 'to');
   const footer = (
     <>
-      <button type="button" className={buttonVariants({ variant: 'outline' })} onClick={onKeep}>
+      <button type="button" className={cn(buttonVariants({ variant: 'outline' }), 'max-sm:h-11')} onClick={onKeep}>
         Keep the move
       </button>
       <button
         type="button"
-        className={buttonVariants({ variant: 'destructive' })}
+        className={cn(buttonVariants({ variant: 'destructive' }), 'max-sm:h-11')}
         onClick={onCancel}
         data-testid="move-cancel-confirm"
       >
@@ -108,7 +108,11 @@ export function CancelRun({ site, move, operation, action, owner, onCancel }: Ca
     <RunSheet move={move} foot={stopped ? again : quiet}>
       <p className="flex items-center gap-2 text-base leading-snug" data-testid="move-cancelling">
         {stopped ? null : <Spinner className="size-4" />}
-        <strong>Cancelling the move to {placeName(move, 'to')}.</strong>
+        <strong>
+          {stopped ? 'The move to ' : 'Cancelling the move to '}
+          {placeName(move, 'to')}
+          {stopped ? ' is not cancelled yet.' : '.'}
+        </strong>
       </p>
       <p className="text-sm">
         {stopped ? 'Some files' : 'The files'} this move added to {placeName(move, 'to')}{' '}
