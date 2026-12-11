@@ -17,7 +17,7 @@ export interface ReadPageRequest extends ReadPageSite {
 export type PageResult = ReadyPage | MissingPage | FailedPage;
 
 /** A page read successfully. */
-export interface ReadyPage {
+export type ReadyPage = {
   kind: 'ready';
   nativeId: string;
   pageId: string;
@@ -44,23 +44,23 @@ export interface ReadyPage {
    * a secret.
    */
   observed?: ObservedValues;
-}
+};
 
 /** The item no longer exists upstream. */
-export interface MissingPage {
+export type MissingPage = {
   kind: 'missing';
   nativeId: string;
   diagnostic: SourceDiagnostic;
-}
+};
 
 /** The item could not be read. */
-export interface FailedPage {
+export type FailedPage = {
   kind: 'error';
   nativeId: string;
   diagnostic: SourceDiagnostic;
   retryable: boolean;
   retryAfterMs: number | null;
-}
+};
 
 /** See PageResult `observed`. */
 export type ObservedValues = Record<string, string | null>;

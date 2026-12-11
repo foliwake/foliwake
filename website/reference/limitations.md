@@ -40,11 +40,6 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   credentials, the installation's secrets (`FOLIWAKE_AUTH_SECRET`, `FOLIWAKE_PREVIEW_SECRET`, storage keys) and
   every site's storage. Put only plugins you have reviewed into the plugin list file (`FOLIWAKE_PLUGINS`); the
   connectors shipped with the engine are reviewed with it.
-- The plugin interface types live in the workspace package `@foliwake/plugin-api`, which the engine's
-  `foliwake/plugin-api` declarations re-export. It is a development dependency of the engine: in a checkout and
-  for the shipped connectors the types resolve, but an engine installed from a tarball does not install it, so a
-  TypeScript plugin type-checked against such an installation finds no `foliwake/plugin-api` types. Its runtime
-  values (`PLUGIN_API_VERSION`, the rate-limit constants) are unaffected.
 
 ## People and sign-in
 

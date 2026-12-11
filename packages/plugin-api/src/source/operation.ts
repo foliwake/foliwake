@@ -68,7 +68,7 @@ export interface OperationContext {
 }
 
 /** The budgets of one operation (OperationContext.limits). */
-export interface OperationLimits {
+export type OperationLimits = {
   maxItems: number;
   maxPageBytes: number;
   maxMediaBytes: number;
@@ -77,7 +77,7 @@ export interface OperationLimits {
   maxDownloadBytes?: number;
   /** Informational: the job's disk budget for scanDir + scratchDir, set by the operator. */
   maxDiskBytes?: number;
-}
+};
 
 /** Options of OperationContext.reportRateLimit. */
 export interface RateLimitReport {

@@ -1,11 +1,6 @@
 // Reading ONE item without a scan, for an author's view of a document (`authors.view`) and its status
 // (`authors.locate`): three optional methods of a SourceSession (plugin API v1, additive). A plugin without
-// readItem is simply not viewable (the engine answers VIEW_UNSUPPORTED); it never falls back to a full scan.
-// One without statItem is located from its last sync alone.
-//
-// What a view reads is never stored: no snapshot, no release, no ledger row. Its images are not
-// downloaded while the page is read: `readItem` names each by a handle, and `openMedia` fetches one
-// when a browser asks for it, from what the plugin kept in its process memory for a short while.
+// readItem is not viewable (the engine answers VIEW_UNSUPPORTED); it never falls back to a full scan.
 import type { OperationContext } from './operation.js';
 import type { MediaResult, PageResult } from './page.js';
 import type { ReadPageSite } from './site.js';
@@ -72,6 +67,13 @@ export type ItemStat =
   | { kind: 'current'; nativeId: string; revision: string | null; viewable: boolean }
   | Extract<PageResult, { kind: 'missing' | 'error' }>;
 
+/**
+ * The optional view methods. One without statItem is located from its last sync alone.
+ *
+ * What a view reads is never stored: no snapshot, no release, no ledger row. Its images are not
+ * downloaded while the page is read: `readItem` names each by a handle, and `openMedia` fetches one
+ * when a browser asks for it, from what the plugin kept in its process memory for a short while.
+ */
 export interface ItemReading {
   /** Optional: the page of one item, read now, its images deferred. */
   readItem?(request: ReadItemRequest, op: OperationContext): Promise<ItemResult>;

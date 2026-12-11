@@ -18,7 +18,7 @@ import { execFile, spawn } from 'node:child_process';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { readdirSync, readFileSync } from 'node:fs';
-import { cp, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -111,6 +111,36 @@ test('the storage library packs its built dist/ (stamp, manifest, declarations) 
   assert.deepEqual([...files].filter((f) => f.endsWith('.map') || f.startsWith('src/') || f === 'tsconfig.json'), []);
 });
 
+// A strict TypeScript plugin in `project` that imports the plugin API types from the installed engine: the
+// engine's declarations re-export @foliwake/plugin-api, which the installation must provide.
+async function typecheckInstalledPluginApi(project) {
+  const dir = path.join(project, 'ts-plugin');
+  await mkdir(dir);
+  const compilerOptions = {
+    module: 'NodeNext',
+    moduleResolution: 'NodeNext',
+    target: 'ES2023',
+    lib: ['ES2023'],
+    strict: true,
+    noUncheckedIndexedAccess: true,
+    exactOptionalPropertyTypes: true,
+    skipLibCheck: false,
+    noEmit: true,
+    types: ['node'],
+    typeRoots: [path.join(REPO, 'node_modules', '@types')],
+  };
+  await writeFile(path.join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions, include: ['plugin.ts'] }));
+  await writeFile(path.join(dir, 'package.json'), JSON.stringify({ name: 'ts-plugin', private: true, type: 'module' }));
+  const plugin = [
+    "import { PLUGIN_API_VERSION, type PluginDescriptor, type SourceSession } from 'foliwake/plugin-api';",
+    "export const apiVersion: PluginDescriptor['apiVersion'] = PLUGIN_API_VERSION;",
+    "export type Close = SourceSession['close'];",
+  ];
+  await writeFile(path.join(dir, 'plugin.ts'), `${plugin.join('\n')}\n`);
+  const tsc = path.join(REPO, 'node_modules', 'typescript', 'bin', 'tsc');
+  await run(process.execPath, [tsc, '-p', dir], { cwd: dir });
+}
+
 const optIn = process.env.FOLIWAKE_PACK_TEST === '1';
 test('packed engine installed outside the repository runs its bin (offline install)', { skip: optIn ? false : 'opt-in: FOLIWAKE_PACK_TEST=1 (packs, installs offline from the pnpm store)', timeout: 300_000 }, async (t) => {
   const work = await realpath(await mkdtemp(path.join(os.tmpdir(), 'foliwake-engine-pack-')));
@@ -138,6 +168,7 @@ test('packed engine installed outside the repository runs its bin (offline insta
   assert.match((await run(bin, ['site', 'status', '--help'], { cwd: project, env })).stdout, /core sites\.status/);
   const api = await import(path.join(installed, 'dist', 'sources', 'plugin-api.js'));
   assert.equal(api.PLUGIN_API_VERSION, 1);
+  await typecheckInstalledPluginApi(project);
   // R3 P1: the installed engine resolves the storage library inside the deployment, as one module
   // instance, and its launcher check (stamps, artifact manifests) passes in this runtime layout.
   const library = await realpath(path.dirname(createRequire(path.join(installed, 'package.json')).resolve('@foliwake/versioned-repository/package.json')));

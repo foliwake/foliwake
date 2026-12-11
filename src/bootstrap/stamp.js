@@ -43,6 +43,7 @@ export const LIBRARY_PACKAGES = Object.freeze([
   Object.freeze({ name: '@foliwake/versioned-repository', label: 'storage package', dependsOn: Object.freeze([]) }),
   Object.freeze({ name: '@foliwake/release-formats', label: 'formats package', dependsOn: Object.freeze(['@foliwake/versioned-repository']) }),
   Object.freeze({ name: '@foliwake/origin', label: 'origin package', dependsOn: Object.freeze(['@foliwake/versioned-repository', '@foliwake/release-formats']) }),
+  Object.freeze({ name: '@foliwake/plugin-api', label: 'plugin API package', dependsOn: Object.freeze([]) }),
 ]);
 
 const libraryNamed = (name) => LIBRARY_PACKAGES.find((library) => library.name === name);

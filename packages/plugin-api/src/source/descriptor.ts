@@ -22,7 +22,7 @@ export interface PluginDescriptor {
 }
 
 /** What the plugin can do (contract §3). */
-export interface PluginCapabilities {
+export type PluginCapabilities = {
   readMode: 'immutable-revision' | 'observed-current';
   media: boolean;
   originKinds: Array<'file' | 'element'>;
@@ -40,15 +40,15 @@ export interface PluginCapabilities {
    * (ScanHandle.listed).
    */
   scopedListing?: boolean;
-}
+};
 
 /** The help an operator sees when choosing and configuring the plugin. */
-export interface PluginHelp {
+export type PluginHelp = {
   summary: string;
   links: Array<{ label: string; url: string }>;
   supported: string[];
   unsupported: string[];
-}
+};
 
 export interface CredentialField {
   name: string;

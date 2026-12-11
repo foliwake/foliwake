@@ -9,8 +9,6 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { promisify } from 'node:util';
 
-import ts from 'typescript';
-
 import { REPO, removeDir, tempDir } from './helpers.js';
 
 const dirs = [];
@@ -124,7 +122,9 @@ export const fixtures: Fixtures = { setup: async () => ({ source: { id: 'a', own
 
 test('the removed Git transport is not part of the public API (merge preparation)', async () => {
   // The engine entry re-exports the declarations of @foliwake/plugin-api: both are the public API.
-  const api = [await readFile(path.join(REPO, 'dist', 'sources', 'plugin-api.d.ts'), 'utf8'), ...(await pluginApiSources()).map(({ text }) => withoutLineComments(text))].join('\n');
+  const entry = await readFile(path.join(REPO, 'dist', 'sources', 'plugin-api.d.ts'), 'utf8');
+  const packageDeclarations = (await pluginApiDeclarations()).map(({ text }) => text);
+  const api = [entry, ...packageDeclarations].join('\n');
   for (const name of ['requestEgress', 'EgressRequest', 'GitAuthorization', 'interface Egress', 'egress?:', 'GitSpawnRequest', 'GitSpawnResult', 'GitSpawnOutcome']) assert.ok(!api.includes(name), `plugin-api.d.ts still declares ${name}`);
   const testing = await readFile(path.join(REPO, 'dist', 'sources', 'plugin-testing.d.ts'), 'utf8');
   for (const name of ['createTestGitEgress', 'createTestGitLauncher', 'TestGitEgress', 'TestGitLauncher']) assert.ok(!testing.includes(name), `plugin-testing.d.ts still declares ${name}`);
@@ -133,36 +133,39 @@ test('the removed Git transport is not part of the public API (merge preparation
   for (const file of ['egress.js', 'git-launcher.js']) await assert.rejects(readFile(path.join(REPO, 'dist', 'sources', file)), { code: 'ENOENT' }, `dist/sources/${file} is still built`);
 });
 
-// What a declaration file keeps of a source: line comments are not emitted.
-const withoutLineComments = (text) => text.replace(/^\s*\/\/.*$/gm, '');
+const PLUGIN_API_DIST = path.join(REPO, 'packages', 'plugin-api', 'dist');
 
-/** Every source file of the types-only package @foliwake/plugin-api (packages/plugin-api/src): { file, text }. */
-async function pluginApiSources() {
-  const root = path.join(REPO, 'packages', 'plugin-api', 'src');
-  const files = (await readdir(root, { recursive: true })).filter((file) => file.endsWith('.ts')).sort();
-  return Promise.all(files.map(async (file) => ({ file, text: await readFile(path.join(root, file), 'utf8') })));
+/** Every declaration file the build of @foliwake/plugin-api emitted: { file, text }, `file` relative to its dist/. */
+async function pluginApiDeclarations() {
+  const entries = await readdir(PLUGIN_API_DIST, { recursive: true });
+  const files = entries.filter((file) => file.endsWith('.d.ts')).sort();
+  const read = async (file) => ({ file, text: await readFile(path.join(PLUGIN_API_DIST, file), 'utf8') });
+  return Promise.all(files.map(read));
 }
 
+const importsOf = (text) => [...text.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
+const withoutComments = (code) => code.replace(/\/\/.*$/gm, '').replace(/export \{\};/, '').trim();
+
 test('the declarations do not reach into engine internals', async () => {
-  // The plugin API's declarations live in the types-only package @foliwake/plugin-api, which the engine entry
-  // re-exports. The engine's public declarations import nothing but each other and that package; the package's
-  // files import only each other, and each compiles to no run-time code.
+  // The plugin API's declarations live in the package @foliwake/plugin-api, which the engine entry re-exports.
+  // The engine's public declarations import nothing but each other and that package. Each of the package's
+  // declaration files imports only declaration files of the package, and each compiles to no run-time code.
   const declarationsOnly = ['./plugin-api.js', '@foliwake/plugin-api'];
   for (const name of ['plugin-api', 'plugin-helpers', 'conformance', 'plugin-testing']) {
     const text = await readFile(path.join(REPO, 'dist', 'sources', `${name}.d.ts`), 'utf8');
-    const imports = [...text.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
+    const imports = importsOf(text);
     assert.ok(imports.every((i) => declarationsOnly.includes(i)), `${name}.d.ts imports ${imports.join(', ')}`);
   }
-  const sources = await pluginApiSources();
-  assert.ok(sources.length > 1, 'the package has its declaration files');
-  for (const { file, text } of sources) {
-    const imports = [...text.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
-    assert.ok(imports.every((i) => i.startsWith('./')), `plugin-api ${file} imports ${imports.join(', ')}`);
-    const code = ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true } }).outputText;
-    assert.equal(code.replace(/\/\/.*$/gm, '').replace(/export \{\};/, '').trim(), '', `plugin-api ${file} has no run-time code`);
+  const declarations = await pluginApiDeclarations();
+  const packageFiles = new Set(declarations.map(({ file }) => file));
+  assert.ok(packageFiles.size > 1, 'the package has its declaration files');
+  for (const { file, text } of declarations) {
+    const targets = importsOf(text).map((i) => path.join(path.dirname(file), i.replace(/\.js$/, '.d.ts')));
+    const outside = targets.filter((target) => !packageFiles.has(target));
+    assert.deepEqual(outside, [], `plugin-api ${file} imports only the package's declarations`);
+    const code = await readFile(path.join(PLUGIN_API_DIST, file.replace(/\.d\.ts$/, '.js')), 'utf8');
+    assert.equal(withoutComments(code), '', `plugin-api ${file.replace(/\.d\.ts$/, '.js')} has no run-time code`);
   }
-  const apiPackage = JSON.parse(await readFile(path.join(REPO, 'packages', 'plugin-api', 'package.json'), 'utf8'));
-  assert.deepEqual(apiPackage.exports['.'], { types: './src/index.ts' }, '@foliwake/plugin-api exports types only');
   const pkg = JSON.parse(await readFile(path.join(REPO, 'package.json'), 'utf8'));
   assert.deepEqual(Object.keys(pkg.exports), ['./plugin-api', './plugin-helpers', './conformance', './plugin-testing', './package.json']);
   const helpers = await import('foliwake/plugin-helpers').catch(() => null);

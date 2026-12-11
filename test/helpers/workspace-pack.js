@@ -22,6 +22,7 @@ export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const SHIPPED_PACKAGES = ['@foliwake/drupal', '@foliwake/git-markdown', '@foliwake/google-docs', '@foliwake/google-drive-markdown'];
 /** Workspace libraries the engine depends on: name → directory. */
 export const LIBRARY_PACKAGES = {
+  '@foliwake/plugin-api': 'packages/plugin-api',
   '@foliwake/versioned-repository': 'packages/versioned-repository',
   '@foliwake/release-formats': 'packages/release-formats',
   '@foliwake/origin': 'packages/origin',

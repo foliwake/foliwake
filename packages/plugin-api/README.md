@@ -16,10 +16,10 @@ contract, [docs/contracts/content-source-plugins.md](../../docs/contracts/conten
 import type { PluginDescriptor, SourcePlugin, SourceSession } from '@foliwake/plugin-api';
 ```
 
-Import types only (`import type`): the package has no JavaScript to load. The engine re-exports every type from
-`foliwake/plugin-api`, together with the runtime values a plugin may import from there: `PLUGIN_API_VERSION`,
-`DEFAULT_RATE_LIMIT_BACKOFF_MS` and `MAX_REPORTED_RETRY_AFTER_MS`. Plugins written before this package keep
-importing `foliwake/plugin-api` unchanged.
+Import types only (`import type`): the package's modules are empty, it has no code to run. The engine re-exports
+every type from `foliwake/plugin-api`, together with the runtime values a plugin may import from there:
+`PLUGIN_API_VERSION`, `DEFAULT_RATE_LIMIT_BACKOFF_MS` and `MAX_REPORTED_RETRY_AFTER_MS`. Plugins written before this
+package keep importing `foliwake/plugin-api` unchanged.
 
 ## Layout
 
@@ -38,6 +38,10 @@ importing `foliwake/plugin-api` unchanged.
 Other plugin kinds get a folder of their own next to `src/source/`.
 
 ## Checks
+
+It is built like the engine's other library packages (`pnpm build`, `LIBRARY_PACKAGES` in
+`src/bootstrap/stamp.js`): declarations and empty modules in `dist/`. The engine depends on it, so an installed
+engine has the types too.
 
 `pnpm typecheck` checks the package and the example with strict settings (`noUncheckedIndexedAccess`,
 `exactOptionalPropertyTypes`, `skipLibCheck` off). `test/packages/plugin-api-example.test.js` compiles the example

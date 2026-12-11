@@ -8,11 +8,15 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
-    "noEmit": true,
+    "noEmitOnError": true,
+    "sourceMap": true,
+    "declaration": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "skipLibCheck": false,
+    "rootDir": "src",
+    "outDir": "dist",
     "newLine": "lf"
   },
-  "include": ["src/**/*.ts", "examples/**/*.ts"]
+  "include": ["src/**/*.ts"]
 }

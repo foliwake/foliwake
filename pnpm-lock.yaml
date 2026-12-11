@@ -32,6 +32,9 @@ importers:
       '@foliwake/origin':
         specifier: workspace:*
         version: link:packages/origin
+      '@foliwake/plugin-api':
+        specifier: workspace:*
+        version: link:packages/plugin-api
       '@foliwake/release-formats':
         specifier: workspace:*
         version: link:packages/release-formats
@@ -141,9 +144,6 @@ importers:
       '@foliwake/next':
         specifier: 0.11.0
         version: 0.11.0(next@16.2.12(@opentelemetry/api@1.9.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
-      '@foliwake/plugin-api':
-        specifier: workspace:*
-        version: link:packages/plugin-api
       '@foliwake/react':
         specifier: 0.11.0
         version: 0.11.0(react@19.3.0)

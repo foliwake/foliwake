@@ -2,13 +2,13 @@
   "name": "@foliwake/plugin-api",
   "version": "0.1.0",
   "private": true,
-  "description": "The Foliwake plugin interface as TypeScript declarations only: what a content-source plugin implements and what the engine gives it. No runtime code; the engine re-exports it as `foliwake/plugin-api`.",
+  "description": "The Foliwake plugin interface: TypeScript declarations only, re-exported as `foliwake/plugin-api`.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": { "node": ">=22.22" },
   "exports": {
-    ".": { "types": "./src/index.ts" },
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
     "./package.json": "./package.json"
   },
-  "files": ["src/", "docs/", "examples/", "LICENSE", "README.md"]
+  "files": ["dist/", "!dist/**/*.map", "docs/", "examples/", "LICENSE", "README.md"]
 }
