@@ -64,28 +64,6 @@ const PAGE_SIZE = 1000; // Drive's maximum for files.list
 
 type Children = Map<string, Row[]>;
 
-/**
- * The first listing: warm (the known folders and the root in one query) when a previous scan reached
- * folders, else cold. A warm query Google refuses, or one naming a folder that is gone, falls back to cold.
- */
-async function firstListing(
-  ctx: TreeContext,
-  op: OperationContext,
-  root: { id: string; driveId: string | null },
-  known: readonly string[] | null,
-  listed: Children,
-): Promise<TreeListing['mode']> {
-  if (known === null || known.length === 0) return 'cold';
-  try {
-    await listChildrenOf(ctx, op, [root.id, ...known.filter((id) => id !== root.id)], root.driveId, listed);
-    return 'warm';
-  } catch (error) {
-    if (!(error instanceof SourceFailure && ('queryRejected' in error || 'notFound' in error))) throw error;
-    listed.clear();
-    return 'warm-fallback';
-  }
-}
-
 /** Refuses a tree with equal names in one folder, naming each with every copy (file ID and modified time). */
 function refuseDuplicates(duplicates: Duplicate[]) {
   if (duplicates.length === 0) return;
@@ -116,7 +94,18 @@ export async function listTree(
 ): Promise<TreeListing> {
   /** folder ID → its children, as listed in this scan */
   const listed: Children = new Map();
-  const mode = await firstListing(ctx, op, root, known, listed);
+  let mode: TreeListing['mode'] = 'cold';
+  // Warm listing: the folders the previous scan reached, in one pass (awaited here, as the cold walk is).
+  if (known !== null && known.length > 0) {
+    try {
+      await listChildrenOf(ctx, op, [root.id, ...known.filter((id) => id !== root.id)], root.driveId, listed);
+      mode = 'warm';
+    } catch (error) {
+      if (!(error instanceof SourceFailure && ('queryRejected' in error || 'notFound' in error))) throw error;
+      listed.clear();
+      mode = 'warm-fallback';
+    }
+  }
   const state: WalkState = {
     byPath: new Map(),
     warnings: [],
