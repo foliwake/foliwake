@@ -36,6 +36,8 @@ export function lineOf(text: string, needle: string): number {
   const at = text.indexOf(needle);
   if (at <= 0) return 1;
   let line = 1;
-  for (let i = 0; i < at; i += 1) if (text.charCodeAt(i) === 10) line += 1;
+  for (let i = 0; i < at; i += 1) {
+    if (text.charCodeAt(i) === 10) line += 1;
+  }
   return line;
 }

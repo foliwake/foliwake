@@ -76,13 +76,9 @@ const decode = (bytes: Uint8Array): string => new TextDecoder('utf-8').decode(by
 const byVariant = <T>(variants: Map<string, T>): Array<[string, T]> =>
   [...variants].sort(([a], [b]) => (a < b ? -1 : 1));
 
-/** The art keys of one scan. */
-export function createArtKeys({ drive, settle, art, library, ownManifest, manifestName }: ArtKeysOptions) {
+/** The manifests of one scan, read once (`tablesOf`), and the resolution of one key through them. */
+function createArtTables({ drive, settle, art, library, ownManifest, manifestName }: ArtKeysOptions) {
   let tables: Promise<Tables> | null = null;
-  const keys = new Map<string, Promise<KeyResolution>>();
-  const scope = createArtScope({ drive, knownFolder: art.knownFolder });
-  // `<variant>:<key>` → scope check
-  const located = new Map<string, Promise<Refused | null>>();
 
   /** The shared library from the art folder (empty when there is none). */
   async function readLibrary(op: OperationContext): Promise<Library> {
@@ -137,6 +133,18 @@ export function createArtKeys({ drive, settle, art, library, ownManifest, manife
     }
     return { ok: true, variants: out };
   }
+
+  return { tablesOf, resolveKey };
+}
+
+/** The art keys of one scan. */
+export function createArtKeys(options: ArtKeysOptions) {
+  const { drive, settle, art } = options;
+  const { tablesOf, resolveKey } = createArtTables(options);
+  const keys = new Map<string, Promise<KeyResolution>>();
+  const scope = createArtScope({ drive, knownFolder: art.knownFolder });
+  // `<variant>:<key>` → scope check
+  const located = new Map<string, Promise<Refused | null>>();
 
   return {
     /** Every key of the manifests (sorted), or why they cannot be read (`foliwake art pull`). */

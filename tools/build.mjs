@@ -36,7 +36,23 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, w
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { CONNECTOR_PACKAGES, DIST, LIBRARY_PACKAGES, ROOT, STAMP_FILE, connectorsStaleReason, currentPackageStamps, librariesStaleReason, packageDir, packageSourceHash, packageStaleReason, packageStampFor, sourceHash, staleReason, writeManifest } from '../src/bootstrap/stamp.js';
+import {
+  CONNECTOR_PACKAGES,
+  DIST,
+  LIBRARY_PACKAGES,
+  ROOT,
+  STAMP_FILE,
+  connectorsStaleReason,
+  currentPackageStamps,
+  librariesStaleReason,
+  packageDir,
+  packageSourceHash,
+  packageStaleReason,
+  packageStampFor,
+  sourceHash,
+  staleReason,
+  writeManifest,
+} from '../src/bootstrap/stamp.js';
 
 const LOCK = path.join(ROOT, '.foliwake-build.lock');
 const STAGING = `${DIST}.next-${process.pid}`;

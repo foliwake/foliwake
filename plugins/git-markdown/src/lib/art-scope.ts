@@ -32,7 +32,9 @@ export function createArtScope({ drive, knownFolder }: ArtScopeOptions) {
   const folders = new Map<string, Promise<boolean>>();
 
   async function anyInside(op: OperationContext, parents: string[], depth: number): Promise<boolean> {
-    for (const parent of parents) if (await folderInside(op, parent, depth)) return true;
+    for (const parent of parents) {
+      if (await folderInside(op, parent, depth)) return true;
+    }
     return false;
   }
 

@@ -88,12 +88,12 @@ function imageOf(file: DriveFile, handle: string): Resolved {
   return { ok: true, image };
 }
 
-/** The Drive art folder of one scan. */
-export function createDriveImages({ drive, folderId, prefix, driveId = null, settle = SETTLE }: DriveImagesOptions) {
-  // folder id → its children
+/**
+ * The walk from the art folder down a handle's path, one folder listing per level, each folder listed at most
+ * once per scan (`listings`: folder id → its children).
+ */
+function createFolderWalk(drive: DriveClient, folderId: string, prefix: string, driveId: string | null) {
   const listings = new Map<string, Promise<DriveFile[]>>();
-  // handle → resolution
-  const resolved = new Map<string, Promise<Resolved>>();
 
   function childrenOf(op: OperationContext, id: string): Promise<DriveFile[]> {
     let listing = listings.get(id);
@@ -142,6 +142,15 @@ export function createDriveImages({ drive, folderId, prefix, driveId = null, set
     }
     return problem('CONTENT_IMAGE_NOT_FOUND', `${handle} names the Drive art folder itself`, 'Point to an image file.');
   }
+
+  return { listings, walk };
+}
+
+/** The Drive art folder of one scan. */
+export function createDriveImages({ drive, folderId, prefix, driveId = null, settle = SETTLE }: DriveImagesOptions) {
+  const { listings, walk } = createFolderWalk(drive, folderId, prefix, driveId);
+  // handle → resolution
+  const resolved = new Map<string, Promise<Resolved>>();
 
   return {
     prefix,

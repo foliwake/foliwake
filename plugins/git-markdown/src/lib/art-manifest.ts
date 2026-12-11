@@ -1,23 +1,25 @@
-// Art manifests of a git-markdown source with `driveImages`: which Drive file each art key
-// (`![alt](art:watering/can-near-bed)`) names, per country.
-//
-// Layout (keys carry no country, other countries reuse the pictures):
-// - the shared LIBRARY, `driveImages.library` (default `art-library.json`), a file at the root of the Drive art
-//   folder. Every source that points at the same art folder shares it, whichever repository or country it has;
-// - the source's own manifest, `driveImages.manifest` (default `art-manifest.json`, relative to the source
-//   folder, in the commit): additions and overrides of this repository, reviewed with its text.
-// Both are optional and have one format; for each key and variant the source's manifest wins:
-//
-//   { "schema": "foliwake-art/1",
-//     "art": { "watering/can-near-bed": {
-//                "default": { "drive": "<fileId>", "sha256": "…", "md5": "…", "size": 123, "type": "png" },
-//                "am":      { "drive": "<fileId>" } } } }
-//
-// A key may be written with its `art:` prefix. `default` is the picture every country uses; a country code
-// (`ge`, `am`) overrides it for pages of that country (label designs, markings, text). `sha256`/`md5` pin the bytes
-// (the Drive file must have them); without them the Drive file is followed as it is. `type` saves a Drive request
-// when the bytes are pinned. A manifest without `art` (an older path list) adds no key.
+// Art manifests of a git-markdown source with `driveImages`: which Drive file each art key names, per
+// country. Two optional manifests in one format (`foliwake-art/1`, below): the shared library in the Drive
+// art folder and the source's own one in the commit; for each key and variant the source's entry wins.
 import { ART_KEY, ART_VARIANT } from 'foliwake/plugin-helpers';
+
+/*
+ * Layout (keys carry no country, other countries reuse the pictures):
+ * - the shared LIBRARY, `driveImages.library` (default `art-library.json`), a file at the root of the Drive art
+ *   folder. Every source that points at the same art folder shares it, whichever repository or country it has;
+ * - the source's own manifest, `driveImages.manifest` (default `art-manifest.json`, relative to the source
+ *   folder, in the commit): additions and overrides of this repository, reviewed with its text.
+ *
+ *   { "schema": "foliwake-art/1",
+ *     "art": { "watering/can-near-bed": {
+ *                "default": { "drive": "<fileId>", "sha256": "…", "md5": "…", "size": 123, "type": "png" },
+ *                "am":      { "drive": "<fileId>" } } } }
+ *
+ * A key may be written with its `art:` prefix. `default` is the picture every country uses; a country code
+ * (`ge`, `am`) overrides it for pages of that country. `sha256`/`md5` pin the bytes (the Drive file must have
+ * them); without them the Drive file is followed as it is. `type` saves a Drive request when the bytes are
+ * pinned. A manifest without `art` (an older path list) adds no key.
+ */
 
 export const ART_SCHEMA = 'foliwake-art/1';
 export const DEFAULT_LIBRARY = 'art-library.json';

@@ -1,9 +1,6 @@
-// Content fingerprints of a git-markdown source with a Drive art folder (ItemDescriptor.fingerprint /
-// MediaReference.fingerprint; contract §6 "Incremental sync"). Only a source with `driveImages` lists them.
-// An item's fingerprint covers everything readPage and readMedia use for it in one scan: the Markdown bytes,
-// its path, how many files carry its native ID, the limits, the art prefix and every image the document can
-// reference (Drive listing, Git entries on the way, or art key variants). A Drive image without a
-// sha256Checksum, or one that cannot be resolved, leaves the page without a fingerprint (read in every sync).
+// Content fingerprints of a git-markdown source with a Drive art folder (contract §6 "Incremental sync"):
+// an item's covers everything readPage and readMedia use for it in one scan (see itemFingerprint). A Drive
+// image without a sha256Checksum, or one that cannot be resolved, leaves the page without one.
 import { createHash } from 'node:crypto';
 
 import type { OperationContext, RepositoryEntry } from 'foliwake/plugin-api';
@@ -76,7 +73,11 @@ async function libraryListing(keys: ArtKeys, op: OperationContext): Promise<unkn
   return library ? [library.id, library.sha256, library.md5, library.size, library.headRevision] : null;
 }
 
-/** The fingerprint of a listed page item, or null when it cannot be given. */
+/**
+ * The fingerprint of a listed page item, or null when it cannot be given. It covers the Markdown bytes, the
+ * path, how many files carry the native ID, the limits, the art prefix and every image the document can
+ * reference (Drive listing, Git entries on the way, or art key variants).
+ */
 export async function itemFingerprint(item: FingerprintInput, scan: FingerprintScan): Promise<string | null> {
   const { byPath, art, keys, op } = scan;
   if (item.sameId !== 1) return null;
