@@ -124,22 +124,46 @@ test('the connector source has no transport of its own: no process, socket, HTTP
   const { readFile, readdir } = await import('node:fs/promises');
   const path = (await import('node:path')).default;
   const { PLUGIN_SOURCE } = await import('./helpers.js');
-  const files = ['index.js', ...(await readdir(path.join(PLUGIN_SOURCE, 'lib'))).map((f) => `lib/${f}`)];
+  // The compiled connector (TypeScript sources in src/, built to dist/): what the engine runs.
+  const built = path.join(PLUGIN_SOURCE, 'dist');
+  const modules = (await readdir(path.join(built, 'lib'))).filter((f) => f.endsWith('.js'));
+  const files = ['index.js', ...modules.map((f) => `lib/${f}`)];
   const lib = [
+    'art-entry',
     'art-keys',
     'art-manifest',
     'art-scope',
+    'art-tree-listing',
     'art-tree',
+    'descriptor',
     'drive-art',
+    'drive-client',
+    'drive-download',
+    'drive-files',
+    'drive-images-settings',
     'drive-images',
+    'drive-media',
+    'drive-scan',
+    'failures',
     'fingerprints',
+    'folder-index',
+    'image-problem',
     'media-types',
+    'observed',
+    'paths',
     'plugin',
+    'read-media',
+    'read-page',
+    'repository-url',
+    'safe-names',
+    'scan-types',
+    'session-tools',
+    'session',
     'settings',
   ];
   assert.deepEqual(files.sort(), ['index.js', ...lib.map((name) => `lib/${name}.js`)]);
   for (const file of files) {
-    const source = await readFile(path.join(PLUGIN_SOURCE, file), 'utf8');
+    const source = await readFile(path.join(built, file), 'utf8');
     const code = source.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
     for (const forbidden of [/child_process/, /node:net\b/, /node:tls\b/, /node:https?\b/, /node:fs/, /\bfetch\s*\(/, /\bspawn\b/, /\bexec(File)?\b/, /requestEgress/, /\.egress\b/, /scanDir/, /scratchDir/, /process\.env/]) {
       assert.doesNotMatch(code, forbidden, `${file}: ${forbidden}`);

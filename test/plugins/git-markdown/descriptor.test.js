@@ -119,14 +119,14 @@ test('binding: canonical repository address plus folder; branch, provider and UR
 
 test('package: "." and the art tree of `art pull` are exported; the registry loads "."; no test entry', async () => {
   const pkg = JSON.parse(await readFile(path.join(installed.packageDir, 'package.json'), 'utf8'));
-  assert.deepEqual(pkg.exports, { '.': './index.js', './art-tree': './lib/art-tree.js' });
+  assert.deepEqual(pkg.exports, { '.': './dist/index.js', './art-tree': './dist/lib/art-tree.js', './package.json': './package.json' });
   assert.equal(pkg.name, '@foliwake/git-markdown');
   const google = { '@foliwake/google-docs': 'workspace:*' };
   assert.deepEqual(pkg.dependencies, google, 'one runtime dependency: the shared Google code (driveImages)');
-  const entry = await import(path.join(installed.packageDir, 'index.js'));
+  const entry = await import(path.join(installed.packageDir, 'dist', 'index.js'));
   assert.deepEqual(Object.keys(entry).sort(), ['GIT_MARKDOWN_ID', 'GIT_MARKDOWN_NORMALIZATION', 'createPlugin', 'descriptor']);
   const require = createRequire(path.join(path.dirname(installed.registryFile), 'registry.cjs'));
-  assert.equal(require.resolve('@foliwake/git-markdown'), path.join(await realpath(installed.packageDir), 'index.js'));
+  assert.equal(require.resolve('@foliwake/git-markdown'), path.join(await realpath(installed.packageDir), 'dist', 'index.js'));
   assert.throws(() => require.resolve('@foliwake/git-markdown/lib/plugin.js'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
   const registry = await loadRegistry({ env: { FOLIWAKE_PLUGINS: installed.registryFile } });
   assert.deepEqual(registry.problems, []);

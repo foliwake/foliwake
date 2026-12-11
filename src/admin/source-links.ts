@@ -107,7 +107,7 @@ export function googleDocsLink(identity: Pick<PageIdentity, 'nativeId'>): Built 
 
 /**
  * The validated repository of git-markdown settings (the plugin's own rules,
- * plugins/git-markdown/lib/settings.js): host, canonical address and path segments.
+ * plugins/git-markdown/src/lib/settings.ts): host, canonical address and path segments.
  */
 function gitRepository(settings: Readonly<Record<string, unknown>>): { host: string; base: string; segments: string[] } | null {
   const repository = settings.repository;

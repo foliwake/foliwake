@@ -10,6 +10,8 @@ dist.*
 # Host builds of workspace packages: the image builds its own.
 packages/*/dist
 packages/*/dist.*
+plugins/*/dist
+plugins/*/dist.*
 .foliwake-build.lock*
 *.log
 **/.DS_Store

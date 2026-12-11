@@ -46,7 +46,18 @@ export const LIBRARY_PACKAGES = Object.freeze([
   Object.freeze({ name: '@foliwake/plugin-api', label: 'plugin API package', dependsOn: Object.freeze([]) }),
 ]);
 
-const libraryNamed = (name) => LIBRARY_PACKAGES.find((library) => library.name === name);
+/**
+ * The shipped connectors written in TypeScript (plugins/<name>: src/ compiled to dist/), in build order: a
+ * connector depends only on those before it (`dependsOn`, the connectors it imports). They compile against the
+ * engine's declarations (`foliwake/plugin-helpers`), so they are built after the engine. They are not part of
+ * the engine's freshness check: a connector that is missing or broken is a plugin registry problem, never a
+ * reason to refuse the engine (contract §2). `--if-stale` builds still rebuild a stale one.
+ */
+export const CONNECTOR_PACKAGES = Object.freeze([
+  Object.freeze({ name: '@foliwake/git-markdown', label: 'Git Markdown connector', dependsOn: Object.freeze([]) }),
+]);
+
+const libraryNamed = (name) => [...LIBRARY_PACKAGES, ...CONNECTOR_PACKAGES].find((library) => library.name === name);
 
 /**
  * The library packages the engine itself runs with, in build order: its own
@@ -247,6 +258,11 @@ export function librariesStaleReason(libraries = LIBRARY_PACKAGES) {
 function libraryEngineWasNotBuiltAgainst() {
   const builtAgainst = builtPackageStamps()?.split(',') ?? [];
   return ENGINE_LIBRARIES.find((library, position) => builtAgainst[position] !== packageBuiltStamp(library)) ?? null;
+}
+
+/** The first reason a shipped connector's build is stale, or null when all are current. */
+export function connectorsStaleReason() {
+  return librariesStaleReason(CONNECTOR_PACKAGES);
 }
 
 /** null when dist/ and the engine's library packages match their sources and are complete (or no sources exist), else a reason. */

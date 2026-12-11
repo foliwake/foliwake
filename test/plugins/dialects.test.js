@@ -9,7 +9,7 @@ import { validateDescriptor } from 'foliwake/plugin-testing';
 
 import { SOURCES_WITHOUT_SECTIONS, sectionsSourceProblem } from '../../dist/content/site-code.js';
 import { descriptor as drupal } from '../../plugins/drupal/index.js';
-import { descriptor as gitMarkdown } from '../../plugins/git-markdown/index.js';
+import { descriptor as gitMarkdown } from '../../plugins/git-markdown/dist/index.js';
 import { descriptor as googleDocs } from '../../plugins/google-docs/index.js';
 import { descriptor as googleDriveMarkdown } from '../../plugins/google-drive-markdown/index.js';
 

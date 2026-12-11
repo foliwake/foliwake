@@ -28,26 +28,28 @@ const MD5 = /^[0-9a-f]{32}$/;
 const TYPES = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif']);
 const MAX_KEYS = 50_000;
 
-/**
- * One variant of a key.
- * @typedef {{ drive: string, sha256: string | null, md5: string | null, size: number | null,
- *   type: string | null }} ArtEntry
- * @typedef {Map<string, Map<string, ArtEntry>>} ArtTable key → variant → entry
- * @typedef {{ ok: true, table: ArtTable } | { ok: false, message: string }} Parsed
- */
+/** One variant of a key. */
+export type ArtEntry = {
+  drive: string;
+  sha256: string | null;
+  md5: string | null;
+  size: number | null;
+  type: string | null;
+};
 
-/** @param {unknown} value @returns {value is Record<string, unknown>} */
-const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+/** key → variant → entry */
+export type ArtTable = Map<string, Map<string, ArtEntry>>;
 
-/** @param {unknown} value @param {RegExp} form */
-const optional = (value, form) => (typeof value === 'string' && form.test(value) ? value : null);
+export type Parsed = { ok: true; table: ArtTable } | { ok: false; message: string };
 
-/**
- * One entry, or why it is not one.
- * @param {unknown} value
- * @returns {ArtEntry | string}
- */
-function entryOf(value) {
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const optional = (value: unknown, form: RegExp): string | null =>
+  typeof value === 'string' && form.test(value) ? value : null;
+
+/** One entry, or why it is not one. */
+function entryOf(value: unknown): ArtEntry | string {
   if (!isRecord(value)) return 'an entry must be an object with "drive"';
   if (typeof value.drive !== 'string' || !DRIVE_ID.test(value.drive)) return '"drive" must be a Drive file ID';
   if (value.sha256 !== undefined && optional(value.sha256, SHA256) === null) return '"sha256" must be 64 hex digits';
@@ -60,15 +62,10 @@ function entryOf(value) {
   return { drive: value.drive, sha256: optional(value.sha256, SHA256), md5: optional(value.md5, MD5), size, type };
 }
 
-/**
- * The variants of one key, or why they are not.
- * @param {unknown} value
- * @returns {Map<string, ArtEntry> | string}
- */
-function variantsOf(value) {
+/** The variants of one key, or why they are not. */
+function variantsOf(value: unknown): Map<string, ArtEntry> | string {
   if (!isRecord(value)) return 'a key must map variants ("default", a country code) to entries';
-  /** @type {Map<string, ArtEntry>} */
-  const variants = new Map();
+  const variants = new Map<string, ArtEntry>();
   for (const [variant, raw] of Object.entries(value)) {
     if (variant !== 'default' && !ART_VARIANT.test(variant)) return `"${variant}" is not "default" or a country code`;
     const entry = entryOf(raw);
@@ -78,21 +75,16 @@ function variantsOf(value) {
   return variants;
 }
 
-/**
- * A manifest's text as a table, or why it is not a manifest.
- * @param {string} text
- * @returns {Parsed}
- */
-export function parseArtManifest(text) {
-  let raw;
+/** A manifest's text as a table, or why it is not a manifest. */
+export function parseArtManifest(text: string): Parsed {
+  let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
     return { ok: false, message: 'it is not valid JSON' };
   }
   if (!isRecord(raw)) return { ok: false, message: 'it is not a JSON object' };
-  /** @type {ArtTable} */
-  const table = new Map();
+  const table: ArtTable = new Map();
   if (raw.art === undefined) return { ok: true, table };
   if (raw.schema !== ART_SCHEMA) return { ok: false, message: `"schema" must be "${ART_SCHEMA}"` };
   if (!isRecord(raw.art)) return { ok: false, message: '"art" must map keys to their variants' };
@@ -108,17 +100,11 @@ export function parseArtManifest(text) {
   return { ok: true, table };
 }
 
-/**
- * The library with the source's manifest over it: for each key and variant, the source's entry wins.
- * @param {ArtTable} library
- * @param {ArtTable} own
- * @returns {ArtTable}
- */
-export function mergeArtTables(library, own) {
-  /** @type {ArtTable} */
-  const merged = new Map([...library].map(([key, variants]) => [key, new Map(variants)]));
+/** The library with the source's manifest over it: for each key and variant, the source's entry wins. */
+export function mergeArtTables(library: ArtTable, own: ArtTable): ArtTable {
+  const merged: ArtTable = new Map([...library].map(([key, variants]) => [key, new Map(variants)]));
   for (const [key, variants] of own) {
-    const into = merged.get(key) ?? new Map();
+    const into = merged.get(key) ?? new Map<string, ArtEntry>();
     for (const [variant, entry] of variants) into.set(variant, entry);
     merged.set(key, into);
   }

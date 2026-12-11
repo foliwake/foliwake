@@ -15,6 +15,8 @@ export const STORAGE_PACKAGE = '@foliwake/versioned-repository';
 // The workspace libraries, by the name node_modules/@foliwake links them under.
 const LIBRARY_PACKAGE_DIRS = {
   'plugin-api': 'packages/plugin-api',
+  // The shipped TypeScript connectors (CONNECTOR_PACKAGES): engine builds compile them too.
+  'git-markdown': 'plugins/git-markdown',
   'versioned-repository': 'packages/versioned-repository',
   'release-formats': 'packages/release-formats',
   origin: 'packages/origin',
