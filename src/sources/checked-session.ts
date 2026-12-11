@@ -1,13 +1,13 @@
 // A plugin session as the coordinator calls it: every method of SourceSession
 // checked to exist, called with the session as `this`, and close() at most once.
-// The optional methods of plugin-view.ts are called only when `has` says the session has them.
+// The optional view methods of foliwake/plugin-api are called only when `has` says the session has them.
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** A plugin session whose methods were checked (checkSession). */
 export interface CheckedSession {
   call(name: SessionMethod | OptionalMethod, args: unknown[]): Promise<unknown>;
-  /** Whether the session has an optional method (plugin-view.ts). */
+  /** Whether the session has an optional method (foliwake/plugin-api). */
   has(name: OptionalMethod): boolean;
   close(): Promise<void>;
 }

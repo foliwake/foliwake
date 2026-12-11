@@ -1,8 +1,7 @@
 // The site's block definitions as a content-source plugin receives them (ReadPageRequest.blocks): what a plugin
 // needs to write a `:::name word` block from a structured source (a Google Docs block table), and no more. Built
-// from the block pack of the live code (content/pack.ts) by the engine; the plugin never checks a block
-// itself: the engine compiles the Markdown it returns against the same definitions. Declarations only, like
-// plugin-api.ts; the engine builds the values in source-blocks.ts.
+// from the block pack of the live code by the engine; the plugin never checks a block itself: the engine
+// compiles the Markdown it returns against the same definitions.
 
 /** The engine's block field types (content/pack.ts FieldType). */
 export type SourceBlockFieldType = 'text' | 'heading' | 'list' | 'choices' | 'quote' | 'image';

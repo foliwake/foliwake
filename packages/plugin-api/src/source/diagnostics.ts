@@ -1,7 +1,6 @@
-// What a plugin reports about a problem (plugin API v1, content-source-plugins.md §7): the error codes and the
-// diagnostic shape. Moved out of plugin-api.ts, which re-exports them; declarations only.
-import type { PathClaimant } from './plugin-path-claimant.js';
-import type { Origin } from './plugin-api.js';
+// What a plugin reports about a problem (contract §7): the error codes and the diagnostic shape,
+// and the items an engine diagnostic lists when several of them claim one page path.
+import type { Origin } from './locations.js';
 
 export type SourceErrorCode =
   | 'SOURCE_CONFIG_INVALID'
@@ -32,4 +31,15 @@ export interface SourceDiagnostic {
   retryable: boolean;
   /** Engine diagnostics about one page path that several items claim: every claimant (absent otherwise). */
   claimants?: PathClaimant[];
+}
+
+/** One item that claims a page path, as the source shows it. */
+export interface PathClaimant {
+  /** Source-relative document path (as in the source, e.g. the Drive folder path), or null when unknown. */
+  document: string | null;
+  nativeId: string;
+  /** ItemDescriptor.modifiedAt, or null when the plugin does not report it. */
+  modifiedAt: string | null;
+  /** The page path it claims. */
+  path: string;
 }

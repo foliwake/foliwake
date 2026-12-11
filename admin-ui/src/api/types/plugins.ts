@@ -4,7 +4,7 @@ import type { ObjectSchema } from '../../forms/schema';
 
 // ------------------------------------------------------------------ plugins
 
-/** Contract §3 capabilities (src/sources/plugin-api.ts PluginDescriptor.capabilities). */
+/** Contract §3 capabilities (@foliwake/plugin-api PluginCapabilities). */
 export interface PluginCapabilities {
   readMode: 'immutable-revision' | 'observed-current';
   media: boolean;

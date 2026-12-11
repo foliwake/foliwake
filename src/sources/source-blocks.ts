@@ -1,9 +1,9 @@
-// The block definitions a plugin receives with readPage (plugin-blocks.ts), built from the live code's block
+// The block definitions a plugin receives with readPage (foliwake/plugin-api), built from the live code's block
 // pack: names, labels, the argument or variants, and each field's type, level, labels, format, itemQuote, answer
 // ID rule and known answer IDs (idValues: labels, aliases and the variants an ID is limited to by variantIds).
 import { type FieldAuthoring, variantsOfValue } from '../content/authoring-keys.js';
 import type { BlockPack, PackBlock, PackField } from '../content/pack.js';
-import type { SourceBlock, SourceBlockField, SourceIdValue } from './plugin-blocks.js';
+import type { SourceBlock, SourceBlockField, SourceIdValue } from './plugin-api.js';
 
 function idValuesOf(authoring: FieldAuthoring | undefined): Record<string, SourceIdValue> | null {
   if (!authoring?.idValues) return null;

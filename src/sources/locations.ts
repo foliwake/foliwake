@@ -1,4 +1,4 @@
-// Location maps of page results (contract §5, plugin-api.ts LocationMap): where a line of a generated
+// Location maps of page results (contract §5, @foliwake/plugin-api LocationMap): where a line of a generated
 // document comes from. Moved out of coordinator.ts.
 import type { LocationMap, Origin } from './plugin-api.js';
 

@@ -195,6 +195,8 @@ src/media/            image variants (sharp) for local, preview and publication
 src/source/           file watcher with rescans: page index, renames, collisions
 src/store/            re-exports of the storage package (S3 adapter, capability probe, memory store)
 packages/versioned-repository/  the storage library (R3): store port and adapters, canonical hashing
+packages/plugin-api/  the plugin interface (`@foliwake/plugin-api`, types only), re-exported as
+                      `foliwake/plugin-api`
 src/publish/          publisher: releases, conditional commit, recovery, rollback (SQLite state)
 src/origin/           live and preview origin listeners reading only the store
 src/shared/           naming, configuration, canonical JSON, digests, descriptor rules

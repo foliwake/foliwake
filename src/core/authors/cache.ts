@@ -16,7 +16,7 @@ const MAX_BYTES = 32 * 1024 * 1024;
 export interface KeptView {
   at: number;
   readAt: number;
-  /** The plugin's `viewRevision` of the content rendered (plugin-view.ts), or null when it gave none. */
+  /** The plugin's `viewRevision` of the content rendered (foliwake/plugin-api), or null when it gave none. */
   viewRevision: string | null;
   answer: ViewAnswer;
 }

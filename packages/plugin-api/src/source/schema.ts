@@ -1,5 +1,6 @@
-// The settings schema dictionary of the content-source plugin API (contract §4), re-exported by
-// plugin-api.ts (`foliwake/plugin-api`): declarations only.
+// The settings schema dictionary of the content-source plugin API (contract §4): the declarative
+// fields a descriptor's `configSchema` is made of. The engine renders them with its own controls
+// and checks settings against them before a plugin sees them.
 
 /** Declarative settings field, a JSON-Schema-compatible subset rendered with engine-owned controls. */
 export type Schema = StringSchema | BooleanSchema | IntegerSchema | ArraySchema | ObjectSchema;

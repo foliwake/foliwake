@@ -3,6 +3,7 @@
 | Package | Published | What |
 |---|---|---|
 | `@foliwake/versioned-repository`, `@foliwake/release-formats`, `@foliwake/origin`, `@foliwake/worker-origin` | no | engine libraries |
+| `@foliwake/plugin-api` | no | the plugin interface, TypeScript declarations only ([guide](plugin-api/docs/writing-a-source-plugin.md)) |
 
 ## The app packages come from npm
 

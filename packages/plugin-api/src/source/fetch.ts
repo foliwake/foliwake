@@ -1,4 +1,5 @@
-// The options of OperationContext.fetch (plugin-api.ts): what a plugin may ask of an approved request.
+// The options of OperationContext.fetch (operation.ts): what a plugin may ask of an approved
+// request. Everything else about a request (hosts, redirects, budgets) is the engine's rule.
 
 export interface FetchInit {
   method?: 'GET' | 'HEAD' | 'POST';

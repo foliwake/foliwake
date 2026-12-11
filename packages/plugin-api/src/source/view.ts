@@ -1,14 +1,14 @@
 // Reading ONE item without a scan, for an author's view of a document (`authors.view`) and its status
-// (`authors.locate`): three optional methods of a SourceSession (plugin API v1, additive). Declarations
-// only, like plugin-api.ts, which re-exports them. A plugin without readItem is simply not viewable (the
-// engine answers VIEW_UNSUPPORTED); it never falls back to a full scan. One without statItem is located
-// from its last sync alone.
+// (`authors.locate`): three optional methods of a SourceSession (plugin API v1, additive). A plugin without
+// readItem is simply not viewable (the engine answers VIEW_UNSUPPORTED); it never falls back to a full scan.
+// One without statItem is located from its last sync alone.
 //
 // What a view reads is never stored: no snapshot, no release, no ledger row. Its images are not
 // downloaded while the page is read: `readItem` names each by a handle, and `openMedia` fetches one
 // when a browser asks for it, from what the plugin kept in its process memory for a short while.
-import type { MediaResult, OperationContext, PageResult } from './plugin-api.js';
-import type { ReadPageSite } from './plugin-read-site.js';
+import type { OperationContext } from './operation.js';
+import type { MediaResult, PageResult } from './page.js';
+import type { ReadPageSite } from './site.js';
 
 export interface ReadItemRequest extends ReadPageSite {
   /** The item, as the plugin names it (a Google Docs document: its Drive file ID). */

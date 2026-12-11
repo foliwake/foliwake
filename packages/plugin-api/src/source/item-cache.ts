@@ -1,5 +1,7 @@
-// The engine-owned acquisition cache a session may open (SessionContext.openItemCache), part of
-// the plugin API (re-exported by plugin-api.ts): declarations only.
+// The engine-owned acquisition cache a session may open (SessionContext.openItemCache): upstream
+// bytes a plugin has checked, kept across syncs by key. A missing or broken entry is never an
+// error: the plugin downloads instead.
+
 /** SessionContext.openItemCache: upstream bytes a plugin checked, by key (e.g. a provider's file ID). */
 export interface ItemCache {
   /**

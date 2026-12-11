@@ -1,5 +1,5 @@
 // readItem and openMedia of a google-drive-markdown session (`docs: read`): ONE Google Docs document read by
-// its file ID for an author's view, without a scan and without listing the folder (plugin-view.ts).
+// its file ID for an author's view, without a scan and without listing the folder (foliwake/plugin-api).
 //
 // The document must be part of the source: a Google Docs document whose parent chain reaches the root folder
 // (doc-folders.js), under names a listing would read. Anything else is `missing`, so the server never becomes

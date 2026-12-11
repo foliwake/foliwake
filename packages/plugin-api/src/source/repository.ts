@@ -1,7 +1,7 @@
-// Content-source plugin API v1: the engine-owned Git acquisition a plugin
-// requests (SessionContext.requestRepository) and reads (op.repository).
-// Declarations only; re-exported by plugin-api.ts (`foliwake/plugin-api`).
-import type { SourceErrorCode } from './plugin-api.js';
+// The engine-owned Git acquisition (DRAFT): the repository a plugin requests during create()
+// (SessionContext.requestRepository) and the read-only access to one pinned commit it then gets in
+// every operation (OperationContext.repository). The plugin never connects to Git itself.
+import type { SourceErrorCode } from './diagnostics.js';
 
 /** DRAFT. A plugin's request for engine-owned Git acquisition (SessionContext.requestRepository). */
 export interface RepositoryRequest {
@@ -28,14 +28,23 @@ export interface RepositoryRequest {
    * regular blob up to the engine's per-blob cap.
    */
   include?: {
-    /** Lower-case file name suffixes, e.g. ['.md', '.png'] (`^\.[a-z0-9]{1,16}$`, at most 64), matched ASCII case-insensitively on the last path segment. */
+    /**
+     * Lower-case file name suffixes, e.g. ['.md', '.png'] (`^\.[a-z0-9]{1,16}$`, at most 64),
+     * matched ASCII case-insensitively on the last path segment.
+     */
     extensions?: readonly string[];
-    /** false: skip every path with ANY folder-relative segment (a parent folder or the name) starting with '.' (default true). */
+    /**
+     * false: skip every path with ANY folder-relative segment (a parent folder or the name)
+     * starting with '.' (default true).
+     */
     hidden?: boolean;
   };
 }
 
-/** The engine derives each endpoint's header from the token (GitHub: Bearer on the API, Basic on smart HTTP; GitLab: Bearer / Basic oauth2). */
+/**
+ * The engine derives each endpoint's header from the token
+ * (GitHub: Bearer on the API, Basic on smart HTTP; GitLab: Bearer / Basic oauth2).
+ */
 export interface RepositoryAuthorization {
   /** A credentialSchema field name of this plugin. */
   credential: string;
@@ -95,11 +104,17 @@ export interface RepositoryEntry {
   /** Git mode: '100644' | '100755' | '120000' (symlink) | '160000' (gitlink) | '040000' (tree). */
   readonly mode: string;
   readonly oid: string;
-  /** Blob size in bytes when known (GitHub listings; every stored blob), else null (trees, gitlinks, unstored GitLab blobs). */
+  /**
+   * Blob size in bytes when known (GitHub listings; every stored blob),
+   * else null (trees, gitlinks, unstored GitLab blobs).
+   */
   readonly size: number | null;
   /** The blob is stored and read() can return it (a regular blob selected by `include`, within the engine cap). */
   readonly readable: boolean;
-  /** A Git LFS pointer (blob < 1024 bytes starting with `version https://git-lfs.github.com/spec/`); null when not stored (unknown). */
+  /**
+   * A Git LFS pointer (blob < 1024 bytes starting with `version https://git-lfs.github.com/spec/`);
+   * null when not stored (unknown).
+   */
   readonly lfsPointer: boolean | null;
 }
 

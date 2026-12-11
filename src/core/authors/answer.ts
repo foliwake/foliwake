@@ -3,7 +3,7 @@
 // of the site's private values; positions are the generated Markdown's lines and the document's elements.
 import type { Diagnostic } from '../../content/diagnostics.js';
 import type { LocationMap, Origin, SourceDiagnostic } from '../../sources/plugin-api.js';
-import type { ItemResult } from '../../sources/plugin-view.js';
+import type { ItemResult } from '../../sources/plugin-api.js';
 import type { Scrub } from '../scrub.js';
 import { type ViewImage, compileViewPage } from './compile.js';
 import type { ViewCode } from './live-code.js';

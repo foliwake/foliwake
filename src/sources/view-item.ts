@@ -1,5 +1,5 @@
 // One item of a source read for an author's view (`authors.view`), and one of its deferred images: the
-// optional plugin methods readItem and openMedia (plugin-view.ts) in a check job (./check-job.ts), with
+// optional plugin methods readItem and openMedia (foliwake/plugin-api) in a check job (./check-job.ts), with
 // the credentials, limits, deadline and redaction of a sync. Nothing is stored: no attempt, no lease, no
 // snapshot, no binding. A plugin without the method answers `unsupported`, never a scan. Never throws for a
 // source problem: `ok: false` with its code (a plugin exception is SOURCE_SYNC_FAILED, as in a sync).
@@ -8,7 +8,7 @@ import { mkdir } from 'node:fs/promises';
 import { type CheckJob, type CheckOptions, withCheckJob } from './check-job.js';
 import { JobFailure } from './job-errors.js';
 import type { MediaResult } from './plugin-api.js';
-import type { ItemResult, ItemStat, ReadItemRequest } from './plugin-view.js';
+import type { ItemResult, ItemStat, ReadItemRequest } from './plugin-api.js';
 import type { SourceSite } from './snapshots.js';
 import { redactDiagnostic } from './secrets.js';
 import { validateItemResult, validateItemStat, validateOpenedMedia } from './validate-item.js';
