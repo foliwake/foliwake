@@ -17,6 +17,7 @@ const LIBRARY_PACKAGE_DIRS = {
   'plugin-api': 'packages/plugin-api',
   // The shipped TypeScript connectors (CONNECTOR_PACKAGES): engine builds compile them too.
   'git-markdown': 'plugins/git-markdown',
+  drupal: 'plugins/drupal',
   'versioned-repository': 'packages/versioned-repository',
   'release-formats': 'packages/release-formats',
   origin: 'packages/origin',

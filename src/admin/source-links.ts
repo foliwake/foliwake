@@ -11,7 +11,7 @@
 //                 (GitLab: <repo>/-/blob/…); self-hosted hosts get no link
 //   drupal        <baseUrl>[/<drupalPrefix>]/node/<nid>/edit, only when the
 //                 document is `<langcode>/node-<nid>.md` (a plugin convention;
-//                 plugins/drupal/lib/session.js) — list pages get no link
+//                 plugins/drupal/src/lib/read-article.ts) — list pages get no link
 // Everything else (local-markdown, community plugins) gets no link. Every URL
 // is checked on output: https (http only for an http Drupal base), no
 // credentials, no query or fragment. No link is ever guessed: `url` is null
@@ -152,7 +152,7 @@ export function gitMarkdownLink(settings: Readonly<Record<string, unknown>>, ide
   return url ? { url, provider, reason: null } : none(provider, 'invalid');
 }
 
-/** The validated Drupal base URL (plugins/drupal/lib/settings.js parseBaseUrl), without a trailing slash. */
+/** The validated Drupal base URL (plugins/drupal/src/lib/settings.ts parseBaseUrl), without a trailing slash. */
 function drupalBase(value: unknown): { base: string; http: boolean } | null {
   if (typeof value !== 'string' || CONTROL.test(value) || /\s/.test(value) || value.includes('?') || value.includes('#') || value.includes('%')) return null;
   let url: URL;

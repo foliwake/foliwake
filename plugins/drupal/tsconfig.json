@@ -5,16 +5,18 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "types": ["node"],
-    "allowJs": true,
-    "checkJs": true,
-    "noEmit": true,
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true,
-    "skipLibCheck": false,
+    "noEmitOnError": true,
+    "sourceMap": true,
     "verbatimModuleSyntax": true,
-    "isolatedModules": true
+    "isolatedModules": true,
+    "skipLibCheck": false,
+    "rootDir": "src",
+    "outDir": "dist",
+    "newLine": "lf"
   },
-  "include": ["index.js", "lib/**/*.js"]
+  "include": ["src/**/*.ts"]
 }

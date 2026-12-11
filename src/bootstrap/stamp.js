@@ -55,6 +55,7 @@ export const LIBRARY_PACKAGES = Object.freeze([
  */
 export const CONNECTOR_PACKAGES = Object.freeze([
   Object.freeze({ name: '@foliwake/git-markdown', label: 'Git Markdown connector', dependsOn: Object.freeze([]) }),
+  Object.freeze({ name: '@foliwake/drupal', label: 'Drupal connector', dependsOn: Object.freeze([]) }),
 ]);
 
 const libraryNamed = (name) => [...LIBRARY_PACKAGES, ...CONNECTOR_PACKAGES].find((library) => library.name === name);
