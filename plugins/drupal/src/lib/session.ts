@@ -88,7 +88,15 @@ export function createSession(settings: DrupalSettings, ctx: SessionContext): So
   const origin = new URL(settings.baseUrl).origin;
   const headers: Record<string, string> = { accept: 'application/vnd.api+json' };
   const unusable = basicAuth(ctx, headers);
-  const site: Site = { settings, sourceId: ctx.sourceId, headers, origin };
+  // `sourceId` is read from the context whenever a diagnostic names it, as before.
+  const site: Site = {
+    settings,
+    get sourceId() {
+      return ctx.sourceId;
+    },
+    headers,
+    origin,
+  };
   const scans = new Map<string, ScanState>();
   let closed = false;
 

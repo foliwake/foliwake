@@ -152,7 +152,9 @@ function observedFiles(member: Member, embedded: EmbeddedFile[]): string {
     files.push([role, fileUuid, name]);
   };
   if (isImage(member.image)) addFile('lead', member.image.fileUuid, member.image.name);
-  for (const e of embedded) addFile('embedded', e.fileUuid, e.name);
+  for (const e of embedded) {
+    addFile('embedded', e.fileUuid, e.name);
+  }
   return JSON.stringify(files);
 }
 

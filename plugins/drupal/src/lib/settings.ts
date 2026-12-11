@@ -72,13 +72,12 @@ const isBadPrefix = (prefix: unknown): boolean => typeof prefix !== 'string' || 
 
 /** The website prefix a valid language entry ends up with must be unique and not a reserved route. */
 function checkEffectivePrefix(
-  raw: Record<string, unknown>,
+  { langcode, pathPrefix }: { langcode: unknown; pathPrefix: unknown },
   i: number,
   field: string,
   pathPrefixes: Set<string>,
   fail: Fail,
 ): void {
-  const { langcode, pathPrefix } = raw;
   if (typeof langcode !== 'string' || !LANGCODE.test(langcode)) return;
   const effective = pathPrefix ?? (i === 0 ? '' : langcode);
   if (typeof effective !== 'string') return;
@@ -106,7 +105,8 @@ function checkLanguage(raw: unknown, i: number, codes: Set<string>, pathPrefixes
   if (drupalPrefix !== undefined && isBadPrefix(drupalPrefix)) fail(`${field}.drupalPrefix`, DRUPAL_PREFIX_MESSAGE);
   if (pathPrefix !== undefined && isBadPrefix(pathPrefix)) fail(`${field}.pathPrefix`, PATH_PREFIX_MESSAGE);
   if (listTitle !== undefined && isBadListTitle(listTitle)) fail(`${field}.listTitle`, LIST_TITLE_MESSAGE);
-  checkEffectivePrefix(raw, i, field, pathPrefixes, fail);
+  // The values read above, once: a settings object is read exactly as before.
+  checkEffectivePrefix({ langcode, pathPrefix }, i, field, pathPrefixes, fail);
 }
 
 /** Problems of `languages`, through `fail`. */
@@ -117,7 +117,9 @@ function checkLanguages(languages: unknown, fail: Fail): void {
   }
   const codes = new Set<string>();
   const pathPrefixes = new Set<string>();
-  for (const [i, raw] of languages.entries()) checkLanguage(raw, i, codes, pathPrefixes, fail);
+  for (const [i, raw] of languages.entries()) {
+    checkLanguage(raw, i, codes, pathPrefixes, fail);
+  }
 }
 
 /** Problems of `listPath`, through `fail`. */
@@ -145,7 +147,9 @@ export function validateSettings(
     const diagnostic = { field: 'settings', code: 'SOURCE_CONFIG_INVALID', message: 'settings must be an object' };
     return { ok: false, diagnostics: [diagnostic] };
   }
-  for (const key of Object.keys(settings)) if (!KNOWN.has(key)) fail(key, `unknown setting "${key}"`);
+  for (const key of Object.keys(settings)) {
+    if (!KNOWN.has(key)) fail(key, `unknown setting "${key}"`);
+  }
   const base = parseBaseUrl(settings.baseUrl);
   if (!base.ok) fail('baseUrl', base.message);
   checkLanguages(settings.languages, fail);
