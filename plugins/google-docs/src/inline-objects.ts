@@ -18,7 +18,11 @@ export function referencedInlineObjects(tab: any): string[] {
           if (typeof id === 'string' && !ids.includes(id)) ids.push(id);
         }
       } else if (element?.table) {
-        for (const row of element.table.tableRows ?? []) for (const cell of row?.tableCells ?? []) visit(cell?.content);
+        for (const row of element.table.tableRows ?? []) {
+          for (const cell of row?.tableCells ?? []) {
+            visit(cell?.content);
+          }
+        }
       }
     }
   };

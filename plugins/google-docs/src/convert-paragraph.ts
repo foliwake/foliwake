@@ -65,7 +65,9 @@ export function inline(w: Writer, paragraph: any, at: Origin, mode: { heading: b
   );
   state.runs.forEach((run, i) => Object.assign(run.segment, marks[i]));
   const rendered = renderSegments(state.segments, mode.heading);
-  for (const problem of rendered.problems) issue(w.errors, 'SOURCE_UNSUPPORTED', at, problem.message, problem.fix);
+  for (const problem of rendered.problems) {
+    issue(w.errors, 'SOURCE_UNSUPPORTED', at, problem.message, problem.fix);
+  }
   const text = rendered.text;
   const empty = text.replace(/\\\n/g, '').trim() === '';
   if (state.hr && !empty) {

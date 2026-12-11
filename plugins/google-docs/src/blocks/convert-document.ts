@@ -134,7 +134,9 @@ function headOf(ctx: ReadContext, parts: Part[], fallbackTitle: string): Head {
       `The document has ${titles.length} paragraphs in the Title or Heading 1 style; ` + 'a page needs exactly one.';
     ctx.issues.error(extra.at, message, 'Use Heading 2 for slides and Heading 3 inside them.');
   }
-  for (const extra of subtitles.slice(1)) ctx.issues.error(extra.at, EXTRA_SUBTITLE_MESSAGE, 'Keep one Subtitle.');
+  for (const extra of subtitles.slice(1)) {
+    ctx.issues.error(extra.at, EXTRA_SUBTITLE_MESSAGE, 'Keep one Subtitle.');
+  }
   const [titlePart] = titles;
   const title =
     titlePart?.kind === 'title'

@@ -54,7 +54,9 @@ export function convertTable(w: Writer, table: any, index: number, startIndex: u
   const yaml: YamlLine[] = [];
   if (!emitMap(read, root, '', yaml, '')) return;
   emit(w, ['```component', `name: ${name}`], rowAt(0, 'component'));
-  for (const line of yaml) emit(w, [line.text], rowAt(line.row, line.field));
+  for (const line of yaml) {
+    emit(w, [line.text], rowAt(line.row, line.field));
+  }
   emit(w, ['```'], rowAt(0, 'component'));
 }
 

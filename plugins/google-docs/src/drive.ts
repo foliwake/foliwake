@@ -50,8 +50,8 @@ function failureTexts(options: GetJsonOptions): FailureTexts {
   return texts;
 }
 
-/** A Drive client bound to one session's token provider. */
-export function createDriveClient(tokens: TokenSource) {
+/** The authorized requests of one session: a GET with one token refresh on 401, and a JSON GET. */
+function createRequests(tokens: TokenSource) {
   /**
    * An authorized GET; on a 401 the token is refreshed once and the request repeated.
    * @param metric the request kind for the engine's timings (FetchInit.metric)
@@ -101,6 +101,13 @@ export function createDriveClient(tokens: TokenSource) {
     throw await failureFor(op, response, what, failureTexts(options));
   }
 
+  return { authorizedGet, getJson };
+}
+
+type Requests = ReturnType<typeof createRequests>;
+
+/** One file's metadata and the configured folder, through the session's JSON GET. */
+function createFileAccess(getJson: Requests['getJson']) {
   /** Raw metadata of one file (`fields` as requested), or null when Drive answers 404. */
   async function getFile(
     op: OperationContext,
@@ -146,6 +153,11 @@ export function createDriveClient(tokens: TokenSource) {
     return { id: folderId, driveId: typeof folder.driveId === 'string' ? folder.driveId : null };
   }
 
+  return { getFile, openFolder };
+}
+
+/** Folder listings (files.list) of one folder or of several folders of one corpus. */
+function createListing({ authorizedGet, getJson }: Requests) {
   /**
    * One page of a folder's children that are not trashed (files.list), optionally of one MIME type.
    * @param options `fields` of each file
@@ -190,6 +202,16 @@ export function createDriveClient(tokens: TokenSource) {
     if (response.status === 404) throw Object.assign(failure, { notFound: true });
     throw failure;
   }
+
+  return { listChildren, listParents };
+}
+
+/** A Drive client bound to one session's token provider. */
+export function createDriveClient(tokens: TokenSource) {
+  const requests = createRequests(tokens);
+  const { authorizedGet, getJson } = requests;
+  const { getFile, openFolder } = createFileAccess(getJson);
+  const { listChildren, listParents } = createListing(requests);
 
   /** The bytes of a (non-Google-native) file, at most `maxBytes` (drive-download.ts). */
   function downloadFile(

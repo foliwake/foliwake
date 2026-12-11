@@ -47,7 +47,9 @@ export function convertTab(input: ConvertInput): ConvertOutput {
   writeFrontMatter(w, input.frontMatter);
   const body: Body = { h1: 0, secondH1: null, listToggle: 0, listRun: [] };
   const content = Array.isArray(w.tab?.body?.content) ? w.tab.body.content : [];
-  for (const [i, element] of content.entries()) convertElement(w, body, element, i);
+  for (const [i, element] of content.entries()) {
+    convertElement(w, body, element, i);
+  }
   flushList(w, body);
   checkMainHeading(w, body);
   warnHeadersAndFooters(w);

@@ -61,8 +61,11 @@ async function listFolderStep(
     }
     scan.seenDocs.set(file.id, file.version);
     const mappings = state.mappingsByDoc.get(file.id);
-    if (mappings) for (const mapping of mappings) add(nativeIdOf(mapping), file.id, mapping, file.version, file.name);
-    else if (state.settings.unmappedDocuments === 'error') add(file.id, file.id, null, file.version, file.name);
+    if (mappings) {
+      for (const mapping of mappings) {
+        add(nativeIdOf(mapping), file.id, mapping, file.version, file.name);
+      }
+    } else if (state.settings.unmappedDocuments === 'error') add(file.id, file.id, null, file.version, file.name);
   }
   if (page.next !== null) return { phase: 'folder', pageToken: page.next, index: 0 };
   // Discovery is the folder's content: mapped documents not in it are not listed.
@@ -118,8 +121,11 @@ async function listMappedStep(
     }
     scan.seenDocs.set(docId, revision);
     const mappings = state.mappingsByDoc.get(docId);
-    if (mappings) for (const mapping of mappings) add(nativeIdOf(mapping), docId, mapping, revision, title);
-    else add(docId, docId, null, revision, title);
+    if (mappings) {
+      for (const mapping of mappings) {
+        add(nativeIdOf(mapping), docId, mapping, revision, title);
+      }
+    } else add(docId, docId, null, revision, title);
   }
   const end = step.index + batch.length;
   return end < candidates.length ? { phase: 'mapped', pageToken: null, index: end } : null;

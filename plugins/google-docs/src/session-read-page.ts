@@ -183,7 +183,9 @@ async function readTab(state: SessionState, op: OperationContext, read: TabRead)
   };
   const converted = convertTab({ documentId, tabId, tab: content, frontMatter, images: names });
   const { markdown, warnings0 } = checkPageOutput(state, op, { documentId, doc, converted, title, acquired });
-  for (const item of acquired) storeMedia(scan, nativeId, item, before.version);
+  for (const item of acquired) {
+    storeMedia(scan, nativeId, item, before.version);
+  }
   return {
     kind: 'ready',
     nativeId,

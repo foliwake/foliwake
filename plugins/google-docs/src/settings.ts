@@ -110,7 +110,9 @@ function checkPage(page: unknown, i: number, seen: PagesSeen, bad: Bad): void {
     return;
   }
   const p = page as Record<string, unknown>;
-  for (const key of Object.keys(p)) if (!PAGE_KEYS.includes(key)) bad(field(key), `unknown setting "${field(key)}"`);
+  for (const key of Object.keys(p)) {
+    if (!PAGE_KEYS.includes(key)) bad(field(key), `unknown setting "${field(key)}"`);
+  }
   const documentId = p.documentId;
   if (typeof documentId !== 'string' || !DRIVE_ID.test(documentId)) {
     bad(field('documentId'), `"${field('documentId')}" must be a Google document ID`);
@@ -147,7 +149,9 @@ export function validateSettings(settings: Readonly<Record<string, unknown>>): C
   else if (pages.length > MAX_PAGES) bad('pages', `"pages" may list at most ${MAX_PAGES} entries`);
   else {
     const seen: PagesSeen = { paths: new Map(), targets: new Map(), tabbed: new Map() };
-    for (const [i, page] of pages.entries()) checkPage(page, i, seen, bad);
+    for (const [i, page] of pages.entries()) {
+      checkPage(page, i, seen, bad);
+    }
   }
   return diagnostics.length ? { ok: false, diagnostics } : { ok: true };
 }

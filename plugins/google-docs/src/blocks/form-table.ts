@@ -179,7 +179,9 @@ function answerParagraphs(ctx: ReadContext, row: any, at: Origin, n: number): Ce
     id === undefined ? `"${idText}" (answer ${n}) is not an ID: a letter, then letters, digits, "-" or "_".` : null,
     answer === undefined ? `answer ${n} has no text.` : null,
   ].filter((p) => p !== null);
-  for (const problem of problems) ctx.issues.error(at, `Answer row: ${problem}`, ANSWER_FIX);
+  for (const problem of problems) {
+    ctx.issues.error(at, `Answer row: ${problem}`, ANSWER_FIX);
+  }
   if (problems.length > 0 || !answer) return null;
   const idSegments = id ? [textSegment(` {#${id}}`)] : [];
   const segments = [textSegment(mark.correct ? '[x] ' : '[ ] '), ...answer.segments, ...idSegments];

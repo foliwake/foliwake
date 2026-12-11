@@ -38,14 +38,18 @@ export function isTemporaryAccessUrl(url: string): boolean {
     return /googleusercontent\.com/i.test(url);
   }
   if (TEMPORARY_HOST.test(parsed.hostname)) return true;
-  for (const name of parsed.searchParams.keys()) if (SIGNING_PARAMS.test(name)) return true;
+  for (const name of parsed.searchParams.keys()) {
+    if (SIGNING_PARAMS.test(name)) return true;
+  }
   return false;
 }
 
 /** Whether `text` contains a temporary access URL (or Google's user-content host at all). */
 export function containsTemporaryAccessUrl(text: string): boolean {
   if (/googleusercontent\.com/i.test(text)) return true;
-  for (const match of text.matchAll(URL_IN_TEXT)) if (isTemporaryAccessUrl(match[0])) return true;
+  for (const match of text.matchAll(URL_IN_TEXT)) {
+    if (isTemporaryAccessUrl(match[0])) return true;
+  }
   return false;
 }
 

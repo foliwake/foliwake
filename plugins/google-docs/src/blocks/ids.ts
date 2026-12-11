@@ -158,7 +158,9 @@ function record(ctx: ReadContext, slot: IdSlot): void {
 /** The first `a<k>`, k ≥ n, no other answer of the field has. */
 function ordinal(used: Set<string>, n: number): string {
   let k = n;
-  while (used.has(`a${k}`)) k += 1;
+  while (used.has(`a${k}`)) {
+    k += 1;
+  }
   return `a${k}`;
 }
 

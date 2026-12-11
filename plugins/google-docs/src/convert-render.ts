@@ -94,7 +94,9 @@ export function renderSegments(
       continue;
     }
     const run = [];
-    for (let s = merged[i]; s?.kind === 'text' && s.link === null; s = merged[++i]) run.push(s);
+    for (let s = merged[i]; s?.kind === 'text' && s.link === null; s = merged[++i]) {
+      run.push(s);
+    }
     out += styledRun(run);
   }
   out = heading ? out.replace(/\u000b/g, ' ') : hardBreaks(out);
@@ -120,7 +122,9 @@ function checkDelimiters(text: string): RenderProblem[] {
     const mark = text[i];
     if (mark !== OPEN_MARK && mark !== CLOSE_MARK) continue;
     let end = i + 1;
-    while (text[end] === '*') end += 1;
+    while (text[end] === '*') {
+      end += 1;
+    }
     const before = text[i - 1];
     const after = text[end];
     // A neighbouring delimiter run: the runs would fuse.

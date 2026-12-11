@@ -39,11 +39,15 @@ export function rememberViewImage(
   }: { sourceId: string; nativeId: string; handle: string; contentUri: string },
   now: number = Date.now(),
 ): void {
-  for (const [key, kept] of handles) if (kept.expiresAt <= now) handles.delete(key);
+  for (const [key, kept] of handles) {
+    if (kept.expiresAt <= now) handles.delete(key);
+  }
   const key = keyOf(sourceId, nativeId, handle);
   handles.delete(key);
   handles.set(key, { contentUri, expiresAt: now + HANDLE_TTL_MS });
-  while (handles.size > MAX_HANDLES) handles.delete(handles.keys().next().value as string);
+  while (handles.size > MAX_HANDLES) {
+    handles.delete(handles.keys().next().value as string);
+  }
 }
 
 /** The contentUri behind a handle of this source and document, or null when unknown or expired. */

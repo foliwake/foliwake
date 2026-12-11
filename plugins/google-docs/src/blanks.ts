@@ -10,8 +10,16 @@ const isWhitespace = (char: string | undefined): boolean => char !== undefined &
 function trimmed(text: string, test: (char: string | undefined) => boolean, start: boolean, end: boolean): string {
   let from = 0;
   let to = text.length;
-  if (start) while (from < to && test(text[from])) from += 1;
-  if (end) while (to > from && test(text[to - 1])) to -= 1;
+  if (start) {
+    while (from < to && test(text[from])) {
+      from += 1;
+    }
+  }
+  if (end) {
+    while (to > from && test(text[to - 1])) {
+      to -= 1;
+    }
+  }
   return text.slice(from, to);
 }
 

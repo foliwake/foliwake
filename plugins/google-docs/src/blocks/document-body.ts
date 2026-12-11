@@ -105,7 +105,9 @@ function headingChunks(ctx: ReadContext, part: HeadingPart, isTitle: boolean, st
   const { id, segments, loose } = takeId(part.segments);
   if (loose) ctx.issues.error(part.at, LOOSE_ID_MESSAGE, LOOSE_ID_FIX);
   const { text, problems } = renderInline(segments, { heading: true });
-  for (const problem of problems) ctx.issues.error(part.at, problem.message, problem.fix);
+  for (const problem of problems) {
+    ctx.issues.error(part.at, problem.message, problem.fix);
+  }
   const slide = part.level === 2 && !isTitle;
   const anchor = slide ? slideId(ctx, part, id, plainSegments(segments)) : id;
   const line = `${'#'.repeat(isTitle ? 1 : part.level)} ${text}${anchor === null ? '' : ` {#${anchor}}`}`;
@@ -148,14 +150,18 @@ function metaChunks(ctx: ReadContext, part: TablePart, state: BodyState): Chunk[
 
 function inlineLines(ctx: ReadContext, segments: Segment[], at: Origin): string[] {
   const { text, problems } = renderInline(segments);
-  for (const problem of problems) ctx.issues.error(at, problem.message, problem.fix);
+  for (const problem of problems) {
+    ctx.issues.error(at, problem.message, problem.fix);
+  }
   return text.split('\n');
 }
 
 /** The parts of one kind from `start` on (list items, or quote paragraphs). */
 function runOf(parts: Part[], start: number, kind: string): Part[] {
   const run = [];
-  for (let i = start; i < parts.length && parts[i]?.kind === kind; i += 1) run.push(parts[i] as Part);
+  for (let i = start; i < parts.length && parts[i]?.kind === kind; i += 1) {
+    run.push(parts[i] as Part);
+  }
   return run;
 }
 

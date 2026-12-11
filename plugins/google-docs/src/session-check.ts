@@ -22,7 +22,9 @@ async function folderDocuments(state: SessionState, op: OperationContext, folder
   let pageToken = null;
   do {
     const page = await state.listFolder(op, folder, pageToken);
-    for (const file of page.files) if (file.mimeType === DOC_MIME && !file.trashed) present.add(file.id);
+    for (const file of page.files) {
+      if (file.mimeType === DOC_MIME && !file.trashed) present.add(file.id);
+    }
     if (present.size > op.limits.maxItems) {
       throw new SourceFailure('SOURCE_LIMIT_EXCEEDED', `the folder holds more than ${op.limits.maxItems} documents`, {
         fix: 'Raise the item limit or split the folder.',

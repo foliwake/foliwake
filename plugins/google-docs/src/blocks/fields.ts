@@ -83,7 +83,9 @@ export function fieldMarkdown(
  */
 function inline(ctx: ReadContext, segments: Segment[], at: Origin): string {
   const { text, problems } = renderInline(segments);
-  for (const problem of problems) ctx.issues.error(at, problem.message, problem.fix);
+  for (const problem of problems) {
+    ctx.issues.error(at, problem.message, problem.fix);
+  }
   return text;
 }
 
@@ -145,7 +147,9 @@ function headingField(ctx: ReadContext, field: FieldDefinition, paragraphs: Cell
     ctx.issues.error(at, 'A picture stands in a heading field.', 'Move the picture to a text or image field.');
   }
   const { text, problems } = renderInline(first.segments, { heading: true });
-  for (const problem of problems) ctx.issues.error(at, problem.message, problem.fix);
+  for (const problem of problems) {
+    ctx.issues.error(at, problem.message, problem.fix);
+  }
   return [[`${'#'.repeat(field.level ?? 2)} ${text}`]];
 }
 

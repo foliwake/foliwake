@@ -133,6 +133,8 @@ function shortened(slug: string): string {
 export function uniqueSlug(slug: string, taken: ReadonlySet<string>): string {
   if (!taken.has(slug)) return slug;
   let n = 2;
-  while (taken.has(`${slug}-${n}`)) n += 1;
+  while (taken.has(`${slug}-${n}`)) {
+    n += 1;
+  }
   return `${slug}-${n}`;
 }
