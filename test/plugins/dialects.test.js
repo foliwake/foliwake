@@ -11,7 +11,7 @@ import { SOURCES_WITHOUT_SECTIONS, sectionsSourceProblem } from '../../dist/cont
 import { descriptor as drupal } from '../../plugins/drupal/dist/index.js';
 import { descriptor as gitMarkdown } from '../../plugins/git-markdown/dist/index.js';
 import { descriptor as googleDocs } from '../../plugins/google-docs/index.js';
-import { descriptor as googleDriveMarkdown } from '../../plugins/google-drive-markdown/index.js';
+import { descriptor as googleDriveMarkdown } from '../../plugins/google-drive-markdown/dist/index.js';
 
 const SHIPPED = [drupal, gitMarkdown, googleDocs, googleDriveMarkdown];
 

@@ -1,14 +1,14 @@
-// Incremental credential checks of the Markdown pages kept in the item cache (cache.js).
+// Incremental credential checks of the Markdown pages kept in the item cache (cache.ts).
 //
 // Every scan checks every cached page against the CURRENT secrets of the session, and each session
 // has new runtime secrets (its access token, its signed assertion). The full check of 80 pages costs
 // seconds of CPU, although only those few secrets are new. So a cache entry records which secrets
 // its bytes already passed: keyed digests of them (HMAC-SHA-256 under a random salt kept in the
-// cache, 128 bits; never a secret itself), the checker's version (leaks.js CHECKER_VERSION) and the work the
+// cache, 128 bits; never a secret itself), the checker's version (leaks.ts CHECKER_VERSION) and the work the
 // check spent (assembledFrom's fail-closed budget). A later scan checks only the secrets not
 // covered, with the budget the covered ones left.
 //
-// Equivalence (leaks.js): the full check over a set of secrets is "some secret is found, or their
+// Equivalence (leaks.ts): the full check over a set of secrets is "some secret is found, or their
 // total work exceeds the budget", where each secret's verdict and work depend only on the text and
 // that secret. Covered secrets passed on these very bytes (the entry's bytes re-hash to its SHA-256)
 // with this checker; so checking the others with the budget left gives the full check's verdict.
@@ -26,33 +26,33 @@ import { CHECKER_VERSION, SCAN_WORK, markdownLeaks } from './leaks.js';
 export const MAX_DIGESTS = 100;
 const DIGEST = /^[0-9a-f]{32}$/;
 
-/**
- * The record of a page's credential check, kept with its cache entry.
- * @typedef {{ checker: string, checkedWith: string, checkWork: number }} CheckRecord
- *
- * @typedef {object} PageCheck
- * @property {boolean} leaked  the page carries a secret (or the budget ran out: fail closed)
- * @property {CheckRecord | null} record  a new record to keep with the entry; null: none (the stored one stays, or a leaked page)
- * @property {'full' | 'incremental' | 'unchanged'} mode  how much was checked: every secret, the new ones, none
- */
+/** The record of a page's credential check, kept with its cache entry. */
+export type CheckRecord = { checker: string; checkedWith: string; checkWork: number };
+
+export type PageCheck = {
+  /** the page carries a secret (or the budget ran out: fail closed) */
+  leaked: boolean;
+  /** a new record to keep with the entry; null: none (the stored one stays, or a leaked page) */
+  record: CheckRecord | null;
+  /** how much was checked: every secret, the new ones, none */
+  mode: 'full' | 'incremental' | 'unchanged';
+};
+
+type CacheMeta = Readonly<Record<string, string | number | null>>;
 
 /**
  * The digest of a secret under `salt`: the first 128 bits of HMAC-SHA-256 (hex; a record of MAX_DIGESTS
  * of them stays within the item cache's 4 KiB of metadata).
- * @param {Uint8Array} salt
- * @param {string} secret
  */
-export function secretDigest(salt, secret) {
+export function secretDigest(salt: Uint8Array, secret: string) {
   return createHmac('sha256', salt).update(secret, 'utf8').digest('hex').slice(0, 32);
 }
 
 /**
  * A record's covered digests and spent work, or null when it cannot be used (absent, another checker
  * version, malformed or over its bound).
- * @param {Readonly<Record<string, string | number | null>> | null} meta
- * @returns {{ digests: Set<string>, work: number } | null}
  */
-function coveredBy(meta) {
+function coveredBy(meta: CacheMeta | null): { digests: Set<string>; work: number } | null {
   if (meta === null || meta.checker !== CHECKER_VERSION || typeof meta.checkedWith !== 'string') return null;
   const work = meta.checkWork;
   if (typeof work !== 'number' || !Number.isSafeInteger(work) || work < 0 || work > SCAN_WORK) return null;
@@ -61,13 +61,8 @@ function coveredBy(meta) {
   return { digests: new Set(digests), work };
 }
 
-/**
- * The record of a clean check of every secret in `digests` that spent `work`, or null over the bound.
- * @param {readonly string[]} digests
- * @param {number} work
- * @returns {CheckRecord | null}
- */
-function recordOf(digests, work) {
+/** The record of a clean check of every secret in `digests` that spent `work`, or null over the bound. */
+function recordOf(digests: readonly string[], work: number): CheckRecord | null {
   const unique = [...new Set(digests)].sort();
   return unique.length > MAX_DIGESTS
     ? null
@@ -76,17 +71,18 @@ function recordOf(digests, work) {
 
 /**
  * Checks a page against the current `secrets`: only those its cache record does not cover, else in full.
- * @param {string} text the page (UTF-8 decoded)
- * @param {readonly string[]} secrets every secret of the session now
- * @param {(secret: string) => string} digestOf secretDigest under the cache's salt
- * @param {Readonly<Record<string, string | number | null>> | null} meta the entry's metadata (null: a download)
- * @returns {PageCheck}
+ * `text`: the page (UTF-8 decoded); `secrets`: every secret of the session now; `digestOf`: secretDigest
+ * under the cache's salt; `meta`: the entry's metadata (null: a download).
  */
-export function checkPage(text, secrets, digestOf, meta) {
+export function checkPage(
+  text: string,
+  secrets: readonly string[],
+  digestOf: (secret: string) => string,
+  meta: CacheMeta | null,
+): PageCheck {
   const digests = secrets.map(digestOf);
   const covered = coveredBy(meta);
-  const pending =
-    covered === null ? secrets : secrets.filter((_, i) => !covered.digests.has(/** @type {string} */ (digests[i])));
+  const pending = covered === null ? secrets : secrets.filter((_, i) => !covered.digests.has(digests[i] as string));
   // Nothing covered (another salt, every secret new): the full check, with the whole budget.
   if (covered !== null && pending.length < secrets.length) {
     const budget = { work: SCAN_WORK - covered.work };

@@ -3,8 +3,8 @@
 import '../../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assembledFrom } from '../../../plugins/google-drive-markdown/lib/leaks.js';
-import { GENERATED_TEXT, readerView } from '../../../plugins/google-drive-markdown/lib/reader-view.js';
+import { assembledFrom } from '../../../plugins/google-drive-markdown/dist/lib/leaks.js';
+import { GENERATED_TEXT, readerView } from '../../../plugins/google-drive-markdown/dist/lib/reader-view.js';
 import { LESSON_TEXT, QUESTION_TEXT } from '../../../dist/content/render.js';
 
 test('assembledFrom: inside one fragment, or end + whole fragments + start, in any order; never from pieces that do not join', () => {

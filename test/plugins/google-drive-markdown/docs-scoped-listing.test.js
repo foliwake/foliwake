@@ -16,7 +16,7 @@ import { readManifest, readSelection, snapshotDir } from '../../../dist/sources/
 import { cleanupAll, dbIn, setup } from '../../publish/helpers.js';
 import { NO_PUBLISHED, makeSite } from '../../sources/helpers.js';
 import { loopbackNetwork, routeGoogleToLoopback, startLoopbackGoogle } from '../google-docs/loopback-google.js';
-import { forgetDocFolders } from '../../../plugins/google-drive-markdown/lib/readers/doc-folders.js';
+import { forgetDocFolders } from '../../../plugins/google-drive-markdown/dist/lib/readers/doc-folders.js';
 import { DocBuilder, makeDocsDrive } from './docs-helpers.js';
 import { DOC_MIME, DriveTree, makeServiceAccount } from './helpers.js';
 

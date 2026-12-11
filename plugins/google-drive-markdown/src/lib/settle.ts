@@ -16,16 +16,20 @@
 import { createHash } from 'node:crypto';
 
 import { SourceFailure, checkOperation } from '@foliwake/google-docs/http';
+import type { OperationContext } from 'foliwake/plugin-api';
 
-/**
- * @typedef {import('foliwake/plugin-api').OperationContext} OperationContext
- * @typedef {{
- *   getFile(op: OperationContext, id: string, fields: string, what?: string): Promise<Record<string, any> | null>,
- *   download(op: OperationContext, id: string, maxBytes: number, what: string): Promise<Uint8Array>,
- * }} DriveAccess
- * @typedef {{ attempts: number, delayMs: number }} SettleTiming
- * @typedef {{ md5: string | null, sha256: string | null, size: number | null, headRevision: string | null, revision: string | null }} Listed
- */
+export type DriveAccess = {
+  getFile(op: OperationContext, id: string, fields: string, what?: string): Promise<Record<string, any> | null>;
+  download(op: OperationContext, id: string, maxBytes: number, what: string): Promise<Uint8Array>;
+};
+export type SettleTiming = { attempts: number; delayMs: number };
+export type Listed = {
+  md5: string | null;
+  sha256: string | null;
+  size: number | null;
+  headRevision: string | null;
+  revision: string | null;
+};
 
 /** Downloads per file before it counts as still being saved, and the pause between them (3–5 s). */
 export const SETTLE = Object.freeze({ attempts: 3, delayMs: 4000 });
@@ -33,39 +37,34 @@ export const SETTLE = Object.freeze({ attempts: 3, delayMs: 4000 });
 /** The metadata a retry reads again (files.get). */
 export const SETTLE_FIELDS = 'id,md5Checksum,sha256Checksum,headRevisionId,size,trashed';
 
-/** The author-facing text for a file whose listing and bytes still disagree after every attempt. @param {string} file */
-export const stillSaving = (file) =>
+/** The author-facing text for a file whose listing and bytes still disagree after every attempt. */
+export const stillSaving = (file: string) =>
   `${file} is still being saved to Google Drive; wait a moment, then update the preview again`;
 
 /** What to do about a file that is still being saved. */
 export const STILL_SAVING_FIX =
-  'Wait until Google Drive has finished saving the file (Drive for desktop shows it as synced), then update the preview again.';
+  'Wait until Google Drive has finished saving the file (Drive for desktop shows it as synced), ' +
+  'then update the preview again.';
 
-/** @param {Uint8Array} bytes */
-export const md5 = (bytes) => createHash('md5').update(bytes).digest('hex');
-/** @param {Uint8Array} bytes */
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+export const md5 = (bytes: Uint8Array) => createHash('md5').update(bytes).digest('hex');
+const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 /**
  * Whether downloaded bytes are the ones the metadata describes: Drive's sha256Checksum when it lists
  * one (the stronger checksum; an MD5 may collide or be stale), else its md5Checksum. A file with
  * neither never matches (fail closed).
- * @param {Pick<Listed, 'md5' | 'sha256'>} listed
- * @param {Uint8Array} bytes
  */
-export const matchesListing = (listed, bytes) =>
+export const matchesListing = (listed: Pick<Listed, 'md5' | 'sha256'>, bytes: Uint8Array) =>
   listed.sha256 !== null ? sha256(bytes) === listed.sha256 : listed.md5 !== null && md5(bytes) === listed.md5;
 
-/**
- * Listed fields of a files.list / files.get answer.
- * @param {Record<string, any>} raw
- * @returns {Pick<Listed, 'md5' | 'sha256' | 'size' | 'headRevision'>}
- */
-export function listedFields(raw) {
-  const md5Checksum =
-    typeof raw.md5Checksum === 'string' && /^[0-9a-f]{32}$/.test(raw.md5Checksum) ? raw.md5Checksum : null;
+const MD5_HEX = /^[0-9a-f]{32}$/;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/** Listed fields of a files.list / files.get answer. */
+export function listedFields(raw: Record<string, any>): Pick<Listed, 'md5' | 'sha256' | 'size' | 'headRevision'> {
+  const md5Checksum = typeof raw.md5Checksum === 'string' && MD5_HEX.test(raw.md5Checksum) ? raw.md5Checksum : null;
   const sha256Checksum =
-    typeof raw.sha256Checksum === 'string' && /^[0-9a-f]{64}$/.test(raw.sha256Checksum) ? raw.sha256Checksum : null;
+    typeof raw.sha256Checksum === 'string' && SHA256_HEX.test(raw.sha256Checksum) ? raw.sha256Checksum : null;
   const size = typeof raw.size === 'string' && /^\d{1,16}$/.test(raw.size) ? Number(raw.size) : null;
   const headRevision =
     typeof raw.headRevisionId === 'string' && raw.headRevisionId !== '' && raw.headRevisionId.length <= 200
@@ -77,10 +76,8 @@ export function listedFields(raw) {
 /**
  * A pause that ends early when the operation is cancelled; false when the operation's deadline
  * leaves no time for the pause and one more download.
- * @param {OperationContext} op
- * @param {number} ms
  */
-async function pause(op, ms) {
+async function pause(op: OperationContext, ms: number) {
   if (Date.now() + 2 * ms > op.deadline) return false;
   await new Promise((resolve) => {
     const timer = setTimeout(done, ms);
@@ -95,20 +92,22 @@ async function pause(op, ms) {
   return true;
 }
 
+type Settled = { settled: boolean; bytes: Uint8Array; listed: Listed };
+
 /**
  * The bytes of a listed file once its listing and its bytes agree.
  * `settled: true`: `bytes` match `listed`, which is the listing or the newer metadata read by a
  * retry (the caller replaces its entry with it). `settled: false`: they never agreed; `bytes` are the
- * last ones read, for the front-matter id only.
- * @param {DriveAccess} drive
- * @param {OperationContext} op
- * @param {{ id: string } & Listed} entry
- * @param {number} maxBytes
- * @param {string} file names the file in messages
- * @param {SettleTiming} timing
- * @returns {Promise<{ settled: boolean, bytes: Uint8Array, listed: Listed }>}
+ * last ones read, for the front-matter id only. `file` names the file in messages.
  */
-export async function downloadSettled(drive, op, entry, maxBytes, file, timing) {
+export async function downloadSettled(
+  drive: DriveAccess,
+  op: OperationContext,
+  entry: { id: string } & Listed,
+  maxBytes: number,
+  file: string,
+  timing: SettleTiming,
+): Promise<Settled> {
   let bytes = await bytesOf(drive, op, entry, maxBytes, file);
   if (bytes !== null && matchesListing(entry, bytes)) return { settled: true, bytes, listed: entry };
   for (let attempt = 2; attempt <= timing.attempts; attempt += 1) {
@@ -124,7 +123,8 @@ export async function downloadSettled(drive, op, entry, maxBytes, file, timing) 
     }
   }
   op.logger.warn(
-    `google-drive-markdown: ${file}: the Drive listing and the downloaded bytes still differ after ${timing.attempts} attempt(s)`,
+    `google-drive-markdown: ${file}: the Drive listing and the downloaded bytes still differ ` +
+      `after ${timing.attempts} attempt(s)`,
   );
   return { settled: false, bytes: bytes ?? new Uint8Array(0), listed: entry };
 }
@@ -134,13 +134,14 @@ export async function downloadSettled(drive, op, entry, maxBytes, file, timing) 
  * of a file still being saved are kept, so its front-matter id can be read). Null when the body is
  * over `maxBytes` although Drive listed it within: the file changed meanwhile (a retry, never a
  * size-limit error).
- * @param {DriveAccess} drive
- * @param {OperationContext} op
- * @param {{ id: string, size: number | null }} listed
- * @param {number} maxBytes
- * @param {string} file
  */
-async function bytesOf(drive, op, listed, maxBytes, file) {
+async function bytesOf(
+  drive: DriveAccess,
+  op: OperationContext,
+  listed: { id: string; size: number | null },
+  maxBytes: number,
+  file: string,
+) {
   try {
     return await drive.download(op, listed.id, maxBytes, file);
   } catch (error) {
@@ -151,14 +152,8 @@ async function bytesOf(drive, op, listed, maxBytes, file) {
   }
 }
 
-/**
- * The current metadata of a file a retry reads again; a file gone meanwhile is SOURCE_CHANGED.
- * @param {DriveAccess} drive
- * @param {OperationContext} op
- * @param {string} id
- * @param {string} file
- */
-async function metadata(drive, op, id, file) {
+/** The current metadata of a file a retry reads again; a file gone meanwhile is SOURCE_CHANGED. */
+async function metadata(drive: DriveAccess, op: OperationContext, id: string, file: string) {
   const raw = await drive.getFile(op, id, SETTLE_FIELDS, file);
   if (raw === null || raw.trashed === true) {
     throw new SourceFailure('SOURCE_CHANGED', `${file} was removed from Google Drive while it was read`, {

@@ -4,25 +4,26 @@
 // resolves; their names are the google-docs connector's, so one Google
 // service account or OAuth client serves both connectors).
 import { DRIVE_ID } from '@foliwake/google-docs/drive';
+import type { FieldDiagnostic, ObjectSchema } from 'foliwake/plugin-api';
 
-/**
- * @typedef {import('foliwake/plugin-api').ObjectSchema} ObjectSchema
- * @typedef {import('foliwake/plugin-api').FieldDiagnostic} FieldDiagnostic
- * @typedef {'front-matter' | 'file-id'} DriveIdentity
- * @typedef {'skip' | 'read'} DocsMode
- * @typedef {{ auth: 'service-account' | 'oauth-refresh-token', folderId: string, subfolder: string,
- *   identity: DriveIdentity, docs: DocsMode }} DriveSettings
- */
+export type DriveIdentity = 'front-matter' | 'file-id';
+export type DocsMode = 'skip' | 'read';
+export type DriveSettings = {
+  auth: 'service-account' | 'oauth-refresh-token';
+  folderId: string;
+  subfolder: string;
+  identity: DriveIdentity;
+  docs: DocsMode;
+};
 
 const KNOWN = new Set(['auth', 'folderId', 'subfolder', 'identity', 'docs']);
 /** How a Markdown file is identified (the native ID): its front-matter `id` (default) or its Drive file ID. */
-export const IDENTITIES = Object.freeze(/** @type {const} */ (['front-matter', 'file-id']));
+export const IDENTITIES = Object.freeze(['front-matter', 'file-id'] as const);
 /** What the folder does with Google Docs documents: skip them with a warning (default) or read them as pages. */
-export const DOCS_MODES = Object.freeze(/** @type {const} */ (['skip', 'read']));
+export const DOCS_MODES = Object.freeze(['skip', 'read'] as const);
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
-/** @type {ObjectSchema} */
-export const configSchema = {
+export const configSchema: ObjectSchema = {
   type: 'object',
   title: 'Google Drive folder (Markdown)',
   properties: {
@@ -30,7 +31,8 @@ export const configSchema = {
       type: 'string',
       title: 'Authentication',
       description:
-        'service-account: a JSON key of a service account the folder is shared with (Viewer). oauth-refresh-token: an OAuth client plus a refresh token a user granted for drive.readonly.',
+        'service-account: a JSON key of a service account the folder is shared with (Viewer). ' +
+        'oauth-refresh-token: an OAuth client plus a refresh token a user granted for drive.readonly.',
       enum: ['service-account', 'oauth-refresh-token'],
     },
     folderId: {
@@ -46,22 +48,28 @@ export const configSchema = {
       type: 'string',
       title: 'Subfolder',
       description:
-        'Optional folder path inside the Drive folder that holds the pages, e.g. lessons or site/ru (empty: the folder itself).',
+        'Optional folder path inside the Drive folder that holds the pages, ' +
+        'e.g. lessons or site/ru (empty: the folder itself).',
       maxLength: 1000,
     },
     identity: {
       type: 'string',
       title: 'Page identity',
       description:
-        'front-matter (default): each file names its page with an `id:` line. file-id: the Drive file is the page — no `id:` needed; renaming or moving the file keeps the page (new path, same page); a file deleted and uploaded again is a new page. Choose it when the source is created: changing it later blocks sync (another upstream binding).',
+        'front-matter (default): each file names its page with an `id:` line. ' +
+        'file-id: the Drive file is the page — no `id:` needed; renaming or moving the file keeps the page ' +
+        '(new path, same page); a file deleted and uploaded again is a new page. ' +
+        'Choose it when the source is created: changing it later blocks sync (another upstream binding).',
       enum: [...IDENTITIES],
     },
     docs: {
       type: 'string',
       title: 'Google Docs documents',
       description:
-        'skip (default): Google Docs documents in the folder are skipped with a warning. read: each document is a page, ' +
-        'read like a Markdown file of the same name (a document "ru" is the page file "ru.md"); needs identity file-id. ' +
+        'skip (default): Google Docs documents in the folder are skipped with a warning. ' +
+        'read: each document is a page, ' +
+        'read like a Markdown file of the same name (a document "ru" is the page file "ru.md"); ' +
+        'needs identity file-id. ' +
         'A document and a Markdown file with the same name in one folder are an error of both pages. ' +
         'Not part of the binding: it can be changed on an existing source.',
       enum: [...DOCS_MODES],
@@ -70,18 +78,16 @@ export const configSchema = {
   required: ['auth', 'folderId'],
 };
 
-/** @param {unknown} value @returns {value is Record<string, unknown>} */
-const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/** @param {string} subfolder */
-export const normalizeSubfolder = (subfolder) => subfolder.replace(/^\/+/, '').replace(/\/+$/, '');
+export const normalizeSubfolder = (subfolder: string) => subfolder.replace(/^\/+/, '').replace(/\/+$/, '');
 
 /**
  * '' or a relative posix folder path: no '.', '..' or empty segments, no
  * backslash or control characters. Leading/trailing '/' are accepted and removed.
- * @param {unknown} value
  */
-export function isSafeSubfolder(value) {
+export function isSafeSubfolder(value: unknown) {
   if (typeof value !== 'string') return false;
   const s = normalizeSubfolder(value);
   if (s === '') return true;
@@ -89,16 +95,15 @@ export function isSafeSubfolder(value) {
   return s.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
 }
 
-/**
- * Field diagnostics for `settings` (empty = valid). Pure.
- * @param {Readonly<Record<string, unknown>>} settings
- * @returns {FieldDiagnostic[]}
- */
-export function settingsProblems(settings) {
-  /** @type {FieldDiagnostic[]} */
-  const out = [];
-  const fail = (/** @type {string} */ field, /** @type {string} */ message) =>
-    out.push({ field, code: 'SOURCE_CONFIG_INVALID', message });
+const SUBFOLDER_RULE =
+  '"subfolder" must be a folder path inside the Drive folder ' +
+  '(relative, no "." or ".." segments, no backslash; empty for the folder itself)';
+const FOLDER_ID_RULE = '"folderId" must be a Google Drive folder ID (the <ID> of drive.google.com/drive/folders/<ID>)';
+
+/** Field diagnostics for `settings` (empty = valid). Pure. */
+export function settingsProblems(settings: Readonly<Record<string, unknown>>): FieldDiagnostic[] {
+  const out: FieldDiagnostic[] = [];
+  const fail = (field: string, message: string) => out.push({ field, code: 'SOURCE_CONFIG_INVALID', message });
   if (!isRecord(settings)) {
     return [{ field: 'settings', code: 'SOURCE_CONFIG_INVALID', message: '"settings" must be an object' }];
   }
@@ -107,17 +112,14 @@ export function settingsProblems(settings) {
     fail('auth', '"auth" must be service-account or oauth-refresh-token');
   }
   if (typeof settings.folderId !== 'string' || !DRIVE_ID.test(settings.folderId)) {
-    fail('folderId', '"folderId" must be a Google Drive folder ID (the <ID> of drive.google.com/drive/folders/<ID>)');
+    fail('folderId', FOLDER_ID_RULE);
   }
   if (settings.identity !== undefined && settings.identity !== 'front-matter' && settings.identity !== 'file-id') {
     fail('identity', '"identity" must be front-matter or file-id');
   }
   out.push(...docsProblems(settings));
   if (settings.subfolder !== undefined && !isSafeSubfolder(settings.subfolder)) {
-    fail(
-      'subfolder',
-      '"subfolder" must be a folder path inside the Drive folder (relative, no "." or ".." segments, no backslash; empty for the folder itself)',
-    );
+    fail('subfolder', SUBFOLDER_RULE);
   }
   return out;
 }
@@ -125,11 +127,9 @@ export function settingsProblems(settings) {
 /**
  * Problems of the `docs` setting: a known mode, and `read` only with file-ID identity (a document has no
  * front matter to carry an `id:` line).
- * @param {Readonly<Record<string, unknown>>} settings
- * @returns {FieldDiagnostic[]}
  */
-function docsProblems(settings) {
-  const fail = (/** @type {string} */ message) => [{ field: 'docs', code: 'SOURCE_CONFIG_INVALID', message }];
+function docsProblems(settings: Readonly<Record<string, unknown>>): FieldDiagnostic[] {
+  const fail = (message: string) => [{ field: 'docs', code: 'SOURCE_CONFIG_INVALID', message }];
   if (settings.docs === undefined || settings.docs === 'skip') return [];
   if (settings.docs !== 'read') return fail('"docs" must be skip or read');
   if (settings.identity !== 'file-id')
@@ -137,12 +137,8 @@ function docsProblems(settings) {
   return [];
 }
 
-/**
- * The validated settings as a typed record. Call only after settingsProblems() returned [].
- * @param {Readonly<Record<string, unknown>>} settings
- * @returns {DriveSettings}
- */
-export function readSettings(settings) {
+/** The validated settings as a typed record. Call only after settingsProblems() returned []. */
+export function readSettings(settings: Readonly<Record<string, unknown>>): DriveSettings {
   return {
     auth: settings.auth === 'oauth-refresh-token' ? 'oauth-refresh-token' : 'service-account',
     folderId: String(settings.folderId),
@@ -161,9 +157,8 @@ export function readSettings(settings) {
  * could also produce): its native IDs mean other things than front-matter
  * IDs, so switching an existing source either way blocks sync and page-ID
  * reuse instead of rebinding every page. The default keeps its binding.
- * @param {DriveSettings} settings
  */
-export function bindingOf(settings) {
+export function bindingOf(settings: DriveSettings) {
   const scheme = settings.identity === 'file-id' ? 'google-drive-files' : 'google-drive-folder';
   return `${scheme}:${settings.folderId}${settings.subfolder === '' ? '' : `#${settings.subfolder}`}`;
 }

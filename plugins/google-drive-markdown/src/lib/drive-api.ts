@@ -1,29 +1,25 @@
 // Drive requests of a google-drive-markdown session that are not part of the
-// tree listing (tree.js): the children of one folder, and the root folder the
+// tree listing (tree.ts): the children of one folder, and the root folder the
 // pages live in (the configured folder, or its subfolder).
 import { FOLDER_MIME } from '@foliwake/google-docs/drive';
+import type { OperationContext } from 'foliwake/plugin-api';
 
 import * as errors from './errors.js';
+import type { Session } from './session.js';
 import { CHILD_FIELDS, MAX_ENTRIES } from './tree.js';
 
-/**
- * @typedef {import('foliwake/plugin-api').OperationContext} OperationContext
- * @typedef {import('./plugin.js').Session} Session
- * @typedef {Session['drive']} DriveClient
- */
+type DriveClient = Session['drive'];
 
 const FOLDER_FIELDS = 'id,name,mimeType,trashed,driveId';
 const PAGE_SIZE = 1000; // Drive's maximum for files.list
 
-/**
- * Every child of a folder (all files.list pages).
- * @param {DriveClient} drive
- * @param {OperationContext} op
- * @param {{ id: string, driveId: string | null }} folder
- */
-export async function children(drive, op, folder) {
-  /** @type {Array<Record<string, any>>} */
-  const all = [];
+/** Every child of a folder (all files.list pages). */
+export async function children(
+  drive: DriveClient,
+  op: OperationContext,
+  folder: { id: string; driveId: string | null },
+) {
+  const all: Array<Record<string, any>> = [];
   let pageToken = null;
   do {
     const page = await drive.listChildren(op, folder, pageToken, { fields: CHILD_FIELDS, pageSize: PAGE_SIZE });
@@ -34,12 +30,8 @@ export async function children(drive, op, folder) {
   return all;
 }
 
-/**
- * The folder the pages live in: the configured folder, or its subfolder (each segment one folder of that name).
- * @param {Session} session
- * @param {OperationContext} op
- */
-export async function rootFolder({ drive, settings, safe }, op) {
+/** The folder the pages live in: the configured folder, or its subfolder (each segment one folder of that name). */
+export async function rootFolder({ drive, settings, safe }: Session, op: OperationContext) {
   let folder = await drive.openFolder(op, settings.folderId, FOLDER_FIELDS);
   const walked = [];
   for (const segment of settings.subfolder === '' ? [] : settings.subfolder.split('/')) {

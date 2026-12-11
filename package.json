@@ -95,7 +95,7 @@
     "test:admin-ui": "node tools/build.mjs --if-stale && node tools/test-run.mjs \"test/admin-ui/**/*.test.js\"",
     "test:admin": "node tools/build.mjs --if-stale && node tools/test-run.mjs \"test/admin/**/*.test.js\"",
     "admin": "node tools/build.mjs --if-stale && node src/cli/foliwake.js admin",
-    "format:check": "prettier --check \"plugins/google-drive-markdown/**/*.js\""
+    "format:check": "prettier --check \"plugins/google-drive-markdown/src/**/*.ts\""
   },
   "dependencies": {
     "@clack/prompts": "1.8.1",

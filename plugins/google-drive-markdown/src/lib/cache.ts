@@ -6,11 +6,11 @@
 //   metadata (sha256Checksum, md5Checksum, headRevisionId, size). Stored only
 //   after the full credential check of the text (markdownLeaks) passed, and
 //   only for files Drive lists a sha256Checksum for.
-// - With each Markdown file, the record of its credential check (incremental.js):
+// - With each Markdown file, the record of its credential check (incremental.ts):
 //   keyed digests of the secrets its bytes passed, never a secret, under a random
 //   salt kept in the cache.
 // - The folder IDs the last scan reached below its root (the warm listing of
-//   tree.js). IDs only, no names.
+//   tree.ts). IDs only, no names.
 //
 // A file is reused instead of downloaded only when this scan's fresh listing
 // shows the same Drive file ID with a sha256Checksum, the engine returns an
@@ -25,15 +25,11 @@
 // plugin's part (bump it when what makes bytes acceptable changes).
 import { randomBytes } from 'node:crypto';
 
+import type { ItemCache } from 'foliwake/plugin-api';
 import { frontMatterId } from 'foliwake/plugin-helpers';
 
-import { secretDigest } from './incremental.js';
-
-/**
- * @typedef {import('foliwake/plugin-api').ItemCache} ItemCache
- * @typedef {import('./tree.js').Entry} Entry
- * @typedef {import('./incremental.js').CheckRecord} CheckRecord
- */
+import { secretDigest, type CheckRecord } from './incremental.js';
+import type { Entry } from './tree.js';
 
 /** The plugin's cache rules version (SessionContext.openItemCache). */
 export const RULES = 'gdm-markdown-1';
@@ -43,23 +39,25 @@ const SALT_KEY = 'checks.salt';
 const SALT_BYTES = 32;
 const DRIVE_ID = /^[A-Za-z0-9_-]{10,200}$/;
 
+type CacheMeta = Readonly<Record<string, string | number | null>>;
+
+/** The plugin's view of the item cache (markdownCache). */
+export type MarkdownCache = ReturnType<typeof markdownCache>;
+
 /**
  * The plugin's view of the item cache, or null when the engine offers none (a connection check, an
- * engine without the capability).
- * @param {{ openItemCache?: (version: string) => ItemCache }} ctx the session context
+ * engine without the capability). `ctx`: the session context.
  */
-export function markdownCache(ctx) {
+export function markdownCache(ctx: { openItemCache?: (version: string) => ItemCache }) {
   if (typeof ctx.openItemCache !== 'function') return null;
   const cache = ctx.openItemCache(RULES);
-  /** @type {Promise<Uint8Array> | null} */
-  let salt = null;
+  let salt: Promise<Uint8Array> | null = null;
   return {
     /**
-     * The digest function of check records (incremental.js secretDigest) under this cache's salt:
+     * The digest function of check records (incremental.ts secretDigest) under this cache's salt:
      * the stored one, or a new random one (stored; records under another salt are not used).
-     * @returns {Promise<(secret: string) => string>}
      */
-    async digester() {
+    async digester(): Promise<(secret: string) => string> {
       salt ??= (async () => {
         const hit = await cache.get(SALT_KEY);
         if (hit !== null && hit.bytes.byteLength === SALT_BYTES) return hit.bytes;
@@ -68,8 +66,7 @@ export function markdownCache(ctx) {
         return fresh;
       })();
       const key = await salt;
-      /** @type {Map<string, string>} */
-      const known = new Map();
+      const known = new Map<string, string>();
       return (secret) => {
         let digest = known.get(secret);
         if (digest === undefined) {
@@ -82,11 +79,9 @@ export function markdownCache(ctx) {
 
     /**
      * The cached bytes of a listed Markdown file, with the entry's metadata, when they are exactly
-     * the listed content, else null.
-     * @param {Entry} entry this scan's listing of the file
-     * @returns {Promise<{ bytes: Uint8Array, meta: Readonly<Record<string, string | number | null>> } | null>}
+     * the listed content, else null. `entry`: this scan's listing of the file.
      */
-    async reuse(entry) {
+    async reuse(entry: Entry): Promise<{ bytes: Uint8Array; meta: CacheMeta } | null> {
       if (entry.sha256 === null || entry.md5 === null || !DRIVE_ID.test(entry.id)) return null;
       const hit = await cache.get(entry.id, entry.sha256);
       if (hit === null) return null;
@@ -101,12 +96,9 @@ export function markdownCache(ctx) {
 
     /**
      * Keeps the settled, checked bytes of a listed Markdown file with the record of that check (only
-     * with a sha256Checksum, the one a later reuse needs).
-     * @param {Entry} entry the accepted listing (after settling)
-     * @param {Uint8Array} bytes
-     * @param {CheckRecord | null} record
+     * with a sha256Checksum, the one a later reuse needs). `entry`: the accepted listing (after settling).
      */
-    async store(entry, bytes, record) {
+    async store(entry: Entry, bytes: Uint8Array, record: CheckRecord | null) {
       if (entry.sha256 === null || entry.md5 === null || !DRIVE_ID.test(entry.id)) return;
       const meta = {
         nativeId: frontMatterId(bytes),
@@ -119,12 +111,8 @@ export function markdownCache(ctx) {
       await cache.put(entry.id, bytes, meta);
     },
 
-    /**
-     * The folder IDs the last scan below `rootId` reached, or null.
-     * @param {string} rootId
-     * @returns {Promise<string[] | null>}
-     */
-    async folders(rootId) {
+    /** The folder IDs the last scan below `rootId` reached, or null. */
+    async folders(rootId: string): Promise<string[] | null> {
       const hit = await cache.get(FOLDERS_KEY);
       if (hit === null || hit.meta.format !== FOLDERS_FORMAT || hit.meta.root !== rootId) return null;
       try {
@@ -135,12 +123,8 @@ export function markdownCache(ctx) {
       }
     },
 
-    /**
-     * Keeps the folder IDs a complete scan below `rootId` reached.
-     * @param {string} rootId
-     * @param {readonly string[]} ids
-     */
-    async saveFolders(rootId, ids) {
+    /** Keeps the folder IDs a complete scan below `rootId` reached. */
+    async saveFolders(rootId: string, ids: readonly string[]) {
       await cache.put(FOLDERS_KEY, new TextEncoder().encode(JSON.stringify(ids)), {
         format: FOLDERS_FORMAT,
         root: rootId,

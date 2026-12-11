@@ -3,7 +3,9 @@
 // entry: the registry imports this module and calls createPlugin().
 // Google authentication, the approved-fetch wrapper and Drive access are the
 // google-docs connector's (`@foliwake/google-docs/auth`, `/http`, `/secrets`,
-// `/drive`); see lib/plugin.js.
+// `/drive`); see lib/plugin.ts.
+import type { SourcePlugin } from 'foliwake/plugin-api';
+
 import {
   GOOGLE_DRIVE_MARKDOWN_ID,
   GOOGLE_DRIVE_MARKDOWN_NORMALIZATION,
@@ -16,9 +18,7 @@ export { descriptor, GOOGLE_DRIVE_MARKDOWN_ID, GOOGLE_DRIVE_MARKDOWN_NORMALIZATI
 /**
  * The plugin. `options.settle` changes how a file still being saved is read again (attempts and
  * pause; default 3 downloads, 4 s apart): a test seam, the registry passes nothing.
- * @param {Parameters<typeof buildPlugin>[0]} [options]
- * @returns {import('foliwake/plugin-api').SourcePlugin}
  */
-export function createPlugin(options) {
+export function createPlugin(options?: Parameters<typeof buildPlugin>[0]): SourcePlugin {
   return buildPlugin(options);
 }

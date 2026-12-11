@@ -12,8 +12,8 @@ import path from 'node:path';
 import { after, describe, test } from 'node:test';
 
 import { itemCacheRoot, namespaceOf, openItemCache } from '../../../dist/sources/item-cache.js';
-import { MAX_DIGESTS, checkPage, secretDigest } from '../../../plugins/google-drive-markdown/lib/incremental.js';
-import { CHECKER_VERSION, SCAN_WORK, markdownLeaks } from '../../../plugins/google-drive-markdown/lib/leaks.js';
+import { MAX_DIGESTS, checkPage, secretDigest } from '../../../plugins/google-drive-markdown/dist/lib/incremental.js';
+import { CHECKER_VERSION, SCAN_WORK, markdownLeaks } from '../../../plugins/google-drive-markdown/dist/lib/leaks.js';
 import { DriveTree, makeDrive, makeOp, makeServiceAccount, openSession, page, scanAll } from './helpers.js';
 
 const salt = new Uint8Array(32).fill(7);
