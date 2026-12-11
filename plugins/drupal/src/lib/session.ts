@@ -137,16 +137,22 @@ export function createSession(settings: DrupalSettings, ctx: SessionContext): So
         if (parsed.kind === 'list') return await readList(site, op, request, parsed.lang);
         return await readArticle(site, op, request, parsed.lang, parsed.uuid, scan);
       } catch (error) {
-        return pageError(site.sourceId, request.nativeId, asFailure(error));
+        // The same evaluation order as before: the item, then the failure, then the source ID.
+        const nativeId = request.nativeId;
+        const failure = asFailure(error);
+        return pageError(site.sourceId, nativeId, failure);
       }
     },
 
     async readMedia(request, op) {
       try {
         usable();
-        return await readMediaBytes(site, op, request.handle);
+        return await readMediaBytes(site, op, request);
       } catch (error) {
-        return mediaError(site.sourceId, request.nativeId, asFailure(error));
+        // The same evaluation order as before: the item, then the failure, then the source ID.
+        const nativeId = request.nativeId;
+        const failure = asFailure(error);
+        return mediaError(site.sourceId, nativeId, failure);
       }
     },
 

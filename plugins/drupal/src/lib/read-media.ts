@@ -24,11 +24,11 @@ const changed = (what: string): SourceFailure =>
     },
   );
 
-/** The handle when it is one of this plugin's, else null. */
-function parseHandle(text: string): Handle | null {
+/** The handle of the request when it is one of this plugin's, else null (read inside the parse, as before). */
+function parseHandle(request: { handle: string }): Handle | null {
   let h: unknown;
   try {
-    h = JSON.parse(text);
+    h = JSON.parse(request.handle);
   } catch {
     h = null;
   }
@@ -116,8 +116,12 @@ async function download(site: Site, op: OperationContext, handle: Handle, url: U
 }
 
 /** The bytes of the image `mediaHandle` names, or a failure (thrown). */
-export async function readMediaBytes(site: Site, op: OperationContext, mediaHandle: string): Promise<MediaResult> {
-  const h = parseHandle(mediaHandle);
+export async function readMediaBytes(
+  site: Site,
+  op: OperationContext,
+  request: { handle: string },
+): Promise<MediaResult> {
+  const h = parseHandle(request);
   if (h === null) throw new SourceFailure('SOURCE_INVALID_OUTPUT', 'unknown media handle');
   const lang = languageOf(site, h.l);
   if (!lang) throw new SourceFailure('SOURCE_INVALID_OUTPUT', 'unknown media handle');
