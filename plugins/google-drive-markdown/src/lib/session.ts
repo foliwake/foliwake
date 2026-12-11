@@ -138,8 +138,13 @@ export function createSession(settings: DriveSettings, ctx: SessionContext, sett
   };
 
   return {
-    async checkConnection(op) {
-      assertOpen();
+    // Not itself async: the check's own promise is returned, so callers see it settle as before.
+    checkConnection(op) {
+      try {
+        assertOpen();
+      } catch (error) {
+        return Promise.reject(error);
+      }
       return checkConnection(session, ctx, binding, op);
     },
 

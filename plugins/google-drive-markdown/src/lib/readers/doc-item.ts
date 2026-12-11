@@ -122,21 +122,23 @@ function statRevision(file: Record<string, any>, document: boolean) {
   return md5 === null ? null : `md5:${md5}`;
 }
 
-/** The fetched image behind a view handle, within the media size limit. */
-async function viewImage(op: OperationContext, uri: string | null) {
+/** Throws when the view handle has expired (synchronous, before any request). */
+function assertViewHandle(uri: string | null): asserts uri is string {
   if (uri === null) {
     throw new SourceFailure('SOURCE_ITEM_MISSING', 'this image link of the view has expired', {
       fix: 'Reload the page.',
     });
   }
-  const fetched = await fetchImage(op, uri);
-  if (fetched.bytes.byteLength > op.limits.maxMediaBytes) {
+}
+
+/** Throws when a fetched view image is over the media size limit (synchronous). */
+function assertImageSize(bytes: Uint8Array, op: OperationContext): void {
+  if (bytes.byteLength > op.limits.maxMediaBytes) {
     throw new SourceFailure(
       'SOURCE_LIMIT_EXCEEDED',
-      `the image has ${fetched.bytes.byteLength} bytes (limit ${op.limits.maxMediaBytes})`,
+      `the image has ${bytes.byteLength} bytes (limit ${op.limits.maxMediaBytes})`,
     );
   }
-  return fetched;
 }
 
 /** The image behind a handle a recent readItem of this source gave for the document. */
@@ -148,7 +150,10 @@ export async function openDocMedia(
   const uri = viewImageUri(session.sourceId, request.nativeId, request.handle);
   try {
     checkOperation(op);
-    const fetched = await viewImage(op, uri);
+    // The checks stay synchronous around the one awaited fetch, as before.
+    assertViewHandle(uri);
+    const fetched = await fetchImage(op, uri);
+    assertImageSize(fetched.bytes, op);
     return { kind: 'ready', bytes: fetched.bytes, mediaType: fetched.mediaType, revision: null };
   } catch (error) {
     if (!(error instanceof SourceFailure)) throw error;

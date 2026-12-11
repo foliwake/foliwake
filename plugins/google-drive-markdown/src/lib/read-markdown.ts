@@ -69,25 +69,12 @@ function listingProblem(entry: Entry, file: string, op: OperationContext): Probl
   return null;
 }
 
-/**
- * The settled download of a listed file. A file-specific refusal is returned as this page's problem;
- * anything else (access, quota, network) fails the scan.
- */
-async function downloadEntry(
-  session: Session,
-  op: OperationContext,
-  entry: Entry,
-  file: string,
-): Promise<Settled | Problem> {
-  try {
-    return await downloadSettled(session.drive, op, entry, op.limits.maxPageBytes, file, session.settle);
-  } catch (error) {
-    // A file-specific refusal is this page's error; anything else (access, quota, network) fails the scan.
-    if (error instanceof SourceFailure && 'fileTooLarge' in error) {
-      return { code: error.code, message: error.message, fix: error.fix };
-    }
-    throw error;
+/** A download failure that is this page's problem (a file-specific refusal), else rethrown: it fails the scan. */
+function downloadProblem(error: unknown): Problem {
+  if (error instanceof SourceFailure && 'fileTooLarge' in error) {
+    return { code: error.code, message: error.message, fix: error.fix };
   }
+  throw error;
 }
 
 /** With the item cache, the check of a page against the CURRENT secrets of the session (synchronous), or null. */
@@ -135,10 +122,16 @@ export async function readMarkdown(
   const cached = cache === null ? null : await cache.reuse(entry);
   const cachedBytes = cached?.bytes ?? null;
   if (cachedBytes !== null) stats.reused += 1;
-  // A cache hit goes on without a suspension (only a download is awaited), as before.
-  const fromCache: Settled | null = cachedBytes === null ? null : { settled: true, bytes: cachedBytes, listed: entry };
-  const read = fromCache ?? (await downloadEntry(session, op, entry, file));
-  if (!('settled' in read)) return failed(read);
+  // A cache hit goes on without a suspension; a download is awaited here directly, as before.
+  let read: Settled;
+  try {
+    const fromCache: Settled | null =
+      cachedBytes === null ? null : { settled: true, bytes: cachedBytes, listed: entry };
+    read = fromCache ?? (await downloadSettled(session.drive, op, entry, op.limits.maxPageBytes, file, session.settle));
+  } catch (error) {
+    // A file-specific refusal is this page's error; anything else (access, quota, network) fails the scan.
+    return failed(downloadProblem(error));
+  }
   const { bytes } = read;
   Object.assign(entry, read.listed);
   const id = byFileId ? entry.id : frontMatterId(bytes);

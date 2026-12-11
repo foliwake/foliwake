@@ -48,8 +48,11 @@ function logSkipped(log: Log, sourceId: string, warnings: string[]) {
   }
 }
 
-/** Reads every listed Markdown file once, DOWNLOADS_AT_ONCE at a time, in listing order. */
-async function readPages(session: Session, op: OperationContext, pages: Entry[], stats: ReadStats) {
+/**
+ * Starts reading every listed Markdown file once, DOWNLOADS_AT_ONCE at a time, in listing order: the items
+ * (filled as they are read) and the one promise the caller awaits (no extra turn, as before).
+ */
+function startReadingPages(session: Session, op: OperationContext, pages: Entry[], stats: ReadStats) {
   const items: PageItem[] = new Array(pages.length);
   let cursor = 0;
   const worker = async () => {
@@ -61,8 +64,8 @@ async function readPages(session: Session, op: OperationContext, pages: Entry[],
       items[index] = await readMarkdown(session, op, entry, index, stats);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(DOWNLOADS_AT_ONCE, pages.length) }, worker));
-  return items;
+  const done = Promise.all(Array.from({ length: Math.min(DOWNLOADS_AT_ONCE, pages.length) }, worker));
+  return { items, done };
 }
 
 /** What one indexing read and skipped, for its summary log line. */
@@ -108,7 +111,9 @@ async function indexTree(session: Session, op: OperationContext) {
   const pages = [...byPath.values()].filter((e) => e.kind === 'page');
   const digestOf = cache === null || pages.length === 0 ? null : await cache.digester();
   const stats: ReadStats = { reused: 0, digestOf, checks: { full: 0, incremental: 0, unchanged: 0 } };
-  const items = await readPages(session, op, pages, stats);
+  const reading = startReadingPages(session, op, pages, stats);
+  await reading.done;
+  const { items } = reading;
   await cache?.saveFolders(root.id, tree.folders);
   // Documents are read by readPage (their Drive version is their revision); claimants of one page path are errors.
   const docs = [...byPath.values()].filter((e) => e.kind === 'doc');
