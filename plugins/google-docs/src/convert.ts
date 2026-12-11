@@ -91,8 +91,9 @@ function flushList(w: Writer, body: Body): void {
 
 /** One element of the body (`i` in body.content). */
 function convertElement(w: Writer, body: Body, element: any, i: number): void {
-  const startIndex = Number.isInteger(element?.startIndex) ? ` (index ${element.startIndex})` : '';
-  const at = (kind: string) => origin(w, `body.content[${i}] ${kind}${startIndex}`);
+  // The index is read only when an origin is made, as before (a section break never reads it).
+  const startIndex = () => (Number.isInteger(element?.startIndex) ? ` (index ${element.startIndex})` : '');
+  const at = (kind: string) => origin(w, `body.content[${i}] ${kind}${startIndex()}`);
   if (element?.paragraph?.bullet) {
     body.listRun.push({ element, at: at('list item') });
     return;
