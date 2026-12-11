@@ -1,33 +1,23 @@
 {
   "compilerOptions": {
     "target": "ES2023",
-    "lib": [
-      "ES2023"
-    ],
+    "lib": ["ES2023"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "allowJs": true,
-    "checkJs": true,
-    "noEmit": true,
+    "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true,
+    "noEmitOnError": true,
+    "sourceMap": true,
+    "declaration": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
     "skipLibCheck": false,
-    "typeRoots": [
-      "../../node_modules/@types"
-    ],
-    "types": [
-      "node"
-    ],
-    "paths": {
-      "foliwake/plugin-api": [
-        "../../dist/sources/plugin-api.d.ts"
-      ]
-    }
+    "rootDir": "src",
+    "outDir": "dist",
+    "newLine": "lf"
   },
-  "include": [
-    "index.js",
-    "src/**/*.js"
-  ]
+  "include": ["src/**/*.ts"]
 }

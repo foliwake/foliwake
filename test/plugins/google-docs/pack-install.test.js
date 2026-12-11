@@ -97,12 +97,12 @@ describe('packed engine + packed google-docs plugin in a separate offline deploy
       assert.deepEqual(outside, [], 'no link leaves the deployment');
       const [only] = found;
       const pluginDir = realpathSync(path.join(root, 'node_modules', '@foliwake', 'google-docs'));
-      const fromPlugin = realpathSync(createRequire(path.join(pluginDir, 'src', 'http.js')).resolve('foliwake/plugin-api'));
+      const fromPlugin = realpathSync(createRequire(path.join(pluginDir, 'dist', 'http.js')).resolve('foliwake/plugin-api'));
       assert.ok(fromPlugin.startsWith(only + path.sep), 'the plugin resolves foliwake/plugin-api to the one copy');
       assert.ok(fromPlugin.startsWith(root + path.sep));
       const api = await import('foliwake/plugin-api');
       const plugin = await import('@foliwake/google-docs');
-      const http = await import(path.join(pluginDir, 'src', 'http.js'));
+      const http = await import(path.join(pluginDir, 'dist', 'http.js'));
       assert.equal(plugin.descriptor.id, 'google-docs');
       const failure = await http.failureFor({ logger: { warn() {} } }, new Response(null, { status: 429 }), 'probe');
       assert.equal(failure.code, 'SOURCE_RATE_LIMITED');

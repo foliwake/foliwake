@@ -1,6 +1,6 @@
 // Invisible IDs (authors never see or type `{#…}`): `foliwake drive to-docs` writes a lesson
 // without its slide and answer IDs and stamps them on the document afterwards, as named ranges the google-docs
-// reader takes them from (plugins/google-docs/src/blocks/named-ids.js): `fw1:slide:<id>` on a slide heading,
+// reader takes them from (plugins/google-docs/src/blocks/named-ids.ts): `fw1:slide:<id>` on a slide heading,
 // `fw1:opt:<id>` on an answer's text, each on the paragraph's last character (its line end).
 // The reader lists every slide heading and answer of the document in order (its slots, with each paragraph's end
 // index); the lesson lists the IDs it wants in the same order. They must match one to one, else nothing is

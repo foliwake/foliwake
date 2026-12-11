@@ -5,9 +5,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { convertDocument } from '../../../plugins/google-docs/src/blocks/convert-document.js';
-import { convertTab } from '../../../plugins/google-docs/src/convert.js';
-import { inheritedMarks, rawMarks, resolveMarks } from '../../../plugins/google-docs/src/text-marks.js';
+import { convertDocument } from '../../../plugins/google-docs/dist/blocks/convert-document.js';
+import { convertTab } from '../../../plugins/google-docs/dist/convert.js';
+import { inheritedMarks, rawMarks, resolveMarks } from '../../../plugins/google-docs/dist/text-marks.js';
 import '../../isolate-ledger.js';
 
 const run = (content, textStyle = {}) => ({ textRun: { content, textStyle } });

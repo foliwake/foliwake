@@ -11,7 +11,7 @@ import sharp from 'sharp';
 
 import { parsePack } from '../../dist/content/pack.js';
 import { sourceBlocksOf } from '../../dist/sources/source-blocks.js';
-import { convertDocument } from '../../plugins/google-docs/src/blocks/convert-document.js';
+import { convertDocument } from '../../plugins/google-docs/dist/blocks/convert-document.js';
 import { DocBuilder, paragraph } from '../plugins/google-drive-markdown/docs-helpers.js';
 import { cleanupAll, commitCode, editFile, live, setup, writeContent } from './helpers.js';
 

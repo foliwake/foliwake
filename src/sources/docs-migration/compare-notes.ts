@@ -1,7 +1,7 @@
 // What "the same page" accepts although the HTML differs, each kept as a note of the report:
 //   - a heading whose ID differs and nothing else (`<h2 id="ruka-podnyata">` for the Markdown's `<h2>` or
 //     `<h2 id="T1-cycle">`): a Google Docs slide's ID is the slug of its heading text unless the author typed one
-//     (plugins/google-docs/src/blocks/slug.js); a link to the old `#id` is a difference of its own line;
+//     (plugins/google-docs/src/blocks/slug.ts); a link to the old `#id` is a difference of its own line;
 //   - a paragraph whose Markdown lines are broken by plain line breaks is one line in the document (a soft line
 //     break is a space in Docs): the browser shows the same text.
 // Anything else in a hunk is a difference.

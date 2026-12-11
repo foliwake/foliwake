@@ -10,8 +10,8 @@ import { pathToFileURL } from 'node:url';
 import { fakeSecretRegistry, makeGoogle, makeOp, makeServiceAccount } from './helpers.js';
 import { pluginDir } from './installed.js';
 
-const auth = await import(pathToFileURL(path.join(pluginDir, 'src', 'auth.js')).href);
-const { createSecretRegistry } = await import(pathToFileURL(path.join(pluginDir, 'src', 'secrets.js')).href);
+const auth = await import(pathToFileURL(path.join(pluginDir, 'dist', 'auth.js')).href);
+const { createSecretRegistry } = await import(pathToFileURL(path.join(pluginDir, 'dist', 'secrets.js')).href);
 
 const secrets = () => createSecretRegistry({ registerSecret: fakeSecretRegistry().registerSecret });
 

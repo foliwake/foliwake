@@ -54,12 +54,17 @@ export const LIBRARY_PACKAGES = Object.freeze([
  * reason to refuse the engine (contract §2). `--if-stale` builds still rebuild a stale one.
  */
 export const CONNECTOR_PACKAGES = Object.freeze([
-  Object.freeze({ name: '@foliwake/git-markdown', label: 'Git Markdown connector', dependsOn: Object.freeze([]) }),
+  Object.freeze({ name: '@foliwake/google-docs', label: 'Google Docs connector', dependsOn: Object.freeze([]) }),
+  Object.freeze({
+    name: '@foliwake/git-markdown',
+    label: 'Git Markdown connector',
+    dependsOn: Object.freeze(['@foliwake/google-docs']),
+  }),
   Object.freeze({ name: '@foliwake/drupal', label: 'Drupal connector', dependsOn: Object.freeze([]) }),
   Object.freeze({
     name: '@foliwake/google-drive-markdown',
     label: 'Google Drive Markdown connector',
-    dependsOn: Object.freeze([]),
+    dependsOn: Object.freeze(['@foliwake/google-docs']),
   }),
 ]);
 

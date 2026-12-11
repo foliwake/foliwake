@@ -1,6 +1,6 @@
 // What may be said about a Google service-account JSON key without showing it: its e-mail
 // address (the folder is shared with it) and its project. The same shape check as the Drive
-// connectors (plugins/google-docs/src/auth.js): `type` service_account, `client_email`, a readable
+// connectors (plugins/google-docs/src/grants.ts): `type` service_account, `client_email`, a readable
 // `private_key`. `private_key_id` is never read: it is not needed and says more than necessary.
 // Problems are fixed texts: a parse error of a key would quote the key.
 import { createPrivateKey } from 'node:crypto';

@@ -16,6 +16,7 @@ export const STORAGE_PACKAGE = '@foliwake/versioned-repository';
 const LIBRARY_PACKAGE_DIRS = {
   'plugin-api': 'packages/plugin-api',
   // The shipped TypeScript connectors (CONNECTOR_PACKAGES): engine builds compile them too.
+  'google-docs': 'plugins/google-docs',
   'git-markdown': 'plugins/git-markdown',
   drupal: 'plugins/drupal',
   'google-drive-markdown': 'plugins/google-drive-markdown',

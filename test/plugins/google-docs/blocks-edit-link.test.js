@@ -6,8 +6,8 @@ import { describe, test } from 'node:test';
 
 import { parsePack } from '../../../dist/content/pack.js';
 import { sourceBlocksOf } from '../../../dist/sources/source-blocks.js';
-import { convertDocument } from '../../../plugins/google-docs/src/blocks/convert-document.js';
-import { captionText, isEditLink } from '../../../plugins/google-docs/src/blocks/edit-link.js';
+import { convertDocument } from '../../../plugins/google-docs/dist/blocks/convert-document.js';
+import { captionText, isEditLink } from '../../../plugins/google-docs/dist/blocks/edit-link.js';
 import { DocBuilder, paragraph, run } from '../google-drive-markdown/docs-helpers.js';
 import { fixtureText } from './helpers.js';
 
