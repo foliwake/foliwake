@@ -1,4 +1,5 @@
-// Incremental credential checks of the Markdown pages kept in the item cache (cache.ts).
+// Incremental credential checks of the Markdown pages kept in the item cache (cache.ts): a scan checks a cached
+// page only against the secrets its recorded check does not cover yet (how and why below).
 
 /*
  * Every scan checks every cached page against the CURRENT secrets of the session, and each session

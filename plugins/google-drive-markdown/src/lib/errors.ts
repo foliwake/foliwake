@@ -1,4 +1,5 @@
-// The failure and warning texts of google-drive-markdown, one function per case.
+// The failure and warning texts of google-drive-markdown, one function per case. Callers pass names and paths
+// already formatted for showing; the texts are part of the connector's contract (details below).
 
 /*
  * Callers pass names and paths ALREADY formatted for showing (safe-text.ts
