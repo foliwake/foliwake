@@ -32,7 +32,9 @@ function fileProblem(file: DriveFile, relative: string): string | null {
 /** How many children carry each name. */
 function nameCounts(children: DriveFile[]): Map<unknown, number> {
   const counts = new Map<unknown, number>();
-  for (const child of children) counts.set(child.name, (counts.get(child.name) ?? 0) + 1);
+  for (const child of children) {
+    counts.set(child.name, (counts.get(child.name) ?? 0) + 1);
+  }
   return counts;
 }
 

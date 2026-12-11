@@ -22,7 +22,9 @@ export async function driveClientFor(config: DriveImagesSettings, ctx: SessionCo
   // PEM body lines, escaped forms) are registered here, before any request or log line. Without
   // registerSecret every Drive request fails with SOURCE_UNSUPPORTED before a token is used.
   if (typeof ctx.registerSecret === 'function') {
-    for (const value of secretsModule.constituentSecrets(ctx.credentials)) secrets.add(value);
+    for (const value of secretsModule.constituentSecrets(ctx.credentials)) {
+      secrets.add(value);
+    }
   }
   const tokens = auth.createTokenProvider(config.auth, ctx.credentials, secrets, [auth.SCOPE_DRIVE_READONLY]);
   return createDriveClient(tokens);

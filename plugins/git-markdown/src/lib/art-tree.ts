@@ -120,7 +120,9 @@ async function listArtKeys(
       // The key's earlier files cannot be told apart from removed ones: nothing is removed this time.
       out.incomplete = true;
     } else {
-      for (const v of variants) out.files.push({ path: `${v.variant}/${key}${v.extension}`, image: v.image });
+      for (const v of variants) {
+        out.files.push({ path: `${v.variant}/${key}${v.extension}`, image: v.image });
+      }
     }
   }
   return out;

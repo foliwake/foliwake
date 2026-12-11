@@ -107,7 +107,9 @@ export function mergeArtTables(library: ArtTable, own: ArtTable): ArtTable {
   const merged: ArtTable = new Map([...library].map(([key, variants]) => [key, new Map(variants)]));
   for (const [key, variants] of own) {
     const into = merged.get(key) ?? new Map<string, ArtEntry>();
-    for (const [variant, entry] of variants) into.set(variant, entry);
+    for (const [variant, entry] of variants) {
+      into.set(variant, entry);
+    }
     merged.set(key, into);
   }
   return merged;
