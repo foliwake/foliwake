@@ -144,6 +144,27 @@ async function pluginApiDeclarations() {
 }
 
 const importsOf = (text) => [...text.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
+/**
+ * The import of a package declaration file (`from`, relative to the package's dist/) that does not name another
+ * declaration file of the package, or null. Only `./` and `../` specifiers are package paths.
+ */
+function importOutsidePackage(from, specifier, packageFiles) {
+  if (!specifier.startsWith('./') && !specifier.startsWith('../')) return specifier;
+  const target = path.posix.join(path.posix.dirname(from), specifier.replace(/\.js$/, '.d.ts'));
+  return packageFiles.has(target) ? null : specifier;
+}
+
+test('importOutsidePackage: bare specifiers and escapes are outside, sibling declaration files are not', () => {
+  const files = new Set(['index.d.ts', 'source/page.d.ts', 'source/scan.d.ts']);
+  assert.equal(importOutsidePackage('index.d.ts', './source/page.js', files), null);
+  assert.equal(importOutsidePackage('source/page.d.ts', './scan.js', files), null);
+  assert.equal(importOutsidePackage('source/page.d.ts', '../index.js', files), null);
+  assert.equal(importOutsidePackage('index.d.ts', 'source/page.js', files), 'source/page.js');
+  assert.equal(importOutsidePackage('index.d.ts', '@foliwake/plugin-api', files), '@foliwake/plugin-api');
+  assert.equal(importOutsidePackage('source/page.d.ts', '../../../src/x.js', files), '../../../src/x.js');
+  assert.equal(importOutsidePackage('index.d.ts', './missing.js', files), './missing.js');
+});
+
 const withoutComments = (code) => code.replace(/\/\/.*$/gm, '').replace(/export \{\};/, '').trim();
 
 test('the declarations do not reach into engine internals', async () => {
@@ -157,11 +178,11 @@ test('the declarations do not reach into engine internals', async () => {
     assert.ok(imports.every((i) => declarationsOnly.includes(i)), `${name}.d.ts imports ${imports.join(', ')}`);
   }
   const declarations = await pluginApiDeclarations();
-  const packageFiles = new Set(declarations.map(({ file }) => file));
+  const packageFiles = new Set(declarations.map(({ file }) => file.split(path.sep).join('/')));
   assert.ok(packageFiles.size > 1, 'the package has its declaration files');
   for (const { file, text } of declarations) {
-    const targets = importsOf(text).map((i) => path.join(path.dirname(file), i.replace(/\.js$/, '.d.ts')));
-    const outside = targets.filter((target) => !packageFiles.has(target));
+    const posixFile = file.split(path.sep).join('/');
+    const outside = importsOf(text).filter((i) => importOutsidePackage(posixFile, i, packageFiles) !== null);
     assert.deepEqual(outside, [], `plugin-api ${file} imports only the package's declarations`);
     const code = await readFile(path.join(PLUGIN_API_DIST, file.replace(/\.d\.ts$/, '.js')), 'utf8');
     assert.equal(withoutComments(code), '', `plugin-api ${file.replace(/\.d\.ts$/, '.js')} has no run-time code`);

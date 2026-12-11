@@ -33,8 +33,12 @@ async function readPagesFile(file: string): Promise<PagesFile> {
   return JSON.parse(await readFile(file, 'utf8')) as PagesFile;
 }
 
+// A front-matter value as a quoted YAML string (JSON is valid YAML), so `:`, `#` or `true` stay text.
+const yamlString = (value: string): string => JSON.stringify(value);
+
 function pageMarkdown(pageId: string, page: PagesFile['pages'][number]): Uint8Array {
-  const frontMatter = ['---', `id: ${pageId}`, `path: /${page.name}`, `title: ${page.title}`, '---'];
+  const title = `title: ${yamlString(page.title)}`;
+  const frontMatter = ['---', `id: ${pageId}`, `path: ${yamlString(`/${page.name}`)}`, title, '---'];
   const text = [...frontMatter, '', `# ${page.title}`, '', page.body, ''].join('\n');
   return new TextEncoder().encode(text);
 }

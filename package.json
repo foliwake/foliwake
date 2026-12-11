@@ -87,7 +87,7 @@
     "cli:reference": "node tools/build.mjs --if-stale && node tools/cli-reference.mjs",
     "core:contract": "node tools/build.mjs --if-stale && node tools/core-contract.mjs",
     "prepack": "node tools/build.mjs --if-stale",
-    "typecheck": "node tools/build.mjs --if-stale --package-only && tsc -p packages/versioned-repository/tsconfig.json --noEmit && tsc -p packages/release-formats/tsconfig.json --noEmit && tsc -p packages/origin/tsconfig.json --noEmit && tsc -p packages/plugin-api/tsconfig.json --noEmit && tsc -p packages/plugin-api/tsconfig.examples.json && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.types.json && tsc -p admin-ui/tsconfig.json && tsc -p admin-ui/tsconfig.node.json",
+    "typecheck": "node tools/typecheck.mjs",
     "admin:dev": "vite --config admin-ui/vite.config.ts",
     "admin-ui:build": "node tools/build.mjs",
     "admin-ui:preview": "pnpm admin-ui:build && node admin-ui/dev/serve-built.js",

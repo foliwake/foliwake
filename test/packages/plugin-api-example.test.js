@@ -51,6 +51,10 @@ function writePackageJson(dir) {
 const PAGES = [
   { name: 'intro', title: 'Intro', body: 'Hello.' },
   { name: 'more', title: 'More', body: 'More text.' },
+  // Titles that plain YAML would misread: a mapping, a boolean, a comment.
+  { name: 'basics', title: 'Intro: basics', body: 'Text.' },
+  { name: 'flags', title: 'true', body: 'Hello # world' },
+  { name: 'hash', title: 'Part # 2', body: 'More.' },
 ];
 
 function writePages(file, revision, pages) {
