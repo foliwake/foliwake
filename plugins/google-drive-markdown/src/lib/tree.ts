@@ -1,24 +1,29 @@
-// Listing the folder tree of a google-drive-markdown source: one files.list
-// query per tree level for all folders of that level together
-// (`trashed = false and ('a' in parents or 'b' in parents …)`), split by URL
-// size (drive.js parentBatches) and again, in halves, when Google refuses a
-// query; every page followed (pageSize 1000, nextPageToken), an incomplete
-// search refused (drive.js).
-//
-// Warm listing: with the folder IDs the previous scan reached (the item
-// cache, cache.ts), the first query asks for the children of all of them and
-// the root together. Nothing of it is trusted beyond that fresh answer: the
-// tree is walked again from the freshly listed root, level by level, so a
-// folder moved out of the tree or deleted is never reached and the rows
-// listed under it are dropped; a folder reached for the first time (new or
-// moved in) is listed then, by level. A warm query Google refuses or answers
-// with 404 (a known folder is gone) falls back to the cold listing from the
-// root; an access failure fails the scan as before.
-//
-// Every per-item rule of the connector is applied while walking (tree-walk.ts), per folder,
-// in the order Drive lists them: hidden names, secret-bearing names, unsafe
-// names, duplicate names, shortcuts, Google-native and other files, depth and
-// entry limits.
+// Listing the folder tree of a google-drive-markdown source: one files.list query per tree level for all
+// folders of that level together, every page followed, an incomplete search refused. Details below.
+
+/*
+ * Listing the folder tree of a google-drive-markdown source: one files.list
+ * query per tree level for all folders of that level together
+ * (`trashed = false and ('a' in parents or 'b' in parents …)`), split by URL
+ * size (drive.js parentBatches) and again, in halves, when Google refuses a
+ * query; every page followed (pageSize 1000, nextPageToken), an incomplete
+ * search refused (drive.js).
+ *
+ * Warm listing: with the folder IDs the previous scan reached (the item
+ * cache, cache.ts), the first query asks for the children of all of them and
+ * the root together. Nothing of it is trusted beyond that fresh answer: the
+ * tree is walked again from the freshly listed root, level by level, so a
+ * folder moved out of the tree or deleted is never reached and the rows
+ * listed under it are dropped; a folder reached for the first time (new or
+ * moved in) is listed then, by level. A warm query Google refuses or answers
+ * with 404 (a known folder is gone) falls back to the cold listing from the
+ * root; an access failure fails the scan as before.
+ *
+ * Every per-item rule of the connector is applied while walking (tree-walk.ts), per folder,
+ * in the order Drive lists them: hidden names, secret-bearing names, unsafe
+ * names, duplicate names, shortcuts, Google-native and other files, depth and
+ * entry limits.
+ */
 import { parentBatches } from '@foliwake/google-docs/drive';
 import { SourceFailure, checkOperation } from '@foliwake/google-docs/http';
 import type { OperationContext } from 'foliwake/plugin-api';
@@ -128,13 +133,17 @@ export async function listTree(
     const next: Folder[] = [];
     for (const folder of level) {
       folders.push(folder.id);
-      for (const child of walkFolder(ctx, folder, listed.get(folder.id) ?? [], state)) next.push(child);
+      for (const child of walkFolder(ctx, folder, listed.get(folder.id) ?? [], state)) {
+        next.push(child);
+      }
     }
     level = next;
   }
   refuseDuplicates(state.duplicates);
   const { byPath, warnings, collisions } = state;
-  for (const path of collisions.keys()) byPath.delete(path);
+  for (const path of collisions.keys()) {
+    byPath.delete(path);
+  }
   return { byPath, warnings, hidden: state.counts.hidden, folders, mode, collisions };
 }
 
@@ -184,7 +193,11 @@ async function listChildrenOf(
       await listBatch(batch.slice(half));
       return;
     }
-    for (const [id, children] of found) listed.set(id, children);
+    for (const [id, children] of found) {
+      listed.set(id, children);
+    }
   };
-  for (const batch of parentBatches(folderIds, driveId, options)) await listBatch(batch);
+  for (const batch of parentBatches(folderIds, driveId, options)) {
+    await listBatch(batch);
+  }
 }

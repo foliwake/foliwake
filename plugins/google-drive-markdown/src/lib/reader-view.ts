@@ -116,6 +116,22 @@ export type ReaderView = {
   inner: Map<string, ReaderView>;
 };
 
+/** Adds the reader forms of `text` (with and without an ID suffix, a task prefix, removed render syntax). */
+function addFragments(fragments: Set<string>, text: string): void {
+  const suffixless = text.replace(ID_SUFFIX, '');
+  const forms = [
+    text,
+    suffixless,
+    text.replace(TASK_PREFIX, ''),
+    suffixless.replace(TASK_PREFIX, ''),
+    text.replace(RENDER_REMOVED, ''),
+  ];
+  for (const form of forms) {
+    const bare = noSpace(form);
+    if (bare) fragments.add(bare);
+  }
+}
+
 /**
  * What a reader gets back from a Markdown document, as the engine parses it (character references
  * already decoded by the parser): `visible`, the whitespace-free concatenation, in document order,
@@ -147,19 +163,7 @@ export function readerView(markdown: string, depth = 0): ReaderView {
   const attributes: string[] = [];
   const yaml: string[] = [];
   const inner = new Map<string, ReaderView>();
-  const fragment = (text: string) => {
-    const suffixless = text.replace(ID_SUFFIX, '');
-    for (const form of [
-      text,
-      suffixless,
-      text.replace(TASK_PREFIX, ''),
-      suffixless.replace(TASK_PREFIX, ''),
-      text.replace(RENDER_REMOVED, ''),
-    ]) {
-      const bare = noSpace(form);
-      if (bare) fragments.add(bare);
-    }
-  };
+  const fragment = (text: string) => addFragments(fragments, text);
   /** The strings of a front-matter or `component` fence YAML text (and, at depth 0, their Markdown views). */
   const visitYaml = (value: string) => {
     const strings = yamlStrings(value);
@@ -171,7 +175,9 @@ export function readerView(markdown: string, depth = 0): ReaderView {
       if (depth === 0 && !inner.has(text)) {
         const view = readerView(text, 1);
         inner.set(text, view);
-        for (const piece of view.fragments) fragments.add(piece);
+        for (const piece of view.fragments) {
+          fragments.add(piece);
+        }
       }
     }
   };
@@ -183,7 +189,9 @@ export function readerView(markdown: string, depth = 0): ReaderView {
       node.lang.toLowerCase() === 'component' &&
       typeof node.value === 'string';
     if ((node.type === 'yaml' || fence) && typeof node.value === 'string') visitYaml(node.value);
-    for (const key of ['url', 'title']) if (typeof node[key] === 'string') attributes.push(noSpace(node[key]));
+    for (const key of ['url', 'title']) {
+      if (typeof node[key] === 'string') attributes.push(noSpace(node[key]));
+    }
     if (typeof node.title === 'string') fragment(node.title);
     if (node.type === 'html' && typeof node.value === 'string') {
       attributes.push(noSpace(node.value));
@@ -196,7 +204,11 @@ export function readerView(markdown: string, depth = 0): ReaderView {
       visible.push(noSpace(node.alt));
       fragment(node.alt);
     }
-    if (Array.isArray(node.children)) for (const child of node.children) visit(child);
+    if (Array.isArray(node.children)) {
+      for (const child of node.children) {
+        visit(child);
+      }
+    }
   };
   try {
     visit(markdownParser.parse(markdown));
@@ -209,7 +221,9 @@ export function readerView(markdown: string, depth = 0): ReaderView {
   }
   // Text the engine itself writes into a page (a question's summary and answer-line prefix, the
   // separator between correct answers) sits next to authored text too.
-  for (const text of GENERATED_TEXT) fragments.add(noSpace(text));
+  for (const text of GENERATED_TEXT) {
+    fragments.add(noSpace(text));
+  }
   return { visible: visible.join(''), fragments, attributes, yaml, inner };
 }
 
@@ -264,14 +278,19 @@ export function yamlStrings(text: string): string[] {
     if (isScalar(node)) {
       if (node.value !== null && node.value !== undefined) out.push(String(node.value));
       if (typeof node.source === 'string') out.push(node.source);
-    } else if (isMap(node) || isSeq(node)) for (const item of node.items) walk(item);
-    else if (isPair(node)) {
+    } else if (isMap(node) || isSeq(node)) {
+      for (const item of node.items) {
+        walk(item);
+      }
+    } else if (isPair(node)) {
       walk(node.key);
       walk(node.value);
     }
   };
   try {
-    for (const doc of parseAllDocuments(text, YAML_OPTIONS)) walk((doc as any).contents);
+    for (const doc of parseAllDocuments(text, YAML_OPTIONS)) {
+      walk((doc as any).contents);
+    }
   } catch {
     // Unparsable YAML: its source text is still checked by the other forms.
   }

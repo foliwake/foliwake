@@ -1,28 +1,33 @@
-// What google-drive-markdown keeps in the engine's item cache
-// (SessionContext.openItemCache) between syncs:
-//
-// - Markdown files, by Drive file ID: the raw bytes Drive gave for a settled
-//   download, with the native ID read from them and the accepted Drive
-//   metadata (sha256Checksum, md5Checksum, headRevisionId, size). Stored only
-//   after the full credential check of the text (markdownLeaks) passed, and
-//   only for files Drive lists a sha256Checksum for.
-// - With each Markdown file, the record of its credential check (incremental.ts):
-//   keyed digests of the secrets its bytes passed, never a secret, under a random
-//   salt kept in the cache.
-// - The folder IDs the last scan reached below its root (the warm listing of
-//   tree.ts). IDs only, no names.
-//
-// A file is reused instead of downloaded only when this scan's fresh listing
-// shows the same Drive file ID with a sha256Checksum, the engine returns an
-// intact entry whose bytes re-hash to exactly that SHA-256, and the stored
-// md5Checksum, headRevisionId, size and native ID agree with the listing and
-// the bytes. Anything else (no sha256Checksum, no entry, corrupt or
-// different) is a download, as without the cache. The cache never replaces a
-// listing: a file no longer listed is never read from it.
-//
-// The engine scopes the cache to the site, the source, the plugin version,
-// the settings and the credentials' access principal; RULES below is this
-// plugin's part (bump it when what makes bytes acceptable changes).
+// What google-drive-markdown keeps in the engine's item cache (SessionContext.openItemCache) between
+// syncs: Markdown files by Drive file ID, check records and the folder IDs of the last scan (below).
+
+/*
+ * What google-drive-markdown keeps in the engine's item cache
+ * (SessionContext.openItemCache) between syncs:
+ *
+ * - Markdown files, by Drive file ID: the raw bytes Drive gave for a settled
+ *   download, with the native ID read from them and the accepted Drive
+ *   metadata (sha256Checksum, md5Checksum, headRevisionId, size). Stored only
+ *   after the full credential check of the text (markdownLeaks) passed, and
+ *   only for files Drive lists a sha256Checksum for.
+ * - With each Markdown file, the record of its credential check (incremental.ts):
+ *   keyed digests of the secrets its bytes passed, never a secret, under a random
+ *   salt kept in the cache.
+ * - The folder IDs the last scan reached below its root (the warm listing of
+ *   tree.ts). IDs only, no names.
+ *
+ * A file is reused instead of downloaded only when this scan's fresh listing
+ * shows the same Drive file ID with a sha256Checksum, the engine returns an
+ * intact entry whose bytes re-hash to exactly that SHA-256, and the stored
+ * md5Checksum, headRevisionId, size and native ID agree with the listing and
+ * the bytes. Anything else (no sha256Checksum, no entry, corrupt or
+ * different) is a download, as without the cache. The cache never replaces a
+ * listing: a file no longer listed is never read from it.
+ *
+ * The engine scopes the cache to the site, the source, the plugin version,
+ * the settings and the credentials' access principal; RULES below is this
+ * plugin's part (bump it when what makes bytes acceptable changes).
+ */
 import { randomBytes } from 'node:crypto';
 
 import type { ItemCache } from 'foliwake/plugin-api';
@@ -44,6 +49,28 @@ type CacheMeta = Readonly<Record<string, string | number | null>>;
 /** The plugin's view of the item cache (markdownCache). */
 export type MarkdownCache = ReturnType<typeof markdownCache>;
 
+/** The salt of check records: the stored one, or a new random one (stored). */
+async function storedSalt(cache: ItemCache): Promise<Uint8Array> {
+  const hit = await cache.get(SALT_KEY);
+  if (hit !== null && hit.bytes.byteLength === SALT_BYTES) return hit.bytes;
+  const fresh = new Uint8Array(randomBytes(SALT_BYTES));
+  await cache.put(SALT_KEY, fresh, {});
+  return fresh;
+}
+
+/** secretDigest under `key`, computed once per secret. */
+function memoizedDigest(key: Uint8Array): (secret: string) => string {
+  const known = new Map<string, string>();
+  return (secret) => {
+    let digest = known.get(secret);
+    if (digest === undefined) {
+      digest = secretDigest(key, secret);
+      known.set(secret, digest);
+    }
+    return digest;
+  };
+}
+
 /**
  * The plugin's view of the item cache, or null when the engine offers none (a connection check, an
  * engine without the capability). `ctx`: the session context.
@@ -58,23 +85,9 @@ export function markdownCache(ctx: { openItemCache?: (version: string) => ItemCa
      * the stored one, or a new random one (stored; records under another salt are not used).
      */
     async digester(): Promise<(secret: string) => string> {
-      salt ??= (async () => {
-        const hit = await cache.get(SALT_KEY);
-        if (hit !== null && hit.bytes.byteLength === SALT_BYTES) return hit.bytes;
-        const fresh = new Uint8Array(randomBytes(SALT_BYTES));
-        await cache.put(SALT_KEY, fresh, {});
-        return fresh;
-      })();
+      salt ??= storedSalt(cache);
       const key = await salt;
-      const known = new Map<string, string>();
-      return (secret) => {
-        let digest = known.get(secret);
-        if (digest === undefined) {
-          digest = secretDigest(key, secret);
-          known.set(secret, digest);
-        }
-        return digest;
-      };
+      return memoizedDigest(key);
     },
 
     /**

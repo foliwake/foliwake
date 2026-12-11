@@ -1,11 +1,13 @@
 // The failure and warning texts of google-drive-markdown, one function per case.
-//
-// Callers pass names and paths ALREADY formatted for showing (safe-text.ts
-// shownPath / shownText; `target`, `label` and `file` are built from them), so
-// no function here sees a raw Drive name. A function returns either a
-// SourceFailure to throw or a Problem (code, message, fix) the caller reports.
-// The texts are part of the connector's contract (tests and documentation
-// quote them): change them deliberately, not in passing.
+
+/*
+ * Callers pass names and paths ALREADY formatted for showing (safe-text.ts
+ * shownPath / shownText; `target`, `label` and `file` are built from them), so
+ * no function here sees a raw Drive name. A function returns either a
+ * SourceFailure to throw or a Problem (code, message, fix) the caller reports.
+ * The texts are part of the connector's contract (tests and documentation
+ * quote them): change them deliberately, not in passing.
+ */
 import { SourceFailure } from '@foliwake/google-docs/http';
 
 import { STILL_SAVING_FIX, stillSaving } from './settle.js';

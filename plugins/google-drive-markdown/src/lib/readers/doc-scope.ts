@@ -3,12 +3,14 @@
 // folder map, never an older name). Only with `identity: "file-id"` and `docs: read`, where a document's
 // native ID is its file ID. The scan then lists exactly the found documents (ScanHandle.listed 'scope');
 // the engine keeps every other item as its base snapshot has it.
-//
-// Anything a by-ID listing cannot decide the way the folder listing would gives null, and the caller lists
-// the whole tree: an ID that is not a Google Docs document (a Markdown file or image needs the folder), a
-// name carrying a credential value. A document that is gone, trashed or outside the root folder is not
-// listed (the engine then removes it, as a full listing would). Two items of one name in a folder, or a
-// document and a Markdown file claiming one page file, are found by the next full listing only.
+
+/*
+ * Anything a by-ID listing cannot decide the way the folder listing would gives null, and the caller lists
+ * the whole tree: an ID that is not a Google Docs document (a Markdown file or image needs the folder), a
+ * name carrying a credential value. A document that is gone, trashed or outside the root folder is not
+ * listed (the engine then removes it, as a full listing would). Two items of one name in a folder, or a
+ * document and a Markdown file claiming one page file, are found by the next full listing only.
+ */
 import { DOC_MIME } from '@foliwake/google-docs/drive';
 import type { OperationContext } from 'foliwake/plugin-api';
 

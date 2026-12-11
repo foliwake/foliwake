@@ -3,10 +3,12 @@
 // revision, so the document is read as it is now and checked against the Drive `version` it was listed with,
 // before and after its JSON and every image were acquired; any difference is SOURCE_CHANGED (never newer
 // content under an older revision). Pending suggestions are never read (PREVIEW_WITHOUT_SUGGESTIONS).
-//
-// Images inserted in the document are part of it: downloaded once while the page is read (doc-images.ts), kept
-// in the scan and served by readMedia unchanged. They are named by their content (`doc-media/<sha-256>.<ext>`
-// beside the document), so equal images are one file however often the documents of a folder use them.
+
+/*
+ * Images inserted in the document are part of it: downloaded once while the page is read (doc-images.ts), kept
+ * in the scan and served by readMedia unchanged. They are named by their content (`doc-media/<sha-256>.<ext>`
+ * beside the document), so equal images are one file however often the documents of a folder use them.
+ */
 import { DOC_MIME } from '@foliwake/google-docs/drive';
 import { SourceFailure, isRecord } from '@foliwake/google-docs/http';
 import type {

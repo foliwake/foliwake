@@ -107,7 +107,9 @@ export function settingsProblems(settings: Readonly<Record<string, unknown>>): F
   if (!isRecord(settings)) {
     return [{ field: 'settings', code: 'SOURCE_CONFIG_INVALID', message: '"settings" must be an object' }];
   }
-  for (const key of Object.keys(settings)) if (!KNOWN.has(key)) fail(key, `unknown setting "${key}"`);
+  for (const key of Object.keys(settings)) {
+    if (!KNOWN.has(key)) fail(key, `unknown setting "${key}"`);
+  }
   if (settings.auth !== 'service-account' && settings.auth !== 'oauth-refresh-token') {
     fail('auth', '"auth" must be service-account or oauth-refresh-token');
   }

@@ -1,31 +1,33 @@
 // readItem and openMedia of a google-drive-markdown session (`docs: read`): ONE Google Docs document read by
 // its file ID for an author's view, without a scan and without listing the folder (foliwake/plugin-api).
-//
-// The document must be part of the source: a Google Docs document whose parent chain reaches the root folder
-// (doc-folders.ts), under names a listing would read. Anything else is `missing`, so the server never becomes
-// a reader of every document shared with its Google account. Like readPage, the tab is read between two
-// checks of the Drive version (a change in between is SOURCE_CHANGED), pending suggestions are not read, and
-// the Markdown passes the same checks (conversion errors, size, credentials, temporary URLs); see doc-view.ts.
-//
-// Images are NOT downloaded: each is named by a handle (view-media.js) that openMedia resolves while the
-// contentUri behind it is still valid, through the same fetchImage (allowed hosts, image types, sniffed bytes,
-// size limit).
-//
-// `unchanged` is decided by the Docs revisionId, not by the Drive version: Drive's `version` and `modifiedTime`
-// of a Google Doc lag behind edits by minutes, while the revisionId changes with every edit at once. A ready
-// page carries `viewRevision` (`docs:<revisionId>`), taken from the same documents.get response whose content
-// was converted, so an edit made during the read cannot be recorded as read; its image handles are bound to it
-// too (without it, to each image's contentUri), so an image replaced in an edit gets a new address. The answer
-// is `unchanged` after files.get and one
-// documents.get with the `revisionId` field mask only when both marks still hold: the Drive version is
-// `knownRevision` (a move or rename changes it, and with it the document's path or membership) and the
-// revisionId is `knownViewRevision` (any content edit changes it at once). The 30 s settle rule on Drive's
-// modifiedTime is gone: the revisionId comes from the converted response itself, so a read can never be
-// recorded as newer than its content. The id is opaque, per reader and valid for about a day; Google gives it
-// only to a reader with edit access. A new id for the same content, or none at all, only costs a full read.
-//
-// statItem (authors.locate) is that one files.get alone, for any file of the snapshot: its revision written as
-// a listing writes it (tree.ts entryOf) and whether readItem can show it (a Google Docs document read here).
+
+/*
+ * The document must be part of the source: a Google Docs document whose parent chain reaches the root folder
+ * (doc-folders.ts), under names a listing would read. Anything else is `missing`, so the server never becomes
+ * a reader of every document shared with its Google account. Like readPage, the tab is read between two
+ * checks of the Drive version (a change in between is SOURCE_CHANGED), pending suggestions are not read, and
+ * the Markdown passes the same checks (conversion errors, size, credentials, temporary URLs); see doc-view.ts.
+ *
+ * Images are NOT downloaded: each is named by a handle (view-media.js) that openMedia resolves while the
+ * contentUri behind it is still valid, through the same fetchImage (allowed hosts, image types, sniffed bytes,
+ * size limit).
+ *
+ * `unchanged` is decided by the Docs revisionId, not by the Drive version: Drive's `version` and `modifiedTime`
+ * of a Google Doc lag behind edits by minutes, while the revisionId changes with every edit at once. A ready
+ * page carries `viewRevision` (`docs:<revisionId>`), taken from the same documents.get response whose content
+ * was converted, so an edit made during the read cannot be recorded as read; its image handles are bound to it
+ * too (without it, to each image's contentUri), so an image replaced in an edit gets a new address. The answer
+ * is `unchanged` after files.get and one
+ * documents.get with the `revisionId` field mask only when both marks still hold: the Drive version is
+ * `knownRevision` (a move or rename changes it, and with it the document's path or membership) and the
+ * revisionId is `knownViewRevision` (any content edit changes it at once). The 30 s settle rule on Drive's
+ * modifiedTime is gone: the revisionId comes from the converted response itself, so a read can never be
+ * recorded as newer than its content. The id is opaque, per reader and valid for about a day; Google gives it
+ * only to a reader with edit access. A new id for the same content, or none at all, only costs a full read.
+ *
+ * statItem (authors.locate) is that one files.get alone, for any file of the snapshot: its revision written as
+ * a listing writes it (tree.ts entryOf) and whether readItem can show it (a Google Docs document read here).
+ */
 import { DOC_MIME } from '@foliwake/google-docs/drive';
 import { SourceFailure, checkOperation } from '@foliwake/google-docs/http';
 import { fetchImage } from '@foliwake/google-docs/media';

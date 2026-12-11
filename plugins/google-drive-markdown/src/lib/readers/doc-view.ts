@@ -59,7 +59,9 @@ export async function readLocated(
   const read = { id: doc.id, tabId, tab };
   const names = new Map(images.map((image) => [image.objectId, { name: image.name }]));
   const { converted, markdown, warnings } = checkedConversion(session, item, request, read, names, op.limits);
-  for (const image of images) rememberViewImage({ sourceId: session.sourceId, nativeId: doc.id, ...image });
+  for (const image of images) {
+    rememberViewImage({ sourceId: session.sourceId, nativeId: doc.id, ...image });
+  }
   const media = [...new Map(images.map((image) => [image.name, image])).values()].map((image) => ({
     name: image.name,
     handle: image.handle,

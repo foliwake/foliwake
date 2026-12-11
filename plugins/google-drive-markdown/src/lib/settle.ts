@@ -1,18 +1,20 @@
 // Reading a Drive file that an author may still be saving (Drive for desktop
 // uploads an edited file in steps: the listing and the bytes can disagree for
 // a few seconds).
-//
-// A download is accepted only when its bytes have the checksum Drive lists
-// for the file (sha256Checksum when Drive gives one, else md5Checksum); the
-// size is never the criterion. When they disagree, the file is read again
-// after a pause, up to SETTLE.attempts downloads in all: each retry reads the
-// file's metadata (md5Checksum, headRevisionId) before and after the download
-// and accepts the bytes only when both readings agree with each other and
-// with the bytes, i.e. no save landed in between. A body over the size
-// limit although Drive listed it within is a retry too, never an over-limit
-// file. The accepted metadata then replaces the listed one (a newer revision is never served under an older
-// one). A file that does not settle is reported as unsettled with the last
-// bytes read (enough to learn its front-matter id), never as content.
+
+/*
+ * A download is accepted only when its bytes have the checksum Drive lists
+ * for the file (sha256Checksum when Drive gives one, else md5Checksum); the
+ * size is never the criterion. When they disagree, the file is read again
+ * after a pause, up to SETTLE.attempts downloads in all: each retry reads the
+ * file's metadata (md5Checksum, headRevisionId) before and after the download
+ * and accepts the bytes only when both readings agree with each other and
+ * with the bytes, i.e. no save landed in between. A body over the size
+ * limit although Drive listed it within is a retry too, never an over-limit
+ * file. The accepted metadata then replaces the listed one (a newer revision is never served under an older
+ * one). A file that does not settle is reported as unsettled with the last
+ * bytes read (enough to learn its front-matter id), never as content.
+ */
 import { createHash } from 'node:crypto';
 
 import { SourceFailure, checkOperation } from '@foliwake/google-docs/http';

@@ -1,18 +1,20 @@
 // Content fingerprints of google-drive-markdown items and media references
 // (ItemDescriptor.fingerprint / MediaReference.fingerprint; engine contract:
 // docs/contracts/content-source-plugins.md §6 "Incremental sync").
-//
-// An item's fingerprint covers everything readPage and readMedia use for it in
-// one scan: the SHA-256 of the Markdown bytes this scan read (downloaded, or
-// verified from the item cache; every scan reads them: the front-matter id is
-// the native ID), always recomputed from this scan's listing: the file's path, Drive
-// ID, size and how its name is shown, how many files carry its native ID, the
-// limits the checks use, and, for every image the document can reference (the
-// widest set: no default dialect), the listing of that path and of each folder
-// on the way (kind, Drive ID, size, Drive's sha256Checksum; or absent).
-// Images are covered by Drive's sha256Checksum, never by MD5. A referenced
-// image without a sha256Checksum leaves the page without a fingerprint (read
-// in every sync), and its own media reference without one (downloaded).
+
+/*
+ * An item's fingerprint covers everything readPage and readMedia use for it in
+ * one scan: the SHA-256 of the Markdown bytes this scan read (downloaded, or
+ * verified from the item cache; every scan reads them: the front-matter id is
+ * the native ID), always recomputed from this scan's listing: the file's path, Drive
+ * ID, size and how its name is shown, how many files carry its native ID, the
+ * limits the checks use, and, for every image the document can reference (the
+ * widest set: no default dialect), the listing of that path and of each folder
+ * on the way (kind, Drive ID, size, Drive's sha256Checksum; or absent).
+ * Images are covered by Drive's sha256Checksum, never by MD5. A referenced
+ * image without a sha256Checksum leaves the page without a fingerprint (read
+ * in every sync), and its own media reference without one (downloaded).
+ */
 import { createHash } from 'node:crypto';
 
 import { imageReferences } from 'foliwake/plugin-helpers';

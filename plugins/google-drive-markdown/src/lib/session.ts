@@ -57,7 +57,11 @@ function sessionTexts(
   runtimeSecrets: { add(value: string): void; values(): Iterable<string> },
 ) {
   const credentialSecrets = constituentSecrets(ctx.credentials);
-  if (typeof ctx.registerSecret === 'function') for (const value of credentialSecrets) runtimeSecrets.add(value);
+  if (typeof ctx.registerSecret === 'function') {
+    for (const value of credentialSecrets) {
+      runtimeSecrets.add(value);
+    }
+  }
   const prefix = settings.subfolder === '' ? '' : `${settings.subfolder}/`;
   return createSafeText({ sourceId: ctx.sourceId, prefix, credentialSecrets, runtimeSecrets });
 }
@@ -96,8 +100,8 @@ async function checkConnection(
   }
 }
 
-/** The session of one source: every operation of the plugin API, while it is open. */
-export function createSession(settings: DriveSettings, ctx: SessionContext, settle: SettleTiming): SourceSession {
+/** The shared state of a new session and its token provider; refuses a subfolder that carries a secret. */
+function openSession(settings: DriveSettings, ctx: SessionContext, settle: SettleTiming) {
   const sourceId = ctx.sourceId;
   const runtimeSecrets = createSecretRegistry(ctx);
   const tokens = createTokenProvider(settings.auth, ctx.credentials, runtimeSecrets, SCOPES);
@@ -115,6 +119,12 @@ export function createSession(settings: DriveSettings, ctx: SessionContext, sett
     target: `Google Drive folder ${settings.folderId}${subfolder}`,
     settle,
   };
+  return { session, tokens };
+}
+
+/** The session of one source: every operation of the plugin API, while it is open. */
+export function createSession(settings: DriveSettings, ctx: SessionContext, settle: SettleTiming): SourceSession {
+  const { session, tokens } = openSession(settings, ctx, settle);
   const binding = bindingOf(settings);
   const scans = new Map<string, Scan>();
   let closed = false;

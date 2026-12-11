@@ -1,9 +1,14 @@
 // Where a Google Docs document lives in the source folder, found without listing the folder: its parent
-// chain (files.get per folder) up to the source's root folder. Used by the author's view (doc-item.ts),
-// which reads ONE document by its file ID. The folders and the root are kept in this process's memory for
-// FOLDER_TTL_MS (a folder renamed meanwhile shows its old name in a view for at most that long; a sync lists
-// the folder as always). A document outside the root folder, or under a folder the listing would skip
-// (hidden, unusable name, a credential value), has no path: the view treats it as not part of the source.
+// chain (files.get per folder) up to the source's root folder, for the author's view (doc-item.ts).
+
+/*
+ * Where a Google Docs document lives in the source folder, found without listing the folder: its parent
+ * chain (files.get per folder) up to the source's root folder. Used by the author's view (doc-item.ts),
+ * which reads ONE document by its file ID. The folders and the root are kept in this process's memory for
+ * FOLDER_TTL_MS (a folder renamed meanwhile shows its old name in a view for at most that long; a sync lists
+ * the folder as always). A document outside the root folder, or under a folder the listing would skip
+ * (hidden, unusable name, a credential value), has no path: the view treats it as not part of the source.
+ */
 import { FOLDER_MIME } from '@foliwake/google-docs/drive';
 import type { OperationContext } from 'foliwake/plugin-api';
 
@@ -41,7 +46,9 @@ function remembered<T>(key: string, read: () => Promise<T>, fresh: Fresh = null)
   const value = read();
   kept.set(key, { at: now, value });
   value.catch(() => kept.delete(key));
-  while (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value as string);
+  while (kept.size > MAX_KEPT) {
+    kept.delete(kept.keys().next().value as string);
+  }
   return value;
 }
 

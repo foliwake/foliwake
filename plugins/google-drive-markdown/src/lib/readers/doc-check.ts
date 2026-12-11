@@ -1,11 +1,16 @@
-// One Google Docs document checked the way a sync's readPage checks it, without Drive and without a scan: for
-// `foliwake drive check` (the engine's src/sources/docs-migration/check.ts), which reads the document itself.
-// The same steps as a sync, in the same order: the listing's skip of hidden names (tree.ts; isHiddenPath) and
-// its path-length check (doc-items.ts docProblem; listedProblem), then those of doc-page.ts: the one tab
-// (singleTab), the usable images (those acquireImages downloads: downloadImages runs it, else the engine names
-// stand-ins), then checkedConversion (conversion errors, size, credentials, temporary URLs). A failure is the
-// diagnostic a sync would report, with the same code, message, fix and origin. The source's credentials are not
-// known here, so the credential check cannot find them in the text: the engine reports this check as incomplete.
+// One Google Docs document checked the way a sync's readPage checks it, without Drive and without a scan,
+// for `foliwake drive check` (the engine's src/sources/docs-migration/check.ts). Details below.
+
+/*
+ * One Google Docs document checked the way a sync's readPage checks it, without Drive and without a scan: for
+ * `foliwake drive check` (the engine's src/sources/docs-migration/check.ts), which reads the document itself.
+ * The same steps as a sync, in the same order: the listing's skip of hidden names (tree.ts; isHiddenPath) and
+ * its path-length check (doc-items.ts docProblem; listedProblem), then those of doc-page.ts: the one tab
+ * (singleTab), the usable images (those acquireImages downloads: downloadImages runs it, else the engine names
+ * stand-ins), then checkedConversion (conversion errors, size, credentials, temporary URLs). A failure is the
+ * diagnostic a sync would report, with the same code, message, fix and origin. The source's credentials are not
+ * known here, so the credential check cannot find them in the text: the engine reports this check as incomplete.
+ */
 import { inlineImage, referencedInlineObjects } from '@foliwake/google-docs/convert';
 import { SourceFailure } from '@foliwake/google-docs/http';
 import type { OperationContext, SourceBlock, SourceDiagnostic } from 'foliwake/plugin-api';

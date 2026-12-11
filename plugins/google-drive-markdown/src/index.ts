@@ -1,9 +1,14 @@
-// `google-drive-markdown` — Foliwake content-source plugin (API v1): Foliwake
-// Markdown files and images from a Google Drive folder, read-only. Package
-// entry: the registry imports this module and calls createPlugin().
-// Google authentication, the approved-fetch wrapper and Drive access are the
-// google-docs connector's (`@foliwake/google-docs/auth`, `/http`, `/secrets`,
-// `/drive`); see lib/plugin.ts.
+// `google-drive-markdown` — Foliwake content-source plugin (API v1): Foliwake Markdown files and images
+// from a Google Drive folder, read-only. Package entry: the registry imports this module and calls createPlugin().
+
+/*
+ * `google-drive-markdown` — Foliwake content-source plugin (API v1): Foliwake
+ * Markdown files and images from a Google Drive folder, read-only. Package
+ * entry: the registry imports this module and calls createPlugin().
+ * Google authentication, the approved-fetch wrapper and Drive access are the
+ * google-docs connector's (`@foliwake/google-docs/auth`, `/http`, `/secrets`,
+ * `/drive`); see lib/plugin.ts.
+ */
 import type { SourcePlugin } from 'foliwake/plugin-api';
 
 import {

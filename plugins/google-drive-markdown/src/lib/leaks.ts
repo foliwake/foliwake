@@ -1,11 +1,13 @@
 // The credential checks of google-drive-markdown: whether a text (a name, an ID) or a Markdown
 // page carries a secret of the source, in any form a reader could get back (see reader-view.ts).
-//
-// Every check is a disjunction over the secrets, each decided alone: a secret's verdict depends
-// only on the text and that secret, never on the other secrets. The one shared quantity is the
-// work budget of assembledFrom (fail closed when it runs out), and the work a secret costs is again
-// fixed by the text and that secret. So checking a set of secrets equals checking any partition
-// of it with the budget left after the other parts: incremental.ts relies on that.
+
+/*
+ * Every check is a disjunction over the secrets, each decided alone: a secret's verdict depends
+ * only on the text and that secret, never on the other secrets. The one shared quantity is the
+ * work budget of assembledFrom (fail closed when it runs out), and the work a secret costs is again
+ * fixed by the text and that secret. So checking a set of secrets equals checking any partition
+ * of it with the budget left after the other parts: incremental.ts relies on that.
+ */
 import { constituentSecrets } from '@foliwake/google-docs/secrets';
 
 import { decodeEscapes, noSpace, readerView, withoutHtml, type ReaderView } from './reader-view.js';
@@ -28,7 +30,9 @@ const SKELETON_MIN = 20;
 function prefixFunction(text: string) {
   const pi = new Int32Array(text.length);
   for (let i = 1, k = 0; i < text.length; i += 1) {
-    while (k > 0 && text[i] !== text[k]) k = pi[k - 1] ?? 0;
+    while (k > 0 && text[i] !== text[k]) {
+      k = pi[k - 1] ?? 0;
+    }
     if (text[i] === text[k]) k += 1;
     pi[i] = k;
   }
@@ -45,12 +49,16 @@ function overlaps(left: string, right: string, pi = prefixFunction(right)): { co
   let contains = false;
   for (let i = 0; i < left.length; i += 1) {
     if (q === right.length) q = pi[q - 1] ?? 0;
-    while (q > 0 && left[i] !== right[q]) q = pi[q - 1] ?? 0;
+    while (q > 0 && left[i] !== right[q]) {
+      q = pi[q - 1] ?? 0;
+    }
     if (left[i] === right[q]) q += 1;
     if (q === right.length) contains = true;
   }
   const lengths: number[] = [];
-  for (; q > 0; q = pi[q - 1] ?? 0) lengths.push(q);
+  for (; q > 0; q = pi[q - 1] ?? 0) {
+    lengths.push(q);
+  }
   return { contains, lengths };
 }
 
@@ -89,11 +97,15 @@ export function assembledFrom(
     if (budget.work < 0) return true;
     const ending = overlaps(piece, secret, pi);
     if (ending.contains) return true;
-    for (const k of ending.lengths) reach[k] = 1;
+    for (const k of ending.lengths) {
+      reach[k] = 1;
+    }
     // An end of the secret that starts the piece is at most piece.length long: only that end is scanned
     // (linear in the piece, not in the secret); whether the piece occurs in the secret is the native search.
     const starting = overlaps(piece.length < n ? secret.slice(n - piece.length) : secret, piece);
-    for (const k of starting.lengths) tail[n - k] = 1;
+    for (const k of starting.lengths) {
+      tail[n - k] = 1;
+    }
     if (piece.length < n && secret.includes(piece)) whole.push(piece);
   }
   for (let i = 1; i <= n; i += 1) {

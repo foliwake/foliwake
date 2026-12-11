@@ -40,7 +40,9 @@ type Log = { info(m: string): void; warn(m: string): void };
 
 /** Logs the skipped items of a listing: at most MAX_WARNINGS lines, then how many more. */
 function logSkipped(log: Log, sourceId: string, warnings: string[]) {
-  for (const line of warnings.slice(0, MAX_WARNINGS)) log.warn(`google-drive-markdown ${sourceId}: ${line}`);
+  for (const line of warnings.slice(0, MAX_WARNINGS)) {
+    log.warn(`google-drive-markdown ${sourceId}: ${line}`);
+  }
   if (warnings.length > MAX_WARNINGS) {
     log.warn(`google-drive-markdown ${sourceId}: ${warnings.length - MAX_WARNINGS} more skipped item(s) not listed`);
   }

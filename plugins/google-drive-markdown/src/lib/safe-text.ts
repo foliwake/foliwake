@@ -1,12 +1,14 @@
 // Hiding the secrets of a google-drive-markdown session in everything it shows:
 // names and paths in messages and origins (shownPath, shownText, shownMeta),
 // Markdown content (markdownLeaks), log lines and diagnostics (redact).
-//
-// A Drive name or path is chosen by whoever can write to the folder, so it may
-// carry credential material of this source; every name, path or Drive value
-// that goes into a warning, an error message, a fix or an origin passes
-// through one of the formatters here. Texts the engine receives are redacted
-// once more (diagnostic, redactedFailure, logTo).
+
+/*
+ * A Drive name or path is chosen by whoever can write to the folder, so it may
+ * carry credential material of this source; every name, path or Drive value
+ * that goes into a warning, an error message, a fix or an origin passes
+ * through one of the formatters here. Texts the engine receives are redacted
+ * once more (diagnostic, redactedFailure, logTo).
+ */
 import { SourceFailure } from '@foliwake/google-docs/http';
 import type { Origin, SourceDiagnostic } from 'foliwake/plugin-api';
 
@@ -28,11 +30,11 @@ type SafeTextOptions = {
 
 type DiagnosticPart = Pick<SourceDiagnostic, 'code' | 'operation' | 'message'> & Partial<SourceDiagnostic>;
 
-/**
- * The formatters of one session. `runtimeSecrets` grows while the session runs (access tokens,
- * assertions), so every check uses the secrets known at that moment.
- */
-export function createSafeText({ sourceId, prefix, credentialSecrets, runtimeSecrets }: SafeTextOptions) {
+/** The secret checks of a session: every secret known now, the leak checks and redaction. */
+function secretChecks(
+  credentialSecrets: SafeTextOptions['credentialSecrets'],
+  runtimeSecrets: SafeTextOptions['runtimeSecrets'],
+) {
   /** Every secret of the session, longest first (so a longer value is redacted before its parts). */
   const allSecrets = () =>
     [...new Set([...credentialSecrets, ...runtimeSecrets.values()])].sort((a, b) => b.length - a.length);
@@ -40,13 +42,26 @@ export function createSafeText({ sourceId, prefix, credentialSecrets, runtimeSec
   const leaks = (text: string) => textLeaks(text, allSecrets());
   /** Whether a Markdown page carries a secret of this source in any form a reader gets back (leaks.ts). */
   const markdownLeaks = (markdown: string) => markdownLeaksAmong(markdown, allSecrets());
-  /** The neutral text for a name or path that carries credential material (never the name itself). */
-  const placeholder = (id: string | null) =>
-    id && /^[A-Za-z0-9_-]{1,200}$/.test(id) && !leaks(id)
-      ? `a file whose name contains credential material (Drive file ${id})`
-      : id
-        ? 'a file whose name contains credential material'
-        : 'a name that contains credential material';
+  /** `text` with every secret of this source replaced. */
+  const redact = (text: string) => allSecrets().reduce((out, secret) => out.split(secret).join('[redacted]'), text);
+  return { allSecrets, leaks, markdownLeaks, redact };
+}
+
+/** The neutral text for a name or path that carries credential material (never the name itself). */
+function placeholderFor(id: string | null, leaks: (text: string) => boolean): string {
+  if (id && /^[A-Za-z0-9_-]{1,200}$/.test(id) && !leaks(id)) {
+    return `a file whose name contains credential material (Drive file ${id})`;
+  }
+  return id ? 'a file whose name contains credential material' : 'a name that contains credential material';
+}
+
+/**
+ * The formatters of one session. `runtimeSecrets` grows while the session runs (access tokens,
+ * assertions), so every check uses the secrets known at that moment.
+ */
+export function createSafeText({ sourceId, prefix, credentialSecrets, runtimeSecrets }: SafeTextOptions) {
+  const { allSecrets, leaks, markdownLeaks, redact } = secretChecks(credentialSecrets, runtimeSecrets);
+  const placeholder = (id: string | null) => placeholderFor(id, leaks);
   /**
    * THE formatter for Drive metadata values other than names (a MIME type, an ID) that go into a
    * message: the value when it is plausible (`[A-Za-z0-9.+/-]`, at most 255 characters) and carries
@@ -72,8 +87,6 @@ export function createSafeText({ sourceId, prefix, credentialSecrets, runtimeSec
   };
   /** Like shownPath() for a text that is not a folder-relative path (the subfolder setting). */
   const shownText = (text: string) => (leaks(text) ? placeholder(null) : text);
-  /** `text` with every secret of this source replaced. */
-  const redact = (text: string) => allSecrets().reduce((out, secret) => out.split(secret).join('[redacted]'), text);
   /** A redacting view of an operation's logger. */
   const logTo = (logger: { info(m: string): void; warn(m: string): void }) => ({
     info: (m: string) => logger.info(redact(m)),
