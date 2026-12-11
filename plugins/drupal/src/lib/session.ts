@@ -149,9 +149,9 @@ export function createSession(settings: DrupalSettings, ctx: SessionContext): So
         usable();
         return await readMediaBytes(site, op, request);
       } catch (error) {
-        // The same evaluation order as before: the item, then the failure, then the source ID.
-        const nativeId = request.nativeId;
+        // The same evaluation order as before: the failure, then the item, then the source ID.
         const failure = asFailure(error);
+        const nativeId = request.nativeId;
         return mediaError(site.sourceId, nativeId, failure);
       }
     },
