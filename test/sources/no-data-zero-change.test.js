@@ -1,0 +1,116 @@
+// Zero change for sites without the `data` setting (plan §3.7): the loader resolves the same site (no `data` key),
+// every source keeps its configuration digest byte for byte, the bundled plugin keeps its normalization version and
+// readPage sees no data extensions. With the setting, the digest changes (pages are read again).
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+
+import { ConfigError, loadProjectConfig, selectSite } from '../../dist/sites/config.js';
+import { resolveSources } from '../../dist/sources/config.js';
+import { LOCAL_MARKDOWN_NORMALIZATION } from '../../dist/sources/local-markdown/index.js';
+import { liveSyncInputs } from '../../dist/operations/site-content.js';
+import { sessionContext } from '../../dist/sources/session-context.js';
+import { dataDownloadExtensions, dataLimitOf } from '../../dist/sources/plugin-helpers.js';
+
+let dir;
+before(async () => {
+  dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-no-data-'));
+});
+after(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+const SOURCES = [{ id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: '../a-content' } }];
+const site = (overrides = {}) => ({
+  id: 'a',
+  code: { root: '../a-frontend', repository: null },
+  sources: SOURCES,
+  storage: { endpoint: 'http://127.0.0.1:8333', bucket: 'foliwake-a' },
+  stateDir: './.foliwake/a',
+  liveHosts: ['a.localhost'],
+  previewBaseHost: 'preview.a.localhost',
+  ...overrides,
+});
+
+async function load(entry) {
+  const file = path.join(dir, `config-${Math.random().toString(16).slice(2)}.json`);
+  await writeFile(file, JSON.stringify({ version: 1, sites: [entry] }));
+  return selectSite(await loadProjectConfig({ file, env: {} }), 'a');
+}
+
+test('a site without `data`: no data key, the plain digest, local-markdown/1, no data extensions', async () => {
+  const resolved = await load(site());
+  assert.equal('data' in resolved, false);
+  const plain = resolveSources(SOURCES, { configDir: dir });
+  assert.equal(resolved.sources[0].configDigest, plain.sources[0].configDigest);
+  assert.equal(LOCAL_MARKDOWN_NORMALIZATION, 'local-markdown/1');
+  assert.equal('dataExtensions' in liveSyncInputs({ ...resolved, store: {} }), false);
+});
+
+test('a site with `data`: resolved settings, data extensions for readPage, a new source digest', async () => {
+  const resolved = await load(site({ data: { allow: ['.csv'] } }));
+  assert.deepEqual(resolved.data, { allow: ['.csv'], maxReleaseBytes: 50 * 1024 * 1024 });
+  const plain = resolveSources(SOURCES, { configDir: dir });
+  assert.notEqual(resolved.sources[0].configDigest, plain.sources[0].configDigest);
+  assert.deepEqual(liveSyncInputs({ ...resolved, store: {} }).dataExtensions, ['.csv', '.geojson', '.mp3']);
+  const other = await load(site({ data: {} }));
+  assert.notEqual(
+    other.sources[0].configDigest,
+    resolved.sources[0].configDigest,
+    'another allow list: another digest',
+  );
+});
+
+test('the loader refuses a bad `data` setting with a plain message', async () => {
+  for (const [value, pattern] of [
+    [true, /"data" must be an object/],
+    [{ allow: ['.html'] }, /"data.allow" cannot name "\.html"; it takes only: \.csv, \.json, \.txt/],
+    [{ maxReleaseBytes: 0 }, /"data.maxReleaseBytes" must be a whole number of bytes/],
+    [{ limit: 1 }, /unknown key "data.limit"/],
+  ]) {
+    const error = await load(site({ data: value })).then(
+      () => null,
+      (e) => e,
+    );
+    assert.ok(error instanceof ConfigError, `${JSON.stringify(value)}: ${error}`);
+    assert.match(error.problems.join('\n'), pattern);
+  }
+});
+
+// What create() of a source plugin sees (SessionContext `dataExtensions`, used by git-markdown's download filter).
+const contextOf = (extra) =>
+  sessionContext({
+    sourceId: 'docs',
+    credentials: {},
+    credentialNames: [],
+    httpsPorts: [],
+    logger: { info() {}, warn() {} },
+    secrets: { register() {}, leaks: () => false },
+    creating: () => true,
+    repository: { get: () => null, set() {} },
+    itemCache: null,
+    ...extra,
+  });
+
+test('the session context names data extensions only on a site with data; nothing to download without', () => {
+  assert.equal('dataExtensions' in contextOf({}), false);
+  assert.equal('dataExtensions' in contextOf({ dataExtensions: undefined }), false);
+  const extensions = ['.csv', '.geojson', '.mp3'];
+  const context = contextOf({ dataExtensions: extensions });
+  assert.deepEqual(context.dataExtensions, extensions);
+  assert.ok(Object.isFrozen(context.dataExtensions));
+  assert.deepEqual(dataDownloadExtensions(undefined), []);
+  assert.deepEqual(dataDownloadExtensions(extensions), ['.csv', '.geojson', '.json', '.mp3', '.zip']);
+});
+
+test('dataLimitOf: the class limit below the job limit, else the job limit', () => {
+  const mb = 1024 * 1024;
+  assert.deepEqual(dataLimitOf('data/a.geojson', 20 * mb), { code: 'CONTENT_DATA_TOO_LARGE', bytes: 5 * mb });
+  assert.deepEqual(dataLimitOf('data/a.mp3', 10 * mb), { code: 'SOURCE_LIMIT_EXCEEDED', bytes: 10 * mb });
+  const record = { code: 'CONTENT_DATA_TOO_LARGE', bytes: 64 * 1024 };
+  assert.deepEqual(dataLimitOf('data/a.geojson.companions.json', 20 * mb), record);
+  assert.deepEqual(dataLimitOf('data/a.png', 10 * mb), { code: 'SOURCE_LIMIT_EXCEEDED', bytes: 10 * mb });
+});

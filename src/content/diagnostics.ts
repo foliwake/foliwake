@@ -42,6 +42,8 @@ const WARNING_CODES = new Set([
   // The answers of a variant whose answer IDs the block definition lists (`variantIds`) differ from them: the block
   // still renders, the site decides what it shows.
   'BLOCKS_VARIANT_IDS_MISMATCH',
+  // Narration audio made from an older text of its chapter (narration.ts): the page still renders.
+  'CONTENT_DATA_NARRATION_STALE',
 ]);
 
 export function severityOf(code: string): Severity {

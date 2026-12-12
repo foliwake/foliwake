@@ -46,6 +46,8 @@ export {
   type CodeReleaseRecord,
   type ContentEntry,
   type ContentEntryMetadata,
+  type EntryDataFile,
+  type EntryStoredFile,
   type ContentReleaseId,
   type ContentReleaseRecord,
   type EntryDigestInput,

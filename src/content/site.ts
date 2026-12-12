@@ -11,6 +11,8 @@ import type { PageMapper } from './page-mapping.js';
 import { type PageResult, type ProcessPageOptions, type ProcessedPage, processPage, type RenderPagesFilter, toPosix } from './page.js';
 import { type PageCache, cachedPage } from './page-cache.js';
 import { artRootOf } from './art-keys.js';
+import type { DataSettings } from '../files/handlers.js';
+import { type DataProvider, createLocalDataProvider } from '../files/provider.js';
 
 /** buildSite options. `cwd` is required (an absolute path, checked at run time). */
 export interface BuildSiteOptions {
@@ -49,6 +51,14 @@ export interface BuildSiteOptions {
    * in its own source's `_art/` (art-keys.ts artRootOf). Absent or null: one root, keys resolve in its `_art/`.
    */
   sourceRoots?: readonly string[] | null | undefined;
+  /**
+   * The site's data setting (src/sites/data-settings.ts): links to data files are checked (page-data.ts). Absent or
+   * null: they are ordinary links, as on every site without the setting. A page cache given with it must have the
+   * setting in its context (src/content/page-cache.ts): a page cached without data links has no data dependencies.
+   */
+  data?: DataSettings | null | undefined;
+  /** Where data files are described (a publication's hashed addresses); absent: the content folder (dev links). */
+  dataProvider?: DataProvider | undefined;
 }
 
 /** buildSite result: pages sorted by source, every diagnostic sorted. */
@@ -139,6 +149,39 @@ function externalLinkFilter(globs: readonly string[] = []): (pathname: string) =
   return (pathname) => compiled.some((glob) => globMatches(glob, pathname));
 }
 
+// CONTENT_LINK_UNKNOWN_PATH on every path-absolute link that names no page, reserved path or external page.
+function addUnknownLinks(entries: readonly ProcessedPage[], externalLinks: readonly string[] | undefined): void {
+  const paths = entries.map((entry) => entry.result.path);
+  const knownPaths = new Set(paths.filter((value): value is string => value !== null));
+  const isExternalLink = externalLinkFilter(externalLinks);
+  for (const entry of entries) {
+    for (const link of entry.index.links) {
+      const isKnown = knownPaths.has(link.pathname) || isReservedLink(link.pathname) || isExternalLink(link.pathname);
+      if (isKnown) continue;
+      entry.result.diagnostics.push(
+        makeDiagnostic({
+          code: 'CONTENT_LINK_UNKNOWN_PATH',
+          file: entry.result.file,
+          line: link.line,
+          column: link.column,
+          message: `Link target ${JSON.stringify(link.pathname)} matches no page.`,
+          fix: `Check the path; known pages: ${listPaths(knownPaths)}. ${EXTERNAL_LINK_FIX}`,
+        }),
+      );
+    }
+  }
+}
+
+// The page option `data` of a site with the setting (one provider for every page); none without it.
+function dataOptions(
+  contentRoot: string,
+  settings: DataSettings | null,
+  provider: DataProvider | undefined,
+): Pick<ProcessPageOptions, 'data'> {
+  if (settings === null) return {};
+  return { data: { settings, provider: provider ?? createLocalDataProvider({ contentRoot, settings }) } };
+}
+
 /**
  * Scans the content root, validates every page and the site index.
  * Never throws for content problems.
@@ -168,7 +211,7 @@ function fileOptions(
 
 export async function buildSite({
   cwd, contentRoot, media, renderPages, siteBlocks, templates, authoringDefault, imageLoading, externalLinks,
-  mapper = null, references, pageCache = null, sourceRoots = null,
+  mapper = null, references, pageCache = null, sourceRoots = null, data = null, dataProvider,
 }: BuildSiteOptions = {}): Promise<SiteResult> {
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) {
     throw new TypeError('buildSite: `cwd` must be an absolute path');
@@ -197,13 +240,14 @@ export async function buildSite({
     return { pages: [], diagnostics: [diagnostic] };
   }
 
+  const pageData = dataOptions(root, data, dataProvider);
   // A few pages at once, so their images are prepared in parallel (src/media bounds the image work).
   const entries: ProcessedPage[] = [];
   let next = 0;
   const lane = async (): Promise<void> => {
     for (let i = next++; i < files.length; i = next++) {
       const options = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots };
-      const compile = { siteBlocks, templates, authoringDefault, imageLoading, references };
+      const compile = { siteBlocks, templates, authoringDefault, imageLoading, references, ...pageData };
       entries[i] = await processFile(pageCache, { ...fileOptions(options, files[i]), ...compile });
     }
   };
@@ -219,24 +263,7 @@ export async function buildSite({
     fix: 'Give each page a unique `path`.',
   }));
 
-  const knownPaths = new Set(entries.map((entry) => entry.result.path).filter((value): value is string => value !== null));
-  const isExternalLink = externalLinkFilter(externalLinks);
-  for (const entry of entries) {
-    for (const link of entry.index.links) {
-      const isKnown = knownPaths.has(link.pathname) || isReservedLink(link.pathname) || isExternalLink(link.pathname);
-      if (isKnown) continue;
-      entry.result.diagnostics.push(
-        makeDiagnostic({
-          code: 'CONTENT_LINK_UNKNOWN_PATH',
-          file: entry.result.file,
-          line: link.line,
-          column: link.column,
-          message: `Link target ${JSON.stringify(link.pathname)} matches no page.`,
-          fix: `Check the path; known pages: ${listPaths(knownPaths)}. ${EXTERNAL_LINK_FIX}`,
-        }),
-      );
-    }
-  }
+  addUnknownLinks(entries, externalLinks);
 
   const pages = entries.map(({ result }) => {
     result.diagnostics = sortDiagnostics(result.diagnostics);

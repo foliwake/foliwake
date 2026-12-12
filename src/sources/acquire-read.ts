@@ -234,13 +234,17 @@ function readPageOf(reader: Reader, item: ItemDescriptor): Promise<PageResult> {
   const { active, scan, pageIds, authoringDefault, blocks } = reader.facts;
   const pageId = pageIds.get(bindKey(source.id, item.nativeId))!;
   const siteHosts = job.options.siteHosts ?? null;
+  const data = job.options.dataExtensions ? { dataExtensions: job.options.dataExtensions } : {};
   return phase('read.page', () =>
     operate(
       job,
       'readPage',
       (op) =>
         active.call('readPage', [
-          { scanId: scan.scanId, nativeId: item.nativeId, pageId, expectedRevision: item.revision, authoringDefault, blocks, siteHosts },
+          {
+            ...{ scanId: scan.scanId, nativeId: item.nativeId, pageId, expectedRevision: item.revision },
+            ...{ authoringDefault, blocks, siteHosts, ...data },
+          },
           op,
         ]),
       (value) => validatePageResult(value, { nativeId: item.nativeId, pageId }),

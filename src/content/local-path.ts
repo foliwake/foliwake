@@ -1,0 +1,93 @@
+// The path rules a page's local file references share (images, src/content/media.ts, and data files,
+// src/content/data-reference.ts): a reference relative to the page becomes content-root-relative segments, and
+// those segments must name a regular file inside the content folder, with the exact letter case of every segment.
+// Each rule answers with a problem name; the callers keep their own words for it.
+import { readdir, realpath, stat } from 'node:fs/promises';
+import path from 'node:path';
+
+export const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+// eslint-disable-next-line no-control-regex
+export const CONTROL = /[\u0000-\u001f\u007f]/;
+
+/** Why a reference is not a usable relative path; `suggestion` is set for a root path. */
+export type LexicalProblem =
+  | { problem: 'empty' | 'control' | 'url' | 'query' | 'backslash' | 'encoding' | 'forbidden' | 'outside' | 'folder' }
+  | { problem: 'absolute'; suggestion: string };
+
+export type LexicalPath = { ok: true; segments: string[] } | ({ ok: false } & LexicalProblem);
+
+export function isInside(root: string, target: string): boolean {
+  const relative = path.relative(root, target);
+  return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
+}
+
+/** The content-root-relative segments of a reference written relative to `sourceFile` (nothing is read). */
+export function relativeSegments(contentRoot: string, sourceFile: string, reference: string): LexicalPath {
+  if (reference.trim() === '') return { ok: false, problem: 'empty' };
+  if (CONTROL.test(reference)) return { ok: false, problem: 'control' };
+  if (SCHEME.test(reference.trim()) || reference.startsWith('//')) return { ok: false, problem: 'url' };
+  if (reference.startsWith('/') || reference.startsWith('\\')) {
+    return { ok: false, problem: 'absolute', suggestion: rootPathSuggestion(contentRoot, sourceFile, reference) };
+  }
+  if (/[?#]/.test(reference)) return { ok: false, problem: 'query' };
+  if (reference.includes('\\')) return { ok: false, problem: 'backslash' };
+  const decoded = decodePath(reference);
+  if (decoded === null) return { ok: false, problem: 'encoding' };
+  if (decoded.includes('\0') || decoded.includes('\\')) return { ok: false, problem: 'forbidden' };
+  const lexical = path.resolve(path.dirname(sourceFile), decoded);
+  if (!isInside(contentRoot, lexical)) return { ok: false, problem: 'outside' };
+  const relative = path.relative(contentRoot, lexical);
+  if (relative === '' || decoded.endsWith('/')) return { ok: false, problem: 'folder' };
+  return { ok: true, segments: relative.split(path.sep) };
+}
+
+function decodePath(reference: string): string | null {
+  try {
+    return decodeURIComponent(reference);
+  } catch {
+    return null;
+  }
+}
+
+// The same file written relative to the page, for the fix of a root path.
+function rootPathSuggestion(contentRoot: string, sourceFile: string, reference: string): string {
+  const contentRelativeDir = path.relative(contentRoot, path.dirname(sourceFile)).split(path.sep).join('/');
+  const suggestion = path.posix.relative(contentRelativeDir || '.', reference.replace(/^[/\\]+/, ''));
+  return suggestion.startsWith('.') ? suggestion : `./${suggestion}`;
+}
+
+/** Why segments name no usable file: `near` is the name on disk that differs only in letter case. */
+export type FileProblem =
+  { problem: 'root' | 'outside' | 'gone' | 'not-file' } | { problem: 'missing'; near?: string | undefined };
+
+export type ExactFile = { ok: true; realPath: string; size: number } | ({ ok: false } & FileProblem);
+
+/** The real path of the regular file the segments name, inside the content folder, with the exact case. */
+export async function findExactFile(contentRoot: string, segments: readonly string[]): Promise<ExactFile> {
+  const realRoot = await realpath(contentRoot).catch(() => null);
+  if (realRoot === null) return { ok: false, problem: 'root' };
+  const realTarget = await realpath(path.join(contentRoot, ...segments)).catch(() => null);
+  if (realTarget === null) return { ok: false, problem: 'missing' };
+  if (!isInside(realRoot, realTarget)) return { ok: false, problem: 'outside' };
+  const caseProblem = await exactCaseProblem(contentRoot, segments);
+  if (caseProblem !== null) return caseProblem;
+  const info = await stat(realTarget).catch(() => null);
+  if (info === null) return { ok: false, problem: 'gone' };
+  if (!info.isFile()) return { ok: false, problem: 'not-file' };
+  return { ok: true, realPath: realTarget, size: info.size };
+}
+
+// Exact on-disk case for every segment, even on case-insensitive filesystems.
+async function exactCaseProblem(contentRoot: string, segments: readonly string[]): Promise<ExactFile | null> {
+  let directory = contentRoot;
+  for (const segment of segments) {
+    const entries = await readdir(directory).catch(() => null);
+    if (entries === null) return { ok: false, problem: 'missing' };
+    if (!entries.includes(segment)) {
+      const near = entries.find((entry) => entry.toLowerCase() === segment.toLowerCase());
+      return { ok: false, problem: 'missing', near };
+    }
+    directory = path.join(directory, segment);
+  }
+  return null;
+}

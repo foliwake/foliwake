@@ -5,6 +5,9 @@ import { type Digest, canonicalBytes, digestRecord, hexOf } from '../canonical.j
 import { count } from '../instrumentation.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
+import type { ContentEntryMetadata } from './entry-metadata.js';
+
+export type { ContentEntryMetadata, EntryDataFile, EntryStoredFile } from './entry-metadata.js';
 
 // ---------------------------------------------------------------- IDs
 // Serialized strings are unchanged; the prefixes keep the kinds apart at
@@ -23,40 +26,6 @@ export type Channel = 'live' | 'preview';
 export type KeyPrefix = '' | 'preview/';
 
 // ---------------------------------------------------------------- records
-
-/**
- * Page metadata of a content entry; `lang` only when the page declares one. `blocks` only on pages that use site
- * blocks: the signature of each site block definition the page was compiled with. `template` only on pages that
- * name one. `compiled_with` on both kinds: the code release the page was compiled against. `authoring`: the
- * effective dialect, null for none, on every entry. `image_cdn` only on an entry whose images a CDN resizes (site
- * setting `media.resize: "cdn"`): the CDN origin its srcset URLs use (@foliwake/release-formats/media-urls); other
- * entries keep their digests.
- */
-export interface ContentEntryMetadata {
-  /** Preview only: soft-check problem codes (BLOCKS_*) of a block shown as a problem box; a release refuses such an entry. */
-  problems?: string[];
-  title: string | null;
-  description: string | null;
-  components: string[];
-  lang?: string;
-  template?: string;
-  blocks?: Record<string, string>;
-  /**
-   * Only on pages with inline references (content-components.md §3.7): the signature of each
-   * reference table used, by kind.
-   */
-  references?: Record<string, string>;
-  compiled_with?: string;
-  authoring?: string | null;
-  image_cdn?: string;
-  /**
-   * Page fields: the open front matter keys of the page (content-components.md §2.2), each a text or a
-   * list of texts. Only on an entry of a page that has some, so other entries keep their digests.
-   */
-  fields?: Record<string, string | string[]>;
-  /** The URL of the page image (front matter `image`, its largest variant); only on a page that names one. */
-  image?: string;
-}
 
 /** One page of a content release (contract §3.1). */
 export interface ContentEntry {

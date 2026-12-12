@@ -19,4 +19,11 @@ export interface ReadPageSite {
    * path (`/lessons/x`). Absent or null: none.
    */
   siteHosts?: readonly string[] | null;
+  /**
+   * The site's data files are on (its `files` setting): a link with a path relative to the page that ends with one
+   * of these extensions (lowercase, with the dot) names a data file the plugin offers as media, with its companion
+   * record and companion files (`dataReferences` and `companionReferences` in plugin-helpers). Absent or null: data
+   * files are off and such a link is an ordinary link.
+   */
+  dataExtensions?: readonly string[] | null;
 }

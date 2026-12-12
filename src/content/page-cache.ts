@@ -8,7 +8,10 @@
 // - the engine build and the compile context (code release, dialect, soft checks…): `context`;
 // - a rendered page's images: the digest of each (PageCache.digestOf) must equal the recorded one;
 //   a page whose result depends on the file system in another way (an image not found or outside
-//   the root) is never stored.
+//   the root, any data file problem) is never stored;
+// - a rendered page's data links (src/content/page-data-inputs.ts): the digest of each data file, record,
+//   companion file and narration sidecar, or its absence (null), must be what was recorded. The data setting
+//   itself is in `context` (handlers.ts dataCacheContext).
 // Entries are plain files under `<stateDir>/cache/pages` (a cache: losing them costs time only), named
 // by their key, written atomically; old ones are swept by age. Nothing durable, no locks (Cloud-ready).
 import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
@@ -17,6 +20,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { digestBytes, sha256Hex } from '../shared/canonical.js';
 import { engineIdentity } from '../shared/engine-identity.js';
+import { pageDataDependencies } from './page-data-inputs.js';
 import type { PageMapping } from './page-mapping.js';
 import type { ProcessedPage, RenderPagesFilter } from './page.js';
 
@@ -47,6 +51,8 @@ interface Entry {
   rendered: boolean;
   /** A rendered page's images: content-root-relative path → digest. */
   images: Record<string, string>;
+  /** Only on a page that links data files: each file it depends on → its digest, null when absent. */
+  data?: Record<string, string | null>;
   page: ProcessedPage;
 }
 
@@ -139,7 +145,12 @@ function isFresh(cache: PageCache, input: CachedPageInput, entry: Entry): boolea
   if (render !== entry.rendered) return false;
   if (!render) return true;
   if (!cache.rendered || !cache.digestOf) return false;
-  return Object.entries(entry.images).every(([image, digest]) => cache.digestOf?.(image) === digest);
+  const sameImages = Object.entries(entry.images).every(([image, digest]) => cache.digestOf?.(image) === digest);
+  return sameImages && sameData(cache, entry.data ?? {});
+}
+
+function sameData(cache: PageCache, data: Record<string, string | null>): boolean {
+  return Object.entries(data).every(([file, digest]) => (cache.digestOf?.(file) ?? null) === digest);
 }
 
 function renders(input: CachedPageInput, page: ProcessedPage): boolean {
@@ -151,13 +162,24 @@ async function storeEntry(cache: PageCache, key: string, input: CachedPageInput,
   if (rendered && !cache.rendered) return;
   const images = rendered ? imageDigests(cache, page) : {};
   if (images === null) return;
-  if (page.result.diagnostics.some((d) => FILE_SYSTEM_CODES.has(d.code))) return;
-  const entry: Entry = { schema: SCHEMA, at: Date.now(), rendered, images, page };
+  if (page.result.diagnostics.some(dependsOnFileSystem)) return;
+  const entry: Entry = { schema: SCHEMA, at: Date.now(), rendered, images, ...dataDigests(cache, page), page };
   // Serialized now: buildSite adds site-level diagnostics to the page afterwards.
   const json = JSON.stringify(entry);
   if (!isDeepStrictEqual(JSON.parse(json).page, page)) return; // not plain data (a Date, an undefined key)
   if (json.includes(path.dirname(input.contentRoot))) return; // an absolute path is not portable
   await writeAtomically(entryPath(cache, key), json);
+}
+
+function dependsOnFileSystem(diagnostic: { code: string }): boolean {
+  return FILE_SYSTEM_CODES.has(diagnostic.code) || diagnostic.code.startsWith('CONTENT_DATA_');
+}
+
+// The data dependencies of a page that links data files: their digests, null for a file that is not there.
+function dataDigests(cache: PageCache, page: ProcessedPage): Pick<Entry, 'data'> {
+  if (page.result.data === undefined) return {};
+  const files = pageDataDependencies(page.result.data);
+  return { data: Object.fromEntries(files.map((file) => [file, cache.digestOf?.(file) ?? null])) };
 }
 
 // The digest of every image a rendered page read; null when one is unknown.

@@ -17,6 +17,7 @@ import { readPageSiteBlocks, reportPackMissing } from './site-block-step.js';
 import { type Diagnostic, type DiagnosticInput, makeDiagnostic } from './diagnostics.js';
 import { isLinkNode, nestedLinkIssue } from './markdown-field.js';
 import { checkLinkUrl } from './urls.js';
+import { isDataLinkNode } from './data-link-html.js';
 import { tableIssues } from './tables.js';
 import type { HeadingMark } from './page-headings.js';
 import type { PageComponentName, PageIndex, PageResult } from './page.js';
@@ -62,6 +63,8 @@ export interface PageBlocksStep {
   file: string;
   report: Report;
   diagnostics: Diagnostic[];
+  /** The page's data links (page-data.ts), checked before any block reads its fields; absent: none. */
+  prepareData?: ((layout: SectionLayout | null) => Promise<void>) | undefined;
 }
 
 /** What the blocks of a page give the rest of processPage. */
@@ -75,9 +78,10 @@ export interface PageBlocks {
 }
 
 /** The blocks of the page's dialect; null when strict site blocks have no definitions (reported: the page stops). */
-export function readPageBlocks(step: PageBlocksStep): PageBlocks | null {
+export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks | null> {
   const { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report, diagnostics } =
     step;
+  const prepareData = step.prepareData ?? (async () => undefined);
   // Markdown blocks (`authoring: blocks-v1` only): markers and owned children
   // become componentBlock nodes before the generic walk, which never sees
   // the owned children. Pages without the opt-in are not touched.
@@ -100,6 +104,7 @@ export function readPageBlocks(step: PageBlocksStep): PageBlocks | null {
     // Sections (blocks-v3): separators and metadata leave the tree before blocks are read.
     if (dialect === 'blocks-v3') sectionLayout = readSections(tree, text, anchors, report);
     resolve();
+    await prepareData(sectionLayout);
     // Site blocks: read against the block definitions the caller supplies —
     // the working directory's for `page check`/`dev`, a code release's for preview/publish.
     const step = readPageSiteBlocks({
@@ -145,7 +150,10 @@ export function readPageBlocks(step: PageBlocksStep): PageBlocks | null {
     mappedBlocks = extracted.blocks;
     if (extracted.issues.length > 0) blockNames.push(...extracted.names);
   }
-  if (dialect !== 'blocks-v2' && dialect !== 'blocks-v3') resolve();
+  if (dialect !== 'blocks-v2' && dialect !== 'blocks-v3') {
+    resolve();
+    await prepareData(null);
+  }
   return { blockNames, mappedBlocks, siteBlockNames, siteImages, sectionLayout, referenceKinds };
 }
 
@@ -242,7 +250,7 @@ function visitLink({ index, report, definitions }: WalkFacts, node: Link | LinkR
   const checked = checkLinkUrl(url);
   if (!checked.ok) {
     report('CONTENT_URL_SCHEME', startOf(node), checked.message, checked.fix);
-  } else if (checked.pathname !== null) {
+  } else if (checked.pathname !== null && !isDataLinkNode(node)) {
     index.links.push({ pathname: checked.pathname, url, ...startOf(node) });
   }
 }

@@ -15,7 +15,7 @@ import { type Diagnostic, hasErrors, makeDiagnostic, sortDiagnostics } from './d
 import { type FrontMatterResult, validateFrontMatter } from './frontmatter.js';
 import { emptyFileFix, readFrontMatter } from './page-front-matter.js';
 import type { MappedValues, PageMapping } from './page-mapping.js';
-import { listImageReferences, rawImageReferences } from './page-image-references.js';
+import { listImageReferences, rawImageReferences, rawLinkUrls } from './page-image-references.js';
 import { READ_FIXES, type SourceRead, readSource } from './page-source.js';
 import { renderBody, type RenderOptions } from './render.js';
 import type { ComponentName } from './schemas.js';
@@ -34,6 +34,7 @@ import {
 } from './page-images.js';
 import { prepareFenceTask } from './page-fences.js';
 import { checkQuestionIds } from './page-questions.js';
+import { type PageDataFile, type PageDataOptions, dataLinksOption, dataStep } from './page-data.js';
 
 /** One media variant a page uses. */
 export interface PageMediaVariant {
@@ -86,6 +87,8 @@ export interface PageResult {
   references?: PageReferenceUse;
   /** every valid local image reference (original source paths), sorted */
   images: string[];
+  /** The data files the page links (page-data.ts), by content-root-relative path; absent without any. */
+  data?: Record<string, PageDataFile>;
   body: string | null;
   diagnostics: Diagnostic[];
 }
@@ -142,6 +145,8 @@ export interface ProcessPageOptions {
   references?: PageReferences | undefined;
   /** The folder whose `_art/` the page's art keys resolve in (art-keys.ts artRootOf); absent: `contentRoot`. */
   artRoot?: string | undefined;
+  /** The site's data setting and data provider (page-data.ts); absent: links to data files are ordinary links. */
+  data?: PageDataOptions | undefined;
 }
 
 // No block definitions: a `blocks-v3` page may still have sections (see readSiteBlockPage).
@@ -176,7 +181,7 @@ async function prepareTasks(facts: PageTaskFacts, tasks: readonly PageTask[]): P
  */
 export async function processPage({
   cwd, contentRoot, absoluteFile, media: mediaProvider, renderPages, siteBlocks, templates, authoringDefault = null,
-  imageLoading = 'lazy', sourceText, mapping = null, references, artRoot,
+  imageLoading = 'lazy', sourceText, mapping = null, references, artRoot, data,
 }: ProcessPageOptions): Promise<ProcessedPage> {
   const file = toPosix(path.relative(cwd, absoluteFile));
   const source = toPosix(path.relative(contentRoot, absoluteFile));
@@ -238,7 +243,9 @@ export async function processPage({
     return finish();
   }
 
-  const blocks = readPageBlocks({ tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report, diagnostics });
+  const prepareData = dataStep(tree, data, { contentRoot, absoluteFile, report, result });
+  const blockStep = { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report };
+  const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData });
   if (blocks === null) return finish();
   const { blockNames, mappedBlocks, siteBlockNames, siteImages, sectionLayout, referenceKinds } = blocks;
 
@@ -262,10 +269,7 @@ export async function processPage({
 
   result.components = components;
   result.images = [...images].sort();
-  // Every stored variant of every image (a CDN's srcset URLs are not), in order of first reference, widths ascending.
-  result.media = [...media].flatMap(([mediaSource, description]) =>
-    (description.stored ?? description.srcset).map((variant) => ({ source: mediaSource, url: variant.url, width: variant.width })),
-  );
+  result.media = mediaVariants(media);
 
   if (!hasErrors(diagnostics)) {
     for (const task of tasks) {
@@ -277,10 +281,17 @@ export async function processPage({
     if (sectionLayout) wrapInSections(tree, sectionLayout);
     const sectionAttributes = sectionLayout?.attributeNames ?? [];
     const sitePage = dialect === 'blocks-v2' || dialect === 'blocks-v3';
-    const renderOptions = { dialect, sectionAttributes, imageLoading, referenceKinds };
+    const renderOptions = { dialect, sectionAttributes, imageLoading, referenceKinds, ...dataLinksOption(result) };
     result.body = renderBody(tree, siteBlockNames, sitePage, renderOptions);
   }
   return finish();
+}
+
+// Every stored variant of every image (a CDN's srcset URLs are not), in order of first reference, widths ascending.
+function mediaVariants(media: ReturnType<typeof pageMedia>['media']): PageMediaVariant[] {
+  return [...media].flatMap(([mediaSource, description]) =>
+    (description.stored ?? description.srcset).map((variant) => ({ source: mediaSource, url: variant.url, width: variant.width })),
+  );
 }
 
 /**
@@ -294,6 +305,17 @@ export function documentImageReferences(text: string, authoringDefault: string |
   // Metadata values are literal: nothing in them is an image.
   if (effectiveDialectOf(tree, authoringDefault) === 'blocks-v3') readSections(tree, text, [], () => undefined);
   return rawImageReferences(tree);
+}
+
+/**
+ * The link destinations of a Markdown document as written (inline and reference links), in document order,
+ * lexically: no file is read. Used to list a page's data links (src/sources/plugin-helpers.ts dataReferences).
+ */
+export function documentLinkUrls(text: string, authoringDefault: string | null = null): string[] {
+  const tree = parser.parse(text);
+  // Metadata values are literal: nothing in them is a link.
+  if (effectiveDialectOf(tree, authoringDefault) === 'blocks-v3') readSections(tree, text, [], () => undefined);
+  return rawLinkUrls(tree);
 }
 
 function effectiveDialectOf(tree: Root, authoringDefault: string | null): string | null {

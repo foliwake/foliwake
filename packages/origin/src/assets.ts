@@ -27,6 +27,12 @@ const CONTENT_TYPES: Readonly<Partial<Record<string, string>>> = {
   '.avif': 'image/avif',
   // Inline reference images (content-components.md §3.7) are SVG media, served with the code SVG sandbox below.
   '.svg': 'image/svg+xml',
+  // Data files and the files prepared for targets (src/files/), stored as they are.
+  '.geojson': 'application/geo+json',
+  '.mp3': 'audio/mpeg',
+  '.zip': 'application/zip',
+  '.csv': 'text/csv; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
 };
 
 /** How an asset can be served without reading it: its hash comes from what it is named or listed by. */

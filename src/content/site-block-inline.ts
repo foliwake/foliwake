@@ -1,16 +1,18 @@
 // The inline content of site block fields (site-blocks.ts): which inline nodes a field takes, and its HTML.
 // Text, bold, italic, code and inline references everywhere; images inside text too, except in heading
 // fields. An image is rendered as an empty <img> that page.ts fills once the image is checked and described,
-// as it fills an image field's <figure> (page-images.ts placeSiteImages).
+// as it fills an image field's <figure> (page-images.ts placeSiteImages). A data link (page-data.ts) is allowed where
+// images are, never in a heading field; page-data.ts has checked it before blocks are read, so it renders as is.
 
 import type { Element, ElementContent } from 'hast';
 import type { Image, PhrasingContent } from 'mdast';
 import { mdastToHast } from './render.js';
+import { DATA_LINK, isDataLinkNode } from './data-link-html.js';
 import type { SiteBlockImage } from './site-blocks.js';
 
 export const INLINE: ReadonlySet<string> = new Set(['text', 'strong', 'emphasis', 'inlineCode', 'reference']);
 // Text-like fields also take images inside their text; a heading field does not (it is the block's title).
-export const INLINE_WITH_IMAGES: ReadonlySet<string> = new Set([...INLINE, 'image']);
+export const INLINE_WITH_IMAGES: ReadonlySet<string> = new Set([...INLINE, 'image', DATA_LINK]);
 // Marks the <img> of an image inside text until prepareBlock hands it to page.ts (never in the output).
 const IMAGE_SLOT = 'dataFoliwakeImageSlot';
 
@@ -31,6 +33,7 @@ function hasImage(children: readonly PhrasingContent[]): boolean {
 
 /** The message of a node `findForeign` found: `where` it stands, and what is `allowed` there. */
 export function foreignMessage(foreign: PhrasingContent, where: string, allowed: ReadonlySet<string>): string {
+  if (isDataLinkNode(foreign)) return `A data link is not allowed in ${where}; put it in a text or list field.`;
   const supported = allowed.has('image') ? 'text, bold, italic, code, images' : 'text, bold, italic, code';
   return `"${foreign.type}" is not supported in ${where} yet (supported: ${supported}).`;
 }
@@ -40,13 +43,17 @@ export function findForeign(
   allowed: ReadonlySet<string>,
 ): PhrasingContent | null {
   for (const child of children) {
-    if (!allowed.has(child.type)) return child;
+    if (!allowed.has(child.type) && !isAllowedDataLink(child, allowed)) return child;
     if ('children' in child) {
       const inner = findForeign(child.children as PhrasingContent[], allowed);
       if (inner) return inner;
     }
   }
   return null;
+}
+
+function isAllowedDataLink(node: PhrasingContent, allowed: ReadonlySet<string>): boolean {
+  return allowed.has(DATA_LINK) && isDataLinkNode(node);
 }
 
 /** The hast of a paragraph's inline content (the generic renderer's own handlers). */

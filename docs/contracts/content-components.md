@@ -687,6 +687,27 @@ survives moving the page or reorganising the picture store (`src/content/art-key
     content-source-plugins.md §6), `foliwake art pull` for local work, or plain files in any local folder. Every
     other rule of this section still holds for paths; relative paths keep working.
 
+### 5.3 Data links (amendment 2026-12-07, hackathon branch, not accepted)
+
+Only on a site with the `data` setting. A link (not an image) whose relative path names a local file with the
+extension of a data handler (`.geojson`, `.mp3`, and the `data.allow` types of `.csv .json .txt`) is a data link. The
+path follows rules 1–4 of §5.2 with `CONTENT_DATA_*` codes. The file is checked by its handler (GeoJSON shape and
+size, MP3 signature and size); its companion record `<file>.companions.json`, when present, names prepared files
+next to it (`data-companions/1`), which are checked by name, suffix and size only and never appear in the HTML.
+
+- Local mode: `href="/media/<encoded path>"`. Publication mode: `href="/media/<sha256 of the bytes>.<ext>"`; the
+  file and its companions are stored as they are (releases-delivery.md §3.1 `metadata.data`).
+- The link gets `type="<content type>"` and `data-file="<handler kind>"`, allowed by the sanitizer only on pages that
+  have data links.
+- A page depends on each data file it links, its record and its companions: an edit of any of them is a change of
+  the page (its source digest, `page changes`, a sync's item digest, the page cache). The page cache also depends
+  on the absence of a record and on an MP3's narration sidecar (`<file>.mp3.source.json`), and keeps the data
+  setting in its context only when the setting is on. A page with any `CONTENT_DATA_*` diagnostic is not cached.
+- A source plugin is told the extensions (`ReadPageRequest.dataExtensions`, and at `create()` time
+  `SessionContext.dataExtensions`) and offers each data file, an MP3's narration sidecar, the record and the
+  companion files it names as media (plugin helpers `dataMediaFiles`). Sources that do: `local-markdown`,
+  `git-markdown`.
+
 ## 6. HTML safety summary
 
 - Author text from Markdown text nodes and from YAML strings becomes hast **text** or attribute values only. The serializer escapes it. No author string is ever parsed as HTML.

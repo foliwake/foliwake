@@ -30,6 +30,9 @@ import type {
   SourceSession,
 } from '../plugin-api.js';
 import { frontMatterId, imageReferences, isValidPageId, substituteFrontMatterId } from '../plugin-helpers.js';
+import { dataLimitOf, dataMediaTypeOf } from '../plugin-helpers.js';
+import { dataMedia } from './data-media.js';
+import { exactEntry, presenceProblem } from './entries.js';
 
 export const LOCAL_MARKDOWN_ID = 'local-markdown';
 export const LOCAL_MARKDOWN_NORMALIZATION = 'local-markdown/1';
@@ -117,26 +120,69 @@ function diagnostic(sourceId: string, partial: Pick<SourceDiagnostic, 'code' | '
   return { severity: 'error', nativeId: null, origin: null, fix: null, retryable: false, source: sourceId, ...partial };
 }
 
-// A regular, non-link file whose on-disk name matches every path segment's case exactly.
-async function exactFile(root: string, relative: string): Promise<boolean> {
-  let dir = root;
-  const segments = relative.split('/');
-  for (const [i, segment] of segments.entries()) {
-    let names: string[];
-    try {
-      names = await readdir(dir);
-    } catch {
-      return false;
-    }
-    if (!names.includes(segment)) return false;
-    const next = path.join(dir, segment);
-    const info = await lstat(next).catch(() => null);
-    if (!info || info.isSymbolicLink()) return false;
-    if (i === segments.length - 1) return info.isFile();
-    if (!info.isDirectory()) return false;
-    dir = next;
+// The content folder of a session, links resolved, checked against `within`; or why it cannot be used.
+type OpenedFolder = { ok: true; root: string } | { ok: false; diagnostic: SourceDiagnostic };
+
+type FolderProblem = Pick<SourceDiagnostic, 'code' | 'message'> & Partial<SourceDiagnostic>;
+
+// A folder the session cannot use, as a scan diagnostic.
+function refused(sourceId: string, problem: FolderProblem): OpenedFolder {
+  return { ok: false, diagnostic: diagnostic(sourceId, { operation: 'scan', ...problem }) };
+}
+
+async function openFolder(settings: Readonly<Record<string, unknown>>, sourceId: string): Promise<OpenedFolder> {
+  const configured = settings.root;
+  if (typeof configured !== 'string' || !path.isAbsolute(configured)) {
+    const message = 'settings.root must be an absolute folder path';
+    return refused(sourceId, { code: 'SOURCE_CONFIG_INVALID', message });
   }
-  return false;
+  try {
+    const root = await realpath(configured);
+    const problem = await folderProblem(root, configured, settings.within);
+    return problem === null ? { ok: true, root } : refused(sourceId, problem);
+  } catch (error) {
+    return refused(sourceId, unreadableFolder(configured, errorCode(error)));
+  }
+}
+
+// A content folder that is a link out of where it must stay (another site's files), or not a folder at all.
+async function folderProblem(root: string, configured: string, within: unknown): Promise<FolderProblem | null> {
+  if (typeof within === 'string') {
+    const realWithin = await realpath(within);
+    if (root !== realWithin && !root.startsWith(`${realWithin}${path.sep}`)) {
+      const fix = 'Remove the symbolic link; the content folder must be a real folder of the project.';
+      return { code: 'SOURCE_FORBIDDEN', message: `${configured} leads outside ${within}`, fix };
+    }
+  }
+  if ((await stat(root)).isDirectory()) return null;
+  const fix = 'Point settings.root at the content folder.';
+  return { code: 'SOURCE_UNAVAILABLE', message: `${configured} is not a folder`, fix };
+}
+
+function unreadableFolder(configured: string, code: string): FolderProblem {
+  const missing = code === 'ENOENT';
+  return {
+    code: code === 'EACCES' ? 'SOURCE_FORBIDDEN' : 'SOURCE_UNAVAILABLE',
+    message: `content folder ${configured} ${missing ? 'does not exist' : `cannot be read (${code})`}`,
+    fix: 'Create the folder or correct settings.root.',
+    retryable: !missing,
+  };
+}
+
+const isImageHandle = (handle: string): boolean => MEDIA_TYPES[path.extname(handle).toLowerCase()] !== undefined;
+
+// The size limit of a media handle: the job's media limit for an image, and also its class limit for data files,
+// companion records and companion files (plugin-helpers dataLimitOf), checked before anything is read.
+function mediaLimitOf(handle: string, maxMediaBytes: number): { code: string; bytes: number } {
+  if (isImageHandle(handle)) return { code: 'SOURCE_LIMIT_EXCEEDED', bytes: maxMediaBytes };
+  return dataLimitOf(handle, maxMediaBytes);
+}
+
+// Why a file of `size` bytes is too large for its handle; null when it fits.
+function sizeProblem(handle: string, size: number, maxMediaBytes: number): { code: string; message: string } | null {
+  const limit = mediaLimitOf(handle, maxMediaBytes);
+  if (size <= limit.bytes) return null;
+  return { code: limit.code, message: `${handle} has ${size} bytes (limit ${limit.bytes})` };
 }
 
 /** A session over one folder; also the reader of `cli-push` (src/sources/cli-push/), whose folder the CLI fills. */
@@ -149,33 +195,7 @@ export function createSession(settings: Readonly<Record<string, unknown>>, ctx: 
     if (closed) throw new Error('local-markdown: the session is closed');
   };
 
-  async function openRoot(): Promise<{ ok: true; root: string } | { ok: false; diagnostic: SourceDiagnostic }> {
-    if (typeof configured !== 'string' || !path.isAbsolute(configured)) {
-      return { ok: false, diagnostic: diagnostic(sourceId, { code: 'SOURCE_CONFIG_INVALID', operation: 'scan', message: 'settings.root must be an absolute folder path' }) };
-    }
-    try {
-      const root = await realpath(configured);
-      // A content folder that is a link out of where it must stay (another site's files) is refused.
-      if (typeof settings.within === 'string') {
-        const within = await realpath(settings.within);
-        if (root !== within && !root.startsWith(`${within}${path.sep}`)) return { ok: false, diagnostic: diagnostic(sourceId, { code: 'SOURCE_FORBIDDEN', operation: 'scan', message: `${configured} leads outside ${settings.within}`, fix: 'Remove the symbolic link; the content folder must be a real folder of the project.' }) };
-      }
-      if (!(await stat(root)).isDirectory()) return { ok: false, diagnostic: diagnostic(sourceId, { code: 'SOURCE_UNAVAILABLE', operation: 'scan', message: `${configured} is not a folder`, fix: 'Point settings.root at the content folder.' }) };
-      return { ok: true, root };
-    } catch (error) {
-      const code = errorCode(error);
-      return {
-        ok: false,
-        diagnostic: diagnostic(sourceId, {
-          code: code === 'ENOENT' ? 'SOURCE_UNAVAILABLE' : code === 'EACCES' ? 'SOURCE_FORBIDDEN' : 'SOURCE_UNAVAILABLE',
-          operation: 'scan',
-          message: code === 'ENOENT' ? `content folder ${configured} does not exist` : `content folder ${configured} cannot be read (${code})`,
-          fix: 'Create the folder or correct settings.root.',
-          retryable: code !== 'ENOENT',
-        }),
-      };
-    }
-  }
+  const openRoot = () => openFolder(settings, sourceId);
 
   return {
     async checkConnection(op: OperationContext): Promise<ConnectionResult> {
@@ -277,6 +297,8 @@ export function createSession(settings: Readonly<Record<string, unknown>>, ctx: 
         scan.handles.add(ref.path);
         media.push({ name: ref.reference, handle: ref.path, origin: { kind: 'file', file: entry.file, line: 1, column: 1 } });
       }
+      const page = { bytes, file: entry.file };
+      if (request.dataExtensions) media.push(...(await dataMedia(scan, request, page, exactEntry)));
       return {
         kind: 'ready',
         nativeId: request.nativeId,
@@ -296,23 +318,25 @@ export function createSession(settings: Readonly<Record<string, unknown>>, ctx: 
       assertOpen();
       const scan = scans.get(request.scanId);
       if (!scan) throw new Error('local-markdown: unknown scan');
-      const fail = (code: string, message: string, retryable = false): MediaResult => ({
+      const fail = (code: string, message: string, retryable = false, fix: string | null = null): MediaResult => ({
         kind: 'error',
-        diagnostic: diagnostic(sourceId, { code, operation: 'readMedia', nativeId: request.nativeId, message, retryable, origin: { kind: 'file', file: request.handle, line: 1, column: 1 } }),
+        diagnostic: diagnostic(sourceId, { code, operation: 'readMedia', nativeId: request.nativeId, message, retryable, fix, origin: { kind: 'file', file: request.handle, line: 1, column: 1 } }),
         retryable,
         retryAfterMs: null,
       });
       // Handles are opaque to the engine; only ones this scan issued are read.
       if (!scan.handles.has(request.handle)) return fail('SOURCE_INVALID_OUTPUT', 'unknown media handle');
-      const mediaType = MEDIA_TYPES[path.extname(request.handle).toLowerCase()];
+      const mediaType = MEDIA_TYPES[path.extname(request.handle).toLowerCase()] ?? dataMediaTypeOf(request.handle);
       if (!mediaType) return fail('CONTENT_IMAGE_TYPE', `${request.handle} is not a supported image type`);
       const absolute = path.join(scan.root, ...request.handle.split('/'));
-      // Same rule as the content contract: a regular file, no link, exact case of every segment.
-      if (!(await exactFile(scan.root, request.handle))) return fail('CONTENT_IMAGE_NOT_FOUND', `${request.handle} does not exist (names are case-sensitive; links are not followed)`);
+      // Same rule as the content contract: a regular file, no link, exact case of every segment (entries.ts).
+      const absent = await presenceProblem(scan.root, request.handle, isImageHandle(request.handle));
+      if (absent) return fail(absent.code, absent.message, false, absent.fix);
       try {
         const info = await lstat(absolute);
         if (!info.isFile()) return fail('SOURCE_ITEM_MISSING', `${request.handle} is no longer a regular file`);
-        if (info.size > op.limits.maxMediaBytes) return fail('SOURCE_LIMIT_EXCEEDED', `${request.handle} has ${info.size} bytes (limit ${op.limits.maxMediaBytes})`);
+        const tooLarge = sizeProblem(request.handle, info.size, op.limits.maxMediaBytes);
+        if (tooLarge) return fail(tooLarge.code, tooLarge.message);
         return { kind: 'ready', bytes: await readFile(absolute), mediaType, revision: null };
       } catch (error) {
         return errorCode(error) === 'ENOENT' ? fail('SOURCE_ITEM_MISSING', `${request.handle} was removed during the sync`) : fail('SOURCE_UNAVAILABLE', `${request.handle} cannot be read (${errorCode(error)})`, true);

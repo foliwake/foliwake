@@ -33,10 +33,12 @@ const CLOSE_TIMEOUT_MS = 5000;
 /** After cancellation or a limit: how long the engine waits for a plugin operation to settle before cleanup. */
 export const DEFAULT_CANCEL_GRACE_MS = 10_000;
 
-/** A sync option: the site's own hosts (live, aliases, preview base), sent to readPage (ReadPageRequest `siteHosts`). */
+/** Sync options about the site, sent to readPage: its own hosts and its data extensions (ReadPageRequest). */
 export interface SiteHostsOption {
-  /** A plugin may write a link to one of them as a root path. Absent: none. */
+  /** The site's own hosts (live, aliases, preview base): a plugin may write a link to one as a root path. */
   siteHosts?: readonly string[];
+  /** The site's data setting is on: links to these extensions name data files. Absent: data files are off. */
+  dataExtensions?: readonly string[];
 }
 
 export interface JobContext {
@@ -65,7 +67,8 @@ export interface JobContext {
   session: CheckedSession | null;
   options: Pick<
     SyncOptions,
-    'env' | 'cancelGraceMs' | 'minFreeBytes' | 'testSeams' | 'limits' | 'acquisition' | 'siteBlocks' | 'siteHosts' | 'onProgress'
+    | 'env' | 'cancelGraceMs' | 'minFreeBytes' | 'testSeams' | 'limits' | 'acquisition' | 'siteBlocks'
+    | 'siteHosts' | 'dataExtensions' | 'onProgress'
   >;
   /** Snapshot budget: the default download/disk budget of a session. */
   maxSnapshotBytes: number;
@@ -193,6 +196,7 @@ export async function openSession(
     creating: () => creating,
     repository: { get: () => job.repositoryRequest, set: (request) => (job.repositoryRequest = request) },
     itemCache: itemCacheScope(job.stateDir, job.source, resolved.registered, cache),
+    dataExtensions: job.options.dataExtensions,
   });
   let created: unknown;
   try {

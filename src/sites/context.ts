@@ -104,6 +104,8 @@ function publisherSettingsOf(site: CredentialedSite, store: Store): PublisherOpt
     imageResize: site.imageResize,
     // How browsers load content images (site setting `media.loading`).
     imageLoading: site.imageLoading,
+    // Data files in releases and their size limit (site setting `data`); absent on a site without it.
+    ...(site.data ? { data: site.data } : {}),
   };
 }
 

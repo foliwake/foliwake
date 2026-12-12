@@ -1,0 +1,144 @@
+// The release size limit of data files (`data.maxReleaseBytes`, src/publish/data-limit.ts), with its two
+// guarantees: a first refusal in publish, preview, migration prepare or migration commit writes no object at all;
+// a refusal after a rebase (the first attempt passed and uploaded, then the rebased composition is over the
+// limit) writes nothing further, leaves refs/live.json as the other publisher made it, and the objects of the
+// first attempt stay in the store, in no release.
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { after, test } from 'node:test';
+
+import { createMemoryStore } from '../../dist/store/memory.js';
+import { cleanupAll, commitCode, dbIn, editFile, live, makeWorkspace, open, readJson, writes } from './helpers.js';
+
+after(cleanupAll);
+
+const pointAt = (lon) => ({
+  type: 'FeatureCollection',
+  features: [
+    { type: 'Feature', properties: { name: 'x'.repeat(200) }, geometry: { type: 'Point', coordinates: [lon, 55] } },
+  ],
+});
+const FILE_BYTES = JSON.stringify(pointAt(24)).length;
+const pageLinking = (id, file) =>
+  `---\nid: ${id}\npath: /${id}\ntitle: ${id}\n---\n\n# ${id}\n\n[Layer](./data/${file})\n`;
+const limited = (maxReleaseBytes) => ({ data: { allow: [], maxReleaseBytes } });
+
+async function addDataPage(ws, id, lon) {
+  await mkdir(path.join(ws, 'content', 'data'), { recursive: true });
+  await writeFile(path.join(ws, 'content', 'data', `${id}.geojson`), JSON.stringify(pointAt(lon)));
+  await writeFile(path.join(ws, 'content', `${id}.md`), pageLinking(id, `${id}.geojson`));
+}
+
+async function initialized(ws, store, options) {
+  const publisher = await open(ws, store, options);
+  const init = await publisher.init({ requestedBy: 'test' });
+  assert.ok(['committed', 'done'].includes(init.state), JSON.stringify(init));
+  return publisher;
+}
+
+function refusedWithoutWrites(result, store, from) {
+  assert.equal(result.state, 'failed', JSON.stringify(result));
+  assert.equal(result.code, 'PUBLISH_DATA_LIMIT');
+  assert.match(result.message, /^The data files of this release take .* MB; this site allows .* MB\. Remove or shrink/);
+  assert.match(result.message, /raise "data\.maxReleaseBytes" in the site settings\.$/);
+  assert.deepEqual(writes(store, from), [], 'no object was written');
+}
+
+test('publish and preview over the limit are refused before any upload', async () => {
+  const ws = await makeWorkspace();
+  const store = createMemoryStore();
+  const publisher = await initialized(ws, store, limited(FILE_BYTES - 1));
+  try {
+    await addDataPage(ws, 'map', 24);
+    let from = store.log.length;
+    refusedWithoutWrites(await publisher.publish({ pages: ['map'], requestedBy: 'test' }), store, from);
+    from = store.log.length;
+    refusedWithoutWrites(await publisher.preview({ requestedBy: 'test' }), store, from);
+  } finally {
+    publisher.close();
+  }
+});
+
+test('a page within the limit publishes; the limit counts each sha256 once', async () => {
+  const ws = await makeWorkspace();
+  const store = createMemoryStore();
+  const publisher = await initialized(ws, store, limited(FILE_BYTES));
+  try {
+    await addDataPage(ws, 'map', 24);
+    await writeFile(path.join(ws, 'content', 'twin.md'), pageLinking('twin', 'map.geojson'));
+    const out = await publisher.publish({ pages: ['map', 'twin'], requestedBy: 'test' });
+    assert.equal(out.state, 'committed', JSON.stringify(out));
+  } finally {
+    publisher.close();
+  }
+});
+
+test('migration prepare and migration commit over the limit write nothing', async () => {
+  const ws = await makeWorkspace();
+  const store = createMemoryStore();
+  const roomy = await initialized(ws, store, limited(10 * FILE_BYTES));
+  await addDataPage(ws, 'map', 24);
+  assert.equal((await roomy.publish({ pages: ['map'], requestedBy: 'test' })).state, 'committed');
+  await editFile(ws, 'styles/styles.css', (text) => `${text}\n/* new code */\n`);
+  commitCode(ws, 'new code');
+  const code = (await roomy.prepareCode({ requestedBy: 'test' })).codeRelease;
+  const reviewed = await roomy.prepareMigration({ codeRelease: code, requestedBy: 'test' });
+  assert.equal(reviewed.state, 'done', JSON.stringify(reviewed));
+  roomy.close();
+
+  const tight = await open(ws, store, limited(FILE_BYTES - 1));
+  try {
+    let from = store.log.length;
+    refusedWithoutWrites(await tight.prepareMigration({ codeRelease: code, requestedBy: 'test' }), store, from);
+    from = store.log.length;
+    const commit = await tight.commitMigration({ preview: reviewed.siteRelease, requestedBy: 'test' });
+    refusedWithoutWrites(commit, store, from);
+  } finally {
+    tight.close();
+  }
+});
+
+test('a rebase over the limit writes nothing further and commits nothing; the first uploads stay', async () => {
+  const store = createMemoryStore();
+  const wsA = await makeWorkspace();
+  const wsB = await makeWorkspace();
+  let interleave = null;
+  const hooks = {
+    beforeCas: async () => {
+      const fn = interleave;
+      interleave = null;
+      if (fn) await fn();
+    },
+  };
+  const A = await initialized(wsA, store, { ...limited(FILE_BYTES + FILE_BYTES / 2), hooks });
+  const B = await open(wsB, store, { dbPath: dbIn(wsB, 'b.sqlite'), ...limited(FILE_BYTES + FILE_BYTES / 2) });
+  try {
+    await addDataPage(wsA, 'east', 30);
+    await addDataPage(wsB, 'west', 20);
+    let afterB = null;
+    let fromAfterB = 0;
+    interleave = async () => {
+      assert.equal((await B.publish({ pages: ['west'], requestedBy: 'test' })).state, 'committed');
+      afterB = await readJson(store, 'refs/live.json');
+      fromAfterB = store.log.length;
+    };
+    const from = store.log.length;
+    const result = await A.publish({ pages: ['east'], requestedBy: 'test' });
+    assert.equal(result.state, 'failed', JSON.stringify(result));
+    assert.equal(result.code, 'PUBLISH_DATA_LIMIT');
+    // After B: only A's first CAS, which lost (refs/live.json is B's below); then the refusal, with no write.
+    const afterwards = writes(store, fromAfterB).map(([op, key]) => `${op} ${key}`);
+    assert.deepEqual(afterwards, ['putIfMatch refs/live.json'], 'nothing written for the rebased composition');
+    assert.deepEqual(await readJson(store, 'refs/live.json'), afterB, 'live is as the other publisher left it');
+    const firstAttempt = writes(store, from)
+      .map(([, key]) => key)
+      .filter((key) => key.endsWith('.geojson'));
+    assert.ok(firstAttempt.length > 0, 'the first attempt uploaded its data file');
+    for (const key of firstAttempt) assert.equal((await store.get(key)).status, 'ok', `${key} stays stored`);
+    assert.equal((await live(store)).cr.entries['/east'], undefined, 'the oversized composition is not live');
+  } finally {
+    A.close();
+    B.close();
+  }
+});

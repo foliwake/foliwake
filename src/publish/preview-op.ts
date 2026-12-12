@@ -34,13 +34,16 @@ import type { PublisherSteps } from './step-types.js';
 import { uniqueByKey } from './upload-session.js';
 import * as timings from '../observability/timings.js';
 
-export type PreviewContentSteps = Pick<PublisherSteps, 'uploadSession' | 'forEachBounded' | 'upload'> &
+export type PreviewContentSteps = Pick<
+  PublisherSteps,
+  'uploadSession' | 'forEachBounded' | 'upload' | 'checkDataLimit'
+> &
   ReturnType<typeof previewCopies> &
   ReturnType<typeof previewChecks>;
 
 /** The uploads and the content release of a composed preview. */
 export function previewContent({ store }: PublisherCore, steps: PreviewContentSteps) {
-  const { uploadSession, forEachBounded, upload, copyToPreview, previewReferences } = steps;
+  const { uploadSession, forEachBounded, upload, copyToPreview, previewReferences, checkDataLimit } = steps;
   const { verifyKept, verifyInherited, trustedBaseObjects } = steps;
 
   // Uploads of a composed preview (copies of live, then the prepared pages, then a check of kept
@@ -51,6 +54,7 @@ export function previewContent({ store }: PublisherCore, steps: PreviewContentSt
     composition: PreviewComposition,
     prepared: readonly PreparedEntry[],
   ): Promise<ContentReleaseId> {
+    checkDataLimit(Object.values(composition.entries)); // before any upload, on every attempt
     timings.count('pages.from-live', composition.fromLive.length);
     timings.count('pages.kept', composition.kept.length);
     const references = await previewReferences(intent);

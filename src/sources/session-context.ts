@@ -1,9 +1,10 @@
 // The SessionContext the coordinator hands to a plugin's create(): the
 // source's resolved credentials, the redacting logger, runtime secret
-// registration, the draft Git acquisition request (only during create())
-// and, for a sync with a state directory, the engine-owned item cache
-// (item-cache.ts). The context offers no subprocess transport (the former Git
-// egress transport was removed before the merge): a plugin that needs
+// registration, the draft Git acquisition request (only during create()),
+// the site's data extensions (only on a site with data files) and, for a
+// sync with a state directory, the engine-owned item cache (item-cache.ts).
+// The context offers no subprocess transport (the former Git egress
+// transport was removed before the merge): a plugin that needs
 // `requestEgress`/`op.egress` finds them absent and fails closed with
 // SOURCE_UNSUPPORTED (contract §4.1 MUST 4).
 import { AcquisitionError } from './acquisition/errors.js';
@@ -27,6 +28,8 @@ export interface SessionContextInput {
   repository: { get(): CheckedRepositoryRequest | null; set(request: CheckedRepositoryRequest): void };
   /** The item cache scope, or null (a connection check, no state directory): no openItemCache. */
   itemCache: ItemCacheScope | null;
+  /** The site's data extensions (sync option `dataExtensions`); absent: data files are off. */
+  dataExtensions?: readonly string[] | undefined;
 }
 
 /** The SessionContext of one job. */
@@ -47,8 +50,14 @@ export function sessionContext(input: SessionContextInput): SessionContext {
       }
       input.repository.set(checked);
     },
+    ...dataExtensionsOf(input.dataExtensions),
     ...(itemCache ? { openItemCache: (version: string) => openItemCache(itemCache, version, (text) => secrets.leaks(text)) } : {}),
   };
+}
+
+// `dataExtensions` only on a site with data files: every other context stays as it was.
+function dataExtensionsOf(extensions: readonly string[] | undefined): { dataExtensions?: readonly string[] } {
+  return extensions ? { dataExtensions: Object.freeze([...extensions]) } : {};
 }
 
 /**
