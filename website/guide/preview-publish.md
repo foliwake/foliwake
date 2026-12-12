@@ -26,11 +26,11 @@ To remove a live page or restore an earlier full release:
 
 ```bash
 pnpm foliwake page unpublish home --expect <live sr_id>
-pnpm foliwake site status --json
-pnpm foliwake release rollback <sr_id> --expect <live sr_id>
+pnpm foliwake release rollback                                 # one step back: shows what changes, then asks
+pnpm foliwake release rollback <sr_id> --expect <live sr_id>   # or a release you name
 ```
 
-The earlier site release ID comes from `site status --json` (`codeRollout.rollbackTo` is one step back); `--expect` is the live release you saw, so a rollback never drops a release nobody looked at. A full rollback restores that release's content **and** code; it does not edit working source files.
+Without a release, `release rollback` undoes the latest change to live, like **Undo** in the dashboard: the release that was live before the current one becomes live again, as a new release. It lists the pages that come back, are taken off live, change or move, and whether the code changes, then asks; `--yes` acts without asking (required in scripts) and `--json` without `--yes` only prints that plan. Because it undoes the latest change, running it again after a rollback undoes the rollback. It expects the live release it showed, so it is refused if live changes while it asks (it needs `@foliwake/cli` newer than 0.13.0: [limitations](/reference/limitations#publishing)). With a release, name the earlier one (`site status --json` and **History** show them); `--expect` is the live release you saw, so a rollback never drops a release nobody looked at. A full rollback restores that release's content **and** code; it does not edit working source files.
 
 ## Remove a page from the preview
 
@@ -137,7 +137,8 @@ allowed to change live); taking a page off live needs a role that may publish. F
 shown disabled, with the reason. The same operations from the command line:
 
 ```bash
-foliwake release rollback <sr_…> --expect <live sr_…>
+foliwake release rollback                              # the Undo: one step back, asked first
+foliwake release rollback <sr_…> --expect <live sr_…>  # Make this version live
 foliwake page unpublish <page> --expect <live sr_…>
 ```
 
@@ -180,7 +181,7 @@ On a site with connected sources, if a sync rejects content that is valid only u
 
 `migration prepare` rebuilds every live page. A missing or invalid source stops it, so fix the page or name it with `--remove page-a,page-b`. Pages that are not live stay out unless named with `--add page-c`. If live or the preview changes before the commit, the commit is refused: prepare and review again.
 
-To go back, run `pnpm foliwake release rollback <sr_id> --expect <live sr_id>` with the release the commit printed. It restores the old content and code together. `code rollback` across a default change is refused.
+To go back, run `pnpm foliwake release rollback` right after the commit (one step back, asked first), or `pnpm foliwake release rollback <sr_id> --expect <live sr_id>` with the release before it. It restores the old content and code together. `code rollback` across a default change is refused.
 
 ## When does a visitor see the new version?
 

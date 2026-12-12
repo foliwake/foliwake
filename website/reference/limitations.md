@@ -346,6 +346,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - A site has one preview. While new code waits there, an author's preview of a few pages is refused.
 - Branch previews show branch code over the shared preview content; their pages are not rebuilt against the branch code.
 - There is no page-level rollback. `release rollback` restores a whole earlier site release, code and pages.
+- `release rollback` without a release (one step back, asked first) needs `@foliwake/cli` newer than 0.13.0; the
+  engine's own `pnpm foliwake` gets it when its `@foliwake/cli` pin moves to that release. With 0.13.0, name the
+  release: `foliwake site status --json` shows the one before live as `live.parent`, then
+  `foliwake release rollback <live.parent> --expect <live.site_release>`.
 - Refresh work kept while no cache is configured stays pending; there is no command to retire it.
 - A preview of one page (fast preview) still makes about 23 store requests, whatever the size of
   the site (the published-pages ledger alone reads 10 objects), and it reads every page's front matter to check

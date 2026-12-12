@@ -38,10 +38,11 @@ foliwake code prepare --rev <sha>                  # or step by step: prints cd_
 foliwake migration prepare cd_… --rev <sha>        # every page rebuilt in preview; prints sr_…
 foliwake migration commit --expect sr_…@cd_…       # code and pages go live together
 foliwake site status --json                        # codeRollout: mode, lastDeploy, rollbackTo
-foliwake release rollback <sr_…> --expect <live sr_…>
+foliwake release rollback                          # one step back: shows what changes, then asks
+foliwake release rollback <sr_…> --expect <live sr_…>  # or a release you name
 ```
 
-`--expect` names what you reviewed. For a rollback it is the live release you saw, so a rollback never drops a release nobody looked at. When live is itself a rollback, Frontend has no one-step roll back; choose the version you want in **History › Make this version live**, or name it with `release rollback`.
+`--expect` names what you reviewed. For a rollback it is the live release you saw, so a rollback never drops a release nobody looked at. `release rollback` without a release finds both itself: it makes the release before live current again (code and pages), after listing what changes and asking (`--yes` in scripts), and refuses if live changes while it asks (with `@foliwake/cli` newer than 0.13.0: [limitations](/reference/limitations#publishing)). When live is itself a rollback, **Make previous code live…** in Frontend is not offered, and `release rollback` without a release undoes that rollback; to go further back, choose the version in **History › Make this version live**, or name it with `release rollback <sr_…>`.
 
 ## Soft checks before the release
 
