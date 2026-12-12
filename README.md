@@ -3,6 +3,27 @@
 Foliwake publishes websites from where your authors already write — Drupal, Google Docs, Google Drive or Git — as
 fast, finished pages that keep running without the CMS.
 
+**Why:** every publication is an immutable release: the pages, their images and the site's code, stored as they
+were reviewed. A rollback (`foliwake release rollback`) makes a new release from an earlier one's pages and
+code: nothing is rebuilt, and every release stays in the site's history.
+
+## Try it in 5 minutes
+
+You need Docker 23 or newer (running) with Compose 2.24 or newer, Node.js 22.22 or newer, and Git with your name
+and e-mail set (`git config --global user.name "Your Name"` and `git config --global user.email you@example.com`).
+
+```sh
+npm install -g foliwake    # the command line
+foliwake docker install    # a Foliwake server in Docker; prints a sign-in link for http://localhost:8080
+foliwake create mytest     # a sample site; choose "Another server…" and take http://localhost:8080
+```
+
+Then `cd mytest && foliwake dev --watch` shows the site while you edit it. The
+**[quickstart](https://docs.foliwake.org/guide/quickstart)** (about 20 minutes) goes on from there: preview,
+publish, roll back.
+
+## What it does
+
 It reads the content, checks it against your site's blocks, shows a preview, and publishes the pages you choose as
 immutable releases in your own S3-compatible storage. A small delivery service serves those releases through your
 CDN. Content and frontend code are released independently: authors publish a page without a deploy, and developers
@@ -55,7 +76,7 @@ repository layout. Contributions are welcome — read [CONTRIBUTING.md](CONTRIBU
 | Contract | [Releases and delivery](docs/contracts/releases-delivery.md) | Release records, commit point, recovery, rollback, HTTP/CDN behaviour |
 | Contract | [Content-source plugins](docs/contracts/content-source-plugins.md) | Plugin interface, registry, conformance kit |
 | Contract | [Pages API](docs/contracts/pages-api.md) | The Pages screen of a large site: tree, list, search, publishing folders |
-| Guide | [Quickstart](docs/quickstart.md) | Your own site from scratch: layout, configuration, publish, code, rollback, second site, backup, cache |
+| Engine | [A site from an engine checkout](docs/quickstart.md) | For engine developers: a site run with `pnpm foliwake` from a checkout (layout, configuration, publish, code, rollback, backup, cache). To try Foliwake, use the [quickstart](https://docs.foliwake.org/guide/quickstart) instead. |
 | Guides | [website/](website/README.md) | Installation, authoring, deployment, CLI reference, feature status and limits |
 
 ## License
