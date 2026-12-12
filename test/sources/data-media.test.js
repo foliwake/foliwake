@@ -8,7 +8,12 @@ import { after, before, test } from 'node:test';
 import { syncSource } from '../../dist/sources/coordinator.js';
 import { snapshotFilesDir } from '../../dist/sources/snapshots.js';
 import { mediaTargets } from '../../dist/sources/media-targets.js';
-import { companionReferences, dataMediaTypeOf, dataReferences } from '../../dist/sources/plugin-helpers.js';
+import {
+  companionReferences,
+  dataMediaFiles,
+  dataMediaTypeOf,
+  dataReferences,
+} from '../../dist/sources/plugin-helpers.js';
 import { createPlugin } from '../../dist/sources/local-markdown/index.js';
 import {
   NO_PUBLISHED,
@@ -214,4 +219,24 @@ test('with `.json` allowed, the companion record is still a record and authorize
     null,
     'the record of a data file that was not accepted is plain data',
   );
+});
+
+test('generated media names are percent-encoded: a `#` in a file name reaches its record and companion', async () => {
+  const record = { schema: 'data-companions/1', companions: [{ file: 'a#b.shp.zip', kind: 'shapefile-zip' }] };
+  const dir = await siteWith({
+    'data/a#b.geojson': TROOPS,
+    'data/a#b.geojson.companions.json': record,
+    'data/a#b.shp.zip': 'PK',
+  });
+  dirs.push(dir);
+  const markdown = new TextEncoder().encode('---\nid: m\npath: /m\ntitle: M\n---\n[A](./data/a%23b.geojson)\n');
+  const files = new Map([['data/a#b.geojson.companions.json', new TextEncoder().encode(JSON.stringify(record))]]);
+  const access = { exists: async (p) => p.endsWith('.companions.json'), readRecord: async (p) => files.get(p) };
+  const offered = await dataMediaFiles(markdown, 'map.md', { dataExtensions: EXTENSIONS }, access);
+  assert.deepEqual(
+    offered.map((file) => file.name),
+    ['./data/a%23b.geojson', 'data/a%23b.geojson.companions.json', 'data/a%23b.shp.zip'],
+  );
+  const targetOf = mediaTargets(path.join(dir, 'content'), 'map.md', EXTENSIONS);
+  for (const file of offered) assert.equal(await targetOf(file.name), file.path, file.name);
 });

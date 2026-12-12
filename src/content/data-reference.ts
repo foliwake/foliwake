@@ -1,6 +1,6 @@
-// Data links (`[Army](./data/troops.geojson)`): on a site with the `files` setting, a link with a path relative to
-// the page whose file extension a kind of the registry takes (src/files/kinds.ts) names a data file. Its path follows the
-// image rules (src/content/local-path.ts); its own words and codes are CONTENT_DATA_*.
+// Data links (`[Army](./data/troops.geojson)`): on a site with the `files` setting, a link with a path
+// relative to the page whose file extension a kind of the registry takes (src/files/kinds.ts) names a data
+// file. Its path follows the image rules (src/content/local-path.ts); its own words and codes are CONTENT_DATA_*.
 import path from 'node:path';
 
 import { type DataSettings, type FileKind, dataExtensionsOf, kindFor } from '../files/kinds.js';

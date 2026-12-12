@@ -100,9 +100,14 @@ export async function dataMediaFiles(
   return files;
 }
 
-// A source-relative path written relative to the page's folder (the engine resolves media names that way).
+// A source-relative path written relative to the page's folder, each name percent-encoded: the engine resolves media
+// names like links (a `#` or `%` in a file name must not become a fragment or an escape).
 function relativeTo(document: string, sourcePath: string): string {
-  return path.posix.relative(path.posix.dirname(document), sourcePath);
+  const relative = path.posix.relative(path.posix.dirname(document), sourcePath);
+  return relative
+    .split('/')
+    .map((segment) => (segment === '..' ? segment : encodeURIComponent(segment)))
+    .join('/');
 }
 
 /**

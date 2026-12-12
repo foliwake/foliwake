@@ -112,11 +112,15 @@ function checkGeometry(geometry: Json, where: string, nesting = 0): void {
   const type = geometry.type;
   if (type === 'GeometryCollection') return checkGeometryCollection(geometry, where, nesting);
   const depth = typeof type === 'string' && Object.hasOwn(GEOMETRY_DEPTH, type) ? GEOMETRY_DEPTH[type] : undefined;
-  if (depth === undefined) {
-    throw new Invalid(`${where} has an unknown geometry type ${JSON.stringify(type)}`, SHAPE_FIX);
-  }
+  if (depth === undefined) throw new Invalid(`${where} has an unknown geometry type ${shownType(type)}`, SHAPE_FIX);
   checkCoordinates(geometry.coordinates, depth, where);
   checkShape(type as string, geometry.coordinates as Json[], where);
+}
+
+// A type as a message shows it: a short quoted string, never the value of something else (it may be huge or deep).
+function shownType(type: Json): string {
+  if (typeof type !== 'string') return `that is not a string (${Array.isArray(type) ? 'a list' : typeof type})`;
+  return JSON.stringify(type.length > 40 ? `${type.slice(0, 40)}…` : type);
 }
 
 function checkGeometryCollection(collection: Record<string, Json>, where: string, nesting: number): void {
