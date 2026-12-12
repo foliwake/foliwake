@@ -92,8 +92,8 @@ There are three ways to add a source to a site:
   ```
 
   `--mappings rules.json` adds path mapping rules; `--check-only` saves nothing; `--yes` saves without asking. A
-  Google Drive source gets `identity: file-id` and the key name `FOLIWAKE_GOOGLE_SA_KEY` unless you pass `--identity`
-  or `--key`. The same command run again changes nothing. Another entry under a used id is refused.
+  Google Drive source gets `identity: file-id` unless you pass `--identity`. Pass `--key GOOGLE_SA_KEY` (or another name
+  of your own): the command's default key name `FOLIWAKE_GOOGLE_SA_KEY` is reserved for the server and refused. The same command run again changes nothing. Another entry under a used id is refused.
 - **Dashboard:** open the site, then **Sources** › **Add a source**. The form shows the settings and credential
   fields of the chosen connector.
 - **By hand:** `foliwake site edit --site <site>` opens the site's settings in your editor. Add an entry to `sources`
@@ -177,14 +177,14 @@ snapshot, preview reads the folder itself.
 ## Credentials
 
 A source's `credentials` maps each field the connector needs to a name, such as
-`{ "serviceAccountKey": "FOLIWAKE_GOOGLE_SA_KEY" }`. The server finds the value of a name at each sync or check:
+`{ "serviceAccountKey": "GOOGLE_SA_KEY" }`. The server finds the value of a name at each sync or check:
 
 1. in the server environment, when a variable of that name is set (it always wins);
 2. among the values stored on the server with `foliwake credential set`.
 
 ```sh
-foliwake credential set FOLIWAKE_GOOGLE_SA_KEY --from-file key.json   # the installation's owner only
-printf %s "$TOKEN" | foliwake credential set FOLIWAKE_GIT_TOKEN_DOCS --from-stdin
+foliwake credential set GOOGLE_SA_KEY --from-file key.json            # the installation's owner only
+printf %s "$TOKEN" | foliwake credential set DOCS_GIT_TOKEN --from-stdin
 foliwake credential list                                              # set or not, where from, which sources use it
 foliwake credential rm OLD_KEY                                        # refused while a source uses the name
 ```
@@ -193,4 +193,12 @@ A value is read from a file or standard input, never from the command line, and 
 not in errors or logs. A stored value is used by the next sync without a restart. Stored values live in
 `<data>/credentials/` (one private file per name; `FOLIWAKE_CREDENTIALS_DIR` names another folder). Add `--server` to
 run the commands against a remote server.
+
+Some names are **reserved for the server itself**, and a source that names one is refused when the settings load and
+again before a sync or check (the connector is never given the value): every name that starts with `FOLIWAKE_` (the
+server's settings, sign-in and preview secrets, store keys, mail and integration tokens), a site's preview token
+`<SITE>__PREVIEW_TOKEN`, and the trace exporter's `OTEL_…` settings. Give a source a name of its own, such as
+`GOOGLE_SA_KEY` or one in the site's namespace (`MYSITE__DOCS_TOKEN`). A source that still names a reserved name, such
+as an older `FOLIWAKE_GOOGLE_SA_KEY`: store the value under a new name, change the source to it, then remove the old
+one (`foliwake credential rm`).
 

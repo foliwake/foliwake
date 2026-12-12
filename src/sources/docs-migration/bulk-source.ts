@@ -28,7 +28,7 @@ type Rule = Record<string, unknown> & { path?: unknown };
 
 const PREFIX = /^(?:\/[a-z0-9][a-z0-9-]*)+$/;
 const FOLDER_PLACEHOLDER = '<ID of the new folder>';
-const DEFAULT_KEY = 'FOLIWAKE_GOOGLE_SA_KEY';
+const DEFAULT_KEY = 'GOOGLE_SA_KEY';
 
 /** Why a path prefix cannot be used (null: it can): `/v2`, `/next/docs` — lower case, no trailing slash. */
 export function prefixProblem(prefix: string): string | null {

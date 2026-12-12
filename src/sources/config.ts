@@ -19,6 +19,7 @@ import type { PluginRegistry, RegisteredPlugin } from './registry.js';
 import { validateSettings } from './schema.js';
 import { PLUGIN_ID, validateConfigValidation } from './validate.js';
 import { credentialEnvProblem } from '../sites/credential-env.js';
+import { reservedCredentialProblem } from '../credentials/reserved.js';
 import { type MappingRule, parseMappings } from './mappings.js';
 
 export const SOURCE_ID = /^[a-z][a-z0-9-]{0,39}$/;
@@ -148,6 +149,10 @@ export interface SourceProblem {
 export type SourcesResult = { ok: true; sources: SourceConfig[] } | { ok: false; problems: SourceProblem[] };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** A source credential: a name a configuration may hold (credential-env.ts) that a plugin may be given (reserved.ts). */
+const credentialNameProblem = (name: string, what: string): string | null =>
+  credentialEnvProblem(name, what) ?? reservedCredentialProblem(name, what);
 
 /** `code: message` as listed among configuration problems. */
 export function formatSourceProblem(problem: SourceProblem): string {
@@ -281,7 +286,7 @@ function resolveEntry(entry: unknown, index: number, ctx: { configDir: string },
   if (credentials !== undefined && !isRecord(credentials)) invalid('"credentials" must be an object of environment variable names');
   else if (isRecord(credentials)) {
     for (const [field, name] of Object.entries(credentials)) {
-      const problem = typeof name !== 'string' || !ENV_NAME.test(name) ? `"credentials.${field}" must be an environment variable name (secrets never go in this file)` : credentialEnvProblem(name, `"credentials.${field}"`);
+      const problem = typeof name !== 'string' || !ENV_NAME.test(name) ? `"credentials.${field}" must be an environment variable name (secrets never go in this file)` : credentialNameProblem(name, `"credentials.${field}"`);
       if (problem) invalid(problem);
       else resolvedCredentials[field] = name as string;
     }

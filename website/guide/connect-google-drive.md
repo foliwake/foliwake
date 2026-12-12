@@ -58,13 +58,13 @@ Folders in a shared drive work too. Add the service account to the shared drive 
 ## 4. Give the key to the server
 
 Foliwake never stores a secret in the site configuration. The site names the key by a **name**, and the server
-looks the value up each time it syncs or checks the source. Use `FOLIWAKE_GOOGLE_SA_KEY` unless you need several
-keys.
+looks the value up each time it syncs or checks the source. Use `GOOGLE_SA_KEY` unless you need several keys. Never
+use a name that starts with `FOLIWAKE_`: those are the server's own (see the name rules below).
 
 **Store it on the server (recommended).** The installation's owner uploads the JSON key file once:
 
 ```sh
-foliwake credential set FOLIWAKE_GOOGLE_SA_KEY --from-file my-site-docs-key.json --server https://foliwake.example.com
+foliwake credential set GOOGLE_SA_KEY --from-file my-site-docs-key.json --server https://foliwake.example.com
 ```
 
 The command checks that the file is a service-account key and prints the account's e-mail address. The server keeps
@@ -85,16 +85,17 @@ jq -c . my-site-docs-key.json    # prints the key on one line
 ```
 
 ```sh
-FOLIWAKE_GOOGLE_SA_KEY='{"type":"service_account","project_id":"my-site-docs",…}'
+GOOGLE_SA_KEY='{"type":"service_account","project_id":"my-site-docs",…}'
 ```
 
 Then run `foliwake docker update` to recreate the container with the new variable (`restart` does not reread the
 file).
 
-A name must be upper case. It must not be a system variable such as `PATH`, start with `GIT_` or `NODE_`, or be one of
-Foliwake's own settings.
+A name must be upper case. It must not be a system variable such as `PATH`, start with `GIT_` or `NODE_`, or be
+reserved for the server itself: a name that starts with `FOLIWAKE_` or `OTEL_`, or a site's preview token
+`<SITE>__PREVIEW_TOKEN`. A connector is never given such a value, so a source that names one is refused.
 
-If the key is missing, a sync fails with "credential variable FOLIWAKE_GOOGLE_SA_KEY is not set; set it in the server
+If the key is missing, a sync fails with "credential variable GOOGLE_SA_KEY is not set; set it in the server
 environment or with `foliwake credential set`".
 
 ## 5. Add the source
@@ -103,9 +104,12 @@ With the CLI, one command checks the source and then saves it. Pass the folder l
 browser, or only its ID:
 
 ```sh
-foliwake source add --site my-site --id docs --owns /docs \
+foliwake source add --site my-site --id docs --owns /docs --key GOOGLE_SA_KEY \
   --folder "https://drive.google.com/drive/folders/<folder ID>"
 ```
+
+Pass `--key`: without it the command names `FOLIWAKE_GOOGLE_SA_KEY`, which the server refuses as one of its own
+names (see [limitations](../reference/limitations.md)).
 
 The command first checks everything without saving. It checks the entry, whether the key is set (and the service
 account's e-mail address), whether the folder opens, and which files it holds with the page address each would get.
@@ -115,7 +119,7 @@ Then it asks before it saves. Useful flags:
 - `--mappings rules.json`: [path mapping rules](#map-folders-to-page-paths), checked against the files before saving;
 - `--identity front-matter`: tie pages by their `id:` line instead of the Drive file (default `file-id`, see
   [page identity](#page-identity));
-- `--key NAME`: another credential name than `FOLIWAKE_GOOGLE_SA_KEY`;
+- `--key NAME`: the credential name of the key, such as `GOOGLE_SA_KEY`;
 - `--check-only`: check and print, save nothing; `--yes`: save without asking (scripts).
 
 Saving changes the site's settings only. Nothing is fetched until you sync.
@@ -134,7 +138,7 @@ You can also add the source in the dashboard (**Sources** › **Add a source**, 
     "folderId": "<folder ID>",
     "identity": "file-id"
   },
-  "credentials": { "serviceAccountKey": "FOLIWAKE_GOOGLE_SA_KEY" }
+  "credentials": { "serviceAccountKey": "GOOGLE_SA_KEY" }
 }
 ```
 

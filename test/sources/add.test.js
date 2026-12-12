@@ -200,7 +200,7 @@ test('a database site, its organisation admin: credential names in the site name
   });
   const revision = String(before.revision + 1);
   const shared = await failureOf(
-    admin.sources.add({ site: 'gadget', entry: docs('FOLIWAKE_GOOGLE_SA_KEY'), expect: { revision } }),
+    admin.sources.add({ site: 'gadget', entry: docs('GOOGLE_SA_KEY'), expect: { revision } }),
   );
   assert.equal(shared.code, 'FIELD_SERVER_OWNED', "an installation-wide name is the installation's to assign");
   const own = await admin.sources.add({ site: 'gadget', entry: docs('GADGET__DOCS_TOKEN'), expect: { revision } });

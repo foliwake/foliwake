@@ -21,6 +21,8 @@
 // as SITE_PURGE or DEMO_PW. Unrelated secrets are kept out by trust instead:
 // a found file is used only after a person read it (`foliwake config trust`
 // lists every variable it names) or named it.
+// A source credential is handed to plugin code, so it is checked against the stricter reserved
+// names too (src/credentials/reserved.ts: every FOLIWAKE_ name, preview tokens, OTEL_).
 
 const NAME = /^[A-Z_][A-Z0-9_]{0,127}$/;
 const SYSTEM_NAMES = new Set([
