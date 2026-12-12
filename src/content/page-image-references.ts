@@ -1,5 +1,5 @@
-// Image references of a page as written, read lexically (moved out of content/page.ts): for pages
-// that are not rendered and for source plugins (page.ts documentImageReferences).
+// Image references and link destinations of a page as written, read lexically (moved out of content/page.ts): for
+// pages that are not rendered and for source plugins (page.ts documentImageReferences, documentLinkUrls).
 import type { Definition, Nodes, Root } from 'mdast';
 import { visitParents } from 'unist-util-visit-parents';
 import { parseYaml, type SourcePosition } from '@foliwake/release-formats/yaml';
@@ -25,12 +25,30 @@ export function listImageReferences(tree: Root, contentRoot: string, absoluteFil
   return [...found].sort();
 }
 
-/** Markdown images, reference images and component image fields, in document order. */
-export function rawImageReferences(tree: Root): string[] {
+/** Markdown links and reference links (their destinations), in document order. */
+export function rawLinkUrls(tree: Root): string[] {
+  const definitions = definitionsOf(tree);
+  const urls: string[] = [];
+  visitParents(tree, (node) => {
+    if (node.type === 'link') urls.push(node.url);
+    if (node.type !== 'linkReference') return;
+    const definition = definitions.get(node.identifier);
+    if (definition) urls.push(definition.url);
+  });
+  return urls;
+}
+
+function definitionsOf(tree: Root): Map<string, Definition> {
   const definitions = new Map<string, Definition>();
   visitParents(tree, 'definition', (node) => {
     if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
   });
+  return definitions;
+}
+
+/** Markdown images, reference images and component image fields, in document order. */
+export function rawImageReferences(tree: Root): string[] {
+  const definitions = definitionsOf(tree);
   const references: string[] = [];
   visitParents(tree, (node, ancestors) => {
     if (node.type === 'image') references.push(node.url);

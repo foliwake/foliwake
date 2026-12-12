@@ -15,6 +15,8 @@ import type { QuestionPayload } from './blocks.js';
 import type { PageSectionNode } from './sections.js';
 import { tableHast } from './tables.js';
 import { referenceHast, withReferenceAllowances } from './reference-html.js';
+import { applyImageLoading } from './image-loading.js';
+import { dataLinkProperties, withDataAllowances } from './data-link-html.js';
 import type { ReferenceNode } from './reference-resolve.js';
 
 // mdast-util-to-hast's handler state, as remark-rehype exposes it.
@@ -354,6 +356,7 @@ const handlers = {
     if (!checked.ok) throw new Error('Generator bug: unsafe link reached the renderer');
     const properties: Properties = { href: checked.href };
     if (node.title !== null && node.title !== undefined) properties.title = node.title;
+    Object.assign(properties, dataLinkProperties(node));
     const result = element('a', properties, state.all(node));
     state.patch(node, result);
     return result;
@@ -401,41 +404,11 @@ export interface RenderOptions {
   imageLoading?: ImageLoading;
   /** The reference kinds the page uses (reference-resolve.ts): their classes and `data-ref` are allowed. */
   referenceKinds?: readonly string[];
+  /** The page links data files (page-data.ts): their `type` and `data-file` are allowed. */
+  dataLinks?: boolean;
 }
 
-// A page section wrapper (sections.ts wrapInSections): a root `<section data-section>`.
-function isPageSection(node: HastRootContent): node is Element {
-  return node.type === 'element' && node.tagName === 'section' && node.properties['data-section'] !== undefined;
-}
-
-// Every <img> below `node`, in document order.
-function imagesOf(node: HastNodes, out: Element[] = []): Element[] {
-  if (node.type === 'element' && node.tagName === 'img') out.push(node);
-  if ('children' in node) for (const child of node.children) imagesOf(child, out);
-  return out;
-}
-
-/**
- * Native lazy loading of content images (site setting `media.loading`, default `lazy`), in place.
- * The eager images: those of the first section of the page (the first `<section data-section>`,
- * `authoring: blocks-v3`); on a page without sections, the first image only. Every other image
- * gets `loading="lazy" decoding="async"`; the first image of the page, when eager, gets
- * `fetchpriority="high"`. Attributes go after `alt`, so the earlier order is unchanged.
- * `eager` adds nothing. Depends on the tree only: the same page renders the same HTML.
- */
-export function applyImageLoading(hast: HastRoot, loading: ImageLoading = 'lazy'): void {
-  if (loading === 'eager') return;
-  const all = imagesOf(hast);
-  if (all.length === 0) return;
-  const firstSection = hast.children.find(isPageSection);
-  const eager = new Set(firstSection ? imagesOf(firstSection) : all.slice(0, 1));
-  for (const img of all) {
-    if (eager.has(img)) continue;
-    img.properties.loading = 'lazy';
-    img.properties.decoding = 'async';
-  }
-  if (eager.has(all[0])) all[0].properties.fetchPriority = 'high';
-}
+export { applyImageLoading };
 
 // Validated section properties, on the wrapper only. Values are literal text, escaped when
 // serialized, so the attribute names are the allow-list.
@@ -451,11 +424,11 @@ type AttributeRules = NonNullable<SanitizeSchema['attributes']>;
 const siteProcessors = new Map<string, ReturnType<typeof unified>>();
 function siteSanitizer(
   names: readonly string[],
-  { dialect = null, sectionAttributes = [], referenceKinds = [] }: RenderOptions,
+  { dialect = null, sectionAttributes = [], referenceKinds = [], dataLinks = false }: RenderOptions,
 ): ReturnType<typeof unified> {
   const sortedWords = (words: readonly string[]) => [...words].sort().join(' ');
   const wordSets = [sortedWords(names), sortedWords(sectionAttributes), sortedWords(referenceKinds)];
-  const key = [dialect ?? '', ...wordSets].join('|');
+  const key = [dialect ?? '', ...wordSets, ...(dataLinks ? ['data'] : [])].join('|');
   let processor = siteProcessors.get(key);
   if (!processor) {
     const all = [...new Set([...SECTION_NAMES, ...names])].sort();
@@ -481,7 +454,7 @@ function siteSanitizer(
       // image fields (site-blocks.ts): <figure data-field><img><figcaption>; the soft-check problem box (block-problems.ts).
       tagNames: [...(base.tagNames ?? []), 'figure', 'figcaption', 'aside'],
       // inline references (reference-html.ts): their classes and data-ref, only for the kinds the page uses.
-      attributes: withReferenceAllowances(siteAttributes, referenceKinds),
+      attributes: withDataAllowances(withReferenceAllowances(siteAttributes, referenceKinds), dataLinks),
     };
     processor = unified().use(rehypeSanitize, schema).freeze() as unknown as ReturnType<typeof unified>;
     siteProcessors.set(key, processor);
@@ -538,7 +511,7 @@ export function renderBody(mdast: MdastRoot, siteBlockNames: readonly string[] =
   // blocks-v2 and blocks-v3 pages (`sitePage`): the site schema even without blocks (heading anchors, sections);
   // so does a page with inline references (the project schema never grows).
   const hasReferences = (options.referenceKinds?.length ?? 0) > 0;
-  const usesSiteSchema = siteBlockNames.length > 0 || sitePage || hasReferences;
+  const usesSiteSchema = siteBlockNames.length > 0 || sitePage || hasReferences || options.dataLinks === true;
   const clean = usesSiteSchema
     ? (siteSanitizer(siteBlockNames, options).runSync(structuredClone(hast)) as HastRoot)
     : sanitizeHast(hast);

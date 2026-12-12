@@ -49,6 +49,7 @@ type PreviewBuild = ReturnType<typeof migrationPreviewBuild>;
 export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPreviewCommitSteps) {
   const { store, db, ts } = core;
   const { pinAndPrepare, progress, uploadSession, previewReferences, forEachBounded, verifyKept, upload } = steps;
+  const { checkDataLimit } = steps;
   const { preparePreviewSiteRelease, commitLoop } = steps;
 
   async function prepareMigrationEntries(
@@ -77,6 +78,7 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
     artifact: CodeArtifact,
     kept: PreviewComposition['kept'],
   ): Promise<PublishResult> {
+    checkDataLimit(Object.values(entries)); // before any upload
     intent.snapshot = prepared.map((p) => ({ page_id: p.entry.page_id, path: p.path, entry: p.entry }));
     db.saveIntent(intent, ts());
     progress(intent, 'uploading');
@@ -102,6 +104,7 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
 
 export type MigrationPreviewCommitSteps = PinAndPrepare &
   Pick<PublisherSteps, 'progress' | 'uploadSession' | 'forEachBounded' | 'upload' | 'commitLoop'> &
+  Pick<PublisherSteps, 'checkDataLimit'> &
   Pick<ReturnType<typeof previewCopies>, 'previewReferences'> &
   Pick<ReturnType<typeof previewChecks>, 'verifyKept'> &
   ReturnType<typeof previewSiteRelease>;

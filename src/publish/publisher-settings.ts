@@ -28,6 +28,7 @@ export function publisherSettings({
   sitemapOrigin: sitemapOriginOption = null,
   imageResize,
   imageLoading,
+  data = null,
   linkIntent = null,
   objectConcurrency,
 }: PublisherOptions = {}) {
@@ -64,6 +65,7 @@ export function publisherSettings({
     sitemapOrigin,
     imageResize,
     imageLoading,
+    data,
     linkIntent,
     objectConcurrency,
   };

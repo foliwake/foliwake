@@ -37,6 +37,7 @@ export async function validateWorkspace(runtime: CoreRuntime, site: CoreSite) {
       mapper: content.mapper,
       sourceRoots: content.sourceRoots,
       references: localReferences(siteCode.references),
+      data: config.data,
     });
   } finally {
     await content.dispose();
