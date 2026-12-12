@@ -1,4 +1,4 @@
-// The release size limit of data files (site setting `data.maxReleaseBytes`): the bytes of every data file and
+// The release size limit of data files (site setting `files.maxReleaseBytes`): the bytes of every data file and
 // companion file the composed release lists (`metadata.files`), each sha256 counted once. Nothing is read from the
 // store. Checked before the first upload of a publish, a preview and a migration, and again on the composition of
 // every attempt (a rebase): a refusal after an earlier attempt's uploads writes nothing further and commits
@@ -9,7 +9,7 @@ import { PublishError } from './errors.js';
 import type { ContentEntry, ContentReleaseRecord, EntryStoredFile } from './records.js';
 import type { PreparedEntry } from './snapshot.js';
 
-const FIX = 'Remove or shrink a data file, or raise "data.maxReleaseBytes" in the site settings.';
+const FIX = 'Remove or shrink a data file, or raise "files.maxReleaseBytes" in the site settings.';
 
 // Every stored file of an entry's data: each data file and its companions.
 function storedFilesOf(entry: ContentEntry): EntryStoredFile[] {
@@ -23,12 +23,16 @@ export function releaseDataBytes(entries: Iterable<ContentEntry>): number {
   return [...sizes.values()].reduce((sum, bytes) => sum + bytes, 0);
 }
 
+/** The refusal of `total` data bytes over the site's limit (PUBLISH_DATA_LIMIT). */
+export function dataLimitError(total: number, maxReleaseBytes: number): PublishError {
+  const sizes = `take ${megabytes(total)}; this site allows ${megabytes(maxReleaseBytes)}`;
+  return new PublishError('PUBLISH_DATA_LIMIT', `The data files of this release ${sizes}. ${FIX}`);
+}
+
 /** Throws PublishError('PUBLISH_DATA_LIMIT') when the composed release's data files exceed the site's limit. */
 export function refuseOversizedData(entries: Iterable<ContentEntry>, maxReleaseBytes: number): void {
   const total = releaseDataBytes(entries);
-  if (total <= maxReleaseBytes) return;
-  const sizes = `take ${megabytes(total)}; this site allows ${megabytes(maxReleaseBytes)}`;
-  throw new PublishError('PUBLISH_DATA_LIMIT', `The data files of this release ${sizes}. ${FIX}`);
+  if (total > maxReleaseBytes) throw dataLimitError(total, maxReleaseBytes);
 }
 
 /** The release a publish would make before its uploads: live, with each prepared page's entry in place. */
