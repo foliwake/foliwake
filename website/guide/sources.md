@@ -84,7 +84,8 @@ There are three ways to add a source to a site:
   the credentials, the connection, and the files with their page addresses. Then it asks, and saves:
 
   ```sh
-  foliwake source add --site my-site --id docs --owns /docs --folder "<Drive folder link>"     # Google Drive
+  foliwake source add --site my-site --id docs --owns /docs --folder "<Drive folder link>" \
+    --key GOOGLE_SA_KEY                                                    # Google Drive
   foliwake source add --site my-site --plugin git-markdown --id docs --owns /docs \
     --repository https://github.com/acme/docs [--branch main] [--token DOCS_TOKEN]
   foliwake source add --site my-site --plugin drupal --id news --owns /articles \

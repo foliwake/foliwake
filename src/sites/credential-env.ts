@@ -68,7 +68,10 @@ export function credentialEnvProblem(name: unknown, what: string): string | null
 }
 
 /** A source's credential: a name a configuration may hold that a plugin may also be given (reserved.ts). */
-export function sourceCredentialProblem(name: string, what: string): string | null {
+export function sourceCredentialProblem(name: unknown, what: string): string | null {
+  if (typeof name !== 'string' || !NAME.test(name)) {
+    return `${what} must be an environment variable name (secrets never go in this file)`;
+  }
   return credentialEnvProblem(name, what) ?? reservedCredentialProblem(name, what);
 }
 
