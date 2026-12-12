@@ -268,7 +268,10 @@ How a document is written:
   stays caption text.
 - **Every other merged row is a field.** Its first line is the field's label (in any language of the block
   definition) or its name, the lines under it are the value. A line in a heading style (Heading 3) is the block's
-  heading, such as a question's prompt, with no label above it. Fields may come in any order.
+  heading, such as a question's prompt, with no label above it. An unlabelled heading line is read as the first
+  heading field after the fields already given, so a block's other heading fields (a question's «Схема в вопросе»
+  and «Схемы вариантов», a diagram's «Описание для чтения с экрана») go under their labels; `drive to-docs` writes
+  every heading field but the block's first one that way. Fields may come in any order.
 - **Answers** follow their label row («Варианты ответа»), one row of two cells each: the answer text, and `☑`
   (correct) or `☐` (`[x]` / `[ ]` work too). A second paragraph in the text cell is that answer's explanation. Its ID
   comes from its text or place. Rows of three cells (`ID | answer | mark`, as documents uploaded before 20 November 2026 have
@@ -370,6 +373,27 @@ Run it on the computer that has the folder in Drive for desktop, with the site's
    replaces the page (`SOURCE_PAGE_REPLACED`).
 4. **Roll back** by moving the Markdown file back and removing the document from the folder; the next sync replaces the
    page again, with the same page ID.
+
+### Editing a document through its Markdown
+
+A Docs lesson can be edited as Markdown and written back into **the same document**: the same Drive file ID, so the
+same page, and the document's version history kept. Export its Markdown (`foliwake drive check --doc <ID> --code
+<site>/build --json`: `now.markdown`, as a sync compiles it) and edit it. Keep slide headings as they are where you
+can: a slide's ID is the slug of its heading text, so a changed heading gives the slide a new ID (the comparison
+notes it) and links to the old ID stop working. Then:
+
+1. **Dry run.** `foliwake drive to-docs --file ru.md --code <site>/build --doc <ID>` checks the Markdown locally and
+   compares the document's current page with it: the differences listed are your edit. It prints the revision the
+   document is at.
+2. **Write.** Add `--replace-content --if-revision <that revision>`. The comparison runs again and is printed; the
+   run is refused when the document has open suggestions, more than one tab, a page that does not compile, is at
+   another revision, or changed while the run checked it. The Word file is then written into the document (Drive
+   files.update) and the document read back: its page must equal the Markdown's, otherwise every difference is
+   listed and the exit status is 1. Roll back from the document's version history (File › Version history).
+
+The document's text is replaced: comments stay, but their anchors may detach from the text they were on, and named
+ranges (`--stamp-ids` IDs) are not kept. Your OAuth client must be one that can open the document (`drive.file`: one
+it created).
 
 ### Move a whole folder
 
