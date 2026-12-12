@@ -100,6 +100,9 @@ test("refusals: a file link (exit 2), another source's path (exit 1), no termina
 test('without --key: the default name FOLIWAKE_GOOGLE_SA_KEY is reserved, refused with the fix, nothing saved', async () => {
   const out = await add(['--id', 'defaulted', '--owns', '/defaulted', '--folder', FOLDER, '--check-only'], { key: [] });
   assert.equal(out.code, 1, out.stderr);
-  assert.match(`${out.stdout}${out.stderr}`, /FOLIWAKE_GOOGLE_SA_KEY is reserved for Foliwake itself[^\n]*a name of its own/);
+  assert.match(
+    `${out.stdout}${out.stderr}`,
+    /FOLIWAKE_GOOGLE_SA_KEY is reserved for Foliwake itself[^\n]*a name of its own/,
+  );
   assert.ok(!(await sourceIds()).includes('defaulted'));
 });
