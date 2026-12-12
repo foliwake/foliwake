@@ -100,11 +100,11 @@ export function prepareMigrationOp({ db, ts }: PublisherCore, steps: PrepareMigr
 }
 
 export type MigrationTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'progress' | 'forEachBounded'> &
-  Pick<PublisherSteps, 'uploadIndexes' | 'upload'>;
+  Pick<PublisherSteps, 'uploadIndexes' | 'upload' | 'checkDataLimit'>;
 
 /** The prepared live site release of a migration: the reviewed preview's pair, copied to live keys. */
 export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: MigrationTargetSteps) {
-  const { prepareIndexes, progress, forEachBounded, uploadIndexes, upload } = steps;
+  const { prepareIndexes, progress, forEachBounded, uploadIndexes, upload, checkDataLimit } = steps;
 
   async function buildMigrationTarget(
     intent: PublishIntent,
@@ -115,6 +115,7 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     const entries: Record<string, ContentEntry> = {};
     for (const [entryPath, entry] of Object.entries(reviewed.cr.entries))
       entries[entryPath] = withoutMarkdown(asLiveEntry(entry));
+    checkDataLimit(Object.values(entries)); // the site's limit now, before any copy to live
     const crRecord = contentReleaseRecord(entries, reviewed.cr.html_contract);
     const crId = contentReleaseId(crRecord);
     const builtIndexes = await prepareIndexes(entries, artifact.id, intent, artifact.record);

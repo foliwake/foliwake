@@ -106,6 +106,7 @@ async function renderSource(
   const { filesDir, documents, written } = files;
   const { fallBack } = scope;
   const cache = { stateDir: site.stateDir, digestOf: (file: string) => written.get(file) };
+  const data = job.options.dataExtensions ? { dataExtensions: job.options.dataExtensions } : {};
   const report = ctx.report;
   let built: Awaited<ReturnType<typeof buildSite>>;
   // The source's path mappings give each document its path and metadata (front matter wins key by key).
@@ -117,7 +118,7 @@ async function renderSource(
   const linkCache = new Map<string, Set<string>>();
   for (let round = 0; ; round += 1) {
     const mapper = mapperNow();
-    const render = { filesDir, tmp: ctx.tmp, siteBlocks, authoringDefault, mapper, ...cache };
+    const render = { filesDir, tmp: ctx.tmp, siteBlocks, authoringDefault, mapper, ...cache, ...data };
     built = await phase('engine.render', () => renderMaterialized(render));
     const { plan } = scope;
     if (!plan || retained.size === 0) break;

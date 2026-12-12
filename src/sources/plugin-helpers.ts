@@ -14,6 +14,79 @@ import * as artKeys from '../content/art-keys.js';
 import { imageReferencePath } from '../content/media.js';
 import { documentImageReferences } from '../content/page.js';
 
+import * as dataHelpers from './data-helpers.js';
+
+// Data files (src/sources/data-helpers.ts), with their types spelled out here: the published declarations of this
+// module import nothing from engine internals (test/sources/packaging.test.js).
+
+/** What `dataReferences` is told: ReadPageRequest `dataExtensions` (absent or null: off) and the default dialect. */
+export interface DataReferenceOptions {
+  dataExtensions?: readonly string[] | null;
+  authoringDefault?: string | null;
+}
+
+/**
+ * The data links of a Foliwake Markdown document at `document` (a source-relative posix path), each once:
+ * `reference` as written, `path` the source-relative path it names; empty when data files are off. Offer each as
+ * media, then its record (`companionsRecordOf(path)`) when it has one, then the files it names (`companionReferences`).
+ */
+export const dataReferences: (
+  markdown: Uint8Array,
+  document: string,
+  options?: DataReferenceOptions,
+) => Array<{ reference: string; path: string }> = dataHelpers.dataReferences;
+/** The source-relative paths of the companion files a record names; empty when the record is not valid. */
+export const companionReferences: (record: Uint8Array, dataPath: string) => string[] = dataHelpers.companionReferences;
+/** The companion record of a data file: `<data path>.companions.json`. */
+export const companionsRecordOf: (dataPath: string) => string = dataHelpers.companionsRecordOf;
+/** The largest size of a data file, companion record, companion file or narration sidecar; null otherwise. */
+export const dataMaxBytesOf: (sourcePath: string) => number | null = dataHelpers.dataMaxBytesOf;
+/** The media type of a data file, companion record, companion file or narration sidecar; null otherwise. */
+export const dataMediaTypeOf: (sourcePath: string) => string | null = dataHelpers.dataMediaTypeOf;
+/** The narration sidecar of an MP3: `<mp3 path>.source.json`. */
+export const narrationSidecarOf: (audio: string) => string = dataHelpers.narrationSidecarOf;
+/** Whether a path names an MP3's narration sidecar (`<name>.mp3.source.json`). */
+export const isNarrationSidecar: (file: string) => boolean = dataHelpers.isNarrationSidecar;
+
+/** How `dataMediaFiles` looks up a plugin's files (source-relative posix paths). */
+export interface DataFileAccess {
+  /**
+   * Whether the source has this path (exact letter case) as something the page brings: a regular file, or an entry
+   * the plugin then refuses in readMedia (e.g. a link it never follows). False offers nothing for it.
+   */
+  exists(sourcePath: string): Promise<boolean>;
+  /** The bytes of a companion record, or null when it is not read (too large): readMedia then reports it. */
+  readRecord(sourcePath: string): Promise<Uint8Array | null>;
+}
+/** One data file a page offers as media: `path` source-relative (the handle), `name` as the page names it. */
+export interface DataMediaFile {
+  path: string;
+  name: string;
+}
+/**
+ * The data files of a page in the order the engine accepts them: each data link, an MP3's narration sidecar and
+ * the companion record when they exist, then the companion files the record names. Empty when data files are off.
+ */
+export const dataMediaFiles: (
+  markdown: Uint8Array,
+  document: string,
+  options: DataReferenceOptions,
+  access: DataFileAccess,
+) => Promise<DataMediaFile[]> = dataHelpers.dataMediaFiles;
+/**
+ * The extensions a source downloads to offer the data files of a site with these data extensions (the extensions,
+ * `.json` of records and sidecars, the last extension of each companion kind); empty when data files are off.
+ */
+export const dataDownloadExtensions: (dataExtensions: readonly string[] | null | undefined) => string[] =
+  dataHelpers.dataDownloadExtensions;
+/** A data path's size limit before it is read and the code of a refusal. */
+export interface DataLimit {
+  code: 'CONTENT_DATA_TOO_LARGE' | 'SOURCE_LIMIT_EXCEEDED';
+  bytes: number;
+}
+/** Its class limit (CONTENT_DATA_TOO_LARGE) when below the job's media limit, else that (SOURCE_LIMIT_EXCEEDED). */
+export const dataLimitOf: (sourcePath: string, maxMediaBytes: number) => DataLimit = dataHelpers.dataLimitOf;
+
 /** True when `value` satisfies the content contract's page-ID grammar. */
 export function isValidPageId(value: unknown): value is string {
   return typeof value === 'string' && isValidId(value);

@@ -1,6 +1,7 @@
 // The types of the publisher's shared steps, as index.ts builds them from their factories, so that an
 // operation module names exactly the steps it uses: `Pick<PublisherSteps, 'guarded' | 'terminal'>`.
 import type { CompilationCode } from './compilation-code.js';
+import type { dataLimit } from './data-limit.js';
 import type { PublishIntent } from './db.js';
 import type { indexBuilds, indexObjects } from './index-steps.js';
 import type { intentCreation, intentEvents, intentResults } from './intent-lifecycle.js';
@@ -18,6 +19,7 @@ export type PublisherSteps = ReturnType<typeof intentResults> &
   ReturnType<typeof boundedUploads> &
   ReturnType<typeof indexBuilds> &
   ReturnType<typeof indexObjects> &
+  ReturnType<typeof dataLimit> &
   CompilationCode & {
     uploadSession: (expected?: ReadonlySet<string>) => UploadSession;
     liveCode: LiveCodeCheck;

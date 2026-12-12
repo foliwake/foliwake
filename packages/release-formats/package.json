@@ -37,6 +37,10 @@
       "types": "./dist/constants.d.ts",
       "default": "./dist/constants.js"
     },
+    "./data-files": {
+      "types": "./dist/data-files.d.ts",
+      "default": "./dist/data-files.js"
+    },
     "./delivery-paths": {
       "types": "./dist/delivery-paths.d.ts",
       "default": "./dist/delivery-paths.js"
