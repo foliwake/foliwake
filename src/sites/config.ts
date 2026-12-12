@@ -123,6 +123,12 @@ const SITE_KEYS = [
   'data',
 ];
 
+// A key the site entry may not have (the retired `contentRoot` gets its own fix elsewhere).
+function unknownKeyProblems(site: JsonObject, where: string): string[] {
+  const unknown = Object.keys(site).filter((key) => !SITE_KEYS.includes(key) && key !== 'contentRoot');
+  return unknown.map((key) => `${where}: unknown key "${key}"`);
+}
+
 // The problems of a site entry's plain settings: `media`, `codeRelease` and `files` (or its alias `data`).
 function settingProblems(site: JsonObject): string[] {
   const media = mediaSettingProblems(site.media);
@@ -161,7 +167,7 @@ function validateShape(raw: unknown, dir: string, problems: string[], resolved: 
     const where = `sites[${i}]${isObject(site) && typeof site.id === 'string' ? ` (${site.id})` : ''}`;
     if (!isObject(site)) return problems.push(`${where} must be an object`);
     const before = problems.length;
-    for (const key of Object.keys(site)) if (!SITE_KEYS.includes(key) && key !== 'contentRoot') problems.push(`${where}: unknown key "${key}"`);
+    problems.push(...unknownKeyProblems(site, where));
     if (typeof site.id !== 'string' || !SITE_ID.test(site.id)) problems.push(`${where}: "id" must match ${SITE_ID}`);
     if (site.org !== undefined && (typeof site.org !== 'string' || !ORG_ID.test(site.org))) problems.push(`${where}: "org" must match ${ORG_ID}`);
     const code = site.code;

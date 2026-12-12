@@ -108,6 +108,9 @@ test('geometry rules: own types only, lines of two positions, closed rings of fo
   const open50k = '{"type":"GeometryCollection","geometries":['.repeat(50_000);
   const huge = `${open50k}{"type":"Point","coordinates":[24,54]}${']}'.repeat(50_000)}`;
   assert.equal(check(huge).ok, false, 'a very deep file is a diagnostic, never a stack overflow');
+  const deepType = `{"type":${'['.repeat(10_000)}${']'.repeat(10_000)},"coordinates":[]}`;
+  assert.match(check(deepType).message, /unknown geometry type that is not a string \(a list\)/);
+  assert.match(check({ type: 'x'.repeat(5000), coordinates: [] }).message, /"x{40}…"\.$/);
 });
 
 test('the geojson kind: one extension, 5 MB, application/geo+json', () => {

@@ -34,22 +34,43 @@ export function dataMediaUrl(file: Pick<StoredFile, 'sha256' | 'ext'>): string {
   return `/media/${file.sha256}.${file.ext}`;
 }
 
-async function storedFile(contentRoot: string, relativePath: string, ext: string): Promise<StoredFile> {
-  const bytes = await readFile(path.join(contentRoot, ...relativePath.split('/')));
-  return { sha256: sha256Hex(bytes), ext, bytes };
-}
-
 // The data file's own extension, lowercase, without the dot.
 function dataExtOf(relativePath: string): string {
   return path.posix.extname(relativePath).slice(1).toLowerCase();
 }
 
-async function storedData(contentRoot: string, described: DescribedData): Promise<StoredData> {
-  const file = await storedFile(contentRoot, described.source, dataExtOf(described.source));
+/**
+ * Every stored file of one snapshot, read once: by path (in-flight reads shared too) and by bytes, so a file or a
+ * companion that many data files or pages name is held in memory once, however often it is named.
+ */
+function createStoredFiles(contentRoot: string) {
+  const byPath = new Map<string, Promise<StoredFile>>();
+  const byHash = new Map<string, Uint8Array>();
+
+  async function read(relativePath: string, ext: string): Promise<StoredFile> {
+    const fresh = await readFile(path.join(contentRoot, ...relativePath.split('/')));
+    const sha256 = sha256Hex(fresh);
+    const bytes = byHash.get(sha256) ?? fresh;
+    byHash.set(sha256, bytes);
+    return { sha256, ext, bytes };
+  }
+
+  return (relativePath: string, ext: string): Promise<StoredFile> => {
+    const key = `${ext}:${relativePath}`;
+    const known = byPath.get(key) ?? read(relativePath, ext);
+    byPath.set(key, known);
+    return known;
+  };
+}
+
+type StoredFiles = ReturnType<typeof createStoredFiles>;
+
+async function storedData(files: StoredFiles, described: DescribedData): Promise<StoredData> {
+  const file = await files(described.source, dataExtOf(described.source));
   const companions = new Map<string, StoredFile>();
   for (const companion of described.companions) {
     const ext = preparedKind(companion.kind)?.ext ?? dataExtOf(companion.name);
-    companions.set(companion.name, await storedFile(contentRoot, companion.name, ext));
+    companions.set(companion.name, await files(companion.name, ext));
   }
   return { file, companions };
 }
@@ -60,11 +81,12 @@ export function createPublishDataProvider(options: {
 }): PublishDataProvider {
   const { contentRoot, settings } = options;
   const stored = new Map<string, StoredData>();
+  const files = createStoredFiles(contentRoot);
 
   async function describe(relativePath: string, label = JSON.stringify(relativePath)): Promise<DataDescription> {
     const described = await describeData({ contentRoot, settings, relativePath, label }, '');
     if (!described.ok) return described;
-    const copies = stored.get(relativePath) ?? (await storedData(contentRoot, described));
+    const copies = stored.get(relativePath) ?? (await storedData(files, described));
     stored.set(relativePath, copies);
     return { ...described, url: dataMediaUrl(copies.file) };
   }
