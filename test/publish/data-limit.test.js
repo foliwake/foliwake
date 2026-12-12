@@ -1,4 +1,4 @@
-// The release size limit of data files (`data.maxReleaseBytes`, src/publish/data-limit.ts), with its two
+// The release size limit of data files (`files.maxReleaseBytes`, src/publish/data-limit.ts), with its two
 // guarantees: a first refusal in publish, preview, migration prepare or migration commit writes no object at all;
 // a refusal after a rebase (the first attempt passed and uploaded, then the rebased composition is over the
 // limit) writes nothing further, leaves refs/live.json as the other publisher made it, and the objects of the
@@ -41,7 +41,7 @@ function refusedWithoutWrites(result, store, from) {
   assert.equal(result.state, 'failed', JSON.stringify(result));
   assert.equal(result.code, 'PUBLISH_DATA_LIMIT');
   assert.match(result.message, /^The data files of this release take .* MB; this site allows .* MB\. Remove or shrink/);
-  assert.match(result.message, /raise "data\.maxReleaseBytes" in the site settings\.$/);
+  assert.match(result.message, /raise "files\.maxReleaseBytes" in the site settings\.$/);
   assert.deepEqual(writes(store, from), [], 'no object was written');
 }
 

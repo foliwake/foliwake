@@ -71,7 +71,10 @@ test('a published GeoJSON file: 404 before its release, then 200 geo+json; a pre
   }
 });
 
-test('an MP3 is audio/mpeg; the streamed origin answers one range 206, the store-read origin the whole file', async () => {
+const MP3_TEST =
+  'an MP3 is audio/mpeg; the streamed origin answers one range 206, the store-read origin the whole file';
+
+test(MP3_TEST, async () => {
   const key = `media/${sha(MP3)}.mp3`;
   const { objects } = releaseObjects({ mediaKeys: [key] });
   objects[key] = { bytes: MP3 };

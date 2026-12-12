@@ -38,7 +38,7 @@ export function fileSettingProblems(site: { files?: unknown; data?: unknown }): 
     return ['set "files" or its old name "data", not both'];
   }
   const name = site.files === undefined ? 'data' : 'files';
-  const value = site.files ?? site.data;
+  const value = site.files === undefined ? site.data : site.files;
   if (value === undefined) return [];
   if (!isObject(value)) return [`"${name}" must be an object, e.g. {} or {"maxReleaseBytes": 52428800}`];
   const problems = Object.keys(value)
@@ -79,7 +79,7 @@ function extensionsOfKinds(ids: readonly string[]): string[] {
 
 /** The resolved setting of an entry the loader accepted; null when the site has neither key. */
 export function resolveDataSettings(site: RawFileKeys): DataSettings | null {
-  const value = site.files ?? site.data;
+  const value = site.files === undefined ? site.data : site.files;
   if (value === undefined) return null;
   const allow = site.files ? extensionsOfKinds(site.files.allow ?? []) : (value.allow ?? []);
   return { allow: [...new Set(allow)].sort(), maxReleaseBytes: value.maxReleaseBytes ?? DEFAULT_MAX_RELEASE_BYTES };

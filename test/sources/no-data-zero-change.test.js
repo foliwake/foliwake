@@ -81,6 +81,7 @@ test('the alias `data`: `allow` lists extensions, resolved exactly; never both k
 test('the loader refuses a bad `files` or `data` setting with a plain message', async () => {
   for (const [key, value, pattern] of [
     ['files', true, /"files" must be an object/],
+    ['files', null, /"files" must be an object/],
     ['files', { allow: ['html'] }, /"files.allow" cannot name "html"; it takes only: text/],
     ['files', { allow: ['.csv'] }, /"files.allow" cannot name "\.csv"; it takes only: text/],
     ['files', { maxReleaseBytes: 0 }, /"files.maxReleaseBytes" must be a whole number of bytes/],

@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { DataSettings } from './kinds.js';
+import { dataLimitError } from '../publish/data-limit.js';
 import { preparedKind } from './prepared.js';
 import { type DataDescription, type DataProvider, type DescribedData, describeData } from './provider.js';
 
@@ -43,16 +44,22 @@ function dataExtOf(relativePath: string): string {
  * Every stored file of one snapshot, read once: by path (in-flight reads shared too) and by bytes, so a file or a
  * companion that many data files or pages name is held in memory once, however often it is named.
  */
-function createStoredFiles(contentRoot: string) {
+function createStoredFiles(contentRoot: string, maxReleaseBytes: number) {
   const byPath = new Map<string, Promise<StoredFile>>();
   const byHash = new Map<string, Uint8Array>();
+  let held = 0;
 
   async function read(relativePath: string, ext: string): Promise<StoredFile> {
     const fresh = await readFile(path.join(contentRoot, ...relativePath.split('/')));
     const sha256 = sha256Hex(fresh);
-    const bytes = byHash.get(sha256) ?? fresh;
-    byHash.set(sha256, bytes);
-    return { sha256, ext, bytes };
+    const known = byHash.get(sha256);
+    if (known) return { sha256, ext, bytes: known };
+    held += fresh.byteLength;
+    // The pages being prepared alone are over the release limit: refused before more bytes are read (the
+    // composed release, live pages included, is checked again later, src/publish/data-limit.ts).
+    if (held > maxReleaseBytes) throw dataLimitError(held, maxReleaseBytes);
+    byHash.set(sha256, fresh);
+    return { sha256, ext, bytes: fresh };
   }
 
   return (relativePath: string, ext: string): Promise<StoredFile> => {
@@ -81,7 +88,7 @@ export function createPublishDataProvider(options: {
 }): PublishDataProvider {
   const { contentRoot, settings } = options;
   const stored = new Map<string, StoredData>();
-  const files = createStoredFiles(contentRoot);
+  const files = createStoredFiles(contentRoot, settings.maxReleaseBytes);
 
   async function describe(relativePath: string, label = JSON.stringify(relativePath)): Promise<DataDescription> {
     const described = await describeData({ contentRoot, settings, relativePath, label }, '');
