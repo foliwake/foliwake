@@ -39,7 +39,11 @@ const HISTORY = [
 ];
 
 /** Paths of a developer machine or a build host. */
-const LOCAL_PATH = { rule: 'a local path', pattern: /\/Users\/[\w.-]+\/|\/home\/[\w.-]+\/|\/private\/(?:var|tmp)\//g };
+/** Also a home-relative work folder (`~/sandbox/…`), the form agents' notes use. */
+const LOCAL_PATH = {
+  rule: 'a local path',
+  pattern: /\/Users\/[\w.-]+\/|\/home\/[\w.-]+\/|\/private\/(?:var|tmp)\/|~\/sandbox\//g,
+};
 
 
 /**
