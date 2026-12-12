@@ -161,7 +161,7 @@ export function createSession(
     const scanId = `gm_${randomBytes(8).toString('hex')}`;
     const art = await driveImagesOf(tools, driveArt, op);
     const keys = art && driveArt ? driveArt.keysOf(art, (o) => ownManifest(tools, driveArt, index, o)) : null;
-    tools.scans.set(scanId, { index, items, byNativeId, handles: new Map(), art, keys });
+    tools.scans.set(scanId, { index, items, byNativeId, handles: new Map(), data: new Set(), art, keys });
     return { scanId, consistency: 'immutable-revision', revision: index.pin.commit, binding: tools.binding };
   }
 
