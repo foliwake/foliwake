@@ -10,7 +10,7 @@ code: nothing is rebuilt, and every release stays in the site's history.
 ## Try it in 5 minutes
 
 You need Docker 23 or newer (running) with Compose 2.24 or newer, Node.js 22.22 or newer, and Git with your name
-and e-mail set (`git config --global user.name`).
+and e-mail set (`git config --global user.name "Your Name"` and `git config --global user.email you@example.com`).
 
 ```sh
 npm install -g foliwake    # the command line
