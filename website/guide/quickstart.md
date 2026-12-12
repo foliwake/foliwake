@@ -170,12 +170,18 @@ Edit `content/index.md` again, then:
 ```sh
 foliwake preview
 foliwake publish              # only the changed page goes live; code and pictures stay the same
-foliwake site status --json   # live.site_release: live now; codeRollout.rollbackTo: the one before
-foliwake release rollback <rollbackTo> --expect <site_release>
+foliwake release rollback     # one step back: shows what changes, then asks
 ```
 
-`--expect` names the live release you saw, so a rollback never drops a release nobody looked at. More in
-[preview and publish](/guide/preview-publish).
+`release rollback` without a release undoes the latest change to live, like **Undo** in the dashboard: the release
+that was live before it becomes live again, as a new release. It lists each page that changes and whether the code
+does, and asks before it acts (in scripts: `--yes`; `--json` alone only prints the plan). Run it again to undo the
+rollback. If live changes while it asks, nothing is changed. This needs `@foliwake/cli` newer than 0.13.0
+(`foliwake --version`); with 0.13.0, name the release instead: `foliwake site status --json` shows the one before
+live as `live.parent`, then run `foliwake release rollback <live.parent> --expect <live.site_release>`.
+
+The rollback changes live, not your files: `content/index.md` still has your edit, so the next `foliwake publish`
+puts it live again unless you change the file back. More in [preview and publish](/guide/preview-publish).
 
 ::: tip In the dashboard
 **History** lists every published version; **Open website** shows the whole site as it was then, and **Make
