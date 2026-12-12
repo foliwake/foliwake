@@ -116,7 +116,7 @@ export async function startDev(options: DevOptions, log: (line: string) => void,
     // fs.watch can stay silent (some sandboxes, network folders): with --watch the periodic rescan
     // of the local content folder is at most 1 s apart so edits still reload promptly.
     const rescanIntervalMs = liveReload ? Math.min(config.rescanIntervalMs, DEV_WATCH_RESCAN_MS) : config.rescanIntervalMs;
-    const roots = { contentRoot, mapper: content.mapper, sourceRoots: content.sourceRoots };
+    const roots = { contentRoot, mapper: content.mapper, sourceRoots: content.sourceRoots, data: config.data ?? null };
     const watching = { port, watch: true, rescanIntervalMs, liveReload };
     const server = await startDevServer({ cwd: config.codeRoot, ...roots, ...watching });
     const actual = propertyOf(server.address(), 'port');

@@ -2,7 +2,7 @@
 // or written once into the snapshot's files) and every media reference it makes, materialized.
 import path from 'node:path';
 
-import { imageReferencePath } from '../content/media.js';
+import { type MediaTargetOf, mediaTargets } from './media-targets.js';
 import { count } from '../observability/timings.js';
 import { redactDiagnostic } from './secrets.js';
 import { bindKey } from './identity.js';
@@ -15,6 +15,7 @@ import type {
   SourceDiagnostic,
 } from './plugin-api.js';
 import { imageReferences } from './plugin-helpers.js';
+import { dataLimitProblem, mediaWords, unsuppliedDataLinks } from './acquire-data.js';
 import { deferrable, deferredWarning } from './deferral.js';
 import { checkDocumentPath } from './materialized.js';
 import { listedPathProblem } from './listed-paths.js';
@@ -152,8 +153,10 @@ async function storePage(
   });
   const contributed = new Set<string>();
   itemMedia.set(item.nativeId, contributed);
+  const targetOf = mediaTargets(filesDir, page.document, job.options.dataExtensions);
   for (const ref of page.media) {
     const target = await materializeMedia(job, scan, item.nativeId, page.document, ref, {
+      targetOf,
       filesDir,
       mediaByHandle,
       write,
@@ -164,6 +167,10 @@ async function storePage(
     });
     if (target !== null) contributed.add(target);
     if (target !== null && typeof ref.fingerprint === 'string') mediaFingerprints.set(target, ref.fingerprint);
+  }
+  // Every data file the document links must have been supplied too (only on a site with data files).
+  for (const message of unsuppliedDataLinks(job, { ...page, authoringDefault }, written)) {
+    fail('SOURCE_MEDIA_INCOMPLETE', message);
   }
   // Every local image the document references must have been supplied: never a snapshot without its media bytes.
   for (const ref of imageReferences(page.markdown, page.document, { authoringDefault })) {
@@ -176,6 +183,8 @@ async function storePage(
 }
 
 interface MediaContext {
+  /** Where a media name lands (media-targets.ts), or null: refused. */
+  targetOf: MediaTargetOf;
   filesDir: string;
   mediaByHandle: Map<string, Uint8Array>;
   write: (relative: string, bytes: Uint8Array, what: string, nativeId: string) => Promise<boolean>;
@@ -197,19 +206,17 @@ async function materializeMedia(
   ctx: MediaContext,
 ): Promise<string | null> {
   const { source } = job;
-  // `name` resolves against the document's directory with the content rules (§5.2): inside the source, a local image.
-  const target = imageReferencePath({
-    contentRoot: ctx.filesDir,
-    sourceFile: path.join(ctx.filesDir, ...document.split('/')),
-    reference: ref.name,
-  });
+  // `name` resolves against the document's directory with the content rules (§5.2): inside the source, a local image
+  // (or, on a site with data files, a data file, its companion record or a companion file it names).
+  const target = await ctx.targetOf(ref.name);
   if (!target) {
     ctx.diagnostics.push(
       diag(
         source,
         'readMedia',
         'SOURCE_INVALID_OUTPUT',
-        `media name ${JSON.stringify(job.redact(ref.name))} of ${document} is not a local image path inside the source`,
+        `media name ${JSON.stringify(job.redact(ref.name))} of ${document} ` +
+          `is not a local ${mediaWords(job)} inside the source`,
         { nativeId },
       ),
     );
@@ -228,6 +235,11 @@ async function materializeMedia(
     const downloaded = await downloadMedia(job, scan, nativeId, target, ref, ctx);
     if (downloaded === null) return null;
     bytes = downloaded;
+  }
+  const tooLarge = dataLimitProblem(job, target, bytes);
+  if (tooLarge !== null) {
+    ctx.diagnostics.push(diag(source, 'readMedia', 'CONTENT_DATA_TOO_LARGE', tooLarge, { nativeId }));
+    return null;
   }
   await ctx.write(target, bytes, 'media', nativeId);
   return target;

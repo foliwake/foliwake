@@ -15,6 +15,7 @@ import { createLiveCodeCheck } from './live-code.js';
 import { liveStateSteps } from './live-state.js';
 import { commitMigrationOp, migrationReview, migrationTarget, prepareMigrationOp } from './migration-op.js';
 import { migrationPreviewBuild, migrationPreviewCommit, pendingStep, unpreviewStep } from './migration-preview.js';
+import { dataLimit } from './data-limit.js';
 import { pinPrepare } from './pin-prepare.js';
 import { previewChecks, previewCopies } from './preview-compose.js';
 import { previewComposition } from './preview-composition.js';
@@ -58,6 +59,7 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     ...intentEvents({ hooks, onProgress }),
     ...intentCreation(core, sitemapOrigin),
     uploadSession: (expected?: ReadonlySet<string>) => createUploadSession(store, expected),
+    ...dataLimit(settings.data),
     // Code going live is checked file by file by its operation, and again before a CAS a recovery
     // resends (live-code.ts).
     liveCode: createLiveCodeCheck(store),
@@ -101,8 +103,9 @@ type Code = ReturnType<typeof codeOperations>;
 
 /** Content operations on live (publish, unpublish, rollback) and the checks of a reviewed preview. */
 export function contentOperations(core: PublisherCore, code: Code, settings: PublisherSettings) {
-  const { cwd, root, sourceRoots, pinWithLinks, mapper, dbPath, imageResize, imageLoading } = settings;
-  const pinSettings = { cwd, contentRoot: root, sourceRoots, pinWithLinks, mapper, dbPath, imageResize, imageLoading };
+  const { cwd, root, sourceRoots, pinWithLinks, mapper, dbPath, imageResize, imageLoading, data } = settings;
+  const pinImages = { imageResize, imageLoading };
+  const pinSettings = { cwd, contentRoot: root, sourceRoots, pinWithLinks, mapper, dbPath, ...pinImages, data };
   const reviewed = reviewedPreviews(core);
   const migration = migrationReview(code);
   const steps = {

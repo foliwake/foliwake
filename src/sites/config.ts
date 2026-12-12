@@ -15,6 +15,7 @@ import { baseUrlProblem, previewUrlProblem } from './urls.js';
 import { sitemapSettingProblems } from '../publish/indexes.js';
 import { codeReleaseProblems } from './code-release.js';
 import { mediaSettingProblems } from '../media/resize.js';
+import { fileSettingProblems } from './file-settings.js';
 import { siteCredentialProblems } from './credential-env.js';
 import { normalizeEndpoint, storageProblems, storageTarget } from './storage-config.js';
 import { SiteHasNoStorageError, storageOptional, withLocalProjectDefaults } from './local-project.js';
@@ -99,6 +100,12 @@ function releaseBranchProblems(code: JsonObject, where: string): string[] {
   return problems;
 }
 
+// The problems of a site entry's plain settings: `media`, `codeRelease` and `files` (or its alias `data`).
+function settingProblems(site: JsonObject): string[] {
+  const media = mediaSettingProblems(site.media);
+  return [...media, ...codeReleaseProblems(site.codeRelease), ...fileSettingProblems(site)];
+}
+
 // Collects every problem of the parsed file into `problems`. True when there
 // is none: the file then has the RawProjectConfig shape (the checks below
 // are that proof; see RawSiteStorage for the two fields they do not pin down).
@@ -130,7 +137,7 @@ function validateShape(raw: unknown, dir: string, problems: string[], resolved: 
   raw.sites.forEach((site: unknown, i) => {
     const where = `sites[${i}]${isObject(site) && typeof site.id === 'string' ? ` (${site.id})` : ''}`;
     if (!isObject(site)) return problems.push(`${where} must be an object`);
-    const allowed = ['id', 'org', 'code', 'sources', 'storage', 'stateDir', 'liveHosts', 'liveAliases', 'previewBaseHost', 'previewTokenEnv', 'cache', 'previewUrl', 'liveUrl', 'branchHostDomain', 'sitemap', 'media', 'codeRelease'];
+    const allowed = ['id', 'org', 'code', 'sources', 'storage', 'stateDir', 'liveHosts', 'liveAliases', 'previewBaseHost', 'previewTokenEnv', 'cache', 'previewUrl', 'liveUrl', 'branchHostDomain', 'sitemap', 'media', 'codeRelease', 'files', 'data'];
     const before = problems.length;
     for (const key of Object.keys(site)) if (!allowed.includes(key) && key !== 'contentRoot') problems.push(`${where}: unknown key "${key}"`);
     if (typeof site.id !== 'string' || !SITE_ID.test(site.id)) problems.push(`${where}: "id" must match ${SITE_ID}`);
@@ -164,7 +171,7 @@ function validateShape(raw: unknown, dir: string, problems: string[], resolved: 
       if (problem) problems.push(`${where}: ${problem}`);
     }
     for (const problem of sitemapSettingProblems(site.sitemap)) problems.push(`${where}: ${problem}`);
-    for (const problem of [...mediaSettingProblems(site.media), ...codeReleaseProblems(site.codeRelease)]) problems.push(`${where}: ${problem}`);
+    for (const problem of settingProblems(site)) problems.push(`${where}: ${problem}`);
     if (site.previewTokenEnv !== undefined && (typeof site.previewTokenEnv !== 'string' || !ENV_NAME.test(site.previewTokenEnv))) problems.push(`${where}: "previewTokenEnv" must be an environment variable name`);
     // String(): RegExp.prototype.test converts its argument the same way.
     if (isObject(site.cache) && site.cache.provider !== undefined && (site.cache.provider !== 'cloudflare' || !ENV_NAME.test(String(site.cache.zoneIdEnv ?? '')) || !ENV_NAME.test(String(site.cache.purgeTokenEnv ?? '')))) problems.push(`${where}: "cache.provider" must be "cloudflare", with "zoneIdEnv" and "purgeTokenEnv" naming environment variables`);

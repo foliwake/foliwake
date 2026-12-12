@@ -159,6 +159,29 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   ([foliwake-js#96](https://github.com/foliwake/foliwake-js/issues/96)). Until the first push the dashboard keeps
   its updates and previews of that site off and says so.
 - Each connector supports a defined part of its source: published Drupal articles, explicitly mapped Google Docs, Markdown from Git or a Drive folder.
+- Data files ([writing content](/guide/writing-content#data-files), first version, 2026-12-12; each item below is a
+  planned step of the file layer):
+  - They come only from `local-markdown` (also a created site's project pages) and `git-markdown`.
+    `google-drive-markdown`, `google-docs` and `drupal` do not offer them yet: on a site with `files`, a page of
+    theirs that links a data file fails its sync with `SOURCE_MEDIA_INCOMPLETE`. Planned: Drive files and Docs links
+    to Drive files; Drupal later. A folder that the CLI pushes to a server source (`cli-push`) carries Markdown and
+    images only.
+  - `git-markdown`: Git LFS is not supported (an LFS data file is refused; commit it directly, within the limits),
+    and a data file inside the Drive art folder of `driveImages` is refused (data files come from the commit only).
+  - Three kinds only: GeoJSON (5 MB), MP3 (20 MB) and text (CSV, JSON, text, 5 MB, opt-in). No PDF, video, PMTiles
+    or archive kind yet, no per-site limit per kind, no `maxSiteBytes`, and plugins cannot add kinds. Each kind is
+    one registry entry when it comes (PMTiles first).
+  - Every file is read whole into memory (at most 20 MB): no large-file upload, no pointer files (`.ptr`), no
+    `foliwake asset` commands.
+  - A previewed data file is stored twice, once under `preview/media/` and once under `media/` at publish, and
+    publish sends its bytes again.
+  - Byte ranges are answered only by the Worker origin; the Docker origin, previews and `foliwake dev` send the
+    whole file.
+  - No asset metadata (credit, licence, alt by file), no takedown list and no cleanup of unused files.
+  - `foliwake site set` cannot change `files`; edit the site entry in the project file. The history viewer and
+    `foliwake dev --remote` show images only, not data files.
+  - `data` is accepted as the older name of `files` (its `allow` lists extensions such as `".csv"`); it will be
+    removed once nothing uses it.
 - Git text with Drive images (`git-markdown` with `driveImages`, not accepted yet; see
   [connect a Git repository](/guide/connect-git#images-from-a-google-drive-folder)):
   - A change in the Drive art folder alone starts no sync (no Git push, no Drive notification is watched): run

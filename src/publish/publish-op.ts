@@ -1,6 +1,7 @@
 // Content operations on live, moved from index.ts: the page list check, the request's precommit
 // check (registered per running call, run right before each CAS of its intent), publish, unpublish
 // and the full rollback.
+import { composedWithLive } from './data-limit.js';
 import { classifySelected, type codeDeclarations } from './content-target.js';
 import type { IntentTarget, PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
@@ -181,7 +182,7 @@ function notePendingCode(out: PublishResult, pendingCode: CodeReleaseId | null |
 }
 
 export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guarded' | 'terminal' | 'requireLive'> &
-  Pick<PublisherSteps, 'setBase' | 'uploadSession' | 'forEachBounded' | 'commitLoop'> &
+  Pick<PublisherSteps, 'setBase' | 'uploadSession' | 'forEachBounded' | 'commitLoop' | 'checkDataLimit'> &
   Pick<ReturnType<typeof precommitSteps>, 'precommits' | 'registerPrecommit'> &
   Pick<ReturnType<typeof reviewedPreviews>, 'comparePreviewed'> &
   ReturnType<typeof expectedPreview> &
@@ -193,7 +194,7 @@ export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guar
 export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
   const { newIntent, progress, guarded, terminal, requireLive, setBase, uploadSession, forEachBounded } = steps;
   const { commitLoop, precommits, registerPrecommit, comparePreviewed, checkExpectedPreview } = steps;
-  const { pinAndPrepare, assertCodeDeclares, buildTarget } = steps;
+  const { pinAndPrepare, assertCodeDeclares, buildTarget, checkDataLimit } = steps;
 
   async function publish({
     pages,
@@ -237,6 +238,7 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
         live.sr.code_release,
         changing.map((p) => p.entry),
       ); // before any upload
+      checkDataLimit(composedWithLive(live.cr, prepared)); // before any upload
 
       progress(intent, 'uploading');
       timings.count('pages.prepared', prepared.length);

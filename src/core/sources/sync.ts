@@ -3,6 +3,7 @@
 // checked before each selection, cancellation and progress.
 import { liveSiteBlocksReader, publishedPagesReader, readMigrationSiteBlocks } from '../../operations/site-content.js';
 import { siteHostsOf } from '../../sites/site-hosts.js';
+import { dataExtensionsOption } from '../../sites/file-settings.js';
 import type { SyncResult } from '../../sources/coordinator.js';
 import type { SourceConfig } from '../../sources/config.js';
 import { loadRegistry } from '../../sources/registry.js';
@@ -63,6 +64,7 @@ export async function coordinatorOptions(work: WorkContext, config: Credentialed
     publishedPages: publishedPagesReader(config),
     siteBlocks: await siteBlocksFor(config, validationCode),
     siteHosts: siteHostsOf(config),
+    ...dataExtensionsOption(config.data),
     waitForRunning: true, // one sync of a source at a time
     signal: work.signal,
     credentials: credentialsOfRuntime(work.runtime),

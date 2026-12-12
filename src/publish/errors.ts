@@ -46,6 +46,8 @@
 //                                 is missing from the store or holds other bytes; the preview is unchanged
 //   PUBLISH_INDEX_LIMIT           query index (query-index.md §2): a built index exceeds a limit (rows,
 //                                 value length, object or release size); nothing is truncated
+//   PUBLISH_DATA_LIMIT            the data files of the composed release exceed the site's `data.maxReleaseBytes`;
+//                                 nothing further is written and nothing is committed
 //   PUBLISH_INDEX_INVALID         query index: an index object a full rollback reuses is missing or does
 //                                 not match its digest, or a code release's query.yaml cannot be read
 //   AUTHORING_DEFAULT_CHANGED     code promotion / rollback: the code's default dialect (site.yaml)
@@ -71,6 +73,7 @@ export type PublishErrorCode =
   | 'PUBLISH_ROLLBACK_TARGET_UNKNOWN'
   | 'PUBLISH_REBASE_LIMIT'
   | 'PUBLISH_CHAIN_BROKEN'
+  | 'PUBLISH_DATA_LIMIT'
   | 'INCOMPATIBLE_HTML_CONTRACT'
   | 'PUBLISH_STORE_FAILED'
   | 'PUBLISH_INTERRUPTED'

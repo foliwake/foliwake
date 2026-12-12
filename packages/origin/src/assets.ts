@@ -4,6 +4,7 @@ import path from 'node:path';
 import { type Digest, hexOf, sha256Hex } from '@foliwake/versioned-repository/canonical';
 import type { GetResult } from '@foliwake/versioned-repository/store';
 import { CODE_ASSET_TYPES, codeFileHeaders } from '@foliwake/release-formats/code-files';
+import { DATA_FILE_TYPES, dataFileHeaders } from '@foliwake/release-formats/data-files';
 import { MEDIA_FILE_NAME, UNSERVED_CODE_FILES } from './asset-urls.js';
 import { type RequestBranch, answeredUnknownBranchOfAsset } from './branch-hosts.js';
 import { hasRangeRequest, serveStreamedAsset } from './asset-streams.js';
@@ -32,9 +33,11 @@ const CONTENT_TYPES: Readonly<Partial<Record<string, string>>> = {
 /** How an asset can be served without reading it: its hash comes from what it is named or listed by. */
 type HashOfAsset = () => Promise<string>;
 
+// Media of a data file type (a site's `files` setting) has the type of the data-file table, even `.json`.
 function contentTypeOf(extension: string, isCodeFile: boolean): string {
   const codeType = isCodeFile ? CODE_ASSET_TYPES[extension] : undefined;
-  return CONTENT_TYPES[extension] ?? codeType ?? 'application/octet-stream';
+  const dataType = isCodeFile ? undefined : DATA_FILE_TYPES[extension];
+  return dataType ?? CONTENT_TYPES[extension] ?? codeType ?? 'application/octet-stream';
 }
 
 // Concurrent requests for one asset share one read, so a burst holds its bytes once.
@@ -46,10 +49,12 @@ function sharedAssetRead(state: HandlerState, key: string): Promise<GetResult> {
   return newRead;
 }
 
-// An SVG is sandboxed whether it is a code file or media (a reference image copied from code).
+// An SVG is sandboxed whether it is a code file or media (a reference image copied from code); a data
+// archive is a download.
 function assetHeaders(extension: string, isCodeFile: boolean) {
   return {
     ...codeFileHeaders(extension),
+    ...(isCodeFile ? {} : dataFileHeaders(extension)),
     'Content-Type': contentTypeOf(extension, isCodeFile),
     'Cache-Control': IMMUTABLE_CACHE_CONTROL,
   };

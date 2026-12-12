@@ -57,6 +57,14 @@ refs/preview.json                     MUTABLE    preview reference (CAS only)
 The current `refs/live.json` and the site-release `parent` chain rooted there are the evidence of successful commits. An uploaded site-release record outside this chain is only prepared; listing object keys is not evidence of publication.
 
 - `/media/<hex>.<ext>` may return bytes only if the key appears in an entry's `media` list in a content release referenced by at least one site release on that committed chain. Since 2026-11-16 a media key may be an `.svg`: an inline reference image (content-components.md §3.7) copied from a code release. It is served as `image/svg+xml` with the same `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox` as an SVG code file; content images stay raster (§5.2 of the content contract).
+- **Data files (amendment 2026-12-12).** On a site with the `files` setting, a data file a page links and the
+  companion files of its record are media too: stored as they are at `media/<sha256 of the bytes>.<ext>` (under the
+  channel's prefix) and listed in the entry's `media`, so the rules above apply unchanged. Served with the media type
+  of `@foliwake/release-formats/data-files` (`application/geo+json`, `audio/mpeg`, `text/csv`, `application/json`,
+  `text/plain`, `application/zip`), with `nosniff` and the immutable cache; a `.zip` companion also with
+  `Content-Disposition: attachment`. A companion file is in no HTML, but it is public at its address to whoever knows
+  its hash. One byte range is answered `206` where the origin streams assets (the Worker's origin); the store-read
+  origin sends the whole file.
 - `/code/<cd-id>/<path>` likewise requires a code release referenced by that chain, and `<path>` must be listed in its `files`. This also keeps prepared code releases private.
 - The origin may cache **proven positive** eligibility because committed history and assets are retained. On an eligibility cache miss, it reads the current live reference and walks the committed chain (immutable records may be cached). It MUST NOT reuse an old negative result across requests. No live reference or a complete chain without a match → `404` with `Cache-Control: no-store` and no CDN cacheability. An unavailable store or an incomplete/unreadable chain → `503 no-store`, never a guessed approval.
 - A commit makes its assets eligible immediately through the reference; no subsequent promotion write, SQLite update or publisher acknowledgement is required. A failed publish or lost CAS does not expose newly uploaded assets. Identical bytes already referenced by a previous commit remain public.
@@ -98,6 +106,20 @@ Stored as `content-releases/cr_example_01.json`.
 - Keys of `entries` are normalized URL paths. `page_id` values MUST be unique within a release; duplicate IDs or paths make the release invalid (shared assumption, brief §4).
 - `body` names a blob under `blobs/sha256/`. The body is code-independent: it contains no `/code/...` URL and no page shell (section 7).
 - `media` lists the published media keys the body references, so publish can copy them and audits can find them. With the site setting `media.resize: "cdn"` a body also references CDN transform URLs of those files in `srcset`; they are not keys and are not listed, and the entry's `metadata.image_cdn` names their origin (only on such entries, so others keep their digests; content-components.md §4.2).
+- **Data files amendment (2026-12-12).** An entry of a page that links data files (site setting `files`,
+  content-components.md §5.3) adds `metadata.files`: source-relative path → `{sha256, ext, kind, type, bytes,
+  features?, companions?}`, each companion `{name, sha256, ext, kind, type, bytes}`. `kind` is the kind of the
+  registry (`geojson`, `audio`, `text`) or the companion kind (`shapefile-zip`). It names no storage key: the key is
+  `<channel prefix>media/<sha256>.<ext>`, derived where it is needed (`src/publish/data-keys.ts`), so a preview entry
+  and its live copy carry the same record and `publish --expect` compares them unchanged. The keys are in `media`
+  like image keys (the preview/live prefix rule applies to them as it is). `source_digest` also covers the bytes of
+  each data file, its companion record and its companions (`page-inputs/1` with a `data` map, only when the page has
+  some). Pages without data links carry neither and keep their entries and digests. A release is refused with
+  `PUBLISH_DATA_LIMIT` when the data files it lists (each sha256 once) exceed the site's `files.maxReleaseBytes`
+  (default 50 MB, at most 1 GB): checked before the first upload of a publish, a preview and a migration, and again
+  on the composition of every attempt, so a rebased composition over the limit writes nothing further and is not
+  committed (the immutable uploads of an earlier attempt stay in the store, in no release). The engine's release
+  view (`src/publish/release-data-files.ts`) reads this record as one row per data file and companion.
 - `metadata.fields` holds the page fields of a page (open front matter keys, content-components.md §2.2): name → text or list of texts. Only on entries of pages that have some, so others keep their digests.
 - `source_digest` is the digest of the pinned Markdown snapshot the body was generated from. It supports conflict detection and audit; it does not appear in HTTP output.
 - No timestamps or operation data are stored here, so identical content yields an identical record.

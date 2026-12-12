@@ -5,7 +5,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { buildSite } from '../content/site.js';
-import { pageInputDigest } from '../shared/page-inputs.js';
+import { readPageDataInputs } from '../content/page-data-inputs.js';
+import { type PageInputFile, pageInputDigest } from '../shared/page-inputs.js';
 import { startPhase } from '../observability/timings.js';
 import { redactOrigin } from './secrets.js';
 import { ownsPath } from './config.js';
@@ -74,6 +75,7 @@ export async function snapshotItemsOf(
         ),
       );
     const images = await pageImagesOf(job, diagnostics, files, page, doc);
+    const data = await pageDataOf(files, page);
     pageImages.set(doc.nativeId, page.images);
     snapshotItems.push({
       native_id: doc.nativeId,
@@ -81,7 +83,7 @@ export async function snapshotItemsOf(
       path: page.path,
       document: page.source,
       revision: doc.revision,
-      digest: pageInputDigest({ markdownBytes: doc.bytes, images, mapped: page.mapped }),
+      digest: pageInputDigest({ markdownBytes: doc.bytes, images, mapped: page.mapped, data }),
       locations: doc.locations,
       ...(doc.observed === undefined ? {} : { observed: doc.observed }),
     });
@@ -131,6 +133,12 @@ async function pageImagesOf(
     images.push({ path: image, bytes: await readFile(path.join(filesDir, ...image.split('/'))) });
   }
   return images;
+}
+
+// The bytes of the data files a page links, their records and companions (part of its input digest). The render
+// described each from the snapshot's files, so every one is there.
+function pageDataOf(files: SnapshotFiles, page: BuiltPage): Promise<PageInputFile[]> {
+  return readPageDataInputs(files.filesDir, page.data);
 }
 
 // The page pipeline's diagnostics of one document, located in the source and redacted.

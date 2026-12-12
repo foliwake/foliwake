@@ -25,6 +25,18 @@ items:
 
 Local raster images can be referenced with a relative path such as `./images/road.jpg`. Foliwake generates sized variants and strips metadata. Remote image URLs and SVG images are not supported in current content. A source may also name pictures by an art key, `![alt](art:watering/can-near-bed)`, resolved in the folder `_art/` by the page's country (see [art keys](/guide/connect-git#art-keys-stable-picture-names)). Images after the first section load lazily, when the reader scrolls near them (site setting `media.loading`, see [configuration and storage](/guide/configuration-storage)).
 
+### Data files {#data-files}
+
+On a site with data files (`"files": {}` in the site entry, see [configuration and storage](/guide/configuration-storage#data-files)), a page can link a file next to it with a relative path, such as `[The army's route](./data/troops.geojson)` or `[Listen](./audio/chapter-1.mp3)`. Foliwake checks the file, stores it as it is under the hash of its bytes and links it with its type (`type="application/geo+json" data-file="geojson"`); site code can then load it.
+
+| Kind | Files | Limit | Checked |
+| --- | --- | --- | --- |
+| `geojson` | `.geojson` | 5 MB | valid GeoJSON (RFC 7946), longitude/latitude in WGS84, no `crs` |
+| `audio` | `.mp3` | 20 MB | an MP3 file |
+| `text` | `.csv`, `.json`, `.txt` | 5 MB | UTF-8 text; only when the site allows it: `"files": {"allow": ["text"]}` |
+
+HTML, SVG, scripts and programs are never data files. A missing, too large or broken file is a page problem (`CONTENT_DATA_*`) in `page check`, `foliwake dev` and preview, with the fix. Two optional files sit next to a data file: `<file>.companions.json` names files prepared from it (a zipped shapefile, `"kind": "shapefile-zip"`), which are stored and published with it but not linked; `<file>.mp3.source.json` records the hash of the chapter text an MP3 was made from, and `page check` warns when the text changed since. Data files come from a local folder or a Git repository ([sources](/guide/sources#data-files)); a release holds at most 50 MB of them by default (`"files": {"maxReleaseBytes": …}`, up to 1 GB). What is not supported yet is in the [limitations](/reference/limitations).
+
 Tables use GitHub-style pipe syntax: a header row, a `---` row (`:---`, `:---:` and `---:` align a column left, center or right), then the rows. Cells may hold emphasis, code and links; write `\|` for a `|` inside a cell. A row with too few or too many cells is a warning, and the row is padded or cut to the header. Tables are not supported inside `:::` blocks. The HTML shape is in [the content contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/content-components.md#36-tables-gfm-pipe-tables-amendment-2026-11-16).
 
 Writing a file does not make it live. Continue with [preview and publishing](/guide/preview-publish).

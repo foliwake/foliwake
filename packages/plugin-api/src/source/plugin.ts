@@ -54,6 +54,13 @@ export interface SessionContext {
    */
   requestRepository?: (request: RepositoryRequest) => void;
   /**
+   * The site's data extensions, the same list every readPage of the session gets (ReadPageRequest
+   * `dataExtensions`), known while create() runs so that a plugin can choose what to download (plugin-helpers
+   * `dataDownloadExtensions`). Absent when the site has no `files` setting, for a connection check and on
+   * engines without data files: the plugin then offers no data files.
+   */
+  dataExtensions?: readonly string[];
+  /**
    * The engine-owned acquisition cache of this source (a narrow capability: no other state, no
    * R2): verified upstream bytes kept in the site's state directory across syncs. `version` names
    * the plugin's validation rules (`^[a-z0-9][a-z0-9.-]{0,63}$`, else a TypeError). The engine
