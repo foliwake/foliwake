@@ -5,8 +5,9 @@ welcome. For anything larger than a fix, open an issue first so we can agree on 
 
 ## Before your first pull request
 
-- **Contributor License Agreement.** Every contributor signs a CLA once, before their first pull request is
-  merged. The signing process is being set up; until then, open an issue first and we will tell you how to sign.
+- **Developer Certificate of Origin.** Sign off every commit with `git commit -s`: the `Signed-off-by:` line
+  certifies the [Developer Certificate of Origin](https://developercertificate.org/), that you wrote the change or
+  have the right to submit it under this project's license. Nothing else is needed before your first pull request.
 - **Security issues** never go in a public issue or pull request: see [SECURITY.md](SECURITY.md).
 - Be kind: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies to every issue, pull request and discussion.
 
@@ -66,9 +67,10 @@ If you installed the npm package too, remove it (`npm uninstall -g foliwake`) so
 
 ## Commit messages
 
-Say what changed and why, in the present tense. If the pull request is not finished, mark it as a draft.
+Say what changed and why, in the present tense, and sign the commit off (`git commit -s`, see above). If the pull
+request is not finished, mark it as a draft.
 
 ## License
 
-By contributing you agree that your contribution is licensed under the [Apache License 2.0](LICENSE), as set out in
-the CLA.
+By contributing you agree that your contribution is licensed under the [Apache License 2.0](LICENSE), as certified
+by your sign-off.
