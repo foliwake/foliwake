@@ -72,6 +72,44 @@ test('swapped or projected coordinates, a crs member, broken JSON and odd roots 
   assert.match(checkGeoJson(bytes(`﻿${JSON.stringify(collection())}`), '"x"').message, /byte order mark/);
 });
 
+test('geometry rules: own types only, lines of two positions, closed rings of four, bounded nesting', () => {
+  assert.match(check({ type: 'toString', coordinates: [] }).message, /unknown geometry type "toString"/);
+  assert.match(check({ type: 'constructor', coordinates: [] }).message, /unknown geometry type "constructor"/);
+  assert.match(check({ type: 'LineString', coordinates: [[24, 54]] }).message, /fewer than two positions/);
+  const shortLine = {
+    type: 'MultiLineString',
+    coordinates: [
+      [
+        [24, 54],
+        [25, 55],
+      ],
+      [[24, 54]],
+    ],
+  };
+  assert.match(check(shortLine).message, /fewer than two positions/);
+  const triangle = [
+    [0, 0],
+    [1, 0],
+    [0, 0],
+  ];
+  assert.match(check({ type: 'Polygon', coordinates: [triangle] }).message, /fewer than four positions/);
+  const open = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ];
+  const unclosed = check({ type: 'MultiPolygon', coordinates: [[open]] });
+  assert.match(unclosed.message, /polygon ring that is not closed/);
+  assert.match(unclosed.fix, /last position repeats the first/);
+  let deep = { type: 'Point', coordinates: [24, 54] };
+  for (let i = 0; i < 9; i += 1) deep = { type: 'GeometryCollection', geometries: [deep] };
+  assert.match(check(deep).message, /nests GeometryCollections more than 8 deep/);
+  const open50k = '{"type":"GeometryCollection","geometries":['.repeat(50_000);
+  const huge = `${open50k}{"type":"Point","coordinates":[24,54]}${']}'.repeat(50_000)}`;
+  assert.equal(check(huge).ok, false, 'a very deep file is a diagnostic, never a stack overflow');
+});
+
 test('the geojson kind: one extension, 5 MB, application/geo+json', () => {
   assert.deepEqual(geojsonKind.extensions, ['.geojson']);
   assert.equal(geojsonKind.maxBytes, GEOJSON_MAX_BYTES);

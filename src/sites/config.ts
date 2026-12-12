@@ -100,6 +100,29 @@ function releaseBranchProblems(code: JsonObject, where: string): string[] {
   return problems;
 }
 
+/** The keys a site entry may have (besides the retired `contentRoot`, which gets its own fix). */
+const SITE_KEYS = [
+  'id',
+  'org',
+  'code',
+  'sources',
+  'storage',
+  'stateDir',
+  'liveHosts',
+  'liveAliases',
+  'previewBaseHost',
+  'previewTokenEnv',
+  'cache',
+  'previewUrl',
+  'liveUrl',
+  'branchHostDomain',
+  'sitemap',
+  'media',
+  'codeRelease',
+  'files',
+  'data',
+];
+
 // The problems of a site entry's plain settings: `media`, `codeRelease` and `files` (or its alias `data`).
 function settingProblems(site: JsonObject): string[] {
   const media = mediaSettingProblems(site.media);
@@ -137,9 +160,8 @@ function validateShape(raw: unknown, dir: string, problems: string[], resolved: 
   raw.sites.forEach((site: unknown, i) => {
     const where = `sites[${i}]${isObject(site) && typeof site.id === 'string' ? ` (${site.id})` : ''}`;
     if (!isObject(site)) return problems.push(`${where} must be an object`);
-    const allowed = ['id', 'org', 'code', 'sources', 'storage', 'stateDir', 'liveHosts', 'liveAliases', 'previewBaseHost', 'previewTokenEnv', 'cache', 'previewUrl', 'liveUrl', 'branchHostDomain', 'sitemap', 'media', 'codeRelease', 'files', 'data'];
     const before = problems.length;
-    for (const key of Object.keys(site)) if (!allowed.includes(key) && key !== 'contentRoot') problems.push(`${where}: unknown key "${key}"`);
+    for (const key of Object.keys(site)) if (!SITE_KEYS.includes(key) && key !== 'contentRoot') problems.push(`${where}: unknown key "${key}"`);
     if (typeof site.id !== 'string' || !SITE_ID.test(site.id)) problems.push(`${where}: "id" must match ${SITE_ID}`);
     if (site.org !== undefined && (typeof site.org !== 'string' || !ORG_ID.test(site.org))) problems.push(`${where}: "org" must match ${ORG_ID}`);
     const code = site.code;

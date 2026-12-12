@@ -290,7 +290,11 @@ export async function processPage({
 // Every stored variant of every image (a CDN's srcset URLs are not), in order of first reference, widths ascending.
 function mediaVariants(media: ReturnType<typeof pageMedia>['media']): PageMediaVariant[] {
   return [...media].flatMap(([mediaSource, description]) =>
-    (description.stored ?? description.srcset).map((variant) => ({ source: mediaSource, url: variant.url, width: variant.width })),
+    (description.stored ?? description.srcset).map((variant) => ({
+      source: mediaSource,
+      url: variant.url,
+      width: variant.width,
+    })),
   );
 }
 

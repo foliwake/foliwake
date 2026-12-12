@@ -17,6 +17,9 @@ const COORDINATES_FIX = 'Coordinates are longitude, latitude (WGS84).';
 const CRS_FIX =
   'Export the file in WGS84 longitude/latitude without a "crs" member (for example `ogr2ogr -t_srs EPSG:4326`).';
 const SHAPE_FIX = 'Export the file again as GeoJSON (RFC 7946); a FeatureCollection is the usual form.';
+const RING_FIX = 'Close every polygon ring: its last position repeats the first (export the file again).';
+/** GeometryCollections inside GeometryCollections (RFC 7946 §3.1.8 advises against nesting at all). */
+const MAX_COLLECTION_NESTING = 8;
 
 /** A problem inside the document: where it is (`feature 3 of 45`, or empty for the root) and what is wrong. */
 class Invalid extends Error {
@@ -102,22 +105,51 @@ function checkFeature(feature: Json, where: string): void {
   if (feature.geometry !== null) checkGeometry(feature.geometry, where);
 }
 
-function checkGeometry(geometry: Json, where: string): void {
+// `nesting`: how many GeometryCollections wrap this geometry (bounded, so a deep file is refused, not a crash).
+function checkGeometry(geometry: Json, where: string, nesting = 0): void {
   if (!isObject(geometry)) throw new Invalid(`${where} has a geometry that is not an object`, SHAPE_FIX);
   refuseCrs(geometry, where);
   const type = geometry.type;
-  if (type === 'GeometryCollection') return checkGeometryCollection(geometry, where);
-  const depth = typeof type === 'string' ? GEOMETRY_DEPTH[type] : undefined;
-  if (depth === undefined)
+  if (type === 'GeometryCollection') return checkGeometryCollection(geometry, where, nesting);
+  const depth = typeof type === 'string' && Object.hasOwn(GEOMETRY_DEPTH, type) ? GEOMETRY_DEPTH[type] : undefined;
+  if (depth === undefined) {
     throw new Invalid(`${where} has an unknown geometry type ${JSON.stringify(type)}`, SHAPE_FIX);
+  }
   checkCoordinates(geometry.coordinates, depth, where);
+  checkShape(type as string, geometry.coordinates as Json[], where);
 }
 
-function checkGeometryCollection(collection: Record<string, Json>, where: string): void {
+function checkGeometryCollection(collection: Record<string, Json>, where: string, nesting: number): void {
+  if (nesting >= MAX_COLLECTION_NESTING) {
+    throw new Invalid(`${where} nests GeometryCollections more than ${MAX_COLLECTION_NESTING} deep`, SHAPE_FIX);
+  }
   const geometries = collection.geometries;
-  if (!Array.isArray(geometries))
+  if (!Array.isArray(geometries)) {
     throw new Invalid(`${where} has a GeometryCollection without "geometries"`, SHAPE_FIX);
-  for (const geometry of geometries) checkGeometry(geometry, where);
+  }
+  for (const geometry of geometries) checkGeometry(geometry, where, nesting + 1);
+}
+
+// RFC 7946 §3.1: a line has at least two positions; a polygon ring at least four, the last equal to the first.
+function checkShape(type: string, coordinates: Json[], where: string): void {
+  if (type === 'LineString') checkLine(coordinates, where);
+  if (type === 'MultiLineString') coordinates.forEach((line) => checkLine(line as Json[], where));
+  if (type === 'Polygon') checkPolygon(coordinates, where);
+  if (type === 'MultiPolygon') coordinates.forEach((polygon) => checkPolygon(polygon as Json[], where));
+}
+
+function checkLine(line: Json[], where: string): void {
+  if (line.length < 2) throw new Invalid(`${where} has a line with fewer than two positions`, SHAPE_FIX);
+}
+
+function checkPolygon(rings: Json[], where: string): void {
+  for (const ring of rings as number[][][]) {
+    if (ring.length < 4) throw new Invalid(`${where} has a polygon ring with fewer than four positions`, RING_FIX);
+    const first = ring[0] ?? [];
+    const last = ring[ring.length - 1] ?? [];
+    const closed = first.length === last.length && first.every((value, index) => value === last[index]);
+    if (!closed) throw new Invalid(`${where} has a polygon ring that is not closed`, RING_FIX);
+  }
 }
 
 // `depth`: how many list levels wrap the positions (0: the value is one position).

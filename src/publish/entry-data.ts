@@ -21,8 +21,11 @@ function storedRecord(stored: StoredFile, kind: string, type: string, bytes: num
   return { sha256: stored.sha256, ext: stored.ext, kind, type, bytes };
 }
 
+// A view of the provider's one stored copy, never a copy of the bytes: a file many pages link is held once.
 function upload(prefix: KeyPrefix, stored: StoredFile, contentType: string): Upload {
-  return { key: dataKey(prefix, stored.sha256, stored.ext), bytes: Buffer.from(stored.bytes), contentType };
+  const { buffer, byteOffset, byteLength } = stored.bytes;
+  const bytes = Buffer.from(buffer, byteOffset, byteLength);
+  return { key: dataKey(prefix, stored.sha256, stored.ext), bytes, contentType };
 }
 
 // The record and uploads of one data file and its companions.
