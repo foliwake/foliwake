@@ -318,12 +318,12 @@ export function createSession(settings: Readonly<Record<string, unknown>>, ctx: 
       assertOpen();
       const scan = scans.get(request.scanId);
       if (!scan) throw new Error('local-markdown: unknown scan');
-      const fail = (code: string, message: string, retryable = false, fix: string | null = null): MediaResult => ({
-        kind: 'error',
-        diagnostic: diagnostic(sourceId, { code, operation: 'readMedia', nativeId: request.nativeId, message, retryable, fix, origin: { kind: 'file', file: request.handle, line: 1, column: 1 } }),
-        retryable,
-        retryAfterMs: null,
-      });
+      const origin = { kind: 'file' as const, file: request.handle, line: 1, column: 1 };
+      const fail = (code: string, message: string, retryable = false, fix: string | null = null): MediaResult => {
+        const { nativeId } = request;
+        const parts = { code, operation: 'readMedia' as const, nativeId, message, retryable, fix, origin };
+        return { kind: 'error', diagnostic: diagnostic(sourceId, parts), retryable, retryAfterMs: null };
+      };
       // Handles are opaque to the engine; only ones this scan issued are read.
       if (!scan.handles.has(request.handle)) return fail('SOURCE_INVALID_OUTPUT', 'unknown media handle');
       const mediaType = MEDIA_TYPES[path.extname(request.handle).toLowerCase()] ?? dataMediaTypeOf(request.handle);
