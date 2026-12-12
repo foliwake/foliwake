@@ -258,3 +258,35 @@ for (const [what, entry, code, message] of UNREADABLE) {
     assert.match(refused.diagnostic.message, message);
   });
 }
+
+// Incremental sync with a Drive art folder (fingerprints.ts): a page's fingerprint covers its data files.
+async function listedFingerprints(gitTree, dataExtensions) {
+  const tree = new DriveTree({ 'ge/car.png': PNG });
+  const drive = makeDrive(tree, SA);
+  const settings = { ...GH, driveImages: { auth: 'service-account', folderId: tree.root } };
+  const context = { registerSecret: () => {}, ...(dataExtensions ? { dataExtensions } : {}) };
+  const { session } = await open(gitTree, settings, { credentials: { serviceAccountKey: SA.json }, context });
+  const op = () => makeOp({ fetch: drive.fetch });
+  const { items } = await scanAll(session, { op: op(), listOp: op() });
+  return Object.fromEntries(items.map((item) => [item.nativeId, item.fingerprint ?? null]));
+}
+
+test('fingerprints: a data file edit changes the page; pages without data links keep theirs', async () => {
+  const plain = { 'plain.md': page('plain', 'Plain', 'No data here.') };
+  const base = { 'map.md': MAP, 'img/logo.png': PNG, 'data/schools.geojson': GEOJSON, ...plain };
+  const before = await listedFingerprints(base, DATA);
+  assert.match(before.schools, /^gm-art1:/);
+  const edited = { ...base, 'data/schools.geojson': JSON.stringify({ type: 'FeatureCollection', features: [1] }) };
+  const after = await listedFingerprints(edited, DATA);
+  assert.notEqual(after.schools, before.schools, 'the GeoJSON changed');
+  const mp3Page = page('talk', 'Talk', '[Listen](./audio/a.mp3)');
+  const audio = { 'talk.md': mp3Page, 'audio/a.mp3': 'ID3-bytes' };
+  const narrated = await listedFingerprints({ ...audio, 'audio/a.mp3.source.json': '{"a":1}' }, DATA);
+  const renarrated = await listedFingerprints({ ...audio, 'audio/a.mp3.source.json': '{"a":2}' }, DATA);
+  assert.notEqual(narrated.talk, renarrated.talk, "an MP3's narration sidecar is an input");
+  const withoutData = await listedFingerprints(base, null);
+  assert.equal(withoutData.plain, before.plain, 'a page without data links is unchanged');
+  assert.notEqual(withoutData.schools, before.schools, 'the data link is no input without `files`');
+  const withRecord = await listedFingerprints({ ...base, 'data/schools.geojson.companions.json': RECORD }, DATA);
+  assert.equal(withRecord.schools, null, 'a companion record: no fingerprint, the page is read again');
+});

@@ -56,7 +56,8 @@ export async function listedFingerprint(scan: Scan, item: PageItem, op: Operatio
   if (!scan.art || item.problem || item.bytes === null) return null;
   const sameId = scan.byNativeId.get(item.nativeId)?.length ?? 0;
   const input = { path: item.path, file: item.file, bytes: item.bytes, sameId };
-  return itemFingerprint(input, { byPath: scan.index.byPath, art: scan.art, keys: scan.keys, op });
+  const { art, keys, dataExtensions } = scan;
+  return itemFingerprint(input, { byPath: scan.index.byPath, art, keys, op, dataExtensions });
 }
 
 const manifestFailure = (code: string, message: string, retryable = false): Refused => ({

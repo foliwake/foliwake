@@ -43,6 +43,8 @@ export type Scan = {
   handles: Map<string, Map<string, Origin>>;
   /** The media handles of data files, records, sidecars and companions (always read from Git). */
   data: Set<string>;
+  /** SessionContext `dataExtensions` (the site's data files), or null without them. */
+  dataExtensions: readonly string[] | null;
   /** The Drive art folder of this scan, or null without `driveImages`. */
   art: DriveImages | null;
   /** The art keys of this scan (`art:<key>`), or null without `driveImages`. */

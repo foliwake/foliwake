@@ -4,7 +4,14 @@
 import { createHash } from 'node:crypto';
 
 import type { OperationContext, RepositoryEntry } from 'foliwake/plugin-api';
-import { artReferences, imageReferences } from 'foliwake/plugin-helpers';
+import {
+  artReferences,
+  companionsRecordOf,
+  dataReferences,
+  imageReferences,
+  isNarrationSidecar,
+  narrationSidecarOf,
+} from 'foliwake/plugin-helpers';
 
 import type { ArtKeys } from './art-keys.js';
 import type { DriveImage } from './drive-files.js';
@@ -27,6 +34,8 @@ export type FingerprintScan = {
   art: DriveImages;
   keys: ArtKeys | null;
   op: OperationContext;
+  /** SessionContext `dataExtensions`; null: the site has no data files. */
+  dataExtensions: readonly string[] | null;
 };
 
 const VERSION = 'gm-art1';
@@ -74,9 +83,26 @@ async function libraryListing(keys: ArtKeys, op: OperationContext): Promise<unkn
 }
 
 /**
+ * The Git entries of the page's data files, their narration sidecars and companion records (contents by oid), or
+ * null when a record exists: the companions it names are known only by reading it, so no fingerprint is given.
+ * Empty without data links, so a page without them keeps its fingerprint.
+ */
+function dataListing(item: FingerprintInput, scan: FingerprintScan): unknown[] | null {
+  const options = { dataExtensions: scan.dataExtensions, authoringDefault: null };
+  const listed: unknown[] = [];
+  for (const ref of dataReferences(item.bytes, item.path, options)) {
+    if (scan.byPath.has(companionsRecordOf(ref.path))) return null;
+    const sidecar = narrationSidecarOf(ref.path);
+    const narration = isNarrationSidecar(sidecar) ? gitListing(scan.byPath, sidecar) : null;
+    listed.push([ref.path, gitListing(scan.byPath, ref.path), narration]);
+  }
+  return listed;
+}
+
+/**
  * The fingerprint of a listed page item, or null when it cannot be given. It covers the Markdown bytes, the
- * path, how many files carry the native ID, the limits, the art prefix and every image the document can
- * reference (Drive listing, Git entries on the way, or art key variants).
+ * path, how many files carry the native ID, the limits, the art prefix, every image the document can reference
+ * (Drive listing, Git entries on the way, or art key variants) and its data files (dataListing).
  */
 export async function itemFingerprint(item: FingerprintInput, scan: FingerprintScan): Promise<string | null> {
   const { byPath, art, keys, op } = scan;
@@ -99,7 +125,11 @@ export async function itemFingerprint(item: FingerprintInput, scan: FingerprintS
   }
   // The library file is recorded in `observed` of a page that uses keys: its identity is an input too.
   if (keys && artKeys.length > 0) images.push(['library', await libraryListing(keys, op)]);
+  const data = dataListing(item, scan);
+  if (data === null) return null;
   const { maxPageBytes, maxMediaBytes } = op.limits;
   const bytes = createHash('sha256').update(item.bytes).digest('hex');
-  return digest([item.path, item.file, bytes, maxPageBytes, maxMediaBytes, art.prefix, images]);
+  const inputs = [item.path, item.file, bytes, maxPageBytes, maxMediaBytes, art.prefix, images];
+  // Data files only when the page links some: every other page keeps the fingerprint it had.
+  return digest(data.length === 0 ? inputs : [...inputs, ['data', data]]);
 }
