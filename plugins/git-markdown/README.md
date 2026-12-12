@@ -42,9 +42,31 @@ Shipped with the engine: a checkout (`pnpm install`) and the Docker image instal
   - An unused submodule produces a warning in the log.
   - An image that a page references inside a submodule is an error. The snapshot is then not selected.
 - **Symbolic links:** they are never followed. A linked `.md` file is an error item. A linked image, or an image behind a linked folder, is `CONTENT_IMAGE_NOT_FOUND`.
-- **Git LFS pointers:** reported as `SOURCE_UNSUPPORTED`.
+- **Git LFS pointers:** reported as `SOURCE_UNSUPPORTED` (pages, images and data files alike).
+- **Data files:** see [below](#data-files-geojson-mp3-companions).
 - **Engine failures:** `code`, `retryable` and `retryAfterMs` are passed on unchanged.
 - **Cancellation:** `SOURCE_CANCELLED` is reported with `retryable: false`, like the engine's own cancellation. A cancelled job is never retried automatically.
+
+## Data files (GeoJSON, MP3, companions)
+
+Only on a site with the `files` setting. The engine tells `create()` the site's data extensions
+(`SessionContext.dataExtensions`) and every `readPage` the same list (`ReadPageRequest.dataExtensions`).
+
+- **Download filter:** the plugin adds `dataDownloadExtensions(dataExtensions)` from `foliwake/plugin-helpers` to its
+  `include` list: the data extensions, `.json` (companion records, narration sidecars) and the last extension of each
+  companion kind (`.zip` of `.shp.zip`). Without the setting the request is exactly the images-only list.
+- **What a page offers:** `dataMediaFiles` from the plugin helpers, the same function local-markdown uses: each data
+  link, an MP3's narration sidecar and the companion record when the commit has them, then the companion files the
+  record names. A data link to a missing file is still offered; `readMedia` reports `CONTENT_DATA_NOT_FOUND`.
+- **Types and limits:** `dataMediaTypeOf` and `dataLimitOf`: 5 MB for GeoJSON, companions and text files, 64 KB
+  for a record, 4 KB for a sidecar (`CONTENT_DATA_TOO_LARGE`); a class limit at or above the job's media limit (an
+  MP3's 20 MB with the default 20 MiB) is the job's limit (`SOURCE_LIMIT_EXCEEDED`). A record that is too large is
+  offered unread (no companions from it) and refused by `readMedia`.
+- **Refused like images:** LFS pointers, submodules, symbolic links and hidden paths, with the data file's own code
+  and fix. The engine then checks every file again (kinds, companions, sha256) exactly as for a local folder.
+- **With `driveImages`:** data files are always read from the commit (never routed to Drive); a data link inside the
+  Drive art folder or `_art/` is a page error (`SOURCE_UNSUPPORTED`). `.json` is requested once for both the art
+  manifest and the records.
 
 ## Images from a Google Drive folder (`driveImages`)
 
