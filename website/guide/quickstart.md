@@ -176,9 +176,8 @@ foliwake release rollback     # one step back: shows what changes, then asks
 `release rollback` without a release undoes the latest change to live, like **Undo** in the dashboard: the release
 that was live before it becomes live again, as a new release. It lists each page that changes and whether the code
 does, and asks before it acts (in scripts: `--yes`; `--json` alone only prints the plan). Run it again to undo the
-rollback. If live changes while it asks, nothing is changed. This needs `@foliwake/cli` newer than 0.13.0
-(`foliwake --version`); with 0.13.0, name the release instead: `foliwake site status --json` shows the one before
-live as `live.parent`, then run `foliwake release rollback <live.parent> --expect <live.site_release>`.
+rollback. If live changes while it asks, nothing is changed. This needs `@foliwake/cli` 0.14.0 or newer
+(`foliwake --version`).
 
 The rollback changes live, not your files: `content/index.md` still has your edit, so the next `foliwake publish`
 puts it live again unless you change the file back. More in [preview and publish](/guide/preview-publish).

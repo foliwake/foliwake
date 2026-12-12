@@ -16,7 +16,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`GET /api/version`, API 1) but the server does not refuse an old CLI by version.
 - `foliwake create` is the `@foliwake/cli` command and writes the project with `create-foliwake`, the one project
   writer: the engine has no starters of its own (`blocks new --react` takes `scripts/react-view.js` from
-  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.13.0), so `create`,
+  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.14.0), so `create`,
   `blocks new --react` and the engine's tests use the same starters; the two always move together.
 - The Docker package runs the server only. Outside it stay: the HTTPS proxy with its certificates and wildcard DNS,
   the CMS (Drupal, its database and cron), and hosting of these docs. See [run Foliwake for a team](/guide/run-for-a-team).
@@ -370,10 +370,6 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - A site has one preview. While new code waits there, an author's preview of a few pages is refused.
 - Branch previews show branch code over the shared preview content; their pages are not rebuilt against the branch code.
 - There is no page-level rollback. `release rollback` restores a whole earlier site release, code and pages.
-- `release rollback` without a release (one step back, asked first) needs `@foliwake/cli` newer than 0.13.0; the
-  engine's own `pnpm foliwake` gets it when its `@foliwake/cli` pin moves to that release. With 0.13.0, name the
-  release: `foliwake site status --json` shows the one before live as `live.parent`, then
-  `foliwake release rollback <live.parent> --expect <live.site_release>`.
 - Refresh work kept while no cache is configured stays pending; there is no command to retire it.
 - A preview of one page (fast preview) still makes about 23 store requests, whatever the size of
   the site (the published-pages ledger alone reads 10 objects), and it reads every page's front matter to check

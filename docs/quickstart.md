@@ -181,8 +181,7 @@ pnpm foliwake page unpublish notes --expect <live sr_id>   # /notes answers 404;
 
 `release rollback` without a release works like **Undo** in the dashboard: it lists each page that changes and
 whether the code does, and asks before it acts (in scripts: `--yes`; `--json` alone only prints the plan). Run it
-again to undo the rollback. It needs `@foliwake/cli` newer than 0.13.0; with 0.13.0, name the release:
-`site status --json` shows the one before live as `live.parent`.
+again to undo the rollback. It needs `@foliwake/cli` 0.14.0 or newer.
 
 Release IDs (`sr_…`) are printed by every publish and listed by `site status --json`. A full rollback restores that release's content **and** code. Working files are never changed by rollback.
 

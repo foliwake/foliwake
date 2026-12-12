@@ -42,7 +42,7 @@ foliwake release rollback                          # one step back: shows what c
 foliwake release rollback <sr_…> --expect <live sr_…>  # or a release you name
 ```
 
-`--expect` names what you reviewed. For a rollback it is the live release you saw, so a rollback never drops a release nobody looked at. `release rollback` without a release finds both itself: it makes the release before live current again (code and pages), after listing what changes and asking (`--yes` in scripts), and refuses if live changes while it asks (with `@foliwake/cli` newer than 0.13.0: [limitations](/reference/limitations#publishing)). When live is itself a rollback, **Make previous code live…** in Frontend is not offered, and `release rollback` without a release undoes that rollback; to go further back, choose the version in **History › Make this version live**, or name it with `release rollback <sr_…>`.
+`--expect` names what you reviewed. For a rollback it is the live release you saw, so a rollback never drops a release nobody looked at. `release rollback` without a release finds both itself: it makes the release before live current again (code and pages), after listing what changes and asking (`--yes` in scripts), and refuses if live changes while it asks (`@foliwake/cli` 0.14.0 or newer). When live is itself a rollback, **Make previous code live…** in Frontend is not offered, and `release rollback` without a release undoes that rollback; to go further back, choose the version in **History › Make this version live**, or name it with `release rollback <sr_…>`.
 
 ## Soft checks before the release
 
