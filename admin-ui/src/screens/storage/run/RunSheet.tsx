@@ -57,11 +57,16 @@ export function PublishingWhileRunning({ site, move }: { site: string; move: Mov
   );
 }
 
-/** A refused Stop or Resume, in core's words. */
+/** A refused Stop, Resume or Cancel, in core's fixed words. */
 export function ActionProblem({ action }: { action: MoveAction }) {
   if (action.state !== 'failed') return null;
   return (
-    <p className="text-destructive basis-full text-sm" role="alert" data-testid="move-action-problem">
+    <p
+      className="text-destructive basis-full text-sm"
+      role="alert"
+      data-testid="move-action-problem"
+      data-code={action.code}
+    >
       {action.message}
     </p>
   );

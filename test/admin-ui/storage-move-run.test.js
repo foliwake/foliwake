@@ -2,7 +2,7 @@
 // core's storage procedures routed to storage-routes.js and the move's to storage-run-routes.js: the plan in
 // numbers, Confirm with the "Pause publishing" choice (off by default) and the typed site ID, the start, the
 // progress polled from `sites.storageMove`, Stop, the stopped and failed states with Resume, and the done
-// state with the old copy kept. Cancel, Move back and Remove old copy come with the next update.
+// state with the old copy kept (its Cancel, Move back and Remove old copy: storage-old-copy.test.js).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -208,10 +208,11 @@ test('stopped: amber, the old place still serves, Resume goes on from the next f
   assert.match(shown, /The move was stopped at \d\d:\d\d\. 1,284 of 3,912 files are on Cloudflare R2\./);
   assert.match(shown, /learn still uses this server’s disk\. Visitors are not affected\. Publishing is open again/);
   assert.match(shown, /Resume goes on from file 1,285; copied files are checked, not copied again\./);
-  assert.match(shown, /Cancelling a move, which deletes the partial copy, comes in the next update\./);
+  assert.doesNotMatch(shown, /next update/);
   assert.equal(await page.getByTestId('move-route').getAttribute('data-state'), 'stopped');
   assert.equal(await page.locator('[data-step="copy"]').getAttribute('data-state'), 'paused');
-  assert.equal(await page.getByRole('button', { name: /Cancel/ }).count(), 0, 'no Cancel yet');
+  // This move's view does not allow a cancel (`can.cancel` false): Cancel is not offered.
+  assert.equal(await page.getByRole('button', { name: /Cancel/ }).count(), 0, 'no Cancel without can.cancel');
   await page.getByTestId('move-resume').click();
   await runIn(page, 'running').waitFor();
   assert.deepEqual(moves.resumes, [{ site: 'learn', move: MOVES.stopped.id }]);
@@ -251,9 +252,9 @@ test('done: the result on the summary, the summary read again, the old copy kept
   assert.match(await text(page.getByTestId('storage-last-check')), /checked by the move/);
   const old = await text(page.getByTestId('move-old-copy'));
   assert.match(old, /The old copy is kept/);
-  assert.match(old, /The copy on this server’s disk stays as it was today at \d\d:\d\d; nothing was deleted/);
-  assert.match(old, /Moving back to it and removing it come in the next update\./);
-  assert.equal(await page.getByRole('button', { name: /Move back|Remove old copy/ }).count(), 0);
+  assert.match(old, /3,912 files, 2\.4 GB on this server’s disk, folder .*, as it was today at \d\d:\d\d\./);
+  assert.doesNotMatch(old, /next update/);
+  assert.equal(await page.getByRole('button', { name: /Move back|Remove old copy/ }).count(), 2);
   assert.equal(await page.getByRole('button', { name: 'Move storage…' }).isDisabled(), true);
   await context.close();
 });

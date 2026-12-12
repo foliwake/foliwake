@@ -2,13 +2,16 @@
 // a site database moves from a local folder to a fresh bucket of the local SeaweedFS, clicked end to end
 // (Where to with a real connection check, What moves from the real plan, Confirm with publishing paused, the
 // run followed by polling, the done state). Afterwards every file is in the new bucket with the same bytes,
-// the old folder is untouched, and no key value reached the browser. Needs the shared store; skipped without.
+// the old folder is untouched, and no key value reached the browser. Then it moves back onto the old folder
+// (Move back…) and removes the bucket, the old copy then (Remove old copy…): the folder holds every file as
+// before, and the bucket holds nothing, `site.json` included. Needs the shared store; skipped without.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import { closeLocalStores } from '../../dist/store/index.js';
 import { closeSiteStores } from '../../dist/sites/store/open.js';
+import { bucketAdmin } from '../../dist/store/bucket-admin.js';
 import { startAdmin } from '../admin/helpers.js';
 import { launchBrowser } from '../helpers/browser.js';
 import {
@@ -26,6 +29,8 @@ import {
 import { deleteTestBucket } from '../store/helpers.js';
 
 const made = [];
+/** What the first test moved: the old folder's settings, the bucket, and every file's hash. */
+let moved = null;
 let fixture;
 let admin;
 let browser;
@@ -101,13 +106,81 @@ describe('a real move through the dashboard', { skip: skipStore, timeout: 900_00
     await done.waitFor({ timeout: 600_000 });
     assert.match(await done.innerText(), /Moved to an S3-compatible service today at .* Publishing is open again\./);
     await page.locator('[data-testid="storage-summary"][data-kind="other"]').waitFor();
-    assert.match(await page.getByTestId('move-old-copy').innerText(), /The copy on this server’s disk stays/);
+    assert.match(await page.getByTestId('move-old-copy').innerText(), /on this server’s disk, folder .*, as it was/);
     assert.deepEqual(await snapshotOf(s3Config(bucket)), files, 'every file, the same bytes');
     assert.deepEqual(await snapshotOf(from), files, 'the old folder is untouched');
-    for (const body of [await page.content(), ...bodies]) {
-      for (const value of KEY_VALUES) assert.ok(!body.includes(value), 'no key value reached the browser');
-    }
+    await assertNoKeyValue(page, bodies);
+    assert.deepEqual(problems, []);
+    await context.close();
+    moved = { from, bucket, files };
+  });
+
+  test('Move back onto the old folder, then Remove old copy: the folder as before, the bucket empty', async () => {
+    assert.ok(moved, 'the move of the first test');
+    const { from, bucket, files } = moved;
+    const { context, page, problems, bodies } = await signedInPage();
+    await page.evaluate(() => (window.location.hash = '#/sites/a/settings/storage'));
+    await moveBack(page);
+    assert.deepEqual(await snapshotOf(from), files, 'every file back in the folder, the same bytes');
+    assert.deepEqual(await snapshotOf(s3Config(bucket)), files, 'the bucket is the old copy now, untouched');
+    await removeOldCopy(page, bucket, Object.keys(files).length);
+    assert.deepEqual(await keysIn(s3Config(bucket)), [], 'nothing left in the bucket, site.json included');
+    assert.deepEqual(await snapshotOf(from), files, 'the site’s folder is untouched by the removal');
+    await assertNoKeyValue(page, bodies);
     assert.deepEqual(problems, []);
     await context.close();
   });
 });
+
+/** Every key of a bucket, `site.json` and test files included. */
+async function keysIn(config) {
+  const keys = [];
+  for await (const page of bucketAdmin(config).list()) keys.push(...page.map(({ key }) => key));
+  return keys;
+}
+
+/** No key value in the page or any API answer it got. */
+async function assertNoKeyValue(page, bodies) {
+  for (const body of [await page.content(), ...bodies]) {
+    for (const value of KEY_VALUES) assert.ok(!body.includes(value), 'no key value reached the browser');
+  }
+}
+
+/** Move back…: Confirm with the old folder, the site ID typed, the run followed to its end. */
+async function moveBack(page) {
+  const panel = page.getByTestId('move-old-copy');
+  await panel.waitFor();
+  assert.match(await panel.innerText(), /The old copy is kept/);
+  await panel.getByRole('button', { name: 'Move back to this server’s disk…' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Move a back to this server’s disk' });
+  await drawer.getByTestId('move-recap').waitFor({ timeout: 60_000 });
+  assert.match(await drawer.getByTestId('move-recap').innerText(), /Only what the old copy lacks is copied/);
+  await drawer.getByRole('textbox', { name: 'Type a to confirm' }).fill('a');
+  await drawer.getByTestId('move-continue').click();
+  await drawer.waitFor({ state: 'detached' });
+  const done = page.locator('[data-testid="move-done"]', { hasText: 'Moved to this server’s disk' });
+  await done.waitFor({ timeout: 600_000 });
+  await page.locator('[data-testid="storage-summary"][data-kind="local"]').waitFor();
+}
+
+/** Remove old copy…: the plan names the bucket, the site ID typed, the removal followed to its end. */
+async function removeOldCopy(page, bucket, count) {
+  const panel = page.getByTestId('move-old-copy');
+  await panel.waitFor();
+  assert.match(await panel.innerText(), new RegExp(`an S3-compatible service, bucket ${bucket}`));
+  await panel.getByRole('button', { name: 'Remove old copy…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Remove the old copy' });
+  const what = dialog.getByTestId('remove-old-copy-what');
+  await what.waitFor({ timeout: 60_000 });
+  assert.match(await what.innerText(), new RegExp(`^${count} files, .* bucket ${bucket}, as it was`));
+  await dialog.getByRole('textbox', { name: 'Type a to confirm' }).fill('a');
+  await dialog.getByTestId('remove-old-copy-go').click();
+  await dialog.waitFor({ state: 'detached' });
+  const removed = page.getByTestId('old-copy-removed');
+  await removed.waitFor({ timeout: 600_000 });
+  assert.match(
+    await removed.innerText(),
+    /^The old copy was removed: \d+ files deleted from an S3-compatible service\.$/,
+  );
+  assert.equal(await page.getByTestId('move-old-copy').count(), 0);
+}

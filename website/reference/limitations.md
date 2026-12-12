@@ -121,10 +121,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - **Settings › Storage** moves a site between this server's disk, Cloudflare R2, AWS S3 or another S3-compatible
   service ([#61](https://github.com/foliwake/foliwake/issues/61)): «Move storage…» picks the new place and checks
   the connection, shows what moves, and starts the move after the site ID is typed (publishing may be paused for
-  the whole move; it is not by default). The run shows on the tab: progress, Stop, Resume of a stopped or failed
-  move, and the result. Not yet in the dashboard: cancelling a stopped or failed move (deleting the partial copy),
-  moving back to the old copy and removing it; the engine does them (below), the tab says so and offers no control
-  for them. The done state does not link to a guide for a Cloudflare Worker that reads the old bucket. Reset
+  the whole move; it is not by default). The run shows on the tab: progress, Stop, Resume or Cancel of a stopped
+  or failed move (Cancel asks first and deletes the partial copy), and the result. The old copy a move kept is
+  shown under the summary with «Move back…» (the same Confirm, pause choice included) and «Remove old copy…» (the
+  site ID typed again). A removal that was already running when the tab opened is looked up among the site's last
+  20 operations; when it is not there the tab says the copy is being removed until it is read again. A cancel
+  whose server process died shows as running (no «Cancel again») until `operation recover` settles it. The done
+  state does not link to a guide for a Cloudflare Worker that reads the old bucket. Reset
   storage stays at the bottom of the tab, not yet folded into a closed «Danger zone», and a non-owner is not told
   who the owner is. The CLI command follows. The move's limits today: only sites kept in the site database move (a
   project that lists its sites in its file is refused); a stopped or failed move is resumed or cancelled

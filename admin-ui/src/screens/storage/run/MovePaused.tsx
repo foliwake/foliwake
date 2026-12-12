@@ -1,6 +1,8 @@
 // A move that waits for the owner: stopped (amber: a choice, never shown as a fault) or failed (crimson,
 // with core's fixed text of the error). Both say where the site is served from and offer Resume, which goes
-// on where the move was. Cancelling a move (it deletes the partial copy) comes with the next update.
+// on where the move was, and, before the switch, Cancel the move: it asks first, with the site ID typed, then
+// deletes the partial copy (CancelConfirm.tsx, MoveCancel.tsx). A refused Cancel (the new storage holds
+// another site, other work is busy) says core's text.
 import { Pause } from 'lucide-react';
 
 import type { MoveView } from '../../../api/storage-move-types';
@@ -8,6 +10,8 @@ import { clock } from '../../../lib/time';
 import { RouteLine } from './RouteLine';
 import { ActionProblem, OwnerOnly, RunSheet } from './RunSheet';
 import { capitalized, copiedLine, failedHeadline, inkedShare, placeName, resumeHint, stepLines } from './run-texts';
+import { CancelButton } from './CancelConfirm';
+import type { CancelMove } from './MoveCancel';
 import { StepList } from './StepList';
 import type { MoveAction } from './use-storage-move';
 
@@ -22,6 +26,7 @@ interface MovePausedProps {
   action: MoveAction;
   owner: boolean;
   onResume: () => void;
+  onCancel: CancelMove;
 }
 
 const at = (iso: string) => clock(new Date(iso));
@@ -77,14 +82,22 @@ function WhereNow({ site, move }: { site: string; move: MoveView }) {
   );
 }
 
-function ResumeFoot({ move, action, onResume }: Pick<MovePausedProps, 'move' | 'action' | 'onResume'>) {
+/** What Resume and Cancel do; Cancel only before the switch. */
+function footHint(move: MoveView): string {
+  if (!move.can.cancel) return resumeHint(move);
+  return `${resumeHint(move)} Cancel deletes the partial copy on ${placeName(move, 'to')}.`;
+}
+
+type FootProps = Pick<MovePausedProps, 'site' | 'move' | 'action' | 'onResume' | 'onCancel'>;
+
+function PausedFoot({ site, move, action, onResume, onCancel }: FootProps) {
   const busy = action.state === 'busy' && action.what === 'resume';
   return (
     <>
       <button
         type="button"
         className={cn(buttonVariants(), 'max-sm:h-11')}
-        disabled={busy || !move.can.resume}
+        disabled={action.state === 'busy' || !move.can.resume}
         aria-describedby="move-resume-hint"
         onClick={onResume}
         data-testid="move-resume"
@@ -92,21 +105,19 @@ function ResumeFoot({ move, action, onResume }: Pick<MovePausedProps, 'move' | '
         {busy ? <Spinner className="size-4" /> : null}
         {busy ? 'Resuming…' : 'Resume the move'}
       </button>
+      {move.can.cancel ? <CancelButton site={site} move={move} action={action} onCancel={onCancel} /> : null}
       <p className="text-muted-foreground min-w-0 flex-1 basis-60 text-sm" id="move-resume-hint">
-        {resumeHint(move)} Cancelling a move, which deletes the partial copy, comes in the next update.
+        {footHint(move)}
       </p>
       <ActionProblem action={action} />
     </>
   );
 }
 
-export function MovePaused({ site, move, action, owner, onResume }: MovePausedProps) {
+export function MovePaused({ owner, ...props }: MovePausedProps) {
+  const { site, move } = props;
   const stopped = move.state === 'stopped';
-  const foot = owner ? (
-    <ResumeFoot move={move} action={action} onResume={onResume} />
-  ) : (
-    <OwnerOnly what="resume the move" />
-  );
+  const foot = owner ? <PausedFoot {...props} /> : <OwnerOnly what="resume or cancel the move" />;
   return (
     <RunSheet move={move} foot={foot}>
       {stopped ? <Stopped move={move} /> : <Failed move={move} />}

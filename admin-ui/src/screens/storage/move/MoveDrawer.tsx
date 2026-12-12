@@ -1,11 +1,13 @@
 // "Move storage…": a drawer of three steps. Where to: the place, its fields and Check connection on one
 // screen; Continue only after a check of exactly these fields passed. What moves: core's plan, in numbers.
 // Confirm: the recap, the choice to pause publishing, and the site ID typed again; Move storage starts the
-// move, the drawer closes and the run shows on the Storage tab.
+// move, the drawer closes and the run shows on the Storage tab. Move back (`toOldCopy`) opens at Confirm with
+// the kept old copy as the place; Back shows What moves, and there Cancel closes (Where to is not offered).
 import { useEffect, useRef, type ReactNode } from 'react';
 
 import type { CoreClient, CoreOperation } from '../../../api/core';
 import type { StorageKind, StorageSummary } from '../../../api/storage-types';
+import { KIND_NAME } from '../storage-kind';
 import { missingVariable } from './check-texts';
 import { Confirm } from './Confirm';
 import { draftProblems, fieldsFromCore, targetOf, type DraftField, type MoveDraft } from './move-draft';
@@ -25,6 +27,8 @@ interface MoveDrawerProps {
   summary: StorageSummary;
   onClose: () => void;
   onStarted: (operation: CoreOperation) => void;
+  /** Move back onto the kept old copy. */
+  toOldCopy?: boolean;
 }
 
 type FieldErrors = Partial<Record<DraftField, string>>;
@@ -63,6 +67,14 @@ function useStageFocus(stage: Stage) {
   }, [stage]);
 }
 
+/** Move back opens at Confirm before its plan is read: the typed ID takes focus once the plan shows. */
+function useOldCopyFocus(flow: MoveFlow) {
+  const shown = flow.toOldCopy && flow.stage === 'confirm' && flow.ready !== null;
+  useEffect(() => {
+    if (shown) document.querySelector<HTMLElement>('#move-confirm-typed')?.focus();
+  }, [shown]);
+}
+
 function Where({ flow, siteId, current }: { flow: MoveFlow; siteId: string; current: StorageKind }) {
   const { draft, check, key } = flow;
   const pick = (kind: StorageKind) => flow.setDraft((d) => ({ ...d, kind }));
@@ -92,14 +104,17 @@ function Where({ flow, siteId, current }: { flow: MoveFlow; siteId: string; curr
 
 function footerOf(flow: MoveFlow, onClose: () => void): ReactNode {
   const back = { label: 'Back' as const, onClick: flow.back };
+  const cancel = { label: 'Cancel' as const, onClick: onClose };
   if (flow.stage === 'where') {
-    const cancel = { label: 'Cancel' as const, onClick: onClose };
     return <StepFooter left={cancel} label="Continue" why={whereWhyNot(flow)} onGo={flow.toWhat} />;
   }
-  if (flow.stage === 'what')
-    return <StepFooter left={back} label="Continue" why={whatWhyNot(flow)} onGo={flow.toConfirm} />;
+  if (flow.stage === 'what') {
+    const left = flow.toOldCopy ? cancel : back;
+    return <StepFooter left={left} label="Continue" why={whatWhyNot(flow)} onGo={flow.toConfirm} />;
+  }
   const busy = flow.start.state === 'starting';
-  return <StepFooter left={back} label="Move storage" why={confirmWhyNot(flow)} busy={busy} onGo={flow.begin} />;
+  const label = flow.toOldCopy ? 'Move back' : 'Move storage';
+  return <StepFooter left={back} label={label} why={confirmWhyNot(flow)} busy={busy} onGo={flow.begin} />;
 }
 
 function bodyOf(flow: MoveFlow, summary: StorageSummary): ReactNode {
@@ -118,16 +133,23 @@ function bodyOf(flow: MoveFlow, summary: StorageSummary): ReactNode {
   );
 }
 
-export function MoveDrawer({ core, summary, onClose, onStarted }: MoveDrawerProps) {
-  const flow = useMoveFlow(core, summary.site, onStarted);
+/** "Move learn’s storage"; "Move learn back to this server’s disk" for a move back. */
+function titleOf(summary: StorageSummary, toOldCopy: boolean): string {
+  if (!toOldCopy || !summary.previous) return `Move ${summary.site}’s storage`;
+  return `Move ${summary.site} back to ${KIND_NAME[summary.previous.kind]}`;
+}
+
+export function MoveDrawer({ core, summary, onClose, onStarted, toOldCopy = false }: MoveDrawerProps) {
+  const flow = useMoveFlow(core, summary.site, onStarted, toOldCopy);
   useStageFocus(flow.stage);
+  useOldCopyFocus(flow);
   return (
     <Drawer
-      title={`Move ${summary.site}’s storage`}
+      title={titleOf(summary, toOldCopy)}
       onClose={onClose}
       head={<Stepper current={STAGE_STEP[flow.stage]} />}
       testId="move-drawer"
-      initialFocus='input[name="move-kind"]:not(:disabled)'
+      initialFocus={toOldCopy ? undefined : 'input[name="move-kind"]:not(:disabled)'}
       footer={footerOf(flow, onClose)}
     >
       {bodyOf(flow, summary)}

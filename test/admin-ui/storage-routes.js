@@ -17,6 +17,18 @@ const lastCheck = { at: today(10, 20), read: true, write: true, by: 'manual' };
 const keys = (keyIdEnv, secretEnv) => ({ keyIdEnv, secretEnv, keys: { keyId: 'set', secret: 'set' } });
 const shared = { site: SITE, details: 'shown', usage, lastCheck, previous: null, canMove: true };
 
+/** The old copy a move from this server's disk to R2 kept (`previous`), as the owner sees it. */
+export const OLD_COPY = {
+  move: 'sm_0123456789abcdef0123456789abcdef',
+  kind: 'local',
+  state: 'kept',
+  folder: '/data/storage/foliwake-default-learn',
+  objects: 3912,
+  bytes: 2_400_000_000,
+  asOf: today(10, 45),
+  keys: null,
+};
+
 /** The owner's summary of each kind; `member` is an organisation admin's (details hidden). */
 export const SUMMARIES = {
   local: {
@@ -68,6 +80,7 @@ export const SUMMARIES = {
   /** After a move from this server's disk to R2: the old copy is kept, the last check is the move's. */
   moved: {
     ...shared,
+    previous: OLD_COPY,
     kind: 'r2',
     endpoint: `https://${ACCOUNT}.r2.cloudflarestorage.com`,
     bucket: 'foliwake-learn2',
@@ -98,6 +111,24 @@ export const SUMMARIES = {
     },
   },
 };
+
+const moved = SUMMARIES.moved;
+const r2Copy = { kind: 'r2', bucket: 'foliwake-learn2', keys: { keyId: 'set', secret: 'set' } };
+Object.assign(SUMMARIES, {
+  /** The old copy is being removed. */
+  movedRemoving: { ...moved, previous: { ...OLD_COPY, state: 'removing' } },
+  /** After the old copy was removed: nothing kept, the site may move again. */
+  movedRemoved: { ...moved, previous: null, canMove: true, moveUnavailable: undefined },
+  /** After a move back onto this server's disk: the R2 bucket is the old copy now, one of its keys is not set. */
+  movedBack: {
+    ...SUMMARIES.local,
+    previous: { ...OLD_COPY, ...r2Copy, folder: undefined, keys: { keyId: 'set', secret: 'missing' } },
+    canMove: false,
+    moveUnavailable: moved.moveUnavailable,
+  },
+  /** An organisation admin after the move: the old copy's kind and size only. */
+  memberMoved: { ...SUMMARIES.member, previous: { ...OLD_COPY, folder: undefined } },
+});
 
 const ok = (id, message) => ({ id, ok: true, message });
 const skipped = (id) => ({ id, ok: null });

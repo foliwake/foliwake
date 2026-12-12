@@ -5,8 +5,7 @@ import { useCallback, useState } from 'react';
 
 import { ApiError } from '../../../api/client';
 import type { CoreClient, CoreOperation } from '../../../api/core';
-import type { MoveStoragePlan } from '../../../api/storage-move-types';
-import type { StorageTarget } from '../../../api/storage-types';
+import type { MoveStoragePlan, MoveTarget } from '../../../api/storage-move-types';
 
 export type PlanRead =
   | { state: 'idle' }
@@ -25,7 +24,7 @@ export function useMovePlan(core: CoreClient, siteId: string) {
   const [plan, setPlan] = useState<PlanRead>({ state: 'idle' });
 
   const load = useCallback(
-    async (target: StorageTarget, key: string) => {
+    async (target: MoveTarget, key: string) => {
       setPlan({ state: 'loading', key });
       try {
         setPlan({ state: 'ready', key, plan: await core.moveStoragePlan(siteId, target) });
@@ -40,7 +39,7 @@ export function useMovePlan(core: CoreClient, siteId: string) {
 }
 
 export interface StartInput {
-  target: StorageTarget;
+  target: MoveTarget;
   plan: MoveStoragePlan;
   typed: string;
   pausePublishing: boolean;
