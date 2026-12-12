@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import type { buildSite } from '../content/site.js';
 import { readPageDataInputs } from '../content/page-data-inputs.js';
-import { type PageInputFile, pageInputDigest } from '../shared/page-inputs.js';
+import { type PageInputDigest, pageInputDigest } from '../shared/page-inputs.js';
 import { startPhase } from '../observability/timings.js';
 import { redactOrigin } from './secrets.js';
 import { ownsPath } from './config.js';
@@ -135,9 +135,9 @@ async function pageImagesOf(
   return images;
 }
 
-// The bytes of the data files a page links, their records and companions (part of its input digest). The render
+// The digests of the data files a page links, their records and companions (part of its input digest). The render
 // described each from the snapshot's files, so every one is there.
-function pageDataOf(files: SnapshotFiles, page: BuiltPage): Promise<PageInputFile[]> {
+function pageDataOf(files: SnapshotFiles, page: BuiltPage): Promise<PageInputDigest[]> {
   return readPageDataInputs(files.filesDir, page.data);
 }
 

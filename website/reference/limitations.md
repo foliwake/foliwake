@@ -172,7 +172,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     or archive kind yet, no per-site limit per kind, no `maxSiteBytes`, and plugins cannot add kinds. Each kind is
     one registry entry when it comes (PMTiles first).
   - Every file is read whole into memory (at most 20 MB): no large-file upload, no pointer files (`.ptr`), no
-    `foliwake asset` commands.
+    `foliwake asset` commands. A preview or publish holds the data files of the pages it prepares (each distinct
+    file once) until it uploads them; `files.maxReleaseBytes` is checked on the composed release, after that.
   - A previewed data file is stored twice, once under `preview/media/` and once under `media/` at publish, and
     publish sends its bytes again.
   - Byte ranges are answered only by the Worker origin; the Docker origin, previews and `foliwake dev` send the

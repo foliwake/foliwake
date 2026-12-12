@@ -19,8 +19,21 @@ export interface PageInputs {
   images?: ReadonlyArray<PageInputFile>;
   /** PageResult `mapped`: absent (pages without a mapping keep their digests). */
   mapped?: object | undefined;
-  /** The data inputs of a page that links data files; absent or empty: none (the digest is as before). */
-  data?: ReadonlyArray<PageInputFile>;
+  /**
+   * The data inputs of a page that links data files, each already hashed (src/content/page-data-inputs.ts reads
+   * them one at a time); absent or empty: none (the digest is as before).
+   */
+  data?: ReadonlyArray<PageInputDigest>;
+}
+
+/** A page input file already hashed: its path and the digestBytes of its bytes. */
+export interface PageInputDigest {
+  path: string;
+  digest: Digest;
+}
+
+function inputDigests(files: ReadonlyArray<PageInputDigest>): Record<string, Digest> {
+  return Object.fromEntries(files.map(({ path, digest }) => [path, digest]));
 }
 
 function fileDigests(files: ReadonlyArray<PageInputFile>): Record<string, Digest> {
@@ -35,6 +48,6 @@ export function pageInputDigest({ markdownBytes, images = [], mapped, data = [] 
     markdown: digestBytes(markdownBytes),
     images: fileDigests(images),
     ...(mapped ? { mapped } : {}),
-    ...(data.length > 0 ? { data: fileDigests(data) } : {}),
+    ...(data.length > 0 ? { data: inputDigests(data) } : {}),
   });
 }
