@@ -22,7 +22,8 @@
 // a found file is used only after a person read it (`foliwake config trust`
 // lists every variable it names) or named it.
 // A source credential is handed to plugin code, so it is checked against the stricter reserved
-// names too (src/credentials/reserved.ts: every FOLIWAKE_ name, preview tokens, OTEL_).
+// names too (sourceCredentialProblem; src/credentials/reserved.ts: FOLIWAKE_, preview tokens, OTEL_).
+import { reservedCredentialProblem } from '../credentials/reserved.js';
 
 const NAME = /^[A-Z_][A-Z0-9_]{0,127}$/;
 const SYSTEM_NAMES = new Set([
@@ -64,6 +65,11 @@ export function credentialEnvProblem(name: unknown, what: string): string | null
   }
   if (SYSTEM_NAMES.has(name) || SYSTEM_PREFIXES.some((prefix) => name.startsWith(prefix))) return `${what}: ${name} is a system variable, not a credential; use a variable of its own`;
   return null;
+}
+
+/** A source's credential: a name a configuration may hold that a plugin may also be given (reserved.ts). */
+export function sourceCredentialProblem(name: string, what: string): string | null {
+  return credentialEnvProblem(name, what) ?? reservedCredentialProblem(name, what);
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
