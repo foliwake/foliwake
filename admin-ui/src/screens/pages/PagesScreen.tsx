@@ -1,4 +1,4 @@
-// Pages, the site home (approved mock 2026-12-05, ~/sandbox/admin-mock NOTES.md): what needs attention, the
+// Pages, the site home (approved mock 2026-12-05): what needs attention, the
 // strip Sources → Preview → Live with its one action, the result of the last action, and the pages as a tree
 // or a list read a part at a time from the Pages API (use-pages-data.ts), with a proof mark per page.
 //
