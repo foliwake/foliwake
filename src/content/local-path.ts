@@ -67,7 +67,7 @@ export async function findExactFile(contentRoot: string, segments: readonly stri
   const realRoot = await realpath(contentRoot).catch(() => null);
   if (realRoot === null) return { ok: false, problem: 'root' };
   const realTarget = await realpath(path.join(contentRoot, ...segments)).catch(() => null);
-  if (realTarget === null) return { ok: false, problem: 'missing' };
+  if (realTarget === null) return await missingTarget(contentRoot, segments);
   if (!isInside(realRoot, realTarget)) return { ok: false, problem: 'outside' };
   const caseProblem = await exactCaseProblem(contentRoot, segments);
   if (caseProblem !== null) return caseProblem;
@@ -75,6 +75,12 @@ export async function findExactFile(contentRoot: string, segments: readonly stri
   if (info === null) return { ok: false, problem: 'gone' };
   if (!info.isFile()) return { ok: false, problem: 'not-file' };
   return { ok: true, realPath: realTarget, size: info.size };
+}
+
+// On a case-sensitive filesystem a wrong letter case makes `realpath` fail; still name the file on disk.
+async function missingTarget(contentRoot: string, segments: readonly string[]): Promise<ExactFile> {
+  const caseProblem = await exactCaseProblem(contentRoot, segments);
+  return caseProblem ?? { ok: false, problem: 'missing' };
 }
 
 // Exact on-disk case for every segment, even on case-insensitive filesystems.
