@@ -4,12 +4,13 @@ Foliwake publishes websites from where your authors already write — Drupal, Go
 fast, finished pages that keep running without the CMS.
 
 **Why:** every publication is an immutable release: the pages, their images and the site's code, stored as they
-were reviewed. Live is one of those releases, so a rollback makes an earlier one live again
-(`foliwake release rollback`): nothing is rebuilt, and the newer release stays in the site's history.
+were reviewed. A rollback (`foliwake release rollback`) makes a new release from an earlier one's pages and
+code: nothing is rebuilt, and every release stays in the site's history.
 
 ## Try it in 5 minutes
 
-You need Docker (23 or newer, running) and Node.js 22.22 or newer with Git.
+You need Docker 23 or newer (running) with Compose 2.24 or newer, Node.js 22.22 or newer, and Git with your name
+and e-mail set (`git config --global user.name`).
 
 ```sh
 npm install -g foliwake    # the command line
