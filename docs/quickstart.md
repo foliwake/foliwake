@@ -158,7 +158,7 @@ git -C ~/my-site/frontend commit -am "Purple headings"
 pnpm foliwake code prepare               # prints cd_<id>; live is unchanged
 pnpm foliwake migration prepare <cd_id>  # every live page rebuilt with it in preview; live unchanged
 pnpm foliwake migration commit --expect <sr_id>@<cd_id>   # code and pages live as one release
-pnpm foliwake release rollback <previous sr_id> --expect <live sr_id>
+pnpm foliwake release rollback          # one step back: shows what changes, then asks
 ```
 
 `code release <cd_id> --latest-live` switches code alone and keeps the live content (and `code rollback` goes back the same way). To try code on a branch first:
@@ -174,9 +174,14 @@ The command prints the branch preview URLs: the readable `http://feature-green.p
 ## 6. Undo
 
 ```bash
-pnpm foliwake release rollback <sr_id> --expect <live sr_id>   # an earlier release is live again, recorded as a new release
+pnpm foliwake release rollback          # the release live before the latest change is live again, as a new release
+pnpm foliwake release rollback <sr_id> --expect <live sr_id>   # or name an earlier release
 pnpm foliwake page unpublish notes --expect <live sr_id>   # /notes answers 404; the Markdown file stays
 ```
+
+`release rollback` without a release works like **Undo** in the dashboard: it lists each page that changes and
+whether the code does, and asks before it acts (in scripts: `--yes`; `--json` alone only prints the plan). Run it
+again to undo the rollback. It needs `@foliwake/cli` 0.14.0 or newer.
 
 Release IDs (`sr_…`) are printed by every publish and listed by `site status --json`. A full rollback restores that release's content **and** code. Working files are never changed by rollback.
 

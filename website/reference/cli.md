@@ -1586,7 +1586,7 @@ foliwake publish help --expect sr_0123456789abcdef0123456789abcdef
 
 ### `foliwake release rollback`
 
-Make an earlier site release live again, code and pages as they were, as a new release; refused when live is not the release you expected (core channels.rollback)
+Make an earlier site release live again, code and pages as they were, as a new release. Without a release: one step back (undo the latest change to live: the release live before it), after showing what changes and asking. Refused when live is not the release you expected (core channels.rollback)
 
 ```text
 foliwake release rollback [TO] [flags]
@@ -1603,10 +1603,13 @@ foliwake release rollback [TO] [flags]
 | `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--wait-timeout <value>` | limit of the wait for this write's cache refresh, in seconds (default: settle delay + 30 s); still pending then: exit 3, `operation recover` finishes it |
+| `--yes` | one step back without asking (required when not in a terminal; with --json: act, not only plan) |
 
 ```bash
+foliwake release rollback   # one step back: shows the plan, then asks
+foliwake release rollback --yes   # one step back without asking (scripts)
+foliwake release rollback --json   # the plan as JSON; nothing changes
 foliwake release rollback sr_… --expect sr_…
-foliwake site status --json   # codeRollout.rollbackTo is one step back
 foliwake release rollback sr_… --latest-live
 ```
 
