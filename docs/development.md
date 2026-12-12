@@ -151,6 +151,8 @@ Sign in with your account: the first time, `foliwake account bootstrap --email y
 
 `pnpm install` in a checkout (and the Docker image) installs the three connectors shipped with the engine as pnpm workspace packages under `plugins/`: Drupal (`@foliwake/drupal`), Google Docs (`@foliwake/google-docs`) and Git Markdown (`@foliwake/git-markdown`). The engine's default registry `foliwake.plugins.json` selects all three next to the bundled local Markdown, so `pnpm foliwake source plugins` lists four installed plugins. Nothing is fetched from a package registry for them (`pnpm install --frozen-lockfile --offline` works from a warm store), and nothing is published to npm.
 
+All four shipped connectors (Google Docs, Git Markdown, Drupal and Google Drive Markdown) are written in TypeScript (`plugins/<name>/src/`): `pnpm build` compiles them to their `dist/` after the engine, Google Docs first because Git Markdown and Google Drive Markdown import it (`CONNECTOR_PACKAGES` in `src/bootstrap/stamp.js`), and the scripts that build when sources changed rebuild them too. The launchers do not check them: a connector that is not built is a plugin registry problem, never a reason to refuse the engine.
+
 An explicit registry (`FOLIWAKE_PLUGINS=/path/foliwake.plugins.json`) **replaces** the default list. `{"shipped": "drupal"}` selects a shipped connector from the engine's installation, wherever the file lives; `{"package": "<name>"}` loads a package installed next to that file (custom plugins such as a source of your own, or a pinned connector version) and never falls back to the shipped copy. `{"version": 1, "plugins": []}` disables all three: `foliwake source plugins` and the dashboard then show them as "Disabled by configuration" (a shipped connector that fails to load shows its loading error and remedy instead). Format, precedence and failure messages: [plugin contract §2.1](contracts/content-source-plugins.md#21-deployment-registry-foliwakepluginsjson). Status of each connector: [website/reference/status.md](../website/reference/status.md).
 
 ## Writing content
@@ -195,6 +197,8 @@ src/media/            image variants (sharp) for local, preview and publication
 src/source/           file watcher with rescans: page index, renames, collisions
 src/store/            re-exports of the storage package (S3 adapter, capability probe, memory store)
 packages/versioned-repository/  the storage library (R3): store port and adapters, canonical hashing
+packages/plugin-api/  the plugin interface (`@foliwake/plugin-api`, types only), re-exported as
+                      `foliwake/plugin-api`
 src/publish/          publisher: releases, conditional commit, recovery, rollback (SQLite state)
 src/origin/           live and preview origin listeners reading only the store
 src/shared/           naming, configuration, canonical JSON, digests, descriptor rules

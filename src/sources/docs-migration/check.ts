@@ -239,8 +239,8 @@ function shownOf(sourcePath: string | null, document: Json): string {
   return checkedPath(title, 'the document title (give --source-path)');
 }
 
-// A path segment as a Drive listing accepts one (google-drive-markdown tree.js): no '/', backslash or control
-// character, not '.' or '..'.
+// A path segment as a Drive listing accepts one (google-drive-markdown src/lib/tree-entry.ts safeName): no '/',
+// backslash or control character, not '.' or '..'.
 const BAD_SEGMENT = /[\\\u0000-\u001f\u007f]/;
 
 /** The path, when each of its segments can be one; else a CheckInputError naming `what`. */

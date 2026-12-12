@@ -3,7 +3,7 @@ import '../../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { mergeArtTables, parseArtManifest } from '../../../plugins/git-markdown/lib/art-manifest.js';
+import { mergeArtTables, parseArtManifest } from '../../../plugins/git-markdown/dist/lib/art-manifest.js';
 
 const ID = (n) => `1DriveFile${String(n).padStart(10, '0')}`;
 const manifest = (art) => JSON.stringify({ schema: 'foliwake-art/1', art });

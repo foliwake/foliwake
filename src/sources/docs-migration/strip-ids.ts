@@ -1,6 +1,6 @@
 // `foliwake drive strip-ids`: removes the visible IDs from lesson documents `drive to-docs` uploaded before
 // slide IDs became slugs (`{#intro}` ending slide headings, an ID column `ID | answer | mark` in answer rows).
-// Like EDS, a slide's ID is the slug of its heading text (plugins/google-docs/src/blocks/slug.js);
+// Like EDS, a slide's ID is the slug of its heading text (plugins/google-docs/src/blocks/slug.ts);
 // an author may type `{#id}`; named ranges are not written any more (`drive stamp-ids` is the older way).
 // For each document, run by the owner with the OAuth client the documents were uploaded with (drive.file):
 //   1. read it and compile its page (before);

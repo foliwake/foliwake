@@ -87,7 +87,7 @@
     "cli:reference": "node tools/build.mjs --if-stale && node tools/cli-reference.mjs",
     "core:contract": "node tools/build.mjs --if-stale && node tools/core-contract.mjs",
     "prepack": "node tools/build.mjs --if-stale",
-    "typecheck": "node tools/build.mjs --if-stale --package-only && tsc -p packages/versioned-repository/tsconfig.json --noEmit && tsc -p packages/release-formats/tsconfig.json --noEmit && tsc -p packages/origin/tsconfig.json --noEmit && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.types.json && tsc -p admin-ui/tsconfig.json && tsc -p admin-ui/tsconfig.node.json",
+    "typecheck": "node tools/typecheck.mjs",
     "admin:dev": "vite --config admin-ui/vite.config.ts",
     "admin-ui:build": "node tools/build.mjs",
     "admin-ui:preview": "pnpm admin-ui:build && node admin-ui/dev/serve-built.js",
@@ -95,7 +95,7 @@
     "test:admin-ui": "node tools/build.mjs --if-stale && node tools/test-run.mjs \"test/admin-ui/**/*.test.js\"",
     "test:admin": "node tools/build.mjs --if-stale && node tools/test-run.mjs \"test/admin/**/*.test.js\"",
     "admin": "node tools/build.mjs --if-stale && node src/cli/foliwake.js admin",
-    "format:check": "prettier --check \"plugins/google-drive-markdown/**/*.js\""
+    "format:check": "prettier --check \"plugins/google-drive-markdown/src/**/*.ts\""
   },
   "dependencies": {
     "@clack/prompts": "1.8.1",
@@ -106,6 +106,7 @@
     "@foliwake/google-docs": "workspace:*",
     "@foliwake/google-drive-markdown": "workspace:*",
     "@foliwake/origin": "workspace:*",
+    "@foliwake/plugin-api": "workspace:*",
     "@foliwake/release-formats": "workspace:*",
     "@foliwake/server": "0.11.0",
     "@foliwake/versioned-repository": "workspace:*",

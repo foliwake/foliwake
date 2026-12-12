@@ -7,7 +7,7 @@ import '../../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { assembledFrom } from '../../../plugins/google-drive-markdown/lib/leaks.js';
+import { assembledFrom } from '../../../plugins/google-drive-markdown/dist/lib/leaks.js';
 
 function prefixFunction(text) {
   const pi = new Int32Array(text.length);

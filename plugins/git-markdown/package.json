@@ -6,8 +6,8 @@
   "license": "Apache-2.0",
   "type": "module",
   "engines": { "node": ">=22" },
-  "exports": { ".": "./index.js", "./art-tree": "./lib/art-tree.js" },
-  "files": ["index.js", "lib/", "LICENSE"],
+  "exports": { ".": "./dist/index.js", "./art-tree": "./dist/lib/art-tree.js", "./package.json": "./package.json" },
+  "files": ["dist/", "!dist/**/*.map", "LICENSE"],
   "dependencies": { "@foliwake/google-docs": "workspace:*" },
   "peerDependencies": { "foliwake": "workspace:*" }
 }

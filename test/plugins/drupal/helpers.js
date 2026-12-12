@@ -47,11 +47,11 @@ export async function installPlugin(dir) {
 const installRoot = await mkdtemp(path.join(os.tmpdir(), 'foliwake-drupal-install-'));
 process.on('exit', () => rmSync(installRoot, { recursive: true, force: true }));
 export const installed = await installPlugin(installRoot);
-const entry = await import(pathToFileURL(path.join(installed.packageDir, 'index.js')).href);
+const entry = await import(pathToFileURL(path.join(installed.packageDir, 'dist', 'index.js')).href);
 export const { createPlugin, descriptor } = entry;
-export const convertModule = await import(pathToFileURL(path.join(installed.packageDir, 'lib', 'temporary-markdown', 'convert.js')).href);
-export const htmlModule = await import(pathToFileURL(path.join(installed.packageDir, 'lib', 'temporary-markdown', 'html.js')).href);
-export const settingsModule = await import(pathToFileURL(path.join(installed.packageDir, 'lib', 'settings.js')).href);
+export const convertModule = await import(pathToFileURL(path.join(installed.packageDir, 'dist', 'lib', 'temporary-markdown', 'convert.js')).href);
+export const htmlModule = await import(pathToFileURL(path.join(installed.packageDir, 'dist', 'lib', 'temporary-markdown', 'html.js')).href);
+export const settingsModule = await import(pathToFileURL(path.join(installed.packageDir, 'dist', 'lib', 'settings.js')).href);
 
 export const tempDir = (label = 'drupal') => mkdtemp(path.join(os.tmpdir(), `foliwake-drupal-${label}-`));
 export const removeDir = (dir) => (dir ? rm(dir, { recursive: true, force: true }) : undefined);

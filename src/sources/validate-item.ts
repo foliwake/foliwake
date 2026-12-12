@@ -1,7 +1,7 @@
-// The engine's checks of what the optional view methods return (plugin-view.ts): `readItem` as a
+// The engine's checks of what the optional view methods return (foliwake/plugin-api): `readItem` as a
 // readPage result plus `unchanged` and image sizes, `openMedia` as a readMedia result, `statItem` as a
 // current revision or a readPage `missing` or `error` result.
-import type { ItemResult, ItemStat, MediaSize } from './plugin-view.js';
+import type { ItemResult, ItemStat, MediaSize } from './plugin-api.js';
 import { type Checked, validatePageResult } from './validate.js';
 
 export { validateMediaResult as validateOpenedMedia } from './validate.js';

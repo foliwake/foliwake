@@ -21,8 +21,8 @@ import {
   validators,
 } from './helpers.js';
 
-const { forgetDocFolders } = await import(`${pluginDir}/lib/readers/doc-folders.js`);
-const { forgetViewImages } = await import(`${pluginDir}/../google-docs/src/view-media.js`);
+const { forgetDocFolders } = await import(`${pluginDir}/dist/lib/readers/doc-folders.js`);
+const { forgetViewImages } = await import(`${pluginDir}/../google-docs/dist/view-media.js`);
 
 const IMAGE = 'https://lh7-rt.googleusercontent.com/docsz/AD_4nXa-view-image?key=fixture-key-view';
 const READ = { identity: 'file-id', docs: 'read' };

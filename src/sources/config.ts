@@ -32,7 +32,7 @@ const HOST_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-
 const MAX_ALLOWED_HOSTS = 50;
 const MAX_OWNS = 50;
 
-/** Engine-side source codes (§9) next to the plugin codes of plugin-api.ts. */
+/** Engine-side source codes (§9) next to the plugin codes of @foliwake/plugin-api. */
 export type EngineSourceCode =
   | 'SOURCE_CONFIG_INVALID'
   | 'SOURCE_PLUGIN_UNAVAILABLE'

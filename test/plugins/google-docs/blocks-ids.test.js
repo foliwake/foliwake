@@ -8,8 +8,8 @@ import { describe, test } from 'node:test';
 
 import { parsePack } from '../../../dist/content/pack.js';
 import { sourceBlocksOf } from '../../../dist/sources/source-blocks.js';
-import { convertDocument } from '../../../plugins/google-docs/src/blocks/convert-document.js';
-import { SLUG_MAX, slugOf, uniqueSlug } from '../../../plugins/google-docs/src/blocks/slug.js';
+import { convertDocument } from '../../../plugins/google-docs/dist/blocks/convert-document.js';
+import { SLUG_MAX, slugOf, uniqueSlug } from '../../../plugins/google-docs/dist/blocks/slug.js';
 import { DocBuilder, paragraph, run } from '../google-drive-markdown/docs-helpers.js';
 import { fixtureText } from './helpers.js';
 

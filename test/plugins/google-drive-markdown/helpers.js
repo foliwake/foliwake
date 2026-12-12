@@ -46,7 +46,7 @@ for (const dep of ['remark-frontmatter', 'remark-parse', 'unified', 'yaml']) sym
 /** A foliwake.plugins.json next to the deployment that names the package. */
 export const registryFile = path.join(deployment, 'foliwake.plugins.json');
 writeFileSync(registryFile, JSON.stringify({ version: 1, plugins: [{ package: '@foliwake/google-drive-markdown' }] }));
-const index = await import(pathToFileURL(path.join(pluginDir, 'index.js')).href);
+const index = await import(pathToFileURL(path.join(pluginDir, 'dist', 'index.js')).href);
 export const { createPlugin, descriptor } = index;
 
 // ---------------------------------------------------------------- content

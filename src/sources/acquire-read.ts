@@ -63,7 +63,7 @@ export interface ReadFacts {
   retained: Set<string>;
   baseByNative: Map<string, SnapshotItem>;
   authoringDefault: string | null;
-  /** The live code's block definitions, sent with every readPage (plugin-blocks.ts); null: none. */
+  /** The live code's block definitions, sent with every readPage (foliwake/plugin-api); null: none. */
   blocks: SourceBlock[] | null;
   deferBase: ScopePlan | null;
   maxSnapshotBytes: number;

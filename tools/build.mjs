@@ -36,7 +36,23 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, w
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { DIST, LIBRARY_PACKAGES, ROOT, STAMP_FILE, currentPackageStamps, librariesStaleReason, packageDir, packageSourceHash, packageStaleReason, packageStampFor, sourceHash, staleReason, writeManifest } from '../src/bootstrap/stamp.js';
+import {
+  CONNECTOR_PACKAGES,
+  DIST,
+  LIBRARY_PACKAGES,
+  ROOT,
+  STAMP_FILE,
+  connectorsStaleReason,
+  currentPackageStamps,
+  librariesStaleReason,
+  packageDir,
+  packageSourceHash,
+  packageStaleReason,
+  packageStampFor,
+  sourceHash,
+  staleReason,
+  writeManifest,
+} from '../src/bootstrap/stamp.js';
 
 const LOCK = path.join(ROOT, '.foliwake-build.lock');
 const STAGING = `${DIST}.next-${process.pid}`;
@@ -53,7 +69,9 @@ function buildDashboard() {
 const ifStale = process.argv.includes('--if-stale');
 const packageOnly = process.argv.includes('--package-only');
 // Every library package (the app toolkits too), then the engine with the ones it runs with.
-const currentReason = () => librariesStaleReason() ?? (packageOnly ? null : staleReason());
+// Engine builds also cover the shipped TypeScript connectors (CONNECTOR_PACKAGES), which the launchers do not check.
+const engineReason = () => staleReason() ?? connectorsStaleReason();
+const currentReason = () => librariesStaleReason() ?? (packageOnly ? null : engineReason());
 if (ifStale && currentReason() === null) process.exit(0); // fast path, no lock
 
 // node:sqlite is experimental on Node 22; its one-line warning is not useful
@@ -157,9 +175,9 @@ function buildEngine() {
   return 0;
 }
 
-// Builds the library packages that need it, stopping at the first failure.
-function buildLibraries() {
-  for (const library of LIBRARY_PACKAGES) {
+// Builds the packages of `list` that need it, stopping at the first failure.
+function buildLibraries(list = LIBRARY_PACKAGES) {
+  for (const library of list) {
     const needsBuild = !ifStale || packageStaleReason(library) !== null;
     if (!needsBuild) continue;
     const status = buildPackage(library);
@@ -181,6 +199,8 @@ try {
     // The library packages first, in order: each compiles against the declarations of those before it.
     status = buildLibraries();
     if (status === 0 && !packageOnly && (!ifStale || staleReason() !== null)) status = buildEngine();
+    // The connectors after the engine: they compile against its plugin-helpers declarations.
+    if (status === 0 && !packageOnly) status = buildLibraries(CONNECTOR_PACKAGES);
   }
 } finally {
   lock.exec('COMMIT');

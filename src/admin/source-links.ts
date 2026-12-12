@@ -11,7 +11,7 @@
 //                 (GitLab: <repo>/-/blob/…); self-hosted hosts get no link
 //   drupal        <baseUrl>[/<drupalPrefix>]/node/<nid>/edit, only when the
 //                 document is `<langcode>/node-<nid>.md` (a plugin convention;
-//                 plugins/drupal/lib/session.js) — list pages get no link
+//                 plugins/drupal/src/lib/read-article.ts) — list pages get no link
 // Everything else (local-markdown, community plugins) gets no link. Every URL
 // is checked on output: https (http only for an http Drupal base), no
 // credentials, no query or fragment. No link is ever guessed: `url` is null
@@ -49,7 +49,7 @@ const none = (provider: string | null, reason: SourceLinkReason): Built => ({ ur
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const DRIVE_ID = /^[A-Za-z0-9_-]{10,200}$/;
-/** The connector's tab ID rule (plugins/google-docs/src/settings.js TAB_ID). */
+/** The connector's tab ID rule (plugins/google-docs/src/settings-schema.ts TAB_ID). */
 const TAB_ID = /^[A-Za-z0-9._-]{1,128}$/;
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const REPO_SEGMENT = /^[A-Za-z0-9._-]+$/;
@@ -87,7 +87,7 @@ const encodePath = (value: string): string => value.split('/').map(encodeURIComp
 /**
  * Google Docs: the document of `documentId[#tabId]`, opened at its tab when the
  * page is mapped to one (`?tab=<tabId>`). The tab is validated with the
- * connector's own rule (plugins/google-docs/src/settings.js TAB_ID); it is a
+ * connector's own rule (plugins/google-docs/src/settings-schema.ts TAB_ID); it is a
  * tab selector, never a credential. Any other query or fragment is never added.
  */
 export function googleDocsLink(identity: Pick<PageIdentity, 'nativeId'>): Built {
@@ -107,7 +107,7 @@ export function googleDocsLink(identity: Pick<PageIdentity, 'nativeId'>): Built 
 
 /**
  * The validated repository of git-markdown settings (the plugin's own rules,
- * plugins/git-markdown/lib/settings.js): host, canonical address and path segments.
+ * plugins/git-markdown/src/lib/settings.ts): host, canonical address and path segments.
  */
 function gitRepository(settings: Readonly<Record<string, unknown>>): { host: string; base: string; segments: string[] } | null {
   const repository = settings.repository;
@@ -152,7 +152,7 @@ export function gitMarkdownLink(settings: Readonly<Record<string, unknown>>, ide
   return url ? { url, provider, reason: null } : none(provider, 'invalid');
 }
 
-/** The validated Drupal base URL (plugins/drupal/lib/settings.js parseBaseUrl), without a trailing slash. */
+/** The validated Drupal base URL (plugins/drupal/src/lib/settings.ts parseBaseUrl), without a trailing slash. */
 function drupalBase(value: unknown): { base: string; http: boolean } | null {
   if (typeof value !== 'string' || CONTROL.test(value) || /\s/.test(value) || value.includes('?') || value.includes('#') || value.includes('%')) return null;
   let url: URL;

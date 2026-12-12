@@ -57,11 +57,11 @@ export function validatePageResult(value: unknown, request: { nativeId: string; 
 export function validateMediaResult(value: unknown): Checked<MediaResult> {
   return validate.validateMediaResult(value);
 }
-/** A readItem result (plugin-view.ts): a readPage result, `unchanged`, and the sizes of deferred images. */
+/** A readItem result (foliwake/plugin-api): a readPage result, `unchanged`, and the sizes of deferred images. */
 export function validateItemResult(value: unknown, request: { nativeId: string; pageId: string }): Checked<ItemResult> {
   return validateItem.validateItemResult(value, request);
 }
-/** A statItem answer (plugin-view.ts): the item's current revision and whether it is viewable. */
+/** A statItem answer (foliwake/plugin-api): the item's current revision and whether it is viewable. */
 export function validateItemStat(value: unknown, request: { nativeId: string }): Checked<ItemStat> {
   return validateItem.validateItemStat(value, request);
 }

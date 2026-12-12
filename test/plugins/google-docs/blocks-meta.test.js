@@ -15,7 +15,7 @@ import { after, describe, test } from 'node:test';
 import { buildSite } from '../../../dist/content/index.js';
 import { parsePack } from '../../../dist/content/pack.js';
 import { sourceBlocksOf } from '../../../dist/sources/source-blocks.js';
-import { convertDocument } from '../../../plugins/google-docs/src/blocks/convert-document.js';
+import { convertDocument } from '../../../plugins/google-docs/dist/blocks/convert-document.js';
 import { DocBuilder, bulletParagraph, paragraph, run } from '../google-drive-markdown/docs-helpers.js';
 import { fixtureText } from './helpers.js';
 

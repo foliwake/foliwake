@@ -37,7 +37,18 @@ Tables, iframes/embeds, Heading 1/5/6, horizontal lines, code, underline/striket
 - **Tags are not published.** The page format has no field for them; they are not read into pages. This stays so until the planned document model.
 - Only `article`; no `page`/`recipe`, menus, views other than the list, drafts, comments, forms or search.
 - **Images are downloaded on every sync** (API v1 has no "unchanged" result). Their bytes are hashed by the engine, so a replaced file is detected even when no Drupal revision or entity field changed. A media or file save **during** a download is caught by re-checking the media and file entities after the bytes are read (retryable `SOURCE_CHANGED`).
-- The HTML → Markdown conversion (`lib/convert-temporary.js`, `lib/temporary-markdown/`) is **temporary and isolated** until the planned document model API; it is not a shared converter.
+- The HTML → Markdown conversion (`src/lib/convert-temporary.ts`, `src/lib/temporary-markdown/`) is **temporary and isolated** until the planned document model API; it is not a shared converter.
+
+## Source layout
+
+The connector is written in TypeScript against the plugin API types (`foliwake/plugin-api`, which re-exports
+`@foliwake/plugin-api`): `src/index.ts` (the package entry) and `src/lib/*.ts`, one concern per file: the
+settings (`settings.ts`, `config-schema.ts`, `rules.ts`), the descriptor, the session (`session.ts`) and its
+parts (`members.ts`, `listing.ts`, `list-items.ts`, `identity.ts`, `links.ts`, `read-article.ts`,
+`article-embeds.ts`, `read-list.ts`, `read-media.ts`, `observed.ts`, the HTTP and diagnostics files), and the
+temporary conversion behind `convert-temporary.ts` (`temporary-markdown/`). The engine build (`pnpm build`,
+`CONNECTOR_PACKAGES` in `src/bootstrap/stamp.js`) compiles it to `dist/` after the engine; the package exports
+`dist/index.js`.
 
 ## Runtime dependency
 

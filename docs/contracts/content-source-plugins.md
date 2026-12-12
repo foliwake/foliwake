@@ -30,6 +30,11 @@ Plugins never decide to publish, unpublish, promote frontend code or purge cache
 
 V1 uses server-installed packages with compiled Node ESM entry points and an explicitly configured, deployment-owned allowlist/registry. Bundled local Markdown implements the same contract. A community package exports one descriptor and one factory; the package layout and exported TypeScript names are part of the versioned `foliwake/plugin-api` declarations.
 
+The declarations live in the workspace package `@foliwake/plugin-api` (`packages/plugin-api`), which holds types
+only: one file per concern under `src/source/`, a guide in `docs/writing-a-source-plugin.md` and a minimal plugin
+in `examples/`. `foliwake/plugin-api` re-exports every type, with the runtime values `PLUGIN_API_VERSION`,
+`DEFAULT_RATE_LIMIT_BACKOFF_MS` and `MAX_REPORTED_RETRY_AFTER_MS`.
+
 - Registration pins a package version through the deployment lockfile and records its plugin ID, package version, API major and normalization version. Duplicate plugin IDs, unresolvable or incompatible packages are registry problems: the affected plugin IDs are unavailable and cannot activate a source; nothing else is affected (a broken or uninstalled plugin never stops startup, delivery or unrelated sites).
 - Loading the site configuration never imports a plugin package. Only commands that use plugins (sync, `page check`, `source list`, `source plugins`, a dashboard save of that site) load the registry; `serve`, `rollback` and visitor delivery never do.
 - A site references a registered plugin ID, never an arbitrary package URL, executable, import path or upload. The dashboard cannot install packages or execute plugin-provided browser code. Installation and upgrades are operator deployment actions requiring restart in v1.

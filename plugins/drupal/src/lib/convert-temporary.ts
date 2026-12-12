@@ -1,0 +1,33 @@
+// TEMPORARY until the document model API exists — NOT a shared or universal
+// HTML → Markdown converter. The Drupal `basic_html` → Markdown conversion lives behind THIS boundary only:
+// the session modules import nothing else from lib/temporary-markdown/.
+
+/*
+ * Foliwake Markdown stays an authoring format; a small, versioned internal document model (mdast-compatible
+ * nodes + typed components) is being planned. Until that API exists, this connector still has to return
+ * Foliwake Markdown (the current contract). The boundary is meant to be replaced later by "Drupal HTML → HTML
+ * AST → document model" without touching fetching, identity, media or dependency code.
+ *
+ * Agreed behaviour (DR-5, DR-9): allowlist; unsupported or malformed input → a clear page error naming the
+ * element, position and reason; no silent loss; no arbitrary HTML or attributes pass through.
+ */
+export { parseFragment } from './temporary-markdown/html.js';
+export {
+  collectEmbeds,
+  destination,
+  escapeInline,
+  escapeLineStart,
+  isUuid,
+  summaryOf,
+  toMarkdown,
+} from './temporary-markdown/convert.js';
+
+export type { HtmlNode } from './temporary-markdown/html.js';
+export type {
+  Converted,
+  EmbedKey,
+  EmbedTarget,
+  LinkRequest,
+  LinkTarget,
+  Problem,
+} from './temporary-markdown/convert.js';

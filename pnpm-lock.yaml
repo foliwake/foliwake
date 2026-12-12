@@ -32,6 +32,9 @@ importers:
       '@foliwake/origin':
         specifier: workspace:*
         version: link:packages/origin
+      '@foliwake/plugin-api':
+        specifier: workspace:*
+        version: link:packages/plugin-api
       '@foliwake/release-formats':
         specifier: workspace:*
         version: link:packages/release-formats
@@ -247,6 +250,8 @@ importers:
       jose:
         specifier: 6.2.15
         version: 6.2.15
+
+  packages/plugin-api: {}
 
   packages/release-formats:
     dependencies:

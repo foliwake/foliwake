@@ -83,7 +83,7 @@ test('defaults and binding: Drupal prefix = langcode, website prefix empty for t
 
 test('package: only "." is exported, no runtime dependencies; the registry loads it from foliwake.plugins.json', async () => {
   const pkg = JSON.parse(await readFile(path.join(installed.packageDir, 'package.json'), 'utf8'));
-  assert.deepEqual(pkg.exports, { '.': './index.js' });
+  assert.deepEqual(pkg.exports, { '.': './dist/index.js', './package.json': './package.json' });
   assert.equal(pkg.name, '@foliwake/drupal');
   assert.deepEqual(pkg.dependencies, { parse5: '7.3.0' }, 'one runtime dependency, pinned exactly: the WHATWG HTML parser');
   const root = JSON.parse(await readFile(path.join(REPO, 'package.json'), 'utf8'));
@@ -91,7 +91,7 @@ test('package: only "." is exported, no runtime dependencies; the registry loads
   assert.equal(root.dependencies.parse5 ?? root.devDependencies.parse5, '7.3.0', 'the repository pins the same version (tests install it from there)');
   assert.match(await readFile(path.join(REPO, 'pnpm-lock.yaml'), 'utf8'), /\n {2}parse5@7\.3\.0:/);
   const require = createRequire(path.join(path.dirname(installed.registryFile), 'registry.cjs'));
-  assert.equal(require.resolve('@foliwake/drupal'), path.join(await realpath(installed.packageDir), 'index.js'));
+  assert.equal(require.resolve('@foliwake/drupal'), path.join(await realpath(installed.packageDir), 'dist', 'index.js'));
   assert.throws(() => require.resolve('@foliwake/drupal/lib/session.js'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
   const registry = await loadRegistry({ env: { FOLIWAKE_PLUGINS: installed.registryFile } });
   assert.deepEqual(registry.problems, []);
@@ -119,13 +119,13 @@ test('the package typechecks strictly against the published declarations', async
 
 test('the temporary HTML → Markdown conversion is isolated: only lib/convert-temporary.js reaches lib/temporary-markdown/', async () => {
   const { readdir } = await import('node:fs/promises');
-  const lib = path.join(installed.packageDir, 'lib');
+  const lib = path.join(installed.packageDir, 'dist', 'lib');
   for (const name of (await readdir(lib)).filter((n) => n.endsWith('.js'))) {
     const text = await readFile(path.join(lib, name), 'utf8');
     const reaches = /from '\.\/temporary-markdown\//.test(text) || /import\('\.\/temporary-markdown\//.test(text);
     assert.equal(reaches, name === 'convert-temporary.js', `${name} must use ./convert-temporary.js, not lib/temporary-markdown/ directly`);
   }
-  const index = await readFile(path.join(installed.packageDir, 'index.js'), 'utf8');
+  const index = await readFile(path.join(installed.packageDir, 'dist', 'index.js'), 'utf8');
   assert.doesNotMatch(index, /temporary-markdown/);
   const boundary = await readFile(path.join(lib, 'convert-temporary.js'), 'utf8');
   assert.match(boundary, /TEMPORARY until the document model API exists — NOT a shared or universal/);

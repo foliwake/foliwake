@@ -1,5 +1,5 @@
 // The document of a located page as its source holds it now (`authors.locate`): one statItem of the source's
-// plugin (plugin-view.ts), with the credentials, limits and seams of an author's view (view.ts). For a Drive
+// plugin (foliwake/plugin-api), with the credentials, limits and seams of an author's view (view.ts). For a Drive
 // source that is one files.get: whether the file is a Google Docs document, and its Drive version.
 //
 // Best effort: a source that cannot answer within STAT_TIMEOUT_MS (credentials, quota, network, a plugin

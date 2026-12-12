@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 
-import { observedOf } from '../../../plugins/git-markdown/lib/drive-art.js';
-import { createDriveImages, listedImage, ownsHandle } from '../../../plugins/git-markdown/lib/drive-images.js';
-import { mediaFingerprint } from '../../../plugins/git-markdown/lib/fingerprints.js';
+import { observedOf } from '../../../plugins/git-markdown/dist/lib/drive-art.js';
+import { createDriveImages, listedImage, ownsHandle } from '../../../plugins/git-markdown/dist/lib/drive-images.js';
+import { mediaFingerprint } from '../../../plugins/git-markdown/dist/lib/fingerprints.js';
 
 const FOLDER = 'application/vnd.google-apps.folder';
 const md5 = (bytes) => createHash('md5').update(bytes).digest('hex');

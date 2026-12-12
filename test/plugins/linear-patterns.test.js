@@ -6,15 +6,15 @@ import { test } from 'node:test';
 
 import { parsePack } from '../../dist/content/pack.js';
 import { sourceBlocksOf } from '../../dist/sources/source-blocks.js';
-import { convertDocument } from '../../plugins/google-docs/src/blocks/convert-document.js';
-import { ID_SUFFIX, takeId } from '../../plugins/google-docs/src/blocks/inline.js';
-import { hardBreaks, spaceAround, trimmedLines } from '../../plugins/google-docs/src/blanks.js';
-import { renderSegments } from '../../plugins/google-docs/src/convert.js';
+import { convertDocument } from '../../plugins/google-docs/dist/blocks/convert-document.js';
+import { ID_SUFFIX, takeId } from '../../plugins/google-docs/dist/blocks/inline.js';
+import { hardBreaks, spaceAround, trimmedLines } from '../../plugins/google-docs/dist/blanks.js';
+import { renderSegments } from '../../plugins/google-docs/dist/convert.js';
 import {
   containsTemporaryAccessUrl,
   isTemporaryAccessUrl,
   redactTemporaryUrls,
-} from '../../plugins/google-docs/src/urls.js';
+} from '../../plugins/google-docs/dist/urls.js';
 import { LONG, fast, linearGrowth, matchOf, randomTexts } from '../helpers/linear-time.js';
 import { convertModule, htmlModule } from './drupal/helpers.js';
 import { DocBuilder } from './google-drive-markdown/docs-helpers.js';

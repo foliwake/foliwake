@@ -3,6 +3,7 @@
 | Package | Published | What |
 |---|---|---|
 | `@foliwake/versioned-repository`, `@foliwake/release-formats`, `@foliwake/origin`, `@foliwake/worker-origin` | no | engine libraries |
+| `@foliwake/plugin-api` | no | the plugin interface, types only ([guide][plugin-guide]) |
 
 ## The app packages come from npm
 
@@ -20,3 +21,5 @@ The cross tests that check this engine against the installed version stay here:
 - `test/packages/next-app.test.js`: the Next production build of `examples/next-app` against a real origin.
 - `test/packages/server-csp-constants.test.js`: the engine constants copied into `@foliwake/server`.
 - `test/publish/worker-delivery-shared.test.js`: service tokens signed by `@foliwake/server`, checked by the origin.
+
+[plugin-guide]: plugin-api/docs/writing-a-source-plugin.md

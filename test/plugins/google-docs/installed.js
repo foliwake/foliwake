@@ -21,9 +21,9 @@ cpSync(path.join(REPO, 'plugins', 'google-docs'), pluginDir, { recursive: true, 
 symlinkSync(REPO, path.join(modules, 'foliwake'), 'dir');
 
 const load = (relative) => import(pathToFileURL(path.join(pluginDir, relative)).href);
-const index = await load('index.js');
-/** src/http.js of the installed copy (rate-limit helpers). */
-export const http = await load('src/http.js');
-/** src/media.js of the installed copy (image host checks). */
-export const media = await load('src/media.js');
+const index = await load('dist/index.js');
+/** dist/http.js of the installed copy (rate-limit helpers). */
+export const http = await load('dist/http.js');
+/** dist/media.js of the installed copy (image host checks). */
+export const media = await load('dist/media.js');
 export const { createPlugin, descriptor } = index;
