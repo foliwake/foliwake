@@ -170,13 +170,15 @@ const SUPPORTED = [
     'same commit',
   'With driveImages: images below the art prefix read from one Google Drive folder (read-only), verified against ' +
     "Drive's checksum and reused across syncs while unchanged",
+  'On a site with data files (`files`): linked GeoJSON, MP3 and allowed text files, their companion records, ' +
+    "companion files and narration sidecars from the same commit, with the engine's types and size limits",
 ];
 
 const UNSUPPORTED = [
   'Other Git hosts (including GitHub Enterprise Server), ssh://, git:// and other transports; ' +
     'addresses with embedded credentials',
   'GitLab deploy tokens (the engine also reads the GitLab REST API, which does not accept deploy tokens)',
-  'Git LFS objects (pointer files are reported as errors)',
+  'Git LFS objects (pointer files are reported as errors, data files included)',
   'Submodules (never fetched; an unused one is a warning, an image a page references inside one is an error)',
   'Symbolic links (a linked Markdown file or image is an error; links are never followed)',
   'Files and folders whose names start with "." (not read; a hidden image a page needs is an error)',

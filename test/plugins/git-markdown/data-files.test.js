@@ -1,0 +1,260 @@
+// Data files of the git-markdown connector (a site with the `data` setting) over createTestRepository: what the
+// engine is asked to download (the shared plugin-helpers list, nothing new without data files), which files a page
+// offers and in which order (data file, sidecar, record, companions), their types and size limits (the shared
+// plugin-helpers rules, the same as local-markdown), LFS pointers, missing files, and a site without `data`.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { COMPANION_MAX_BYTES, GEOJSON_MAX_BYTES, COMPANIONS_RECORD_MAX_BYTES } from '../../../dist/files/limits.js';
+import { dataDownloadExtensions, dataMediaTypeOf } from '../../../dist/sources/plugin-helpers.js';
+import { DriveTree, makeDrive, makeServiceAccount } from '../google-drive-markdown/helpers.js';
+import { LFS, PNG, engineValidate, makeOp, ok, open, page, scanAll } from './helpers.js';
+
+const GH = { repository: 'https://github.com/acme/content', branch: 'main' };
+const DATA = ['.geojson', '.mp3'];
+const IMAGES_ONLY = ['.md', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif'];
+const GEOJSON = JSON.stringify({ type: 'FeatureCollection', features: [] });
+const RECORD = JSON.stringify({
+  schema: 'data-companions/1',
+  companions: [{ file: 'schools.shp.zip', kind: 'shapefile-zip' }],
+});
+const SA = makeServiceAccount();
+const MAP = page('schools', 'Schools', '![Logo](img/logo.png)\n\n[Schools](./data/schools.geojson)');
+
+const mapTree = (extra = {}) => ({
+  'map.md': MAP,
+  'img/logo.png': PNG,
+  'data/schools.geojson': GEOJSON,
+  'data/schools.geojson.companions.json': RECORD,
+  'data/schools.shp.zip': 'PK-zip',
+  'data/unrelated.shp.zip': 'PK-other',
+  ...extra,
+});
+
+/** A session over `tree`, created with the site's data extensions (null: a site without `data`). */
+const openWith = (tree, dataExtensions = DATA, settings = GH) =>
+  open(tree, settings, { context: dataExtensions ? { dataExtensions } : {} });
+
+/** readPage of `nativeId` as the engine sends it on a site with (or without) data files; validated. */
+async function readPageWith(session, nativeId, dataExtensions = DATA) {
+  const { handle, items } = await scanAll(session);
+  const item = items.find((i) => i.nativeId === nativeId);
+  const request = {
+    scanId: handle.scanId,
+    nativeId,
+    pageId: nativeId,
+    expectedRevision: item.revision,
+    authoringDefault: null,
+    ...(dataExtensions ? { dataExtensions } : {}),
+  };
+  const raw = await session.readPage(request, makeOp());
+  return { handle, page: ok(engineValidate.validatePageResult(raw, { nativeId, pageId: nativeId }), 'readPage') };
+}
+
+async function mediaOf(session, handle, nativeId, mediaHandle, op = makeOp()) {
+  const raw = await session.readMedia({ scanId: handle.scanId, nativeId, handle: mediaHandle }, op);
+  return ok(engineValidate.validateMediaResult(raw), `readMedia ${mediaHandle}`);
+}
+
+test('download filter: unchanged without data; with data the shared plugin-helpers list is added', async () => {
+  const plain = await openWith(mapTree(), null);
+  assert.deepEqual(plain.requests[0].include, { extensions: IMAGES_ONLY, hidden: false });
+  const withData = await openWith(mapTree());
+  const expected = [...new Set([...IMAGES_ONLY, ...dataDownloadExtensions(DATA)])];
+  assert.deepEqual(withData.requests[0].include, { extensions: expected, hidden: false });
+  assert.deepEqual(dataDownloadExtensions(DATA), ['.geojson', '.json', '.mp3', '.zip']);
+});
+
+test('with driveImages: `.json` asked for once; a data file comes from Git, one in art/ is refused', async () => {
+  const tree = new DriveTree({ 'ge/car.png': PNG });
+  const drive = makeDrive(tree, SA);
+  const settings = { ...GH, driveImages: { auth: 'service-account', folderId: tree.root } };
+  const gitTree = mapTree({ 'art.md': page('art', 'Art', '[Plan](art/plan.geojson)'), 'art/plan.geojson': GEOJSON });
+  const context = { registerSecret: () => {}, dataExtensions: DATA };
+  const { session, requests } = await open(gitTree, settings, { credentials: { serviceAccountKey: SA.json }, context });
+  const extensions = requests[0].include.extensions;
+  assert.equal(extensions.filter((e) => e === '.json').length, 1);
+  const op = () => makeOp({ fetch: drive.fetch });
+  const { handle, items } = await scanAll(session, { op: op(), listOp: op() });
+  const read = async (nativeId) => {
+    const item = items.find((i) => i.nativeId === nativeId);
+    const request = { scanId: handle.scanId, nativeId, pageId: nativeId, expectedRevision: item.revision };
+    return session.readPage({ ...request, authoringDefault: null, dataExtensions: DATA }, op());
+  };
+  const ready = await read('schools');
+  assert.equal(ready.kind, 'ready', JSON.stringify(ready));
+  const geo = await session.readMedia(
+    { scanId: handle.scanId, nativeId: 'schools', handle: 'data/schools.geojson' },
+    op(),
+  );
+  assert.equal(geo.kind, 'ready');
+  assert.equal(geo.revision, handle.revision, 'read from the pinned commit');
+  const refused = await read('art');
+  assert.equal(refused.kind, 'error');
+  assert.equal(refused.diagnostic.code, 'SOURCE_UNSUPPORTED');
+  assert.match(refused.diagnostic.message, /art\/plan\.geojson is in the Drive art folder/);
+});
+
+test('readPage offers the data file, its record and the companion it names, after the images', async () => {
+  const { session } = await openWith(mapTree());
+  const { handle, page: ready } = await readPageWith(session, 'schools');
+  assert.deepEqual(
+    ready.media.map((m) => [m.name, m.handle]),
+    [
+      ['img/logo.png', 'img/logo.png'],
+      ['./data/schools.geojson', 'data/schools.geojson'],
+      ['data/schools.geojson.companions.json', 'data/schools.geojson.companions.json'],
+      ['data/schools.shp.zip', 'data/schools.shp.zip'],
+    ],
+  );
+  assert.deepEqual(ready.media[1].origin, { kind: 'file', file: 'map.md', line: 11, column: 1 });
+  for (const ref of ready.media.slice(1)) {
+    const media = await mediaOf(session, handle, 'schools', ref.handle);
+    assert.equal(media.kind, 'ready', JSON.stringify(media));
+    assert.equal(media.mediaType, dataMediaTypeOf(ref.handle), ref.handle);
+    assert.equal(media.revision, handle.revision);
+  }
+  const geo = await mediaOf(session, handle, 'schools', 'data/schools.geojson');
+  assert.equal(Buffer.from(geo.bytes).toString('utf8'), GEOJSON);
+  assert.equal(geo.mediaType, 'application/geo+json');
+});
+
+test('an MP3 offers its narration sidecar when the commit has one', async () => {
+  const tree = {
+    'talk.md': page('talk', 'Talk', '[Listen](audio/talk.mp3)'),
+    'audio/talk.mp3': 'ID3-bytes',
+    'audio/talk.mp3.source.json': '{"schema":"narration-source/1","sha256":"0"}',
+  };
+  const { session } = await openWith(tree);
+  const { page: ready } = await readPageWith(session, 'talk');
+  assert.deepEqual(
+    ready.media.map((m) => m.handle),
+    ['audio/talk.mp3', 'audio/talk.mp3.source.json'],
+  );
+});
+
+test('a site without `data`: the data link is not offered, only the images (as before)', async () => {
+  const { session } = await openWith(mapTree(), null);
+  const { page: ready } = await readPageWith(session, 'schools', null);
+  assert.deepEqual(
+    ready.media.map((m) => m.handle),
+    ['img/logo.png'],
+  );
+});
+
+test('a missing data file is offered and readMedia reports CONTENT_DATA_NOT_FOUND (case-sensitive)', async () => {
+  const tree = mapTree();
+  delete tree['data/schools.geojson'];
+  tree['data/Schools.geojson'] = GEOJSON;
+  const { session } = await openWith(tree);
+  const { handle, page: ready } = await readPageWith(session, 'schools');
+  assert.ok(ready.media.some((m) => m.handle === 'data/schools.geojson'));
+  const missing = await mediaOf(session, handle, 'schools', 'data/schools.geojson');
+  assert.equal(missing.kind, 'error');
+  assert.equal(missing.diagnostic.code, 'CONTENT_DATA_NOT_FOUND');
+  assert.match(missing.diagnostic.fix, /Did you mean data\/Schools\.geojson\?/);
+});
+
+test('size limits come from the shared rules: GeoJSON 5 MB, record 64 KB, companion 5 MB', async () => {
+  const big = (bytes) => 'x'.repeat(bytes + 1);
+  const tree = mapTree({
+    'data/schools.geojson': big(GEOJSON_MAX_BYTES),
+    'data/schools.shp.zip': big(COMPANION_MAX_BYTES),
+  });
+  const { session } = await openWith(tree);
+  const { handle } = await readPageWith(session, 'schools');
+  const geo = await mediaOf(session, handle, 'schools', 'data/schools.geojson');
+  assert.equal(geo.diagnostic.code, 'CONTENT_DATA_TOO_LARGE');
+  assert.equal(
+    geo.diagnostic.message,
+    `data/schools.geojson has ${GEOJSON_MAX_BYTES + 1} bytes (limit ${GEOJSON_MAX_BYTES})`,
+  );
+  const zip = await mediaOf(session, handle, 'schools', 'data/schools.shp.zip');
+  assert.equal(zip.diagnostic.code, 'CONTENT_DATA_TOO_LARGE');
+
+  const oversized = mapTree({ 'data/schools.geojson.companions.json': big(COMPANIONS_RECORD_MAX_BYTES) });
+  const second = await openWith(oversized);
+  const read = await readPageWith(second.session, 'schools');
+  // An oversized record is offered unread (no companions from it); readMedia refuses it with its size.
+  assert.deepEqual(read.page.media.map((m) => m.handle).slice(1), [
+    'data/schools.geojson',
+    'data/schools.geojson.companions.json',
+  ]);
+  const record = await mediaOf(second.session, read.handle, 'schools', 'data/schools.geojson.companions.json');
+  assert.equal(record.diagnostic.code, 'CONTENT_DATA_TOO_LARGE');
+});
+
+test('a data file above the job media limit is SOURCE_LIMIT_EXCEEDED (an MP3 class limit is higher)', async () => {
+  const tree = { 'talk.md': page('talk', 'Talk', '[Listen](talk.mp3)'), 'talk.mp3': 'x'.repeat(2048) };
+  const { session } = await openWith(tree);
+  const { handle } = await readPageWith(session, 'talk');
+  const op = makeOp({ limits: { maxItems: 10, maxPageBytes: 1 << 20, maxMediaBytes: 1024, maxRequests: 10 } });
+  const result = await mediaOf(session, handle, 'talk', 'talk.mp3', op);
+  assert.equal(result.diagnostic.code, 'SOURCE_LIMIT_EXCEEDED');
+  assert.equal(result.diagnostic.message, 'talk.mp3 has 2048 bytes (limit 1024)');
+});
+
+test('a data file stored as a Git LFS pointer is refused clearly', async () => {
+  const { session } = await openWith(mapTree({ 'data/schools.geojson': LFS }));
+  const { handle } = await readPageWith(session, 'schools');
+  const result = await mediaOf(session, handle, 'schools', 'data/schools.geojson');
+  assert.equal(result.diagnostic.code, 'SOURCE_UNSUPPORTED');
+  assert.match(result.diagnostic.message, /data\/schools\.geojson is a Git LFS pointer/);
+  assert.equal(result.diagnostic.fix, 'Store the data file directly in Git (not in LFS).');
+});
+
+test('an LFS companion record lists no companions; readMedia of the record refuses it', async () => {
+  const { session } = await openWith(mapTree({ 'data/schools.geojson.companions.json': LFS }));
+  const { handle, page: ready } = await readPageWith(session, 'schools');
+  assert.equal(
+    ready.media.some((m) => m.handle === 'data/schools.shp.zip'),
+    false,
+  );
+  const record = await mediaOf(session, handle, 'schools', 'data/schools.geojson.companions.json');
+  assert.equal(record.diagnostic.code, 'SOURCE_UNSUPPORTED');
+});
+
+// A record or sidecar the commit has but the source cannot read (a link, a submodule) is offered, never followed,
+// and refused by readMedia: an error of the page, never a companion silently left out.
+const UNREADABLE = [
+  [
+    'a symbolic link',
+    { symlink: 'elsewhere.json' },
+    'CONTENT_DATA_NOT_FOUND',
+    /is a symbolic link; links are not followed/,
+  ],
+  ['a submodule', { gitlink: '6'.repeat(40) }, 'SOURCE_UNSUPPORTED', /is a Git submodule, not a data file/],
+];
+
+for (const [what, entry, code, message] of UNREADABLE) {
+  test(`a companion record that is ${what} is offered and refused, not omitted`, async () => {
+    const record = 'data/schools.geojson.companions.json';
+    const { session } = await openWith(mapTree({ [record]: entry, 'data/elsewhere.json': RECORD }));
+    const { handle, page: ready } = await readPageWith(session, 'schools');
+    assert.deepEqual(ready.media.map((m) => m.handle).slice(1), ['data/schools.geojson', record]);
+    const refused = await mediaOf(session, handle, 'schools', record);
+    assert.equal(refused.kind, 'error');
+    assert.equal(refused.diagnostic.code, code);
+    assert.match(refused.diagnostic.message, message);
+  });
+
+  test(`an MP3 narration sidecar that is ${what} is offered and refused, not omitted`, async () => {
+    const sidecar = 'audio/talk.mp3.source.json';
+    const tree = {
+      'talk.md': page('talk', 'Talk', '[Listen](audio/talk.mp3)'),
+      'audio/talk.mp3': 'ID3-bytes',
+      [sidecar]: entry,
+      'audio/elsewhere.json': '{}',
+    };
+    const { session } = await openWith(tree);
+    const { handle, page: ready } = await readPageWith(session, 'talk');
+    assert.deepEqual(
+      ready.media.map((m) => m.handle),
+      ['audio/talk.mp3', sidecar],
+    );
+    const refused = await mediaOf(session, handle, 'talk', sidecar);
+    assert.equal(refused.kind, 'error');
+    assert.equal(refused.diagnostic.code, code);
+    assert.match(refused.diagnostic.message, message);
+  });
+}

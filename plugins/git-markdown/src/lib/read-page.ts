@@ -1,10 +1,17 @@
 // readPage of a git-markdown session: one Markdown file of the pinned commit as a ready page (its front-matter
-// id mapped to the engine's page ID, identity locations, every local image and art key variant it references
-// as media, the recorded Drive image versions), or the error that ties the problem to the file.
-import type { MediaReference, OperationContext, PageResult, ReadPageRequest } from 'foliwake/plugin-api';
+// id mapped to the engine's page ID, identity locations, every local image, art key variant and data file it
+// references as media, the recorded Drive image versions), or the error that ties the problem to the file.
+import type {
+  MediaReference,
+  OperationContext,
+  PageResult,
+  ReadPageRequest,
+  RepositoryAccess,
+} from 'foliwake/plugin-api';
 import { frontMatterId, imageReferences, substituteFrontMatterId } from 'foliwake/plugin-helpers';
 
 import { isArtFolderPath } from './art-keys.js';
+import { dataMediaOf } from './data-media.js';
 import { observedOf } from './drive-art.js';
 import { artMediaOf, recordUse } from './drive-media.js';
 import { driveFingerprint, shadowedWarnings } from './drive-scan.js';
@@ -104,9 +111,7 @@ function itemOf(tools: SessionTools, scan: Scan, request: ReadPageRequest, fail:
 const isResult = (value: object): value is PageResult => 'kind' in value;
 
 /** The Markdown bytes of the item from the engine's copy of the pinned commit, or the error result. */
-async function itemBytes(tools: SessionTools, item: PageItem, op: OperationContext, fail: Fail) {
-  const repository = tools.accessOf(op);
-  if (typeof repository === 'string') return fail('SOURCE_UNSUPPORTED', repository, item.file, UNSUPPORTED_FIX);
+async function itemBytes(repository: RepositoryAccess, item: PageItem, op: OperationContext, fail: Fail) {
   try {
     return await repository.read(item.path, op.limits.maxPageBytes);
   } catch (error) {
@@ -135,7 +140,9 @@ export async function readPage(
   }
   const item = itemOf(tools, scan, request, fail);
   if (isResult(item)) return item;
-  const bytes = await itemBytes(tools, item, op, fail);
+  const repository = tools.accessOf(op);
+  if (typeof repository === 'string') return fail('SOURCE_UNSUPPORTED', repository, item.file, UNSUPPORTED_FIX);
+  const bytes = await itemBytes(repository, item, op, fail);
   if (isResult(bytes)) return bytes;
   // The blob is content-addressed and pinned; its identity cannot have changed.
   if (frontMatterId(bytes) !== request.nativeId) {
@@ -143,7 +150,7 @@ export async function readPage(
   }
   const markdown = pageMarkdown(bytes, item, request, fail);
   if (isResult(markdown)) return markdown;
-  return readyPage(tools, scan, item, { bytes, markdown, request }, op, fail);
+  return readyPage(tools, scan, item, { bytes, markdown, request, repository }, op, fail);
 }
 
 /** The ready page of an item whose bytes and Markdown are read: media, observed versions and warnings. */
@@ -151,7 +158,7 @@ async function readyPage(
   tools: SessionTools,
   scan: Scan,
   item: PageItem,
-  page: { bytes: Uint8Array; markdown: Uint8Array; request: ReadPageRequest },
+  page: { bytes: Uint8Array; markdown: Uint8Array; request: ReadPageRequest; repository: RepositoryAccess },
   op: OperationContext,
   fail: Fail,
 ): Promise<PageResult> {
@@ -163,6 +170,12 @@ async function readyPage(
   const keyed = await artMediaOf(tools, scan, item, { bytes, text, authoringDefault }, op);
   if ('error' in keyed) return keyed.error;
   media.push(...keyed.media);
+  const data = await dataMediaOf(tools, scan, item, { bytes, text }, request, page.repository);
+  if ('error' in data) {
+    const { code, message, fix, retryable, retryAfterMs } = data.error;
+    return fail(code, message, item.file, fix, retryable, retryAfterMs);
+  }
+  media.push(...data.media);
   const handles = media.map((m) => m.handle);
   const observed = scan.art ? await observedOf(scan.art, op, handles, scan.keys) : undefined;
   return {
