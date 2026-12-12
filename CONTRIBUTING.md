@@ -7,7 +7,7 @@ welcome. For anything larger than a fix, open an issue first so we can agree on 
 
 - **Developer Certificate of Origin.** Sign off every commit with `git commit -s`: the `Signed-off-by:` line
   certifies the [Developer Certificate of Origin](https://developercertificate.org/), that you wrote the change or
-  have the right to submit it under this project's license. Nothing else is needed before your first pull request.
+  have the right to submit it under this project's license. No separate contributor agreement is needed.
 - **Security issues** never go in a public issue or pull request: see [SECURITY.md](SECURITY.md).
 - Be kind: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies to every issue, pull request and discussion.
 
