@@ -12,7 +12,7 @@ import {
 } from '../content/narration.js';
 import { documentLinkUrls } from '../content/page.js';
 import { COMPANIONS_SUFFIX, companionsRecordOf, parseCompanions } from '../files/companions.js';
-import { dataSettingsOfExtensions, handlerForAny } from '../files/handlers.js';
+import { dataSettingsOfExtensions, fileContentType, kindForAny } from '../files/kinds.js';
 import { COMPANION_MAX_BYTES, COMPANIONS_RECORD_MAX_BYTES } from '../files/limits.js';
 import { preparedKind, preparedKindNames, preparedKindOfFile } from '../files/prepared.js';
 
@@ -143,8 +143,7 @@ export function dataMediaTypeOf(sourcePath: string): string | null {
   const prepared = preparedKindOfFile(path.posix.basename(sourcePath));
   if (prepared) return prepared.contentType;
   const extension = path.posix.extname(sourcePath).toLowerCase();
-  const handler = handlerForAny(extension);
-  return handler ? handler.contentTypeOf(extension).split(';')[0] : null;
+  return kindForAny(extension) ? (fileContentType(extension).split(';')[0] ?? null) : null;
 }
 
 /**
@@ -156,5 +155,5 @@ export function dataMaxBytesOf(sourcePath: string): number | null {
   if (sourcePath.endsWith(COMPANIONS_SUFFIX)) return COMPANIONS_RECORD_MAX_BYTES;
   if (isNarrationSidecar(sourcePath)) return SIDECAR_MAX_BYTES;
   if (preparedKindOfFile(path.posix.basename(sourcePath))) return COMPANION_MAX_BYTES;
-  return handlerForAny(path.posix.extname(sourcePath).toLowerCase())?.maxBytes ?? null;
+  return kindForAny(path.posix.extname(sourcePath).toLowerCase())?.maxBytes ?? null;
 }

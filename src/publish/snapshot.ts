@@ -21,7 +21,7 @@ import type { TemplateRegistry } from '@foliwake/release-formats/templates';
 import type { CompiledReferences } from './compilation-code.js';
 import { type PublishMediaProvider, createPublishMediaProvider } from '../media/index.js';
 import { pageCacheIn } from '../content/page-cache.js';
-import { type DataSettings, dataCacheContext } from '../files/handlers.js';
+import { type DataSettings, dataCacheContext } from '../files/kinds.js';
 import { type PublishDataProvider, createPublishDataProvider } from '../files/publish-provider.js';
 import type { ImageLoading, ImageResize } from '../media/resize.js';
 import { phase } from '../observability/timings.js';
@@ -74,7 +74,7 @@ export interface PinSnapshotOptions {
   imageResize?: ImageResize | undefined;
   /** How browsers load content images (site setting `media.loading`, src/media/resize.ts); absent: `lazy`. */
   imageLoading?: ImageLoading | undefined;
-  /** The site's data setting (src/sites/data-settings.ts): data links get hashed addresses; absent: none. */
+  /** The site's data setting (src/sites/file-settings.ts): data links get hashed addresses; absent: none. */
   data?: DataSettings | null | undefined;
   /**
    * The code release content is compiled against and

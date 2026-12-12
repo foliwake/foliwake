@@ -14,7 +14,7 @@ import type { BindingIntent, BindingReport } from '../sites/binding.js';
 import type { CredentialedSite, Site } from '../sites/config.js';
 import { hasUsableStorage } from '../sites/local-project.js';
 import { siteHostsOf } from '../sites/site-hosts.js';
-import { dataExtensionsOption } from '../sites/data-settings.js';
+import { dataExtensionsOption } from '../sites/file-settings.js';
 import type { SiteContext } from '../sites/context.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';

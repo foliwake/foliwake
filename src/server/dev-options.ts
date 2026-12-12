@@ -1,6 +1,6 @@
 // The options of the local development server (server.ts, which re-exports them).
 import type { PageMapper } from '../content/page-mapping.js';
-import type { DataSettings } from '../files/handlers.js';
+import type { DataSettings } from '../files/kinds.js';
 import type { ReloadHub } from './dev-reload.js';
 
 /** createDevServer() options; `cwd` is the working directory served. */

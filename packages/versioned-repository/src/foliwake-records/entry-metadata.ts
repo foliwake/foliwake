@@ -6,18 +6,18 @@ export interface EntryStoredFile {
   sha256: string;
   /** The stored copy's extension, without the dot (`geojson`, `mp3`, `zip`). */
   ext: string;
-  /** The file handler (`geojson`, `audio`, `generic`) or the companion kind (`shapefile-zip`). */
+  /** The kind of the registry (`geojson`, `audio`, `text`) or the companion kind (`shapefile-zip`). */
   kind: string;
   /** Its content type. */
   type: string;
   bytes: number;
 }
 
-/** A data file of a page and the companion files prepared for targets from the same source. */
+/** A data file of a page and the companion files prepared next to it in the same source. */
 export interface EntryDataFile extends EntryStoredFile {
   /** GeoJSON only: how many features the file holds. */
   features?: number;
-  /** Files prepared for targets, with their source-relative names; only when the file has some. */
+  /** Prepared companion files, with their source-relative names; only when the file has some. */
   companions?: Array<EntryStoredFile & { name: string }>;
 }
 
@@ -61,5 +61,5 @@ export interface ContentEntryMetadata {
    * other entries keep their digests. No storage key: it is derived from `sha256` and `ext` (`media/<sha256>.<ext>`
    * under the channel's prefix), so a preview entry and its live copy carry the same record.
    */
-  data?: Record<string, EntryDataFile>;
+  files?: Record<string, EntryDataFile>;
 }

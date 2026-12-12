@@ -11,7 +11,7 @@ import type { PageMapper } from './page-mapping.js';
 import { type PageResult, type ProcessPageOptions, type ProcessedPage, processPage, type RenderPagesFilter, toPosix } from './page.js';
 import { type PageCache, cachedPage } from './page-cache.js';
 import { artRootOf } from './art-keys.js';
-import type { DataSettings } from '../files/handlers.js';
+import type { DataSettings } from '../files/kinds.js';
 import { type DataProvider, createLocalDataProvider } from '../files/provider.js';
 
 /** buildSite options. `cwd` is required (an absolute path, checked at run time). */
@@ -52,7 +52,7 @@ export interface BuildSiteOptions {
    */
   sourceRoots?: readonly string[] | null | undefined;
   /**
-   * The site's data setting (src/sites/data-settings.ts): links to data files are checked (page-data.ts). Absent or
+   * The site's data setting (src/sites/file-settings.ts): links to data files are checked (page-data.ts). Absent or
    * null: they are ordinary links, as on every site without the setting. A page cache given with it must have the
    * setting in its context (src/content/page-cache.ts): a page cached without data links has no data dependencies.
    */

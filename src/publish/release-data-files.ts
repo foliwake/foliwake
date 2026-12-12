@@ -1,9 +1,9 @@
-// The data files of a content release as targets see them (the engine's release view): each data file and each
-// companion file of `metadata.data`, once by name, with the fields of a target's release file. Read from the
-// records alone; the bytes are at dataKey(prefix, sha256, ext) (data-keys.ts).
+// The release view of data files: each data file and each companion file of a content release's
+// `metadata.files`, once by name, one row each. Read from the records alone; the bytes are at
+// dataKey(prefix, sha256, ext) (data-keys.ts). For readers of a release that list its files (an asset view).
 import type { ContentEntryMetadata, EntryDataFile } from './records.js';
 
-/** One file of a release for targets; field for field what a target's release file holds, plus `ext`. */
+/** One file of a release: what the entry records of it, flat. */
 export interface ReleaseDataFile {
   /** Source-relative path, e.g. "data/troops.shp.zip". */
   name: string;
@@ -37,12 +37,12 @@ function filesOf(name: string, file: EntryDataFile): ReleaseDataFile[] {
 
 /** What the release view reads of a page entry: only its data records. */
 export interface DataEntry {
-  metadata: Pick<ContentEntryMetadata, 'data'>;
+  metadata: Pick<ContentEntryMetadata, 'files'>;
 }
 
 /** The data and companion files one page entry names (one row per file, in the entry's order). */
 export function entryDataFiles(entry: DataEntry): ReleaseDataFile[] {
-  return Object.entries(entry.metadata.data ?? {}).flatMap(([name, file]) => filesOf(name, file));
+  return Object.entries(entry.metadata.files ?? {}).flatMap(([name, file]) => filesOf(name, file));
 }
 
 /** Every data and companion file of the release, sorted by name; a name two pages share is listed once. */

@@ -1,10 +1,10 @@
 // The release size limit of data files (site setting `data.maxReleaseBytes`): the bytes of every data file and
-// companion file the composed release lists (`metadata.data`), each sha256 counted once. Nothing is read from the
+// companion file the composed release lists (`metadata.files`), each sha256 counted once. Nothing is read from the
 // store. Checked before the first upload of a publish, a preview and a migration, and again on the composition of
 // every attempt (a rebase): a refusal after an earlier attempt's uploads writes nothing further and commits
 // nothing; the immutable objects that attempt wrote stay in the store, in no release.
 import { megabytes } from '../files/limits.js';
-import type { DataSettings } from '../files/handlers.js';
+import type { DataSettings } from '../files/kinds.js';
 import { PublishError } from './errors.js';
 import type { ContentEntry, ContentReleaseRecord, EntryStoredFile } from './records.js';
 import type { PreparedEntry } from './snapshot.js';
@@ -13,7 +13,7 @@ const FIX = 'Remove or shrink a data file, or raise "data.maxReleaseBytes" in th
 
 // Every stored file of an entry's data: each data file and its companions.
 function storedFilesOf(entry: ContentEntry): EntryStoredFile[] {
-  return Object.values(entry.metadata.data ?? {}).flatMap((file) => [file, ...(file.companions ?? [])]);
+  return Object.values(entry.metadata.files ?? {}).flatMap((file) => [file, ...(file.companions ?? [])]);
 }
 
 /** The bytes of the data files of these entries, each sha256 once. */

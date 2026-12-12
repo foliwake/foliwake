@@ -5,8 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { checkGeoJson, geojsonHandler } from '../../dist/files/geojson.js';
-import { GEOJSON_MAX_BYTES, handlerFor } from '../../dist/files/handlers.js';
+import { checkGeoJson, geojsonKind } from '../../dist/files/geojson.js';
+import { GEOJSON_MAX_BYTES, fileContentType } from '../../dist/files/kinds.js';
 
 const bytes = (value) => new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value));
 const check = (value) => checkGeoJson(bytes(value), '"./data/troops.geojson"');
@@ -72,16 +72,11 @@ test('swapped or projected coordinates, a crs member, broken JSON and odd roots 
   assert.match(checkGeoJson(bytes(`﻿${JSON.stringify(collection())}`), '"x"').message, /byte order mark/);
 });
 
-test('the handler: one extension, 5 MB, application/geo+json; only on a site with the data setting', () => {
-  assert.deepEqual(geojsonHandler.extensions, ['.geojson']);
-  assert.equal(geojsonHandler.maxBytes, GEOJSON_MAX_BYTES);
+test('the geojson kind: one extension, 5 MB, application/geo+json', () => {
+  assert.deepEqual(geojsonKind.extensions, ['.geojson']);
+  assert.equal(geojsonKind.maxBytes, GEOJSON_MAX_BYTES);
   assert.equal(GEOJSON_MAX_BYTES, 5 * 1024 * 1024);
-  assert.equal(geojsonHandler.contentTypeOf('.geojson'), 'application/geo+json');
-  assert.equal(handlerFor('.geojson', null), null);
-  assert.equal(handlerFor('.geojson', { allow: [], maxReleaseBytes: 1 }), geojsonHandler);
-  assert.equal(handlerFor('.csv', { allow: [], maxReleaseBytes: 1 }), null);
-  assert.equal(handlerFor('.csv', { allow: ['.csv'], maxReleaseBytes: 1 })?.kind, 'generic');
-  assert.equal(handlerFor('.html', { allow: ['.html'], maxReleaseBytes: 1 }), null);
+  assert.equal(fileContentType('.geojson'), 'application/geo+json');
 });
 
 const DEMO = process.env.FOLIWAKE_GEOJSON_SAMPLES ?? '';

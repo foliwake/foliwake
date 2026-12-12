@@ -5,9 +5,7 @@ import type { Properties } from 'hast';
 import type { Link, Node } from 'mdast';
 import type { Options as SanitizeSchema } from 'rehype-sanitize';
 
-import { genericHandler } from '../files/generic.js';
-import { geojsonHandler } from '../files/geojson.js';
-import { audioHandler } from '../files/audio.js';
+import { FILE_KINDS, fileContentType } from '../files/kinds.js';
 
 /** What a checked data link carries into its HTML; null: a data link that did not pass its checks. */
 export interface DataLinkMark {
@@ -43,9 +41,8 @@ export function dataLinkProperties(node: Link): Properties {
 
 type AttributeRules = NonNullable<SanitizeSchema['attributes']>;
 
-const HANDLERS = [geojsonHandler, audioHandler, genericHandler];
-const TYPES = HANDLERS.flatMap((handler) => handler.extensions.map((extension) => handler.contentTypeOf(extension)));
-const KINDS = HANDLERS.map((handler) => handler.kind);
+const TYPES = FILE_KINDS.flatMap((kind) => kind.extensions.map(fileContentType));
+const KINDS = FILE_KINDS.map((kind) => kind.id);
 
 /** The schema's attributes plus a data link's `type` and `data-file`; nothing is added without data links. */
 export function withDataAllowances(attributes: AttributeRules, dataLinks: boolean): AttributeRules {

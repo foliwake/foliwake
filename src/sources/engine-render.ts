@@ -6,7 +6,7 @@ import type { PageMapper } from '../content/page-mapping.js';
 import { buildSite } from '../content/site.js';
 import { type PageCache, pageCacheIn } from '../content/page-cache.js';
 import { createLocalMediaProvider } from '../media/index.js';
-import { type DataSettings, dataCacheContext, dataSettingsOfExtensions } from '../files/handlers.js';
+import { type DataSettings, dataCacheContext, dataSettingsOfExtensions } from '../files/kinds.js';
 
 /** What pages are compiled with in a sync: the live code's block definitions, default dialect and reference tables. */
 export type LiveCompilation = ProcessPageOptions['siteBlocks'] & {

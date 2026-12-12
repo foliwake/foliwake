@@ -3,9 +3,9 @@
 export const GEOJSON_MAX_BYTES = 5 * 1024 * 1024;
 /** The largest MP3 narration file. */
 export const AUDIO_MAX_BYTES = 20 * 1024 * 1024;
-/** The largest file a generic data link may name (a CSV, JSON or text file). */
-export const GENERIC_MAX_BYTES = 5 * 1024 * 1024;
-/** The largest companion file (a file prepared for a target, src/files/prepared.ts). */
+/** The largest file of the `text` kind (a CSV, JSON or text file). */
+export const TEXT_MAX_BYTES = 5 * 1024 * 1024;
+/** The largest companion file (a file prepared next to a data file, src/files/prepared.ts). */
 export const COMPANION_MAX_BYTES = 5 * 1024 * 1024;
 /** The largest companion record (`<data file>.companions.json`). */
 export const COMPANIONS_RECORD_MAX_BYTES = 64 * 1024;

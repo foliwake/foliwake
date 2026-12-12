@@ -14,8 +14,8 @@ import type {
   ScanHandle,
   SourceDiagnostic,
 } from './plugin-api.js';
-import { dataReferences, imageReferences } from './plugin-helpers.js';
-import { dataMaxBytesOf } from './data-helpers.js';
+import { imageReferences } from './plugin-helpers.js';
+import { dataLimitProblem, mediaWords, unsuppliedDataLinks } from './acquire-data.js';
 import { deferrable, deferredWarning } from './deferral.js';
 import { checkDocumentPath } from './materialized.js';
 import { listedPathProblem } from './listed-paths.js';
@@ -169,15 +169,8 @@ async function storePage(
     if (target !== null && typeof ref.fingerprint === 'string') mediaFingerprints.set(target, ref.fingerprint);
   }
   // Every data file the document links must have been supplied too (only on a site with data files).
-  const dataOptions = { dataExtensions: job.options.dataExtensions ?? null, authoringDefault };
-  for (const ref of dataReferences(page.markdown, page.document, dataOptions)) {
-    if (!written.has(ref.path)) {
-      const shown = job.redact(ref.reference);
-      fail(
-        'SOURCE_MEDIA_INCOMPLETE',
-        `${page.document}: data file ${shown} is linked but the plugin supplied no media for it`,
-      );
-    }
+  for (const message of unsuppliedDataLinks(job, { ...page, authoringDefault }, written)) {
+    fail('SOURCE_MEDIA_INCOMPLETE', message);
   }
   // Every local image the document references must have been supplied: never a snapshot without its media bytes.
   for (const ref of imageReferences(page.markdown, page.document, { authoringDefault })) {
@@ -243,7 +236,11 @@ async function materializeMedia(
     if (downloaded === null) return null;
     bytes = downloaded;
   }
-  if (isOverDataLimit(job, nativeId, target, bytes, ctx)) return null; // reused bytes too
+  const tooLarge = dataLimitProblem(job, target, bytes);
+  if (tooLarge !== null) {
+    ctx.diagnostics.push(diag(source, 'readMedia', 'CONTENT_DATA_TOO_LARGE', tooLarge, { nativeId }));
+    return null;
+  }
   await ctx.write(target, bytes, 'media', nativeId);
   return target;
 }
@@ -300,19 +297,4 @@ async function downloadMedia(
   ctx.counts.downloaded += 1;
   ctx.mediaByHandle.set(ref.handle, media.bytes);
   return media.bytes;
-}
-
-// What a media name may be on this site, for the message that refuses one.
-function mediaWords(job: JobContext): string {
-  return job.options.dataExtensions ? 'image or data file path' : 'image path';
-}
-
-// A data file, companion record or companion file over its class limit (data-helpers dataMaxBytesOf) is refused
-// before it reaches the snapshot, whichever way its bytes came (read, shared in this sync or reused from the base).
-function isOverDataLimit(job: JobContext, nativeId: string, target: string, bytes: Uint8Array, ctx: MediaContext) {
-  const limit = job.options.dataExtensions ? dataMaxBytesOf(target) : null;
-  if (limit === null || bytes.byteLength <= limit) return false;
-  const message = `${target} has ${bytes.byteLength} bytes (limit ${limit})`;
-  ctx.diagnostics.push(diag(job.source, 'readMedia', 'CONTENT_DATA_TOO_LARGE', message, { nativeId }));
-  return true;
 }

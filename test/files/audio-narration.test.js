@@ -4,7 +4,8 @@ import '../isolate-ledger.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { audioHandler } from '../../dist/files/audio.js';
+import { audioKind } from '../../dist/files/audio.js';
+import { fileContentType } from '../../dist/files/kinds.js';
 import { buildPage, errors, pageText, warnings } from '../content/data-helpers.js';
 
 const MP3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]);
@@ -24,13 +25,13 @@ const CHAPTERS = [
 ].join('\n');
 const NEMAN_TEXT = 'P Neman, 24 June The army crosses the river. Listen';
 
-test('the audio handler: .mp3, 20 MB, audio/mpeg, an MP3 signature', () => {
-  assert.deepEqual(audioHandler.extensions, ['.mp3']);
-  assert.equal(audioHandler.maxBytes, 20 * 1024 * 1024);
-  assert.equal(audioHandler.contentTypeOf('.mp3'), 'audio/mpeg');
-  assert.deepEqual(audioHandler.validate(MP3, '"a.mp3"'), { ok: true });
-  assert.deepEqual(audioHandler.validate(new Uint8Array([0xff, 0xfb, 0x90, 0]), '"a.mp3"'), { ok: true });
-  const wav = audioHandler.validate(new TextEncoder().encode('RIFF....WAVE'), '"a.mp3"');
+test('the audio kind: .mp3, 20 MB, audio/mpeg, an MP3 signature', () => {
+  assert.deepEqual(audioKind.extensions, ['.mp3']);
+  assert.equal(audioKind.maxBytes, 20 * 1024 * 1024);
+  assert.equal(fileContentType('.mp3'), 'audio/mpeg');
+  assert.deepEqual(audioKind.validate(MP3, '"a.mp3"'), { ok: true });
+  assert.deepEqual(audioKind.validate(new Uint8Array([0xff, 0xfb, 0x90, 0]), '"a.mp3"'), { ok: true });
+  const wav = audioKind.validate(new TextEncoder().encode('RIFF....WAVE'), '"a.mp3"');
   assert.equal(wav.message, '"a.mp3" is not an MP3 file.');
 });
 

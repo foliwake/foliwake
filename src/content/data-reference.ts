@@ -1,9 +1,9 @@
-// Data links (`[Army](./data/troops.geojson)`): on a site with the `data` setting, a link with a path relative to
-// the page whose file extension a file handler takes (src/files/handlers.ts) names a data file. Its path follows the
+// Data links (`[Army](./data/troops.geojson)`): on a site with the `files` setting, a link with a path relative to
+// the page whose file extension a kind of the registry takes (src/files/kinds.ts) names a data file. Its path follows the
 // image rules (src/content/local-path.ts); its own words and codes are CONTENT_DATA_*.
 import path from 'node:path';
 
-import { type DataSettings, type FileHandler, dataExtensionsOf, handlerFor } from '../files/handlers.js';
+import { type DataSettings, type FileKind, dataExtensionsOf, kindFor } from '../files/kinds.js';
 import { type FileProblem, type LexicalProblem, SCHEME, findExactFile, relativeSegments } from './local-path.js';
 
 export interface DataReferenceInput {
@@ -21,14 +21,14 @@ export interface DataReferenceFailure {
   fix: string;
 }
 
-/** An accepted data file: its content-root-relative path, real path, size and handler. */
+/** An accepted data file: its content-root-relative path, real path, size and kind. */
 export interface ResolvedDataFile {
   ok: true;
   source: string;
   absolutePath: string;
   size: number;
   extension: string;
-  handler: FileHandler;
+  kind: FileKind;
 }
 
 export type DataReferenceCheck = ResolvedDataFile | DataReferenceFailure;
@@ -46,7 +46,7 @@ export function isDataLink(url: string, settings: DataSettings | null): boolean 
   if (settings === null) return false;
   const trimmed = url.trim();
   if (trimmed === '' || SCHEME.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('\\')) return false;
-  return handlerFor(linkExtension(trimmed), settings) !== null;
+  return kindFor(linkExtension(trimmed), settings) !== null;
 }
 
 /**
@@ -69,8 +69,8 @@ function fail(code: DataReferenceFailure['code'], message: string, fix: string):
 export async function checkDataReference(input: DataReferenceInput): Promise<DataReferenceCheck> {
   const { contentRoot, sourceFile, reference, settings } = input;
   const shown = JSON.stringify(reference);
-  const handler = handlerFor(linkExtension(reference), settings);
-  if (handler === null)
+  const kind = kindFor(linkExtension(reference), settings);
+  if (kind === null)
     return fail('CONTENT_DATA_PATH', `${shown} is not a data file this site takes.`, typeFix(settings));
   const lexical = relativeSegments(contentRoot, sourceFile, reference);
   if (!lexical.ok) return lexicalFailure(lexical, shown);
@@ -83,7 +83,7 @@ export async function checkDataReference(input: DataReferenceInput): Promise<Dat
   if (!found.ok) return fileFailure(found, shown);
   const source = segments.join('/');
   const extension = linkExtension(source);
-  return { ok: true, source, absolutePath: found.realPath, size: found.size, extension, handler };
+  return { ok: true, source, absolutePath: found.realPath, size: found.size, extension, kind };
 }
 
 function typeFix(settings: DataSettings): string {

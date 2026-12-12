@@ -1,7 +1,7 @@
-// The audio handler: MP3 narration a page links like a data file (`[Listen](./audio/neman.mp3)`), at most 20 MB,
+// The `audio` kind: MP3 narration a page links like a data file (`[Listen](./audio/neman.mp3)`), at most 20 MB,
 // served as `audio/mpeg`. Its check is the file signature only (an ID3 tag or an MPEG audio frame); the engine does
 // not decode audio.
-import type { FileCheck, FileHandler } from './handlers.js';
+import type { FileCheck, FileKind } from './kinds.js';
 import { AUDIO_MAX_BYTES } from './limits.js';
 
 function isMp3(bytes: Uint8Array): boolean {
@@ -16,10 +16,12 @@ function checkMp3(bytes: Uint8Array, label: string): FileCheck {
   return { ok: false, code: 'CONTENT_DATA_INVALID', message: `${label} is not an MP3 file.`, fix };
 }
 
-export const audioHandler: FileHandler = {
-  kind: 'audio',
+export const audioKind: FileKind = {
+  id: 'audio',
   extensions: ['.mp3'],
   maxBytes: AUDIO_MAX_BYTES,
-  contentTypeOf: () => 'audio/mpeg',
+  availability: 'always',
+  noun: 'an MP3 file',
+  tooLargeFix: 'Export it at a lower bit rate (for speech 64 kbit/s is enough), or split the chapter.',
   validate: checkMp3,
 };

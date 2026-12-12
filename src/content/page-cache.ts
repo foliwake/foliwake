@@ -11,7 +11,7 @@
 //   the root, any data file problem) is never stored;
 // - a rendered page's data links (src/content/page-data-inputs.ts): the digest of each data file, record,
 //   companion file and narration sidecar, or its absence (null), must be what was recorded. The data setting
-//   itself is in `context` (handlers.ts dataCacheContext).
+//   itself is in `context` (src/files/kinds.ts dataCacheContext).
 // Entries are plain files under `<stateDir>/cache/pages` (a cache: losing them costs time only), named
 // by their key, written atomically; old ones are swept by age. Nothing durable, no locks (Cloud-ready).
 import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';

@@ -111,10 +111,10 @@ test('companions: listed with the record; a named file that is missing is refuse
   assert.equal(problem.fix, 'Build the data again, or remove the entry.');
 });
 
-test('generic files only with data.allow; never HTML', async () => {
+test('text files only with an allow list; never HTML', async () => {
   const files = { 'p.md': pageText('[Table](./data/t.csv)'), 'data/t.csv': 'a,b\n1,2\n' };
   assert.equal((await buildPage(files)).data, undefined);
   const allowed = await buildPage(files, { data: { ...DATA, allow: ['.csv'] } });
   assert.equal(allowed.data['data/t.csv'].type, 'text/csv; charset=utf-8');
-  assert.match(allowed.body, /type="text\/csv; charset=utf-8" data-file="generic"/);
+  assert.match(allowed.body, /type="text\/csv; charset=utf-8" data-file="text"/);
 });

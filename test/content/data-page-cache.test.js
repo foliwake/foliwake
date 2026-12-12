@@ -10,7 +10,7 @@ import { after, test } from 'node:test';
 
 import { buildSite } from '../../dist/content/index.js';
 import { pageCacheIn } from '../../dist/content/page-cache.js';
-import { dataCacheContext } from '../../dist/files/handlers.js';
+import { dataCacheContext } from '../../dist/files/kinds.js';
 import { digestBytes } from '../../dist/shared/canonical.js';
 import { DATA, PACK, TROOPS, pageText, siteWith } from './data-helpers.js';
 

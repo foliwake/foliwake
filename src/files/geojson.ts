@@ -1,7 +1,7 @@
-// The GeoJSON handler: UTF-8 JSON whose root is a FeatureCollection, a Feature or a geometry (RFC 7946), with
+// The `geojson` kind: UTF-8 JSON whose root is a FeatureCollection, a Feature or a geometry (RFC 7946), with
 // longitude/latitude positions inside ±180 and ±90 (WGS84) and no `crs` member, at most 5 MB. No new dependency:
-// the walk below is the whole check. It also counts the features, which targets compare with what they loaded.
-import type { FileCheck, FileHandler } from './handlers.js';
+// the walk below is the whole check. It also counts the features (a fact of the release record).
+import type { FileCheck, FileKind } from './kinds.js';
 import { GEOJSON_MAX_BYTES } from './limits.js';
 
 const GEOMETRY_DEPTH: Readonly<Record<string, number>> = {
@@ -137,10 +137,12 @@ function checkPosition(position: Json[], where: string): void {
     throw new Invalid(`${where} has a longitude of ${longitude}`, COORDINATES_FIX);
 }
 
-export const geojsonHandler: FileHandler = {
-  kind: 'geojson',
+export const geojsonKind: FileKind = {
+  id: 'geojson',
   extensions: ['.geojson'],
   maxBytes: GEOJSON_MAX_BYTES,
-  contentTypeOf: () => 'application/geo+json',
+  availability: 'always',
+  noun: 'a GeoJSON file',
+  tooLargeFix: 'Simplify the shapes or split the file.',
   validate: checkGeoJson,
 };

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { DataSettings } from './handlers.js';
+import type { DataSettings } from './kinds.js';
 import { preparedKind } from './prepared.js';
 import { type DataDescription, type DataProvider, type DescribedData, describeData } from './provider.js';
 

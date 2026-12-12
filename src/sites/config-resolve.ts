@@ -8,7 +8,7 @@ import { siteContentRoot, siteSources } from './content-config.js';
 import type { ResolvedSiteAddresses } from './addresses.js';
 import { normalizeSitemapOrigin } from '../publish/indexes.js';
 import { DEFAULT_CODE_RELEASE } from './code-release.js';
-import { dataExtensionsOption, dataSettingOf, resolveDataSettings } from './data-settings.js';
+import { dataExtensionsOption, dataSettingOf, resolveDataSettings } from './file-settings.js';
 import { resolveImageLoading, resolveImageResize } from '../media/resize.js';
 import { storageTarget } from './storage-config.js';
 import { providerNamed, resolveSeveralCaches } from './cache-providers.js';
@@ -68,7 +68,7 @@ export function siteRuntime({
 }): Site {
   const get = <T>(name: string, fallback: T): string | T => setting(name, env) ?? fallback;
   const state = resolveFrom(dir, site.stateDir);
-  const sources = siteSources(site.id, site.sources, dir, dataExtensionsOption(resolveDataSettings(site.data)));
+  const sources = siteSources(site.id, site.sources, dir, dataExtensionsOption(resolveDataSettings(site)));
   // A site that names its own credential variables uses only those: global
   // FOLIWAKE_S3_* keys or the local test keys never replace them silently
   //. Missing ones are reported by
@@ -113,7 +113,7 @@ export function siteRuntime({
     addresses,
     sitemapOrigin: site.sitemap ? normalizeSitemapOrigin(site.sitemap.origin) : null,
     codeRelease: site.codeRelease ?? DEFAULT_CODE_RELEASE,
-    ...dataSettingOf(site.data),
+    ...dataSettingOf(site),
     rescanIntervalMs: Number(get('RESCAN_INTERVAL_MS', 30000)),
     cache: {
       url: top.cacheUrl,

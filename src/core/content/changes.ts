@@ -11,7 +11,7 @@ import { channelEntries } from '../../operations/channel-entries.js';
 import { type LiveSiteCode, readLiveSiteBlocks } from '../../operations/site-content.js';
 import type { SiteRefRecord } from '../../publish/records.js';
 import { readPageDataInputs } from '../../content/page-data-inputs.js';
-import type { DataSettings } from '../../files/handlers.js';
+import type { DataSettings } from '../../files/kinds.js';
 import { pageInputDigest } from '../../shared/page-inputs.js';
 import { sourceRelativeImage } from '../../sources/snapshots.js';
 import { openStore, ensureBucket } from '../../store/index.js';

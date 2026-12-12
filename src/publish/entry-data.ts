@@ -1,4 +1,4 @@
-// The data files of one prepared entry (src/publish/snapshot-entry.ts): the `metadata.data` record, the media
+// The data files of one prepared entry (src/publish/snapshot-entry.ts): the `metadata.files` record, the media
 // keys and the uploads of every data file the page links and of their companion files. Only on a page that links
 // data files; any other entry gets nothing, so its metadata, media and digest stay as they were.
 import type { PageDataFile } from '../content/page-data.js';
@@ -9,8 +9,8 @@ import type { PageResult } from '../content/page.js';
 import type { Upload } from './snapshot.js';
 
 export interface EntryData {
-  /** `{ data }` on a page with data files; `{}` otherwise. */
-  metadata: { data?: Record<string, EntryDataFile> };
+  /** `{ files }` on a page with data files; `{}` otherwise. */
+  metadata: { files?: Record<string, EntryDataFile> };
   keys: string[];
   uploads: Upload[];
 }
@@ -46,15 +46,15 @@ function oneFile(source: string, file: PageDataFile, provider: PublishDataProvid
 /** The data of one page's entry; `provider` null: the site has no data setting (the page links none). */
 export function entryDataOf(page: PageResult, provider: PublishDataProvider | null, prefix: KeyPrefix): EntryData {
   if (page.data === undefined || provider === null) return NO_DATA;
-  const data: Record<string, EntryDataFile> = {};
+  const files: Record<string, EntryDataFile> = {};
   const uploads: Upload[] = [];
   for (const [source, file] of Object.entries(page.data)) {
     const one = oneFile(source, file, provider, prefix);
-    data[source] = one.record;
+    files[source] = one.record;
     uploads.push(...one.uploads);
   }
   const keys = [...new Set(uploads.map((item) => item.key))].sort();
-  return { metadata: { data }, keys, uploads: uniqueUploads(uploads) };
+  return { metadata: { files }, keys, uploads: uniqueUploads(uploads) };
 }
 
 // One upload per key (two data files may share a companion's bytes).

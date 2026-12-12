@@ -4,7 +4,7 @@
 import type { Definition, Link, LinkReference, Root } from 'mdast';
 import { visitParents } from 'unist-util-visit-parents';
 
-import type { DataSettings, FileKind } from '../files/handlers.js';
+import type { DataSettings, FileKindId } from '../files/kinds.js';
 import type { DataProvider, DescribedData } from '../files/provider.js';
 import { markDataLink } from './data-link-html.js';
 import { checkDataReference, isDataLink } from './data-reference.js';
@@ -17,14 +17,14 @@ import type { PageResult } from './page.js';
 export interface PageDataFile {
   /** The address the link points at (`/media/<path>` in dev). */
   url: string;
-  kind: FileKind;
+  kind: FileKindId;
   type: string;
   bytes: number;
   /** GeoJSON only. */
   features?: number;
   /** The companion record, when the file has one (content-root-relative). */
   record?: string;
-  /** The files prepared for targets, named by the record. */
+  /** The files prepared next to the data file, named by the record. */
   companions: Array<{ name: string; kind: string; type: string; bytes: number }>;
 }
 

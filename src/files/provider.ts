@@ -7,7 +7,7 @@ import path from 'node:path';
 import { findExactFile } from '../content/local-path.js';
 import { localMediaUrl } from '../content/media.js';
 import { type Companion, companionsRecordOf, parseCompanions } from './companions.js';
-import { type DataSettings, type FileKind, handlerFor } from './handlers.js';
+import { type DataSettings, type FileKindId, fileContentType, kindFor } from './kinds.js';
 import { COMPANION_MAX_BYTES, COMPANIONS_RECORD_MAX_BYTES, megabytes } from './limits.js';
 
 /** A companion file as described: its size too. */
@@ -20,7 +20,7 @@ export interface DescribedData {
   /** The data file, content-root-relative. */
   source: string;
   url: string;
-  kind: FileKind;
+  kind: FileKindId;
   contentType: string;
   bytes: number;
   /** GeoJSON only: how many features the file holds. */
@@ -38,18 +38,6 @@ export interface DataProvider {
   /** `label`: how a message names the file (the link as written); absent: the path. */
   describe(relativePath: string, label?: string): Promise<DataDescription>;
 }
-
-const TOO_LARGE_FIXES: Readonly<Record<string, string>> = {
-  geojson: 'Simplify the shapes or split the file.',
-  audio: 'Export it at a lower bit rate (for speech 64 kbit/s is enough), or split the chapter.',
-  generic: 'Make the file smaller or split it.',
-};
-
-const KIND_NAMES: Readonly<Record<string, string>> = {
-  geojson: 'a GeoJSON file',
-  audio: 'an MP3 file',
-  generic: 'a data file',
-};
 
 export function createLocalDataProvider(options: { contentRoot: string; settings: DataSettings }): DataProvider {
   const { contentRoot, settings } = options;
@@ -69,27 +57,27 @@ interface DataFile {
 /** Reads and checks one data file and its companions; `url` is the link the page gets. */
 export async function describeData(file: DataFile, url: string): Promise<DataDescription> {
   const { contentRoot, settings, relativePath, label } = file;
-  const handler = handlerFor(path.posix.extname(relativePath).toLowerCase(), settings);
-  if (handler === null) return missing(label);
+  const extension = path.posix.extname(relativePath).toLowerCase();
+  const kind = kindFor(extension, settings);
+  if (kind === null) return missing(label);
   const found = await findExactFile(contentRoot, relativePath.split('/'));
   if (!found.ok) return missing(label);
-  if (found.size > handler.maxBytes) {
-    const limit = `${KIND_NAMES[handler.kind]} can be at most ${megabytes(handler.maxBytes)}`;
-    const message = `${label} is ${megabytes(found.size)}; ${limit}.`;
-    return { ok: false, code: 'CONTENT_DATA_TOO_LARGE', message, fix: TOO_LARGE_FIXES[handler.kind] ?? '' };
+  if (found.size > kind.maxBytes) {
+    const message = `${label} is ${megabytes(found.size)}; ${kind.noun} can be at most ${megabytes(kind.maxBytes)}.`;
+    return { ok: false, code: 'CONTENT_DATA_TOO_LARGE', message, fix: kind.tooLargeFix };
   }
-  const checked = handler.validate(await readFile(found.realPath), label);
+  const checked = kind.validate(await readFile(found.realPath), label);
   if (!checked.ok) return { ok: false, code: checked.code, message: checked.message, fix: checked.fix };
   const companions = await describeCompanions(contentRoot, relativePath);
   if (!companions.ok) return companions;
-  const contentType = handler.contentTypeOf(path.posix.extname(relativePath).toLowerCase());
+  const contentType = fileContentType(extension);
   const features = checked.features === undefined ? {} : { features: checked.features };
   const { record, list } = companions;
   return {
     ok: true,
     source: relativePath,
     url,
-    kind: handler.kind,
+    kind: kind.id,
     contentType,
     bytes: found.size,
     ...features,

@@ -15,7 +15,7 @@ import { baseUrlProblem, previewUrlProblem } from './urls.js';
 import { sitemapSettingProblems } from '../publish/indexes.js';
 import { codeReleaseProblems } from './code-release.js';
 import { mediaSettingProblems } from '../media/resize.js';
-import { dataSettingProblems } from './data-settings.js';
+import { fileSettingProblems } from './file-settings.js';
 import { siteCredentialProblems } from './credential-env.js';
 import { normalizeEndpoint, storageProblems, storageTarget } from './storage-config.js';
 import { SiteHasNoStorageError, storageOptional, withLocalProjectDefaults } from './local-project.js';
@@ -100,15 +100,15 @@ function releaseBranchProblems(code: JsonObject, where: string): string[] {
   return problems;
 }
 
+// The problems of a site entry's plain settings: `media`, `codeRelease` and `files` (or its alias `data`).
+function settingProblems(site: JsonObject): string[] {
+  const media = mediaSettingProblems(site.media);
+  return [...media, ...codeReleaseProblems(site.codeRelease), ...fileSettingProblems(site)];
+}
+
 // Collects every problem of the parsed file into `problems`. True when there
 // is none: the file then has the RawProjectConfig shape (the checks below
 // are that proof; see RawSiteStorage for the two fields they do not pin down).
-// The problems of a site entry's plain settings: `media`, `codeRelease` and `data`.
-function settingProblems(site: JsonObject): string[] {
-  const media = mediaSettingProblems(site.media);
-  return [...media, ...codeReleaseProblems(site.codeRelease), ...dataSettingProblems(site.data)];
-}
-
 function validateShape(raw: unknown, dir: string, problems: string[], resolved: ResolvedSiteAddresses[] = [], allowNoSites = false, localProjects = false): raw is RawProjectConfig {
   if (!isObject(raw)) {
     problems.push('the file must contain a JSON object');
@@ -137,7 +137,7 @@ function validateShape(raw: unknown, dir: string, problems: string[], resolved: 
   raw.sites.forEach((site: unknown, i) => {
     const where = `sites[${i}]${isObject(site) && typeof site.id === 'string' ? ` (${site.id})` : ''}`;
     if (!isObject(site)) return problems.push(`${where} must be an object`);
-    const allowed = ['id', 'org', 'code', 'sources', 'storage', 'stateDir', 'liveHosts', 'liveAliases', 'previewBaseHost', 'previewTokenEnv', 'cache', 'previewUrl', 'liveUrl', 'branchHostDomain', 'sitemap', 'media', 'codeRelease', 'data'];
+    const allowed = ['id', 'org', 'code', 'sources', 'storage', 'stateDir', 'liveHosts', 'liveAliases', 'previewBaseHost', 'previewTokenEnv', 'cache', 'previewUrl', 'liveUrl', 'branchHostDomain', 'sitemap', 'media', 'codeRelease', 'files', 'data'];
     const before = problems.length;
     for (const key of Object.keys(site)) if (!allowed.includes(key) && key !== 'contentRoot') problems.push(`${where}: unknown key "${key}"`);
     if (typeof site.id !== 'string' || !SITE_ID.test(site.id)) problems.push(`${where}: "id" must match ${SITE_ID}`);

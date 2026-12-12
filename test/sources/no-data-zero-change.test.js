@@ -1,6 +1,7 @@
-// Zero change for sites without the `data` setting (plan §3.7): the loader resolves the same site (no `data` key),
-// every source keeps its configuration digest byte for byte, the bundled plugin keeps its normalization version and
-// readPage sees no data extensions. With the setting, the digest changes (pages are read again).
+// Zero change for sites without the `files` setting: the loader resolves the same site (no `data` key), every
+// source keeps its configuration digest byte for byte, the bundled plugin keeps its normalization version and
+// readPage sees no data extensions. With the setting, the digest changes (pages are read again). `data` is the old
+// name of `files` (an alias whose `allow` lists extensions).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -41,7 +42,7 @@ async function load(entry) {
   return selectSite(await loadProjectConfig({ file, env: {} }), 'a');
 }
 
-test('a site without `data`: no data key, the plain digest, local-markdown/1, no data extensions', async () => {
+test('a site without `files`: no data key, the plain digest, local-markdown/1, no data extensions', async () => {
   const resolved = await load(site());
   assert.equal('data' in resolved, false);
   const plain = resolveSources(SOURCES, { configDir: dir });
@@ -50,13 +51,14 @@ test('a site without `data`: no data key, the plain digest, local-markdown/1, no
   assert.equal('dataExtensions' in liveSyncInputs({ ...resolved, store: {} }), false);
 });
 
-test('a site with `data`: resolved settings, data extensions for readPage, a new source digest', async () => {
-  const resolved = await load(site({ data: { allow: ['.csv'] } }));
-  assert.deepEqual(resolved.data, { allow: ['.csv'], maxReleaseBytes: 50 * 1024 * 1024 });
+test('a site with `files`: resolved settings, data extensions for readPage, a new source digest', async () => {
+  const resolved = await load(site({ files: { allow: ['text'] } }));
+  assert.deepEqual(resolved.data, { allow: ['.csv', '.json', '.txt'], maxReleaseBytes: 50 * 1024 * 1024 });
   const plain = resolveSources(SOURCES, { configDir: dir });
   assert.notEqual(resolved.sources[0].configDigest, plain.sources[0].configDigest);
-  assert.deepEqual(liveSyncInputs({ ...resolved, store: {} }).dataExtensions, ['.csv', '.geojson', '.mp3']);
-  const other = await load(site({ data: {} }));
+  const extensions = ['.csv', '.geojson', '.json', '.mp3', '.txt'];
+  assert.deepEqual(liveSyncInputs({ ...resolved, store: {} }).dataExtensions, extensions);
+  const other = await load(site({ files: {} }));
   assert.notEqual(
     other.sources[0].configDigest,
     resolved.sources[0].configDigest,
@@ -64,14 +66,29 @@ test('a site with `data`: resolved settings, data extensions for readPage, a new
   );
 });
 
-test('the loader refuses a bad `data` setting with a plain message', async () => {
-  for (const [value, pattern] of [
-    [true, /"data" must be an object/],
-    [{ allow: ['.html'] }, /"data.allow" cannot name "\.html"; it takes only: \.csv, \.json, \.txt/],
-    [{ maxReleaseBytes: 0 }, /"data.maxReleaseBytes" must be a whole number of bytes/],
-    [{ limit: 1 }, /unknown key "data.limit"/],
+test('the alias `data`: `allow` lists extensions, resolved exactly; never both keys', async () => {
+  const resolved = await load(site({ data: { allow: ['.csv'] } }));
+  assert.deepEqual(resolved.data, { allow: ['.csv'], maxReleaseBytes: 50 * 1024 * 1024 });
+  assert.deepEqual(liveSyncInputs({ ...resolved, store: {} }).dataExtensions, ['.csv', '.geojson', '.mp3']);
+  const both = await load(site({ files: {}, data: {} })).then(
+    () => null,
+    (e) => e,
+  );
+  assert.ok(both instanceof ConfigError);
+  assert.match(both.problems.join('\n'), /set "files" or its old name "data", not both/);
+});
+
+test('the loader refuses a bad `files` or `data` setting with a plain message', async () => {
+  for (const [key, value, pattern] of [
+    ['files', true, /"files" must be an object/],
+    ['files', { allow: ['html'] }, /"files.allow" cannot name "html"; it takes only: text/],
+    ['files', { allow: ['.csv'] }, /"files.allow" cannot name "\.csv"; it takes only: text/],
+    ['files', { maxReleaseBytes: 0 }, /"files.maxReleaseBytes" must be a whole number of bytes/],
+    ['files', { limit: 1 }, /unknown key "files.limit"/],
+    ['data', true, /"data" must be an object/],
+    ['data', { allow: ['.html'] }, /"data.allow" cannot name "\.html"; it takes only: \.csv, \.json, \.txt/],
   ]) {
-    const error = await load(site({ data: value })).then(
+    const error = await load(site({ [key]: value })).then(
       () => null,
       (e) => e,
     );

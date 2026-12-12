@@ -1,7 +1,8 @@
 // Data files through the origin (packages/origin/src/assets.ts): `/media/<sha256>.geojson` is 404 until a release
 // lists it and then 200 with `application/geo+json`, `nosniff` and an immutable cache; a preview key is never
 // served on live. An MP3 is `audio/mpeg`; through the streamed origin (the Worker's) one byte range is answered
-// 206, so a player can seek; the store-read origin sends the whole file (200, no Accept-Ranges).
+// 206, so a player can seek; the store-read origin sends the whole file (200, no Accept-Ranges). A companion
+// archive is always a download (Content-Disposition: attachment).
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import http from 'node:http';
@@ -89,4 +90,26 @@ test('an MP3 is audio/mpeg; the streamed origin answers one range 206, the store
   assert.equal(whole.status, 200);
   assert.equal(whole.headers['content-type'], 'audio/mpeg');
   assert.deepEqual(whole.body, MP3);
+});
+
+test('a companion archive is a download; a JSON data file has the data-file type; code JSON is unchanged', async () => {
+  const zip = Buffer.from('PK\u0003\u0004 not really a zip');
+  const json = Buffer.from('{"a":1}');
+  const zipKey = `media/${sha(zip)}.zip`;
+  const jsonKey = `media/${sha(json)}.json`;
+  const { objects } = releaseObjects({ mediaKeys: [zipKey, jsonKey] });
+  objects[zipKey] = { bytes: zip };
+  objects[jsonKey] = { bytes: json };
+  const s3 = { endpoint: 'http://s3.test', bucket: 'test', region: 'auto', accessKeyId: 'k', secretAccessKey: 's' };
+  const store = createS3Store({ ...s3, fetch: fakeS3({ objects }).fetchImpl });
+  const port = await origin({ store, channel: 'live' });
+  const archive = await request(port, `/${zipKey}`);
+  assert.equal(archive.status, 200);
+  assert.equal(archive.headers['content-type'], 'application/zip');
+  assert.equal(archive.headers['content-disposition'], 'attachment');
+  assert.equal(archive.headers['x-content-type-options'], 'nosniff');
+  const data = await request(port, `/${jsonKey}`);
+  assert.equal(data.status, 200);
+  assert.equal(data.headers['content-type'], 'application/json');
+  assert.equal(data.headers['content-disposition'], undefined);
 });

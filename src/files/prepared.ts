@@ -1,4 +1,4 @@
-// Companion kinds: files a data-preparation script (outside Foliwake) builds next to a data file for a target.
+// Companion kinds: files a data-preparation script (outside Foliwake) builds next to a data file (for a GIS or a map server).
 // A fixed table of kind → extension → content type. The engine never reads their content: it checks the name, the
 // extension and the size, and ships the bytes as they are: Foliwake converts no data formats.
 

@@ -3,7 +3,7 @@
 // checked before each selection, cancellation and progress.
 import { liveSiteBlocksReader, publishedPagesReader, readMigrationSiteBlocks } from '../../operations/site-content.js';
 import { siteHostsOf } from '../../sites/site-hosts.js';
-import { dataExtensionsOption } from '../../sites/data-settings.js';
+import { dataExtensionsOption } from '../../sites/file-settings.js';
 import type { SyncResult } from '../../sources/coordinator.js';
 import type { SourceConfig } from '../../sources/config.js';
 import { loadRegistry } from '../../sources/registry.js';

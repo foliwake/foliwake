@@ -9,8 +9,8 @@ import type { CodeReleaseMode } from './code-release.js';
 import type { RawMediaSetting } from '../media/resize.js';
 import type { LoadedSiteStore } from './store/open.js';
 import type { RawCacheProvider } from './cache-providers.js';
-import type { RawDataSetting } from './data-settings.js';
-import type { DataSettings } from '../files/handlers.js';
+import type { RawDataSetting, RawFilesSetting } from './file-settings.js';
+import type { DataSettings } from '../files/kinds.js';
 
 export const CONFIG_FILE_NAME = `${BRAND.command}.config.json`;
 
@@ -107,7 +107,9 @@ export interface RawSiteConfig {
   media?: RawMediaSetting;
   /** What a production deploy does with new code (src/sites/code-release.ts); absent = `auto`. */
   codeRelease?: CodeReleaseMode;
-  /** Data files on this site (src/sites/data-settings.ts); absent = none, the site is unchanged. */
+  /** Data files on this site (src/sites/file-settings.ts); absent = none, the site is unchanged. */
+  files?: RawFilesSetting;
+  /** The older name of `files` (an alias; `allow` lists extensions). */
   data?: RawDataSetting;
 }
 
@@ -185,7 +187,7 @@ export interface Site extends Omit<PublishConfig, 'store'> {
   /** `sitemap.origin`, normalised (query-index.md §3); null: no sitemap. */
   sitemapOrigin: string | null;
   codeRelease: CodeReleaseMode;
-  /** The site's data setting (src/sites/data-settings.ts); absent: data files are off (the key is not set). */
+  /** The site's `files` setting (src/sites/file-settings.ts); absent: data files are off (the key is not set). */
   data?: DataSettings;
 }
 

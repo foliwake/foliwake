@@ -22,7 +22,7 @@ export function contentProblems(site: Record<string, unknown>, where: string, di
 
 /**
  * The resolved sources of a site whose shape the loader accepted. `dataExtensions`: the site's data setting
- * (src/sites/data-settings.ts dataExtensionsOption), part of every source's digest; absent: as they were.
+ * (src/sites/file-settings.ts dataExtensionsOption), part of every source's digest; absent: as they were.
  */
 export function siteSources(
   siteId: string,

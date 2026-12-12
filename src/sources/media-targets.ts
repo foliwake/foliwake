@@ -11,7 +11,7 @@ import { relativeSegments } from '../content/local-path.js';
 import { imageReferencePath } from '../content/media.js';
 import { NARRATION_SOURCE_SUFFIX, isNarrationSidecar } from '../content/narration.js';
 import { COMPANIONS_SUFFIX, parseCompanions } from '../files/companions.js';
-import { type DataSettings, dataSettingsOfExtensions } from '../files/handlers.js';
+import { type DataSettings, dataSettingsOfExtensions } from '../files/kinds.js';
 import { preparedKindOfFile } from '../files/prepared.js';
 
 /** The source-relative path a media name lands at, or null when no class takes it. */
