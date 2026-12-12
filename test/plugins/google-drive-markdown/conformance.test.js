@@ -35,8 +35,8 @@ export const fixtures = {
     tree.listPageSize = 2;
     current = makeDrive(tree, sa);
     return {
-      source: { id: 'lessons', owns: ['/lessons'], settings: { auth: 'service-account', folderId: ROOT }, credentials: { serviceAccountKey: 'FOLIWAKE_TEST_DRIVE_SA_KEY' } },
-      env: { FOLIWAKE_TEST_DRIVE_SA_KEY: sa.json },
+      source: { id: 'lessons', owns: ['/lessons'], settings: { auth: 'service-account', folderId: ROOT }, credentials: { serviceAccountKey: 'TEST_DRIVE_SA_KEY' } },
+      env: { TEST_DRIVE_SA_KEY: sa.json },
       secret: sa.key.private_key,
       // Moving a file to another folder keeps its front-matter id (identity is the id, not the path).
       rename: async () => {

@@ -40,9 +40,9 @@ export const fixtures = {
         id: 'guides',
         owns: ['/guides'],
         settings: { auth: 'service-account', folderId: FOLDER, pages: [{ documentId: DOC_GUIDE, path: '/guides/getting-started' }, { documentId: DOC_FAQ, path: '/guides/faq' }] },
-        credentials: { serviceAccountKey: 'FOLIWAKE_TEST_GOOGLE_SA_KEY' },
+        credentials: { serviceAccountKey: 'TEST_GOOGLE_SA_KEY' },
       },
-      env: { FOLIWAKE_TEST_GOOGLE_SA_KEY: sa.json },
+      env: { TEST_GOOGLE_SA_KEY: sa.json },
       secret: sa.key.private_key,
       // A Drive rename changes the document name, never its ID (identity is stable).
       rename: async () => {

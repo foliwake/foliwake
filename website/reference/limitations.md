@@ -40,6 +40,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   credentials, the installation's secrets (`FOLIWAKE_AUTH_SECRET`, `FOLIWAKE_PREVIEW_SECRET`, storage keys) and
   every site's storage. Put only plugins you have reviewed into the plugin list file (`FOLIWAKE_PLUGINS`); the
   connectors shipped with the engine are reviewed with it.
+- Reserved credential names (`FOLIWAKE_…`, `<SITE>__PREVIEW_TOKEN`, `OTEL_…`) keep the configuration from handing
+  the server's own secrets to a plugin; they do not contain a plugin, which can still read the process environment
+  (above). The rule knows names, not values: a source may still name a variable that the same configuration uses for
+  something else, such as a site's storage keys under names of its own (`AWS_SECRET_ACCESS_KEY`); give a source a
+  credential of its own. `@foliwake/cli` 0.13's `source add` still names `FOLIWAKE_GOOGLE_SA_KEY` by default for a
+  Google Drive or Docs source, which the server refuses: pass `--key` until the next `@foliwake/cli` changes the
+  default. `credential set` still stores a `FOLIWAKE_…` name that is not a server setting (a cache hook secret may use
+  one); no source can name it.
 
 ## People and sign-in
 

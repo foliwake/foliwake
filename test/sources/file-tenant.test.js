@@ -77,7 +77,7 @@ test('an organisation admin adds no server path and no other credential to a fil
   const before = await readFile(file, 'utf8');
   const add = (entry) => codeOf(admin.sources.add({ site: 'a', entry, expect: { revision } }));
   assert.equal(await add(folder), 'FIELD_SERVER_OWNED');
-  for (const name of ['OTHER__DRIVE_KEY', 'FOLIWAKE_GOOGLE_SA_KEY'])
+  for (const name of ['OTHER__DRIVE_KEY', 'GOOGLE_SA_KEY'])
     assert.equal(await add(drive(name)), 'FIELD_SERVER_OWNED', name);
   assert.equal(await readFile(file, 'utf8'), before, 'nothing written');
   assert.equal(await add(drive('A__DRIVE_KEY')), 'accepted', "the site's own namespace");

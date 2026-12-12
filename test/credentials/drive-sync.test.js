@@ -49,7 +49,7 @@ describe('google-drive-markdown with its key from the credentials folder', () =>
       plugin: 'google-drive-markdown',
       owns: ['/lessons'],
       settings: { auth: 'service-account', folderId: tree.root },
-      credentials: { serviceAccountKey: 'FOLIWAKE_GOOGLE_SA_KEY' },
+      credentials: { serviceAccountKey: 'GOOGLE_SA_KEY' },
     };
     site = { ...makeSite({ dir: ws, registry, sources: [lessons] }), dbPath: dbIn(ws) };
   });
@@ -83,7 +83,7 @@ describe('google-drive-markdown with its key from the credentials folder', () =>
       credentials: credentialProviderFor({}, { dir: credentialsDir }),
     };
     const answer = await createOperatorCaller(runtime).credentials.set({
-      name: 'FOLIWAKE_GOOGLE_SA_KEY',
+      name: 'GOOGLE_SA_KEY',
       value: account.json,
     });
     assert.equal(answer.serviceAccount.clientEmail, account.key.client_email);
@@ -95,7 +95,7 @@ describe('google-drive-markdown with its key from the credentials folder', () =>
     assert.equal(result.code, 'SOURCE_CONFIG_INVALID');
     assert.match(
       result.message,
-      /FOLIWAKE_GOOGLE_SA_KEY is not set; set it in the server environment or with `foliwake credential set`/,
+      /GOOGLE_SA_KEY is not set; set it in the server environment or with `foliwake credential set`/,
     );
   });
 

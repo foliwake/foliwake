@@ -126,6 +126,14 @@ Common source settings belong to Foliwake: stable source ID, plugin ID, enabled 
 
 Resolve only the credential names declared for that source. Do not give the plugin the entire environment through its context; do not return resolved values to the browser. Provider authentication is read-only. Changing connection settings or credentials invalidates check results; changing the upstream identity requires binding review, not silently reusing old native IDs for a different repository/account.
 
+**Reserved credential names** (2026-12-12). A credential reference never names one of the engine's own secrets or settings; the plugin would receive the server's secret (`"password": "FOLIWAKE_AUTH_SECRET"`). Reserved, by rule (`src/credentials/reserved.ts`), compared in upper case:
+
+- every name with the engine's prefix, `FOLIWAKE_…` (settings, sign-in and session secrets, the preview secret, the default store keys, mail and integration tokens), including names the engine does not read today;
+- a site's preview token, `<SITE>__PREVIEW_TOKEN`;
+- the trace exporter's settings, `OTEL_…`.
+
+The system-variable rule of every configuration (`src/sites/credential-env.ts`: `PATH`, `GIT_…`, `NODE_…`, …) applies as well. The engine refuses a reserved name twice: when the source configuration loads (`SOURCE_CONFIG_INVALID`, the problem names the field and says to store the value under a name of its own), and again when it resolves values for a plugin (the sync or check fails; no backend is asked, so neither the environment nor the stored credentials can answer). A configuration that already names a reserved name stops loading until it is changed. A site's own credentials use its namespace (`<SITE>__…`) or any other name; `<SITE>__CODE_TOKEN` is the site's repository read token and may also serve a source that reads the same repository.
+
 Existing `contentRoot` is adapted internally to the stable legacy local source. Do not rewrite config, page IDs, Markdown bytes, release hashes or stored records merely by reading them. Ambiguous legacy/new settings fail validation.
 
 ## 4. Operations
