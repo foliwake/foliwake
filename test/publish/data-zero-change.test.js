@@ -1,4 +1,4 @@
-// Zero change for pages and sites without data files (plan §3.7): the page input digest of a page without data is
+// Zero change for pages and sites without data files: the page input digest of a page without data is
 // the record it always was; a publisher with the `data` setting publishes pages that link no data file exactly as a
 // publisher without it (same entries, same store reads and writes); and a publisher without the setting makes no
 // release size check (it cannot refuse anything).
@@ -22,8 +22,16 @@ test('the page input digest of a page without data files is the record it always
   });
   assert.equal(pageInputDigest({ markdownBytes, images }), old);
   assert.equal(pageInputDigest({ markdownBytes, images, data: [] }), old);
-  const withData = pageInputDigest({ markdownBytes, images, data: [{ path: 'd.geojson', bytes: images[0].bytes }] });
+  const data = [{ path: 'd.geojson', digest: digestBytes(images[0].bytes) }];
+  const withData = pageInputDigest({ markdownBytes, images, data });
   assert.notEqual(withData, old);
+  const expected = digestRecord({
+    schema: 'page-inputs/1',
+    markdown: digestBytes(markdownBytes),
+    images: { 'images/a.png': digestBytes(images[0].bytes) },
+    data: { 'd.geojson': data[0].digest },
+  });
+  assert.equal(withData, expected, 'a data input is recorded as the digest of its bytes, as before');
 });
 
 // The repository's demo pages published by a fresh publisher; the store's operations and the live entries.

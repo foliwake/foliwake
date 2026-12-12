@@ -7,17 +7,13 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { companionsRecordOf } from '../files/companions.js';
+import { digestBytes } from '../shared/canonical.js';
+import type { PageInputDigest } from '../shared/page-inputs.js';
 import { narrationSidecarOf } from './narration.js';
 import type { PageDataFile } from './page-data.js';
 
 /** PageResult `data`: the data files a page links, by content-root-relative path. */
 export type PageData = Readonly<Record<string, PageDataFile>> | undefined;
-
-/** One input of a page's digest: a content-root-relative path and its bytes. */
-export interface PageDataInput {
-  path: string;
-  bytes: Uint8Array;
-}
 
 /** The files whose bytes a page's data links depend on: each data file, its record, its companions. Sorted. */
 export function pageDataPaths(data: PageData): string[] {
@@ -41,17 +37,19 @@ export function pageDataDependencies(data: PageData): string[] {
 }
 
 /**
- * The bytes of every pageDataPaths file, read below `root`. `rename` gives the name a digest records (a path
- * relative to the page's own source in a combined root); absent: the path as it is.
+ * The digest of every pageDataPaths file, read below `root` one at a time (only digests are kept, so many large
+ * companions never sit in memory together). `rename` gives the name a digest records (a path relative to the
+ * page's own source in a combined root); absent: the path as it is.
  */
 export async function readPageDataInputs(
   root: string,
   data: PageData,
   rename: (file: string) => string = (file) => file,
-): Promise<PageDataInput[]> {
-  const inputs: PageDataInput[] = [];
+): Promise<PageInputDigest[]> {
+  const inputs: PageInputDigest[] = [];
   for (const file of pageDataPaths(data)) {
-    inputs.push({ path: rename(file), bytes: await readFile(path.join(root, ...file.split('/'))) });
+    const digest = digestBytes(await readFile(path.join(root, ...file.split('/'))));
+    inputs.push({ path: rename(file), digest });
   }
   return inputs;
 }
