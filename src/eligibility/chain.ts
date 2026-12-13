@@ -221,15 +221,15 @@ export function setsAsArrays(sets: ChainSets): Record<string, string[]> {
 
 /**
  * The head a channel's reference names, with its record; null only when there is no reference at all. A
- * reference that is not a `site-ref/1` of this channel naming a valid release id, or that names another site, is
- * incomplete history, never "no history". `adopted`: the store's binding records the site as adopted from a
- * legacy install, whose references keep the legacy site name; their site name is then not compared.
+ * reference that is not a `site-ref/1` of this channel naming a valid release id is incomplete history, never "no
+ * history". Its site must be this site; or, when `boundToSite` (the store's own binding names this site: an
+ * adopted legacy install, also after a storage move), a non-empty legacy name that its release record carries too.
  */
 export async function readRefHead(
   store: Store,
   site: string,
   channel: Channel,
-  adopted = false,
+  boundToSite = false,
 ): Promise<KnownHead | null> {
   const key = refKey(channel);
   const got = await store.get(key);
@@ -242,10 +242,16 @@ export async function readRefHead(
   }
   const fields = isObject(ref) ? ref : {};
   const id = fields.site_release;
-  const ownSite = fields.site === site || (adopted && typeof fields.site === 'string');
-  const own = fields.schema === 'site-ref/1' && ownSite && fields.channel === channel;
-  if (!own || typeof id !== 'string' || !SITE_RELEASE_ID.test(id)) {
-    throw new IncompleteHistory(`${key} is not a reference of site ${site}, channel ${channel}, to a release`);
-  }
-  return { id: id as SiteReleaseId, record: await siteRelease(store, channel, id as SiteReleaseId) };
+  const refused = new IncompleteHistory(`${key} is not a reference of site ${site}, channel ${channel}, to a release`);
+  if (fields.schema !== 'site-ref/1' || fields.channel !== channel) throw refused;
+  if (typeof id !== 'string' || !SITE_RELEASE_ID.test(id)) throw refused;
+  const record = await siteRelease(store, channel, id as SiteReleaseId);
+  if (!namesThisSite(fields.site, record, site, boundToSite)) throw refused;
+  return { id: id as SiteReleaseId, record };
+}
+
+/** This site's name, or (in a store bound to this site) a non-empty legacy name its release carries too. */
+function namesThisSite(refSite: unknown, record: SiteReleaseRecord, site: string, boundToSite: boolean): boolean {
+  if (refSite === site) return true;
+  return boundToSite && typeof refSite === 'string' && refSite !== '' && record.site === refSite;
 }

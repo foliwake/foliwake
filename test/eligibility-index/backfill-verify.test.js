@@ -381,18 +381,28 @@ test('verify with a damaged shard still reports a wrong positive in a readable o
   assert.equal(found.missing.count, 0, 'nothing is called missing for the unreadable shard');
 });
 
-test('an adopted legacy install: references keep the legacy site name, on live and preview', async () => {
+test('an adopted legacy install (also after a storage move): references keep the legacy site name', async () => {
   for (const channel of ['live', 'preview']) {
     const store = tamperable();
     const chain = history(store, channel);
-    await chain.commit({ code: newCodeId(), kind: channel === 'live' ? 'code_release' : 'preview', legacy: true });
-    await chain.commit({ media: media(1), legacy: true });
-    const ref = { schema: 'site-ref/1', site: 'local', channel, generation: 2, site_release: chain.head() };
-    store.replace(`refs/${channel}.json`, JSON.stringify(ref));
+    const legacy = { site: 'local' };
+    const kind = channel === 'live' ? 'code_release' : 'preview';
+    await chain.commit({ code: newCodeId(), kind, legacy: true, extra: legacy });
+    await chain.commit({ media: media(1), legacy: true, extra: legacy });
+    const ref = (site) => ({ schema: 'site-ref/1', site, channel, generation: 2, site_release: chain.head() });
     const request = { store, site: SITE, channel, fenced: direct };
-    await assert.rejects(backfillEligibility(request), { code: 'ELIGIBILITY_HISTORY_INCOMPLETE' }, 'not adopted');
-    assert.equal((await backfillEligibility({ ...request, adopted: true })).state, 'written', channel);
-    assert.equal((await verifyEligibility({ store, site: SITE, channel, adopted: true })).ok, true, channel);
+    store.replace(`refs/${channel}.json`, JSON.stringify(ref('local')));
+    await assert.rejects(backfillEligibility(request), { code: 'ELIGIBILITY_HISTORY_INCOMPLETE' }, 'not bound');
+    assert.equal((await backfillEligibility({ ...request, boundToSite: true })).state, 'written', channel);
+    assert.equal((await verifyEligibility({ store, site: SITE, channel, boundToSite: true })).ok, true, channel);
+    for (const other of ['', 'elsewhere']) {
+      store.replace(`refs/${channel}.json`, JSON.stringify(ref(other)));
+      const report = await verifyEligibility({ store, site: SITE, channel, boundToSite: true });
+      assert.ok(
+        report.problems.some((item) => item.code === 'ELIGIBILITY_HISTORY_INCOMPLETE'),
+        `${other}`,
+      );
+    }
   }
 });
 
@@ -407,7 +417,13 @@ test('verify calls a head record that cannot be read damaged, not absent; reads 
   assert.ok(!report.problems.some((item) => item.code === 'ELIGIBILITY_NOT_INDEXED'));
 
   const reads = [];
-  const counting = { ...store, get: (key) => (reads.push(key), store.get(key)) };
+  const counting = {
+    ...store,
+    get(key) {
+      reads.push(key);
+      return store.get(key);
+    },
+  };
   await verifyEligibility({ store: counting, site: SITE, channel: 'live' });
   assert.equal(reads.filter((key) => key === `site-releases/${chain.head()}.json`).length, 1);
 });

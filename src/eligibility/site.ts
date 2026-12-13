@@ -9,8 +9,8 @@ import type { Store } from '../store/types.js';
 export interface EligibilitySite {
   site: CredentialedSite;
   store: Store;
-  /** The store's binding records this site as adopted from a legacy install (its references keep that name). */
-  adopted: boolean;
+  /** The store's own binding (`site.json`) names this site. */
+  boundToSite: boolean;
   close(): void;
 }
 
@@ -31,6 +31,6 @@ export async function openEligibilitySite(
     context.close();
     throw error;
   });
-  const adopted = binding?.adopted === true && binding.site === site.id;
-  return { site, store: context.store, adopted, close: () => context.close() };
+  const boundToSite = binding?.site === site.id;
+  return { site, store: context.store, boundToSite, close: () => context.close() };
 }

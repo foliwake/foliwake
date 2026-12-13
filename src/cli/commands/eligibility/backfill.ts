@@ -36,7 +36,7 @@ export default class EligibilityBackfill extends DirectCommand {
         site: opened.site.id,
         channel,
         fenced,
-        adopted: opened.adopted,
+        boundToSite: opened.boundToSite,
       });
       this.log(backfillLine(report));
       if (report.state === 'lagging' || report.state === 'diverged') process.exitCode = 1;
