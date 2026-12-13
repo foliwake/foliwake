@@ -163,8 +163,9 @@ test('without limits too, the current release answers a restarted origin without
   const { port } = await originOver(store);
   const response = await get(port, `/${mediaKeyOf(0)}`);
   assert.equal(response.statusCode, 200);
-  assert.equal(countOf(reads, 'site-releases/'), 1);
-  assert.equal(countOf(reads, 'content-releases/'), 1);
+  const currentRelease = [`site-releases/${idOf('sr', 0)}.json`, `content-releases/${idOf('cr', 0)}.json`];
+  const liveCode = `code-releases/${idOf('cd', 0)}.json`;
+  assert.deepEqual(reads, ['refs/live.json', ...currentRelease, liveCode, mediaKeyOf(0)]);
 });
 
 test('without limits, a burst of cold requests reads each record once', async () => {
@@ -197,13 +198,15 @@ const HELD = { timeout: 10000 };
 const isOlderContent = (key) => key.startsWith('content-releases/') && key !== currentContent;
 
 test('without limits, a walk reads 8 content records beside the chain; a ninth waits for one', HELD, async () => {
-  const { store, underWay, busiest, release } = storeWithHistory(50, { isHeld: isOlderContent });
+  const { store, reads, underWay, busiest, release } = storeWithHistory(50, { isHeld: isOlderContent });
   const { port } = await originOver(store);
   const answer = get(port, `/${mediaKeyOf(40)}`);
   try {
     await until(() => underWay.get('content-releases/') === 8);
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert.equal(busiest.get('content-releases/'), 8, 'none started while eight were under way');
+    const chainRead = countOf(reads, 'site-releases/');
+    assert.ok(chainRead >= 9 && chainRead < 50, `the chain is followed beside them, not first: ${chainRead} of 50`);
   } finally {
     release();
   }

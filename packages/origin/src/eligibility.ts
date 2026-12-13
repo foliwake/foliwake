@@ -110,10 +110,11 @@ async function learnLiveHeadCode(state: HandlerState): Promise<SiteRefRecord | n
 }
 
 /**
- * Preview listener: the code of the selection a branch names now. A retired reference drops the branch's
- * evidence, as walkBranch() does, so that what is proved next cannot leave its code eligible.
+ * Preview listener: the code of the selection a branch names now, kept only when it is the code release asked
+ * for: a request keeps no branch evidence it did not need. A retired reference drops the branch's evidence, as
+ * walkBranch() does.
  */
-async function learnBranchHeadCode(state: HandlerState, label: BranchLabel): Promise<void> {
+async function learnBranchHeadCode(state: HandlerState, label: BranchLabel, codeReleaseId: string): Promise<void> {
   const found = await readMutable(state, branchRefKey(label));
   if (!found) return;
   if (propertyOf(found, 'retired') != null) return forgetBranch(state, label);
@@ -121,16 +122,15 @@ async function learnBranchHeadCode(state: HandlerState, label: BranchLabel): Pro
   if (state.branchSeen.get(label)?.has(head)) return;
   if (!SELECTION_ID_PATTERN.test(head)) throw new Unavailable(`invalid selection id ${head}`);
   const selection: BranchSelectionRecord = await readSelection(state, label, head);
-  await learnCode(state, selection.code_release);
+  if (selection.code_release !== codeReleaseId) return;
+  await learnCode(state, codeReleaseId);
   const codes = state.branchCode.get(label) ?? new Set<string>();
-  state.branchCode.set(label, codes.add(selection.code_release));
+  state.branchCode.set(label, codes.add(codeReleaseId));
 }
 
-// The head is a shortcut, not a gate: what it cannot read proves nothing and fails nothing here, so that code
-// on the live chain is served as before. walkBranch() reads the reference again and reports the problem.
-async function tryLearnBranchHeadCode(state: HandlerState, label: BranchLabel): Promise<void> {
+async function tryLearnBranchHeadCode(state: HandlerState, label: BranchLabel, codeReleaseId: string): Promise<void> {
   try {
-    await learnBranchHeadCode(state, label);
+    await learnBranchHeadCode(state, label, codeReleaseId);
   } catch (error) {
     if (!(error instanceof Unavailable)) throw error;
   }
@@ -309,11 +309,11 @@ export async function isPreviewCodeEligible(
     return (isOnLiveChain || isOnBranch || isOnMigration) && declaresFile(state, codeReleaseId, filePath);
   };
   if (check()) return true;
-  // Heads first: what a restarted origin is asked for is nearly always the code of the branch's selection
-  // or of the release live now. Only then whole histories.
-  await tryLearnBranchHeadCode(state, label);
-  if (check()) return true;
+  // Heads first: what a restarted origin is asked for is nearly always the code of the release live now or of
+  // the branch's selection. Only then whole histories.
   const liveRef = await learnLiveHeadCode(state);
+  if (check()) return true;
+  await tryLearnBranchHeadCode(state, label, codeReleaseId);
   if (check()) return true;
   await walkLiveCode(state, liveRef);
   if (check()) return true;
