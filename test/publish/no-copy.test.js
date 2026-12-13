@@ -14,8 +14,9 @@ import { after, test } from 'node:test';
 
 import { forgetContentEtags, rememberContentEtag } from '@foliwake/versioned-repository/store';
 import { committedPageUrls } from '../../dist/cli/commands.js';
-import { requireSharedObject } from '../../dist/publish/object-copy.js';
-import { trustObject } from '../../dist/publish/preview-compose.js';
+import { copyPreviewObjectToLive, requireSharedObject } from '../../dist/publish/object-copy.js';
+import { previewChecks, trustObject } from '../../dist/publish/preview-compose.js';
+import { blobKey } from '../../dist/publish/records.js';
 import { createUploadSession, verifyExistingOf } from '../../dist/publish/upload-session.js';
 import { objectWarningLines } from '../../dist/operations/content-operation.js';
 import { createS3Store } from '../../dist/store/index.js';
@@ -436,4 +437,43 @@ test('post-commit recheck findings become operation warnings, one per code', () 
   assert.match(lines[0], /^RELEASE_OBJECT_MISSING: .*media\/a\.mp3.*503/);
   assert.match(lines[1], /^RELEASE_OBJECT_RECHECK_FAILED: .*media\/b\.mp3, media\/c\.mp3.*could not be checked/);
   assert.deepEqual(objectWarningLines({}), []);
+});
+
+// A store holding other bytes at `key` whose conditional read claims the expected ones (a 304), with the expected
+// bytes' ETag warmed: only a full read and SHA-256 comparison can tell.
+async function lyingStoreWith(key, file) {
+  forgetContentEtags();
+  const memory = createMemoryStore();
+  await memory.putCreateOnly(key, Buffer.from(file).fill(0x41, 0, 1), 'audio/mpeg');
+  rememberContentEtag(`sha256:${sha(file)}`, file);
+  return { ...memory, getIfNoneMatch: async () => ({ status: 'not_modified' }) };
+}
+
+test('verifyExisting: an untrusted base kept entry is read back, a warmed ETag cannot prove other bytes', async () => {
+  const file = mp3Of(4096);
+  const key = `media/${sha(file)}.mp3`;
+  const body = Buffer.from('<main>kept</main>');
+  const bodyDigest = `sha256:${createHash('sha256').update(body).digest('hex')}`;
+  const store = await lyingStoreWith(key, file);
+  await store.putCreateOnly(`preview/${blobKey(bodyDigest)}`, body, 'text/html');
+  const kept = [{ path: '/walk', entry: { page_id: 'walk', body: bodyDigest, media: [key] } }];
+  const forEachBounded = async (items, fn) => {
+    for (const item of items) await fn(item);
+  };
+  const checks = (verifyExisting) =>
+    previewChecks({ store }, { forEachBounded, previewIntentOf: () => null, verifyExisting });
+  await assert.rejects(checks(true).verifyKept(kept, createUploadSession(store)), /not the bytes its address names/);
+  // Without verify mode the ETag shortcut stands, as for every content-addressed check (stored-bytes.ts).
+  await checks(false).verifyKept(kept, createUploadSession(store));
+  forgetContentEtags();
+});
+
+test('verifyExisting: migration of an older preview/media entry reads the live object, never a 304', async () => {
+  const file = mp3Of(4096);
+  const key = `media/${sha(file)}.mp3`;
+  const store = await lyingStoreWith(key, file);
+  const object = { key, digest: `sha256:${sha(file)}` };
+  const copy = copyPreviewObjectToLive(store, object, new Set([key]), { verifyExisting: true });
+  await assert.rejects(copy, /already holds different bytes/);
+  forgetContentEtags();
 });

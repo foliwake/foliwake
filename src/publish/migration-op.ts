@@ -120,7 +120,7 @@ function objectToLive(
     return requireSharedObject(store, { key: object.key, digest: object.digest }, { verifyExisting });
   }
   const liveKey = object.key.slice(PREVIEW_PREFIX.length);
-  return copyPreviewObjectToLive(store, { key: liveKey, digest: object.digest }, onLive);
+  return copyPreviewObjectToLive(store, { key: liveKey, digest: object.digest }, onLive, { verifyExisting });
 }
 
 export type MigrationTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'progress' | 'forEachBounded'> &

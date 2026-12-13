@@ -1,7 +1,7 @@
 // Composing a preview (releases contract §3.4, preview-preserve amendment), moved from index.ts: the
 // shape of a composition, the live bodies copied under preview/ (media keys are shared, never copied),
 // and the checks of what a preview keeps without compiling it. composePreview is in preview-composition.ts.
-import { checkStoredBytes } from '@foliwake/versioned-repository/store';
+import { checkStoredBytes, knownContentEtag } from '@foliwake/versioned-repository/store';
 
 import type { PublishIntent, RetainedEntry } from './db.js';
 import { entryDialectChanged } from './dialects.js';
@@ -24,6 +24,7 @@ import type { reviewedPreviews } from './expected-version.js';
 import { type UploadSession, referencedObjects, uniqueByKey } from './upload-session.js';
 import * as timings from '../observability/timings.js';
 import { StoreError } from '../store/errors.js';
+import type { Store } from '../store/types.js';
 
 export interface PreviewComposition {
   entries: Record<string, ContentEntry>;
@@ -146,6 +147,21 @@ export function trustObject(
 }
 
 /**
+ * Whether a kept object is in the store as addressed. Content-addressed: checked without its bytes when the
+ * store's ETag proves them, else read and compared; with verifyExisting (FOLIWAKE_VERIFY_EXISTING=1) always
+ * read and compared. Without an address it only has to exist.
+ */
+async function keptObjectStatus(
+  store: Store,
+  { key, digest }: { key: string; digest: string | null },
+  verifyExisting: boolean,
+): Promise<'same' | 'different' | 'missing'> {
+  if (digest === null) return (await store.get(key)).status === 'ok' ? 'same' : 'missing';
+  const etag = verifyExisting ? null : knownContentEtag(digest);
+  return (await checkStoredBytes(store, key, digest, etag)).status;
+}
+
+/**
  * What a preview keeps from its base without writing it again must be in the store as addressed.
  * A base preview this state database committed is trusted (fast preview, E2): its operation wrote,
  * copied or verified every object it names before its CAS, by the same rule all the way down, and
@@ -154,7 +170,7 @@ export function trustObject(
  */
 export function previewChecks(
   { store }: PublisherCore,
-  { forEachBounded, previewIntentOf }: Pick<PublisherSteps, 'forEachBounded'> &
+  { forEachBounded, previewIntentOf, verifyExisting }: Pick<PublisherSteps, 'forEachBounded' | 'verifyExisting'> &
     Pick<ReturnType<typeof reviewedPreviews>, 'previewIntentOf'>,
 ) {
   // The preview/ Markdown object an inherited entry names must hold the bytes its address names.
@@ -198,13 +214,7 @@ export function previewChecks(
     await forEachBounded(objects, async ({ key, digest, entryPath, entry }) => {
       // this operation read and checked these bytes already
       if (digest !== null && session.verified(key, digest)) return;
-      // Content-addressed: checked without its bytes when the store's ETag proves them; else read and compared.
-      const found =
-        digest !== null
-          ? (await checkStoredBytes(store, key, digest)).status
-          : (await store.get(key)).status === 'ok'
-            ? 'same'
-            : 'missing';
+      const found = await keptObjectStatus(store, { key, digest }, verifyExisting);
       timings.count('preview.kept.verified');
       if (found !== 'same') {
         throw new PublishError(

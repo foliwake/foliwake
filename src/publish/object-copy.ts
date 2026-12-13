@@ -47,6 +47,19 @@ export async function requireSharedObject(
 }
 
 /**
+ * verifyExisting (FOLIWAKE_VERIFY_EXISTING=1): an object already at the live key is read and its SHA-256
+ * compared, never proved by an ETag. True when it holds those bytes; other bytes there are refused at once.
+ */
+async function liveObjectReadBack(store: Store, { key, digest }: { key: string; digest: string }): Promise<boolean> {
+  const found = await checkStoredBytes(store, key, digest, null);
+  if (found.status === 'different') {
+    throw new StoreError('integrity', `Immutable key ${key} already holds different bytes than its address names`);
+  }
+  if (found.status === 'same') count('upload.live-kept');
+  return found.status === 'same';
+}
+
+/**
  * The live object of a reviewed entry, byte for byte from preview/: bodies, and media of previews made
  * before media keys were shared. A key without a content address is copied as it is; putEntryObject
  * refuses other bytes at an existing key.
@@ -57,7 +70,13 @@ export async function requireSharedObject(
  * uploaded. The ETag is known when this process saw the bytes (the rebuild of the same deploy
  * uploaded them); otherwise the preview object is read first, as before.
  */
-export async function copyPreviewObjectToLive(store: Store, { key, digest }: { key: string; digest: string | null }, onLive: ReadonlySet<string>): Promise<void> {
+export async function copyPreviewObjectToLive(
+  store: Store,
+  { key, digest }: { key: string; digest: string | null },
+  onLive: ReadonlySet<string>,
+  { verifyExisting = false }: { verifyExisting?: boolean } = {},
+): Promise<void> {
+  if (verifyExisting && digest !== null && (await liveObjectReadBack(store, { key, digest }))) return;
   const readPreview = async () => {
     const object = await store.get(`${PREVIEW_PREFIX}${key}`);
     if (object.status !== 'ok' || (digest !== null && digestBytes(object.body) !== digest)) {
@@ -67,7 +86,7 @@ export async function copyPreviewObjectToLive(store: Store, { key, digest }: { k
     return object;
   };
   let object: Awaited<ReturnType<typeof readPreview>> | null = null;
-  if (digest !== null && onLive.has(key)) {
+  if (digest !== null && onLive.has(key) && !verifyExisting) {
     if (knownContentEtag(digest) === null) object = await readPreview();
     if (knownContentEtag(digest) !== null && (await checkStoredBytes(store, key, digest)).status === 'same') {
       count('upload.live-kept');

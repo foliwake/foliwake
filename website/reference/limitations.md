@@ -186,7 +186,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     by its size (`head`) rather than reading it back; `FOLIWAKE_VERIFY_EXISTING=1` reads it back. A store
     without `head` (none of the built-in ones) gets the bytes again. A file found gone after the commit is
     reported (`RELEASE_OBJECT_MISSING`), not undone: the publish still succeeds and live answers `503` for that
-    file until the same bytes are stored at its key again (for example from a backup).
+    file until the same bytes are stored at its key again (for example from a backup). The skipped files are
+    not saved with the operation: a commit confirmed later by `operation recover` (its outcome was unknown) is not
+    rechecked.
   - A preview origin of an engine older than this change shows the images and files of newer previews as
     missing: upgrade the origin with the engine. Previews made before it keep their `preview/media/` objects and
     still open.

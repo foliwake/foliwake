@@ -488,4 +488,3 @@ describe('origin server: old and new are identical per matrix row (HTTP, logs an
     }
   });
 });
-
