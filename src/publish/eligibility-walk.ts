@@ -29,16 +29,50 @@ export interface WalkBounds {
 
 export const CATCH_UP_BOUNDS: WalkBounds = Object.freeze({ releases: 32, bytes: 64 * 1024 * 1024, ms: 30_000 });
 
-/** What is left of the bounds of one publish; shared by every walk that publish makes. */
+/**
+ * What is left of the bounds of one publish; shared by every walk that publish makes. `contentRead`: content
+ * releases a walk of this budget already read whole (a later walk does not read them again).
+ */
 export interface WalkBudget {
   releases: number;
   bytes: number;
   deadline: number;
   readonly nowMs: () => number;
+  readonly contentRead: Set<string>;
 }
 
 export function walkBudget(bounds: WalkBounds, nowMs: () => number): WalkBudget {
-  return { releases: bounds.releases, bytes: bounds.bytes, deadline: nowMs() + bounds.ms, nowMs };
+  const deadline = nowMs() + bounds.ms;
+  return { releases: bounds.releases, bytes: bounds.bytes, deadline, nowMs, contentRead: new Set() };
+}
+
+/** Marks work that did not finish before the deadline. */
+export const LATE = Symbol('late');
+
+/**
+ * `work`, or LATE when the deadline passes first. The store call goes on in the background and its result is
+ * dropped: nothing waits for it, and its failure is not reported.
+ */
+export async function beforeDeadline<T>(budget: WalkBudget, work: Promise<T>): Promise<T | typeof LATE> {
+  const left = budget.deadline - budget.nowMs();
+  if (left <= 0) {
+    work.catch(() => undefined);
+    return LATE;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<typeof LATE>((resolve) => {
+    timer = setTimeout(() => resolve(LATE), left);
+  });
+  try {
+    const first = await Promise.race([work, late]);
+    if (first === LATE || budget.nowMs() > budget.deadline) {
+      work.catch(() => undefined);
+      return LATE;
+    }
+    return first;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -115,10 +149,15 @@ function reserve(budget: WalkBudget, size: number): boolean {
   return true;
 }
 
-/** Reads a record within the budget: the deadline first, then its size, reserved before its bytes are read. */
+const TIME_BOUND = 'the catch-up ran past its time bound';
+const UNBOUNDED = 'the store cannot give a record size before it is read, so the catch-up cannot be bounded';
+
+/** Reads a record within the budget: before the deadline, its size reserved before its bytes are read. */
 async function readJson(ctx: WalkContext, key: string, budget: WalkBudget): Promise<ReadOutcome<unknown>> {
-  if (pastDeadline(budget)) return { ok: false, end: bound('the catch-up ran past its time bound') };
-  const read = await readBounded(ctx.store, key, { ceiling: RECORD_CEILING, admit: (size) => reserve(budget, size) });
+  const limit = { ceiling: RECORD_CEILING, admit: (size: number) => reserve(budget, size), sizeFirst: true };
+  const read = await beforeDeadline(budget, readBounded(ctx.store, key, limit));
+  if (read === LATE) return { ok: false, end: bound(TIME_BOUND) };
+  if (read.status === 'unbounded') return { ok: false, end: bound(UNBOUNDED) };
   if (read.status === 'oversize')
     return { ok: false, end: bound('the catch-up read more record bytes than its bound') };
   if (read.status === 'missing') return { ok: false, end: unreadable(`${key} is missing`) };
@@ -193,6 +232,8 @@ async function stepTo(ctx: WalkContext, next: SiteReleaseId, budget: WalkBudget)
 /** Walks site releases; the content releases they name are read afterwards, once each. */
 async function walkReleases(ctx: WalkContext, request: WalkRequest, into: Collected): Promise<WalkEnd> {
   const { start, stopAtSummary, budget } = request;
+  const problem = siteReleaseProblem(start.record);
+  if (problem) return unreadable(`${start.id} ${problem}`);
   if (!start.counted && budget.releases <= 0) return bound('the history is longer than the catch-up bound');
   if (!start.counted) budget.releases -= 1;
   const seen = new Set<string>([start.id]);
@@ -217,13 +258,24 @@ async function addContentRelease(ctx: WalkContext, id: ContentReleaseId, into: C
   const read = await readJson(ctx, key, budget);
   if (!read.ok) return read.end;
   const record = trustRecord('content-release', read.value);
-  if (contentReleaseId(record) !== id) return unreadable(`${key} does not hash to its id`);
-  return addMediaOf(ctx.channel, record.entries, into.members) ? null : unreadable(`${key} has malformed entries`);
+  if (!hashesTo(record, id)) return unreadable(`${key} does not hash to its id`);
+  if (!addMediaOf(ctx.channel, record.entries, into.members)) return unreadable(`${key} has malformed entries`);
+  budget.contentRead.add(id);
+  return null;
+}
+
+/** True when a content record hashes to `id`; a record canonical JSON refuses (a float) does not. */
+export function hashesTo(record: unknown, id: string): boolean {
+  try {
+    return contentReleaseId(trustRecord('content-release', record)) === id;
+  } catch {
+    return false;
+  }
 }
 
 /** Reads each distinct content release once, a few at once, and adds its media. */
 async function addContentMedia(ctx: WalkContext, into: Collected, budget: WalkBudget): Promise<WalkStop | null> {
-  const ids = [...into.contentReleases];
+  const ids = [...into.contentReleases].filter((id) => !budget.contentRead.has(id));
   for (let at = 0; at < ids.length; at += CONTENT_READS_AT_ONCE) {
     const batch = ids.slice(at, at + CONTENT_READS_AT_ONCE);
     const failures = await Promise.all(batch.map((id) => addContentRelease(ctx, id, into, budget)));

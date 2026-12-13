@@ -30,7 +30,7 @@ export type { EligibilityParent, EligibilityWarning } from './eligibility-plan.j
 export const liveParentOf = (live: Pick<LiveState, 'srId' | 'sr' | 'cr'>): EligibilityParent => ({
   id: live.srId,
   record: live.sr,
-  entries: live.cr.entries,
+  content: live.cr,
 });
 
 /** The field the release carries after the upload, and every warning of the step. */
@@ -72,9 +72,8 @@ export function eligibilitySteps(
   bounds: WalkBounds = CATCH_UP_BOUNDS,
 ) {
   const { store, site, nowMs, readRecord } = core;
-  const readEntries = async (channel: Channel, id: string) =>
-    (await readRecord('content-release', contentEntriesKey(channel, id))).entries;
-  const planner = eligibilityPlanner({ store, site, nowMs, bounds, forEachBounded, readEntries });
+  const readContent = (channel: Channel, id: string) => readRecord('content-release', contentEntriesKey(channel, id));
+  const planner = eligibilityPlanner({ store, site, nowMs, bounds, forEachBounded, readContent });
 
   /**
    * Plans and writes the index of `record` and sets its `eligibility` field (removed when there is none). Its

@@ -49,6 +49,24 @@ export function tamperable(base = createMemoryStore()) {
   };
 }
 
+/** A store whose reads of keys `match` selects take 40 s of `clock` once `clock.armed` is set. */
+export function slowOn(base, clock, match) {
+  const late = (key) => {
+    if (clock.armed && match(key)) clock.now += 40_000;
+  };
+  return {
+    ...base,
+    kind: base.kind,
+    log: base.log,
+    keys: () => base.keys(),
+    get: async (key) => base.get(key).finally(() => late(key)),
+    getStream: async (key, options) => base.getStream(key, options).finally(() => late(key)),
+    head: (key) => base.head(key),
+    putCreateOnly: (...args) => base.putCreateOnly(...args),
+    putIfMatch: (...args) => base.putIfMatch(...args),
+  };
+}
+
 /** The publisher's eligibility step over `store`, with a record reader and a clock. */
 export function stepOver(store, { bounds, nowMs = () => Date.now(), site = SITE } = {}) {
   const readRecord = async (_kind, key) => getJson(store, key);

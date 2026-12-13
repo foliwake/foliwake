@@ -14,7 +14,7 @@ import {
 
 import { type CodeFacts, type ReleaseMembers, asAdditions } from './eligibility-members.js';
 import { readRoot, readShardBytes } from './eligibility-reads.js';
-import type { WalkBounds, WalkContext } from './eligibility-walk.js';
+import { LATE, type WalkBounds, type WalkBudget, type WalkContext, beforeDeadline } from './eligibility-walk.js';
 import type { ContentReleaseRecord, SiteReleaseId, SiteReleaseRecord } from './records.js';
 import type { Store } from '../store/types.js';
 
@@ -36,8 +36,8 @@ export interface EligibilityPlan {
 export interface EligibilityParent {
   id: SiteReleaseId;
   record: SiteReleaseRecord;
-  /** Its content release's entries, when the writer holds them already (else read once). */
-  entries?: ContentReleaseRecord['entries'];
+  /** Its content release, when the writer holds it already (else read once); checked against its id. */
+  content?: ContentReleaseRecord;
 }
 
 export interface EligibilityRequest {
@@ -55,13 +55,18 @@ export interface PlannerDeps {
   bounds: WalkBounds;
   forEachBounded: <T>(items: readonly T[], fn: (item: T) => Promise<void>) => Promise<void>;
   /** A committed content release of the channel (the parent's), read through the operation's record reader. */
-  readEntries: (channel: Channel, id: string) => Promise<ContentReleaseRecord['entries']>;
+  readContent: (channel: Channel, id: string) => Promise<unknown>;
 }
 
 /** The site and channel a plan is for, over the planner's dependencies. */
 export type PlanContext = PlannerDeps & { channel: Channel };
 
-export type MergeOutcome = { ok: true; plan: EligibilityPlan } | { ok: false; why: string };
+export type MergeOutcome = { ok: true; plan: EligibilityPlan } | { ok: false; why: string; late?: boolean };
+
+const TIME_BOUND = 'the catch-up ran past its time bound';
+
+/** `work` within the budget's deadline when there is a budget (a catch-up), else as it is. */
+const timed = <T>(budget: WalkBudget | undefined, work: Promise<T>) => (budget ? beforeDeadline(budget, work) : work);
 
 export const BACKFILL_HINT = 'run `foliwake eligibility backfill` to index this history';
 
@@ -98,12 +103,18 @@ export function buildPlan(ctx: PlanContext, members: ReleaseMembers, epoch: numb
   return { field, pieces: [...built.shards, built.root], warnings: fromDiagnostics(built.warnings) };
 }
 
-/** Loads shards by digest into `into`; returns what could not be loaded (missing, oversize, damaged). */
-async function loadShards(ctx: PlanContext, digests: readonly Digest[], into: Map<string, Uint8Array>) {
+/** Loads shards by digest into `into`; returns what could not be loaded (missing, oversize, damaged, late). */
+async function loadShards(
+  ctx: PlanContext,
+  digests: readonly Digest[],
+  into: Map<string, Uint8Array>,
+  budget?: WalkBudget,
+) {
   const failures: string[] = [];
   await ctx.forEachBounded(digests, async (digest) => {
-    const read = await readShardBytes(ctx.store, ctx.channel, digest);
-    if (read.status === 'ok') into.set(digest, read.bytes);
+    const read = await timed(budget, readShardBytes(ctx.store, ctx.channel, digest));
+    if (read === LATE) failures.push(TIME_BOUND);
+    else if (read.status === 'ok') into.set(digest, read.bytes);
     else failures.push(`shard ${digest} is ${read.status}`);
   });
   return failures;
@@ -121,13 +132,18 @@ function mergePlan(merged: ReturnType<typeof mergeEligibilityIndex>, epoch: numb
   return { ok: true, plan: { field, pieces, warnings: fromDiagnostics(merged.warnings) } };
 }
 
-/** Merges `additions` into the root at `digest`, reading the shards the merge asks for. */
+/**
+ * Merges `additions` into the root at `digest`, reading the shards the merge asks for. With a budget (a
+ * catch-up) every read is bounded by its deadline; one that is late gives `late`.
+ */
 export async function mergeOnto(
   ctx: PlanContext,
   base: { digest: Digest; epoch: number },
   additions: ReleaseMembers,
+  budget?: WalkBudget,
 ): Promise<MergeOutcome> {
-  const read = await readRoot(ctx.store, ctx.site, ctx.channel, base.digest);
+  const read = await timed(budget, readRoot(ctx.store, ctx.site, ctx.channel, base.digest));
+  if (read === LATE) return { ok: false, why: TIME_BOUND, late: true };
   if (!read.ok) return { ok: false, why: read.why };
   const root: EligibilityRoot = read.root;
   const shards = new Map<string, Uint8Array>();
@@ -136,8 +152,19 @@ export async function mergeOnto(
     const merged = mergeEligibilityIndex({ base: root, additions: asAdditions(additions), shards });
     const outcome = mergePlan(merged, base.epoch);
     if (outcome) return outcome;
-    const failures = await loadShards(ctx, (merged as { digests: Digest[] }).digests, shards);
+    const failures = await loadShards(ctx, (merged as { digests: Digest[] }).digests, shards, budget);
+    if (failures.includes(TIME_BOUND)) return { ok: false, why: TIME_BOUND, late: true };
     if (failures.length) return { ok: false, why: failures.join('; ') };
   }
   return { ok: false, why: 'the merge kept asking for shards' };
+}
+
+/**
+ * A plan of a catch-up or a rebuild, accepted only before the deadline: past it, a plan with a root gives no
+ * root (its epoch kept). The bound is the publish's, not the plan's: a slow store leaves the release unindexed.
+ */
+export function withinDeadline(plan: EligibilityPlan, budget: WalkBudget): EligibilityPlan {
+  if (budget.nowMs() <= budget.deadline || !plan.field?.root) return plan;
+  const warning = warn('ELIGIBILITY_CATCH_UP_INCOMPLETE', `${TIME_BOUND}; ${BACKFILL_HINT}`);
+  return rootless(plan.field.epoch, 'damaged_base', [...plan.warnings, warning]);
 }

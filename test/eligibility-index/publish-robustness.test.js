@@ -1,4 +1,4 @@
-// The publisher's eligibility step against damaged or hostile histories (Codex review of slice 2, round 1):
+// The publisher's eligibility step against damaged or hostile histories:
 // malformed records are unreadable, never fewer or other members; an epoch met before a failed read is kept;
 // sets larger than a call's argument limit; store-detected corruption; bounds enforced before a read; a head
 // record that is there and refused stops summary reuse.
@@ -10,7 +10,7 @@ import { buildEligibilityIndex } from '@foliwake/release-formats/eligibility';
 
 import { StoreError } from '../../dist/store/errors.js';
 import { SITE, randomHex, seeded } from './helpers.js';
-import { history, tamperable } from './history.js';
+import { history, slowOn, tamperable } from './history.js';
 import { assertIndexMatchesWalk, newCodeId, newSrId, putSiteRelease, siteRelease } from './store-helpers.js';
 
 const random = seeded(17);
@@ -82,12 +82,13 @@ test('an epoch met before a failed content read is kept: { epoch, unindexed: dam
   const written = await chain.commit({ media: media(1) });
   assert.deepEqual(written.record.eligibility, { epoch: 7, unindexed: 'damaged_base' });
 
-  let now = 0;
-  const late = tamperable();
-  const slow = history(late, 'live', { nowMs: () => (now += 7_000) });
+  const clock = { now: 0 };
+  const late = slowOn(tamperable(), clock, (key) => key.startsWith('content-releases/'));
+  const slow = history(late, 'live', { nowMs: () => clock.now });
   await slow.commit({ code: newCodeId(), kind: 'code_release' });
   await slow.commit({ media: media(1), legacy: true, extra: { eligibility: { epoch: 7, unindexed: 'overflow' } } });
   for (let at = 0; at < 3; at += 1) await slow.commit({ media: media(1), legacy: true });
+  clock.armed = true;
   const timed = await slow.commit({ media: media(1) });
   assert.deepEqual(timed.record.eligibility, { epoch: 7, unindexed: 'damaged_base' });
 });
@@ -159,7 +160,7 @@ function counting(base) {
   return { store, counted };
 }
 
-test('bounds are enforced before a read: no record past the byte budget is read, no release past the count', async () => {
+test('bounds before a read: no record past the byte budget, no release past the count is read', async () => {
   const base = tamperable();
   const chain = history(base, 'live');
   await chain.commit({ code: newCodeId(), kind: 'code_release', legacy: true });

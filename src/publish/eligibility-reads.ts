@@ -24,7 +24,8 @@ export type BoundedRead =
   | { status: 'ok'; bytes: Buffer }
   | { status: 'missing' }
   | { status: 'oversize'; size: number }
-  | { status: 'damaged'; why: string };
+  | { status: 'damaged'; why: string }
+  | { status: 'unbounded' };
 
 /**
  * What a read may take: at most `ceiling` bytes, and only if `admit` (called once, synchronously, with the
@@ -34,6 +35,12 @@ export type BoundedRead =
 export interface ReadLimit {
   ceiling: number;
   admit?: (size: number) => boolean;
+  /**
+   * Ask the store for the size (`head`) before the object is opened: a store whose reads load the whole object
+   * before they report its size (the SQLite store) is then never asked for bytes beyond the budget. Without
+   * `head` such a read is `unbounded`.
+   */
+  sizeFirst?: boolean;
 }
 
 const admits = (limit: ReadLimit, size: number): boolean => size <= limit.ceiling && (limit.admit?.(size) ?? true);
@@ -53,6 +60,20 @@ async function streamBytes(stream: ReadableStream<Uint8Array>, size: number): Pr
     }
     chunks.push(value);
   }
+}
+
+/** The size from `head`, admitted, then the bytes, which must be exactly that size. */
+async function readSizeFirst(store: Store, key: string, limit: ReadLimit): Promise<BoundedRead> {
+  if (!store.head) return { status: 'unbounded' };
+  const facts = await store.head(key);
+  if (facts.status !== 'ok') return { status: 'missing' };
+  if (!admits(limit, facts.size)) return { status: 'oversize', size: facts.size };
+  const read = await readLimited(store, key, { ceiling: facts.size });
+  if (read.status === 'oversize') return { status: 'damaged', why: `${key}: larger than the store declared` };
+  if (read.status === 'ok' && read.bytes.byteLength !== facts.size) {
+    return { status: 'damaged', why: `${key}: not the size the store declared` };
+  }
+  return read;
 }
 
 /** One request where the store can stream: the size is known, and refused, before the bytes are read. */
@@ -81,7 +102,8 @@ async function readLimited(store: Store, key: string, limit: ReadLimit): Promise
  */
 export async function readBounded(store: Store, key: string, limit: number | ReadLimit): Promise<BoundedRead> {
   try {
-    return await readLimited(store, key, typeof limit === 'number' ? { ceiling: limit } : limit);
+    const asked = typeof limit === 'number' ? { ceiling: limit } : limit;
+    return await (asked.sizeFirst ? readSizeFirst(store, key, asked) : readLimited(store, key, asked));
   } catch (error) {
     if (!(error instanceof StoreError) || error.kind !== 'integrity') throw error;
     return { status: 'damaged', why: error.message };

@@ -23,10 +23,11 @@ import {
   walkContext,
   warn,
   withWarnings,
+  withinDeadline,
 } from './eligibility-plan-parts.js';
 import { type HeadRead, fieldOf, readHead } from './eligibility-reads.js';
-import { reachedFirst, walkBudget, walkHistory } from './eligibility-walk.js';
-import { type Channel, channelPrefix, contentReleaseKey } from './records.js';
+import { hashesTo, reachedFirst, walkBudget, walkHistory } from './eligibility-walk.js';
+import { type Channel, type ContentReleaseRecord, channelPrefix, contentReleaseKey } from './records.js';
 
 export type {
   EligibilityParent,
@@ -52,8 +53,11 @@ type RootlessField = { epoch: number; unindexed: UnindexedReason };
  * null when the parent's entries are malformed, and then nothing is filtered out.
  */
 async function parentMembers(ctx: PlanContext, parent: EligibilityParent): Promise<ReleaseMembers | null> {
-  const entries = parent.entries ?? (await ctx.readEntries(ctx.channel, parent.record.content_release));
-  return releaseMembers(ctx.channel, parent.record, entries);
+  const id = parent.record.content_release;
+  const content = parent.content ?? (await ctx.readContent(ctx.channel, id));
+  // Only a record that is exactly the parent's content release may hide a candidate.
+  if (!hashesTo(content, id)) return null;
+  return releaseMembers(ctx.channel, parent.record, (content as ContentReleaseRecord).entries);
 }
 
 /** §6.3, the precedence table. A head record never overrides a root in a field (Q10). */
@@ -99,7 +103,7 @@ async function rebuild(
   }
   addMembers(walked.members, additions);
   const damaged = warn('ELIGIBILITY_INDEX_DAMAGED', `${why}; rebuilt from the release records`);
-  return withWarnings(buildPlan(ctx, walked.members, base.epoch), [damaged]);
+  return withinDeadline(withWarnings(buildPlan(ctx, walked.members, base.epoch), [damaged]), budget);
 }
 
 /** A parent with a root: merge what this release adds that the parent does not list itself. */

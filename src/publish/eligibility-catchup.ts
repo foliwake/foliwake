@@ -18,13 +18,12 @@ import {
   rootless,
   walkContext,
   warn,
-  withWarnings,
+  withinDeadline,
 } from './eligibility-plan-parts.js';
 import {
   type MetSummary,
   type WalkBudget,
   type WalkResult,
-  pastDeadline,
   reachedFirst,
   walkBudget,
   walkHistory,
@@ -69,7 +68,7 @@ async function recordsFrom(
     return noField([warn('ELIGIBILITY_PARENT_MALFORMED', `${met.why}; an older release has a malformed field`)]);
   }
   addMembers(walked.members, members);
-  return buildPlan(ctx, walked.members, epoch ?? 0);
+  return withinDeadline(buildPlan(ctx, walked.members, epoch ?? 0), budget);
 }
 
 /** A summary with a root, met on the walk: merged into when it reads whole and in time, else records only. */
@@ -80,10 +79,9 @@ async function onRootSummary(
   walked: WalkResult,
   budget: WalkBudget,
 ) {
-  if (pastDeadline(budget)) return withoutIndex(met.epoch, 'damaged_base', 'catch-up ran past its time bound');
-  const merged = await mergeOnto(ctx, { digest: met.root, epoch: met.epoch }, walked.members);
-  if (pastDeadline(budget)) return withoutIndex(met.epoch, 'damaged_base', 'catch-up ran past its time bound');
-  if (merged.ok) return merged.plan;
+  const merged = await mergeOnto(ctx, { digest: met.root, epoch: met.epoch }, walked.members, budget);
+  if (!merged.ok && merged.late) return withoutIndex(met.epoch, 'damaged_base', merged.why);
+  if (merged.ok) return withinDeadline(merged.plan, budget);
   return recordsFrom(ctx, end, walked.members, budget, { epoch: met.epoch, reason: 'damaged_base', why: merged.why });
 }
 
@@ -137,5 +135,5 @@ export async function catchUp(ctx: PlanContext, parent: EligibilityParent, addit
     const message = `catch-up stopped (${endWhy(walked.contentFailure ?? end)}); the release carries no index`;
     return noField([incomplete(message)]);
   }
-  return withWarnings(buildPlan(ctx, walked.members, 0), []);
+  return withinDeadline(buildPlan(ctx, walked.members, 0), budget);
 }

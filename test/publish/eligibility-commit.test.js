@@ -8,6 +8,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
+import { StoreError } from '../../dist/store/errors.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { assertIndexMatchesWalk, readIndex } from '../eligibility-index/store-helpers.js';
 import { cleanupAll, commitCode, editFile, live, makeWorkspace, open, readJson, writeContent } from './helpers.js';
@@ -54,9 +55,32 @@ async function race(options = {}) {
   return { store, wsA, wsB, A, B, state, close: () => (A.close(), B.close()) };
 }
 
+/** The memory store, recording the body and token of every CAS of `refs/live.json`. */
+function recordingStore() {
+  const memory = createMemoryStore();
+  const cas = [];
+  const store = {
+    ...memory,
+    kind: memory.kind,
+    log: memory.log,
+    keys: () => memory.keys(),
+    injectFault: (fault) => memory.injectFault(fault),
+    clearFaults: () => memory.clearFaults(),
+    putIfMatch(key, bytes, token, type) {
+      if (key === 'refs/live.json') cas.push({ at: memory.log.length, body: Buffer.from(bytes).toString(), token });
+      return memory.putIfMatch(key, bytes, token, type);
+    },
+  };
+  return { store, cas };
+}
+
+const indexWritesAfter = (store, at) =>
+  store.log.slice(at).filter(([op, key]) => op === 'putCreateOnly' && key.includes('eligibility/'));
+
 for (const applied of [false, true]) {
-  test(`ambiguous CAS (${applied ? 'applied' : 'not applied'}): recovery commits the identical release and root`, async () => {
-    const store = createMemoryStore();
+  const title = `ambiguous CAS (${applied ? 'applied' : 'not applied'}): the identical release and root, nothing after`;
+  test(title, async () => {
+    const { store, cas } = recordingStore();
     const ws = await makeWorkspace();
     let armed = false;
     const beforeCas = async () => {
@@ -82,6 +106,10 @@ for (const applied of [false, true]) {
     const head = await live(store);
     assert.equal(`site-releases/${head.ref.site_release}.json`, preparedKey, 'the identical release');
     assert.deepEqual(head.sr.eligibility, prepared.eligibility, 'the identical field, root included');
+    const attempts = cas.slice(-(applied ? 1 : 2));
+    for (const attempt of attempts)
+      assert.deepEqual([attempt.body, attempt.token], [attempts[0].body, attempts[0].token]);
+    assert.deepEqual(indexWritesAfter(store, attempts[0].at), [], 'no index object is written after the first CAS');
     await assertIndexMatchesWalk(store, 'live', head.ref.site_release);
     publisher.close();
   });
@@ -149,20 +177,102 @@ test('terminal lost CAS: a superseded rollback is never on the chain; the head s
   r.close();
 });
 
-test('an interrupted index upload commits nothing; the next publish writes the whole index', async () => {
-  const store = createMemoryStore();
+/** The memory store whose upload of a root (not a shard) fails once, after `arm()`. */
+function rootUploadFails() {
+  const memory = createMemoryStore();
+  let failed = true;
+  const isRoot = (key, bytes) =>
+    key.startsWith('eligibility/sha256/') && Buffer.from(bytes).toString().includes('"eligibility-root/1"');
+  return {
+    ...memory,
+    kind: memory.kind,
+    log: memory.log,
+    keys: () => memory.keys(),
+    arm: () => (failed = false),
+    async putCreateOnly(key, bytes, type) {
+      if (!failed && isRoot(key, bytes)) {
+        failed = true;
+        throw new StoreError('unavailable', 'the store went away during the root upload');
+      }
+      return memory.putCreateOnly(key, bytes, type);
+    },
+  };
+}
+
+test('an upload interrupted after the shards, at the root, commits nothing; the next publish is whole', async () => {
+  const store = rootUploadFails();
   const ws = await makeWorkspace();
   const publisher = await open(ws, store, { data: DATA });
   committed(await publisher.init({}));
   const before = await live(store);
   await audioPage(ws, 'a');
-  store.injectFault({ op: 'putCreateOnly', key: /^eligibility\/sha256\//, when: 'before', kind: 'unavailable' });
+  const shardsBefore = store.keys().filter((key) => key.startsWith('eligibility/')).length;
+  store.arm();
   const failed = await publisher.publish({ pages: ['a'], requestedBy: 'test' }).catch((error) => ({ error }));
   assert.ok(failed.error || !['committed', 'done'].includes(failed.state), JSON.stringify(failed));
-  store.clearFaults();
+  assert.ok(store.keys().filter((key) => key.startsWith('eligibility/')).length > shardsBefore, 'shards were written');
   assert.equal((await live(store)).ref.site_release, before.ref.site_release, 'live is unchanged');
   committed(await publisher.publish({ pages: ['a'], requestedBy: 'test' }));
   const head = await live(store);
   await assertIndexMatchesWalk(store, 'live', head.ref.site_release);
   publisher.close();
+});
+
+/** The releases of the committed live chain, by key. */
+async function chainKeys(store) {
+  const keys = new Set();
+  for (
+    let id = (await live(store)).ref.site_release;
+    id;
+    id = (await readJson(store, `site-releases/${id}.json`)).parent
+  ) {
+    keys.add(`site-releases/${id}.json`);
+  }
+  return keys;
+}
+
+/** After a terminal lost CAS: the head is whole, and the loser's prepared release is not committed history. */
+async function assertLoserOrphaned(store, before) {
+  const head = await live(store);
+  await assertIndexMatchesWalk(store, 'live', head.ref.site_release);
+  const chain = await chainKeys(store);
+  const added = releaseKeys(store).filter((key) => !before.has(key) && !chain.has(key));
+  assert.ok(added.length >= 1, 'the loser prepared a release');
+}
+
+test('terminal lost CAS: init conflict, migration commit and unpublish with expect_live superseded', async () => {
+  const fresh = createMemoryStore();
+  const wsA = await makeWorkspace();
+  const wsB = await makeWorkspace();
+  const B = await open(wsB, fresh, { dbPath: path.join(wsB, '.foliwake', 'b.sqlite'), data: DATA });
+  const beforeCas = async () => committed(await B.init({}));
+  const A = await open(wsA, fresh, { hooks: { beforeCas }, data: DATA });
+  const beforeInit = new Set(releaseKeys(fresh));
+  assert.equal((await A.init({})).state, 'conflict');
+  await assertLoserOrphaned(fresh, beforeInit);
+  A.close();
+  B.close();
+
+  const r = await race();
+  await audioPage(r.wsA, 'a');
+  committed(await r.A.publish({ pages: ['a'], requestedBy: 'test' }));
+  await editFile(r.wsA, 'styles/styles.css', (text) => `${text}\n/* migration */\n`);
+  commitCode(r.wsA, 'migration');
+  const code = (await r.A.prepareCode({ requestedBy: 'test' })).codeRelease;
+  const prepared = committed(await r.A.prepareMigration({ codeRelease: code, requestedBy: 'test' }));
+  await audioPage(r.wsB, 'b');
+  let before = new Set(releaseKeys(r.store));
+  r.state.interleave = async () => committed(await r.B.publish({ pages: ['b'], requestedBy: 'test' }));
+  const migration = await r.A.commitMigration({ preview: prepared.siteRelease, requestedBy: 'test' });
+  assert.equal(migration.state, 'superseded', JSON.stringify(migration));
+  await assertLoserOrphaned(r.store, before);
+
+  const expectLive = (await live(r.store)).ref.site_release;
+  before = new Set(releaseKeys(r.store));
+  await audioPage(r.wsB, 'c');
+  r.state.interleave = async () => committed(await r.B.publish({ pages: ['c'], requestedBy: 'test' }));
+  const unpublished = await r.A.unpublish({ pages: ['a'], expectLive, requestedBy: 'test' });
+  assert.equal(unpublished.state, 'superseded', JSON.stringify(unpublished));
+  await assertLoserOrphaned(r.store, before);
+  r.close();
 });

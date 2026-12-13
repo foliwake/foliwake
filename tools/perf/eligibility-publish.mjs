@@ -13,6 +13,7 @@ import { buildEligibilityIndex } from '@foliwake/release-formats/eligibility';
 
 import { eligibilitySteps } from '../../dist/publish/eligibility-step.js';
 import { forEachBounded } from '../../dist/shared/bounded.js';
+import { contentReleaseId, contentReleaseRecord } from '../../dist/publish/records.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 
 const [count = 500000, added = 10] = process.argv.slice(2).map(Number);
@@ -54,10 +55,15 @@ for (const piece of [...base.shards, base.root]) {
 const store = countingStore(memory);
 const entriesOf = (list) =>
   Object.fromEntries(list.map((name, i) => [`/p${i}`, { page_id: `p${i}`, media: [`media/${name}`] }]));
-const parentRecord = { code_release: code, content_release: 'cr_x', eligibility: { epoch: 0, root: base.root.digest } };
-const parent = { id: `sr_${hex('parent').slice(0, 32)}`, record: parentRecord, entries: {} };
+const parentContent = contentReleaseRecord({}, 2);
+const parentRecord = {
+  code_release: code,
+  content_release: contentReleaseId(parentContent),
+  eligibility: { epoch: 0, root: base.root.digest },
+};
+const parent = { id: `sr_${hex('parent').slice(0, 32)}`, record: parentRecord, content: parentContent };
 const record = { code_release: code };
-const core = { store, site: SITE, nowMs: () => Date.now(), readRecord: async () => ({ entries: {} }) };
+const core = { store, site: SITE, nowMs: () => Date.now(), readRecord: async () => parentContent };
 const { attachEligibility } = eligibilitySteps(core, (items, fn) => forEachBounded(items, 16, fn));
 
 const started = performance.now();
