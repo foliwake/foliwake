@@ -40,24 +40,50 @@ export function codeMemberOf(channel: Channel, release: CodeFacts): string | nul
   return release.preview_update === 'migration' ? release.code_release : null;
 }
 
-/** Adds the media members of a content release's entries to `into`. */
-export function addMediaOf(channel: Channel, entries: ContentReleaseRecord['entries'], into: ReleaseMembers): void {
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * The media keys of a content release's entries, or null when they are not the shape a content release has:
+ * an object of entries, each with an array of strings. Records are trusted by type only, so a damaged one is
+ * refused here rather than read as fewer (or other) keys.
+ */
+export function mediaKeysOf(entries: unknown): string[] | null {
+  if (!isPlainObject(entries)) return null;
+  const keys: string[] = [];
   for (const entry of Object.values(entries)) {
-    for (const key of entry.media) {
-      const found = mediaMemberOf(channel, key);
-      if (found) into[found.set].push(found.member);
+    const media = isPlainObject(entry) ? entry.media : undefined;
+    if (!Array.isArray(media)) return null;
+    for (const key of media) {
+      if (typeof key !== 'string') return null;
+      keys.push(key);
     }
   }
+  return keys;
 }
 
-/** Every member one release adds to its channel's sets (duplicates are allowed; the format removes them). */
+/** Adds the media members of a content release's entries to `into`; false when the entries are malformed. */
+export function addMediaOf(channel: Channel, entries: unknown, into: ReleaseMembers): boolean {
+  const keys = mediaKeysOf(entries);
+  if (keys === null) return false;
+  for (const key of keys) {
+    const found = mediaMemberOf(channel, key);
+    if (found) into[found.set].push(found.member);
+  }
+  return true;
+}
+
+/**
+ * Every member one release adds to its channel's sets (duplicates are allowed; the format removes them), or
+ * null when its entries are malformed.
+ */
 export function releaseMembers(
   channel: Channel,
   release: CodeFacts,
   entries: ContentReleaseRecord['entries'],
-): ReleaseMembers {
+): ReleaseMembers | null {
   const members = emptyMembers(channel);
-  addMediaOf(channel, entries, members);
+  if (!addMediaOf(channel, entries, members)) return null;
   const code = codeMemberOf(channel, release);
   if (code !== null) members.code.push(code);
   return members;
@@ -73,9 +99,12 @@ export function withoutKnown(members: ReleaseMembers, known: ReleaseMembers): Re
   return result;
 }
 
-/** Adds every member of `more` to `into`. */
+/** Adds every member of `more` to `into` (one by one: a set can hold more members than a call has arguments). */
 export function addMembers(into: ReleaseMembers, more: ReleaseMembers): void {
-  for (const [set, list] of Object.entries(more) as [SetName, string[]][]) into[set].push(...list);
+  for (const [set, list] of Object.entries(more) as [SetName, string[]][]) {
+    const target = into[set];
+    for (const member of list) target.push(member);
+  }
 }
 
 /** The members as the format's additions (arrays). */

@@ -432,10 +432,15 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - The eligibility index ([#102](https://github.com/foliwake/foliwake/issues/102)) is written by every operation that
   creates a site release, live and preview, but **nothing reads it yet**: the origin, the Worker and the read
   broker still decide by walking the history, and the broker refuses the index keys. A wrong index therefore
-  changes no answer today. Once reading exists (off by default), the manual procedure for an index that is wrong
-  is to switch the site's index reading off, so the walk decides again, and to correct it with a new release.
-  Automatic repair, activation fencing and cache-generation rotation are deferred until Foliwake Cloud or a
-  multi-site production needs them.
+  changes no answer today. Once reading exists (off by default), the procedure for an index that is wrong is
+  manual: switch the site's index reading off, so the walk decides again; rotate the site's asset cache generation
+  by hand; purge the site in Varnish. An ordinary publish does not correct a wrong index: it inherits it, because
+  every release adds to its parent's sets. A corrected index needs a release built from the records alone (the
+  repair operation), which is deferred, so the site's index reading stays off until then. Automatic repair,
+  activation fencing and cache-generation rotation are deferred until Foliwake Cloud or a multi-site production
+  needs them. Without fencing, two risks stay: a deployment whose activation a provider applies late (after the
+  steps above) can bring back a cache generation that was retired, and a shared multi-site Varnish configuration
+  rendered for one site can put back another site's older generation.
   - Cost per release, measured in memory (`tools/perf/eligibility-publish.mjs`): on a site of 500,000 files a
     release that adds 10 new files reads and writes 11 index objects, about 720 KiB each way; a release that adds
     nothing writes none. A release that crosses a layout threshold rewrites that set once: at 524,288 files about

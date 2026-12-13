@@ -18,6 +18,9 @@ const DATA = { allow: [], maxReleaseBytes: 50 * 1024 * 1024 };
 const PAGES = ['p1', 'p2', 'p3', 'p4'];
 const pick = (random, list) => list[Math.floor(random() * list.length)];
 const ACCEPTED = new Set(['committed', 'done', 'noop']);
+/** Refusals an operation of the sequence may meet by design, by operation: nothing else is accepted. */
+const EXPECTED_REFUSALS = { preview: new Set(['PUBLISH_PREVIEW_RECONCILE']) };
+const expected = (name, result) => ACCEPTED.has(result.state) || EXPECTED_REFUSALS[name]?.has(result.code);
 
 async function writeAudioPage(ws, id, random) {
   await mkdir(path.join(ws, 'content', 'audio'), { recursive: true });
@@ -120,7 +123,7 @@ for (const seed of [101, 202]) {
       const name = chooseOperation(random);
       const result = await ops[name]();
       const label = `seed ${seed} step ${step} (${name})`;
-      if (result) assert.ok(ACCEPTED.has(result.state) || result.code, `${label}: ${JSON.stringify(result)}`);
+      if (result) assert.ok(expected(name, result), `${label}: ${JSON.stringify(result)}`);
       const head = (await readJson(site.store, 'refs/live.json')).site_release;
       if (!state.releases.includes(head)) state.releases.push(head);
       await assertIndexMatchesWalk(site.store, 'live', head, undefined, label);

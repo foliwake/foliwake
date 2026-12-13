@@ -505,8 +505,11 @@ Additive: no migration of stored records; older releases carry no field. The for
   amendment yet. A publisher reads one only when the parent's field names no root, and never lets it override a
   root in a field.
 - **Read side.** Not yet: no origin and no Worker reads these keys, and the read broker refuses them. Until it does,
-  a wrong index changes no answer. When the read side exists, the manual procedure for an index that is wrong is:
-  switch the site's index reading off (the walk then decides), and correct the summary by a new release.
+  a wrong index changes no answer. When the read side exists, the procedure for an index that is wrong is manual:
+  switch the site's index reading off (the walk then decides), rotate the site's asset cache generation by hand and
+  purge the site in Varnish. An ordinary release inherits a wrong index (the union rule); only a release built from
+  the records alone corrects it, and that repair operation is deferred, so reading stays off for the site until
+  then. Automatic repair, activation fencing and generation rotation are deferred; see the limitations.
 
 ## 4. The commit point
 

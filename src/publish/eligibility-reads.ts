@@ -17,22 +17,75 @@ import {
 } from '@foliwake/release-formats/eligibility';
 
 import type { SiteReleaseId, SiteReleaseRecord } from './records.js';
+import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
 
 export type BoundedRead =
-  { status: 'ok'; bytes: Buffer } | { status: 'missing' } | { status: 'oversize'; size: number };
+  | { status: 'ok'; bytes: Buffer }
+  | { status: 'missing' }
+  | { status: 'oversize'; size: number }
+  | { status: 'damaged'; why: string };
 
-/** Reads an object of at most `ceiling` bytes; a larger one is refused from its size first when the store can say. */
-export async function readBounded(store: Store, key: string, ceiling: number): Promise<BoundedRead> {
-  if (store.head) {
-    const facts = await store.head(key);
-    if (facts.status === 'missing') return { status: 'missing' };
-    if (facts.size > ceiling) return { status: 'oversize', size: facts.size };
+/**
+ * What a read may take: at most `ceiling` bytes, and only if `admit` (called once, synchronously, with the
+ * object's size before its bytes are read) agrees. A caller that shares a byte budget between reads made at
+ * once reserves it in `admit`.
+ */
+export interface ReadLimit {
+  ceiling: number;
+  admit?: (size: number) => boolean;
+}
+
+const admits = (limit: ReadLimit, size: number): boolean => size <= limit.ceiling && (limit.admit?.(size) ?? true);
+
+/** The bytes of a stream that should hold `size` bytes; null when it holds more. */
+async function streamBytes(stream: ReadableStream<Uint8Array>, size: number): Promise<Buffer | null> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks, total);
+    total += value.byteLength;
+    if (total > size) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
   }
-  const got = await store.get(key);
-  if (got.status !== 'ok') return { status: 'missing' };
-  if (got.body.byteLength > ceiling) return { status: 'oversize', size: got.body.byteLength };
-  return { status: 'ok', bytes: got.body };
+}
+
+/** One request where the store can stream: the size is known, and refused, before the bytes are read. */
+async function readLimited(store: Store, key: string, limit: ReadLimit): Promise<BoundedRead> {
+  if (!store.getStream) {
+    const got = await store.get(key);
+    if (got.status !== 'ok') return { status: 'missing' };
+    if (!admits(limit, got.body.byteLength)) return { status: 'oversize', size: got.body.byteLength };
+    return { status: 'ok', bytes: got.body };
+  }
+  const opened = await store.getStream(key);
+  if (opened.status === 'missing') return { status: 'missing' };
+  if (opened.status !== 'ok') return { status: 'damaged', why: `${key}: the store answered ${opened.status}` };
+  if (!admits(limit, opened.size)) {
+    await opened.stream.cancel();
+    return { status: 'oversize', size: opened.size };
+  }
+  const bytes = await streamBytes(opened.stream, opened.size);
+  if (bytes?.byteLength !== opened.size) return { status: 'damaged', why: `${key}: not the size the store declared` };
+  return { status: 'ok', bytes };
+}
+
+/**
+ * Reads an object within `limit` (a number is a ceiling). An object the store itself finds damaged (its bytes
+ * do not match what it recorded) is `damaged`, an answer like `missing`; any other store failure is thrown.
+ */
+export async function readBounded(store: Store, key: string, limit: number | ReadLimit): Promise<BoundedRead> {
+  try {
+    return await readLimited(store, key, typeof limit === 'number' ? { ceiling: limit } : limit);
+  } catch (error) {
+    if (!(error instanceof StoreError) || error.kind !== 'integrity') throw error;
+    return { status: 'damaged', why: error.message };
+  }
 }
 
 /** A root that passed the parser, or why it cannot be used. */
@@ -58,7 +111,7 @@ export type HeadRead = { ok: true; head: EligibilityHeadRecord } | { ok: false; 
 export async function readHead(store: Store, site: string, channel: Channel, id: SiteReleaseId): Promise<HeadRead> {
   const read = await readBounded(store, eligibilityHeadKey(channel, id), ELIGIBILITY_LIMITS.headMaxBytes);
   if (read.status === 'missing') return { ok: false, absent: true, why: `no head record for ${id}` };
-  if (read.status === 'oversize') return { ok: false, absent: false, why: `head record of ${id} is oversize` };
+  if (read.status !== 'ok') return { ok: false, absent: false, why: `head record of ${id} is ${read.status}` };
   const parsed = parseHeadRecord(read.bytes, { site, channel, siteRelease: id });
   if (!parsed.ok) return { ok: false, absent: false, why: `head record of ${id}: ${parsed.code} (${parsed.message})` };
   return { ok: true, head: parsed.value };

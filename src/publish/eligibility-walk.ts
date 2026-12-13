@@ -1,18 +1,19 @@
 // The publisher's walk of a channel's committed history for the eligibility index (design §6.5, §6.6):
 // from a release along `parent`, collecting what each release adds (eligibility-members.ts), within
-// bounds on releases, record bytes and time. It stops at the first release, at a bound, at a record it
-// cannot read, or, when asked, at the first release that carries a summary. It never guesses: a walk
-// that did not reach its end says so, and the caller writes no root from it.
+// bounds on releases, record bytes and time, each checked before a record is read. It stops at the first
+// release, at a bound, at a record it cannot read or that is malformed, or, when asked, at the first release
+// that carries a summary. It never guesses: a walk that did not read everything says so, and the caller writes
+// no root from it.
 import { type Channel, type EligibilityHeadRecord } from '@foliwake/release-formats/eligibility';
 
 import { type CodeFacts, type ReleaseMembers, addMediaOf, codeMemberOf, emptyMembers } from './eligibility-members.js';
-import { type FieldSummary, fieldOf, readHead } from './eligibility-reads.js';
+import { type FieldSummary, fieldOf, readBounded, readHead } from './eligibility-reads.js';
 import {
   type ContentReleaseId,
-  type ContentReleaseRecord,
   type SiteReleaseId,
   type SiteReleaseRecord,
   channelPrefix,
+  contentReleaseId,
   contentReleaseKey,
   siteReleaseKey,
   trustRecord,
@@ -40,34 +41,56 @@ export function walkBudget(bounds: WalkBounds, nowMs: () => number): WalkBudget 
   return { releases: bounds.releases, bytes: bounds.bytes, deadline: nowMs() + bounds.ms, nowMs };
 }
 
-/** A summary met on a walk: the release's field (valid or malformed), or its head record. */
-export type MetSummary = Exclude<FieldSummary, { kind: 'none' }> | { kind: 'head'; head: EligibilityHeadRecord };
+/**
+ * A summary met on a walk: the release's field (valid or malformed), its head record, or a head record that is
+ * there and refused (an unusable summary: nothing older may be reused past it).
+ */
+export type MetSummary =
+  | Exclude<FieldSummary, { kind: 'none' }>
+  | { kind: 'head'; head: EligibilityHeadRecord }
+  | { kind: 'refused_head'; why: string };
+
+/** Why a walk stopped before the first release, or could not read what it walked. */
+export type WalkStop = { kind: 'bound'; why: string } | { kind: 'unreadable'; why: string };
 
 export type WalkEnd =
-  | { kind: 'first' }
-  | { kind: 'summary'; id: SiteReleaseId; record: SiteReleaseRecord; summary: MetSummary }
-  | { kind: 'bound'; why: string }
-  | { kind: 'unreadable'; why: string };
+  { kind: 'first' } | { kind: 'summary'; id: SiteReleaseId; record: SiteReleaseRecord; summary: MetSummary } | WalkStop;
 
 export interface WalkResult {
   members: ReleaseMembers;
+  /** Where the walk of site releases stopped. */
   end: WalkEnd;
-  /** Problems met that did not stop the walk (an unusable head record). */
-  notes: string[];
+  /** Why the content releases of the releases walked could not all be read: the members are then incomplete. */
+  contentFailure: WalkStop | null;
+  /** The newest `eligibility` field met after the start: its valid epoch, `malformed`, or null when none. */
+  lineage: number | 'malformed' | null;
 }
 
 export interface WalkRequest {
-  /** The first release: collected without a look at its summary (the caller looked). */
-  start: { id: SiteReleaseId; record: SiteReleaseRecord };
+  /**
+   * The first release: collected without a look at its summary (the caller looked). `counted`: an earlier walk
+   * of the same budget already read it, so it does not count against the release bound again.
+   */
+  start: { id: SiteReleaseId; record: SiteReleaseRecord; counted?: boolean };
   /** Stop before the first older release that carries a summary (catch-up), or read records only (rebuild). */
   stopAtSummary: boolean;
   budget: WalkBudget;
 }
 
-const SITE_RELEASE_ID = /^sr_[0-9a-f]{32,64}$/;
-const CONTENT_READS_AT_ONCE = 8;
+/** True when a walk read every record from its start to the first release. */
+export const reachedFirst = (walked: WalkResult): boolean => walked.end.kind === 'first' && !walked.contentFailure;
 
-type ReadOutcome<T> = { ok: true; value: T } | { ok: false; end: WalkEnd };
+/** True when the time of the budget is spent. */
+export const pastDeadline = (budget: WalkBudget): boolean => budget.nowMs() > budget.deadline;
+
+const SITE_RELEASE_ID = /^sr_[0-9a-f]{32,64}$/;
+const CONTENT_RELEASE_ID = /^cr_[0-9a-f]{64}$/;
+const CODE_RELEASE_ID = /^cd_[0-9a-f]{32,64}$/;
+const CONTENT_READS_AT_ONCE = 8;
+/** A record is read only within what is left of the byte budget; this is the most one read may ask for. */
+const RECORD_CEILING = Number.MAX_SAFE_INTEGER;
+
+type ReadOutcome<T> = { ok: true; value: T } | { ok: false; end: WalkStop };
 
 /** The site and channel a walk reads, over its store. */
 export interface WalkContext {
@@ -79,42 +102,63 @@ export interface WalkContext {
 interface Collected {
   members: ReleaseMembers;
   contentReleases: Set<ContentReleaseId>;
-  notes: string[];
+  lineage: number | 'malformed' | null;
 }
 
-function spend(budget: WalkBudget, bytes: number): WalkEnd | null {
-  budget.bytes -= bytes;
-  if (budget.bytes < 0) return { kind: 'bound', why: 'the catch-up read more record bytes than its bound' };
-  if (budget.nowMs() > budget.deadline) return { kind: 'bound', why: 'the catch-up ran past its time bound' };
-  return null;
+const bound = (why: string): WalkStop => ({ kind: 'bound', why });
+const unreadable = (why: string): WalkStop => ({ kind: 'unreadable', why });
+
+/** Reserves a record's bytes from the budget before they are read (synchronous: reads made at once share it). */
+function reserve(budget: WalkBudget, size: number): boolean {
+  if (size > budget.bytes) return false;
+  budget.bytes -= size;
+  return true;
 }
 
+/** Reads a record within the budget: the deadline first, then its size, reserved before its bytes are read. */
 async function readJson(ctx: WalkContext, key: string, budget: WalkBudget): Promise<ReadOutcome<unknown>> {
-  const got = await ctx.store.get(key);
-  if (got.status !== 'ok') return { ok: false, end: { kind: 'unreadable', why: `${key} is missing` } };
-  const over = spend(budget, got.body.byteLength);
-  if (over) return { ok: false, end: over };
+  if (pastDeadline(budget)) return { ok: false, end: bound('the catch-up ran past its time bound') };
+  const read = await readBounded(ctx.store, key, { ceiling: RECORD_CEILING, admit: (size) => reserve(budget, size) });
+  if (read.status === 'oversize')
+    return { ok: false, end: bound('the catch-up read more record bytes than its bound') };
+  if (read.status === 'missing') return { ok: false, end: unreadable(`${key} is missing`) };
+  if (read.status === 'damaged') return { ok: false, end: unreadable(read.why) };
   try {
-    return { ok: true, value: JSON.parse(got.body.toString('utf8')) as unknown };
+    return { ok: true, value: JSON.parse(read.bytes.toString('utf8')) as unknown };
   } catch {
-    return { ok: false, end: { kind: 'unreadable', why: `${key} is not JSON` } };
+    return { ok: false, end: unreadable(`${key} is not JSON`) };
   }
 }
 
+/** The fields of a site release the walk relies on, checked: records are trusted by type only. */
+function siteReleaseProblem(value: unknown): string | null {
+  const record = value as Partial<SiteReleaseRecord> | null;
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) return 'is not an object';
+  if (typeof record.content_release !== 'string' || !CONTENT_RELEASE_ID.test(record.content_release)) {
+    return 'names no valid content release';
+  }
+  if (typeof record.code_release !== 'string' || !CODE_RELEASE_ID.test(record.code_release)) {
+    return 'names no valid code release';
+  }
+  return null;
+}
+
 async function readSiteRelease(ctx: WalkContext, id: SiteReleaseId, budget: WalkBudget) {
-  const read = await readJson(ctx, siteReleaseKey(id, channelPrefix(ctx.channel)), budget);
+  const key = siteReleaseKey(id, channelPrefix(ctx.channel));
+  const read = await readJson(ctx, key, budget);
   if (!read.ok) return read;
+  const problem = siteReleaseProblem(read.value);
+  if (problem) return { ok: false, end: unreadable(`${key} ${problem}`) } satisfies ReadOutcome<never>;
   return { ok: true, value: trustRecord('site-release', read.value) } satisfies ReadOutcome<SiteReleaseRecord>;
 }
 
-/** The summary of an older release: its field, else its head record; null when it has neither. */
-async function summaryOf(ctx: WalkContext, id: SiteReleaseId, record: SiteReleaseRecord, notes: string[]) {
+/** The summary of an older release: its field, else its head record (refused or not); null without either. */
+async function summaryOf(ctx: WalkContext, id: SiteReleaseId, record: SiteReleaseRecord): Promise<MetSummary | null> {
   const own = fieldOf(record);
-  if (own.kind !== 'none') return own satisfies MetSummary;
+  if (own.kind !== 'none') return own;
   const head = await readHead(ctx.store, ctx.site, ctx.channel, id);
-  if (head.ok) return { kind: 'head', head: head.head } satisfies MetSummary;
-  if (!head.absent) notes.push(head.why);
-  return null;
+  if (head.ok) return { kind: 'head', head: head.head };
+  return head.absent ? null : { kind: 'refused_head', why: head.why };
 }
 
 /** The next release to visit, or why the walk ends before it. */
@@ -122,62 +166,81 @@ function nextId(record: SiteReleaseRecord, seen: Set<string>): SiteReleaseId | W
   const parent: unknown = record.parent;
   if (parent === null) return { kind: 'first' };
   if (typeof parent !== 'string' || !SITE_RELEASE_ID.test(parent)) {
-    return { kind: 'unreadable', why: `a release names an invalid parent ${JSON.stringify(parent)}` };
+    return unreadable(`a release names an invalid parent ${JSON.stringify(parent)}`);
   }
-  if (seen.has(parent)) return { kind: 'unreadable', why: `the history has a cycle at ${parent}` };
+  if (seen.has(parent)) return unreadable(`the history has a cycle at ${parent}`);
   return parent as SiteReleaseId;
 }
 
-/** Counts one release against the bounds and notes what it adds; a WalkEnd when a bound is reached. */
-function collect(channel: Channel, record: SiteReleaseRecord, into: Collected, budget: WalkBudget): WalkEnd | null {
-  if (budget.releases <= 0) return { kind: 'bound', why: 'the history is longer than the catch-up bound' };
-  budget.releases -= 1;
+/** Notes what one release adds, and its field's epoch when no newer field was met. */
+function collect(channel: Channel, record: SiteReleaseRecord, into: Collected, isStart: boolean): void {
   const code = codeMemberOf(channel, record as CodeFacts);
   if (code !== null) into.members.code.push(code);
   into.contentReleases.add(record.content_release);
-  return null;
+  if (isStart || into.lineage !== null) return;
+  const own = fieldOf(record);
+  if (own.kind === 'malformed') into.lineage = 'malformed';
+  else if (own.kind === 'field') into.lineage = own.field.epoch;
+}
+
+/** The next release, read, after the release allowance and the deadline are checked. */
+async function stepTo(ctx: WalkContext, next: SiteReleaseId, budget: WalkBudget) {
+  if (budget.releases <= 0) return { ok: false, end: bound('the history is longer than the catch-up bound') } as const;
+  budget.releases -= 1;
+  return readSiteRelease(ctx, next, budget);
 }
 
 /** Walks site releases; the content releases they name are read afterwards, once each. */
 async function walkReleases(ctx: WalkContext, request: WalkRequest, into: Collected): Promise<WalkEnd> {
   const { start, stopAtSummary, budget } = request;
+  if (!start.counted && budget.releases <= 0) return bound('the history is longer than the catch-up bound');
+  if (!start.counted) budget.releases -= 1;
   const seen = new Set<string>([start.id]);
   let record = start.record;
+  collect(ctx.channel, record, into, true);
   for (;;) {
-    const stop = collect(ctx.channel, record, into, budget);
-    if (stop) return stop;
     const next = nextId(record, seen);
     if (typeof next !== 'string') return next;
     seen.add(next);
-    const read = await readSiteRelease(ctx, next, budget);
+    const read = await stepTo(ctx, next, budget);
     if (!read.ok) return read.end;
     record = read.value;
-    const summary = stopAtSummary ? await summaryOf(ctx, next, record, into.notes) : null;
+    const summary = stopAtSummary ? await summaryOf(ctx, next, record) : null;
     if (summary) return { kind: 'summary', id: next, record, summary };
+    collect(ctx.channel, record, into, false);
   }
 }
 
+/** One content release, read and checked against its id, its media added. */
+async function addContentRelease(ctx: WalkContext, id: ContentReleaseId, into: Collected, budget: WalkBudget) {
+  const key = contentReleaseKey(id, channelPrefix(ctx.channel));
+  const read = await readJson(ctx, key, budget);
+  if (!read.ok) return read.end;
+  const record = trustRecord('content-release', read.value);
+  if (contentReleaseId(record) !== id) return unreadable(`${key} does not hash to its id`);
+  return addMediaOf(ctx.channel, record.entries, into.members) ? null : unreadable(`${key} has malformed entries`);
+}
+
 /** Reads each distinct content release once, a few at once, and adds its media. */
-async function addContentMedia(ctx: WalkContext, into: Collected, budget: WalkBudget): Promise<WalkEnd | null> {
+async function addContentMedia(ctx: WalkContext, into: Collected, budget: WalkBudget): Promise<WalkStop | null> {
   const ids = [...into.contentReleases];
-  const prefix = channelPrefix(ctx.channel);
   for (let at = 0; at < ids.length; at += CONTENT_READS_AT_ONCE) {
     const batch = ids.slice(at, at + CONTENT_READS_AT_ONCE);
-    const reads = await Promise.all(batch.map((id) => readJson(ctx, contentReleaseKey(id, prefix), budget)));
-    for (const read of reads) {
-      if (!read.ok) return read.end;
-      const record = trustRecord('content-release', read.value) as ContentReleaseRecord;
-      addMediaOf(ctx.channel, record.entries ?? {}, into.members);
-    }
+    const failures = await Promise.all(batch.map((id) => addContentRelease(ctx, id, into, budget)));
+    const failure = failures.find((item) => item !== null);
+    if (failure) return failure;
   }
   return null;
 }
 
-/** Walks from `start`; the members are complete only when `end` is `first` or `summary`. */
+/**
+ * Walks from `start`. Its members are complete when it reached the first release (`reachedFirst`), or when it
+ * stopped at a summary with no content failure; `lineage` and the summary met are known either way.
+ */
 export async function walkHistory(ctx: WalkContext, request: WalkRequest): Promise<WalkResult> {
-  const into: Collected = { members: emptyMembers(ctx.channel), contentReleases: new Set(), notes: [] };
+  const into: Collected = { members: emptyMembers(ctx.channel), contentReleases: new Set(), lineage: null };
   const end = await walkReleases(ctx, request, into);
   const usable = end.kind === 'first' || end.kind === 'summary';
-  const failed = usable ? await addContentMedia(ctx, into, request.budget) : null;
-  return { members: into.members, end: failed ?? end, notes: into.notes };
+  const contentFailure = usable ? await addContentMedia(ctx, into, request.budget) : null;
+  return { members: into.members, end, contentFailure, lineage: into.lineage };
 }

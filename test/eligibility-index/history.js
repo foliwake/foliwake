@@ -28,6 +28,13 @@ export function tamperable(base = createMemoryStore()) {
       if (replaced.has(key)) return { status: 'ok', body: bytesOf(key), token: '"t"', contentType: null };
       return base.get(key);
     },
+    async getStream(key, options) {
+      if (hidden.has(key)) return { status: 'missing' };
+      if (!replaced.has(key)) return base.getStream(key, options);
+      const bytes = bytesOf(key);
+      const stream = new ReadableStream({ start: (controller) => (controller.enqueue(bytes), controller.close()) });
+      return { status: 'ok', stream, size: bytes.byteLength, token: null, contentRange: null, contentType: null };
+    },
     async head(key) {
       if (hidden.has(key)) return { status: 'missing' };
       if (replaced.has(key)) return { status: 'ok', size: bytesOf(key).byteLength, contentType: null };

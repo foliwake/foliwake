@@ -6,7 +6,9 @@
  * primitives.
  */
 export function propertyOf(value: unknown, key: string): unknown {
-  if (value === null || value === undefined) throw new TypeError(`Cannot read properties of ${value} (reading '${key}')`);
+  if (value === null || value === undefined) {
+    throw new TypeError(`Cannot read properties of ${value} (reading '${key}')`);
+  }
   if (typeof value !== 'object') return undefined;
   return (value as Record<string, unknown>)[key]; // an object (checked above): plain property read
 }
