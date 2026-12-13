@@ -95,7 +95,7 @@ test("refusals: a file link (exit 2), another source's path (exit 1), no termina
   assert.match(unasked.stderr, /--yes/);
 });
 
-// The command's own default key name (@foliwake/cli 0.13) starts with FOLIWAKE_, which only the engine
+// The command's own default key name (@foliwake/cli 0.14) starts with FOLIWAKE_, which only the engine
 // may use (src/credentials/reserved.ts): the entry is refused with the fix until the command's default changes.
 test('without --key: the default name FOLIWAKE_GOOGLE_SA_KEY is reserved, refused with the fix, nothing saved', async () => {
   const out = await add(['--id', 'defaulted', '--owns', '/defaulted', '--folder', FOLDER, '--check-only'], { key: [] });
