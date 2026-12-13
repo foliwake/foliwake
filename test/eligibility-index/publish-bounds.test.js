@@ -496,3 +496,134 @@ test('reported: a history record not what its id says, a missing shard beside a 
     stop();
   }
 });
+
+test('a history record that is not JSON, or a shard of other bytes beside a stalled one, is reported', async () => {
+  const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
+  const reported = [];
+  const stop = onStoreIntegrityFailure((store) => reported.push(store));
+  try {
+    const store = tamperable();
+    const chain = history(store, 'live');
+    await chain.commit({ code: newCodeId(), kind: 'code_release', legacy: true });
+    const fieldless = await chain.commit({ media: media(1), legacy: true });
+    store.replace(`content-releases/${fieldless.record.content_release}.json`, '{');
+    const code = fieldless.record.code_release;
+    const caught = await history(store, 'live').commit({ parent: fieldless.id, code, media: media(1) });
+    assert.equal(caught.record.eligibility, undefined);
+    assert.equal(reported.length, 1, 'the content record that is not JSON is reported');
+
+    const base = tamperable();
+    const split = history(base, 'live');
+    const first = await split.commit({ code: newCodeId(), kind: 'code_release', media: media(3000) });
+    await split.commit({ media: media(400), legacy: true });
+    const root = await readIndex(base, 'live', first.record.eligibility.root);
+    const [wrongShard, ...rest] = root.root.sets.media.shards.filter(Boolean);
+    base.replace(keyOf(wrongShard), '{}');
+    const stalledKeys = new Set(rest.map(keyOf));
+    const { store: stalled } = stalling(base, (key) => stalledKeys.has(key));
+    const before = reported.length;
+    const parent = split.head();
+    await history(stalled, 'live', { bounds: SHORT }).commit({
+      parent,
+      code: first.record.code_release,
+      media: media(1),
+    });
+    assert.ok(reported.length > before, 'the shard of other bytes is reported though a sibling timed out');
+  } finally {
+    stop();
+  }
+});
+
+test('damaged stored records met by the step are reported: parent content, site release, head record', async () => {
+  const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
+  const reported = [];
+  const stop = onStoreIntegrityFailure((store) => reported.push(store));
+  const reportedBy = async (what, run) => {
+    const before = reported.length;
+    await run();
+    assert.ok(reported.length > before, what);
+  };
+  try {
+    // The parent's content record is not JSON (read for the parent filter): the publish stops, reported.
+    const a = tamperable();
+    const indexed = history(a, 'preview');
+    const first = await indexed.commit({ code: newCodeId(), kind: 'preview', media: media(1) });
+    a.replace(`preview/content-releases/${first.record.content_release}.json`, '{');
+    const content = await putContent(a, 'preview', media(1));
+    const next = siteRelease({ parent: first.id, content: content.id, code: first.record.code_release });
+    const parent = { id: first.id, record: first.record };
+    const attach = () =>
+      stepOver(a).attachEligibility({}, next, { channel: 'preview', parent, content: content.record });
+    await reportedBy('parent content not JSON', () => assert.rejects(attach(), SyntaxError));
+
+    // A code promotion keeps the parent's content: a stored record that is not what its id says is reported.
+    const b = tamperable();
+    const live = history(b, 'live');
+    const base = await live.commit({ code: newCodeId(), kind: 'code_release', media: media(1) });
+    const forged = (await putContent(b, 'live', media(1))).record;
+    const promoted = siteRelease({ parent: base.id, content: base.record.content_release, code: newCodeId() });
+    const keep = { id: base.id, record: base.record, content: forged };
+    const promote = () =>
+      stepOver(b).attachEligibility({}, promoted, { channel: 'live', parent: keep, content: forged });
+    await reportedBy('promoted content of other bytes', () => assert.rejects(promote(), TypeError));
+
+    // A history site release without its fields: the catch-up stops without a root, reported.
+    const c = tamperable();
+    const old = history(c, 'live');
+    await old.commit({ code: newCodeId(), kind: 'code_release', legacy: true });
+    const hollow = await old.commit({ media: media(1), legacy: true });
+    await old.commit({ media: media(1), legacy: true });
+    c.replace(`site-releases/${hollow.id}.json`, '{}');
+    await reportedBy('site release without fields', async () => {
+      const caught = await old.commit({ media: media(1) });
+      assert.equal(caught.record.eligibility, undefined);
+    });
+
+    // A head record that is not JSON: refused (the step rebuilds from the records), reported.
+    const d = tamperable();
+    const headed = history(d, 'live');
+    await headed.commit({ code: newCodeId(), kind: 'code_release', legacy: true });
+    const tip = await headed.commit({ media: media(1), legacy: true });
+    d.replace(`eligibility/heads/${tip.id}.json`, '{');
+    await reportedBy('head record not JSON', async () => {
+      const rebuilt = await headed.commit({ media: media(1) });
+      assert.ok(rebuilt.record.eligibility?.root, 'rebuilt from the records');
+    });
+  } finally {
+    stop();
+  }
+});
+
+test('a broken parent link in history is reported; a caller error with the parent content is not', async () => {
+  const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
+  const reported = [];
+  const stop = onStoreIntegrityFailure((store) => reported.push(store));
+  try {
+    const c = tamperable();
+    const old = history(c, 'live');
+    await old.commit({ code: newCodeId(), kind: 'code_release', legacy: true });
+    const unlinked = await old.commit({ media: media(1), legacy: true });
+    await old.commit({ media: media(1), legacy: true });
+    const { parent: _dropped, ...withoutParent } = unlinked.record;
+    c.replace(`site-releases/${unlinked.id}.json`, JSON.stringify(withoutParent));
+    const caught = await old.commit({ media: media(1) });
+    assert.equal(caught.record.eligibility, undefined);
+    assert.equal(reported.length, 1, 'the release without a parent link is reported');
+
+    // The caller's error (its own content id beside the parent's intact record) is a TypeError, not damage.
+    const b = tamperable();
+    const live = history(b, 'live');
+    const base = await live.commit({ code: newCodeId(), kind: 'code_release', media: media(1) });
+    const stored = await (
+      await import('./store-helpers.js')
+    ).getJson(b, `content-releases/${base.record.content_release}.json`);
+    const other = await putContent(b, 'live', media(1));
+    const next = siteRelease({ parent: base.id, content: other.id, code: base.record.code_release });
+    const parent = { id: base.id, record: base.record, content: stored };
+    const attach = () => stepOver(b).attachEligibility({}, next, { channel: 'live', parent, content: stored });
+    await assert.rejects(attach(), TypeError);
+    assert.equal(reported.length, 1, 'no integrity report for a caller error');
+  } finally {
+    stop();
+  }
+});

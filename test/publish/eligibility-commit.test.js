@@ -340,3 +340,52 @@ async function assertPreviewWhole(store, before, label) {
     `${label}: prepared a release that never committed`,
   );
 }
+
+test('a full rollback whose target content reads back as other bytes stops, reported; live is unchanged', async () => {
+  const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
+  const memory = createMemoryStore();
+  const swapped = new Map();
+  const store = {
+    ...memory,
+    kind: memory.kind,
+    log: memory.log,
+    keys: () => memory.keys(),
+    get: (key, ...rest) => memory.get(swapped.get(key) ?? key, ...rest),
+    getStream: (key, ...rest) => memory.getStream(swapped.get(key) ?? key, ...rest),
+    head: (key) => memory.head(swapped.get(key) ?? key),
+  };
+  const ws = await makeWorkspace();
+  const A = await open(ws, store, { data: DATA });
+  committed(await A.init({}));
+  await audioPage(ws, 'a');
+  const first = committed(await A.publish({ pages: ['a'], requestedBy: 'test' }));
+  await audioPage(ws, 'p');
+  committed(await A.preview({ pages: ['p'], requestedBy: 'test' }));
+  await audioPage(ws, 'a');
+  committed(await A.publish({ pages: ['a'], requestedBy: 'test' }));
+  // The rollback target's live content key answers with the preview's content release.
+  const target = await readJson(store, `site-releases/${first.siteRelease}.json`);
+  const preview = await readJson(store, 'refs/preview.json');
+  const previewSr = await readJson(store, `preview/site-releases/${preview.site_release}.json`);
+  swapped.set(
+    `content-releases/${target.content_release}.json`,
+    `preview/content-releases/${previewSr.content_release}.json`,
+  );
+  const before = (await live(store)).ref;
+  // A second publisher: nothing of the target is cached in its process.
+  const wsB = await makeWorkspace();
+  const B = await open(wsB, store, { dbPath: path.join(wsB, '.foliwake', 'b.sqlite'), data: DATA });
+  const reported = [];
+  const stop = onStoreIntegrityFailure((s) => reported.push(s));
+  let result;
+  try {
+    result = await B.rollback({ to: first.siteRelease, requestedBy: 'test' }).catch((error) => error);
+  } finally {
+    stop();
+  }
+  assert.ok(!['committed', 'done'].includes(result?.state), JSON.stringify(result?.state ?? String(result)));
+  assert.ok(reported.length > 0, 'the record of other bytes is reported');
+  assert.deepEqual((await live(store)).ref, before, 'live is unchanged');
+  A.close();
+  B.close();
+});

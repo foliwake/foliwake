@@ -175,7 +175,8 @@ async function readJson(ctx: WalkContext, key: string, budget: WalkBudget): Prom
   try {
     return { ok: true, value: JSON.parse(read.bytes.toString('utf8')) as unknown };
   } catch {
-    return { ok: false, end: unreadable(`${key} is not JSON`) };
+    // Bytes read whole that are not JSON are a damaged committed record, not a slow or failed read: reported.
+    return { ok: false, end: damaged(ctx, `${key} is not JSON`) };
   }
 }
 
@@ -197,7 +198,8 @@ async function readSiteRelease(ctx: WalkContext, id: SiteReleaseId, budget: Walk
   const read = await readJson(ctx, key, budget);
   if (!read.ok) return read;
   const problem = siteReleaseProblem(read.value);
-  if (problem) return { ok: false, end: unreadable(`${key} ${problem}`) } satisfies ReadOutcome<never>;
+  // A committed site release without the fields every release has is store damage: reported.
+  if (problem) return { ok: false, end: damaged(ctx, `${key} ${problem}`) } satisfies ReadOutcome<never>;
   return { ok: true, value: trustRecord('site-release', read.value) } satisfies ReadOutcome<SiteReleaseRecord>;
 }
 
@@ -248,7 +250,7 @@ async function stepTo(ctx: WalkContext, next: SiteReleaseId, budget: WalkBudget)
 async function walkReleases(ctx: WalkContext, request: WalkRequest, into: Collected): Promise<WalkEnd> {
   const { start, stopAtSummary, budget } = request;
   const problem = siteReleaseProblem(start.record);
-  if (problem) return unreadable(`${start.id} ${problem}`);
+  if (problem) return damaged(ctx, `${start.id} ${problem}`);
   if (!start.counted && budget.releases <= 0) return bound('the history is longer than the catch-up bound');
   if (!start.counted) budget.releases -= 1;
   const seen = new Set<string>([start.id]);
@@ -256,7 +258,8 @@ async function walkReleases(ctx: WalkContext, request: WalkRequest, into: Collec
   collect(ctx.channel, record, into, true);
   for (;;) {
     const next = nextId(record, seen);
-    if (typeof next !== 'string') return next;
+    // An invalid parent link or a cycle in committed records is store damage: reported.
+    if (typeof next !== 'string') return next.kind === 'unreadable' ? damaged(ctx, next.why) : next;
     seen.add(next);
     const read = await stepTo(ctx, next, budget);
     if (!read.ok) return read.end;

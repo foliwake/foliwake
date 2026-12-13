@@ -10,7 +10,7 @@ import { chromeChanged } from './chrome-purge.js';
 import { codeChangeWarnings } from './compilation-code.js';
 import type { PublishIntent, SnapshotEntry } from './db.js';
 import { PublishError } from './errors.js';
-import { liveParentOf } from './eligibility-step.js';
+import { liveParentOf, readNamedContent } from './eligibility-step.js';
 import { required } from './facts.js';
 import type { IndexBuild } from './indexes.js';
 import { type ReleaseIndexes, indexFields, indexScope } from './index-steps.js';
@@ -286,7 +286,8 @@ export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
       throw new TypeError(`operation ${intent.operation_id}: rollback_to ${rollbackTo} is not a site release ID`);
     }
     const targetSr = await readRecord('site-release', siteReleaseKey(rollbackTo));
-    const crRecord = await readRecord('content-release', contentReleaseKey(targetSr.content_release));
+    const crId = targetSr.content_release;
+    const crRecord = await readNamedContent(core, contentReleaseKey(crId), crId);
     const codeRelease = targetSr.code_release;
     if (targetSr.indexes) copiedIndexes.indexes = targetSr.indexes;
     if (targetSr.sitemap) copiedIndexes.sitemap = targetSr.sitemap;

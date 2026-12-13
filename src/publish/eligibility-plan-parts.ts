@@ -13,6 +13,7 @@ import {
 } from '@foliwake/release-formats/eligibility';
 
 import { type CodeFacts, type ReleaseMembers, asAdditions } from './eligibility-members.js';
+import { sha256Hex } from '@foliwake/versioned-repository/canonical';
 import { reportStoreIntegrityFailure } from '@foliwake/versioned-repository/store';
 
 import { readRoot, readShardBytes } from './eligibility-reads.js';
@@ -120,6 +121,9 @@ export function buildPlan(ctx: PlanContext, members: ReleaseMembers, epoch: numb
   return { field, pieces: [...built.shards, built.root], warnings: fromDiagnostics(built.warnings) };
 }
 
+/** True when `bytes` hash to `digest` (a shard is stored under the SHA-256 of its bytes). */
+const isBytesOf = (bytes: Uint8Array, digest: Digest): boolean => `sha256:${sha256Hex(bytes)}` === digest;
+
 /** Loads shards by digest into `into`; returns what could not be loaded (missing, oversize, damaged, late). */
 async function loadShards(
   ctx: PlanContext,
@@ -131,11 +135,12 @@ async function loadShards(
   await ctx.forEachBounded(digests, async (digest) => {
     const read = await timed(budget, () => readShardBytes(ctx.store, ctx.channel, digest, stillInTime(budget)));
     if (read === LATE || read.status === 'late') failures.push(TIME_BOUND);
-    else if (read.status === 'ok') into.set(digest, read.bytes);
+    else if (read.status === 'ok' && isBytesOf(read.bytes, digest)) into.set(digest, read.bytes);
     else {
       // Reported as soon as it is found, whatever a sibling read's lateness makes of the merge.
       reportStoreIntegrityFailure(ctx.store);
-      failures.push(`shard ${digest} is ${read.status}`);
+      const why = read.status === 'ok' ? 'not the bytes of its digest' : read.status;
+      failures.push(`shard ${digest} is ${why}`);
     }
   });
   return failures;

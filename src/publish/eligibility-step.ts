@@ -14,10 +14,10 @@ import {
   eligibilityPlanner,
 } from './eligibility-plan.js';
 import { readBounded } from './eligibility-reads.js';
-import { CATCH_UP_BOUNDS, type WalkBounds } from './eligibility-walk.js';
+import { CATCH_UP_BOUNDS, type WalkBounds, hashesTo } from './eligibility-walk.js';
 import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
-import { JSON_TYPE, type SiteReleaseRecord } from './records.js';
+import { type ContentReleaseRecord, JSON_TYPE, type SiteReleaseRecord } from './records.js';
 import * as timings from '../observability/timings.js';
 import { invalidateStoreCapabilities } from '../store/capability-cache.js';
 import { StoreError } from '../store/errors.js';
@@ -106,6 +106,35 @@ const UNSUPPORTED: WrittenEligibility = {
   warnings: [{ code: 'ELIGIBILITY_STORE_UNSUPPORTED', message: 'the store has no size request; no index is written' }],
 };
 
+/**
+ * Reads a committed record; bytes that are not JSON, or a record missing from the store, are damage of the store:
+ * reported as an integrity failure before the error goes on (a store or network failure is not).
+ */
+async function reportingDamage<T>(store: Store, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    const damage = error instanceof SyntaxError || (error instanceof StoreError && error.kind === 'integrity');
+    if (damage) reportStoreIntegrityFailure(store);
+    throw error;
+  }
+}
+
+/**
+ * A committed content release read by the id a site release names, checked against it: a record of other bytes
+ * (another release's, a preview one) is store damage, reported, and never used.
+ */
+export async function readNamedContent(
+  core: Pick<PublisherCore, 'store' | 'readRecord'>,
+  key: string,
+  id: string,
+): Promise<ContentReleaseRecord> {
+  const record = await reportingDamage(core.store, () => core.readRecord('content-release', key));
+  if (hashesTo(record, id)) return record;
+  reportStoreIntegrityFailure(core.store);
+  throw new StoreError('integrity', `Record ${key} is not the content release ${id}`);
+}
+
 /** The writers' step over the publisher's store and record reader. */
 export function eligibilitySteps(
   core: PublisherCore,
@@ -113,7 +142,8 @@ export function eligibilitySteps(
   bounds: WalkBounds = CATCH_UP_BOUNDS,
 ) {
   const { store, site, nowMs, readRecord } = core;
-  const readContent = (channel: Channel, id: string) => readRecord('content-release', contentEntriesKey(channel, id));
+  const readContent = (channel: Channel, id: string) =>
+    reportingDamage(store, () => readRecord('content-release', contentEntriesKey(channel, id)));
   const planner = eligibilityPlanner({ store, site, nowMs, bounds, forEachBounded, readContent });
 
   /**
