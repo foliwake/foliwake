@@ -109,28 +109,41 @@ async function learnLiveHeadCode(state: HandlerState): Promise<SiteRefRecord | n
   return liveRef;
 }
 
-/** Preview listener: the code of the selection a branch names now. Returns the reference as read. */
-async function learnBranchHeadCode(state: HandlerState, label: BranchLabel): Promise<unknown> {
+function branchDropsOf(state: HandlerState, label: BranchLabel): number {
+  return state.branchDrops.get(label) ?? 0;
+}
+
+/** A branch reference as one request read it, with the drops of its label counted before the read. */
+interface BranchRefRead {
+  found: unknown;
+  drops: number;
+}
+
+/** Preview listener: the code of the selection a branch names now. */
+async function learnBranchHeadCode(state: HandlerState, label: BranchLabel): Promise<BranchRefRead> {
+  const drops = branchDropsOf(state, label);
   const found = await readMutable(state, branchRefKey(label));
-  if (!found || propertyOf(found, 'retired') != null) return found;
+  const read = { found, drops };
+  if (!found || propertyOf(found, 'retired') != null) return read;
   const head = ownBranchRef(label, found).selection;
-  if (state.branchSeen.get(label)?.has(head)) return found;
+  if (state.branchSeen.get(label)?.has(head)) return read;
   if (!SELECTION_ID_PATTERN.test(head)) throw new Unavailable(`invalid selection id ${head}`);
   const selection: BranchSelectionRecord = await readSelection(state, label, head);
   await learnCode(state, selection.code_release);
+  if (branchDropsOf(state, label) !== drops) return read;
   const codes = state.branchCode.get(label) ?? new Set<string>();
   state.branchCode.set(label, codes.add(selection.code_release));
-  return found;
+  return read;
 }
 
 // The head is a shortcut, not a gate: what it cannot read proves nothing and fails nothing here, so that code
-// on the live chain is served as before. walkBranch() reads the reference again and reports the problem.
-async function tryLearnBranchHeadCode(state: HandlerState, label: BranchLabel): Promise<unknown> {
+// on the live chain is served as before. Then walkBranch() reads the reference again and reports the problem.
+async function tryLearnBranchHeadCode(state: HandlerState, label: BranchLabel): Promise<BranchRefRead | null> {
   try {
     return await learnBranchHeadCode(state, label);
   } catch (error) {
-    if (error instanceof Unavailable) return undefined;
-    throw error;
+    if (!(error instanceof Unavailable)) throw error;
+    return null;
   }
 }
 
@@ -166,8 +179,15 @@ async function readNewSelections(
 
 // Preview listener: committed selection history of one branch, newest first,
 // down to the first selection already known. Returns false if the branch
-// has no reference.
-export async function walkBranch(state: HandlerState, label: BranchLabel, knownRef?: unknown): Promise<boolean> {
+// has no reference, or if its evidence was dropped since its reference was
+// read (a concurrent request found it deleted): then the walk keeps nothing.
+// `drops`: the label's drops counted before `knownRef` was read.
+export async function walkBranch(
+  state: HandlerState,
+  label: BranchLabel,
+  knownRef?: unknown,
+  drops = branchDropsOf(state, label),
+): Promise<boolean> {
   const found = knownRef === undefined ? await readMutable(state, branchRefKey(label)) : knownRef;
   if (!found) return false;
   if (propertyOf(found, 'retired') != null) {
@@ -178,11 +198,10 @@ export async function walkBranch(state: HandlerState, label: BranchLabel, knownR
   const branchRef = ownBranchRef(label, found);
   const seen = state.branchSeen.get(label) ?? new Set<string>();
   const discovered = await readNewSelections(state, label, branchRef.selection, seen);
+  for (const { selection } of discovered) await learnCode(state, selection.code_release);
+  if (branchDropsOf(state, label) !== drops) return false;
   const codes = state.branchCode.get(label) ?? new Set<string>();
-  for (const { selection } of discovered) {
-    await learnCode(state, selection.code_release);
-    codes.add(selection.code_release);
-  }
+  for (const { selection } of discovered) codes.add(selection.code_release);
   for (const { id } of discovered) seen.add(id);
   state.branchSeen.set(label, seen);
   state.branchCode.set(label, codes);
@@ -190,7 +209,9 @@ export async function walkBranch(state: HandlerState, label: BranchLabel, knownR
 }
 
 // Without limits: the release this channel serves now first, which proves nearly every request a restarted
-// origin gets in three reads; only then the whole history, once, which proves everything older too.
+// origin gets in three or four reads (reference, site, content and, on live, code release). Only then a walk
+// of the whole history, which proves everything older and is not walked again once it completed. Misses that
+// arrive together each start a walk; they share each record read, not the walk.
 async function isEligible(state: HandlerState, check: () => boolean): Promise<boolean> {
   if (check()) return true;
   const siteRef = await readRef(state, state.layout);
@@ -306,7 +327,7 @@ export async function isPreviewCodeEligible(
   };
   if (check()) return true;
   // Heads first: what a restarted origin is asked for is nearly always the code of the branch's selection
-  // or of the release live now. Only then whole histories, from the references this request read.
+  // or of the release live now. Only then whole histories.
   const branchRef = await tryLearnBranchHeadCode(state, label);
   if (check()) return true;
   const liveRef = await learnLiveHeadCode(state);
@@ -315,7 +336,7 @@ export async function isPreviewCodeEligible(
   if (check()) return true;
   await walkCommitted(state);
   if (check()) return true;
-  await walkBranch(state, label, branchRef);
+  await (branchRef ? walkBranch(state, label, branchRef.found, branchRef.drops) : walkBranch(state, label));
   return check();
 }
 
@@ -331,6 +352,7 @@ export async function branchExists(state: HandlerState, label: BranchLabel): Pro
 export function forgetBranch(state: HandlerState, label: BranchLabel): void {
   state.branchSeen.delete(label);
   state.branchCode.delete(label);
+  state.branchDrops.set(label, branchDropsOf(state, label) + 1);
 }
 
 // Readable branch host (`feature-hero.<previewBaseHost>`): one read of its

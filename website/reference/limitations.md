@@ -500,13 +500,17 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `deploy/docker/compose.yaml` (by hand) has no Varnish service; use `foliwake docker` for it.
 - The Worker origin serves one site per deployment: its site, cache host, token issuer, keys, limits and live address
   are deploy variables, not a table of sites read from the installation.
-- After a restart, a Docker origin proves a code or media file in a few store reads when the release live now lists
-  it (on preview: media of the current preview, code of the branch's selection or of the release live now). A file that only an older
-  release lists, and a file that no release lists (`404`), still walk the site's whole committed history once per
-  restart: about one store round trip per release, so 150 releases at 70 ms a read take about 11 s. That is longer
-  than the 10 s first-byte timeout of the Varnish package, so the first such request after a restart can answer
-  `503`; the walk goes on, and the next request is answered from what it proved. A committed index of eligible files
-  would remove the walk; it is not built.
+- After a restart, a Docker origin proves a code or media file in three or four store reads when the release
+  live now lists it (on preview: media of the current preview, and code of the default branch's selection or of
+  the release live now). Everything else still walks a whole committed history once per restart, in the
+  request that needs it: a file that only an older release lists, a file no release lists (`404`), and any
+  asset on an explicit branch host (`<label>.<preview host>`, readable branch names), whose first request walks
+  the branch's selection history. A walk costs about one store round trip per release, so 150 releases at
+  70 ms a read take about 11 s. That is longer than the 10 s first-byte timeout of the Varnish package, so the
+  first such live request after a restart can answer `503`; the walk goes on, and later requests are answered
+  from what it proved. Requests that miss together each start a walk; they share every record read. A failed
+  walk is walked again by the next request. A committed index of eligible files would remove the walk; it is
+  not built.
 - The host of resized images is set per site (`media.cdnBase`) and again in an application's `foliwake.remote.json`
   (`app.media.base`); there is no installation-wide media host, and an application does not read it from delivery.
 - Varnish is the cache tested end to end. Cloudflare purge by tag and the Worker origin are available but are configured and operated by you ([deploy the Worker origin](/guide/deploy-cloudflare-worker)). Other CDN adapters do not exist yet.

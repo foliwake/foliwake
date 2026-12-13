@@ -71,7 +71,8 @@ function boundedTasks(limit: number) {
 // it, this many at once: a cold walk costs about one store round trip per release, not one per record.
 const RELEASES_LEARNED_AT_ONCE = 8;
 
-// Nothing is recorded unless the whole segment was readable.
+// Nothing is recorded as walked (`known`) unless the whole segment was readable, so a failed walk is walked
+// again. What `onRelease` proved before the failure stays proved: every release it was given is committed.
 export async function walkChain(
   state: HandlerState,
   chain: Layout,

@@ -2,6 +2,7 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -28,38 +29,60 @@ function mediaKeyOf(index) {
 
 /**
  * A store of `length` committed releases: the newest is number 0; each lists one media key of its own.
- * `delays`: how long a read of a key prefix waits; `missing`: keys left out. `busiest`: the most reads of a key
- * prefix that were under way at once.
+ * `delays`: how long a read of a key prefix waits; `missing`: keys left out; `isHeld(key)`: the read waits
+ * until `release()`. `underWay` and `busiest`: the reads of a key prefix under way now, and at most.
  */
-function storeWithHistory(length, { parentOfLast = null, delays = {}, missing = [] } = {}) {
+function storeWithHistory(length, { parentOfLast = null, delays = {}, missing = [], isHeld = () => false } = {}) {
   const objects = new Map();
   const put = (key, value) => objects.set(key, Buffer.from(JSON.stringify(value)));
   put('refs/live.json', { site_release: idOf('sr', 0), generation: length });
   put(`code-releases/${idOf('cd', 0)}.json`, { files: { 'a.css': `sha256:${'c'.repeat(64)}` } });
+  objects.set(`code/${idOf('cd', 0)}/a.css`, Buffer.from('css'));
   for (let index = 0; index < length; index++) {
     const parent = index + 1 < length ? idOf('sr', index + 1) : parentOfLast;
     put(`site-releases/${idOf('sr', index)}.json`, { content_release: idOf('cr', index), code_release: idOf('cd', 0), parent });
     put(`content-releases/${idOf('cr', index)}.json`, { entries: { [`/page-${index}`]: { media: [mediaKeyOf(index)] } } });
     objects.set(mediaKeyOf(index), Buffer.from('image'));
   }
+  const removed = new Map(missing.map((key) => [key, objects.get(key)]));
   for (const key of missing) objects.delete(key);
   const reads = [];
   const underWay = new Map();
   const busiest = new Map();
+  let released = false;
+  let releaseAll;
+  const held = new Promise((resolve) => (releaseAll = resolve));
   const prefixOf = (key) => key.slice(0, key.indexOf('/') + 1);
+  const count = (prefix, step) => {
+    underWay.set(prefix, (underWay.get(prefix) ?? 0) + step);
+    busiest.set(prefix, Math.max(busiest.get(prefix) ?? 0, underWay.get(prefix)));
+  };
   const store = {
     async get(key) {
       reads.push(key);
       const prefix = prefixOf(key);
-      underWay.set(prefix, (underWay.get(prefix) ?? 0) + 1);
-      busiest.set(prefix, Math.max(busiest.get(prefix) ?? 0, underWay.get(prefix)));
+      count(prefix, 1);
       if (delays[prefix]) await new Promise((resolve) => setTimeout(resolve, delays[prefix]));
-      underWay.set(prefix, underWay.get(prefix) - 1);
+      if (!released && isHeld(key)) await held;
+      count(prefix, -1);
       const body = objects.get(key);
       return body ? { status: 'ok', body, token: '"t"', contentType: null } : { status: 'missing' };
     },
   };
-  return { store, reads, busiest };
+  const release = () => {
+    released = true;
+    releaseAll();
+  };
+  const restore = () => removed.forEach((body, key) => objects.set(key, body));
+  return { store, reads, underWay, busiest, release, restore };
+}
+
+/** Waits until `isTrue()`, checking every millisecond, for at most two seconds. */
+async function until(isTrue) {
+  for (let waited = 0; !isTrue(); waited++) {
+    if (waited > 2000) throw new Error('timed out waiting');
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
 }
 
 async function originOver(store, extra = {}) {
@@ -154,22 +177,87 @@ test('without limits, a burst of cold requests reads each record once', async ()
   assert.equal(countOf(reads, 'code-releases/'), 1);
 });
 
-test('without limits, an older key walks the history once, reading releases beside the chain', async () => {
-  // A content record is larger than a site release record, and slower to read.
-  const delays = { 'site-releases/': 5, 'content-releases/': 20 };
-  const { store, reads, busiest } = storeWithHistory(50, { delays });
+test('without limits, an older key walks the history once; a 404 after it reads the reference only', async () => {
+  const { store, reads, busiest } = storeWithHistory(50);
   const { port } = await originOver(store);
   assert.equal((await get(port, `/${mediaKeyOf(40)}`)).statusCode, 200);
   assert.equal(countOf(reads, 'site-releases/'), 50);
   assert.equal(countOf(reads, 'content-releases/'), 50);
   assert.equal(busiest.get('site-releases/'), 1, 'the chain is followed one release at a time');
-  assert.ok(busiest.get('content-releases/') > 1, 'content records are read while the chain is followed');
-  assert.ok(busiest.get('content-releases/') <= 8, `at most 8 at once, not ${busiest.get('content-releases/')}`);
   reads.length = 0;
   assert.equal((await get(port, `/${mediaKeyOf(30)}`)).statusCode, 200);
   assert.equal((await get(port, `/media/${'f'.repeat(64)}.png`)).statusCode, 404);
   const recordReads = reads.filter((key) => !key.startsWith('media/'));
   assert.deepEqual(recordReads, ['refs/live.json'], 'the walk proved key 30; the 404 reads the reference only');
+});
+
+const currentContent = `content-releases/${idOf('cr', 0)}.json`;
+// Tests that hold reads open release them in `finally`; the timeout is a last guard against a hang.
+const HELD = { timeout: 10000 };
+const isOlderContent = (key) => key.startsWith('content-releases/') && key !== currentContent;
+
+test('without limits, a walk reads 8 content records beside the chain; a ninth waits for one', HELD, async () => {
+  const { store, underWay, busiest, release } = storeWithHistory(50, { isHeld: isOlderContent });
+  const { port } = await originOver(store);
+  const answer = get(port, `/${mediaKeyOf(40)}`);
+  try {
+    await until(() => underWay.get('content-releases/') === 8);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(busiest.get('content-releases/'), 8, 'none started while eight were under way');
+  } finally {
+    release();
+  }
+  assert.equal((await answer).statusCode, 200);
+  assert.equal(busiest.get('content-releases/'), 8);
+});
+
+test('without limits, a failed read in a walk lets the reads under way end, then answers 503', HELD, async () => {
+  const missing = [`content-releases/${idOf('cr', 3)}.json`];
+  const { store, reads, underWay, release, restore } = storeWithHistory(50, { missing, isHeld: isOlderContent });
+  const { port } = await originOver(store);
+  const answer = get(port, `/${mediaKeyOf(40)}`);
+  let readsWhenFailed;
+  try {
+    await until(() => reads.includes(missing[0]) && underWay.get('content-releases/') >= 2);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    readsWhenFailed = countOf(reads, 'content-releases/');
+  } finally {
+    release();
+  }
+  assert.equal((await answer).statusCode, 503);
+  assert.equal(countOf(reads, 'content-releases/'), readsWhenFailed, 'no read started after the failure');
+  assert.equal(underWay.get('content-releases/'), 0, 'the walk waited for the reads under way');
+  restore();
+  assert.equal((await get(port, `/${mediaKeyOf(40)}`)).statusCode, 200, 'the next request walks again');
+});
+
+test('without limits, the code of the current release is proved from that release alone', async () => {
+  const { store, reads } = storeWithHistory(50);
+  const { port } = await originOver(store);
+  assert.equal((await get(port, `/code/${idOf('cd', 0)}/a.css`)).statusCode, 200);
+  const expected = ['refs/live.json', `site-releases/${idOf('sr', 0)}.json`, currentContent];
+  assert.deepEqual(reads, [...expected, `code-releases/${idOf('cd', 0)}.json`, `code/${idOf('cd', 0)}/a.css`]);
+});
+
+test('without limits, a burst of cold page requests reads each record and body once', async () => {
+  const objects = JSON.parse(readFileSync(path.join(here, '../origin-golden/store.json'), 'utf8'));
+  const reads = [];
+  const store = {
+    async get(key) {
+      reads.push(key);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const object = objects[key];
+      if (!object) return { status: 'missing' };
+      const body = Buffer.from(object.base64, 'base64');
+      return { status: 'ok', body, token: `"${key}"`, contentType: object.contentType };
+    },
+  };
+  const { port } = await originOver(store);
+  const answers = await Promise.all(Array.from({ length: 20 }, () => get(port, '/open')));
+  assert.deepEqual(new Set(answers.map((answer) => answer.statusCode)), new Set([200]));
+  const readTwice = reads.filter((key, at) => !key.startsWith('refs/') && reads.indexOf(key) !== at);
+  assert.deepEqual(readTwice, []);
+  assert.ok(reads.some((key) => key.startsWith('blobs/')), reads.join());
 });
 
 test('without limits, an unreadable older release is a 503 that is proved again, never a 404', async () => {
