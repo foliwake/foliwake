@@ -513,9 +513,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   is longer than the 10 s first-byte timeout of the Varnish package, so the first such live request after a
   restart can answer `503`; the walk goes on, and later requests are answered from what it proved. Requests
   that miss together each start a walk: a record that one of them is reading is read once for all, a record
-  read before is taken from the record cache while it holds it, and each reads the reference itself. A failed
-  walk is walked again by the next request. A committed index of eligible files would remove the walk; it is
-  not built ([#102](https://github.com/foliwake/foliwake/issues/102)).
+  read before is taken from the record cache while it holds it, and each reads the reference itself. After a
+  failed walk, the next request that still needs the failed segment walks it again. A committed index of
+  eligible files would remove the walk; it is not built ([#102](https://github.com/foliwake/foliwake/issues/102)).
 - On preview, a request that is walking a branch's selections when another request finds the branch deleted
   can keep that branch's code eligible on the default preview host until a later request reads the deleted
   reference again. Preview only, behind its sign-in; the read changes above do not touch branch walks.
