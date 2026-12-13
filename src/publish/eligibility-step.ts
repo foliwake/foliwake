@@ -106,6 +106,20 @@ const UNSUPPORTED: WrittenEligibility = {
   warnings: [{ code: 'ELIGIBILITY_STORE_UNSUPPORTED', message: 'the store has no size request; no index is written' }],
 };
 
+/**
+ * Reads a committed record; bytes that are not JSON, or a record missing from the store, are damage of the store:
+ * reported as an integrity failure before the error goes on (a store or network failure is not).
+ */
+async function reportingDamage<T>(store: Store, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    const damage = error instanceof SyntaxError || (error instanceof StoreError && error.kind === 'integrity');
+    if (damage) reportStoreIntegrityFailure(store);
+    throw error;
+  }
+}
+
 /** The writers' step over the publisher's store and record reader. */
 export function eligibilitySteps(
   core: PublisherCore,
@@ -113,7 +127,8 @@ export function eligibilitySteps(
   bounds: WalkBounds = CATCH_UP_BOUNDS,
 ) {
   const { store, site, nowMs, readRecord } = core;
-  const readContent = (channel: Channel, id: string) => readRecord('content-release', contentEntriesKey(channel, id));
+  const readContent = (channel: Channel, id: string) =>
+    reportingDamage(store, () => readRecord('content-release', contentEntriesKey(channel, id)));
   const planner = eligibilityPlanner({ store, site, nowMs, bounds, forEachBounded, readContent });
 
   /**

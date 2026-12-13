@@ -198,7 +198,8 @@ async function readSiteRelease(ctx: WalkContext, id: SiteReleaseId, budget: Walk
   const read = await readJson(ctx, key, budget);
   if (!read.ok) return read;
   const problem = siteReleaseProblem(read.value);
-  if (problem) return { ok: false, end: unreadable(`${key} ${problem}`) } satisfies ReadOutcome<never>;
+  // A committed site release without the fields every release has is store damage: reported.
+  if (problem) return { ok: false, end: damaged(ctx, `${key} ${problem}`) } satisfies ReadOutcome<never>;
   return { ok: true, value: trustRecord('site-release', read.value) } satisfies ReadOutcome<SiteReleaseRecord>;
 }
 
@@ -249,7 +250,7 @@ async function stepTo(ctx: WalkContext, next: SiteReleaseId, budget: WalkBudget)
 async function walkReleases(ctx: WalkContext, request: WalkRequest, into: Collected): Promise<WalkEnd> {
   const { start, stopAtSummary, budget } = request;
   const problem = siteReleaseProblem(start.record);
-  if (problem) return unreadable(`${start.id} ${problem}`);
+  if (problem) return damaged(ctx, `${start.id} ${problem}`);
   if (!start.counted && budget.releases <= 0) return bound('the history is longer than the catch-up bound');
   if (!start.counted) budget.releases -= 1;
   const seen = new Set<string>([start.id]);

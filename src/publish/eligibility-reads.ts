@@ -183,10 +183,22 @@ export async function readHead(
   if (read.status === 'missing') return { ok: false, absent: true, why: `no head record for ${id}` };
   if (read.status === 'late')
     return { ok: false, absent: false, late: true, why: 'the catch-up ran past its time bound' };
-  if (read.status !== 'ok') return { ok: false, absent: false, why: `head record of ${id} is ${read.status}` };
+  if (read.status !== 'ok') {
+    return refusedHead(store, `head record of ${id} is ${read.status}`, read.status === 'damaged');
+  }
   const parsed = parseHeadRecord(read.bytes, { site, channel, siteRelease: id });
-  if (!parsed.ok) return { ok: false, absent: false, why: `head record of ${id}: ${parsed.code} (${parsed.message})` };
-  return { ok: true, head: parsed.value };
+  if (parsed.ok) return { ok: true, head: parsed.value };
+  const why = `head record of ${id}: ${parsed.code} (${parsed.message})`;
+  return refusedHead(store, why, !NOT_DAMAGE.has(parsed.code));
+}
+
+/** Parse refusals that need not be damage: a format or a size a newer engine may write. */
+const NOT_DAMAGE: ReadonlySet<string> = new Set(['unknown_format', 'oversize']);
+
+/** A head record refused; `damage` (bytes that cannot be a head record of this release) is also reported. */
+function refusedHead(store: Store, why: string, damage: boolean): HeadRead {
+  if (damage) reportStoreIntegrityFailure(store);
+  return { ok: false, absent: false, why };
 }
 
 /**

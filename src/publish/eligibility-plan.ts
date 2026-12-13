@@ -167,10 +167,13 @@ function withoutRoot(base: Exclude<Base, { kind: 'root' | 'none' | 'refused' }>,
 
 /**
  * What the new release adds, from the content release it names. The writer built or read that record; one that
- * does not hash to the named id, or is malformed, is a caller error and never a source of members.
+ * does not hash to the named id, or is malformed, is never a source of members: a caller error, or store damage
+ * when it is the parent's stored record.
  */
 function additionsOf(ctx: PlanContext, request: EligibilityRequest): ReleaseMembers {
   if (!hashesTo(request.content, request.release.content_release)) {
+    // The parent's own content, read from the store (a code promotion keeps it), is store damage: reported.
+    if (request.content === request.parent?.content) reportStoreIntegrityFailure(ctx.store);
     throw new TypeError("eligibility: the content given is not the new release's content release");
   }
   const additions = releaseMembers(ctx.channel, request.release, entriesOf(request.content));
