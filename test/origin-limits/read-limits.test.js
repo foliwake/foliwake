@@ -610,6 +610,30 @@ test('evidence dropped between two releases of a walk: the walk records nothing 
   assert.equal((await head(port, `/${mediaKeyOf(0)}`)).statusCode, 200, 'its first release is not known unkept');
 });
 
+test('a walk that passed kept evidence dropped under it answers 503, then the next walk decides', async () => {
+  const heldKey = `site-releases/${idOf('sr', 1)}.json`;
+  let isHolding = false;
+  const { store, underWay, release } = storeWithHistory(2, { isHeld: (key) => isHolding && key === heldKey });
+  // One release per walk; the budget holds one learned release (3 keys) but not a code proof beside it (5).
+  const readLimits = { ...limits, maxHistoryReleases: 1, evidenceBytes: 4 * 180 };
+  const { port } = await originOver(store, { readLimits, assetStreams: HEAD_ONLY_STREAMS });
+  const nothing = `/media/${'f'.repeat(64)}.png`;
+  assert.equal((await get(port, nothing)).statusCode, 503, 'release 0 read and kept, the bound reached');
+  isHolding = true;
+  const second = get(port, nothing);
+  try {
+    await until(() => underWay.get('site-releases/') === 1);
+    assert.equal((await head(port, `/code/${idOf('cd', 0)}/a.css`)).statusCode, 200, 'and it drops the evidence');
+  } finally {
+    release();
+  }
+  const answer = await second;
+  assert.equal(answer.statusCode, 503, 'it passed release 0 by evidence that is gone');
+  assert.equal(answer.headers['cache-control'], 'no-store');
+  assert.equal(answer.headers['retry-after'], '30');
+  assert.equal((await get(port, nothing)).statusCode, 404, 'release 0 read again, release 1 kept: all checked');
+});
+
 test('progress lost to the budget between batches answers 503 on every request, never 404', async () => {
   const { store } = storeWithHistory(30);
   // A release costs 3 evidence keys (its media key, its id and its parent): about 15 releases fit.
