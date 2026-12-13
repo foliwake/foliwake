@@ -122,7 +122,9 @@ function mergeSet(set: SetName, entry: EligibilitySetEntry, additions: string[],
   }
   if (changed.size === 0) return { kind: 'same' };
   const count = entry.count + added;
-  if (!widthHolds(set, entry.bits, count, changed)) return rebuildSet(set, entry, additions, bytes);
+  // A count the parser accepts but no set can have (beyond safe integers) is recounted from the shards.
+  const countable = Number.isSafeInteger(count);
+  if (!countable || !widthHolds(set, entry.bits, count, changed)) return rebuildSet(set, entry, additions, bytes);
   const shards: StoredPiece[] = [];
   const places = [...entry.shards];
   for (const [place, members] of changed) {

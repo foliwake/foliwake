@@ -50,15 +50,32 @@ const hasExactKeys = (value: JsonObject, keys: readonly string[]): boolean => {
   return own.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 };
 
+/** The intrinsic length of a byte array: an own or shadowed `length` property is not consulted. */
+const TYPED_ARRAY_BYTE_LENGTH = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype) as object,
+  'byteLength',
+)!.get!;
+
+function byteLengthOf(bytes: Uint8Array): number {
+  return TYPED_ARRAY_BYTE_LENGTH.call(bytes) as number;
+}
+
+/** One copy of the bytes, taken through the intrinsic `slice`: hashed, decoded and compared as the same bytes. */
+function snapshotBytes(bytes: Uint8Array): Buffer {
+  const copy = Uint8Array.prototype.slice.call(bytes) as Uint8Array;
+  return Buffer.from(copy.buffer, 0, copy.byteLength);
+}
+
 /**
  * The common steps of a standalone object, in this order: size within its ceiling (before anything is
  * decoded), the digest asked for, JSON, canonical bytes (which also refuses duplicate keys, spacing and
  * non-integer numbers), a plain object, then a schema this build knows and the one expected.
  */
 function decodeStandalone(bytes: Uint8Array, maxBytes: number, schema: string, digest: string | null) {
-  if (bytes.length > maxBytes) return fail('oversize', `${bytes.length} bytes, ceiling ${maxBytes}`);
-  if (digest !== null && `sha256:${sha256Hex(bytes)}` !== digest) return fail('digest_mismatch', digest);
-  const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const size = byteLengthOf(bytes);
+  if (size > maxBytes) return fail('oversize', `${size} bytes, ceiling ${maxBytes}`);
+  const view = snapshotBytes(bytes);
+  if (digest !== null && `sha256:${sha256Hex(view)}` !== digest) return fail('digest_mismatch', digest);
   let value: unknown;
   try {
     value = JSON.parse(view.toString('utf8'));
@@ -226,15 +243,19 @@ export function parseHeadRecord(bytes: Uint8Array, asked: HeadContext): Parsed<E
  */
 export function parseEligibilityField(value: unknown): Parsed<EligibilityField> {
   if (!isPlainObject(value)) return fail('malformed', 'eligibility field is not an object');
-  if (!isValidEpoch(value.epoch)) return fail('malformed', 'epoch must be a non-negative safe integer');
-  if (hasExactKeys(value, ['epoch', 'root'])) {
-    if (!isDigest(value.root)) return fail('malformed', 'root must be sha256:<64 hex>');
-    return { ok: true, value: { epoch: value.epoch, root: value.root } };
+  const withRoot = hasExactKeys(value, ['epoch', 'root']);
+  if (!withRoot && !hasExactKeys(value, ['epoch', 'unindexed'])) {
+    return fail('malformed', 'exactly one of root and unindexed, beside epoch');
   }
-  if (hasExactKeys(value, ['epoch', 'unindexed'])) {
-    const reason = UNINDEXED_REASONS.find((known) => known === value.unindexed);
-    if (!reason) return fail('malformed', 'unindexed is not a known reason');
-    return { ok: true, value: { epoch: value.epoch, unindexed: reason } };
+  // Each member is read once: the result is built from the values that were checked.
+  const epoch = value.epoch;
+  const other = withRoot ? value.root : value.unindexed;
+  if (!isValidEpoch(epoch)) return fail('malformed', 'epoch must be a non-negative safe integer');
+  if (withRoot) {
+    if (!isDigest(other)) return fail('malformed', 'root must be sha256:<64 hex>');
+    return { ok: true, value: { epoch, root: other } };
   }
-  return fail('malformed', 'exactly one of root and unindexed, beside epoch');
+  const reason = UNINDEXED_REASONS.find((known) => known === other);
+  if (!reason) return fail('malformed', 'unindexed is not a known reason');
+  return { ok: true, value: { epoch, unindexed: reason } };
 }

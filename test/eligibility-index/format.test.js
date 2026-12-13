@@ -124,3 +124,18 @@ test('the site release field is an exclusive union of two forms', () => {
     assert.equal(parsed.code, 'malformed');
   }
 });
+
+test('the field parser builds its result from the values it checked (each member read once)', () => {
+  const root = `sha256:${'a'.repeat(64)}`;
+  const changing = (name, first, later, rest) => {
+    let reads = 0;
+    const field = { ...rest };
+    return Object.defineProperty(field, name, { enumerable: true, get: () => (reads++ === 0 ? first : later) });
+  };
+  const epoch = parseEligibilityField(changing('epoch', 1, -1, { root }));
+  assert.deepEqual(epoch, { ok: true, value: { epoch: 1, root } });
+  const digest = parseEligibilityField(changing('root', root, 'bogus', { epoch: 0 }));
+  assert.deepEqual(digest, { ok: true, value: { epoch: 0, root } });
+  const reason = parseEligibilityField(changing('unindexed', 'overflow', 'other', { epoch: 0 }));
+  assert.deepEqual(reason, { ok: true, value: { epoch: 0, unindexed: 'overflow' } });
+});

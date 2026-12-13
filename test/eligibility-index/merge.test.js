@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { eligibilityWarnings, mergeEligibilityIndex, parseRoot } from '@foliwake/release-formats/eligibility';
+import { canonicalBytes, digestBytes } from '@foliwake/versioned-repository/canonical';
 
 import {
   SITE,
@@ -191,4 +192,24 @@ test('near-limit warnings: a set at 13 bits is reported by every merge, changed 
     same.warnings.map(({ code, set }) => [code, set]),
     expected,
   );
+});
+
+test('a base count past safe integers (accepted by the parser) is recounted from the shards, never thrown', () => {
+  const root = {
+    schema: 'eligibility-root/1',
+    site: SITE,
+    channel: 'live',
+    sets: {
+      code: { count: 0, bits: 0, shards: [null] },
+      media: { count: Number.MAX_SAFE_INTEGER, bits: 13, shards: new Array(8192).fill(null) },
+    },
+  };
+  const bytes = canonicalBytes(root);
+  const digest = digestBytes(bytes);
+  const base = parseRoot(bytes, { digest, site: SITE, channel: 'live' });
+  assert.ok(base.ok);
+  const member = `${'9'.repeat(64)}.png`;
+  const merged = mergeEligibilityIndex({ base: base.value, additions: { media: [member] } });
+  assert.equal(merged.status, 'indexed');
+  assert.equal(merged.root.digest, buildLive([member]).root.digest);
 });

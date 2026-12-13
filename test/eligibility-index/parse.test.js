@@ -241,3 +241,19 @@ test('every parser reads its context once: a changing context cannot split the c
   assert.ok(head.ok);
   assert.equal(head.value.site_release, SR);
 });
+
+test('the digest is checked on the bytes that are decoded: shadowed buffer or length properties change nothing', () => {
+  const a = buildLive([], [`cd_${'1'.repeat(64)}`]).shards[0];
+  const b = buildLive([], [`cd_${'2'.repeat(64)}`]).shards[0];
+  assert.equal(a.bytes.length, b.bytes.length);
+  const place = { set: 'code', bits: 0, shard: 0 };
+  const shadowed = new Uint8Array(a.bytes);
+  Object.defineProperty(shadowed, 'buffer', { value: new Uint8Array(b.bytes).buffer });
+  const parsed = parseShard(shadowed, { ...place, digest: a.digest });
+  assert.ok(parsed.ok);
+  assert.deepEqual(parsed.value.members, [`cd_${'1'.repeat(64)}`]);
+  refused(parseShard(shadowed, { ...place, digest: b.digest }), 'digest_mismatch', 'the bytes are those of A');
+  const short = new Uint8Array(300 * 1024);
+  Object.defineProperty(short, 'length', { value: 10 });
+  refused(parseShard(short, { ...place, digest: a.digest }), 'oversize', 'a shadowed length');
+});
