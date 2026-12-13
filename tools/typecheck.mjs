@@ -17,6 +17,7 @@ const PROJECTS = [
   ['packages/origin/tsconfig.json', ['--noEmit']],
   ['packages/plugin-api/tsconfig.json', ['--noEmit']],
   ['packages/plugin-api/tsconfig.examples.json', []],
+  ['packages/indexed-file/tsconfig.json', ['--noEmit']],
   ['tsconfig.json', ['--noEmit']],
   ['tsconfig.types.json', []],
   ['admin-ui/tsconfig.json', []],

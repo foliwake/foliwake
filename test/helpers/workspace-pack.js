@@ -26,6 +26,7 @@ export const LIBRARY_PACKAGES = {
   '@foliwake/versioned-repository': 'packages/versioned-repository',
   '@foliwake/release-formats': 'packages/release-formats',
   '@foliwake/origin': 'packages/origin',
+  '@foliwake/indexed-file': 'packages/indexed-file',
 };
 
 // `pnpm pack` of one workspace package into its own directory (prepack builds the engine).

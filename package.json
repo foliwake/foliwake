@@ -105,6 +105,7 @@
     "@foliwake/git-markdown": "workspace:*",
     "@foliwake/google-docs": "workspace:*",
     "@foliwake/google-drive-markdown": "workspace:*",
+    "@foliwake/indexed-file": "workspace:*",
     "@foliwake/origin": "workspace:*",
     "@foliwake/plugin-api": "workspace:*",
     "@foliwake/release-formats": "workspace:*",

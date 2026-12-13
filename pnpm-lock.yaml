@@ -29,6 +29,9 @@ importers:
       '@foliwake/google-drive-markdown':
         specifier: workspace:*
         version: link:plugins/google-drive-markdown
+      '@foliwake/indexed-file':
+        specifier: workspace:*
+        version: link:packages/indexed-file
       '@foliwake/origin':
         specifier: workspace:*
         version: link:packages/origin
@@ -238,6 +241,12 @@ importers:
       typescript:
         specifier: 5.9.3
         version: 5.9.3
+
+  packages/indexed-file:
+    dependencies:
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
 
   packages/origin:
     dependencies:
