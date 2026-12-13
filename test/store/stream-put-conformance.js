@@ -216,7 +216,7 @@ function defineProducers(ctx, { key, large }) {
     await assertAbsent(store, k);
   });
 
-  test('S11 a producer that reuses one Node Buffer without reading ahead stores exactly the declared bytes', async () => {
+  test('S11 a producer reusing one Node Buffer, without reading ahead, stores exactly the declared bytes', async () => {
     const { store } = ctx();
     const bytes = randomBytes(large);
     const k = key('buffer-reused.mp3');

@@ -61,3 +61,20 @@ test('the metrics count exactly the body bytes written', async () => {
   assert.ok(up >= bytes.byteLength, `${up} bytes counted`); // the checksum probe's few bytes come on top
   assert.ok(up < bytes.byteLength + 100);
 });
+
+test('an early 412 from a peer that stops reading ends the request: no socket is left writing', async () => {
+  let peer;
+  const closed = new Promise((resolve) => {
+    peer = resolve;
+  });
+  const endpoint = await serverWith((request, response) => {
+    request.socket.on('close', peer);
+    request.pause(); // reads no more, keeps the connection open
+    response.writeHead(412).end();
+  });
+  const bytes = randomBytes(32 * 1024 * 1024);
+  const answer = await storeAt(endpoint).putStreamCreateOnly('media/c.bin', streamOf(bytes).stream, options(bytes));
+  assert.deepEqual(answer, { status: 'exists' });
+  const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('the socket stayed open')), 3000));
+  await Promise.race([closed, timeout]);
+});

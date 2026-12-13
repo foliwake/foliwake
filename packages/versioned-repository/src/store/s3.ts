@@ -15,7 +15,7 @@ import { StoreError } from './errors.js';
 import { type RequestParts, signS3Request } from './s3-signing.js';
 import { answerOfStreamedGet, headSizeOf } from './s3-streams.js';
 import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes, s3ErrorCode } from './s3-errors.js';
-import { checksumChecked } from './s3-checksum.js';
+import { checksumChecked, forgetChecksumDecision } from './s3-checksum.js';
 import { streamedPut, throttleDelayOf } from './s3-stream-put.js';
 import { fetchTransport, nodeTransport } from './s3-stream-transport.js';
 import { type StoreMetrics, recordBackoff, recordLogical, recordPhysical } from './metrics.js';
@@ -101,6 +101,7 @@ function unexpectedAnswer(op: string, key: string, res: RawResponse, write: bool
   // The store or its configuration is not what a capability probe saw: the next operation probes again.
   const isMisconfigured = [400, 401, 403, 405, 501].includes(res.status) || code === 'NoSuchBucket';
   if (isMisconfigured) invalidateStoreCapabilities(identity);
+  if (isMisconfigured) forgetChecksumDecision(identity);
   if (res.status === 501) {
     return new StoreError('unsupported', `${detail} (store does not implement this request)`, { status: res.status });
   }

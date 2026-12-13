@@ -115,7 +115,7 @@ function recordedStore() {
   return { store: createS3Store({ ...fake.options, fetch }), seen };
 }
 
-test('a large object is checked by streaming it although its content ETag is known; a small one by the ETag', async () => {
+test('a large object is checked by streaming it though its ETag is known; a small one by the ETag', async () => {
   const { store, seen } = recordedStore();
   const large = randomBytes(9 * 1024 * 1024);
   const small = randomBytes(1000);
@@ -218,4 +218,26 @@ test('the checksum header goes only to a store that checks it (decided once, by 
     [],
     'probe removed',
   );
+});
+
+test('the checksum probe: one for concurrent first writes; a throttled or failed probe decides nothing', async () => {
+  const bytes = randomBytes(500);
+  const fake = fakeS3();
+  const probeAnswers = [503, 400];
+  let probes = 0;
+  const fetch = async (request) => {
+    if (!(request.method === 'PUT' && request.url.includes('/_probe/'))) return fake.fetch(request);
+    probes += 1;
+    await request.arrayBuffer();
+    const status = probeAnswers.shift() ?? 400;
+    return new Response('<Error><Code>BadDigest</Code></Error>', { status });
+  };
+  const store = createS3Store({ ...fake.options, fetch });
+  const write = (name) => store.putStreamCreateOnly(`media/${name}.bin`, streamOf(bytes).stream, options(bytes));
+  await write('first'); // the probe answers 503: undecided
+  assert.equal(probes, 1);
+  await Promise.all(['a', 'b', 'c', 'd', 'e'].map(write).map((done) => done.catch(() => {})));
+  assert.equal(probes, 2, 'asked again once, shared by five concurrent writes');
+  await write('later');
+  assert.equal(probes, 2, 'decided');
 });

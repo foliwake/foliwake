@@ -79,6 +79,7 @@ export const nodeTransport: StreamTransport = (request, body, { signal, sent, re
     const outgoing = send(url, { method: request.method, headers, signal }, (response) => {
       answerOf(response, received).then((answer) => {
         const finish = (wrote: boolean) => resolve({ ...answer, bodyWritten: wrote });
+        if (writing.done === null && answer.status !== 200) outgoing.destroy(); // the store will not read more
         if (writing.done !== null || answer.status !== 200) return finish(writing.done ?? false);
         writing.waiting = finish;
       }, reject);
