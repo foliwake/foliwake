@@ -95,7 +95,7 @@ test('a 20 MB MP3: preview then publish → one object; the publish sends and re
   }
 });
 
-test('an object of another size at the shared key is not trusted: the create-only PUT finds it and refuses it', async () => {
+test('an object of another size at the shared key is not trusted: the create-only PUT refuses it', async () => {
   const file = mp3Of(64 * 1024);
   const store = createMemoryStore();
   await store.putCreateOnly(`media/${sha(file)}.mp3`, Buffer.from('ID3 not these bytes'), 'audio/mpeg');
@@ -110,7 +110,7 @@ test('an object of another size at the shared key is not trusted: the create-onl
   }
 });
 
-test('verifyExisting (FOLIWAKE_VERIFY_EXISTING=1) reads an existing object back instead of trusting its size', async () => {
+test('verifyExisting (FOLIWAKE_VERIFY_EXISTING=1) reads an existing object back, not trusting its size', async () => {
   assert.equal(verifyExistingOf(undefined, { FOLIWAKE_VERIFY_EXISTING: '1' }), true);
   assert.equal(verifyExistingOf(undefined, {}), false);
   assert.equal(verifyExistingOf(false, { FOLIWAKE_VERIFY_EXISTING: '1' }), false, 'the option wins');
