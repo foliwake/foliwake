@@ -508,9 +508,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   walks a whole committed history once per restart, in the request that needs it: a file that only an older
   release lists, a file no release lists (`404`), and any asset on an explicit branch host
   (`<label>.<preview host>`, readable branch names), whose first request walks the branch's selection history.
-  A walk costs about one store round trip per release, so 150 releases at 70 ms a read take about 11 s. That is
-  longer than the 10 s first-byte timeout of the Varnish package, so the first such live request after a restart
-  can answer `503`; the walk goes on, and later requests are answered from what it proved. Requests that miss
+  A walk of site releases costs about one store round trip per release, so 150 releases at 70 ms a read take
+  about 11 s. A branch walk reads its selections one after another and then their code releases one after
+  another: about two round trips per selection, so 150 selections with code of their own take about 21 s. That
+  is longer than the 10 s first-byte timeout of the Varnish package, so the first such live request after a
+  restart can answer `503`; the walk goes on, and later requests are answered from what it proved. Requests that miss
   together each start a walk; they share every record read. A failed walk is walked again by the next request.
   A committed index of eligible files would remove the walk; it is not built.
 - On preview, a request that is reading a branch's selections when another request finds the branch deleted

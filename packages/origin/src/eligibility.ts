@@ -109,28 +109,50 @@ async function learnLiveHeadCode(state: HandlerState): Promise<SiteRefRecord | n
   return liveRef;
 }
 
+/** A selection record, trusted as readSelection() says; JSON that is no object is unreadable (503). */
+async function readSelectionRecord(
+  state: HandlerState,
+  label: BranchLabel,
+  id: string,
+): Promise<BranchSelectionRecord> {
+  const selection: unknown = await readSelection(state, label, id);
+  if (typeof selection !== 'object' || selection === null) {
+    throw new Unavailable(`selection ${id} of branch ${label} is not a record`);
+  }
+  return selection as BranchSelectionRecord;
+}
+
+/** The code file a request asks for. */
+interface AskedCodeFile {
+  codeReleaseId: string;
+  filePath: string;
+}
+
 /**
  * Preview listener: the code of the selection a branch names now, kept only when it is the code release asked
- * for: a request keeps no branch evidence it did not need. A retired reference drops the branch's evidence, as
- * walkBranch() does.
+ * for and declares the file asked for: a request keeps no branch evidence it does not answer with. A retired
+ * reference drops the branch's evidence, as walkBranch() does.
  */
-async function learnBranchHeadCode(state: HandlerState, label: BranchLabel, codeReleaseId: string): Promise<void> {
+async function learnBranchHeadCode(state: HandlerState, label: BranchLabel, asked: AskedCodeFile): Promise<void> {
   const found = await readMutable(state, branchRefKey(label));
   if (!found) return;
   if (propertyOf(found, 'retired') != null) return forgetBranch(state, label);
   const head = ownBranchRef(label, found).selection;
   if (state.branchSeen.get(label)?.has(head)) return;
   if (!SELECTION_ID_PATTERN.test(head)) throw new Unavailable(`invalid selection id ${head}`);
-  const selection: BranchSelectionRecord = await readSelection(state, label, head);
-  if (selection.code_release !== codeReleaseId) return;
-  await learnCode(state, codeReleaseId);
+  const selection = await readSelectionRecord(state, label, head);
+  if (selection.code_release !== asked.codeReleaseId) return;
+  await learnCode(state, asked.codeReleaseId);
+  if (!declaresFile(state, asked.codeReleaseId, asked.filePath)) return;
   const codes = state.branchCode.get(label) ?? new Set<string>();
-  state.branchCode.set(label, codes.add(codeReleaseId));
+  state.branchCode.set(label, codes.add(asked.codeReleaseId));
 }
 
-async function tryLearnBranchHeadCode(state: HandlerState, label: BranchLabel, codeReleaseId: string): Promise<void> {
+// The head is a shortcut, not a gate: what it cannot read proves nothing and fails nothing here, so that code
+// on the live chain is served as before. walkBranch() reads the reference again and reports the problem.
+async function tryLearnBranchHeadCode(state: HandlerState, label: BranchLabel, asked: AskedCodeFile): Promise<void> {
   try {
-    await learnBranchHeadCode(state, label, codeReleaseId);
+    await learnBranchHeadCode(state, label, asked);
   } catch (error) {
     if (!(error instanceof Unavailable)) throw error;
   }
@@ -159,7 +181,7 @@ async function readNewSelections(
     if (!SELECTION_ID_PATTERN.test(id) || discovered.length > MAX_NEW_SELECTIONS) {
       throw new Unavailable(`invalid selection id ${id}`);
     }
-    const selection: BranchSelectionRecord = await readSelection(state, label, id);
+    const selection = await readSelectionRecord(state, label, id);
     discovered.push({ id, selection });
     id = selection.parent;
   }
@@ -313,7 +335,7 @@ export async function isPreviewCodeEligible(
   // the branch's selection. Only then whole histories.
   const liveRef = await learnLiveHeadCode(state);
   if (check()) return true;
-  await tryLearnBranchHeadCode(state, label, codeReleaseId);
+  await tryLearnBranchHeadCode(state, label, { codeReleaseId, filePath });
   if (check()) return true;
   await walkLiveCode(state, liveRef);
   if (check()) return true;

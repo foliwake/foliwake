@@ -14,6 +14,7 @@ const LABEL = branchLabel('main');
 const idOf = (prefix, index) => `${prefix}_${String(index).padStart(32, '0')}`;
 const selectionOf = (index) => `sel_${String(index).padStart(32, '0')}`;
 const codeFileOf = (codeId) => `/code/${codeId}/app.js`;
+const PREVIEW_MEDIA = `media/${'e'.repeat(64)}.png`;
 
 function putCodeRelease(put, codeId) {
   put(`code-releases/${codeId}.json`, { files: { 'app.js': `sha256:${'a'.repeat(64)}` } });
@@ -36,7 +37,8 @@ function putChains(put) {
     putCodeRelease(put, codeId);
   }
   put(`content-releases/${idOf('cr', 0)}.json`, { entries: {} });
-  put(`preview/content-releases/${idOf('cr', 0)}.json`, { entries: {} });
+  put(`preview/content-releases/${idOf('cr', 0)}.json`, { entries: { '/page': { media: [PREVIEW_MEDIA] } } });
+  put(PREVIEW_MEDIA, 'image');
 }
 
 // The branch `main`: three committed selections, newest first, and one prepared above them.
@@ -71,7 +73,8 @@ function recordingStore({ isHeld = () => false } = {}) {
       return body ? { status: 'ok', body, token: '"t"', contentType: null } : { status: 'missing' };
     },
   };
-  return { store, reads, put, release };
+  const remove = (key) => objects.delete(key);
+  return { store, reads, put, remove, release };
 }
 
 async function previewOrigin(options) {
@@ -149,4 +152,44 @@ test('older live code read while the branch is deleted keeps no branch evidence'
   }
   assert.equal((await older).status, 200);
   assert.equal((await get(codeFileOf(idOf('cd', 102)))).status, 404);
+});
+
+test('preview media of the current preview is proved from that release alone', async () => {
+  const { get, reads } = await previewOrigin();
+  assert.equal((await get(`/${PREVIEW_MEDIA}`)).status, 200);
+  const currentPreview = [
+    `preview/site-releases/${idOf('sr', 0)}.json`,
+    `preview/content-releases/${idOf('cr', 0)}.json`,
+  ];
+  assert.deepEqual(reads, ['refs/preview.json', ...currentPreview, PREVIEW_MEDIA]);
+});
+
+test('preview media of a current migration preview also reads its code release', async () => {
+  const { get, reads, put } = await previewOrigin();
+  const migration = { content_release: idOf('cr', 0), code_release: idOf('cd', 0), parent: idOf('sr', 1) };
+  put(`preview/site-releases/${idOf('sr', 0)}.json`, { ...migration, preview_update: 'migration' });
+  assert.equal((await get(`/${PREVIEW_MEDIA}`)).status, 200);
+  const currentPreview = [
+    `preview/site-releases/${idOf('sr', 0)}.json`,
+    `preview/content-releases/${idOf('cr', 0)}.json`,
+  ];
+  const code = `code-releases/${idOf('cd', 0)}.json`;
+  assert.deepEqual(reads, ['refs/preview.json', ...currentPreview, code, PREVIEW_MEDIA]);
+});
+
+test('a failed request for a file the branch head does not declare keeps no branch evidence', async () => {
+  const unreadable = `site-releases/${idOf('sr', 10)}.json`;
+  const { get, put, remove } = await previewOrigin();
+  remove(unreadable);
+  assert.equal((await get(`/code/${idOf('cd', 102)}/undeclared.js`)).status, 503, 'the live walk cannot finish');
+  put(branchRefKey, retiredRef);
+  put(unreadable, { content_release: idOf('cr', 0), code_release: idOf('cd', 10), parent: idOf('sr', 11) }); // back
+  assert.equal((await get(codeFileOf(idOf('cd', 102)))).status, 404, 'deleted branch: its code is not eligible');
+});
+
+test('a branch head selection that is JSON null: older live code answers, branch code is a 503', async () => {
+  const { get, put } = await previewOrigin();
+  put(headSelectionKey, 'null');
+  assert.equal((await get(codeFileOf(idOf('cd', RELEASES - 1)))).status, 200, 'older live code');
+  assert.equal((await get(codeFileOf(idOf('cd', 102)))).status, 503, 'branch code needs the branch: unreadable');
 });
