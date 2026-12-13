@@ -87,7 +87,7 @@ type LimitSettings = Pick<DataSettings, 'limits' | 'settingName'>;
 /** The refusal of a file of `size` bytes over its kind's limit on a site with these settings. */
 export function tooLargeProblem(kind: FileKind, settings: LimitSettings, label: string, size: number): FileProblem {
   const limit = limitOf(kind, settings);
-  const ceiling = `the installation allows up to ${megabytes(limit.ceilingBytes)}`;
+  const ceiling = `the installation allows up to ${sizeText(limit.ceilingBytes)}`;
   const siteLimit = `this site's ${kind.id} limit is ${sizeText(limit.maxBytes)}; ${ceiling}`;
   const message = `${label} is ${sizeText(size)}, over the limit: ${siteLimit}.`;
   return { code: 'CONTENT_DATA_TOO_LARGE', message, fix: tooLargeFix(kind, limit, settings) };

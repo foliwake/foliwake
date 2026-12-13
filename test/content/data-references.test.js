@@ -88,7 +88,7 @@ test('the bytes: invalid GeoJSON and a file over 5 MB are refused at the link', 
   });
   assert.equal(errors(large)[0].code, 'CONTENT_DATA_TOO_LARGE');
   const size = Buffer.byteLength(`${JSON.stringify(TROOPS)}${padding}`);
-  const limits = `this site's geojson limit is 5 MB (5242880 bytes); the installation allows up to 50 MB`;
+  const limits = `this site's geojson limit is 5 MB (5242880 bytes); the installation allows up to 50 MB (52428800 bytes)`;
   assert.equal(errors(large)[0].message, `"./data/big.geojson" is 6.2 MB (${size} bytes), over the limit: ${limits}.`);
   const command = '`foliwake site set files.limits.geojson.maxBytes <bytes>`, or in the project file';
   const raise = `Or raise "files.limits.geojson.maxBytes" up to 50 MB (52428800 bytes): ${command}.`;

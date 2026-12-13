@@ -73,7 +73,7 @@ test('the refusal names the site limit and the ceiling, exactly, and how to rais
   const kind = fileKindById('audio');
   const below = tooLargeProblem(kind, {}, '"a.mp3"', 31 * MB);
   assert.equal(below.code, 'CONTENT_DATA_TOO_LARGE');
-  const limits = `this site's audio limit is 20 MB (20971520 bytes); the installation allows up to 200 MB`;
+  const limits = `this site's audio limit is 20 MB (20971520 bytes); the installation allows up to 200 MB (209715200 bytes)`;
   assert.equal(below.message, `"a.mp3" is 31 MB (32505856 bytes), over the limit: ${limits}.`);
   const command = '`foliwake site set files.limits.audio.maxBytes <bytes>`, or in the project file';
   const raise = `raise "files.limits.audio.maxBytes" up to 200 MB (209715200 bytes): ${command}`;
@@ -85,6 +85,9 @@ test('the refusal names the site limit and the ceiling, exactly, and how to rais
     1025,
   );
   assert.match(tiny.message, /\(1025 bytes\), over the limit: this site's audio limit is 0\.0 MB \(1024 bytes\)/);
+  const small = fileCeilingsOf({ limits: { audio: { maxBytes: 1024 } } });
+  const atSmall = tooLargeProblem(kind, resolveDataSettings({ files: {} }, small), '"a"', 2048);
+  assert.match(atSmall.message, /the installation allows up to 0\.0 MB \(1024 bytes\)\.$/);
   const atCeiling = tooLargeProblem(kind, resolveDataSettings(audio(200 * MB)), '"a.mp3"', 201 * MB);
   assert.equal(
     atCeiling.fix,
