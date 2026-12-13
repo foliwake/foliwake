@@ -973,10 +973,11 @@ batches of 100, one per request, and a key that only an older release lists is s
 never answered `404`. A release whose evidence is not kept (over the budget) is still checked for the key asked
 for; it is only checked again by the next walk. Only a walk that kept every release on its path records the path
 as fully known. Evidence over the budget is still dropped at the end of a request, progress with it, and the
-next walk starts again from the reference. So progress past batch *n* needs the evidence of all *n* batches kept
-together, in the same isolate, with no drop in between: when the evidence of the releases above a key does not
-fit 4 MiB, that key answers `503` on every request (on a site whose 100 releases already do not fit, any key a
-release beyond the 100th lists). A new isolate starts from nothing. Delivery by Docker sets no limits: its walk
+next walk starts again from the reference. A proof stops the walk at the release that lists the key; an absence
+needs the whole chain checked. So a key in batch *n* (or an absence) is reached only while the evidence of the
+*n − 1* completed batches before it is kept together, in the same isolate, with no drop in between; the batch
+that holds the key need not fit, since over the budget a release is still checked. When those preceding batches
+do not fit 4 MiB, the key answers `503` on every request. A new isolate starts from nothing. Delivery by Docker sets no limits: its walk
 reads the whole chain, and has no such outcome.
 
 **CPU time and the asset ceiling.** Delivery by a Worker requires Workers Paid. Its CPU allowance, `limits.cpu_ms`, is set in the Worker's configuration. By [Cloudflare's limits](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) a request has 10 ms of CPU on Workers Free, and on Paid 30 seconds by default and up to 5 minutes. Hashing is what costs: about 18 ms of CPU per MiB read, which is **one measurement**, of one 4.7 MiB trial on the test Worker, not a rate to rely on. At that rate a file of 100 MiB costs about 1.8 s, and one small enough to cache costs twice its share on its first miss.

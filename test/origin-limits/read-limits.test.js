@@ -592,14 +592,15 @@ test('over its budget, a walk keeps nothing as known: a later walk checks the re
 });
 
 test('evidence dropped between two releases of a walk: the walk records nothing as known', async () => {
-  const heldKey = `content-releases/${idOf('cr', 1)}.json`;
+  // Held: the second site release, so that the drop falls between the walk's two visits.
+  const heldKey = `site-releases/${idOf('sr', 1)}.json`;
   const { store, underWay, release } = storeWithHistory(2, { isHeld: (key) => key === heldKey });
   // Within budget: the first release of a walk (3 keys). Over it: that and a code proof beside it (5 keys).
   const readLimits = { ...limits, evidenceBytes: 4 * 180 };
   const { port, logged } = await originOver(store, { readLimits, assetStreams: HEAD_ONLY_STREAMS });
   const nothing = get(port, `/media/${'f'.repeat(64)}.png`);
   try {
-    await until(() => underWay.get('content-releases/') === 1);
+    await until(() => underWay.get('site-releases/') === 1);
     assert.equal((await head(port, `/code/${idOf('cd', 0)}/a.css`)).statusCode, 200);
     assert.ok(logged.some((line) => line.includes('over its budget')), 'the code request dropped the evidence');
   } finally {
