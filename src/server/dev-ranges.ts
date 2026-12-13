@@ -80,6 +80,7 @@ function checkedBytes(file: DevRangedFile, { start, end }: ByteSpan): Transform 
   let held: Buffer | null = null;
   return new Transform({
     transform(chunk: Buffer, _encoding, callback: TransformCallback) {
+      if (chunk.length === 0) return callback(); // an empty chunk must not release the held one
       received += chunk.length;
       hasher?.update(chunk);
       const previous = held;
@@ -119,6 +120,11 @@ export async function answerDevFile(res: ServerResponse, request: DevRangeReques
     res.end();
     return;
   }
-  res.writeHead(answer.status, answer.headers);
-  streamBytes(res, file, answer.bytes);
+  try {
+    res.writeHead(answer.status, answer.headers);
+    streamBytes(res, file, answer.bytes);
+  } catch (error) {
+    await file.handle.close();
+    throw error;
+  }
 }

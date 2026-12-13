@@ -112,3 +112,22 @@ test('a file cut short or written to during a range never arrives complete', asy
   assert.ok(writtenRes.received().length < 16);
   assert.equal(written.closed, true);
 });
+
+test('a read that cannot even start closes the handle and is reported', async () => {
+  const handle = controlledHandle([]);
+  handle.createReadStream = () => {
+    throw new Error('cannot read');
+  };
+  const res = recordingResponse();
+  await assert.rejects(answerDevFile(res, WHOLE, fileOf(handle)), /cannot read/);
+  assert.equal(handle.closed, true);
+});
+
+test('an empty chunk does not release the held one: other bytes still never arrive complete', async () => {
+  const other = Buffer.from(BYTES).fill(120, 16);
+  const handle = controlledHandle([other.subarray(0, 16), Buffer.alloc(0), other.subarray(16)]);
+  const res = recordingResponse();
+  await send(handle, res, WHOLE);
+  assert.equal(res.writableFinished, false);
+  assert.ok(res.received().length < BYTES.length);
+});

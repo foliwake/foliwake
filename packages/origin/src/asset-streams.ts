@@ -56,6 +56,7 @@ function verifiedStream(body: ReadableStream<Uint8Array>, asset: StreamedAsset, 
   let held: Uint8Array | null = null;
   const verifying = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
+      if (chunk.length === 0) return; // an empty chunk must not release the held one
       check.add(chunk);
       if (held) controller.enqueue(held);
       held = chunk;
@@ -76,6 +77,7 @@ function countedStream(body: ReadableStream<Uint8Array>, key: string, size: numb
   let held: Uint8Array | null = null;
   const counting = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
+      if (chunk.length === 0) return; // an empty chunk must not release the held one
       received += chunk.length;
       if (received > size) throw new Unavailable(`asset ${key} sent more than the ${size} bytes of its range`);
       if (held) controller.enqueue(held);

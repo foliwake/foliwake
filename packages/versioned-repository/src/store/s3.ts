@@ -13,6 +13,7 @@ import { count, countAccess, storeRequest } from '../instrumentation.js';
 import { configIdentity, fetchIdentity, invalidateStoreCapabilities, setStoreIdentity } from './capability-cache.js';
 import { StoreError } from './errors.js';
 import { type RequestParts, signS3Request } from './s3-signing.js';
+import { headSizeOf, openStream, totalSizeOf } from './s3-streams.js';
 import { type StoreMetrics, recordBackoff, recordLogical, recordPhysical } from './metrics.js';
 import type { ConditionalGetResult, GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
 
@@ -121,27 +122,6 @@ function s3ErrorCode(text: string | undefined): string | null {
 // Store operations named in timing counters (`store.requests.<op>`).
 const STORE_OPS: ReadonlySet<string> = new Set(['get', 'putCreateOnly', 'putIfMatch', 'headBucket', 'createBucket', 'deleteObject']);
 
-function sizeOf(response: Response): number {
-  return Number(response.headers.get('content-length') ?? 0);
-}
-
-/** The whole object's size in a `Content-Range: bytes a-b/total` or `bytes *\/total` header. */
-function totalSizeOf(response: Response): number | null {
-  const total = /\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
-  return total ? Number(total[1]) : null;
-}
-
-function openStream(key: string, response: Response): StreamResult {
-  if (response.body === null) throw new StoreError('unavailable', `get ${key}: the store sent no body`);
-  return {
-    status: 'ok',
-    stream: response.body,
-    size: sizeOf(response),
-    token: response.headers.get('etag'),
-    contentRange: response.status === 206 ? response.headers.get('content-range') : null,
-    contentType: response.headers.get('content-type'),
-  };
-}
 
 function encodeKey(key: string): string {
   if (typeof key !== 'string' || key === '' || key.startsWith('/')) {
@@ -393,12 +373,12 @@ export function createS3Store({
       const response = await sendForHeaders('head', key, 'HEAD', {});
       if (response.status === 404) return { status: 'missing' };
       if (response.status !== 200) throw unexpected('head', key, await bufferedForError(response), false);
-      return { status: 'ok', size: sizeOf(response), contentType: response.headers.get('content-type') };
+      return { status: 'ok', size: headSizeOf(response, key), contentType: response.headers.get('content-type') };
     },
 
     async getStream(key, { range } = {}): Promise<StreamResult> {
       const response = await sendForHeaders('get', key, 'GET', range ? { Range: range } : {});
-      if (response.status === 200 || response.status === 206) return openStream(key, response);
+      if (response.status === 200 || response.status === 206) return openStream(key, response, () => store.head(key));
       if (response.status === 416) {
         await response.body?.cancel();
         // Not every store names the size in a 416.

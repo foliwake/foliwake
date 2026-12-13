@@ -538,3 +538,42 @@ for (const [what, sent] of [['fewer', 4], ['more', 16]]) {
     assert.equal(response.complete && response.length === 10, false, JSON.stringify(response));
   });
 }
+
+// Ten bytes, an empty chunk, and then (a moment later) the end or more: `then` is what follows the empty chunk.
+function emptyChunkStreams(store, { then, size, contentRange }) {
+  return {
+    head: (key) => store.head(key),
+    open: async () => {
+      const stream = new ReadableStream({
+        async start(controller) {
+          controller.enqueue(new Uint8Array(10).fill(48));
+          controller.enqueue(new Uint8Array(0));
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          if (then) controller.enqueue(then);
+          controller.close();
+        },
+      });
+      return { status: 'ok', stream, size, token: null, contentRange, contentType: null };
+    },
+  };
+}
+
+test('an empty chunk does not release the held one: a late overflow of a range never completes', async () => {
+  const { store } = s3Over(smallSite());
+  const contentRange = `bytes 0-9/${FILE_BYTES.length}`;
+  const assetStreams = emptyChunkStreams(store, { then: new Uint8Array(3), size: 10, contentRange });
+  const server = await startOrigin({ port: 0, log() {}, store, channel: 'live', assetStreams });
+  servers.push(server);
+  const response = await rawRequest(server.address().port, `/${MEDIA_KEY}`, { Range: 'bytes=0-9' });
+  assert.equal(response.complete && response.length === 10, false, JSON.stringify(response));
+});
+
+test('an empty chunk does not release the held one: a whole file that fails its hash never completes', async () => {
+  const { objects } = releaseObjects({ mediaKeys: [`media/${'0'.repeat(64)}.bin`] });
+  const { store } = s3Over(objects);
+  const assetStreams = emptyChunkStreams(store, { then: null, size: 10, contentRange: null });
+  const server = await startOrigin({ port: 0, log() {}, store, channel: 'live', assetStreams });
+  servers.push(server);
+  const response = await rawRequest(server.address().port, `/media/${'0'.repeat(64)}.bin`, {});
+  assert.equal(response.complete && response.length === 10, false, JSON.stringify(response));
+});
