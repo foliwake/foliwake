@@ -58,6 +58,9 @@ const WRITERS = {
   'src/branches/branch-cas.ts': 'lease',
   'src/branches/branch-hosts.ts': 'lease',
   'src/branches/deletion.ts': 'lease',
+  // Eligibility index objects: the publisher's step before the site release (eligibility-step.ts), inside the
+  // operation's state lock, like the release records.
+  'src/publish/eligibility-step.ts': 'lease',
   // Provenance records: written by the publisher's commit (src/publish/commit.ts), under its state lock.
   'src/sources/provenance.ts': 'lease',
   // Named versions (the dashboard's history names): each change inside the state lease (names-lease.ts).
