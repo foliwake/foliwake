@@ -255,7 +255,7 @@ export function codeUpload({ store, db, ts }: PublisherCore, steps: CodeUploadSt
 }
 
 export type InitSteps = Pick<PublisherSteps, 'newIntent' | 'guarded' | 'terminal' | 'readLiveRef' | 'upload'> &
-  Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'commitLoop'> &
+  Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'commitLoop' | 'attachEligibility'> &
   Pick<Capture, 'resolveRepository' | 'captureCode'> &
   Pick<ReturnType<typeof codeUpload>, 'uploadCode'>;
 
@@ -266,7 +266,7 @@ export type InitSteps = Pick<PublisherSteps, 'newIntent' | 'guarded' | 'terminal
 // committed and clean.
 export function initOp({ store, db, site, ts }: PublisherCore, steps: InitSteps) {
   const { newIntent, guarded, terminal, readLiveRef, resolveRepository, captureCode, uploadCode } = steps;
-  const { upload, prepareIndexes, uploadIndexes, commitLoop } = steps;
+  const { upload, prepareIndexes, uploadIndexes, commitLoop, attachEligibility } = steps;
 
   async function init({
     rev = 'HEAD',
@@ -315,6 +315,8 @@ export function initOp({ store, db, site, ts }: PublisherCore, steps: InitSteps)
       };
       if (intent.source_repository) srRecord.source_repository = intent.source_repository;
       Object.assign(srRecord, indexFields(builtIndexes));
+      // The first release: no media, and its code release.
+      await attachEligibility(intent, srRecord, { channel: 'live', parent: null, entries: crRecord.entries });
       await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
       db.saveIntent(intent, ts(), 'prepared');
       return commitLoop(intent);

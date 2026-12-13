@@ -181,6 +181,11 @@ export interface PublishIntent {
    */
   block_warnings?: BlockDefinitionWarning[];
   /**
+   * Conditions of the target's eligibility index (overflow, an index that could not be built, a near limit):
+   * reported, not refused. Replaced whenever the target is rebuilt; returned with the result.
+   */
+  eligibility_warnings?: Array<{ code: string; message: string }>;
+  /**
    * Preview only (preview-preserve): what the request asked for. `selected` —
    * explicit pages: replace those pages in the current preview and keep its
    * other entries (src/publish/index.ts composePreview); `full` — every page

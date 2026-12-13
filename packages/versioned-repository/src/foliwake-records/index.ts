@@ -34,8 +34,6 @@ export {
   newOperationId,
   newSiteReleaseId,
   normalizeSourceRepository,
-  optionalPropertyOf,
-  propertyOf,
   refKey,
   siteReleaseKey,
   trustRecord,
@@ -61,10 +59,12 @@ export {
   type SiteRefRecord,
   type SiteReleaseId,
   type SiteReleaseOperationKind,
+  type SiteReleaseEligibility,
   type SiteReleaseRecord,
   type SourceRepository,
   type TrustedRecords,
 } from './records.js';
+export { optionalPropertyOf, propertyOf } from './json-properties.js';
 export { isSharedMediaKey } from './media-keys.js';
 export { createRawReader, type RawReader, type RawRecordResult } from './reader.js';
 export { type ImmutableWrite, putCodeRelease, putContentRelease, putEntryObject, putRecordAt, putSiteRelease } from './writes.js';

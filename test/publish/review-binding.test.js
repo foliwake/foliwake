@@ -450,7 +450,7 @@ describe('the normal flow from the plain preview host', () => {
 
       const record = await previewSiteRelease(store, reviewed);
       assert.deepEqual(Object.keys(record).sort(), [
-        'code_release', 'content_release', 'created_at', 'html_contract', 'live_site_release',
+        'code_release', 'content_release', 'created_at', 'eligibility', 'html_contract', 'live_site_release',
         'operation', 'parent', 'preview_update', 'retained_from', 'schema', 'site',
       ].filter((key) => Object.hasOwn(record, key)));
       assert.equal(Object.hasOwn(record, 'prepared_for_code'), false);

@@ -78,7 +78,11 @@ export function operationResult(result: PublishResult, { scrub, live, warnings =
     sourceRevision: result.sourceRevision == null ? null : scrub(result.sourceRevision),
     previousSiteRelease: result.previousSiteRelease ?? null,
     diagnostics: (result.diagnostics ?? []).map((item) => safeDiagnostic(item, scrub)),
-    warnings: [...warnings, ...(result.blockWarnings ?? []).map((warning) => warning.message)].map(scrub),
+    warnings: [
+      ...warnings,
+      ...(result.blockWarnings ?? []).map((warning) => warning.message),
+      ...(result.eligibilityWarnings ?? []).map((warning) => `${warning.code}: ${warning.message}`),
+    ].map(scrub),
     delivery: deliveryOf(result, live, refresh),
   };
 }

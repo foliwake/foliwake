@@ -137,3 +137,18 @@ export function shardByteLength(set: SetName, bits: number, shard: number, membe
 export function sortedUnique(members: Iterable<string>): string[] {
   return [...new Set(members)].sort();
 }
+
+/** The key prefix of a channel's index objects: live at the store root, preview under `preview/`. */
+const channelKeyPrefix = (channel: Channel): string => (channel === 'preview' ? 'preview/' : '');
+
+/** `[preview/]eligibility/sha256/<hex>`: a root or a shard, by the SHA-256 of its bytes. */
+export function eligibilityPieceKey(channel: Channel, digest: Digest): string {
+  if (!isDigest(digest)) throw new TypeError('eligibility: a piece key needs sha256:<64 hex>');
+  return `${channelKeyPrefix(channel)}eligibility/sha256/${digest.slice('sha256:'.length)}`;
+}
+
+/** `[preview/]eligibility/heads/<site release>.json`: a head record (backfill only). */
+export function eligibilityHeadKey(channel: Channel, siteRelease: string): string {
+  if (!SITE_RELEASE_PATTERN.test(siteRelease)) throw new TypeError('eligibility: not a site release id');
+  return `${channelKeyPrefix(channel)}eligibility/heads/${siteRelease}.json`;
+}

@@ -429,6 +429,29 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   ([CI key expiry and rotation](/guide/docker-installation#ci-key-expiry-and-rotation)). There is no single rotate
   command: make the new key, update the CI secret, then revoke the old key.
 
+- The eligibility index ([#102](https://github.com/foliwake/foliwake/issues/102)) is written by every operation that
+  creates a site release, live and preview, but **nothing reads it yet**: the origin, the Worker and the read
+  broker still decide by walking the history, and the broker refuses the index keys. A wrong index therefore
+  changes no answer today. Once reading exists (off by default), the manual procedure for an index that is wrong
+  is to switch the site's index reading off, so the walk decides again, and to correct it with a new release.
+  Automatic repair, activation fencing and cache-generation rotation are deferred until Foliwake Cloud or a
+  multi-site production needs them.
+  - Cost per release, measured in memory (`tools/perf/eligibility-publish.mjs`): on a site of 500,000 files a
+    release that adds 10 new files reads and writes 11 index objects, about 720 KiB each way; a release that adds
+    nothing writes none. A release that crosses a layout threshold rewrites that set once: at 524,288 files about
+    1,025 objects and 36 MB. Nothing is deleted, so the index adds about 0.7 GB a year to a 500,000-file site
+    that publishes 10 new files 1,000 times a year, plus one rewrite per doubling of the set.
+  - Capacity of format 1: about 8.4 million files per set with uniform hashes; files whose hashes share a long
+    prefix (more than about 3,600 under one 13-bit prefix) overflow earlier. A set that does not fit gives the
+    release `unindexed: "overflow"` and `ELIGIBILITY_INDEX_OVERFLOW`, and every later release stays without an
+    index, because sets only grow; the way out is a format 2, not designed yet. Near that limit publishing warns
+    `ELIGIBILITY_INDEX_NEAR_LIMIT`.
+  - A release built on one without an index (an older engine published in between) catches up from the records
+    within 32 releases, 64 MiB of records and 30 s; past that it carries no index, and so does every later release,
+    until backfill writes a head record. The commands `foliwake eligibility backfill` and `verify`, which the
+    warning names, are not in this version yet.
+  - A damaged shard that a release does not need to read is not noticed by publishing; it would be found by a
+    reader or by `verify`. Old index objects, and those of attempts that never committed, are never collected.
 - A site has one preview. While new code waits there, an author's preview of a few pages is refused.
 - Branch previews show branch code over the shared preview content; their pages are not rebuilt against the branch code.
 - There is no page-level rollback. `release rollback` restores a whole earlier site release, code and pages.
@@ -548,8 +571,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   restart can answer `503`; the walk goes on, and later requests are answered from what it proved. Requests
   that miss together each start a walk: a record that one of them is reading is read once for all, a record
   read before is taken from the record cache while it holds it, and each reads the reference itself. After a
-  failed walk, the next request that still needs the failed segment walks it again. A committed index of
-  eligible files would remove the walk; it is not built ([#102](https://github.com/foliwake/foliwake/issues/102)).
+  failed walk, the next request that still needs the failed segment walks it again. Publishers now write a
+  committed index of eligible files ([#102](https://github.com/foliwake/foliwake/issues/102)), but no origin reads it
+  yet, so the walk above is unchanged.
 - On preview, a request that is walking a branch's selections when another request finds the branch deleted
   can keep that branch's code eligible on the default preview host until a later request reads the deleted
   reference again. Preview only, behind its sign-in; the read changes above do not touch branch walks.

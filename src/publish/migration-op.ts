@@ -8,6 +8,7 @@ import { type CodeArtifact, isCodeReleaseId } from './code.js';
 import type { codeProvenance, codeRules } from './code-capture.js';
 import type { promotionOrder, provenanceResolution } from './code-promote.js';
 import type { PublishIntent } from './db.js';
+import { liveParentOf } from './eligibility-step.js';
 import { PublishError } from './errors.js';
 import { indexFields, indexScope } from './index-steps.js';
 import type { LiveState } from './live-state.js';
@@ -124,11 +125,12 @@ function objectToLive(
 }
 
 export type MigrationTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'progress' | 'forEachBounded'> &
-  Pick<PublisherSteps, 'uploadIndexes' | 'upload' | 'checkDataLimit' | 'verifyExisting'>;
+  Pick<PublisherSteps, 'uploadIndexes' | 'upload' | 'checkDataLimit' | 'verifyExisting' | 'attachEligibility'>;
 
 /** The prepared live site release of a migration: the reviewed preview's pair, copied to live keys. */
 export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: MigrationTargetSteps) {
   const { prepareIndexes, progress, forEachBounded, uploadIndexes, upload, checkDataLimit } = steps;
+  const { attachEligibility } = steps;
 
   async function buildMigrationTarget(
     intent: PublishIntent,
@@ -181,6 +183,8 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     if (intent.source_repository) srRecord.source_repository = intent.source_repository;
     if (intent.code_sequence !== undefined) srRecord.code_sequence = intent.code_sequence;
     Object.assign(srRecord, indexFields(builtIndexes));
+    // The live parent's sets, the converted live content and `artifact.id`; never the preview's root (§8).
+    await attachEligibility(intent, srRecord, { channel: 'live', parent: liveParentOf(live), entries });
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
   }

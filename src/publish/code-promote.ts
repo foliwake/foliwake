@@ -8,6 +8,7 @@ import { codeArtifactWarnings } from './compilation-code.js';
 import type { codeProvenance, codeRules } from './code-capture.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
+import { liveParentOf } from './eligibility-step.js';
 import { required } from './facts.js';
 import { normalizeSourceRevision } from './git.js';
 import { indexFields, indexScope } from './index-steps.js';
@@ -142,11 +143,16 @@ export function promotionOrder(
   return { setCodeBase, codeSequenceMark, orderPromotion };
 }
 
-export type CodeTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload'> & CodeRules;
+export type CodeTargetSteps = Pick<
+  PublisherSteps,
+  'prepareIndexes' | 'uploadIndexes' | 'upload' | 'attachEligibility'
+> &
+  CodeRules;
 
 /** The prepared site release of a code operation. */
 export function codeTarget({ store, db, site, ts }: PublisherCore, steps: CodeTargetSteps) {
   const { prepareIndexes, uploadIndexes, upload, refuseDefaultForSources, refuseDefaultChange } = steps;
+  const { attachEligibility } = steps;
 
   // New site release = (current live content, target code), parent = live.
   // Compatibility is checked first, so an incompatible pair writes nothing.
@@ -195,6 +201,9 @@ export function codeTarget({ store, db, site, ts }: PublisherCore, steps: CodeTa
     if (intent.code_sequence !== undefined) srRecord.code_sequence = intent.code_sequence;
     await uploadIndexes(builtIndexes, '');
     Object.assign(srRecord, indexFields(builtIndexes));
+    // Live content unchanged; the code set gains the promoted id (a code rollback's is on history already).
+    const entries = live.cr.entries;
+    await attachEligibility(intent, srRecord, { channel: 'live', parent: liveParentOf(live), entries });
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
   }

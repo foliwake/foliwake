@@ -3,6 +3,7 @@
 import type { CompilationCode } from './compilation-code.js';
 import type { dataLimit } from './data-limit.js';
 import type { PublishIntent } from './db.js';
+import type { eligibilitySteps } from './eligibility-step.js';
 import type { indexBuilds, indexObjects } from './index-steps.js';
 import type { intentCreation, intentEvents, intentResults } from './intent-lifecycle.js';
 import type { LiveCodeCheck } from './live-code.js';
@@ -19,6 +20,7 @@ export type PublisherSteps = ReturnType<typeof intentResults> &
   ReturnType<typeof boundedUploads> &
   ReturnType<typeof indexBuilds> &
   ReturnType<typeof indexObjects> &
+  ReturnType<typeof eligibilitySteps> &
   ReturnType<typeof dataLimit> &
   CompilationCode & {
     uploadSession: (expected?: ReadonlySet<string>) => UploadSession;

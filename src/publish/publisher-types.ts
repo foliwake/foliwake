@@ -170,6 +170,8 @@ export interface PublishResult {
    * live pages compiled with site block definitions the target code changes or lacks.
    */
   blockWarnings?: BlockDefinitionWarning[];
+  /** The new release's eligibility index: overflow, no index, a damaged base rebuilt, a set near its limit. */
+  eligibilityWarnings?: Array<{ code: string; message: string }>;
   /** preview/publish: the source snapshots the content was pinned with (when the caller passed them). */
   inputs?: Record<string, SourceInput>;
   /** A live commit made while no cache was configured: there is nothing to refresh. */

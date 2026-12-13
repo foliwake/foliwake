@@ -36,6 +36,8 @@ code/<cd-id>/...                      immutable  code release asset directory
 site-releases/<sr-id>.json            immutable  site release records
 indexes/sha256/<hex>                  immutable  query index objects (§3.7)
 sitemaps/sha256/<hex>                 immutable  sitemaps (§3.7)
+eligibility/sha256/<hex>              immutable  eligibility index roots and shards (§3.8); preview/eligibility/... too
+eligibility/heads/<sr-id>.json        immutable  eligibility head records, written by backfill only (§3.8)
 refs/live.json                        MUTABLE    live reference (CAS only)
 preview/...                           immutable  preview-only bodies, Markdown, records; media of older previews
 refs/preview.json                     MUTABLE    preview reference (CAS only)
@@ -107,6 +109,7 @@ The current `refs/live.json` and the site-release `parent` chain rooted there ar
 - The origin may cache **proven positive** eligibility because committed history and assets are retained. On an eligibility cache miss, it reads the current live reference and walks the committed chain (immutable records may be cached). It MUST NOT reuse an old negative result across requests. No live reference or a complete chain without a match → `404` with `Cache-Control: no-store` and no CDN cacheability. An unavailable store or an incomplete/unreadable chain → `503 no-store`, never a guessed approval.
 - A commit makes its assets eligible immediately through the reference; no subsequent promotion write, SQLite update or publisher acknowledgement is required. A failed publish or lost CAS does not expose newly uploaded assets. Identical bytes already referenced by a previous commit remain public.
 - Assets from previously committed releases remain eligible after a later unpublish or rollback, preserving cached pages. Preview-only artifacts never qualify through the preview reference or any branch selection/history (§3.4.1).
+- Eligibility index amendment (§3.8): a site release may name a summary of what its committed chain lists. Publishers write it; **no origin reads it yet**, so every rule above is still decided by the walk. When an origin does read it, the chain stays the evidence of commit and the walk stays the fallback.
 
 Acceptance check: request a known asset URL before CAS, after upload failure, and after a lost CAS race; each must remain `404 no-store` unless previously committed. After successful CAS, including a lost response followed by a publisher crash, it must return `200` without a promotion step. Verify retained access after unpublish/rollback, cold origin reconstruction without SQLite, preview-only rejection, and `503` when eligibility cannot be established. Apply these checks to both media and code; repeat through Varnish to verify that a pre-commit 404 is not cached.
 
@@ -300,6 +303,7 @@ Provenance (Git revision, author) is recorded on the operation and site release,
 - A site release MUST NOT be created unless `content_release.html_contract` equals `code_release.html_contract`; `html_contract` repeats the checked value.
 - Query index amendment (§3.7): optional `indexes` (target → `{digest, rows, columns}`) and `sitemap` (`{digest, origin, urls}`). Absent fields mean no index / no sitemap (every release before the amendment).
 - Review binding amendment (§3.4.1): a preview site release may carry `prepared_for_code`. Absent means no other code was named, or the release predates the field.
+- Eligibility index amendment (§3.8): optional `eligibility`, exactly `{ "epoch": <n>, "root": "sha256:<hex>" }` or `{ "epoch": <n>, "unindexed": "overflow" | "damaged_base" }`. Absent means an older publisher wrote the release, or its lineage is unknown.
 
 ### 3.4 Live and preview references
 
@@ -469,6 +473,40 @@ Additive: no migration of stored records.
 - **Storage.** `<prefix>indexes/sha256/<hex>` (`application/json`, canonical `{schema: "foliwake-index/1", extractor, columns, rows}`) and `<prefix>sitemaps/sha256/<hex>` (`application/xml`), create-only like bodies.
 - **Sitemap.** Built from the `sitemap.source` index under `sites[].sitemap.origin` (project configuration; an `https://` origin, normalised): sitemap protocol namespace, XML-escaped `<loc>`, no `<lastmod>`, at most 50,000 URLs and 50 MB. The origin is pinned on the intent and recorded in the release; a changed setting takes effect at the next site release actually created. Without the setting no sitemap is built (`code prepare` warns `SITEMAP_ORIGIN_MISSING`).
 - **Routes** (§8.1). Live: `GET`/`HEAD <target>` and `/sitemap.xml` from the release `refs/live.json` selects. The plain preview host serves the preview release's, protected as every preview response. Branch hosts answer `404 no-store` with `X-Index-Unavailable: branch-host`. There is no digest-addressed index route.
+
+### 3.8 Eligibility index amendment (write side)
+
+Additive: no migration of stored records; older releases carry no field. The format is
+`@foliwake/release-formats/eligibility` (`eligibility-root/1`, `eligibility-shard/1`, `eligibility-head/1`).
+
+- **What it summarizes.** For a channel, `M(release) = M(parent) ∪ media files its content release lists` and
+  `C(release) = C(parent) ∪ {code_release}` on live; on preview the code release is added only for
+  `preview_update: "migration"`. A release without parent starts from empty sets. A media member is the file name of
+  a `media/<sha256>.<ext>` key (on preview also of a legacy `preview/media/…` key, in its own set `preview/media`);
+  a listed key of another shape is no key the origin can ask for and is no member. This is exactly what the walk of
+  §2.1 learns.
+- **Who writes it.** Every operation that creates a site release, from the release its `parent` names, which is the
+  same captured base that supplies the CAS token: publish, unpublish, full rollback (the parent's cumulative sets,
+  never the target's older root), code promotion and code rollback, migration prepare (preview), migration commit
+  (the live parent's sets, the final live content and the migration's code release; the preview root is never
+  copied), preview (full, selected, rebase), unpreview and `init`. A rebase builds a new site release and so a new
+  summary; recovery of an ambiguous CAS resends the identical prepared release.
+- **Order.** Changed shards, then the root, all create-only; then the site release with its field; then the CAS.
+  Nothing is written after the CAS. Pieces of an attempt that never commits are orphans nothing names: eligibility
+  is reachable only from a site release, and a site release only from a reference.
+- **Never partial.** A set that fits no layout of format 1 gives `{ epoch, unindexed: "overflow" }` and the
+  operation reports `ELIGIBILITY_INDEX_OVERFLOW`; it still commits. A parent without a summary is caught up from
+  the records within 32 releases, 64 MiB of records and 30 s; past a bound, or at a record it cannot read, the new
+  release carries no field (or the rootless form when an epoch was met). A broken piece the publisher must read is
+  rebuilt from the records within the same bounds, or the release goes out `damaged_base`. A key that holds other
+  bytes than its digest is never overwritten (`ELIGIBILITY_INDEX_CONFLICT`). A shard the publisher does not touch
+  is not checked by it.
+- **Head records** (`eligibility/heads/<sr-id>.json`) are written only by backfill, which is not part of this
+  amendment yet. A publisher reads one only when the parent's field names no root, and never lets it override a
+  root in a field.
+- **Read side.** Not yet: no origin and no Worker reads these keys, and the read broker refuses them. Until it does,
+  a wrong index changes no answer. When the read side exists, the manual procedure for an index that is wrong is:
+  switch the site's index reading off (the walk then decides), and correct the summary by a new release.
 
 ## 4. The commit point
 
