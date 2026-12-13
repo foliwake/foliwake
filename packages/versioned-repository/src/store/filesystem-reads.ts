@@ -2,7 +2,7 @@
 // (head). A failed SELECT is StoreError('unavailable'); stored bytes that do not match their recorded SHA-256
 // are StoreError('integrity').
 import { createHash } from 'node:crypto';
-import type { StatementSync } from 'node:sqlite';
+import type { DatabaseSync, StatementSync } from 'node:sqlite';
 
 import { streamFromBytes } from './byte-ranges.js';
 import { StoreError } from './errors.js';
@@ -53,4 +53,26 @@ export function streamObject(select: StatementSync, key: string, range: string |
   const read = readObject(select, key);
   if (read.status !== 'ok') return read;
   return streamFromBytes(read.body, { token: read.token, contentType: read.contentType }, range);
+}
+
+export type ReadOp = 'get' | 'head' | 'getStream';
+
+/** The reads of an open store; `failIfInjected` throws first when a test injected a fault before the read. */
+export function createReads(db: DatabaseSync, failIfInjected: (op: ReadOp, key: string) => void) {
+  const select = db.prepare('SELECT token, content_type, bytes, sha256 FROM objects WHERE key = ?');
+  const selectFacts = db.prepare('SELECT length(bytes) AS size, content_type FROM objects WHERE key = ?');
+  return {
+    async get(key: string): Promise<GetResult> {
+      failIfInjected('get', key);
+      return readObject(select, key);
+    },
+    async head(key: string): Promise<HeadResult> {
+      failIfInjected('head', key);
+      return readFacts(selectFacts, key);
+    },
+    async getStream(key: string, { range }: { range?: string } = {}): Promise<StreamResult> {
+      failIfInjected('getStream', key);
+      return streamObject(select, key, range);
+    },
+  };
 }

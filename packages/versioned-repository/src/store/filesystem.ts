@@ -34,8 +34,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { StoreError, type StoreErrorKind } from './errors.js';
-import { readFacts, readObject, sqliteMessage, streamObject } from './filesystem-reads.js';
-import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
+import { type ReadOp, createReads, sqliteMessage } from './filesystem-reads.js';
+import type { HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
 
 export const DATABASE_FILE = 'foliwake-store.sqlite';
 const SIDECARS = ['-wal', '-shm', '-journal'];
@@ -186,7 +186,7 @@ function privateDatabase(database: string): Stats {
 const sameFile = (a: Stats, b: Stats): boolean => a.dev === b.dev && a.ino === b.ino;
 
 // A read's injected failure (tests), before it is applied.
-function throwIfInjected(fault: FilesystemFault | null, op: 'get' | 'head' | 'getStream', key: string): void {
+function throwIfInjected(fault: FilesystemFault | null, op: ReadOp, key: string): void {
   const kind = fault?.kind ?? 'unavailable';
   if (fault) throw new StoreError(kind, `injected ${kind} before ${op} ${key}`);
 }
@@ -234,9 +234,7 @@ export function createFilesystemStore({ root, faults: initialFaults = [], busyTi
   }
 
   const faults: FilesystemFault[] = initialFaults.map((f) => ({ ...f }));
-  const select = db.prepare('SELECT token, content_type, bytes, sha256 FROM objects WHERE key = ?');
   const selectToken = db.prepare('SELECT token FROM objects WHERE key = ?');
-  const selectFacts = db.prepare('SELECT length(bytes) AS size, content_type FROM objects WHERE key = ?');
   const insert = db.prepare('INSERT INTO objects (key, token, content_type, bytes, sha256, written_at) VALUES (?, ?, ?, ?, ?, ?)');
   const update = db.prepare('UPDATE objects SET token = ?, content_type = ?, bytes = ?, sha256 = ?, written_at = ? WHERE key = ?');
 
@@ -311,18 +309,7 @@ export function createFilesystemStore({ root, faults: initialFaults = [], busyTi
     root: resolved,
     rootId,
     createdSchema,
-    async get(key): Promise<GetResult> {
-      throwIfInjected(takeFault('get', key, 'before'), 'get', key);
-      return readObject(select, key);
-    },
-    async head(key): Promise<HeadResult> {
-      throwIfInjected(takeFault('head', key, 'before'), 'head', key);
-      return readFacts(selectFacts, key);
-    },
-    async getStream(key, { range } = {}): Promise<StreamResult> {
-      throwIfInjected(takeFault('getStream', key, 'before'), 'getStream', key);
-      return streamObject(select, key, range);
-    },
+    ...createReads(db, (op, key) => throwIfInjected(takeFault(op, key, 'before'), op, key)),
     async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
       return transaction<PutCreateOnlyResult>('putCreateOnly', key, () => {
         if (selectToken.get(key)) return { result: { status: 'exists' }, wrote: false };
