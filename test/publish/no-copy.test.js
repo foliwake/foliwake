@@ -61,6 +61,11 @@ function countingStore(store = createMemoryStore()) {
       if (isMedia(key)) counts.put += bytes.byteLength;
       return store.putCreateOnly(key, bytes, contentType);
     },
+    // Data files are streamed (src/publish/upload-files.ts): the bytes a streamed write declares are sent.
+    putStreamCreateOnly(key, body, options) {
+      if (isMedia(key)) counts.put += options.bytes;
+      return store.putStreamCreateOnly(key, body, options);
+    },
     putIfMatch: (...args) => store.putIfMatch(...args),
   };
 }

@@ -11,7 +11,7 @@ import { after, test } from 'node:test';
 
 import { startOrigin } from '@foliwake/origin/server';
 import { createMemoryStore } from '../../dist/store/memory.js';
-import { cleanupAll, live, makeWorkspace, open, writeContent } from './helpers.js';
+import { cleanupAll, isStoreWrite, live, makeWorkspace, open, writeContent } from './helpers.js';
 
 after(cleanupAll);
 
@@ -77,7 +77,7 @@ test('AC3: one edit among 200 live pages renders one page; 199 ETags and bodies 
   // Store: one new body blob, one content release, one site release, one CAS.
   const writes = store.log
     .slice(mark)
-    .filter(([op]) => op === 'putCreateOnly' || op === 'putIfMatch')
+    .filter(([op]) => isStoreWrite(op))
     .map(([, key]) => key);
   assert.equal(writes.filter((k) => k.startsWith('blobs/')).length, 1, `one body uploaded: ${writes.join(', ')}`);
   assert.equal(writes.filter((k) => k.startsWith('content-releases/')).length, 1);

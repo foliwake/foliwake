@@ -22,7 +22,12 @@
 //   the ones whose check failed: a check of that trust, not a part of the protocol.
 // - Bounded concurrency is the caller's: it runs independent session calls of one phase at
 //   most its object concurrency at a time (src/shared/bounded.ts).
-import { checkStoredBytes, knownContentEtag, rememberContentEtag } from '@foliwake/versioned-repository/store';
+import {
+  checkStoredBytes,
+  checkStoredStream,
+  knownContentEtag,
+  rememberContentEtag,
+} from '@foliwake/versioned-repository/store';
 import { isSharedMediaKey } from '@foliwake/versioned-repository/foliwake-records';
 
 import { digestBytes } from '../shared/canonical.js';
@@ -30,11 +35,15 @@ import { count } from '../observability/timings.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
 import { putEntryObjectVerified } from './object-copy.js';
+import { type FileUpload, fileDigestOf, putFileVerified } from './upload-files.js';
+import type { Upload as PreparedUpload, UploadFile } from './snapshot.js';
 import { type CodeReleaseId, type ContentReleaseRecord, type KeyPrefix, codeFileKey, entryObjectKeys } from './records.js';
 
 export interface UploadSession {
   /** Create-only upload of `bytes` to `key` (deduplicated; read first when expected). */
   put(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  /** The same for a pinned data file, streamed from disk (upload-files.ts), never held whole in memory. */
+  putFile(key: string, file: UploadFile, contentType: string): Promise<void>;
   /** True when the stored object at `key` is verified to have SHA-256 `digest` (only keys the session expects are read). */
   verifyExisting(key: string, digest: string): Promise<boolean>;
   /** Whether this operation already verified `key` with `digest`. */
@@ -68,27 +77,31 @@ export function verifyExistingOf(option: boolean | undefined, env: NodeJS.Proces
   return option ?? env.FOLIWAKE_VERIFY_EXISTING === '1';
 }
 
-// A shared media key already stored with `bytes`' size: skipped, nothing sent or read (see the header).
-async function storedWithSize(store: Store, key: string, bytes: Uint8Array): Promise<boolean> {
+// A shared media key already stored with the upload's size: skipped, nothing sent or read (see the header).
+async function storedWithSize(store: Store, key: string, size: number): Promise<boolean> {
   if (!store.head) return false;
   const found = await store.head(key);
-  if (found.status !== 'ok' || found.size !== bytes.byteLength) return false;
+  if (found.status !== 'ok' || found.size !== size) return false;
   count('upload.head-skipped');
-  count('upload.head-skipped.bytes', bytes.byteLength);
+  count('upload.head-skipped.bytes', size);
   return true;
 }
 
-// verifyExisting: a shared media key already holding `bytes`, read back and its SHA-256 compared (no ETag
-// shortcut: the point is to read them); nothing is sent. Other bytes there are an integrity failure at once:
+/** How an upload's stored copy is checked: by a plain read, or hashed as it streams (a data file). */
+const checkStoredOf = (upload: Upload) => (upload.file ? checkStoredStream : checkStoredBytes);
+
+// verifyExisting: a shared media key already holding the upload's bytes, read back and its SHA-256 compared (no
+// ETag shortcut: the point is to read them); nothing is sent. Other bytes there are an integrity failure at once:
 // nothing later may accept the key. Only a missing object goes on to be uploaded.
-async function storedAndRead(store: Store, key: string, digest: string, bytes: Uint8Array): Promise<boolean> {
-  const found = await checkStoredBytes(store, key, digest, null);
+async function storedAndRead(store: Store, upload: Upload): Promise<boolean> {
+  const { key, digest } = upload;
+  const found = await checkStoredOf(upload)(store, key, digest, null);
   if (found.status === 'different') {
     throw new StoreError('integrity', `Immutable key ${key} already holds different bytes`);
   }
   if (found.status !== 'same') return false;
   count('upload.reused');
-  count('upload.reused.bytes', bytes.byteLength);
+  count('upload.reused.bytes', sizeOf(upload));
   count('upload.verified-existing');
   return true;
 }
@@ -96,14 +109,10 @@ async function storedAndRead(store: Store, key: string, digest: string, bytes: U
 /** What a shared media key's stored object spares an upload: `skipped` by its size, `read` back, or null. */
 type ExistingShared = 'skipped' | 'read' | null;
 
-async function existingSharedMedia(
-  store: Store,
-  { key, digest, bytes }: { key: string; digest: string; bytes: Uint8Array },
-  verifyExisting: boolean,
-): Promise<ExistingShared> {
-  if (!isSharedMediaKey(key)) return null;
-  if (verifyExisting) return (await storedAndRead(store, key, digest, bytes)) ? 'read' : null;
-  return (await storedWithSize(store, key, bytes)) ? 'skipped' : null;
+async function existingSharedMedia(store: Store, upload: Upload, verifyExisting: boolean): Promise<ExistingShared> {
+  if (!isSharedMediaKey(upload.key)) return null;
+  if (verifyExisting) return (await storedAndRead(store, upload)) ? 'read' : null;
+  return (await storedWithSize(store, upload.key, sizeOf(upload))) ? 'skipped' : null;
 }
 
 // Read first (see the header): a key the base release references, checked against `digest` before an upload.
@@ -111,14 +120,15 @@ async function existingSharedMedia(
 // sending them back: @foliwake/versioned-repository/store stored-bytes.ts). verifyExisting: no ETag, a read.
 async function readFirst(
   { store, expected, verifyExisting }: Pick<UploadContext, 'store' | 'expected' | 'verifyExisting'>,
-  { key, digest, bytes }: { key: string; digest: string; bytes?: Uint8Array },
+  { key, digest, bytes, file }: { key: string; digest: string; bytes?: Uint8Array; file?: UploadFile },
 ): Promise<boolean> {
   if (!expected.has(key)) return false;
-  const found = await checkStoredBytes(store, key, digest, readFirstEtag(verifyExisting, digest, bytes));
+  const check = file ? checkStoredStream : checkStoredBytes;
+  const found = await check(store, key, digest, readFirstEtag(verifyExisting, digest, bytes));
   if (found.status !== 'same') return false;
   // An existing immutable object reused after checking its bytes (the #36 reuse counters), found by a read first.
   count('upload.reused');
-  count('upload.reused.bytes', bytes?.byteLength ?? found.read);
+  count('upload.reused.bytes', bytes?.byteLength ?? file?.bytes ?? found.read);
   count('upload.verified-existing');
   return true;
 }
@@ -133,12 +143,22 @@ function readFirstEtag(
   return bytes === undefined ? knownContentEtag(digest) : rememberContentEtag(digest, bytes);
 }
 
-/** One object to store: its key, bytes, their SHA-256 and content type. */
-interface Upload {
-  key: string;
-  bytes: Uint8Array;
-  digest: string;
-  contentType: string;
+/** One object to store: its key, its bytes in memory or its pinned file, their digest and content type. */
+type Upload = { key: string; digest: string; contentType: string } & (
+  | { bytes: Uint8Array; file?: undefined }
+  | { file: UploadFile; bytes?: undefined }
+);
+
+const sizeOf = (upload: Upload): number => (upload.file ? upload.file.bytes : upload.bytes.byteLength);
+
+// The create-only write of an upload: streamed from its pinned file, or its bytes.
+function putVerified(store: Store, upload: Upload, verifyExisting: boolean): Promise<void> {
+  const { key, contentType } = upload;
+  if (upload.file === undefined) {
+    return putEntryObjectVerified(store, { key, bytes: upload.bytes, contentType }, verifyExisting);
+  }
+  const file: FileUpload = { key, file: upload.file, contentType };
+  return putFileVerified(store, file, verifyExisting);
 }
 
 /** What one upload needs of its session. */
@@ -159,7 +179,7 @@ async function uploadOne(context: UploadContext, upload: Upload): Promise<boolea
   if (existing === 'skipped') return false; // trusted by its size only: never counted as verified
   if (existing === 'read') return true;
   if (await readFirst(context, upload)) return true;
-  await putEntryObjectVerified(store, upload, verifyExisting);
+  await putVerified(store, upload, verifyExisting);
   return true;
 }
 
@@ -197,6 +217,11 @@ export function createUploadSession(
       if (verifiedKeys.get(key) === digest || inflight.get(key)?.digest === digest) count('upload.deduplicated');
       await once(key, digest, () => uploadOne(context, { key, bytes, digest, contentType }));
     },
+    async putFile(key, file, contentType) {
+      const digest = fileDigestOf(file);
+      if (verifiedKeys.get(key) === digest || inflight.get(key)?.digest === digest) count('upload.deduplicated');
+      await once(key, digest, () => uploadOne(context, { key, file, digest, contentType }));
+    },
     recheckSkipped: (forEach) => recheck(store, [...context.skipped], forEach),
   };
 }
@@ -216,6 +241,12 @@ async function recheck(store: Store, keys: readonly string[], forEach: ForEachBo
   found.missing.sort();
   found.unchecked.sort((a, b) => (a.key < b.key ? -1 : 1));
   return found;
+}
+
+/** One prepared upload through a session: its bytes, or its pinned file streamed. */
+export function putUpload(session: UploadSession, upload: PreparedUpload): Promise<void> {
+  if (upload.file) return session.putFile(upload.key, upload.file, upload.contentType);
+  return session.put(upload.key, upload.bytes, upload.contentType);
 }
 
 /** Every object key a content release references (entryObjectKeys of each entry): what an upload session expects. */

@@ -10,6 +10,7 @@ import type { PublisherCore } from './publisher-core.js';
 import type { IntentHookName, PublishResult, PublisherHooks, SnapshotObservation } from './publisher-types.js';
 import { type Channel, newOperationId } from './records.js';
 import { StoreError } from '../store/errors.js';
+import { withOperationScope } from './operation-scope.js';
 
 export const COMMITTED_STATES: ReadonlySet<OperationState> = new Set<OperationState>([
   'committed',
@@ -89,8 +90,13 @@ function resultSteps(core: PublisherCore) {
 function guardStep(core: PublisherCore, { result, terminal }: ReturnType<typeof resultSteps>) {
   const { db, ts } = core;
 
-  // Runs one operation body; turns failures into terminal states where safe.
-  async function guarded(intent: PublishIntent, body: () => Promise<PublishResult>): Promise<PublishResult> {
+  // Runs one operation body; turns failures into terminal states where safe. What the body deferred to the end of
+  // its operation (operation-scope.ts) is disposed once it has ended.
+  function guarded(intent: PublishIntent, body: () => Promise<PublishResult>): Promise<PublishResult> {
+    return withOperationScope(intent.operation_id, () => guardedBody(intent, body));
+  }
+
+  async function guardedBody(intent: PublishIntent, body: () => Promise<PublishResult>): Promise<PublishResult> {
     try {
       return await body();
     } catch (error) {

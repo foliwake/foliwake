@@ -33,6 +33,7 @@ import { withoutProblems } from './release-problems.js';
 import type { PreparedEntry } from './snapshot.js';
 import type { PublisherSteps } from './step-types.js';
 import { unpreviewOp } from './unpreview.js';
+import { putUpload } from './upload-session.js';
 import * as timings from '../observability/timings.js';
 
 /** index.ts pinAndPrepare: the pinned content root's pages prepared against a code release. */
@@ -86,7 +87,7 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
     await timings.phase('upload.content', () =>
       forEachBounded(
         prepared.flatMap((p) => p.uploads),
-        (item) => session.put(item.key, item.bytes, item.contentType),
+        (item) => putUpload(session, item),
       ),
     );
     await timings.phase('verify.kept', () => verifyKept(kept, session));

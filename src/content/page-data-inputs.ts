@@ -3,11 +3,10 @@
 // companion record and the companion files it names are inputs (their bytes go into the digests). The page cache
 // also depends on the files whose absence matters: a record a data file does not have yet and an MP3's narration
 // sidecar (src/content/narration.ts), present or not.
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { companionsRecordOf } from '../files/companions.js';
-import { digestBytes } from '../shared/canonical.js';
+import { fileDigest } from '../shared/file-digest.js';
 import type { PageInputDigest } from '../shared/page-inputs.js';
 import { narrationSidecarOf } from './narration.js';
 import type { PageDataFile } from './page-data.js';
@@ -37,8 +36,8 @@ export function pageDataDependencies(data: PageData): string[] {
 }
 
 /**
- * The digest of every pageDataPaths file, read below `root` one at a time (only digests are kept, so many large
- * companions never sit in memory together). `rename` gives the name a digest records (a path relative to the
+ * The digest of every pageDataPaths file, read below `root` one at a time and in pieces (only digests are kept, so
+ * no large data file or companion sits in memory whole). `rename` gives the name a digest records (a path relative to the
  * page's own source in a combined root); absent: the path as it is.
  */
 export async function readPageDataInputs(
@@ -48,8 +47,8 @@ export async function readPageDataInputs(
 ): Promise<PageInputDigest[]> {
   const inputs: PageInputDigest[] = [];
   for (const file of pageDataPaths(data)) {
-    const digest = digestBytes(await readFile(path.join(root, ...file.split('/'))));
-    inputs.push({ path: rename(file), digest });
+    const { sha256 } = await fileDigest(path.join(root, ...file.split('/')));
+    inputs.push({ path: rename(file), digest: `sha256:${sha256}` });
   }
   return inputs;
 }

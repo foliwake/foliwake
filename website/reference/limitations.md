@@ -183,15 +183,31 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - `image` is a policy entry of the registry: images keep their own pipeline (default 20 MB, which a site may lower
     and an installation may raise), and image variants keep answering byte ranges although the entry's delivery says
     no ranges.
-  - A preview or publish still reads each data file whole into memory, up to its effective limit, and holds the
-    files of the pages it prepares (each distinct file once) until it uploads them; the size limits
-    are checked after preparation, before the first upload, and again on each rebase. `page check` and `foliwake dev` read only what a format's check
-    needs (the first bytes of an MP3; a GeoJSON or text file whole), and `foliwake dev` hashes the file in chunks.
-    No large-file upload, no pointer files (`.ptr`), no `foliwake asset` commands.
+  - A preview or publish hashes each data file in pieces and streams it from its pinned copy of the content to the
+    store (create-only, held to its size and SHA-256 before it becomes visible): no data file is held whole in
+    memory (a 150 MB MP3 previews and publishes with tens of MB, on a local folder store and on SeaweedFS). The
+    pinned copy stays on disk until the operation ends. Its format's check still reads what it needs (the first
+    bytes of an MP3; a GeoJSON or text file whole, within its limit). The size limits are checked after
+    preparation, before the first upload, and again on each rebase. `page check` and `foliwake dev` read only what
+    a format's check needs, and `foliwake dev` hashes the file in chunks. No large-file upload route (a file still
+    reaches the engine through a source or a local folder), no pointer files (`.ptr`), no `foliwake asset`
+    commands; one streamed request per file (no multipart upload; an S3 store's single-request limit applies, 5 GiB
+    on AWS).
+  - A store without streaming writes (a custom store; every built-in one has them) gets each data file read whole
+    into memory, up to 100 MiB; a larger file is refused (`PUBLISH_DATA_LIMIT`).
+  - A local folder store (`file://`) keeps a file over 4 MiB that a preview or publish streamed as checked 4 MiB
+    pieces in its database; the first such file upgrades the database (schema 2), after which an older engine
+    refuses to open that store. Downgrading the engine then needs the store's backup from before the upgrade.
+  - Some checks of a stored data file still read it whole into memory where no content ETag answers for it: a
+    reviewed preview's older `preview/` copies (previews made before shared media keys), and the storage move.
+    Checks of shared files (a migration's reviewed preview, a preview over another state database's preview,
+    `FOLIWAKE_VERIFY_EXISTING=1`) hash them as they stream. An S3 store is asked to check the SHA-256 itself
+    (`x-amz-checksum-sha256`): SeaweedFS 4.48 does; AWS S3, R2 and MinIO are not verified yet. The engine holds
+    every store to the declared bytes whether or not the store checks them.
   - A sync holds each data file and image to its kind's limit on the site, but every file a source plugin hands over
-    is also held to the 20 MB limit of a source job (bytes travel in memory until streaming upload): a raised limit
-    above 20 MB works for local folders (`page check`, `foliwake dev`, preview and publish of a folder), not through
-    a sync. A plugin is told the extensions, not the limits: before it reads, it holds a data file to the kind's
+    is also held to the 20 MB limit of a source job (a plugin hands bytes over in memory; planned with Drive
+    files): a raised limit above 20 MB works for local folders (`page check`, `foliwake dev`, preview and publish of
+    a folder), not through a sync. A plugin is told the extensions, not the limits: before it reads, it holds a data file to the kind's
     default ceiling (GeoJSON and text 50 MB, MP3 200 MB), and the engine applies the site's limit to what it got.
   - Lowering a kind's data file limit (or `maxReleaseBytes`) below a file a live page links makes the next preview,
     publish or migration refuse (`PUBLISH_DATA_LIMIT`), as a lowered `maxReleaseBytes` did, until the file is

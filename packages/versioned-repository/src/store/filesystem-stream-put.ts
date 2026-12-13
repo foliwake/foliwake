@@ -1,0 +1,159 @@
+// putStreamCreateOnly of the filesystem store (filesystem.ts; streaming put contract, file-layer §6.2).
+//
+// The body is the guarded stream of stream-body.ts: it ends only with the declared size and SHA-256. A body up to
+// one chunk (CHUNK_BYTES) is stored in its row, exactly as putCreateOnly stores it. A larger one is written as
+// chunks (filesystem-chunks.ts), each in its own short transaction so no write lock is held while the body
+// arrives; none of them is visible. The object becomes visible in one transaction that writes its row and its
+// `streamed` row, only when the key is still absent. Chunks of a body that does not become visible are deleted.
+import { randomBytes } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+
+import { StoreError } from './errors.js';
+import { CHUNK_BYTES, CHUNKS_DDL, type ChunkTables, STREAMED_DDL } from './filesystem-chunks.js';
+import { sqliteMessage } from './filesystem-reads.js';
+import { SCHEMA_WITH_CHUNKS } from './filesystem-schema.js';
+import { type GuardedBody, guardedBody, readGuarded } from './stream-body.js';
+import type { PutCreateOnlyResult, StreamPutOptions } from './types.js';
+
+/** What a streamed write needs of its store. */
+export interface StreamPutContext {
+  db: DatabaseSync;
+  chunks: ChunkTables;
+  exists(key: string): boolean;
+  /** One create-only transaction (filesystem.ts transaction(): faults, rollback, ambiguous COMMIT). */
+  createOnly(key: string, decide: () => { result: PutCreateOnlyResult; wrote: boolean }): PutCreateOnlyResult;
+  /** Writes a row (inside createOnly); `sha256` given: a streamed object's row, without its bytes. Its token. */
+  writeRow(key: string, bytes: Uint8Array, contentType: string, sha256?: string): string;
+}
+
+/** Runs `write` in a short write transaction; a failure is StoreError('unavailable') (rolled back, not applied). */
+function shortWrite(db: DatabaseSync, what: string, write: () => void): void {
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    write();
+    db.exec('COMMIT');
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // No transaction left to roll back.
+    }
+    throw new StoreError('unavailable', `${what} was not applied (${sqliteMessage(error)})`, { cause: error });
+  }
+}
+
+/** Adds the schema 2 tables once (another process may add them first). */
+function addChunkTables({ db, chunks }: StreamPutContext): void {
+  if (chunks.present()) return;
+  shortWrite(db, 'adding the tables of streamed objects', () => {
+    if (chunks.present()) return;
+    db.exec(`${CHUNKS_DDL}; ${STREAMED_DDL}; UPDATE meta SET schema = ${SCHEMA_WITH_CHUNKS};`);
+  });
+}
+
+/** Writes the guarded body as chunks of CHUNK_BYTES under `blob`; the last one may be shorter. */
+async function writeChunks(context: StreamPutContext, blob: string, guarded: GuardedBody, key: string): Promise<void> {
+  let pending: Uint8Array[] = [];
+  let pendingBytes = 0;
+  let n = 0;
+  const flush = (bytes: Buffer): void => {
+    const index = n++;
+    shortWrite(context.db, `putStreamCreateOnly ${key} chunk ${index}`, () =>
+      context.chunks.insertChunk(blob, index, bytes),
+    );
+  };
+  for await (const piece of guarded.stream) {
+    pending.push(piece);
+    pendingBytes += piece.byteLength;
+    while (pendingBytes >= CHUNK_BYTES) {
+      const joined = Buffer.concat(pending);
+      flush(joined.subarray(0, CHUNK_BYTES));
+      pending = [joined.subarray(CHUNK_BYTES)];
+      pendingBytes -= CHUNK_BYTES;
+    }
+  }
+  if (pendingBytes > 0) flush(Buffer.concat(pending));
+}
+
+/** Deletes the chunks of a body that did not become visible; a failure leaves them to the next sweep. */
+function dropChunks({ db, chunks }: StreamPutContext, blob: string): void {
+  try {
+    shortWrite(db, 'dropping unused chunks', () => chunks.dropBlob(blob));
+  } catch {
+    // Left for sweepAbandoned (filesystem-chunks.ts).
+  }
+}
+
+/** Deletes old chunks of bodies that never became visible; best effort, never fails the write. */
+function sweepAbandoned({ db, chunks }: StreamPutContext): void {
+  try {
+    shortWrite(db, 'sweeping abandoned chunks', () => chunks.sweepAbandoned(Date.now()));
+  } catch {
+    // Tried again by the next streamed write.
+  }
+}
+
+/** A body of one chunk or less: read whole and stored in its row. */
+async function putInRow(context: StreamPutContext, key: string, guarded: GuardedBody, contentType: string) {
+  const bytes = await readGuarded(guarded);
+  return context.createOnly(key, () => {
+    if (context.exists(key)) return { result: { status: 'exists' }, wrote: false };
+    return { result: { status: 'created', token: context.writeRow(key, bytes, contentType) }, wrote: true };
+  });
+}
+
+/** Whether `blob` became the body of `key` after all (a failure reported after COMMIT); unknown counts as yes. */
+function madeVisible({ chunks }: StreamPutContext, key: string, blob: string): boolean {
+  try {
+    return chunks.streamedBody(key)?.blob === blob;
+  } catch {
+    return true; // left to the sweep, which never deletes the chunks of a visible object
+  }
+}
+
+/** A larger body: chunks first, then the rows that make it visible. */
+async function putChunked(context: StreamPutContext, key: string, guarded: GuardedBody, options: StreamPutOptions) {
+  addChunkTables(context);
+  sweepAbandoned(context);
+  const blob = randomBytes(16).toString('hex');
+  const contentType = options.contentType ?? 'application/octet-stream';
+  let visible = false;
+  try {
+    await writeChunks(context, blob, guarded, key);
+    const result = context.createOnly(key, () => {
+      if (context.exists(key)) return { result: { status: 'exists' }, wrote: false };
+      const token = context.writeRow(key, new Uint8Array(0), contentType, options.sha256);
+      context.chunks.insertStreamed(key, { blob, size: options.bytes });
+      return { result: { status: 'created', token }, wrote: true };
+    });
+    visible = result.status === 'created';
+    return result;
+  } catch (error) {
+    visible = madeVisible(context, key, blob);
+    throw error;
+  } finally {
+    if (!visible) dropChunks(context, blob);
+  }
+}
+
+/** The store's putStreamCreateOnly. */
+export async function streamPut(
+  context: StreamPutContext,
+  key: string,
+  body: ReadableStream<Uint8Array>,
+  options: StreamPutOptions,
+): Promise<PutCreateOnlyResult> {
+  const guarded = guardedBody(body, options, `putStreamCreateOnly ${key}`);
+  try {
+    if (context.exists(key)) {
+      await guarded.abandon();
+      return { status: 'exists' };
+    }
+    if (options.bytes <= CHUNK_BYTES)
+      return await putInRow(context, key, guarded, options.contentType ?? 'application/octet-stream');
+    return await putChunked(context, key, guarded, options);
+  } catch (error) {
+    await guarded.abandon(error);
+    throw error;
+  }
+}

@@ -77,7 +77,11 @@ export function fakeS3({ bucket = 'fake-bucket', latencyMs = 0, throttle = null,
         return done(reply(200, null, { ...(state.noEtag ? {} : { etag: current.etag }), ...facts }));
       }
       if (method === 'GET' && current) state.bytesDown += current.body.length;
-      if (method === 'GET') return done(current ? reply(200, current.body, { ...(state.noEtag ? {} : { etag: current.etag }), 'content-type': 'application/octet-stream' }) : reply(404, xmlError('NoSuchKey')));
+      // Content-Length on a whole object, as S3, R2 and SeaweedFS send it (a streamed read needs no HEAD for its size).
+      const sized = () => ({ 'content-type': 'application/octet-stream', 'content-length': String(current.body.length) });
+      const tagged = () => (state.noEtag ? {} : { etag: current.etag });
+      if (method === 'GET' && !current) return done(reply(404, xmlError('NoSuchKey')));
+      if (method === 'GET') return done(reply(200, current.body, { ...tagged(), ...sized() }));
       if (method === 'DELETE') {
         objects.delete(key);
         return done(reply(204));

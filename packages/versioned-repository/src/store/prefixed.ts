@@ -1,6 +1,6 @@
 // A view of a store under a key prefix (e.g. one run inside a shared test
 // bucket). Tokens, outcomes and errors pass through unchanged.
-import type { Store } from './types.js';
+import type { Store, StreamPutOptions } from './types.js';
 
 type StreamOptions = { range?: string };
 
@@ -12,6 +12,11 @@ function streamUnder(prefix: string, store: Store, getStream: NonNullable<Store[
   return (key: string, options?: StreamOptions) => getStream.call(store, prefix + key, options);
 }
 
+function streamedPutUnder(prefix: string, store: Store, putStream: NonNullable<Store['putStreamCreateOnly']>) {
+  return (key: string, body: ReadableStream<Uint8Array>, options: StreamPutOptions) =>
+    putStream.call(store, prefix + key, body, options);
+}
+
 export function createPrefixedStore(store: Store, prefix: string): PrefixedStore {
   if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*\/$/.test(prefix)) {
     throw new TypeError(`Invalid store prefix ${JSON.stringify(prefix)}; use segments like "runs/abc/"`);
@@ -19,6 +24,7 @@ export function createPrefixedStore(store: Store, prefix: string): PrefixedStore
   const conditional = store.getIfNoneMatch;
   const head = store.head;
   const getStream = store.getStream;
+  const putStream = store.putStreamCreateOnly;
   return {
     kind: store.kind,
     prefix,
@@ -27,6 +33,7 @@ export function createPrefixedStore(store: Store, prefix: string): PrefixedStore
     ...(head ? { head: (key: string) => head.call(store, prefix + key) } : {}),
     ...(getStream ? { getStream: streamUnder(prefix, store, getStream) } : {}),
     putCreateOnly: (key, bytes, contentType) => store.putCreateOnly(prefix + key, bytes, contentType),
+    ...(putStream ? { putStreamCreateOnly: streamedPutUnder(prefix, store, putStream) } : {}),
     putIfMatch: (key, bytes, token, contentType) => store.putIfMatch(prefix + key, bytes, token, contentType),
   };
 }

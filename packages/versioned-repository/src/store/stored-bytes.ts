@@ -91,3 +91,42 @@ function compare(store: Pick<Store, 'get'>, digest: Digest | string, body: Buffe
   rememberContentEtag(digest, body);
   return { status: 'same', read: body.byteLength };
 }
+
+/** The digest (`sha256:<hex>`) of a stream's bytes and how many there were, hashed as they arrive. */
+async function hashStream(stream: ReadableStream<Uint8Array>): Promise<{ digest: string; read: number }> {
+  const hash = createHash('sha256');
+  let read = 0;
+  for await (const chunk of stream) {
+    hash.update(chunk);
+    read += chunk.byteLength;
+  }
+  return { digest: `sha256:${hash.digest('hex')}`, read };
+}
+
+/**
+ * checkStoredBytes for objects that may be large (data files): where no content ETag can answer without the bytes
+ * and the store streams, the bytes are hashed as they arrive and never held whole. A known ETag is asked first, as
+ * checkStoredBytes asks it.
+ */
+export async function checkStoredStream(
+  store: Pick<Store, 'get' | 'getIfNoneMatch' | 'getStream'>,
+  key: string,
+  digest: Digest | string,
+  etag: StoreToken | null = knownContentEtag(digest),
+): Promise<StoredBytes> {
+  const canAskEtag = etag !== null && typeof store.getIfNoneMatch === 'function';
+  if (canAskEtag || typeof store.getStream !== 'function') return checkStoredBytes(store, key, digest, etag);
+  const opened = await store.getStream(key);
+  if (opened.status !== 'ok') return { status: 'missing', read: 0 };
+  const { digest: found, read } = await hashStream(opened.stream);
+  if (found === digest) return { status: 'same', read };
+  reportStoreIntegrityFailure(store);
+  return { status: 'different', read };
+}
+
+/** Remembers the content ETag of the bytes with SHA-256 `digest`, computed by the caller (a file hashed in pieces). */
+export function rememberEtagOf(digest: Digest | string, etag: StoreToken): void {
+  if (etags.has(digest)) return;
+  if (etags.size >= MAX_REMEMBERED) etags.delete(etags.keys().next().value as string);
+  etags.set(digest, etag);
+}

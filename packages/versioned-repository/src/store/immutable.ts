@@ -7,8 +7,8 @@ import { count } from '../instrumentation.js';
 import { invalidateStoreCapabilities } from './capability-cache.js';
 import { StoreError } from './errors.js';
 import { reportStoreIntegrityFailure } from './integrity-events.js';
-import { checkStoredBytes, rememberContentEtag } from './stored-bytes.js';
-import type { PutCreateOnlyResult, Store } from './types.js';
+import { checkStoredBytes, checkStoredStream, rememberContentEtag } from './stored-bytes.js';
+import type { PutCreateOnlyResult, Store, StreamPutOptions } from './types.js';
 
 export async function putImmutable(store: Store, key: string, bytes: Uint8Array, contentType?: string): Promise<{ key: string; digest: Digest; created: boolean }> {
   const expected = digestBytes(bytes);
@@ -40,4 +40,55 @@ export async function putImmutable(store: Store, key: string, bytes: Uint8Array,
     throw new StoreError('integrity', `Immutable key ${key} already holds different bytes`);
   }
   return { key, digest: expected, created: false };
+}
+
+/** Opens the body of a streamed write again for each attempt (a stream is read once). */
+export type StreamSource = () => ReadableStream<Uint8Array>;
+
+/**
+ * putImmutable for a body the caller streams (store.putStreamCreateOnly; file-layer §6.2): `sha256` and `bytes`
+ * are what the caller computed of it, and the store holds the body to them. An ambiguous write is sent once more
+ * with a new stream; an existing key must hold those bytes, checked without holding them whole
+ * (stored-bytes.ts checkStoredStream).
+ */
+export async function putImmutableStream(
+  store: Store,
+  key: string,
+  open: StreamSource,
+  options: StreamPutOptions,
+): Promise<{ key: string; digest: Digest; created: boolean }> {
+  const put = store.putStreamCreateOnly;
+  if (!put) throw new TypeError(`putImmutableStream ${key}: the store cannot write from a stream`);
+  const write = () => put.call(store, key, open(), options);
+  let result: PutCreateOnlyResult;
+  try {
+    result = await write();
+  } catch (error) {
+    if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
+    result = await write();
+  }
+  const digest: Digest = `sha256:${options.sha256}`;
+  if (result.status === 'created') {
+    count('upload.created');
+    count('upload.created.bytes', options.bytes);
+    return { key, digest, created: true };
+  }
+  count('upload.reused');
+  count('upload.reused.bytes', options.bytes);
+  await requireSameStored(store, key, digest);
+  return { key, digest, created: false };
+}
+
+// An existing key of a streamed write: it must hold the bytes its write declared (see putImmutable).
+async function requireSameStored(store: Store, key: string, digest: Digest): Promise<void> {
+  const { status } = await checkStoredStream(store, key, digest);
+  if (status === 'missing') {
+    invalidateStoreCapabilities(store);
+    reportStoreIntegrityFailure(store);
+    throw new StoreError('unsupported', `Create-only PUT reported "exists" for ${key}, but the object cannot be read`);
+  }
+  if (status === 'different') {
+    reportStoreIntegrityFailure(store);
+    throw new StoreError('integrity', `Immutable key ${key} already holds different bytes`);
+  }
 }
