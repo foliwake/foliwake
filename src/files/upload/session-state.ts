@@ -4,8 +4,17 @@ import { retireSession } from './claims.js';
 import type { UploadContext } from './context.js';
 import { type DeclaredFile, declare } from './declared.js';
 import { UploadProblem, sessionConflict, unknownSession } from './problems.js';
-import { type UploadSessionRecord, isExpired, isUploadId, nextPartOf, readSession, updateSession } from './sessions.js';
-import { pruneSpool, spooledPrefix } from './spool.js';
+import {
+  type UploadSessionRecord,
+  isExpired,
+  isUploadId,
+  nextPartOf,
+  partCountOf,
+  readSession,
+  updateSession,
+} from './sessions.js';
+import { pruneSpool, removeSpool, spooledPrefix } from './spool.js';
+import { storedState } from './stored.js';
 import type { Stored } from './store-json.js';
 
 const EXPIRED = { code: 'UPLOAD_EXPIRED', message: 'The upload session expired; start the upload again.' };
@@ -35,10 +44,27 @@ async function heldBack(context: UploadContext, current: Stored<UploadSessionRec
   if (current.value.mode !== 'spool') return current;
   const held = await spooledPrefix(context.site, current.value);
   if (held.length === current.value.parts.length) return current;
+  await completedIfStored(context, current);
   const shortened = await updateSession(context.site.store, current, { parts: held }, context.settings.now());
   if (!shortened) throw sessionConflict();
   await pruneSpool(context.site, shortened.value, context.settings.now());
   return shortened;
+}
+
+/**
+ * A session with every part whose file is stored already (its completion wrote the object and died before recording
+ * it, on another process): recorded complete now, rather than rolled back for parts this server lacks. Throws the
+ * completed session's problem then (409 UPLOAD_COMPLETE); returns when it is not so.
+ */
+async function completedIfStored(context: UploadContext, current: Stored<UploadSessionRecord>): Promise<void> {
+  if (current.value.parts.length !== partCountOf(current.value)) return;
+  const file = fileOfSession(context, current.value);
+  const stored = await storedState(context.site.store, file, context.settings.verifyExisting);
+  if (stored.status !== 'present') return;
+  const completed = await updateSession(context.site.store, current, { state: 'complete' }, context.settings.now());
+  if (!completed) throw sessionConflict();
+  await removeSpool(context.site, current.value.id);
+  throw endedProblem(completed.value);
 }
 
 /** An open, unexpired session, as far as this server holds its parts; otherwise the problem. */

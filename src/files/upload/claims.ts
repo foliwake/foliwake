@@ -15,6 +15,7 @@ import {
   createSession,
   holdsClaim,
   isExpired,
+  partCountOf,
   readClaim,
   readClaimedSession,
   readSession,
@@ -40,10 +41,11 @@ export async function retireSession(
   context: UploadContext,
   current: Stored<UploadSessionRecord>,
   outcome: { code: string; message: string },
+  end: Pick<UploadSessionRecord, 'state' | 'outcome'> = { state: 'aborted', outcome },
 ): Promise<boolean> {
   const { store } = context.site;
   if (current.value.state !== 'open') return true;
-  const retired = await updateSession(store, current, { state: 'aborted', outcome }, context.settings.now());
+  const retired = await updateSession(store, current, end, context.settings.now());
   if (!retired) return false;
   await abortStoreUpload(context, current.value);
   await removeSpool(context.site, current.value.id);
@@ -92,16 +94,24 @@ const NOT_NEEDED = { code: 'UPLOAD_NOT_NEEDED', message: 'The file was stored by
  * Ends the session with this id while `stillToEnd` says so of it, read again after each lost write (a part that came
  * meanwhile changed it); a conflict when it keeps changing.
  */
+// How a session that is not needed ends: complete when its file is stored and every part of it came (a completion
+// that died after writing the object, so a later completion of it answers present), aborted otherwise.
+function endOf(session: UploadSessionRecord, outcome: { code: string; message: string }, fileStored: boolean) {
+  const isWhole = fileStored && session.parts.length === partCountOf(session);
+  return isWhole ? { state: 'complete' as const } : { state: 'aborted' as const, outcome };
+}
+
 async function endSession(
   context: UploadContext,
   id: string,
   outcome: { code: string; message: string },
   stillToEnd: (session: UploadSessionRecord) => boolean,
+  fileStored = false,
 ): Promise<void> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const current = await readSession(context.site.store, id);
     if (current === null || !stillToEnd(current.value)) return;
-    if (await retireSession(context, current, outcome)) return;
+    if (await retireSession(context, current, outcome, endOf(current.value, outcome, fileStored))) return;
   }
   throw sessionConflict();
 }
@@ -132,8 +142,10 @@ export async function endUnfinished(context: UploadContext, file: DeclaredFile):
   if (claim === null || (await readClaimedSession(context.site.store, file, claim)) === null) return;
   const now = context.settings.now();
   const isUnfinished = (session: UploadSessionRecord) =>
-    session.state === 'open' && (session.principal === context.principal || !holdsClaim(session, now));
-  await endSession(context, claim.value.session, NOT_NEEDED, isUnfinished);
+    session.state === 'open' &&
+    session.bytes === file.bytes &&
+    (session.principal === context.principal || !holdsClaim(session, now));
+  await endSession(context, claim.value.session, NOT_NEEDED, isUnfinished, true);
 }
 
 /** The session the caller uploads `file` into, or the active session it should wait for. */

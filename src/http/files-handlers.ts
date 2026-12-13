@@ -134,8 +134,14 @@ async function part(req: IncomingMessage, context: UploadContext, request: { id:
 // A session's state; an open one as far as this server holds its parts (the part to send next).
 async function status(context: UploadContext, id: string) {
   const found = await sessionOf(context, id);
-  const current = found.value.state === 'open' ? await openSessionOf(context, id) : found;
-  return sessionStatus(current.value);
+  if (found.value.state !== 'open') return sessionStatus(found.value);
+  try {
+    return sessionStatus((await openSessionOf(context, id)).value);
+  } catch (error) {
+    // Completed while it was looked at (its object was found stored): its state now.
+    if (!(error instanceof UploadProblem) || error.code !== 'UPLOAD_COMPLETE') throw error;
+    return sessionStatus((await sessionOf(context, id)).value);
+  }
 }
 
 /** The answer of one request (JSON); a refusal throws UploadProblem or a core refusal. */

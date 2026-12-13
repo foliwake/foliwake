@@ -15,6 +15,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
+import { WHOLE_VALIDATION_MAX } from '../limits.js';
 import type { FileSite } from './context.js';
 import type { ReceivedPart, UploadSessionRecord } from './sessions.js';
 
@@ -48,28 +49,38 @@ function hashing(seen: { bytes: number; hash: ReturnType<typeof createHash> }) {
 export class SpoolFull extends Error {}
 
 /**
- * The scratch a session may take: the file and two parts (attempts in progress besides the parts the record names).
- * An attempt reserves its part's size first: its temporary file is created, empty, with that size in its name, before
- * anything is counted, so of two attempts that count at once neither misses the other.
+ * The scratch a session may take: the file and two parts (attempts in progress besides the parts the record names);
+ * for a file its format checks whole, never more than WHOLE_VALIDATION_MAX (file-layer §6.2). An attempt reserves its
+ * part's size first: its temporary file is created, empty, with that size in its name, before anything is counted,
+ * so of two attempts that count at once neither misses the other.
  */
-const spoolBudgetOf = (session: UploadSessionRecord): number => session.bytes + 2 * session.partBytes;
+export function spoolBudgetOf(session: UploadSessionRecord, checkedWhole: boolean): number {
+  const budget = session.bytes + 2 * session.partBytes;
+  return checkedWhole ? Math.min(budget, WHOLE_VALIDATION_MAX) : budget;
+}
 
 const attemptName = (part: { n: number; sha256: string; bytes: number }): string =>
   `${part.n}.${part.sha256}.${randomBytes(6).toString('hex')}.${part.bytes}.tmp`;
 
 // Creates the attempt's temporary file (its reservation), then checks the folder's total; over it, gives it up.
-async function reserve(site: FileSite, session: UploadSessionRecord, part: DeclaredSpoolPart, now: number) {
+async function reserve(site: FileSite, session: UploadSessionRecord, part: DeclaredSpoolPart, budget: Budget) {
   const dir = sessionDir(site, session.id);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const temporary = path.join(dir, attemptName(part));
   await writeFile(temporary, '', { flag: 'wx', mode: 0o600 });
-  const counted = await pruneSpool(site, session, now).catch(async (error: unknown) => {
+  const counted = await pruneSpool(site, session, budget.now).catch(async (error: unknown) => {
     await rm(temporary, { force: true }); // a count that failed holds no reservation
     throw error;
   });
-  if (counted <= spoolBudgetOf(session)) return temporary;
+  if (counted <= budget.bytes) return temporary;
   await rm(temporary, { force: true });
   throw new SpoolFull(`upload ${session.id}: its scratch space is taken`);
+}
+
+/** The scratch bytes a session may take, and the time now. */
+export interface Budget {
+  bytes: number;
+  now: number;
 }
 
 /** A part as a request declares it. */
@@ -84,9 +95,9 @@ export async function spoolPart(
   session: UploadSessionRecord,
   part: DeclaredSpoolPart,
   body: Readable,
-  now: number,
+  budget: Budget,
 ): Promise<void> {
-  const temporary = await reserve(site, session, part, now);
+  const temporary = await reserve(site, session, part, budget);
   const seen = { bytes: 0, hash: createHash('sha256') };
   try {
     await pipeline(body, hashing(seen), createWriteStream(temporary, { mode: 0o600 }));

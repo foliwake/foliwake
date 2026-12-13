@@ -17,7 +17,7 @@ import { completeUpload } from '../../dist/files/upload/complete.js';
 import { declare } from '../../dist/files/upload/declared.js';
 import { receivePart } from '../../dist/files/upload/parts.js';
 import { createSession } from '../../dist/files/upload/sessions.js';
-import { neededBytes, pruneSpool, spoolPart, sweepScratch } from '../../dist/files/upload/spool.js';
+import { neededBytes, pruneSpool, spoolBudgetOf, spoolPart, sweepScratch } from '../../dist/files/upload/spool.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { MiB, SETTINGS, batch, localFile, mp3Bytes, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
@@ -27,11 +27,13 @@ function withoutMultipart(store) {
   return rest;
 }
 
+const sendParts = (context, id, bytes) => sendPartsFrom(context, id, bytes, 1);
+
 const stop = () => Promise.reject(new Error('stopped'));
 
-/** Sends the parts of `bytes` (parts of 1 MiB) into a session, as its uploader. */
-async function sendParts(context, id, bytes) {
-  for (let n = 1; (n - 1) * MiB < bytes.length; n++) {
+/** Sends the parts of `bytes` (parts of 1 MiB) into a session, as its uploader, from part `from` on. */
+async function sendPartsFrom(context, id, bytes, from) {
+  for (let n = from; (n - 1) * MiB < bytes.length; n++) {
     const piece = bytes.subarray((n - 1) * MiB, n * MiB);
     await receivePart(context, id, { n, bytes: piece.length, sha256: sha256Of(piece) }, Readable.from([piece]));
   }
@@ -463,7 +465,10 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     const piece = bytes.subarray(0, MiB);
     try {
       await assert.rejects(
-        spoolPart(site, made.value, { n: 1, bytes: MiB, sha256: sha256Of(piece) }, Readable.from([piece]), Date.now()),
+        spoolPart(site, made.value, { n: 1, bytes: MiB, sha256: sha256Of(piece) }, Readable.from([piece]), {
+          bytes: 10 * MiB,
+          now: Date.now(),
+        }),
       );
     } finally {
       await chmod(dir, 0o700);
@@ -527,6 +532,92 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     };
     const slow = contextOf({ ...site, store: { ...plain, get } });
     assert.deepEqual(await completeUpload(slow, id), { status: 'present', created: false });
+  });
+
+  test('a whole-checked file never takes more scratch than a whole check reads (64 MiB)', async () => {
+    const bytes = 40 * MiB;
+    const declared = { sha256: 'f'.repeat(64), bytes, ext: 'geojson' };
+    const file = declare(SETTINGS, declared).file;
+    const made = await createSession(store, {
+      file,
+      mode: 'spool',
+      partBytes: 16 * MiB,
+      principal: 'account:a',
+      now: Date.now(),
+    });
+    assert.equal(spoolBudgetOf(made.value, true), 64 * MiB);
+    assert.equal(spoolBudgetOf(made.value, false), 72 * MiB);
+    // Attempts in progress already reserve 60 MiB: one more 8 MiB part would pass 64 MiB, and is refused.
+    const dir = path.join(t.scratch, made.value.id);
+    await mkdir(dir, { recursive: true });
+    for (let i = 0; i < 6; i++)
+      await writeFile(path.join(dir, `1.${'a'.repeat(64)}.${String(i).repeat(12)}.${10 * MiB}.tmp`), '');
+    const piece = Buffer.alloc(8 * MiB, 1);
+    const site = { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch };
+    const budget = { bytes: spoolBudgetOf(made.value, true), now: Date.now() };
+    const part = { n: 3, bytes: piece.length, sha256: sha256Of(piece) };
+    await assert.rejects(
+      spoolPart(site, made.value, part, Readable.from([piece]), budget),
+      (error) => error.constructor.name === 'SpoolFull',
+    );
+  });
+
+  test('two attempts at one multipart part: own store parts, the record keeps one, the object is right', async () => {
+    const bytes = mp3Bytes(2.5 * MiB);
+    const file = declare(SETTINGS, { sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' }).file;
+    const site = { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch };
+    const made = await createSession(store, {
+      file,
+      mode: 'multipart',
+      partBytes: MiB,
+      principal: 'account:a',
+      now: Date.now(),
+    });
+    const id = made.value.id;
+    const good = bytes.subarray(0, MiB);
+    const other = mp3Bytes(MiB);
+    const part = (piece) => ({ n: 1, bytes: piece.length, sha256: sha256Of(piece) });
+    const slow = receivePart(contextOf(site), id, part(other), slowBody(other, 300)); // reserves first, sends late
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await receivePart(contextOf(site), id, part(good), Readable.from([good]));
+    await assert.rejects(slow, { code: 'UPLOAD_CONFLICT' });
+    const record = JSON.parse((await store.get(`uploads/${id}.json`)).body);
+    assert.equal(record.parts[0].sha256, sha256Of(good));
+    assert.equal(record.storePartsUsed, 2, 'each attempt reserved its own store part');
+    assert.equal(record.hash.bytes, MiB);
+    await sendPartsFrom(contextOf(site), id, bytes, 2);
+    assert.deepEqual(await completeUpload(contextOf(site), id), { status: 'present', created: true });
+    assert.equal(sha256Of((await store.get(file.key)).body), file.sha256);
+  });
+
+  test('a completion that died after the object, a batch retry, then the completion again: present', async () => {
+    const file = await localFile(t.scratch, 'again.mp3', mp3Bytes(2.5 * MiB));
+    const { href } = (await batch(t, [file])).body.objects[0].upload;
+    const id = href.split('/').pop();
+    await assert.rejects(
+      uploadFile(t.client(t.ownerKey, { onPart: (n) => (n === 3 ? injectCompletionFault(store, id) : null) }), file),
+    );
+    store.clearFaults();
+    assert.equal((await batch(t, [file])).body.objects[0].status, 'present');
+    const again = await request(t, `${href}/complete`, { method: 'POST' });
+    assert.equal(again.status, 200, await again.text());
+    assert.equal((await (await request(t, href)).json()).state, 'complete');
+  });
+
+  test('a status request where the parts are missing records a stored file complete, not rolled back', async () => {
+    const plain = withoutMultipart(store);
+    t.use(plain);
+    const file = await localFile(t.scratch, 'status.mp3', mp3Bytes(2.5 * MiB));
+    const { href } = (await batch(t, [file])).body.objects[0].upload;
+    const id = href.split('/').pop();
+    await assert.rejects(
+      uploadFile(t.client(t.ownerKey, { onPart: (n) => (n === 3 ? injectCompletionFault(store, id) : null) }), file),
+    );
+    store.clearFaults();
+    t.use(plain, SETTINGS, await mkdtemp(path.join(os.tmpdir(), 'foliwake-status-scratch-')));
+    assert.equal((await (await request(t, href)).json()).state, 'complete');
+    const again = await request(t, `${href}/complete`, { method: 'POST' });
+    assert.equal(again.status, 200, await again.text());
   });
 
   test('a batch body that is not JSON, or not sent as JSON, is refused with its own status', async () => {

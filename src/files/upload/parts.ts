@@ -25,7 +25,7 @@ import {
   readSession,
   updateSession,
 } from './sessions.js';
-import { PartMismatch, SpoolFull, dropLostPart, spoolPart } from './spool.js';
+import { PartMismatch, SpoolFull, dropLostPart, spoolBudgetOf, spoolPart } from './spool.js';
 import type { Stored } from './store-json.js';
 
 /** A part as the request declares it. */
@@ -184,12 +184,14 @@ async function receiveMultipart(
 
 async function receiveSpooled(
   context: UploadContext,
+  file: DeclaredFile,
   current: Stored<UploadSessionRecord>,
   part: DeclaredPart,
   body: Readable,
 ) {
+  const budget = { bytes: spoolBudgetOf(current.value, file.format.validate === 'whole'), now: context.settings.now() };
   try {
-    await spoolPart(context.site, current.value, part, body, context.settings.now());
+    await spoolPart(context.site, current.value, part, body, budget);
   } catch (error) {
     if (error instanceof PartMismatch) throw partRejected(error.message);
     if (error instanceof SpoolFull) throw SPOOL_FULL;
@@ -214,7 +216,7 @@ export async function receivePart(context: UploadContext, id: string, part: Decl
   const received =
     current.value.mode === 'multipart'
       ? await receiveMultipart(context, file, current, part, body)
-      : await receiveSpooled(context, current, part, body);
+      : await receiveSpooled(context, file, current, part, body);
   const updated = await updateSession(context.site.store, received.current, received.change, context.settings.now());
   if (!updated) throw await lostAttempt(context, id, part);
   return { nextPart: nextPartOf(updated.value) };
