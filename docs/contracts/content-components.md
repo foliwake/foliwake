@@ -643,7 +643,7 @@ footer fragments it shows). Every refusal names the missing `"js": true` and its
 ````markdown
 ```component
 name: embed
-url: https://youtu.be/dQw4w9WgXcQ?t=90
+url: https://youtu.be/abcdefghijk?t=90
 title: How to water a garden bed
 poster: ./images/poster.jpg
 ratio: 16/9
@@ -673,8 +673,8 @@ dropped: the engine builds both addresses from the parsed ID, hash and start tim
 Expected HTML:
 
 ~~~html
-<div data-component="embed" class="embed" data-provider="youtube" data-ratio="16/9" data-embed-src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&start=90">
-<a data-field="url" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90s"><img data-field="poster" src="…" srcset="…" sizes="…" width="…" height="…" alt=""><span data-field="title">How to water a garden bed</span></a>
+<div data-component="embed" class="embed" data-provider="youtube" data-ratio="16/9" data-embed-src="https://www.youtube-nocookie.com/embed/abcdefghijk?autoplay=1&start=90">
+<a data-field="url" href="https://www.youtube.com/watch?v=abcdefghijk&t=90s"><img data-field="poster" src="…" srcset="…" sizes="…" width="…" height="…" alt=""><span data-field="title">How to water a garden bed</span></a>
 </div>
 ~~~
 

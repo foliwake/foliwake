@@ -98,6 +98,31 @@ async function load({ javaScriptEnabled = true, headers = null, page = body } = 
   return { ...opened, external };
 }
 
+// The player's permissions as reviewed: exactly these, so a wider frame fails here.
+const PLAYER_ALLOW = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+const PLAYER_SANDBOX = [
+  'allow-popups',
+  'allow-popups-to-escape-sandbox',
+  'allow-presentation',
+  'allow-same-origin',
+  'allow-scripts',
+];
+
+/** Clicks `link` with `modifier` held; whether the block left the browser's own action alone. */
+function modifiedClickKeepsDefault(link, modifier) {
+  return link.evaluate((anchor, key) => {
+    let kept = null;
+    const observe = (event) => {
+      kept = !event.defaultPrevented;
+      event.preventDefault(); // the test page does not leave
+    };
+    window.addEventListener('click', observe, { once: true });
+    const init = { bubbles: true, cancelable: true, button: 0, [key]: true };
+    anchor.dispatchEvent(new MouseEvent('click', init));
+    return kept;
+  }, modifier);
+}
+
 const ratioOf = (box) => Math.round((box.width / box.height) * 100) / 100;
 
 test('nothing is requested from the services until the reader asks; both embeds are ready', async () => {
@@ -122,8 +147,9 @@ test('keyboard: Enter on the link puts the titled player of the built address in
   assert.equal(await frame.getAttribute('src'), player);
   assert.equal(await frame.getAttribute('title'), 'How to water a bed');
   assert.equal(await frame.getAttribute('referrerpolicy'), 'strict-origin-when-cross-origin');
-  assert.match(await frame.getAttribute('allow'), /autoplay/);
-  assert.match(await frame.getAttribute('sandbox'), /allow-scripts/);
+  assert.equal(await frame.getAttribute('allow'), PLAYER_ALLOW);
+  const sandbox = (await frame.getAttribute('sandbox')).split(/\s+/).sort();
+  assert.deepEqual(sandbox, PLAYER_SANDBOX);
   assert.equal(await root.locator('a[data-field="url"]').isHidden(), true);
   assert.equal(await root.getAttribute('data-embed-state'), 'playing');
   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'IFRAME');
@@ -147,6 +173,21 @@ test('mouse: a click loads the Vimeo player with dnt=1 in the 4/3 shape', async 
     external.map((url) => new URL(url).origin),
     ['https://player.vimeo.com'],
   );
+});
+
+test("a modified click (Ctrl, Meta, Shift, Alt) is the link's own: no player; a plain click still plays", async () => {
+  const { page, external } = await load();
+  const root = page.locator('[data-provider="youtube"]');
+  const link = root.locator('a[data-field="url"]');
+  for (const modifier of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) {
+    assert.equal(await modifiedClickKeepsDefault(link, modifier), true, modifier);
+  }
+  assert.equal(await root.locator('iframe').count(), 0);
+  assert.equal(await root.getAttribute('data-embed-state'), null, 'not playing, not refused');
+  assert.deepEqual(external, []);
+  await link.click();
+  await root.locator('iframe[data-field="player"]').waitFor();
+  assert.equal(await root.getAttribute('data-embed-state'), 'playing');
 });
 
 test('without JavaScript the link opens the video on the service', async () => {

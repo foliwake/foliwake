@@ -46,7 +46,7 @@ To show a video that lives on YouTube or Vimeo, write an `embed` component with 
 ````md
 ```component
 name: embed
-url: https://www.youtube.com/watch?v=dQw4w9WgXcQ
+url: https://www.youtube.com/watch?v=abcdefghijk
 title: How to water a garden bed
 ```
 ````
