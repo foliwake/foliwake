@@ -60,6 +60,24 @@ async function liveObjectReadBack(store: Store, { key, digest }: { key: string; 
 }
 
 /**
+ * A create-only upload. With verifyExisting (FOLIWAKE_VERIFY_EXISTING=1) an object that was already there
+ * (another writer created it first) is read again and its SHA-256 compared: the create-only read-back
+ * may take an ETag `304` for it, which verify mode never accepts.
+ */
+export async function putEntryObjectVerified(
+  store: Store,
+  { key, bytes, contentType }: { key: string; bytes: Uint8Array; contentType: string },
+  verifyExisting: boolean,
+): Promise<void> {
+  const write = await putEntryObject(store, key, bytes, contentType);
+  if (!verifyExisting || write.created) return;
+  const found = await checkStoredBytes(store, key, write.digest, null);
+  if (found.status !== 'same') {
+    throw new StoreError('integrity', `Immutable key ${key} does not hold the bytes just stored there`);
+  }
+}
+
+/**
  * The live object of a reviewed entry, byte for byte from preview/: bodies, and media of previews made
  * before media keys were shared. A key without a content address is copied as it is; putEntryObject
  * refuses other bytes at an existing key.
@@ -94,5 +112,6 @@ export async function copyPreviewObjectToLive(
     }
   }
   object ??= await readPreview();
-  await putEntryObject(store, key, object.body, object.contentType ?? 'application/octet-stream');
+  const contentType = object.contentType ?? 'application/octet-stream';
+  await putEntryObjectVerified(store, { key, bytes: object.body, contentType }, verifyExisting);
 }

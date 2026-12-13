@@ -15,7 +15,7 @@ import { after, test } from 'node:test';
 import { forgetContentEtags, rememberContentEtag } from '@foliwake/versioned-repository/store';
 import { committedPageUrls } from '../../dist/cli/commands.js';
 import { copyPreviewObjectToLive, requireSharedObject } from '../../dist/publish/object-copy.js';
-import { previewChecks, trustObject } from '../../dist/publish/preview-compose.js';
+import { previewChecks, previewCopies, trustObject } from '../../dist/publish/preview-compose.js';
 import { blobKey } from '../../dist/publish/records.js';
 import { createUploadSession, verifyExistingOf } from '../../dist/publish/upload-session.js';
 import { objectWarningLines } from '../../dist/operations/content-operation.js';
@@ -475,5 +475,69 @@ test('verifyExisting: migration of an older preview/media entry reads the live o
   const object = { key, digest: `sha256:${sha(file)}` };
   const copy = copyPreviewObjectToLive(store, object, new Set([key]), { verifyExisting: true });
   await assert.rejects(copy, /already holds different bytes/);
+  forgetContentEtags();
+});
+
+const inOrder = async (items, fn) => {
+  for (const item of items) await fn(item);
+};
+
+test('verifyExisting: shared media a trusted base kept is read back; its preview/ copies stay trusted', async () => {
+  const file = mp3Of(4096);
+  const key = `media/${sha(file)}.mp3`;
+  const bodyDigest = `sha256:${sha(Buffer.from('<main>kept</main>'))}`;
+  const store = await lyingStoreWith(key, file);
+  const kept = [{ path: '/walk', entry: { page_id: 'walk', body: bodyDigest, media: [key] } }];
+  const checks = (verifyExisting) =>
+    previewChecks({ store }, { forEachBounded: inOrder, previewIntentOf: () => ({}), verifyExisting });
+  // The body under preview/ is not in the store: only the shared media key is checked in verify mode.
+  await assert.rejects(checks(true).verifyKept(kept, createUploadSession(store), 'sr1'), /not the bytes/);
+  await checks(false).verifyKept(kept, createUploadSession(store), 'sr1');
+  const references = new Set([key, `preview/${blobKey(bodyDigest)}`]);
+  assert.deepEqual([...checks(true).trustedBaseObjects('sr1', references)], [`preview/${blobKey(bodyDigest)}`]);
+  assert.equal(checks(false).trustedBaseObjects('sr1', references), references);
+  forgetContentEtags();
+});
+
+test('verifyExisting: shared media of a copy of live is read back; same-size other bytes are refused', async () => {
+  const file = mp3Of(4096);
+  const key = `media/${sha(file)}.mp3`;
+  const store = await lyingStoreWith(key, file);
+  const object = { key, digest: `sha256:${sha(file)}` };
+  const copies = (verifyExisting) => previewCopies({ store, readRecord: null }, { verifyExisting });
+  await assert.rejects(copies(true).requireLiveMedia(object, createUploadSession(store)), /not the bytes/);
+  await copies(false).requireLiveMedia(object, createUploadSession(store));
+  forgetContentEtags();
+});
+
+// A store where another writer creates `key` with other bytes just before this create-only PUT, and whose
+// conditional read claims the expected bytes (a 304): only a full read and SHA-256 comparison can tell.
+function racingStore(key, other) {
+  const memory = createMemoryStore();
+  return {
+    ...memory,
+    getIfNoneMatch: async () => ({ status: 'not_modified' }),
+    async putCreateOnly(at, bytes, contentType) {
+      if (at !== key) return memory.putCreateOnly(at, bytes, contentType);
+      await memory.putCreateOnly(at, other, contentType);
+      return { status: 'exists' };
+    },
+  };
+}
+
+test('verifyExisting: an object another writer created meanwhile is read back, never taken from a 304', async () => {
+  const file = mp3Of(4096);
+  const key = `media/${sha(file)}.mp3`;
+  const other = Buffer.from(file).fill(0x41, 0, 1);
+  for (const expected of [new Set(), new Set([key])]) {
+    const session = createUploadSession(racingStore(key, other), expected, { verifyExisting: true });
+    await assert.rejects(session.put(key, file, 'audio/mpeg'), /does not hold the bytes|different bytes/);
+  }
+  const store = racingStore(key, other);
+  await store.putCreateOnly(`preview/${key}`, file, 'audio/mpeg');
+  const copy = copyPreviewObjectToLive(store, { key, digest: `sha256:${sha(file)}` }, new Set(), {
+    verifyExisting: true,
+  });
+  await assert.rejects(copy, /does not hold the bytes/);
   forgetContentEtags();
 });

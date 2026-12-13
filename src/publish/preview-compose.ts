@@ -81,7 +81,10 @@ export function refuseKeptDialects(
 }
 
 /** Live objects copied under preview/, and the objects the base preview references. */
-export function previewCopies({ store, readRecord }: PublisherCore) {
+export function previewCopies(
+  { store, readRecord }: PublisherCore,
+  { verifyExisting }: Pick<PublisherSteps, 'verifyExisting'>,
+) {
   // Copies one live object create-only to its preview/ key (same bytes). A copy the base
   // preview references whose stored bytes have the object's SHA-256 (its content address,
   // `digest`) is verified in place; the live object is then not read and nothing is written.
@@ -101,7 +104,7 @@ export function previewCopies({ store, readRecord }: PublisherCore) {
 
   // A shared media key a copy of live lists is not copied (contract §2), but it must be in the store, as
   // the copy of it had to be: a key a trusted base names is not asked for (trustedBaseObjects), any other is
-  // asked with `head` where the store has it, else read.
+  // asked with `head` where the store has it, else read. verifyExisting: read and its SHA-256 compared.
   async function requireLiveMedia(
     { key, digest }: { key: string; digest: string | null },
     session: UploadSession,
@@ -109,9 +112,20 @@ export function previewCopies({ store, readRecord }: PublisherCore) {
   ): Promise<void> {
     if (digest !== null && trustObject(key, digest, session, trusted)) return;
     if (digest !== null && session.verified(key, digest)) return;
-    const found = store.head ? await store.head(key) : await store.get(key);
     timings.count('preview.live-media.checked');
+    if (verifyExisting && digest !== null) return readLiveMedia(key, digest, session);
+    const found = store.head ? await store.head(key) : await store.get(key);
     if (found.status !== 'ok') throw new StoreError('integrity', `Live object ${key} is missing from the store`);
+  }
+
+  // verifyExisting: a live media object a copy of live lists, read and its SHA-256 compared (no ETag).
+  async function readLiveMedia(key: string, digest: string, session: UploadSession): Promise<void> {
+    const found = await checkStoredBytes(store, key, digest, null);
+    if (found.status === 'missing') throw new StoreError('integrity', `Live object ${key} is missing from the store`);
+    if (found.status === 'different') {
+      throw new StoreError('integrity', `Live object ${key} is not the bytes its address names`);
+    }
+    session.markVerified(key, digest);
   }
 
   // The objects the base preview (intent.base) references: the keys uploads read first.
@@ -144,6 +158,15 @@ export function trustObject(
   if (!isSharedMediaKey(key)) session.markVerified(key, digest);
   timings.count('preview.base.trusted');
   return true;
+}
+
+/** Every object of the kept entries, once per key, with the entry that lists it. */
+function keptObjects(kept: PreviewComposition['kept']) {
+  return uniqueByKey(
+    kept.flatMap(({ path: entryPath, entry }) =>
+      entryObjectKeys(entry, PREVIEW_PREFIX).map((object) => ({ ...object, entryPath, entry })),
+    ),
+  );
 }
 
 /**
@@ -197,20 +220,19 @@ export function previewChecks(
 
   // Every body and media object of the kept entries must be present with the bytes its content
   // address names: the body under preview/, media at the key the entry lists (shared or preview/).
+  // A trusted base's objects are not checked, except, with verifyExisting, its shared media keys:
+  // the base may have trusted them by their size only.
   async function verifyKept(
     kept: PreviewComposition['kept'],
     session: UploadSession,
     base: SiteReleaseId | null = null,
   ): Promise<void> {
-    if (base !== null && kept.length > 0 && previewIntentOf(base) !== null) {
+    const trustedBase = base !== null && kept.length > 0 && previewIntentOf(base) !== null;
+    if (trustedBase && !verifyExisting) {
       timings.count('preview.kept.trusted', kept.length);
       return;
     }
-    const objects = uniqueByKey(
-      kept.flatMap(({ path: entryPath, entry }) =>
-        entryObjectKeys(entry, PREVIEW_PREFIX).map((object) => ({ ...object, entryPath, entry })),
-      ),
-    );
+    const objects = keptObjects(kept).filter(({ key }) => !trustedBase || isSharedMediaKey(key));
     await forEachBounded(objects, async ({ key, digest, entryPath, entry }) => {
       // this operation read and checked these bytes already
       if (digest !== null && session.verified(key, digest)) return;
@@ -231,9 +253,11 @@ export function previewChecks(
   // else none. The same proof as for kept entries (above); it lives in the state database, so it
   // holds for every process that opens it (server, CLI, after a restart). The base is the preview
   // ref this operation read; its CAS fails if that ref changed meanwhile.
+  // verifyExisting: shared media keys are left out, since the base may have trusted them by their size only.
   function trustedBaseObjects(base: SiteReleaseId | null, references: ReadonlySet<string>): ReadonlySet<string> {
     if (base === null || references.size === 0) return new Set();
-    return previewIntentOf(base) !== null ? references : new Set();
+    if (previewIntentOf(base) === null) return new Set();
+    return verifyExisting ? new Set([...references].filter((key) => !isSharedMediaKey(key))) : references;
   }
 
   return { verifyInherited, verifyKept, trustedBaseObjects };

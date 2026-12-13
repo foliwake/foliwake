@@ -132,7 +132,7 @@ type Content = ReturnType<typeof contentOperations>;
 export function previewOperations(core: PublisherCore, content: Content) {
   const steps = {
     ...content,
-    ...previewCopies(core),
+    ...previewCopies(core, content),
     ...previewChecks(core, content),
     ...previewComposition(core, content),
   };
