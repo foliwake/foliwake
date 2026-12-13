@@ -43,7 +43,7 @@ function refusesFrame(event, frame, origin) {
 }
 
 // The policy refused the frame: remove it, show the link again (with the focus it had) and let it work as a link.
-function watchRefusal(root, link, frame, src) {
+function watchRefusal(root, link, frame, src, signal) {
   const origin = new URL(src).origin;
   const onViolation = (event) => {
     if (!refusesFrame(event, frame, origin)) return;
@@ -54,28 +54,32 @@ function watchRefusal(root, link, frame, src) {
     root.dataset.embedState = 'refused';
     if (hadFocus) link.focus();
   };
-  document.addEventListener('securitypolicyviolation', onViolation, true);
+  // Kept while the player is on the page; removed on refusal or when the page's host lets the block go.
+  document.addEventListener('securitypolicyviolation', onViolation, { capture: true, signal });
 }
 
-function play(root, link, src) {
+function play(root, link, src, signal) {
   const title = field(link, 'title')?.textContent.trim() ?? '';
   const frame = playerFrame(src, title);
-  watchRefusal(root, link, frame, src);
+  watchRefusal(root, link, frame, src, signal);
   link.after(frame);
   link.hidden = true;
   root.dataset.embedState = 'playing';
   frame.focus();
 }
 
-export default function init(root) {
+// `host.signal` (blocks contract): when the host aborts it, the block's listeners go with it.
+export default function init(root, host) {
+  const signal = host?.signal;
   if (initialized.has(root)) return;
   const link = field(root, 'url');
   const src = root.dataset.embedSrc ?? '';
   if (!link || link.tagName !== 'A' || !PLAYER.test(src)) throw new Error('embed: incomplete embed markup');
   initialized.add(root);
-  link.addEventListener('click', (event) => {
+  const onClick = (event) => {
     if (event.defaultPrevented || !isPlainActivation(event) || root.dataset.embedState === 'refused') return;
     event.preventDefault();
-    play(root, link, src);
-  });
+    play(root, link, src, signal);
+  };
+  link.addEventListener('click', onClick, { signal });
 }

@@ -5,7 +5,7 @@ import { parse, serialize, type DefaultTreeAdapterMap } from 'parse5';
 
 import { HTML_CONTRACT } from '../content/index.js';
 import type { Diagnostic } from '../content/diagnostics.js';
-import { DESCRIPTOR_PATH } from '@foliwake/release-formats/descriptor';
+import { DESCRIPTOR_PATH, declaresComponent } from '@foliwake/release-formats/descriptor';
 import { CHROME_SLOTS, type ChromeHtml } from '@foliwake/release-formats/site-chrome';
 import { toProblem } from './dev-checks.js';
 import type { DevProblem } from './dev-reload.js';
@@ -214,7 +214,7 @@ export function compatibilityProblems({
     }
   }
   const declared = descriptor?.components ?? null;
-  const undeclared = declared ? page.components.filter((name) => !Object.hasOwn(declared, name)) : [];
+  const undeclared = declared ? page.components.filter((name) => !declaresComponent(declared, name)) : [];
   for (const name of undeclared) problems.push(undeclaredProblem(name, descriptor));
   // Descriptor errors that affect this page: an unreadable descriptor and missing assets of used components.
   for (const d of descriptorDiagnostics) {

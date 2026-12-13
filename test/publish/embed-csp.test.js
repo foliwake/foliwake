@@ -4,7 +4,7 @@
 // Pages without one keep the policy (and the entry) they had. Origins off the list never reach a policy.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readdir, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -113,4 +113,43 @@ test('chrome fragments: an embed in a fragment alone allows its player; values o
   assert.deepEqual(frameSrc(filtered), [`frame-src 'self' ${YT}`]);
   const off = { assetPrefix: '', csp: 'off', canonicalUrl: null };
   assert.deepEqual(pageCspHeader(off, '/code/cd_1/', [header]), {}, 'no policy without csp: strict');
+});
+
+const fragmentPage = (id, pagePath, body, extra = '') =>
+  `---\nid: ${id}\npath: ${pagePath}\ntitle: ${id}\n${extra}---\n\n${body}\n`;
+const HEADER_EMBED = ['```component', 'name: embed', 'url: https://youtu.be/dQw4w9WgXcQ', 'title: Welcome', '```'];
+
+/** A strict site whose default header (/nav) has the only embed; page /b names a header without one. */
+async function chromeSite(t) {
+  const ws = await makeWorkspace();
+  for (const name of await readdir(path.join(ws, 'content')))
+    await rm(path.join(ws, 'content', name), { recursive: true });
+  await writeFile(path.join(ws, SITE_FILE), `${STRICT}chrome:\n  header: /nav\n`);
+  git(ws, 'add', SITE_FILE);
+  commitCode(ws, 'strict policy and chrome');
+  const content = (file, text) => writeFile(path.join(ws, 'content', file), text);
+  await content('nav.md', fragmentPage('nav', '/nav', HEADER_EMBED.join('\n'), 'fragment: header\n'));
+  await content('plain-nav.md', fragmentPage('plain-nav', '/plain-nav', 'Menu', 'fragment: header\n'));
+  await content('a.md', fragmentPage('a', '/a', '# Page A'));
+  await content('b.md', fragmentPage('b', '/b', '# Page B', 'header: /plain-nav\n'));
+  const store = createMemoryStore();
+  const publisher = await open(ws, store, { site: 'news' });
+  t.after(() => publisher.close());
+  await publisher.init({ requestedBy: 'test' });
+  await publisher.publish({ pages: ['nav', 'plain-nav', 'a', 'b'] });
+  const server = await startOrigin({ store, site: 'news', port: 0, log() {} });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return server.address().port;
+}
+
+test('published chrome: a header with the only embed allows its player on the pages that show it', async (t) => {
+  const port = await chromeSite(t);
+  const shown = await request(port, '/a');
+  assert.equal(shown.status, 200);
+  assert.match(shown.body.toString('utf8'), /data-component="embed"/, 'the header with the embed is on the page');
+  assert.deepEqual(frameSrc(shown.headers['content-security-policy']), [`frame-src 'self' ${YT}`]);
+  const other = await request(port, '/b');
+  assert.equal(other.status, 200);
+  assert.doesNotMatch(other.body.toString('utf8'), /data-component="embed"/);
+  assert.equal(frameSrc(other.headers['content-security-policy']).length, 0, 'a page with another header');
 });

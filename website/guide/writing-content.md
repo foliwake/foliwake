@@ -65,8 +65,9 @@ the page makes no request to the service. The player comes from `www.youtube-noc
 
 An address of another service, or one that does not name a single video, is a page problem
 (`COMPONENT_EMBED_PROVIDER`, `COMPONENT_EMBED_URL`) in `page check`, `foliwake dev` and preview, with the fix. To
-point to a video on another service, link to it in the text. The site's code must declare the `embed` component
-(`components/embed/` in this repository is a ready one; see [frontend components](/guide/frontend-components)).
+point to a video on another service, link to it in the text. The site's code must declare the `embed` component with
+its JavaScript (`"embed": {"css": true, "js": true}`; `components/embed/` in this repository is a ready one; see
+[frontend components](/guide/frontend-components)).
 On a site with the strict policy (`delivery.csp: strict`, [site settings](/reference/site-settings#delivery-csp)),
 a live page with an embed allows frames from that service's player, and other pages do not. What is not supported
 yet is in the [limitations](/reference/limitations).

@@ -15,6 +15,9 @@ import type { Store } from '../store/types.js';
 import { addBlockCatalog } from './block-catalog.js';
 import { checkCodeReferences } from './code-references.js';
 import { PublishError } from './errors.js';
+import { assertComponentsDeclared, assertLiveComponentsDeclared } from './component-checks.js';
+
+export { assertComponentsDeclared };
 import { ACCESS_FILE, parseAccessConfig } from '@foliwake/release-formats/access';
 import { QUERY_FILE, parseQueryConfig } from '@foliwake/release-formats/query';
 import { TEMPLATES_FILE, type TemplateCode, type TemplateRegistry, entryTemplateProblems } from '@foliwake/release-formats/templates';
@@ -144,17 +147,7 @@ export function assertCompatible(contentRelease: ContentReleaseRecord, artifact:
       `Live content uses html_contract ${contentRelease.html_contract}, but code release ${artifact.id} supports ${artifact.record.html_contract}. Going to another contract needs the whole-site migration (\`migration prepare\`, \`migration commit\`), and going back a full rollback (\`release rollback\`); live is unchanged.`,
     );
   }
-  const declared = artifact.descriptor.components ?? {};
-  const missing = new Set<string>();
-  for (const entry of Object.values(contentRelease.entries)) {
-    for (const name of entry.metadata?.components ?? []) if (!Object.hasOwn(declared, name)) missing.add(name);
-  }
-  if (missing.size > 0) {
-    throw new PublishError(
-      'INCOMPATIBLE_HTML_CONTRACT',
-      `Code release ${artifact.id} does not declare component(s) used by live content: ${[...missing].sort().join(', ')}; live is unchanged.`,
-    );
-  }
+  assertLiveComponentsDeclared(contentRelease, artifact.descriptor, artifact.id);
   const undeclared = templateDiagnostics(contentRelease.entries, artifact.templates).filter((d) => d.code === 'TEMPLATE_UNKNOWN');
   if (undeclared.length > 0) {
     const names = new Set(Object.values(contentRelease.entries).flatMap((entry) => entry.metadata?.template ?? []));
@@ -214,28 +207,4 @@ export async function readCodeDescriptor(store: Pick<Store, 'get'>, cdId: CodeRe
   }
   // Digest-checked against the record; validated by the descriptor rules when the release was built (trusted, as before).
   return JSON.parse(object.body.toString('utf8')) as ComponentDescriptor;
-}
-
-/**
- * Every component used by the given entries is declared by `descriptor`;
- * otherwise INCOMPATIBLE_HTML_CONTRACT naming the pages.
- */
-export function assertComponentsDeclared(entries: ReadonlyArray<Pick<ContentEntry, 'page_id' | 'metadata'>>, descriptor: ComponentDescriptor, cdId: CodeReleaseId): void {
-  const declared = descriptor.components ?? {};
-  const names = new Set<string>();
-  const uses: string[] = [];
-  for (const entry of entries) {
-    for (const name of entry.metadata?.components ?? []) {
-      if (Object.hasOwn(declared, name)) continue;
-      names.add(name);
-      uses.push(`page "${entry.page_id}" uses component "${name}"`);
-    }
-  }
-  if (names.size === 0) return;
-  throw new PublishError(
-    'INCOMPATIBLE_HTML_CONTRACT',
-    `Code release ${cdId} does not declare component(s) used by the selected content: ${[...names].sort().join(', ')} — ${uses.join('; ')} ` +
-      `(declared: ${Object.keys(declared).sort().join(', ') || 'none'}). Promote code that declares them first ` +
-      '(`code release`); it can be tried in a branch preview before that. Live is unchanged.',
-  );
 }

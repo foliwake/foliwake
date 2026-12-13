@@ -49,7 +49,7 @@ const LARGE_FILES = {
   'src/history/chain.ts': 408,
   'src/integration/server.ts': 549,
   'src/media/index.ts': 390,
-  'src/publish/code.ts': 241,
+  'src/publish/code.ts': 210,
   'src/server/server.ts': 358,
   'src/sources/acquisition/acquire.ts': 536,
   'src/sources/acquisition/cache.ts': 383,

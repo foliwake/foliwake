@@ -135,3 +135,17 @@ export function shellStylesheets(used: readonly string[] | null | undefined, des
   });
   return [...new Set(linked)].sort();
 }
+
+/** Components whose HTML cannot do its job without the frontend's script: the `embed` plays only through it. */
+const SCRIPT_COMPONENTS: ReadonlySet<string> = new Set(['embed']);
+
+/**
+ * Whether a descriptor's `components` declares `name` well enough for a page that uses it: declared, and, for a
+ * component that needs its script (`embed`), with `"js": true`. The one rule of check, preview and publish.
+ */
+export function declaresComponent(declared: Readonly<Record<string, unknown>>, name: string): boolean {
+  if (!Object.hasOwn(declared, name)) return false;
+  if (!SCRIPT_COMPONENTS.has(name)) return true;
+  const entry = declared[name];
+  return entry !== null && typeof entry === 'object' && (entry as { js?: unknown }).js === true;
+}

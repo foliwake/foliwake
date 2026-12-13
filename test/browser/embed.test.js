@@ -247,3 +247,21 @@ test('with a poster: the play button and the title stay above it, the title on a
   assert.equal(background, 'rgba(0, 0, 0, 0.75)');
   assert.deepEqual(external, []);
 });
+
+test("when the host aborts its signal, the block's listeners are gone: the link is a plain link again", async () => {
+  const { page } = await load();
+  const added = await page.evaluate(async () => {
+    const root = document.querySelector('[data-provider="youtube"]').cloneNode(true);
+    root.removeAttribute('data-component-status');
+    root.dataset.copy = 'yes';
+    document.querySelector('main').append(root);
+    const { default: init } = await import('/components/embed/embed.js');
+    const controller = new AbortController();
+    init(root, { signal: controller.signal });
+    controller.abort();
+    return root.dataset.copy;
+  });
+  assert.equal(added, 'yes');
+  await page.locator('[data-copy="yes"] > a').click();
+  await page.waitForURL(/youtube\.com\/watch/);
+});

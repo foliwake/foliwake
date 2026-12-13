@@ -20,6 +20,7 @@ import { buildSite } from '../../dist/content/index.js';
 import { OPTIONAL_COMPONENT_SCHEMAS } from '../../dist/content/schemas.js';
 import { sanitizeHast, serializeHast } from '../../dist/content/render.js';
 import { checkUsedComponents } from '../../dist/content/descriptor-check.js';
+import { assertComponentsDeclared } from '../../dist/publish/code.js';
 import { dom } from './helpers.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -253,7 +254,7 @@ test('page problems: another service, a broken address, no title, an unknown rat
   assert.deepEqual(where(other), ['COMPONENT_EMBED_PROVIDER:10:6:url']);
   const [problem] = errors(other);
   assert.equal(problem.component, 'embed');
-  assert.match(problem.message, /"https:\/\/example\.com\/video\.mp4" is not on a video service Foliwake can embed/);
+  assert.match(problem.message, /^The address is not on a video service Foliwake can embed/);
   assert.match(problem.fix, /YouTube or Vimeo.*link to it in the text instead/s);
   assert.equal(other.body, null);
   assert.equal(other.embedOrigins, undefined);
@@ -334,4 +335,39 @@ test('poster under an image CDN: only the own-host `src`, no CDN candidate befor
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('messages never repeat the address: no credentials or signed parameters in diagnostics', () => {
+  for (const url of [
+    'https://user:s3cret@www.youtube.com/watch?v=dQw4w9WgXcQ',
+    'https://example.com/video?token=s3cret',
+    'https://www.youtube.com/watch?v=short&token=s3cret',
+    'https://vimeo.com/channels/s3cret/1',
+    'not an address s3cret',
+  ]) {
+    const parsed = parseEmbedUrl(url);
+    assert.equal(parsed.ok, false, url);
+    assert.doesNotMatch(`${parsed.message} ${parsed.fix}`, /s3cret/, url);
+  }
+});
+
+test('a frontend that declares embed without its script cannot play it: check and publish refuse it', async () => {
+  const p = await one(fence('https://youtu.be/dQw4w9WgXcQ'));
+  const descriptor = { htmlContract: 2, components: { embed: { css: true, js: false } } };
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'fw-embed-nojs-'));
+  try {
+    await mkdir(path.join(dir, 'components'), { recursive: true });
+    await writeFile(path.join(dir, 'components', 'components.json'), JSON.stringify(descriptor));
+    const [problem] = await checkUsedComponents({ cwd: dir, pages: [p] });
+    assert.equal(problem.code, 'CODE_COMPONENT_NOT_DECLARED');
+    assert.match(problem.message, /without its JavaScript/);
+    assert.match(problem.fix, /"js": true/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+  const entries = [{ page_id: 'p', metadata: { components: ['embed'] } }];
+  const refused = (error) => error.code === 'INCOMPATIBLE_HTML_CONTRACT' && /embed/.test(error.message);
+  assert.throws(() => assertComponentsDeclared(entries, descriptor, 'cd_x'), refused);
+  const withScript = { ...descriptor, components: { embed: { css: true, js: true } } };
+  assert.doesNotThrow(() => assertComponentsDeclared(entries, withScript, 'cd_x'));
 });

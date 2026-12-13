@@ -33,6 +33,7 @@ import {
   diagnosticsPage,
   send,
 } from './responses.js';
+import { declaresComponent } from '@foliwake/release-formats/descriptor';
 
 type BranchPageRecords = Awaited<ReturnType<typeof readBranchPageRecords>>;
 
@@ -131,7 +132,7 @@ function undeclaredComponents({ contentRelease, descriptor }: BranchPageRecords)
   const declared = descriptor?.components ?? {};
   const entries = Object.values(contentRelease.entries);
   const used = entries.flatMap((entry) => entry.metadata?.components ?? []);
-  return [...new Set(used)].filter((name) => !Object.hasOwn(declared, name)).sort();
+  return [...new Set(used)].filter((name) => !declaresComponent(declared, name)).sort();
 }
 
 // Same rules as live promotion (src/publish/code.ts assertTemplateRules), over the same page set.

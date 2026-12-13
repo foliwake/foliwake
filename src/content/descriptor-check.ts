@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import type { Diagnostic } from './diagnostics.js';
 import { readSiteCode } from './site-code.js';
-import { DESCRIPTOR_PATH, validateDescriptor } from '@foliwake/release-formats/descriptor';
+import { DESCRIPTOR_PATH, declaresComponent, validateDescriptor } from '@foliwake/release-formats/descriptor';
 
 // The descriptor text of a working directory: the hand-written file, else the one the
 // engine generates from the block folders; null when there is neither.
@@ -62,19 +62,30 @@ export async function checkUsedComponents({ cwd, pages }: { cwd: string; pages: 
   const diagnostics: Diagnostic[] = [];
   for (const page of pages) {
     for (const name of page.components) {
-      if (Object.hasOwn(declared, name)) continue;
-      diagnostics.push({
-        code: 'CODE_COMPONENT_NOT_DECLARED',
-        severity: 'error',
-        file: page.file,
-        line: 1,
-        column: 1,
-        component: name,
-        field: null,
-        message: `The page uses component "${name}", but ${DESCRIPTOR_PATH} does not declare it; this page cannot be previewed or published with this frontend.`,
-        fix: `Add "${name}": {"css": …, "js": …} to ${DESCRIPTOR_PATH} with its assets, or remove the component from the page.`,
-      });
+      if (!declaresComponent(declared, name)) diagnostics.push(undeclaredDiagnostic(page.file, name, declared));
     }
   }
   return diagnostics;
+}
+
+// A used component the descriptor does not declare, or (`embed`) declares without the script it needs.
+function undeclaredDiagnostic(file: string, name: string, declared: Record<string, unknown>): Diagnostic {
+  const withoutScript = Object.hasOwn(declared, name);
+  const problem = withoutScript ? 'declares it without its JavaScript ("js": true)' : 'does not declare it';
+  return {
+    code: 'CODE_COMPONENT_NOT_DECLARED',
+    severity: 'error',
+    file,
+    line: 1,
+    column: 1,
+    component: name,
+    field: null,
+    message:
+      `The page uses component "${name}", but ${DESCRIPTOR_PATH} ${problem}; ` +
+      'this page cannot be previewed or published with this frontend.',
+    fix: withoutScript
+      ? `Set "js": true for "${name}" in ${DESCRIPTOR_PATH} and add components/${name}/${name}.js.`
+      : `Add "${name}": {"css": …, "js": …} to ${DESCRIPTOR_PATH} with its assets, ` +
+        'or remove the component from the page.',
+  };
 }

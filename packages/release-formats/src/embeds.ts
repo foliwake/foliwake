@@ -81,18 +81,19 @@ function problem(code: EmbedProblemCode, message: string, fix: string): EmbedRes
   return { ok: false, code, message, fix };
 }
 
-function notUnderstood(value: string, provider: EmbedProvider, example: string): EmbedResult {
+// Messages never repeat the address: it may carry credentials or signed parameters. A listed host may be named.
+function notUnderstood(provider: EmbedProvider, example: string): EmbedResult {
   return problem(
     'COMPONENT_EMBED_URL',
-    `${JSON.stringify(value)} is not the address of one ${provider.name} video.`,
+    `This ${provider.name} address does not name one ${provider.name} video.`,
     `Copy the address of the video from ${provider.name}'s Share button, such as ${example}.`,
   );
 }
 
-function notListed(value: string): EmbedResult {
+function notListed(): EmbedResult {
   return problem(
     'COMPONENT_EMBED_PROVIDER',
-    `${JSON.stringify(value)} is not on a video service Foliwake can embed (YouTube, Vimeo).`,
+    'The address is not on a video service Foliwake can embed (YouTube, Vimeo).',
     'Use the address of a YouTube or Vimeo video, such as https://www.youtube.com/watch?v=… or ' +
       'https://vimeo.com/…. To show a video from another service, link to it in the text instead.',
   );
@@ -126,12 +127,12 @@ function youtubeId(url: URL): string | null {
   return null;
 }
 
-function youtubeEmbed(value: string, url: URL): EmbedResult {
+function youtubeEmbed(url: URL): EmbedResult {
   const provider = EMBED_PROVIDERS.youtube;
   const id = youtubeId(url);
   const start = startSeconds(url.searchParams.get('t') ?? url.searchParams.get('start'));
   if (id === null || !YOUTUBE_ID.test(id) || YOUTUBE_RESERVED.has(id) || start === null) {
-    return notUnderstood(value, provider, 'https://www.youtube.com/watch?v=<11-character id> or https://youtu.be/<id>');
+    return notUnderstood(provider, 'https://www.youtube.com/watch?v=<11-character id> or https://youtu.be/<id>');
   }
   const src = `${provider.frameOrigin}/embed/${id}?autoplay=1${start > 0 ? `&start=${start}` : ''}`;
   const href = `https://www.youtube.com/watch?v=${id}${start > 0 ? `&t=${start}s` : ''}`;
@@ -149,14 +150,14 @@ function vimeoParts(url: URL): { id: string; hash: string | null } | null {
   return null;
 }
 
-function vimeoEmbed(value: string, url: URL): EmbedResult {
+function vimeoEmbed(url: URL): EmbedResult {
   const provider = EMBED_PROVIDERS.vimeo;
   const parts = vimeoParts(url);
   const hash = parts?.hash?.toLowerCase() ?? null;
   const time = /^#t=(.*)$/.exec(url.hash)?.[1] ?? (url.hash === '' ? null : '?');
   const start = startSeconds(time);
   const valid = parts !== null && VIMEO_ID.test(parts.id) && (hash === null || VIMEO_HASH.test(hash));
-  if (!valid || start === null) return notUnderstood(value, provider, 'https://vimeo.com/<number>');
+  if (!valid || start === null) return notUnderstood(provider, 'https://vimeo.com/<number>');
   const at = start > 0 ? `#t=${start}s` : '';
   const src = `${provider.frameOrigin}/video/${parts.id}?${hash ? `h=${hash}&` : ''}dnt=1&autoplay=1${at}`;
   const href = `https://vimeo.com/${parts.id}${hash ? `/${hash}` : ''}${at}`;
@@ -173,11 +174,11 @@ export function parseEmbedUrl(value: string): EmbedResult {
   if (!url || !isHttp || !WRITTEN_FORM.test(value) || url.port) {
     return problem(
       'COMPONENT_EMBED_URL',
-      `${JSON.stringify(value)} is not the https:// address of a video.`,
+      'The address is not written as the https:// address of a video (no user name, password or port).',
       'Write the full address of the video, such as https://www.youtube.com/watch?v=… or https://vimeo.com/….',
     );
   }
-  if (YOUTUBE_HOSTS.has(url.hostname)) return youtubeEmbed(value, url);
-  if (VIMEO_HOSTS.has(url.hostname)) return vimeoEmbed(value, url);
-  return notListed(value);
+  if (YOUTUBE_HOSTS.has(url.hostname)) return youtubeEmbed(url);
+  if (VIMEO_HOSTS.has(url.hostname)) return vimeoEmbed(url);
+  return notListed();
 }

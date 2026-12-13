@@ -631,8 +631,9 @@ Attribute order: `data-section`, `id`, `data-section-style`, then other keys as 
 
 The `embed` component shows a video that lives on a listed service (file-layer plan, slice E). Like the fence
 `question` it is **not a catalogue component**: a page that uses it lists `embed` in its components, and "used ⇒
-declared" applies (`CODE_COMPONENT_NOT_DECLARED` in `page check`; publish and code promotion refuse a code
-release that does not declare it, for every entry; the plain preview host refuses it for the page itself but, as
+declared" applies, and the declaration must have `"js": true`: without its script the embed cannot play
+(`CODE_COMPONENT_NOT_DECLARED` in `page check`; publish and code promotion refuse a code release that does not
+declare it so, for every entry; the plain preview host refuses it for the page itself but, as
 for every component, does not check the page's header and footer fragments). This repository's frontend declares
 it (`components/embed/`).
 
