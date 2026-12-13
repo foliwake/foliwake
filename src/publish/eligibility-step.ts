@@ -19,7 +19,9 @@ import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
 import { JSON_TYPE, type SiteReleaseRecord } from './records.js';
 import * as timings from '../observability/timings.js';
+import { invalidateStoreCapabilities } from '../store/capability-cache.js';
 import { StoreError } from '../store/errors.js';
+import { reportStoreIntegrityFailure } from '@foliwake/versioned-repository/store';
 import type { Store } from '../store/types.js';
 
 type ForEachBounded = <T>(items: readonly T[], fn: (item: T) => Promise<void>) => Promise<void>;
@@ -83,10 +85,15 @@ async function putPiece(store: Store, key: string, bytes: Uint8Array): Promise<v
   const written = await createOnly(store, key, bytes);
   if (written.status === 'created') return;
   const read = await readBounded(store, key, { ceiling: bytes.byteLength, sizeFirst: 'required' });
+  // The safeguards of putImmutable stay: a broken create-only answer invalidates the store's capabilities, and
+  // any integrity failure is reported, so checks cached before it (live-code.ts) are made again.
   if (read.status === 'missing') {
+    invalidateStoreCapabilities(store);
+    reportStoreIntegrityFailure(store);
     throw new StoreError('unsupported', `Create-only PUT reported "exists" for ${key}, but the object cannot be read`);
   }
   if (read.status === 'ok' && Buffer.from(bytes).equals(read.bytes)) return;
+  reportStoreIntegrityFailure(store);
   throw new StoreError('integrity', `Immutable key ${key} already holds other bytes (${read.status})`);
 }
 

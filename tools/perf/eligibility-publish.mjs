@@ -5,8 +5,8 @@
 //
 // A live site whose parent release indexes `count` uniform media names gets one release that adds `added` new
 // ones, through the publisher's own eligibility step (dist/publish/eligibility-step.js; run `pnpm build`
-// first). Printed: index requests per kind (HEAD before every read and write, GET, create-only PUT), their bytes,
-// and the time of the step. A real store adds its latency to each request.
+// first). Printed: index requests per kind (HEAD: the size checked before every read, a conflict read-back
+// included; GET; create-only PUT), their bytes, and the time of the step. A real store adds its latency to each.
 import { createHash } from 'node:crypto';
 
 import { buildEligibilityIndex } from '@foliwake/release-formats/eligibility';

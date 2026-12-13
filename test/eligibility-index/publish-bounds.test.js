@@ -382,3 +382,32 @@ test('a parent value nested deeper than a serializer can go is unreadable, the e
   const rebuilt = await history(store, 'live').commit({ parent: broken, code, media: media(1) });
   assert.deepEqual(rebuilt.record.eligibility, { epoch: 0, unindexed: 'damaged_base' });
 });
+
+test('a conflicting index object is reported as a store integrity failure; an unreadable one too', async () => {
+  const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
+  const base = tamperable();
+  const chain = history(base, 'live');
+  await chain.commit({ code: newCodeId(), kind: 'code_release', media: media(2) });
+  const parent = await chain.commit({ media: media(1) });
+  const reported = [];
+  const stop = onStoreIntegrityFailure((store) => reported.push(store));
+  try {
+    base.replace(keyOf(parent.record.eligibility.root), Buffer.alloc(64, 0x20));
+    const code = parent.record.code_release;
+    const again = await history(base, 'live').commit({ parent: parent.id, code, media: chain.releases[0].media });
+    assert.equal(again.record.eligibility.unindexed, 'damaged_base');
+    assert.ok(reported.length >= 1, 'the conflict is reported');
+
+    // "exists" for an object that cannot be read: reported too, and the write fails.
+    const ghost = {
+      ...base,
+      putCreateOnly: async () => ({ status: 'exists' }),
+      getStream: async () => ({ status: 'missing' }),
+    };
+    const before = reported.length;
+    await assert.rejects(history(ghost, 'live').commit({ parent: null, code, media: media(1) }), /cannot be read/);
+    assert.ok(reported.length > before);
+  } finally {
+    stop();
+  }
+});
