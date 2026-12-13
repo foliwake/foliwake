@@ -5,7 +5,12 @@ import { parse, serialize, type DefaultTreeAdapterMap } from 'parse5';
 
 import { HTML_CONTRACT } from '../content/index.js';
 import type { Diagnostic } from '../content/diagnostics.js';
-import { DESCRIPTOR_PATH } from '@foliwake/release-formats/descriptor';
+import {
+  DESCRIPTOR_PATH,
+  declaresComponent,
+  missingScriptFix,
+  missingScriptProblem,
+} from '@foliwake/release-formats/descriptor';
 import { CHROME_SLOTS, type ChromeHtml } from '@foliwake/release-formats/site-chrome';
 import { toProblem } from './dev-checks.js';
 import type { DevProblem } from './dev-reload.js';
@@ -34,6 +39,8 @@ export interface RemotePage {
   chrome: ChromeHtml;
   /** data-component values used in <main> and the chrome, in document order, without duplicates. */
   components: string[];
+  /** Whether <main> or the chrome has the engine's video player (an element with `data-embed-src`). */
+  embedPlayer: boolean;
 }
 
 function isElement(node: Node): node is Element {
@@ -103,11 +110,13 @@ export function extractRemotePage(html: string): RemotePage | null {
     : null;
   const landmarks = chromeLandmarks(body);
   const components: string[] = [];
+  let embedPlayer = false;
   for (const part of [landmarks.get('header'), main, landmarks.get('footer')]) {
     if (!part) continue;
     walk(part, (element) => {
       const name = attr(element, 'data-component')?.trim();
       if (name && !components.includes(name)) components.push(name);
+      if (attr(element, 'data-embed-src') !== null) embedPlayer = true;
     });
   }
   return {
@@ -119,6 +128,7 @@ export function extractRemotePage(html: string): RemotePage | null {
     body: serialize(main),
     chrome: Object.fromEntries([...landmarks].map(([slot, landmark]) => [slot, fragmentHtml(landmark)])),
     components,
+    embedPlayer,
   };
 }
 
@@ -146,6 +156,18 @@ export function remoteText(html: string): string {
 }
 
 // A component of the remote page that the local descriptor does not declare.
+// A component the remote page plays (the engine's player) that the local descriptor declares without its script.
+function missingScriptDevProblem(name: string, descriptor: LocalDescriptor | null): DevProblem {
+  return {
+    file: descriptor?.generated ? `components/${name}/` : DESCRIPTOR_PATH,
+    line: null,
+    column: null,
+    code: 'CODE_COMPONENT_NOT_DECLARED',
+    message: `The remote page uses component "${name}", but ${missingScriptProblem(name)}; it does not play here.`,
+    fix: `${missingScriptFix(name)}.`,
+  };
+}
+
 function undeclaredProblem(name: string, descriptor: LocalDescriptor | null): DevProblem {
   const fix = descriptor?.generated
     ? `Create components/${name}/ with ${name}.css or ${name}.js, or develop against content without it.`
@@ -214,8 +236,12 @@ export function compatibilityProblems({
     }
   }
   const declared = descriptor?.components ?? null;
-  const undeclared = declared ? page.components.filter((name) => !Object.hasOwn(declared, name)) : [];
-  for (const name of undeclared) problems.push(undeclaredProblem(name, descriptor));
+  const declaredWell = (name: string) => declared !== null && declaresComponent(declared, name, page.embedPlayer);
+  const undeclared = declared ? page.components.filter((name) => !declaredWell(name)) : [];
+  for (const name of undeclared) {
+    const withoutScript = declared !== null && Object.hasOwn(declared, name);
+    problems.push(withoutScript ? missingScriptDevProblem(name, descriptor) : undeclaredProblem(name, descriptor));
+  }
   // Descriptor errors that affect this page: an unreadable descriptor and missing assets of used components.
   for (const d of descriptorDiagnostics) {
     if (d.severity !== 'error') continue;

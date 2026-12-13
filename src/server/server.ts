@@ -11,6 +11,8 @@ import {
   formatDiagnostic,
   normalizePathSuggestion,
 } from '../content/index.js';
+import { compareDiagnostics } from '../content/diagnostics.js';
+import { checkUsedComponents } from '../content/descriptor-check.js';
 import type { SiteResult } from '../content/index.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
@@ -96,6 +98,9 @@ export function createDevServer({
       references: localReferences(siteCode.references),
       data,
     });
+    // Code against content, as `page check` reports it: the page is still shown, without what it lacks.
+    const used = await checkUsedComponents({ cwd, pages: site.pages });
+    if (used.length > 0) site.diagnostics = [...site.diagnostics, ...used].sort(compareDiagnostics);
     // Print the terminal form whenever the set of diagnostics changes.
     const otherLines = otherIssues.map((issue) => `${issue.file}: ${issue.message}`);
     const report = [...site.diagnostics.map(formatDiagnostic), ...otherLines].join('\n');

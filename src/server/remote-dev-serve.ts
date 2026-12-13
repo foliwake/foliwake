@@ -145,6 +145,7 @@ function notFoundPage(html: string, isHtml: boolean): RemotePage {
     body: `<h1>Not found</h1>\n<p>${escapeHtml(text)}</p>`,
     chrome: {},
     components: [],
+    embedPlayer: false,
   };
 }
 

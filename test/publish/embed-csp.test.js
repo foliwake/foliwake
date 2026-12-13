@@ -13,6 +13,7 @@ import { startOrigin } from '@foliwake/origin/server';
 import { livePageCsp } from '@foliwake/release-formats/page-csp';
 import { SITE_FILE } from '@foliwake/release-formats/site-config';
 import { createMemoryStore } from '../../dist/store/memory.js';
+import { entryDigest } from '../../dist/publish/records.js';
 import { cleanupAll, commitCode, git, live, makeWorkspace, open } from './helpers.js';
 
 after(cleanupAll);
@@ -54,6 +55,10 @@ function request(port, pathname) {
   });
 }
 
+// The entry digest of the home page published from these inputs by the engine before embeds (origin/main
+// 6cbc988e, computed 2026-12-14): an entry without an embed must stay byte for byte the same.
+const HOME_DIGEST_BEFORE_EMBED = 'sha256:eeb1975c7f977891158fec50a837296c32c27daadded0d495a1eaf19e6c64c3d';
+
 const frameSrc = (policy) => policy.split('; ').filter((part) => part.startsWith('frame-src'));
 
 test('livePageCsp: frame-src only with listed player origins, sorted and once; nothing else changes', () => {
@@ -80,7 +85,12 @@ test('a page with embeds publishes under the strict CSP with its players; other 
   await publisher.publish({ pages: ['home', 'video'] });
   const { sr, cr } = await live(store);
   assert.deepEqual(cr.entries['/video'].metadata.embed_origins, [VIMEO, YT]);
-  assert.equal(Object.hasOwn(cr.entries['/'].metadata, 'embed_origins'), false, 'other entries keep their digests');
+  assert.equal(Object.hasOwn(cr.entries['/'].metadata, 'embed_origins'), false);
+  assert.equal(
+    entryDigest(cr.entries['/'], cr.html_contract),
+    HOME_DIGEST_BEFORE_EMBED,
+    'other entries keep their digests',
+  );
 
   const server = await startOrigin({ store, site: 'news', port: 0, log() {} });
   t.after(() => new Promise((resolve) => server.close(resolve)));

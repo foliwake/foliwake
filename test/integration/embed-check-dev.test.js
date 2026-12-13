@@ -75,4 +75,24 @@ describe('embed in check and dev', () => {
       await app.close();
     }
   });
+
+  test('dev: a frontend that declares embed without its script is reported with the "js": true fix', async () => {
+    const descriptorFile = 'components/components.json';
+    const original = await workspace.read(descriptorFile);
+    const cssOnly = JSON.parse(original);
+    cssOnly.components.embed = { css: true, js: false };
+    await workspace.write(descriptorFile, JSON.stringify(cssOnly));
+    await writeFile(file(), page('https://youtu.be/dQw4w9WgXcQ'));
+    const app = await startServer(workspace);
+    try {
+      assert.equal((await get(app.origin, '/video')).status, 200, 'the page is still shown');
+      const text = (await (await get(app.origin, '/_dev/diagnostics')).text()).replaceAll('&quot;', '"');
+      assert.match(text, /CODE_COMPONENT_NOT_DECLARED/);
+      assert.match(text, /"embed" is declared in components\/components\.json without "js": true/);
+      assert.match(text, /Set "js": true for "embed"/);
+    } finally {
+      await app.close();
+      await workspace.write(descriptorFile, original);
+    }
+  });
 });

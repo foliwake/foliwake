@@ -633,11 +633,12 @@ The `embed` component shows a video that lives on a listed service (file-layer p
 `question` it is **not a catalogue component**: a page that uses it lists `embed` in its components, and "used ⇒
 declared" applies, and for a page whose entry lists player origins (below) the declaration must have
 `"js": true`: without its script the embed cannot play (a site's own `:::embed` block keeps the plain rule)
-(`CODE_COMPONENT_NOT_DECLARED` in `page check`; publish, migration and code promotion refuse a code release that
-does not declare it so, for every entry; the branch preview host does so for the whole preview content, the plain
-preview host for the page and the header and footer fragments it shows). Every refusal names the missing
-`"js": true` and its fix (release-formats `undeclaredComponentsText`). This repository's frontend declares it
-(`components/embed/`).
+(`CODE_COMPONENT_NOT_DECLARED` in `page check` and in the diagnostics of `foliwake dev`, where the page is still
+shown; `foliwake dev --remote` applies it to a remote page with the player, an element with `data-embed-src`;
+publish, migration and code promotion refuse a code release that does not declare it so, for every entry; the
+branch preview host does so for the whole preview content, the plain preview host for the page and the header and
+footer fragments it shows). Every refusal names the missing `"js": true` and its fix (release-formats
+`undeclaredComponentsText`). This repository's frontend declares it (`components/embed/`).
 
 ````markdown
 ```component
