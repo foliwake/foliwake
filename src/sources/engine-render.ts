@@ -7,6 +7,7 @@ import { buildSite } from '../content/site.js';
 import { type PageCache, pageCacheIn } from '../content/page-cache.js';
 import { createLocalMediaProvider } from '../media/index.js';
 import { type DataSettings, dataCacheContext, dataSettingsOfExtensions } from '../files/kinds.js';
+import { type KindLimit, imageLimitsOf } from '../files/size-limits.js';
 
 /** What pages are compiled with in a sync: the live code's block definitions, default dialect and reference tables. */
 export type LiveCompilation = ProcessPageOptions['siteBlocks'] & {
@@ -32,6 +33,17 @@ export interface MaterializedRender {
   digestOf?: ((file: string) => string | undefined) | undefined;
   /** The site's data extensions (sync option `dataExtensions`): data links are checked; absent: none. */
   dataExtensions?: readonly string[] | undefined;
+  /** Each data kind's limit on the site (sync option `dataLimits`); absent: the defaults. */
+  dataLimits?: Readonly<Record<string, KindLimit>> | undefined;
+}
+
+type RenderData = Pick<MaterializedRender, 'dataExtensions' | 'dataLimits'>;
+
+/** The data options of a sync's render, from the job's sync options; none without data files. */
+export function renderDataOf(job: { options: RenderData }): RenderData {
+  const { dataExtensions, dataLimits } = job.options;
+  if (!dataExtensions) return {};
+  return { dataExtensions, ...(dataLimits ? { dataLimits } : {}) };
 }
 
 export function renderMaterialized(render: MaterializedRender) {
@@ -40,30 +52,37 @@ export function renderMaterialized(render: MaterializedRender) {
   // HTML is discarded here. describe() never writes, so the cache folder stays unused. An encoding failure is
   // reported by preview/publish.
   const cacheDir = path.join(tmp, 'scratch', 'media-unused');
-  const media = createLocalMediaProvider({ contentRoot: filesDir, cacheDir });
+  const limits = imageLimitsOf(syncDataSettings(render));
+  const media = createLocalMediaProvider({ contentRoot: filesDir, cacheDir, limits });
   const references = siteBlocks?.references;
   const externalLinks = siteBlocks?.externalLinks;
   return buildSite({
     cwd: filesDir, contentRoot: filesDir, media, siteBlocks, authoringDefault, mapper, references, externalLinks,
     pageCache: syncPageCache(render),
-    ...dataOption(render.dataExtensions),
+    ...dataOption(render),
   });
 }
 
-// The data setting a sync renders with (only the extensions matter to a page); none without data files.
-function dataOption(extensions: readonly string[] | undefined): { data?: DataSettings } {
-  return extensions ? { data: dataSettingsOfExtensions(extensions) } : {};
+// The data setting a sync renders with: the extensions and the site's limits; none without data files.
+function syncDataSettings({ dataExtensions, dataLimits }: RenderData): DataSettings | null {
+  if (!dataExtensions) return null;
+  return { ...dataSettingsOfExtensions(dataExtensions), ...(dataLimits ? { limits: dataLimits } : {}) };
+}
+
+function dataOption(render: RenderData): { data?: DataSettings } {
+  const data = syncDataSettings(render);
+  return data ? { data } : {};
 }
 
 // Unchanged pages (their bytes, mapping and images) compiled with the same code are not compiled again.
 function syncPageCache(render: MaterializedRender): PageCache | null {
-  const { stateDir, digestOf, siteBlocks, authoringDefault, dataExtensions } = render;
+  const { stateDir, digestOf, siteBlocks, authoringDefault } = render;
   if (stateDir === undefined || digestOf === undefined) return null;
   if (siteBlocks?.pack && siteBlocks.codeRelease === undefined) return null; // which code is unknown
   const code = siteBlocks
     ? { codeRelease: siteBlocks.codeRelease ?? null, problem: siteBlocks.problem ?? null, soft: siteBlocks.soft ?? false }
     : null;
-  const data = dataExtensions ? dataCacheContext(dataSettingsOfExtensions(dataExtensions)) : {};
+  const data = dataCacheContext(syncDataSettings(render));
   const compile = { code, references: siteBlocks?.references !== undefined, authoringDefault, ...data };
   return pageCacheIn(stateDir, 'sync', compile, { digestOf });
 }

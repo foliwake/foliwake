@@ -1,15 +1,18 @@
-// The release size limit of data files (site setting `files.maxReleaseBytes`): the bytes of every data file and
-// companion file the composed release lists (`metadata.files`), each sha256 counted once. Nothing is read from the
-// store. Checked before the first upload of a publish, a preview and a migration, and again on the composition of
-// every attempt (a rebase): a refusal after an earlier attempt's uploads writes nothing further and commits
-// nothing; the immutable objects that attempt wrote stay in the store, in no release.
+// The size limits of a release's data files: each data file within its kind's limit on the site (an entry made
+// under a higher limit, such as a reviewed preview, can meet a lowered one), and the bytes of every data file and
+// companion file the composed release lists (`metadata.files`), each sha256 counted once, within
+// `files.maxReleaseBytes`. Nothing is read from the store. Checked before the first upload of a publish, a preview
+// and a migration, and again on the composition of every attempt (a rebase): a refusal after an earlier attempt's
+// uploads writes nothing further and commits nothing; the immutable objects that attempt wrote stay in the store,
+// in no release.
+import { type DataSettings, fileKindById } from '../files/kinds.js';
 import { megabytes } from '../files/limits.js';
-import type { DataSettings } from '../files/kinds.js';
+import { DEFAULT_RELEASE_CEILING_BYTES, limitOf, raiseText, sizeText } from '../files/size-limits.js';
 import { PublishError } from './errors.js';
 import type { ContentEntry, ContentReleaseRecord, EntryStoredFile } from './records.js';
 import type { PreparedEntry } from './snapshot.js';
 
-const FIX = 'Remove or shrink a data file, or raise "files.maxReleaseBytes" in the site settings.';
+type ReleaseSettings = Pick<DataSettings, 'maxReleaseBytes' | 'releaseCeilingBytes' | 'settingName' | 'limits'>;
 
 // Every stored file of an entry's data: each data file and its companions.
 function storedFilesOf(entry: ContentEntry): EntryStoredFile[] {
@@ -23,16 +26,44 @@ export function releaseDataBytes(entries: Iterable<ContentEntry>): number {
   return [...sizes.values()].reduce((sum, bytes) => sum + bytes, 0);
 }
 
-/** The refusal of `total` data bytes over the site's limit (PUBLISH_DATA_LIMIT). */
-export function dataLimitError(total: number, maxReleaseBytes: number): PublishError {
-  const sizes = `take ${megabytes(total)}; this site allows ${megabytes(maxReleaseBytes)}`;
-  return new PublishError('PUBLISH_DATA_LIMIT', `The data files of this release ${sizes}. ${FIX}`);
+// How to get past the release limit: raise it while the installation allows, otherwise make the files smaller.
+function releaseFix(settings: ReleaseSettings): string {
+  const shrink = 'Remove or shrink a data file';
+  const ceiling = settings.releaseCeilingBytes ?? DEFAULT_RELEASE_CEILING_BYTES;
+  if (settings.maxReleaseBytes >= ceiling) return `${shrink}; this installation allows at most ${sizeText(ceiling)}.`;
+  return `${shrink}, or ${raiseText(settings, 'files.maxReleaseBytes', ceiling)}.`;
 }
 
-/** Throws PublishError('PUBLISH_DATA_LIMIT') when the composed release's data files exceed the site's limit. */
-export function refuseOversizedData(entries: Iterable<ContentEntry>, maxReleaseBytes: number): void {
-  const total = releaseDataBytes(entries);
-  if (total > maxReleaseBytes) throw dataLimitError(total, maxReleaseBytes);
+/** The refusal of `total` data bytes over the site's release limit (PUBLISH_DATA_LIMIT). */
+export function dataLimitError(total: number, settings: ReleaseSettings): PublishError {
+  const sizes = `take ${sizeText(total)}; this site allows ${megabytes(settings.maxReleaseBytes)}`;
+  return new PublishError('PUBLISH_DATA_LIMIT', `The data files of this release ${sizes}. ${releaseFix(settings)}`);
+}
+
+// The first data file of these entries over its kind's limit on the site, as a refusal; null when all fit.
+function oversizedFileError(entries: Iterable<ContentEntry>, settings: ReleaseSettings): PublishError | null {
+  for (const entry of entries) {
+    for (const [source, file] of Object.entries(entry.metadata.files ?? {})) {
+      const kind = fileKindById(file.kind);
+      if (kind === null || kind.variants) continue;
+      const limit = limitOf(kind, settings);
+      if (file.bytes <= limit.maxBytes) continue;
+      const over = `${JSON.stringify(source)} is ${sizeText(file.bytes)}, over this site's ${kind.id} limit`;
+      const setting = `files.limits.${kind.id}.maxBytes`;
+      const fix = `Replace the file, or ${raiseText(settings, setting, limit.ceilingBytes)}.`;
+      return new PublishError('PUBLISH_DATA_LIMIT', `${over} of ${sizeText(limit.maxBytes)}. ${fix}`);
+    }
+  }
+  return null;
+}
+
+/** Throws PublishError('PUBLISH_DATA_LIMIT') when a data file or the release's data files exceed the site's limits. */
+export function refuseOversizedData(entries: Iterable<ContentEntry>, settings: ReleaseSettings): void {
+  const listed = [...entries];
+  const oversized = oversizedFileError(listed, settings);
+  if (oversized) throw oversized;
+  const total = releaseDataBytes(listed);
+  if (total > settings.maxReleaseBytes) throw dataLimitError(total, settings);
 }
 
 /** The release a publish would make before its uploads: live, with each prepared page's entry in place. */
@@ -42,10 +73,10 @@ export function composedWithLive(live: Pick<ContentReleaseRecord, 'entries'>, pr
   return byPage.values();
 }
 
-/** The publisher step: checks the limit of the site's data setting; does nothing on a site without one. */
+/** The publisher step: checks the limits of the site's data setting; does nothing on a site without one. */
 export function dataLimit(settings: DataSettings | null) {
   function checkDataLimit(entries: Iterable<ContentEntry>): void {
-    if (settings !== null) refuseOversizedData(entries, settings.maxReleaseBytes);
+    if (settings !== null) refuseOversizedData(entries, settings);
   }
   return { checkDataLimit };
 }

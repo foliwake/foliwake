@@ -53,7 +53,12 @@ test('a site without `files`: no data key, the plain digest, local-markdown/1, n
 
 test('a site with `files`: resolved settings, data extensions for readPage, a new source digest', async () => {
   const resolved = await load(site({ files: { allow: ['text'] } }));
-  assert.deepEqual(resolved.data, { allow: ['.csv', '.json', '.txt'], maxReleaseBytes: 50 * 1024 * 1024 });
+  const { allow, maxReleaseBytes, limits, settingName } = resolved.data;
+  assert.deepEqual({ allow, maxReleaseBytes }, { allow: ['.csv', '.json', '.txt'], maxReleaseBytes: 50 * 1024 * 1024 });
+  assert.equal(settingName, 'files');
+  assert.deepEqual(limits.audio, { maxBytes: 20 * 1024 * 1024, siteMaxBytes: null, ceilingBytes: 200 * 1024 * 1024 });
+  const limited = await load(site({ files: { allow: ['text'], limits: { audio: { maxBytes: 1024 } } } }));
+  assert.equal(limited.sources[0].configDigest, resolved.sources[0].configDigest, 'a limit reads no source again');
   const plain = resolveSources(SOURCES, { configDir: dir });
   assert.notEqual(resolved.sources[0].configDigest, plain.sources[0].configDigest);
   const extensions = ['.csv', '.geojson', '.json', '.mp3', '.txt'];
@@ -68,7 +73,11 @@ test('a site with `files`: resolved settings, data extensions for readPage, a ne
 
 test('the alias `data`: `allow` lists extensions, resolved exactly; never both keys', async () => {
   const resolved = await load(site({ data: { allow: ['.csv'] } }));
-  assert.deepEqual(resolved.data, { allow: ['.csv'], maxReleaseBytes: 50 * 1024 * 1024 });
+  const { allow, maxReleaseBytes, settingName } = resolved.data;
+  assert.deepEqual(
+    { allow, maxReleaseBytes, settingName },
+    { allow: ['.csv'], maxReleaseBytes: 50 * 1024 * 1024, settingName: 'data' },
+  );
   assert.deepEqual(liveSyncInputs({ ...resolved, store: {} }).dataExtensions, ['.csv', '.geojson', '.mp3']);
   const both = await load(site({ files: {}, data: {} })).then(
     () => null,
@@ -124,9 +133,10 @@ test('the session context names data extensions only on a site with data; nothin
   assert.deepEqual(dataDownloadExtensions(extensions), ['.csv', '.geojson', '.json', '.mp3', '.zip']);
 });
 
-test('dataLimitOf: the class limit below the job limit, else the job limit', () => {
+test('dataLimitOf: the class limit (a data file: its kind ceiling) below the job limit, else the job limit', () => {
   const mb = 1024 * 1024;
-  assert.deepEqual(dataLimitOf('data/a.geojson', 20 * mb), { code: 'CONTENT_DATA_TOO_LARGE', bytes: 5 * mb });
+  assert.deepEqual(dataLimitOf('data/a.geojson', 20 * mb), { code: 'SOURCE_LIMIT_EXCEEDED', bytes: 20 * mb });
+  assert.deepEqual(dataLimitOf('data/a.geojson', 100 * mb), { code: 'CONTENT_DATA_TOO_LARGE', bytes: 50 * mb });
   assert.deepEqual(dataLimitOf('data/a.mp3', 10 * mb), { code: 'SOURCE_LIMIT_EXCEEDED', bytes: 10 * mb });
   const record = { code: 'CONTENT_DATA_TOO_LARGE', bytes: 64 * 1024 };
   assert.deepEqual(dataLimitOf('data/a.geojson.companions.json', 20 * mb), record);

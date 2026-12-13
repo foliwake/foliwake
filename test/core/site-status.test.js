@@ -166,3 +166,28 @@ function tablesOf(dbPath) {
     db.close();
   }
 }
+
+test('files: each kind limit, the ceilings and the Worker delivery ceiling; null without the setting', async () => {
+  const { resolveDataSettings } = await import('../../dist/sites/file-settings.js');
+  const MB = 1024 * 1024;
+  const withData = (data) => {
+    const { runtime } = fakeRuntime({ status: hostileStatus, previewVersion: hostilePreviewVersion });
+    runtime.siteSettings = async () => ({ codeRelease: 'auto', stateDir: '/nonexistent/state', ...data });
+    return createOperatorCaller(runtime).sites.status({ site: 'acme' });
+  };
+  assert.equal((await withData({})).files, null);
+  const files = { files: { limits: { audio: { maxBytes: 150 * MB } } } };
+  const answer = await withData({ data: resolveDataSettings(files) });
+  assert.deepEqual(answer.files.limits.audio, {
+    maxBytes: 150 * MB,
+    siteMaxBytes: 150 * MB,
+    defaultBytes: 20 * MB,
+    ceilingBytes: 200 * MB,
+    overWorkerCeiling: true,
+  });
+  assert.equal(answer.files.limits.geojson.overWorkerCeiling, false);
+  assert.equal(answer.files.limits.image.maxBytes, 20 * MB);
+  assert.equal(answer.files.maxReleaseBytes, 50 * MB);
+  assert.equal(answer.files.releaseCeilingBytes, 1024 * MB);
+  assert.equal(answer.files.workerMaxBytes, 100 * MB);
+});

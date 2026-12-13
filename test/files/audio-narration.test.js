@@ -75,7 +75,8 @@ test('a broken sidecar is a warning too; an MP3 over 20 MB and a non-MP3 are err
   big.set(MP3);
   const large = await buildPage({ 'p.md': pageText('[Listen](./audio/neman.mp3)'), 'audio/neman.mp3': big });
   assert.equal(errors(large)[0].code, 'CONTENT_DATA_TOO_LARGE');
-  assert.match(errors(large)[0].message, /this site's audio limit is 20 MB; the installation allows up to 200 MB/);
+  assert.match(errors(large)[0].message, /is 20\.0 MB \(20971521 bytes\), over the limit: /);
+  assert.match(errors(large)[0].message, /this site's audio limit is 20 MB \(20971520 bytes\)/);
   const wav = await buildPage({ 'p.md': pageText('[Listen](./audio/neman.mp3)'), 'audio/neman.mp3': 'RIFF' });
   assert.equal(errors(wav)[0].code, 'CONTENT_DATA_INVALID');
 });

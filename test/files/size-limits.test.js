@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { fileKindById } from '../../dist/files/kinds.js';
-import { DEFAULT_FILE_CEILINGS, kindLimitOf, tooLargeProblem } from '../../dist/files/size-limits.js';
+import { bytesReader } from '../../dist/files/byte-reader.js';
+import { DEFAULT_FILE_CEILINGS, imageLimitsOf, kindLimitOf, tooLargeProblem } from '../../dist/files/size-limits.js';
 import { fileCeilingsOf, installationFileProblems } from '../../dist/sites/file-limits.js';
 import { fileSettingProblems, resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { buildPage, errors, pageText } from '../content/data-helpers.js';
@@ -32,11 +33,9 @@ test('a site raises a kind up to the installation ceiling; above it is refused, 
   for (const bad of [0, -1, 1.5, '20', null]) assert.equal(fileSettingProblems(audio(bad)).length, 1, String(bad));
 });
 
-test('the shape of `files.limits`: data kinds only, `maxBytes` only; the `data` alias has no limits', () => {
+test('the shape of `files.limits`: registry kinds only, `maxBytes` only; the `data` alias has no limits', () => {
   const unknownKind = fileSettingProblems({ files: { limits: { video: { maxBytes: 1 } } } });
-  assert.match(unknownKind[0], /cannot name the kind "video" \(kinds: geojson, audio, text\)/);
-  const image = fileSettingProblems({ files: { limits: { image: { maxBytes: 1 } } } });
-  assert.match(image[0], /the size of images is not a setting yet/);
+  assert.match(unknownKind[0], /cannot name the kind "video" \(kinds: geojson, audio, text, image\)/);
   const extra = fileSettingProblems({ files: { limits: { audio: { maxBytes: MB, days: 1 } } } });
   assert.match(extra[0], /unknown key "files\.limits\.audio\.days"/);
   assert.match(fileSettingProblems({ files: { limits: { audio: 5 } } })[0], /must be an object/);
@@ -70,17 +69,58 @@ test('the effective limit is the site limit held to the ceiling; a lower ceiling
   });
 });
 
-test('the refusal names the site limit and the ceiling, and how to raise the limit while it can', () => {
+test('the refusal names the site limit and the ceiling, exactly, and how to raise the limit while it can', () => {
   const kind = fileKindById('audio');
-  const below = tooLargeProblem(kind, kindLimitOf(kind, undefined, DEFAULT_FILE_CEILINGS), '"a.mp3"', 31 * MB);
+  const below = tooLargeProblem(kind, {}, '"a.mp3"', 31 * MB);
   assert.equal(below.code, 'CONTENT_DATA_TOO_LARGE');
-  const limits = `this site's audio limit is 20 MB; the installation allows up to 200 MB`;
-  const expected = `"a.mp3" is 31 MB, over the limit: ${limits}.`;
-  assert.equal(below.message, expected);
-  assert.match(below.fix, /`foliwake site set files\.limits\.audio\.maxBytes <bytes>`/);
-  const atCeiling = tooLargeProblem(kind, kindLimitOf(kind, 200 * MB, DEFAULT_FILE_CEILINGS), '"a.mp3"', 201 * MB);
-  assert.doesNotMatch(atCeiling.fix, /site set/);
-  assert.match(atCeiling.fix, /This installation allows at most 200 MB per file\./);
+  const limits = `this site's audio limit is 20 MB (20971520 bytes); the installation allows up to 200 MB`;
+  assert.equal(below.message, `"a.mp3" is 31 MB (32505856 bytes), over the limit: ${limits}.`);
+  const command = '`foliwake site set files.limits.audio.maxBytes <bytes>`, or in the project file';
+  const raise = `raise "files.limits.audio.maxBytes" up to 200 MB (209715200 bytes): ${command}`;
+  assert.equal(below.fix, `${kind.tooLargeFix} Or ${raise}.`);
+  const tiny = tooLargeProblem(
+    kind,
+    { limits: { audio: kindLimitOf(kind, 1024, DEFAULT_FILE_CEILINGS) } },
+    '"a"',
+    1025,
+  );
+  assert.match(tiny.message, /\(1025 bytes\), over the limit: this site's audio limit is 0\.0 MB \(1024 bytes\)/);
+  const atCeiling = tooLargeProblem(kind, resolveDataSettings(audio(200 * MB)), '"a.mp3"', 201 * MB);
+  assert.equal(
+    atCeiling.fix,
+    `${kind.tooLargeFix} This installation allows at most 200 MB (209715200 bytes) per file.`,
+  );
+  const legacy = tooLargeProblem(kind, resolveDataSettings({ data: {} }), '"a.mp3"', 31 * MB);
+  assert.match(legacy.fix, /Or rename the site's "data" setting to "files" .*, then raise "files\.limits\.audio/);
+});
+
+test('images: a site lowers its image limit; the pipeline gets it only when it differs from the default', () => {
+  assert.deepEqual(fileSettingProblems({ files: { limits: { image: { maxBytes: 5 * MB } } } }), []);
+  assert.match(fileSettingProblems({ files: { limits: { image: { maxBytes: 30 * MB } } } })[0], /from 1 to 20971520/);
+  assert.deepEqual(imageLimitsOf(resolveDataSettings({ files: { limits: { image: { maxBytes: 5 * MB } } } })), {
+    maxBytes: 5 * MB,
+  });
+  assert.deepEqual(imageLimitsOf(resolveDataSettings({ files: {} })), {});
+  assert.deepEqual(imageLimitsOf(null), {});
+  const raised = fileCeilingsOf({ limits: { image: { maxBytes: 40 * MB } } });
+  assert.deepEqual(fileSettingProblems({ files: { limits: { image: { maxBytes: 30 * MB } } } }, raised), []);
+});
+
+test('a ByteReader reads only whole, in-bounds spans of what was loaded', () => {
+  const reader = bytesReader(new Uint8Array([1, 2, 3]), 10);
+  assert.deepEqual([...reader.read(0, 3)], [1, 2, 3]);
+  for (const [offset, length] of [
+    [0, -1],
+    [-1, 1],
+    [0.5, 1],
+    [0, 1.5],
+    [0, Number.MAX_SAFE_INTEGER + 1],
+  ]) {
+    assert.throws(() => reader.read(offset, length), RangeError, `${offset}, ${length}`);
+  }
+  assert.throws(() => reader.read(2, 2), RangeError, 'past what was loaded');
+  assert.deepEqual([...bytesReader(new Uint8Array([1, 2]), 2).read(1, 5)], [2], 'cut at the end of the file');
+  assert.throws(() => bytesReader(new Uint8Array(3), 2), RangeError, 'more loaded than the file holds');
 });
 
 test('acceptance: an MP3 over 20 MB is refused by default and accepted once files.limits.audio allows it', async () => {

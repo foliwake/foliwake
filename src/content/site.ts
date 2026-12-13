@@ -12,6 +12,7 @@ import { type PageResult, type ProcessPageOptions, type ProcessedPage, processPa
 import { type PageCache, cachedPage } from './page-cache.js';
 import { artRootOf } from './art-keys.js';
 import type { DataSettings } from '../files/kinds.js';
+import { imageLimitsOf } from '../files/size-limits.js';
 import { type DataProvider, createLocalDataProvider } from '../files/provider.js';
 
 /** buildSite options. `cwd` is required (an absolute path, checked at run time). */
@@ -187,6 +188,12 @@ function dataOptions(
  * Never throws for content problems.
  */
 // One page: from the page cache when its inputs are unchanged, else processed (and cached).
+// The image provider of a build that brings none: local, cached in the state folder, held to the site's image limit.
+function defaultMediaProvider(cwd: string, root: string, data: DataSettings | null | undefined) {
+  const cacheDir = path.join(stateDir(cwd), 'cache', 'media');
+  return createLocalMediaProvider({ contentRoot: root, cacheDir, limits: imageLimitsOf(data) });
+}
+
 function processFile(cache: PageCache | null, options: ProcessPageOptions): Promise<ProcessedPage> {
   if (!cache) return processPage(options);
   const { cwd, contentRoot, absoluteFile, renderPages } = options;
@@ -218,7 +225,7 @@ export async function buildSite({
   }
   const root = contentRoot ?? path.join(cwd, 'content');
   if (!path.isAbsolute(root)) throw new TypeError('buildSite: `contentRoot` must be an absolute path');
-  const provider = media ?? createLocalMediaProvider({ contentRoot: root, cacheDir: path.join(stateDir(cwd), 'cache', 'media') });
+  const provider = media ?? defaultMediaProvider(cwd, root, data);
   if (!provider || typeof provider.describe !== 'function') {
     throw new TypeError('buildSite: `media` must be a media provider with describe()');
   }

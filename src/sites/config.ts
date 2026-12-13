@@ -141,6 +141,12 @@ function settingProblems(site: JsonObject, installation: JsonObject): string[] {
 /** The keys of the file besides the sites' own: the installation's settings. */
 const TOP_LEVEL_KEYS = ['version', 'sites', 'listeners', 'cache', 'addresses', 'provisioning', 'files'];
 
+// Unknown top-level keys, and the installation's ceilings of file sizes (its top-level `files`).
+function topLevelProblems(raw: JsonObject): string[] {
+  const unknown = Object.keys(raw).filter((key) => !TOP_LEVEL_KEYS.includes(key));
+  return [...unknown.map((key) => `unknown top-level key "${key}"`), ...installationFileProblems(raw.files)];
+}
+
 // Collects every problem of the parsed file into `problems`. True when there
 // is none: the file then has the RawProjectConfig shape (the checks below
 // are that proof; see RawSiteStorage for the two fields they do not pin down).
@@ -149,8 +155,7 @@ function validateShape(raw: unknown, dir: string, problems: string[], resolved: 
     problems.push('the file must contain a JSON object');
     return false;
   }
-  for (const key of Object.keys(raw)) if (!TOP_LEVEL_KEYS.includes(key)) problems.push(`unknown top-level key "${key}"`);
-  problems.push(...installationFileProblems(raw.files)); // the installation's ceilings of data file sizes
+  problems.push(...topLevelProblems(raw));
   problems.push(...provisioningProblems(raw.provisioning, raw.addresses !== undefined)); // sites.create's template (src/sites/provisioning.ts)
   const addressProblems = addressDefaultsProblems(raw.addresses);
   problems.push(...addressProblems);

@@ -155,7 +155,7 @@ test('a missing data file is offered and readMedia reports CONTENT_DATA_NOT_FOUN
   assert.match(missing.diagnostic.fix, /Did you mean data\/Schools\.geojson\?/);
 });
 
-test('size limits come from the shared rules: GeoJSON 5 MB, record 64 KB, companion 5 MB', async () => {
+test('size limits come from the shared rules: GeoJSON up to its ceiling, record 64 KB, companion 5 MB', async () => {
   const big = (bytes) => 'x'.repeat(bytes + 1);
   const tree = mapTree({
     'data/schools.geojson': big(GEOJSON_MAX_BYTES),
@@ -163,12 +163,9 @@ test('size limits come from the shared rules: GeoJSON 5 MB, record 64 KB, compan
   });
   const { session } = await openWith(tree);
   const { handle } = await readPageWith(session, 'schools');
+  // A data file over its kind's default is read: the plugin is not told the site's limit, the engine applies it.
   const geo = await mediaOf(session, handle, 'schools', 'data/schools.geojson');
-  assert.equal(geo.diagnostic.code, 'CONTENT_DATA_TOO_LARGE');
-  assert.equal(
-    geo.diagnostic.message,
-    `data/schools.geojson has ${GEOJSON_MAX_BYTES + 1} bytes (limit ${GEOJSON_MAX_BYTES})`,
-  );
+  assert.equal(geo.kind, 'ready', JSON.stringify(geo.diagnostic ?? null));
   const zip = await mediaOf(session, handle, 'schools', 'data/schools.shp.zip');
   assert.equal(zip.diagnostic.code, 'CONTENT_DATA_TOO_LARGE');
 

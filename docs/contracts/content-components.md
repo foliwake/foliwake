@@ -728,8 +728,9 @@ companion record `<file>.companions.json`, when present, names prepared files ne
   `git-markdown`. Others do not yet (website/reference/limitations.md).
 - A new kind is one entry of the registry plus a row per format in `@foliwake/release-formats/data-files`
   (`DATA_FILE_FORMATS`: media type and delivery); the engine refuses to start when the two disagree.
-- A source plugin is not told the limits: it holds a data file to its kind's default (plugin helpers
-  `dataMaxBytesOf`).
+- A source plugin is not told the limits: before it reads, it holds a data file to its kind's default ceiling (plugin
+  helpers `dataMaxBytesOf`, `dataLimitOf`, and the job's media limit), and the engine holds what was acquired, and its
+  sync render, to the site's limits (sync option `dataLimits`, engine-side only).
 
 ## 6. HTML safety summary
 

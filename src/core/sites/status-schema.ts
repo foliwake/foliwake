@@ -129,7 +129,7 @@ const pendingCache = z.object({
 
 const bytes = z.number().int().positive();
 
-/** One data kind's size limit on the site (src/files/size-limits.ts): effective, set, default, ceiling. */
+/** One kind's size limit on the site (src/files/size-limits.ts): effective, set, default, ceiling. */
 const kindLimit = z.object({
   maxBytes: bytes,
   /** `files.limits.<kind>.maxBytes` of the site; null: the default. */
@@ -137,10 +137,19 @@ const kindLimit = z.object({
   defaultBytes: bytes,
   /** The installation's ceiling: no site limit goes above it. */
   ceilingBytes: bytes,
+  /** A file at this limit may be over `workerMaxBytes`: a Worker host would not deliver it. */
+  overWorkerCeiling: z.boolean(),
 });
 
-/** The data file limits of a site with the `files` setting; null without it. */
-const fileLimits = z.object({ maxReleaseBytes: bytes, limits: z.record(z.string(), kindLimit) });
+/** The file limits of a site with the `files` setting; null without it. */
+const fileLimits = z.object({
+  maxReleaseBytes: bytes,
+  /** The installation's ceiling of `maxReleaseBytes`. */
+  releaseCeilingBytes: bytes,
+  /** What a Worker host delivers at most per file by default: a safety limit no setting changes. */
+  workerMaxBytes: bytes,
+  limits: z.record(z.string(), kindLimit),
+});
 
 export const siteStatusInput = z.strictObject({ site: z.string().min(1) });
 

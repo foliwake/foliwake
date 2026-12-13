@@ -7,7 +7,7 @@
 // `maxReleaseBytes` and each `limits.<kind>.maxBytes` are at most the installation's ceiling (file-limits.ts).
 // `data` is the older name, kept as an alias while branches that use it move over: `allow` there lists extensions
 // (`[".csv"]`), and it has no `limits`. A site sets one of the two.
-import { type DataSettings, DATA_KINDS, allowableKinds, dataExtensionsOf, extensionsOf } from '../files/kinds.js';
+import { type DataSettings, FILE_KINDS, allowableKinds, dataExtensionsOf, extensionsOf } from '../files/kinds.js';
 import { DEFAULT_FILE_CEILINGS, type FileCeilings, type KindLimit, kindLimitOf } from '../files/size-limits.js';
 import { type RawFileLimits, bytesProblems, limitsProblems, siteBoundOf } from './file-limits.js';
 
@@ -80,10 +80,10 @@ function extensionsOfKinds(ids: readonly string[]): string[] {
     .flatMap(extensionsOf);
 }
 
-/** Each data kind's limit on a site with these `limits` under these ceilings. */
+/** Each kind's limit (images too) on a site with these `limits` under these ceilings. */
 function limitsOf(limits: RawFileLimits | undefined, ceilings: FileCeilings): Record<string, KindLimit> {
   return Object.fromEntries(
-    DATA_KINDS.map((kind) => [kind.id, kindLimitOf(kind, limits?.[kind.id]?.maxBytes, ceilings)]),
+    FILE_KINDS.map((kind) => [kind.id, kindLimitOf(kind, limits?.[kind.id]?.maxBytes, ceilings)]),
   );
 }
 
@@ -97,12 +97,23 @@ export function resolveDataSettings(
   const allow = site.files ? extensionsOfKinds(site.files.allow ?? []) : (value.allow ?? []);
   const maxReleaseBytes = Math.min(value.maxReleaseBytes ?? DEFAULT_MAX_RELEASE_BYTES, ceilings.maxReleaseBytes);
   const limits = limitsOf(site.files?.limits, ceilings);
-  return { allow: [...new Set(allow)].sort(), maxReleaseBytes, limits };
+  const settingName = site.files ? 'files' : 'data';
+  const releaseCeilingBytes = ceilings.maxReleaseBytes;
+  return { allow: [...new Set(allow)].sort(), maxReleaseBytes, limits, releaseCeilingBytes, settingName };
 }
 
 /** What a source plugin is told about data files (ReadPageRequest `dataExtensions`); absent without the setting. */
 export function dataExtensionsOption(settings: DataSettings | null | undefined): { dataExtensions?: string[] } {
   return settings ? { dataExtensions: dataExtensionsOf(settings) } : {};
+}
+
+/**
+ * What a sync is told about data files: the extensions (as plugins are) and each data kind's limit on the site,
+ * which the engine holds acquired files and its sync render to; absent without the setting.
+ */
+export function dataSyncOptions(settings: DataSettings | null | undefined) {
+  if (!settings) return {};
+  return { dataExtensions: dataExtensionsOf(settings), ...(settings.limits ? { dataLimits: settings.limits } : {}) };
 }
 
 /** The resolved site's `data` key: set only on a site with the setting (other sites keep their shape). */

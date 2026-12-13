@@ -6,7 +6,7 @@
 // and a site's `files.limits`, each kind's limit at most the installation's ceiling:
 //
 //   "files": { "limits": { "audio": { "maxBytes": 104857600 } } }
-import { DATA_KINDS, fileKindById } from '../files/kinds.js';
+import { FILE_KINDS, fileKindById } from '../files/kinds.js';
 import { WHOLE_VALIDATION_MAX, megabytes } from '../files/limits.js';
 import { DEFAULT_FILE_CEILINGS, type FileCeilings, ceilingOf } from '../files/size-limits.js';
 
@@ -41,9 +41,8 @@ export function bytesProblems(name: string, value: unknown, bound: Bound): strin
 
 function kindLimitProblems(name: string, id: string, value: unknown, boundOf: (id: string) => Bound): string[] {
   const kind = fileKindById(id);
-  const kinds = DATA_KINDS.map((each) => each.id).join(', ');
+  const kinds = FILE_KINDS.map((each) => each.id).join(', ');
   if (kind === null) return [`"${name}" cannot name the kind "${id}" (kinds: ${kinds})`];
-  if (kind.variants) return [`"${name}.${id}": the size of images is not a setting yet (kinds: ${kinds})`];
   if (!isObject(value)) return [`"${name}.${id}" must be an object, e.g. {"maxBytes": ${kind.maxBytes}}`];
   const unknown = Object.keys(value).filter((key) => key !== 'maxBytes');
   const unknownProblems = unknown.map((key) => `unknown key "${name}.${id}.${key}" (known: maxBytes)`);

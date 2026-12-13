@@ -74,8 +74,12 @@ export interface DataSettings {
   allow: readonly string[];
   /** The total size of the data files of one release (enforced when a release is made). */
   maxReleaseBytes: number;
-  /** The size limit of each data kind, by kind id; absent: the registry's defaults and ceilings. */
+  /** The size limit of each kind (images too), by kind id; absent: the registry's defaults and ceilings. */
   limits?: Readonly<Record<string, KindLimit>>;
+  /** The installation's ceiling of `maxReleaseBytes`; absent: the default ceiling. */
+  releaseCeilingBytes?: number;
+  /** `data`: the site uses the older name of `files`, which takes no `limits`. */
+  settingName?: 'files' | 'data';
 }
 
 /** Every extension of a kind: each format's own, then its aliases. */
@@ -137,9 +141,9 @@ export function dataExtensionsOf(settings: DataSettings): string[] {
   return [...new Set([...always, ...settings.allow])].sort();
 }
 
-// The limits that differ from the registry's defaults, by kind id; empty when every limit is the default.
+// The limits that differ from the registry's defaults (images too), by kind id; empty when all are the defaults.
 function changedLimits(settings: DataSettings): Record<string, number> {
-  const changed = DATA_KINDS.filter((kind) => {
+  const changed = FILE_KINDS.filter((kind) => {
     const limit = settings.limits?.[kind.id];
     return limit !== undefined && limit.maxBytes !== kind.maxBytes;
   });

@@ -27,6 +27,7 @@ import { itemCacheScope, sessionContext } from './session-context.js';
 import { JobFailure, isMissingFolder } from './job-errors.js';
 import { pluginFailure } from './plugin-failure.js';
 import type { Checked } from './validate.js';
+import type { KindLimit } from '../files/size-limits.js';
 import type { Limits, SyncOptions } from './coordinator.js';
 
 const CLOSE_TIMEOUT_MS = 5000;
@@ -39,6 +40,8 @@ export interface SiteHostsOption {
   siteHosts?: readonly string[];
   /** The site's data setting is on: links to these extensions name data files. Absent: data files are off. */
   dataExtensions?: readonly string[];
+  /** Each data kind's limit on the site (engine-side only, never sent to a plugin); absent: the defaults. */
+  dataLimits?: Readonly<Record<string, KindLimit>>;
 }
 
 export interface JobContext {
@@ -68,7 +71,7 @@ export interface JobContext {
   options: Pick<
     SyncOptions,
     | 'env' | 'cancelGraceMs' | 'minFreeBytes' | 'testSeams' | 'limits' | 'acquisition' | 'siteBlocks'
-    | 'siteHosts' | 'dataExtensions' | 'onProgress'
+    | 'siteHosts' | 'dataExtensions' | 'dataLimits' | 'onProgress'
   >;
   /** Snapshot budget: the default download/disk budget of a session. */
   maxSnapshotBytes: number;

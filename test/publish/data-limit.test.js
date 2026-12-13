@@ -1,4 +1,5 @@
-// The release size limit of data files (`files.maxReleaseBytes`, src/publish/data-limit.ts), with its two
+// The size limits of a release's data files (src/publish/data-limit.ts): each file within its kind's limit on the
+// site (`files.limits`), the release within `files.maxReleaseBytes`, with two
 // guarantees: a first refusal in publish, preview, migration prepare or migration commit writes no object at all;
 // a refusal after a rebase (the first attempt passed and uploaded, then the rebased composition is over the
 // limit) writes nothing further, leaves refs/live.json as the other publisher made it, and the objects of the
@@ -23,6 +24,11 @@ const FILE_BYTES = JSON.stringify(pointAt(24)).length;
 const pageLinking = (id, file) =>
   `---\nid: ${id}\npath: /${id}\ntitle: ${id}\n---\n\n# ${id}\n\n[Layer](./data/${file})\n`;
 const limited = (maxReleaseBytes) => ({ data: { allow: [], maxReleaseBytes } });
+const MB = 1024 * 1024;
+const geojsonLimit = (maxBytes) => ({ maxBytes, siteMaxBytes: maxBytes, ceilingBytes: 50 * MB });
+const kindLimited = (maxBytes) => ({
+  data: { allow: [], maxReleaseBytes: 50 * MB, limits: { geojson: geojsonLimit(maxBytes) } },
+});
 
 async function addDataPage(ws, id, lon) {
   await mkdir(path.join(ws, 'content', 'data'), { recursive: true });
@@ -40,8 +46,13 @@ async function initialized(ws, store, options) {
 function refusedWithoutWrites(result, store, from) {
   assert.equal(result.state, 'failed', JSON.stringify(result));
   assert.equal(result.code, 'PUBLISH_DATA_LIMIT');
-  assert.match(result.message, /^The data files of this release take .* MB; this site allows .* MB\. Remove or shrink/);
-  assert.match(result.message, /raise "files\.maxReleaseBytes" in the site settings\.$/);
+  assert.match(
+    result.message,
+    /^The data files of this release take .* MB \(\d+ bytes\); this site allows .* MB\. Remove or shrink/,
+  );
+  const raise =
+    'raise "files.maxReleaseBytes" up to 1024 MB (1073741824 bytes): `foliwake site set files.maxReleaseBytes';
+  assert.ok(result.message.includes(raise), result.message);
   assert.deepEqual(writes(store, from), [], 'no object was written');
 }
 
@@ -140,5 +151,33 @@ test('a rebase over the limit writes nothing further and commits nothing; the fi
   } finally {
     A.close();
     B.close();
+  }
+});
+
+test('a preview made under a higher kind limit is refused once the limit is lowered, writing nothing', async () => {
+  const ws = await makeWorkspace();
+  const store = createMemoryStore();
+  const roomy = await initialized(ws, store, kindLimited(10 * FILE_BYTES));
+  await addDataPage(ws, 'map', 24);
+  assert.equal((await roomy.publish({ pages: ['map'], requestedBy: 'test' })).state, 'committed');
+  await editFile(ws, 'styles/styles.css', (text) => `${text}\n/* new code */\n`);
+  commitCode(ws, 'new code');
+  const code = (await roomy.prepareCode({ requestedBy: 'test' })).codeRelease;
+  const reviewed = await roomy.prepareMigration({ codeRelease: code, requestedBy: 'test' });
+  assert.equal(reviewed.state, 'done', JSON.stringify(reviewed));
+  roomy.close();
+
+  const tight = await open(ws, store, kindLimited(FILE_BYTES - 1));
+  try {
+    const from = store.log.length;
+    const commit = await tight.commitMigration({ preview: reviewed.siteRelease, requestedBy: 'test' });
+    assert.equal(commit.state, 'failed', JSON.stringify(commit));
+    assert.equal(commit.code, 'PUBLISH_DATA_LIMIT');
+    const over = `"data/map.geojson" is ${FILE_BYTES} B`;
+    assert.match(commit.message, /^"data\/map\.geojson" is .* \(\d+ bytes\), over this site's geojson limit of /);
+    assert.ok(commit.message.includes(`(${FILE_BYTES} bytes)`), over);
+    assert.deepEqual(writes(store, from), [], 'no object was written');
+  } finally {
+    tight.close();
   }
 });

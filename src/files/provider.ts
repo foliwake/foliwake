@@ -66,7 +66,7 @@ export async function describeData(file: DataFile, url: string): Promise<DataDes
   const found = await findExactFile(contentRoot, relativePath.split('/'));
   if (!found.ok) return missing(label);
   const limit = limitOf(kind, settings);
-  if (found.size > limit.maxBytes) return { ok: false, ...tooLargeProblem(kind, limit, label, found.size) };
+  if (found.size > limit.maxBytes) return { ok: false, ...tooLargeProblem(kind, settings, label, found.size) };
   const checked = await checkFile(found.realPath, found.size, format, label);
   if (!checked.ok) return { ok: false, code: checked.code, message: checked.message, fix: checked.fix };
   const companions = await describeCompanions(contentRoot, relativePath);

@@ -47,8 +47,10 @@ test('an organisation admin sets files.limits; the runtime sees the effective li
     siteMaxBytes: 100 * MB,
     defaultBytes: 20 * MB,
     ceilingBytes: 200 * MB,
+    overWorkerCeiling: false,
   });
   assert.equal(status.maxReleaseBytes, 50 * MB);
+  assert.equal(status.releaseCeilingBytes, 1024 * MB);
 });
 
 test('above the installation ceiling is refused with the ceiling named; the operator raises the ceiling', async () => {

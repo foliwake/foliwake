@@ -6,7 +6,7 @@
 // The effective limit is the site's (or the default) held to the installation's ceiling. Delivery has its own
 // safety limits apart from these (the Worker's 100 MiB per file, packages/origin): no setting changes them.
 import type { DataSettings, FileKind, FileProblem } from './kinds.js';
-import { megabytes } from './limits.js';
+import { IMAGE_MAX_BYTES, megabytes } from './limits.js';
 
 /** One kind's limit on one site. */
 export interface KindLimit {
@@ -51,21 +51,43 @@ export function limitOf(kind: FileKind, settings: Pick<DataSettings, 'limits'>):
   return settings.limits?.[kind.id] ?? kindLimitOf(kind, undefined, DEFAULT_FILE_CEILINGS);
 }
 
-// How to get past the limit: raise it while the ceiling allows, otherwise make the file smaller.
-function tooLargeFix(kind: FileKind, limit: KindLimit): string {
-  if (limit.maxBytes >= limit.ceilingBytes) {
-    return `${kind.tooLargeFix} This installation allows at most ${megabytes(limit.ceilingBytes)} per file.`;
-  }
-  const setting = `files.limits.${kind.id}.maxBytes`;
-  const command = `\`foliwake site set ${setting} <bytes>\``;
-  const raise = `raise "${setting}" up to ${limit.ceilingBytes} (${megabytes(limit.ceilingBytes)}): ${command}`;
-  return `${kind.tooLargeFix} Or ${raise}, or set it in the project file.`;
+/**
+ * The image pipeline's limits on a site with these settings (src/media MediaLimits): `maxBytes` only when the site's
+ * image limit differs from the default, so a site without one creates its provider exactly as before.
+ */
+export function imageLimitsOf(settings: Pick<DataSettings, 'limits'> | null | undefined): { maxBytes?: number } {
+  const limit = settings?.limits?.image;
+  return limit && limit.maxBytes !== IMAGE_MAX_BYTES ? { maxBytes: limit.maxBytes } : {};
 }
 
-/** The refusal of a file of `size` bytes over its kind's limit on this site. */
-export function tooLargeProblem(kind: FileKind, limit: KindLimit, label: string, size: number): FileProblem {
+/** A size for a message: readable and exact, `20 MB (20971520 bytes)`. */
+export function sizeText(bytes: number): string {
+  return `${megabytes(bytes)} (${bytes} bytes)`;
+}
+
+/** How a site raises a setting of `files` up to `ceiling`: the old name `data` takes no limits, so it is renamed. */
+export function raiseText(settings: Pick<DataSettings, 'settingName'>, setting: string, ceiling: number): string {
+  const command = `\`foliwake site set ${setting} <bytes>\``;
+  const raise = `raise "${setting}" up to ${sizeText(ceiling)}: ${command}, or in the project file`;
+  if (settings.settingName !== 'data') return raise;
+  return `rename the site's "data" setting to "files" (its "allow" then names kinds, e.g. ["text"]), then ${raise}`;
+}
+
+// How to get past the limit: raise it while the ceiling allows, otherwise make the file smaller.
+function tooLargeFix(kind: FileKind, limit: KindLimit, settings: Pick<DataSettings, 'settingName'>): string {
+  if (limit.maxBytes >= limit.ceilingBytes) {
+    return `${kind.tooLargeFix} This installation allows at most ${sizeText(limit.ceilingBytes)} per file.`;
+  }
+  return `${kind.tooLargeFix} Or ${raiseText(settings, `files.limits.${kind.id}.maxBytes`, limit.ceilingBytes)}.`;
+}
+
+type LimitSettings = Pick<DataSettings, 'limits' | 'settingName'>;
+
+/** The refusal of a file of `size` bytes over its kind's limit on a site with these settings. */
+export function tooLargeProblem(kind: FileKind, settings: LimitSettings, label: string, size: number): FileProblem {
+  const limit = limitOf(kind, settings);
   const ceiling = `the installation allows up to ${megabytes(limit.ceilingBytes)}`;
-  const siteLimit = `this site's ${kind.id} limit is ${megabytes(limit.maxBytes)}; ${ceiling}`;
-  const message = `${label} is ${megabytes(size)}, over the limit: ${siteLimit}.`;
-  return { code: 'CONTENT_DATA_TOO_LARGE', message, fix: tooLargeFix(kind, limit) };
+  const siteLimit = `this site's ${kind.id} limit is ${sizeText(limit.maxBytes)}; ${ceiling}`;
+  const message = `${label} is ${sizeText(size)}, over the limit: ${siteLimit}.`;
+  return { code: 'CONTENT_DATA_TOO_LARGE', message, fix: tooLargeFix(kind, limit, settings) };
 }

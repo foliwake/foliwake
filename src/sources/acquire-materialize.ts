@@ -5,7 +5,7 @@
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 
-import { renderMaterialized } from './engine-render.js';
+import { renderDataOf, renderMaterialized } from './engine-render.js';
 import { pageCacheDir, sweepPageCache } from '../content/page-cache.js';
 import type { buildSite } from '../content/site.js';
 import { type Digest, canonicalJson, digestBytes, sha256Hex } from '../shared/canonical.js';
@@ -106,7 +106,7 @@ async function renderSource(
   const { filesDir, documents, written } = files;
   const { fallBack } = scope;
   const cache = { stateDir: site.stateDir, digestOf: (file: string) => written.get(file) };
-  const data = job.options.dataExtensions ? { dataExtensions: job.options.dataExtensions } : {};
+  const data = renderDataOf(job);
   const report = ctx.report;
   let built: Awaited<ReturnType<typeof buildSite>>;
   // The source's path mappings give each document its path and metadata (front matter wins key by key).

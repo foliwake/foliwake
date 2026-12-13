@@ -23,6 +23,7 @@ import { type PublishMediaProvider, createPublishMediaProvider } from '../media/
 import { pageCacheIn } from '../content/page-cache.js';
 import { type DataSettings, dataCacheContext } from '../files/kinds.js';
 import { type PublishDataProvider, createPublishDataProvider } from '../files/publish-provider.js';
+import { imageLimitsOf } from '../files/size-limits.js';
 import type { ImageLoading, ImageResize } from '../media/resize.js';
 import { phase } from '../observability/timings.js';
 import { copyTree, linkTree } from '../shared/copy-tree.js';
@@ -165,10 +166,11 @@ async function pinContentRoot(dir: string, options: PinSnapshotOptions): Promise
 
 // The image variants of the pinned root; `mediaRead` lists the sources whose bytes were read.
 function pinnedMedia(snapshotRoot: string, options: PinSnapshotOptions, mediaRead: string[]) {
-  const { mediaCacheDir, imageResize } = options;
+  const { mediaCacheDir, imageResize, data } = options;
   return createPublishMediaProvider({
     contentRoot: snapshotRoot,
     onRead: (source) => mediaRead.push(source),
+    limits: imageLimitsOf(data),
     ...(mediaCacheDir === undefined ? {} : { cacheDir: mediaCacheDir }),
     ...(imageResize === undefined ? {} : { resize: imageResize }),
   });
