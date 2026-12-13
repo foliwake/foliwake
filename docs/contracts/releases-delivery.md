@@ -849,8 +849,9 @@ Pages, plain bodies, indexes and sitemaps ignore `Range` and answer the whole 20
 differences:
 
 - No ceiling and no cache copy: a Docker origin sets no `readLimits` and has no response cache of its own. A GET is one
-  store read and a HEAD one head. A range beyond the end costs one more head when the store's `416` does not name the
-  size.
+  store read and a HEAD one head. One more head is asked when a bucket's `416` does not name the size, or its whole
+  `200` comes without `Content-Length`; a read whose length the head cannot tell either, or a `206` whose
+  `Content-Range` and `Content-Length` disagree, is refused (`503`).
 - A failed check after the headers went closes the connection: Node has no bare `500` to fall back on, so the reader
   sees a broken transfer. A range is held to the length the store gave it: more bytes or fewer break it the same way.
 - A `206` carries the file's immutable `Cache-Control`, as on the Worker: the bytes behind a hash URL never change, so

@@ -84,3 +84,56 @@ test('the origin over such a store serves the whole file', async () => {
   assert.equal(body.status, 200);
   assert.deepEqual(body.bytes, BYTES);
 });
+
+/** A bucket whose GET answers `get()` and whose HEAD answers `head()`; `cancelled` counts cancelled GET bodies. */
+function bucketAnswering({ get, head }) {
+  const state = { cancelled: 0 };
+  const bodyOf = (bytes) =>
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(bytes);
+      },
+      cancel() {
+        state.cancelled += 1;
+      },
+    });
+  const fetchImpl = async (input, init = {}) => {
+    const request = new Request(input, init);
+    if (request.method === 'HEAD') return head();
+    const { status, headers, bytes } = get();
+    return new Response(bodyOf(bytes), { status, headers });
+  };
+  const options = { endpoint: 'http://s3.test', bucket: 'test', accessKeyId: 'k', secretAccessKey: 's' };
+  return { store: createS3Store({ ...options, fetch: fetchImpl, throttleRetries: 0 }), state };
+}
+
+const INCONSISTENT_PARTS = [
+  ['an end past the total', { 'content-range': 'bytes 4-5/3' }],
+  ['a total that is not a number', { 'content-range': 'bytes 0-1/garbage' }],
+  ['a Content-Length that disagrees', { 'content-range': 'bytes 0-1/3', 'content-length': '3' }],
+  ['an end before the start', { 'content-range': 'bytes 2-1/3' }],
+  ['no Content-Range at all', {}],
+];
+
+for (const [what, headers] of INCONSISTENT_PARTS) {
+  test(`a 206 with ${what} is refused and its body cancelled`, async () => {
+    const get = () => ({ status: 206, headers, bytes: BYTES.subarray(0, 2) });
+    const { store, state } = bucketAnswering({ get, head: () => new Response(null, { status: 200 }) });
+    const isUnavailable = (error) => error instanceof StoreError && error.kind === 'unavailable';
+    await assert.rejects(store.getStream(KEY, { range: 'bytes=0-1' }), isUnavailable);
+    assert.equal(state.cancelled, 1);
+  });
+}
+
+test('a whole GET without its length whose HEAD fails: the GET body is cancelled, the HEAD error kept', async () => {
+  const get = () => ({ status: 200, headers: {}, bytes: BYTES });
+  const answers = [
+    ['a HEAD without Content-Length', () => new Response(null, { status: 200 })],
+    ['a HEAD that is refused', () => new Response('<Error><Code>InternalError</Code></Error>', { status: 500 })],
+  ];
+  for (const [what, head] of answers) {
+    const { store, state } = bucketAnswering({ get, head });
+    await assert.rejects(store.getStream(KEY), (error) => error instanceof StoreError, what);
+    assert.equal(state.cancelled, 1, what);
+  }
+});
