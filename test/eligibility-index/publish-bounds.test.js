@@ -99,7 +99,7 @@ test('an eager store is never asked for record bytes beyond the budget; without 
   const sizeless = { ...eager(base).store, head: undefined };
   const unbounded = await history(sizeless, 'live').commit({ parent: chain.head(), code, media: media(1) });
   assert.equal(unbounded.record.eligibility, undefined);
-  assert.match(unbounded.intent.eligibility_warnings[0].message, /cannot be bounded/);
+  assert.match(unbounded.intent.eligibility_warnings[0].message, /no size request/);
 });
 
 test('a malformed starting release, or a record canonical JSON refuses, is unreadable', async () => {
@@ -264,4 +264,70 @@ test('an oversized index piece is refused from its size: an eager store never re
   const written = await history(watched, 'live').commit({ parent: parent.id, code, media: media(1) });
   assert.ok(!opened.includes(root), 'the oversized root was never opened');
   assert.ok(written.intent.eligibility_warnings[0].message.includes('oversize'));
+});
+
+test('a key already holding an object of another size is a conflict found without reading it', async () => {
+  for (const which of ['root', 'shard']) {
+    const base = tamperable();
+    const chain = history(base, 'live');
+    await chain.commit({ code: newCodeId(), kind: 'code_release', media: media(2) });
+    const parent = await chain.commit({ media: media(1) });
+    const root = await readIndex(base, 'live', parent.record.eligibility.root);
+    const key = which === 'root' ? keyOf(parent.record.eligibility.root) : keyOf(root.root.sets.media.shards[0]);
+    base.replace(key, Buffer.alloc(5 * 1024 * 1024, 0x20));
+    const opened = [];
+    const { store } = eager(base);
+    const watched = {
+      ...store,
+      get: (k) => (opened.push(k), store.get(k)),
+      getStream: (k, o) => (opened.push(k), store.getStream(k, o)),
+    };
+    // The same sets again (an older release's media): the rebuilt layout names the damaged digest again.
+    const code = parent.record.code_release;
+    const older = chain.releases[0].media;
+    const again = await history(watched, 'live').commit({ parent: parent.id, code, media: older });
+    assert.deepEqual(again.record.eligibility, { epoch: 0, unindexed: 'damaged_base' }, which);
+    assert.ok(!opened.includes(key), `the oversized ${which} was never read`);
+  }
+});
+
+test('a digest-valid null content record is unreadable, in a catch-up and in a rebuild', async () => {
+  const store = tamperable();
+  const chain = history(store, 'live');
+  await chain.commit({ code: newCodeId(), kind: 'code_release' });
+  await chain.commit({ media: media(1), legacy: true, extra: EPOCH_7 });
+  const nullId = `cr_${createHash('sha256').update('null').digest('hex')}`;
+  await store.putCreateOnly(`content-releases/${nullId}.json`, Buffer.from('null'));
+  const code = chain.releases[0].record.code_release;
+  const fieldless = newSrId();
+  await putSiteRelease(store, 'live', fieldless, siteRelease({ parent: chain.head(), content: nullId, code }));
+  const caught = await history(store, 'live').commit({ parent: fieldless, code, media: media(1) });
+  assert.deepEqual(caught.record.eligibility, { epoch: 7, unindexed: 'damaged_base' });
+
+  const indexed = await history(store, 'live').commit({ parent: chain.releases[0].id, code, media: media(1) });
+  const broken = newSrId();
+  const record = siteRelease({
+    parent: chain.releases[0].id,
+    content: nullId,
+    code,
+    extra: { eligibility: indexed.record.eligibility },
+  });
+  await putSiteRelease(store, 'live', broken, record);
+  store.hide(keyOf(indexed.record.eligibility.root));
+  const rebuilt = await history(store, 'live').commit({ parent: broken, code, media: media(1) });
+  assert.deepEqual(rebuilt.record.eligibility, { epoch: 0, unindexed: 'damaged_base' });
+});
+
+test('a store with no size request gets no index at all: no field, a warning', async () => {
+  const base = tamperable();
+  const chain = history(base, 'live');
+  await chain.commit({ code: newCodeId(), kind: 'code_release', media: media(1) });
+  const sizeless = { ...base, head: undefined };
+  const code = chain.releases[0].record.code_release;
+  const written = await history(sizeless, 'live').commit({ parent: chain.head(), code, media: media(1) });
+  assert.equal(written.record.eligibility, undefined);
+  assert.deepEqual(
+    written.intent.eligibility_warnings.map((w) => w.code),
+    ['ELIGIBILITY_STORE_UNSUPPORTED'],
+  );
 });

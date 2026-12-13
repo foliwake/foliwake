@@ -303,16 +303,25 @@ test('terminal lost CAS: code rollback superseded, migration preview conflict, u
   commitCode(p.wsA, 'v3');
   const v3 = (await p.A.prepareCode({ requestedBy: 'test' })).codeRelease;
   before = new Set(releaseKeys(p.store, 'preview/'));
-  p.state.interleave = async () => committed(await p.B.preview({ pages: ['questions'], requestedBy: 'test' }));
+  let winner = null;
+  p.state.interleave = async () =>
+    (winner = committed(await p.B.preview({ pages: ['questions'], requestedBy: 'test' })));
   const migration = await p.A.prepareMigration({ codeRelease: v3, requestedBy: 'test' });
-  assert.ok(!['committed', 'done'].includes(migration.state), JSON.stringify(migration));
+  assert.deepEqual([migration.state, migration.code], ['conflict', 'PUBLISH_CONFLICT'], JSON.stringify(migration));
+  assert.equal((await readJson(p.store, 'refs/preview.json')).site_release, winner.siteRelease, 'the winner stays');
   await assertPreviewWhole(p.store, before, `migration preview ${JSON.stringify(migration)}`);
 
   const expectPreview = (await readJson(p.store, 'refs/preview.json')).site_release;
   before = new Set(releaseKeys(p.store, 'preview/'));
-  p.state.interleave = async () => committed(await p.B.preview({ pages: ['questions'], requestedBy: 'test' }));
+  p.state.interleave = async () =>
+    (winner = committed(await p.B.preview({ pages: ['questions'], requestedBy: 'test' })));
   const unpreview = await p.A.unpreview({ path: '/questions', expectPreview, requestedBy: 'test' });
-  assert.ok(!['committed', 'done'].includes(unpreview.state), JSON.stringify(unpreview));
+  assert.deepEqual(
+    [unpreview.state, unpreview.code],
+    ['failed', 'PUBLISH_PRECOMMIT_REJECTED'],
+    JSON.stringify(unpreview),
+  );
+  assert.equal((await readJson(p.store, 'refs/preview.json')).site_release, winner.siteRelease, 'the winner stays');
   await assertPreviewWhole(p.store, before, `unpreview ${JSON.stringify(unpreview)}`);
   p.close();
 });
