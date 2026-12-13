@@ -13,7 +13,7 @@ import { count, countAccess, storeRequest } from '../instrumentation.js';
 import { configIdentity, fetchIdentity, invalidateStoreCapabilities, setStoreIdentity } from './capability-cache.js';
 import { StoreError } from './errors.js';
 import { type RequestParts, signS3Request } from './s3-signing.js';
-import { headSizeOf, openStream, totalSizeOf } from './s3-streams.js';
+import { answerOfStreamedGet, headSizeOf } from './s3-streams.js';
 import { type StoreMetrics, recordBackoff, recordLogical, recordPhysical } from './metrics.js';
 import type { ConditionalGetResult, GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
 
@@ -378,14 +378,8 @@ export function createS3Store({
 
     async getStream(key, { range } = {}): Promise<StreamResult> {
       const response = await sendForHeaders('get', key, 'GET', range ? { Range: range } : {});
-      if (response.status === 200 || response.status === 206) return openStream(key, response, () => store.head(key));
-      if (response.status === 416) {
-        await response.body?.cancel();
-        // Not every store names the size in a 416.
-        const facts = totalSizeOf(response) === null ? await store.head(key) : null;
-        const totalSize = facts?.status === 'ok' ? facts.size : totalSizeOf(response);
-        return { status: 'unsatisfiable', totalSize };
-      }
+      const isAnswered = response.status === 200 || response.status === 206 || response.status === 416;
+      if (isAnswered) return answerOfStreamedGet({ key, range, head: () => store.head(key) }, response);
       const error = await bufferedForError(response);
       const isMissingKey = response.status === 404 && s3ErrorCode(error.body.toString('utf8')) !== 'NoSuchBucket';
       if (isMissingKey) return { status: 'missing' };

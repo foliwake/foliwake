@@ -75,26 +75,33 @@ test('the origin over such a store serves the whole file', async () => {
   const server = await startOrigin({ port: 0, log() {}, store, assetStreams: storeAssetStreams(store) });
   servers.push(server);
   const body = await new Promise((resolve, reject) => {
-    http.get({ host: '127.0.0.1', port: server.address().port, path: `/${KEY}` }, (res) => {
-      const chunks = [];
-      res.on('data', (chunk) => chunks.push(chunk));
-      res.on('end', () => resolve({ status: res.statusCode, bytes: Buffer.concat(chunks) }));
-    }).on('error', reject);
+    http
+      .get({ host: '127.0.0.1', port: server.address().port, path: `/${KEY}` }, (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => resolve({ status: res.statusCode, bytes: Buffer.concat(chunks) }));
+      })
+      .on('error', reject);
   });
   assert.equal(body.status, 200);
   assert.deepEqual(body.bytes, BYTES);
 });
 
-/** A bucket whose GET answers `get()` and whose HEAD answers `head()`; `cancelled` counts cancelled GET bodies. */
-function bucketAnswering({ get, head }) {
+/**
+ * A bucket whose GET answers `get()` and whose HEAD answers `head()`; `cancelled` counts cancelled GET bodies.
+ * `failCancel`: a cancel of a GET body rejects, as a broken connection's can.
+ */
+function bucketAnswering({ get, head, failCancel = false }) {
   const state = { cancelled: 0 };
   const bodyOf = (bytes) =>
     new ReadableStream({
       start(controller) {
         controller.enqueue(bytes);
+        controller.close();
       },
       cancel() {
         state.cancelled += 1;
+        if (failCancel) throw new Error('cancel failed');
       },
     });
   const fetchImpl = async (input, init = {}) => {
@@ -113,6 +120,8 @@ const INCONSISTENT_PARTS = [
   ['a Content-Length that disagrees', { 'content-range': 'bytes 0-1/3', 'content-length': '3' }],
   ['an end before the start', { 'content-range': 'bytes 2-1/3' }],
   ['no Content-Range at all', {}],
+  ['an unknown total', { 'content-range': 'bytes 0-1/*' }],
+  ['other bytes than were asked for', { 'content-range': 'bytes 1-2/3', 'content-length': '2' }],
 ];
 
 for (const [what, headers] of INCONSISTENT_PARTS) {
@@ -128,12 +137,41 @@ for (const [what, headers] of INCONSISTENT_PARTS) {
 test('a whole GET without its length whose HEAD fails: the GET body is cancelled, the HEAD error kept', async () => {
   const get = () => ({ status: 200, headers: {}, bytes: BYTES });
   const answers = [
-    ['a HEAD without Content-Length', () => new Response(null, { status: 200 })],
-    ['a HEAD that is refused', () => new Response('<Error><Code>InternalError</Code></Error>', { status: 500 })],
+    ['a HEAD without Content-Length', () => new Response(null, { status: 200 }), /did not say the object's size/],
+    ['a HEAD that is refused', () => new Response('<Error><Code>InternalError</Code></Error>', { status: 500 }), /500/],
   ];
-  for (const [what, head] of answers) {
-    const { store, state } = bucketAnswering({ get, head });
-    await assert.rejects(store.getStream(KEY), (error) => error instanceof StoreError, what);
+  for (const [what, head, message] of answers) {
+    const { store, state } = bucketAnswering({ get, head, failCancel: true });
+    const isHeadError = (error) => error instanceof StoreError && message.test(error.message);
+    await assert.rejects(store.getStream(KEY), isHeadError, what);
     assert.equal(state.cancelled, 1, what);
+  }
+});
+
+test('a part with a mixed-case unit is read', async () => {
+  const headers = { 'content-range': `Bytes 0-1/${BYTES.length}`, 'content-length': '2' };
+  const { store } = bucketAnswering({ get: () => ({ status: 206, headers, bytes: BYTES.subarray(0, 2) }) });
+  const opened = await store.getStream(KEY, { range: 'bytes=0-1' });
+  assert.equal(opened.size, 2);
+  assert.deepEqual(await bytesOf(opened.stream), BYTES.subarray(0, 2));
+});
+
+test('a 416 names the size; else a HEAD does; an object gone by then is missing; junk is not a size', async () => {
+  const unsatisfied = (headers) => () => ({ status: 416, headers, bytes: new Uint8Array(0) });
+  const headOf = (status, length) => () => new Response(null, { status, headers: { 'content-length': length } });
+  const cases = [
+    [
+      'named',
+      unsatisfied({ 'content-range': 'bytes */3' }),
+      headOf(404, '0'),
+      { status: 'unsatisfiable', totalSize: 3 },
+    ],
+    ['not named', unsatisfied({}), headOf(200, '3'), { status: 'unsatisfiable', totalSize: 3 }],
+    ['junk', unsatisfied({ 'content-range': 'junk/99' }), headOf(200, '3'), { status: 'unsatisfiable', totalSize: 3 }],
+    ['gone', unsatisfied({}), headOf(404, '0'), { status: 'missing' }],
+  ];
+  for (const [what, get, head, expected] of cases) {
+    const { store } = bucketAnswering({ get, head });
+    assert.deepEqual(await store.getStream(KEY, { range: 'bytes=9-' }), expected, what);
   }
 });
