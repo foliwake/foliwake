@@ -41,6 +41,7 @@ function createRouteEntry(draft: RouteDraft, channel: Channel, log: Log): RouteE
     siteHeader: site.id,
     access: site.access ?? null,
     responseCache: site.responseCache ?? null,
+    assetStreams: site.assetStreams ?? null,
     liveUrl: channel === 'live' ? (site.liveUrl ?? null) : null,
     discovery: site.discovery ?? null,
     log: (text) => log(`[site ${site.id}] ${text}`),
@@ -97,7 +98,7 @@ async function servePreviewHost(
 function sameSite(a: OriginSite, b: OriginSite): boolean {
   const keys = [
     'id', 'store', 'previewBaseHost', 'authToken', 'defaultBranch', 'storageTarget', 'branchHostDomain', 'org',
-    'access', 'responseCache', 'liveUrl',
+    'access', 'responseCache', 'assetStreams', 'liveUrl',
   ] as const;
   const sameDiscovery = JSON.stringify(a.discovery ?? null) === JSON.stringify(b.discovery ?? null);
   const sameHosts = (a.liveHosts ?? []).join(' ') === (b.liveHosts ?? []).join(' ');

@@ -3,10 +3,11 @@
 // lost response after the write applied, or a failure before it was sent.
 import { createHash } from 'node:crypto';
 
+import { streamFromBytes } from './byte-ranges.js';
 import { StoreError, type StoreErrorKind } from './errors.js';
-import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store } from './types.js';
+import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
 
-type Op = 'get' | 'head' | 'putCreateOnly' | 'putIfMatch';
+type Op = 'get' | 'head' | 'getStream' | 'putCreateOnly' | 'putIfMatch';
 
 /** An injected failure: before the call is applied, or after it applied (lost response). */
 export interface Fault {
@@ -19,6 +20,7 @@ export interface Fault {
 
 export interface MemoryStore extends Store {
   head(key: string): Promise<HeadResult>;
+  getStream(key: string, options?: { range?: string }): Promise<StreamResult>;
   injectFault(fault: Fault): void;
   clearFaults(): void;
   keys(): string[];
@@ -82,6 +84,14 @@ export function createMemoryStore(): MemoryStore {
       log.push(['head', key]);
       maybeFail('head', key, 'before');
       return factsOf(objects.get(key));
+    },
+    async getStream(key, { range } = {}): Promise<StreamResult> {
+      log.push(['getStream', key]);
+      maybeFail('getStream', key, 'before');
+      const object = objects.get(key);
+      if (!object) return { status: 'missing' };
+      const facts = { token: object.token, contentType: object.contentType };
+      return streamFromBytes(Buffer.from(object.body), facts, range);
     },
     async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
       log.push(['putCreateOnly', key]);

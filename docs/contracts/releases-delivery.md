@@ -817,6 +817,7 @@ Guarantee: after commit, the origin is immediately correct. CDN copies converge 
 ### 8.6 Delivery by a Cloudflare Worker (amended 2026-11-07; §8.6.7 2026-11-16)
 
 `packages/worker-origin` runs the same origin in a Cloudflare Worker, reading the store through a read broker Worker. Status at this amendment: built and run on a test Worker with a test bucket only. No production site is delivered this way. Nothing here changes a Docker origin or a site that does not name it in configuration.
+One exception since 2026-12-13: §8.6.2 applies to the Docker origin's live and preview listeners too.
 
 #### 8.6.1 Headers
 
@@ -843,7 +844,27 @@ Eligible code and media are streamed from the store and never held whole in memo
 
 Pages, plain bodies, indexes and sitemaps ignore `Range` and answer the whole 200. Their bodies are read whole on a miss, because a page is composed and a body is digest-checked before any 200 or 304 (§3.4.4), including for HEAD. A hit from the cache is streamed.
 
-The Docker origin reads assets whole and ignores `Range`, as before.
+**The Docker origin, live and preview (amended 2026-12-13).** The listeners of `foliwake server` and
+`foliwake serve` stream code and media from the site's store as this section says, on both channels, with these
+differences:
+
+- No ceiling and no cache copy: a Docker origin sets no `readLimits` and has no response cache of its own. A GET is one
+  store read and a HEAD one head.
+- On preview, every asset response, `206` and `416` included, carries the preview headers of §8.1 (`Cache-Control:
+  no-store, private`, `X-Robots-Tag: noindex`).
+- A whole GET answers what it answered before, the same status, body and headers, plus `Accept-Ranges: bytes`. Two
+  things differ in how: bytes that do not match the file's hash now fail the transfer as above, where the origin used to
+  send them with their own hash as the ETag; and a matching `If-None-Match` answers `304` with no read.
+- A store that cannot stream (no `head` or `getStream`) is read whole and `Range` is ignored, as before. Every store the
+  engine opens streams. A local folder store (`file://`) reads the whole object for a stream or a range and checks it
+  against its SHA-256 (SQLite reads a value only whole); an S3-compatible store reads only the range.
+- Behind Varnish (`foliwake server` with its cache, `cache:up`), Varnish drops `Range` from a cacheable fetch, fetches
+  the whole file, which the origin checks as above, and answers ranges and `If-Range` from its copy. A request that
+  Varnish passes (credentials, cookies, an unknown host) reaches the origin with its `Range`, and the origin's `206` is
+  not stored.
+
+`foliwake dev` answers one range of a data file the same way, with `Cache-Control: no-store` and the SHA-256 of the file
+as its ETag. Its image variants ignore `Range`.
 
 #### 8.6.3 Freshness: the 5-minute bound, and no outage grace
 

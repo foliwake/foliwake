@@ -45,14 +45,15 @@ export function createOrigin({
   access = null,
   responseCache = null,
   assetStreams = null,
+  streamLengthHeader = false,
   readLimits = null,
   liveUrl = null,
   discovery = null,
   log = logToStderr,
 }: OriginOptions): OriginServer {
   const handlerOptions = {
-    store, site, channel, authToken, defaultBranch, access, responseCache, assetStreams, readLimits, liveUrl,
-    discovery, log,
+    store, site, channel, authToken, defaultBranch, access, responseCache, assetStreams, streamLengthHeader,
+    readLimits, liveUrl, discovery, log,
   };
   const handler = createSiteHandler(handlerOptions);
   const isPreview = channel === 'preview';

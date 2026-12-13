@@ -74,4 +74,5 @@ export { type ReadLimits, WORKER_READ_LIMITS, createBoundedStore } from './read-
 export { STREAM_LENGTH_HEADER, ifNoneMatchHits } from './responses.js';
 export { plainPagePath } from './route-access.js';
 export { normalizeHost } from './site-routes.js';
+export { storeAssetStreams } from './store-asset-streams.js';
 export { createSitesOrigin, startSitesOrigin } from './sites-listener.js';

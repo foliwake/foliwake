@@ -72,7 +72,7 @@ function recordingCache() {
 }
 
 test('a whole file arrives with the headers of a read file', async () => {
-  const { port } = await originWith(smallSite());
+  const { port } = await originWith(smallSite(), { streamLengthHeader: true });
   const response = await request(port, `/${MEDIA_KEY}`);
   assert.equal(response.status, 200);
   assert.deepEqual(response.body, FILE_BYTES);
@@ -82,6 +82,13 @@ test('a whole file arrives with the headers of a read file', async () => {
   assert.equal(response.headers['x-content-type-options'], 'nosniff');
   assert.equal(response.headers['accept-ranges'], 'bytes');
   assert.equal(response.headers['x-stream-length'], String(FILE_BYTES.length), 'for the Worker to restore');
+});
+
+test('a runtime that keeps Content-Length (Node, a Docker origin) is not sent X-Stream-Length', async () => {
+  const { port } = await originWith(smallSite());
+  const response = await request(port, `/${MEDIA_KEY}`);
+  assert.equal(response.headers['content-length'], String(FILE_BYTES.length));
+  assert.equal(response.headers['x-stream-length'], undefined);
 });
 
 test('the ETag of a streamed code file is the digest its code release lists, the hash of its bytes', async () => {
@@ -264,9 +271,11 @@ test('without the option, an asset is read whole and a range is ignored, as ever
   assert.ok(counters.gets.includes(MEDIA_KEY));
 });
 
-test('the option is refused on a preview listener', async () => {
+test('the option is taken on a preview listener too (docker-ranges.test.js serves a preview with it)', async () => {
   const { store } = s3Over({});
-  assert.throws(() => startOrigin({ port: 0, log() {}, store, channel: 'preview', assetStreams: streamsOf(store) }), /only supported for the live channel/);
+  const server = await startOrigin({ port: 0, log() {}, store, channel: 'preview', assetStreams: streamsOf(store) });
+  servers.push(server);
+  assert.ok(server.address().port > 0);
 });
 
 test('the broker streams code and media to anyone, and nothing else', async () => {

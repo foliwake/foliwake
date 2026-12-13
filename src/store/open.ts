@@ -47,6 +47,7 @@ function localBucket(root: string): LocalBucketStore {
     // async: a missing folder is a rejected promise, as an S3 store's failures are.
     get: async (key) => backing(root).get(key),
     head: async (key) => backing(root).head(key),
+    getStream: async (key, options) => backing(root).getStream(key, options),
     putCreateOnly: async (key, bytes, contentType) => backing(root).putCreateOnly(key, bytes, contentType),
     putIfMatch: async (key, bytes, token, contentType) => backing(root).putIfMatch(key, bytes, token, contentType),
   };

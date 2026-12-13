@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, describe, test } from 'node:test';
+import { after, before, describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 import { closeLocalStores, ensureBucket, isLocalStore, openStore } from '../../dist/store/index.js';
@@ -13,6 +13,7 @@ import { StoreError } from '../../dist/store/errors.js';
 import { checkStoreCapabilities as probeStore } from '@foliwake/versioned-repository/store';
 import { normalizeEndpoint, storageProblems, storageTarget } from '../../dist/sites/storage-config.js';
 import { defineConformance } from './conformance.js';
+import { defineRangedReads } from './ranged-reads.js';
 
 const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'foliwake-open-store-')));
 after(() => {
@@ -51,6 +52,12 @@ describe('a local bucket', () => {
       assert.deepEqual(report.failures, []);
       assert.equal(report.ok, true);
     });
+  });
+
+  describe('ranged reads', () => {
+    const store = openStore(config('ranged'));
+    before(async () => void (await ensureBucket(store)));
+    defineRangedReads(() => ({ store }));
   });
 });
 

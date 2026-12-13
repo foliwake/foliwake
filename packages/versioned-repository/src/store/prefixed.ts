@@ -2,8 +2,14 @@
 // bucket). Tokens, outcomes and errors pass through unchanged.
 import type { Store } from './types.js';
 
+type StreamOptions = { range?: string };
+
 export interface PrefixedStore extends Store {
   readonly prefix: string;
+}
+
+function streamUnder(prefix: string, store: Store, getStream: NonNullable<Store['getStream']>) {
+  return (key: string, options?: StreamOptions) => getStream.call(store, prefix + key, options);
 }
 
 export function createPrefixedStore(store: Store, prefix: string): PrefixedStore {
@@ -12,12 +18,14 @@ export function createPrefixedStore(store: Store, prefix: string): PrefixedStore
   }
   const conditional = store.getIfNoneMatch;
   const head = store.head;
+  const getStream = store.getStream;
   return {
     kind: store.kind,
     prefix,
     get: (key) => store.get(prefix + key),
     ...(conditional ? { getIfNoneMatch: (key: string, etag: string) => conditional.call(store, prefix + key, etag) } : {}),
     ...(head ? { head: (key: string) => head.call(store, prefix + key) } : {}),
+    ...(getStream ? { getStream: streamUnder(prefix, store, getStream) } : {}),
     putCreateOnly: (key, bytes, contentType) => store.putCreateOnly(prefix + key, bytes, contentType),
     putIfMatch: (key, bytes, token, contentType) => store.putIfMatch(prefix + key, bytes, token, contentType),
   };

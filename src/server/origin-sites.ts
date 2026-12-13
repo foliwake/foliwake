@@ -1,7 +1,7 @@
 // The live/preview listeners' view of a project's sites, shared by `foliwake serve` (src/cli/process/serve.ts)
 // and `foliwake server` (src/server/one-port/): each site's store, hosts and preview credential, and how
 // the listeners follow a server's site store without a restart.
-import type { OriginSite, SitesOrigin } from '@foliwake/origin/server';
+import { type OriginSite, type SitesOrigin, storeAssetStreams } from '@foliwake/origin/server';
 
 import type { Channel } from '../publish/records.js';
 import type { CredentialedSite, ProjectConfig, Site } from '../sites/config.js';
@@ -35,8 +35,10 @@ export function servedSite(site: CredentialedSite, store: Store): ServedSite {
   const branchHosts = branchHostDomain ? { branchHostDomain, org: orgHostLabelOf(site) } : {};
   // The live listener names each page's canonical address under the site's public live address.
   const canonical = site.liveUrl ? { liveUrl: site.liveUrl } : {};
+  // Code and media are streamed from the store, and one byte range is honoured, on live and preview.
+  const assetStreams = storeAssetStreams(store);
   return {
-    id: site.id, store, liveHosts: site.liveHosts, previewBaseHost: site.previewBaseHost,
+    id: site.id, store, assetStreams, liveHosts: site.liveHosts, previewBaseHost: site.previewBaseHost,
     previewToken: site.previewToken, defaultBranch: site.defaultBranch, storageTarget: site.storageTarget,
     ...branchHosts, ...canonical, discovery: discoveryOf(site),
   };

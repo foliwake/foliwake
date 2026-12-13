@@ -12,10 +12,11 @@ import { renderVcl } from '../../dist/cdn/varnish.js';
 export const VARNISH_IMAGE = 'varnish:9.0.4';
 const run = (...args) => promisify(execFile)('docker', args);
 
-export async function startVarnish({ backendPort }) {
+/** `vcl`: a rendered VCL to run instead of the single-site template (its purge token is then not `token`). */
+export async function startVarnish({ backendPort, vcl = null }) {
   const token = randomBytes(16).toString('hex');
   const dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-varnish-'));
-  await writeFile(path.join(dir, 'default.vcl'), await renderVcl({ backendPort, purgeToken: token }));
+  await writeFile(path.join(dir, 'default.vcl'), vcl ?? (await renderVcl({ backendPort, purgeToken: token })));
   const name = `foliwake-test-varnish-${randomBytes(4).toString('hex')}`;
   await run('run', '-d', '--name', name, '-p', '127.0.0.1:0:80', '-v', `${dir}/default.vcl:/etc/varnish/default.vcl:ro`, VARNISH_IMAGE);
   let port;

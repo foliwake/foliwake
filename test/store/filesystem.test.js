@@ -14,6 +14,7 @@ import { StoreError } from '@foliwake/versioned-repository/store';
 import { DATABASE_FILE, FilesystemStoreError, createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
 import { defineConformance } from './conformance.js';
+import { defineRangedReads } from './ranged-reads.js';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'foliwake-fs-store-'));
 after(() => rmSync(base, { recursive: true, force: true }));
@@ -44,6 +45,11 @@ describe('filesystem store conformance (C1–C5)', () => {
   // An independent instance (its own SQLite connection) over the same root.
   const secondClient = openStore({ root });
   defineConformance(() => ({ store, secondClient }));
+});
+
+describe('filesystem store: ranged reads', () => {
+  const store = openStore({ root: freshRoot() });
+  defineRangedReads(() => ({ store }));
 });
 
 describe('filesystem store: objects and tokens', () => {
@@ -106,6 +112,9 @@ describe('filesystem store: objects and tokens', () => {
     raw.prepare('UPDATE objects SET bytes = ? WHERE key = ?').run(Buffer.from('tampered'), 'k');
     raw.close();
     await assert.rejects(store.get('k'), (error) => error instanceof StoreError && error.kind === 'integrity');
+    const isIntegrity = (error) => error instanceof StoreError && error.kind === 'integrity';
+    await assert.rejects(store.getStream('k'), isIntegrity, 'a stream is checked as a get is');
+    await assert.rejects(store.getStream('k', { range: 'bytes=0-1' }), isIntegrity, 'and so is a range from it');
   });
 });
 

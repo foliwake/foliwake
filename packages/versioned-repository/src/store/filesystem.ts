@@ -34,8 +34,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { StoreError, type StoreErrorKind } from './errors.js';
-import { readFacts, readObject, sqliteMessage } from './filesystem-reads.js';
-import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store } from './types.js';
+import { readFacts, readObject, sqliteMessage, streamObject } from './filesystem-reads.js';
+import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
 
 export const DATABASE_FILE = 'foliwake-store.sqlite';
 const SIDECARS = ['-wal', '-shm', '-journal'];
@@ -77,7 +77,7 @@ export class FilesystemStoreError extends Error {
   }
 }
 
-type Op = 'get' | 'head' | 'putCreateOnly' | 'putIfMatch';
+type Op = 'get' | 'head' | 'getStream' | 'putCreateOnly' | 'putIfMatch';
 
 /**
  * An injected failure (tests): 'before' fails the call before it is applied, 'commit' fails the
@@ -108,6 +108,7 @@ export interface FilesystemStoreOptions {
 
 export interface FilesystemStore extends Store {
   head(key: string): Promise<HeadResult>;
+  getStream(key: string, options?: { range?: string }): Promise<StreamResult>;
   /** The resolved root (realpath). */
   readonly root: string;
   /** Random identity of this store, created with its schema. */
@@ -185,7 +186,7 @@ function privateDatabase(database: string): Stats {
 const sameFile = (a: Stats, b: Stats): boolean => a.dev === b.dev && a.ino === b.ino;
 
 // A read's injected failure (tests), before it is applied.
-function throwIfInjected(fault: FilesystemFault | null, op: 'get' | 'head', key: string): void {
+function throwIfInjected(fault: FilesystemFault | null, op: 'get' | 'head' | 'getStream', key: string): void {
   const kind = fault?.kind ?? 'unavailable';
   if (fault) throw new StoreError(kind, `injected ${kind} before ${op} ${key}`);
 }
@@ -317,6 +318,10 @@ export function createFilesystemStore({ root, faults: initialFaults = [], busyTi
     async head(key): Promise<HeadResult> {
       throwIfInjected(takeFault('head', key, 'before'), 'head', key);
       return readFacts(selectFacts, key);
+    },
+    async getStream(key, { range } = {}): Promise<StreamResult> {
+      throwIfInjected(takeFault('getStream', key, 'before'), 'getStream', key);
+      return streamObject(select, key, range);
     },
     async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
       return transaction<PutCreateOnlyResult>('putCreateOnly', key, () => {
