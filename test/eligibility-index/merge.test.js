@@ -137,6 +137,10 @@ test('additions must be arrays: a retry after needs_shards reads them again', ()
   const built = buildLive([], [`cd_${'4'.repeat(64)}`]);
   const root = parsedRoot(built);
   assert.throws(() => mergeEligibilityIndex({ base: root, additions: { code: [id].values() } }), TypeError);
+  const inherited = Object.create({ code: [id].values() });
+  assert.throws(() => mergeEligibilityIndex({ base: root, additions: inherited }), TypeError);
+  const hidden = Object.defineProperty({}, 'code', { value: [id].values(), enumerable: false });
+  assert.throws(() => mergeEligibilityIndex({ base: root, additions: hidden }), TypeError);
   const first = mergeEligibilityIndex({ base: root, additions: { code: [id] } });
   assert.equal(first.status, 'needs_shards');
   const shards = new Map(first.digests.map((digest) => [digest, piecesOf(built).get(digest)]));
@@ -166,5 +170,25 @@ test('near-limit warnings: a merge covers the width and the places it changed; t
   assert.deepEqual(
     touching.warnings.map(({ code }) => code),
     ['ELIGIBILITY_INDEX_NEAR_LIMIT'],
+  );
+});
+
+test('near-limit warnings: a set at 13 bits is reported by every merge, changed or not', () => {
+  const random = seeded(27);
+  const media = [...mediaMembers(random, 1900, 'abc0', 'png'), ...mediaMembers(random, 1900, 'abc8', 'png')];
+  const built = buildLive(media, []);
+  assert.equal(parsedRoot(built).sets.media.bits, 13);
+  const expected = [['ELIGIBILITY_INDEX_NEAR_LIMIT', 'media']];
+  const codeOnly = mergeFromStore(built.root.digest, { code: [`cd_${'7'.repeat(64)}`] }, piecesOf(built));
+  assert.equal(codeOnly.status, 'indexed');
+  assert.deepEqual(
+    codeOnly.warnings.map(({ code, set }) => [code, set]),
+    expected,
+  );
+  const same = mergeFromStore(built.root.digest, { media: media.slice(0, 3) }, piecesOf(built));
+  assert.equal(same.status, 'unchanged');
+  assert.deepEqual(
+    same.warnings.map(({ code, set }) => [code, set]),
+    expected,
   );
 });

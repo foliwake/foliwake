@@ -1,7 +1,8 @@
 // A packed shard kept with the place it was parsed for. A cache hit answers only a lookup for that same digest,
 // set, width and shard number; any other place must parse the bytes again against its own rules.
-import type { Digest, EligibilityShard } from './format.js';
+import type { Digest } from './format.js';
 import type { ShardPlace } from './lookup.js';
+import { type Parsed, type ShardContext, parseShard } from './parse.js';
 import {
   type PackedCodeShard,
   type PackedMediaShard,
@@ -20,11 +21,17 @@ export interface HeldShard {
 /** `other_place`: this held shard was parsed for another place; parse the bytes again for the one asked. */
 export type HeldLookup = 'member' | 'not_member' | 'other_place';
 
-/** Packs a shard returned by `parseShard` together with the digest and place it was parsed for. */
-export function holdShard(shard: EligibilityShard, digest: Digest): HeldShard {
-  const place = Object.freeze({ set: shard.set, bits: shard.bits, shard: shard.shard, digest });
-  const packed = shard.set === 'code' ? packCodeMembers(shard.members) : packMediaMembers(shard.members);
-  return { place, packed };
+/**
+ * Parses shard bytes for a place and packs them with that digest and place. The binding is made here, from the
+ * bytes that hashed to the digest, so a held shard can never carry another shard's members.
+ */
+export function holdShard(bytes: Uint8Array, context: ShardContext): Parsed<HeldShard> {
+  const parsed = parseShard(bytes, context);
+  if (!parsed.ok) return parsed;
+  const { set, bits, shard, members } = parsed.value;
+  const place = Object.freeze({ set, bits, shard, digest: context.digest as Digest });
+  const packed = set === 'code' ? packCodeMembers(members) : packMediaMembers(members);
+  return { ok: true, value: { place, packed } };
 }
 
 const samePlace = (a: ShardPlace, b: ShardPlace): boolean =>

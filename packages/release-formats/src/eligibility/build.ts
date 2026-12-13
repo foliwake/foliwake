@@ -168,7 +168,8 @@ export function buildHeadRecord(input: {
 }): Uint8Array {
   const { site, channel, siteRelease, root, epoch } = input;
   checkSiteAndChannel(site, channel);
-  if (!SITE_RELEASE_PATTERN.test(siteRelease)) throw new TypeError('eligibility: not a site release id');
+  if (typeof siteRelease !== 'string' || !SITE_RELEASE_PATTERN.test(siteRelease))
+    throw new TypeError('eligibility: not a site release id');
   if (!isDigest(root)) throw new TypeError('eligibility: root must be sha256:<64 hex>');
   if (!isValidEpoch(epoch)) throw new TypeError('eligibility: epoch must be a non-negative safe integer');
   const record = { schema: HEAD_SCHEMA, site, channel, site_release: siteRelease, root, epoch };

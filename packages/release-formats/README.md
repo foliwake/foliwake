@@ -39,8 +39,8 @@ release without a root: one written before the index, or a rootless one it gives
   ceiling, is **overflow**: the build returns no root and no shard (never a partial index) and an
   `ELIGIBILITY_INDEX_OVERFLOW` diagnostic; the publisher then writes `{ epoch, unindexed: "overflow" }`.
   `ELIGIBILITY_INDEX_NEAR_LIMIT` warns at 13 bits, or when the largest shard at 13 bits passes half its ceiling.
-  A build checks the whole set; a merge checks the width and the places it changed only (it reads no other
-  shard); `eligibilityWarnings` gives the complete answer for whole sets.
+  A build checks the whole set. A merge checks the width of every set and the largest shard of the places it
+  changed only (it reads no other shard); `eligibilityWarnings` gives the complete answer for whole sets.
 - **Strict parser.** Size first, then the digest asked for (roots and shards; a head record has none), canonical
   bytes (refusing spacing, duplicate keys and non-integer numbers), the schema, exact fields, and the reader's
   context: site and channel for a root and a head record, set, width and place for a shard (a cached shard
@@ -49,8 +49,9 @@ release without a root: one written before the index, or a rootless one it gives
   caller error (`TypeError`), never an unchecked read.
 - **Packed forms.** A media shard packs into 32-byte hashes, an extension index per row and the shard's
   extension strings; a code shard into 33-byte rows (digits left-aligned in 32 bytes, then the digit count), so
-  `cd_<32 digits>` and the same digits with a trailing `0` stay two ids. `holdShard` keeps a packed shard with
-  the digest and place it was parsed for; `heldLookup` answers `other_place` for any other place.
+  `cd_<32 digits>` and the same digits with a trailing `0` stay two ids. `holdShard` parses shard bytes against
+  their digest and place and keeps the packed form bound to both; `heldLookup` answers `other_place` for any
+  other place.
 
 **Measured** (`node tools/perf/eligibility-sizes.mjs`; uniform hashes, 3- and 4-letter extensions, Apple M):
 

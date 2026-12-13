@@ -5,13 +5,10 @@ import { test } from 'node:test';
 
 import {
   buildEligibilityIndex,
+  heldLookup,
+  holdShard,
   lookupMember,
-  packCodeMembers,
-  packMediaMembers,
-  packedCodeHas,
-  packedMediaHas,
   parseRoot,
-  parseShard,
 } from '@foliwake/release-formats/eligibility';
 
 import { SITE, codeIds, mediaMember, mediaMembers, mergeFromStore, piecesOf, readAll, seeded } from './helpers.js';
@@ -24,14 +21,12 @@ function randomSets(random) {
   return { code, media, legacy };
 }
 
-/** Packed shards by digest, packed once per test like the origin's cache (kept with their place). */
+/** Held shards by digest, like the origin's cache: each is bound to the digest and place it was parsed for. */
 function packedLookup(cache, pieces, place, key) {
-  if (!cache.has(place.digest)) {
-    const members = parseShard(pieces.get(place.digest), place).value.members;
-    cache.set(place.digest, place.set === 'code' ? packCodeMembers(members) : packMediaMembers(members));
-  }
-  const packed = cache.get(place.digest);
-  return place.set === 'code' ? packedCodeHas(packed, key) : packedMediaHas(packed, key);
+  if (!cache.has(place.digest)) cache.set(place.digest, holdShard(pieces.get(place.digest), place).value);
+  const answer = heldLookup(cache.get(place.digest), place, key);
+  assert.notEqual(answer, 'other_place');
+  return answer === 'member';
 }
 
 /** The answer of the index for a key: through the packed shard always, through the JSON shard when `json`. */

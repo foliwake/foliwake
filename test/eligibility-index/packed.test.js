@@ -16,7 +16,6 @@ import {
   packedCodeHas,
   packedMediaHas,
   parseRoot,
-  parseShard,
   shardPlace,
   unpackCodeId,
   unpackCodeMembers,
@@ -146,9 +145,9 @@ test('a held shard answers only for the digest and place it was parsed for', () 
   const pieces = piecesOf(built);
   const member = mediaMembers(seeded(43), 1)[0];
   const place = shardPlace(root, 'media', member);
-  const parsed = parseShard(pieces.get(place.digest), place);
-  assert.ok(parsed.ok);
-  const held = holdShard(parsed.value, place.digest);
+  const holding = holdShard(pieces.get(place.digest), place);
+  assert.ok(holding.ok);
+  const held = holding.value;
   assert.equal(heldLookup(held, place, member), 'member');
   assert.equal(heldLookup(held, place, `${member}x`), 'not_member');
   const others = [
@@ -159,4 +158,18 @@ test('a held shard answers only for the digest and place it was parsed for', () 
   ];
   for (const other of others) assert.equal(heldLookup(held, other, member), 'other_place', JSON.stringify(other));
   assert.equal(heldByteLength(held), packedByteLength(held.packed));
+});
+
+test('a held shard is bound to the bytes of its digest: another shard of its place is refused', () => {
+  const short = `cd_${'ab'.repeat(16)}`;
+  const long = `${short}0`;
+  const a = buildLive([], [short]).shards[0];
+  const b = buildLive([], [long]).shards[0];
+  const place = { set: 'code', bits: 0, shard: 0 };
+  const mixed = holdShard(a.bytes, { ...place, digest: b.digest });
+  assert.equal(mixed.ok, false);
+  assert.equal(mixed.code, 'digest_mismatch');
+  const held = holdShard(b.bytes, { ...place, digest: b.digest }).value;
+  assert.equal(heldLookup(held, { ...place, digest: b.digest }, short), 'not_member');
+  assert.equal(heldLookup(held, { ...place, digest: b.digest }, long), 'member');
 });

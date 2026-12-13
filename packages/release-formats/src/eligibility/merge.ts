@@ -27,12 +27,13 @@ import { type Parsed, parseShard } from './parse.js';
 
 /**
  * `unchanged`: every addition is a member already; name the base root (same bytes), write nothing.
+ * `warnings` of `indexed` and `unchanged`: the width of every set; the largest shard of the places changed.
  * `needs_shards`: load these digests from the store and call again with them.
  * `damaged`: a shard the merge must read failed the parser; the base cannot be merged into.
  */
 export type EligibilityMerge =
   | EligibilityBuild
-  | { status: 'unchanged'; root: StoredPiece }
+  | { status: 'unchanged'; root: StoredPiece; warnings: EligibilityDiagnostic[] }
   | { status: 'needs_shards'; digests: Digest[] }
   | { status: 'damaged'; digest: Digest; failure: Exclude<Parsed<never>, { ok: true }> };
 
@@ -133,11 +134,17 @@ function mergeSet(set: SetName, entry: EligibilitySetEntry, additions: string[],
   return { kind: 'built', entry: { count, bits: entry.bits, shards: places }, shards, members: touched };
 }
 
-/** Additions must be arrays: a retry after `needs_shards` reads them again. */
-function checkReplayable(additions: EligibilityAdditions): void {
-  for (const members of Object.values(additions)) {
-    if (members !== undefined && !Array.isArray(members)) throw new TypeError('eligibility: additions must be arrays');
-  }
+/** The additions of one set, read once: an array (a retry after `needs_shards` reads it again) or none. */
+function additionsOf(additions: EligibilityAdditions, name: SetName): readonly string[] {
+  const members: unknown = additions[name];
+  if (members === undefined) return [];
+  if (!Array.isArray(members)) throw new TypeError('eligibility: additions must be arrays');
+  return members;
+}
+
+/** The warning of a set the merge did not change: its width only, read from the root (no shard is read). */
+function widthWarning(name: SetName, entry: EligibilitySetEntry): EligibilityDiagnostic | null {
+  return entry.bits === ELIGIBILITY_LIMITS.maxBits ? nearLimitWarning(name, entry, []) : null;
 }
 
 /**
@@ -154,7 +161,6 @@ export function mergeEligibilityIndex(input: {
   const names = CHANNEL_SETS[base.channel];
   const unknown = Object.keys(additions).filter((name) => !(names as readonly string[]).includes(name));
   if (unknown.length) throw new TypeError(`eligibility: channel ${base.channel} has no set ${unknown.join(', ')}`);
-  checkReplayable(additions);
   const sets: Record<string, EligibilitySetEntry> = {};
   const shards: StoredPiece[] = [];
   const warnings: EligibilityDiagnostic[] = [];
@@ -162,18 +168,19 @@ export function mergeEligibilityIndex(input: {
   let changed = false;
   for (const name of names) {
     const entry = base.sets[name]!;
-    const merged = mergeSet(name, entry, canonicalMembers(name, additions[name] ?? []), bytes);
+    const merged = mergeSet(name, entry, canonicalMembers(name, additionsOf(additions, name)), bytes);
     if (merged.kind === 'stop' && merged.result.status === 'needs_shards') needed.push(...merged.result.digests);
     else if (merged.kind === 'stop') return merged.result;
     sets[name] = merged.kind === 'built' ? merged.entry : entry;
+    const warning =
+      merged.kind === 'built' ? nearLimitWarning(name, merged.entry, merged.members) : widthWarning(name, entry);
+    if (warning) warnings.push(warning);
     if (merged.kind !== 'built') continue;
     changed = true;
     shards.push(...merged.shards);
-    const warning = nearLimitWarning(name, merged.entry, merged.members);
-    if (warning) warnings.push(warning);
   }
   if (needed.length) return { status: 'needs_shards', digests: sortedUnique(needed) as Digest[] };
   const result = finishIndex(base.site, base.channel, sets, shards, warnings);
-  if (!changed && result.status === 'indexed') return { status: 'unchanged', root: result.root };
+  if (!changed && result.status === 'indexed') return { status: 'unchanged', root: result.root, warnings };
   return result;
 }

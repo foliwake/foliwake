@@ -228,6 +228,11 @@ test('a head record is canonical and reads back', () => {
     value: { schema: 'eligibility-head/1', site: SITE, channel: 'live', site_release: siteRelease, root, epoch: 2 },
   });
   assert.throws(() => buildHeadRecord({ site: SITE, channel: 'live', siteRelease: 'sr_1', root, epoch: 0 }));
+  const asArray = [siteRelease];
+  assert.throws(
+    () => buildHeadRecord({ site: SITE, channel: 'live', siteRelease: asArray, root, epoch: 0 }),
+    TypeError,
+  );
   assert.throws(() => buildHeadRecord({ site: SITE, channel: 'live', siteRelease, root: 'x', epoch: 0 }));
   assert.throws(() => buildHeadRecord({ site: SITE, channel: 'live', siteRelease, root, epoch: -1 }));
 });
