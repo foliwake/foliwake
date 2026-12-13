@@ -13,6 +13,7 @@ import sharp from 'sharp';
 
 import { branchLabel, createBranchManager } from '../../dist/branches/index.js';
 import { assertSitesBindAllowed, createSitesOrigin, normalizeHost, startSitesOrigin } from '@foliwake/origin/server';
+import { UNSERVED_CODE_FILES } from '@foliwake/origin/asset-urls';
 import { createPublisher } from '../../dist/publish/index.js';
 import { canonicalBytes, digestBytes, digestRecord, hexOf } from '../../dist/shared/canonical.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
@@ -82,6 +83,13 @@ async function prepareVariant(store, baseCd, marker) {
   for (const [file, bytes] of files) await putImmutable(store, `code/${id}/${file}`, bytes, 'application/octet-stream');
   await putImmutable(store, `code-releases/${id}.json`, canonicalBytes(record), 'application/json');
   return id;
+}
+
+// The URLs of every file of a code release that the origin serves (not the record, not access or site files).
+function servedCodeUrls(keys, codeReleaseId) {
+  const prefix = `code/${codeReleaseId}/`;
+  const isServed = (key) => key.startsWith(prefix) && !UNSERVED_CODE_FILES.includes(key.slice(prefix.length));
+  return keys.filter(isServed).map((key) => `/${key}`);
 }
 
 // Copies objects byte for byte from one bucket to another under the same keys.
@@ -329,20 +337,27 @@ describe('multi-site routing', () => {
   });
 
   test('identical code and media in both buckets keep per-site live eligibility', async () => {
-    // A's live code release and its live media copied byte for byte into B's
-    // bucket under the same keys, but never committed on B's chain.
+    // A's live code release and every media object in A's bucket copied byte for byte into B's bucket under the
+    // same keys, but never committed on B's chain. Since the no-copy layout (one key for preview and live media,
+    // contract releases-delivery.md §2), A's bucket also holds its preview-only media under the shared `media/`
+    // keys: listed by A's preview, not by A's live.
     const codeKeys = site.a.store.keys().filter((k) => k.startsWith(`code/${cd.a.live}/`) || k === `code-releases/${cd.a.live}.json`);
     const mediaKeys = site.a.store.keys().filter((k) => k.startsWith('media/'));
-    assert.ok(codeKeys.length > 2 && mediaKeys.length > 0);
+    const draftKeys = draftMedia.map((url) => url.slice(1));
+    assert.ok(draftKeys.every((key) => mediaKeys.includes(key)), 'preview-only media use the shared media/ keys');
+    const liveMediaKeys = mediaKeys.filter((key) => !draftKeys.includes(key));
+    assert.ok(codeKeys.length > 2 && liveMediaKeys.length > 0);
     await copyObjects(site.a.store, site.b.store, [...codeKeys, ...mediaKeys]);
-    const urls = [`/code/${cd.a.live}/styles/styles.css`, ...mediaKeys.map((k) => `/${k}`)];
+    const liveUrls = [...servedCodeUrls(codeKeys, cd.a.live), ...liveMediaKeys.map((k) => `/${k}`)];
+    const expectedOnLive = (id, url) => (id === 'a' && liveUrls.includes(url) ? 200 : 404);
+    const urls = [...liveUrls, ...draftMedia];
     for (const order of [['a', 'b', 'a', 'b'], ['b', 'a', 'b']]) {
       for (const id of order) {
         for (const url of urls) {
           const res = await request(live.port, url, { host: site[id].liveHost });
-          assert.equal(res.status, id === 'a' ? 200 : 404, `${id} ${url}`);
+          assert.equal(res.status, expectedOnLive(id, url), `${id} ${url}`);
           assert.equal(res.headers['x-foliwake-site'], id);
-          if (id === 'b') assert.equal(res.headers['cache-control'], 'no-store');
+          if (res.status === 404) assert.equal(res.headers['cache-control'], 'no-store');
         }
       }
     }
