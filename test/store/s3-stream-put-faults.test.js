@@ -61,11 +61,14 @@ test('a request refused before it left is unavailable; a lost answer after the w
 
 test('metrics count the body bytes the request took: none for an early answer, all before a lost one', async () => {
   const bytes = randomBytes(200_000);
+  // The checksum probe's own PUT (s3-checksum.ts) is answered apart and its few bytes are not this write's.
   const sentBy = async (fetch) => {
     const metrics = createStoreMetrics();
-    const store = storeOver(fetch, { metrics });
+    const probes = fakeS3();
+    const routed = (request) => (request.url.includes('/_probe/') ? probes.fetch(request) : fetch(request));
+    const store = storeOver(routed, { metrics });
     await store.putStreamCreateOnly('media/d.bin', streamOf(bytes).stream, options(bytes)).catch(() => {});
-    return metrics.snapshot().bytes.up;
+    return metrics.snapshot().bytes.up - Buffer.byteLength('checksum probe');
   };
   assert.ok((await sentBy(early)) < bytes.byteLength, 'an answer before the body is not a sent body');
   const lost = async (request) => {
@@ -79,7 +82,9 @@ test('a throttled streamed write is sent again with a new stream, as often as th
   const bytes = randomBytes(200_000);
   const attempt = async ({ throttle, retries }) => {
     const fake = fakeS3({ throttle });
-    const store = createS3Store({ ...fake.options, throttleRetries: retries, throttleDelayMs: 1 });
+    const probes = fakeS3(); // the checksum probe is not throttled here: only the writes count
+    const fetch = (request) => (request.url.includes('/_probe/') ? probes.fetch(request) : fake.fetch(request));
+    const store = createS3Store({ ...fake.options, fetch, throttleRetries: retries, throttleDelayMs: 1 });
     let opened = 0;
     const open = () => {
       opened += 1;
@@ -136,4 +141,81 @@ test('a large object is checked by streaming it although its content ETag is kno
     'the content ETag is asked first',
   );
   forgetContentEtags();
+});
+
+test('a lost answer, then a 429, then success: both retry budgets apply', async () => {
+  const fake = fakeS3();
+  const answers = ['lost', 'throttled'];
+  const fetch = async (request) => {
+    const next = request.method === 'PUT' && !request.url.includes('/_probe/') ? answers.shift() : undefined;
+    if (next === 'lost') {
+      await request.arrayBuffer();
+      throw failed('ECONNRESET');
+    }
+    if (next === 'throttled') return new Response('<Error><Code>SlowDown</Code></Error>', { status: 429 });
+    return fake.fetch(request);
+  };
+  const store = createS3Store({ ...fake.options, fetch, throttleRetries: 2, throttleDelayMs: 1 });
+  const bytes = randomBytes(1000);
+  const written = await putImmutableStream(store, 'media/f.bin', () => streamOf(bytes).stream, options(bytes));
+  assert.equal(written.created, true);
+});
+
+test('an answer that fails part way still counts the bytes that arrived', async () => {
+  const metrics = createStoreMetrics();
+  const fetch = async (request) => {
+    if (request.url.includes('/_probe/')) return new Response('', { status: 200, headers: { etag: '"p"' } });
+    await request.arrayBuffer();
+    let pulls = 0;
+    const body = new ReadableStream({
+      pull(controller) {
+        pulls += 1;
+        if (pulls === 1) controller.enqueue(new Uint8Array(42));
+        else controller.error(new Error('reset'));
+      },
+    });
+    return new Response(body, { status: 500 });
+  };
+  const bytes = Buffer.from('z');
+  const store = storeOver(fetch, { metrics });
+  await store.putStreamCreateOnly('media/g.bin', streamOf(bytes).stream, options(bytes)).catch(() => {});
+  const { bytes: moved } = metrics.snapshot();
+  assert.equal(moved.down, 42);
+});
+
+/** A fake endpoint that checks x-amz-checksum-sha256 (as SeaweedFS does), recording whether each PUT carried one. */
+function checkingStore({ checks }) {
+  const fake = fakeS3();
+  const carried = [];
+  const fetch = async (request) => {
+    const checksum = request.headers.get('x-amz-checksum-sha256');
+    if (request.method !== 'PUT' || !checksum) return fake.fetch(request);
+    const body = Buffer.from(await request.arrayBuffer());
+    carried.push(new URL(request.url).pathname);
+    const matches = createHash('sha256').update(body).digest('base64') === checksum;
+    if (checks && !matches) return new Response('<Error><Code>BadDigest</Code></Error>', { status: 400 });
+    return fake.fetch(new Request(request.url, { method: 'PUT', headers: request.headers, body }));
+  };
+  return { store: createS3Store({ ...fake.options, fetch }), carried, fake };
+}
+
+test('the checksum header goes only to a store that checks it (decided once, by a probe under _probe/)', async () => {
+  const bytes = randomBytes(2000);
+  const checking = checkingStore({ checks: true });
+  await checking.store.putStreamCreateOnly('media/h.bin', streamOf(bytes).stream, options(bytes));
+  await checking.store.putStreamCreateOnly('media/i.bin', streamOf(bytes).stream, options(bytes));
+  const realPuts = checking.carried.filter((pathname) => !pathname.includes('/_probe/'));
+  assert.equal(checking.carried.length - realPuts.length, 1, 'one probe');
+  assert.equal(realPuts.length, 2, 'every streamed PUT carries the checksum');
+  const ignoring = checkingStore({ checks: false });
+  await ignoring.store.putStreamCreateOnly('media/j.bin', streamOf(bytes).stream, options(bytes));
+  assert.ok(
+    ignoring.carried.every((pathname) => pathname.includes('/_probe/')),
+    'only the probe carried one',
+  );
+  assert.deepEqual(
+    [...ignoring.fake.objects.keys()].filter((key) => key.startsWith('_probe/')),
+    [],
+    'probe removed',
+  );
 });

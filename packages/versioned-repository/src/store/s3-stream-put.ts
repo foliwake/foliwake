@@ -2,18 +2,20 @@
 //
 // One PutObject with Content-Length, If-None-Match: * and the body's SHA-256 as its signed payload hash
 // (X-Amz-Content-Sha256): the headers putCreateOnly sends, which the capability probe (C1) checks, with the body
-// streamed. A store that checks the payload hash refuses other bytes itself (SeaweedFS 4.48 does not:
-// test/store/s3-stream-put.test.js). Whatever the store checks, the body is the guarded stream of stream-body.ts:
-// it fails, and no complete body ever arrives, when it is not what was declared; a 200 before the whole body was
-// read is a broken store, never `created`. A request is never retried here (a stream is read once; a caller with
-// the file opens it again: immutable.ts). Its timeout is an idle timeout: it restarts whenever body bytes pass on,
-// and then covers the wait for the answer, because a large body takes far longer to send than any request should
-// take to start.
+// streamed; plus x-amz-checksum-sha256 where the store checks that header (s3-checksum.ts decides it once per
+// configuration), so that the store refuses other bytes itself (SeaweedFS 4.48 checks the checksum header, not the
+// payload hash: test/store/s3-stream-put.test.js). Whatever the store checks, the body is the guarded stream of
+// stream-body.ts: it fails, and no complete body ever arrives, when it is not what was declared; a 200 before the
+// whole body was taken and written is a broken store, never `created`. A request is never retried here (a stream
+// is read once; a caller with the file opens it again: immutable.ts). Its timeout is an idle timeout: it restarts
+// whenever body bytes pass on, and then covers the wait for the answer, because a large body takes far longer to
+// send than any request should take to start.
 import { performance } from 'node:perf_hooks';
 
 import { count, storeRequest } from '../instrumentation.js';
 import { StoreError } from './errors.js';
 import { type StoreMetrics, recordBackoff, recordLogical, recordPhysical } from './metrics.js';
+import { checksumHeader } from './s3-checksum.js';
 import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes } from './s3-errors.js';
 import type { RequestParts } from './s3-signing.js';
 import type { StreamTransport, StreamedAnswer } from './s3-stream-transport.js';
@@ -81,6 +83,10 @@ export interface StreamedPutDeps {
   unexpected(answer: StreamedAnswer, key: string, write: boolean): StoreError;
   /** The store broke the contract: the next operation probes it again. */
   invalidate(): void;
+  /** Whether the store checks x-amz-checksum-sha256 (s3-checksum.ts). */
+  checksumChecked(): Promise<boolean>;
+  /** True: the transport counts the body bytes it wrote (node:http); false: the bytes its reader took count. */
+  countsSent: boolean;
 }
 
 /** One request as the metrics see it: its status (null: no answer), time, bytes sent and received. */
@@ -102,26 +108,34 @@ function recordStreamedPut(deps: StreamedPutDeps, key: string, { status, ms, up,
   count('store.bytes.down', down);
 }
 
+// The headers, with the checksum where this store checks it (s3-checksum.ts).
+async function headersFor(deps: StreamedPutDeps, declared: StreamPutOptions): Promise<Record<string, string>> {
+  const checked = await deps.checksumChecked();
+  return { ...streamedPutHeaders(declared), ...(checked ? checksumHeader(declared.sha256) : {}) };
+}
+
 // The PUT, sent once under an idle timeout; its small answer read whole.
 async function send(deps: StreamedPutDeps, key: string, body: ReadableStream<Uint8Array>, options: StreamPutOptions) {
   const label = `putStreamCreateOnly ${key}`;
   const declared = declarationOf(options); // checked before the timer starts
+  const headers = await headersFor(deps, declared);
   const idle = idleAbort(deps.timeoutMs);
   const guarded = guardedBody(body, declared, label, () => idle.touch());
   // Signed without the body: its SHA-256 is stated in the headers.
-  const parts = { method: 'PUT', headers: streamedPutHeaders(declared), body: undefined, signal: idle.signal };
+  const parts = { method: 'PUT', headers, body: undefined, signal: idle.signal };
   const sentAt = performance.now();
-  const received = { bytes: 0 };
-  const sent = (status: number | null): SentRequest => {
-    return { status, ms: performance.now() - sentAt, up: guarded.taken(), down: received.bytes };
+  const control = { signal: idle.signal, sent: { bytes: 0 }, received: { bytes: 0 } };
+  const counted = (status: number | null): SentRequest => {
+    const up = deps.countsSent ? control.sent.bytes : guarded.taken();
+    return { status, ms: performance.now() - sentAt, up, down: control.received.bytes };
   };
   try {
-    const answer = await deps.transport(await deps.sign(key, parts), guarded.stream, { signal: idle.signal, received });
-    recordStreamedPut(deps, key, sent(answer.status));
+    const answer = await deps.transport(await deps.sign(key, parts), guarded.stream, control);
+    recordStreamedPut(deps, key, counted(answer.status));
     if (!guarded.complete()) await guarded.abandon(); // answered before the whole body was read
     return { answer, guarded };
   } catch (error) {
-    recordStreamedPut(deps, key, sent(null));
+    recordStreamedPut(deps, key, counted(null));
     await guarded.abandon(error);
     const timedOut = asErrorLike(error)?.name === 'TimeoutError' || idle.signal.aborted;
     throw streamedPutFailure(guarded, label, timedOut ? `idle for ${deps.timeoutMs} ms` : describeError(error), error);
@@ -141,15 +155,23 @@ function createdTooEarly(deps: StreamedPutDeps, key: string): StoreError {
 export function streamedPut(deps: StreamedPutDeps) {
   return async (key: string, body: ReadableStream<Uint8Array>, options: StreamPutOptions) => {
     const { answer, guarded } = await send(deps, key, body, options);
-    if (answer.status === 200 && !guarded.complete()) throw createdTooEarly(deps, key);
+    const wholeBodySent = guarded.complete() && answer.bodyWritten !== false;
+    if (answer.status === 200 && !wholeBodySent) throw createdTooEarly(deps, key);
     if (answer.status === 200) return { status: 'created', token: deps.tokenOf(answer, key) } as PutCreateOnlyResult;
     if (answer.status === 412) return { status: 'exists' } as PutCreateOnlyResult;
     throw deps.unexpected(answer, key, guarded.complete());
   };
 }
 
+/** The adapter's throttling settings (s3.ts). */
+interface ThrottlePolicy {
+  throttleRetries: number;
+  throttleDelayMs: number;
+  metrics: StoreMetrics | null;
+}
+
 // The adapter's throttling policy for a caller that sends a streamed write again (Store throttleDelay).
-export function throttleDelayOf(policy: { throttleRetries: number; throttleDelayMs: number; metrics: StoreMetrics | null }) {
+export function throttleDelayOf(policy: ThrottlePolicy) {
   return (attempt: number): number | null => {
     if (attempt >= policy.throttleRetries) return null;
     const delay = policy.throttleDelayMs * 2 ** attempt * (1 + Math.random());

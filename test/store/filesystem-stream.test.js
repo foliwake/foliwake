@@ -13,6 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { putImmutableStream } from '@foliwake/versioned-repository/store';
 import { DATABASE_FILE, createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
 import { streamOf } from './stream-put-conformance.js';
@@ -250,5 +251,40 @@ describe('filesystem store: memory of a streamed write', () => {
     assert.equal(result.read, 150 * MiB);
     assert.ok(result.writePeakMegabytes < 48, `write peak ${result.writePeakMegabytes} MB`);
     assert.ok(result.readPeakMegabytes < 48, `read peak ${result.readPeakMegabytes} MB`);
+  });
+});
+
+describe('filesystem store: the declaration of a running write', () => {
+  test('changing the options object while a chunked write runs changes nothing that is stored', async () => {
+    const { store } = freshStore();
+    const bytes = randomBytes(9 * MiB);
+    const declared = { ...options(bytes) };
+    let resume;
+    const gate = new Promise((resolve) => (resume = resolve));
+    const writing = store.putStreamCreateOnly('media/declared.mp3', pausingStream(bytes, 6 * MiB, gate), declared);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    Object.assign(declared, { sha256: sha256(Buffer.alloc(0)), bytes: 0, contentType: 'text/plain' });
+    resume();
+    assert.equal((await writing).status, 'created');
+    assert.ok((await store.get('media/declared.mp3')).body.equals(bytes));
+    assert.deepEqual(await store.head('media/declared.mp3'), {
+      status: 'ok',
+      size: bytes.byteLength,
+      contentType: 'audio/mpeg',
+    });
+  });
+
+  test('putImmutableStream answers the digest it was asked to write, whatever happens to its options', async () => {
+    const { store } = freshStore();
+    const bytes = randomBytes(5 * MiB);
+    const declared = { ...options(bytes) };
+    const expected = `sha256:${declared.sha256}`;
+    let resume;
+    const gate = new Promise((resolve) => (resume = resolve));
+    const writing = putImmutableStream(store, 'media/helper.mp3', () => pausingStream(bytes, 2 * MiB, gate), declared);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    declared.sha256 = 'f'.repeat(64);
+    resume();
+    assert.deepEqual(await writing, { key: 'media/helper.mp3', digest: expected, created: true });
   });
 });

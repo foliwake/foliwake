@@ -202,9 +202,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     reviewed preview's older `preview/` copies (previews made before shared media keys), and the storage move.
     Checks of shared files (a migration's reviewed preview, a preview over another state database's preview,
     `FOLIWAKE_VERIFY_EXISTING=1`) hash them as they stream, reading the whole file from the store even where a
-    content ETag could have answered without it. An S3 store gets the SHA-256 as the signed payload hash only:
-    SeaweedFS 4.48 does not check it, and AWS S3, R2 and MinIO are not verified yet; the engine holds every store to
-    the declared bytes whether or not the store checks them.
+    content ETag could have answered without it. An S3 store is asked to check the SHA-256 itself
+    (`x-amz-checksum-sha256`) only where a probe showed that it does (SeaweedFS 4.48 does; AWS S3, R2 and MinIO are
+    not verified yet); the engine holds every store to the declared bytes whether or not the store checks them.
   - A sync holds each data file and image to its kind's limit on the site, but every file a source plugin hands over
     is also held to the 20 MB limit of a source job (a plugin hands bytes over in memory; planned with Drive
     files): a raised limit above 20 MB works for local folders (`page check`, `foliwake dev`, preview and publish of

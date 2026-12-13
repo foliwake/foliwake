@@ -1083,15 +1083,18 @@ back its last piece until the caller's stream has ended with the declared size a
 a complete body other than the declared one. The filesystem store keeps a body of up to 4 MiB in its row (as
 `putCreateOnly` does) and a larger one as checked 4 MiB chunks written before the object's row (`filesystem-chunks.ts`);
 the first such body adds two tables to its database (schema 2), and an older engine refuses to open it. The S3 adapter
-sends one `PutObject` with `Content-Length`, `If-None-Match: *` and the SHA-256 as signed payload hash: the headers
-`putCreateOnly` sends, which the capability probe (C1) checks, so no probe step is added; only the body is streamed,
-over `node:http(s)` (Node's `fetch` read a streamed request body ahead of the socket). A 200 before the whole body was
-read is a broken store (`unsupported`, the next operation probes again), never `created`. Its timeout restarts while
-body bytes flow; a 429 is sent again, with a new stream, by the caller (`putImmutableStream`). SeaweedFS 4.48 does not
-check the payload hash (`test/store/s3-stream-put.test.js`); whether AWS S3, R2 and MinIO do is **[unconfirmed]**:
-the guard holds every store to the declared bytes either way (the R2 suite runs the same contract tests,
-`test/store/stream-put-conformance.js`; it needs credentials). An `x-amz-checksum-sha256` header, which SeaweedFS
-does check, is not sent: whether R2 takes it is unknown, and a store refusing it would refuse every data file.
+sends one `PutObject` with `Content-Length`, `If-None-Match: *` and the SHA-256 as signed payload hash (the headers
+`putCreateOnly` sends, which the capability probe C1 checks), plus `x-amz-checksum-sha256` where the store checks
+that header: decided once per store configuration and process by one probe `PUT` under `_probe/` whose checksum names
+other bytes (refused with `BadDigest` or a checksum-mismatch code: the store checks; stored: it does not, and the probe
+object is deleted again; anything else: the header is not sent). Only the body is streamed, over `node:http(s)`
+(Node's `fetch` read a streamed request body ahead of the socket); a 200 counts only once the whole body was written,
+and a 200 before that is a broken store (`unsupported`, the next operation probes again), never `created`. Its
+timeout restarts while body bytes flow; a 429 is sent again, with a new stream, by the caller (`putImmutableStream`)
+as the store's own throttling settings allow. SeaweedFS 4.48 checks the checksum header and not the payload hash
+(`test/store/s3-stream-put.test.js`); AWS S3, R2 and MinIO are **[unconfirmed]** (the R2 suite runs the same
+contract tests, `test/store/stream-put-conformance.js`; it needs credentials). The guard holds every store to the
+declared bytes either way.
 Preview and publish stream every data file from the pinned copy through it (`src/publish/upload-files.ts`);
 the multipart path of large uploads is slice 4c.
 

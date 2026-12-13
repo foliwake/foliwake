@@ -62,20 +62,27 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 async function writeStreamed(store: Store, key: string, open: StreamSource, options: StreamPutOptions) {
   const put = store.putStreamCreateOnly;
   if (!put) throw new TypeError(`putImmutableStream ${key}: the store cannot write from a stream`);
-  const write = () => put.call(store, key, open(), options);
-  for (let attempt = 0; ; attempt++) {
+  const budget = { throttled: 0, ambiguous: 1 };
+  for (;;) {
     try {
-      return await write();
+      return await put.call(store, key, open(), options);
     } catch (error) {
-      const delay = isThrottled(error) ? (store.throttleDelay?.(attempt) ?? null) : null;
-      if (delay !== null) {
-        await pause(delay);
-        continue;
-      }
-      if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
-      return write();
+      await againAfter(store, error, budget);
     }
   }
+}
+
+// Whether a failed streamed write is sent again, and after how long: throws `error` when it is not.
+async function againAfter(store: Store, error: unknown, budget: { throttled: number; ambiguous: number }) {
+  const delay = isThrottled(error) ? (store.throttleDelay?.(budget.throttled) ?? null) : null;
+  if (delay !== null) {
+    budget.throttled += 1;
+    await pause(delay);
+    return;
+  }
+  const isAmbiguous = error instanceof StoreError && error.kind === 'ambiguous';
+  if (!isAmbiguous || budget.ambiguous === 0) throw error;
+  budget.ambiguous -= 1;
 }
 
 /**
