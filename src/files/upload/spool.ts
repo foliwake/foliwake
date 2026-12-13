@@ -10,7 +10,7 @@
 // again. Nothing else depends on the folder.
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -44,24 +44,51 @@ function hashing(seen: { bytes: number; hash: ReturnType<typeof createHash> }) {
   };
 }
 
+/** The session's scratch space is taken by other attempts at it. */
+export class SpoolFull extends Error {}
+
 /**
- * Writes part `n` to the scratch folder: to a temporary file, kept only when it has the declared size and SHA-256
- * (then renamed into place, replacing an earlier copy of the part).
+ * The scratch a session may take: the file and two parts (attempts in progress besides the parts the record names).
+ * An attempt reserves its part's size first: its temporary file is created, empty, with that size in its name, before
+ * anything is counted, so of two attempts that count at once neither misses the other.
+ */
+const spoolBudgetOf = (session: UploadSessionRecord): number => session.bytes + 2 * session.partBytes;
+
+const attemptName = (part: { n: number; sha256: string; bytes: number }): string =>
+  `${part.n}.${part.sha256}.${randomBytes(6).toString('hex')}.${part.bytes}.tmp`;
+
+// Creates the attempt's temporary file (its reservation), then checks the folder's total; over it, gives it up.
+async function reserve(site: FileSite, session: UploadSessionRecord, part: DeclaredSpoolPart, now: number) {
+  const dir = sessionDir(site, session.id);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const temporary = path.join(dir, attemptName(part));
+  await writeFile(temporary, '', { flag: 'wx', mode: 0o600 });
+  if ((await pruneSpool(site, session, now)) <= spoolBudgetOf(session)) return temporary;
+  await rm(temporary, { force: true });
+  throw new SpoolFull(`upload ${session.id}: its scratch space is taken`);
+}
+
+/** A part as a request declares it. */
+type DeclaredSpoolPart = { n: number; bytes: number; sha256: string };
+
+/**
+ * Writes part `n` to the scratch folder: into its reserved temporary file, kept only when it has the declared size and
+ * SHA-256 (then renamed into place; a part file is named by its SHA-256, so it replaces only the same bytes).
  */
 export async function spoolPart(
   site: FileSite,
-  id: string,
-  part: { n: number; bytes: number; sha256: string },
+  session: UploadSessionRecord,
+  part: DeclaredSpoolPart,
   body: Readable,
+  now: number,
 ): Promise<void> {
-  await mkdir(sessionDir(site, id), { recursive: true, mode: 0o700 });
-  const temporary = `${partPath(site, id, part)}.${randomBytes(6).toString('hex')}.tmp`;
+  const temporary = await reserve(site, session, part, now);
   const seen = { bytes: 0, hash: createHash('sha256') };
   try {
     await pipeline(body, hashing(seen), createWriteStream(temporary, { mode: 0o600 }));
     if (seen.bytes !== part.bytes) throw new PartMismatch(`part ${part.n} has ${seen.bytes} of ${part.bytes} bytes`);
     if (seen.hash.digest('hex') !== part.sha256) throw new PartMismatch(`part ${part.n} has another SHA-256`);
-    await rename(temporary, partPath(site, id, part));
+    await rename(temporary, partPath(site, session.id, part));
   } finally {
     await rm(temporary, { force: true });
   }
@@ -98,17 +125,29 @@ export function spooledStream(site: FileSite, session: UploadSessionRecord): Rea
 const ATTEMPT_GRACE_MS = 10 * 60 * 1000;
 const PART_FILE = /^([1-9][0-9]*)\.([0-9a-f]{64})\.part$/;
 
-// Whether a file of the session's folder is still needed: a part the record names, or an attempt in progress.
-async function isNeeded(file: string, name: string, session: UploadSessionRecord, now: number): Promise<boolean> {
+const TEMPORARY_FILE = /^[1-9][0-9]*\.[0-9a-f]{64}\.[0-9a-f]{12}\.([0-9]+)\.tmp$/;
+
+const isRecent = async (file: string, now: number): Promise<boolean> =>
+  now - ((await stat(file).catch(() => null))?.mtimeMs ?? 0) < ATTEMPT_GRACE_MS;
+
+/**
+ * What a file of the session's folder counts for, or null when it is no longer needed: a part the record names (its
+ * size), an attempt in progress (the size it reserved), or a part just renamed into place whose attempt has not
+ * written the record yet (recent: its size). Anything else (an attempt that lost or died, a part a rollback forgot)
+ * goes after the grace time.
+ */
+async function neededBytes(file: string, name: string, session: UploadSessionRecord, now: number) {
   const part = PART_FILE.exec(name);
-  if (part) return session.parts.some((each) => each.n === Number(part[1]) && each.sha256 === part[2]);
-  const modified = (await stat(file).catch(() => null))?.mtimeMs ?? 0;
-  return name.endsWith('.tmp') && now - modified < ATTEMPT_GRACE_MS;
+  const named = part && session.parts.some((each) => each.n === Number(part[1]) && each.sha256 === part[2]);
+  if (named || (part && (await isRecent(file, now)))) return (await sizeOf(file)) ?? 0;
+  const attempt = TEMPORARY_FILE.exec(name);
+  if (attempt && (await isRecent(file, now))) return Number(attempt[1]);
+  return null;
 }
 
 /**
- * Removes what the session record does not name: parts of attempts that lost (another request's attempt was kept),
- * parts a rollback forgot, and temporary files of attempts that died. Answers the bytes the folder still holds.
+ * Removes what is no longer needed (see neededBytes) and answers the bytes the folder holds or has reserved. A part
+ * renamed into place but not yet recorded is kept for the grace time: pruning never races the attempt that wins.
  */
 export async function pruneSpool(site: FileSite, session: UploadSessionRecord, now: number): Promise<number> {
   const dir = sessionDir(site, session.id);
@@ -116,18 +155,17 @@ export async function pruneSpool(site: FileSite, session: UploadSessionRecord, n
   let kept = 0;
   for (const name of names) {
     const file = path.join(dir, name);
-    if (await isNeeded(file, name, session, now)) kept += (await sizeOf(file)) ?? 0;
-    else await rm(file, { force: true });
+    const needed = await neededBytes(file, name, session, now);
+    if (needed === null) await rm(file, { force: true });
+    else kept += needed;
   }
   return kept;
 }
 
-/**
- * Whether the session's folder may take one more part: at most the file and two parts (one attempt in progress
- * besides the parts the record names), after what the record does not name was removed.
- */
-export async function hasRoomFor(site: FileSite, session: UploadSessionRecord, now: number): Promise<boolean> {
-  return (await pruneSpool(site, session, now)) + session.partBytes <= session.bytes + 2 * session.partBytes;
+/** Removes this attempt's part file when the session record (read after it lost) does not name those bytes. */
+export async function dropLostPart(site: FileSite, session: UploadSessionRecord, part: { n: number; sha256: string }) {
+  const kept = session.parts.some((each) => each.n === part.n && each.sha256 === part.sha256);
+  if (!kept) await rm(partPath(site, session.id, part), { force: true });
 }
 
 /** Removes a session's spooled parts; never throws. */

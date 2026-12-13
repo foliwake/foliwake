@@ -9,7 +9,7 @@
 // exists completes without its parts.
 import { createHash } from 'node:crypto';
 
-import { hasMultipart, putImmutableStream } from '@foliwake/versioned-repository/store';
+import { type StoredPart, hasMultipart, putImmutableStream } from '@foliwake/versioned-repository/store';
 
 import { bytesReader, bytesToCheck } from '../byte-reader.js';
 import { WHOLE_VALIDATION_MAX } from '../limits.js';
@@ -89,10 +89,36 @@ async function markComplete(context: UploadContext, current: Stored<UploadSessio
 }
 
 // An object already under the key (an earlier completion of this session, or another upload of the file).
-async function alreadyStored(context: UploadContext, file: DeclaredFile): Promise<boolean> {
+// Another object under the key that is not this file (other bytes, or not of its format) is final for this session:
+// it is refused, and its store upload and spooled parts are dropped. A store failure stays an error to ask again.
+async function alreadyStored(
+  context: UploadContext,
+  file: DeclaredFile,
+  current: Stored<UploadSessionRecord>,
+): Promise<boolean> {
   const found = await storedState(context.site.store, file, context.settings.verifyExisting);
-  if (found.status === 'refused') throw new UploadProblem(409, found.refusal.code, found.refusal.message);
-  return found.status === 'present';
+  if (found.status !== 'refused') return found.status === 'present';
+  const refused = await refuseSession(context, current, found.refusal);
+  throw new UploadProblem(409, refused.code, refused.message);
+}
+
+// The store's completion, or, when it failed, what it may have done: a concurrent completion of this session
+// consumed the store upload (NoSuchUpload) and stored the file, which counts like this one's own.
+async function completeAtStore(
+  context: UploadContext,
+  file: DeclaredFile,
+  current: Stored<UploadSessionRecord>,
+  parts: StoredPart[],
+) {
+  const { store } = context.site;
+  const session = current.value;
+  if (!hasMultipart(store) || session.storeUploadId === undefined) throw new Error(`upload ${session.id}: no upload`);
+  try {
+    return await store.completeMultipartCreateOnly(session.key, session.storeUploadId, parts);
+  } catch (error) {
+    if (await alreadyStored(context, file, current)) return { status: 'exists' } as const;
+    throw error;
+  }
 }
 
 async function completeMultipart(context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) {
@@ -103,21 +129,18 @@ async function completeMultipart(context: UploadContext, file: DeclaredFile, cur
       ? HASH_MISMATCH
       : formatProblem(file, head.subarray(0, bytesToCheck(file.format, file.bytes)));
   if (problem) throw await refuseSession(context, current, problem);
-  const { store } = context.site;
-  if (!hasMultipart(store) || session.storeUploadId === undefined)
-    throw new Error(`upload ${session.id}: no store upload`);
   const parts = session.parts.map(({ n, storePart, token }) => ({
     partNumber: storePart ?? n,
     token: token as string,
   }));
-  const done = await store.completeMultipartCreateOnly(session.key, session.storeUploadId, parts);
+  const done = await completeAtStore(context, file, current, parts);
   if (done.status === 'created') {
-    await writeReceipt(store, file);
+    await writeReceipt(context.site.store, file);
     return markComplete(context, current, true);
   }
   // Another upload of the file came first: its object is checked like any existing one before it is relied on.
   await abortStoreUpload(context, session);
-  if (!(await alreadyStored(context, file))) throw new Error(`upload ${session.id}: "exists" without an object`);
+  if (!(await alreadyStored(context, file, current))) throw new Error(`upload ${session.id}: "exists", no object`);
   return markComplete(context, current, false);
 }
 
@@ -156,7 +179,7 @@ async function completeSpooled(context: UploadContext, file: DeclaredFile, curre
 async function completedBefore(context: UploadContext, found: Stored<UploadSessionRecord>) {
   if (found.value.parts.length !== partCountOf(found.value)) return null;
   const file = fileOfSession(context, found.value);
-  if (!(await alreadyStored(context, file))) return null;
+  if (!(await alreadyStored(context, file, found))) return null;
   await abortStoreUpload(context, found.value);
   return markComplete(context, found, false);
 }

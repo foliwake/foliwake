@@ -14,20 +14,23 @@ const ORIGIN = 'https://files.example';
 const dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-upload-client-'));
 after(() => rm(dir, { recursive: true, force: true }));
 
+const SMALL = Buffer.from('ID3 small file');
+const SMALL_SHA256 = sha256Of(SMALL);
+
 async function smallFile() {
-  const bytes = Buffer.from('ID3 small file');
+  const bytes = SMALL;
   const file = path.join(dir, 'small.mp3');
   await writeFile(file, bytes);
   return { path: file, sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' };
 }
 
 /** A fetch that answers the batch check with `upload` and every other request with `other`; requests are kept. */
-function scripted(upload, other) {
+function scripted(upload, other, sha256 = SMALL_SHA256) {
   const seen = [];
   const fetch = async (url, init) => {
     seen.push({ url: String(url), authorization: init.headers.authorization });
     if (String(url).endsWith('/files/batch')) {
-      const objects = [{ sha256: 'x', status: 'missing', upload }];
+      const objects = [upload === 'present' ? { sha256, status: 'present' } : { sha256, status: 'missing', upload }];
       return new Response(JSON.stringify({ objects }), { headers: { 'content-type': 'application/json' } });
     }
     return other();
@@ -56,4 +59,10 @@ test('a 200 that is a web page, or JSON without "present", is no success', async
   await assert.rejects(uploadFile({ ...options, fetch: other.fetch }, await smallFile()), {
     code: 'UPLOAD_UNEXPECTED_ANSWER',
   });
+});
+
+test('an answer about another file is no success', async () => {
+  const { fetch } = scripted('present', () => new Response('{}'), sha256Of(Buffer.from('another file')));
+  const options = { origin: ORIGIN, site: 'acme', token: 'fwk_secret', fetch };
+  await assert.rejects(uploadFile(options, await smallFile()), { code: 'UPLOAD_UNEXPECTED_ANSWER' });
 });

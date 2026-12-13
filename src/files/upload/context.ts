@@ -19,6 +19,11 @@ export interface FileSite {
   settings: DataSettings | null;
   /** This server's scratch folder for the site's spooled uploads (spool.ts). */
   scratchDir: string;
+  /**
+   * Whether the store is still the site's (its settings name it, its binding holds), asked before an answer says a
+   * file is stored: a storage move that switched meanwhile may have copied everything but this file. Absent: always.
+   */
+  stillCurrent?(): Promise<boolean>;
 }
 
 export interface UploadSettings {

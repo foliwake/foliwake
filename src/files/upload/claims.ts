@@ -6,6 +6,7 @@
 import { hasMultipart } from '@foliwake/versioned-repository/store';
 
 import { refusal } from '../../core/errors.js';
+import { sessionConflict } from './problems.js';
 import { type UploadContext, modeOf } from './context.js';
 import type { DeclaredFile } from './declared.js';
 import {
@@ -86,10 +87,27 @@ async function claimNew(context: UploadContext, file: DeclaredFile, previous: St
 
 const NOT_NEEDED = { code: 'UPLOAD_NOT_NEEDED', message: 'The file was stored by another upload meanwhile.' };
 
+/**
+ * Ends the session with this id while `stillToEnd` says so of it, read again after each lost write (a part that came
+ * meanwhile changed it); a conflict when it keeps changing.
+ */
+async function endSession(
+  context: UploadContext,
+  id: string,
+  outcome: { code: string; message: string },
+  stillToEnd: (session: UploadSessionRecord) => boolean,
+): Promise<void> {
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const current = await readSession(context.site.store, id);
+    if (current === null || !stillToEnd(current.value)) return;
+    if (await retireSession(context, current, outcome)) return;
+  }
+  throw sessionConflict();
+}
+
 /** Ends a session begun for a file that turned out to be stored already (another upload finished meanwhile). */
-export async function dropUnneeded(context: UploadContext, session: UploadSessionRecord): Promise<void> {
-  const current = await readSession(context.site.store, session.id);
-  if (current !== null) await retireSession(context, current, NOT_NEEDED);
+export function dropUnneeded(context: UploadContext, session: UploadSessionRecord): Promise<void> {
+  return endSession(context, session.id, NOT_NEEDED, () => true);
 }
 
 /**
@@ -98,9 +116,9 @@ export async function dropUnneeded(context: UploadContext, session: UploadSessio
  */
 export async function endOwnRedeclared(context: UploadContext, file: DeclaredFile): Promise<void> {
   const claim = await readClaim(context.site.store, file);
-  const current = claim && (await readSession(context.site.store, claim.value.session));
-  if (!current || !isOwnOpen(context, current.value) || current.value.bytes === file.bytes) return;
-  await retireSession(context, current, REDECLARED);
+  if (claim === null) return;
+  const isRedeclared = (session: UploadSessionRecord) => isOwnOpen(context, session) && session.bytes !== file.bytes;
+  await endSession(context, claim.value.session, REDECLARED, isRedeclared);
 }
 
 /** The session the caller uploads `file` into, or the active session it should wait for. */

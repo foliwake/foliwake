@@ -8,6 +8,7 @@
 // No request is retried here except a throttled one (429), as the adapter's other small requests.
 import { StoreError } from './errors.js';
 import { type S3Answer, s3ErrorCode } from './s3-errors.js';
+import { type XmlDocument, readXml } from './s3-xml.js';
 import { type CompletionProbeDeps, conditionalCompletion } from './s3-multipart-probe.js';
 import type { RequestParts } from './s3-signing.js';
 import { type StreamedSendDeps, sendGuarded } from './s3-stream-put.js';
@@ -50,30 +51,9 @@ function checkPartNumber(key: string, partNumber: number): void {
   if (!isPartNumber) throw new TypeError(`putPart ${key}: part number must be 1 to 10000, got ${partNumber}`);
 }
 
-const ETAG_IN_BODY = /<ETag>([^<]+)<\/ETag>/g;
-/** The XML declaration and the whitespace S3 may send before the body while it works. */
-const PROLOG = /^\s*(?:<\?xml[^>]*\?>\s*)?/;
-const ROOT = /^<([A-Za-z][\w.-]*)[\s>]/;
-
-/** The document's root element, when the text is that one whole element (closed at its end); else null. */
-export function rootElementOf(text: string): string | null {
-  const body = text.replace(PROLOG, '');
-  const name = ROOT.exec(body)?.[1];
-  if (name === undefined) return null;
-  return body.trimEnd().endsWith(`</${name}>`) ? name : null;
-}
-
-const unescapeXml = (value: string): string =>
-  value
-    .replace(/&quot;/g, '"')
-    .replace(/&#34;/g, '"')
-    .replace(/&amp;/g, '&');
-
-// The completed object's ETag: the one in the result (S3), or the answer's header.
-function completedToken(deps: MultipartDeps, key: string, answer: S3Answer, text: string): string | null {
-  const tags = [...text.matchAll(ETAG_IN_BODY)].map((match) => unescapeXml(match[1] as string));
-  if (tags.length > 1) return null;
-  return tags[0] ?? deps.tokenOf(answer, 'completeMultipart', key);
+// The completed object's ETag: the result's one ETag child, or the answer's header when the result names none.
+function completedToken(deps: MultipartDeps, key: string, answer: S3Answer, result: XmlDocument): string {
+  return result.children.get('ETag') ?? deps.tokenOf(answer, 'completeMultipart', key);
 }
 
 const notStored = (key: string, code: string, status: number) =>
@@ -91,11 +71,10 @@ const unclear = (key: string) =>
 // A 200 with a body: created only by a whole CompleteMultipartUploadResult with one ETag; an error document
 // (S3 sends one with a 200 when the request ran long) as the error it is; anything else unknown.
 function answerOf200(deps: MultipartDeps, key: string, answer: S3Answer, text: string): PutCreateOnlyResult {
-  const root = rootElementOf(text);
-  if (root === 'Error') return failureOf(deps, key, { ...answer, status: 500 }, s3ErrorCode(text));
-  const token = root === 'CompleteMultipartUploadResult' ? completedToken(deps, key, answer, text) : null;
-  if (token === null) throw unclear(key);
-  return { status: 'created', token };
+  const document = readXml(text);
+  if (document?.root === 'Error') return failureOf(deps, key, { ...answer, status: 500 }, s3ErrorCode(text));
+  if (document?.root !== 'CompleteMultipartUploadResult') throw unclear(key);
+  return { status: 'created', token: completedToken(deps, key, answer, document) };
 }
 
 // A refusal: `exists` for a failed condition, nothing stored for a code that proves it, else the adapter's answer.

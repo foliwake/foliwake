@@ -11,7 +11,8 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import http from 'node:http';
 import { createHash } from 'node:crypto';
-import { createWriteStream, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { createWriteStream, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -102,7 +103,7 @@ function halfOfPart(n, onHalf) {
     return new Promise((_resolve, reject) => {
       const sending = http.request(url, { method: 'PUT', headers });
       sending.on('error', reject);
-      sending.write(init.body.subarray(0, init.body.length / 2), () => onHalf());
+      sending.write(init.body.subarray(0, init.body.length / 2), () => onHalf().catch(reject));
     });
   };
 }
@@ -115,9 +116,32 @@ async function sha256Stored(store, key) {
 }
 
 /** The session of the upload, as the store holds it after five parts: spooled, or multipart with its running hash. */
-async function assertSessionTravels(store, file, mode) {
+const sessionOf = async (store, file) => {
   const claim = JSON.parse((await store.get(`uploads/claims/${file.sha256}.mp3.json`)).body);
-  const session = JSON.parse((await store.get(`uploads/${claim.session}.json`)).body);
+  return JSON.parse((await store.get(`uploads/${claim.session}.json`)).body);
+};
+
+/**
+ * Waits until the server works on part `n`: on the multipart path it reserved a store part for it; on the spool
+ * path its temporary file is there and has bytes in it.
+ */
+async function untilPartBegun(store, file, settings, n) {
+  const begun = async () => {
+    const session = await sessionOf(store, file);
+    if (settings.mode === 's3') return (session.storePartsUsed ?? 0) >= n;
+    const dir = path.join(settings.scratchDir, session.id);
+    const names = await readdir(dir).catch(() => []);
+    const attempt = names.find((name) => name.startsWith(`${n}.`) && name.endsWith('.tmp'));
+    return attempt !== undefined && statSync(path.join(dir, attempt)).size > 0;
+  };
+  for (let waited = 0; !(await begun()); waited += 50) {
+    if (waited > 10_000) throw new Error(`part ${n} never began on the server`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+async function assertSessionTravels(store, file, mode) {
+  const session = await sessionOf(store, file);
   assert.equal(session.parts.length, 5);
   assert.equal(session.mode, mode === 's3' ? 'multipart' : 'spool');
   if (mode !== 's3') return;
@@ -133,7 +157,7 @@ async function acceptance(settings, store) {
   let firstMemory;
   // Part 6 goes out half (8 MiB of 16), then stalls: the server is measured and killed in the middle of it.
   const killMidPart = async () => {
-    await new Promise((resolve) => setTimeout(resolve, 300)); // the half reaches the server
+    await untilPartBegun(store, file, settings, 6);
     await assertSessionTravels(store, file, settings.mode);
     firstMemory = await first.report();
     first.child.kill('SIGKILL');

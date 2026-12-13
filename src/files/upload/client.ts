@@ -224,11 +224,33 @@ async function putParts(
 }
 
 /** Uploads one file unless the server has it: batch check, then the whole body or its parts, then completion. */
+const isWhole = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1;
+
+// A session action that fits the file: its part size, the count of parts it gives, a part to send next.
+function isSessionAction(upload: Record<string, unknown>, file: LocalFile): boolean {
+  const { partBytes, parts, nextPart } = upload;
+  if (!isWhole(partBytes) || partBytes % 64 !== 0 || !isWhole(nextPart)) return false;
+  return parts === Math.ceil(file.bytes / partBytes) && partBytes < file.bytes && nextPart <= (parts as number);
+}
+
+/** Whether the batch answer is one of the upload API's, about this file (its SHA-256), in a shape that fits it. */
+function fitsFile(answer: ObjectAnswer, file: LocalFile): boolean {
+  if (answer === null || typeof answer !== 'object' || answer.sha256 !== file.sha256) return false;
+  if (answer.status === 'present') return true;
+  if (answer.status === 'refused') return typeof answer.code === 'string';
+  if (answer.status === 'uploading') return Number.isFinite(answer.retryAfter) && answer.retryAfter >= 0;
+  if (answer.status !== 'missing' || answer.upload === null || typeof answer.upload !== 'object') return false;
+  const upload = answer.upload as unknown as Record<string, unknown>;
+  if (typeof upload.href !== 'string') return false;
+  return upload.method === 'PUT' ? file.bytes >= 1 : isSessionAction(upload, file);
+}
+
 export async function uploadFile(options: UploadClientOptions, file: LocalFile): Promise<Uploaded> {
   const waitUntil = Date.now() + (options.maxWaitMs ?? 30 * 60 * 1000);
   for (;;) {
     const [answer] = await batchCheck(options, [file]);
-    if (answer === undefined) throw new Error('The batch check answered no object.');
+    if (answer === undefined || !fitsFile(answer, file))
+      throw unexpectedAnswer(200, 'about another file or in no known shape');
     if (answer.status === 'present') return { status: 'present', sent: 0 };
     if (answer.status === 'refused') throw new UploadClientError(422, answer.code, answer.message);
     if (answer.status === 'missing') {

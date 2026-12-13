@@ -98,7 +98,9 @@ DELETE <href>                       → the session's state (aborted)
   create-only. A request that reaches a server process without those parts rolls the session back to the first missing
   part. A completion that died after the object was written completes on any process: a session with every part whose
   object exists needs no parts. The client (`src/files/upload/client.ts`) bounds its part requests and fails with
-  `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts.
+  `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts. A session's scratch space is at most the file and
+  two parts: an attempt reserves its part's size before its body is read (`409 SPOOL_FULL` when others hold it);
+  parts of attempts that lost are removed.
 
 ## Sessions belong to their uploader
 
@@ -120,6 +122,8 @@ completion as stored only when the answer says `present` (`UPLOAD_UNEXPECTED_ANS
 Records are written create-only or over the token read; nothing is locked and nothing is deleted (file-layer §11).
 A receipt is written only after the object was read and hashed whole (never on a content ETag). A storage move does
 not copy these records: an upload in flight starts again on the new storage, and receipts are checked again there.
+An answer that a file is stored (a whole-file PUT, a completion) is given only while the site's settings still name
+the store it went to and its binding holds; otherwise `503 STORAGE_MOVED`, and the client asks the batch check again.
 
 ## Store port (`@foliwake/versioned-repository/store`)
 

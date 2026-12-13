@@ -101,6 +101,18 @@ type Limits = Record<FilesBudget, RateLimit>;
  */
 const rateLimits = (): Limits => ({ files: new RateLimit(120, 60_000), sessions: new RateLimit(600, 60_000) });
 
+const STORAGE_MOVED = new UploadProblem(
+  503,
+  'STORAGE_MOVED',
+  "The site's storage changed while the file was stored; ask the batch check again and upload it again.",
+);
+
+/** An answer that a file is stored counts only while the store is still the site's (FileSite stillCurrent). */
+async function requireSameStorage(context: UploadContext, answer: unknown): Promise<void> {
+  const saysStored = (answer as { status?: unknown } | null)?.status === 'present';
+  if (saysStored && context.site.stillCurrent && !(await context.site.stillCurrent())) throw STORAGE_MOVED;
+}
+
 export function filesRoutes(options: FilesRoutesOptions) {
   checkPartBytes(options.partBytes ?? DEFAULT_PART_BYTES);
   const limits = rateLimits();
@@ -110,6 +122,7 @@ export function filesRoutes(options: FilesRoutesOptions) {
     try {
       const context = await contextFor(req, request, options, limits);
       const answer = await handleFiles(req, request, context, options.publicOrigin);
+      await requireSameStorage(context, answer);
       sendJson(res, 200, answer);
     } catch (error) {
       sendFailure(req, res, error, options.runtime);

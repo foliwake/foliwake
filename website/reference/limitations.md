@@ -206,7 +206,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - On a local folder store (no multipart writes), and for GeoJSON and text files on any store, parts are spooled to
     the server's scratch folder under the site's state folder; a request that reaches another server process sends
     the parts that process lacks again. Spooled parts of a session nobody finishes stay on disk until a later
-    request takes the session over or finds it expired; scratch space is bounded only by the per-file limits.
+    request takes the session over or finds it expired; each session takes at most its file and two parts.
   - On the multipart path the server hashes each file with a SHA-256 written in JavaScript (its state is saved in
     the session record, so any process can take the next part): about 140 MB/s, a few seconds for a 300 MB file.
   - Each part must arrive within the listener's request timeout (60 s; 120 s through `foliwake server`'s one port):

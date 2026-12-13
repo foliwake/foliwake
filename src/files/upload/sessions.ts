@@ -12,6 +12,7 @@ import { randomBytes } from 'node:crypto';
 
 import type { SavedSha256 } from '../../shared/resumable-sha256.js';
 import { StoreError } from '../../store/errors.js';
+import { isSession } from './session-check.js';
 import type { Store } from '../../store/types.js';
 import type { DeclaredFile } from './declared.js';
 import { type Stored, createRecord, readRecord, replaceRecord } from './store-json.js';
@@ -134,31 +135,6 @@ export async function createSession(store: Store, request: NewSession): Promise<
   const written = await createRecord(store, sessionKey(session.id), session);
   if (!written) throw new Error(`upload session ${session.id} exists already`); // 128 random bits
   return written;
-}
-
-const SHA256_HEX = /^[0-9a-f]{64}$/;
-const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
-const MODES: readonly unknown[] = ['multipart', 'spool'];
-const STATES: readonly unknown[] = ['open', 'complete', 'refused', 'aborted'];
-
-// A part as this engine records it: numbered in order from 1, sized, hashed.
-const isPart = (part: ReceivedPart, index: number): boolean =>
-  part.n === index + 1 &&
-  isCount(part.bytes) &&
-  typeof part.sha256 === 'string' &&
-  SHA256_HEX.test(part.sha256) &&
-  (part.storePart === undefined || isCount(part.storePart));
-
-/**
- * Whether a stored record is a session this engine wrote under `id`: its fields name local paths (spool.ts), so a
- * record that is not is never used.
- */
-function isSession(value: UploadSessionRecord, id: string): boolean {
-  const looksRight = value !== null && typeof value === 'object' && value.id === id && isUploadId(id);
-  if (!looksRight) return false;
-  const fields = SHA256_HEX.test(String(value.sha256)) && isCount(value.bytes) && isCount(value.partBytes);
-  const kinds = MODES.includes(value.mode) && STATES.includes(value.state) && typeof value.principal === 'string';
-  return fields && kinds && value.partBytes % 64 === 0 && Array.isArray(value.parts) && value.parts.every(isPart);
 }
 
 /** The session with this id, or null; a record that is not a session this engine wrote is an integrity failure. */

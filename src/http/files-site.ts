@@ -23,11 +23,24 @@ async function requireCapabilities(store: Store, config: CredentialedSite): Prom
   throw new StoreError('unsupported', `${config.storageTarget}: ${capabilities.failures.join('; ')}`);
 }
 
+// Whether the site's settings still name this storage, and the storage is still bound to the site (a finished move
+// fences the old one).
+async function stillTheSitesStore(runtime: CoreRuntime, store: Store, config: CredentialedSite): Promise<boolean> {
+  const now = await credentialedSite(runtime, config.id);
+  if (now.storageTarget !== config.storageTarget) return false;
+  return checkBinding({ store, site: config, intent: 'use' }).then(
+    () => true,
+    () => false,
+  );
+}
+
 export async function fileSiteOf(runtime: CoreRuntime, site: CoreSite): Promise<FileSite> {
   const config = await credentialedSite(runtime, site.id);
   const store = openStore(config.store);
   await ensureBucket(store, { create: false }); // only initialising a site creates its bucket
   await checkBinding({ store, site: config, intent: 'use' });
   await requireCapabilities(store, config);
-  return { id: site.id, store, settings: config.data ?? null, scratchDir: path.join(config.stateDir, 'uploads') };
+  const scratchDir = path.join(config.stateDir, 'uploads');
+  const stillCurrent = () => stillTheSitesStore(runtime, store, config);
+  return { id: site.id, store, settings: config.data ?? null, scratchDir, stillCurrent };
 }

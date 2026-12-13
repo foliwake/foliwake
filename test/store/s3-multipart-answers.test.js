@@ -104,6 +104,16 @@ describe('S3 multipart answers that are not what they seem', () => {
     await assert.rejects(completeOne(scripted(answered(truncated))), { kind: 'ambiguous' });
   });
 
+  test('two results, mismatched elements, or an ETag in a comment are ambiguous', async () => {
+    const result = RESULT.replace(/^<\?xml[^>]*\?>\n/, '');
+    const twice = xml(`${result}${result}`);
+    const mismatched = xml('<CompleteMultipartUploadResult><ETag>"a"</Key></CompleteMultipartUploadResult>');
+    const commented = xml('<CompleteMultipartUploadResult><!-- <ETag>"a"</ETag> --></CompleteMultipartUploadResult>');
+    for (const text of [twice, mismatched, commented]) {
+      await assert.rejects(completeOne(scripted(answered(text))), { kind: 'ambiguous' }, text);
+    }
+  });
+
   test('an error status keeps its meaning: 403 nothing applied, 501 unsupported', async () => {
     await assert.rejects(completeOne(scripted(answered(errorDoc('AccessDenied'), 403))), { kind: 'unavailable' });
     await assert.rejects(completeOne(scripted(answered(errorDoc('NotImplemented'), 501))), { kind: 'unsupported' });

@@ -48,8 +48,10 @@ import {
  *            old copy, which no site uses then);
  *   probe    test files under `_probe/`: never copied;
  *   sweep    outside the lease: the sweep copies a write-once object, warns about a changed ref;
- *   upload   upload records (sessions, claims, receipts: records.ts isMovedKey) are not moved; the files uploads
- *            write (media objects) are write-once, copied by the passes and the sweep.
+ *   upload   outside the lease: upload records (sessions, claims, receipts: records.ts isMovedKey) are not moved;
+ *            the media objects uploads write are write-once, copied by the passes and the sweep, and an answer that
+ *            a file is stored is given only while the storage is still the site's (src/http/files-routes.ts
+ *            requireSameStorage), so a write that missed the sweep is uploaded again.
  */
 const WRITERS = {
   // Release records, blobs, media, code: putImmutable from the publisher's commit and the branch manager.
@@ -71,10 +73,15 @@ const WRITERS = {
   // Uploads (file-layer §6.2): media objects create-only (single.ts), their records (store-json.ts).
   'src/files/upload/single.ts': 'upload',
   'src/files/upload/store-json.ts': 'upload',
+  'src/files/upload/complete.ts': 'upload',
+  'src/files/upload/parts.ts': 'upload',
+  // Data files a preview or publish streams in: the publisher's commit, under its state lock.
+  'src/publish/upload-files.ts': 'lease',
 };
 
 const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];
-const WRITE_CALL = /\.(putCreateOnly|putIfMatch)\(|\bputImmutable\(/;
+const WRITE_CALL =
+  /\.(putCreateOnly|putIfMatch|putStreamCreateOnly|completeMultipartCreateOnly|putPart)\(|\bputImmutable(Stream)?\(/;
 
 async function sourceFiles() {
   const files = [];

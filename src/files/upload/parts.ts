@@ -24,7 +24,7 @@ import {
   readSession,
   updateSession,
 } from './sessions.js';
-import { PartMismatch, hasRoomFor, pruneSpool, spoolPart } from './spool.js';
+import { PartMismatch, SpoolFull, dropLostPart, spoolPart } from './spool.js';
 import type { Stored } from './store-json.js';
 
 /** A part as the request declares it. */
@@ -33,6 +33,12 @@ export interface DeclaredPart {
   bytes: number;
   sha256: string;
 }
+
+const SPOOL_FULL = new UploadProblem(
+  409,
+  'SPOOL_FULL',
+  'Other attempts at this upload fill its scratch space; try later.',
+);
 
 const partRejected = (why: string) =>
   new UploadProblem(422, 'PART_REJECTED', `The part was not stored: ${why}. Send it again.`);
@@ -175,17 +181,11 @@ async function receiveSpooled(
   part: DeclaredPart,
   body: Readable,
 ) {
-  if (!(await hasRoomFor(context.site, current.value, context.settings.now()))) {
-    throw new UploadProblem(
-      409,
-      'SPOOL_FULL',
-      'Other attempts at this upload fill its scratch space; try again later.',
-    );
-  }
   try {
-    await spoolPart(context.site, current.value.id, part, body);
+    await spoolPart(context.site, current.value, part, body, context.settings.now());
   } catch (error) {
     if (error instanceof PartMismatch) throw partRejected(error.message);
+    if (error instanceof SpoolFull) throw SPOOL_FULL;
     throw error;
   }
   return { current, change: { parts: [...current.value.parts, { ...part }] } };
@@ -193,9 +193,9 @@ async function receiveSpooled(
 
 // Another request changed the session first: on the spool path what this attempt left is removed; the conflict
 // names the part the session expects now.
-async function lostAttempt(context: UploadContext, id: string) {
+async function lostAttempt(context: UploadContext, id: string, part: DeclaredPart) {
   const now = await readSession(context.site.store, id);
-  if (now?.value.mode === 'spool') await pruneSpool(context.site, now.value, context.settings.now());
+  if (now?.value.mode === 'spool') await dropLostPart(context.site, now.value, part);
   return sessionConflict(now ? nextPartOf(now.value) : undefined);
 }
 
@@ -209,6 +209,6 @@ export async function receivePart(context: UploadContext, id: string, part: Decl
       ? await receiveMultipart(context, file, current, part, body)
       : await receiveSpooled(context, current, part, body);
   const updated = await updateSession(context.site.store, received.current, received.change, context.settings.now());
-  if (!updated) throw await lostAttempt(context, id);
+  if (!updated) throw await lostAttempt(context, id, part);
   return { nextPart: nextPartOf(updated.value) };
 }
