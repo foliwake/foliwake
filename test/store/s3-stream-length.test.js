@@ -18,7 +18,7 @@ const servers = [];
 after(() => servers.forEach((server) => server.close()));
 
 /** A bucket that answers GET without Content-Length; `headLength`: what its HEAD says (null: nothing). */
-function bucketWithoutLength({ headLength = String(BYTES.length), records = {} } = {}) {
+function bucketWithoutLength({ headLength = String(BYTES.length), records = {}, assetEtag } = {}) {
   const heads = [];
   const fetchImpl = async (input, init = {}) => {
     const request = new Request(input, init);
@@ -33,7 +33,12 @@ function bucketWithoutLength({ headLength = String(BYTES.length), records = {} }
       const headers = { 'content-range': `bytes 1-2/${BYTES.length}`, etag: '"t"' };
       return new Response(BYTES.subarray(1), { status: 206, headers });
     }
-    return new Response(BYTES, { status: 200, headers: { etag: '"t"' } });
+    const withLength = { 'content-length': String(BYTES.length) };
+    if (assetEtag === undefined) return new Response(BYTES, { status: 200, headers: { etag: '"t"' } });
+    return new Response(BYTES, {
+      status: 200,
+      headers: assetEtag === null ? withLength : { ...withLength, etag: assetEtag },
+    });
   };
   const options = { endpoint: 'http://s3.test', bucket: 'test', accessKeyId: 'k', secretAccessKey: 's' };
   return { store: createS3Store({ ...options, fetch: fetchImpl }), heads };
@@ -197,5 +202,30 @@ test("a 416 for a range the size can satisfy is the store's error, named or from
   for (const headers of [{ 'content-range': 'bytes */3' }, {}]) {
     const { store } = bucketAnswering({ get: () => ({ status: 416, headers, bytes: new Uint8Array(0) }), head });
     await assert.rejects(store.getStream(KEY, { range: 'bytes=0-1' }), isUnavailable, JSON.stringify(headers));
+  }
+});
+
+function statusOf(port, path) {
+  return new Promise((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+      })
+      .on('error', reject);
+  });
+}
+
+test('a store that sends no ETag is refused on the streamed path as on the whole read (503 both)', async () => {
+  const { objects } = releaseObjects({ mediaKeys: [KEY] });
+  const records = Object.fromEntries(Object.entries(objects).map(([key, { bytes }]) => [key, bytes]));
+  for (const assetEtag of [null, '']) {
+    const { store } = bucketWithoutLength({ records, assetEtag });
+    const streamed = await startOrigin({ port: 0, log() {}, store, assetStreams: storeAssetStreams(store) });
+    const whole = await startOrigin({ port: 0, log() {}, store });
+    servers.push(streamed, whole);
+    const label = JSON.stringify(assetEtag);
+    assert.equal(await statusOf(whole.address().port, `/${KEY}`), 503, `whole read, ETag ${label}`);
+    assert.equal(await statusOf(streamed.address().port, `/${KEY}`), 503, `streamed, ETag ${label}`);
   }
 });
