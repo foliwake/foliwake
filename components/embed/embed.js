@@ -34,12 +34,22 @@ function playerFrame(src, title) {
   return frame;
 }
 
+// The origin a violation names, or null when it names none (`inline`, an empty or broken value).
+function originOf(uri) {
+  try {
+    return new URL(uri).origin;
+  } catch {
+    return null;
+  }
+}
+
 // Whether a violation event is the enforced refusal of this frame (a report-only policy refuses nothing).
-// The browser reports it at the frame element; a report at the document counts when it names the player's origin.
+// The browser reports it at the frame element; a report at the document counts when it names exactly the
+// player's origin.
 function refusesFrame(event, frame, origin) {
   if (event.disposition !== 'enforce' || event.effectiveDirective !== 'frame-src') return false;
   if (event.target === frame) return true;
-  return event.target === document && event.blockedURI.startsWith(origin);
+  return event.target === document && originOf(event.blockedURI) === origin;
 }
 
 // The policy refused the frame: remove it, show the link again (with the focus it had) and let it work as a link.

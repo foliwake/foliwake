@@ -276,3 +276,27 @@ test("when the host aborts its signal, the block's listeners are gone: the link 
   await page.locator('[data-copy="yes"] > a').click();
   await page.waitForURL(/youtube\.com\/watch/);
 });
+
+test('a refusal of another origin (a look-alike host) leaves the player alone', async () => {
+  const { page } = await load();
+  const root = page.locator('[data-provider="vimeo"]');
+  await root.locator('a').click();
+  await root.locator('iframe').waitFor();
+  await page.evaluate(() => {
+    const report = (blockedURI) =>
+      new SecurityPolicyViolationEvent('securitypolicyviolation', {
+        blockedURI,
+        disposition: 'enforce',
+        effectiveDirective: 'frame-src',
+        violatedDirective: 'frame-src',
+        originalPolicy: "frame-src 'none'",
+        statusCode: 200,
+        bubbles: true,
+        composed: true,
+      });
+    document.dispatchEvent(report('https://player.vimeo.com.example.org/video/1'));
+    document.dispatchEvent(report('inline'));
+  });
+  assert.equal(await root.getAttribute('data-embed-state'), 'playing');
+  assert.equal(await root.locator('iframe').count(), 1);
+});
