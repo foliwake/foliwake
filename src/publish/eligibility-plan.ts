@@ -26,14 +26,17 @@ import {
   withinDeadline,
 } from './eligibility-plan-parts.js';
 import { type HeadRead, fieldOf, readHead } from './eligibility-reads.js';
-import { LATE, beforeDeadline, hashesTo, inTime, reachedFirst, walkBudget, walkHistory } from './eligibility-walk.js';
 import {
-  type Channel,
-  type ContentReleaseRecord,
-  type SiteReleaseId,
-  channelPrefix,
-  contentReleaseKey,
-} from './records.js';
+  LATE,
+  beforeDeadline,
+  entriesOf,
+  hashesTo,
+  inTime,
+  reachedFirst,
+  walkBudget,
+  walkHistory,
+} from './eligibility-walk.js';
+import { type Channel, type SiteReleaseId, channelPrefix, contentReleaseKey } from './records.js';
 
 export type {
   EligibilityParent,
@@ -64,7 +67,7 @@ async function parentMembers(ctx: PlanContext, parent: EligibilityParent): Promi
   const content = parent.content ?? (await ctx.readContent(ctx.channel, id));
   // Only a record that is exactly the parent's content release may hide a candidate.
   if (!hashesTo(content, id)) return null;
-  return releaseMembers(ctx.channel, parent.record, (content as ContentReleaseRecord).entries);
+  return releaseMembers(ctx.channel, parent.record, entriesOf(content));
 }
 
 /** §6.3, the precedence table. A head record never overrides a root in a field (Q10). */
@@ -166,7 +169,7 @@ function additionsOf(ctx: PlanContext, request: EligibilityRequest): ReleaseMemb
   if (!hashesTo(request.content, request.release.content_release)) {
     throw new TypeError("eligibility: the content given is not the new release's content release");
   }
-  const additions = releaseMembers(ctx.channel, request.release, request.content.entries);
+  const additions = releaseMembers(ctx.channel, request.release, entriesOf(request.content));
   if (additions === null) throw new TypeError('eligibility: the new release lists malformed entries');
   return additions;
 }

@@ -116,11 +116,12 @@ export async function readBounded(store: Store, key: string, limit: number | Rea
 
 /**
  * The limit of an index piece: its kind's ceiling, checked from the store's size before the object is opened
- * where the store can say it (two requests: the size, then the bytes).
+ * (two requests: the size, then the bytes). A store that cannot give a size first gives `unbounded`; the step
+ * does not run on such a store at all (eligibility-step.ts).
  */
 export const pieceLimit = (ceiling: number, stillInTime?: () => boolean): ReadLimit => ({
   ceiling,
-  sizeFirst: 'preferred',
+  sizeFirst: 'required',
   ...(stillInTime ? { stillInTime } : {}),
 });
 

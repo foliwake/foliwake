@@ -5,8 +5,8 @@
 //
 // A live site whose parent release indexes `count` uniform media names gets one release that adds `added` new
 // ones, through the publisher's own eligibility step (dist/publish/eligibility-step.js; run `pnpm build`
-// first). Printed: index objects read and written, their bytes, and the time of the step. Store round trips
-// are counted per call kind; a real store adds its latency to each.
+// first). Printed: index requests per kind (HEAD before every read and write, GET, create-only PUT), their bytes,
+// and the time of the step. A real store adds its latency to each request.
 import { createHash } from 'node:crypto';
 
 import { buildEligibilityIndex } from '@foliwake/release-formats/eligibility';
@@ -23,7 +23,8 @@ const names = (from, n) => Array.from({ length: n }, (_, i) => `${hex(`media-${f
 const code = `cd_${hex('code')}`;
 
 function countingStore(store) {
-  const counts = { reads: 0, readBytes: 0, writes: 0, writeBytes: 0 };
+  const counts = { heads: 0, reads: 0, readBytes: 0, writes: 0, writeBytes: 0 };
+  const isIndex = (key) => key.includes('eligibility/');
   return {
     counts,
     kind: store.kind,
@@ -35,7 +36,18 @@ function countingStore(store) {
       }
       return got;
     },
-    head: (key) => store.head(key),
+    head(key) {
+      if (isIndex(key)) counts.heads += 1;
+      return store.head(key);
+    },
+    async getStream(key, options) {
+      const opened = await store.getStream(key, options);
+      if (isIndex(key)) {
+        counts.reads += 1;
+        if (opened.status === 'ok') counts.readBytes += opened.size;
+      }
+      return opened;
+    },
     async putCreateOnly(key, bytes, type) {
       if (key.includes('eligibility/')) {
         counts.writes += 1;
@@ -76,6 +88,7 @@ const root = JSON.parse(Buffer.from(base.root.bytes).toString('utf8'));
 const kib = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`;
 console.log(`base: ${count} media, ${root.sets.media.bits} bits, root ${kib(base.root.bytes.length)}`);
 console.log(`release adding ${added}: field ${JSON.stringify(record.eligibility)}`);
-console.log(`  index reads: ${store.counts.reads} (${kib(store.counts.readBytes)})`);
-console.log(`  index writes: ${store.counts.writes} (${kib(store.counts.writeBytes)})`);
+console.log(`  index size requests (HEAD): ${store.counts.heads}`);
+console.log(`  index reads (GET): ${store.counts.reads} (${kib(store.counts.readBytes)})`);
+console.log(`  index writes (create-only PUT): ${store.counts.writes} (${kib(store.counts.writeBytes)})`);
 console.log(`  step time: ${ms.toFixed(0)} ms (in memory)`);

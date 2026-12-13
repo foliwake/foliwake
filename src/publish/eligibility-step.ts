@@ -50,8 +50,7 @@ export async function writeEligibilityPlan(
   forEachBounded: ForEachBounded,
 ): Promise<WrittenEligibility> {
   if (plan.pieces.length === 0 || plan.field === null) return { field: plan.field, warnings: plan.warnings };
-  const put = (piece: StoredPiece) =>
-    putEntryObject(store, eligibilityPieceKey(channel, piece.digest), piece.bytes, JSON_TYPE).then(() => undefined);
+  const put = (piece: StoredPiece) => putPiece(store, eligibilityPieceKey(channel, piece.digest), piece.bytes);
   const root = plan.pieces[plan.pieces.length - 1]!;
   try {
     await forEachBounded(plan.pieces.slice(0, -1), put);
@@ -64,6 +63,28 @@ export async function writeEligibilityPlan(
   }
   return { field: plan.field, warnings: plan.warnings };
 }
+
+/**
+ * A create-only write of one index object. An object already at the key is checked by its size first, so one of
+ * another size is a conflict found without reading its bytes; one of the same size is compared by the
+ * create-only write's own read-back, which reads no more than these bytes.
+ */
+async function putPiece(store: Store, key: string, bytes: Uint8Array): Promise<void> {
+  const facts = await store.head!(key);
+  if (facts.status === 'ok' && facts.size !== bytes.byteLength) {
+    throw new StoreError('integrity', `${key} holds ${facts.size} bytes, not ${bytes.byteLength}`);
+  }
+  await putEntryObject(store, key, bytes, JSON_TYPE);
+}
+
+/**
+ * A store that cannot give an object's size before its bytes cannot bound an index read: the release then
+ * carries no field (every production store can).
+ */
+const UNSUPPORTED: WrittenEligibility = {
+  field: null,
+  warnings: [{ code: 'ELIGIBILITY_STORE_UNSUPPORTED', message: 'the store has no size request; no index is written' }],
+};
 
 /** The writers' step over the publisher's store and record reader. */
 export function eligibilitySteps(
@@ -85,6 +106,7 @@ export function eligibilitySteps(
     request: { channel: Channel; parent: EligibilityParent | null; content: EligibilityRequest['content'] },
   ): Promise<void> {
     const written = await timings.phase('eligibility', async () => {
+      if (!store.head) return UNSUPPORTED;
       const plan = await planner.planEligibility({ ...request, release: record });
       return writeEligibilityPlan(store, request.channel, plan, forEachBounded);
     });

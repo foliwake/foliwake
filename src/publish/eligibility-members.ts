@@ -77,11 +77,7 @@ export function addMediaOf(channel: Channel, entries: unknown, into: ReleaseMemb
  * Every member one release adds to its channel's sets (duplicates are allowed; the format removes them), or
  * null when its entries are malformed.
  */
-export function releaseMembers(
-  channel: Channel,
-  release: CodeFacts,
-  entries: ContentReleaseRecord['entries'],
-): ReleaseMembers | null {
+export function releaseMembers(channel: Channel, release: CodeFacts, entries: unknown): ReleaseMembers | null {
   const members = emptyMembers(channel);
   if (!addMediaOf(channel, entries, members)) return null;
   const code = codeMemberOf(channel, release);

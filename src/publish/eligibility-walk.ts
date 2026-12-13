@@ -267,9 +267,16 @@ async function addContentRelease(ctx: WalkContext, id: ContentReleaseId, into: C
   if (!read.ok) return read.end;
   const record = trustRecord('content-release', read.value);
   if (!hashesTo(record, id)) return unreadable(`${key} does not hash to its id`);
-  if (!addMediaOf(ctx.channel, record.entries, into.members)) return unreadable(`${key} has malformed entries`);
+  if (!addMediaOf(ctx.channel, entriesOf(record), into.members)) return unreadable(`${key} has malformed entries`);
   budget.contentRead.add(id);
   return null;
+}
+
+/** The `entries` of a parsed record, or undefined when it is not an object (a digest-valid `null`, a list). */
+export function entriesOf(record: unknown): unknown {
+  return record !== null && typeof record === 'object' && !Array.isArray(record)
+    ? (record as { entries?: unknown }).entries
+    : undefined;
 }
 
 /** True when a content record hashes to `id`; a record canonical JSON refuses (a float) does not. */

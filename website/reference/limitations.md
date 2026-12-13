@@ -442,9 +442,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   steps above) can bring back a cache generation that was retired, and a shared multi-site Varnish configuration
   rendered for one site can put back another site's older generation.
   - Cost per release, measured in memory (`tools/perf/eligibility-publish.mjs`): on a site of 500,000 files a
-    release that adds 10 new files reads and writes 11 index objects, about 720 KiB each way; a release that adds
-    nothing writes none. A release that crosses a layout threshold rewrites that set once: at 524,288 files about
-    1,025 objects and 36 MB. Nothing is deleted, so the index adds about 0.7 GB a year to a 500,000-file site
+    release that adds 10 new files reads 11 index objects and writes 11, about 720 KiB each way, in 44 store
+    requests (each read and each write asks the object's size first: 22 size requests, 11 reads, 11 writes); a
+    release that adds nothing writes none. A release that crosses a layout threshold rewrites that set once: at
+    524,288 files 513 reads and 1,025 writes (about 36 MB each way) plus 1,538 size requests. Nothing is deleted, so the index adds about 0.7 GB a year to a 500,000-file site
     that publishes 10 new files 1,000 times a year, plus one rewrite per doubling of the set.
   - Capacity of format 1: about 8.4 million files per set with uniform hashes; files whose hashes share a long
     prefix (more than about 3,600 under one 13-bit prefix) overflow earlier. A set that does not fit gives the
