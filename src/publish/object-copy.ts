@@ -23,13 +23,16 @@ export function objectConcurrencyOf(option: number | undefined, env: NodeJS.Proc
 /**
  * A shared media key a reviewed preview entry lists (contract §2): live reads that same object, so
  * nothing is copied. It is checked as a live object of the release always was: it must hold the bytes
- * its address names (without them where the store's ETag proves it: stored-bytes.ts).
+ * its address names (without them where the store's ETag proves it: stored-bytes.ts). With
+ * `verifyExisting` (FOLIWAKE_VERIFY_EXISTING=1) it is read and its SHA-256 compared: no ETag shortcut.
  */
 export async function requireSharedObject(
   store: Store,
   { key, digest }: { key: string; digest: string },
+  { verifyExisting = false }: { verifyExisting?: boolean } = {},
 ): Promise<void> {
-  const found = await checkStoredBytes(store, key, digest);
+  const etag = verifyExisting ? null : knownContentEtag(digest);
+  const found = await checkStoredBytes(store, key, digest, etag);
   if (found.status === 'same') {
     count('upload.shared-kept');
     return;

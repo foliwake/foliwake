@@ -15,6 +15,7 @@ import {
   PREVIEW_PREFIX,
   contentReleaseKey,
   entryObjectKeys,
+  isSharedMediaKey,
   markdownKey,
   siteReleaseKey,
 } from './records.js';
@@ -127,12 +128,19 @@ export function previewCopies({ store, readRecord }: PublisherCore) {
 }
 
 /**
- * Whether the content-addressed object at `key` is named by a trusted base (trustedBaseObjects);
- * the session then counts it as verified, so this operation never reads it.
+ * Whether the content-addressed object at `key` is named by a trusted base (trustedBaseObjects), so this
+ * operation does not check it. A `preview/` copy was verified by its SHA-256 when the base stored it, and the
+ * session counts it as verified. A shared media key may have been trusted there by its size only
+ * (upload-session.ts head first): it is reused, never counted as verified, so a later digest check still reads it.
  */
-function trustObject(key: string, digest: string, session: UploadSession, trusted: ReadonlySet<string>): boolean {
+export function trustObject(
+  key: string,
+  digest: string,
+  session: UploadSession,
+  trusted: ReadonlySet<string>,
+): boolean {
   if (!trusted.has(key)) return false;
-  session.markVerified(key, digest);
+  if (!isSharedMediaKey(key)) session.markVerified(key, digest);
   timings.count('preview.base.trusted');
   return true;
 }

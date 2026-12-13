@@ -28,6 +28,7 @@ import { type PreviewRelease, readChannel, readDescriptor, readPreviewBody, read
 import { reviewMediaKey } from './release.js';
 import { type Actor, type CommandRow, IdempotencyConflict, type PageRef, type ReviewRecord, type ReviewTarget, newId } from './store.js';
 import { type ConnectionRuntime, type Worker } from './worker.js';
+import { publishReviewedView } from './worker-publish.js';
 import { CODE_ASSET_TYPES, codeFileHeaders } from '@foliwake/release-formats/code-files';
 
 const MAX_BODY = 256 * 1024;
@@ -196,13 +197,10 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
       targetId: cmd.reviewTargetId,
       ...(cmd.kind === 'publish-reviewed' ? { confirmCommand: cmd.confirmCommandId } : {}),
       reviewRecord: record,
-      // publish-reviewed (§11): "published", or "already-published" (a no-op: the target was already live).
-      ...(cmd.kind === 'publish-reviewed' ? { outcome: typeof result.outcome === 'string' ? result.outcome : null } : {}),
+      ...publishReviewedView(cmd),
       liveRelease: typeof result.liveRelease === 'string' ? result.liveRelease : null,
       generation: typeof result.generation === 'number' ? result.generation : null,
       refresh: isRecord(result.refresh) ? result.refresh : null,
-      // publish-reviewed: what the post-commit recheck found (RELEASE_OBJECT_MISSING / _RECHECK_FAILED); [] if none.
-      ...(cmd.kind === 'publish-reviewed' ? { warnings: Array.isArray(result.warnings) ? result.warnings : [] } : {}),
       // W5: what the Update's sync actually read and retained (source scope; the preview covers every page).
       ...(cmd.kind === 'update-preview' ? { sync: isRecord(result.sync) ? result.sync : null } : {}),
       events: rt.store.events(cmd.commandId).slice(-20),

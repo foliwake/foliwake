@@ -12,9 +12,12 @@ import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
-import { forgetContentEtags } from '@foliwake/versioned-repository/store';
+import { forgetContentEtags, rememberContentEtag } from '@foliwake/versioned-repository/store';
 import { committedPageUrls } from '../../dist/cli/commands.js';
+import { requireSharedObject } from '../../dist/publish/object-copy.js';
+import { trustObject } from '../../dist/publish/preview-compose.js';
 import { createUploadSession, verifyExistingOf } from '../../dist/publish/upload-session.js';
+import { objectWarningLines } from '../../dist/operations/content-operation.js';
 import { createS3Store } from '../../dist/store/index.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { fakeS3 } from '../store/fake-s3.js';
@@ -389,4 +392,48 @@ test('page URLs after a commit are best-effort: a failing store read leaves a no
   assert.deepEqual(failed.urls, []);
   assert.match(failed.note, /could not be read \(store unreachable\); the commit stands/);
   assert.deepEqual(await committedPageUrls(async () => ['http://x/walk']), { urls: ['http://x/walk'] });
+});
+
+// A migration's check of a shared object: verifyExisting reads it, so a cached ETag (a 304) cannot prove it.
+test('migration with verifyExisting reads a shared object: a warmed ETag cache cannot prove other bytes', async () => {
+  forgetContentEtags();
+  const file = mp3Of(4096);
+  const key = `media/${sha(file)}.mp3`;
+  const digest = `sha256:${sha(file)}`;
+  const memory = createMemoryStore();
+  await memory.putCreateOnly(key, Buffer.from(file).fill(0x41, 0, 1), 'audio/mpeg');
+  rememberContentEtag(digest, file);
+  // A store whose conditional read claims the expected bytes although a full read shows others.
+  const lying = { ...memory, getIfNoneMatch: async () => ({ status: 'not_modified' }) };
+  const check = requireSharedObject(lying, { key, digest }, { verifyExisting: true });
+  await assert.rejects(check, /already holds different bytes/);
+  forgetContentEtags();
+});
+
+// A trusted base may have kept a shared key by its size only: reusing it never counts as digest verification.
+test('a trusted base: its preview/ copy counts as verified, its shared media key does not', () => {
+  const file = mp3Of(1024);
+  const digest = `sha256:${sha(file)}`;
+  const shared = `media/${sha(file)}.mp3`;
+  const copy = `preview/bodies/${sha(file)}.html`;
+  const session = createUploadSession(createMemoryStore());
+  const trusted = new Set([shared, copy]);
+  assert.equal(trustObject(shared, digest, session, trusted), true, 'reused without a check');
+  assert.equal(session.verified(shared, digest), false, 'not counted as verified');
+  assert.equal(trustObject(copy, digest, session, trusted), true);
+  assert.equal(session.verified(copy, digest), true);
+  assert.equal(trustObject('media/other.mp3', digest, session, trusted), false);
+});
+
+// The dashboard (and every runContentOperation caller) lists the recheck's findings with the other warnings.
+test('post-commit recheck findings become operation warnings, one per code', () => {
+  const objectWarnings = [
+    { code: 'RELEASE_OBJECT_MISSING', keys: ['media/a.mp3'] },
+    { code: 'RELEASE_OBJECT_RECHECK_FAILED', keys: ['media/b.mp3', 'media/c.mp3'] },
+  ];
+  const lines = objectWarningLines({ objectWarnings });
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^RELEASE_OBJECT_MISSING: .*media\/a\.mp3.*503/);
+  assert.match(lines[1], /^RELEASE_OBJECT_RECHECK_FAILED: .*media\/b\.mp3, media\/c\.mp3.*could not be checked/);
+  assert.deepEqual(objectWarningLines({}), []);
 });

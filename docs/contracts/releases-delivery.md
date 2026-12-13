@@ -57,8 +57,9 @@ refs/preview.json                     MUTABLE    preview reference (CAS only)
   read back). After a live commit the publisher asks `head` again for every key it skipped by size. A key that is
   gone is reported as `RELEASE_OBJECT_MISSING` and a key whose check failed as `RELEASE_OBJECT_RECHECK_FAILED`, in
   the result's message and its `objectWarnings` (the integration API's `warnings`). The commit stands and the
-  command exits 0: the release is live and answers `503` for a missing object until it is put back (by
-  publishing or previewing the same file again, or from a backup); nothing in Foliwake deletes stored objects.
+  command exits 0: the release is live and answers `503` for a missing object until the same bytes are put back
+  at that key (its name is their SHA-256), for example from a backup; publishing the same pages again is a
+  no-op and does not restore it. Nothing in Foliwake deletes stored objects.
   Stored is not public: §2.1 is unchanged, so a file stored for a preview answers `404 no-store` on live until a
   committed live release lists it. Bodies and Markdown keep their `preview/` keys. Entries of previews written before this amendment list
   `preview/media/<sha256>.<ext>`; those keys stay valid: the preview origin reads the key an entry lists (the

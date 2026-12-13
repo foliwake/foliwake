@@ -176,6 +176,22 @@ function objectWarningsNote(warnings: readonly ObjectWarning[]): string {
   return ` Warning: the release lists stored files that are missing or could not be checked: ${parts.join(', ')}.`;
 }
 
+// A reconcile or refresh retry has no publish result: it keeps the warnings the first attempt recorded.
+function recordedWarnings(cmd: CommandRow): ObjectWarning[] {
+  const recorded = cmd.result?.warnings;
+  return Array.isArray(recorded) ? (recorded as ObjectWarning[]) : [];
+}
+
+/**
+ * The publish-reviewed fields of a command's API view (§11): `outcome` is "published", or "already-published"
+ * (a no-op: the target was already live); `warnings` what the post-commit recheck found ([] if nothing).
+ */
+export function publishReviewedView(cmd: CommandRow): { outcome?: string | null; warnings?: ObjectWarning[] } {
+  if (cmd.kind !== 'publish-reviewed') return {};
+  const outcome = cmd.result?.outcome;
+  return { outcome: typeof outcome === 'string' ? outcome : null, warnings: recordedWarnings(cmd) };
+}
+
 function finishCommittedStep(core: PublishCore) {
   const { ms, set, refreshTimeoutMs } = core;
 
@@ -185,7 +201,7 @@ function finishCommittedStep(core: PublishCore) {
     operationId: string,
     siteRelease: string | null,
     generation: number | null,
-    { warnings = [] }: { warnings?: readonly ObjectWarning[] } = {},
+    { warnings = recordedWarnings(cmd) }: { warnings?: readonly ObjectWarning[] } = {},
   ): Promise<void> {
     const published = { outcome: 'published', operationId, liveRelease: siteRelease, generation };
     const base = warnings.length > 0 ? { ...published, warnings } : published;
