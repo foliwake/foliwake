@@ -39,19 +39,40 @@ function streamedBodyOf(chunks: ChunkTables, key: string) {
   return body;
 }
 
+/**
+ * A streamed object's row and its body, read again in one read transaction (a snapshot), so that both are of one
+ * version even while another connection replaces the object (filesystem-chunks.ts forget). Null: gone meanwhile.
+ */
+function streamedOf(select: StatementSync, op: string, key: string, chunks: ChunkTables) {
+  const row = selectRow(select, op, key);
+  if (!row) return null;
+  if (!isStreamedRow(row)) return { row, body: null };
+  return { row, body: { ...streamedBodyOf(chunks, key), sha256: row.sha256 as string } };
+}
+
+function readStreamed(select: StatementSync, key: string, chunks: ChunkTables): GetResult {
+  const found = streamedOf(select, 'get', key, chunks);
+  if (!found) return { status: 'missing' };
+  if (!found.body) return readObject(select, key, chunks); // replaced by bytes in its row meanwhile
+  const body = wholeOfChunks(chunks, key, found.body, found.body.sha256);
+  return { status: 'ok', body, ...factsOfRow(found.row) };
+}
+
 /** get(): the row of `key` (SELECT token, content_type, bytes, sha256), its bytes checked against their SHA-256. */
 export function readObject(select: StatementSync, key: string, chunks: ChunkTables): GetResult {
   const row = selectRow(select, 'get', key);
   if (!row) return { status: 'missing' };
-  if (isStreamedRow(row)) {
-    const body = wholeOfChunks(chunks, key, streamedBodyOf(chunks, key), row.sha256 as string);
-    return { status: 'ok', body, ...factsOfRow(row) };
-  }
+  if (isStreamedRow(row)) return chunks.snapshot(() => readStreamed(select, key, chunks));
+  return { status: 'ok', body: checkedBytes(row, key), ...factsOfRow(row) };
+}
+
+/** A row's own bytes, checked against its recorded SHA-256. */
+function checkedBytes(row: Row, key: string): Buffer {
   const body = Buffer.from(row.bytes as Uint8Array); // BLOB column: node:sqlite returns a Uint8Array
   if (createHash('sha256').update(body).digest('hex') !== row.sha256) {
     throw new StoreError('integrity', `${key}: stored bytes do not match their recorded SHA-256`);
   }
-  return { status: 'ok', body, token: row.token as string, contentType: (row.content_type as string | null) ?? null };
+  return body;
 }
 
 /**
@@ -59,6 +80,13 @@ export function readObject(select: StatementSync, key: string, chunks: ChunkTabl
  * streamed body, and its type. The bytes are neither read nor checked against their SHA-256 (readObject does that).
  */
 export function readFacts(selectFacts: StatementSync, key: string, chunks: ChunkTables): HeadResult {
+  const row = selectRow(selectFacts, 'head', key);
+  if (!row) return { status: 'missing' };
+  if (isStreamedRow(row)) return chunks.snapshot(() => streamedFacts(selectFacts, key, chunks));
+  return { status: 'ok', size: Number(row.size), contentType: (row.content_type as string | null) ?? null };
+}
+
+function streamedFacts(selectFacts: StatementSync, key: string, chunks: ChunkTables): HeadResult {
   const row = selectRow(selectFacts, 'head', key);
   if (!row) return { status: 'missing' };
   const size = isStreamedRow(row) ? streamedBodyOf(chunks, key).size : Number(row.size);
@@ -80,13 +108,10 @@ export function streamObject(
 ): StreamResult {
   const row = selectRow(select, 'getStream', key);
   if (!row) return { status: 'missing' };
-  if (isStreamedRow(row)) {
-    const body = { ...streamedBodyOf(chunks, key), sha256: row.sha256 as string };
-    return streamChunks(chunks, key, body, factsOfRow(row), range);
-  }
-  const read = readObject(select, key, chunks);
-  if (read.status !== 'ok') return read;
-  return streamFromBytes(read.body, { token: read.token, contentType: read.contentType }, range);
+  const found = isStreamedRow(row) ? chunks.snapshot(() => streamedOf(select, 'getStream', key, chunks)) : { row };
+  if (!found) return { status: 'missing' };
+  if ('body' in found && found.body) return streamChunks(chunks, key, found.body, factsOfRow(found.row), range);
+  return streamFromBytes(checkedBytes(found.row, key), factsOfRow(found.row), range);
 }
 
 export type ReadOp = 'get' | 'head' | 'getStream';

@@ -76,7 +76,7 @@ describe('filesystem store: schema of streamed objects', () => {
     assert.equal(length, bytes.byteLength);
   });
 
-  test('a larger body adds the chunk tables (schema 2); the store reopens and another connection reads it', async () => {
+  test('a larger body adds the chunk tables (schema 2); a reopened store reads it', async () => {
     const { root, store } = freshStore();
     const bytes = randomBytes(10 * MiB + 1);
     assert.equal((await put(store, 'media/b.mp3', bytes, 777_777)).status, 'created');
@@ -107,14 +107,17 @@ describe('filesystem store: checked chunks', () => {
     assert.ok((await bytesOf(intact.stream)).equals(bytes.subarray(0, 100)));
   });
 
-  test('a putIfMatch over a streamed object stores the new bytes in its row and drops the old chunks', async () => {
+  test('a putIfMatch over a streamed object keeps the new bytes in its row; the sweep takes the old chunks', async () => {
     const { root, store } = freshStore();
     const bytes = randomBytes(5 * MiB);
     const created = await put(store, 'state/d.json', bytes);
     const next = Buffer.from('{"next":true}');
     assert.equal((await store.putIfMatch('state/d.json', next, created.token)).status, 'ok');
     assert.ok((await store.get('state/d.json')).body.equals(next));
-    assert.equal(chunkRows(root), 0);
+    assert.equal(chunkRows(root), 2, 'kept a day for readers that still stream them');
+    inDatabase(root, (db) => db.prepare('UPDATE chunks SET written_at = 0').run());
+    await put(store, 'media/next.mp3', randomBytes(5 * MiB)); // its sweep
+    assert.equal(chunkRows(root), 2, 'only the chunks of media/next.mp3');
   });
 });
 
@@ -166,6 +169,73 @@ describe('filesystem store: chunks that never become visible', () => {
     assert.ok(!blobs.includes('old-leftover'));
     assert.ok(blobs.includes('new-leftover'));
     assert.ok((await store.get('media/h.mp3')).body.byteLength > 0, 'visible objects keep their chunks');
+  });
+});
+
+/** A stream of `bytes` in 1 MiB pieces that waits for `gate` before it passes `pauseAt` bytes. */
+function pausingStream(bytes, pauseAt, gate) {
+  let offset = 0;
+  return new ReadableStream({
+    async pull(controller) {
+      if (offset >= pauseAt) await gate;
+      if (offset >= bytes.byteLength) return controller.close();
+      const end = Math.min(bytes.byteLength, offset + MiB);
+      controller.enqueue(new Uint8Array(bytes.subarray(offset, end)));
+      offset = end;
+    },
+  });
+}
+
+describe('filesystem store: two connections on one root', () => {
+  test('a writer whose chunks were swept while it paused does not make the object visible', async () => {
+    const { root, store } = freshStore();
+    const other = createFilesystemStore({ root });
+    opened.push(other);
+    await put(other, 'media/first.mp3', randomBytes(5 * MiB)); // the chunk tables exist
+    const bytes = randomBytes(10 * MiB);
+    let resume;
+    const gate = new Promise((resolve) => (resume = resolve));
+    const writing = store.putStreamCreateOnly('media/paused.mp3', pausingStream(bytes, 6 * MiB, gate), options(bytes));
+    while (chunkRows(root) < 3) await new Promise((resolve) => setTimeout(resolve, 5));
+    const aged = Date.now() - 25 * 60 * 60 * 1000;
+    inDatabase(root, (db) =>
+      db.prepare('UPDATE chunks SET written_at = ? WHERE blob NOT IN (SELECT blob FROM streamed)').run(aged),
+    );
+    await put(other, 'media/sweeper.mp3', randomBytes(5 * MiB)); // its sweep removes the paused writer's chunks
+    resume();
+    await assert.rejects(
+      writing,
+      (error) => error.kind === 'unavailable' && /removed while it was written/.test(error.message),
+    );
+    assert.deepEqual(await other.get('media/paused.mp3'), { status: 'missing' });
+  });
+
+  test('a connection opened before another one upgraded the schema reads and writes streamed objects', async () => {
+    const { root, store } = freshStore();
+    const other = createFilesystemStore({ root });
+    opened.push(other);
+    assert.equal(schemaOf(root), 1);
+    const bytes = randomBytes(9 * MiB);
+    await put(other, 'media/upgraded.mp3', bytes);
+    assert.ok((await store.get('media/upgraded.mp3')).body.equals(bytes));
+    assert.equal((await store.head('media/upgraded.mp3')).size, bytes.byteLength);
+    assert.equal((await put(store, 'media/second.mp3', randomBytes(9 * MiB))).status, 'created');
+  });
+
+  test('a reader of a streamed object keeps streaming it while another connection replaces it', async () => {
+    const { root, store } = freshStore();
+    const other = createFilesystemStore({ root });
+    opened.push(other);
+    const bytes = randomBytes(9 * MiB);
+    const created = await put(store, 'state/replaced.bin', bytes);
+    const opening = await store.getStream('state/replaced.bin');
+    const reader = opening.stream.getReader();
+    const first = await reader.read();
+    assert.equal((await other.putIfMatch('state/replaced.bin', Buffer.from('next'), created.token)).status, 'ok');
+    const rest = [Buffer.from(first.value)];
+    for (let next = await reader.read(); !next.done; next = await reader.read()) rest.push(Buffer.from(next.value));
+    assert.ok(Buffer.concat(rest).equals(bytes), 'the version it opened, whole');
+    assert.ok((await store.get('state/replaced.bin')).body.equals(Buffer.from('next')));
   });
 });
 

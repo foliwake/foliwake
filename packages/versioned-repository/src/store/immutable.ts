@@ -45,11 +45,39 @@ export async function putImmutable(store: Store, key: string, bytes: Uint8Array,
 /** Opens the body of a streamed write again for each attempt (a stream is read once). */
 export type StreamSource = () => ReadableStream<Uint8Array>;
 
+/** How often a throttled streamed write (429, nothing applied) is sent again, and the first pause before it. */
+const THROTTLE_RETRIES = 5;
+const THROTTLE_DELAY_MS = 200;
+
+const isThrottled = (error: unknown) => error instanceof StoreError && error.status === 429;
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * One streamed write, with a new stream each time: a throttled one (429: not applied, as R2 answers concurrent
+ * writes) is sent again with backoff, as the S3 adapter does for bytes; an ambiguous one once more (putImmutable).
+ */
+async function writeStreamed(store: Store, key: string, open: StreamSource, options: StreamPutOptions) {
+  const put = store.putStreamCreateOnly;
+  if (!put) throw new TypeError(`putImmutableStream ${key}: the store cannot write from a stream`);
+  const write = () => put.call(store, key, open(), options);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await write();
+    } catch (error) {
+      if (isThrottled(error) && attempt < THROTTLE_RETRIES) {
+        await pause(THROTTLE_DELAY_MS * 2 ** attempt * (1 + Math.random()));
+        continue;
+      }
+      if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
+      return write();
+    }
+  }
+}
+
 /**
  * putImmutable for a body the caller streams (store.putStreamCreateOnly; file-layer §6.2): `sha256` and `bytes`
- * are what the caller computed of it, and the store holds the body to them. An ambiguous write is sent once more
- * with a new stream; an existing key must hold those bytes, checked without holding them whole
- * (stored-bytes.ts checkStoredStream).
+ * are what the caller computed of it, and the store holds the body to them. An existing key must hold those bytes,
+ * checked without holding them whole (stored-bytes.ts checkStoredStream).
  */
 export async function putImmutableStream(
   store: Store,
@@ -57,16 +85,7 @@ export async function putImmutableStream(
   open: StreamSource,
   options: StreamPutOptions,
 ): Promise<{ key: string; digest: Digest; created: boolean }> {
-  const put = store.putStreamCreateOnly;
-  if (!put) throw new TypeError(`putImmutableStream ${key}: the store cannot write from a stream`);
-  const write = () => put.call(store, key, open(), options);
-  let result: PutCreateOnlyResult;
-  try {
-    result = await write();
-  } catch (error) {
-    if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
-    result = await write();
-  }
+  const result = await writeStreamed(store, key, open, options);
   const digest: Digest = `sha256:${options.sha256}`;
   if (result.status === 'created') {
     count('upload.created');

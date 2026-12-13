@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 
 import { StoreError } from './errors.js';
-import { CHUNK_SCHEMA_ENTRIES } from './filesystem-chunks.js';
+import { CHUNK_SCHEMA_ENTRIES, inReadTransaction } from './filesystem-chunks.js';
 import { sqliteMessage } from './filesystem-reads.js';
 import type { FilesystemHooks } from './filesystem.js';
 
@@ -75,7 +75,8 @@ export function initialise(
 ): { rootId: string; createdSchema: boolean } {
   try {
     const createdSchema = schemaEntries(db).length === 0 && createSchema(db, database, resolved, hooks);
-    const rootId = checkedStore(db, database, resolved);
+    // The schema and the meta row in one read: another process may upgrade the schema in between.
+    const rootId = inReadTransaction(db, () => checkedStore(db, database, resolved));
     // This is our store: WAL (already set when it was created) and full synchronous commits.
     db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
     return { rootId, createdSchema };

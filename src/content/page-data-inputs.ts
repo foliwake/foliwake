@@ -36,9 +36,9 @@ export function pageDataDependencies(data: PageData): string[] {
 }
 
 /**
- * The digest of every pageDataPaths file, read below `root` one at a time and in pieces (only digests are kept, so
- * no large data file or companion sits in memory whole). `rename` gives the name a digest records (a path relative to the
- * page's own source in a combined root); absent: the path as it is.
+ * The digest of every pageDataPaths file, read below `root` one at a time and in pieces (only digests are kept,
+ * so no large data file or companion sits in memory whole). `rename` gives the name a digest records (a path
+ * relative to the page's own source in a combined root); absent: the path as it is.
  */
 export async function readPageDataInputs(
   root: string,

@@ -1,6 +1,7 @@
 // The body of a streamed create-only write (types.ts putStreamCreateOnly), as every store reads it.
 //
-// The caller's stream is pulled with backpressure, counted and hashed as it passes. Its last chunk is held back
+// The caller's stream is pulled with backpressure; each piece is copied (a producer may reuse its buffer), then
+// counted and hashed, and the copy is what passes on. Its last chunk is held back
 // until the caller's stream has ended with exactly the declared size and SHA-256, so a store never receives a
 // complete body that is shorter, longer or other than declared: the stream fails instead, and a store that makes
 // an object visible only after the whole body arrived (all of them: file-layer §6.2) stores nothing.
@@ -16,6 +17,8 @@ export interface GuardedBody {
   readonly stream: ReadableStream<Uint8Array>;
   /** True once the whole body has passed on, with the declared size and SHA-256. */
   complete(): boolean;
+  /** How many bytes have passed on so far. */
+  sent(): number;
   /** Why the body failed (its size, its SHA-256, or the caller's stream broke), once it did; null otherwise. */
   failure(): StoreError | null;
   /** Cancels the caller's stream (an `exists` answer, or a failed write); never throws. */
@@ -43,6 +46,7 @@ export async function cancelQuietly(body: ReadableStream<Uint8Array>, reason?: u
 class BodyCheck {
   private readonly hash = createHash('sha256');
   private seen = 0;
+  passed = 0;
   held: Uint8Array | null = null;
   done = false;
   refused: StoreError | null = null;
@@ -97,7 +101,8 @@ export function guardedBody(
 ): GuardedBody {
   checkStreamPutOptions(options);
   const reader = body.getReader();
-  const check = new BodyCheck(label, options);
+  const declared = { bytes: options.bytes, sha256: options.sha256 }; // the caller may change its options object
+  const check = new BodyCheck(label, declared);
   const fail = async (error: unknown): Promise<never> => {
     const failure = check.broke(error);
     await reader.cancel(failure).catch(() => {});
@@ -108,12 +113,13 @@ export function guardedBody(
       const { done, value } = await reader.read();
       if (done) return finishBody(check, controller, onProgress);
       if (value.byteLength === 0) continue;
-      if (!check.take(value)) {
-        controller.enqueue(value);
+      const piece = value.slice(); // owned here: what is hashed is exactly what passes on
+      if (!check.take(piece)) {
+        passOn(check, controller, piece);
         onProgress();
         return;
       }
-      check.held = value; // the last chunk: passed on only once the caller's stream is proven to end here
+      check.held = piece; // the last chunk: passed on only once the caller's stream is proven to end here
     }
   };
   const stream = new ReadableStream<Uint8Array>({
@@ -123,9 +129,15 @@ export function guardedBody(
   return {
     stream,
     complete: () => check.done,
+    sent: () => check.passed,
     failure: () => check.refused,
     abandon: (reason) => reader.cancel(reason).catch(() => {}),
   };
+}
+
+function passOn(check: BodyCheck, controller: ReadableStreamDefaultController<Uint8Array>, piece: Uint8Array) {
+  check.passed += piece.byteLength;
+  controller.enqueue(piece);
 }
 
 function finishBody(
@@ -134,7 +146,7 @@ function finishBody(
   onProgress: () => void,
 ): void {
   check.finish();
-  if (check.held) controller.enqueue(check.held);
+  if (check.held) passOn(check, controller, check.held);
   check.held = null;
   check.done = true;
   onProgress();

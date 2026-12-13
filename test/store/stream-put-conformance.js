@@ -52,18 +52,30 @@ async function assertAbsent(store, key) {
   if (store.head) assert.deepEqual(await store.head(key), { status: 'missing' });
 }
 
-/**
- * `ranges`/`types`: whether the store answers ranges and keeps content types (a fake S3 endpoint does neither).
- * `readsBeforeExists`: an S3 store answers a conditional PUT after it received the body, so the body of an existing
- * key may be read to its end rather than cancelled; nothing is stored either way.
- */
-export function defineStreamPutConformance(
-  ctx,
-  { prefix = 'stream-put/', large = 9 * 1024 * 1024 + 3, ranges = true, types = true, readsBeforeExists = false } = {},
-) {
+/** `bytes` as a stream whose producer writes every piece into one buffer it reuses (as many readers do). */
+function reusingStream(bytes, piece = 64 * 1024) {
+  const buffer = new Uint8Array(piece);
+  let offset = 0;
+  return new ReadableStream({
+    pull(controller) {
+      if (offset >= bytes.byteLength) return controller.close();
+      const end = Math.min(bytes.byteLength, offset + piece);
+      buffer.set(bytes.subarray(offset, end));
+      controller.enqueue(buffer.subarray(0, end - offset));
+      offset = end;
+    },
+  });
+}
+
+/** Test settings: see defineStreamPutConformance. */
+function settingsOf({ prefix = 'stream-put/', large = 9 * 1024 * 1024 + 3, ...flags } = {}) {
   let n = 0;
   const key = (name) => `${prefix}${process.pid}-${Date.now()}-${++n}/${name}`;
+  return { key, large, ranges: true, types: true, readsBeforeExists: false, ...flags };
+}
 
+// S1, S2, S7: created, exists, empty.
+function defineOutcomes(ctx, { key, large, ranges, types, readsBeforeExists }) {
   test('S1 a body with its declared size and SHA-256 is created, with its type', async () => {
     const { store } = ctx();
     const bytes = randomBytes(100_000);
@@ -89,6 +101,17 @@ export function defineStreamPutConformance(
     assert.ok((await store.get(k)).body.equals(first));
   });
 
+  test('S7 an empty body is an object of no bytes', async () => {
+    const { store } = ctx();
+    const k = key('empty.bin');
+    const empty = Buffer.alloc(0);
+    assert.equal((await store.putStreamCreateOnly(k, streamOf(empty).stream, options(empty))).status, 'created');
+    assert.equal((await store.get(k)).body.byteLength, 0);
+  });
+}
+
+// S3, S4, S8: bodies and declarations a store must refuse, leaving nothing.
+function defineRefusals(ctx, { key, large, ranges, types, readsBeforeExists }) {
   for (const [name, change] of [
     ['shorter than declared', (bytes) => ({ bytes: bytes.byteLength + 1 })],
     ['longer than declared', (bytes) => ({ bytes: bytes.byteLength - 1 })],
@@ -123,6 +146,20 @@ export function defineStreamPutConformance(
     await assertAbsent(store, k);
   });
 
+  test('S8 declarations a body cannot be held to are refused before anything is read', async () => {
+    const { store } = ctx();
+    const bytes = randomBytes(10);
+    for (const bad of [{ bytes: -1 }, { bytes: 1.5 }, { sha256: 'ABC' }, { sha256: 'A'.repeat(64) }]) {
+      const { stream, state } = streamOf(bytes);
+      await assert.rejects(store.putStreamCreateOnly(key('bad.bin'), stream, options(bytes, bad)), TypeError);
+      assert.equal(stream.locked, false, 'nobody reads the body');
+      assert.equal(state.cancelled, false);
+    }
+  });
+}
+
+// S5, S6: bodies larger than one filesystem chunk, read back whole and by range.
+function defineLargeBodies(ctx, { key, large, ranges, types, readsBeforeExists }) {
   test('S5 a large body is created and reads back whole, by head and by range', async () => {
     const { store } = ctx();
     const bytes = randomBytes(large);
@@ -163,23 +200,51 @@ export function defineStreamPutConformance(
     assert.deepEqual(await store.putStreamCreateOnly(k, streamOf(other).stream, options(other)), { status: 'exists' });
     assert.ok((await store.get(k)).body.equals(bytes));
   });
+}
 
-  test('S7 an empty body is an object of no bytes', async () => {
+// S9, S10: what the producer does with its pieces never changes what is stored.
+function defineProducers(ctx, { key, large }) {
+  // A stream pulls its producer again when a reader takes a piece, before the reader can copy it: a producer
+  // that reuses its buffer may change a piece first. The store then refuses the body; it never stores other bytes.
+  test('S9 a producer that reuses its buffer never makes other bytes visible', async () => {
     const { store } = ctx();
-    const k = key('empty.bin');
-    const empty = Buffer.alloc(0);
-    assert.equal((await store.putStreamCreateOnly(k, streamOf(empty).stream, options(empty))).status, 'created');
-    assert.equal((await store.get(k)).body.byteLength, 0);
+    const bytes = randomBytes(large);
+    const k = key('reused.mp3');
+    const outcome = await store.putStreamCreateOnly(k, reusingStream(bytes), options(bytes)).catch((error) => error);
+    if (outcome.status === 'created') return assert.ok((await store.get(k)).body.equals(bytes));
+    assert.equal(outcome.kind, 'unavailable', outcome.message);
+    await assertAbsent(store, k);
   });
 
-  test('S8 declarations a body cannot be held to are refused before anything is read', async () => {
+  test('S10 one oversized piece and many tiny pieces are stored alike', async () => {
     const { store } = ctx();
-    const bytes = randomBytes(10);
-    for (const bad of [{ bytes: -1 }, { bytes: 1.5 }, { sha256: 'ABC' }, { sha256: 'A'.repeat(64) }]) {
-      const { stream, state } = streamOf(bytes);
-      await assert.rejects(store.putStreamCreateOnly(key('bad.bin'), stream, options(bytes, bad)), TypeError);
-      assert.equal(stream.locked, false, 'nobody reads the body');
-      assert.equal(state.cancelled, false);
-    }
+    const bytes = randomBytes(large);
+    const whole = key('one-piece.mp3');
+    const tiny = key('tiny-pieces.mp3');
+    assert.equal(
+      (await store.putStreamCreateOnly(whole, streamOf(bytes, { piece: large }).stream, options(bytes))).status,
+      'created',
+    );
+    const small = bytes.subarray(0, 300_000);
+    assert.equal(
+      (await store.putStreamCreateOnly(tiny, streamOf(small, { piece: 7 }).stream, options(small))).status,
+      'created',
+    );
+    assert.ok((await store.get(whole)).body.equals(bytes));
+    assert.ok((await store.get(tiny)).body.equals(small));
   });
+}
+
+/**
+ * The contract on one store; `ctx()` returns { store } once the suite's `before` ran. `ranges`/`types`: whether the
+ * store answers ranges and keeps content types (a fake S3 endpoint does neither). `readsBeforeExists`: an S3 store
+ * answers a conditional PUT after it received the body, so the body of an existing key may be read to its end rather
+ * than cancelled; nothing is stored either way.
+ */
+export function defineStreamPutConformance(ctx, flags = {}) {
+  const settings = settingsOf(flags);
+  defineOutcomes(ctx, settings);
+  defineRefusals(ctx, settings);
+  defineLargeBodies(ctx, settings);
+  defineProducers(ctx, settings);
 }

@@ -1,19 +1,20 @@
 // The streamed create-only PUT of an S3 store (s3.ts putStreamCreateOnly; streaming put contract, file-layer §6.2).
 //
-// One PutObject with Content-Length, If-None-Match: * and the body's SHA-256 twice: as its signed payload hash
-// (X-Amz-Content-Sha256) and as its checksum (x-amz-checksum-sha256), so a store that checks either refuses other
-// bytes itself. SeaweedFS 4.48 checks the checksum and not the payload hash (test/store/s3-stream-put.test.js);
-// AWS S3, R2 and MinIO are [unconfirmed] here (test/store/r2.test.js runs the same contract suite). Whatever the
-// store checks, the body is the guarded stream of stream-body.ts: it fails, and no complete body ever arrives,
-// when it is not what was declared. A request is never retried here (a stream is read once). Its timeout is an
-// idle timeout: it restarts whenever body bytes pass on, and then covers the wait for the answer, because a large
-// body takes far longer to send than any request should take to start.
+// One PutObject with Content-Length, If-None-Match: * and the body's SHA-256 as its signed payload hash
+// (X-Amz-Content-Sha256): the headers putCreateOnly sends, which the capability probe (C1) checks, with the body
+// streamed. A store that checks the payload hash refuses other bytes itself (SeaweedFS 4.48 does not:
+// test/store/s3-stream-put.test.js). Whatever the store checks, the body is the guarded stream of stream-body.ts:
+// it fails, and no complete body ever arrives, when it is not what was declared; a 200 before the whole body was
+// read is a broken store, never `created`. A request is never retried here (a stream is read once; a caller with
+// the file opens it again: immutable.ts). Its timeout is an idle timeout: it restarts whenever body bytes pass on,
+// and then covers the wait for the answer, because a large body takes far longer to send than any request should
+// take to start.
 import { performance } from 'node:perf_hooks';
 
 import { count, storeRequest } from '../instrumentation.js';
 import { StoreError } from './errors.js';
 import { type StoreMetrics, recordLogical, recordPhysical } from './metrics.js';
-import { asErrorLike, describeError } from './s3-errors.js';
+import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes } from './s3-errors.js';
 import type { RequestParts } from './s3-signing.js';
 import type { StreamTransport, StreamedAnswer } from './s3-stream-transport.js';
 import { type GuardedBody, checkStreamPutOptions, guardedBody } from './stream-body.js';
@@ -47,24 +48,25 @@ export function streamedPutHeaders({ bytes, sha256, contentType }: StreamPutOpti
     'Content-Type': contentType ?? 'application/octet-stream',
     'Content-Length': String(bytes),
     'X-Amz-Content-Sha256': sha256,
-    'x-amz-checksum-sha256': Buffer.from(sha256, 'hex').toString('base64'),
   };
 }
 
+const notStored = (label: string, how: string, cause: unknown) =>
+  new StoreError('unavailable', `${label}: failed before the whole body was sent (${how}); nothing was stored`, {
+    cause,
+  });
+
 /**
- * The StoreError of a PUT whose request failed: the body's own failure (nothing was stored); 'unavailable' while
- * the body was not complete (a store keeps no object of a partial Content-Length body); otherwise 'ambiguous'.
+ * The StoreError of a PUT whose request failed: the body's own failure (nothing was stored); 'unavailable' when the
+ * error proves the request never left this process, or while the body was not complete (a store keeps no object of a
+ * partial Content-Length body); otherwise 'ambiguous' (the store may have stored it).
  */
 export function streamedPutFailure(guarded: GuardedBody, label: string, how: string, cause: unknown): StoreError {
   const failure = guarded.failure();
   if (failure) return failure;
-  if (!guarded.complete()) {
-    return new StoreError(
-      'unavailable',
-      `${label}: failed before the whole body was sent (${how}); nothing was stored`,
-      { cause },
-    );
-  }
+  if (cause instanceof StoreError) return cause; // signing: nothing was sent
+  const neverSent = errorCodes(cause).some((code) => NOT_SENT_CODES.has(code));
+  if (neverSent || !guarded.complete()) return notStored(label, how, cause);
   return new StoreError('ambiguous', `${label}: outcome unknown (${how})`, { cause });
 }
 
@@ -77,21 +79,27 @@ export interface StreamedPutDeps {
   sign(key: string, parts: RequestParts): Promise<Request>;
   tokenOf(answer: StreamedAnswer, key: string): string;
   unexpected(answer: StreamedAnswer, key: string, write: boolean): StoreError;
+  /** The store broke the contract: the next operation probes it again. */
+  invalidate(): void;
+}
+
+/** One request as the metrics see it: its status (null: no answer), time, bytes sent and received. */
+interface SentRequest {
+  status: number | null;
+  ms: number;
+  up: number;
+  down: number;
 }
 
 // Counted as a create-only PUT in the metrics and timings (one physical and one logical request).
-function recordStreamedPut(
-  deps: StreamedPutDeps,
-  key: string,
-  sent: { status: number | null; ms: number; up: number },
-) {
-  const { status, ms, up } = sent;
-  recordPhysical({ op: 'putCreateOnly', key, status, ms, up, down: 0 }, deps.metrics);
+function recordStreamedPut(deps: StreamedPutDeps, key: string, { status, ms, up, down }: SentRequest) {
+  recordPhysical({ op: 'putCreateOnly', key, status, ms, up, down }, deps.metrics);
   recordLogical({ op: 'putCreateOnly', key, ms, attempts: 1 }, deps.metrics);
-  storeRequest('putcreateonly', ms, status, 0);
+  storeRequest('putcreateonly', ms, status, down);
   count('store.requests');
   count('store.requests.putcreateonly');
   count('store.bytes.up', up);
+  count('store.bytes.down', down);
 }
 
 // The PUT, sent once under an idle timeout; its small answer read whole.
@@ -103,14 +111,16 @@ async function send(deps: StreamedPutDeps, key: string, body: ReadableStream<Uin
   // Signed without the body: its SHA-256 is stated in the headers.
   const parts = { method: 'PUT', headers: streamedPutHeaders(options), body: undefined, signal: idle.signal };
   const sentAt = performance.now();
+  const sent = (status: number | null, down: number): SentRequest => {
+    return { status, ms: performance.now() - sentAt, up: guarded.sent(), down };
+  };
   try {
     const answer = await deps.transport(await deps.sign(key, parts), guarded.stream, idle.signal);
-    const up = guarded.complete() ? options.bytes : 0;
-    recordStreamedPut(deps, key, { status: answer.status, ms: performance.now() - sentAt, up });
-    if (!guarded.complete()) await guarded.abandon(); // answered before the whole body was read (412)
+    recordStreamedPut(deps, key, sent(answer.status, answer.body.byteLength));
+    if (!guarded.complete()) await guarded.abandon(); // answered before the whole body was read
     return { answer, guarded };
   } catch (error) {
-    recordStreamedPut(deps, key, { status: null, ms: performance.now() - sentAt, up: 0 });
+    recordStreamedPut(deps, key, sent(null, 0));
     await guarded.abandon(error);
     const timedOut = asErrorLike(error)?.name === 'TimeoutError' || idle.signal.aborted;
     throw streamedPutFailure(guarded, label, timedOut ? `idle for ${deps.timeoutMs} ms` : describeError(error), error);
@@ -119,16 +129,20 @@ async function send(deps: StreamedPutDeps, key: string, body: ReadableStream<Uin
   }
 }
 
-/** The S3 store's putStreamCreateOnly: 200 is created, 412 exists; any other answer throws. */
+// A 200 for a body the store had not received whole: it did not hold the write to its Content-Length.
+function createdTooEarly(deps: StreamedPutDeps, key: string): StoreError {
+  deps.invalidate();
+  const message = `putStreamCreateOnly ${key}: the store answered 200 before it received the whole body`;
+  return new StoreError('unsupported', message, { status: 200 });
+}
+
+/** The S3 store's putStreamCreateOnly: 200 for the whole body is created, 412 exists; any other answer throws. */
 export function streamedPut(deps: StreamedPutDeps) {
-  return async (
-    key: string,
-    body: ReadableStream<Uint8Array>,
-    options: StreamPutOptions,
-  ): Promise<PutCreateOnlyResult> => {
+  return async (key: string, body: ReadableStream<Uint8Array>, options: StreamPutOptions) => {
     const { answer, guarded } = await send(deps, key, body, options);
-    if (answer.status === 200) return { status: 'created', token: deps.tokenOf(answer, key) };
-    if (answer.status === 412) return { status: 'exists' };
+    if (answer.status === 200 && !guarded.complete()) throw createdTooEarly(deps, key);
+    if (answer.status === 200) return { status: 'created', token: deps.tokenOf(answer, key) } as PutCreateOnlyResult;
+    if (answer.status === 412) return { status: 'exists' } as PutCreateOnlyResult;
     throw deps.unexpected(answer, key, guarded.complete());
   };
 }

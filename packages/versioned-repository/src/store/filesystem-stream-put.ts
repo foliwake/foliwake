@@ -51,28 +51,40 @@ function addChunkTables({ db, chunks }: StreamPutContext): void {
   });
 }
 
-/** Writes the guarded body as chunks of CHUNK_BYTES under `blob`; the last one may be shorter. */
-async function writeChunks(context: StreamPutContext, blob: string, guarded: GuardedBody, key: string): Promise<void> {
-  let pending: Uint8Array[] = [];
-  let pendingBytes = 0;
-  let n = 0;
-  const flush = (bytes: Buffer): void => {
-    const index = n++;
-    shortWrite(context.db, `putStreamCreateOnly ${key} chunk ${index}`, () =>
-      context.chunks.insertChunk(blob, index, bytes),
-    );
-  };
-  for await (const piece of guarded.stream) {
-    pending.push(piece);
-    pendingBytes += piece.byteLength;
-    while (pendingBytes >= CHUNK_BYTES) {
-      const joined = Buffer.concat(pending);
-      flush(joined.subarray(0, CHUNK_BYTES));
-      pending = [joined.subarray(CHUNK_BYTES)];
-      pendingBytes -= CHUNK_BYTES;
+/** Gathers pieces of any size into chunks of CHUNK_BYTES in one staging buffer; `flush` takes each full chunk. */
+class ChunkStaging {
+  private readonly buffer = Buffer.allocUnsafe(CHUNK_BYTES);
+  private filled = 0;
+
+  constructor(private readonly flush: (chunk: Buffer) => void) {}
+
+  add(piece: Uint8Array): void {
+    for (let offset = 0; offset < piece.byteLength;) {
+      const taken = Math.min(CHUNK_BYTES - this.filled, piece.byteLength - offset);
+      this.buffer.set(piece.subarray(offset, offset + taken), this.filled);
+      this.filled += taken;
+      offset += taken;
+      if (this.filled === CHUNK_BYTES) this.end();
     }
   }
-  if (pendingBytes > 0) flush(Buffer.concat(pending));
+
+  /** Flushes what is staged (the last chunk may be shorter). */
+  end(): void {
+    if (this.filled > 0) this.flush(this.buffer.subarray(0, this.filled));
+    this.filled = 0;
+  }
+}
+
+/** Writes the guarded body as chunks of CHUNK_BYTES under `blob`; the last one may be shorter. */
+async function writeChunks(context: StreamPutContext, blob: string, guarded: GuardedBody, key: string): Promise<void> {
+  let n = 0;
+  const staging = new ChunkStaging((bytes) => {
+    const index = n++;
+    const what = `putStreamCreateOnly ${key} chunk ${index}`;
+    shortWrite(context.db, what, () => context.chunks.insertChunk(blob, index, bytes));
+  });
+  for await (const piece of guarded.stream) staging.add(piece);
+  staging.end();
 }
 
 /** Deletes the chunks of a body that did not become visible; a failure leaves them to the next sweep. */
@@ -102,6 +114,10 @@ async function putInRow(context: StreamPutContext, key: string, guarded: Guarded
   });
 }
 
+// Chunks of this write were swept while it ran (it paused longer than ABANDONED_CHUNKS_MS, or the clock jumped).
+const chunksGone = (key: string) =>
+  new StoreError('unavailable', `putStreamCreateOnly ${key}: chunks of the body were removed while it was written`);
+
 /** Whether `blob` became the body of `key` after all (a failure reported after COMMIT); unknown counts as yes. */
 function madeVisible({ chunks }: StreamPutContext, key: string, blob: string): boolean {
   try {
@@ -122,6 +138,7 @@ async function putChunked(context: StreamPutContext, key: string, guarded: Guard
     await writeChunks(context, blob, guarded, key);
     const result = context.createOnly(key, () => {
       if (context.exists(key)) return { result: { status: 'exists' }, wrote: false };
+      if (!context.chunks.isWhole(blob, options.bytes)) throw chunksGone(key);
       const token = context.writeRow(key, new Uint8Array(0), contentType, options.sha256);
       context.chunks.insertStreamed(key, { blob, size: options.bytes });
       return { result: { status: 'created', token }, wrote: true };

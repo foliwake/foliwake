@@ -8,8 +8,8 @@
 //   streamed(key, blob, size)                   which body a streamed object's row stands for.
 // The object's row in `objects` keeps an empty `bytes` and the SHA-256 of the whole body: an empty row whose
 // SHA-256 is not that of no bytes is a streamed object. It becomes visible in one transaction that writes that row
-// and its `streamed` row; chunks of a body that never became visible (a failed or crashed write) are deleted a day
-// later by the next streamed write.
+// and its `streamed` row, only when every chunk of the body is still there; chunks of a body that never became
+// visible (a failed or crashed write) are deleted a day later by the next streamed write.
 import { createHash } from 'node:crypto';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 
@@ -54,13 +54,20 @@ export interface StreamedBody {
 export interface ChunkTables {
   /** Whether the tables exist (checked again until they do). */
   present(): boolean;
+  /** Runs `read` in one read transaction: what it reads is of one version of the database. */
+  snapshot<T>(read: () => T): T;
   streamedBody(key: string): StreamedBody | null;
   /** Chunk `n` of `blob`, checked against its own SHA-256. */
   chunk(blob: string, n: number, key: string): Buffer;
   insertChunk(blob: string, n: number, bytes: Uint8Array): void;
   insertStreamed(key: string, body: StreamedBody): void;
-  /** Deletes a body's chunks and its `streamed` row (a putIfMatch over a streamed object). */
+  /**
+   * A putIfMatch replaced a streamed object: its `streamed` row goes; its chunks stay a day for readers that still
+   * stream them (written_at restarts), then the sweep deletes them.
+   */
   forget(key: string): void;
+  /** Whether every chunk of a body of `size` bytes is there, numbered 0…n-1 with the sizes the body needs. */
+  isWhole(blob: string, size: number): boolean;
   /** Deletes the chunks of bodies that never became visible and are older than ABANDONED_CHUNKS_MS. */
   sweepAbandoned(now: number): void;
   /** Deletes the chunks of one body that will not become visible. */
@@ -75,6 +82,8 @@ interface Prepared {
   deleteStreamed: StatementSync;
   dropBlob: StatementSync;
   sweep: StatementSync;
+  touchBlob: StatementSync;
+  extent: StatementSync;
 }
 
 function prepare(db: DatabaseSync): Prepared {
@@ -86,6 +95,10 @@ function prepare(db: DatabaseSync): Prepared {
     deleteStreamed: db.prepare('DELETE FROM streamed WHERE key = ?'),
     dropBlob: db.prepare('DELETE FROM chunks WHERE blob = ?'),
     sweep: db.prepare('DELETE FROM chunks WHERE written_at < ? AND blob NOT IN (SELECT blob FROM streamed)'),
+    touchBlob: db.prepare('UPDATE chunks SET written_at = ? WHERE blob = ?'),
+    extent: db.prepare(
+      'SELECT count(*) AS count, max(n) AS last, total(length(bytes)) AS bytes FROM chunks WHERE blob = ?',
+    ),
   };
 }
 
@@ -109,9 +122,43 @@ function readChunk(statement: StatementSync, blob: string, n: number, key: strin
   const row = selectChunk(statement, blob, n, key);
   if (!row) throw new StoreError('integrity', `${key}: chunk ${n} of its stored body is missing`);
   const bytes = Buffer.from(row.bytes);
-  if (sha256Hex(bytes) !== row.sha256)
-    throw new StoreError('integrity', `${key}: chunk ${n} does not match its recorded SHA-256`);
+  const isRecorded = sha256Hex(bytes) === row.sha256;
+  if (!isRecorded) throw new StoreError('integrity', `${key}: chunk ${n} does not match its recorded SHA-256`);
   return bytes;
+}
+
+/** Runs `read` in one read transaction; ending it never hides the error `read` threw. */
+export function inReadTransaction<T>(db: DatabaseSync, read: () => T): T {
+  db.exec('BEGIN');
+  let result: T;
+  try {
+    result = read();
+  } catch (error) {
+    endQuietly(db);
+    throw error;
+  }
+  db.exec('COMMIT');
+  return result;
+}
+
+function endQuietly(db: DatabaseSync): void {
+  try {
+    db.exec('COMMIT');
+  } catch {
+    // SQLite already ended it.
+  }
+}
+
+interface Extent {
+  count: number;
+  last: number | null;
+  bytes: number;
+}
+
+// A body of `size` bytes is ceil(size / CHUNK_BYTES) chunks numbered from 0, each full but the last.
+function isWholeExtent(extent: Extent, size: number): boolean {
+  const count = Math.ceil(size / CHUNK_BYTES);
+  return Number(extent.count) === count && Number(extent.last) === count - 1 && Number(extent.bytes) === size;
 }
 
 /** The schema 2 statements of `db`, prepared lazily. */
@@ -124,6 +171,7 @@ export function chunkTables(db: DatabaseSync): ChunkTables {
   };
   return {
     present: () => prepared !== null || tablesExist(db),
+    snapshot: (read) => inReadTransaction(db, read),
     streamedBody(key) {
       const row = use().streamed.get(key) as { blob: string; size: number } | undefined;
       return row ? { blob: row.blob, size: Number(row.size) } : null;
@@ -137,8 +185,9 @@ export function chunkTables(db: DatabaseSync): ChunkTables {
       const body = this.streamedBody(key);
       if (!body) return;
       use().deleteStreamed.run(key);
-      use().dropBlob.run(body.blob);
+      use().touchBlob.run(Date.now(), body.blob);
     },
+    isWhole: (blob, size) => isWholeExtent(use().extent.get(blob) as unknown as Extent, size),
     sweepAbandoned: (now) => void use().sweep.run(now - ABANDONED_CHUNKS_MS),
     dropBlob: (blob) => void use().dropBlob.run(blob),
   };

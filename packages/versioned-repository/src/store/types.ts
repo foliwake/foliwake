@@ -63,7 +63,8 @@ export interface Store {
    * Optional: writes one object from a stream, only when the key is absent (streaming put contract, file-layer
    * §6.2). The store reads `body` with backpressure and never holds the whole of it; a body shorter or longer than
    * `bytes`, or whose SHA-256 is not `sha256`, fails the call (StoreError 'unavailable', nothing stored); the key
-   * becomes visible only after the whole body is stored, and a failed or cancelled call leaves none; an existing
+   * becomes visible only after the whole body is stored, and a refused, failed or cancelled body leaves none (an
+   * 'ambiguous' failure may have stored it: writing again with a new stream answers `exists`); an existing
    * key answers `exists` and `body` is cancelled. Any other outcome throws, and the caller may call again with a
    * new stream. A caller treats a store without it as "no streaming": it writes the bytes with putCreateOnly.
    */

@@ -373,6 +373,7 @@ export function createS3Store({
       sign: (key, parts) => signedRequest('putStreamCreateOnly', key, objectUrl(key), parts),
       tokenOf: (answer, key) => tokenOf(answer, 'putStreamCreateOnly', key),
       unexpected: (answer, key, write) => unexpected('putStreamCreateOnly', key, answer, write),
+      invalidate: () => invalidateStoreCapabilities(identity),
     }),
 
     async putIfMatch(key, bytes, token, contentType = 'application/json'): Promise<PutIfMatchResult> {
