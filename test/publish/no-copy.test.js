@@ -2,17 +2,19 @@
 // `media/<sha256>.<ext>`, and the publish of the reviewed preview neither sends its bytes again nor reads them back
 // (counted here at the store). An object of another size at the key is not trusted; `verifyExisting`
 // (FOLIWAKE_VERIFY_EXISTING=1) reads an existing object back instead; an object skipped by its size that is gone
-// after the commit is reported, and a failed check after the commit never hides it. A migration commit copies no
-// shared media and still refuses one that is missing or holds other bytes. That a previewed-only file is 404 on live: test/origin-streaming/data-media.test.js.
+// after the commit is reported, and a failed check after the commit never hides it. A size check never stands in for
+// the digest check of an untrusted preview's kept objects. A migration commit copies no shared media and still
+// refuses one that is missing or holds other bytes. A previewed-only file is 404 on live:
+// test/origin-streaming/data-media.test.js.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { verifyExistingOf } from '../../dist/publish/upload-session.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
-import { cleanupAll, commitCode, editFile, live, open, readJson, setup } from './helpers.js';
+import { REPO, cleanupAll, commitCode, dbIn, editFile, helpPage, live, open, readJson, setup } from './helpers.js';
 
 after(cleanupAll);
 
@@ -55,11 +57,13 @@ function countingStore(store = createMemoryStore()) {
   };
 }
 
-async function walkSite(store, file) {
+async function walkSite(store, file, second = null) {
   const site = await setup({ store, data: DATA });
   await mkdir(path.join(site.ws, 'content', 'audio'), { recursive: true });
   await writeFile(path.join(site.ws, 'content', 'audio', 'walk.mp3'), file);
-  await writeFile(path.join(site.ws, 'content', 'walk.md'), WALK);
+  if (second) await writeFile(path.join(site.ws, 'content', 'audio', 'more.mp3'), second);
+  const more = second ? '\n[More](./audio/more.mp3)\n' : '';
+  await writeFile(path.join(site.ws, 'content', 'walk.md'), `${WALK}${more}`);
   return site;
 }
 
@@ -205,7 +209,11 @@ test('a migration commit copies no shared media and sends none of their bytes', 
     const released = await publisher.commitMigration({ preview: rebuilt.siteRelease, requestedBy: 'test' });
     assert.ok(['committed', 'done'].includes(released.state), JSON.stringify(released));
     assert.equal(store.counts.put, 0, 'the commit sent no media bytes');
-    assert.deepEqual(mediaKeys(store).filter((key) => key.startsWith('preview/')), [], 'no preview copies');
+    assert.deepEqual(
+      mediaKeys(store).filter((key) => key.startsWith('preview/')),
+      [],
+      'no preview copies',
+    );
   } finally {
     publisher.close();
   }
@@ -260,5 +268,65 @@ test('a preview refuses a copy of live whose shared media object is missing; the
     assert.equal((await store.get('refs/preview.json')).status, 'missing', 'no preview was committed');
   } finally {
     previewing.close();
+  }
+});
+
+test('the check after the commit asks every skipped file: one gone, one whose check fails, both reported', async () => {
+  const [gone, failing] = [mp3Of(64 * 1024), mp3Of(65 * 1024)];
+  const [goneKey, failingKey] = [`media/${sha(gone)}.mp3`, `media/${sha(failing)}.mp3`];
+  const store = countingStore();
+  const { ws, publisher } = await walkSite(store, gone, failing);
+  const preview = await publisher.preview({ pages: ['walk'], requestedBy: 'test' });
+  assert.equal(preview.state, 'done', JSON.stringify(preview));
+  publisher.close();
+  const heads = new Map();
+  const head = async (k) => {
+    heads.set(k, (heads.get(k) ?? 0) + 1);
+    if (heads.get(k) === 1) return store.head(k);
+    if (k === goneKey) return { status: 'missing' };
+    if (k === failingKey) throw new Error('store unreachable');
+    return store.head(k);
+  };
+  const reporting = await open(ws, { ...store, head }, { data: DATA, objectConcurrency: 1 });
+  try {
+    const expect = { preview: preview.siteRelease };
+    const published = await reporting.publish({ pages: ['walk'], requestedBy: 'test', expect });
+    assert.equal(published.state, 'committed', JSON.stringify(published));
+    assert.match(published.message, new RegExp(`RELEASE_OBJECT_MISSING: .*${goneKey}`));
+    const failed = new RegExp(`RELEASE_OBJECT_RECHECK_FAILED: .*${failingKey} \\(store unreachable\\)`);
+    assert.match(published.message, failed);
+  } finally {
+    reporting.close();
+  }
+});
+
+const KEY_JPG = path.join(REPO, 'test', 'fixtures', 'content', 'f10', 'outside', 'key.jpg');
+const QUESTIONS_WITH_KEY =
+  '---\nid: questions\npath: /questions\ntitle: Questions\n---\n\n# Q\n\n![A key](./images/key.jpg)\n';
+
+test("a size check never stands in for the digest check of an untrusted preview's kept objects", async () => {
+  const store = countingStore();
+  const { ws, publisher } = await setup({ store });
+  await copyFile(KEY_JPG, path.join(ws, 'content', 'images', 'key.jpg'));
+  await writeFile(path.join(ws, 'content', 'help.md'), `${helpPage('Help.')}\n![A key](./images/key.jpg)\n`);
+  await writeFile(path.join(ws, 'content', 'questions.md'), QUESTIONS_WITH_KEY);
+  assert.equal((await publisher.preview({ pages: ['help', 'questions'], requestedBy: 'test' })).state, 'done');
+  publisher.close();
+  const image = (await previewEntry(store, '/help')).media[0];
+  const before = await readJson(store, 'refs/preview.json');
+  // Same size, other bytes, at the shared key; a state database that did not commit the preview (untrusted base).
+  const corrupt = async (key) => {
+    const found = await store.get(key);
+    if (key !== image || found.status !== 'ok') return found;
+    return { ...found, body: Buffer.from(found.body).fill(0x41, 0, 1) };
+  };
+  const other = await open(ws, { ...store, get: corrupt }, { dbPath: dbIn(ws, 'other.sqlite') });
+  try {
+    const refused = await other.preview({ pages: ['questions'], requestedBy: 'test' });
+    assert.notEqual(refused.state, 'done', JSON.stringify(refused));
+    assert.match(refused.message, /not the bytes its address names/);
+    assert.deepEqual(await readJson(store, 'refs/preview.json'), before, 'the preview is unchanged');
+  } finally {
+    other.close();
   }
 });

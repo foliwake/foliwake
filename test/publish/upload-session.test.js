@@ -28,11 +28,11 @@ test('one operation uploads each object once, also when pages share media', asyn
   const mark = store.log.length;
   const result = await publisher.preview({ pages: ['help', 'questions'] });
   assert.equal(result.state, 'done', JSON.stringify(result));
-  const puts = ops(store, mark, 'putCreateOnly', /^(preview\/blobs|media)\//);
+  const puts = ops(store, mark, 'putCreateOnly', /^(preview\/(blobs|media)|media)\//);
   assert.ok(puts.some((k) => k.startsWith('media/')), 'media at the shared key');
   assert.ok(!puts.some((k) => k.startsWith('preview/media/')), 'no preview copy of media');
   assert.deepEqual(dupes(puts), [], 'no object PUT twice in one operation');
-  const gets = ops(store, mark, 'get', /^(preview\/blobs|media)\//);
+  const gets = ops(store, mark, 'get', /^(preview\/(blobs|media)|media)\//);
   assert.deepEqual(dupes(gets), [], 'no object read twice in one operation');
   publisher.close();
 });
@@ -45,7 +45,7 @@ test('unchanged objects referenced by the base preview are verified by one read,
   await writeContent(ws, 'help.md', `${helpPage('Help edited, same key.')}\n![A key](./images/key.jpg)\n`);
   const mark = store.log.length;
   assert.equal((await publisher.preview({ pages: ['help', 'questions'] })).state, 'done');
-  const puts = ops(store, mark, 'putCreateOnly', /^preview\/(media|blobs)\//);
+  const puts = ops(store, mark, 'putCreateOnly', /^(preview\/(media|blobs)|media)\//);
   const ref = await readJson(store, 'refs/preview.json');
   const sr = await readJson(store, `preview/site-releases/${ref.site_release}.json`);
   const cr = await readJson(store, `preview/content-releases/${sr.content_release}.json`);

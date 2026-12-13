@@ -17,7 +17,7 @@ import { type CodeReleaseId, type OperationId, entryDigest, findEntry, liveEntry
 import { checkExpect, checkInputs, isPageIdList, refuseOtherLive } from './request-checks.js';
 import type { PreparedEntry } from './snapshot.js';
 import type { PublisherSteps } from './step-types.js';
-import { referencedObjects } from './upload-session.js';
+import { type SkippedRecheck, referencedObjects } from './upload-session.js';
 import * as timings from '../observability/timings.js';
 
 export function checkPages(pages: unknown): string[] {
@@ -197,25 +197,22 @@ function missingObjectsNote(missing: readonly string[]): string {
   );
 }
 
-function recheckFailedNote(error: unknown): string {
-  const reason = error instanceof Error ? error.message : String(error);
+function recheckFailedNote(unchecked: SkippedRecheck['unchecked']): string {
+  const keys = unchecked.map(({ key, reason }) => `${key} (${reason})`).join(', ');
   return (
-    'RELEASE_OBJECT_RECHECK_FAILED: the release is committed, but the check that the files this publish ' +
-    `found in the store are still there could not run (${reason}).`
+    'RELEASE_OBJECT_RECHECK_FAILED: the release is committed, but whether these files it lists are still ' +
+    `in the store could not be checked: ${keys}.`
   );
 }
 
 // After a live commit: an object the upload skipped because the store had it (upload-session.ts head
 // first) and that is gone now is reported loudly. Nothing deletes objects, so this is a check of that rule.
-// The commit stands whatever this check finds: a failure of the check itself is reported, never thrown.
-async function noteMissingSkipped(out: PublishResult, missingSkipped: () => Promise<string[]>): Promise<void> {
+// The commit stands whatever this check finds; a key whose check failed is reported, never thrown.
+async function noteSkippedRecheck(out: PublishResult, recheck: () => Promise<SkippedRecheck>): Promise<void> {
   if (!isCommitted(out)) return;
-  try {
-    const missing = await missingSkipped();
-    if (missing.length > 0) appendNote(out, missingObjectsNote(missing));
-  } catch (error) {
-    appendNote(out, recheckFailedNote(error));
-  }
+  const { missing, unchecked } = await recheck();
+  if (missing.length > 0) appendNote(out, missingObjectsNote(missing));
+  if (unchecked.length > 0) appendNote(out, recheckFailedNote(unchecked));
 }
 
 export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guarded' | 'terminal' | 'requireLive'> &
@@ -290,7 +287,7 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       await timings.phase('records', () => buildTarget(intent, live));
       const out = await commitLoop(intent);
       notePendingCode(out, reviewed?.pendingCode, live);
-      await noteMissingSkipped(out, () => session.missingSkipped(forEachBounded));
+      await noteSkippedRecheck(out, () => session.recheckSkipped(forEachBounded));
       return out;
     }).finally(() => precommits.delete(intent.operation_id));
   }

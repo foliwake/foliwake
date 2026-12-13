@@ -362,6 +362,32 @@ describe('origin server through the raw reader: expected behaviour per matrix ro
     assert.equal(at(out, 'preview code #1').res.status, 200, 'live code is unaffected');
   });
 
+  // The rows the no-copy change alters (the old/new comparison below leaves them out): the preview lists
+  // its media at the shared key, and the preview origin reads that key only once its chain lists it.
+  test('preview media: the shared key the preview lists; a broken preview chain is 404 or 503', async () => {
+    const expected = {
+      healthy: 200,
+      'preview ref missing': 404,
+      'preview ref not JSON': 503,
+      'preview ref JSON null': 404,
+      'preview ref {}': 404,
+      'preview head release missing': 503,
+      'preview content release not JSON': 503,
+      'preview media missing': 503,
+    };
+    for (const [name, status] of Object.entries(expected)) {
+      const out = await runNew(name);
+      for (const round of [1, 2]) {
+        const row = at(out, `preview media #${round}`);
+        if (round === 1 || status === 200) assert.equal(row.res.status, status, `${name}, round ${round}`);
+        assert.ok(!row.reads.some((key) => key.startsWith('preview/media/')), `${name}: no preview/media read`);
+        if (status !== 404) assert.ok(row.reads.length > 0, `${name}: the chain or the object was read`);
+      }
+    }
+    const healthy = at(await runNew('healthy'), 'preview media #1');
+    assert.equal(healthy.reads.at(-1), k.pmedia, 'the shared object is what is read');
+  });
+
   test('store failures: a StoreError is 503, any other error 500', async () => {
     assert.equal(at(await runNew('live ref: store unavailable'), 'live / #1').res.status, 503);
     assert.equal(at(await runNew('content release: store ambiguous'), 'live / #1').res.status, 503);
@@ -372,6 +398,7 @@ describe('origin server through the raw reader: expected behaviour per matrix ro
 
 // Rows the no-copy change (contract §2) alters by design: preview media are listed and stored at their shared
 // key, which the old origin never looks for on preview (it reads `preview/media/…`). Everything else is equal.
+// The expectations of the new rows are the "preview media" test above.
 const isChangedRow = (result) => /^preview media #/.test(result.name);
 const mentionsPreviewMedia = (line) => line.includes(k.pmedia.slice('media/'.length));
 
@@ -392,7 +419,8 @@ describe('origin server: old and new are identical per matrix row (HTTP, logs an
 
   test('the changed rows: the new origin serves shared preview media, the old one does not find them', async () => {
     const oldOrigin = await import(pathToFileURL(path.join(OLD, 'dist', 'origin', 'server.js')).href);
-    const { StoreError: OldStoreError } = await import(pathToFileURL(path.join(OLD, 'dist', 'store', 'errors.js')).href);
+    const oldErrors = pathToFileURL(path.join(OLD, 'dist', 'store', 'errors.js')).href;
+    const { StoreError: OldStoreError } = await import(oldErrors);
     const before = await run(oldOrigin, OldStoreError, {});
     const after = await run(current, CurrentStoreError, {});
     for (const round of [1, 2]) {

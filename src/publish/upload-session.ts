@@ -39,10 +39,17 @@ export interface UploadSession {
   /** Records a verification made by the caller (it read the bytes and compared their SHA-256). */
   markVerified(key: string, digest: string): void;
   /**
-   * The keys this session skipped by their size (head first) that the store no longer has; asked after a
-   * commit. `forEach` bounds the requests (the publisher's forEachBounded).
+   * Every key this session skipped by its size (head first), asked again after a commit: the ones the
+   * store no longer has, and the ones whose check failed (with why). Never throws for one key's failure.
+   * `forEach` bounds the requests (the publisher's forEachBounded).
    */
-  missingSkipped(forEach: ForEachBounded): Promise<string[]>;
+  recheckSkipped(forEach: ForEachBounded): Promise<SkippedRecheck>;
+}
+
+/** What recheckSkipped() found: keys gone from the store, and keys whose check failed. */
+export interface SkippedRecheck {
+  missing: string[];
+  unchecked: Array<{ key: string; reason: string }>;
 }
 
 /** Runs `fn` for every item, a bounded number at a time (src/publish/receipts.ts forEachBounded). */
@@ -139,22 +146,32 @@ export function createUploadSession(
       await once(key, digest, async () => {
         const existing = await existingSharedMedia(store, { key, digest, bytes }, verifyExisting);
         if (existing === 'skipped') skipped.add(key);
-        if (existing !== null) return true;
+        if (existing === 'skipped') return false; // trusted by its size only: never counted as verified
+        if (existing === 'read') return true;
         if (await readFirst(key, digest, bytes)) return true;
         await putEntryObject(store, key, bytes, contentType);
         return true;
       });
     },
-    async missingSkipped(forEach) {
-      const head = store.head?.bind(store);
-      const missing: string[] = [];
-      if (!head) return missing;
-      await forEach([...skipped], async (key) => {
-        if ((await head(key)).status !== 'ok') missing.push(key);
-      });
-      return missing.sort();
-    },
+    recheckSkipped: (forEach) => recheck(store, [...skipped], forEach),
   };
+}
+
+// Heads every key again; one key's failure is recorded and the others are still asked.
+async function recheck(store: Store, keys: readonly string[], forEach: ForEachBounded): Promise<SkippedRecheck> {
+  const found: SkippedRecheck = { missing: [], unchecked: [] };
+  const head = store.head?.bind(store);
+  if (!head) return found;
+  await forEach(keys, async (key) => {
+    try {
+      if ((await head(key)).status !== 'ok') found.missing.push(key);
+    } catch (error) {
+      found.unchecked.push({ key, reason: error instanceof Error ? error.message : String(error) });
+    }
+  });
+  found.missing.sort();
+  found.unchecked.sort((a, b) => (a.key < b.key ? -1 : 1));
+  return found;
 }
 
 /** Every object key a content release references (entryObjectKeys of each entry): what an upload session expects. */

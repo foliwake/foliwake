@@ -45,7 +45,8 @@ export async function requireSharedObject(
 
 /**
  * The live object of a reviewed entry, byte for byte from preview/: bodies, and media of previews made
- * before media keys were shared. A key without a content address is copied as it is; putEntryObject refuses other bytes at an existing key.
+ * before media keys were shared. A key without a content address is copied as it is; putEntryObject
+ * refuses other bytes at an existing key.
  *
  * A content-addressed key that live already references (`onLive`) is checked first, without its
  * bytes where the store's ETag proves them (@foliwake/versioned-repository/store stored-bytes.ts):
