@@ -146,10 +146,10 @@ test('size limits per class: GeoJSON its kind limit on the site, companion 5 MB,
     assert.ok(codesOf(synced).includes('CONTENT_DATA_TOO_LARGE'), `${file}: ${JSON.stringify(synced.diagnostics)}`);
     const refused = synced.diagnostics.find((d) => d.code === 'CONTENT_DATA_TOO_LARGE');
     const shown = file.replace(/\./g, '\\.');
-    const limit = file.endsWith('.geojson')
-      ? "this site's geojson limit is 5 MB \\(5242880 bytes\\); the installation allows up to 50 MB"
-      : 'limit \\d+';
-    assert.match(refused.message, new RegExp(`${shown} has \\d+ bytes \\(${limit}`));
+    const geojsonLimit =
+      "this site's geojson limit is 5 MB \\(5242880 bytes\\); the installation allows up to 50 MB \\(52428800 bytes\\)";
+    const limit = file.endsWith('.geojson') ? geojsonLimit : 'limit \\d+';
+    assert.match(refused.message, new RegExp(`^${shown} has \\d+ bytes \\(${limit}\\)$`));
   }
 });
 

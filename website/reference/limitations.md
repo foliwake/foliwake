@@ -199,7 +199,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     that removed `files` still holds the data files its entries list to the installation's ceilings. A lowered
     image limit applies to source images when pages are prepared again: a release records no image's original size,
     so images already in releases are not checked again. A site's image limit (`files.limits.image`) needs the
-    `files` setting; an installation cannot lower the image ceiling below 20 MB.
+    `files` setting; an installation cannot lower the image ceiling below 20 MB (planned: the image paths of sites
+    without `files` learn the installation's ceiling).
   - Changing a kind's effective limit (`files.limits`, or an installation ceiling below it) changes the site's source
     digests, so the next sync reads the sources again (as changing `files.allow` does); `maxReleaseBytes` does not.
   - An image refused by the image pipeline names the site's effective limit, not the installation's ceiling.

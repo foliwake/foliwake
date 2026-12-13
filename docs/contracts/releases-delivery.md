@@ -154,11 +154,14 @@ Stored as `content-releases/cr_example_01.json`.
   the bytes of
   each data file, its companion record and its companions (`page-inputs/1` with a `data` map, only when the page has
   some). Pages without data links carry neither and keep their entries and digests. A release is refused with
-  `PUBLISH_DATA_LIMIT` when the data files it lists (each sha256 once) exceed the site's `files.maxReleaseBytes`
-  (default 50 MB, at most the installation's ceiling, 1 GB unless its top-level `files.maxReleaseBytes` sets
-  another): checked before the first upload of a publish, a preview and a migration, and again on the
+  `PUBLISH_DATA_LIMIT` when a data file it lists is over its kind's limit on the site (`files.limits`, registry v2
+  amendment of content-components.md §5.3), or when the data files it lists (each sha256 once) exceed the site's
+  `files.maxReleaseBytes` (default 50 MB, at most the installation's ceiling, 1 GB unless its top-level
+  `files.maxReleaseBytes` sets another). A site without `files` holds the data files its entries still list (made
+  while it had the setting) to the installation's ceilings. Both are checked before the first upload of a publish, a preview and a migration, and again on the
   composition of every attempt, so a rebased composition over the limit writes nothing further and is not
-  committed (the immutable uploads of an earlier attempt stay in the store, in no release). The engine's release
+  committed (the immutable uploads of an earlier attempt stay in the store, in no release). A full rollback and an
+  unpublish are not checked: they restore or remove what was live. The engine's release
   view (`src/publish/release-data-files.ts`) reads this record as one row per data file and companion.
 - `metadata.fields` holds the page fields of a page (open front matter keys, content-components.md §2.2): name → text or list of texts. Only on entries of pages that have some, so others keep their digests.
 - `source_digest` is the digest of the pinned Markdown snapshot the body was generated from. It supports conflict detection and audit; it does not appear in HTTP output.
