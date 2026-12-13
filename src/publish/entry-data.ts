@@ -4,7 +4,7 @@
 import type { PageDataFile } from '../content/page-data.js';
 import type { PublishDataProvider, StoredFile } from '../files/publish-provider.js';
 import { dataKey } from './data-keys.js';
-import type { EntryDataFile, EntryStoredFile, KeyPrefix } from './records.js';
+import type { EntryDataFile, EntryStoredFile } from './records.js';
 import type { PageResult } from '../content/page.js';
 import type { Upload } from './snapshot.js';
 
@@ -22,37 +22,37 @@ function storedRecord(stored: StoredFile, kind: string, type: string, bytes: num
 }
 
 // A view of the provider's one stored copy, never a copy of the bytes: a file many pages link is held once.
-function upload(prefix: KeyPrefix, stored: StoredFile, contentType: string): Upload {
+function upload(stored: StoredFile, contentType: string): Upload {
   const { buffer, byteOffset, byteLength } = stored.bytes;
   const bytes = Buffer.from(buffer, byteOffset, byteLength);
-  return { key: dataKey(prefix, stored.sha256, stored.ext), bytes, contentType };
+  return { key: dataKey(stored.sha256, stored.ext), bytes, contentType };
 }
 
 // The record and uploads of one data file and its companions.
-function oneFile(source: string, file: PageDataFile, provider: PublishDataProvider, prefix: KeyPrefix) {
+function oneFile(source: string, file: PageDataFile, provider: PublishDataProvider) {
   const stored = provider.stored(source);
   if (!stored) throw new Error(`entry data: ${source} was not described by the publish data provider`);
   const record: EntryDataFile = storedRecord(stored.file, file.kind, file.type, file.bytes);
   if (file.features !== undefined) record.features = file.features;
-  const uploads = [upload(prefix, stored.file, file.type)];
+  const uploads = [upload(stored.file, file.type)];
   const companions: NonNullable<EntryDataFile['companions']> = [];
   for (const companion of file.companions) {
     const copy = stored.companions.get(companion.name);
     if (!copy) throw new Error(`entry data: companion ${companion.name} of ${source} has no stored copy`);
     companions.push({ name: companion.name, ...storedRecord(copy, companion.kind, companion.type, companion.bytes) });
-    uploads.push(upload(prefix, copy, companion.type));
+    uploads.push(upload(copy, companion.type));
   }
   if (companions.length > 0) record.companions = companions;
   return { record, uploads };
 }
 
 /** The data of one page's entry; `provider` null: the site has no data setting (the page links none). */
-export function entryDataOf(page: PageResult, provider: PublishDataProvider | null, prefix: KeyPrefix): EntryData {
+export function entryDataOf(page: PageResult, provider: PublishDataProvider | null): EntryData {
   if (page.data === undefined || provider === null) return NO_DATA;
   const files: Record<string, EntryDataFile> = {};
   const uploads: Upload[] = [];
   for (const [source, file] of Object.entries(page.data)) {
-    const one = oneFile(source, file, provider, prefix);
+    const one = oneFile(source, file, provider);
     files[source] = one.record;
     uploads.push(...one.uploads);
   }

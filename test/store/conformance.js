@@ -119,6 +119,16 @@ export function defineConformance(ctx, { prefix = 'conformance/' } = {}) {
     assert.deepEqual(await store.get(key('never-written')), { status: 'missing' });
   });
 
+  // The no-copy upload (src/publish/upload-session.ts) skips a shared media key whose size matches by `head`.
+  test('head: size and content type without the bytes; an absent key → missing', async () => {
+    const { store, secondClient } = ctx();
+    const k = key('media-like.bin');
+    const body = rand('head');
+    assert.equal((await store.putCreateOnly(k, body, 'audio/mpeg')).status, 'created');
+    assert.deepEqual(await secondClient.head(k), { status: 'ok', size: body.byteLength, contentType: 'audio/mpeg' });
+    assert.deepEqual(await store.head(key('never-written')), { status: 'missing' });
+  });
+
   test('keys with spaces, plus signs and non-ASCII round-trip per segment', async () => {
     const { store, secondClient } = ctx();
     const k = key('dir with space/a+b/ünï cødé (1).json');

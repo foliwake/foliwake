@@ -65,6 +65,7 @@ export {
   type SourceRepository,
   type TrustedRecords,
 } from './records.js';
+export { isSharedMediaKey } from './media-keys.js';
 export { createRawReader, type RawReader, type RawRecordResult } from './reader.js';
 export { type ImmutableWrite, putCodeRelease, putContentRelease, putEntryObject, putRecordAt, putSiteRelease } from './writes.js';
 export { type RefWrite, type RefPrecondition, type RefWriteIntentFields, type RefWriteOutcome, RefWriteIntegrityError, prepareRefWrite, restoreRefWrite, writeRefOnce } from './ref-write.js';

@@ -2,7 +2,14 @@
 // dashboard, the Drupal integration and tools run it; the CLI shares its
 // openers and refresh wait. Ordering and retry boundaries are safety-relevant
 // (see runContentOperation).
-import type { PrecommitCheck, Publisher, PublisherOptions, PublishProgress, PublishResult } from '../publish/index.js';
+import type {
+  ObjectWarning,
+  PrecommitCheck,
+  Publisher,
+  PublisherOptions,
+  PublishProgress,
+  PublishResult,
+} from '../publish/index.js';
 import type { ExpectedVersion } from '../publish/db.js';
 import { createOperationRecords, optionalPropertyOf, refKey } from '../publish/records.js';
 import { BRAND } from '@foliwake/release-formats/brand';
@@ -101,6 +108,18 @@ export async function settleCommitted(publisher: Pick<Publisher, 'settleInvalida
   }
 }
 
+const OBJECT_WARNING_TEXT: Record<ObjectWarning['code'], string> = {
+  RELEASE_OBJECT_MISSING: 'are gone from the store; live answers 503 for them until they are stored again',
+  RELEASE_OBJECT_RECHECK_FAILED: 'could not be checked after the commit',
+};
+
+// The post-commit recheck's findings (publish-op.ts noteSkippedRecheck): the commit stands, said once per code.
+export function objectWarningLines(result: PublishResult): string[] {
+  return (result.objectWarnings ?? []).map(
+    ({ code, keys }) => `${code}: files the published release lists (${keys.join(', ')}) ${OBJECT_WARNING_TEXT[code]}.`,
+  );
+}
+
 /**
  * The same engine path as `foliwake preview` / `foliwake publish` of a
  * configured site: pinned content root with its selections, stale-source and
@@ -141,7 +160,8 @@ export async function runContentOperation(config: CredentialedSite, request: Con
       timingLabel('operation', result.operationId);
       // The publisher's own warnings too, e.g. a publication rebased onto code whose site
       // block definitions differ from those the pages were compiled with.
-      const reported = [...warnings, ...(result.blockWarnings ?? []).map((w) => w.message)];
+      const blockLines = (result.blockWarnings ?? []).map((w) => w.message);
+      const reported = [...warnings, ...blockLines, ...objectWarningLines(result)];
       outcome = { result, inputs, warnings: reported, refresh: null };
       // W3: report the committed result before the bounded refresh wait (the dashboard shows
       // "Published — cache refresh pending" with the release). A listener error never changes the result.

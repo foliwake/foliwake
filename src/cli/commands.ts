@@ -141,6 +141,19 @@ async function pageUrls(store: Pick<Store, 'get'>, channel: Channel, pageIds: st
     .map((entry) => `http://${host}:${port}${entry.path}`);
 }
 
+/**
+ * The page URLs printed after a commit, read best-effort: the commit already stands, so a store that fails
+ * now (the same outage a post-commit recheck reports) leaves the URLs out with a note, never a failure exit.
+ */
+export async function committedPageUrls(read: () => Promise<string[]>): Promise<{ urls: string[]; note?: string }> {
+  try {
+    return { urls: await read() };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return { urls: [], note: `The page URLs could not be read (${reason}); the commit stands.` };
+  }
+}
+
 interface FinishInput {
   publisher: Publisher;
   store: Store;
@@ -167,10 +180,13 @@ async function finishOperation({ publisher, store, config, result, options, verb
   }
   if (!options.json) {
     const port = channel === 'preview' ? config.previewPort : config.originPort;
-    const urls = pages.length ? await pageUrls(store, channel, pages, port, channelHost(config, channel)) : [];
+    const host = channelHost(config, channel);
+    const read = async (): Promise<string[]> => (pages.length ? pageUrls(store, channel, pages, port, host) : []);
+    const { urls, note } = await committedPageUrls(read);
     const subject = pages.length ? ` ${pages.join(', ')}` : '';
     console.log(`${verb}${subject} → release ${result.generation} (${result.siteRelease})`);
     for (const url of urls) console.log(`  ${url}`);
+    if (note) console.log(`Note: ${note}`);
     // Successful results can still carry a warning, e.g. pages left out of a preview: those are listed with why.
     const leftOut = leftOutProblems(result.leftOut ?? []);
     if (leftOut.length > 0) {

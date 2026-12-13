@@ -123,7 +123,11 @@ describe('preview channel', () => {
     for (const url of urls.filter((u) => u.startsWith('/media/'))) {
       assert.equal((await get(live.origin, url)).status, 404, `live ${url}`);
     }
-    assert.ok(store.keys().filter((k) => k.startsWith('media/')).every((k) => !urls.includes(`/${k}`)), 'draft variants exist only under preview/');
+    // Draft variants are stored once, at their shared key (contract §2), and never copied under preview/.
+    for (const url of urls.filter((u) => u.startsWith('/media/'))) {
+      assert.ok(store.keys().includes(url.slice(1)), `${url} stored at its shared key`);
+      assert.ok(!store.keys().includes(`preview${url}`), `${url} has no preview copy`);
+    }
   });
 
   test('the preview listener never reads the live pointer, and vice versa', async () => {

@@ -29,7 +29,7 @@ Publication and delivery:
 
 ~~~text
 blobs/sha256/<hex>                    immutable  generated HTML bodies
-media/<hex>.<ext>                     immutable  prepared or previously published media; origin-gated
+media/<hex>.<ext>                     immutable  media of preview and live alike (one object per hash); origin-gated
 content-releases/<cr-id>.json         immutable  content release records
 code-releases/<cd-id>.json            immutable  code release records
 code/<cd-id>/...                      immutable  code release asset directory
@@ -37,14 +37,42 @@ site-releases/<sr-id>.json            immutable  site release records
 indexes/sha256/<hex>                  immutable  query index objects (§3.7)
 sitemaps/sha256/<hex>                 immutable  sitemaps (§3.7)
 refs/live.json                        MUTABLE    live reference (CAS only)
-preview/...                           immutable  preview-only bodies, draft media, records
+preview/...                           immutable  preview-only bodies, Markdown, records; media of older previews
 refs/preview.json                     MUTABLE    preview reference (CAS only)
 ~~~
 
 - Immutable keys are written with create-only conditional writes (`If-None-Match: *`). A 412 on retry is resolved by reading the object back and comparing its application digest; equal means success, different means a bug (stop).
-- Unselected drafts stay in the working directory or under `preview/`. Preparing a selected publish may upload its bodies and media to immutable keys, but uploading does not authorize public delivery. Public routes never read `preview/` or `refs/preview.json`.
+- Unselected drafts stay in the working directory or, previewed, in the preview: their bodies and Markdown under
+  `preview/`, their media at the shared `media/` keys (no-copy amendment below), public only once a live release
+  lists them (§2.1). Preparing a selected publish may upload its bodies and media to immutable keys, but uploading
+  does not authorize public delivery. Public routes never read `preview/` or `refs/preview.json`.
 - The backing store is private: browsers and the CDN access assets through the origin, never through a public bucket URL. Media enters `media/` during preparation; public eligibility begins only when a site release referencing it successfully commits. Section 2.1 defines this gate independently of SQLite.
 - Nothing is deleted in the MVP. Destructive garbage collection is deferred (09 §2).
+- **No-copy amendment (2026-12-13, file layer).** Media keys are shared by both channels: a preview stores
+  an image variant, a reference image or a data file at `media/<sha256>.<ext>`, the key a live release lists, and a
+  preview entry lists that key. Preview and live therefore hold one object per hash; publishing a reviewed preview
+  copies no media and sends none of its bytes again (the publisher asks the store for the object's size with `head`
+  first, §9). `FOLIWAKE_VERIFY_EXISTING=1` reads back instead every existing shared media object (`media/…`) the
+  operation relies on (uploaded, kept, inherited from live, also from a preview this state database made) and
+  compares its SHA-256; no size and no ETag `304` stands in for that read. Objects under `preview/` (bodies,
+  Markdown, and the `preview/media/…` of older previews) that a preview this state database made names stay
+  trusted without a read: that preview verified them by their SHA-256 when it stored them. `head` is optional in
+  the store port: every built-in store has it. A store without it gets no size shortcut: a key the base release
+  references is checked first and reused when it holds the same bytes, any other gets the bytes again through the
+  create-only write (412, then read back). After a live commit the publisher asks `head` again for every key it
+  skipped by size. A key that is gone is reported as `RELEASE_OBJECT_MISSING` and a key whose check failed as
+  `RELEASE_OBJECT_RECHECK_FAILED`, in the result's message and its `objectWarnings` (the integration API's
+  `warnings`). The commit stands and the
+  command exits 0: the release is live and answers `503` for a missing object until the same bytes are put back
+  at that key (its name is their SHA-256), for example from a backup; publishing the same pages again is a
+  no-op and does not restore it. Nothing in Foliwake deletes stored objects. The recheck runs in the publishing
+  process only: when the commit's outcome was unknown and a later `operation recover` confirms it, the skipped
+  keys are not known any more and nothing is rechecked (limitations).
+  Stored is not public: §2.1 is unchanged, so a file stored for a preview answers `404 no-store` on live until a
+  committed live release lists it. Bodies and Markdown keep their `preview/` keys. Entries of previews written before this amendment list
+  `preview/media/<sha256>.<ext>`; those keys stay valid: the preview origin reads the key an entry lists (the
+  shared one first), a selected-page update keeps such entries, and a migration commit copies such objects to
+  live as before. Nothing is migrated or deleted.
 - **Storage move amendment (2026-12-06).** A move of a site's storage (`sites.moveStorage`) copies every key of
   the bucket to an empty bucket of the same site (write-once keys create-only while the site is in use, refs last
   under the site's deploy lock and state lease) and checks each by its own SHA-256 read back; it never deletes or
@@ -58,8 +86,9 @@ The current `refs/live.json` and the site-release `parent` chain rooted there ar
 
 - `/media/<hex>.<ext>` may return bytes only if the key appears in an entry's `media` list in a content release referenced by at least one site release on that committed chain. Since 2026-11-16 a media key may be an `.svg`: an inline reference image (content-components.md §3.7) copied from a code release. It is served as `image/svg+xml` with the same `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox` as an SVG code file; content images stay raster (§5.2 of the content contract).
 - **Data files (amendment 2026-12-12).** On a site with the `files` setting, a data file a page links and the
-  companion files of its record are media too: stored as they are at `media/<sha256 of the bytes>.<ext>` (under the
-  channel's prefix) and listed in the entry's `media`, so the rules above apply unchanged. Served with the media type
+  companion files of its record are media too: stored as they are at `media/<sha256 of the bytes>.<ext>` (on both
+  channels since the no-copy amendment of §2) and listed in the entry's `media`, so the rules above apply
+  unchanged. Served with the media type
   of `@foliwake/release-formats/data-files` (`application/geo+json`, `audio/mpeg`, `text/csv`, `application/json`,
   `text/plain`, `application/zip`), with `nosniff` and the immutable cache; a `.zip` companion also with
   `Content-Disposition: attachment`. A companion file is in no HTML, but it is public at its address to whoever knows
@@ -110,9 +139,10 @@ Stored as `content-releases/cr_example_01.json`.
   content-components.md §5.3) adds `metadata.files`: source-relative path → `{sha256, ext, kind, type, bytes,
   features?, companions?}`, each companion `{name, sha256, ext, kind, type, bytes}`. `kind` is the kind of the
   registry (`geojson`, `audio`, `text`) or the companion kind (`shapefile-zip`). It names no storage key: the key is
-  `<channel prefix>media/<sha256>.<ext>`, derived where it is needed (`src/publish/data-keys.ts`), so a preview entry
-  and its live copy carry the same record and `publish --expect` compares them unchanged. The keys are in `media`
-  like image keys (the preview/live prefix rule applies to them as it is). `source_digest` also covers the bytes of
+  `media/<sha256>.<ext>` on both channels (no-copy amendment, §2; `preview/media/…` in older previews), derived where
+  it is needed (`src/publish/data-keys.ts`), so a preview entry and its live copy carry the same record and
+  `publish --expect` compares them unchanged. The keys are in `media` like image keys. `source_digest` also covers
+  the bytes of
   each data file, its companion record and its companions (`page-inputs/1` with a `data` map, only when the page has
   some). Pages without data links carry neither and keep their entries and digests. A release is refused with
   `PUBLISH_DATA_LIMIT` when the data files it lists (each sha256 once) exceed the site's `files.maxReleaseBytes`
@@ -210,7 +240,7 @@ Preview and publication compile site-block pages against the definitions of the 
 The engine does not interpret its contents and pages never load it automatically; files use the existing code extension
 allowlist and public access rules at `/code/<cd>/editor/…` (locally `/editor/…`).
 
-**Inline references amendment (2026-11-16, content-components.md §3.7).** `references/` is a code root: `references/<kind>.json` (a table, format `foliwake-references/1`) and the images it names (any code asset extension), captured as written; no file is generated. The engine reads the tables with the same rules as `page check`; an invalid table or a missing image refuses the release (`REFERENCES_TABLE_INVALID`, `REFERENCES_IMAGE_MISSING`). Preview and publication resolve references against the tables of `compilation_code_release`, like block definitions; a table that does not read back from a stored release is `CODE_RELEASE_INVALID`. Pages never point at `/code/<cd>/references/…`: a reference image is page media at `/media/<sha256>.<ext>`, where the sha256 is the file's digest in the code release record Publication and preview store each such image create-only at `<prefix>media/<sha256>.<ext>` with the release file's own bytes (read from `code/<cd>/references/…` and checked against the record's digest), list the key in the entry's `media`, and reuse an existing object like any media upload (read first when the base release references it, never written twice). An entry of a page that used a table records `metadata.references: {"<kind>": "<table signature>"}` and `compiled_with`; other entries are unchanged. A code release (promotion or code rollback) whose tables differ from those live pages were compiled with goes live with a warning per kind naming the pages (`REFERENCES_TABLE_CHANGED` / `REFERENCES_TABLE_REMOVED`, returned with the block warnings, the kind in `block`), and so does a content publication rebased onto newer code.
+**Inline references amendment (2026-11-16, content-components.md §3.7).** `references/` is a code root: `references/<kind>.json` (a table, format `foliwake-references/1`) and the images it names (any code asset extension), captured as written; no file is generated. The engine reads the tables with the same rules as `page check`; an invalid table or a missing image refuses the release (`REFERENCES_TABLE_INVALID`, `REFERENCES_IMAGE_MISSING`). Preview and publication resolve references against the tables of `compilation_code_release`, like block definitions; a table that does not read back from a stored release is `CODE_RELEASE_INVALID`. Pages never point at `/code/<cd>/references/…`: a reference image is page media at `/media/<sha256>.<ext>`, where the sha256 is the file's digest in the code release record Publication and preview store each such image create-only at `media/<sha256>.<ext>` (shared by both channels since the no-copy amendment of §2; `<prefix>media/…` before it) with the release file's own bytes (read from `code/<cd>/references/…` and checked against the record's digest), list the key in the entry's `media`, and reuse an existing object like any media upload (§2 no-copy amendment: `head` first, or read back with `FOLIWAKE_VERIFY_EXISTING=1`; never written twice). An entry of a page that used a table records `metadata.references: {"<kind>": "<table signature>"}` and `compiled_with`; other entries are unchanged. A code release (promotion or code rollback) whose tables differ from those live pages were compiled with goes live with a warning per kind naming the pages (`REFERENCES_TABLE_CHANGED` / `REFERENCES_TABLE_REMOVED`, returned with the block warnings, the kind in `block`), and so does a content publication rebased onto newer code.
 
 The three page rules (`TEMPLATE_UNKNOWN`, `TEMPLATE_PATH`, `TEMPLATE_BLOCK`) also run over a whole page set, from release entry paths, `metadata.template` and the names in `metadata.blocks`:
 
@@ -319,7 +349,7 @@ Branch identifiers must round-trip without collisions (including `feature/x` ver
 
 It amends the "live entries + selected drafts" content policy for **explicit selected-page preview updates** only; full previews and live publication are unchanged.
 
-- A preview operation with explicit pages and an existing `refs/preview.json` composes the current preview with those pages replaced: an entry of another page is kept unchanged (body digest, `preview/media/…` keys) when it is an unpublished preview page or an unpublished edit; an entry that is a copy of live (equal to the live entry the base preview was prepared from, `live_site_release`, or to current live) is taken from current live again, so content removed from live is never resurrected. A kept entry whose live page changed or was unpublished since the base preview, or whose path is now owned by another page, is refused (`PUBLISH_PREVIEW_RECONCILE`); an entry whose page is missing from the operation's pinned sources is not kept only when the preview the caller read before pinning its content root (`pinnedBase`, a committed ancestor of the base) held exactly that entry — without that evidence nothing is dropped for being missing; an entry introduced or changed by a newer preview (a concurrent update it rebases onto) is kept as it is. Kept objects are verified against their content addresses before the CAS (`PUBLISH_PREVIEW_OBJECT_MISSING`) unless the base preview was committed by an operation of the same state database: that operation wrote, copied or verified every object it names before its own CAS, by this same rule, and nothing removes preview objects a release names (fast preview, amendment 2026-11-20); a base this database did not commit (another server, a restored database) is verified object by object. The same holds for the copies of live and the inherited preview Markdown of such an update: a content-addressed `preview/` object that a trusted base's content release names is neither read nor copied again (second amendment 2026-11-20); any other is copied from live or verified as before. Kept entries must be declared by the code the new preview names when that code changed.
+- A preview operation with explicit pages and an existing `refs/preview.json` composes the current preview with those pages replaced: an entry of another page is kept unchanged (body digest, media keys as it lists them: shared `media/…`, or `preview/media/…` in a preview older than the no-copy amendment of §2) when it is an unpublished preview page or an unpublished edit; an entry that is a copy of live (equal to the live entry the base preview was prepared from, `live_site_release`, or to current live) is taken from current live again, so content removed from live is never resurrected. A kept entry whose live page changed or was unpublished since the base preview, or whose path is now owned by another page, is refused (`PUBLISH_PREVIEW_RECONCILE`); an entry whose page is missing from the operation's pinned sources is not kept only when the preview the caller read before pinning its content root (`pinnedBase`, a committed ancestor of the base) held exactly that entry — without that evidence nothing is dropped for being missing; an entry introduced or changed by a newer preview (a concurrent update it rebases onto) is kept as it is. Kept objects are verified against their content addresses before the CAS (`PUBLISH_PREVIEW_OBJECT_MISSING`) unless the base preview was committed by an operation of the same state database: that operation wrote, copied or verified every object it names before its own CAS, by this same rule, and nothing removes preview objects a release names (fast preview, amendment 2026-11-20); a base this database did not commit (another server, a restored database) is verified object by object. The same holds for the copies of live and the inherited preview Markdown of such an update: a content-addressed `preview/` object that a trusted base's content release names is neither read nor copied again (second amendment 2026-11-20); any other is copied from live or verified as before. Kept entries must be declared by the code the new preview names when that code changed.
 - With no preview yet, or without explicit pages (a full preview), the content is current live entries + the prepared pages, as before.
 - The preview site release records `"preview_update": "selected"` and, when there was a base, `"retained_from": "<base preview site release>"` (equal to `parent`); `operation.pages` lists only the pages the operation prepared. Readers that do not know these optional fields ignore them.
 - A lost preview CAS of a selected update composes again on the new preview from the same pinned entries; a prepared page that another update changed meanwhile ends the operation in `conflict`. A full preview that lost its CAS to a selected update ends in `conflict` instead of overwriting it. Intents recorded before this amendment are not rebased (`conflict`).
@@ -495,7 +525,9 @@ Unless a scenario says otherwise, it starts from the state right after 6.1 (gen 
 3. Upload body blob and `cr_example_02`, `sr_example_02` (parent `sr_example_01`). Record `commit_pending`. CAS `If-Match: <opaque-token-6>` → 200, gen 2. Commit.
 4. Invalidate `/questions` only.
 
-Outcome: only `/questions` changes. B's edits and its image remain in the working directory and, if previewed, under `preview/` behind protection. They have no public URL.
+Outcome: only `/questions` changes. B's edits and its image remain in the working directory and, if previewed,
+in the preview behind protection: the body under `preview/`, the image at its shared `media/` key, which no live
+release lists. They have no public URL (§2.1).
 
 ### 6.2 Release JS/CSS
 
@@ -622,7 +654,7 @@ Strict equality leaves no page-by-page path from one HTML contract to the next, 
 
 **Commit** (`migrate commit <sr> [--sequence n] [--rev sha]`, publisher `commitMigration`).
 1. The preview reference must still name this release, and `live_site_release` must still be the live release; otherwise `PUBLISH_PREVIEW_CHANGED` or `PUBLISH_SUPERSEDED`. There is no rebase.
-2. Nothing is compiled. Entries are the reviewed ones, without preview Markdown; objects are copied from `preview/`, each digest-checked. The content release, the site release (operation kind `site_migration`) and the pair are durable before the CAS.
+2. Nothing is compiled. Entries are the reviewed ones, without preview Markdown; objects under `preview/` (bodies, and media of previews older than the no-copy amendment of §2) are copied to live, each digest-checked; a shared media key is not copied and is checked in place by its digest. The content release, the site release (operation kind `site_migration`) and the pair are durable before the CAS.
 3. The CAS is one conditional write of `refs/live.json`, with the token of the live reference read in step 1. A 412 ends in `superseded`. An unknown outcome is resolved as in §6.6, by the identical write.
 4. The deployment ordering mark is kept, or advanced by `--sequence` under the promotion rules.
 5. Invalidation: all HTML plus every path of the old and the new release, and changed index targets. A failed purge can leave responses for up to five minutes. `COMPOSE_VERSION` and the response cache format do not change: composition of existing releases is the same, and ETags include the contract.
@@ -981,6 +1013,13 @@ Capabilities the implementation must establish against the pinned store version 
 | C8 | Token opacity | Tokens are compared only for equality with what the store returned; multipart or encryption settings that alter ETag form do not affect correctness. |
 
 If C1–C5 do not pass, the adapter reports the store as unsupported for publication. It does not silently degrade to unconditional writes.
+
+**`head` (no-copy amendment, 2026-12-13).** An optional member of the store port
+(`packages/versioned-repository/src/store/types.ts`): an object's size and content type without its bytes (S3
+`HEAD`; the filesystem store's row; the memory store). The publisher skips the upload of a shared media key whose
+stored size equals the bytes' size (§2). A store without `head` gets no such shortcut: it uploads create-only and
+reads back, as before. The shared conformance suite (`test/store/conformance.js`) checks `head` on every store it
+runs against.
 
 **Probe policy (amended 2026-10-24, speed work package W1 — proposed, pending review; previously: a full probe before every preview and publication).** The fast probe of C1–C5 (`src/store/capabilities.ts`, 19 requests) runs before a preview or publication unless the same process already holds a **successful** probe of the **exact same effective store configuration** that is still valid (`src/store/capability-cache.ts`, `ensureStoreCapabilities()`; used by `openSitePublisher` and the legacy single-site `openStore`). The 10-minute default below is **proposed, pending review**. **Deploy sessions (2026-11-12):** within one `code deploy` (`withCapabilitySession()`, `capability-session.ts`), the first successful probe of a configuration is granted to the rest of that deploy for at most 30 minutes from its start, whatever the TTL; an invalidation revokes it, and nothing outside that deploy (a later manual release, an independent recovery) uses it.
 

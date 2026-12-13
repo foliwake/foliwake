@@ -22,6 +22,8 @@ export type PublisherSteps = ReturnType<typeof intentResults> &
   ReturnType<typeof dataLimit> &
   CompilationCode & {
     uploadSession: (expected?: ReadonlySet<string>) => UploadSession;
+    /** FOLIWAKE_VERIFY_EXISTING=1 (verifyExisting): existing objects are read back, never proved by an ETag. */
+    verifyExisting: boolean;
     liveCode: LiveCodeCheck;
     commitLoop: (intent: PublishIntent) => Promise<PublishResult>;
   };

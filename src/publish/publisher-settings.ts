@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { normalizeSitemapOrigin, sitemapOriginProblem } from './indexes.js';
 import type { PublisherOptions } from './publisher-types.js';
+import { verifyExistingOf } from './upload-session.js';
 import type { Store } from '../store/types.js';
 
 export function publisherSettings({
@@ -31,6 +32,7 @@ export function publisherSettings({
   data = null,
   linkIntent = null,
   objectConcurrency,
+  verifyExisting,
 }: PublisherOptions = {}) {
   if (!storeOption) throw new TypeError('createPublisher: `store` is required');
   if (!dbPath) throw new TypeError('createPublisher: `dbPath` is required');
@@ -68,6 +70,7 @@ export function publisherSettings({
     data,
     linkIntent,
     objectConcurrency,
+    verifyExisting: verifyExistingOf(verifyExisting),
   };
 }
 

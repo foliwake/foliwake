@@ -34,7 +34,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { StoreError, type StoreErrorKind } from './errors.js';
-import type { GetResult, PutCreateOnlyResult, PutIfMatchResult, Store } from './types.js';
+import { readFacts, readObject, sqliteMessage } from './filesystem-reads.js';
+import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store } from './types.js';
 
 export const DATABASE_FILE = 'foliwake-store.sqlite';
 const SIDECARS = ['-wal', '-shm', '-journal'];
@@ -76,7 +77,7 @@ export class FilesystemStoreError extends Error {
   }
 }
 
-type Op = 'get' | 'putCreateOnly' | 'putIfMatch';
+type Op = 'get' | 'head' | 'putCreateOnly' | 'putIfMatch';
 
 /**
  * An injected failure (tests): 'before' fails the call before it is applied, 'commit' fails the
@@ -106,6 +107,7 @@ export interface FilesystemStoreOptions {
 }
 
 export interface FilesystemStore extends Store {
+  head(key: string): Promise<HeadResult>;
   /** The resolved root (realpath). */
   readonly root: string;
   /** Random identity of this store, created with its schema. */
@@ -182,8 +184,10 @@ function privateDatabase(database: string): Stats {
 
 const sameFile = (a: Stats, b: Stats): boolean => a.dev === b.dev && a.ino === b.ino;
 
-function sqliteMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+// A read's injected failure (tests), before it is applied.
+function throwIfInjected(fault: FilesystemFault | null, op: 'get' | 'head', key: string): void {
+  const kind = fault?.kind ?? 'unavailable';
+  if (fault) throw new StoreError(kind, `injected ${kind} before ${op} ${key}`);
 }
 
 /** Opens (and on first use initialises) the filesystem store at `root`. */
@@ -231,6 +235,7 @@ export function createFilesystemStore({ root, faults: initialFaults = [], busyTi
   const faults: FilesystemFault[] = initialFaults.map((f) => ({ ...f }));
   const select = db.prepare('SELECT token, content_type, bytes, sha256 FROM objects WHERE key = ?');
   const selectToken = db.prepare('SELECT token FROM objects WHERE key = ?');
+  const selectFacts = db.prepare('SELECT length(bytes) AS size, content_type FROM objects WHERE key = ?');
   const insert = db.prepare('INSERT INTO objects (key, token, content_type, bytes, sha256, written_at) VALUES (?, ?, ?, ?, ?, ?)');
   const update = db.prepare('UPDATE objects SET token = ?, content_type = ?, bytes = ?, sha256 = ?, written_at = ? WHERE key = ?');
 
@@ -306,18 +311,12 @@ export function createFilesystemStore({ root, faults: initialFaults = [], busyTi
     rootId,
     createdSchema,
     async get(key): Promise<GetResult> {
-      const fault = takeFault('get', key, 'before');
-      if (fault) throw new StoreError(fault.kind ?? 'unavailable', `injected ${fault.kind ?? 'unavailable'} before get ${key}`);
-      let row: Record<string, unknown> | undefined;
-      try {
-        row = select.get(key) as Record<string, unknown> | undefined;
-      } catch (error) {
-        throw new StoreError('unavailable', `get ${key} failed (${sqliteMessage(error)})`, { cause: error });
-      }
-      if (!row) return { status: 'missing' };
-      const body = Buffer.from(row.bytes as Uint8Array); // BLOB column: node:sqlite returns a Uint8Array
-      if (createHash('sha256').update(body).digest('hex') !== row.sha256) throw new StoreError('integrity', `${key}: stored bytes do not match their recorded SHA-256`);
-      return { status: 'ok', body, token: row.token as string, contentType: (row.content_type as string | null) ?? null };
+      throwIfInjected(takeFault('get', key, 'before'), 'get', key);
+      return readObject(select, key);
+    },
+    async head(key): Promise<HeadResult> {
+      throwIfInjected(takeFault('head', key, 'before'), 'head', key);
+      return readFacts(selectFacts, key);
     },
     async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
       return transaction<PutCreateOnlyResult>('putCreateOnly', key, () => {

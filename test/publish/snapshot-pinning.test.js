@@ -23,9 +23,9 @@ async function replacementImage() {
   return sharp({ create: { width: 1700, height: 500, channels: 3, background: { r: 250, g: 0, b: 120 } } }).jpeg().toBuffer();
 }
 
-// Variant URLs/keys the pinned (original) image must produce.
-async function expectedVariants(keyPrefix) {
-  const media = createPublishMediaProvider({ contentRoot: path.join(REPO, 'content'), keyPrefix });
+// Variant URLs/keys the pinned (original) image must produce: shared `media/…` keys on both channels.
+async function expectedVariants() {
+  const media = createPublishMediaProvider({ contentRoot: path.join(REPO, 'content') });
   const description = await media.describe('images/road.jpg');
   return { description, keys: media.artifacts().map((a) => a.key).sort(), artifacts: media.artifacts() };
 }
@@ -70,8 +70,7 @@ for (const channel of ['live', 'preview']) {
       const first = await run();
       assert.ok(['committed', 'done'].includes(first.state), JSON.stringify(first));
       assert.equal(edit, null, 'the edit really happened during the operation');
-      const prefix = channel === 'preview' ? 'preview/' : '';
-      const expected = await expectedVariants(prefix);
+      const expected = await expectedVariants();
       const release = await readRelease(store, channel);
       assert.ok(release.body.includes(ORIGINAL_TEXT) && !release.body.includes(EDITED_TEXT), 'body text is the pinned version');
       assert.deepEqual(release.home.media, expected.keys, 'media keys are the pinned image variants');

@@ -12,12 +12,12 @@ import type { pinPrepare } from './pin-prepare.js';
 import { type RegisteredPrecommit, checkedPrecommit, runPrecommitCheck } from './precommit.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PagesRequest, RollbackRequest } from './publisher-requests.js';
-import { type PublishResult, isSiteReleaseId } from './publisher-types.js';
+import { type ObjectWarning, type PublishResult, isSiteReleaseId } from './publisher-types.js';
 import { type CodeReleaseId, type OperationId, entryDigest, findEntry, liveEntryDigest } from './records.js';
 import { checkExpect, checkInputs, isPageIdList, refuseOtherLive } from './request-checks.js';
 import type { PreparedEntry } from './snapshot.js';
 import type { PublisherSteps } from './step-types.js';
-import { referencedObjects } from './upload-session.js';
+import { type SkippedRecheck, referencedObjects } from './upload-session.js';
 import * as timings from '../observability/timings.js';
 
 export function checkPages(pages: unknown): string[] {
@@ -175,10 +175,54 @@ function changingEntries(prepared: readonly PreparedEntry[], live: LiveState): P
 }
 
 // Pages that went live while new code waits in the reviewed preview: said in the result.
+function isCommitted(out: PublishResult): boolean {
+  return ['committed', 'done', 'invalidation_pending'].includes(out.state);
+}
+
 function notePendingCode(out: PublishResult, pendingCode: CodeReleaseId | null | undefined, live: LiveState): void {
-  if (!pendingCode || !['committed', 'done', 'invalidation_pending'].includes(out.state)) return;
+  if (!pendingCode || !isCommitted(out)) return;
   const note = `New code ${pendingCode} is waiting in preview; these pages went live on the current live code ${live.sr.code_release}, not as previewed. Release the new code to publish them as previewed.`;
   out.message = [out.message, note].filter(Boolean).join(' ');
+}
+
+function appendNote(out: PublishResult, note: string): void {
+  out.message = [out.message, note].filter(Boolean).join(' ');
+}
+
+function missingObjectsNote(missing: readonly string[]): string {
+  return (
+    `RELEASE_OBJECT_MISSING: the committed release lists ${missing.join(', ')}, which the store had when this ` +
+    'publish checked it and does not have now. Live answers 503 for it until the object is back. Nothing in ' +
+    "Foliwake deletes stored objects: report this with the store's logs."
+  );
+}
+
+function recheckFailedNote(unchecked: SkippedRecheck['unchecked']): string {
+  const keys = unchecked.map(({ key, reason }) => `${key} (${reason})`).join(', ');
+  return (
+    'RELEASE_OBJECT_RECHECK_FAILED: the release is committed, but whether these files it lists are still ' +
+    `in the store could not be checked: ${keys}.`
+  );
+}
+
+// After a live commit: an object the upload skipped because the store had it (upload-session.ts head
+// first) and that is gone now is reported loudly. Nothing deletes objects, so this is a check of that rule.
+// The commit stands whatever this check finds; a key whose check failed is reported, never thrown.
+async function noteSkippedRecheck(out: PublishResult, recheck: () => Promise<SkippedRecheck>): Promise<void> {
+  if (!isCommitted(out)) return;
+  const { missing, unchecked } = await recheck();
+  if (missing.length > 0) appendNote(out, missingObjectsNote(missing));
+  if (unchecked.length > 0) appendNote(out, recheckFailedNote(unchecked));
+  const warnings = objectWarnings(missing, unchecked);
+  if (warnings.length > 0) out.objectWarnings = warnings;
+}
+
+// The same findings, structured for callers that do not show `message` (the integration API).
+function objectWarnings(missing: readonly string[], unchecked: SkippedRecheck['unchecked']): ObjectWarning[] {
+  const warnings: ObjectWarning[] = [];
+  if (missing.length > 0) warnings.push({ code: 'RELEASE_OBJECT_MISSING', keys: [...missing] });
+  if (unchecked.length > 0) warnings.push({ code: 'RELEASE_OBJECT_RECHECK_FAILED', keys: unchecked.map((u) => u.key) });
+  return warnings;
 }
 
 export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guarded' | 'terminal' | 'requireLive'> &
@@ -253,6 +297,7 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       await timings.phase('records', () => buildTarget(intent, live));
       const out = await commitLoop(intent);
       notePendingCode(out, reviewed?.pendingCode, live);
+      await noteSkippedRecheck(out, () => session.recheckSkipped(forEachBounded));
       return out;
     }).finally(() => precommits.delete(intent.operation_id));
   }

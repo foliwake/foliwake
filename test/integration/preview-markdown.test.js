@@ -245,7 +245,7 @@ describe('preview Markdown URLs', () => {
     const home2 = await request(preview.port, '/index.md');
     assert.equal(home2.status, 200, 'copy of live inherits the Markdown of the matching base entry');
     assert.deepEqual(home2.bytes, home.bytes);
-    assert.ok(cr.entries['/'].media.every((key) => key.startsWith('preview/')));
+    assert.ok(cr.entries['/'].media.every((key) => /^media\/[0-9a-f]{64}\./.test(key)), 'shared media keys');
     assert.ok((await request(preview.port, '/help.md')).text.includes('We are always here to help'));
   });
 

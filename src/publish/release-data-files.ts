@@ -1,6 +1,7 @@
 // The release view of data files: each data file and each companion file of a content release's
 // `metadata.files`, once by name, one row each. Read from the records alone; the bytes are at
-// dataKey(prefix, sha256, ext) (data-keys.ts). For readers of a release that list its files (an asset view).
+// dataKey(sha256, ext) (data-keys.ts), or under `preview/` in previews older than shared media keys. For
+// readers of a release that list its files (an asset view).
 import type { ContentEntryMetadata, EntryDataFile } from './records.js';
 
 /** One file of a release: what the entry records of it, flat. */

@@ -11,11 +11,13 @@ export function createPrefixedStore(store: Store, prefix: string): PrefixedStore
     throw new TypeError(`Invalid store prefix ${JSON.stringify(prefix)}; use segments like "runs/abc/"`);
   }
   const conditional = store.getIfNoneMatch;
+  const head = store.head;
   return {
     kind: store.kind,
     prefix,
     get: (key) => store.get(prefix + key),
     ...(conditional ? { getIfNoneMatch: (key: string, etag: string) => conditional.call(store, prefix + key, etag) } : {}),
+    ...(head ? { head: (key: string) => head.call(store, prefix + key) } : {}),
     putCreateOnly: (key, bytes, contentType) => store.putCreateOnly(prefix + key, bytes, contentType),
     putIfMatch: (key, bytes, token, contentType) => store.putIfMatch(prefix + key, bytes, token, contentType),
   };

@@ -36,6 +36,11 @@ export interface Store {
    * store without it as "no shortcut" and reads with get().
    */
   getIfNoneMatch?(key: string, etag: StoreToken): Promise<ConditionalGetResult>;
+  /**
+   * Optional: an object's size and content type, without its bytes. A caller treats a store
+   * without it as "no shortcut" and reads with get() or writes create-only as before.
+   */
+  head?(key: string): Promise<HeadResult>;
   /** Writes only when the key is absent (If-None-Match: *). */
   putCreateOnly(key: string, bytes: Uint8Array, contentType?: string): Promise<PutCreateOnlyResult>;
   /** Replaces the object only when its token is still `token` (If-Match). */

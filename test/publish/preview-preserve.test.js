@@ -27,14 +27,14 @@ async function previewState(store) {
 // page_id → { path, body, media } of a content release.
 const byPage = (cr) => Object.fromEntries(Object.entries(cr.entries).map(([p, e]) => [e.page_id, { path: p, body: e.body, media: e.media }]));
 
-// Every body and media object of a preview content release resolves under preview/ (no double prefix).
+// Every body of a preview content release resolves under preview/, every media key at its shared `media/` key.
 async function assertResolves(store, cr) {
   for (const [p, e] of Object.entries(cr.entries)) {
     const blob = await store.get(`preview/blobs/sha256/${e.body.slice(7)}`);
     assert.equal(blob.status, 'ok', `${p} body`);
     assert.equal(digestBytes(blob.body), e.body, `${p} body bytes`);
     for (const key of e.media) {
-      assert.match(key, /^preview\/media\/[0-9a-f]{64}\.[a-z]+$/, `${p} media key ${key}`);
+      assert.match(key, /^media\/[0-9a-f]{64}\.[a-z]+$/, `${p} media key ${key}`);
       assert.equal((await store.get(key)).status, 'ok', `${p} media ${key}`);
     }
   }

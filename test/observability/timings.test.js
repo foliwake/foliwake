@@ -201,15 +201,21 @@ test('publisher phases: preview and publish on a memory store (uploads created v
   const published = await run(() => publisher.publish({ pages: ['home'], requestedBy: 'test' }), 'publish');
   assert.equal(published.value.state, 'committed');
   const q = byPath(published.report);
-  assert.ok(q.get('publish/upload.content').counters['upload.created'] >= 3);
+  // The body is new on live; the two variants are already stored at their shared keys (no-copy): skipped by size.
+  const publishUpload = q.get('publish/upload.content').counters;
+  assert.equal(publishUpload['upload.created'], 1, 'the body blob');
+  assert.equal(publishUpload['upload.head-skipped'], 2, 'two variants, not sent again');
+  assert.ok(publishUpload['upload.head-skipped.bytes'] > 0);
   assert.equal(q.get('publish').counters['pages.changing'], 1);
   // The test purger (recording) acknowledges the immediate purge inside the commit.
   assert.equal(q.get('publish/commit/cache.purge.immediate').count, 1);
   assert.ok(!q.has('publish/commit/cache.purge.final'), 'the final purge is delayed (not part of the commit)');
 
-  // A second preview of the same page reuses every immutable object.
+  // A second preview of the same page reuses every immutable object: read first, or skipped by size.
   const again = await run(() => publisher.preview({ pages: ['home'], requestedBy: 'test' }), 'preview');
   const r = byPath(again.report);
-  assert.equal(r.get('preview/upload.content').counters['upload.created'] ?? 0, 0);
-  assert.ok(r.get('preview/upload.content').counters['upload.reused'] >= 3);
+  const againUpload = r.get('preview/upload.content').counters;
+  assert.equal(againUpload['upload.created'] ?? 0, 0);
+  assert.ok(againUpload['upload.reused'] >= 1, 'the body and Markdown, read first');
+  assert.equal(againUpload['upload.head-skipped'], 2, 'the two variants, by size');
 });

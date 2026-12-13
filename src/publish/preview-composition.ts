@@ -4,7 +4,7 @@ import type { PublishIntent, SelectedPage, SnapshotEntry } from './db.js';
 import { PublishError } from './errors.js';
 import { required } from './facts.js';
 import type { LiveState } from './live-state.js';
-import { type PreviewComposition, asPreviewEntry, reconcile, refuseKeptDialects } from './preview-compose.js';
+import { type PreviewComposition, reconcile, refuseKeptDialects } from './preview-compose.js';
 import { asLiveEntry, inheritedMarkdown } from './preview-entries.js';
 import { type PreviewKeepSteps, previewKeep } from './preview-keep.js';
 import type { PublisherCore } from './publisher-core.js';
@@ -43,7 +43,7 @@ function assembleEntries(intent: PublishIntent, live: LiveState, parts: Parts): 
   for (const [entryPath, entry] of Object.entries(live.cr.entries)) {
     if (selectedIds.has(entry.page_id) || keptIds.has(entry.page_id)) continue;
     const markdown = baseCr ? inheritedMarkdown(baseCr, entryPath, entry, live.cr.html_contract) : null;
-    entries[entryPath] = markdown ? { ...asPreviewEntry(entry), markdown } : asPreviewEntry(entry);
+    entries[entryPath] = markdown ? { ...entry, markdown } : entry; // its media keys are shared: listed as they are
     if (markdown) inherited.push({ path: entryPath, entry: entries[entryPath] });
     fromLive.push(entry);
   }

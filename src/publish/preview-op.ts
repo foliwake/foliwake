@@ -18,6 +18,7 @@ import type { PublisherCore } from './publisher-core.js';
 import type { PreviewVersion, PublishResult } from './publisher-types.js';
 import {
   type CodeReleaseId,
+  type ContentEntry,
   type ContentReleaseId,
   type SiteReleaseRecord,
   HTML_CONTRACT,
@@ -26,6 +27,7 @@ import {
   contentReleaseKey,
   contentReleaseRecord,
   entryObjectKeys,
+  isSharedMediaKey,
   newSiteReleaseId,
   siteReleaseKey,
 } from './records.js';
@@ -43,7 +45,8 @@ export type PreviewContentSteps = Pick<
 
 /** The uploads and the content release of a composed preview. */
 export function previewContent({ store }: PublisherCore, steps: PreviewContentSteps) {
-  const { uploadSession, forEachBounded, upload, copyToPreview, previewReferences, checkDataLimit } = steps;
+  const { uploadSession, forEachBounded, upload, checkDataLimit } = steps;
+  const { copyToPreview, requireLiveMedia, previewReferences } = steps;
   const { verifyKept, verifyInherited, trustedBaseObjects } = steps;
 
   // Uploads of a composed preview (copies of live, then the prepared pages, then a check of kept
@@ -62,9 +65,10 @@ export function previewContent({ store }: PublisherCore, steps: PreviewContentSt
     const base = required(intent.base, 'base', intent).site_release;
     const trusted = trustedBaseObjects(base, references);
     await timings.phase('upload.copy-live', () =>
-      forEachBounded(uniqueByKey(composition.fromLive.flatMap((entry) => entryObjectKeys(entry, ''))), (object) =>
-        copyToPreview(object, session, trusted),
-      ),
+      forEachBounded(liveBodiesOf(composition.fromLive), (object) => copyToPreview(object, session, trusted)),
+    );
+    await timings.phase('verify.live-media', () =>
+      forEachBounded(liveMediaOf(composition.fromLive), (object) => requireLiveMedia(object, session, trusted)),
     );
     await timings.phase('upload.content', () =>
       forEachBounded(
@@ -87,6 +91,18 @@ export function previewContent({ store }: PublisherCore, steps: PreviewContentSt
   }
 
   return { writePreviewContent };
+}
+
+// The objects of live entries a preview copies under preview/: their bodies. Their media keys are shared.
+function liveBodiesOf(entries: readonly ContentEntry[]) {
+  const objects = entries.flatMap((entry) => entryObjectKeys(entry, ''));
+  return uniqueByKey(objects.filter((object) => !isSharedMediaKey(object.key)));
+}
+
+// The shared media keys of live entries a preview lists as they are: checked in place, never copied.
+function liveMediaOf(entries: readonly ContentEntry[]) {
+  const objects = entries.flatMap((entry) => entryObjectKeys(entry, ''));
+  return uniqueByKey(objects.filter((object) => isSharedMediaKey(object.key)));
 }
 
 export type PreviewReleaseSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload'>;

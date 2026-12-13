@@ -169,8 +169,8 @@ export interface CodeProvenanceRecord {
 export const HTML_CONTRACT = 2;
 export const LIVE_KEY = 'refs/live.json';
 export const PREVIEW_KEY = 'refs/preview.json';
-// Preview channel (releases contract §3.4): bodies,
-// media and records live under this prefix; code releases stay shared.
+// Preview channel (releases contract §3.4): bodies, Markdown and records live under this prefix;
+// code releases and media are shared (media of older previews: under it).
 export const PREVIEW_PREFIX = 'preview/';
 export const refKey = (channel: Channel | null): string => (channel === 'preview' ? PREVIEW_KEY : LIVE_KEY);
 export const channelPrefix = (channel: Channel | null): KeyPrefix => (channel === 'preview' ? PREVIEW_PREFIX : '');
@@ -253,7 +253,7 @@ export interface EntryObject {
  * Every stored object a content entry references — the ONE list the publisher's
  * live→preview copy, kept-entry verification and uploads iterate (preview-preserve):
  * its body blob (`<prefix>blobs/sha256/<hex>`, prefix of the channel the entry belongs
- * to), its media keys as listed (already in channel form) and, when set, its
+ * to), its media keys as listed (shared `media/…`; `preview/media/…` in older previews) and, when set, its
  * preview Markdown (`<prefix>markdown/sha256/<hex>`; only preview entries carry it).
  */
 export function entryObjectKeys(entry: Pick<ContentEntry, 'body' | 'media' | 'markdown'>, prefix: KeyPrefix): EntryObject[] {

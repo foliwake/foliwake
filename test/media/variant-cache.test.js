@@ -40,7 +40,7 @@ async function run(cacheDir) {
   const result = await withTimings(
     'test',
     async () => {
-      const media = createPublishMediaProvider({ contentRoot: root, keyPrefix: 'preview/', ...(cacheDir ? { cacheDir } : {}) });
+      const media = createPublishMediaProvider({ contentRoot: root, ...(cacheDir ? { cacheDir } : {}) });
       const described = await Promise.all(IMAGES.map((name) => media.describe(name)));
       const artifacts = media.artifacts().sort((a, b) => (a.key < b.key ? -1 : 1));
       return { described, artifacts };
@@ -93,7 +93,9 @@ test('cold and warm cached runs give exactly the variants of the encoder before 
   assert.deepEqual([cold.cached, warm.encoded], [0, 0], 'cold encodes, warm reads the cache');
   for (const result of [cold, warm]) {
     assert.deepEqual(Object.fromEntries(IMAGES.map((name, i) => [name, result.described[i]])), MAIN.described);
-    for (const artifact of result.artifacts) assert.equal(artifact.key, `preview/media/${sha256Hex(artifact.bytes)}${path.extname(artifact.key)}`);
+    for (const artifact of result.artifacts) {
+      assert.equal(artifact.key, `media/${sha256Hex(artifact.bytes)}${path.extname(artifact.key)}`);
+    }
   }
 });
 

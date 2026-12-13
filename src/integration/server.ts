@@ -25,8 +25,10 @@ import { type AssertionKind, verifyAssertion } from './assertion.js';
 import { type ConnectionSecrets, INTEGRATION_PROTOCOL } from './config.js';
 import { FRESHNESS_PROTOCOL, RelatedNotVerifiable } from './freshness.js';
 import { type PreviewRelease, readChannel, readDescriptor, readPreviewBody, readPreviewRelease, readReviewFrame, readTemplates } from './release.js';
+import { reviewMediaKey } from './release.js';
 import { type Actor, type CommandRow, IdempotencyConflict, type PageRef, type ReviewRecord, type ReviewTarget, newId } from './store.js';
 import { type ConnectionRuntime, type Worker } from './worker.js';
+import { publishReviewedView } from './worker-publish.js';
 import { CODE_ASSET_TYPES, codeFileHeaders } from '@foliwake/release-formats/code-files';
 
 const MAX_BODY = 256 * 1024;
@@ -195,8 +197,7 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
       targetId: cmd.reviewTargetId,
       ...(cmd.kind === 'publish-reviewed' ? { confirmCommand: cmd.confirmCommandId } : {}),
       reviewRecord: record,
-      // publish-reviewed (§11): "published", or "already-published" (a no-op: the target was already live).
-      ...(cmd.kind === 'publish-reviewed' ? { outcome: typeof result.outcome === 'string' ? result.outcome : null } : {}),
+      ...publishReviewedView(cmd),
       liveRelease: typeof result.liveRelease === 'string' ? result.liveRelease : null,
       generation: typeof result.generation === 'number' ? result.generation : null,
       refresh: isRecord(result.refresh) ? result.refresh : null,
@@ -504,17 +505,16 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
     res.end(method === 'HEAD' ? undefined : html);
   }
 
-  // Media referenced root-relative by reviewed bodies: only media of a review target of the
-  // connection whose login was given (content-addressed names, preview copies).
+  // Media referenced root-relative by reviewed bodies: only media a review target of the login's connection lists.
   async function media(req: IncomingMessage, res: ServerResponse, name: string): Promise<void> {
     const method = req.method ?? 'GET';
     if (method !== 'GET' && method !== 'HEAD') return sendText(res, 405, 'Method not allowed\n', method, { Allow: 'GET, HEAD' });
-    const key = `preview/media/${name}`;
     let authenticated = false;
     for (const rt of runtimes.values()) {
       if (!basicMatches(req, rt.secrets.reviewUser, rt.secrets.reviewPassword)) continue;
       authenticated = true;
-      if (rt.store.targetHasMedia(rt.config.id, key)) return sendStored(res, method, rt.engine.store, key);
+      const key = reviewMediaKey(name, (listed) => rt.store.targetHasMedia(rt.config.id, listed));
+      if (key) return sendStored(res, method, rt.engine.store, key);
     }
     if (!authenticated) return challenge(res, method);
     return sendText(res, 404, 'Not found\n', method);

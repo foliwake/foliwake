@@ -4,7 +4,7 @@
 // cache refresh wait.
 import type { ContentOperationOutcome } from '../operations/content-operation.js';
 import { committedFact, isCommitted } from '../operations/delivery.js';
-import type { PrecommitCheck, PublishResult } from '../publish/index.js';
+import type { ObjectWarning, PrecommitCheck, PublishResult } from '../publish/index.js';
 import { phase } from '../observability/timings.js';
 import { FreshnessError, RelatedNotVerifiable } from './freshness.js';
 import { readChannel } from './release.js';
@@ -126,7 +126,9 @@ function publishOutcomeStep(core: PublishCore & { finishCommitted: FinishCommitt
     // configured as refresh "done" (finishCommitted: nothing is pending); its payload is unchanged.
     const fact = committedFact(result);
     if (isCommitted(fact))
-      return finishCommitted(rt, cmd, result.operationId, result.siteRelease ?? null, result.generation ?? null);
+      return finishCommitted(rt, cmd, result.operationId, result.siteRelease ?? null, result.generation ?? null, {
+        warnings: result.objectWarnings ?? [],
+      });
     if (fact === 'commit_unknown')
       return deferReconcile(rt, cmd, 'The live commit outcome is unknown; reconciling with the publisher recovery.');
     if (result.state === 'noop') {
@@ -166,6 +168,30 @@ function publishOutcomeStep(core: PublishCore & { finishCommitted: FinishCommitt
   return publishOutcome;
 }
 
+// The post-commit recheck's findings (publish-op.ts noteSkippedRecheck) in the command's event text:
+// codes and counts only; the keys are in the result's `warnings`.
+function objectWarningsNote(warnings: readonly ObjectWarning[]): string {
+  if (warnings.length === 0) return '';
+  const parts = warnings.map(({ code, keys }) => `${code} (${keys.length} file${keys.length === 1 ? '' : 's'})`);
+  return ` Warning: the release lists stored files that are missing or could not be checked: ${parts.join(', ')}.`;
+}
+
+// A reconcile or refresh retry has no publish result: it keeps the warnings the first attempt recorded.
+function recordedWarnings(cmd: CommandRow): ObjectWarning[] {
+  const recorded = cmd.result?.warnings;
+  return Array.isArray(recorded) ? (recorded as ObjectWarning[]) : [];
+}
+
+/**
+ * The publish-reviewed fields of a command's API view (§11): `outcome` is "published", or "already-published"
+ * (a no-op: the target was already live); `warnings` what the post-commit recheck found ([] if nothing).
+ */
+export function publishReviewedView(cmd: CommandRow): { outcome?: string | null; warnings?: ObjectWarning[] } {
+  if (cmd.kind !== 'publish-reviewed') return {};
+  const outcome = cmd.result?.outcome;
+  return { outcome: typeof outcome === 'string' ? outcome : null, warnings: recordedWarnings(cmd) };
+}
+
 function finishCommittedStep(core: PublishCore) {
   const { ms, set, refreshTimeoutMs } = core;
 
@@ -175,15 +201,17 @@ function finishCommittedStep(core: PublishCore) {
     operationId: string,
     siteRelease: string | null,
     generation: number | null,
+    { warnings = recordedWarnings(cmd) }: { warnings?: readonly ObjectWarning[] } = {},
   ): Promise<void> {
-    const base = { outcome: 'published', operationId, liveRelease: siteRelease, generation };
+    const published = { outcome: 'published', operationId, liveRelease: siteRelease, generation };
+    const base = warnings.length > 0 ? { ...published, warnings } : published;
     cmd = set(
       rt,
       cmd,
       'committed-refresh-pending',
       'cache-refresh',
       { result: { ...base, refresh: { state: 'pending', reason: null } } },
-      'Published; cache refresh pending.',
+      `Published; cache refresh pending.${objectWarningsNote(warnings)}`,
     );
     const settled = await phase('refresh.settle', () => rt.engine.settle(operationId, refreshTimeoutMs ?? 45_000));
     if (settled.pending === 0) {
@@ -193,7 +221,7 @@ function finishCommittedStep(core: PublishCore) {
         'succeeded',
         'succeeded',
         { result: { ...base, refresh: { state: 'done', reason: null } } },
-        'Published.',
+        `Published.${objectWarningsNote(warnings)}`,
       );
       return;
     }

@@ -180,8 +180,21 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - Every file is read whole into memory (at most 20 MB): no large-file upload, no pointer files (`.ptr`), no
     `foliwake asset` commands. A preview or publish holds the data files of the pages it prepares (each distinct
     file once) until it uploads them; `files.maxReleaseBytes` is checked on the composed release, after that.
-  - A previewed data file is stored twice, once under `preview/media/` and once under `media/` at publish, and
-    publish sends its bytes again.
+  - A previewed file (data file or image variant) and its published version are one object at
+    `media/<sha256>.<ext>`, and publishing the reviewed preview sends none of its bytes again. A page's HTML body
+    is still stored twice (under `preview/` for the preview, then for live). The publisher trusts a stored file
+    by its size (`head`) rather than reading it back; `FOLIWAKE_VERIFY_EXISTING=1` reads it back. A store
+    without `head` (none of the built-in ones) gets the bytes again. A file found gone after the commit is
+    reported (`RELEASE_OBJECT_MISSING`), not undone: the publish still succeeds and live answers `503` for that
+    file until the same bytes are stored at its key again (for example from a backup). The skipped files are
+    not saved with the operation: a commit confirmed later by `operation recover` (its outcome was unknown) is not
+    rechecked.
+  - A preview origin of an engine older than this change shows the images and files of newer previews as
+    missing: upgrade the origin with the engine. Previews made before it keep their `preview/media/` objects and
+    still open.
+  - On a Worker host the read broker opens any `media/<sha256>.<ext>` for its delivery Worker without checking
+    which release lists it, so a file stored only for a preview is readable there by its hash if the delivery
+    Worker itself is compromised. Public routes still answer `404` until a live release lists the file.
   - Byte ranges are answered only by the Worker origin; the Docker origin, previews and `foliwake dev` send the
     whole file.
   - No asset metadata (credit, licence, alt by file), no takedown list and no cleanup of unused files.

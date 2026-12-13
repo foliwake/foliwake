@@ -46,7 +46,7 @@ type CommitLoop = (intent: PublishIntent) => Promise<PublishResult>;
 /** The steps every operation picks from; `commitLoop` is the late-bound commit point (index.ts). */
 export function sharedSteps(core: PublisherCore, settings: PublisherSettings, commitLoop: CommitLoop) {
   const { store, readStoredRecord } = core;
-  const { hooks, onProgress, sitemapOrigin, objectConcurrency } = settings;
+  const { hooks, onProgress, sitemapOrigin, objectConcurrency, verifyExisting } = settings;
   // Code ID -> what content is compiled with: block definitions, templates, default dialect, reference tables.
   const compilation = compilationCodeReader(store, readStoredRecord);
   const { forEachBounded } = boundedUploads(objectConcurrency);
@@ -58,7 +58,8 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     ...intentResults(core),
     ...intentEvents({ hooks, onProgress }),
     ...intentCreation(core, sitemapOrigin),
-    uploadSession: (expected?: ReadonlySet<string>) => createUploadSession(store, expected),
+    uploadSession: (expected?: ReadonlySet<string>) => createUploadSession(store, expected, { verifyExisting }),
+    verifyExisting,
     ...dataLimit(settings.data),
     // Code going live is checked file by file by its operation, and again before a CAS a recovery
     // resends (live-code.ts).
@@ -131,7 +132,7 @@ type Content = ReturnType<typeof contentOperations>;
 export function previewOperations(core: PublisherCore, content: Content) {
   const steps = {
     ...content,
-    ...previewCopies(core),
+    ...previewCopies(core, content),
     ...previewChecks(core, content),
     ...previewComposition(core, content),
   };

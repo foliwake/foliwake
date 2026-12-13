@@ -13,7 +13,7 @@ import { indexFields, indexScope } from './index-steps.js';
 import type { LiveState } from './live-state.js';
 import { assertMigrationPair, checkPageList, migrationPageSet, refuseUnequalContracts } from './migration-rules.js';
 import type { migrationPreviewBuild, pendingStep } from './migration-preview.js';
-import { copyPreviewObjectToLive } from './object-copy.js';
+import { copyPreviewObjectToLive, requireSharedObject } from './object-copy.js';
 import { asLiveEntry } from './preview-entries.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { CommitMigrationRequest, PrepareMigrationRequest } from './publisher-requests.js';
@@ -21,6 +21,7 @@ import { type PublishResult, isSiteReleaseId } from './publisher-types.js';
 import {
   type ContentEntry,
   type ContentReleaseRecord,
+  type EntryObject,
   type SiteReleaseId,
   type SiteReleaseRecord,
   PREVIEW_PREFIX,
@@ -28,6 +29,7 @@ import {
   contentReleaseKey,
   contentReleaseRecord,
   entryObjectKeys,
+  isSharedMediaKey,
   newSiteReleaseId,
   siteReleaseKey,
   withoutMarkdown,
@@ -37,6 +39,7 @@ import { checkInputs } from './request-checks.js';
 import type { PublisherSteps } from './step-types.js';
 import { referencedObjects, uniqueByKey } from './upload-session.js';
 import * as timings from '../observability/timings.js';
+import type { Store } from '../store/types.js';
 
 type PreviewBuild = ReturnType<typeof migrationPreviewBuild>;
 type Order = ReturnType<typeof promotionOrder>;
@@ -99,8 +102,29 @@ export function prepareMigrationOp({ db, ts }: PublisherCore, steps: PrepareMigr
   return { prepareMigration };
 }
 
+// Every object the reviewed preview's entries name, as they name it (Markdown stays preview-only).
+function reviewedObjects(reviewed: ContentReleaseRecord): EntryObject[] {
+  const entries = Object.values(reviewed.entries).map(withoutMarkdown);
+  return uniqueByKey(entries.flatMap((entry) => entryObjectKeys(entry, PREVIEW_PREFIX)));
+}
+
+// A shared media key is already where live reads it; a preview/ object (bodies, media of older previews) is
+// copied to its live key.
+// verifyExisting: a shared object is read and its SHA-256 compared, never proved by a cached ETag.
+function objectToLive(
+  store: Store,
+  object: EntryObject,
+  { onLive, verifyExisting }: { onLive: ReadonlySet<string>; verifyExisting: boolean },
+): Promise<void> {
+  if (isSharedMediaKey(object.key) && object.digest !== null) {
+    return requireSharedObject(store, { key: object.key, digest: object.digest }, { verifyExisting });
+  }
+  const liveKey = object.key.slice(PREVIEW_PREFIX.length);
+  return copyPreviewObjectToLive(store, { key: liveKey, digest: object.digest }, onLive, { verifyExisting });
+}
+
 export type MigrationTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'progress' | 'forEachBounded'> &
-  Pick<PublisherSteps, 'uploadIndexes' | 'upload' | 'checkDataLimit'>;
+  Pick<PublisherSteps, 'uploadIndexes' | 'upload' | 'checkDataLimit' | 'verifyExisting'>;
 
 /** The prepared live site release of a migration: the reviewed preview's pair, copied to live keys. */
 export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: MigrationTargetSteps) {
@@ -137,8 +161,8 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     progress(intent, 'uploading');
     const onLive = referencedObjects(live.cr, '');
     await timings.phase('upload.content', () =>
-      forEachBounded(uniqueByKey(Object.values(entries).flatMap((entry) => entryObjectKeys(entry, ''))), (object) =>
-        copyPreviewObjectToLive(store, object, onLive),
+      forEachBounded(reviewedObjects(reviewed.cr), (object) =>
+        objectToLive(store, object, { onLive, verifyExisting: steps.verifyExisting }),
       ),
     );
     await uploadIndexes(builtIndexes, '');

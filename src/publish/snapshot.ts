@@ -165,10 +165,9 @@ async function pinContentRoot(dir: string, options: PinSnapshotOptions): Promise
 
 // The image variants of the pinned root; `mediaRead` lists the sources whose bytes were read.
 function pinnedMedia(snapshotRoot: string, options: PinSnapshotOptions, mediaRead: string[]) {
-  const { keyPrefix = '', mediaCacheDir, imageResize } = options;
+  const { mediaCacheDir, imageResize } = options;
   return createPublishMediaProvider({
     contentRoot: snapshotRoot,
-    keyPrefix,
     onRead: (source) => mediaRead.push(source),
     ...(mediaCacheDir === undefined ? {} : { cacheDir: mediaCacheDir }),
     ...(imageResize === undefined ? {} : { resize: imageResize }),
@@ -237,7 +236,7 @@ async function snapshotOver(dir: string, snapshotRoot: string, options: PinSnaps
  * media URLs. Returns helpers bound to the snapshot; call `dispose()`.
  *
  * `pageIds` null renders every page. `keyPrefix` prefixes body blob and
- * media keys ('preview/' for the preview channel). `afterPin` runs after the
+ * Markdown keys ('preview/' for the preview channel); media keys are shared and carry none. `afterPin` runs after the
  * copy is complete and before anything is rendered (tests).
  */
 export async function pinSnapshot(options: PinSnapshotOptions): Promise<PinnedSnapshot> {
