@@ -1,5 +1,6 @@
-// The site an eligibility command works on: its configuration, its store, and its storage binding checked
-// before anything is read, as every operation on a site's storage does (src/sites/context.ts).
+// The site an eligibility command works on: its configuration and its store. Backfill (it writes) checks the
+// storage binding first, as every write to a site's storage does (src/sites/context.ts); verify only reads.
+// Both read the store's own site.json for the adoption that lets references carry a legacy site name.
 import { loadProject } from '../cli/config-file.js';
 import { type CredentialedSite, selectSite } from '../sites/config.js';
 import { readSiteBinding } from '../sites/binding-records.js';
