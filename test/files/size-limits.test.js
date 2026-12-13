@@ -102,6 +102,8 @@ test('images: a site lowers its image limit; the pipeline gets it only when it d
   });
   assert.deepEqual(imageLimitsOf(resolveDataSettings({ files: {} })), {});
   assert.deepEqual(imageLimitsOf(null), {});
+  const lowered = installationFileProblems({ limits: { image: { maxBytes: MB } } });
+  assert.match(lowered[0], /image\.maxBytes" of the installation cannot be below 20971520/, 'sites without files');
   const raised = fileCeilingsOf({ limits: { image: { maxBytes: 40 * MB } } });
   assert.deepEqual(fileSettingProblems({ files: { limits: { image: { maxBytes: 30 * MB } } } }, raised), []);
 });

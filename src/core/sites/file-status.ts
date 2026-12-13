@@ -1,7 +1,7 @@
 // The file limits a site works with (`sites.status` `files`): each kind's (images too) effective limit, what the
 // site set, the registry's default and the installation's ceiling; the release total and its ceiling; and the
-// Worker's own delivery ceiling, a safety limit no setting changes. Null on a site without `files`, or when its
-// settings cannot be read.
+// Worker's default delivery ceiling, a safety limit that no file setting changes. Null on a site without
+// `files`, or when its settings cannot be read.
 import { WORKER_READ_LIMITS } from '@foliwake/origin/server';
 
 import { type DataSettings, FILE_KINDS } from '../../files/kinds.js';

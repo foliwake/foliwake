@@ -4,7 +4,8 @@
 //      registry's `ceilingBytes`: no site can go above it;
 //   3. the site's limit, `files.limits.<kind>.maxBytes` in its settings, changed with `foliwake site set`.
 // The effective limit is the site's (or the default) held to the installation's ceiling. Delivery has its own
-// safety limits apart from these (the Worker's 100 MiB per file, packages/origin): no setting changes them.
+// safety limits apart from these (a Worker host's ceiling, 100 MiB per file unless its deployment sets
+// `MAX_ASSET_BYTES`, packages/origin): no file setting changes them.
 import type { DataSettings, FileKind, FileProblem } from './kinds.js';
 import { IMAGE_MAX_BYTES, megabytes } from './limits.js';
 

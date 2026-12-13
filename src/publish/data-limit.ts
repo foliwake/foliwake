@@ -5,8 +5,7 @@
 // and a migration, and again on the composition of every attempt (a rebase): a refusal after an earlier attempt's
 // uploads writes nothing further and commits nothing; the immutable objects that attempt wrote stay in the store,
 // in no release.
-import { type DataSettings, fileKindById } from '../files/kinds.js';
-import { megabytes } from '../files/limits.js';
+import { type DataSettings, type FileKind, fileKindById } from '../files/kinds.js';
 import { DEFAULT_RELEASE_CEILING_BYTES, limitOf, raiseText, sizeText } from '../files/size-limits.js';
 import { PublishError } from './errors.js';
 import type { ContentEntry, ContentReleaseRecord, EntryStoredFile } from './records.js';
@@ -36,8 +35,17 @@ function releaseFix(settings: ReleaseSettings): string {
 
 /** The refusal of `total` data bytes over the site's release limit (PUBLISH_DATA_LIMIT). */
 export function dataLimitError(total: number, settings: ReleaseSettings): PublishError {
-  const sizes = `take ${sizeText(total)}; this site allows ${megabytes(settings.maxReleaseBytes)}`;
+  const sizes = `take ${sizeText(total)}; this site allows ${sizeText(settings.maxReleaseBytes)}`;
   return new PublishError('PUBLISH_DATA_LIMIT', `The data files of this release ${sizes}. ${releaseFix(settings)}`);
+}
+
+// How to get a file past its kind's limit: raise the limit while the ceiling allows, otherwise replace the file.
+function fileFix(kind: FileKind, settings: ReleaseSettings): string {
+  const limit = limitOf(kind, settings);
+  if (limit.maxBytes >= limit.ceilingBytes) {
+    return `Replace the file; this installation allows at most ${sizeText(limit.ceilingBytes)} per ${kind.id} file.`;
+  }
+  return `Replace the file, or ${raiseText(settings, `files.limits.${kind.id}.maxBytes`, limit.ceilingBytes)}.`;
 }
 
 // The first data file of these entries over its kind's limit on the site, as a refusal; null when all fit.
@@ -49,9 +57,10 @@ function oversizedFileError(entries: Iterable<ContentEntry>, settings: ReleaseSe
       const limit = limitOf(kind, settings);
       if (file.bytes <= limit.maxBytes) continue;
       const over = `${JSON.stringify(source)} is ${sizeText(file.bytes)}, over this site's ${kind.id} limit`;
-      const setting = `files.limits.${kind.id}.maxBytes`;
-      const fix = `Replace the file, or ${raiseText(settings, setting, limit.ceilingBytes)}.`;
-      return new PublishError('PUBLISH_DATA_LIMIT', `${over} of ${sizeText(limit.maxBytes)}. ${fix}`);
+      return new PublishError(
+        'PUBLISH_DATA_LIMIT',
+        `${over} of ${sizeText(limit.maxBytes)}. ${fileFix(kind, settings)}`,
+      );
     }
   }
   return null;

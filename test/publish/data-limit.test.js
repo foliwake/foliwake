@@ -48,7 +48,7 @@ function refusedWithoutWrites(result, store, from) {
   assert.equal(result.code, 'PUBLISH_DATA_LIMIT');
   assert.match(
     result.message,
-    /^The data files of this release take .* MB \(\d+ bytes\); this site allows .* MB\. Remove or shrink/,
+    /^The data files of this release take .* MB \(\d+ bytes\); this site allows .* MB \(\d+ bytes\)\. Remove or shrink/,
   );
   const raise =
     'raise "files.maxReleaseBytes" up to 1024 MB (1073741824 bytes): `foliwake site set files.maxReleaseBytes';
@@ -180,4 +180,28 @@ test('a preview made under a higher kind limit is refused once the limit is lowe
   } finally {
     tight.close();
   }
+});
+
+test('the refusals: exact bytes, and a raise is suggested only while the installation ceiling allows one', async () => {
+  const { refuseOversizedData } = await import('../../dist/publish/data-limit.js');
+  const { resolveDataSettings } = await import('../../dist/sites/file-settings.js');
+  const entry = (bytes) => ({
+    metadata: { files: { 'a.mp3': { sha256: 'a', ext: 'mp3', kind: 'audio', type: 'audio/mpeg', bytes } } },
+  });
+  const refusal = (entries, settings) => {
+    try {
+      refuseOversizedData(entries, settings);
+    } catch (error) {
+      return error;
+    }
+    return assert.fail('expected a refusal');
+  };
+  const release = refusal([entry(100)], { allow: [], maxReleaseBytes: 99 });
+  assert.match(release.message, /take 0\.0 MB \(100 bytes\); this site allows 0\.0 MB \(99 bytes\)/);
+  const atCeiling = resolveDataSettings({ files: { limits: { audio: { maxBytes: 200 * MB } } } });
+  const over = refusal([entry(200 * MB + 1)], atCeiling);
+  assert.doesNotMatch(over.message, /raise/);
+  assert.match(over.message, /this installation allows at most 200 MB \(209715200 bytes\) per audio file\.$/);
+  const below = refusal([entry(21 * MB)], resolveDataSettings({ files: {} }));
+  assert.match(below.message, /Replace the file, or raise "files\.limits\.audio\.maxBytes" up to 200 MB/);
 });

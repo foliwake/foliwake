@@ -146,7 +146,7 @@ const fileLimits = z.object({
   maxReleaseBytes: bytes,
   /** The installation's ceiling of `maxReleaseBytes`. */
   releaseCeilingBytes: bytes,
-  /** What a Worker host delivers at most per file by default: a safety limit no setting changes. */
+  /** What a Worker host delivers at most per file by default (its `MAX_ASSET_BYTES`), apart from file settings. */
   workerMaxBytes: bytes,
   limits: z.record(z.string(), kindLimit),
 });

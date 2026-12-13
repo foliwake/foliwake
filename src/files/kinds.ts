@@ -141,8 +141,8 @@ export function dataExtensionsOf(settings: DataSettings): string[] {
   return [...new Set([...always, ...settings.allow])].sort();
 }
 
-// The limits that differ from the registry's defaults (images too), by kind id; empty when all are the defaults.
-function changedLimits(settings: DataSettings): Record<string, number> {
+/** The limits that differ from the registry's defaults (images too), by kind id; empty when all are the defaults. */
+export function changedLimits(settings: DataSettings): Record<string, number> {
   const changed = FILE_KINDS.filter((kind) => {
     const limit = settings.limits?.[kind.id];
     return limit !== undefined && limit.maxBytes !== kind.maxBytes;

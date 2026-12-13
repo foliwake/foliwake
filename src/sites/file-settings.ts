@@ -7,7 +7,15 @@
 // `maxReleaseBytes` and each `limits.<kind>.maxBytes` are at most the installation's ceiling (file-limits.ts).
 // `data` is the older name, kept as an alias while branches that use it move over: `allow` there lists extensions
 // (`[".csv"]`), and it has no `limits`. A site sets one of the two.
-import { type DataSettings, FILE_KINDS, allowableKinds, dataExtensionsOf, extensionsOf } from '../files/kinds.js';
+import {
+  type DataSettings,
+  FILE_KINDS,
+  allowableKinds,
+  changedLimits,
+  dataExtensionsOf,
+  extensionsOf,
+} from '../files/kinds.js';
+import type { SourceData } from '../sources/data-digest.js';
 import { DEFAULT_FILE_CEILINGS, type FileCeilings, type KindLimit, kindLimitOf } from '../files/size-limits.js';
 import { type RawFileLimits, bytesProblems, limitsProblems, siteBoundOf } from './file-limits.js';
 
@@ -100,6 +108,20 @@ export function resolveDataSettings(
   const settingName = site.files ? 'files' : 'data';
   const releaseCeilingBytes = ceilings.maxReleaseBytes;
   return { allow: [...new Set(allow)].sort(), maxReleaseBytes, limits, releaseCeilingBytes, settingName };
+}
+
+/**
+ * What a site's source digests record of its data setting (src/sources/data-digest.ts): the extensions, and the
+ * limits that differ from the defaults; absent without the setting.
+ */
+export function sourceDataOf(site: RawFileKeys, ceilings: FileCeilings): SourceData {
+  const settings = resolveDataSettings(site, ceilings);
+  if (!settings) return {};
+  const limits = changedLimits(settings);
+  return {
+    dataExtensions: dataExtensionsOf(settings),
+    ...(Object.keys(limits).length > 0 ? { dataLimits: limits } : {}),
+  };
 }
 
 /** What a source plugin is told about data files (ReadPageRequest `dataExtensions`); absent without the setting. */

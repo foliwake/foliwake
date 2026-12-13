@@ -667,7 +667,8 @@ The body hash covers the mapped URLs. File size and decode limits are deferred.
 **Media provider.** Content generation receives a media provider (`src/media`) instead of `mediaUrl`: `describe(source) → {ok, width, height, src, srcset: [{width, url}]}` or `{ok: false, code, message}`. The path rules 1–6 above still run first, in `src/content`.
 
 7. Every image is served only as `sharp` re-encodings in its own format (EXIF orientation applied; EXIF, XMP, IPTC and ICC metadata stripped). The original file is never served or published. Variant widths and the `<img>` form are in 4.2.
-8. Limits: the file is at most 20 MiB and decodes to at most 40 megapixels (every frame counts), otherwise `CONTENT_IMAGE_TOO_LARGE`. A file that cannot be fully decoded, or whose content is not the format its extension names, → `CONTENT_IMAGE_DECODE`. Both are errors at the reference's position (for the hero, field `image.src`).
+8. Limits: the file is at most its image limit (20 MiB by default; a site with `files` may lower it with
+   `files.limits.image.maxBytes`, an installation may raise its ceiling, §5.3 registry v2 amendment) and decodes to at most 40 megapixels (every frame counts), otherwise `CONTENT_IMAGE_TOO_LARGE`. A file that cannot be fully decoded, or whose content is not the format its extension names, → `CONTENT_IMAGE_DECODE`. Both are errors at the reference's position (for the hero, field `image.src`).
 9. Local mode: `/media/<encoded path>?w=<width>` for each variant (the bare `/media/<path>` without `w` is not an image URL any more). Publication mode: `/media/<sha256 of the variant bytes>.<ext>`; every variant key is listed in the entry's `media`. Output is byte-deterministic for the same input and `sharp`/libvips version.
 
 **Art keys (amendment 2026-11-29, branch `feat/git-markdown-drive-art`, not accepted).** A reference may also be an
@@ -812,7 +813,7 @@ content/questions.md:12:5 error COMPONENT_FIELD_UNKNOWN accordion items[0].titel
 | `CONTENT_LINK_NESTED` | error | 5.1: a link inside the text of another link (2026-10-21) |
 | `CONTENT_IMAGE_PATH` / `_OUTSIDE_ROOT` / `_NOT_FOUND` / `_TYPE` | error | 5.2 |
 | `CONTENT_IMAGE_ALT_MISSING` | warning | 5.2 |
-| `CONTENT_IMAGE_TOO_LARGE` / `CONTENT_IMAGE_DECODE` | error | 5.2 rule 8: over 20 MiB / 40 MP, or not decodable as its declared format |
+| `CONTENT_IMAGE_TOO_LARGE` / `CONTENT_IMAGE_DECODE` | error | 5.2 rule 8: over the image limit (20 MiB by default) / 40 MP, or not decodable as its declared format |
 | `COMPONENT_FENCE_INFO` / `COMPONENT_FENCE_NESTED` | error | 3.3 |
 | `COMPONENT_FENCE_CASE` | warning | 3.3 |
 | `COMPONENT_NOT_MAPPING` / `COMPONENT_NAME_MISSING` / `COMPONENT_NAME_UNKNOWN` | error | 3.4 |

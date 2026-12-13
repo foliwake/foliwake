@@ -7,7 +7,7 @@
 //
 //   "files": { "limits": { "audio": { "maxBytes": 104857600 } } }
 import { FILE_KINDS, fileKindById } from '../files/kinds.js';
-import { WHOLE_VALIDATION_MAX, megabytes } from '../files/limits.js';
+import { IMAGE_MAX_BYTES, WHOLE_VALIDATION_MAX, megabytes } from '../files/limits.js';
 import { DEFAULT_FILE_CEILINGS, type FileCeilings, ceilingOf } from '../files/size-limits.js';
 
 /** `files.limits` as written: a limit per kind id. */
@@ -73,7 +73,17 @@ export function installationFileProblems(value: unknown): string[] {
   const unknownProblems = unknown.map((key) => `unknown key "files.${key}" (known: ${known})`);
   const noBound = { bytes: Number.MAX_SAFE_INTEGER, named: 'no ceiling' };
   const release = bytesProblems('files.maxReleaseBytes', value.maxReleaseBytes, noBound);
-  return [...unknownProblems, ...release, ...limitsProblems('files.limits', value.limits, installationBoundOf)];
+  const limits = limitsProblems('files.limits', value.limits, installationBoundOf);
+  return [...unknownProblems, ...release, ...limits, ...imageFloorProblems(value.limits)];
+}
+
+// Images work on every site, with `files` or without (whose images get the default): an installation may raise the
+// image ceiling, never lower it below the default, so that no site goes above its installation's ceiling.
+function imageFloorProblems(limits: unknown): string[] {
+  const image = isObject(limits) && isObject(limits.image) ? limits.image.maxBytes : undefined;
+  if (!isBytes(image) || image >= IMAGE_MAX_BYTES) return [];
+  const floor = `${IMAGE_MAX_BYTES} (${megabytes(IMAGE_MAX_BYTES)}, the default of every site's images)`;
+  return [`"files.limits.image.maxBytes" of the installation cannot be below ${floor}`];
 }
 
 /** The installation's ceilings; the defaults when its `files` is absent or has problems (reported elsewhere). */

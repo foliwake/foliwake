@@ -57,8 +57,12 @@ test('a site with `files`: resolved settings, data extensions for readPage, a ne
   assert.deepEqual({ allow, maxReleaseBytes }, { allow: ['.csv', '.json', '.txt'], maxReleaseBytes: 50 * 1024 * 1024 });
   assert.equal(settingName, 'files');
   assert.deepEqual(limits.audio, { maxBytes: 20 * 1024 * 1024, siteMaxBytes: null, ceilingBytes: 200 * 1024 * 1024 });
-  const limited = await load(site({ files: { allow: ['text'], limits: { audio: { maxBytes: 1024 } } } }));
-  assert.equal(limited.sources[0].configDigest, resolved.sources[0].configDigest, 'a limit reads no source again');
+  const limitOf = (maxBytes) => ({ files: { allow: ['text'], limits: { audio: { maxBytes } } } });
+  const limited = await load(site(limitOf(1024)));
+  const digest = (loaded) => loaded.sources[0].configDigest;
+  assert.notEqual(digest(limited), digest(resolved), 'a changed limit: a sync under the old one is not selected');
+  const asDefault = await load(site(limitOf(20 * 1024 * 1024)));
+  assert.equal(digest(asDefault), digest(resolved), 'a limit equal to the default keeps the digest');
   const plain = resolveSources(SOURCES, { configDir: dir });
   assert.notEqual(resolved.sources[0].configDigest, plain.sources[0].configDigest);
   const extensions = ['.csv', '.geojson', '.json', '.mp3', '.txt'];

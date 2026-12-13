@@ -133,7 +133,7 @@ async function siteWithFiles(files, sync = {}) {
 
 const codesOf = (synced) => synced.diagnostics.map((d) => d.code);
 
-test('size limits per class are applied before reading: GeoJSON 5 MB, companion 5 MB, record 64 KB', async () => {
+test('size limits per class: GeoJSON its kind limit on the site, companion 5 MB, record 64 KB', async () => {
   const geojson = `${JSON.stringify(TROOPS)}${' '.repeat(6 * MB)}`;
   const cases = {
     'data/troops.geojson': geojson,
@@ -145,7 +145,11 @@ test('size limits per class are applied before reading: GeoJSON 5 MB, companion 
     assert.notEqual(synced.status, 'selected', file);
     assert.ok(codesOf(synced).includes('CONTENT_DATA_TOO_LARGE'), `${file}: ${JSON.stringify(synced.diagnostics)}`);
     const refused = synced.diagnostics.find((d) => d.code === 'CONTENT_DATA_TOO_LARGE');
-    assert.match(refused.message, new RegExp(`${file.replace(/\./g, '\\.')} has \\d+ bytes \\(limit \\d+\\)`));
+    const shown = file.replace(/\./g, '\\.');
+    const limit = file.endsWith('.geojson')
+      ? "this site's geojson limit is 5 MB \\(5242880 bytes\\); the installation allows up to 50 MB"
+      : 'limit \\d+';
+    assert.match(refused.message, new RegExp(`${shown} has \\d+ bytes \\(${limit}`));
   }
 });
 
