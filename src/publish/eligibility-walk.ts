@@ -212,7 +212,8 @@ function nextId(record: SiteReleaseRecord, seen: Set<string>): SiteReleaseId | W
   const parent: unknown = record.parent;
   if (parent === null) return { kind: 'first' };
   if (typeof parent !== 'string' || !SITE_RELEASE_ID.test(parent)) {
-    return unreadable(`a release names an invalid parent ${JSON.stringify(parent)}`);
+    // Never serialized: an untrusted value can be nested deeper than a serializer's stack.
+    return unreadable(`a release names an invalid parent (a ${Array.isArray(parent) ? 'list' : typeof parent})`);
   }
   if (seen.has(parent)) return unreadable(`the history has a cycle at ${parent}`);
   return parent as SiteReleaseId;

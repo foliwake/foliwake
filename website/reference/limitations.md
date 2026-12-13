@@ -453,9 +453,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     index, because sets only grow; the way out is a format 2, not designed yet. Near that limit publishing warns
     `ELIGIBILITY_INDEX_NEAR_LIMIT`.
   - A release built on one without an index (an older engine published in between) catches up from the records
-    within 32 releases, 64 MiB of records and 30 s; past that it carries no index, and so does every later release,
-    until backfill writes a head record. The commands `foliwake eligibility backfill` and `verify`, which the
-    warning names, are not in this version yet.
+    within 32 releases, 64 MiB of records and 30 s. Past a bound, or when a record cannot be read, the release
+    carries no field; the next release tries the catch-up again, and succeeds once the walk fits (a slow store
+    only delays it; a history longer than 32 releases without a summary needs a head record). A release whose
+    catch-up or rebuild met a known epoch carries the rootless field instead, and every later release copies it
+    until a head record of the same epoch exists. The commands `foliwake eligibility backfill` and `verify`,
+    which the warning names, are not in this version yet.
   - A damaged shard that a release does not need to read is not noticed by publishing; it would be found by a
     reader or by `verify`. Old index objects, and those of attempts that never committed, are never collected.
 - A site has one preview. While new code waits there, an author's preview of a few pages is refused.

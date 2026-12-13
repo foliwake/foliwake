@@ -331,3 +331,54 @@ test('a store with no size request gets no index at all: no field, a warning', a
     ['ELIGIBILITY_STORE_UNSUPPORTED'],
   );
 });
+
+test('an oversized object that appears at a key after its size was asked is still never read', async () => {
+  const base = tamperable();
+  const chain = history(base, 'live');
+  await chain.commit({ code: newCodeId(), kind: 'code_release', media: media(2) });
+  const parent = await chain.commit({ media: media(1) });
+  const rootKey = keyOf(parent.record.eligibility.root);
+  base.replace(rootKey, Buffer.alloc(5 * 1024 * 1024, 0x20));
+  const opened = [];
+  let firstHead = true;
+  const racing = {
+    ...base,
+    // The first size request says "missing": the object appears between it and the create-only write.
+    head: async (key) => (key === rootKey && firstHead ? ((firstHead = false), { status: 'missing' }) : base.head(key)),
+    get: (key) => (opened.push(key), base.get(key)),
+    getStream: (key, options) => (opened.push(key), base.getStream(key, options)),
+  };
+  const code = parent.record.code_release;
+  const again = await history(racing, 'live').commit({ parent: parent.id, code, media: chain.releases[0].media });
+  assert.deepEqual(again.record.eligibility, { epoch: 0, unindexed: 'damaged_base' });
+  assert.ok(!opened.includes(rootKey), 'the oversized object was never read');
+});
+
+test('a parent value nested deeper than a serializer can go is unreadable, the epoch kept', async () => {
+  const store = tamperable();
+  const chain = history(store, 'live');
+  await chain.commit({ code: newCodeId(), kind: 'code_release', legacy: true });
+  const code = chain.releases[0].record.code_release;
+  const content = chain.releases[0].record.content_release;
+  const deep = `${'['.repeat(20_000)}${']'.repeat(20_000)}`;
+  const bad = newSrId();
+  const record = siteRelease({ parent: null, content, code });
+  const bytes = JSON.stringify(record).replace('"parent":null', `"parent":${deep}`);
+  await store.putCreateOnly(`site-releases/${bad}.json`, Buffer.from(bytes));
+  const summary = newSrId();
+  const rootless = { eligibility: { epoch: 7, unindexed: 'overflow' } };
+  await putSiteRelease(store, 'live', summary, siteRelease({ parent: bad, content, code, extra: rootless }));
+  const fieldless = newSrId();
+  await putSiteRelease(store, 'live', fieldless, siteRelease({ parent: summary, content, code }));
+  const caught = await history(store, 'live').commit({ parent: fieldless, code, media: media(1) });
+  assert.deepEqual(caught.record.eligibility, { epoch: 7, unindexed: 'overflow' });
+  assert.match(caught.intent.eligibility_warnings[0].message, /invalid parent \(a list\)/);
+
+  const indexed = await history(store, 'live').commit({ parent: null, code, media: media(1) });
+  const broken = newSrId();
+  const field = { eligibility: indexed.record.eligibility };
+  await putSiteRelease(store, 'live', broken, siteRelease({ parent: bad, content, code, extra: field }));
+  store.hide(keyOf(indexed.record.eligibility.root));
+  const rebuilt = await history(store, 'live').commit({ parent: broken, code, media: media(1) });
+  assert.deepEqual(rebuilt.record.eligibility, { epoch: 0, unindexed: 'damaged_base' });
+});
