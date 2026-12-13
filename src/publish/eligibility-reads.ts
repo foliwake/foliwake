@@ -17,6 +17,8 @@ import {
 } from '@foliwake/release-formats/eligibility';
 
 import type { SiteReleaseId, SiteReleaseRecord } from './records.js';
+import { reportStoreIntegrityFailure } from '@foliwake/versioned-repository/store';
+
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
 
@@ -110,6 +112,7 @@ export async function readBounded(store: Store, key: string, limit: number | Rea
     return await (asked.sizeFirst ? readSizeFirst(store, key, asked) : readLimited(store, key, asked));
   } catch (error) {
     if (!(error instanceof StoreError) || error.kind !== 'integrity') throw error;
+    reportStoreIntegrityFailure(store);
     return { status: 'damaged', why: error.message };
   }
 }

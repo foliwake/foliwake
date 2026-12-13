@@ -411,3 +411,88 @@ test('a conflicting index object is reported as a store integrity failure; an un
     stop();
   }
 });
+
+test('damage found in an inherited root or shard is reported as an integrity failure, even when rebuilt', async () => {
+  const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
+  for (const which of ['root', 'shard']) {
+    const base = tamperable();
+    const chain = history(base, 'live');
+    await chain.commit({ code: newCodeId(), kind: 'code_release', media: media(2) });
+    const parent = await chain.commit({ media: media(1) });
+    const index = await readIndex(base, 'live', parent.record.eligibility.root);
+    const key = which === 'root' ? keyOf(parent.record.eligibility.root) : keyOf(index.root.sets.media.shards[0]);
+    base.replace(key, Buffer.from('{"schema":"eligibility-shard/1"}'));
+    const reported = [];
+    const stop = onStoreIntegrityFailure((store) => reported.push(store));
+    try {
+      const code = parent.record.code_release;
+      // New members: the rebuilt layout names new digests, so no create-only conflict reports it instead.
+      const rebuilt = await history(base, 'live').commit({ parent: parent.id, code, media: media(1) });
+      assert.ok(rebuilt.record.eligibility.root, which);
+      assert.ok(reported.length >= 1, `the damaged ${which} is reported`);
+    } finally {
+      stop();
+    }
+  }
+});
+
+test('an "exists" answer for an unreadable index object invalidates the store capabilities', async () => {
+  const { ensureStoreCapabilities, setStoreIdentity } = await import('@foliwake/versioned-repository/store');
+  const base = tamperable();
+  const chain = history(base, 'live');
+  await chain.commit({ code: newCodeId(), kind: 'code_release', media: media(1) });
+  const ghost = {
+    ...base,
+    putCreateOnly: async () => ({ status: 'exists' }),
+    getStream: async () => ({ status: 'missing' }),
+  };
+  setStoreIdentity(ghost, `eligibility-test-${randomHex(random, 8)}`);
+  let probes = 0;
+  const probe = async () => ((probes += 1), { ok: true, failures: [] });
+  await ensureStoreCapabilities(ghost, { probe, ttlMs: 60_000 });
+  await ensureStoreCapabilities(ghost, { probe, ttlMs: 60_000 });
+  assert.equal(probes, 1, 'cached');
+  const code = chain.releases[0].record.code_release;
+  await assert.rejects(history(ghost, 'live').commit({ parent: null, code, media: media(1) }), /cannot be read/);
+  await ensureStoreCapabilities(ghost, { probe, ttlMs: 60_000 });
+  assert.equal(probes, 2, 'probed again after the invalidation');
+});
+
+test('reported: a history record not what its id says, a missing shard beside a stalled one', async () => {
+  const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
+  const reported = [];
+  const stop = onStoreIntegrityFailure((store) => reported.push(store));
+  try {
+    const store = tamperable();
+    const chain = history(store, 'live');
+    await chain.commit({ code: newCodeId(), kind: 'code_release', legacy: true });
+    const fieldless = await chain.commit({ media: media(1), legacy: true });
+    const other = await putContent(store, 'live', media(1));
+    // Another content release's bytes under this id.
+    store.replace(`content-releases/${fieldless.record.content_release}.json`, JSON.stringify(other.record));
+    const code = fieldless.record.code_release;
+    const caught = await history(store, 'live').commit({ parent: fieldless.id, code, media: media(1) });
+    assert.equal(caught.record.eligibility, undefined);
+    assert.equal(reported.length, 1, 'the content record that does not hash to its id is reported');
+
+    const base = tamperable();
+    const split = history(base, 'live');
+    const first = await split.commit({ code: newCodeId(), kind: 'code_release', media: media(3000) });
+    await split.commit({ media: media(400), legacy: true });
+    const root = await readIndex(base, 'live', first.record.eligibility.root);
+    const [missingShard, ...rest] = root.root.sets.media.shards.filter(Boolean);
+    base.hide(keyOf(missingShard));
+    const stalledKeys = new Set(rest.map(keyOf));
+    const { store: stalled } = stalling(base, (key) => stalledKeys.has(key));
+    const before = reported.length;
+    const parent = split.head();
+    await history(stalled, 'live', { bounds: SHORT }).commit({
+      parent,
+      code: first.record.code_release,
+      media: media(1),
+    });
+    assert.ok(reported.length > before, 'the missing shard is reported though a sibling timed out');
+  } finally {
+    stop();
+  }
+});

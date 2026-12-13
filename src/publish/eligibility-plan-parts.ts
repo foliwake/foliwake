@@ -13,6 +13,8 @@ import {
 } from '@foliwake/release-formats/eligibility';
 
 import { type CodeFacts, type ReleaseMembers, asAdditions } from './eligibility-members.js';
+import { reportStoreIntegrityFailure } from '@foliwake/versioned-repository/store';
+
 import { readRoot, readShardBytes } from './eligibility-reads.js';
 import {
   LATE,
@@ -130,7 +132,11 @@ async function loadShards(
     const read = await timed(budget, () => readShardBytes(ctx.store, ctx.channel, digest, stillInTime(budget)));
     if (read === LATE || read.status === 'late') failures.push(TIME_BOUND);
     else if (read.status === 'ok') into.set(digest, read.bytes);
-    else failures.push(`shard ${digest} is ${read.status}`);
+    else {
+      // Reported as soon as it is found, whatever a sibling read's lateness makes of the merge.
+      reportStoreIntegrityFailure(ctx.store);
+      failures.push(`shard ${digest} is ${read.status}`);
+    }
   });
   return failures;
 }
@@ -151,7 +157,7 @@ function mergePlan(merged: ReturnType<typeof mergeEligibilityIndex>, epoch: numb
  * Merges `additions` into the root at `digest`, reading the shards the merge asks for. With a budget (a
  * catch-up) every read is bounded by its deadline; one that is late gives `late`.
  */
-export async function mergeOnto(
+async function mergeInto(
   ctx: PlanContext,
   base: { digest: Digest; epoch: number },
   additions: ReleaseMembers,
@@ -172,6 +178,22 @@ export async function mergeOnto(
     if (failures.length) return { ok: false, why: failures.join('; ') };
   }
   return { ok: false, why: 'the merge kept asking for shards' };
+}
+
+/**
+ * Merges `additions` into the root at `digest`. A root or shard that the parent names and that cannot be used
+ * (missing, oversize, damaged, not the bytes of its digest) is damage of the store's committed objects: it is
+ * reported as an integrity failure, so checks this process cached before it are made again (live-code.ts).
+ */
+export async function mergeOnto(
+  ctx: PlanContext,
+  base: { digest: Digest; epoch: number },
+  additions: ReleaseMembers,
+  budget?: WalkBudget,
+): Promise<MergeOutcome> {
+  const merged = await mergeInto(ctx, base, additions, budget);
+  if (!merged.ok && !merged.late) reportStoreIntegrityFailure(ctx.store);
+  return merged;
 }
 
 /**

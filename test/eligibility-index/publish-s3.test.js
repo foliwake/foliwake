@@ -1,10 +1,12 @@
 // The main property of the publisher's eligibility step on S3 (SeaweedFS, docker-compose.yml): random live and
 // preview histories in a fresh test bucket, index(head) == walk(head) after every release. Unreachable store →
 // FAIL; FOLIWAKE_SKIP_STORE=1 → skipped.
+import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import { createTestBucket, s3Environment } from '../store/helpers.js';
 import { runHistory } from './random-history.js';
+import { getJson } from './store-helpers.js';
 
 const env = await s3Environment();
 
@@ -24,6 +26,10 @@ describe('eligibility step on S3 (SeaweedFS)', { skip: env.skip }, () => {
   });
 
   test('property, live, large batches on S3: layouts split', async () => {
-    await runHistory(43, 'live', 8, { freshMax: 900, store: bucket.makeStore() });
+    const store = bucket.makeStore();
+    const { chain } = await runHistory(43, 'live', 30, { freshMax: 1500, store });
+    const head = await getJson(store, `site-releases/${chain.head()}.json`);
+    const root = await getJson(store, `eligibility/sha256/${head.eligibility.root.slice('sha256:'.length)}`);
+    assert.ok(root.sets.media.bits > 0, `media set split: ${root.sets.media.count} members`);
   });
 });

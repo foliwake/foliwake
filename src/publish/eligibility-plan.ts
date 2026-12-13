@@ -4,6 +4,7 @@
 // here: the plan lists the pieces to upload (shards, then the root) and the field to put in the release.
 // Never partial: whatever cannot be completed gives a field without a root, or no field.
 import type { Digest, UnindexedReason } from '@foliwake/release-formats/eligibility';
+import { reportStoreIntegrityFailure } from '@foliwake/versioned-repository/store';
 
 import { catchUp, recordsOnlyFromParent } from './eligibility-catchup.js';
 import { type ReleaseMembers, addMembers, releaseMembers, withoutKnown } from './eligibility-members.js';
@@ -65,8 +66,11 @@ type RootlessField = { epoch: number; unindexed: UnindexedReason };
 async function parentMembers(ctx: PlanContext, parent: EligibilityParent): Promise<ReleaseMembers | null> {
   const id = parent.record.content_release;
   const content = parent.content ?? (await ctx.readContent(ctx.channel, id));
-  // Only a record that is exactly the parent's content release may hide a candidate.
-  if (!hashesTo(content, id)) return null;
+  // Only a record that is exactly the parent's content release may hide a candidate; another is store damage.
+  if (!hashesTo(content, id)) {
+    reportStoreIntegrityFailure(ctx.store);
+    return null;
+  }
   return releaseMembers(ctx.channel, parent.record, entriesOf(content));
 }
 
