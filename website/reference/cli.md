@@ -618,8 +618,8 @@ foliwake credential set [NAME] [flags]
 | `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
 
 ```bash
-foliwake credential set FOLIWAKE_GOOGLE_SA_KEY --from-file key.json
-printf %s "$TOKEN" | foliwake credential set FOLIWAKE_GIT_TOKEN_DOCS --from-stdin
+foliwake credential set GOOGLE_SA_KEY --from-file key.json
+printf %s "$TOKEN" | foliwake credential set GIT_TOKEN_DOCS --from-stdin
 ```
 
 ### `foliwake data backup`
@@ -1957,7 +1957,7 @@ foliwake source add [flags]
 | `--id <value>` | the new source id (lower case, digits, "-") |
 | `--identity <value>` | Google Drive: file-id (default; renames keep the page) or front-matter |
 | `--json` | Format output as json. |
-| `--key <value>` | Google Drive or Docs: the credential name of the service-account key (default FOLIWAKE_GOOGLE_SA_KEY) |
+| `--key <value>` | Google Drive or Docs: the credential name of the service-account key (default GOOGLE_SA_KEY) |
 | `--language <value>` | Drupal: a language code, the default first (repeatable) |
 | `--list-title <value>` | Drupal: the heading of the article list page, per --language in the same order (repeatable) |
 | `--mappings <value>` | a JSON file with path mapping rules (default: each file names its address) |
@@ -2023,7 +2023,7 @@ foliwake source check [flags]
 | `--identity <value>` | Google Drive: file-id (default; renames keep the page) or front-matter |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--key <value>` | Google Drive or Docs: the credential name of the service-account key (default FOLIWAKE_GOOGLE_SA_KEY) |
+| `--key <value>` | Google Drive or Docs: the credential name of the service-account key (default GOOGLE_SA_KEY) |
 | `--language <value>` | Drupal: a language code, the default first (repeatable) |
 | `--list-title <value>` | Drupal: the heading of the article list page, per --language in the same order (repeatable) |
 | `--listing` | also list the files and their page addresses (slower: reads the whole source) |

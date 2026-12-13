@@ -116,8 +116,8 @@ test('set: names a source could not reference are refused (system and Foliwake v
     (await coreErrorOf(owner(runtime).credentials.set({ name: 'lower', value: SECRET }))).code,
     'BAD_REQUEST',
   );
-  const answer = await owner(runtime).credentials.set({ name: 'FOLIWAKE_GOOGLE_SA_KEY', value: SECRET });
-  assert.equal(answer.name, 'FOLIWAKE_GOOGLE_SA_KEY', 'the default Drive key name is allowed');
+  const answer = await owner(runtime).credentials.set({ name: 'GOOGLE_SA_KEY', value: SECRET });
+  assert.equal(answer.name, 'GOOGLE_SA_KEY', 'the default Drive key name is allowed');
 });
 
 test('list: a site admin sees only the names their sites use; another organisation’s site is FORBIDDEN', async () => {

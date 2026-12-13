@@ -13,6 +13,7 @@ import { REPO, removeDir, tempDir } from './helpers.js';
 
 const CLI = path.join(REPO, 'src/cli/foliwake.js');
 const FOLDER = 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp_q-r';
+const KEY = ['--key', 'GOOGLE_SA_KEY'];
 let dir;
 let file;
 
@@ -33,11 +34,11 @@ before(async () => {
 });
 after(() => removeDir(dir));
 
-async function add(args) {
+async function add(args, { key = KEY } = {}) {
   const env = { ...process.env, NODE_NO_WARNINGS: '1' };
   delete env.FOLIWAKE_SERVER;
-  delete env.FOLIWAKE_GOOGLE_SA_KEY;
-  const all = [CLI, 'source', 'add', ...args, '--config', file];
+  delete env.GOOGLE_SA_KEY;
+  const all = [CLI, 'source', 'add', ...args, ...key, '--config', file];
   try {
     const { stdout, stderr } = await promisify(execFile)(process.execPath, all, { cwd: dir, env });
     return { code: 0, stdout, stderr };
@@ -51,7 +52,7 @@ const sourceIds = async () => JSON.parse(await readFile(file, 'utf8')).sites[0].
 test('--check-only: the check, nothing saved, exit 1 while the key is not set', async () => {
   const out = await add(['--id', 'lessons', '--owns', '/lessons', '--folder', FOLDER, '--check-only']);
   assert.equal(out.code, 1, out.stderr);
-  assert.match(out.stdout, /serviceAccountKey → FOLIWAKE_GOOGLE_SA_KEY: not set/);
+  assert.match(out.stdout, /serviceAccountKey → GOOGLE_SA_KEY: not set/);
   assert.deepEqual(await sourceIds(), ['content']);
 });
 
@@ -63,7 +64,7 @@ test('--yes refused while the key is not set; --force saves (file-id); again: un
   const saved = await add(['--id', 'lessons', '--owns', '/lessons', '--folder', FOLDER, '--yes', '--force']);
   assert.equal(saved.code, 0, saved.stderr);
   assert.match(saved.stdout, /Saved source lessons \(google-drive-markdown, owns \/lessons\)/);
-  assert.match(saved.stdout, /Next: Set the credential FOLIWAKE_GOOGLE_SA_KEY/);
+  assert.match(saved.stdout, /Next: Set the credential GOOGLE_SA_KEY/);
   const written = JSON.parse(await readFile(file, 'utf8')).sites[0].sources[1];
   assert.deepEqual(written.settings, {
     auth: 'service-account',
@@ -92,4 +93,14 @@ test("refusals: a file link (exit 2), another source's path (exit 1), no termina
   const unasked = await add(['--id', 'third', '--owns', '/third', '--folder', FOLDER, '--force']);
   assert.equal(unasked.code, 2);
   assert.match(unasked.stderr, /--yes/);
+});
+
+// Since @foliwake/cli 0.14.1 the command's default key name is GOOGLE_SA_KEY, which a source may name
+// (src/credentials/reserved.ts reserves FOLIWAKE_*); --check-only reports it and saves nothing.
+test('without --key: the entry names GOOGLE_SA_KEY, not a reserved name; --check-only saves nothing', async () => {
+  const out = await add(['--id', 'defaulted', '--owns', '/defaulted', '--folder', FOLDER, '--check-only'], { key: [] });
+  const text = `${out.stdout}${out.stderr}`;
+  assert.match(text, /serviceAccountKey → GOOGLE_SA_KEY/);
+  assert.doesNotMatch(text, /reserved for Foliwake itself/);
+  assert.ok(!(await sourceIds()).includes('defaulted'));
 });

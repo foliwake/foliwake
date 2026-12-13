@@ -56,7 +56,7 @@ const refusalOf = async (call) => (await coreErrorOf(call)).coreError?.code;
 
 test("an organisation admin's candidate naming another's credential is refused, unread", async () => {
   const { runtime, credentials } = await fixture();
-  for (const name of ['OTHERSITE__DRIVE_KEY', 'FOLIWAKE_GOOGLE_SA_KEY', 'ACME__']) {
+  for (const name of ['OTHERSITE__DRIVE_KEY', 'GOOGLE_SA_KEY', 'ACME__']) {
     const call = orgAdmin(runtime).sources.probe({ site: 'acme', candidate: drive(name) });
     assert.equal(await refusalOf(call), 'FIELD_SERVER_OWNED', name);
   }

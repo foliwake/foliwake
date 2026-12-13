@@ -18,13 +18,12 @@ import { createPlugin as createLocalMarkdown } from './local-markdown/index.js';
 import type { PluginRegistry, RegisteredPlugin } from './registry.js';
 import { validateSettings } from './schema.js';
 import { PLUGIN_ID, validateConfigValidation } from './validate.js';
-import { credentialEnvProblem } from '../sites/credential-env.js';
+import { sourceCredentialProblem } from '../sites/credential-env.js';
 import { type MappingRule, parseMappings } from './mappings.js';
 
 export const SOURCE_ID = /^[a-z][a-z0-9-]{0,39}$/;
 /** The `sources` entry with this id is the primary source (bare page IDs). */
 export const PRIMARY_SOURCE_ID = 'content';
-const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,127}$/;
 const SOURCE_KEYS = ['id', 'plugin', 'owns', 'settings', 'credentials', 'displayName', 'enabled', 'operator', 'mappings'];
 const OPERATOR_KEYS = ['allowPrivateHosts', 'httpsPorts', 'maxDownloadBytes', 'maxDiskBytes'];
 const MAX_HTTPS_PORTS = 4;
@@ -281,7 +280,7 @@ function resolveEntry(entry: unknown, index: number, ctx: { configDir: string },
   if (credentials !== undefined && !isRecord(credentials)) invalid('"credentials" must be an object of environment variable names');
   else if (isRecord(credentials)) {
     for (const [field, name] of Object.entries(credentials)) {
-      const problem = typeof name !== 'string' || !ENV_NAME.test(name) ? `"credentials.${field}" must be an environment variable name (secrets never go in this file)` : credentialEnvProblem(name, `"credentials.${field}"`);
+      const problem = sourceCredentialProblem(name, `"credentials.${field}"`);
       if (problem) invalid(problem);
       else resolvedCredentials[field] = name as string;
     }

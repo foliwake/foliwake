@@ -49,7 +49,7 @@ describe('sources.probe of a Google Drive candidate', () => {
       id: 'gadget',
       configFile: path.join(dir, 'foliwake.config.json'),
     };
-    const credentials = credentialProviderFor({ FOLIWAKE_GOOGLE_SA_KEY: SA.json }, { dir: null });
+    const credentials = credentialProviderFor({ GOOGLE_SA_KEY: SA.json }, { dir: null });
     runtime = {
       logDetail: () => {},
       sites: async () => [{ id: 'gadget', org: 'default', privateValues: { words: [] } }],
@@ -69,7 +69,7 @@ describe('sources.probe of a Google Drive candidate', () => {
     plugin: 'google-drive-markdown',
     owns: ['/lessons'],
     settings: { auth: 'service-account', folderId: tree.root, identity: 'file-id' },
-    credentials: { serviceAccountKey: 'FOLIWAKE_GOOGLE_SA_KEY' },
+    credentials: { serviceAccountKey: 'GOOGLE_SA_KEY' },
   });
   // core's helper with the fake Drive's network (the procedure itself reaches the public network only).
   const seams = { network: loopbackNetwork, hostLedger: new HostLedger({ dir: null }) };
@@ -88,7 +88,7 @@ describe('sources.probe of a Google Drive candidate', () => {
       const answer = await probe();
       assert.deepEqual(
         answer.credentials.map((c) => [c.field, c.name, c.set]),
-        [['serviceAccountKey', 'FOLIWAKE_GOOGLE_SA_KEY', true]],
+        [['serviceAccountKey', 'GOOGLE_SA_KEY', true]],
       );
       assert.equal(answer.credentials[0].serviceAccount.clientEmail, SA.key.client_email);
       assert.equal(answer.connection.ok, false);
