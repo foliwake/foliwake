@@ -173,12 +173,25 @@ async function completeSpooled(context: UploadContext, file: DeclaredFile, curre
 }
 
 /**
+ * The session's file under the site's settings now; a file the site no longer takes (its kind, its limit) ends the
+ * session as refused, its store upload and spooled parts dropped, so it holds no claim and no store upload.
+ */
+async function fileOrRefuse(context: UploadContext, current: Stored<UploadSessionRecord>): Promise<DeclaredFile> {
+  try {
+    return fileOfSession(context, current.value);
+  } catch (error) {
+    if (!(error instanceof UploadProblem) || error.status !== 422) throw error;
+    throw await refuseSession(context, current, { code: error.code, message: error.message });
+  }
+}
+
+/**
  * A session with every part whose file is stored already (this session's completion that died before it was
  * recorded, on any server process, or another upload of the file): completed without its parts.
  */
 async function completedBefore(context: UploadContext, found: Stored<UploadSessionRecord>) {
   if (found.value.parts.length !== partCountOf(found.value)) return null;
-  const file = fileOfSession(context, found.value);
+  const file = await fileOrRefuse(context, found);
   if (!(await alreadyStored(context, file, found))) return null;
   await abortStoreUpload(context, found.value);
   return markComplete(context, found, false);
@@ -199,6 +212,19 @@ async function completedEarlier(context: UploadContext, found: Stored<UploadSess
   return { status: 'present', created: false };
 }
 
+/** The session read again: open as this server holds it, or completed by another request meanwhile. */
+type Reread = { open: Stored<UploadSessionRecord> } | { completed: Completed };
+
+// The open session as this server holds it; one another request completed meanwhile answers as completed.
+async function openOrCompleted(context: UploadContext, id: string): Promise<Reread> {
+  try {
+    return { open: await openSessionOf(context, id) };
+  } catch (error) {
+    if (!(error instanceof UploadProblem) || error.code !== 'UPLOAD_COMPLETE') throw error;
+    return { completed: await completedEarlier(context, await sessionOf(context, id)) };
+  }
+}
+
 /** Completes the session's upload; answers that the file is stored. */
 export async function completeUpload(context: UploadContext, id: string): Promise<Completed> {
   const found = await sessionOf(context, id);
@@ -206,12 +232,14 @@ export async function completeUpload(context: UploadContext, id: string): Promis
   if (found.value.state !== 'open') throw endedProblem(found.value);
   const before = await completedBefore(context, found);
   if (before) return before;
-  const current = await openSessionOf(context, id);
+  const reread = await openOrCompleted(context, id);
+  if ('completed' in reread) return reread.completed;
+  const current = reread.open;
   const nextPart = nextPartOf(current.value);
   if (current.value.parts.length !== partCountOf(current.value)) {
     throw new UploadProblem(409, 'UPLOAD_INCOMPLETE', `Send part ${nextPart} first.`, { nextPart });
   }
-  const file = fileOfSession(context, current.value);
+  const file = await fileOrRefuse(context, current);
   const complete = current.value.mode === 'multipart' ? completeMultipart : completeSpooled;
   return complete(context, file, current);
 }

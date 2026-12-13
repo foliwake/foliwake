@@ -3,10 +3,13 @@
 // reads the root's name and the text of its direct children; anything else makes the document unreadable (null), and
 // the caller treats the answer as unknown. Not a general XML parser: only what these answers contain.
 
-/** A document's root name and the text of its direct child elements, by name (each name once). */
+/**
+ * A document's root name and its direct child elements, by name (each name once): the child's text, or null when it
+ * holds markup (a caller that wants text from it gets none).
+ */
 export interface XmlDocument {
   root: string;
-  children: Map<string, string>;
+  children: Map<string, string | null>;
 }
 
 /** The XML declaration and the whitespace S3 may send before the body while it works. */
@@ -26,7 +29,7 @@ const unescapeXml = (value: string): string =>
 interface Walk {
   stack: string[];
   root: string | null;
-  children: Map<string, string>;
+  children: Map<string, string | null>;
   childStart: number;
   ended: boolean;
 }
@@ -54,7 +57,7 @@ function step(walk: Walk, match: RegExpExecArray, body: string): boolean {
 // one would count is unclear.
 function keepChild(walk: Walk, name: string, text: string): boolean {
   if (walk.children.has(name)) return false;
-  if (!text.includes('<')) walk.children.set(name, unescapeXml(text));
+  walk.children.set(name, text.includes('<') ? null : unescapeXml(text));
   return true;
 }
 

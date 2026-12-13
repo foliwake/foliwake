@@ -55,7 +55,7 @@ function checkPartNumber(key: string, partNumber: number): void {
 function completedToken(deps: MultipartDeps, key: string, answer: S3Answer, result: XmlDocument): string | null {
   const inResult = result.children.get('ETag');
   if (inResult === undefined) return deps.tokenOf(answer, 'completeMultipart', key);
-  return inResult.trim() === '' ? null : inResult.trim();
+  return inResult === null || inResult.trim() === '' ? null : inResult.trim(); // markup or nothing: no token
 }
 
 const notStored = (key: string, code: string, status: number) =>

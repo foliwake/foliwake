@@ -7,6 +7,7 @@ import { claimUpload, dropUnneeded, endOwnRedeclared } from './claims.js';
 import type { UploadContext } from './context.js';
 import { type DeclaredFile, type Refusal, declare } from './declared.js';
 import { type UploadSessionRecord, nextPartOf, partCountOf } from './sessions.js';
+import { sweepScratchNow } from './scratch-sweep.js';
 import { storedState } from './stored.js';
 
 /** At most this many objects per batch (file-layer §6.1). */
@@ -120,6 +121,7 @@ export function batchObjects(body: Record<string, unknown>): Record<string, unkn
 
 /** The batch answer: one entry per declared object, in order. */
 export async function answerBatch(context: UploadContext, links: UploadLinks, objects: Record<string, unknown>[]) {
+  await sweepScratchNow(context);
   const answers = await mapBounded(objects, LOOKUPS_AT_ONCE, (object) => answerFor(context, links, object));
   return { objects: answers };
 }

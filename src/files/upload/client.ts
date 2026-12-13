@@ -96,10 +96,12 @@ export async function batchCheck(options: UploadClientOptions, files: readonly O
   const objects = files.map(({ sha256, bytes, ext }) => ({ sha256, bytes, ext }));
   const body = JSON.stringify({ operation: 'upload', objects });
   const answer = await call(options, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
-  if (!Array.isArray(answer.objects) || answer.objects.length !== files.length) {
-    throw unexpectedAnswer(200, 'without one answer per file');
+  const answers = answer.objects;
+  const fits = Array.isArray(answers) && answers.length === files.length;
+  if (!fits || !answers.every((each, index) => fitsFile(each as ObjectAnswer, files[index] as Declared))) {
+    throw unexpectedAnswer(200, 'without one answer of a known shape per file, about that file');
   }
-  return answer.objects as ObjectAnswer[];
+  return answers as ObjectAnswer[];
 }
 
 async function readRange(path: string, offset: number, length: number): Promise<Buffer> {
@@ -226,15 +228,19 @@ async function putParts(
 /** Uploads one file unless the server has it: batch check, then the whole body or its parts, then completion. */
 const isWhole = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1;
 
-// A session action that fits the file: its part size, the count of parts it gives, a part to send next.
-function isSessionAction(upload: Record<string, unknown>, file: LocalFile): boolean {
+/** A file as the batch check declares it. */
+type Declared = Omit<LocalFile, 'path'>;
+
+// A session action that fits the file: no method, its part size, the count of parts it gives, a part to send next.
+function isSessionAction(upload: Record<string, unknown>, file: Declared): boolean {
   const { partBytes, parts, nextPart } = upload;
+  if (upload.method !== undefined) return false;
   if (!isWhole(partBytes) || partBytes % 64 !== 0 || !isWhole(nextPart)) return false;
   return parts === Math.ceil(file.bytes / partBytes) && partBytes < file.bytes && nextPart <= (parts as number) + 1;
 }
 
 /** Whether the batch answer is one of the upload API's, about this file (its SHA-256), in a shape that fits it. */
-function fitsFile(answer: ObjectAnswer, file: LocalFile): boolean {
+function fitsFile(answer: ObjectAnswer, file: Declared): boolean {
   if (answer === null || typeof answer !== 'object' || answer.sha256 !== file.sha256) return false;
   if (answer.status === 'present') return true;
   if (answer.status === 'refused') return typeof answer.code === 'string';
@@ -242,22 +248,24 @@ function fitsFile(answer: ObjectAnswer, file: LocalFile): boolean {
   if (answer.status !== 'missing' || answer.upload === null || typeof answer.upload !== 'object') return false;
   const upload = answer.upload as unknown as Record<string, unknown>;
   if (typeof upload.href !== 'string') return false;
-  return upload.method === 'PUT' ? file.bytes >= 1 : isSessionAction(upload, file);
+  return upload.method === 'PUT' ? upload.partBytes === undefined : isSessionAction(upload, file);
 }
+
+const isWholeAction = (upload: UploadAction): upload is Extract<UploadAction, { method: 'PUT' }> =>
+  (upload as { method?: unknown }).method === 'PUT';
 
 export async function uploadFile(options: UploadClientOptions, file: LocalFile): Promise<Uploaded> {
   const waitUntil = Date.now() + (options.maxWaitMs ?? 30 * 60 * 1000);
   for (;;) {
-    const [answer] = await batchCheck(options, [file]);
-    if (answer === undefined || !fitsFile(answer, file))
-      throw unexpectedAnswer(200, 'about another file or in no known shape');
+    const [answer] = await batchCheck(options, [file]); // checked there against the file
+    if (answer === undefined) throw unexpectedAnswer(200, 'without an answer');
     if (answer.status === 'present') return { status: 'present', sent: 0 };
     if (answer.status === 'refused') throw new UploadClientError(422, answer.code, answer.message);
     if (answer.status === 'missing') {
-      const sent =
-        'method' in answer.upload
-          ? await putWhole(options, file, answer.upload.href)
-          : await putParts(options, file, answer.upload);
+      const { upload } = answer;
+      const sent = isWholeAction(upload)
+        ? await putWhole(options, file, upload.href)
+        : await putParts(options, file, upload);
       return { status: 'present', sent };
     }
     if (Date.now() >= waitUntil)

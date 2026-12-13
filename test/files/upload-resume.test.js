@@ -3,7 +3,7 @@
 // uploader of the same file waits and sends nothing; an idle session is taken over; two sessions that both reach
 // completion leave one object; the spool path resumes on the server that holds the parts and starts over elsewhere.
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -163,6 +163,23 @@ describe('upload resume and concurrency', { timeout: 60_000 }, () => {
       assert.equal((await store.head(`media/${file.sha256}.mp3`)).status, 'ok');
     });
   }
+
+  test('parts a server spooled for a session that completed elsewhere are swept from it', async () => {
+    const plain = withoutMultipart(store);
+    const other = await mkdtemp(path.join(os.tmpdir(), 'foliwake-sweep-scratch-'));
+    t.use(plain);
+    const file = await localFile(t.scratch, 'swept.mp3', mp3Bytes(3.5 * MiB));
+    await assert.rejects(uploadFile(killedAfter(t, 2), file), Killed);
+    const { href } = (await batch(t, [file])).body.objects[0].upload;
+    const id = href.split('/').pop();
+    t.use(plain, SETTINGS, other);
+    assert.equal((await uploadFile(t.client(), file)).status, 'present'); // the other server takes it all
+    assert.ok((await readdir(t.scratch)).includes(id), 'this server still holds parts of it');
+    clock += 2 * 60 * 60 * 1000; // its folder rested for two hours
+    t.use(plain);
+    await batch(t, [file]);
+    assert.ok(!(await readdir(t.scratch)).includes(id), 'the sweep removed them');
+  });
 
   test('an expired session takes no more parts', async () => {
     const file = await localFile(t.scratch, 'expired.mp3', mp3Bytes(2.5 * MiB));

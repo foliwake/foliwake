@@ -206,13 +206,15 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - On a local folder store (no multipart writes), and for GeoJSON and text files on any store, parts are spooled to
     the server's scratch folder under the site's state folder; a request that reaches another server process sends
     the parts that process lacks again. Spooled parts of a session nobody finishes stay on disk until a later
-    request takes the session over or finds it expired; each session takes at most its file and two parts.
+    request takes the session over or finds it expired, and a batch check removes, at most every ten minutes, folders
+    idle for an hour whose session ended (also elsewhere); each session takes at most its file and two parts.
   - On the multipart path the server hashes each file with a SHA-256 written in JavaScript (its state is saved in
     the session record, so any process can take the next part): about 140 MB/s, a few seconds for a 300 MB file.
   - Each part must arrive within the listener's request timeout (60 s; 120 s through `foliwake server`'s one port):
     a 16 MiB part needs about 2.3 Mbit/s or more.
   - A conditional completion (`If-None-Match: *` on `CompleteMultipartUpload`) and the part tests are verified on
-    SeaweedFS 4.48 only; AWS S3 documents it; R2 and MinIO are not verified. The completion request has the store's
+    SeaweedFS 4.48 only, where two completions of one file at the same moment may both write it (the same checked
+    bytes, written twice); AWS S3 documents it; R2 and MinIO are not verified. The completion request has the store's
     request timeout (10 s by default), which a store that takes long to join many parts may exceed (the upload is
     then asked to complete again).
   - A store without streaming writes (a custom store; every built-in one has them) gets each data file read whole

@@ -63,7 +63,11 @@ async function reserve(site: FileSite, session: UploadSessionRecord, part: Decla
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const temporary = path.join(dir, attemptName(part));
   await writeFile(temporary, '', { flag: 'wx', mode: 0o600 });
-  if ((await pruneSpool(site, session, now)) <= spoolBudgetOf(session)) return temporary;
+  const counted = await pruneSpool(site, session, now).catch(async (error: unknown) => {
+    await rm(temporary, { force: true }); // a count that failed holds no reservation
+    throw error;
+  });
+  if (counted <= spoolBudgetOf(session)) return temporary;
   await rm(temporary, { force: true });
   throw new SpoolFull(`upload ${session.id}: its scratch space is taken`);
 }
@@ -147,13 +151,23 @@ export async function neededBytes(file: string, name: string, session: UploadSes
   return modified === undefined || now - modified < ATTEMPT_GRACE_MS ? Number(attempt[1]) : null;
 }
 
+// The names in a folder; none when it does not exist. Any other failure is an error: a count never fails open.
+async function listing(dir: string): Promise<string[]> {
+  try {
+    return await readdir(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
 /**
  * Removes what is no longer needed (see neededBytes) and answers the bytes the folder holds or has reserved. A part
  * renamed into place but not yet recorded is kept for the grace time: pruning never races the attempt that wins.
  */
 export async function pruneSpool(site: FileSite, session: UploadSessionRecord, now: number): Promise<number> {
   const dir = sessionDir(site, session.id);
-  const names = await readdir(dir).catch(() => [] as string[]);
+  const names = await listing(dir);
   let kept = 0;
   for (const name of names) {
     const file = path.join(dir, name);
@@ -168,6 +182,26 @@ export async function pruneSpool(site: FileSite, session: UploadSessionRecord, n
 export async function dropLostPart(site: FileSite, session: UploadSessionRecord, part: { n: number; sha256: string }) {
   const kept = session.parts.some((each) => each.n === part.n && each.sha256 === part.sha256);
   if (!kept) await rm(partPath(site, session.id, part), { force: true });
+}
+
+/** How long a session's folder rests before a sweep asks whether its session still needs it. */
+const IDLE_FOLDER_MS = 60 * 60 * 1000;
+/** At most this many folders are asked about in one sweep. */
+const SWEEP_FOLDERS = 50;
+
+/**
+ * Removes the folders of sessions that ended (or are gone) while this server held parts of them: a session completed
+ * or taken over on another server process never comes back here to remove its folder. Only folders idle for an hour
+ * are asked about, a few at a time; `stillNeeded` reads the session record. Never throws.
+ */
+export async function sweepScratch(site: FileSite, stillNeeded: (id: string) => Promise<boolean>, now: number) {
+  const names = await listing(site.scratchDir).catch(() => [] as string[]);
+  const sessions = names.filter((name) => UPLOAD_ID.test(name)).slice(0, SWEEP_FOLDERS);
+  for (const id of sessions) {
+    const modified = (await stat(sessionDir(site, id)).catch(() => null))?.mtimeMs ?? now;
+    if (now - modified < IDLE_FOLDER_MS) continue;
+    if (!(await stillNeeded(id).catch(() => true))) await removeSpool(site, id);
+  }
 }
 
 /** Removes a session's spooled parts; never throws. */

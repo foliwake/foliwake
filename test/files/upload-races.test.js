@@ -3,7 +3,7 @@
 // changed, a session declared again with another size, a client between server processes that lose each other's
 // parts, and request bodies the routes refuse.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -17,7 +17,7 @@ import { completeUpload } from '../../dist/files/upload/complete.js';
 import { declare } from '../../dist/files/upload/declared.js';
 import { receivePart } from '../../dist/files/upload/parts.js';
 import { createSession } from '../../dist/files/upload/sessions.js';
-import { neededBytes, pruneSpool } from '../../dist/files/upload/spool.js';
+import { neededBytes, pruneSpool, spoolPart } from '../../dist/files/upload/spool.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { MiB, SETTINGS, batch, localFile, mp3Bytes, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
@@ -26,6 +26,8 @@ function withoutMultipart(store) {
   const { createMultipart, putPart, completeMultipartCreateOnly, abortMultipart, multipartCreateOnly, ...rest } = store;
   return rest;
 }
+
+const stop = () => Promise.reject(new Error('stopped'));
 
 /** Sends the parts of `bytes` (parts of 1 MiB) into a session, as its uploader. */
 async function sendParts(context, id, bytes) {
@@ -363,6 +365,110 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     const session = { id: 'up_' + '0'.repeat(32), parts: [] };
     const name = `2.${'d'.repeat(64)}.${'e'.repeat(12)}.${MiB}.tmp`;
     assert.equal(await neededBytes(path.join(t.scratch, 'gone', name), name, session, Date.now()), MiB);
+  });
+
+  for (const travel of ['multipart', 'spool']) {
+    test(`a file the site no longer takes is refused at completion and its session ends (${travel})`, async () => {
+      const used = travel === 'spool' ? withoutMultipart(store) : store;
+      t.use(used);
+      const file = await localFile(t.scratch, `limit-${travel}.mp3`, mp3Bytes(3.5 * MiB));
+      await assert.rejects(uploadFile(t.client(t.ownerKey, { onPart: (n) => (n === 4 ? stop() : null) }), file));
+      const { href } = (await batch(t, [file])).body.objects[0].upload;
+      t.use(used, resolveDataSettings({ files: { limits: { audio: { maxBytes: 3 * MiB } } } }));
+      const refused = await request(t, `${href}/complete`, { method: 'POST' });
+      assert.equal(refused.status, 422);
+      assert.equal((await (await request(t, href)).json()).state, 'refused');
+      assert.equal(store.openUploads(), 0);
+      t.use(used);
+      assert.notEqual((await batch(t, [file])).body.objects[0].upload.href, href, 'a new session begins');
+    });
+  }
+
+  test('a completion that finds the session completed meanwhile answers present', async () => {
+    const bytes = mp3Bytes(2.5 * MiB);
+    const file = declare(SETTINGS, { sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' }).file;
+    const site = { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch };
+    const made = await createSession(store, {
+      file,
+      mode: 'multipart',
+      partBytes: MiB,
+      principal: 'account:a',
+      now: Date.now(),
+    });
+    await sendParts(contextOf(site), made.value.id, bytes);
+    let first = true;
+    // The first look finds no object; meanwhile another request completes the session.
+    const head = async (key) => {
+      if (!key.startsWith('media/') || !first) return store.head(key);
+      first = false;
+      await completeUpload(contextOf(site), made.value.id);
+      return { status: 'missing' };
+    };
+    const lagging = contextOf({ ...site, store: { ...store, head } });
+    assert.deepEqual(await completeUpload(lagging, made.value.id), { status: 'present', created: false });
+  });
+
+  test('a completed session whose object is gone answers UPLOAD_OBJECT_MISSING', async () => {
+    const file = await localFile(t.scratch, 'gone.mp3', mp3Bytes(2.5 * MiB));
+    await uploadFile(t.client(), file);
+    const { body } = await store.get(`uploads/claims/${file.sha256}.mp3.json`);
+    const id = JSON.parse(body).session;
+    const empty = createMemoryStore(); // the same records, without the object
+    for (const key of [`uploads/${id}.json`, `uploads/claims/${file.sha256}.mp3.json`]) {
+      await empty.putCreateOnly(key, (await store.get(key)).body);
+    }
+    t.use(empty);
+    const answer = await request(t, `${t.api.base}/api/sites/acme/files/uploads/${id}/complete`, { method: 'POST' });
+    assert.equal(answer.status, 409);
+    assert.equal((await answer.json()).error.code, 'UPLOAD_OBJECT_MISSING');
+  });
+
+  test('a session out of store part numbers ends, and the next batch check begins a new one', async () => {
+    const bytes = mp3Bytes(2.5 * MiB);
+    const sha256 = sha256Of(bytes);
+    const { href } = (await batch(t, [{ sha256, bytes: bytes.length, ext: 'mp3' }])).body.objects[0].upload;
+    const first = bytes.subarray(0, MiB);
+    await request(t, `${href}/parts/1`, { method: 'PUT', headers: { 'x-part-sha256': sha256Of(first) }, body: first });
+    const id = href.split('/').pop();
+    const found = await store.get(`uploads/${id}.json`);
+    const used = { ...JSON.parse(found.body), storePartsUsed: 10_000 };
+    await store.putIfMatch(`uploads/${id}.json`, Buffer.from(JSON.stringify(used)), found.token);
+    const second = bytes.subarray(MiB, 2 * MiB);
+    const answer = await request(t, `${href}/parts/2`, {
+      method: 'PUT',
+      headers: { 'x-part-sha256': sha256Of(second) },
+      body: second,
+    });
+    assert.equal(answer.status, 410);
+    assert.equal((await (await request(t, href)).json()).state, 'aborted');
+    assert.equal(store.openUploads(), 0);
+    const next = (await batch(t, [{ sha256, bytes: bytes.length, ext: 'mp3' }])).body.objects[0].upload;
+    assert.notEqual(next.href, href);
+  });
+
+  test('a scratch folder that cannot be listed refuses the attempt and keeps no reservation', async () => {
+    const bytes = mp3Bytes(1.5 * MiB);
+    const file = declare(SETTINGS, { sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' }).file;
+    const made = await createSession(store, {
+      file,
+      mode: 'spool',
+      partBytes: MiB,
+      principal: 'account:a',
+      now: Date.now(),
+    });
+    const dir = path.join(t.scratch, made.value.id);
+    await mkdir(dir, { recursive: true });
+    await chmod(dir, 0o300); // writable, not listable
+    const site = { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch };
+    const piece = bytes.subarray(0, MiB);
+    try {
+      await assert.rejects(
+        spoolPart(site, made.value, { n: 1, bytes: MiB, sha256: sha256Of(piece) }, Readable.from([piece]), Date.now()),
+      );
+    } finally {
+      await chmod(dir, 0o700);
+    }
+    assert.deepEqual(await readdir(dir), []);
   });
 
   test('a batch body that is not JSON, or not sent as JSON, is refused with its own status', async () => {

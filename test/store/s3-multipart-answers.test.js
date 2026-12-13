@@ -117,7 +117,11 @@ describe('S3 multipart answers that are not what they seem', () => {
   test('an empty ETag, or an ETag named twice, is ambiguous', async () => {
     const empty = xml('<CompleteMultipartUploadResult><ETag></ETag></CompleteMultipartUploadResult>');
     const twice = xml('<CompleteMultipartUploadResult><ETag/><ETag>"a"</ETag></CompleteMultipartUploadResult>');
-    for (const text of [empty, twice]) {
+    const nested = xml(
+      '<CompleteMultipartUploadResult><ETag><N/></ETag><ETag>"a"</ETag></CompleteMultipartUploadResult>',
+    );
+    const markup = xml('<CompleteMultipartUploadResult><ETag><N/></ETag></CompleteMultipartUploadResult>');
+    for (const text of [empty, twice, nested, markup]) {
       await assert.rejects(completeOne(scripted(answered(text))), { kind: 'ambiguous' }, text);
     }
   });

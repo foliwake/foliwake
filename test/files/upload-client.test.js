@@ -66,3 +66,10 @@ test('an answer about another file is no success', async () => {
   const options = { origin: ORIGIN, site: 'acme', token: 'fwk_secret', fetch };
   await assert.rejects(uploadFile(options, await smallFile()), { code: 'UPLOAD_UNEXPECTED_ANSWER' });
 });
+
+test('an upload action of no known shape (session fields with a method) is no success', async () => {
+  const upload = { href: `${ORIGIN}/x`, method: 'POST', partBytes: 64, nextPart: 1, parts: 1 };
+  const { fetch } = scripted(upload, () => new Response('{}'));
+  const options = { origin: ORIGIN, site: 'acme', token: 'fwk_secret', fetch };
+  await assert.rejects(uploadFile(options, await smallFile()), { code: 'UPLOAD_UNEXPECTED_ANSWER' });
+});
