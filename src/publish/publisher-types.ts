@@ -5,6 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Diagnostic } from '../content/diagnostics.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import type { DataSettings } from '../files/kinds.js';
+import type { FileCeilings } from '../files/size-limits.js';
 import type { ImageLoading, ImageResize } from '../media/resize.js';
 import type { Store } from '../store/types.js';
 import type { BlockDefinitionWarning } from './code.js';
@@ -95,6 +96,11 @@ export interface PublisherOptions {
   imageLoading?: ImageLoading;
   /** The site's data setting (src/sites/file-settings.ts): data files in releases, their size limit; absent: none. */
   data?: DataSettings | null;
+  /**
+   * The installation's ceilings of file sizes (its top-level `files`), set only when it names some: a site without
+   * `files` still has release entries with data files held to them. Absent: the registry's default ceilings.
+   */
+  fileCeilings?: FileCeilings;
   /**
    * Object requests of one upload or check phase in flight at most (1–64); absent: FOLIWAKE_STORE_CONCURRENCY, else 16.
    */

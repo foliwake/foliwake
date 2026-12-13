@@ -195,12 +195,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     default ceiling (GeoJSON and text 50 MB, MP3 200 MB), and the engine applies the site's limit to what it got.
   - Lowering a kind's data file limit (or `maxReleaseBytes`) below a file a live page links makes the next preview,
     publish or migration refuse (`PUBLISH_DATA_LIMIT`), as a lowered `maxReleaseBytes` did, until the file is
-    replaced or the limit raised again; a full rollback is not checked and restores the release as it was. A lowered
+    replaced or the limit raised again; a full rollback is not checked and restores the release as it was. A site
+    that removed `files` still holds the data files its entries list to the installation's ceilings. A lowered
     image limit applies to source images when pages are prepared again: a release records no image's original size,
     so images already in releases are not checked again. A site's image limit (`files.limits.image`) needs the
     `files` setting; an installation cannot lower the image ceiling below 20 MB.
-  - Changing any limit away from its default changes the site's source digests, so the next sync reads the sources
-    again (as changing `files.allow` does).
+  - Changing a kind's effective limit (`files.limits`, or an installation ceiling below it) changes the site's source
+    digests, so the next sync reads the sources again (as changing `files.allow` does); `maxReleaseBytes` does not.
   - An image refused by the image pipeline names the site's effective limit, not the installation's ceiling.
   - A file over 100 MiB (possible once a site's MP3 limit is raised above it) is not delivered by a Worker host
     (`503`) until bounded ranges come; the Docker origin delivers it. `site status --json` marks such a limit

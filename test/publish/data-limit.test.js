@@ -205,3 +205,32 @@ test('the refusals: exact bytes, and a raise is suggested only while the install
   const below = refusal([entry(21 * MB)], resolveDataSettings({ files: {} }));
   assert.match(below.message, /Replace the file, or raise "files\.limits\.audio\.maxBytes" up to 200 MB/);
 });
+
+test('a site that dropped `files` still holds the data files of its entries to the installation ceilings', async () => {
+  const ws = await makeWorkspace();
+  const store = createMemoryStore();
+  const roomy = await initialized(ws, store, kindLimited(10 * FILE_BYTES));
+  await addDataPage(ws, 'map', 24);
+  assert.equal((await roomy.publish({ pages: ['map'], requestedBy: 'test' })).state, 'committed');
+  await editFile(ws, 'styles/styles.css', (text) => `${text}\n/* new code */\n`);
+  commitCode(ws, 'new code');
+  const code = (await roomy.prepareCode({ requestedBy: 'test' })).codeRelease;
+  const reviewed = await roomy.prepareMigration({ codeRelease: code, requestedBy: 'test' });
+  assert.equal(reviewed.state, 'done', JSON.stringify(reviewed));
+  roomy.close();
+
+  const fileCeilings = { maxReleaseBytes: 1024 * MB, maxBytes: { geojson: FILE_BYTES - 1 } };
+  const withoutFiles = await open(ws, store, { fileCeilings });
+  try {
+    const from = store.log.length;
+    const commit = await withoutFiles.commitMigration({ preview: reviewed.siteRelease, requestedBy: 'test' });
+    assert.equal(commit.state, 'failed', JSON.stringify(commit));
+    assert.equal(commit.code, 'PUBLISH_DATA_LIMIT');
+    assert.match(commit.message, /over this site's geojson limit/);
+    assert.deepEqual(writes(store, from), [], 'no object was written');
+  } finally {
+    withoutFiles.close();
+  }
+  const { dataLimit } = await import('../../dist/publish/data-limit.js');
+  assert.doesNotThrow(() => dataLimit(null).checkDataLimit([{ metadata: {} }]), 'a site without data files: no check');
+});

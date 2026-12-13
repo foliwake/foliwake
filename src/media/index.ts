@@ -101,7 +101,7 @@ const FORMAT_OF_EXTENSION: Readonly<Record<ImageExtension, ImageFormat>> = Objec
 const DECODER_FORMATS: Readonly<Record<ImageFormat, readonly string[]>> = Object.freeze({ jpeg: ['jpeg'], png: ['png'], gif: ['gif'], webp: ['webp'], avif: ['heif', 'avif'] });
 
 function mib(bytes: number): string {
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB (${bytes} bytes)`;
 }
 
 function megapixels(pixels: number): string {

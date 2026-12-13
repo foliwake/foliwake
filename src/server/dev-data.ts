@@ -72,13 +72,16 @@ async function findDataFile({ contentRoot, data, rest }: DevDataRequest) {
   return { realPath: found.realPath, kind, contentType: fileContentType(extension), extension };
 }
 
-// The SHA-256 of the whole open file (its ETag), read in chunks; NotFound when it is not `size` bytes long.
+// The SHA-256 of the open file's first `size` bytes (its ETag), read in chunks and never past `size`; NotFound when
+// the file holds fewer.
 async function sha256Of(handle: FileHandle, size: number): Promise<string> {
   const hasher = createHash('sha256');
   let read = 0;
-  for await (const chunk of handle.createReadStream({ start: 0, autoClose: false })) {
-    read += (chunk as Buffer).length;
-    hasher.update(chunk as Buffer);
+  if (size > 0) {
+    for await (const chunk of handle.createReadStream({ start: 0, end: size - 1, autoClose: false })) {
+      read += (chunk as Buffer).length;
+      hasher.update(chunk as Buffer);
+    }
   }
   if (read !== size) throw new NotFound();
   return hasher.digest('hex');
@@ -125,6 +128,8 @@ async function checkedFacts(checking: Checking) {
   if (known?.identity === identity) return { size: stats.size, sha256: known.sha256, identity };
   if (!(await passesCheck(checking, stats.size))) throw new NotFound();
   const sha256 = await sha256Of(handle, stats.size);
+  // Written to while it was checked or hashed: what was hashed may not be the file that was checked.
+  if (identityOf(await handle.stat()) !== identity) throw new NotFound();
   remember(checkedAs, { identity, sha256 });
   return { size: stats.size, sha256, identity };
 }

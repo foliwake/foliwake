@@ -138,11 +138,16 @@ export function dataSyncOptions(settings: DataSettings | null | undefined) {
   return { dataExtensions: dataExtensionsOf(settings), ...(settings.limits ? { dataLimits: settings.limits } : {}) };
 }
 
-/** The resolved site's `data` key: set only on a site with the setting (other sites keep their shape). */
-export function dataSettingOf(
-  site: RawFileKeys,
-  ceilings: FileCeilings = DEFAULT_FILE_CEILINGS,
-): { data?: DataSettings } {
+// Whether an installation's ceilings are the defaults (it names none).
+const isDefaultCeilings = (ceilings: FileCeilings): boolean =>
+  ceilings.maxReleaseBytes === DEFAULT_FILE_CEILINGS.maxReleaseBytes && Object.keys(ceilings.maxBytes).length === 0;
+
+/**
+ * The resolved site's `data` key, set only on a site with the setting, and `fileCeilings`, set only when the
+ * installation names some: other sites keep their shape.
+ */
+export function dataSettingOf(site: RawFileKeys, ceilings: FileCeilings = DEFAULT_FILE_CEILINGS) {
   const data = resolveDataSettings(site, ceilings);
-  return data === null ? {} : { data };
+  const named = isDefaultCeilings(ceilings) ? {} : { fileCeilings: ceilings };
+  return { ...(data === null ? {} : { data }), ...named };
 }

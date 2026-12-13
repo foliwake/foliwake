@@ -5,8 +5,17 @@
 // and a migration, and again on the composition of every attempt (a rebase): a refusal after an earlier attempt's
 // uploads writes nothing further and commits nothing; the immutable objects that attempt wrote stay in the store,
 // in no release.
-import { type DataSettings, type FileKind, fileKindById } from '../files/kinds.js';
-import { DEFAULT_RELEASE_CEILING_BYTES, limitOf, raiseText, sizeText } from '../files/size-limits.js';
+import { DATA_KINDS, type DataSettings, type FileKind, fileKindById } from '../files/kinds.js';
+import {
+  DEFAULT_FILE_CEILINGS,
+  DEFAULT_RELEASE_CEILING_BYTES,
+  type FileCeilings,
+  ceilingOf,
+  kindLimitOf,
+  limitOf,
+  raiseText,
+  sizeText,
+} from '../files/size-limits.js';
 import { PublishError } from './errors.js';
 import type { ContentEntry, ContentReleaseRecord, EntryStoredFile } from './records.js';
 import type { PreparedEntry } from './snapshot.js';
@@ -82,10 +91,23 @@ export function composedWithLive(live: Pick<ContentReleaseRecord, 'entries'>, pr
   return byPage.values();
 }
 
-/** The publisher step: checks the limits of the site's data setting; does nothing on a site without one. */
-export function dataLimit(settings: DataSettings | null) {
+// What a site without `files` holds its release entries to: the installation's ceilings. Its entries list data
+// files only when they were made while the site had the setting (a reviewed preview, a page not published again).
+function ceilingSettings(ceilings: FileCeilings): ReleaseSettings {
+  const limits = Object.fromEntries(
+    DATA_KINDS.map((kind) => [kind.id, kindLimitOf(kind, ceilingOf(kind, ceilings), ceilings)]),
+  );
+  return { maxReleaseBytes: ceilings.maxReleaseBytes, releaseCeilingBytes: ceilings.maxReleaseBytes, limits };
+}
+
+/**
+ * The publisher step: checks the limits of the site's data setting; on a site without one, the data files its
+ * entries still list against the installation's ceilings (nothing to check when they list none).
+ */
+export function dataLimit(settings: DataSettings | null, ceilings: FileCeilings = DEFAULT_FILE_CEILINGS) {
+  const effective = settings ?? ceilingSettings(ceilings);
   function checkDataLimit(entries: Iterable<ContentEntry>): void {
-    if (settings !== null) refuseOversizedData(entries, settings);
+    refuseOversizedData(entries, effective);
   }
   return { checkDataLimit };
 }

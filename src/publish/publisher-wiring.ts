@@ -60,7 +60,7 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     ...intentCreation(core, sitemapOrigin),
     uploadSession: (expected?: ReadonlySet<string>) => createUploadSession(store, expected, { verifyExisting }),
     verifyExisting,
-    ...dataLimit(settings.data),
+    ...dataLimit(settings.data, settings.fileCeilings),
     // Code going live is checked file by file by its operation, and again before a CAS a recovery
     // resends (live-code.ts).
     liveCode: createLiveCodeCheck(store),

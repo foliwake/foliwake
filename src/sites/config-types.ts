@@ -193,6 +193,8 @@ export interface Site extends Omit<PublishConfig, 'store'> {
   codeRelease: CodeReleaseMode;
   /** The site's `files` setting (src/sites/file-settings.ts); absent: data files are off (the key is not set). */
   data?: DataSettings;
+  /** The installation's file ceilings (its top-level `files`); absent: it names none (the registry's). */
+  fileCeilings?: FileCeilings;
 }
 
 /** A Site with storage whose credentials are all present (selectSite(), assertCredentials()). */
