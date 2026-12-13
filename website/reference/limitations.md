@@ -463,6 +463,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     estimated), and follows a moving head for at most five passes. `foliwake eligibility verify` reads every site
     release and every distinct content release once, and for every index piece asks its size and then reads it:
     about one store request per release and content release, and two per piece.
+  - Backfill and verify accept a reference that names another site than the configured one (a legacy install
+    adopted under a new id keeps its old name) when the store's `site.json` names this site and the reference and
+    its release carry the same name. Whether the site was adopted is not checked: a storage move does not keep
+    that flag in the new storage today.
   - A damaged shard that a release does not need to read is not noticed by publishing; `verify` finds it (no
     reader exists yet). `site status` does not show the index state. Old index objects, and those of attempts
     that never committed, are never collected.

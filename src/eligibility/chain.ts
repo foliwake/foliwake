@@ -250,8 +250,11 @@ export async function readRefHead(
   return { id: id as SiteReleaseId, record };
 }
 
-/** This site's name, or (in a store bound to this site) a non-empty legacy name its release carries too. */
+/**
+ * The reference and its release name the same site: this one, or (in a store bound to this site) a non-empty
+ * legacy name. Adoption provenance is not checked: a storage move does not keep it (see the limitations).
+ */
 function namesThisSite(refSite: unknown, record: SiteReleaseRecord, site: string, boundToSite: boolean): boolean {
-  if (refSite === site) return true;
-  return boundToSite && typeof refSite === 'string' && refSite !== '' && record.site === refSite;
+  if (typeof refSite !== 'string' || refSite === '' || record.site !== refSite) return false;
+  return refSite === site || boundToSite;
 }
