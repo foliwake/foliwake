@@ -1,7 +1,7 @@
 // Ordinary pages: the release a request is pinned to, composed with its code.
 import { canonicalBytes, digestRecord, sha256Hex } from '@foliwake/versioned-repository/canonical';
 import type { ContentEntry, SiteRefRecord } from '@foliwake/versioned-repository/foliwake-records';
-import { type ComponentDescriptor, declaresComponent } from '@foliwake/release-formats/descriptor';
+import { type ComponentDescriptor, declaresComponent, usesEmbedPlayer } from '@foliwake/release-formats/descriptor';
 import { previewMediaUrls } from '@foliwake/release-formats/media-urls';
 import { COMPOSE_VERSION, composeReleasePage, headValidator } from '@foliwake/release-formats/release-page';
 import type { ShellRecord } from '@foliwake/release-formats/shell';
@@ -274,7 +274,8 @@ async function serveEntry(
   // a pair as the branch path does instead of serving a page without its code.
   if (state.channel === 'preview' && descriptorFile) {
     const declared = descriptor?.components ?? {};
-    const missing = usedComponents.filter((name) => !declaresComponent(declared, name));
+    const player = usesEmbedPlayer(entry.metadata?.embed_origins);
+    const missing = usedComponents.filter((name) => !declaresComponent(declared, name, player));
     if (missing.length > 0) return refuseUndeclaredComponents(state, exchange, codeReleaseId, missing);
   }
   const templates = await readPageTemplates(state, codeReleaseId, codeRelease, entry);

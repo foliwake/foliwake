@@ -1,7 +1,7 @@
 // Code against content: every component the entries use is declared by the code release's descriptor, and a
 // component that needs its script (`embed`) with `"js": true` (release-formats declaresComponent). One rule for
 // code promotion (code.ts assertCompatible), content previews and publishes, and migrations.
-import { type ComponentDescriptor, declaresComponent } from '@foliwake/release-formats/descriptor';
+import { type ComponentDescriptor, declaresComponent, usesEmbedPlayer } from '@foliwake/release-formats/descriptor';
 
 import { PublishError } from './errors.js';
 import type { CodeReleaseId, ContentEntry, ContentReleaseRecord } from './records.js';
@@ -12,10 +12,17 @@ function scriptNote(names: readonly string[], declared: Record<string, unknown>)
   return withoutScript.length === 0 ? '' : ` (${withoutScript.join(', ')}: declared without "js": true)`;
 }
 
+type UsingEntry = Pick<ContentEntry, 'metadata'>;
+
+/** The components one entry uses that `declared` does not declare well enough (the player needs `"js": true`). */
+function undeclaredOf(entry: UsingEntry, declared: Record<string, unknown>): string[] {
+  const player = usesEmbedPlayer(entry.metadata?.embed_origins);
+  return (entry.metadata?.components ?? []).filter((name) => !declaresComponent(declared, name, player));
+}
+
 /** The components `entries` use that `declared` does not declare well enough, sorted, each once. */
-function undeclaredNames(entries: ReadonlyArray<Pick<ContentEntry, 'metadata'>>, declared: Record<string, unknown>) {
-  const names = entries.flatMap((entry) => entry.metadata?.components ?? []);
-  return [...new Set(names.filter((name) => !declaresComponent(declared, name)))].sort();
+function undeclaredNames(entries: readonly UsingEntry[], declared: Record<string, unknown>): string[] {
+  return [...new Set(entries.flatMap((entry) => undeclaredOf(entry, declared)))].sort();
 }
 
 /** Code promotion: the code release declares every component live content uses; otherwise nothing changes. */
@@ -46,9 +53,7 @@ export function assertComponentsDeclared(
   const names = undeclaredNames(entries, declared);
   if (names.length === 0) return;
   const uses = entries.flatMap((entry) =>
-    (entry.metadata?.components ?? [])
-      .filter((name) => names.includes(name))
-      .map((name) => `page "${entry.page_id}" uses component "${name}"`),
+    undeclaredOf(entry, declared).map((name) => `page "${entry.page_id}" uses component "${name}"`),
   );
   throw new PublishError(
     'INCOMPATIBLE_HTML_CONTRACT',

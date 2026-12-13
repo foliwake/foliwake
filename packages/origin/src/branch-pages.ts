@@ -33,7 +33,7 @@ import {
   diagnosticsPage,
   send,
 } from './responses.js';
-import { declaresComponent } from '@foliwake/release-formats/descriptor';
+import { declaresComponent, usesEmbedPlayer } from '@foliwake/release-formats/descriptor';
 
 type BranchPageRecords = Awaited<ReturnType<typeof readBranchPageRecords>>;
 
@@ -130,9 +130,11 @@ function htmlContractsOf(
 // component used by the preview content must be declared by the branch code.
 function undeclaredComponents({ contentRelease, descriptor }: BranchPageRecords): string[] {
   const declared = descriptor?.components ?? {};
-  const entries = Object.values(contentRelease.entries);
-  const used = entries.flatMap((entry) => entry.metadata?.components ?? []);
-  return [...new Set(used)].filter((name) => !declaresComponent(declared, name)).sort();
+  const missing = Object.values(contentRelease.entries).flatMap((entry) => {
+    const player = usesEmbedPlayer(entry.metadata?.embed_origins);
+    return (entry.metadata?.components ?? []).filter((name) => !declaresComponent(declared, name, player));
+  });
+  return [...new Set(missing)].sort();
 }
 
 // Same rules as live promotion (src/publish/code.ts assertTemplateRules), over the same page set.

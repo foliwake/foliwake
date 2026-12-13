@@ -365,9 +365,30 @@ test('a frontend that declares embed without its script cannot play it: check an
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-  const entries = [{ page_id: 'p', metadata: { components: ['embed'] } }];
-  const refused = (error) => error.code === 'INCOMPATIBLE_HTML_CONTRACT' && /embed/.test(error.message);
+  const entries = [{ page_id: 'p', metadata: { components: ['embed'], embed_origins: [YT] } }];
+  const refused = (error) => error.code === 'INCOMPATIBLE_HTML_CONTRACT' && /without "js": true/.test(error.message);
   assert.throws(() => assertComponentsDeclared(entries, descriptor, 'cd_x'), refused);
   const withScript = { ...descriptor, components: { embed: { css: true, js: true } } };
   assert.doesNotThrow(() => assertComponentsDeclared(entries, withScript, 'cd_x'));
+});
+
+test("a site's own :::embed block keeps the plain rule: CSS only is enough where no player is used", async () => {
+  const descriptor = { htmlContract: 2, components: { embed: { css: true, js: false } } };
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'fw-embed-siteblock-'));
+  try {
+    await mkdir(path.join(dir, 'components'), { recursive: true });
+    await writeFile(path.join(dir, 'components', 'components.json'), JSON.stringify(descriptor));
+    const siteBlockPage = { file: 'content/a.md', components: ['embed'] };
+    assert.deepEqual(await checkUsedComponents({ cwd: dir, pages: [siteBlockPage] }), []);
+    const playerPage = { file: 'content/b.md', components: ['embed'], embedOrigins: [YT] };
+    const problems = await checkUsedComponents({ cwd: dir, pages: [siteBlockPage, playerPage] });
+    assert.deepEqual(
+      problems.map((d) => d.file),
+      ['content/b.md'],
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+  const siteBlockEntry = { page_id: 'a', metadata: { components: ['embed'] } };
+  assert.doesNotThrow(() => assertComponentsDeclared([siteBlockEntry], descriptor, 'cd_x'));
 });

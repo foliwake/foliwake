@@ -243,6 +243,17 @@ test('with a poster: the play button and the title stay above it, the title on a
   const title = link.locator('[data-field="title"]');
   const titleBox = await title.boundingBox();
   assert.equal(await hit(titleBox.x + 4, titleBox.y + 4), 'SPAN', 'the title, not the poster');
+  const icon = () =>
+    performance.getEntriesByType('resource').find((entry) => entry.name.endsWith('/components/embed/play.svg'));
+  await page.waitForFunction(icon);
+  assert.equal(
+    await page.evaluate(() => {
+      const entry = performance.getEntriesByType('resource').find((e) => e.name.endsWith('/components/embed/play.svg'));
+      return entry.responseStatus;
+    }),
+    200,
+    'the play icon loads from the own host',
+  );
   const background = await title.evaluate((node) => getComputedStyle(node).backgroundColor);
   assert.equal(background, 'rgba(0, 0, 0, 0.75)');
   assert.deepEqual(external, []);

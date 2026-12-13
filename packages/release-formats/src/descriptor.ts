@@ -140,12 +140,25 @@ export function shellStylesheets(used: readonly string[] | null | undefined, des
 const SCRIPT_COMPONENTS: ReadonlySet<string> = new Set(['embed']);
 
 /**
- * Whether a descriptor's `components` declares `name` well enough for a page that uses it: declared, and, for a
- * component that needs its script (`embed`), with `"js": true`. The one rule of check, preview and publish.
+ * Whether a page uses the engine's video player (`embed` fences): its entry lists player origins
+ * (`metadata.embed_origins`, a page result's `embedOrigins`). A site block of the same name does not.
  */
-export function declaresComponent(declared: Readonly<Record<string, unknown>>, name: string): boolean {
+export function usesEmbedPlayer(origins: unknown): boolean {
+  return Array.isArray(origins) && origins.length > 0;
+}
+
+/**
+ * Whether a descriptor's `components` declares `name` well enough for a page that uses it: declared, and, when the
+ * page uses the engine's player (`usesPlayer`), the `embed` with `"js": true`. A site's own `:::embed` block keeps
+ * the plain rule. The one rule of check, preview and publish.
+ */
+export function declaresComponent(
+  declared: Readonly<Record<string, unknown>>,
+  name: string,
+  usesPlayer = false,
+): boolean {
   if (!Object.hasOwn(declared, name)) return false;
-  if (!SCRIPT_COMPONENTS.has(name)) return true;
+  if (!usesPlayer || !SCRIPT_COMPONENTS.has(name)) return true;
   const entry = declared[name];
   return entry !== null && typeof entry === 'object' && (entry as { js?: unknown }).js === true;
 }

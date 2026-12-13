@@ -6,7 +6,12 @@ import path from 'node:path';
 
 import type { Diagnostic } from './diagnostics.js';
 import { readSiteCode } from './site-code.js';
-import { DESCRIPTOR_PATH, declaresComponent, validateDescriptor } from '@foliwake/release-formats/descriptor';
+import {
+  DESCRIPTOR_PATH,
+  declaresComponent,
+  usesEmbedPlayer,
+  validateDescriptor,
+} from '@foliwake/release-formats/descriptor';
 
 // The descriptor text of a working directory: the hand-written file, else the one the
 // engine generates from the block folders; null when there is neither.
@@ -47,7 +52,20 @@ export async function checkDescriptor({ cwd, htmlContract, schemaNames }: { cwd:
  * only sites that use them must declare. Nothing is reported when the
  * descriptor cannot be read (checkDescriptor reports that).
  */
-export async function checkUsedComponents({ cwd, pages }: { cwd: string; pages: ReadonlyArray<{ file: string; components: readonly string[] }> }): Promise<Diagnostic[]> {
+/** What checkUsedComponents reads of a page: its components and, for the `embed` player rule, its player origins. */
+interface UsingPage {
+  file: string;
+  components: readonly string[];
+  embedOrigins?: readonly string[];
+}
+
+export async function checkUsedComponents({
+  cwd,
+  pages,
+}: {
+  cwd: string;
+  pages: readonly UsingPage[];
+}): Promise<Diagnostic[]> {
   let declared: Record<string, unknown>;
   try {
     const { text } = await descriptorText(cwd);
@@ -61,8 +79,9 @@ export async function checkUsedComponents({ cwd, pages }: { cwd: string; pages: 
   }
   const diagnostics: Diagnostic[] = [];
   for (const page of pages) {
+    const player = usesEmbedPlayer(page.embedOrigins);
     for (const name of page.components) {
-      if (!declaresComponent(declared, name)) diagnostics.push(undeclaredDiagnostic(page.file, name, declared));
+      if (!declaresComponent(declared, name, player)) diagnostics.push(undeclaredDiagnostic(page.file, name, declared));
     }
   }
   return diagnostics;
