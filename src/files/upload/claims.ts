@@ -1,8 +1,8 @@
-// The upload claim of a file (issue #91): which session uploads it now. The batch check of a missing file larger
-// than one part either gets a session to upload into (a new one, or the caller's own open one, to resume) or is
-// told to wait because another caller's session is active. A session idle for CLAIM_IDLE_MS, expired or ended
-// without the object is taken over: marked aborted over its token (so a part that arrives at the same moment loses),
-// its store upload aborted, and a new session claimed.
+// The upload claim of a file: which session uploads it now, so that a second uploader waits. The batch check of a
+// missing file larger than one part either gets a session to upload into (a new one, or the caller's own open one,
+// to resume) or is told to wait because another caller's session is active. A session idle for CLAIM_IDLE_MS,
+// expired or ended without the object is taken over: marked aborted over its token (so a part that arrives at the
+// same moment loses), its store upload aborted, and a new session claimed.
 import { hasMultipart } from '@foliwake/versioned-repository/store';
 
 import { refusal } from '../../core/errors.js';
@@ -31,6 +31,8 @@ const ATTEMPTS = 4;
 const isOwnOpen = (context: UploadContext, session: UploadSessionRecord): boolean =>
   session.state === 'open' && session.principal === context.principal && !isExpired(session, context.settings.now());
 
+const REDECLARED = { code: 'UPLOAD_REDECLARED', message: 'The same file was declared again with another size.' };
+
 /** Ends a session that no longer holds its claim; false when it changed meanwhile (it is active after all). */
 export async function retireSession(
   context: UploadContext,
@@ -58,20 +60,23 @@ const TAKEN_OVER = { code: 'UPLOAD_TAKEN_OVER', message: 'Another upload of the 
 // What the current claim says: use or wait for its session, or null when the claim is free to take.
 async function claimedSession(
   context: UploadContext,
+  file: DeclaredFile,
   claim: Stored<UploadClaim>,
 ): Promise<ClaimAnswer | 'retry' | null> {
   const current = await readSession(context.site.store, claim.value.session);
   if (current === null) return null;
-  if (isOwnOpen(context, current.value)) return { use: current.value };
-  if (holdsClaim(current.value, context.settings.now())) return { wait: current.value };
-  return (await retireSession(context, current, TAKEN_OVER)) ? null : 'retry';
+  const isOwn = isOwnOpen(context, current.value);
+  if (isOwn && current.value.bytes === file.bytes) return { use: current.value };
+  if (!isOwn && holdsClaim(current.value, context.settings.now())) return { wait: current.value };
+  const outcome = isOwn ? REDECLARED : TAKEN_OVER; // the caller's own session of another size is ended too
+  return (await retireSession(context, current, outcome)) ? null : 'retry';
 }
 
 // A new session, claimed over `previous`; null when another caller claimed the file first.
 async function claimNew(context: UploadContext, file: DeclaredFile, previous: Stored<UploadClaim> | null) {
   const { store } = context.site;
   const { partBytes, now } = context.settings;
-  const mode = modeOf(store, file);
+  const mode = await modeOf(store, file);
   const created = await createSession(store, { file, mode, partBytes, principal: context.principal, now: now() });
   if (await writeClaim(store, file, created.value.id, previous)) return created.value;
   const unused = { code: 'UPLOAD_CLAIMED', message: 'Another upload claimed the same file first.' };
@@ -83,7 +88,7 @@ async function claimNew(context: UploadContext, file: DeclaredFile, previous: St
 export async function claimUpload(context: UploadContext, file: DeclaredFile): Promise<ClaimAnswer> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const claim = await readClaim(context.site.store, file);
-    const claimed = claim === null ? null : await claimedSession(context, claim);
+    const claimed = claim === null ? null : await claimedSession(context, file, claim);
     if (claimed === 'retry') continue;
     if (claimed !== null) return claimed;
     const session = await claimNew(context, file, claim);

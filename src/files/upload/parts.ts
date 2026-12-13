@@ -4,7 +4,7 @@
 // session record with the part's token. On the spool path the body goes to this server's scratch disk (spool.ts).
 // The record is changed over the token read, so of two requests for one part only one counts.
 import { createHash } from 'node:crypto';
-import { Readable, Transform } from 'node:stream';
+import { Readable, Transform, pipeline } from 'node:stream';
 
 import { type MultipartStore, hasMultipart } from '@foliwake/versioned-repository/store';
 
@@ -105,6 +105,7 @@ class PartObserver {
     this.headLeft -= kept.byteLength;
   }
 
+  /** The body as the store reads it; a body that breaks (the client went away) fails that stream too. */
   stream(body: Readable): ReadableStream<Uint8Array> {
     const observed = new Transform({
       transform: (chunk: Buffer, _encoding, done) => {
@@ -112,7 +113,8 @@ class PartObserver {
         done(null, chunk);
       },
     });
-    return Readable.toWeb(body.pipe(observed)) as ReadableStream<Uint8Array>;
+    pipeline(body, observed, () => {}); // a failure reaches the store's reader through `observed`
+    return Readable.toWeb(observed) as ReadableStream<Uint8Array>;
   }
 }
 
@@ -184,8 +186,8 @@ async function receiveSpooled(
 /** Receives one part; answers the part the session expects next. */
 export async function receivePart(context: UploadContext, id: string, part: DeclaredPart, body: Readable) {
   const current = await openSessionOf(context, id);
+  const file = fileOfSession(context, current.value); // the site's settings now, also for a repeated part
   if (checkPlace(current.value, part) === 'repeat') return { nextPart: nextPartOf(current.value) };
-  const file = fileOfSession(context, current.value);
   const received =
     current.value.mode === 'multipart'
       ? await receiveMultipart(context, file, current, part, body)

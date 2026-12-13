@@ -9,6 +9,7 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
+import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { createWriteStream, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -90,6 +91,22 @@ const stopped = (child) =>
     child.exitCode !== null || child.signalCode !== null ? resolve() : child.once('exit', resolve),
   );
 
+/**
+ * A fetch whose request for part `n` declares the whole part, sends half of it, calls `onHalf` and never sends the
+ * rest (node:http: fetch sends a streamed body without a Content-Length, which the routes refuse).
+ */
+function halfOfPart(n, onHalf) {
+  return (url, init) => {
+    if (!String(url).endsWith(`/parts/${n}`)) return fetch(url, init);
+    const headers = { ...init.headers, 'content-length': String(init.body.length) };
+    return new Promise((_resolve, reject) => {
+      const sending = http.request(url, { method: 'PUT', headers });
+      sending.on('error', reject);
+      sending.write(init.body.subarray(0, init.body.length / 2), () => onHalf());
+    });
+  };
+}
+
 async function sha256Stored(store, key) {
   const found = await store.getStream(key);
   const hash = createHash('sha256');
@@ -103,14 +120,15 @@ async function acceptance(settings, store) {
   const client = (running, extra = {}) => ({ origin: running.base, site: 'acme', token: running.key, ...extra });
   await first.reset();
   let firstMemory;
-  const killMidPart = async (n) => {
-    if (n !== 5) return;
+  // Part 6 goes out half (8 MiB of 16), then stalls: the server is measured and killed in the middle of it.
+  const killMidPart = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300)); // the half reaches the server
     firstMemory = await first.report();
-    setTimeout(() => first.child.kill('SIGKILL'), 40); // during part 6
+    first.child.kill('SIGKILL');
   };
   try {
-    await assert.rejects(uploadFile(client(first, { onPart: killMidPart }), file));
-    assert.ok(firstMemory, 'the server was killed after part 5');
+    await assert.rejects(uploadFile(client(first, { fetch: halfOfPart(6, killMidPart) }), file));
+    assert.ok(firstMemory, 'the server was killed in the middle of part 6');
   } finally {
     first.child.kill('SIGKILL');
     await stopped(first.child);
@@ -124,10 +142,8 @@ async function acceptance(settings, store) {
       `# ${settings.mode}: resumed after ${(SIZE - resumed.sent) / PART} parts; ` +
         `first run ${JSON.stringify(firstMemory)} MB, resumed run ${JSON.stringify(resumedMemory)} MB`,
     );
-    // Parts 1 to 5 were taken before the kill, part 6 maybe (the kill comes 40 ms into it); the rest is sent again.
-    const kept = (SIZE - resumed.sent) / PART;
-    assert.ok(kept === 5 || kept === 6, `the server kept ${kept} parts`);
-    assert.equal(resumed.status, 'present');
+    // Parts 1 to 5 were taken before the kill; part 6, half received, is sent again whole, then the rest.
+    assert.deepEqual(resumed, { status: 'present', sent: SIZE - 5 * PART });
     assert.deepEqual(await uploadFile(client(second), file), { status: 'present', sent: 0 });
     assert.equal(await sha256Stored(store, `media/${file.sha256}.mp3`), file.sha256);
     for (const growth of [firstMemory.heap, resumedMemory.heap]) {

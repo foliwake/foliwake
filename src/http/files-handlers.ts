@@ -19,8 +19,11 @@ type Routed =
   | { kind: 'part'; id: string; n: number }
   | { kind: 'none'; allowed: string };
 
-/** One request under `/api/sites/<site>/files/`; `counted` by the rate limit. */
-export type FilesRequest = { site: string; counted: boolean } & Routed;
+/** Which rate limit counts a request: checks and whole files, or the requests of sessions (parts and the rest). */
+export type FilesBudget = 'files' | 'sessions';
+
+/** One request under `/api/sites/<site>/files/`. */
+export type FilesRequest = { site: string; budget: FilesBudget } & Routed;
 
 const FILES_PATH = /^\/api\/sites\/([^/]+)\/files\/(.+)$/;
 const SINGLE = /^([0-9a-f]{64})(\.[a-z0-9]{1,16})$/;
@@ -62,7 +65,8 @@ export function filesRequestOf(method: string, pathname: string): FilesRequest |
     return null;
   }
   const routed = routeOf(method, match[2]!);
-  return { site, counted: routed.kind === 'batch' || routed.kind === 'single', ...routed } as FilesRequest;
+  const budget: FilesBudget = routed.kind === 'batch' || routed.kind === 'single' ? 'files' : 'sessions';
+  return { site, budget, ...routed } as FilesRequest;
 }
 
 /** The request's Content-Length, required (no chunked bodies): a body is held to its declared size. */

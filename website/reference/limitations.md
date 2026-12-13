@@ -192,12 +192,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     a format's check needs, and `foliwake dev` hashes the file in chunks. A preview or publish sends one streamed
     request per file (an S3 store's single-request limit applies, 5 GiB on AWS); multipart writes are used only by
     the upload routes below.
-  - Upload routes (`/api/sites/<site>/files/*`, `docs/contracts/files-api.md`, slice 4c, 2026-12-14): a batch check
-    and uploads in 16 MiB parts that resume. Nothing uses them yet: no pointer files (`.ptr`) and no
-    `foliwake asset` commands (slice 4d), so an uploaded file is stored but no page can name it. Not yet: downloads
-    (`operation: "download"`, with pulled pointers), `maxSiteBytes`, takedown refusals, the collector's claims, a cap on open
-    upload sessions per site, and an upload grant for CI keys (people with `files.write` only). The rate limit (120
-    batch checks and whole-file uploads a minute per key) counts per server process.
+  - Upload routes (`/api/sites/<site>/files/*`, `docs/contracts/files-api.md`, slice 4c, 2026-12-14): a batch check and
+    uploads in 16 MiB parts that resume. Nothing uses them yet: no pointer files (`.ptr`) and no `foliwake asset`
+    commands (slice 4d), so an uploaded file is stored but no page can name it. Not yet: downloads
+    (`operation: "download"`, with pulled pointers), `maxSiteBytes`, takedown refusals, the collector's claims, a cap
+    on open upload sessions per site, and an upload grant for CI keys (people with `files.write` only). The rate
+    limits (120 batch checks and whole-file uploads, 600 session requests a minute per key) count per server process.
   - Upload sessions, claims and receipts are records in the site's store that are never deleted (small JSON). A
     session expires after 7 days; its store multipart upload is aborted when a later request finds it expired or
     takes it over, otherwise it stays at the store (set the bucket's lifecycle rule for incomplete multipart

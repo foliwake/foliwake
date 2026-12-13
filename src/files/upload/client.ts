@@ -122,8 +122,52 @@ async function sendPart(
   }
 }
 
-/** How many times one part is sent before the upload gives up. */
-const PART_ATTEMPTS = 3;
+/**
+ * How many part requests an upload may make: every part three times, plus a few completions. A deployment whose server
+ * processes keep losing each other's spooled parts sends parts again and again; this bound ends that.
+ */
+const requestBudgetOf = (parts: number): number => 3 * parts + 5;
+
+/** One upload session as the client walks it: where, the part to send next, the bytes sent, requests left. */
+interface Walk {
+  href: string;
+  partBytes: number;
+  parts: number;
+  n: number;
+  sent: number;
+  left: number;
+}
+
+const outOfBudget = (walk: Walk) =>
+  new UploadClientError(409, 'UPLOAD_NO_PROGRESS', `The upload made no progress after part ${walk.n - 1}; try again.`);
+
+// Sends parts from walk.n to the last, following the part the server expects.
+async function sendParts(options: UploadClientOptions, file: LocalFile, walk: Walk): Promise<void> {
+  while (walk.n <= walk.parts) {
+    if (walk.left-- <= 0) throw outOfBudget(walk);
+    const { n, partBytes, parts } = walk;
+    const size = n < parts ? partBytes : file.bytes - (parts - 1) * partBytes;
+    const next = await sendPart(options, file, walk.href, { n, size, partBytes });
+    if (next > n) {
+      walk.sent += size;
+      await options.onPart?.(n, parts);
+    }
+    walk.n = next;
+  }
+}
+
+// The completion; false when the server lost parts meanwhile (another process without them): walk.n says which.
+async function complete(options: UploadClientOptions, walk: Walk): Promise<boolean> {
+  try {
+    await call(options, `${walk.href}/complete`, { method: 'POST' });
+    return true;
+  } catch (error) {
+    const isIncomplete = error instanceof UploadClientError && error.code === 'UPLOAD_INCOMPLETE';
+    if (!isIncomplete || error.nextPart === undefined) throw error;
+    walk.n = error.nextPart;
+    return false;
+  }
+}
 
 async function putParts(
   options: UploadClientOptions,
@@ -131,23 +175,13 @@ async function putParts(
   upload: Extract<UploadAction, { partBytes: number }>,
 ) {
   const { href, partBytes, parts } = upload;
-  let n = ((await call(options, href)).nextPart as number) ?? upload.nextPart; // resume where the server is
-  let sent = 0;
-  let attempts = 0;
-  while (n <= parts) {
-    const size = n < parts ? partBytes : file.bytes - (parts - 1) * partBytes;
-    const next = await sendPart(options, file, href, { n, size, partBytes });
-    attempts = next === n ? attempts + 1 : 0;
-    if (attempts >= PART_ATTEMPTS)
-      throw new UploadClientError(422, 'PART_REJECTED', `Part ${n} was refused ${attempts} times.`);
-    if (next > n) {
-      sent += size;
-      await options.onPart?.(n, parts);
-    }
-    n = next;
+  const n = ((await call(options, href)).nextPart as number) ?? upload.nextPart; // resume where the server is
+  const walk: Walk = { href, partBytes, parts, n, sent: 0, left: requestBudgetOf(parts) };
+  for (;;) {
+    await sendParts(options, file, walk);
+    if (walk.left-- <= 0) throw outOfBudget(walk);
+    if (await complete(options, walk)) return walk.sent;
   }
-  await call(options, `${href}/complete`, { method: 'POST' });
-  return sent;
 }
 
 /** Uploads one file unless the server has it: batch check, then the whole body or its parts, then completion. */

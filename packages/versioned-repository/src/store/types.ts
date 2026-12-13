@@ -64,6 +64,12 @@ export interface MultipartStore {
     parts: readonly StoredPart[],
   ): Promise<PutCreateOnlyResult>;
   abortMultipart(key: string, uploadId: string): Promise<void>;
+  /**
+   * Whether completeMultipartCreateOnly really is create-only on this store (a store that ignores the condition
+   * replaces an existing key): decided once per store, by a probe where needed. A caller that gets false does not
+   * use multipart writes.
+   */
+  multipartCreateOnly(): Promise<boolean>;
 }
 
 /** Whether a store has the multipart members (all four). */
@@ -73,7 +79,8 @@ export function hasMultipart(store: Store): store is Store & MultipartStore {
     typeof parts.createMultipart === 'function' &&
     typeof parts.putPart === 'function' &&
     typeof parts.completeMultipartCreateOnly === 'function' &&
-    typeof parts.abortMultipart === 'function'
+    typeof parts.abortMultipart === 'function' &&
+    typeof parts.multipartCreateOnly === 'function'
   );
 }
 

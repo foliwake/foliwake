@@ -61,6 +61,7 @@ export function memoryMultipart(target: MultipartTarget): MultipartStore & { ope
     async abortMultipart(_key, uploadId) {
       uploads.delete(uploadId);
     },
+    multipartCreateOnly: async () => true,
     openUploads: () => uploads.size,
   };
 }

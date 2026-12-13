@@ -8,6 +8,7 @@
 // No request is retried here except a throttled one (429), as the adapter's other small requests.
 import { StoreError } from './errors.js';
 import { type S3Answer, s3ErrorCode } from './s3-errors.js';
+import { type CompletionProbeDeps, conditionalCompletion } from './s3-multipart-probe.js';
 import type { RequestParts } from './s3-signing.js';
 import { type StreamedSendDeps, sendGuarded } from './s3-stream-put.js';
 import { cancelQuietly, declarationOf } from './stream-body.js';
@@ -50,30 +51,49 @@ function checkPartNumber(key: string, partNumber: number): void {
 }
 
 const ETAG_IN_BODY = /<ETag>([^<]+)<\/ETag>/;
+/** The root element of a completion that succeeded, and of an error document (S3 may send one with a 200). */
+const COMPLETED = /<CompleteMultipartUploadResult[\s>]/;
+const ERROR_DOCUMENT = /<Error[\s>]/;
+
+const unescapeXml = (value: string): string =>
+  value
+    .replace(/&quot;/g, '"')
+    .replace(/&#34;/g, '"')
+    .replace(/&amp;/g, '&');
 
 // The completed object's ETag: in the answer's body (S3), or as its header.
 function completedToken(deps: MultipartDeps, key: string, answer: S3Answer): string {
   const inBody = ETAG_IN_BODY.exec(answer.body.toString('utf8'))?.[1];
-  if (inBody)
-    return inBody
-      .replace(/&quot;/g, '"')
-      .replace(/&#34;/g, '"')
-      .replace(/&amp;/g, '&');
-  return deps.tokenOf(answer, 'completeMultipart', key);
+  return inBody ? unescapeXml(inBody) : deps.tokenOf(answer, 'completeMultipart', key);
 }
 
-// A completion answer: S3 may answer 200 and put the error in the body (the request ran long).
-function completionOf(deps: MultipartDeps, key: string, answer: S3Answer): PutCreateOnlyResult {
-  const code = s3ErrorCode(answer.body.toString('utf8'));
-  const failedInside = answer.status === 200 && /<Error>/.test(answer.body.toString('utf8'));
-  if (answer.status === 412 || (failedInside && code === 'PreconditionFailed')) return { status: 'exists' };
-  if (answer.status === 200 && !failedInside) return { status: 'created', token: completedToken(deps, key, answer) };
-  if (code === 'InvalidPart' || code === 'InvalidPartOrder' || code === 'NoSuchUpload') {
-    throw new StoreError('unavailable', `completeMultipart ${key}: ${code}; nothing was stored`, {
-      status: answer.status,
-    });
+const notStored = (key: string, code: string, status: number) =>
+  new StoreError('unavailable', `completeMultipart ${key}: ${code}; nothing was stored`, { status });
+
+/** Codes that prove the completion did nothing. */
+const NOT_COMPLETED = new Set(['InvalidPart', 'InvalidPartOrder', 'NoSuchUpload', 'EntityTooSmall']);
+
+// A 200 whose body is neither a completion result nor an error: the outcome is unknown.
+const unclear = (key: string) =>
+  new StoreError('ambiguous', `completeMultipart ${key}: an answer that is neither a result nor an error`, {
+    status: 200,
+  });
+
+/**
+ * A completion answer. S3 may answer 200 and put the error in the body (the request ran long): only a body whose
+ * root is CompleteMultipartUploadResult counts as created; an error document is read for its code.
+ */
+export function completionOf(deps: MultipartDeps, key: string, answer: S3Answer): PutCreateOnlyResult {
+  const text = answer.body.toString('utf8');
+  const isError = ERROR_DOCUMENT.test(text);
+  const code = isError || answer.status !== 200 ? s3ErrorCode(text) : null;
+  if (answer.status === 412 || code === 'PreconditionFailed') return { status: 'exists' };
+  if (code !== null && NOT_COMPLETED.has(code)) throw notStored(key, code, answer.status);
+  if (answer.status === 200 && !isError && COMPLETED.test(text)) {
+    return { status: 'created', token: completedToken(deps, key, answer) };
   }
-  throw deps.unexpected('completeMultipart', key, answer, true);
+  if (answer.status === 200 && !isError) throw unclear(key);
+  throw deps.unexpected('completeMultipart', key, { ...answer, status: isError ? 500 : answer.status }, true);
 }
 
 async function createUpload(deps: MultipartDeps, key: string, contentType: string) {
@@ -136,13 +156,14 @@ async function abortUpload(deps: MultipartDeps, key: string, uploadId: string): 
   throw deps.unexpected('abortMultipart', key, answer, true);
 }
 
-/** The multipart members of an S3 store. */
-export function s3Multipart(deps: MultipartDeps): MultipartStore {
-  return {
+/** The multipart members of an S3 store; `probe` is what the completion probe needs besides them. */
+export function s3Multipart(deps: MultipartDeps, probe: Omit<CompletionProbeDeps, 'multipart'>): MultipartStore {
+  const members = {
     createMultipart: (key, { contentType = 'application/octet-stream' } = {}) => createUpload(deps, key, contentType),
     putPart: (key, uploadId, partNumber, body, options) =>
       putOnePart(deps, { key, uploadId, partNumber }, body, options),
     completeMultipartCreateOnly: (key, uploadId, parts) => completeUpload(deps, key, uploadId, parts),
-    abortMultipart: (key, uploadId) => abortUpload(deps, key, uploadId),
-  };
+    abortMultipart: (key: string, uploadId: string) => abortUpload(deps, key, uploadId),
+  } satisfies Omit<MultipartStore, 'multipartCreateOnly'>;
+  return { ...members, multipartCreateOnly: () => conditionalCompletion({ ...probe, multipart: members }) };
 }

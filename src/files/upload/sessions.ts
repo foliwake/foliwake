@@ -1,4 +1,4 @@
-// Upload sessions and upload claims (file-layer §6.2 "Resume"; issue #91), records in the site's store:
+// Upload sessions and upload claims (file-layer §6.2 "Resume"), records in the site's store:
 //
 //   uploads/<id>.json                    one session: what is uploaded, its parts so far, the running hash
 //   uploads/claims/<sha256><ext>.json    which session uploads that file now

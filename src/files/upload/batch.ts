@@ -1,7 +1,7 @@
 // The batch check (file-layer §6.1): for each declared file, `present` (stored, checked, nothing to send),
-// `missing` (with where to upload it), `uploading` (another caller's session is sending it now: ask again later,
-// issue #91) or `refused` (before any byte). The shape follows the Git LFS batch API. No claim of the collector is
-// written yet (slice 10a-1, file-layer §11.5): nothing is deleted before then, so the `claim` field is absent.
+// `missing` (with where to upload it), `uploading` (another caller's session is sending it now, by its upload claim:
+// ask again later) or `refused` (before any byte). The shape follows the Git LFS batch API. No claim of the collector
+// is written yet (slice 10a-1, file-layer §11.5): nothing is deleted before then, so the `claim` field is absent.
 import { mapBounded } from '../../shared/bounded.js';
 import { claimUpload } from './claims.js';
 import type { UploadContext } from './context.js';

@@ -1,6 +1,7 @@
 // The batch check and uploads of data files (file-layer §6, slice 4c) over HTTP, on a memory store with multipart
 // writes: refusals before any byte, the single PUT, parts in order, completion, receipts, wrong bytes never visible.
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { after, before, beforeEach, describe, test } from 'node:test';
 
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
@@ -163,6 +164,28 @@ describe('upload routes', { timeout: 120_000 }, () => {
       [],
     );
     assert.equal(store.log.filter(([op]) => op === 'createMultipart').length, 0, 'whole formats never use multipart');
+  });
+
+  test('a client that goes away in the middle of a part leaves the session expecting that part', async () => {
+    const bytes = mp3Bytes(2.5 * MiB);
+    const { body } = await batch(t, [{ sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' }]);
+    const { href } = body.objects[0].upload;
+    const part = bytes.subarray(0, MiB);
+    await new Promise((resolve) => {
+      const headers = { authorization: `Bearer ${t.ownerKey}`, 'x-part-sha256': sha256Of(part), 'content-length': MiB };
+      const sending = http.request(`${href}/parts/1`, { method: 'PUT', headers });
+      sending.on('error', resolve);
+      sending.write(part.subarray(0, MiB / 2), () => setTimeout(() => sending.destroy(), 100));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const state = await (await request(t, href)).json();
+    assert.equal(state.nextPart, 1);
+    const again = await request(t, `${href}/parts/1`, {
+      method: 'PUT',
+      headers: { 'x-part-sha256': sha256Of(part) },
+      body: part,
+    });
+    assert.equal(again.status, 200, await again.text());
   });
 
   test('wrong routes and methods', async () => {

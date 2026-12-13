@@ -44,9 +44,11 @@ export function checkPartBytes(partBytes: number): void {
 
 /**
  * How a file larger than one part travels: a `whole` format is spooled (its check reads the complete file before
- * anything is written), and so is every file on a store without multipart writes (the filesystem store); otherwise
- * its parts go to the store's multipart upload.
+ * anything is written), and so is every file on a store without multipart writes (the filesystem store) or whose
+ * multipart completion is not create-only (its probe, s3-multipart-probe.ts); otherwise its parts go to the store's
+ * multipart upload.
  */
-export function modeOf(store: Store, file: DeclaredFile): UploadMode {
-  return file.format.validate === 'whole' || !hasMultipart(store) ? 'spool' : 'multipart';
+export async function modeOf(store: Store, file: DeclaredFile): Promise<UploadMode> {
+  if (file.format.validate === 'whole' || !hasMultipart(store)) return 'spool';
+  return (await store.multipartCreateOnly()) ? 'multipart' : 'spool';
 }

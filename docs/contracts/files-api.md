@@ -6,8 +6,10 @@ file-layer §6.1, §6.2. Clients: `src/files/upload/client.ts` (`foliwake asset 
 Every request needs a sign-in key as `Authorization: Bearer …` whose grant has `files.write` on the site
 (`admin`, `developer` and `author` roles; no CI key; an author extension's key is refused with `KEY_FORBIDS`).
 Through `foliwake server`'s one port, a request under `/api/sites/<site>/files/` with a Bearer key reaches this
-listener; without one it reaches the dashboard, which has no such route. Answers are JSON; a refusal is
-`{"error": {"code", "message", …}}` with its HTTP status.
+listener; without one it reaches the dashboard, which has no such route. The site's store must be bound to the site
+(as for every write; `SITE_NOT_ADOPTED` / `SITE_BINDING_CONFLICT` otherwise). Answers are JSON; a refusal is
+`{"error": {"code", "message", …}}` with its HTTP status. Rate limits per key and server process: 120 batch checks
+and whole files a minute, 600 session requests a minute (`429 RATE_LIMITED`).
 
 ## Batch check
 
@@ -32,18 +34,19 @@ Content-Type: application/json
 ```
 
 - `present`: the object `media/<sha256>.<ext>` exists with the declared size and a validation receipt says its bytes
-  passed the format's current check. An object without a receipt is checked now (its head, or the whole file of a
-  `whole` format) and the receipt written. Nothing is sent.
+  have that SHA-256 and passed the format's current check. An object without a receipt is read and hashed whole now,
+  its format checked, and only then the receipt written. Nothing is sent.
 - `missing`: a file no larger than `partBytes` goes in one PUT; a larger one into the upload session `href`. The
-  caller's own open session of the same file is answered again (resume).
+  caller's own open session of the same file is answered again (resume); declared again with another size, that
+  session ends (`UPLOAD_REDECLARED`) and a new one begins.
 - `uploading`: another caller's session is sending the same file now (active within 10 minutes). Ask again after
   `retryAfter` seconds; when it completes the answer is `present`. A session idle for 10 minutes, expired or ended
   without the object is taken over by the next caller (its parts then fail with `UPLOAD_TAKEN_OVER`).
 - `refused`, before any byte: `FILES_NOT_ENABLED` (no `files` setting), `FILE_KIND_NOT_ALLOWED`,
   `CONTENT_DATA_TOO_LARGE` (over the kind's limit on the site), `FILE_DECLARATION_INVALID`; and for a stored object
   that fails: `FILE_STORED_DIFFERENT`, `CONTENT_DATA_INVALID`. The type comes from the registry, never the client.
-- Not yet: `operation: "download"` (with pulled pointers), the collector's `claim` (slice 10a-1), `maxSiteBytes` (10a-1),
-  takedown refusals (10b), `header` in an upload action (the caller uses its own key).
+- Not yet: `operation: "download"` (with pulled pointers), the collector's `claim` (slice 10a-1), `maxSiteBytes`
+  (10a-1), takedown refusals (10b), `header` in an upload action (the caller uses its own key).
 
 ## Whole file
 
@@ -80,7 +83,8 @@ DELETE <href>                       → the session's state (aborted)
 
 | Format check | Store with multipart writes (S3) | Store without (local folder) |
 |---|---|---|
-| `head`, `none` | parts → the store's multipart upload; running SHA-256 in the session record | spooled |
+| `head`, `none` | parts → the store's multipart upload; running SHA-256 in the session record (spooled when the
+store's completion is not create-only: a probe decides, once per store and process) | spooled |
 | `whole` | spooled | spooled |
 
 - **Multipart**: each part streams to the store held to its size and SHA-256 (no part with other bytes is ever
@@ -88,17 +92,20 @@ DELETE <href>                       → the session's state (aborted)
   head bytes the format's check reads. Any server process can take the next part. Every attempt at a part gets its
   own store part number, reserved in the record first, so the completion joins exactly the attempt the record kept.
   Completion: `CompleteMultipartUpload` with `If-None-Match: *`; a refused or lost upload is aborted.
-- **Spool**: parts go to the server's scratch folder (`<site state folder>/uploads/<session>/<n>.part`, written only
-  when the part has its declared size and SHA-256); `complete` hashes and checks the whole file (a `whole` format in
-  memory, at most 64 MiB), then streams it to the store create-only. A request that reaches a server process without
-  those parts rolls the session back to the first missing part.
+- **Spool**: parts go to the server's scratch folder (`<site state folder>/uploads/<session>/<n>.<sha256>.part`, kept
+  only when the part has its declared size and SHA-256, so an attempt the record did not keep replaces nothing);
+  `complete` hashes and checks the whole file (a `whole` format in memory, at most 64 MiB), then streams it to the store
+  create-only. A request that reaches a server process without those parts rolls the session back to the first missing
+  part. A completion that died after the object was written completes on any process: a session with every part whose
+  object exists needs no parts. The client (`src/files/upload/client.ts`) bounds its part requests and fails with
+  `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts.
 
 ## Records in the site's store
 
 | Key | What |
 |---|---|
 | `uploads/<id>.json` | a session: file, mode, parts (size, SHA-256, store part and token), running hash, head, state |
-| `uploads/claims/<sha256><ext>.json` | which session uploads that file now (issue #91) |
+| `uploads/claims/<sha256><ext>.json` | which session uploads that file now (a second uploader waits) |
 | `file-facts/v1/<sha256>.json` | validation receipt: the formats the bytes passed, with the engine's check version |
 
 Records are written create-only or over the token read; nothing is locked and nothing is deleted (file-layer §11).

@@ -1,9 +1,8 @@
 // Whether a declared file is already stored and may be relied on (file-layer §6.1 `present`): the object exists with
-// the declared size, and a validation receipt says its bytes passed the format's current check. An object without
-// one is checked now, reading only what the format's check reads (its head, or the whole file of a `whole` format,
-// at most WHOLE_VALIDATION_MAX), and the receipt is written. The object's SHA-256 is not read again: this engine
-// writes `media/<sha256>.<ext>` only create-only, from bytes it hashed (upload-session.ts, "head first"); with
-// FOLIWAKE_VERIFY_EXISTING=1 it is read and hashed as well.
+// the declared size, and a validation receipt says its bytes have that SHA-256 and passed the format's current
+// check. An object without one is read now, streamed and hashed whole, its format checked on what the check reads
+// (its head, or the whole file of a `whole` format, at most WHOLE_VALIDATION_MAX), and only then is the receipt
+// written: a receipt never certifies bytes nobody hashed. With FOLIWAKE_VERIFY_EXISTING=1 a receipt is not trusted.
 import { checkStoredStream } from '@foliwake/versioned-repository/store';
 
 import type { Store } from '../../store/types.js';
@@ -16,7 +15,7 @@ export type StoredState = { status: 'present' } | { status: 'missing' } | { stat
 
 const DIFFERENT: Refusal = {
   code: 'FILE_STORED_DIFFERENT',
-  message: 'The store holds an object under this hash with another size; report it to the operator.',
+  message: 'The store holds other bytes under this hash; report it to the operator.',
 };
 
 /** The object's size, or null when it is missing (a store without `head` is read whole). */
@@ -58,16 +57,15 @@ export async function readLeading(store: Store, key: string, length: number): Pr
   return found.status === 'ok' ? leadingOf(found.stream, length) : Buffer.alloc(0);
 }
 
-/** The format's check over the stored object: null when it passes, else why not. */
-async function checkStored(store: Store, file: DeclaredFile, verifyExisting: boolean): Promise<Refusal | null> {
+/** The stored object hashed whole, then the format's check over what it reads: null when both pass. */
+async function checkStored(store: Store, file: DeclaredFile): Promise<Refusal | null> {
+  const read = await checkStoredStream(store, file.key, `sha256:${file.sha256}`);
+  if (read.status !== 'same') return DIFFERENT;
   const needed = bytesToCheck(file.format, file.bytes);
   const loaded = await readLeading(store, file.key, needed);
   if (loaded.length !== needed) return DIFFERENT;
   const checked = file.format.check(bytesReader(loaded, file.bytes), 'The stored file');
-  if (!checked.ok) return { code: checked.code, message: checked.message };
-  if (!verifyExisting) return null;
-  const read = await checkStoredStream(store, file.key, `sha256:${file.sha256}`);
-  return read.status === 'same' ? null : DIFFERENT;
+  return checked.ok ? null : { code: checked.code, message: checked.message };
 }
 
 /** What the store has of `file`; a stored object checked now gets its receipt. */
@@ -76,7 +74,7 @@ export async function storedState(store: Store, file: DeclaredFile, verifyExisti
   if (size === null) return { status: 'missing' };
   if (size !== file.bytes) return { status: 'refused', refusal: DIFFERENT };
   if (!verifyExisting && (await hasReceipt(store, file))) return { status: 'present' };
-  const problem = await checkStored(store, file, verifyExisting);
+  const problem = await checkStored(store, file);
   if (problem) return { status: 'refused', refusal: problem };
   await writeReceipt(store, file);
   return { status: 'present' };

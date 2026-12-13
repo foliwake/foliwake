@@ -211,12 +211,21 @@ export function createMemoryStore(): MemoryStore {
 function loggedMultipart<T extends MultipartStore>(members: T, log: Array<[Op, string]>): T {
   return {
     ...members,
-    createMultipart: (key, options) => (log.push(['createMultipart', key]), members.createMultipart(key, options)),
-    putPart: (key, id, n, body, options) => (log.push(['putPart', key]), members.putPart(key, id, n, body, options)),
+    createMultipart: (key, options) => {
+      log.push(['createMultipart', key]);
+      return members.createMultipart(key, options);
+    },
+    putPart: (key, id, n, body, options) => {
+      log.push(['putPart', key]);
+      return members.putPart(key, id, n, body, options);
+    },
     completeMultipartCreateOnly: (key, id, parts) => {
       log.push(['completeMultipart', key]);
       return members.completeMultipartCreateOnly(key, id, parts);
     },
-    abortMultipart: (key, id) => (log.push(['abortMultipart', key]), members.abortMultipart(key, id)),
+    abortMultipart: (key, id) => {
+      log.push(['abortMultipart', key]);
+      return members.abortMultipart(key, id);
+    },
   };
 }

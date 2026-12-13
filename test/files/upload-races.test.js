@@ -1,0 +1,163 @@
+// Races and recoveries of uploads (file-layer §6.2): two attempts at one spooled part, a completion that died after
+// the object was written, a stored object whose bytes are not its hash, a part repeated after the site's settings
+// changed, a session declared again with another size, a client between server processes that lose each other's
+// parts, and request bodies the routes refuse.
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { after, before, beforeEach, describe, test } from 'node:test';
+
+import { createMemoryStore, putImmutable } from '@foliwake/versioned-repository/store';
+
+import { uploadFile } from '../../dist/files/upload/client.js';
+import { completeUpload } from '../../dist/files/upload/complete.js';
+import { declare } from '../../dist/files/upload/declared.js';
+import { receivePart } from '../../dist/files/upload/parts.js';
+import { createSession } from '../../dist/files/upload/sessions.js';
+import { resolveDataSettings } from '../../dist/sites/file-settings.js';
+import { MiB, SETTINGS, batch, localFile, mp3Bytes, request, sha256Of, startUploadApi } from './upload-helpers.js';
+
+/** A memory store without the multipart members, as the filesystem store is: uploads spool. */
+function withoutMultipart(store) {
+  const { createMultipart, putPart, completeMultipartCreateOnly, abortMultipart, multipartCreateOnly, ...rest } = store;
+  return rest;
+}
+
+/** A body that waits `ms` before it sends `bytes`. */
+function slowBody(bytes, ms) {
+  return Readable.from(
+    (async function* () {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      yield bytes;
+    })(),
+  );
+}
+
+describe('upload races and recoveries', { timeout: 120_000 }, () => {
+  let t;
+  let store;
+  before(async () => (t = await startUploadApi()));
+  after(async () => t.close());
+  beforeEach(() => {
+    store = createMemoryStore();
+    t.use(store);
+  });
+
+  const contextOf = (site, principal = 'account:a') => ({
+    site,
+    settings: { partBytes: MiB, verifyExisting: false, now: Date.now },
+    principal,
+  });
+
+  test('two attempts at one spooled part: the one the record keeps is the one completion reads', async () => {
+    const site = { id: 'acme', store: withoutMultipart(store), settings: SETTINGS, scratchDir: t.scratch };
+    const bytes = mp3Bytes(1.5 * MiB);
+    const file = declare(SETTINGS, { sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' }).file;
+    const made = await createSession(store, {
+      file,
+      mode: 'spool',
+      partBytes: MiB,
+      principal: 'account:a',
+      now: Date.now(),
+    });
+    const id = made.value.id;
+    const good = bytes.subarray(0, MiB);
+    const other = mp3Bytes(MiB);
+    const part = (piece) => ({ n: 1, bytes: piece.length, sha256: sha256Of(piece) });
+    const slow = receivePart(contextOf(site), id, part(other), slowBody(other, 300)); // reads the record first
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await receivePart(contextOf(site), id, part(good), Readable.from([good]));
+    await assert.rejects(slow, { code: 'UPLOAD_CONFLICT' });
+    const last = bytes.subarray(MiB);
+    await receivePart(contextOf(site), id, { n: 2, bytes: last.length, sha256: sha256Of(last) }, Readable.from([last]));
+    assert.deepEqual(await completeUpload(contextOf(site), id), { status: 'present', created: true });
+  });
+
+  test('a completion that died after the object was written completes on a process without the parts', async () => {
+    const plain = withoutMultipart(store);
+    t.use(plain);
+    const file = await localFile(t.scratch, 'died.mp3', mp3Bytes(2.5 * MiB));
+    const { href } = (await batch(t, [file])).body.objects[0].upload;
+    const id = href.split('/').pop();
+    let parts = 0;
+    await assert.rejects(
+      uploadFile(
+        t.client(t.ownerKey, { onPart: () => (++parts === 3 ? injectCompletionFault(store, id) : null) }),
+        file,
+      ),
+    );
+    store.clearFaults();
+    assert.equal((await store.head(`media/${file.sha256}.mp3`)).status, 'ok', 'the object was written');
+    t.use(plain, SETTINGS, await mkdtemp(path.join(os.tmpdir(), 'foliwake-empty-scratch-')));
+    const again = await request(t, `${href}/complete`, { method: 'POST' });
+    assert.equal(again.status, 200, await again.text());
+    assert.equal((await (await request(t, href)).json()).state, 'complete');
+  });
+
+  test('a stored object of the right size and format but other bytes gets no receipt', async () => {
+    const real = mp3Bytes(4000);
+    const impostor = mp3Bytes(4000);
+    await putImmutable(store, `media/${sha256Of(real)}.mp3`, impostor);
+    const { body } = await batch(t, [{ sha256: sha256Of(real), bytes: real.length, ext: 'mp3' }]);
+    assert.equal(body.objects[0].code, 'FILE_STORED_DIFFERENT');
+    assert.equal((await store.get(`file-facts/v1/${sha256Of(real)}.json`)).status, 'missing');
+  });
+
+  test('a part repeated after the site stopped taking the kind is refused', async () => {
+    const bytes = mp3Bytes(2.5 * MiB);
+    const { href } = (await batch(t, [{ sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' }])).body.objects[0]
+      .upload;
+    const first = bytes.subarray(0, MiB);
+    const send = () =>
+      request(t, `${href}/parts/1`, { method: 'PUT', headers: { 'x-part-sha256': sha256Of(first) }, body: first });
+    assert.equal((await send()).status, 200);
+    t.use(store, resolveDataSettings({ files: { limits: { audio: { maxBytes: MiB } } } }));
+    const repeated = await send();
+    assert.equal(repeated.status, 422);
+    assert.equal((await repeated.json()).error.code, 'CONTENT_DATA_TOO_LARGE');
+  });
+
+  test('the same file declared again with another size gets a new session', async () => {
+    const bytes = mp3Bytes(2.5 * MiB);
+    const sha256 = sha256Of(bytes);
+    const first = (await batch(t, [{ sha256, bytes: bytes.length, ext: 'mp3' }])).body.objects[0].upload;
+    const second = (await batch(t, [{ sha256, bytes: bytes.length + 1, ext: 'mp3' }])).body.objects[0].upload;
+    assert.notEqual(second.href, first.href);
+    assert.equal((await (await request(t, first.href)).json()).state, 'aborted');
+  });
+
+  test('a client between processes that lose each other spooled parts stops instead of looping', async () => {
+    const plain = withoutMultipart(store);
+    const scratches = [t.scratch, await mkdtemp(path.join(os.tmpdir(), 'foliwake-flip-scratch-'))];
+    let flips = 0;
+    t.state.site = null;
+    const original = t.use.bind(t);
+    original(plain);
+    const site = t.state.site;
+    Object.defineProperty(t.state, 'site', {
+      configurable: true,
+      get: () => ({ ...site, scratchDir: scratches[flips++ % 2] }),
+    });
+    try {
+      const file = await localFile(t.scratch, 'flip.mp3', mp3Bytes(3.5 * MiB));
+      await assert.rejects(uploadFile(t.client(), file), { code: 'UPLOAD_NO_PROGRESS' });
+    } finally {
+      delete t.state.site;
+      original(store);
+    }
+  });
+
+  test('a batch body that is not JSON, or not sent as JSON, is refused with its own status', async () => {
+    const post = (headers, body) => request(t, 'batch', { method: 'POST', headers, body });
+    assert.equal((await post({ 'content-type': 'application/json' }, '{nope')).status, 400);
+    assert.equal((await post({ 'content-type': 'text/plain' }, '{}')).status, 415);
+    assert.equal((await post({ 'content-type': 'application/json' }, `"${'x'.repeat(600 * 1024)}"`)).status, 413);
+  });
+});
+
+// The session's write to `complete` fails from now on: the object is written, the record is not.
+function injectCompletionFault(store, id) {
+  store.injectFault({ op: 'putIfMatch', key: `uploads/${id}.json`, when: 'before', kind: 'unavailable', times: 99 });
+}

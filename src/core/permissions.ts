@@ -36,7 +36,8 @@ export const ACTIONS = {
   'org.members.read': { roles: ['admin', 'developer'] },
   /**
    * Data files of a site over `/api/sites/<site>/files/*` (file-layer §6): reading stored files and their facts
-   * (with downloads, not offered yet), and the batch check and uploads. People only: a CI key needs an explicit grant (not in v1).
+   * (with downloads, not offered yet), and the batch check and uploads. People only: a CI key would need an
+   * explicit grant (not in v1).
    */
   'files.read': { roles: ROLES },
   'files.write': { roles: ROLES },

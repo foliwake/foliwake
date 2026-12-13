@@ -1,4 +1,4 @@
-// Uploads that stop and go on (file-layer §6.2 "Resume"; issue #91): a client killed after some parts resumes from
+// Uploads that stop and go on (file-layer §6.2 "Resume"; upload claims): a client killed after some parts resumes from
 // the part the server expects, also on a new server process (the running hash lives in the session record); a second
 // uploader of the same file waits and sends nothing; an idle session is taken over; two sessions that both reach
 // completion leave one object; the spool path resumes on the server that holds the parts and starts over elsewhere.

@@ -25,6 +25,7 @@ function multipartUnder(prefix: string, store: Store): Partial<MultipartStore> {
     putPart: (key, id, n, body, options) => store.putPart(prefix + key, id, n, body, options),
     completeMultipartCreateOnly: (key, id, parts) => store.completeMultipartCreateOnly(prefix + key, id, parts),
     abortMultipart: (key, id) => store.abortMultipart(prefix + key, id),
+    multipartCreateOnly: () => store.multipartCreateOnly(),
   };
 }
 

@@ -18,6 +18,7 @@ import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes, s3ErrorCode } f
 import { tokenOfAnswer, unexpectedAnswer } from './s3-errors.js';
 import { checksumChecked } from './s3-checksum.js';
 import { s3Multipart } from './s3-multipart.js';
+import { probeRequests } from './s3-multipart-probe.js';
 import { streamedPut, throttleDelayOf } from './s3-stream-put.js';
 import { fetchTransport, nodeTransport } from './s3-stream-transport.js';
 import { type StoreMetrics, recordBackoff, recordLogical, recordPhysical } from './metrics.js';
@@ -232,15 +233,12 @@ export function createS3Store({
   // Statuses that no branch below handles (unexpectedAnswer).
   const unexpected = (op: string, key: string, res: RawResponse, write: boolean): StoreError =>
     unexpectedAnswer(op, key, res, write, identity);
-  // The checksum probe's own requests (s3-checksum.ts).
-  const probePut = (key: string, body: Uint8Array, headers: Record<string, string>) =>
-    sendOnce('checksumProbe', key, objectUrl(key), { method: 'PUT', headers, body, write: true });
-  const probeRemove = (key: string) =>
-    sendOnce('deleteObject', key, objectUrl(key), { method: 'DELETE', write: true });
+  const probes = probeRequests(sendOnce, objectUrl);
   const tokenOf = (res: RawResponse, op: string, key: string): string => tokenOfAnswer(res, op, key, identity);
   const isOwnFetch = fetchImpl === globalThis.fetch;
   const transport = isOwnFetch ? nodeTransport : fetchTransport(fetchImpl);
   const streaming = { timeoutMs, metrics, objectUrl, transport, countsSent: isOwnFetch };
+  const completionProbe = { identity, remove: probes.remove, store: () => store };
 
   // A read whose body stays unread: the timeout covers the wait for the headers only, because a
   // large object may take far longer to arrive than any request should take to start.
@@ -365,9 +363,9 @@ export function createS3Store({
       tokenOf: (answer, key) => tokenOf(answer, 'putStreamCreateOnly', key),
       unexpected: (answer, key, write) => unexpected('putStreamCreateOnly', key, answer, write),
       invalidate: () => invalidateStoreCapabilities(identity),
-      checksumChecked: () => checksumChecked({ identity, put: probePut, remove: probeRemove }),
+      checksumChecked: () => checksumChecked({ identity, ...probes }),
     }),
-    ...s3Multipart({ ...streaming, request: sendThrottled, sign: signedRequest, tokenOf, unexpected }),
+    ...s3Multipart({ ...streaming, request: sendThrottled, sign: signedRequest, tokenOf, unexpected }, completionProbe),
 
     async putIfMatch(key, bytes, token, contentType = 'application/json'): Promise<PutIfMatchResult> {
       if (typeof token !== 'string' || token === '') {

@@ -19,8 +19,8 @@ import { RateLimit } from '../shared/rate-limit.js';
 import { DEFAULT_PART_BYTES, type FileSite, type UploadContext, checkPartBytes } from '../files/upload/context.js';
 import { UploadProblem } from '../files/upload/problems.js';
 import { fileSiteOf as defaultFileSiteOf } from './files-site.js';
-import { type FilesRequest, filesRequestOf, handleFiles } from './files-handlers.js';
-import { bearerOf, sendJson } from './wire.js';
+import { type FilesBudget, type FilesRequest, filesRequestOf, handleFiles } from './files-handlers.js';
+import { HttpRefusal, bearerOf, sendJson } from './wire.js';
 
 /** The procedure name a key class is asked about (key-classes.ts): an extension key may not upload. */
 export const FILES_PROCEDURE = 'files.write';
@@ -69,6 +69,9 @@ function sendFailure(req: IncomingMessage, res: ServerResponse, error: unknown, 
   if (error instanceof UploadProblem) {
     return sendJson(res, error.status, { error: { code: error.code, message: error.message, ...error.detail } });
   }
+  if (error instanceof HttpRefusal) {
+    return sendJson(res, error.status, { error: { code: error.code, message: error.message } });
+  }
   const failure = toCoreFailure(error);
   const { code, message, category } = failure.coreError;
   if (category === 'internal')
@@ -77,9 +80,9 @@ function sendFailure(req: IncomingMessage, res: ServerResponse, error: unknown, 
 }
 
 /** The work of one request: the site, the settings and who asks. */
-async function contextFor(req: IncomingMessage, request: FilesRequest, options: FilesRoutesOptions, limits: RateLimit) {
+async function contextFor(req: IncomingMessage, request: FilesRequest, options: FilesRoutesOptions, limits: Limits) {
   const grant = grantFor(req, options);
-  if (request.counted && !limits.hit(grant.principal)) {
+  if (!limits[request.budget].hit(grant.principal)) {
     throw refusal('RATE_LIMITED', 'busy', 'Too many file requests from this key; wait a minute.');
   }
   const site = await requireSiteAccess({ runtime: options.runtime, grant }, request.site, 'files.write');
@@ -89,10 +92,18 @@ async function contextFor(req: IncomingMessage, request: FilesRequest, options: 
   return { site: fileSite, settings, principal: grant.principal } satisfies UploadContext;
 }
 
+/** The rate limits per key, by budget: per server process (src/shared/rate-limit.ts). */
+type Limits = Record<FilesBudget, RateLimit>;
+
+/**
+ * 120 batch checks and whole files a minute; 600 session requests (a part of 16 MiB each is 9.6 GB a minute, far above
+ * any normal upload, while a client that sends rejected parts over and over is stopped).
+ */
+const rateLimits = (): Limits => ({ files: new RateLimit(120, 60_000), sessions: new RateLimit(600, 60_000) });
+
 export function filesRoutes(options: FilesRoutesOptions) {
   checkPartBytes(options.partBytes ?? DEFAULT_PART_BYTES);
-  // Batch checks and whole-file PUTs per key: per server process (src/shared/rate-limit.ts).
-  const limits = new RateLimit(120, 60_000);
+  const limits = rateLimits();
   return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
     const request = filesRequestOf(req.method ?? 'GET', pathname);
     if (request === null) return false;
