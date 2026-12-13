@@ -73,6 +73,12 @@ export interface Store {
     body: ReadableStream<Uint8Array>,
     options: StreamPutOptions,
   ): Promise<PutCreateOnlyResult>;
+  /**
+   * Optional: how long a caller waits before it sends a throttled streamed write (StoreError status 429, not
+   * applied) again with a new stream, by attempt (0 first); null: not again. The store's own throttling policy, which
+   * it applies itself to writes of bytes. A store without it is not throttled.
+   */
+  throttleDelay?(attempt: number): number | null;
   /** Replaces the object only when its token is still `token` (If-Match). */
   putIfMatch(key: string, bytes: Uint8Array, token: StoreToken, contentType?: string): Promise<PutIfMatchResult>;
 }

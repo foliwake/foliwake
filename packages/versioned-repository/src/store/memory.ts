@@ -108,9 +108,10 @@ async function putStreamed(
     await cancelQuietly(body);
     return { status: 'exists' };
   }
-  const bytes = await readGuarded(guardedBody(body, options, `putStreamCreateOnly ${key}`));
+  const guarded = guardedBody(body, options, `putStreamCreateOnly ${key}`);
+  const bytes = await readGuarded(guarded);
   if (target.has(key)) return { status: 'exists' };
-  const token = target.write(key, bytes, options.contentType ?? 'application/octet-stream');
+  const token = target.write(key, bytes, guarded.declared.contentType ?? 'application/octet-stream');
   target.maybeFail('putStreamCreateOnly', key, 'after');
   return { status: 'created', token };
 }

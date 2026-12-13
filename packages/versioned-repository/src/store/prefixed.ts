@@ -25,6 +25,7 @@ export function createPrefixedStore(store: Store, prefix: string): PrefixedStore
   const head = store.head;
   const getStream = store.getStream;
   const putStream = store.putStreamCreateOnly;
+  const throttleDelay = store.throttleDelay;
   return {
     kind: store.kind,
     prefix,
@@ -34,6 +35,7 @@ export function createPrefixedStore(store: Store, prefix: string): PrefixedStore
     ...(getStream ? { getStream: streamUnder(prefix, store, getStream) } : {}),
     putCreateOnly: (key, bytes, contentType) => store.putCreateOnly(prefix + key, bytes, contentType),
     ...(putStream ? { putStreamCreateOnly: streamedPutUnder(prefix, store, putStream) } : {}),
+    ...(throttleDelay ? { throttleDelay: (attempt: number) => throttleDelay.call(store, attempt) } : {}),
     putIfMatch: (key, bytes, token, contentType) => store.putIfMatch(prefix + key, bytes, token, contentType),
   };
 }

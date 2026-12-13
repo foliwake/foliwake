@@ -8,9 +8,15 @@ import { invalidateStoreCapabilities } from './capability-cache.js';
 import { StoreError } from './errors.js';
 import { reportStoreIntegrityFailure } from './integrity-events.js';
 import { checkStoredBytes, checkStoredStream, rememberContentEtag } from './stored-bytes.js';
+import { declarationOf } from './stream-body.js';
 import type { PutCreateOnlyResult, Store, StreamPutOptions } from './types.js';
 
-export async function putImmutable(store: Store, key: string, bytes: Uint8Array, contentType?: string): Promise<{ key: string; digest: Digest; created: boolean }> {
+export async function putImmutable(
+  store: Store,
+  key: string,
+  bytes: Uint8Array,
+  contentType?: string,
+): Promise<{ key: string; digest: Digest; created: boolean }> {
   const expected = digestBytes(bytes);
   let result: PutCreateOnlyResult;
   try {
@@ -45,16 +51,13 @@ export async function putImmutable(store: Store, key: string, bytes: Uint8Array,
 /** Opens the body of a streamed write again for each attempt (a stream is read once). */
 export type StreamSource = () => ReadableStream<Uint8Array>;
 
-/** How often a throttled streamed write (429, nothing applied) is sent again, and the first pause before it. */
-const THROTTLE_RETRIES = 5;
-const THROTTLE_DELAY_MS = 200;
-
 const isThrottled = (error: unknown) => error instanceof StoreError && error.status === 429;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * One streamed write, with a new stream each time: a throttled one (429: not applied, as R2 answers concurrent
- * writes) is sent again with backoff, as the S3 adapter does for bytes; an ambiguous one once more (putImmutable).
+ * writes) is sent again as the store's own policy says (Store throttleDelay), as the S3 adapter does for bytes; an
+ * ambiguous one once more (putImmutable).
  */
 async function writeStreamed(store: Store, key: string, open: StreamSource, options: StreamPutOptions) {
   const put = store.putStreamCreateOnly;
@@ -64,8 +67,9 @@ async function writeStreamed(store: Store, key: string, open: StreamSource, opti
     try {
       return await write();
     } catch (error) {
-      if (isThrottled(error) && attempt < THROTTLE_RETRIES) {
-        await pause(THROTTLE_DELAY_MS * 2 ** attempt * (1 + Math.random()));
+      const delay = isThrottled(error) ? (store.throttleDelay?.(attempt) ?? null) : null;
+      if (delay !== null) {
+        await pause(delay);
         continue;
       }
       if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
@@ -85,15 +89,16 @@ export async function putImmutableStream(
   open: StreamSource,
   options: StreamPutOptions,
 ): Promise<{ key: string; digest: Digest; created: boolean }> {
-  const result = await writeStreamed(store, key, open, options);
-  const digest: Digest = `sha256:${options.sha256}`;
+  const declared = declarationOf(options); // the caller may change its options object meanwhile
+  const result = await writeStreamed(store, key, open, declared);
+  const digest: Digest = `sha256:${declared.sha256}`;
   if (result.status === 'created') {
     count('upload.created');
-    count('upload.created.bytes', options.bytes);
+    count('upload.created.bytes', declared.bytes);
     return { key, digest, created: true };
   }
   count('upload.reused');
-  count('upload.reused.bytes', options.bytes);
+  count('upload.reused.bytes', declared.bytes);
   await requireSameStored(store, key, digest);
   return { key, digest, created: false };
 }

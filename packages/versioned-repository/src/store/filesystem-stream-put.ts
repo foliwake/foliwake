@@ -128,19 +128,20 @@ function madeVisible({ chunks }: StreamPutContext, key: string, blob: string): b
 }
 
 /** A larger body: chunks first, then the rows that make it visible. */
-async function putChunked(context: StreamPutContext, key: string, guarded: GuardedBody, options: StreamPutOptions) {
+async function putChunked(context: StreamPutContext, key: string, guarded: GuardedBody) {
+  const { bytes, sha256 } = guarded.declared;
   addChunkTables(context);
   sweepAbandoned(context);
   const blob = randomBytes(16).toString('hex');
-  const contentType = options.contentType ?? 'application/octet-stream';
+  const contentType = guarded.declared.contentType ?? 'application/octet-stream';
   let visible = false;
   try {
     await writeChunks(context, blob, guarded, key);
     const result = context.createOnly(key, () => {
       if (context.exists(key)) return { result: { status: 'exists' }, wrote: false };
-      if (!context.chunks.isWhole(blob, options.bytes)) throw chunksGone(key);
-      const token = context.writeRow(key, new Uint8Array(0), contentType, options.sha256);
-      context.chunks.insertStreamed(key, { blob, size: options.bytes });
+      if (!context.chunks.isWhole(blob, bytes)) throw chunksGone(key);
+      const token = context.writeRow(key, new Uint8Array(0), contentType, sha256);
+      context.chunks.insertStreamed(key, { blob, size: bytes });
       return { result: { status: 'created', token }, wrote: true };
     });
     visible = result.status === 'created';
@@ -166,9 +167,9 @@ export async function streamPut(
       await guarded.abandon();
       return { status: 'exists' };
     }
-    if (options.bytes <= CHUNK_BYTES)
-      return await putInRow(context, key, guarded, options.contentType ?? 'application/octet-stream');
-    return await putChunked(context, key, guarded, options);
+    const { bytes, contentType = 'application/octet-stream' } = guarded.declared;
+    if (bytes <= CHUNK_BYTES) return await putInRow(context, key, guarded, contentType);
+    return await putChunked(context, key, guarded);
   } catch (error) {
     await guarded.abandon(error);
     throw error;

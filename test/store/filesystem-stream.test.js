@@ -107,7 +107,7 @@ describe('filesystem store: checked chunks', () => {
     assert.ok((await bytesOf(intact.stream)).equals(bytes.subarray(0, 100)));
   });
 
-  test('a putIfMatch over a streamed object keeps the new bytes in its row; the sweep takes the old chunks', async () => {
+  test('putIfMatch over a streamed object: new bytes in its row; the sweep takes the old chunks', async () => {
     const { root, store } = freshStore();
     const bytes = randomBytes(5 * MiB);
     const created = await put(store, 'state/d.json', bytes);

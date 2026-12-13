@@ -216,6 +216,28 @@ function defineProducers(ctx, { key, large }) {
     await assertAbsent(store, k);
   });
 
+  test('S11 a producer that reuses one Node Buffer without reading ahead stores exactly the declared bytes', async () => {
+    const { store } = ctx();
+    const bytes = randomBytes(large);
+    const k = key('buffer-reused.mp3');
+    const buffer = Buffer.alloc(64 * 1024);
+    let offset = 0;
+    const producer = new ReadableStream(
+      {
+        pull(controller) {
+          if (offset >= bytes.byteLength) return controller.close();
+          const end = Math.min(bytes.byteLength, offset + buffer.byteLength);
+          bytes.copy(buffer, 0, offset, end);
+          controller.enqueue(buffer.subarray(0, end - offset)); // a Buffer: its slice() would be a view
+          offset = end;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    assert.equal((await store.putStreamCreateOnly(k, producer, options(bytes))).status, 'created');
+    assert.ok((await store.get(k)).body.equals(bytes));
+  });
+
   test('S10 one oversized piece and many tiny pieces are stored alike', async () => {
     const { store } = ctx();
     const bytes = randomBytes(large);

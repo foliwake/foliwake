@@ -15,7 +15,8 @@ export const SCHEMA_WITH_CHUNKS = 2;
 // statement text), so a same-named table with another definition (e.g. COLLATE NOCASE keys, other
 // constraints, a non-STRICT table) and any extra index, trigger or view are refused.
 const OBJECTS_DDL =
-  'CREATE TABLE objects (key TEXT PRIMARY KEY COLLATE BINARY, token TEXT NOT NULL, content_type TEXT, bytes BLOB NOT NULL, sha256 TEXT NOT NULL, written_at INTEGER) STRICT';
+  'CREATE TABLE objects (key TEXT PRIMARY KEY COLLATE BINARY, token TEXT NOT NULL, content_type TEXT, ' +
+  'bytes BLOB NOT NULL, sha256 TEXT NOT NULL, written_at INTEGER) STRICT';
 const META_DDL = 'CREATE TABLE meta (root_id TEXT NOT NULL, root_path TEXT NOT NULL, schema INTEGER NOT NULL) STRICT';
 const SQLITE_STAT_TABLES = new Set(['sqlite_stat1', 'sqlite_stat2', 'sqlite_stat3', 'sqlite_stat4']);
 type SchemaEntry = { type: string; name: string; tbl_name: string; sql: string | null };

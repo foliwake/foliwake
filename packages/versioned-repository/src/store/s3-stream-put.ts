@@ -13,11 +13,11 @@ import { performance } from 'node:perf_hooks';
 
 import { count, storeRequest } from '../instrumentation.js';
 import { StoreError } from './errors.js';
-import { type StoreMetrics, recordLogical, recordPhysical } from './metrics.js';
+import { type StoreMetrics, recordBackoff, recordLogical, recordPhysical } from './metrics.js';
 import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes } from './s3-errors.js';
 import type { RequestParts } from './s3-signing.js';
 import type { StreamTransport, StreamedAnswer } from './s3-stream-transport.js';
-import { type GuardedBody, checkStreamPutOptions, guardedBody } from './stream-body.js';
+import { type GuardedBody, declarationOf, guardedBody } from './stream-body.js';
 import type { PutCreateOnlyResult, StreamPutOptions } from './types.js';
 
 /** An abort signal that fires after `timeoutMs` without `touch()`. */
@@ -105,22 +105,23 @@ function recordStreamedPut(deps: StreamedPutDeps, key: string, { status, ms, up,
 // The PUT, sent once under an idle timeout; its small answer read whole.
 async function send(deps: StreamedPutDeps, key: string, body: ReadableStream<Uint8Array>, options: StreamPutOptions) {
   const label = `putStreamCreateOnly ${key}`;
-  checkStreamPutOptions(options); // before the timer starts
+  const declared = declarationOf(options); // checked before the timer starts
   const idle = idleAbort(deps.timeoutMs);
-  const guarded = guardedBody(body, options, label, () => idle.touch());
+  const guarded = guardedBody(body, declared, label, () => idle.touch());
   // Signed without the body: its SHA-256 is stated in the headers.
-  const parts = { method: 'PUT', headers: streamedPutHeaders(options), body: undefined, signal: idle.signal };
+  const parts = { method: 'PUT', headers: streamedPutHeaders(declared), body: undefined, signal: idle.signal };
   const sentAt = performance.now();
-  const sent = (status: number | null, down: number): SentRequest => {
-    return { status, ms: performance.now() - sentAt, up: guarded.sent(), down };
+  const received = { bytes: 0 };
+  const sent = (status: number | null): SentRequest => {
+    return { status, ms: performance.now() - sentAt, up: guarded.taken(), down: received.bytes };
   };
   try {
-    const answer = await deps.transport(await deps.sign(key, parts), guarded.stream, idle.signal);
-    recordStreamedPut(deps, key, sent(answer.status, answer.body.byteLength));
+    const answer = await deps.transport(await deps.sign(key, parts), guarded.stream, { signal: idle.signal, received });
+    recordStreamedPut(deps, key, sent(answer.status));
     if (!guarded.complete()) await guarded.abandon(); // answered before the whole body was read
     return { answer, guarded };
   } catch (error) {
-    recordStreamedPut(deps, key, sent(null, 0));
+    recordStreamedPut(deps, key, sent(null));
     await guarded.abandon(error);
     const timedOut = asErrorLike(error)?.name === 'TimeoutError' || idle.signal.aborted;
     throw streamedPutFailure(guarded, label, timedOut ? `idle for ${deps.timeoutMs} ms` : describeError(error), error);
@@ -144,5 +145,15 @@ export function streamedPut(deps: StreamedPutDeps) {
     if (answer.status === 200) return { status: 'created', token: deps.tokenOf(answer, key) } as PutCreateOnlyResult;
     if (answer.status === 412) return { status: 'exists' } as PutCreateOnlyResult;
     throw deps.unexpected(answer, key, guarded.complete());
+  };
+}
+
+// The adapter's throttling policy for a caller that sends a streamed write again (Store throttleDelay).
+export function throttleDelayOf(policy: { throttleRetries: number; throttleDelayMs: number; metrics: StoreMetrics | null }) {
+  return (attempt: number): number | null => {
+    if (attempt >= policy.throttleRetries) return null;
+    const delay = policy.throttleDelayMs * 2 ** attempt * (1 + Math.random());
+    recordBackoff(delay, policy.metrics);
+    return delay;
   };
 }

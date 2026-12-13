@@ -15,7 +15,7 @@ import { StoreError } from './errors.js';
 import { type RequestParts, signS3Request } from './s3-signing.js';
 import { answerOfStreamedGet, headSizeOf } from './s3-streams.js';
 import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes, s3ErrorCode } from './s3-errors.js';
-import { streamedPut } from './s3-stream-put.js';
+import { streamedPut, throttleDelayOf } from './s3-stream-put.js';
 import { fetchTransport, nodeTransport } from './s3-stream-transport.js';
 import { type StoreMetrics, recordBackoff, recordLogical, recordPhysical } from './metrics.js';
 import type { ConditionalGetResult, GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
@@ -84,7 +84,14 @@ export interface S3StoreOptions {
 }
 
 // Store operations named in timing counters (`store.requests.<op>`).
-const STORE_OPS: ReadonlySet<string> = new Set(['get', 'putCreateOnly', 'putIfMatch', 'headBucket', 'createBucket', 'deleteObject']);
+const STORE_OPS: ReadonlySet<string> = new Set([
+  'get',
+  'putCreateOnly',
+  'putIfMatch',
+  'headBucket',
+  'createBucket',
+  'deleteObject',
+]);
 
 
 // An answer's version token: its ETag. A store that sends none breaks the contract (C2/C8): probe again.
@@ -365,6 +372,7 @@ export function createS3Store({
       throw unexpected('putCreateOnly', key, res, true);
     },
 
+    throttleDelay: throttleDelayOf({ throttleRetries, throttleDelayMs, metrics }),
     putStreamCreateOnly: streamedPut({
       timeoutMs,
       metrics,
