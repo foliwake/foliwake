@@ -631,8 +631,10 @@ Attribute order: `data-section`, `id`, `data-section-style`, then other keys as 
 
 The `embed` component shows a video that lives on a listed service (file-layer plan, slice E). Like the fence
 `question` it is **not a catalogue component**: a page that uses it lists `embed` in its components, and "used ⇒
-declared" applies (`CODE_COMPONENT_NOT_DECLARED` in `page check`; preview, publish and code promotion refuse a
-code release that does not declare it). This repository's frontend declares it (`components/embed/`).
+declared" applies (`CODE_COMPONENT_NOT_DECLARED` in `page check`; publish and code promotion refuse a code
+release that does not declare it, for every entry; the plain preview host refuses it for the page itself but, as
+for every component, does not check the page's header and footer fragments). This repository's frontend declares
+it (`components/embed/`).
 
 ````markdown
 ```component
@@ -655,10 +657,10 @@ ratio: 16/9
 
 | Service | Addresses accepted | Player (`data-embed-src`) | Frame origin |
 |---|---|---|---|
-| YouTube | `youtube.com/watch?v=<id>`, `youtu.be/<id>`, `/shorts/<id>`, `/live/<id>`, `/embed/<id>`, `youtube-nocookie.com/embed/<id>` (`www.` and `m.` hosts; `t` or `start` kept) | `https://www.youtube-nocookie.com/embed/<id>?autoplay=1[&start=<s>]` | `https://www.youtube-nocookie.com` |
-| Vimeo | `vimeo.com/<n>`, `vimeo.com/<n>/<hash>`, `player.vimeo.com/video/<n>[?h=<hash>]` (`#t=` kept) | `https://player.vimeo.com/video/<n>?dnt=1&autoplay=1[&h=<hash>][#t=<s>s]` | `https://player.vimeo.com` |
+| YouTube | `youtube.com/watch?v=<id>`, `youtu.be/<id>`, `/shorts/<id>`, `/live/<id>`, `/embed/<id>` (not `videoseries` or `live_stream`), `youtube-nocookie.com/embed/<id>` (`www.` and `m.` hosts; `t` or `start` kept) | `https://www.youtube-nocookie.com/embed/<id>?autoplay=1[&start=<s>]` | `https://www.youtube-nocookie.com` |
+| Vimeo | `vimeo.com/<n>`, `vimeo.com/<n>/<hash>`, `player.vimeo.com/video/<n>[?h=<hash>]` (`#t=` kept) | `https://player.vimeo.com/video/<n>?[h=<hash>&]dnt=1&autoplay=1[#t=<s>s]` | `https://player.vimeo.com` |
 
-An address is `http:` or `https:` without credentials or a port. A host of no listed service is
+An address is `http:` or `https:` without credentials or a port (an explicit default port is refused too). A host of no listed service is
 `COMPONENT_EMBED_PROVIDER`; an address of a listed service that does not name one video (a channel, a playlist,
 an ID of the wrong shape, an unreadable start time) is `COMPONENT_EMBED_URL`; another scheme or a malformed
 address is `COMPONENT_EMBED_URL`. Each is positioned at the `url` value, with a fix. Other query parameters are

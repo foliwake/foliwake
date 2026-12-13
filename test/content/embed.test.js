@@ -89,12 +89,12 @@ test('addresses: Vimeo videos, private links and start times give the dnt=1 play
     ['https://www.vimeo.com/76979871/', `${VIMEO}/video/76979871?dnt=1&autoplay=1`, 'https://vimeo.com/76979871'],
     [
       'https://vimeo.com/76979871/ABCDEF1234',
-      `${VIMEO}/video/76979871?dnt=1&autoplay=1&h=abcdef1234`,
+      `${VIMEO}/video/76979871?h=abcdef1234&dnt=1&autoplay=1`,
       'https://vimeo.com/76979871/abcdef1234',
     ],
     [
       'https://player.vimeo.com/video/76979871?h=abcdef1234&badge=0',
-      `${VIMEO}/video/76979871?dnt=1&autoplay=1&h=abcdef1234`,
+      `${VIMEO}/video/76979871?h=abcdef1234&dnt=1&autoplay=1`,
       'https://vimeo.com/76979871/abcdef1234',
     ],
     [
@@ -133,6 +133,9 @@ test('addresses: broken addresses, other schemes, ports and credentials are COMP
     'ftp://youtube.com/watch?v=dQw4w9WgXcQ',
     'https://user:pw@www.youtube.com/watch?v=dQw4w9WgXcQ',
     'https://www.youtube.com:8443/watch?v=dQw4w9WgXcQ',
+    'https://www.youtube.com:443/watch?v=dQw4w9WgXcQ',
+    'https://www.youtube.com/embed/videoseries?list=PL123',
+    'https://www.youtube.com/embed/live_stream?channel=UC123',
     'https://www.youtube.com/watch?v=short',
     'https://www.youtube.com/watch?v=dQw4w9WgXcQ"><x',
     'https://www.youtube.com/playlist?list=PL123',

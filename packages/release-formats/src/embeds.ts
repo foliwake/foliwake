@@ -38,6 +38,10 @@ export type EmbedResult =
   { ok: true; embed: Embed } | { ok: false; code: EmbedProblemCode; message: string; fix: string };
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+/** Embed paths of the right length that name a playlist or a channel's stream, not one video. */
+const YOUTUBE_RESERVED = new Set(['videoseries', 'live_stream']);
+/** An explicit port, also a default one that URL parsing would drop (`:443`). */
+const EXPLICIT_PORT = /^[a-z]+:\/\/[^/?#]*:\d*(?:[/?#]|$)/i;
 const VIMEO_ID = /^[1-9]\d{0,11}$/;
 const VIMEO_HASH = /^[0-9a-f]{6,20}$/;
 /** A start time: seconds (`90`, `90s`) or `1h2m3s` parts. */
@@ -45,8 +49,9 @@ const START_TIME = /^(?:(\d{1,2})h)?(?:(\d{1,4})m)?(?:(\d{1,6})s?)?$/;
 const MAX_START_SECONDS = 999_999;
 
 const YOUTUBE_SRC = String.raw`www\.youtube-nocookie\.com/embed/[A-Za-z0-9_-]{11}\?autoplay=1(?:&start=\d{1,6})?`;
-const VIMEO_PATH = String.raw`player\.vimeo\.com/video/[1-9]\d{0,11}\?dnt=1&autoplay=1`;
-const VIMEO_SRC = `${VIMEO_PATH}${String.raw`(?:&h=[0-9a-f]{6,20})?(?:#t=\d{1,6}s)?`}`;
+// Vimeo wants the private-link hash `h` first, before the other parameters.
+const VIMEO_PATH = String.raw`player\.vimeo\.com/video/[1-9]\d{0,11}\?(?:h=[0-9a-f]{6,20}&)?`;
+const VIMEO_SRC = `${VIMEO_PATH}${String.raw`dnt=1&autoplay=1(?:#t=\d{1,6}s)?`}`;
 
 /** Every player address the engine builds, and nothing else (the sanitizer's and the frontend's check). */
 export const EMBED_SRC_PATTERN = new RegExp(`^https://(?:${YOUTUBE_SRC}|${VIMEO_SRC})$`);
@@ -119,7 +124,7 @@ function youtubeEmbed(value: string, url: URL): EmbedResult {
   const provider = EMBED_PROVIDERS.youtube;
   const id = youtubeId(url);
   const start = startSeconds(url.searchParams.get('t') ?? url.searchParams.get('start'));
-  if (id === null || !YOUTUBE_ID.test(id) || start === null) {
+  if (id === null || !YOUTUBE_ID.test(id) || YOUTUBE_RESERVED.has(id) || start === null) {
     return notUnderstood(value, provider, 'https://www.youtube.com/watch?v=<11-character id> or https://youtu.be/<id>');
   }
   const src = `${provider.frameOrigin}/embed/${id}?autoplay=1${start > 0 ? `&start=${start}` : ''}`;
@@ -147,7 +152,7 @@ function vimeoEmbed(value: string, url: URL): EmbedResult {
   const valid = parts !== null && VIMEO_ID.test(parts.id) && (hash === null || VIMEO_HASH.test(hash));
   if (!valid || start === null) return notUnderstood(value, provider, 'https://vimeo.com/<number>');
   const at = start > 0 ? `#t=${start}s` : '';
-  const src = `${provider.frameOrigin}/video/${parts.id}?dnt=1&autoplay=1${hash ? `&h=${hash}` : ''}${at}`;
+  const src = `${provider.frameOrigin}/video/${parts.id}?${hash ? `h=${hash}&` : ''}dnt=1&autoplay=1${at}`;
   const href = `https://vimeo.com/${parts.id}${hash ? `/${hash}` : ''}${at}`;
   return { ok: true, embed: { provider: provider.id, frameOrigin: provider.frameOrigin, src, href } };
 }
@@ -159,7 +164,7 @@ function vimeoEmbed(value: string, url: URL): EmbedResult {
 export function parseEmbedUrl(value: string): EmbedResult {
   const url = parsedUrl(value);
   const isHttp = url !== null && (url.protocol === 'https:' || url.protocol === 'http:');
-  if (!url || !isHttp || url.username || url.password || url.port) {
+  if (!url || !isHttp || url.username || url.password || EXPLICIT_PORT.test(value)) {
     return problem(
       'COMPONENT_EMBED_URL',
       `${JSON.stringify(value)} is not the https:// address of a video.`,

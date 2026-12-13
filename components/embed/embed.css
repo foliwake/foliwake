@@ -13,7 +13,6 @@
   aspect-ratio: 16 / 9;
   border: 0;
   border-radius: 0.75rem;
-  overflow: hidden;
   background: #18181b;
 }
 
@@ -33,6 +32,8 @@
 }
 
 .embed > [data-field='url'] {
+  display: flex;
+  flex-direction: column;
   color: #ffffff;
   text-decoration: none;
 }
@@ -47,41 +48,31 @@
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;
+  border-radius: inherit;
+}
+
+/* The play button and the title are in the flow, one above the other: they never overlap, and a long
+   title makes the link taller instead of being cut. The button is a picture (play.svg, from the site's
+   own host), so the link's only text is the title. */
+.embed > [data-field='url']::before {
+  content: '';
+  position: relative;
+  flex: none;
+  margin: auto;
+  inline-size: 4rem;
+  block-size: 4rem;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.7) url('./play.svg') center / 55% no-repeat;
 }
 
 .embed > [data-field='url'] > [data-field='title'] {
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: 0;
-  padding: 2.5rem 1rem 1rem;
+  position: relative;
+  padding: 2rem 1rem 1rem;
   font-weight: 600;
+  overflow-wrap: anywhere;
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
   background: linear-gradient(transparent, rgb(0 0 0 / 0.75));
-}
-
-/* The play button: drawn, no text, so the link's name stays the title. */
-.embed > [data-field='url']::before,
-.embed > [data-field='url']::after {
-  content: '';
-  position: absolute;
-  z-index: 1;
-  inset-block-start: 50%;
-  inset-inline-start: 50%;
-}
-
-.embed > [data-field='url']::before {
-  inline-size: 4rem;
-  block-size: 4rem;
-  translate: -50% -50%;
-  border-radius: 50%;
-  background: rgb(0 0 0 / 0.7);
-}
-
-.embed > [data-field='url']::after {
-  inline-size: 1.4rem;
-  block-size: 1.6rem;
-  translate: -35% -50%;
-  background: #ffffff;
-  clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
 
 .embed > [data-field='url']:hover::before {

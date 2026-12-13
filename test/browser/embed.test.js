@@ -17,6 +17,7 @@ import { shell, statuses, waitForSettled } from './harness.js';
 const ctx = useBrowser();
 let body;
 let verticalBody;
+let longTitleBody;
 let dir;
 
 const fence = (url, title, extra = []) => [
@@ -45,6 +46,8 @@ const VERTICAL_PAGE = ['---', 'id: short', 'path: /short', 'title: Short', '---'
   .concat(fence('https://www.youtube.com/shorts/dQw4w9WgXcQ', 'A short', ['ratio: 9/16']), [''])
   .join('\n');
 
+const LONG_TITLE = `How to water a bed ${'without drowning the seedlings '.repeat(6)}Supercalifragilistic`;
+
 /** The generated body of one page text (checked: no errors). */
 async function bodyOf(text) {
   await writeFile(path.join(dir, 'content', 'page.md'), text);
@@ -61,6 +64,7 @@ before(async () => {
   await mkdir(path.join(dir, 'content'), { recursive: true });
   body = await bodyOf(PAGE);
   verticalBody = await bodyOf(VERTICAL_PAGE);
+  longTitleBody = await bodyOf(PAGE.replace('How to water a bed', LONG_TITLE));
 });
 
 after(async () => {
@@ -209,3 +213,15 @@ for (const viewport of [
     assert.ok(before.height <= viewport.height * 0.8 + 1, 'fits the screen');
   });
 }
+
+test('a long title on a narrow screen wraps below the play button and is not cut', async () => {
+  const { page } = await load({ page: longTitleBody });
+  await page.setViewportSize({ width: 320, height: 640 });
+  const link = page.locator('[data-provider="youtube"] > a');
+  const box = await link.boundingBox();
+  const title = await link.locator('[data-field="title"]').boundingBox();
+  assert.ok(title.height > 60, 'the title wraps to several lines');
+  assert.ok(title.y >= box.y + 64, 'the play button (4rem) is above the title');
+  assert.ok(title.y + title.height <= box.y + box.height + 0.5, 'the title is inside the link');
+  assert.ok(title.x >= box.x && title.x + title.width <= box.x + box.width + 0.5, 'no horizontal overflow');
+});
