@@ -456,8 +456,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     within 32 releases, 64 MiB of records and 30 s; past that it carries no index, and so does every later release,
     until `foliwake eligibility backfill` writes a head record. Backfill reads the whole history in one process
     and holds its sets in memory (about 90 MB at 500,000 files, estimated); it follows a moving head for at most
-    five passes. `foliwake eligibility verify` reads every record and every index piece, so it costs about one
-    store round trip per release and per piece.
+    five passes. `foliwake eligibility verify` reads every site release and every distinct content release once,
+    and for every index piece asks its size and then reads it: about one store request per release and content
+    release, and two per piece.
   - A damaged shard that a release does not need to read is not noticed by publishing; `verify` finds it (no
     reader exists yet). `site status` does not show the index state. Old index objects, and those of attempts
     that never committed, are never collected.

@@ -3,7 +3,7 @@
 // content release they name. The expected sets follow the walk's rule (contract §2.1, origin/eligibility.ts),
 // written here again on purpose: verify must not share the publisher's code that it checks. No bound but a
 // guard against a cycle; a missing or unreadable record makes the history incomplete, never shorter.
-import { type Channel, isValidEpoch } from '@foliwake/release-formats/eligibility';
+import { type Channel, parseEligibilityField } from '@foliwake/release-formats/eligibility';
 
 import {
   type ContentReleaseId,
@@ -12,6 +12,7 @@ import {
   channelPrefix,
   contentReleaseId,
   contentReleaseKey,
+  refKey,
   siteReleaseKey,
   trustRecord,
 } from '../publish/records.js';
@@ -71,18 +72,24 @@ async function readJson(store: Store, key: string): Promise<unknown> {
   }
 }
 
-/** The epoch of a release's field: a valid one, `malformed`, or null when the release has no field. */
+/**
+ * The epoch of a release's field: a valid one, `malformed` (not exactly one of the two forms), or null when the
+ * release has no field.
+ */
 function fieldEpoch(record: SiteReleaseRecord): number | 'malformed' | null {
   if (!Object.hasOwn(record, 'eligibility')) return null;
-  const epoch: unknown = (record.eligibility as { epoch?: unknown } | undefined)?.epoch;
-  return isValidEpoch(epoch) ? epoch : 'malformed';
+  const parsed = parseEligibilityField(record.eligibility);
+  return parsed.ok ? parsed.value.epoch : 'malformed';
 }
 
 function nextParent(record: SiteReleaseRecord, seen: Set<string>): SiteReleaseId | null {
   const parent: unknown = record.parent;
   if (parent === null) return null;
   if (typeof parent !== 'string' || !SITE_RELEASE_ID.test(parent)) {
-    throw new IncompleteHistory(`a release names an invalid parent ${JSON.stringify(parent)}`);
+    // Never serialized: an untrusted value can be nested deeper than a serializer's stack.
+    throw new IncompleteHistory(
+      `a release names an invalid parent (a ${Array.isArray(parent) ? 'list' : typeof parent})`,
+    );
   }
   if (seen.has(parent) || seen.size >= MAX_RELEASES)
     throw new IncompleteHistory(`the history has a cycle at ${parent}`);
@@ -197,4 +204,32 @@ export async function readChain(
 /** The sets as sorted arrays, for the format's build. */
 export function setsAsArrays(sets: ChainSets): Record<string, string[]> {
   return Object.fromEntries(Object.entries(sets).map(([name, members]) => [name, [...members].sort()]));
+}
+
+/**
+ * The head a channel's reference names, with its record; null only when there is no reference at all. A
+ * reference that is not a `site-ref/1` of this site and channel naming a valid release id is incomplete history,
+ * never "no history".
+ */
+export async function readRefHead(
+  store: Store,
+  site: string,
+  channel: Channel,
+): Promise<{ id: SiteReleaseId; record: SiteReleaseRecord } | null> {
+  const key = refKey(channel);
+  const got = await store.get(key);
+  if (got.status !== 'ok') return null;
+  let ref: unknown;
+  try {
+    ref = JSON.parse(got.body.toString('utf8')) as unknown;
+  } catch {
+    throw new IncompleteHistory(`${key} is not JSON`);
+  }
+  const fields = isObject(ref) ? ref : {};
+  const id = fields.site_release;
+  const own = fields.schema === 'site-ref/1' && fields.site === site && fields.channel === channel;
+  if (!own || typeof id !== 'string' || !SITE_RELEASE_ID.test(id)) {
+    throw new IncompleteHistory(`${key} is not a reference of site ${site}, channel ${channel}, to a release`);
+  }
+  return { id: id as SiteReleaseId, record: await siteRelease(store, channel, id as SiteReleaseId) };
 }

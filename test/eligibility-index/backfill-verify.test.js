@@ -8,14 +8,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
-import { buildEligibilityIndex } from '@foliwake/release-formats/eligibility';
+import { buildEligibilityIndex, buildHeadRecord } from '@foliwake/release-formats/eligibility';
 
 import { backfillEligibility } from '../../dist/eligibility/backfill.js';
 import { fencedWrites } from '../../dist/eligibility/fence.js';
 import { verifyEligibility } from '../../dist/eligibility/verify.js';
 import { SITE, randomHex, seeded } from './helpers.js';
 import { history, tamperable } from './history.js';
-import { assertIndexMatchesWalk, getJson, newCodeId, walkSets } from './store-helpers.js';
+import { assertIndexMatchesWalk, getJson, newCodeId, readIndex, walkSets } from './store-helpers.js';
 
 const random = seeded(31);
 const media = (count = 1) => Array.from({ length: count }, () => `media/${randomHex(random, 64)}.png`);
@@ -27,7 +27,8 @@ after(() => Promise.all(temps.map((dir) => rm(dir, { recursive: true, force: tru
 
 /** Points the channel's reference at `id` (the history helper writes no reference). */
 function setHead(store, id, channel = 'live') {
-  store.replace(`refs/${channel}.json`, JSON.stringify({ schema: 'site-ref/1', site_release: id }));
+  const ref = { schema: 'site-ref/1', site: SITE, channel, generation: 1, site_release: id, operation: 'op_x' };
+  store.replace(`refs/${channel}.json`, JSON.stringify(ref));
 }
 
 /** A live history written by an older publisher: no release carries a field. */
@@ -43,6 +44,11 @@ async function unindexed(releases = 4) {
 const backfill = (store, extra = {}) =>
   backfillEligibility({ store, site: SITE, channel: 'live', fenced: direct, ...extra });
 const verify = (store, channel = 'live') => verifyEligibility({ store, site: SITE, channel });
+
+/** The media members of the index at `root`. */
+async function readMembers(store, root, channel = 'live') {
+  return (await readIndex(store, channel, root)).sets.media;
+}
 
 test('backfill writes the head record of the history; again, the same bytes; verify passes', async () => {
   const { store, chain } = await unindexed(40);
@@ -99,11 +105,27 @@ test('a head that moves during the run: the next pass reuses the sets it reaches
   assert.equal(moved.head, chain.head());
   assert.equal((await verify(store)).ok, true);
 
-  // A fork that does not reach the release indexed before (a restored store): everything is read again.
-  const forkParent = chain.releases.at(-3).id;
-  const fork = await chain.commit({ parent: forkParent, media: media(1), legacy: true });
-  setHead(store, fork.id);
-  assert.equal((await backfill(store)).state, 'written');
+  // A fork that does not reach the release indexed in the first pass (a restored store), within one run: the
+  // second pass reads everything again, and nothing only the abandoned branch listed is in the index.
+  const abandoned = await chain.commit({ media: media(1), legacy: true });
+  setHead(store, abandoned.id);
+  const forkParent = chain.releases.at(-4).id;
+  let forked = false;
+  const forking = async (writes) => {
+    const done = await writes();
+    if (!forked) {
+      forked = true;
+      const fork = await chain.commit({ parent: forkParent, media: media(1), legacy: true });
+      setHead(store, fork.id);
+    }
+    return done;
+  };
+  const report = await backfill(store, { fenced: forking });
+  assert.equal(report.state, 'written');
+  const index = await getJson(store, headKey(report.head));
+  const members = await readMembers(store, index.root);
+  const onlyAbandoned = chain.releases.find((r) => r.id === abandoned.id).media[0].slice('media/'.length);
+  assert.ok(!members.includes(onlyAbandoned), 'a member only the abandoned branch listed is not in the index');
   assert.equal((await verify(store)).ok, true);
 });
 
@@ -217,4 +239,144 @@ test('verify: a missing shard the root still names, extra and missing members, a
   const incomplete = await verify(store);
   assert.equal(incomplete.ok, false);
   assert.ok(incomplete.problems.some((item) => item.code === 'ELIGIBILITY_HISTORY_INCOMPLETE'));
+});
+
+test('verify refuses a head record whose epoch differs from the rootless field (publishers refuse it)', async () => {
+  const store = tamperable();
+  const chain = history(store, 'live');
+  await chain.commit({
+    code: newCodeId(),
+    kind: 'code_release',
+    legacy: true,
+    extra: { eligibility: { epoch: 3, unindexed: 'overflow' } },
+  });
+  setHead(store, chain.head());
+  const sets = await walkSets(store, 'live', chain.head());
+  const built = buildEligibilityIndex({ site: SITE, channel: 'live', sets });
+  for (const piece of [...built.shards, built.root]) await store.putCreateOnly(keyOf(piece.digest), piece.bytes);
+  const record = buildHeadRecord({
+    site: SITE,
+    channel: 'live',
+    siteRelease: chain.head(),
+    root: built.root.digest,
+    epoch: 2,
+  });
+  await store.putCreateOnly(headKey(chain.head()), record);
+  const report = await verify(store);
+  assert.equal(report.ok, false);
+  assert.ok(report.problems.some((item) => item.code === 'ELIGIBILITY_HEAD_EPOCH'));
+});
+
+test('a malformed reference is an incomplete history, never "nothing to verify" or "no history"', async () => {
+  for (const bad of [
+    {},
+    { schema: 'site-ref/1', site: SITE, channel: 'live', site_release: 7 },
+    { ...{ schema: 'site-ref/1' }, site: 'other', channel: 'live', site_release: `sr_${'a'.repeat(32)}` },
+  ]) {
+    const { store } = await unindexed(1);
+    store.replace('refs/live.json', JSON.stringify(bad));
+    const report = await verify(store);
+    assert.equal(report.ok, false, JSON.stringify(bad));
+    assert.ok(report.problems.some((item) => item.code === 'ELIGIBILITY_HISTORY_INCOMPLETE'));
+    await assert.rejects(backfill(store), { code: 'ELIGIBILITY_HISTORY_INCOMPLETE' });
+  }
+});
+
+test('backfill refuses malformed ancestor fields and a lineage whose head epoch is not the highest', async () => {
+  for (const field of [
+    { epoch: 3 },
+    { epoch: 3, root: 'sha256:xyz' },
+    { epoch: 3, root: `sha256:${'a'.repeat(64)}`, unindexed: 'overflow' },
+  ]) {
+    const { store, chain } = await unindexed(1);
+    await chain.commit({ media: media(1), legacy: true, extra: { eligibility: field } });
+    await chain.commit({ media: media(1), legacy: true });
+    setHead(store, chain.head());
+    await assert.rejects(backfill(store), { code: 'ELIGIBILITY_FIELD_MALFORMED' }, JSON.stringify(field));
+    assert.ok(!store.keys().some((key) => key.startsWith('eligibility/')), 'nothing written');
+  }
+  const { store, chain } = await unindexed(1);
+  await chain.commit({ media: media(1), legacy: true, extra: { eligibility: { epoch: 3, unindexed: 'overflow' } } });
+  await chain.commit({ media: media(1), legacy: true, extra: { eligibility: { epoch: 2, unindexed: 'overflow' } } });
+  setHead(store, chain.head());
+  await assert.rejects(backfill(store), { code: 'ELIGIBILITY_LINEAGE_INCONSISTENT' });
+  assert.ok(!store.keys().some((key) => key.startsWith('eligibility/heads/')));
+});
+
+test('a storage move before the head record refuses it; two overlapping runs agree', async () => {
+  const { store, chain } = await unindexed(2);
+  const stateDir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-eligibility-fence-'));
+  temps.push(stateDir);
+  const bindingFile = path.join(stateDir, 'site-binding.json');
+  const bound = (target) => ({
+    schema: 'site-state-binding/1',
+    site: SITE,
+    storage_target: target,
+    created_at: 'x',
+    adopted: false,
+  });
+  await writeFile(bindingFile, JSON.stringify(bound('http://old/bucket')));
+  const site = { id: SITE, stateDir, storageTarget: 'http://old/bucket', dbPath: path.join(stateDir, 'state.sqlite') };
+  const fence = fencedWrites(site, 'eligibility backfill');
+  let batches = 0;
+  const moving = async (writes) => {
+    batches += 1;
+    if (batches === 2) await writeFile(bindingFile, JSON.stringify(bound('http://new/bucket'))); // the move's fence
+    return fence(writes);
+  };
+  await assert.rejects(backfill(store, { fenced: moving }), { code: 'SITE_STATE_CONFLICT' });
+  assert.ok(!store.keys().includes(headKey(chain.head())), 'no head record after the move');
+
+  const [one, two] = await Promise.all([backfill(store), backfill(store)]);
+  assert.equal(one.root, two.root, 'two runs at once write the same bytes');
+  assert.equal((await verify(store)).ok, true);
+});
+
+test('preview: backfill and verify follow the preview rules (migration code only, legacy preview media)', async () => {
+  const store = tamperable();
+  const chain = history(store, 'preview');
+  await chain.commit({ code: newCodeId(), kind: 'preview', media: media(2), legacy: true });
+  await chain.commit({ media: [...media(1), `preview/media/${randomHex(random, 64)}.png`], legacy: true });
+  await chain.commit({ media: media(1), code: newCodeId(), legacy: true, extra: { preview_update: 'migration' } });
+  await chain.commit({ media: media(1), code: newCodeId(), legacy: true, extra: { prepared_for_code: newCodeId() } });
+  setHead(store, chain.head(), 'preview');
+  const report = await backfillEligibility({ store, site: SITE, channel: 'preview', fenced: direct });
+  assert.equal(report.state, 'written');
+  const record = await getJson(store, `preview/eligibility/heads/${chain.head()}.json`);
+  const index = await readIndex(store, 'preview', record.root);
+  assert.deepEqual(index.sets, await walkSets(store, 'preview', chain.head()));
+  assert.equal(index.sets.code.length, 1, 'only the migration preview code');
+  assert.equal(index.sets['preview/media'].length, 1);
+  assert.equal((await verify(store, 'preview')).ok, true);
+});
+
+test('verify with a damaged shard still reports a wrong positive in a readable one', async () => {
+  const store = tamperable();
+  const chain = history(store, 'live');
+  await chain.commit({ code: newCodeId(), kind: 'code_release', media: media(1500), legacy: true });
+  setHead(store, chain.head());
+  const sets = await walkSets(store, 'live', chain.head());
+  const extra = `f${randomHex(random, 63)}.png`;
+  const wrong = buildEligibilityIndex({
+    site: SITE,
+    channel: 'live',
+    sets: { ...sets, media: [...sets.media, extra] },
+  });
+  for (const piece of [...wrong.shards, wrong.root]) await store.putCreateOnly(keyOf(piece.digest), piece.bytes);
+  const head = buildHeadRecord({
+    site: SITE,
+    channel: 'live',
+    siteRelease: chain.head(),
+    root: wrong.root.digest,
+    epoch: 0,
+  });
+  await store.putCreateOnly(headKey(chain.head()), head);
+  const root = await getJson(store, keyOf(wrong.root.digest));
+  assert.ok(root.sets.media.bits >= 1, 'two media shards at least');
+  store.hide(keyOf(root.sets.media.shards[0]));
+  const report = await verify(store);
+  const found = report.differences.find((item) => item.set === 'media');
+  assert.deepEqual(found.extra.first, [extra], 'the wrong positive in the readable shard is reported');
+  assert.equal(found.partial, true);
+  assert.equal(found.missing.count, 0, 'nothing is called missing for the unreadable shard');
 });
