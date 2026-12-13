@@ -552,8 +552,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   eligible files would remove the walk; it is not built ([#102](https://github.com/foliwake/foliwake/issues/102)).
 - A Worker origin (`readLimits`) reads at most 100 releases of history per request. A file that only an older
   release lists, or no release lists, answers `503 no-store` (with `Retry-After: 30`) until enough requests have
-  checked the whole chain in batches of 100; then it is served, or answers `404`. On a site whose eligibility
-  evidence of 100 releases is over the Worker's 4 MiB budget, nothing is kept between requests, so such a file
+  checked the whole chain in batches of 100; then it is served, or answers `404`. The batches only add up while
+  the Worker isolate keeps their eligibility evidence (4 MiB): when the evidence of the releases above the file
+  does not fit, or the isolate is replaced, the walk starts again from the newest release, and such a file
   answers `503` every time. Before 2026-12-13 these files answered `404` (wrongly, for a published one). A
   committed index of eligible files would remove the walk ([#102](https://github.com/foliwake/foliwake/issues/102)).
 - On preview, a request that is walking a branch's selections when another request finds the branch deleted

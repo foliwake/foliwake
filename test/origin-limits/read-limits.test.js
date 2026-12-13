@@ -591,6 +591,36 @@ test('over its budget, a walk keeps nothing as known: a later walk checks the re
   assert.equal(countOf(reads, 'content-releases/'), 4, reads.join());
 });
 
+test('evidence dropped between two releases of a walk: the walk records nothing as known', async () => {
+  const heldKey = `content-releases/${idOf('cr', 1)}.json`;
+  const { store, underWay, release } = storeWithHistory(2, { isHeld: (key) => key === heldKey });
+  // Within budget: the first release of a walk (3 keys). Over it: that and a code proof beside it (5 keys).
+  const readLimits = { ...limits, evidenceBytes: 4 * 180 };
+  const { port, logged } = await originOver(store, { readLimits, assetStreams: HEAD_ONLY_STREAMS });
+  const nothing = get(port, `/media/${'f'.repeat(64)}.png`);
+  try {
+    await until(() => underWay.get('content-releases/') === 1);
+    assert.equal((await head(port, `/code/${idOf('cd', 0)}/a.css`)).statusCode, 200);
+    assert.ok(logged.some((line) => line.includes('over its budget')), 'the code request dropped the evidence');
+  } finally {
+    release();
+  }
+  assert.equal((await nothing).statusCode, 404, 'both releases were read by the walk itself');
+  assert.equal((await head(port, `/${mediaKeyOf(0)}`)).statusCode, 200, 'its first release is not known unkept');
+});
+
+test('progress lost to the budget between batches answers 503 on every request, never 404', async () => {
+  const { store } = storeWithHistory(30);
+  // A release costs 3 evidence keys (its media key, its id and its parent): about 15 releases fit.
+  const readLimits = { ...limits, evidenceBytes: 15 * 3 * 180 };
+  const { port, logged } = await originOver(store, { readLimits });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    assert.equal((await get(port, `/${mediaKeyOf(25)}`)).statusCode, 503, `attempt ${attempt}`);
+  }
+  assert.ok(logged.some((line) => line.includes('over its budget')));
+  assert.equal((await get(port, `/${mediaKeyOf(5)}`)).statusCode, 200, 'within the first batch');
+});
+
 test('a bounded store refuses an object over the limit before reading any of it', async () => {
   const fake = fakeS3({ objects: { large: { size: 1024 * 1024 }, small: { size: 1024 } } });
   const s3 = createS3Store({ endpoint: 'http://s3.test', bucket: 'test', region: 'auto', accessKeyId: 'k', secretAccessKey: 's', fetch: fake.fetchImpl });

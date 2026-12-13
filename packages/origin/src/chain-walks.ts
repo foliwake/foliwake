@@ -165,15 +165,17 @@ function incomplete(reason: string): { kind: 'incomplete'; reason: string } {
  * what is asked or the path ends. The release live now comes first, so the usual request reads one.
  *
  * `absent` only when every release on the path was checked: by this walk, or by kept evidence that no
- * request dropped meanwhile. Reading more than `maxHistoryReleases` releases stops the walk `incomplete`;
- * what it learned and kept is recorded in `progress.learned`, so the next walk goes on below it, a bounded
- * batch per request. Nothing is recorded as `known` unless every release on the path was kept.
+ * request dropped meanwhile (`provedByKept` looks at that evidence when the path ends). Reading more than
+ * `maxHistoryReleases` releases stops the walk `incomplete`; what it learned and kept is recorded in
+ * `progress.learned`, so the next walk goes on below it, a bounded batch per request. Nothing is recorded as
+ * `known` unless every release on the path was kept and no evidence was dropped meanwhile.
  */
 export async function walkChainWithinLimits<T>(
   state: HandlerState,
   chain: Layout,
   progress: ChainProgress,
   visit: (siteRelease: SiteReleaseRecord) => Promise<Visit<T>>,
+  provedByKept: () => T | null,
 ): Promise<WalkOutcome<T>> {
   const generation = progress.generation();
   const siteRef = await readRef(state, chain);
@@ -196,10 +198,28 @@ export async function walkChainWithinLimits<T>(
     const proved = await visitRelease(state, chain, progress, cursor, id, visit);
     if (proved) return proved;
   }
-  if (cursor.isRelyingOnKept && progress.generation() !== generation) {
+  return endOfPath(chain, progress, cursor, generation, provedByKept);
+}
+
+/**
+ * The walk reached the end of the path. Kept evidence is looked at here, with no wait between it and the
+ * generation check: a walk beside this one may have kept the key in a release this one passed.
+ */
+function endOfPath<T>(
+  chain: Layout,
+  progress: ChainProgress,
+  cursor: WalkCursor,
+  generation: number,
+  provedByKept: () => T | null,
+): WalkOutcome<T> {
+  const kept = provedByKept();
+  if (kept !== null) return { kind: 'proved', proof: kept };
+  const isDropped = progress.generation() !== generation;
+  if (isDropped && cursor.isRelyingOnKept) {
     return incomplete(`evidence of ${chain.ref} was dropped while it was walked`);
   }
-  if (cursor.isAllKept) recordCompleteWalk(progress, cursor);
+  // Evidence dropped while it walked: what it kept before the drop is gone, so the path is not known.
+  if (cursor.isAllKept && !isDropped) recordCompleteWalk(progress, cursor);
   return { kind: 'absent' };
 }
 

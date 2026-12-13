@@ -262,9 +262,9 @@ async function eligibleMediaKeyWithinLimits(state: HandlerState, keys: readonly 
   dropEvidenceIfOverBudget(state);
   try {
     const visit = (siteRelease: SiteReleaseRecord) => visitForMedia(state, siteRelease, keys);
-    const outcome = await walkChainWithinLimits(state, state.layout, progressOf(state, 'media'), visit);
-    // Absent on this walk, but a walk beside it may have kept the key meanwhile.
-    return provedOrAbsent(outcome) ?? firstProvedMedia(state, keys);
+    const provedByKept = () => firstProvedMedia(state, keys);
+    const progress = progressOf(state, 'media');
+    return provedOrAbsent(await walkChainWithinLimits(state, state.layout, progress, visit, provedByKept));
   } finally {
     dropEvidenceIfOverBudget(state);
   }
@@ -279,8 +279,9 @@ async function isOnLiveChainWithinLimits(state: HandlerState, codeReleaseId: str
     if (retained) state.liveCode.add(siteRelease.code_release);
     return { proof: siteRelease.code_release === codeReleaseId ? true : null, retained };
   };
-  const outcome = await walkChainWithinLimits(state, LIVE_LAYOUT, progressOf(state, 'live code'), visit);
-  return provedOrAbsent(outcome) ?? state.liveCode.has(codeReleaseId);
+  const provedByKept = (): true | null => (state.liveCode.has(codeReleaseId) ? true : null);
+  const progress = progressOf(state, 'live code');
+  return provedOrAbsent(await walkChainWithinLimits(state, LIVE_LAYOUT, progress, visit, provedByKept)) ?? false;
 }
 
 // With limits: file names are read only for the code release asked for, and checked in that record itself,
