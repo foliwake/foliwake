@@ -185,3 +185,13 @@ test('a held shard is bound to the bytes of its digest: another shard of its pla
   assert.equal(heldLookup(held, { ...place, digest: b.digest }, short), 'not_member');
   assert.equal(heldLookup(held, { ...place, digest: b.digest }, long), 'member');
 });
+
+test("a held lookup dispatches on the held place, not on a second read of the caller's place", () => {
+  const id = `cd_${'3'.repeat(64)}`;
+  const piece = buildLive([], [id]).shards[0];
+  const place = { set: 'code', bits: 0, shard: 0, digest: piece.digest };
+  const held = holdShard(piece.bytes, place).value;
+  let reads = 0;
+  const changing = Object.defineProperty({ ...place }, 'set', { get: () => (reads++ === 0 ? 'code' : 'media') });
+  assert.equal(heldLookup(held, changing, id), 'member');
+});

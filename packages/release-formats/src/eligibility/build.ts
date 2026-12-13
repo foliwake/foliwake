@@ -75,7 +75,7 @@ export const overflow = (set: SetName | null, message: string): EligibilityDiagn
 /**
  * Near-limit warning: the set is at the deepest width, or its largest shard there passes half its ceiling.
  * Complete when `members` is the whole set (a build, `eligibilityWarnings`). A merge passes the members of the
- * places it changed only, so its warning covers the width and those places: an inherited shard is not read.
+ * places it changed only: its size warning leaves unchanged places out, whichever shards the merge read.
  */
 export function nearLimitWarning(set: SetName, entry: EligibilitySetEntry, members: readonly string[]) {
   const { maxBits, shardMaxBytes } = ELIGIBILITY_LIMITS;

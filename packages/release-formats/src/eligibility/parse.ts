@@ -18,6 +18,7 @@ import {
   type EligibilitySetEntry,
   type EligibilityShard,
   type SetName,
+  isChannel,
   isDigest,
   isMemberOf,
   isSetOfChannel,
@@ -110,8 +111,16 @@ function requireDigest(digest: unknown): string {
   return digest;
 }
 
+/** The reader's context, read once: every check and the result use the same values. */
+function snapshotRootContext(asked: RootContext): Readonly<RootContext> {
+  const context = Object.freeze({ digest: asked.digest, site: asked.site, channel: asked.channel });
+  if (!isChannel(context.channel)) throw new TypeError('eligibility: unknown channel');
+  return context;
+}
+
 /** Parses a root read by digest. */
-export function parseRoot(bytes: Uint8Array, context: RootContext): Parsed<EligibilityRoot> {
+export function parseRoot(bytes: Uint8Array, asked: RootContext): Parsed<EligibilityRoot> {
+  const context = snapshotRootContext(asked);
   const digest = requireDigest(context.digest);
   const decoded = decodeStandalone(bytes, ELIGIBILITY_LIMITS.rootMaxBytes, ROOT_SCHEMA, digest);
   if (!decoded.ok) return decoded;
@@ -156,7 +165,8 @@ function membersBelong(members: unknown[], context: ShardContext): boolean {
  * Parses a shard read by the digest a root names, for exactly the place it is asked for. The same bytes asked
  * for another set, width or place are refused: a digest match never skips the context rules.
  */
-export function parseShard(bytes: Uint8Array, context: ShardContext): Parsed<EligibilityShard> {
+export function parseShard(bytes: Uint8Array, asked: ShardContext): Parsed<EligibilityShard> {
+  const context = Object.freeze({ digest: asked.digest, set: asked.set, bits: asked.bits, shard: asked.shard });
   checkShardContext(context);
   const digest = requireDigest(context.digest);
   const decoded = decodeStandalone(bytes, ELIGIBILITY_LIMITS.shardMaxBytes, SHARD_SCHEMA, digest);
@@ -186,7 +196,8 @@ export interface HeadContext {
  * Parses a head record read by release id. There is no digest to check: it is trusted like a site release
  * (create-only under an id-bound key); the root it names is verified by digest when read.
  */
-export function parseHeadRecord(bytes: Uint8Array, context: HeadContext): Parsed<EligibilityHeadRecord> {
+export function parseHeadRecord(bytes: Uint8Array, asked: HeadContext): Parsed<EligibilityHeadRecord> {
+  const context = Object.freeze({ site: asked.site, channel: asked.channel, siteRelease: asked.siteRelease });
   const decoded = decodeStandalone(bytes, ELIGIBILITY_LIMITS.headMaxBytes, HEAD_SCHEMA, null);
   if (!decoded.ok) return decoded;
   const value = decoded.value;

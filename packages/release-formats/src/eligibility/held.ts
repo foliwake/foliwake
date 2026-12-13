@@ -42,8 +42,9 @@ const samePlace = (a: ShardPlace, b: ShardPlace): boolean =>
 /** Looks a member up in a held shard, for the place the caller's root names for it. */
 export function heldLookup(held: HeldShard, place: ShardPlace, member: string): HeldLookup {
   if (!samePlace(held.place, place)) return 'other_place';
+  // Dispatch on the held place, checked equal above: a caller's object is not read again.
   const has =
-    place.set === 'code'
+    held.place.set === 'code'
       ? packedCodeHas(held.packed as PackedCodeShard, member)
       : packedMediaHas(held.packed as PackedMediaShard, member);
   return has ? 'member' : 'not_member';

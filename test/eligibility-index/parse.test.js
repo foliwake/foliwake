@@ -217,3 +217,27 @@ test('head record: fields, release id, root, epoch and context; no digest to che
   refused(headOf(HEAD, { channel: 'preview' }), 'wrong_context', 'another channel');
   refused(headOf(HEAD, { siteRelease: `sr_${'3'.repeat(32)}` }), 'wrong_context', 'another release key');
 });
+
+/** A context whose property `name` answers `first` on its first read and `later` after it. */
+function shifting(context, name, first, later) {
+  let reads = 0;
+  return Object.defineProperty({ ...context }, name, {
+    enumerable: true,
+    get: () => (reads++ === 0 ? first : later),
+  });
+}
+
+test('every parser reads its context once: a changing context cannot split the checks from the result', () => {
+  const rootContext = shifting({ digest: built.root.digest, channel: 'live' }, 'site', SITE, 'other');
+  const root = parseRoot(built.root.bytes, rootContext);
+  assert.ok(root.ok);
+  assert.equal(root.value.site, SITE);
+  const shardContext = shifting({ digest: SHARD_DIGEST, set: 'media', bits: PLACE.bits }, 'shard', 1, 0);
+  const shard = parseShard(Buffer.from(canonicalBytes(SHARD)), shardContext);
+  assert.ok(shard.ok);
+  assert.equal(shard.value.shard, 1);
+  const headContext = shifting({ site: SITE, channel: 'live' }, 'siteRelease', SR, `sr_${'9'.repeat(32)}`);
+  const head = parseHeadRecord(canonicalBytes(HEAD), headContext);
+  assert.ok(head.ok);
+  assert.equal(head.value.site_release, SR);
+});

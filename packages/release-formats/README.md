@@ -4,12 +4,13 @@ The small formats shared by the Foliwake publisher and delivery: access rules, q
 
 ## Eligibility index, format 1 (`./eligibility`)
 
-The stored format of the committed eligibility index: a summary, per site release, of every media file and code
-release its committed chain ever listed, so the origin can prove or refuse an asset with a constant number of
-store reads. This module is the format only: build, merge, strict parse, lookup and the packed in-memory forms.
-**Nothing in the engine calls it yet**: the publisher, the origin, and the backfill, verify and repair commands
-will use it in later changes, which also amend `docs/contracts/releases-delivery.md`. Until then this section is
-the format's reference.
+The stored format of the committed eligibility index: a summary, per site release and channel, of the media
+files and code releases its committed chain made eligible (on the preview channel, code releases of migration
+previews only), so the origin can prove or refuse an asset with a constant number of store reads. This module
+is the format only: build, merge, strict parse, lookup and the packed in-memory forms. **Nothing in the engine
+calls it yet**: the publisher, the origin, and the backfill, verify and repair commands will use it in later
+changes, which also amend `docs/contracts/releases-delivery.md`. Until then this section is the format's
+reference.
 
 **Objects.** All canonical JSON (`canonicalBytes`), create-only.
 
