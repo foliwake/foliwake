@@ -239,7 +239,7 @@ function probedStore(answers) {
   return { store, seen, write };
 }
 
-test('the checksum probe: one for concurrent first writes; a throttled or timed out probe decides nothing', async () => {
+test('checksum probe: one for concurrent first writes; a throttled or timed out one decides nothing', async () => {
   const bytes = randomBytes(500);
   const answers = [
     [503, 'ServiceUnavailable'],
