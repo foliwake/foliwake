@@ -173,12 +173,19 @@ function withoutRoot(base: Exclude<Base, { kind: 'root' | 'none' | 'refused' }>,
 function additionsOf(ctx: PlanContext, request: EligibilityRequest): ReleaseMembers {
   if (!hashesTo(request.content, request.release.content_release)) {
     // The parent's own content, read from the store (a code promotion keeps it), is store damage: reported.
-    if (request.content === request.parent?.content) reportStoreIntegrityFailure(ctx.store);
+    if (isParentContent(request)) reportStoreIntegrityFailure(ctx.store);
     throw new TypeError("eligibility: the content given is not the new release's content release");
   }
   const additions = releaseMembers(ctx.channel, request.release, entriesOf(request.content));
   if (additions === null) throw new TypeError('eligibility: the new release lists malformed entries');
   return additions;
+}
+
+/** The new release keeps its parent's content release, and the record given is the parent's stored one. */
+function isParentContent(request: EligibilityRequest): boolean {
+  const parent = request.parent;
+  if (parent === null || request.content !== parent.content) return false;
+  return request.release.content_release === parent.record.content_release;
 }
 
 /** The plan of a new release, from the release its `parent` names. */

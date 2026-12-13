@@ -258,7 +258,8 @@ async function walkReleases(ctx: WalkContext, request: WalkRequest, into: Collec
   collect(ctx.channel, record, into, true);
   for (;;) {
     const next = nextId(record, seen);
-    if (typeof next !== 'string') return next;
+    // An invalid parent link or a cycle in committed records is store damage: reported.
+    if (typeof next !== 'string') return next.kind === 'unreadable' ? damaged(ctx, next.why) : next;
     seen.add(next);
     const read = await stepTo(ctx, next, budget);
     if (!read.ok) return read.end;

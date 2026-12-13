@@ -593,3 +593,37 @@ test('damaged stored records met by the step are reported: parent content, site 
     stop();
   }
 });
+
+test('a broken parent link in history is reported; a caller error with the parent content is not', async () => {
+  const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
+  const reported = [];
+  const stop = onStoreIntegrityFailure((store) => reported.push(store));
+  try {
+    const c = tamperable();
+    const old = history(c, 'live');
+    await old.commit({ code: newCodeId(), kind: 'code_release', legacy: true });
+    const unlinked = await old.commit({ media: media(1), legacy: true });
+    await old.commit({ media: media(1), legacy: true });
+    const { parent: _dropped, ...withoutParent } = unlinked.record;
+    c.replace(`site-releases/${unlinked.id}.json`, JSON.stringify(withoutParent));
+    const caught = await old.commit({ media: media(1) });
+    assert.equal(caught.record.eligibility, undefined);
+    assert.equal(reported.length, 1, 'the release without a parent link is reported');
+
+    // The caller's error (its own content id beside the parent's intact record) is a TypeError, not damage.
+    const b = tamperable();
+    const live = history(b, 'live');
+    const base = await live.commit({ code: newCodeId(), kind: 'code_release', media: media(1) });
+    const stored = await (
+      await import('./store-helpers.js')
+    ).getJson(b, `content-releases/${base.record.content_release}.json`);
+    const other = await putContent(b, 'live', media(1));
+    const next = siteRelease({ parent: base.id, content: other.id, code: base.record.code_release });
+    const parent = { id: base.id, record: base.record, content: stored };
+    const attach = () => stepOver(b).attachEligibility({}, next, { channel: 'live', parent, content: stored });
+    await assert.rejects(attach(), TypeError);
+    assert.equal(reported.length, 1, 'no integrity report for a caller error');
+  } finally {
+    stop();
+  }
+});
