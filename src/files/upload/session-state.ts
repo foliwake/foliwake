@@ -5,16 +5,19 @@ import type { UploadContext } from './context.js';
 import { type DeclaredFile, declare } from './declared.js';
 import { UploadProblem, sessionConflict, unknownSession } from './problems.js';
 import { type UploadSessionRecord, isExpired, isUploadId, nextPartOf, readSession, updateSession } from './sessions.js';
-import { spooledPrefix } from './spool.js';
+import { pruneSpool, spooledPrefix } from './spool.js';
 import type { Stored } from './store-json.js';
 
 const EXPIRED = { code: 'UPLOAD_EXPIRED', message: 'The upload session expired; start the upload again.' };
 
-/** The session with this id as it is, or a 404. */
+/**
+ * The session with this id as it is, or a 404: also for a session of another principal (only its own uploader uses
+ * a session directly; another caller waits through the batch check, and takes over only through the claim).
+ */
 export async function sessionOf(context: UploadContext, id: string): Promise<Stored<UploadSessionRecord>> {
   if (!isUploadId(id)) throw unknownSession();
   const found = await readSession(context.site.store, id);
-  if (found === null) throw unknownSession();
+  if (found === null || found.value.principal !== context.principal) throw unknownSession();
   return found;
 }
 
@@ -34,6 +37,7 @@ async function heldBack(context: UploadContext, current: Stored<UploadSessionRec
   if (held.length === current.value.parts.length) return current;
   const shortened = await updateSession(context.site.store, current, { parts: held }, context.settings.now());
   if (!shortened) throw sessionConflict();
+  await pruneSpool(context.site, shortened.value, context.settings.now());
   return shortened;
 }
 

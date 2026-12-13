@@ -7,9 +7,10 @@ Every request needs a sign-in key as `Authorization: Bearer …` whose grant has
 (`admin`, `developer` and `author` roles; no CI key; an author extension's key is refused with `KEY_FORBIDS`).
 Through `foliwake server`'s one port, a request under `/api/sites/<site>/files/` with a Bearer key reaches this
 listener; without one it reaches the dashboard, which has no such route. The site's store must be bound to the site
-(as for every write; `SITE_NOT_ADOPTED` / `SITE_BINDING_CONFLICT` otherwise). Answers are JSON; a refusal is
-`{"error": {"code", "message", …}}` with its HTTP status. Rate limits per key and server process: 120 batch checks
-and whole files a minute, 600 session requests a minute (`429 RATE_LIMITED`).
+and pass the store's capability probe (C1–C5), as for every write (`SITE_NOT_ADOPTED`, `SITE_BINDING_CONFLICT`,
+`STORE_UNSUPPORTED` otherwise). Answers are JSON; a refusal is `{"error": {"code", "message", …}}` with its HTTP
+status. Rate limits per account (all keys of one person together) and server process: 120 batch checks and whole
+files a minute, 600 session requests a minute (`429 RATE_LIMITED`).
 
 ## Batch check
 
@@ -83,8 +84,7 @@ DELETE <href>                       → the session's state (aborted)
 
 | Format check | Store with multipart writes (S3) | Store without (local folder) |
 |---|---|---|
-| `head`, `none` | parts → the store's multipart upload; running SHA-256 in the session record (spooled when the
-store's completion is not create-only: a probe decides, once per store and process) | spooled |
+| `head`, `none` | parts → the store's multipart upload, running SHA-256 in the session record (spooled when a probe finds its completion not create-only) | spooled |
 | `whole` | spooled | spooled |
 
 - **Multipart**: each part streams to the store held to its size and SHA-256 (no part with other bytes is ever
@@ -100,6 +100,15 @@ store's completion is not create-only: a probe decides, once per store and proce
   object exists needs no parts. The client (`src/files/upload/client.ts`) bounds its part requests and fails with
   `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts.
 
+## Sessions belong to their uploader
+
+Only the principal that began a session uses its address: to anyone else every session route answers `404
+UPLOAD_UNKNOWN`. Another caller of the same file waits through the batch check (`uploading`) and takes an idle
+session over only through its claim. A session record that is not one this engine wrote (its id, parts or hashes) is
+an integrity failure and never used, so no record names a local path the engine did not make. The client sends its
+key only to addresses on the origin it was given (`UPLOAD_FOREIGN_ADDRESS`), and counts a whole-file PUT or a
+completion as stored only when the answer says `present` (`UPLOAD_UNEXPECTED_ANSWER`).
+
 ## Records in the site's store
 
 | Key | What |
@@ -109,6 +118,8 @@ store's completion is not create-only: a probe decides, once per store and proce
 | `file-facts/v1/<sha256>.json` | validation receipt: the formats the bytes passed, with the engine's check version |
 
 Records are written create-only or over the token read; nothing is locked and nothing is deleted (file-layer §11).
+A receipt is written only after the object was read and hashed whole (never on a content ETag). A storage move does
+not copy these records: an upload in flight starts again on the new storage, and receipts are checked again there.
 
 ## Store port (`@foliwake/versioned-repository/store`)
 

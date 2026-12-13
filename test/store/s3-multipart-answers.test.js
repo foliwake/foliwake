@@ -12,41 +12,52 @@ const xml = (body) => `<?xml version="1.0" encoding="UTF-8"?>\n${body}`;
 const RESULT = xml('<CompleteMultipartUploadResult><ETag>&quot;abc-2&quot;</ETag></CompleteMultipartUploadResult>');
 const errorDoc = (code, attributes = '') => xml(`<Error${attributes}><Code>${code}</Code></Error>`);
 
+// The multipart requests: initiation (or its refusal), parts, completion as scripted, abort; null for others.
+function multipartAnswer(request, url, script, objects, key) {
+  const { method } = request;
+  if (url.searchParams.has('uploads') && script.refuseUploads) {
+    return new Response(errorDoc('NotImplemented'), { status: 501 });
+  }
+  if (method === 'POST' && url.searchParams.has('uploads')) {
+    return new Response(xml('<InitiateMultipartUploadResult><UploadId>u1</UploadId></InitiateMultipartUploadResult>'));
+  }
+  if (method === 'PUT' && url.searchParams.has('partNumber')) return new Response('', { headers: { etag: '"p1"' } });
+  if (method === 'POST' && url.searchParams.has('uploadId')) return script.completion(objects.has(key), objects, key);
+  if (method === 'DELETE' && url.searchParams.has('uploadId')) return new Response(null, { status: 204 });
+  return null;
+}
+
+// Plain objects: a create-only PUT, a GET, a DELETE.
+function objectAnswer(request, objects, key, body) {
+  if (request.method === 'DELETE') {
+    objects.delete(key);
+    return new Response(null, { status: 204 });
+  }
+  if (request.method === 'PUT' && request.headers.get('if-none-match') === '*' && objects.has(key)) {
+    return new Response(errorDoc('PreconditionFailed'), { status: 412 });
+  }
+  if (request.method === 'PUT') {
+    objects.set(key, body);
+    return new Response('', { headers: { etag: '"o1"' } });
+  }
+  if (objects.has(key)) return new Response(objects.get(key), { headers: { etag: '"o1"' } });
+  return new Response(errorDoc('NoSuchKey'), { status: 404 });
+}
+
 /** A scripted endpoint: objects by key; `completion(existing)` answers CompleteMultipartUpload. */
-function scripted(completion) {
+function scripted(completion, { refuseUploads = false } = {}) {
   const objects = new Map();
+  const script = { completion, refuseUploads };
   const fetch = async (request) => {
     const url = new URL(request.url);
     const key = url.pathname.split('/').slice(2).join('/');
-    const body =
-      request.method === 'PUT' || request.method === 'POST' ? Buffer.from(await request.arrayBuffer()) : null;
-    if (request.method === 'POST' && url.searchParams.has('uploads')) {
-      return new Response(
-        xml('<InitiateMultipartUploadResult><UploadId>u1</UploadId></InitiateMultipartUploadResult>'),
-      );
-    }
-    if (request.method === 'PUT' && url.searchParams.has('partNumber'))
-      return new Response('', { headers: { etag: '"p1"' } });
-    if (request.method === 'POST' && url.searchParams.has('uploadId'))
-      return completion(objects.has(key), objects, key);
-    if (request.method === 'DELETE') return (objects.delete(key), new Response(null, { status: 204 }));
-    if (request.method === 'PUT') {
-      if (request.headers.get('if-none-match') === '*' && objects.has(key))
-        return new Response(errorDoc('PreconditionFailed'), { status: 412 });
-      objects.set(key, body);
-      return new Response('', { headers: { etag: '"o1"' } });
-    }
-    if (request.method === 'GET' && objects.has(key))
-      return new Response(objects.get(key), { headers: { etag: '"o1"' } });
-    return new Response(errorDoc('NoSuchKey'), { status: 404 });
+    const hasBody = request.method === 'PUT' || request.method === 'POST';
+    const body = hasBody ? Buffer.from(await request.arrayBuffer()) : null;
+    return multipartAnswer(request, url, script, objects, key) ?? objectAnswer(request, objects, key, body);
   };
-  return createS3Store({
-    endpoint: 'http://s3.invalid',
-    bucket: `b${randomBytes(4).toString('hex')}`,
-    accessKeyId: 'a',
-    secretAccessKey: 's',
-    fetch,
-  });
+  const bucket = `b${randomBytes(4).toString('hex')}`;
+  const options = { endpoint: 'http://s3.invalid', bucket, accessKeyId: 'a', secretAccessKey: 's', fetch };
+  return Object.assign(createS3Store(options), { objects });
 }
 
 async function completeOne(store) {
@@ -85,6 +96,20 @@ describe('S3 multipart answers', () => {
   });
 });
 
+describe('S3 multipart answers that are not what they seem', () => {
+  test('a result nested in another document, or cut short, is ambiguous', async () => {
+    const nested = xml(`<Wrapper>${RESULT.replace(/^<\?xml[^>]*\?>\n/, '')}</Wrapper>`);
+    await assert.rejects(completeOne(scripted(answered(nested))), { kind: 'ambiguous' });
+    const truncated = RESULT.replace('</CompleteMultipartUploadResult>', '');
+    await assert.rejects(completeOne(scripted(answered(truncated))), { kind: 'ambiguous' });
+  });
+
+  test('an error status keeps its meaning: 403 nothing applied, 501 unsupported', async () => {
+    await assert.rejects(completeOne(scripted(answered(errorDoc('AccessDenied'), 403))), { kind: 'unavailable' });
+    await assert.rejects(completeOne(scripted(answered(errorDoc('NotImplemented'), 501))), { kind: 'unsupported' });
+  });
+});
+
 describe('S3 conditional-completion probe', () => {
   test('a store that refuses to complete over an existing key: multipart is create-only', async () => {
     const honours = scripted((existing) =>
@@ -99,6 +124,12 @@ describe('S3 conditional-completion probe', () => {
       return new Response(RESULT);
     });
     assert.equal(await ignores.multipartCreateOnly(), false);
+  });
+
+  test('a store that refuses multipart uploads: false, and the probe object is removed again', async () => {
+    const refusing = scripted(answered(RESULT), { refuseUploads: true });
+    assert.equal(await refusing.multipartCreateOnly(), false);
+    assert.deepEqual([...refusing.objects.keys()], []);
   });
 
   test('a probe that fails decides nothing and answers false', async () => {

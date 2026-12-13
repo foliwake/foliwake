@@ -50,10 +50,18 @@ function checkPartNumber(key: string, partNumber: number): void {
   if (!isPartNumber) throw new TypeError(`putPart ${key}: part number must be 1 to 10000, got ${partNumber}`);
 }
 
-const ETAG_IN_BODY = /<ETag>([^<]+)<\/ETag>/;
-/** The root element of a completion that succeeded, and of an error document (S3 may send one with a 200). */
-const COMPLETED = /<CompleteMultipartUploadResult[\s>]/;
-const ERROR_DOCUMENT = /<Error[\s>]/;
+const ETAG_IN_BODY = /<ETag>([^<]+)<\/ETag>/g;
+/** The XML declaration and the whitespace S3 may send before the body while it works. */
+const PROLOG = /^\s*(?:<\?xml[^>]*\?>\s*)?/;
+const ROOT = /^<([A-Za-z][\w.-]*)[\s>]/;
+
+/** The document's root element, when the text is that one whole element (closed at its end); else null. */
+export function rootElementOf(text: string): string | null {
+  const body = text.replace(PROLOG, '');
+  const name = ROOT.exec(body)?.[1];
+  if (name === undefined) return null;
+  return body.trimEnd().endsWith(`</${name}>`) ? name : null;
+}
 
 const unescapeXml = (value: string): string =>
   value
@@ -61,10 +69,11 @@ const unescapeXml = (value: string): string =>
     .replace(/&#34;/g, '"')
     .replace(/&amp;/g, '&');
 
-// The completed object's ETag: in the answer's body (S3), or as its header.
-function completedToken(deps: MultipartDeps, key: string, answer: S3Answer): string {
-  const inBody = ETAG_IN_BODY.exec(answer.body.toString('utf8'))?.[1];
-  return inBody ? unescapeXml(inBody) : deps.tokenOf(answer, 'completeMultipart', key);
+// The completed object's ETag: the one in the result (S3), or the answer's header.
+function completedToken(deps: MultipartDeps, key: string, answer: S3Answer, text: string): string | null {
+  const tags = [...text.matchAll(ETAG_IN_BODY)].map((match) => unescapeXml(match[1] as string));
+  if (tags.length > 1) return null;
+  return tags[0] ?? deps.tokenOf(answer, 'completeMultipart', key);
 }
 
 const notStored = (key: string, code: string, status: number) =>
@@ -73,27 +82,34 @@ const notStored = (key: string, code: string, status: number) =>
 /** Codes that prove the completion did nothing. */
 const NOT_COMPLETED = new Set(['InvalidPart', 'InvalidPartOrder', 'NoSuchUpload', 'EntityTooSmall']);
 
-// A 200 whose body is neither a completion result nor an error: the outcome is unknown.
+// A 200 whose body is neither a whole completion result nor an error document: the outcome is unknown.
 const unclear = (key: string) =>
   new StoreError('ambiguous', `completeMultipart ${key}: an answer that is neither a result nor an error`, {
     status: 200,
   });
 
-/**
- * A completion answer. S3 may answer 200 and put the error in the body (the request ran long): only a body whose
- * root is CompleteMultipartUploadResult counts as created; an error document is read for its code.
- */
-export function completionOf(deps: MultipartDeps, key: string, answer: S3Answer): PutCreateOnlyResult {
-  const text = answer.body.toString('utf8');
-  const isError = ERROR_DOCUMENT.test(text);
-  const code = isError || answer.status !== 200 ? s3ErrorCode(text) : null;
+// A 200 with a body: created only by a whole CompleteMultipartUploadResult with one ETag; an error document
+// (S3 sends one with a 200 when the request ran long) as the error it is; anything else unknown.
+function answerOf200(deps: MultipartDeps, key: string, answer: S3Answer, text: string): PutCreateOnlyResult {
+  const root = rootElementOf(text);
+  if (root === 'Error') return failureOf(deps, key, { ...answer, status: 500 }, s3ErrorCode(text));
+  const token = root === 'CompleteMultipartUploadResult' ? completedToken(deps, key, answer, text) : null;
+  if (token === null) throw unclear(key);
+  return { status: 'created', token };
+}
+
+// A refusal: `exists` for a failed condition, nothing stored for a code that proves it, else the adapter's answer.
+function failureOf(deps: MultipartDeps, key: string, answer: S3Answer, code: string | null): PutCreateOnlyResult {
   if (answer.status === 412 || code === 'PreconditionFailed') return { status: 'exists' };
   if (code !== null && NOT_COMPLETED.has(code)) throw notStored(key, code, answer.status);
-  if (answer.status === 200 && !isError && COMPLETED.test(text)) {
-    return { status: 'created', token: completedToken(deps, key, answer) };
-  }
-  if (answer.status === 200 && !isError) throw unclear(key);
-  throw deps.unexpected('completeMultipart', key, { ...answer, status: isError ? 500 : answer.status }, true);
+  throw deps.unexpected('completeMultipart', key, answer, true);
+}
+
+/** A completion answer (see answerOf200 and failureOf); other statuses keep their own meaning. */
+export function completionOf(deps: MultipartDeps, key: string, answer: S3Answer): PutCreateOnlyResult {
+  const text = answer.body.toString('utf8');
+  if (answer.status === 200) return answerOf200(deps, key, answer, text);
+  return failureOf(deps, key, answer, s3ErrorCode(text));
 }
 
 async function createUpload(deps: MultipartDeps, key: string, contentType: string) {

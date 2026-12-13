@@ -3,7 +3,7 @@
 // ask again later) or `refused` (before any byte). The shape follows the Git LFS batch API. No claim of the collector
 // is written yet (slice 10a-1, file-layer §11.5): nothing is deleted before then, so the `claim` field is absent.
 import { mapBounded } from '../../shared/bounded.js';
-import { claimUpload } from './claims.js';
+import { claimUpload, dropUnneeded, endOwnRedeclared } from './claims.js';
 import type { UploadContext } from './context.js';
 import { type DeclaredFile, type Refusal, declare } from './declared.js';
 import { type UploadSessionRecord, nextPartOf, partCountOf } from './sessions.js';
@@ -57,14 +57,29 @@ const STORE_CANNOT_STREAM: Refusal = {
   message: "This site's store cannot take a file larger than one part; use a built-in store.",
 };
 
+// A new session for a file another upload stored between the first look and the claim: ended, the file present.
+async function storedMeanwhile(
+  context: UploadContext,
+  file: DeclaredFile,
+  claimed: { use: UploadSessionRecord; fresh: boolean },
+) {
+  if (!claimed.fresh) return false;
+  const stored = await storedState(context.site.store, file, context.settings.verifyExisting);
+  if (stored.status !== 'present') return false;
+  await dropUnneeded(context, claimed.use);
+  return true;
+}
+
 // Where a missing file goes: one PUT up to a part's size; else a session (or wait for another caller's).
 async function missingAnswer(context: UploadContext, links: UploadLinks, file: DeclaredFile): Promise<ObjectAnswer> {
   const { sha256 } = file;
   if (file.bytes <= context.settings.partBytes) {
+    await endOwnRedeclared(context, file);
     return { sha256, status: 'missing', upload: { href: links.single(file), method: 'PUT' } };
   }
   if (!context.site.store.putStreamCreateOnly) return refusedAnswer(sha256, STORE_CANNOT_STREAM);
   const claimed = await claimUpload(context, file);
+  if ('use' in claimed && (await storedMeanwhile(context, file, claimed))) return { sha256, status: 'present' };
   if ('use' in claimed) return { sha256, status: 'missing', upload: sessionAction(links, claimed.use) };
   const progress = { received: claimed.wait.parts.length, parts: partCountOf(claimed.wait) };
   return { sha256, status: 'uploading', retryAfter: RETRY_AFTER_S, progress };

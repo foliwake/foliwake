@@ -22,8 +22,8 @@ import {
 import { removeSpool } from './spool.js';
 import type { Stored } from './store-json.js';
 
-/** A session to upload into, or another caller's active session to wait for. */
-export type ClaimAnswer = { use: UploadSessionRecord } | { wait: UploadSessionRecord };
+/** A session to upload into (`fresh`: begun by this call), or another caller's active session to wait for. */
+export type ClaimAnswer = { use: UploadSessionRecord; fresh: boolean } | { wait: UploadSessionRecord };
 
 const ATTEMPTS = 4;
 
@@ -66,7 +66,7 @@ async function claimedSession(
   const current = await readSession(context.site.store, claim.value.session);
   if (current === null) return null;
   const isOwn = isOwnOpen(context, current.value);
-  if (isOwn && current.value.bytes === file.bytes) return { use: current.value };
+  if (isOwn && current.value.bytes === file.bytes) return { use: current.value, fresh: false };
   if (!isOwn && holdsClaim(current.value, context.settings.now())) return { wait: current.value };
   const outcome = isOwn ? REDECLARED : TAKEN_OVER; // the caller's own session of another size is ended too
   return (await retireSession(context, current, outcome)) ? null : 'retry';
@@ -84,6 +84,25 @@ async function claimNew(context: UploadContext, file: DeclaredFile, previous: St
   return null;
 }
 
+const NOT_NEEDED = { code: 'UPLOAD_NOT_NEEDED', message: 'The file was stored by another upload meanwhile.' };
+
+/** Ends a session begun for a file that turned out to be stored already (another upload finished meanwhile). */
+export async function dropUnneeded(context: UploadContext, session: UploadSessionRecord): Promise<void> {
+  const current = await readSession(context.site.store, session.id);
+  if (current !== null) await retireSession(context, current, NOT_NEEDED);
+}
+
+/**
+ * Ends the caller's own open session of `file` declared with another size, when the file now travels without a
+ * session (one PUT): otherwise it would stay open with its store upload.
+ */
+export async function endOwnRedeclared(context: UploadContext, file: DeclaredFile): Promise<void> {
+  const claim = await readClaim(context.site.store, file);
+  const current = claim && (await readSession(context.site.store, claim.value.session));
+  if (!current || !isOwnOpen(context, current.value) || current.value.bytes === file.bytes) return;
+  await retireSession(context, current, REDECLARED);
+}
+
 /** The session the caller uploads `file` into, or the active session it should wait for. */
 export async function claimUpload(context: UploadContext, file: DeclaredFile): Promise<ClaimAnswer> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
@@ -92,7 +111,7 @@ export async function claimUpload(context: UploadContext, file: DeclaredFile): P
     if (claimed === 'retry') continue;
     if (claimed !== null) return claimed;
     const session = await claimNew(context, file, claim);
-    if (session !== null) return { use: session };
+    if (session !== null) return { use: session, fresh: true };
   }
   throw refusal('UPLOAD_BUSY', 'busy', 'Several uploads of this file started at once; try again.');
 }

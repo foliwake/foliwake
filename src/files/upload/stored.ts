@@ -58,8 +58,8 @@ export async function readLeading(store: Store, key: string, length: number): Pr
 }
 
 /** The stored object hashed whole, then the format's check over what it reads: null when both pass. */
-async function checkStored(store: Store, file: DeclaredFile): Promise<Refusal | null> {
-  const read = await checkStoredStream(store, file.key, `sha256:${file.sha256}`);
+export async function checkStored(store: Store, file: DeclaredFile): Promise<Refusal | null> {
+  const read = await checkStoredStream(store, file.key, `sha256:${file.sha256}`, null); // read, never an ETag
   if (read.status !== 'same') return DIFFERENT;
   const needed = bytesToCheck(file.format, file.bytes);
   const loaded = await readLeading(store, file.key, needed);

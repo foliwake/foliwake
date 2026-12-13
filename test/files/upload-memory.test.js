@@ -114,6 +114,17 @@ async function sha256Stored(store, key) {
   return hash.digest('hex');
 }
 
+/** The session of the upload, as the store holds it after five parts: spooled, or multipart with its running hash. */
+async function assertSessionTravels(store, file, mode) {
+  const claim = JSON.parse((await store.get(`uploads/claims/${file.sha256}.mp3.json`)).body);
+  const session = JSON.parse((await store.get(`uploads/${claim.session}.json`)).body);
+  assert.equal(session.parts.length, 5);
+  assert.equal(session.mode, mode === 's3' ? 'multipart' : 'spool');
+  if (mode !== 's3') return;
+  assert.ok(session.storeUploadId, 'the store multipart upload began');
+  assert.equal(session.hash.bytes, 5 * PART, 'the running hash covers five parts');
+}
+
 async function acceptance(settings, store) {
   const file = await writeMp3(path.join(base, `${settings.mode}.mp3`));
   const first = await startServer(settings);
@@ -123,6 +134,7 @@ async function acceptance(settings, store) {
   // Part 6 goes out half (8 MiB of 16), then stalls: the server is measured and killed in the middle of it.
   const killMidPart = async () => {
     await new Promise((resolve) => setTimeout(resolve, 300)); // the half reaches the server
+    await assertSessionTravels(store, file, settings.mode);
     firstMemory = await first.report();
     first.child.kill('SIGKILL');
   };
@@ -133,7 +145,9 @@ async function acceptance(settings, store) {
     first.child.kill('SIGKILL');
     await stopped(first.child);
   }
-  const second = await startServer({ ...settings, key: first.key });
+  // The multipart path resumes from the store alone: the second server starts with an empty scratch folder.
+  const scratchDir = settings.mode === 's3' ? `${settings.scratchDir}-second` : settings.scratchDir;
+  const second = await startServer({ ...settings, scratchDir, key: first.key });
   try {
     await second.reset();
     const resumed = await uploadFile(client(second), file);
@@ -174,7 +188,7 @@ describe('300 MB upload, killed and resumed, flat memory', { timeout: 600_000 },
         accessKeyId: 'x',
         secretAccessKey: 'x',
       });
-    await acceptance(settings, { getStream: (key) => store().getStream(key) });
+    await acceptance(settings, store());
   });
 
   describe('SeaweedFS (multipart path)', { skip: env.skip }, () => {

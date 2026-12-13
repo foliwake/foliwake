@@ -157,9 +157,14 @@ export function objectLimitOf(target: BucketAdmin): number {
   return target.kind === 'local' ? LOCAL_OBJECT_LIMIT : S3_OBJECT_LIMIT;
 }
 
-/** Keys a move never copies: probe objects and the bucket's own binding (the move writes the target's). */
+/**
+ * Keys a move never copies: probe objects, the bucket's own binding (the move writes the target's), and the records of
+ * uploads (src/files/upload): sessions and claims name the old storage's multipart uploads and change while they run,
+ * so an upload in flight starts again on the new storage; validation receipts are a cache, checked again there.
+ */
 export function isMovedKey(key: string): boolean {
-  return !key.startsWith('_probe/') && key !== 'site.json';
+  const isUploadRecord = key.startsWith('uploads/') || key.startsWith('file-facts/');
+  return !key.startsWith('_probe/') && key !== 'site.json' && !isUploadRecord;
 }
 
 // ---------------------------------------------------------------- errors

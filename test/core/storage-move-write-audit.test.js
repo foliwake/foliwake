@@ -47,7 +47,9 @@ import {
  *   move     the move's own writes to the new storage (and a cancelled move back's refs put back into the
  *            old copy, which no site uses then);
  *   probe    test files under `_probe/`: never copied;
- *   sweep    outside the lease: the sweep copies a write-once object, warns about a changed ref.
+ *   sweep    outside the lease: the sweep copies a write-once object, warns about a changed ref;
+ *   upload   upload records (sessions, claims, receipts: records.ts isMovedKey) are not moved; the files uploads
+ *            write (media objects) are write-once, copied by the passes and the sweep.
  */
 const WRITERS = {
   // Release records, blobs, media, code: putImmutable from the publisher's commit and the branch manager.
@@ -66,6 +68,9 @@ const WRITERS = {
   'src/operations/storage-move/transfer.ts': 'move',
   'src/operations/storage-move/saved-refs.ts': 'move',
   'src/operations/storage-move/target-check.ts': 'probe',
+  // Uploads (file-layer §6.2): media objects create-only (single.ts), their records (store-json.ts).
+  'src/files/upload/single.ts': 'upload',
+  'src/files/upload/store-json.ts': 'upload',
 };
 
 const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];

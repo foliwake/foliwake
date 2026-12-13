@@ -43,19 +43,26 @@ function formatProblem(file: DeclaredFile, loaded: Uint8Array): Refusal | null {
 
 const SETTLE_ATTEMPTS = 4;
 
+// The parts a completion judged: their numbers, hashes and store parts, and the store upload.
+const partsOf = (session: UploadSessionRecord): string =>
+  JSON.stringify([session.storeUploadId ?? null, session.parts.map((part) => [part.n, part.sha256, part.storePart])]);
+
 /**
  * Writes a session's final state over the token read. When another request changed it meanwhile, it is read again:
- * still open, the state is written over the new token; already ended, it stays as that request left it. Answers the
- * state the session ends in.
+ * already ended, it stays as that request left it; still open with the parts this completion judged, the state is
+ * written over the new token; open with other parts (a rollback and new parts), what was judged no longer holds and
+ * the request answers a conflict. Answers the state the session ends in.
  */
 async function settleSession(context: UploadContext, current: Stored<UploadSessionRecord>, change: SessionEnd) {
   const { store } = context.site;
+  const judged = partsOf(current.value);
   let at = current;
   for (let attempt = 0; attempt < SETTLE_ATTEMPTS; attempt++) {
     const written = await updateSession(store, at, change, context.settings.now());
     if (written) return written.value;
     const again = await readSession(store, at.value.id);
     if (again === null || again.value.state !== 'open') return again?.value ?? at.value;
+    if (partsOf(again.value) !== judged) throw sessionConflict(nextPartOf(again.value));
     at = again;
   }
   throw sessionConflict();
@@ -72,8 +79,9 @@ async function refuseSession(context: UploadContext, current: Stored<UploadSessi
   return new UploadProblem(422, problem.code, problem.message);
 }
 
-// The object is visible: the session is marked complete (unless another request ended it first, which changes
-// nothing for the object), and its spooled parts are no longer needed.
+// The object is visible and checked, so the file is stored, whatever the session's own state ends as: complete, or
+// as an abort or takeover that came first left it (that request's own answer already told its caller). Its spooled
+// parts are no longer needed either way.
 async function markComplete(context: UploadContext, current: Stored<UploadSessionRecord>, created: boolean) {
   await settleSession(context, current, { state: 'complete' });
   await removeSpool(context.site, current.value.id);

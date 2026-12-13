@@ -51,10 +51,8 @@ async function completesOverExisting(deps: CompletionProbeDeps, key: string, upl
   return done.status === 'exists';
 }
 
-async function probe(deps: CompletionProbeDeps): Promise<boolean> {
-  const key = `_probe/${randomBytes(8).toString('hex')}/multipart`;
-  const first = Buffer.from('multipart probe: first bytes');
-  if ((await deps.store().putCreateOnly(key, first)).status !== 'created') throw new Error('the probe key exists');
+// The conditional completion over the probe's object, in a multipart upload of its own (aborted afterwards).
+async function probeUpload(deps: CompletionProbeDeps, key: string, first: Buffer): Promise<boolean> {
   const { uploadId } = await deps.multipart.createMultipart(key);
   try {
     const refused = await completesOverExisting(deps, key, uploadId);
@@ -62,7 +60,17 @@ async function probe(deps: CompletionProbeDeps): Promise<boolean> {
     return refused && kept.status === 'ok' && kept.body.equals(first);
   } finally {
     await deps.multipart.abortMultipart(key, uploadId).catch(() => {});
-    await deps.remove(key).catch(() => {});
+  }
+}
+
+async function probe(deps: CompletionProbeDeps): Promise<boolean> {
+  const key = `_probe/${randomBytes(8).toString('hex')}/multipart`;
+  const first = Buffer.from('multipart probe: first bytes');
+  if ((await deps.store().putCreateOnly(key, first)).status !== 'created') throw new Error('the probe key exists');
+  try {
+    return await probeUpload(deps, key, first);
+  } finally {
+    await deps.remove(key).catch(() => {}); // also when the multipart upload could not even begin
   }
 }
 

@@ -9,6 +9,7 @@ import { bytesReader, bytesToCheck } from '../byte-reader.js';
 import type { UploadContext } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { writeReceipt } from './receipts.js';
+import { checkStored } from './stored.js';
 
 export type SingleOutcome = { status: 'present'; created: boolean } | { status: 'refused'; refusal: Refusal };
 
@@ -27,10 +28,13 @@ export function bodyProblem(file: DeclaredFile, body: Uint8Array): Refusal | nul
 
 /** Stores a whole small body, checked first; its receipt follows the object. */
 export async function storeSingle(context: UploadContext, file: DeclaredFile, body: Uint8Array) {
-  const problem = bodyProblem(file, body);
-  if (problem) return { status: 'refused', refusal: problem } as SingleOutcome;
+  const refused = bodyProblem(file, body);
+  if (refused) return { status: 'refused', refusal: refused } as SingleOutcome;
   const { store } = context.site;
   const written = await putImmutable(store, file.key, body, file.format.contentType);
+  // An object that was there already is read and hashed before a receipt names it (stored.ts), never by its ETag.
+  const problem = written.created ? null : await checkStored(store, file);
+  if (problem) return { status: 'refused', refusal: problem } as SingleOutcome;
   await writeReceipt(store, file);
   return { status: 'present', created: written.created } as SingleOutcome;
 }

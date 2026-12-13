@@ -12,7 +12,7 @@ import { performance } from 'node:perf_hooks';
 import { count, countAccess, storeRequest } from '../instrumentation.js';
 import { configIdentity, fetchIdentity, invalidateStoreCapabilities, setStoreIdentity } from './capability-cache.js';
 import { StoreError } from './errors.js';
-import { type RequestParts, signS3Request } from './s3-signing.js';
+import { type RequestParts, encodeKey, signS3Request } from './s3-signing.js';
 import { answerOfStreamedGet, headSizeOf } from './s3-streams.js';
 import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes, s3ErrorCode } from './s3-errors.js';
 import { tokenOfAnswer, unexpectedAnswer } from './s3-errors.js';
@@ -95,18 +95,14 @@ const STORE_OPS: ReadonlySet<string> = new Set([
   'headBucket',
   'createBucket',
   'deleteObject',
+  'createMultipart',
+  'completeMultipart',
+  'abortMultipart',
 ]);
 
 // An error's body is small, and says whether the bucket is missing.
 async function bufferedForError(response: Response): Promise<RawResponse> {
   return { status: response.status, headers: response.headers, body: Buffer.from(await response.arrayBuffer()) };
-}
-
-function encodeKey(key: string): string {
-  if (typeof key !== 'string' || key === '' || key.startsWith('/')) {
-    throw new TypeError(`Invalid store key: ${JSON.stringify(key)}`);
-  }
-  return key.split('/').map(encodeURIComponent).join('/');
 }
 
 export function createS3Store({

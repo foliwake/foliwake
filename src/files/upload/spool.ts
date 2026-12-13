@@ -10,7 +10,7 @@
 // again. Nothing else depends on the folder.
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -20,7 +20,13 @@ import type { ReceivedPart, UploadSessionRecord } from './sessions.js';
 
 const READ_PIECE_BYTES = 1024 * 1024;
 
-const sessionDir = (site: FileSite, id: string): string => path.join(site.scratchDir, id);
+const UPLOAD_ID = /^up_[0-9a-f]{32}$/;
+
+// A session's folder; only for an id this engine makes (sessions.ts checks every record it reads).
+function sessionDir(site: FileSite, id: string): string {
+  if (!UPLOAD_ID.test(id)) throw new Error(`not an upload session id: ${JSON.stringify(id)}`);
+  return path.join(site.scratchDir, id);
+}
 const partPath = (site: FileSite, id: string, part: Pick<ReceivedPart, 'n' | 'sha256'>): string =>
   path.join(sessionDir(site, id), `${part.n}.${part.sha256}.part`);
 
@@ -86,6 +92,42 @@ export function spooledStream(site: FileSite, session: UploadSessionRecord): Rea
     for (const file of files) yield* createReadStream(file, { highWaterMark: READ_PIECE_BYTES });
   }
   return Readable.toWeb(Readable.from(pieces())) as ReadableStream<Uint8Array>;
+}
+
+/** A part file of an attempt still being written is left alone for this long. */
+const ATTEMPT_GRACE_MS = 10 * 60 * 1000;
+const PART_FILE = /^([1-9][0-9]*)\.([0-9a-f]{64})\.part$/;
+
+// Whether a file of the session's folder is still needed: a part the record names, or an attempt in progress.
+async function isNeeded(file: string, name: string, session: UploadSessionRecord, now: number): Promise<boolean> {
+  const part = PART_FILE.exec(name);
+  if (part) return session.parts.some((each) => each.n === Number(part[1]) && each.sha256 === part[2]);
+  const modified = (await stat(file).catch(() => null))?.mtimeMs ?? 0;
+  return name.endsWith('.tmp') && now - modified < ATTEMPT_GRACE_MS;
+}
+
+/**
+ * Removes what the session record does not name: parts of attempts that lost (another request's attempt was kept),
+ * parts a rollback forgot, and temporary files of attempts that died. Answers the bytes the folder still holds.
+ */
+export async function pruneSpool(site: FileSite, session: UploadSessionRecord, now: number): Promise<number> {
+  const dir = sessionDir(site, session.id);
+  const names = await readdir(dir).catch(() => [] as string[]);
+  let kept = 0;
+  for (const name of names) {
+    const file = path.join(dir, name);
+    if (await isNeeded(file, name, session, now)) kept += (await sizeOf(file)) ?? 0;
+    else await rm(file, { force: true });
+  }
+  return kept;
+}
+
+/**
+ * Whether the session's folder may take one more part: at most the file and two parts (one attempt in progress
+ * besides the parts the record names), after what the record does not name was removed.
+ */
+export async function hasRoomFor(site: FileSite, session: UploadSessionRecord, now: number): Promise<boolean> {
+  return (await pruneSpool(site, session, now)) + session.partBytes <= session.bytes + 2 * session.partBytes;
 }
 
 /** Removes a session's spooled parts; never throws. */

@@ -50,17 +50,44 @@ export class UploadClientError extends Error {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const unexpectedAnswer = (status: number, what: string) =>
+  new UploadClientError(status, 'UPLOAD_UNEXPECTED_ANSWER', `The server answered ${what}, not the upload API.`);
+
+/**
+ * The key goes only to the server it belongs to: an address the server names (an upload `href`) on another origin
+ * is refused, as is anything but https or http.
+ */
+function ownUrl(options: UploadClientOptions, url: string): string {
+  const parsed = new URL(url);
+  if (parsed.origin === new URL(options.origin).origin) return parsed.href;
+  throw new UploadClientError(0, 'UPLOAD_FOREIGN_ADDRESS', 'The server named an upload address on another origin.');
+}
+
+// The answer's JSON object: a 200 must be one (a proxy's HTML page is no answer of the upload API).
+async function answerOf(response: Response): Promise<Record<string, unknown>> {
+  const body: unknown = await response.json().catch(() => null);
+  const isObject = body !== null && typeof body === 'object' && !Array.isArray(body);
+  if (!isObject && response.ok) throw unexpectedAnswer(response.status, 'with something other than JSON');
+  return isObject ? (body as Record<string, unknown>) : {};
+}
+
 async function call(
   options: UploadClientOptions,
   url: string,
   init: RequestInit = {},
 ): Promise<Record<string, unknown>> {
   const headers = { authorization: `Bearer ${options.token}`, ...(init.headers as Record<string, string>) };
-  const response = await (options.fetch ?? globalThis.fetch)(url, { ...init, headers });
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const response = await (options.fetch ?? globalThis.fetch)(ownUrl(options, url), { ...init, headers });
+  const body = await answerOf(response);
   if (response.ok) return body;
   const error = (body.error ?? {}) as { code?: string; message?: string; nextPart?: number };
   throw new UploadClientError(response.status, error.code ?? 'HTTP_ERROR', error.message ?? '', error.nextPart);
+}
+
+/** A call whose answer must say the file is stored (a whole-file PUT, a completion). */
+async function callStored(options: UploadClientOptions, url: string, init: RequestInit): Promise<void> {
+  const answer = await call(options, url, init);
+  if (answer.status !== 'present') throw unexpectedAnswer(200, 'without saying the file is stored');
 }
 
 /** The batch check of these files (at most 1000). */
@@ -69,6 +96,9 @@ export async function batchCheck(options: UploadClientOptions, files: readonly O
   const objects = files.map(({ sha256, bytes, ext }) => ({ sha256, bytes, ext }));
   const body = JSON.stringify({ operation: 'upload', objects });
   const answer = await call(options, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+  if (!Array.isArray(answer.objects) || answer.objects.length !== files.length) {
+    throw unexpectedAnswer(200, 'without one answer per file');
+  }
   return answer.objects as ObjectAnswer[];
 }
 
@@ -89,7 +119,7 @@ const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(byte
 async function putWhole(options: UploadClientOptions, file: LocalFile, href: string): Promise<number> {
   const body = await readRange(file.path, 0, file.bytes);
   if (sha256Of(body) !== file.sha256) throw new Error(`${file.path} changed since it was hashed`);
-  await call(options, href, { method: 'PUT', body });
+  await callStored(options, href, { method: 'PUT', body });
   return file.bytes;
 }
 
@@ -103,10 +133,17 @@ async function putPart(
   const body = await readRange(file.path, (part.n - 1) * part.partBytes, part.size);
   const headers = { 'x-part-sha256': sha256Of(body) };
   const answer = await call(options, `${href}/parts/${part.n}`, { method: 'PUT', headers, body });
-  return answer.nextPart as number;
+  return nextPartIn(answer);
 }
 
-// The part the server expects next: an out-of-order or conflicting answer names it; a rejected part is sent again.
+function nextPartIn(answer: Record<string, unknown>): number {
+  const { nextPart } = answer;
+  if (!Number.isSafeInteger(nextPart) || (nextPart as number) < 1) throw unexpectedAnswer(200, 'without a next part');
+  return nextPart as number;
+}
+
+// The part the server expects next: an out-of-order or conflicting answer names it (a conflict without it: asked); a
+// rejected part is sent again.
 async function sendPart(
   options: UploadClientOptions,
   file: LocalFile,
@@ -118,6 +155,8 @@ async function sendPart(
   } catch (error) {
     if (error instanceof UploadClientError && error.code === 'PART_REJECTED') return part.n;
     if (error instanceof UploadClientError && error.nextPart !== undefined) return error.nextPart;
+    if (error instanceof UploadClientError && error.code === 'UPLOAD_CONFLICT')
+      return nextPartIn(await call(options, href));
     throw error;
   }
 }
@@ -159,7 +198,7 @@ async function sendParts(options: UploadClientOptions, file: LocalFile, walk: Wa
 // The completion; false when the server lost parts meanwhile (another process without them): walk.n says which.
 async function complete(options: UploadClientOptions, walk: Walk): Promise<boolean> {
   try {
-    await call(options, `${walk.href}/complete`, { method: 'POST' });
+    await callStored(options, `${walk.href}/complete`, { method: 'POST' });
     return true;
   } catch (error) {
     const isIncomplete = error instanceof UploadClientError && error.code === 'UPLOAD_INCOMPLETE';
@@ -175,7 +214,7 @@ async function putParts(
   upload: Extract<UploadAction, { partBytes: number }>,
 ) {
   const { href, partBytes, parts } = upload;
-  const n = ((await call(options, href)).nextPart as number) ?? upload.nextPart; // resume where the server is
+  const n = nextPartIn(await call(options, href)); // resume where the server is
   const walk: Walk = { href, partBytes, parts, n, sent: 0, left: requestBudgetOf(parts) };
   for (;;) {
     await sendParts(options, file, walk);

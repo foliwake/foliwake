@@ -197,7 +197,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     commands (slice 4d), so an uploaded file is stored but no page can name it. Not yet: downloads
     (`operation: "download"`, with pulled pointers), `maxSiteBytes`, takedown refusals, the collector's claims, a cap
     on open upload sessions per site, and an upload grant for CI keys (people with `files.write` only). The rate
-    limits (120 batch checks and whole-file uploads, 600 session requests a minute per key) count per server process.
+    limits (120 batch checks and whole-file uploads, 600 session requests a minute per account) count per server
+    process. A storage move does not carry upload sessions over: an upload in flight starts again on the new storage.
   - Upload sessions, claims and receipts are records in the site's store that are never deleted (small JSON). A
     session expires after 7 days; its store multipart upload is aborted when a later request finds it expired or
     takes it over, otherwise it stays at the store (set the bucket's lifecycle rule for incomplete multipart

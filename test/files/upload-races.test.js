@@ -3,7 +3,7 @@
 // changed, a session declared again with another size, a client between server processes that lose each other's
 // parts, and request bodies the routes refuse.
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -11,6 +11,7 @@ import { after, before, beforeEach, describe, test } from 'node:test';
 
 import { createMemoryStore, putImmutable } from '@foliwake/versioned-repository/store';
 
+import { answerBatch } from '../../dist/files/upload/batch.js';
 import { uploadFile } from '../../dist/files/upload/client.js';
 import { completeUpload } from '../../dist/files/upload/complete.js';
 import { declare } from '../../dist/files/upload/declared.js';
@@ -70,6 +71,8 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     await receivePart(contextOf(site), id, part(good), Readable.from([good]));
     await assert.rejects(slow, { code: 'UPLOAD_CONFLICT' });
+    const left = await readdir(path.join(t.scratch, id));
+    assert.deepEqual(left, [`1.${sha256Of(good)}.part`], 'the losing attempt left nothing behind');
     const last = bytes.subarray(MiB);
     await receivePart(contextOf(site), id, { n: 2, bytes: last.length, sha256: sha256Of(last) }, Readable.from([last]));
     assert.deepEqual(await completeUpload(contextOf(site), id), { status: 'present', created: true });
@@ -147,6 +150,58 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
       delete t.state.site;
       original(store);
     }
+  });
+
+  test('a file stored by another upload between the first look and the claim answers present', async () => {
+    const file = await localFile(t.scratch, 'meanwhile.mp3', mp3Bytes(2.5 * MiB));
+    await uploadFile(t.client(), file);
+    let stale = true;
+    // The first look at the object comes before the other upload stored it.
+    const head = async (key) => {
+      if (!key.startsWith('media/') || !stale) return store.head(key);
+      stale = false;
+      return { status: 'missing' };
+    };
+    const lagging = { ...store, head };
+    const context = contextOf({ id: 'acme', store: lagging, settings: SETTINGS, scratchDir: t.scratch }, 'account:b');
+    const links = { single: () => 'single', session: (id) => `session/${id}` };
+    const { objects } = await answerBatch(context, links, [{ sha256: file.sha256, bytes: file.bytes, ext: 'mp3' }]);
+    assert.deepEqual(objects, [{ sha256: file.sha256, status: 'present' }]);
+  });
+
+  test("another principal cannot use a session's address", async () => {
+    const bytes = mp3Bytes(2.5 * MiB);
+    const { href } = (await batch(t, [{ sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' }])).body.objects[0]
+      .upload;
+    for (const [method, route] of [
+      ['GET', href],
+      ['POST', `${href}/complete`],
+      ['DELETE', href],
+    ]) {
+      const answer = await request(t, route, { method, token: t.authorKey });
+      assert.equal(answer.status, 404, `${method} ${route}`);
+    }
+    assert.equal((await (await request(t, href)).json()).state, 'open');
+  });
+
+  test('a large file declared again small ends the own session', async () => {
+    const bytes = mp3Bytes(2.5 * MiB);
+    const sha256 = sha256Of(bytes);
+    const large = (await batch(t, [{ sha256, bytes: bytes.length, ext: 'mp3' }])).body.objects[0].upload;
+    const small = (await batch(t, [{ sha256, bytes: 1000, ext: 'mp3' }])).body.objects[0].upload;
+    assert.equal(small.method, 'PUT');
+    assert.equal((await (await request(t, large.href)).json()).state, 'aborted');
+  });
+
+  test('a session record that is not one this engine wrote is never used', async () => {
+    const bytes = mp3Bytes(2.5 * MiB);
+    const { href } = (await batch(t, [{ sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' }])).body.objects[0]
+      .upload;
+    const id = href.split('/').pop();
+    const found = await store.get(`uploads/${id}.json`);
+    const tampered = { ...JSON.parse(found.body), id: '../../escape' };
+    await store.putIfMatch(`uploads/${id}.json`, Buffer.from(JSON.stringify(tampered)), found.token);
+    assert.equal((await request(t, href)).status, 500);
   });
 
   test('a batch body that is not JSON, or not sent as JSON, is refused with its own status', async () => {

@@ -21,9 +21,10 @@ import {
   nextPartOf,
   partCountOf,
   partSizeOf,
+  readSession,
   updateSession,
 } from './sessions.js';
-import { PartMismatch, spoolPart } from './spool.js';
+import { PartMismatch, hasRoomFor, pruneSpool, spoolPart } from './spool.js';
 import type { Stored } from './store-json.js';
 
 /** A part as the request declares it. */
@@ -174,6 +175,13 @@ async function receiveSpooled(
   part: DeclaredPart,
   body: Readable,
 ) {
+  if (!(await hasRoomFor(context.site, current.value, context.settings.now()))) {
+    throw new UploadProblem(
+      409,
+      'SPOOL_FULL',
+      'Other attempts at this upload fill its scratch space; try again later.',
+    );
+  }
   try {
     await spoolPart(context.site, current.value.id, part, body);
   } catch (error) {
@@ -181,6 +189,14 @@ async function receiveSpooled(
     throw error;
   }
   return { current, change: { parts: [...current.value.parts, { ...part }] } };
+}
+
+// Another request changed the session first: on the spool path what this attempt left is removed; the conflict
+// names the part the session expects now.
+async function lostAttempt(context: UploadContext, id: string) {
+  const now = await readSession(context.site.store, id);
+  if (now?.value.mode === 'spool') await pruneSpool(context.site, now.value, context.settings.now());
+  return sessionConflict(now ? nextPartOf(now.value) : undefined);
 }
 
 /** Receives one part; answers the part the session expects next. */
@@ -193,6 +209,6 @@ export async function receivePart(context: UploadContext, id: string, part: Decl
       ? await receiveMultipart(context, file, current, part, body)
       : await receiveSpooled(context, current, part, body);
   const updated = await updateSession(context.site.store, received.current, received.change, context.settings.now());
-  if (!updated) throw sessionConflict();
+  if (!updated) throw await lostAttempt(context, id);
   return { nextPart: nextPartOf(updated.value) };
 }
