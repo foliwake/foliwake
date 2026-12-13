@@ -2,6 +2,7 @@
 // committed chain from its current reference; negative results are never kept.
 import {
   type SiteReleaseId,
+  type SiteRefRecord,
   type SiteReleaseRecord,
   propertyOf,
 } from '@foliwake/versioned-repository/foliwake-records';
@@ -14,11 +15,11 @@ import {
   branchNameProblem,
   branchRefKey,
 } from '@foliwake/release-formats/branches';
+import { assertReleaseId, walkChain, walkChainUntil } from './chain-walks.js';
 import { Unavailable } from './errors.js';
 import type { HandlerState } from './handler-state.js';
 import {
   LIVE_LAYOUT,
-  type Layout,
   RELEASE_ID_PATTERN,
   readCodeRelease,
   readContentRelease,
@@ -69,83 +70,68 @@ async function learnMedia(state: HandlerState, siteRelease: SiteReleaseRecord): 
   }
 }
 
-/**
- * The releases from a chain's reference back to the first already-known one, newest first. Every release
- * on that path is committed (contract §3.3 parent rule).
- */
-async function* releasesOfChain(
-  state: HandlerState,
-  chain: Layout,
-  known: Set<string>,
-): AsyncGenerator<{ id: SiteReleaseId; siteRelease: SiteReleaseRecord }> {
-  const siteRef = await readRef(state, chain);
-  if (!siteRef) return;
-  const maxReleases = state.limits?.maxHistoryReleases ?? Infinity;
-  const visited = new Set<string>();
-  let id: SiteReleaseId | null = siteRef.site_release;
-  while (id && !known.has(id)) {
-    if (!RELEASE_ID_PATTERN.test(id)) throw new Unavailable(`invalid site release id ${id}`);
-    if (visited.has(id)) throw new Unavailable(`the history of ${chain.ref} has a cycle at ${id}`);
-    if (visited.size >= maxReleases) {
-      state.log(`[origin] history walk of ${chain.ref} stopped at ${maxReleases} releases: older assets answer 404 here`);
-      return;
-    }
-    visited.add(id);
-    const siteRelease: SiteReleaseRecord = await readSiteRelease(state, id, chain);
-    yield { id, siteRelease };
-    id = siteRelease.parent;
+/** What one committed release of this channel proves: its media and, on live, its code. */
+async function learnCommittedRelease(state: HandlerState, siteRelease: SiteReleaseRecord): Promise<void> {
+  await learnMedia(state, siteRelease);
+  if (state.channel === 'live') {
+    await learnCode(state, siteRelease.code_release);
+    state.liveCode.add(siteRelease.code_release);
+  } else if (propertyOf(siteRelease, 'preview_update') === 'migration') {
+    await learnCode(state, siteRelease.code_release);
+    state.migrationCode.add(siteRelease.code_release);
   }
-}
-
-// Nothing is recorded unless the whole segment was readable.
-async function walkChain(
-  state: HandlerState,
-  chain: Layout,
-  known: Set<string>,
-  onRelease: (siteRelease: SiteReleaseRecord) => Promise<void>,
-): Promise<void> {
-  const discovered: Array<{ id: SiteReleaseId; siteRelease: SiteReleaseRecord }> = [];
-  for await (const release of releasesOfChain(state, chain, known)) discovered.push(release);
-  for (const { siteRelease } of discovered) await onRelease(siteRelease);
-  for (const { id } of discovered) known.add(id);
-}
-
-// With limits: one release in memory at a time, stopping as soon as `isProved` answers true. A stopped
-// walk records nothing as known, because what is older than where it stopped has not been looked at.
-async function walkChainUntil(
-  state: HandlerState,
-  chain: Layout,
-  known: Set<string>,
-  isProved: (siteRelease: SiteReleaseRecord) => boolean | Promise<boolean>,
-): Promise<void> {
-  const walked: SiteReleaseId[] = [];
-  for await (const { id, siteRelease } of releasesOfChain(state, chain, known)) {
-    if (await isProved(siteRelease)) return;
-    walked.push(id);
-  }
-  for (const id of walked) known.add(id);
 }
 
 // This channel's chain: media (and, on live, code).
-function walkCommitted(state: HandlerState): Promise<void> {
-  return walkChain(state, state.layout, state.committed, async (siteRelease) => {
-    await learnMedia(state, siteRelease);
-    if (state.channel === 'live') {
-      await learnCode(state, siteRelease.code_release);
-      state.liveCode.add(siteRelease.code_release);
-    } else if (propertyOf(siteRelease, 'preview_update') === 'migration') {
-      await learnCode(state, siteRelease.code_release);
-      state.migrationCode.add(siteRelease.code_release);
-    }
-  });
+function walkCommitted(state: HandlerState, siteRef?: SiteRefRecord | null): Promise<void> {
+  const learn = (siteRelease: SiteReleaseRecord): Promise<void> => learnCommittedRelease(state, siteRelease);
+  return walkChain(state, state.layout, state.committed, learn, siteRef);
+}
+
+async function learnLiveCode(state: HandlerState, siteRelease: SiteReleaseRecord): Promise<void> {
+  await learnCode(state, siteRelease.code_release);
+  state.liveCode.add(siteRelease.code_release);
 }
 
 // Preview listener: code of the committed live chain (no content read).
-function walkLiveCode(state: HandlerState): Promise<void> {
-  return walkChain(state, LIVE_LAYOUT, state.liveCommitted, async (siteRelease) => {
-    await learnCode(state, siteRelease.code_release);
-    state.liveCode.add(siteRelease.code_release);
-  });
+function walkLiveCode(state: HandlerState, liveRef?: SiteRefRecord | null): Promise<void> {
+  const learn = (siteRelease: SiteReleaseRecord): Promise<void> => learnLiveCode(state, siteRelease);
+  return walkChain(state, LIVE_LAYOUT, state.liveCommitted, learn, liveRef);
+}
+
+/** Preview listener: the code of the release live now, unless a walk already learned it. Returns the reference. */
+async function learnLiveHeadCode(state: HandlerState): Promise<SiteRefRecord | null> {
+  const liveRef = await readRef(state, LIVE_LAYOUT);
+  const id = liveRef?.site_release;
+  if (!id || state.liveCommitted.has(id)) return liveRef;
+  assertReleaseId(id);
+  await learnLiveCode(state, await readSiteRelease(state, id, LIVE_LAYOUT));
+  return liveRef;
+}
+
+/** Preview listener: the code of the selection a branch names now. Returns the reference as read. */
+async function learnBranchHeadCode(state: HandlerState, label: BranchLabel): Promise<unknown> {
+  const found = await readMutable(state, branchRefKey(label));
+  if (!found || propertyOf(found, 'retired') != null) return found;
+  const head = ownBranchRef(label, found).selection;
+  if (state.branchSeen.get(label)?.has(head)) return found;
+  if (!SELECTION_ID_PATTERN.test(head)) throw new Unavailable(`invalid selection id ${head}`);
+  const selection: BranchSelectionRecord = await readSelection(state, label, head);
+  await learnCode(state, selection.code_release);
+  const codes = state.branchCode.get(label) ?? new Set<string>();
+  state.branchCode.set(label, codes.add(selection.code_release));
+  return found;
+}
+
+// The head is a shortcut, not a gate: what it cannot read proves nothing and fails nothing here, so that code
+// on the live chain is served as before. walkBranch() reads the reference again and reports the problem.
+async function tryLearnBranchHeadCode(state: HandlerState, label: BranchLabel): Promise<unknown> {
+  try {
+    return await learnBranchHeadCode(state, label);
+  } catch (error) {
+    if (error instanceof Unavailable) return undefined;
+    throw error;
+  }
 }
 
 // A present, non-retired branch reference must name a branch whose label it is stored
@@ -203,10 +189,25 @@ export async function walkBranch(state: HandlerState, label: BranchLabel, knownR
   return true;
 }
 
+// Without limits: the release this channel serves now first, which proves nearly every request a restarted
+// origin gets in three reads; only then the whole history, once, which proves everything older too.
 async function isEligible(state: HandlerState, check: () => boolean): Promise<boolean> {
   if (check()) return true;
-  await walkCommitted(state);
+  const siteRef = await readRef(state, state.layout);
+  // A reference that names no release is no reference, as in releasesOfChain().
+  if (!siteRef?.site_release) return check();
+  const isLearnedNow = await learnedCurrentRelease(state, siteRef.site_release);
+  if (isLearnedNow && check()) return true;
+  await walkCommitted(state, siteRef);
   return check();
+}
+
+/** Learns the release a reference names, unless a walk already did. True when it was learned now. */
+async function learnedCurrentRelease(state: HandlerState, id: SiteReleaseId): Promise<boolean> {
+  if (state.committed.has(id)) return false;
+  assertReleaseId(id);
+  await learnCommittedRelease(state, await readSiteRelease(state, id));
+  return true;
 }
 
 /** The release live now, which is what nearly every asset request is for. Null when nothing is published. */
@@ -304,11 +305,17 @@ export async function isPreviewCodeEligible(
     return (isOnLiveChain || isOnBranch || isOnMigration) && declaresFile(state, codeReleaseId, filePath);
   };
   if (check()) return true;
-  await walkLiveCode(state);
+  // Heads first: what a restarted origin is asked for is nearly always the code of the branch's selection
+  // or of the release live now. Only then whole histories, from the references this request read.
+  const branchRef = await tryLearnBranchHeadCode(state, label);
+  if (check()) return true;
+  const liveRef = await learnLiveHeadCode(state);
+  if (check()) return true;
+  await walkLiveCode(state, liveRef);
   if (check()) return true;
   await walkCommitted(state);
   if (check()) return true;
-  await walkBranch(state, label);
+  await walkBranch(state, label, branchRef);
   return check();
 }
 

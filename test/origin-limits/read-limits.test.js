@@ -26,8 +26,12 @@ function mediaKeyOf(index) {
   return `media/${String(index).padStart(64, '0')}.png`;
 }
 
-/** A store of `length` committed releases: the newest is number 0; each lists one media key of its own. */
-function storeWithHistory(length, { parentOfLast = null } = {}) {
+/**
+ * A store of `length` committed releases: the newest is number 0; each lists one media key of its own.
+ * `delays`: how long a read of a key prefix waits; `missing`: keys left out. `busiest`: the most reads of a key
+ * prefix that were under way at once.
+ */
+function storeWithHistory(length, { parentOfLast = null, delays = {}, missing = [] } = {}) {
   const objects = new Map();
   const put = (key, value) => objects.set(key, Buffer.from(JSON.stringify(value)));
   put('refs/live.json', { site_release: idOf('sr', 0), generation: length });
@@ -38,15 +42,24 @@ function storeWithHistory(length, { parentOfLast = null } = {}) {
     put(`content-releases/${idOf('cr', index)}.json`, { entries: { [`/page-${index}`]: { media: [mediaKeyOf(index)] } } });
     objects.set(mediaKeyOf(index), Buffer.from('image'));
   }
+  for (const key of missing) objects.delete(key);
   const reads = [];
+  const underWay = new Map();
+  const busiest = new Map();
+  const prefixOf = (key) => key.slice(0, key.indexOf('/') + 1);
   const store = {
     async get(key) {
       reads.push(key);
+      const prefix = prefixOf(key);
+      underWay.set(prefix, (underWay.get(prefix) ?? 0) + 1);
+      busiest.set(prefix, Math.max(busiest.get(prefix) ?? 0, underWay.get(prefix)));
+      if (delays[prefix]) await new Promise((resolve) => setTimeout(resolve, delays[prefix]));
+      underWay.set(prefix, underWay.get(prefix) - 1);
       const body = objects.get(key);
       return body ? { status: 'ok', body, token: '"t"', contentType: null } : { status: 'missing' };
     },
   };
-  return { store, reads };
+  return { store, reads, busiest };
 }
 
 async function originOver(store, extra = {}) {
@@ -120,13 +133,77 @@ test('the current release answers without walking history', async () => {
   assert.equal(countOf(reads, 'content-releases/'), 1);
 });
 
-test('without limits the same request walks the whole history, as it always has', async () => {
+// A Docker origin has no limits. Its first media request after a restart once walked the whole history,
+// one record after another: 24 s for 150 releases at 70 ms a read, past the cache's 10 s first-byte timeout.
+test('without limits too, the current release answers a restarted origin without walking history', async () => {
   const { store, reads } = storeWithHistory(50);
   const { port } = await originOver(store);
   const response = await get(port, `/${mediaKeyOf(0)}`);
   assert.equal(response.statusCode, 200);
+  assert.equal(countOf(reads, 'site-releases/'), 1);
+  assert.equal(countOf(reads, 'content-releases/'), 1);
+});
+
+test('without limits, a burst of cold requests reads each record once', async () => {
+  const { store, reads } = storeWithHistory(50, { delays: { 'refs/': 5, 'site-releases/': 5 } });
+  const { port } = await originOver(store);
+  const answers = await Promise.all(Array.from({ length: 20 }, () => get(port, `/${mediaKeyOf(0)}`)));
+  assert.deepEqual(new Set(answers.map((answer) => answer.statusCode)), new Set([200]));
+  assert.equal(countOf(reads, 'site-releases/'), 1);
+  assert.equal(countOf(reads, 'content-releases/'), 1);
+  assert.equal(countOf(reads, 'code-releases/'), 1);
+});
+
+test('without limits, an older key walks the history once, reading releases beside the chain', async () => {
+  // A content record is larger than a site release record, and slower to read.
+  const delays = { 'site-releases/': 5, 'content-releases/': 20 };
+  const { store, reads, busiest } = storeWithHistory(50, { delays });
+  const { port } = await originOver(store);
+  assert.equal((await get(port, `/${mediaKeyOf(40)}`)).statusCode, 200);
   assert.equal(countOf(reads, 'site-releases/'), 50);
   assert.equal(countOf(reads, 'content-releases/'), 50);
+  assert.equal(busiest.get('site-releases/'), 1, 'the chain is followed one release at a time');
+  assert.ok(busiest.get('content-releases/') > 1, 'content records are read while the chain is followed');
+  assert.ok(busiest.get('content-releases/') <= 8, `at most 8 at once, not ${busiest.get('content-releases/')}`);
+  reads.length = 0;
+  assert.equal((await get(port, `/${mediaKeyOf(30)}`)).statusCode, 200);
+  assert.equal((await get(port, `/media/${'f'.repeat(64)}.png`)).statusCode, 404);
+  const recordReads = reads.filter((key) => !key.startsWith('media/'));
+  assert.deepEqual(recordReads, ['refs/live.json'], 'the walk proved key 30; the 404 reads the reference only');
+});
+
+test('without limits, an unreadable older release is a 503 that is proved again, never a 404', async () => {
+  const missing = [`content-releases/${idOf('cr', 30)}.json`];
+  const { store } = storeWithHistory(50, { missing });
+  const { port, logged } = await originOver(store);
+  assert.equal((await get(port, `/${mediaKeyOf(0)}`)).statusCode, 200);
+  assert.equal((await get(port, `/${mediaKeyOf(40)}`)).statusCode, 503);
+  assert.equal((await get(port, `/media/${'f'.repeat(64)}.png`)).statusCode, 503, 'the failed walk recorded nothing');
+  assert.ok(logged.some((line) => line.includes(missing[0])));
+});
+
+test('without limits, a release outside the committed chain proves nothing', async () => {
+  const { store } = storeWithHistory(5);
+  // Prepared over the current release, but never committed: the reference still names release 0.
+  const prepared = { content_release: idOf('cr', 99), code_release: idOf('cd', 0), parent: idOf('sr', 0) };
+  const objects = new Map([
+    [`site-releases/${idOf('sr', 99)}.json`, prepared],
+    [`content-releases/${idOf('cr', 99)}.json`, { entries: { '/prepared': { media: [mediaKeyOf(99)] } } }],
+    [mediaKeyOf(99), 'image'],
+  ]);
+  const withPrepared = {
+    async get(key) {
+      const value = objects.get(key);
+      if (value === undefined) return store.get(key);
+      const body = Buffer.from(typeof value === 'string' ? value : JSON.stringify(value));
+      return { status: 'ok', body, token: '"t"', contentType: null };
+    },
+  };
+  const { port } = await originOver(withPrepared);
+  const answer = await get(port, `/${mediaKeyOf(99)}`);
+  assert.equal(answer.statusCode, 404);
+  assert.equal(answer.headers['cache-control'], 'no-store');
+  assert.equal((await get(port, `/${mediaKeyOf(4)}`)).statusCode, 200);
 });
 
 test('an older release within the bound is eligible; beyond it the asset is 404, said in the log', async () => {
