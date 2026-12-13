@@ -154,6 +154,16 @@ describe('upload resume and concurrency', { timeout: 60_000 }, () => {
     assert.equal(store.keys().filter((key) => key.startsWith('media/')).length, 1);
   });
 
+  for (const travel of ['multipart', 'spool']) {
+    test(`a client killed after the last part, before completing, completes on the next run (${travel})`, async () => {
+      if (travel === 'spool') t.use(withoutMultipart(store));
+      const file = await localFile(t.scratch, `last-${travel}.mp3`, mp3Bytes(3.5 * MiB));
+      await assert.rejects(uploadFile(killedAfter(t, 4), file), Killed);
+      assert.deepEqual(await uploadFile(t.client(), file), { status: 'present', sent: 0 });
+      assert.equal((await store.head(`media/${file.sha256}.mp3`)).status, 'ok');
+    });
+  }
+
   test('an expired session takes no more parts', async () => {
     const file = await localFile(t.scratch, 'expired.mp3', mp3Bytes(2.5 * MiB));
     await assert.rejects(uploadFile(killedAfter(t, 1), file), Killed);

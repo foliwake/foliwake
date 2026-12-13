@@ -230,7 +230,7 @@ const isWhole = (value: unknown): value is number => Number.isSafeInteger(value)
 function isSessionAction(upload: Record<string, unknown>, file: LocalFile): boolean {
   const { partBytes, parts, nextPart } = upload;
   if (!isWhole(partBytes) || partBytes % 64 !== 0 || !isWhole(nextPart)) return false;
-  return parts === Math.ceil(file.bytes / partBytes) && partBytes < file.bytes && nextPart <= (parts as number);
+  return parts === Math.ceil(file.bytes / partBytes) && partBytes < file.bytes && nextPart <= (parts as number) + 1;
 }
 
 /** Whether the batch answer is one of the upload API's, about this file (its SHA-256), in a shape that fits it. */

@@ -156,7 +156,29 @@ export function updateSession(
 }
 
 /** The claim of a file, or null. */
-export const readClaim = (store: Store, file: DeclaredFile) => readRecord<UploadClaim>(store, claimKey(file));
+// A claim this engine wrote for exactly this file, naming a session id it makes.
+const isClaimOf = (claim: UploadClaim, file: DeclaredFile): boolean =>
+  claim !== null &&
+  typeof claim === 'object' &&
+  claim.version === 1 &&
+  claim.sha256 === file.sha256 &&
+  claim.ext === file.format.ext &&
+  typeof claim.session === 'string' &&
+  isUploadId(claim.session);
+
+/** The claim of a file, or null; a claim that is not this file's is an integrity failure (never followed). */
+export async function readClaim(store: Store, file: DeclaredFile): Promise<Stored<UploadClaim> | null> {
+  const found = await readRecord<UploadClaim>(store, claimKey(file));
+  if (found === null || isClaimOf(found.value, file)) return found;
+  throw new StoreError('integrity', `${claimKey(file)} is not this file's upload claim`);
+}
+
+/** The session a claim of `file` names, or null; a session of another file is an integrity failure. */
+export async function readClaimedSession(store: Store, file: DeclaredFile, claim: Stored<UploadClaim>) {
+  const found = await readSession(store, claim.value.session);
+  if (found === null || (found.value.sha256 === file.sha256 && found.value.ext === file.format.ext)) return found;
+  throw new StoreError('integrity', `${claimKey(file)} names an upload session of another file`);
+}
 
 const claimOf = (file: DeclaredFile, session: string): UploadClaim => ({
   version: 1,

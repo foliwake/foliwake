@@ -184,10 +184,25 @@ async function completedBefore(context: UploadContext, found: Stored<UploadSessi
   return markComplete(context, found, false);
 }
 
+const OBJECT_GONE = new UploadProblem(
+  409,
+  'UPLOAD_OBJECT_MISSING',
+  'The upload was completed, but its file is not in the store; upload it again (report it to the operator).',
+);
+
+// A session completed earlier: present again only when its object is (checked like any stored object).
+async function completedEarlier(context: UploadContext, found: Stored<UploadSessionRecord>): Promise<Completed> {
+  const file = fileOfSession(context, found.value);
+  const stored = await storedState(context.site.store, file, context.settings.verifyExisting);
+  if (stored.status === 'refused') throw new UploadProblem(409, stored.refusal.code, stored.refusal.message);
+  if (stored.status !== 'present') throw OBJECT_GONE;
+  return { status: 'present', created: false };
+}
+
 /** Completes the session's upload; answers that the file is stored. */
 export async function completeUpload(context: UploadContext, id: string): Promise<Completed> {
   const found = await sessionOf(context, id);
-  if (found.value.state === 'complete') return { status: 'present', created: false };
+  if (found.value.state === 'complete') return completedEarlier(context, found);
   if (found.value.state !== 'open') throw endedProblem(found.value);
   const before = await completedBefore(context, found);
   if (before) return before;

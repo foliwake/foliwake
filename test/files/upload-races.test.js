@@ -17,7 +17,7 @@ import { completeUpload } from '../../dist/files/upload/complete.js';
 import { declare } from '../../dist/files/upload/declared.js';
 import { receivePart } from '../../dist/files/upload/parts.js';
 import { createSession } from '../../dist/files/upload/sessions.js';
-import { pruneSpool } from '../../dist/files/upload/spool.js';
+import { neededBytes, pruneSpool } from '../../dist/files/upload/spool.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { MiB, SETTINGS, batch, localFile, mp3Bytes, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
@@ -319,6 +319,50 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     assert.deepEqual(await readdir(dir), [path.basename(unrecorded)]);
     await pruneSpool(site, made.value, Date.now() + 11 * 60 * 1000); // after the grace time it goes
     assert.deepEqual(await readdir(dir), []);
+  });
+
+  test('a batch that finds a file present while the storage changed is not answered', async () => {
+    const file = await localFile(t.scratch, 'moved.mp3', mp3Bytes(1000));
+    await uploadFile(t.client(), file);
+    t.state.site = { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch, stillCurrent: async () => false };
+    const { status, body } = await batch(t, [file]);
+    assert.equal(status, 503);
+    assert.equal(body.error.code, 'STORAGE_MOVED');
+  });
+
+  test('a session record marked complete without its parts is never used', async () => {
+    const bytes = mp3Bytes(2.5 * MiB);
+    const { href } = (await batch(t, [{ sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' }])).body.objects[0]
+      .upload;
+    const id = href.split('/').pop();
+    const found = await store.get(`uploads/${id}.json`);
+    const marked = { ...JSON.parse(found.body), state: 'complete' };
+    await store.putIfMatch(`uploads/${id}.json`, Buffer.from(JSON.stringify(marked)), found.token);
+    assert.equal((await request(t, `${href}/complete`, { method: 'POST' })).status, 500);
+  });
+
+  test('a claim that names another file is never followed', async () => {
+    const bytes = mp3Bytes(2.5 * MiB);
+    const sha256 = sha256Of(bytes);
+    await batch(t, [{ sha256, bytes: bytes.length, ext: 'mp3' }]);
+    const key = `uploads/claims/${sha256}.mp3.json`;
+    const found = await store.get(key);
+    const other = { ...JSON.parse(found.body), sha256: 'b'.repeat(64) };
+    await store.putIfMatch(key, Buffer.from(JSON.stringify(other)), found.token);
+    assert.equal((await batch(t, [{ sha256, bytes: bytes.length, ext: 'mp3' }])).status, 500);
+  });
+
+  test('a file that needs more than 5000 parts is refused before any byte', async () => {
+    const ceilings = { maxReleaseBytes: 1024 * MiB, maxBytes: { audio: 8 * 1024 * MiB } };
+    t.use(store, resolveDataSettings({ files: { limits: { audio: { maxBytes: 8 * 1024 * MiB } } } }, ceilings));
+    const { body } = await batch(t, [{ sha256: 'c'.repeat(64), bytes: 5001 * MiB, ext: 'mp3' }]);
+    assert.equal(body.objects[0].code, 'FILE_TOO_MANY_PARTS');
+  });
+
+  test('an attempt whose temporary file is gone when counted still counts its reservation', async () => {
+    const session = { id: 'up_' + '0'.repeat(32), parts: [] };
+    const name = `2.${'d'.repeat(64)}.${'e'.repeat(12)}.${MiB}.tmp`;
+    assert.equal(await neededBytes(path.join(t.scratch, 'gone', name), name, session, Date.now()), MiB);
   });
 
   test('a batch body that is not JSON, or not sent as JSON, is refused with its own status', async () => {

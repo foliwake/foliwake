@@ -114,6 +114,14 @@ describe('S3 multipart answers that are not what they seem', () => {
     }
   });
 
+  test('an empty ETag, or an ETag named twice, is ambiguous', async () => {
+    const empty = xml('<CompleteMultipartUploadResult><ETag></ETag></CompleteMultipartUploadResult>');
+    const twice = xml('<CompleteMultipartUploadResult><ETag/><ETag>"a"</ETag></CompleteMultipartUploadResult>');
+    for (const text of [empty, twice]) {
+      await assert.rejects(completeOne(scripted(answered(text))), { kind: 'ambiguous' }, text);
+    }
+  });
+
   test('an error status keeps its meaning: 403 nothing applied, 501 unsupported', async () => {
     await assert.rejects(completeOne(scripted(answered(errorDoc('AccessDenied'), 403))), { kind: 'unavailable' });
     await assert.rejects(completeOne(scripted(answered(errorDoc('NotImplemented'), 501))), { kind: 'unsupported' });

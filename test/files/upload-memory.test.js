@@ -149,49 +149,63 @@ async function assertSessionTravels(store, file, mode) {
   assert.equal(session.hash.bytes, 5 * PART, 'the running hash covers five parts');
 }
 
-async function acceptance(settings, store) {
-  const file = await writeMp3(path.join(base, `${settings.mode}.mp3`));
+const clientOf = (running, extra = {}) => ({ origin: running.base, site: 'acme', token: running.key, ...extra });
+
+/**
+ * The first run: part 6 goes out half (8 MiB of 16), then stalls; the server is checked, measured and killed in the
+ * middle of it. Answers the server's memory growth and its key.
+ */
+async function interruptedRun(settings, store, file) {
   const first = await startServer(settings);
-  const client = (running, extra = {}) => ({ origin: running.base, site: 'acme', token: running.key, ...extra });
   await first.reset();
-  let firstMemory;
-  // Part 6 goes out half (8 MiB of 16), then stalls: the server is measured and killed in the middle of it.
+  let memory;
   const killMidPart = async () => {
     await untilPartBegun(store, file, settings, 6);
     await assertSessionTravels(store, file, settings.mode);
-    firstMemory = await first.report();
+    memory = await first.report();
     first.child.kill('SIGKILL');
   };
   try {
-    await assert.rejects(uploadFile(client(first, { fetch: halfOfPart(6, killMidPart) }), file));
-    assert.ok(firstMemory, 'the server was killed in the middle of part 6');
+    await assert.rejects(uploadFile(clientOf(first, { fetch: halfOfPart(6, killMidPart) }), file));
+    assert.ok(memory, 'the server was killed in the middle of part 6');
   } finally {
     first.child.kill('SIGKILL');
     await stopped(first.child);
   }
+  return { memory, key: first.key };
+}
+
+/** The resumed run on a new server: the rest of the file, then a second upload that sends nothing. */
+async function resumedRun(settings, store, file, key) {
   // The multipart path resumes from the store alone: the second server starts with an empty scratch folder.
   const scratchDir = settings.mode === 's3' ? `${settings.scratchDir}-second` : settings.scratchDir;
-  const second = await startServer({ ...settings, scratchDir, key: first.key });
+  const second = await startServer({ ...settings, scratchDir, key });
   try {
     await second.reset();
-    const resumed = await uploadFile(client(second), file);
-    const resumedMemory = await second.report();
-    console.log(
-      `# ${settings.mode}: resumed after ${(SIZE - resumed.sent) / PART} parts; ` +
-        `first run ${JSON.stringify(firstMemory)} MB, resumed run ${JSON.stringify(resumedMemory)} MB`,
-    );
+    const resumed = await uploadFile(clientOf(second), file);
+    const memory = await second.report();
     // Parts 1 to 5 were taken before the kill; part 6, half received, is sent again whole, then the rest.
     assert.deepEqual(resumed, { status: 'present', sent: SIZE - 5 * PART });
-    assert.deepEqual(await uploadFile(client(second), file), { status: 'present', sent: 0 });
+    assert.deepEqual(await uploadFile(clientOf(second), file), { status: 'present', sent: 0 });
     assert.equal(await sha256Stored(store, `media/${file.sha256}.mp3`), file.sha256);
-    for (const growth of [firstMemory.heap, resumedMemory.heap]) {
-      assert.ok(growth < FLAT_HEAP_MEGABYTES, `heap and buffers grew by ${growth} MB for a ${SIZE / MB} MB file`);
-    }
-    assert.ok(resumedMemory.rss < SIZE / MB / 2, `the resident set grew by ${resumedMemory.rss} MB`);
+    return memory;
   } finally {
     second.child.kill();
     await stopped(second.child);
   }
+}
+
+async function acceptance(settings, store) {
+  const file = await writeMp3(path.join(base, `${settings.mode}.mp3`));
+  const first = await interruptedRun(settings, store, file);
+  const resumed = await resumedRun(settings, store, file, first.key);
+  console.log(
+    `# ${settings.mode}: first run ${JSON.stringify(first.memory)} MB, resumed ${JSON.stringify(resumed)} MB`,
+  );
+  for (const growth of [first.memory.heap, resumed.heap]) {
+    assert.ok(growth < FLAT_HEAP_MEGABYTES, `heap and buffers grew by ${growth} MB for a ${SIZE / MB} MB file`);
+  }
+  assert.ok(resumed.rss < SIZE / MB / 2, `the resident set grew by ${resumed.rss} MB`);
 }
 
 describe('300 MB upload, killed and resumed, flat memory', { timeout: 600_000 }, () => {

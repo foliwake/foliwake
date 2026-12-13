@@ -107,10 +107,16 @@ const STORAGE_MOVED = new UploadProblem(
   "The site's storage changed while the file was stored; ask the batch check again and upload it again.",
 );
 
+// Whether an answer says some file is stored: a whole-file PUT or a completion, or a batch with a `present` object.
+function saysStored(answer: unknown): boolean {
+  const { status, objects } = (answer ?? {}) as { status?: unknown; objects?: unknown };
+  if (status === 'present') return true;
+  return Array.isArray(objects) && objects.some((object) => (object as { status?: unknown })?.status === 'present');
+}
+
 /** An answer that a file is stored counts only while the store is still the site's (FileSite stillCurrent). */
 async function requireSameStorage(context: UploadContext, answer: unknown): Promise<void> {
-  const saysStored = (answer as { status?: unknown } | null)?.status === 'present';
-  if (saysStored && context.site.stillCurrent && !(await context.site.stillCurrent())) throw STORAGE_MOVED;
+  if (saysStored(answer) && context.site.stillCurrent && !(await context.site.stillCurrent())) throw STORAGE_MOVED;
 }
 
 export function filesRoutes(options: FilesRoutesOptions) {

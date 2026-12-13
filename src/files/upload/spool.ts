@@ -133,16 +133,18 @@ const isRecent = async (file: string, now: number): Promise<boolean> =>
 /**
  * What a file of the session's folder counts for, or null when it is no longer needed: a part the record names (its
  * size), an attempt in progress (the size it reserved), or a part just renamed into place whose attempt has not
- * written the record yet (recent: its size). Anything else (an attempt that lost or died, a part a rollback forgot)
- * goes after the grace time.
+ * written the record yet (recent: its size). An attempt's temporary file that is gone by the time it is looked at was
+ * just renamed (its part was not in the listing yet) or given up: its reservation still counts, so a count never
+ * misses an attempt. Anything else (an attempt that lost or died, a part a rollback forgot) goes after the grace time.
  */
-async function neededBytes(file: string, name: string, session: UploadSessionRecord, now: number) {
+export async function neededBytes(file: string, name: string, session: UploadSessionRecord, now: number) {
   const part = PART_FILE.exec(name);
   const named = part && session.parts.some((each) => each.n === Number(part[1]) && each.sha256 === part[2]);
   if (named || (part && (await isRecent(file, now)))) return (await sizeOf(file)) ?? 0;
   const attempt = TEMPORARY_FILE.exec(name);
-  if (attempt && (await isRecent(file, now))) return Number(attempt[1]);
-  return null;
+  if (attempt === null) return null;
+  const modified = (await stat(file).catch(() => null))?.mtimeMs;
+  return modified === undefined || now - modified < ATTEMPT_GRACE_MS ? Number(attempt[1]) : null;
 }
 
 /**

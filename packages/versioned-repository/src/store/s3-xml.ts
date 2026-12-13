@@ -44,7 +44,9 @@ function step(walk: Walk, match: RegExpExecArray, body: string): boolean {
   if (walk.stack.length === 0) walk.root = name;
   if (walk.stack.length === 1) walk.childStart = match.index + whole.length;
   if (!selfClosing) walk.stack.push(name);
-  else if (walk.stack.length === 0) walk.ended = true; // a root that is one empty element
+  else if (walk.stack.length === 0)
+    walk.ended = true; // a root that is one empty element
+  else if (walk.stack.length === 1) return keepChild(walk, name, ''); // an empty child counts as one too
   return true;
 }
 

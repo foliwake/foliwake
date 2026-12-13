@@ -58,7 +58,10 @@ export function memoryMultipart(target: MultipartTarget): MultipartStore & { ope
       uploads.delete(uploadId);
       return { status: 'created', token } as PutCreateOnlyResult;
     },
-    async abortMultipart(_key, uploadId) {
+    async abortMultipart(key, uploadId) {
+      const upload = uploads.get(uploadId);
+      if (upload === undefined) return; // completed or aborted already
+      if (upload.key !== key) throw new StoreError('unavailable', `abortMultipart ${key}: no such upload`);
       uploads.delete(uploadId);
     },
     multipartCreateOnly: async () => true,

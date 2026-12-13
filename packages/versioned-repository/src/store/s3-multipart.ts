@@ -51,9 +51,11 @@ function checkPartNumber(key: string, partNumber: number): void {
   if (!isPartNumber) throw new TypeError(`putPart ${key}: part number must be 1 to 10000, got ${partNumber}`);
 }
 
-// The completed object's ETag: the result's one ETag child, or the answer's header when the result names none.
-function completedToken(deps: MultipartDeps, key: string, answer: S3Answer, result: XmlDocument): string {
-  return result.children.get('ETag') ?? deps.tokenOf(answer, 'completeMultipart', key);
+// The completed object's ETag: the result's ETag child (never empty), or the answer's header when it has none.
+function completedToken(deps: MultipartDeps, key: string, answer: S3Answer, result: XmlDocument): string | null {
+  const inResult = result.children.get('ETag');
+  if (inResult === undefined) return deps.tokenOf(answer, 'completeMultipart', key);
+  return inResult.trim() === '' ? null : inResult.trim();
 }
 
 const notStored = (key: string, code: string, status: number) =>
@@ -73,8 +75,9 @@ const unclear = (key: string) =>
 function answerOf200(deps: MultipartDeps, key: string, answer: S3Answer, text: string): PutCreateOnlyResult {
   const document = readXml(text);
   if (document?.root === 'Error') return failureOf(deps, key, { ...answer, status: 500 }, s3ErrorCode(text));
-  if (document?.root !== 'CompleteMultipartUploadResult') throw unclear(key);
-  return { status: 'created', token: completedToken(deps, key, answer, document) };
+  const token = document?.root === 'CompleteMultipartUploadResult' ? completedToken(deps, key, answer, document) : null;
+  if (token === null) throw unclear(key);
+  return { status: 'created', token };
 }
 
 // A refusal: `exists` for a failed condition, nothing stored for a code that proves it, else the adapter's answer.

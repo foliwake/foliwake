@@ -70,6 +70,14 @@ async function storedMeanwhile(
   return true;
 }
 
+/** The most parts one upload has (S3 numbers 10,000 parts, and retries take numbers too: parts.ts). */
+const MAX_PARTS = 5000;
+
+const TOO_MANY_PARTS: Refusal = {
+  code: 'FILE_TOO_MANY_PARTS',
+  message: `A file is uploaded in at most ${MAX_PARTS} parts; this one would need more.`,
+};
+
 // Where a missing file goes: one PUT up to a part's size; else a session (or wait for another caller's).
 async function missingAnswer(context: UploadContext, links: UploadLinks, file: DeclaredFile): Promise<ObjectAnswer> {
   const { sha256 } = file;
@@ -78,6 +86,7 @@ async function missingAnswer(context: UploadContext, links: UploadLinks, file: D
     return { sha256, status: 'missing', upload: { href: links.single(file), method: 'PUT' } };
   }
   if (!context.site.store.putStreamCreateOnly) return refusedAnswer(sha256, STORE_CANNOT_STREAM);
+  if (Math.ceil(file.bytes / context.settings.partBytes) > MAX_PARTS) return refusedAnswer(sha256, TOO_MANY_PARTS);
   const claimed = await claimUpload(context, file);
   if ('use' in claimed && (await storedMeanwhile(context, file, claimed))) return { sha256, status: 'present' };
   if ('use' in claimed) return { sha256, status: 'missing', upload: sessionAction(links, claimed.use) };

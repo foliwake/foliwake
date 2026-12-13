@@ -13,6 +13,7 @@ import type { Store } from '../../store/types.js';
 import { bytesToCheck } from '../byte-reader.js';
 import type { UploadContext } from './context.js';
 import type { DeclaredFile } from './declared.js';
+import { retireSession } from './claims.js';
 import { UploadProblem, sessionConflict } from './problems.js';
 import { fileOfSession, openSessionOf } from './session-state.js';
 import {
@@ -61,7 +62,12 @@ function checkPlace(session: UploadSessionRecord, part: DeclaredPart): 'new' | '
 }
 
 /** S3 numbers the parts of one upload 1 to 10,000. */
-const MAX_STORE_PARTS = 10_000;
+export const MAX_STORE_PARTS = 10_000;
+
+const TOO_MANY_ATTEMPTS = {
+  code: 'UPLOAD_TOO_MANY_ATTEMPTS',
+  message: 'Too many parts were sent again; ask the batch check again to start the upload anew.',
+};
 
 /**
  * A store part number of its own for this attempt, reserved in the record before any byte goes to the store (and the
@@ -77,7 +83,8 @@ async function reserveStorePart(
   const { key, storeUploadId } = current.value;
   const storePart = (current.value.storePartsUsed ?? 0) + 1;
   if (storePart > MAX_STORE_PARTS) {
-    throw new UploadProblem(409, 'UPLOAD_TOO_MANY_ATTEMPTS', 'Too many parts were sent again; start the upload again.');
+    await retireSession(context, current, TOO_MANY_ATTEMPTS); // ended: the next batch check begins a new one
+    throw new UploadProblem(410, TOO_MANY_ATTEMPTS.code, TOO_MANY_ATTEMPTS.message);
   }
   const contentType = fileOfSession(context, current.value).format.contentType;
   const uploadId = storeUploadId ?? (await store.createMultipart(key, { contentType })).uploadId;

@@ -44,7 +44,8 @@ Content-Type: application/json
   `retryAfter` seconds; when it completes the answer is `present`. A session idle for 10 minutes, expired or ended
   without the object is taken over by the next caller (its parts then fail with `UPLOAD_TAKEN_OVER`).
 - `refused`, before any byte: `FILES_NOT_ENABLED` (no `files` setting), `FILE_KIND_NOT_ALLOWED`,
-  `CONTENT_DATA_TOO_LARGE` (over the kind's limit on the site), `FILE_DECLARATION_INVALID`; and for a stored object
+  `CONTENT_DATA_TOO_LARGE` (over the kind's limit on the site), `FILE_DECLARATION_INVALID`, `FILE_TOO_MANY_PARTS`
+  (more than 5000 parts: S3 numbers 10,000, retries take numbers too); and for a stored object
   that fails: `FILE_STORED_DIFFERENT`, `CONTENT_DATA_INVALID`. The type comes from the registry, never the client.
 - Not yet: `operation: "download"` (with pulled pointers), the collector's `claim` (slice 10a-1), `maxSiteBytes`
   (10a-1), takedown refusals (10b), `header` in an upload action (the caller uses its own key).
@@ -77,8 +78,10 @@ DELETE <href>                       → the session's state (aborted)
   format's check; otherwise `422` (`UPLOAD_HASH_MISMATCH`, `CONTENT_DATA_INVALID`), the session is `refused` and
   nothing is stored. An object that is already there (another upload of the file won) answers `present` with
   `created: false`. `409 UPLOAD_INCOMPLETE` names the missing `nextPart`.
-- A session lives 7 days (`410 UPLOAD_EXPIRED` after). An ended session answers its outcome (`410`), a completed one
-  `409 UPLOAD_COMPLETE` to a part and `present` to `complete`.
+- A session lives 7 days (`410 UPLOAD_EXPIRED` after); one that used up its store part numbers ends
+  (`410 UPLOAD_TOO_MANY_ATTEMPTS`), and the next batch check begins a new one. A completed session answers `present` again
+  only while its object is stored (`409 UPLOAD_OBJECT_MISSING` otherwise). An ended session answers its outcome
+  (`410`), a completed one `409 UPLOAD_COMPLETE` to a part and `present` to `complete`.
 
 ## How a session travels
 
@@ -119,11 +122,12 @@ completion as stored only when the answer says `present` (`UPLOAD_UNEXPECTED_ANS
 | `uploads/claims/<sha256><ext>.json` | which session uploads that file now (a second uploader waits) |
 | `file-facts/v1/<sha256>.json` | validation receipt: the formats the bytes passed, with the engine's check version |
 
-Records are written create-only or over the token read; nothing is locked and nothing is deleted (file-layer §11).
-A receipt is written only after the object was read and hashed whole (never on a content ETag). A storage move does
-not copy these records: an upload in flight starts again on the new storage, and receipts are checked again there.
-An answer that a file is stored (a whole-file PUT, a completion) is given only while the site's settings still name
-the store it went to and its binding holds; otherwise `503 STORAGE_MOVED`, and the client asks the batch check again.
+Records are written create-only or over the token read; nothing is locked and nothing is deleted (file-layer §11). A
+receipt is written only after the object was read and hashed whole (never on a content ETag). A storage move does not
+copy these records: an upload in flight starts again on the new storage, and receipts are checked again there. An
+answer that a file is stored (a whole-file PUT, a completion, a batch with a `present` object) is given only while the
+site's settings still name the store it went to and its binding holds; otherwise `503 STORAGE_MOVED`, and the client
+asks the batch check again.
 
 ## Store port (`@foliwake/versioned-repository/store`)
 

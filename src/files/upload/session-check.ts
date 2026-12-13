@@ -62,5 +62,6 @@ export function isSession(value: UploadSessionRecord, id: string): boolean {
   const looksRight = value !== null && typeof value === 'object' && value.id === id && isUploadId(id);
   if (!looksRight || !isDeclared(value) || !arePartsInPlace(value)) return false;
   const kinds = MODES.includes(value.mode) && STATES.includes(value.state) && typeof value.principal === 'string';
-  return kinds && isTravelRight(value);
+  const isWholeIfComplete = value.state !== 'complete' || value.parts.length === partCountOf(value);
+  return kinds && isWholeIfComplete && isTravelRight(value);
 }

@@ -16,6 +16,7 @@ import {
   holdsClaim,
   isExpired,
   readClaim,
+  readClaimedSession,
   readSession,
   updateSession,
   writeClaim,
@@ -64,7 +65,7 @@ async function claimedSession(
   file: DeclaredFile,
   claim: Stored<UploadClaim>,
 ): Promise<ClaimAnswer | 'retry' | null> {
-  const current = await readSession(context.site.store, claim.value.session);
+  const current = await readClaimedSession(context.site.store, file, claim);
   if (current === null) return null;
   const isOwn = isOwnOpen(context, current.value);
   if (isOwn && current.value.bytes === file.bytes) return { use: current.value, fresh: false };
@@ -116,7 +117,7 @@ export function dropUnneeded(context: UploadContext, session: UploadSessionRecor
  */
 export async function endOwnRedeclared(context: UploadContext, file: DeclaredFile): Promise<void> {
   const claim = await readClaim(context.site.store, file);
-  if (claim === null) return;
+  if (claim === null || (await readClaimedSession(context.site.store, file, claim)) === null) return;
   const isRedeclared = (session: UploadSessionRecord) => isOwnOpen(context, session) && session.bytes !== file.bytes;
   await endSession(context, claim.value.session, REDECLARED, isRedeclared);
 }
