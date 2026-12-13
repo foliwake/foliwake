@@ -11,8 +11,6 @@ import {
   formatDiagnostic,
   normalizePathSuggestion,
 } from '../content/index.js';
-import { compareDiagnostics } from '../content/diagnostics.js';
-import { checkUsedComponents } from '../content/descriptor-check.js';
 import type { SiteResult } from '../content/index.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
@@ -34,7 +32,7 @@ import { devBlocksPage } from './dev-blocks.js';
 import { DEV_CLIENT_PATH, DEV_CLIENT_SCRIPT, DEV_EVENTS_PATH, type ReloadHub, createReloadHub, injectDevClient } from './dev-reload.js';
 import { devPlainPath, plainPageOf } from './dev-plain.js';
 import { DESCRIPTOR_URL, isTemplateAsset, sendGeneratedDescriptor } from './site-code-routes.js';
-import { devSiteIssues } from './dev-site-issues.js';
+import { devSiteIssues, withUsedComponents } from './dev-site-issues.js';
 import type { DevServerOptions, LiveReloadOptions, StartDevServerOptions } from './dev-options.js';
 import { isDevDataRequest, serveDevData } from './dev-data.js';
 
@@ -85,7 +83,7 @@ export function createDevServer({
     siteCode = await readSiteCode(cwd);
     const { problem, otherIssues } = devSiteIssues(siteCode);
     await writeTypes(siteCode);
-    const site = await buildSite({
+    const site = await withUsedComponents(cwd, await buildSite({
       cwd,
       contentRoot,
       media,
@@ -97,10 +95,7 @@ export function createDevServer({
       sourceRoots,
       references: localReferences(siteCode.references),
       data,
-    });
-    // Code against content, as `page check` reports it: the page is still shown, without what it lacks.
-    const used = await checkUsedComponents({ cwd, pages: site.pages });
-    if (used.length > 0) site.diagnostics = [...site.diagnostics, ...used].sort(compareDiagnostics);
+    }));
     // Print the terminal form whenever the set of diagnostics changes.
     const otherLines = otherIssues.map((issue) => `${issue.file}: ${issue.message}`);
     const report = [...site.diagnostics.map(formatDiagnostic), ...otherLines].join('\n');

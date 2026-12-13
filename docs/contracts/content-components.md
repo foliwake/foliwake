@@ -637,8 +637,10 @@ declared" applies, and for a page whose entry lists player origins (below) the d
 shown; `foliwake dev --remote` applies it to a remote page with the player, an element with `data-embed-src`;
 publish, migration and code promotion refuse a code release that does not declare it so, for every entry; the
 branch preview host does so for the whole preview content, the plain preview host for the page and the header and
-footer fragments it shows). Every refusal names the missing `"js": true` and its fix (release-formats
-`undeclaredComponentsText`). This repository's frontend declares it (`components/embed/`).
+footer fragments it shows). A refusal for an `embed` that is declared without its script names the missing
+`"js": true` and its fix (release-formats `undeclaredComponentsText`); one for an `embed` that is not declared at
+all names it as undeclared, as for any component (`page check` and `foliwake dev --remote` add the script to its
+fix). This repository's frontend declares it (`components/embed/`).
 
 ````markdown
 ```component
