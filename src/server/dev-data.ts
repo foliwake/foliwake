@@ -4,7 +4,7 @@
 //
 // The file is streamed from one open handle, whole or, for a kind delivered with ranges, by one byte range
 // (dev-ranges.ts), so a player can seek. Its format's check reads what it needs (the head, or the whole file) and
-// the file is hashed once, in chunks; the result is kept for that file and kind as long as its identity, size and
+// the file is hashed once, in chunks; the result is kept for that file and format as long as its identity, size and
 // times stay the same, so the many range requests of one playback do not read it again. Only the last 64 files
 // are kept: an older one is read and checked again. The ETag is the SHA-256 of the bytes, the same ETag the
 // file has on a published site.
@@ -17,7 +17,7 @@ import { dataFileHeaders } from '@foliwake/release-formats/data-files';
 
 import { findExactFile } from '../content/local-path.js';
 import { readerOfHandle } from '../files/byte-reader.js';
-import { type DataSettings, type FileKind, fileContentType, formatOf, kindFor } from '../files/kinds.js';
+import { type DataSettings, type FileKind, fileContentType, formatOf, kindFor, storedExtOf } from '../files/kinds.js';
 import { limitOf } from '../files/size-limits.js';
 import { answerDevFile } from './dev-ranges.js';
 import { NotFound } from './local-code.js';
@@ -121,8 +121,8 @@ async function checkedFacts(checking: Checking) {
   const { handle, realPath, kind, data } = checking;
   const stats = await handle.stat();
   if (!stats.isFile() || stats.size > limitOf(kind, data).maxBytes) throw new NotFound();
-  // Keyed by kind too: one file reached under two extensions (a link) passes each kind's check on its own.
-  const checkedAs = `${kind.id}:${realPath}`;
+  // Keyed by format too: one file reached under two extensions (a link) passes each format's check on its own.
+  const checkedAs = `${storedExtOf(checking.extension)}:${realPath}`;
   const identity = identityOf(stats);
   const known = checkedFiles.get(checkedAs);
   if (known?.identity === identity) return { size: stats.size, sha256: known.sha256, identity };
