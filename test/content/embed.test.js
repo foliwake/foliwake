@@ -360,7 +360,7 @@ test('a frontend that declares embed without its script cannot play it: check an
     await writeFile(path.join(dir, 'components', 'components.json'), JSON.stringify(descriptor));
     const [problem] = await checkUsedComponents({ cwd: dir, pages: [p] });
     assert.equal(problem.code, 'CODE_COMPONENT_NOT_DECLARED');
-    assert.match(problem.message, /without its JavaScript/);
+    assert.match(problem.message, /without "js": true/);
     assert.match(problem.fix, /"js": true/);
   } finally {
     await rm(dir, { recursive: true, force: true });

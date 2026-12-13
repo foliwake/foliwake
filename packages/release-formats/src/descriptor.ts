@@ -162,3 +162,46 @@ export function declaresComponent(
   const entry = declared[name];
   return entry !== null && typeof entry === 'object' && (entry as { js?: unknown }).js === true;
 }
+
+/** What a page using components records: their names and, for the engine's player, its origins. */
+export interface ComponentUse {
+  metadata?: { components?: readonly string[]; embed_origins?: unknown } | null;
+}
+
+/** The components one entry uses that `declared` does not declare well enough (the player needs `"js": true`). */
+export function undeclaredComponentsOf(entry: ComponentUse, declared: Readonly<Record<string, unknown>>): string[] {
+  const player = usesEmbedPlayer(entry.metadata?.embed_origins);
+  return (entry.metadata?.components ?? []).filter((name) => !declaresComponent(declared, name, player));
+}
+
+/** The components `entries` use that `declared` does not declare well enough, sorted, each once. */
+export function undeclaredComponents(
+  entries: readonly ComponentUse[],
+  declared: Readonly<Record<string, unknown>>,
+): string[] {
+  return [...new Set(entries.flatMap((entry) => undeclaredComponentsOf(entry, declared)))].sort();
+}
+
+/** Why a declared component is not enough: it lacks the script its player needs. */
+export function missingScriptProblem(name: string): string {
+  return `"${name}" is declared in ${DESCRIPTOR_PATH} without "js": true, and its player needs the script`;
+}
+
+/** How to declare the script a component needs (a sentence without its final period). */
+export function missingScriptFix(name: string): string {
+  return `Set "js": true for "${name}" in ${DESCRIPTOR_PATH} and add components/${name}/${name}.js`;
+}
+
+/**
+ * The undeclared components as every refusal names them (check, previews, publish, migration, promotion): the
+ * names, then, for each one declared without its script, the problem and its fix.
+ */
+export function undeclaredComponentsText(
+  names: readonly string[],
+  declared: Readonly<Record<string, unknown>>,
+): string {
+  const withoutScript = names.filter((name) => Object.hasOwn(declared, name));
+  if (withoutScript.length === 0) return names.join(', ');
+  const notes = withoutScript.map((name) => `${missingScriptProblem(name)}. ${missingScriptFix(name)}`);
+  return `${names.join(', ')} (${notes.join(' ')})`;
+}

@@ -9,6 +9,8 @@ import { readSiteCode } from './site-code.js';
 import {
   DESCRIPTOR_PATH,
   declaresComponent,
+  missingScriptFix,
+  missingScriptProblem,
   usesEmbedPlayer,
   validateDescriptor,
 } from '@foliwake/release-formats/descriptor';
@@ -90,7 +92,7 @@ export async function checkUsedComponents({
 // A used component the descriptor does not declare, or (`embed`) declares without the script it needs.
 function undeclaredDiagnostic(file: string, name: string, declared: Record<string, unknown>): Diagnostic {
   const withoutScript = Object.hasOwn(declared, name);
-  const problem = withoutScript ? 'declares it without its JavaScript ("js": true)' : 'does not declare it';
+  const problem = withoutScript ? missingScriptProblem(name) : `${DESCRIPTOR_PATH} does not declare it`;
   return {
     code: 'CODE_COMPONENT_NOT_DECLARED',
     severity: 'error',
@@ -100,10 +102,10 @@ function undeclaredDiagnostic(file: string, name: string, declared: Record<strin
     component: name,
     field: null,
     message:
-      `The page uses component "${name}", but ${DESCRIPTOR_PATH} ${problem}; ` +
+      `The page uses component "${name}", but ${problem}; ` +
       'this page cannot be previewed or published with this frontend.',
     fix: withoutScript
-      ? `Set "js": true for "${name}" in ${DESCRIPTOR_PATH} and add components/${name}/${name}.js.`
+      ? `${missingScriptFix(name)}.`
       : `Add "${name}": {"css": …, "js": …} to ${DESCRIPTOR_PATH} with its assets, ` +
         'or remove the component from the page.',
   };
