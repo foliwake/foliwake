@@ -58,7 +58,10 @@ export interface ReadState {
   records: BoundedMap<unknown>;
   /** Digest -> bytes. */
   bodies: BoundedMap<Buffer>;
-  /** With limits: reads under way, so that a burst of misses holds one copy, not one each. */
+  /**
+   * Reads under way, so that a burst of misses makes one read and holds one copy, not one each: the
+   * requests that reach a cold origin together prove eligibility from the same few records.
+   */
   readsInProgress: Map<string, Promise<unknown>>;
   limits: ReadLimits | null;
   /** Descriptors already reported as unreadable, each logged once. */
@@ -85,7 +88,6 @@ export function readObject(state: ReadState, key: string): Promise<GetResult> {
 }
 
 function sharedRead<T>(state: ReadState, key: string, read: () => Promise<T>): Promise<T> {
-  if (!state.limits) return read();
   const reading = state.readsInProgress.get(key);
   if (reading) return reading as Promise<T>;
   const newRead = read().finally(() => state.readsInProgress.delete(key));
