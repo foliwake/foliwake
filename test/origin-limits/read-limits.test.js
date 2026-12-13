@@ -259,17 +259,36 @@ test('without limits, cold requests for older keys walk at once and read each re
   assert.deepEqual(readTwice, [], 'walks under way together share each record read');
 });
 
-test('without limits, a failure shared by walks under way together fails each, and each is retried', async () => {
+test('without limits, a failure shared by walks under way together is read once and retried once', HELD, async () => {
   const missing = [`content-releases/${idOf('cr', 3)}.json`];
-  const { store, reads, restore } = storeWithHistory(50, { missing, delays: { 'content-releases/': 5 } });
+  const isHeld = (key) => key === missing[0];
+  // Slow site releases keep the first walk from proving the other keys before their requests arrive.
+  const delays = { 'site-releases/': 5 };
+  const { store, reads, release, restore } = storeWithHistory(50, { missing, isHeld, delays });
   const { port } = await originOver(store);
-  const failed = await Promise.all(olderKeys.map((pathname) => get(port, pathname)));
-  assert.deepEqual(failed.map((answer) => answer.statusCode), [503, 503, 503, 503, 503]);
+  const failing = olderKeys.map((pathname) => get(port, pathname));
+  try {
+    await until(() => reads.filter((key) => key === 'refs/live.json').length === 5 && reads.includes(missing[0]));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  } finally {
+    release();
+  }
+  assert.deepEqual((await Promise.all(failing)).map((answer) => answer.statusCode), [503, 503, 503, 503, 503]);
+  assert.equal(reads.filter((key) => key === missing[0]).length, 1, 'one read, shared by the five walks');
   restore();
   reads.length = 0;
   const answers = await Promise.all(olderKeys.map((pathname) => get(port, pathname)));
   assert.deepEqual(answers.map((answer) => answer.statusCode), [200, 200, 200, 200, 200]);
-  assert.ok(reads.includes(missing[0]), 'the record that failed is read again');
+  assert.equal(reads.filter((key) => key === missing[0]).length, 1, 'read again once');
+});
+
+test('without limits, a read that fails after the whole chain was followed still records nothing', async () => {
+  const missing = [`content-releases/${idOf('cr', 49)}.json`];
+  const { store, restore } = storeWithHistory(50, { missing });
+  const { port } = await originOver(store);
+  assert.equal((await get(port, `/${mediaKeyOf(49)}`)).statusCode, 503);
+  restore();
+  assert.equal((await get(port, `/${mediaKeyOf(49)}`)).statusCode, 200, 'the oldest release is walked again');
 });
 
 test('without limits, the code of the current release is proved from that release alone', async () => {

@@ -135,4 +135,3 @@ test('preview media of a current migration preview also reads its code release',
   const code = `code-releases/${idOf('cd', 0)}.json`;
   assert.deepEqual(reads, ['refs/preview.json', ...currentPreview, code, PREVIEW_MEDIA]);
 });
-
