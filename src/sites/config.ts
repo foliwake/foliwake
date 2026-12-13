@@ -15,6 +15,7 @@ import { baseUrlProblem, previewUrlProblem } from './urls.js';
 import { sitemapSettingProblems } from '../publish/indexes.js';
 import { codeReleaseProblems } from './code-release.js';
 import { mediaSettingProblems } from '../media/resize.js';
+import { fileCeilingsOf, installationFileProblems } from './file-limits.js';
 import { fileSettingProblems } from './file-settings.js';
 import { siteCredentialProblems } from './credential-env.js';
 import { normalizeEndpoint, storageProblems, storageTarget } from './storage-config.js';
@@ -129,10 +130,21 @@ function unknownKeyProblems(site: JsonObject, where: string): string[] {
   return unknown.map((key) => `${where}: unknown key "${key}"`);
 }
 
-// The problems of a site entry's plain settings: `media`, `codeRelease` and `files` (or its alias `data`).
-function settingProblems(site: JsonObject): string[] {
+// The problems of a site entry's plain settings: `media`, `codeRelease` and `files` (or its alias `data`), the
+// sizes of `files` under the installation's ceilings (its own top-level `files`).
+function settingProblems(site: JsonObject, installation: JsonObject): string[] {
   const media = mediaSettingProblems(site.media);
-  return [...media, ...codeReleaseProblems(site.codeRelease), ...fileSettingProblems(site)];
+  const files = fileSettingProblems(site, fileCeilingsOf(installation.files));
+  return [...media, ...codeReleaseProblems(site.codeRelease), ...files];
+}
+
+/** The keys of the file besides the sites' own: the installation's settings. */
+const TOP_LEVEL_KEYS = ['version', 'sites', 'listeners', 'cache', 'addresses', 'provisioning', 'files'];
+
+// Unknown top-level keys, and the installation's ceilings of file sizes (its top-level `files`).
+function topLevelProblems(raw: JsonObject): string[] {
+  const unknown = Object.keys(raw).filter((key) => !TOP_LEVEL_KEYS.includes(key));
+  return [...unknown.map((key) => `unknown top-level key "${key}"`), ...installationFileProblems(raw.files)];
 }
 
 // Collects every problem of the parsed file into `problems`. True when there
@@ -143,7 +155,7 @@ function validateShape(raw: unknown, dir: string, problems: string[], resolved: 
     problems.push('the file must contain a JSON object');
     return false;
   }
-  for (const key of Object.keys(raw)) if (!['version', 'sites', 'listeners', 'cache', 'addresses', 'provisioning'].includes(key)) problems.push(`unknown top-level key "${key}"`);
+  problems.push(...topLevelProblems(raw));
   problems.push(...provisioningProblems(raw.provisioning, raw.addresses !== undefined)); // sites.create's template (src/sites/provisioning.ts)
   const addressProblems = addressDefaultsProblems(raw.addresses);
   problems.push(...addressProblems);
@@ -199,7 +211,7 @@ function validateShape(raw: unknown, dir: string, problems: string[], resolved: 
       if (problem) problems.push(`${where}: ${problem}`);
     }
     for (const problem of sitemapSettingProblems(site.sitemap)) problems.push(`${where}: ${problem}`);
-    for (const problem of settingProblems(site)) problems.push(`${where}: ${problem}`);
+    for (const problem of settingProblems(site, raw)) problems.push(`${where}: ${problem}`);
     if (site.previewTokenEnv !== undefined && (typeof site.previewTokenEnv !== 'string' || !ENV_NAME.test(site.previewTokenEnv))) problems.push(`${where}: "previewTokenEnv" must be an environment variable name`);
     // String(): RegExp.prototype.test converts its argument the same way.
     if (isObject(site.cache) && site.cache.provider !== undefined && (site.cache.provider !== 'cloudflare' || !ENV_NAME.test(String(site.cache.zoneIdEnv ?? '')) || !ENV_NAME.test(String(site.cache.purgeTokenEnv ?? '')))) problems.push(`${where}: "cache.provider" must be "cloudflare", with "zoneIdEnv" and "purgeTokenEnv" naming environment variables`);
@@ -347,6 +359,7 @@ export async function parseProjectConfig({ raw: parsed, file, env = process.env,
     cacheUrl: raw.cache?.url ?? setting('CACHE_URL', env) ?? 'http://127.0.0.1:8090',
     previewBaseHosts: sitesOf.map((site) => site.previewBaseHost),
     sitePort,
+    fileCeilings: fileCeilingsOf(raw.files),
   };
   const sites = new Map(sitesOf.map((site, i) => [site.id, siteRuntime({ site, addresses: resolved[i] as ResolvedSiteAddresses, dir, env, top })]));
   return { file: absolute, dir, version: 1, livePort: top.livePort, previewPort: top.previewPort, cacheUrl: top.cacheUrl, addresses: parseAddressDefaults(raw.addresses), sites, siteStore: null, sitesRevision: null };

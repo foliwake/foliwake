@@ -1,8 +1,10 @@
 // The `geojson` kind: UTF-8 JSON whose root is a FeatureCollection, a Feature or a geometry (RFC 7946), with
-// longitude/latitude positions inside ±180 and ±90 (WGS84) and no `crs` member, at most 5 MB. No new dependency:
+// longitude/latitude positions inside ±180 and ±90 (WGS84) and no `crs` member, 5 MB by default. No new dependency:
 // the walk below is the whole check. It also counts the features (a fact of the release record).
+import type { ByteReader } from './byte-reader.js';
+import { dataFormat, deliveryOf } from './formats.js';
 import type { FileCheck, FileKind } from './kinds.js';
-import { GEOJSON_MAX_BYTES } from './limits.js';
+import { GEOJSON_CEILING_BYTES, GEOJSON_MAX_BYTES } from './limits.js';
 
 const GEOMETRY_DEPTH: Readonly<Record<string, number>> = {
   Point: 0,
@@ -173,12 +175,16 @@ function checkPosition(position: Json[], where: string): void {
     throw new Invalid(`${where} has a longitude of ${longitude}`, COORDINATES_FIX);
 }
 
+// The whole document is parsed: a valid head says nothing of a broken tail.
+const checkWhole = (read: ByteReader, label: string): FileCheck => checkGeoJson(read.read(0, read.size), label);
+
 export const geojsonKind: FileKind = {
   id: 'geojson',
-  extensions: ['.geojson'],
+  formats: [dataFormat({ ext: '.geojson', validate: 'whole', check: checkWhole })],
   maxBytes: GEOJSON_MAX_BYTES,
+  ceilingBytes: GEOJSON_CEILING_BYTES,
   availability: 'always',
+  delivery: deliveryOf('.geojson'),
   noun: 'a GeoJSON file',
   tooLargeFix: 'Simplify the shapes or split the file.',
-  validate: checkGeoJson,
 };

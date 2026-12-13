@@ -667,7 +667,8 @@ The body hash covers the mapped URLs. File size and decode limits are deferred.
 **Media provider.** Content generation receives a media provider (`src/media`) instead of `mediaUrl`: `describe(source) → {ok, width, height, src, srcset: [{width, url}]}` or `{ok: false, code, message}`. The path rules 1–6 above still run first, in `src/content`.
 
 7. Every image is served only as `sharp` re-encodings in its own format (EXIF orientation applied; EXIF, XMP, IPTC and ICC metadata stripped). The original file is never served or published. Variant widths and the `<img>` form are in 4.2.
-8. Limits: the file is at most 20 MiB and decodes to at most 40 megapixels (every frame counts), otherwise `CONTENT_IMAGE_TOO_LARGE`. A file that cannot be fully decoded, or whose content is not the format its extension names, → `CONTENT_IMAGE_DECODE`. Both are errors at the reference's position (for the hero, field `image.src`).
+8. Limits: the file is at most its image limit (20 MiB by default; a site with `files` may lower it with
+   `files.limits.image.maxBytes`, an installation may raise its ceiling, §5.3 registry v2 amendment) and decodes to at most 40 megapixels (every frame counts), otherwise `CONTENT_IMAGE_TOO_LARGE`. A file that cannot be fully decoded, or whose content is not the format its extension names, → `CONTENT_IMAGE_DECODE`. Both are errors at the reference's position (for the hero, field `image.src`).
 9. Local mode: `/media/<encoded path>?w=<width>` for each variant (the bare `/media/<path>` without `w` is not an image URL any more). Publication mode: `/media/<sha256 of the variant bytes>.<ext>`; every variant key is listed in the entry's `media`. Output is byte-deterministic for the same input and `sharp`/libvips version.
 
 **Art keys (amendment 2026-11-29, branch `feat/git-markdown-drive-art`, not accepted).** A reference may also be an
@@ -693,11 +694,21 @@ Only on a site with the `files` setting (`data` is its older name, an alias). A 
 path names a local file with the extension of a kind of the engine's kinds registry (`src/files/kinds.ts`) is a data
 link. The kinds:
 
-| Kind | Extensions | Media type | Limit | Check | On |
+| Kind | Extensions | Media type | Limit (default / default ceiling) | Check | On |
 | --- | --- | --- | --- | --- | --- |
-| `geojson` | `.geojson` | `application/geo+json` | 5 MB | UTF-8 RFC 7946 shape, WGS84 ranges, no `crs`; counts features | always |
-| `audio` | `.mp3` | `audio/mpeg` | 20 MB | MP3 signature (ID3 tag or frame sync) | always |
-| `text` | `.csv` `.json` `.txt` | `text/csv`, `application/json`, `text/plain` | 5 MB | UTF-8 | only with `files.allow: ["text"]` |
+| `geojson` | `.geojson` | `application/geo+json` | 5 MB / 50 MB | whole: UTF-8 RFC 7946 shape, WGS84 ranges, no `crs`; counts features | always |
+| `audio` | `.mp3` | `audio/mpeg` | 20 MB / 200 MB | head (3 bytes): MP3 signature (ID3 tag or frame sync) | always |
+| `text` | `.csv` `.json` `.txt` | `text/csv`, `application/json`, `text/plain` | 5 MB / 50 MB | whole: UTF-8 | only with `files.allow: ["text"]` |
+
+**Registry v2 amendment (2026-12-13).** A kind is policy: its default limit and default ceiling, whether a site must
+allow it, its delivery (releases-delivery.md §2.1) and, for `image`, that its files are re-encoded into variants.
+A format is what the bytes are: one extension (plus true aliases), one media type, one check, run as `whole` (every
+byte), `head` (the first bytes only) or `none`. The limit of a file is the site's `files.limits.<kind>.maxBytes`, or
+the kind's default, held to the installation's ceiling (its own top-level `files.limits.<kind>.maxBytes`, by
+default the kind's ceiling); a kind checked whole has a ceiling of at most 64 MiB. A file over its limit is
+`CONTENT_DATA_TOO_LARGE`, and the message names the site's limit and the ceiling. `image` is a registry entry that
+no data link matches: image links keep §5.2. A site without the new keys gets exactly the entries, HTML and records
+it got before.
 
 No kind is a type a browser runs or renders as a page (HTML, SVG, scripts, WebAssembly); such a type cannot be
 allowed. The path follows rules 1–4 of §5.2 with `CONTENT_DATA_*` codes. The file is checked by its kind; its
@@ -716,7 +727,11 @@ companion record `<file>.companions.json`, when present, names prepared files ne
   `SessionContext.dataExtensions`) and offers each data file, an MP3's narration sidecar, the record and the
   companion files it names as media (plugin helpers `dataMediaFiles`). Sources that do: `local-markdown`,
   `git-markdown`. Others do not yet (website/reference/limitations.md).
-- A new kind is one entry of the registry plus its media type in `@foliwake/release-formats/data-files`.
+- A new kind is one entry of the registry plus a row per format in `@foliwake/release-formats/data-files`
+  (`DATA_FILE_FORMATS`: media type and delivery); the engine refuses to start when the two disagree.
+- A source plugin is not told the limits: before it reads, it holds a data file to its kind's default ceiling (plugin
+  helpers `dataMaxBytesOf`, `dataLimitOf`, and the job's media limit), and the engine holds what was acquired, and its
+  sync render, to the site's limits (sync option `dataLimits`, engine-side only).
 
 ## 6. HTML safety summary
 
@@ -798,7 +813,7 @@ content/questions.md:12:5 error COMPONENT_FIELD_UNKNOWN accordion items[0].titel
 | `CONTENT_LINK_NESTED` | error | 5.1: a link inside the text of another link (2026-10-21) |
 | `CONTENT_IMAGE_PATH` / `_OUTSIDE_ROOT` / `_NOT_FOUND` / `_TYPE` | error | 5.2 |
 | `CONTENT_IMAGE_ALT_MISSING` | warning | 5.2 |
-| `CONTENT_IMAGE_TOO_LARGE` / `CONTENT_IMAGE_DECODE` | error | 5.2 rule 8: over 20 MiB / 40 MP, or not decodable as its declared format |
+| `CONTENT_IMAGE_TOO_LARGE` / `CONTENT_IMAGE_DECODE` | error | 5.2 rule 8: over the image limit (20 MiB by default) / 40 MP, or not decodable as its declared format |
 | `COMPONENT_FENCE_INFO` / `COMPONENT_FENCE_NESTED` | error | 3.3 |
 | `COMPONENT_FENCE_CASE` | warning | 3.3 |
 | `COMPONENT_NOT_MAPPING` / `COMPONENT_NAME_MISSING` / `COMPONENT_NAME_UNKNOWN` | error | 3.4 |

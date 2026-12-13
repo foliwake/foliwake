@@ -2,8 +2,9 @@
 // (src/files/kinds.ts) is served as it is, with its content type, once its path and bytes pass the same checks
 // as a data link. Anything else under /media/ stays with the image route; a refused file is a 404.
 //
-// The file is streamed from one open handle, whole or by one byte range (dev-ranges.ts), so a player can seek.
-// Its check reads it whole once; the result is kept for that file and kind as long as its identity, size and
+// The file is streamed from one open handle, whole or, for a kind delivered with ranges, by one byte range
+// (dev-ranges.ts), so a player can seek. Its format's check reads what it needs (the head, or the whole file) and
+// the file is hashed once, in chunks; the result is kept for that file and format as long as its identity, size and
 // times stay the same, so the many range requests of one playback do not read it again. Only the last 64 files
 // are kept: an older one is read and checked again. The ETag is the SHA-256 of the bytes, the same ETag the
 // file has on a published site.
@@ -12,8 +13,12 @@ import { type FileHandle, open } from 'node:fs/promises';
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
 import path from 'node:path';
 
+import { dataFileHeaders } from '@foliwake/release-formats/data-files';
+
 import { findExactFile } from '../content/local-path.js';
-import { type DataSettings, type FileKind, fileContentType, kindFor } from '../files/kinds.js';
+import { readerOfHandle } from '../files/byte-reader.js';
+import { type DataSettings, type FileKind, fileContentType, formatOf, kindFor, storedExtOf } from '../files/kinds.js';
+import { limitOf } from '../files/size-limits.js';
 import { answerDevFile } from './dev-ranges.js';
 import { NotFound } from './local-code.js';
 
@@ -45,16 +50,16 @@ const checkedFiles = new Map<string, CheckedFile>();
 
 /** Serves one data file; NotFound for a hidden, missing, oversized or invalid one. */
 export async function serveDevData(res: ServerResponse, request: DevDataRequest): Promise<void> {
-  const { realPath, kind, contentType } = await findDataFile(request);
+  const { realPath, kind, contentType, extension } = await findDataFile(request);
   const handle = await open(realPath, 'r');
-  const { size, sha256, identity } = await checkedFacts(handle, realPath, kind, request.rest).catch(
-    async (error: unknown) => {
-      await handle.close();
-      throw error;
-    },
-  );
+  const checking = { handle, realPath, kind, extension, data: request.data, rest: request.rest };
+  const { size, sha256, identity } = await checkedFacts(checking).catch(async (error: unknown) => {
+    await handle.close();
+    throw error;
+  });
   const isUnchanged = async () => identityOf(await handle.stat()) === identity;
-  const file = { handle, size, sha256, headers: { 'Content-Type': contentType }, isUnchanged };
+  const headers = { ...dataFileHeaders(extension), 'Content-Type': contentType };
+  const file = { handle, size, sha256, headers, ranges: kind.delivery.range, isUnchanged };
   await answerDevFile(res, { method: request.method, headers: request.headers ?? {} }, file);
 }
 
@@ -64,7 +69,22 @@ async function findDataFile({ contentRoot, data, rest }: DevDataRequest) {
   const kind = kindFor(extension, data);
   const found = await findExactFile(contentRoot, rest);
   if (kind === null || !found.ok) throw new NotFound();
-  return { realPath: found.realPath, kind, contentType: fileContentType(extension) };
+  return { realPath: found.realPath, kind, contentType: fileContentType(extension), extension };
+}
+
+// The SHA-256 of the open file's first `size` bytes (its ETag), read in chunks and never past `size`; NotFound when
+// the file holds fewer.
+async function sha256Of(handle: FileHandle, size: number): Promise<string> {
+  const hasher = createHash('sha256');
+  let read = 0;
+  if (size > 0) {
+    for await (const chunk of handle.createReadStream({ start: 0, end: size - 1, autoClose: false })) {
+      read += (chunk as Buffer).length;
+      hasher.update(chunk as Buffer);
+    }
+  }
+  if (read !== size) throw new NotFound();
+  return hasher.digest('hex');
 }
 
 // What changes when the file's contents do: another file at the path, or the same one written to.
@@ -79,19 +99,37 @@ function remember(checkedAs: string, checked: CheckedFile): void {
   if (checkedFiles.size > CHECKED_FILES_KEPT && oldest !== undefined) checkedFiles.delete(oldest);
 }
 
+/** One open data file to check, and the site's settings its limit comes from. */
+interface Checking {
+  handle: FileHandle;
+  realPath: string;
+  kind: FileKind;
+  extension: string;
+  data: DataSettings;
+  rest: readonly string[];
+}
+
+// The format's check over what it reads of the file (its head, or all of it); false when it is refused.
+async function passesCheck({ handle, kind, extension, rest }: Checking, size: number): Promise<boolean> {
+  const format = formatOf(kind, extension);
+  const reader = format && (await readerOfHandle(handle, size, format));
+  return reader !== null && format !== null && format.check(reader, JSON.stringify(rest.join('/'))).ok;
+}
+
 /** The size and SHA-256 of the open file, after its kind's check: from the last check while it is unchanged. */
-async function checkedFacts(handle: FileHandle, realPath: string, kind: FileKind, rest: readonly string[]) {
+async function checkedFacts(checking: Checking) {
+  const { handle, realPath, kind, data } = checking;
   const stats = await handle.stat();
-  if (!stats.isFile() || stats.size > kind.maxBytes) throw new NotFound();
-  // Keyed by kind too: one file reached under two extensions (a link) passes each kind's check on its own.
-  const checkedAs = `${kind.id}:${realPath}`;
+  if (!stats.isFile() || stats.size > limitOf(kind, data).maxBytes) throw new NotFound();
+  // Keyed by format too: one file reached under two extensions (a link) passes each format's check on its own.
+  const checkedAs = `${storedExtOf(checking.extension)}:${realPath}`;
   const identity = identityOf(stats);
   const known = checkedFiles.get(checkedAs);
   if (known?.identity === identity) return { size: stats.size, sha256: known.sha256, identity };
-  const bytes = await handle.readFile();
-  const isSameSize = bytes.length === stats.size;
-  if (!isSameSize || !kind.validate(bytes, JSON.stringify(rest.join('/'))).ok) throw new NotFound();
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  if (!(await passesCheck(checking, stats.size))) throw new NotFound();
+  const sha256 = await sha256Of(handle, stats.size);
+  // Written to while it was checked or hashed: what was hashed may not be the file that was checked.
+  if (identityOf(await handle.stat()) !== identity) throw new NotFound();
   remember(checkedAs, { identity, sha256 });
   return { size: stats.size, sha256, identity };
 }

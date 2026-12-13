@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { audioKind } from '../../dist/files/audio.js';
-import { fileContentType } from '../../dist/files/kinds.js';
+import { bytesReader } from '../../dist/files/byte-reader.js';
+import { extensionsOf, fileContentType } from '../../dist/files/kinds.js';
 import { buildPage, errors, pageText, warnings } from '../content/data-helpers.js';
 
 const MP3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]);
@@ -26,12 +27,16 @@ const CHAPTERS = [
 const NEMAN_TEXT = 'P Neman, 24 June The army crosses the river. Listen';
 
 test('the audio kind: .mp3, 20 MB, audio/mpeg, an MP3 signature', () => {
-  assert.deepEqual(audioKind.extensions, ['.mp3']);
+  assert.deepEqual(extensionsOf(audioKind), ['.mp3']);
   assert.equal(audioKind.maxBytes, 20 * 1024 * 1024);
+  assert.equal(audioKind.ceilingBytes, 200 * 1024 * 1024);
   assert.equal(fileContentType('.mp3'), 'audio/mpeg');
-  assert.deepEqual(audioKind.validate(MP3, '"a.mp3"'), { ok: true });
-  assert.deepEqual(audioKind.validate(new Uint8Array([0xff, 0xfb, 0x90, 0]), '"a.mp3"'), { ok: true });
-  const wav = audioKind.validate(new TextEncoder().encode('RIFF....WAVE'), '"a.mp3"');
+  const [mp3] = audioKind.formats;
+  assert.equal(mp3.validate, 'head');
+  const check = (bytes) => mp3.check(bytesReader(bytes), '"a.mp3"');
+  assert.deepEqual(check(MP3), { ok: true });
+  assert.deepEqual(check(new Uint8Array([0xff, 0xfb, 0x90, 0])), { ok: true });
+  const wav = check(new TextEncoder().encode('RIFF....WAVE'));
   assert.equal(wav.message, '"a.mp3" is not an MP3 file.');
 });
 
@@ -70,7 +75,8 @@ test('a broken sidecar is a warning too; an MP3 over 20 MB and a non-MP3 are err
   big.set(MP3);
   const large = await buildPage({ 'p.md': pageText('[Listen](./audio/neman.mp3)'), 'audio/neman.mp3': big });
   assert.equal(errors(large)[0].code, 'CONTENT_DATA_TOO_LARGE');
-  assert.match(errors(large)[0].message, /an MP3 file can be at most 20 MB/);
+  assert.match(errors(large)[0].message, /is 20\.0 MB \(20971521 bytes\), over the limit: /);
+  assert.match(errors(large)[0].message, /this site's audio limit is 20 MB \(20971520 bytes\)/);
   const wav = await buildPage({ 'p.md': pageText('[Listen](./audio/neman.mp3)'), 'audio/neman.mp3': 'RIFF' });
   assert.equal(errors(wav)[0].code, 'CONTENT_DATA_INVALID');
 });

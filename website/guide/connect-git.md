@@ -83,8 +83,10 @@ on the quickstart site.
 - **Data files** (only on a site with data files, `"files": {}` in the site entry): a GeoJSON file, an MP3 or a
   text file the site allows (`"allow": ["text"]`) that a page links with a relative path, with its companion record
   (`<file>.companions.json`), the companion files that record names and an MP3's narration sidecar
-  (`<file>.mp3.source.json`). The same rules and size limits as for a local folder apply: 5 MB for GeoJSON, a
-  companion and a text file, 20 MB for an MP3, 64 KB for a record. Data files come from the commit, also on a
+  (`<file>.mp3.source.json`). The same rules as for a local folder apply, and each data file is held to its kind's
+  limit on the site (by default 5 MB for GeoJSON and text, 20 MB for an MP3; `files.limits` changes it), a
+  companion to 5 MB and a record to 64 KB. Every file of a sync is also held to the 20 MiB of a source job, whatever
+  the site's limit. Data files come from the commit, also on a
   source with a Drive art folder; one inside the art folder is refused. A site without data files downloads and
   reads exactly what it did before.
 - **Not read:** other file types, and any path where a file or folder name below the configured folder starts with
@@ -317,8 +319,8 @@ the content folder are refused.
 | --- | --- |
 | Pages in one sync | 5,000 |
 | Size of one Markdown file | 1 MiB |
-| Size of one image | 20 MiB |
-| Size of one data file | 5 MB (GeoJSON, companion, CSV/JSON/text), 20 MB (MP3), 64 KB (companion record) |
+| Size of one image | 20 MiB, or the site's lower image limit (`files.limits.image`) |
+| Size of one data file | its kind's limit on the site (default 5 MB for GeoJSON and CSV/JSON/text, 20 MB for MP3), at most 20 MiB in a sync; a companion 5 MB, a companion record 64 KB |
 | Entries in the repository tree | 200,000 |
 
 GitHub and GitLab also limit API requests per token. When a provider rate-limits a sync, it reports

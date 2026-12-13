@@ -4,7 +4,7 @@ import path from 'node:path';
 import { type Digest, hexOf, sha256Hex } from '@foliwake/versioned-repository/canonical';
 import type { GetResult } from '@foliwake/versioned-repository/store';
 import { CODE_ASSET_TYPES, codeFileHeaders } from '@foliwake/release-formats/code-files';
-import { DATA_FILE_TYPES, dataFileHeaders } from '@foliwake/release-formats/data-files';
+import { DATA_FILE_TYPES, dataFileAcceptsRanges, dataFileHeaders } from '@foliwake/release-formats/data-files';
 import { MEDIA_FILE_NAME, UNSERVED_CODE_FILES } from './asset-urls.js';
 import { type RequestBranch, answeredUnknownBranchOfAsset } from './branch-hosts.js';
 import { hasRangeRequest, serveStreamedAsset } from './asset-streams.js';
@@ -73,7 +73,8 @@ async function serveAsset(
   const extension = path.extname(key).toLowerCase();
   if (state.assetStreams) {
     const headers = assetHeaders(extension, isCodeFile);
-    return serveStreamedAsset(state, exchange, state.assetStreams, { key, hash: await hashOf(), headers });
+    const ranges = acceptsRanges(extension, isCodeFile);
+    return serveStreamedAsset(state, exchange, state.assetStreams, { key, hash: await hashOf(), headers, ranges });
   }
   const result = await sharedAssetRead(state, key);
   if (result.status !== 'ok') throw new Unavailable(`eligible asset ${key} is missing from the store`);
@@ -86,9 +87,15 @@ async function serveAsset(
   send(state, exchange, 200, headers, result.body);
 }
 
+// A data file whose delivery takes no ranges (data-files.ts) is sent whole; every other asset answers one range.
+function acceptsRanges(extension: string, isCodeFile: boolean): boolean {
+  return isCodeFile || dataFileAcceptsRanges(extension);
+}
+
 // A range is answered from the store and never stored, so it never looks in the cache either.
-function answerAssetUnlessRange(state: HandlerState, exchange: Exchange, cacheKey: string): Promise<boolean> {
-  if (state.assetStreams && hasRangeRequest(exchange)) return Promise.resolve(false);
+// `ranges`: false for a data file sent whole, which may come from the cache whatever its `Range`.
+function answerAssetUnlessRange(state: HandlerState, exchange: Exchange, cacheKey: string, ranges = true) {
+  if (state.assetStreams && ranges && hasRangeRequest(exchange)) return Promise.resolve(false);
   return answerAssetFromCache(state, exchange, cacheKey);
 }
 
@@ -141,7 +148,8 @@ export async function serveMediaFile(
   if (!MEDIA_FILE_NAME.test(fileName)) throw new NotFound();
   const keys = mediaKeysOf(state, fileName);
   if (await answeredUnknownBranchOfAsset(state, exchange, branch)) return;
-  if (await answerAssetUnlessRange(state, exchange, assetCacheKey(state.site, keys[0]))) return;
+  const ranges = acceptsRanges(path.extname(fileName).toLowerCase(), false);
+  if (await answerAssetUnlessRange(state, exchange, assetCacheKey(state.site, keys[0]), ranges)) return;
   const hashOf = async (): Promise<string> => fileName.slice(0, fileName.indexOf('.'));
   const listed = await eligibleMediaKey(state, keys);
   await serveAsset(state, exchange, listed ?? keys[0], hashOf, async () => listed !== null);

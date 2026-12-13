@@ -174,12 +174,45 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     images only.
   - `git-markdown`: Git LFS is not supported (an LFS data file is refused; commit it directly, within the limits),
     and a data file inside the Drive art folder of `driveImages` is refused (data files come from the commit only).
-  - Three kinds only: GeoJSON (5 MB), MP3 (20 MB) and text (CSV, JSON, text, 5 MB, opt-in). No PDF, video, PMTiles
-    or archive kind yet, no per-site limit per kind, no `maxSiteBytes`, and plugins cannot add kinds. Each kind is
-    one registry entry when it comes (PMTiles first).
-  - Every file is read whole into memory (at most 20 MB): no large-file upload, no pointer files (`.ptr`), no
-    `foliwake asset` commands. A preview or publish holds the data files of the pages it prepares (each distinct
-    file once) until it uploads them; `files.maxReleaseBytes` is checked on the composed release, after that.
+  - Three data kinds only: GeoJSON (5 MB by default), MP3 (20 MB) and text (CSV, JSON, text, 5 MB, opt-in). No PDF,
+    video, PMTiles or archive kind yet, no `maxSiteBytes`, and plugins cannot add kinds. Each kind is one registry
+    entry when it comes (PMTiles first). Video, when it comes (slice V1), has a default of 100 MiB per file and an
+    installation ceiling of 2 GiB by default; the default ceiling becomes 20 GB only after a 20 GB end-to-end test
+    passes (after bounded ranges and streaming upload). An operator may set a higher ceiling before that, at their
+    own risk.
+  - `image` is a policy entry of the registry: images keep their own pipeline (default 20 MB, which a site may lower
+    and an installation may raise), and image variants keep answering byte ranges although the entry's delivery says
+    no ranges.
+  - A preview or publish still reads each data file whole into memory, up to its effective limit, and holds the
+    files of the pages it prepares (each distinct file once) until it uploads them; the size limits
+    are checked after preparation, before the first upload, and again on each rebase. `page check` and `foliwake dev` read only what a format's check
+    needs (the first bytes of an MP3; a GeoJSON or text file whole), and `foliwake dev` hashes the file in chunks.
+    No large-file upload, no pointer files (`.ptr`), no `foliwake asset` commands.
+  - A sync holds each data file and image to its kind's limit on the site, but every file a source plugin hands over
+    is also held to the 20 MB limit of a source job (bytes travel in memory until streaming upload): a raised limit
+    above 20 MB works for local folders (`page check`, `foliwake dev`, preview and publish of a folder), not through
+    a sync. A plugin is told the extensions, not the limits: before it reads, it holds a data file to the kind's
+    default ceiling (GeoJSON and text 50 MB, MP3 200 MB), and the engine applies the site's limit to what it got.
+  - Lowering a kind's data file limit (or `maxReleaseBytes`) below a file a live page links makes the next preview,
+    publish or migration refuse (`PUBLISH_DATA_LIMIT`), as a lowered `maxReleaseBytes` did, until the file is
+    replaced or the limit raised again; a full rollback is not checked and restores the release as it was. A site
+    that removed `files` still holds the data files its entries list to the installation's ceilings. A lowered
+    image limit applies to source images when pages are prepared again: a release records no image's original size,
+    so images already in releases are not checked again. A site's image limit (`files.limits.image`) needs the
+    `files` setting; an installation cannot lower the image ceiling below 20 MB (planned: the image paths of sites
+    without `files` learn the installation's ceiling).
+  - Changing a kind's effective limit (`files.limits`, or an installation ceiling below it) changes the site's source
+    digests, so the next sync reads the sources again (as changing `files.allow` does); `maxReleaseBytes` does not.
+  - An image refused by the image pipeline names the site's effective limit, not the installation's ceiling.
+  - A file over 100 MiB (possible once a site's MP3 limit is raised above it) is not delivered by a Worker host
+    (`503`) until bounded ranges come; the Docker origin delivers it. `site status --json` marks such a limit
+    (`files.limits.<kind>.overWorkerCeiling`, `files.workerMaxBytes`, the default Worker ceiling: a Worker with
+    its own `MAX_ASSET_BYTES` is not known there).
+  - `site status --json` shows each kind's limits, the release ceiling and the Worker ceiling under `files`; the human
+    output of `foliwake site status` does not show them yet (the CLI lives in foliwake-js), and `site show` shows only
+    what the site set, not the effective limit.
+  - An installation ceiling cannot go below a stored site's limit: the server refuses such settings, and a
+    configuration file with a site above its ceiling does not load. Lower the site's limit first.
   - A previewed file (data file or image variant) and its published version are one object at
     `media/<sha256>.<ext>`, and publishing the reviewed preview sends none of its bytes again. A page's HTML body
     is still stored twice (under `preview/` for the preview, then for live). The publisher trusts a stored file
@@ -198,17 +231,18 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - One byte range per request is answered by every reader: the Worker, the Docker origin on live and preview (`foliwake
     server`, `foliwake serve`) and `foliwake dev` for data files. Several ranges in one request get the whole file. A
     range from an S3-compatible store is held to its length but not hashed (the hash on record is of the whole file); a
-    range from a local folder store (`file://`) reads the whole object and checks it. `foliwake dev` reads a data file
-    whole to check it, and again when it changes or when 64 other files were checked since; its image variants are sent
-    whole, without ranges. Every data file kind answers ranges, not only audio: a per-kind range policy comes with the
-    kinds registry v2.
+    range from a local folder store (`file://`) reads the whole object and checks it. `foliwake dev` checks a data file
+    by what its format reads (the first bytes of an MP3, a GeoJSON or text file whole) and hashes the whole file in
+    chunks for its ETag, again when it changes or when 64 other files were checked since; its image variants are sent
+    whole, without ranges. Ranges follow the kinds registry: an MP3 (and a companion archive) answers one range;
+    GeoJSON and text files ignore `Range` and are sent whole, except behind Varnish, which answers ranges from its
+    copy of any cached file.
   - Behind the Varnish of `foliwake server` or `cache:up`, the first range of a file fetches the whole file into
     the cache, and later ranges come from that copy. A player that seeks near the end of a large file waits until
     Varnish has it. Ranges of a file over the Worker's 100 MiB ceiling are not answered by a Worker (bounded
     ranges, planned).
   - No asset metadata (credit, licence, alt by file), no takedown list and no cleanup of unused files.
-  - `foliwake site set` cannot change `files`; edit the site entry in the project file. The history viewer and
-    `foliwake dev --remote` show images only, not data files.
+  - The history viewer and `foliwake dev --remote` show images only, not data files.
   - `data` is accepted as the older name of `files` (its `allow` lists extensions such as `".csv"`); it will be
     removed once nothing uses it.
 - Git text with Drive images (`git-markdown` with `driveImages`, not accepted yet; see

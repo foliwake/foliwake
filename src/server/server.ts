@@ -17,9 +17,9 @@ import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import { type SiteCode, readSiteCode } from '../content/site-code.js';
 import { localReferences } from '../content/reference-resolve.js';
 import { writeBlockTypes } from '../blocks/types.js';
-import { createLocalMediaProvider } from '../media/index.js';
+import { devMediaProvider } from './dev-media.js';
 import { propertyOf } from '../publish/records.js';
-import { BRAND, stateDir } from '@foliwake/release-formats/brand';
+import { BRAND } from '@foliwake/release-formats/brand';
 import { DEFAULT_HOST, devListenHost, listenOn } from './dev-listen.js';
 import { DESCRIPTOR_PATH } from '@foliwake/release-formats/descriptor';
 import { isLoopbackHost, MISDIRECTED_TEXT } from '@foliwake/release-formats/hosts';
@@ -65,7 +65,7 @@ export function createDevServer({
 }: DevServerOptions): DevServer {
   let lastReport: string | null = null;
   // One long-lived provider: decode validation is memoised, variants are cached on disk.
-  const media = createLocalMediaProvider({ contentRoot, cacheDir: path.join(stateDir(cwd), 'cache', 'media') });
+  const media = devMediaProvider(cwd, contentRoot, data);
 
   // The block folders as of the last rebuild: the generated descriptor and each page's block stylesheets come from it.
   let siteCode: SiteCode | null = null;

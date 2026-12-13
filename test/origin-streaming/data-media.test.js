@@ -3,7 +3,8 @@
 // at that same shared key (no copy), served by the preview origin and still 404 on live until a live release
 // lists it. An MP3 is `audio/mpeg`; through the streamed origin (the Worker's) one byte range is answered
 // 206, so a player can seek; the store-read origin sends the whole file (200, no Accept-Ranges). A companion
-// archive is always a download (Content-Disposition: attachment).
+// archive is always a download (Content-Disposition: attachment). A kind delivered without ranges (GeoJSON, text)
+// ignores Range on every origin.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import http from 'node:http';
@@ -124,4 +125,44 @@ test('a companion archive is a download; a JSON data file has the data-file type
   assert.equal(data.status, 200);
   assert.equal(data.headers['content-type'], 'application/json');
   assert.equal(data.headers['content-disposition'], undefined);
+});
+
+const DELIVERY_TEST =
+  'the delivery of the kinds registry: GeoJSON ignores Range on the streamed origin, an MP3 does not';
+
+test(DELIVERY_TEST, async () => {
+  const geo = Buffer.from(GEO);
+  const geoKey = `media/${sha(geo)}.geojson`;
+  const mp3Key = `media/${sha(MP3)}.mp3`;
+  const { objects } = releaseObjects({ mediaKeys: [geoKey, mp3Key] });
+  objects[geoKey] = { bytes: geo };
+  objects[mp3Key] = { bytes: MP3 };
+  const s3 = { endpoint: 'http://s3.test', bucket: 'test', region: 'auto', accessKeyId: 'k', secretAccessKey: 's' };
+  const store = createS3Store({ ...s3, fetch: fakeS3({ objects }).fetchImpl });
+  const assetStreams = { head: (k) => store.head(k), open: (k, range) => store.getStream(k, { range }) };
+  const streamed = await origin({ store, channel: 'live', assetStreams });
+  const whole = await request(streamed, `/${geoKey}`, { Range: 'bytes=0-0' });
+  assert.equal(whole.status, 200);
+  assert.equal(whole.headers['accept-ranges'], undefined);
+  assert.deepEqual(whole.body, geo);
+  const ranged = await request(streamed, `/${mp3Key}`, { Range: 'bytes=0-0' });
+  assert.equal(ranged.status, 206);
+  assert.equal(ranged.headers['accept-ranges'], 'bytes');
+});
+
+test('an asset cached before the registry delivery (format v9) is never served: asset keys are v10', async () => {
+  const { assetCacheKey } = await import('@foliwake/origin/response-cache');
+  const { assetFromCache } = await import('../../packages/worker-origin/src/asset-response.js');
+  const geoKey = `media/${sha(GEO)}.geojson`;
+  const key = assetCacheKey('test', geoKey);
+  assert.equal(key, `v10/asset/test/${geoKey}`);
+  const headers = { 'Content-Type': 'application/geo+json', ETag: `"${sha(GEO)}"`, 'Accept-Ranges': 'bytes' };
+  const entry = { headers: { ...headers, 'Content-Length': String(GEO.length) }, freshUntil: null, closed: false };
+  const oldKey = `v9/asset/test/${geoKey}`;
+  const edgeCache = { lookup: async (k) => (k === oldKey ? { response: new Response(GEO), entry } : null) };
+  const options = { site: 'test', edgeCache, maxAssetBytes: 1 << 20, isEmergencyDenied: () => false };
+  for (const method of ['GET', 'HEAD']) {
+    const request = new Request(`https://delivery.example/${geoKey}`, { method });
+    assert.equal(await assetFromCache(request, `/${geoKey}`, options), null, method);
+  }
 });

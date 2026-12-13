@@ -546,7 +546,7 @@ to Google Drive; wait a moment, then update the preview again".
 | --- | --- |
 | Pages in one sync | 5,000 |
 | Size of one Markdown file | 1 MiB |
-| Size of one image | 20 MiB |
+| Size of one image | 20 MiB, or the site's lower image limit (`files.limits.image`) |
 | Items in one folder | 50,000 |
 | Downloads at once | 4 |
 | Google API requests in one sync | 50,000 |

@@ -93,10 +93,11 @@ test('If-Range with the ETag honours the range; any other value sends the whole 
   }
 });
 
-test('a data file that is not a range kind still answers a range from its checked bytes', async () => {
+test('a kind delivered without ranges (GeoJSON) ignores Range: the whole checked file, no Accept-Ranges', async () => {
   const response = await get('/media/data/troops.geojson', { headers: { Range: 'bytes=0-0' } });
-  assert.equal(response.status, 206);
-  assert.equal((await bytesOf(response)).toString(), '{');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('accept-ranges'), null);
+  assert.equal((await bytesOf(response)).toString(), JSON.stringify(TROOPS));
 });
 
 test('a file changed on disk is checked again: a new ETag, and a 404 once it fails its check', async () => {

@@ -1,16 +1,23 @@
-// The kinds registry: every kind of data file a page may link, one entry each in FILE_KINDS (its extensions,
-// size limit, media type, check of the bytes and whether a site must allow it). Check, sync, preview, publish,
-// `foliwake dev` and the plugin helpers look kinds up here only: a new kind is one more entry.
-// Only a site with the `files` setting has any (src/sites/file-settings.ts); without it nothing is looked up.
-import { DATA_FILE_TYPES } from '@foliwake/release-formats/data-files';
+// The kinds registry: one entry per kind in FILE_KINDS. A kind is policy (its default size limit and ceiling,
+// whether a site must allow it, how it is delivered); a format is what the bytes are (an extension, its true
+// aliases, a media type and a check). Check, sync, preview, publish, `foliwake dev` and the plugin helpers look
+// kinds up here only: a new kind is one more entry. The registry's own rules are in registry-rules.ts.
+//
+// `image` is a policy entry: images keep their pipeline (src/media), and no lookup of data files returns it.
+// Only a site with the `files` setting has data files (src/sites/file-settings.ts); without it nothing is looked up.
+import { type DataFileDelivery, DATA_FILE_TYPES } from '@foliwake/release-formats/data-files';
 
 import { audioKind } from './audio.js';
+import type { ByteReader, CheckedFormat } from './byte-reader.js';
 import { geojsonKind } from './geojson.js';
+import { imageKind } from './image.js';
+import { assertRegistry } from './registry-rules.js';
+import type { KindLimit } from './size-limits.js';
 import { textKind } from './text.js';
 
 export { COMPANION_MAX_BYTES, GEOJSON_MAX_BYTES } from './limits.js';
 
-export type FileKindId = 'geojson' | 'audio' | 'text';
+export type FileKindId = 'geojson' | 'audio' | 'text' | 'image';
 
 /** Why a data file's bytes are refused: a stable code, a plain message and how to fix it. */
 export interface FileProblem {
@@ -19,27 +26,47 @@ export interface FileProblem {
   fix: string;
 }
 
-/** What a kind's check found: the bytes are fine (with their feature count, GeoJSON), or why not. */
+/** What a format's check found: the bytes are fine (with their feature count, GeoJSON), or why not. */
 export type FileCheck = { ok: true; features?: number } | ({ ok: false } & FileProblem);
 
-/** One entry of the registry. */
-export interface FileKind {
-  readonly id: FileKindId;
-  /** Lowercase, with the dot; each has a media type in DATA_FILE_TYPES (@foliwake/release-formats). */
-  readonly extensions: readonly string[];
-  readonly maxBytes: number;
-  /** `always`: every site with `files` takes it; `allow`: only a site that lists it in `files.allow`. */
-  readonly availability: 'always' | 'allow';
-  /** How a message names one file of the kind: "a GeoJSON file". */
-  readonly noun: string;
-  /** The fix of a file over `maxBytes`. */
-  readonly tooLargeFix: string;
-  /** Pure: no I/O. `label` names the file in a message (the reference as the author wrote it). */
-  validate(bytes: Uint8Array, label: string): FileCheck;
+/** One format of a kind: what the bytes are. */
+export interface FileFormat extends CheckedFormat {
+  /** Canonical, lowercase, with the dot: the extension the stored key keeps. */
+  readonly ext: string;
+  /** True aliases only, folded to `ext` (`.jpeg` → `.jpg`). */
+  readonly aliases?: readonly string[];
+  /** For a data file: the type of the shared table (@foliwake/release-formats/data-files), which origins serve. */
+  readonly contentType: string;
+  /** Pure: reads only what `validate` says. `label` names the file in a message (the link as written). */
+  check(read: ByteReader, label: string): FileCheck;
 }
 
-/** The registry, in lookup order. An extension belongs to exactly one kind. */
-export const FILE_KINDS: readonly FileKind[] = Object.freeze([geojsonKind, audioKind, textKind]);
+/** One entry of the registry: policy. */
+export interface FileKind {
+  readonly id: FileKindId;
+  readonly formats: readonly FileFormat[];
+  /** The limit of a site that sets none (`files.limits.<kind>.maxBytes`). */
+  readonly maxBytes: number;
+  /** The default ceiling of an installation (its own `files.limits`), which bounds every site's limit. */
+  readonly ceilingBytes: number;
+  /** `always`: every site with `files` takes it; `allow`: only a site that lists it in `files.allow`. */
+  readonly availability: 'always' | 'allow';
+  /** How a stored file of the kind is delivered; the shared table carries it to the origins. */
+  readonly delivery: DataFileDelivery;
+  /** `image`: the kind's files are re-encoded into variants by the image pipeline; never a data file. */
+  readonly variants?: 'image';
+  /** How a message names one file of the kind: "a GeoJSON file". */
+  readonly noun: string;
+  /** The fix of a file over its limit when the limit cannot be raised. */
+  readonly tooLargeFix: string;
+}
+
+/** The registry, in lookup order. An extension or alias belongs to exactly one format of one kind. */
+export const FILE_KINDS: readonly FileKind[] = Object.freeze([geojsonKind, audioKind, textKind, imageKind]);
+assertRegistry(FILE_KINDS);
+
+/** The kinds a page may link as data files: every kind without image variants. */
+export const DATA_KINDS: readonly FileKind[] = Object.freeze(FILE_KINDS.filter((kind) => !kind.variants));
 
 /** The site's `files` setting, resolved (src/sites/file-settings.ts). */
 export interface DataSettings {
@@ -47,16 +74,32 @@ export interface DataSettings {
   allow: readonly string[];
   /** The total size of the data files of one release (enforced when a release is made). */
   maxReleaseBytes: number;
+  /** The size limit of each kind (images too), by kind id; absent: the registry's defaults and ceilings. */
+  limits?: Readonly<Record<string, KindLimit>>;
+  /** The installation's ceiling of `maxReleaseBytes`; absent: the default ceiling. */
+  releaseCeilingBytes?: number;
+  /** `data`: the site uses the older name of `files`, which takes no `limits`. */
+  settingName?: 'files' | 'data';
 }
 
-/** The media type a data file of this extension is stored and served with. */
-export function fileContentType(extension: string): string {
-  return DATA_FILE_TYPES[extension] ?? 'application/octet-stream';
+/** Every extension of a kind: each format's own, then its aliases. */
+export function extensionsOf(kind: FileKind): string[] {
+  return kind.formats.flatMap((format) => [format.ext, ...(format.aliases ?? [])]);
 }
 
-/** The kind an extension (lowercase, with the dot) belongs to on any site, or null. */
+/** The format of a kind an extension (lowercase, with the dot) names, an alias too; null when none. */
+export function formatOf(kind: FileKind, extension: string): FileFormat | null {
+  return kind.formats.find((format) => format.ext === extension || format.aliases?.includes(extension)) ?? null;
+}
+
+/** The kind with this id, image included; null for an unknown id. */
+export function fileKindById(id: string): FileKind | null {
+  return FILE_KINDS.find((kind) => kind.id === id) ?? null;
+}
+
+/** The data kind an extension (lowercase, with the dot) belongs to on any site, or null. */
 export function kindForAny(extension: string): FileKind | null {
-  return FILE_KINDS.find((kind) => kind.extensions.includes(extension)) ?? null;
+  return DATA_KINDS.find((kind) => formatOf(kind, extension) !== null) ?? null;
 }
 
 /** The kind of an extension on a site with these settings; null without the setting or when it does not take it. */
@@ -67,9 +110,23 @@ export function kindFor(extension: string, settings: DataSettings | null): FileK
   return kind.availability === 'always' || settings.allow.includes(extension) ? kind : null;
 }
 
+/** The extension a data file of this extension is stored under, without the dot: its format's own. */
+export function storedExtOf(extension: string): string {
+  const kind = kindForAny(extension);
+  const format = kind && formatOf(kind, extension);
+  return (format?.ext ?? extension).slice(1);
+}
+
+/** The media type a data file of this extension is stored and served with. */
+export function fileContentType(extension: string): string {
+  const kind = kindForAny(extension);
+  const format = kind && formatOf(kind, extension);
+  return format?.contentType ?? DATA_FILE_TYPES[extension] ?? 'application/octet-stream';
+}
+
 /** The kinds a site must name in `files.allow` before its pages may link them. */
 export function allowableKinds(): FileKind[] {
-  return FILE_KINDS.filter((kind) => kind.availability === 'allow');
+  return DATA_KINDS.filter((kind) => kind.availability === 'allow');
 }
 
 /** Settings that take exactly these extensions (what a source plugin is told), for the lexical path rules. */
@@ -80,15 +137,27 @@ export function dataSettingsOfExtensions(extensions: readonly string[]): DataSet
 
 /** Every extension a data link may end with on a site with these settings, sorted. */
 export function dataExtensionsOf(settings: DataSettings): string[] {
-  const always = FILE_KINDS.filter((kind) => kind.availability === 'always').flatMap((kind) => kind.extensions);
+  const always = DATA_KINDS.filter((kind) => kind.availability === 'always').flatMap(extensionsOf);
   return [...new Set([...always, ...settings.allow])].sort();
+}
+
+/** The limits that differ from the registry's defaults (images too), by kind id; empty when all are the defaults. */
+export function changedLimits(settings: DataSettings): Record<string, number> {
+  const changed = FILE_KINDS.filter((kind) => {
+    const limit = settings.limits?.[kind.id];
+    return limit !== undefined && limit.maxBytes !== kind.maxBytes;
+  });
+  return Object.fromEntries(changed.map((kind) => [kind.id, settings.limits?.[kind.id]?.maxBytes ?? kind.maxBytes]));
 }
 
 /**
  * What a page cache's context records of the files setting (src/content/page-cache.ts): the extensions a data
- * link may end with, so turning files on or off, or changing `files.allow`, starts a new cache. `{}` without the
- * setting, so the context of a site without data files is serialized as before.
+ * link may end with, and the limits that differ from the defaults, so turning files on or off, changing
+ * `files.allow` or a limit starts a new cache. `{}` without the setting, and no `limits` while every limit is the
+ * default, so the context of a site without the new keys is serialized as before.
  */
-export function dataCacheContext(settings: DataSettings | null | undefined): { data?: string[] } {
-  return settings ? { data: dataExtensionsOf(settings) } : {};
+export function dataCacheContext(settings: DataSettings | null | undefined) {
+  if (!settings) return {};
+  const limits = changedLimits(settings);
+  return { data: dataExtensionsOf(settings), ...(Object.keys(limits).length > 0 ? { limits } : {}) };
 }

@@ -104,9 +104,15 @@ function publisherSettingsOf(site: CredentialedSite, store: Store): PublisherOpt
     imageResize: site.imageResize,
     // How browsers load content images (site setting `media.loading`).
     imageLoading: site.imageLoading,
-    // Data files in releases and their size limit (site setting `data`); absent on a site without it.
-    ...(site.data ? { data: site.data } : {}),
+    // Data files in releases, their limits (site setting `files`) and the installation's ceilings; absent: none.
+    ...publishFileOptions(site),
   };
+}
+
+/** The data setting and the installation's file ceilings a publisher gets; each only where the site has it. */
+function publishFileOptions(site: Pick<CredentialedSite, 'data' | 'fileCeilings'>) {
+  const data = site.data ? { data: site.data } : {};
+  return { ...data, ...(site.fileCeilings ? { fileCeilings: site.fileCeilings } : {}) };
 }
 
 /** The branch manager settings of a site; every mutating call checks the binding inside the lease. */

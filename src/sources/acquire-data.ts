@@ -1,6 +1,7 @@
 // The data-file checks of one page's acquisition (acquire-page.ts), only on a site with data files: every data
 // link was supplied as media, each data file is within its class limit, and how a refused media name is named.
-import { dataMaxBytesOf } from './data-helpers.js';
+import { limitOf, sizeText } from '../files/size-limits.js';
+import { dataFileKindOf, dataMaxBytesOf } from './data-helpers.js';
 import { dataReferences } from './plugin-helpers.js';
 import type { JobContext } from './sync-job.js';
 
@@ -27,12 +28,25 @@ export function mediaWords(job: JobContext): string {
   return job.options.dataExtensions ? 'image or data file path' : 'image path';
 }
 
+// Why a data path is too large: a data file over its kind's limit on the site (named with the installation's
+// ceiling), a record, companion or sidecar over its class limit; null when it fits.
+function overLimit(job: JobContext, target: string, size: number): string | null {
+  const kind = dataFileKindOf(target);
+  if (kind === null) {
+    const limit = dataMaxBytesOf(target);
+    return limit === null || size <= limit ? null : `${target} has ${size} bytes (limit ${limit})`;
+  }
+  const limit = limitOf(kind, { limits: job.options.dataLimits });
+  if (size <= limit.maxBytes) return null;
+  const ceiling = `the installation allows up to ${sizeText(limit.ceilingBytes)}`;
+  return `${target} has ${size} bytes (this site's ${kind.id} limit is ${sizeText(limit.maxBytes)}; ${ceiling})`;
+}
+
 /**
- * Why a data file, companion record or companion file is over its class limit (data-helpers dataMaxBytesOf),
- * whichever way its bytes came (read, shared in this sync or reused from the base); null when it fits.
+ * Why a data file (over its kind's limit on the site), companion record or companion file (over its class limit,
+ * data-helpers dataMaxBytesOf) is too large, whichever way its bytes came (read, shared in this sync or reused from
+ * the base); null when it fits.
  */
 export function dataLimitProblem(job: JobContext, target: string, bytes: Uint8Array): string | null {
-  const limit = job.options.dataExtensions ? dataMaxBytesOf(target) : null;
-  if (limit === null || bytes.byteLength <= limit) return null;
-  return `${target} has ${bytes.byteLength} bytes (limit ${limit})`;
+  return job.options.dataExtensions ? overLimit(job, target, bytes.byteLength) : null;
 }

@@ -25,6 +25,8 @@ export interface StreamedAsset {
   /** SHA-256 of the file, in hex, from its name or its code release. */
   hash: string;
   headers: OutgoingHttpHeaders;
+  /** False for a data file whose delivery takes no ranges (data-files.ts): `Range` is ignored. Default: true. */
+  ranges?: boolean;
 }
 
 const etagOf = ({ hash }: StreamedAsset): string => `"${hash}"`;
@@ -101,8 +103,10 @@ export function hasRangeRequest(exchange: Exchange): boolean {
 }
 
 // If-Range names the version the reader holds; for any other version it wants the whole file.
-function rangeToServe(exchange: Exchange, etag: string): string | null {
+function rangeToServe(exchange: Exchange, asset: StreamedAsset): string | null {
+  if (asset.ranges === false) return null;
   const range = rangeHeaderOf(exchange);
+  const etag = etagOf(asset);
   const ifRange = exchange.req.headers['if-range'];
   const isOtherVersion = ifRange !== undefined && ifRange !== etag;
   return isOtherVersion ? null : range;
@@ -113,7 +117,7 @@ function fullHeaders(asset: StreamedAsset, size: number): OutgoingHttpHeaders {
     ...asset.headers,
     ETag: etagOf(asset),
     'X-Content-Type-Options': 'nosniff',
-    'Accept-Ranges': 'bytes',
+    ...(asset.ranges === false ? {} : { 'Accept-Ranges': 'bytes' }),
     'Content-Length': size,
   };
 }
@@ -235,7 +239,7 @@ export async function serveStreamedAsset(state: HandlerState, exchange: Exchange
     return send(state, exchange, 304, headers, '');
   }
   if (exchange.method === 'HEAD') return answerHead(state, exchange, streams, asset);
-  const range = rangeToServe(exchange, etagOf(asset));
+  const range = rangeToServe(exchange, asset);
   if (range !== null) return answerRange(state, exchange, streams, asset, range);
   return answerWhole(state, exchange, streams, asset);
 }

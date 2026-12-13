@@ -8,6 +8,7 @@ import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { type Scrub, scrubberFor } from '../scrub.js';
 import { readDeployRecord } from '../code/deploy-record.js';
 import { codeRolloutOf } from './code-rollout.js';
+import { fileLimitsStatus } from './file-status.js';
 
 const INVALID = '<invalid>';
 
@@ -79,6 +80,7 @@ async function deploySettings(runtime: CoreRuntime, siteId: string) {
 
 export async function readSiteStatus(runtime: CoreRuntime, site: CoreSite) {
   const deploy = await deploySettings(runtime, site.id);
+  const files = await fileLimitsStatus(runtime, site.id);
   const reader = await runtime.openStatusReader(site.id);
   try {
     const status = await reader.status();
@@ -94,6 +96,7 @@ export async function readSiteStatus(runtime: CoreRuntime, site: CoreSite) {
       pendingByCache: status.pendingByCache.map((owed) => ({ ...owed, target: scrubOptional(owed.target, scrub), lastError: scrubOptional(owed.lastError, scrub) })),
       cache: { configured: status.cache.configured, target: scrubOptional(status.cache.target, scrub) },
       codeRollout: codeRolloutOf(status, previewVersion, scrub, operationCode, deploy),
+      files,
     };
   } finally {
     reader.close();

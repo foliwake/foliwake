@@ -13,6 +13,8 @@ import type { OutgoingHttpHeaders } from 'node:http';
 // v8: compose/5 (site chrome: header and footer fragments, part of the page ETag).
 // v9: site head settings and the page image (icons, social preview; `head` in the page ETag).
 const CACHE_FORMAT = 'v9';
+// Assets alone: v10: the kinds registry's delivery (a GeoJSON or text data file has no `Accept-Ranges` header).
+const ASSET_CACHE_FORMAT = 'v10';
 
 /** How long a mutable entry may be served at most, counted from before its release was read. */
 export const FRESH_MS = 5 * 60 * 1000;
@@ -59,7 +61,7 @@ export function routeCacheKey(site: string, route: string, query = ''): string {
 
 /** The key of an immutable asset, which keeps its address for as long as it exists. */
 export function assetCacheKey(site: string, key: string): string {
-  return `${CACHE_FORMAT}/asset/${encodeURIComponent(site)}/${key}`;
+  return `${ASSET_CACHE_FORMAT}/asset/${encodeURIComponent(site)}/${key}`;
 }
 
 /** The tag of every mutable entry of a site. */

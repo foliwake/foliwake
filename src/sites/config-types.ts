@@ -11,6 +11,8 @@ import type { LoadedSiteStore } from './store/open.js';
 import type { RawCacheProvider } from './cache-providers.js';
 import type { RawDataSetting, RawFilesSetting } from './file-settings.js';
 import type { DataSettings } from '../files/kinds.js';
+import type { FileCeilings } from '../files/size-limits.js';
+import type { RawInstallationFiles } from './file-limits.js';
 
 export const CONFIG_FILE_NAME = `${BRAND.command}.config.json`;
 
@@ -126,6 +128,8 @@ export interface RawProjectConfig {
   sites: RawSiteConfig[];
   listeners?: { livePort?: number; previewPort?: number };
   cache?: { url: string };
+  /** Installation-level ceilings of data file sizes (src/sites/file-limits.ts). */
+  files?: RawInstallationFiles;
   /** Installation-level managed address defaults (src/sites/addresses.ts). */
   addresses?: { liveDomain: string; previewDomain: string; scheme?: 'https' | 'http' };
 }
@@ -189,6 +193,8 @@ export interface Site extends Omit<PublishConfig, 'store'> {
   codeRelease: CodeReleaseMode;
   /** The site's `files` setting (src/sites/file-settings.ts); absent: data files are off (the key is not set). */
   data?: DataSettings;
+  /** The installation's file ceilings (its top-level `files`); absent: it names none (the registry's). */
+  fileCeilings?: FileCeilings;
 }
 
 /** A Site with storage whose credentials are all present (selectSite(), assertCredentials()). */
@@ -224,6 +230,8 @@ export interface TopLevel {
   cacheUrl: string;
   /** Every site's preview base host (the shared preview listener routes among them). */
   previewBaseHosts: string[];
+  /** The installation's ceilings of data file sizes (its top-level `files`, src/sites/file-limits.ts). */
+  fileCeilings: FileCeilings;
 }
 
 export class ConfigError extends Error {

@@ -17,7 +17,8 @@ import {
 /** A rejected image reference: a stable code and its diagnostic text. */
 /** Fixes for the media provider's codes (§5.2 limits). */
 export const IMAGE_FIXES: Readonly<Partial<Record<string, string>>> = {
-  CONTENT_IMAGE_TOO_LARGE: 'Use an image of at most 20 MiB and 40 megapixels; scale it down before adding it.',
+  CONTENT_IMAGE_TOO_LARGE:
+    'Scale the image down or compress it to fit the limit in the message (at most 40 megapixels).',
   CONTENT_IMAGE_DECODE:
     'Re-export the image from an image editor; the file is damaged or its content does not match its extension.',
 };

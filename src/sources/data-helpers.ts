@@ -12,7 +12,7 @@ import {
 } from '../content/narration.js';
 import { documentLinkUrls } from '../content/page.js';
 import { COMPANIONS_SUFFIX, companionsRecordOf, parseCompanions } from '../files/companions.js';
-import { dataSettingsOfExtensions, fileContentType, kindForAny } from '../files/kinds.js';
+import { type FileKind, dataSettingsOfExtensions, fileContentType, kindForAny } from '../files/kinds.js';
 import { COMPANION_MAX_BYTES, COMPANIONS_RECORD_MAX_BYTES } from '../files/limits.js';
 import { preparedKind, preparedKindNames, preparedKindOfFile } from '../files/prepared.js';
 
@@ -154,11 +154,19 @@ export function dataMediaTypeOf(sourcePath: string): string | null {
 /**
  * The largest size a data file, a companion record, a companion file or a narration sidecar may have (its class
  * decided by its path, a record first); null for anything else (an image keeps the job's media limit). A plugin
- * checks it before it reads.
+ * checks it before it reads. A data file's is its kind's default ceiling: a plugin is not told the site's limit,
+ * which the engine applies to what was acquired (src/sources/acquire-data.ts).
  */
 export function dataMaxBytesOf(sourcePath: string): number | null {
   if (sourcePath.endsWith(COMPANIONS_SUFFIX)) return COMPANIONS_RECORD_MAX_BYTES;
   if (isNarrationSidecar(sourcePath)) return SIDECAR_MAX_BYTES;
   if (preparedKindOfFile(path.posix.basename(sourcePath))) return COMPANION_MAX_BYTES;
-  return kindForAny(path.posix.extname(sourcePath).toLowerCase())?.maxBytes ?? null;
+  return dataFileKindOf(sourcePath)?.ceilingBytes ?? null;
+}
+
+/** The kind of a data file path (not a record, sidecar or companion, classified as dataMaxBytesOf does); or null. */
+export function dataFileKindOf(sourcePath: string): FileKind | null {
+  if (sourcePath.endsWith(COMPANIONS_SUFFIX) || isNarrationSidecar(sourcePath)) return null;
+  if (preparedKindOfFile(path.posix.basename(sourcePath))) return null;
+  return kindForAny(path.posix.extname(sourcePath).toLowerCase());
 }

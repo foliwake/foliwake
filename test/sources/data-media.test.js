@@ -133,7 +133,7 @@ async function siteWithFiles(files, sync = {}) {
 
 const codesOf = (synced) => synced.diagnostics.map((d) => d.code);
 
-test('size limits per class are applied before reading: GeoJSON 5 MB, companion 5 MB, record 64 KB', async () => {
+test('size limits per class: GeoJSON its kind limit on the site, companion 5 MB, record 64 KB', async () => {
   const geojson = `${JSON.stringify(TROOPS)}${' '.repeat(6 * MB)}`;
   const cases = {
     'data/troops.geojson': geojson,
@@ -145,7 +145,11 @@ test('size limits per class are applied before reading: GeoJSON 5 MB, companion 
     assert.notEqual(synced.status, 'selected', file);
     assert.ok(codesOf(synced).includes('CONTENT_DATA_TOO_LARGE'), `${file}: ${JSON.stringify(synced.diagnostics)}`);
     const refused = synced.diagnostics.find((d) => d.code === 'CONTENT_DATA_TOO_LARGE');
-    assert.match(refused.message, new RegExp(`${file.replace(/\./g, '\\.')} has \\d+ bytes \\(limit \\d+\\)`));
+    const shown = file.replace(/\./g, '\\.');
+    const geojsonLimit =
+      "this site's geojson limit is 5 MB \\(5242880 bytes\\); the installation allows up to 50 MB \\(52428800 bytes\\)";
+    const limit = file.endsWith('.geojson') ? geojsonLimit : 'limit \\d+';
+    assert.match(refused.message, new RegExp(`^${shown} has \\d+ bytes \\(${limit}\\)$`));
   }
 });
 
@@ -239,4 +243,28 @@ test('generated media names are percent-encoded: a `#` in a file name reaches it
   );
   const targetOf = mediaTargets(path.join(dir, 'content'), 'map.md', EXTENSIONS);
   for (const file of offered) assert.equal(await targetOf(file.name), file.path, file.name);
+});
+
+// The sync option `dataLimits` (each kind's limit on the site, src/sites/file-settings.ts dataSyncOptions).
+const geojsonLimit = (maxBytes) => ({ geojson: { maxBytes, siteMaxBytes: maxBytes, ceilingBytes: 50 * 1024 * 1024 } });
+
+async function siteWithGeoJson(bytes) {
+  const dir = await siteWith({ 'map.md': PAGE, 'data/troops.geojson': bytes });
+  dirs.push(dir);
+  await makeFolder(path.join(dir, 'content'), [{ file: 'index.md', id: 'home', pagePath: '/', title: 'Home' }]);
+  const sources = [{ id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: './content' } }];
+  return makeSite({ dir, sources, registry });
+}
+
+test('a sync holds a data file to its kind limit on the site: raised above the default, lowered below it', async () => {
+  const large = `${JSON.stringify(TROOPS)}${' '.repeat(6 * 1024 * 1024)}`;
+  const byDefault = await syncSource(await siteWithGeoJson(large), 'content', options({ dataExtensions: EXTENSIONS }));
+  assert.notEqual(byDefault.status, 'selected', 'over the 5 MB default');
+  const raised = options({ dataExtensions: EXTENSIONS, dataLimits: geojsonLimit(10 * 1024 * 1024) });
+  const accepted = await syncSource(await siteWithGeoJson(large), 'content', raised);
+  assert.equal(accepted.status, 'selected', JSON.stringify(accepted.diagnostics));
+  const lowered = options({ dataExtensions: EXTENSIONS, dataLimits: geojsonLimit(16) });
+  const refused = await syncSource(await siteWithGeoJson(JSON.stringify(TROOPS)), 'content', lowered);
+  assert.notEqual(refused.status, 'selected', 'over a lowered limit');
+  assert.match(JSON.stringify(refused.diagnostics), /troops\.geojson/);
 });

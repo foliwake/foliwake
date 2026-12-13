@@ -92,8 +92,17 @@ The current `refs/live.json` and the site-release `parent` chain rooted there ar
   of `@foliwake/release-formats/data-files` (`application/geo+json`, `audio/mpeg`, `text/csv`, `application/json`,
   `text/plain`, `application/zip`), with `nosniff` and the immutable cache; a `.zip` companion also with
   `Content-Disposition: attachment`. A companion file is in no HTML, but it is public at its address to whoever knows
-  its hash. One byte range is answered `206` where the origin streams assets (the Worker's origin); the store-read
-  origin sends the whole file.
+  its hash. For a format that takes ranges (registry v2 amendment below), one byte range is answered `206` where the
+  origin streams assets; the store-read origin sends the whole file.
+- **Kinds registry v2 amendment (2026-12-13).** Each row of `DATA_FILE_FORMATS` (`@foliwake/release-formats/data-files`)
+  carries the type and the delivery of one stored format: `range`, `disposition` (`inline` or `attachment`) and
+  `sandbox` (`Content-Security-Policy: default-src 'none'; sandbox`). The engine's kinds registry takes its data
+  formats' types and deliveries from that table and refuses to start when they disagree. A format without `range`
+  (`.geojson`, `.csv`, `.json`, `.txt`) ignores `Range` on every origin and in `foliwake dev`: the whole file, `200`,
+  no `Accept-Ranges` (Varnish still answers ranges from its own copy, §8.6.2). Asset cache keys moved to format `v10`
+  with this amendment, so no asset cached with the earlier headers is served again. `.mp3` and the `.zip` companion
+  answer one range as before; no current format is sandboxed. A stored key keeps its format's own extension; only
+  true aliases of one format are folded, and no data format has one yet.
 - `/code/<cd-id>/<path>` likewise requires a code release referenced by that chain, and `<path>` must be listed in its `files`. This also keeps prepared code releases private.
 - The origin may cache **proven positive** eligibility because committed history and assets are retained. On an eligibility cache miss, it reads the current live reference and walks the committed chain (immutable records may be cached). It MUST NOT reuse an old negative result across requests. No live reference or a complete chain without a match → `404` with `Cache-Control: no-store` and no CDN cacheability. An unavailable store or an incomplete/unreadable chain → `503 no-store`, never a guessed approval.
 - A commit makes its assets eligible immediately through the reference; no subsequent promotion write, SQLite update or publisher acknowledgement is required. A failed publish or lost CAS does not expose newly uploaded assets. Identical bytes already referenced by a previous commit remain public.
@@ -145,10 +154,14 @@ Stored as `content-releases/cr_example_01.json`.
   the bytes of
   each data file, its companion record and its companions (`page-inputs/1` with a `data` map, only when the page has
   some). Pages without data links carry neither and keep their entries and digests. A release is refused with
-  `PUBLISH_DATA_LIMIT` when the data files it lists (each sha256 once) exceed the site's `files.maxReleaseBytes`
-  (default 50 MB, at most 1 GB): checked before the first upload of a publish, a preview and a migration, and again
-  on the composition of every attempt, so a rebased composition over the limit writes nothing further and is not
-  committed (the immutable uploads of an earlier attempt stay in the store, in no release). The engine's release
+  `PUBLISH_DATA_LIMIT` when a data file it lists is over its kind's limit on the site (`files.limits`, registry v2
+  amendment of content-components.md §5.3), or when the data files it lists (each sha256 once) exceed the site's
+  `files.maxReleaseBytes` (default 50 MB, at most the installation's ceiling, 1 GB unless its top-level
+  `files.maxReleaseBytes` sets another). A site without `files` holds the data files its entries still list (made
+  while it had the setting) to the installation's ceilings. Both are checked before the first upload of a publish, a preview and a migration, and again on the
+  composition of every attempt, so a rebased composition over the limit writes nothing further and is not
+  committed (the immutable uploads of an earlier attempt stay in the store, in no release). A full rollback and an
+  unpublish are not checked: they restore or remove what was live. The engine's release
   view (`src/publish/release-data-files.ts`) reads this record as one row per data file and companion.
 - `metadata.fields` holds the page fields of a page (open front matter keys, content-components.md §2.2): name → text or list of texts. Only on entries of pages that have some, so others keep their digests.
 - `source_digest` is the digest of the pinned Markdown snapshot the body was generated from. It supports conflict detection and audit; it does not appear in HTTP output.
@@ -828,7 +841,7 @@ A Worker's cache lookup and access checks run in the Worker, so no cache outside
 | Open path, live HTML, index, sitemap, 404 | `Cache-Control: public, max-age=0, must-revalidate`; no `CDN-Cache-Control`; `X-Cache: HIT` on a hit | A browser revalidates every time. The copy in the Worker's cache is internal, with its own lifetime. |
 | Closed path, with a valid token | `Cache-Control: private, no-store`, `X-Robots-Tag: noindex`; no `CDN-Cache-Control`, no `Cache-Tag`; also on 304 | Stored only inside the Worker, under the same check for every hit. |
 | Closed path, no valid token | `401`, `Cache-Control: no-store`, `WWW-Authenticate: Bearer` | A hit on a closed entry checks the token before answering, with no store read. |
-| Eligible `/code/…`, `/media/…` | As §8.1, plus `Accept-Ranges: bytes` | Immutable. |
+| Eligible `/code/…`, `/media/…` | As §8.1, plus `Accept-Ranges: bytes` (not for a data format without ranges, §2.1) | Immutable. |
 
 #### 8.6.2 HEAD, Range and streaming
 
@@ -840,7 +853,7 @@ Eligible code and media are streamed from the store and never held whole in memo
 - **HEAD.** Reads the object's size from the store, no bytes. Nothing is hashed: the ETag is the hash in the media file's name or in the code release record. A HEAD stores nothing in the cache.
 - **A file over the ceiling.** Refused as §8.6.6 says, for GET, HEAD and Range alike. With a ceiling set, which on a Worker is always, a GET asks the store for the object's size first: one more store request on every miss, which reads no bytes.
 - **`If-None-Match`.** A match answers 304 after the eligibility proof, with no read of the object.
-- **`Range`.** One range, `bytes=a-b`, `bytes=a-` or `bytes=-n`, answers `206` with `Content-Range`, read from the store and never stored or answered from the cache. A range is held to its length, but its bytes are **not** hashed: the hash on record is of the whole file, so a corrupted object can reach a reader that asks by range. A range beyond the end answers `416` with `Content-Range: bytes */<size>` and `no-store`. Any other form, several ranges included, is ignored and the whole file sent ([RFC 9110 §14.2](https://www.rfc-editor.org/rfc/rfc9110#section-14.2)). `If-Range` with any value but this file's ETag sends the whole file. HEAD ignores `Range`.
+- **`Range`.** A data file whose format takes no ranges (`.geojson`, `.csv`, `.json`, `.txt`, §2.1 registry v2 amendment) ignores `Range` and answers the whole 200 without `Accept-Ranges`, from the cache too. Every other asset: one range, `bytes=a-b`, `bytes=a-` or `bytes=-n`, answers `206` with `Content-Range`, read from the store and never stored or answered from the cache. A range is held to its length, but its bytes are **not** hashed: the hash on record is of the whole file, so a corrupted object can reach a reader that asks by range. A range beyond the end answers `416` with `Content-Range: bytes */<size>` and `no-store`. Any other form, several ranges included, is ignored and the whole file sent ([RFC 9110 §14.2](https://www.rfc-editor.org/rfc/rfc9110#section-14.2)). `If-Range` with any value but this file's ETag sends the whole file. HEAD ignores `Range`.
 
 Pages, plain bodies, indexes and sitemaps ignore `Range` and answer the whole 200. Their bodies are read whole on a miss, because a page is composed and a body is digest-checked before any 200 or 304 (§3.4.4), including for HEAD. A hit from the cache is streamed.
 
@@ -858,7 +871,8 @@ differences:
   a browser or a cache outside the origin may keep the part. Its bytes were counted, not hashed.
 - On preview, every asset response, `206` and `416` included, carries the preview headers of §8.1 (`Cache-Control:
   no-store, private`, `X-Robots-Tag: noindex`).
-- A whole GET answers what it answered before, the same status, body and headers, plus `Accept-Ranges: bytes`. Two
+- A whole GET answers what it answered before, the same status, body and headers, plus `Accept-Ranges: bytes` (none
+  for a data format without ranges, §2.1). Two
   things differ in how: bytes that do not match the file's hash now fail the transfer as above, where the origin used to
   send them with their own hash as the ETag; and a matching `If-None-Match` answers `304` with no read.
 - The range unit is case-insensitive, and a range is passed to the store in one normalized form; a last byte before the
@@ -871,8 +885,9 @@ differences:
   Varnish passes (credentials, cookies, an unknown host) reaches the origin with its `Range`, and the origin's `206` is
   not stored.
 
-`foliwake dev` answers one range of a data file the same way, with `Cache-Control: no-store` and the SHA-256 of the file
-as its ETag, and a matching `If-None-Match` with `304`. Its image variants ignore `Range`.
+`foliwake dev` answers one range of a data file whose format takes ranges (registry v2 amendment, §2.1) the same way,
+with `Cache-Control: no-store` and the SHA-256 of the file as its ETag, and a matching `If-None-Match` with `304`.
+Its image variants ignore `Range`.
 
 #### 8.6.3 Freshness: the 5-minute bound, and no outage grace
 

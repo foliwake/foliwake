@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { type SourceConfig, formatSourceProblem, resolveSources } from '../sources/config.js';
 import { LOCAL_MARKDOWN_ID } from '../sources/local-markdown/index.js';
-import { withDataDigest } from '../sources/data-digest.js';
+import { type SourceData, withDataDigest } from '../sources/data-digest.js';
 
 // A site names its content with `sources` only; a `contentRoot` key gets the fix.
 const CONTENT_ROOT_FIX =
@@ -21,18 +21,13 @@ export function contentProblems(site: Record<string, unknown>, where: string, di
 }
 
 /**
- * The resolved sources of a site whose shape the loader accepted. `dataExtensions`: the site's data setting
- * (src/sites/file-settings.ts dataExtensionsOption), part of every source's digest; absent: as they were.
+ * The resolved sources of a site whose shape the loader accepted. `data`: the site's data setting (its extensions
+ * and changed limits, src/sites/file-settings.ts sourceDataOption), part of every source's digest; absent: as before.
  */
-export function siteSources(
-  siteId: string,
-  sources: unknown,
-  dir: string,
-  data: { dataExtensions?: readonly string[] } = {},
-): SourceConfig[] {
+export function siteSources(siteId: string, sources: unknown, dir: string, data: SourceData = {}): SourceConfig[] {
   const resolved = resolveSources(sources, { configDir: dir });
   if (!resolved.ok) throw new Error(`site ${siteId}: ${resolved.problems.map(formatSourceProblem).join('; ')}`);
-  return withDataDigest(resolved.sources, data.dataExtensions);
+  return withDataDigest(resolved.sources, data);
 }
 
 /** Content root of a site: the folder of its only local-markdown source, else `<stateDir>/sources`. */

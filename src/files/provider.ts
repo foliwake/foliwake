@@ -7,8 +7,10 @@ import path from 'node:path';
 import { findExactFile } from '../content/local-path.js';
 import { localMediaUrl } from '../content/media.js';
 import { type Companion, companionsRecordOf, parseCompanions } from './companions.js';
-import { type DataSettings, type FileKindId, fileContentType, kindFor } from './kinds.js';
+import { readerOfFile } from './byte-reader.js';
+import { type DataSettings, type FileFormat, type FileKindId, fileContentType, formatOf, kindFor } from './kinds.js';
 import { COMPANION_MAX_BYTES, COMPANIONS_RECORD_MAX_BYTES, megabytes } from './limits.js';
+import { limitOf, tooLargeProblem } from './size-limits.js';
 
 /** A companion file as described: its size too. */
 export interface DescribedCompanion extends Companion {
@@ -59,14 +61,13 @@ export async function describeData(file: DataFile, url: string): Promise<DataDes
   const { contentRoot, settings, relativePath, label } = file;
   const extension = path.posix.extname(relativePath).toLowerCase();
   const kind = kindFor(extension, settings);
-  if (kind === null) return missing(label);
+  const format = kind && formatOf(kind, extension);
+  if (kind === null || format === null) return missing(label);
   const found = await findExactFile(contentRoot, relativePath.split('/'));
   if (!found.ok) return missing(label);
-  if (found.size > kind.maxBytes) {
-    const message = `${label} is ${megabytes(found.size)}; ${kind.noun} can be at most ${megabytes(kind.maxBytes)}.`;
-    return { ok: false, code: 'CONTENT_DATA_TOO_LARGE', message, fix: kind.tooLargeFix };
-  }
-  const checked = kind.validate(await readFile(found.realPath), label);
+  const limit = limitOf(kind, settings);
+  if (found.size > limit.maxBytes) return { ok: false, ...tooLargeProblem(kind, settings, label, found.size) };
+  const checked = await checkFile(found.realPath, found.size, format, label);
   if (!checked.ok) return { ok: false, code: checked.code, message: checked.message, fix: checked.fix };
   const companions = await describeCompanions(contentRoot, relativePath);
   if (!companions.ok) return companions;
@@ -83,6 +84,19 @@ export async function describeData(file: DataFile, url: string): Promise<DataDes
     ...features,
     record,
     companions: list,
+  };
+}
+
+// The format's check over only what it reads of the file: its head, or the whole file.
+async function checkFile(realPath: string, size: number, format: FileFormat, label: string) {
+  const reader = await readerOfFile(realPath, size, format);
+  if (reader !== null) return format.check(reader, label);
+  const fix = 'Save the file again and repeat; it changed while it was read.';
+  return {
+    ok: false as const,
+    code: 'CONTENT_DATA_INVALID' as const,
+    message: `${label} changed while it was read.`,
+    fix,
   };
 }
 
