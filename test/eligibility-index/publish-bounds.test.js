@@ -458,7 +458,7 @@ test('an "exists" answer for an unreadable index object invalidates the store ca
   assert.equal(probes, 2, 'probed again after the invalidation');
 });
 
-test('a history record that is not what its id says, or a missing shard beside a stalled one, is reported', async () => {
+test('reported: a history record not what its id says, a missing shard beside a stalled one', async () => {
   const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
   const reported = [];
   const stop = onStoreIntegrityFailure((store) => reported.push(store));
