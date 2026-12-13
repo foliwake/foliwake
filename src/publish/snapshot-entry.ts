@@ -143,6 +143,8 @@ function entryMetadataOf(context: SnapshotContext, page: PageResult): ContentEnt
     ...problemsRecord(page.diagnostics),
     // Only where a CDN resizes this page's images: the origin of its srcset URLs (preview serves them as /media/…).
     ...(imageResize?.by === 'cdn' && page.media.length > 0 ? { image_cdn: imageResize.cdnBase } : {}),
+    // Only on a page with embeds: the player origins its live policy allows frames from (page-csp.ts).
+    ...(page.embedOrigins ? { embed_origins: [...page.embedOrigins] } : {}),
   };
 }
 

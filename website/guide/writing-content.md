@@ -39,6 +39,38 @@ A site can change a kind's limit up to the installation's ceiling: `"files": {"l
 
 HTML, SVG, scripts and programs are never data files. A missing, too large or broken file is a page problem (`CONTENT_DATA_*`) in `page check`, `foliwake dev` and preview, with the fix. Two optional files sit next to a data file: `<file>.companions.json` names files prepared from it (a zipped shapefile, `"kind": "shapefile-zip"`), which are stored and published with it but not linked; `<file>.mp3.source.json` records the hash of the chapter text an MP3 was made from, and `page check` warns when the text changed since. Data files come from a local folder or a Git repository ([sources](/guide/sources#data-files)); a release holds at most 50 MB of them by default (`"files": {"maxReleaseBytes": …}`, up to the installation's ceiling, 1 GB unless it sets another). What is not supported yet is in the [limitations](/reference/limitations).
 
+### Videos from YouTube and Vimeo {#embeds}
+
+To show a video that lives on YouTube or Vimeo, write an `embed` component with the video's address and a title:
+
+````md
+```component
+name: embed
+url: https://www.youtube.com/watch?v=dQw4w9WgXcQ
+title: How to water a garden bed
+```
+````
+
+Foliwake stores nothing of the video. The page shows a link with the title (and a play button) until the
+reader activates it, by click or by keyboard; only then does the page load the service's player. Before that
+the page makes no request to the service. The player comes from `www.youtube-nocookie.com` for YouTube and with
+`dnt=1` for Vimeo. Without JavaScript, the link opens the video on the service.
+
+| Field | Required | What it does |
+| --- | --- | --- |
+| `url` | yes | The video's address: `youtube.com/watch?v=…`, `youtu.be/…`, `youtube.com/shorts/…` or `/live/…`, `vimeo.com/<number>` (also a private link `vimeo.com/<number>/<hash>`). A start time (`?t=90`, `?t=1m30s`, Vimeo `#t=90`) is kept. |
+| `title` | yes | What the video shows: the link text and the player's title for screen readers. |
+| `poster` | no | A local picture shown on the link, such as `./images/poster.jpg`. No picture is taken from the service. |
+| `ratio` | no | The shape: `16/9` (default), `4/3`, `1/1` or `9/16` (vertical videos). |
+
+An address of another service, or one that does not name a single video, is a page problem
+(`COMPONENT_EMBED_PROVIDER`, `COMPONENT_EMBED_URL`) in `page check`, `foliwake dev` and preview, with the fix. To
+point to a video on another service, link to it in the text. The site's code must declare the `embed` component
+(`components/embed/` in this repository is a ready one; see [frontend components](/guide/frontend-components)).
+On a site with the strict policy (`delivery.csp: strict`, [site settings](/reference/site-settings#delivery-csp)),
+a live page with an embed allows frames from that service's player, and other pages do not. What is not supported
+yet is in the [limitations](/reference/limitations).
+
 Tables use GitHub-style pipe syntax: a header row, a `---` row (`:---`, `:---:` and `---:` align a column left, center or right), then the rows. Cells may hold emphasis, code and links; write `\|` for a `|` inside a cell. A row with too few or too many cells is a warning, and the row is padded or cut to the header. Tables are not supported inside `:::` blocks. The HTML shape is in [the content contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/content-components.md#36-tables-gfm-pipe-tables-amendment-2026-11-16).
 
 Writing a file does not make it live. Continue with [preview and publishing](/guide/preview-publish).

@@ -50,6 +50,12 @@ export interface ContentEntryMetadata {
   authoring?: string | null;
   image_cdn?: string;
   /**
+   * Only on a page with `embed` components (content-components.md §4.9): the player origins of their video
+   * services, sorted, each once. A live page under the strict policy allows frames from these origins only
+   * (release-formats page-csp.ts). Other entries keep their digests.
+   */
+  embed_origins?: string[];
+  /**
    * Page fields: the open front matter keys of the page (content-components.md §2.2), each a text or a
    * list of texts. Only on an entry of a page that has some, so other entries keep their digests.
    */

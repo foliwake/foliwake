@@ -1,0 +1,70 @@
+// Embedded video, click to load (content-components.md §4.9).
+// The generated HTML is a link to the video on its service; the page makes no request to the service.
+// When the reader activates the link (click, Enter), this module puts the service's player in its place:
+// an <iframe> whose address the engine built (`data-embed-src`, checked again here) with the link's title.
+// Modified clicks (new tab, new window) keep following the link. If the page's policy refuses the player's
+// frame (the history view), the link comes back and the next activation follows it.
+
+// The same rule as the engine's EMBED_SRC_PATTERN (release-formats embeds.ts): listed services only.
+const PLAYER = new RegExp(
+  '^https://(?:www\\.youtube-nocookie\\.com/embed/[A-Za-z0-9_-]{11}\\?autoplay=1(?:&start=\\d{1,6})?' +
+    '|player\\.vimeo\\.com/video/[1-9]\\d{0,11}\\?dnt=1&autoplay=1(?:&h=[0-9a-f]{6,20})?(?:#t=\\d{1,6}s)?)$',
+);
+const ALLOW = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+const SANDBOX = 'allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox';
+
+const initialized = new WeakSet();
+
+const field = (owner, name) => owner.querySelector(`:scope > [data-field="${name}"]`);
+
+function isPlainActivation(event) {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+function playerFrame(src, title) {
+  const frame = document.createElement('iframe');
+  frame.title = title;
+  frame.allow = ALLOW;
+  frame.allowFullscreen = true;
+  frame.referrerPolicy = 'strict-origin-when-cross-origin';
+  frame.setAttribute('sandbox', SANDBOX);
+  frame.dataset.field = 'player';
+  frame.src = src;
+  return frame;
+}
+
+// The policy refused the frame: remove it, show the link again and let it work as a link.
+function watchRefusal(root, link, frame, src) {
+  const origin = new URL(src).origin;
+  const onViolation = (event) => {
+    if (event.effectiveDirective !== 'frame-src' || !event.blockedURI.startsWith(origin)) return;
+    document.removeEventListener('securitypolicyviolation', onViolation);
+    frame.remove();
+    link.hidden = false;
+    root.dataset.embedState = 'refused';
+  };
+  document.addEventListener('securitypolicyviolation', onViolation);
+}
+
+function play(root, link, src) {
+  const title = field(link, 'title')?.textContent.trim() ?? '';
+  const frame = playerFrame(src, title);
+  watchRefusal(root, link, frame, src);
+  link.after(frame);
+  link.hidden = true;
+  root.dataset.embedState = 'playing';
+  frame.focus();
+}
+
+export default function init(root) {
+  if (initialized.has(root)) return;
+  const link = field(root, 'url');
+  const src = root.dataset.embedSrc ?? '';
+  if (!link || link.tagName !== 'A' || !PLAYER.test(src)) throw new Error('embed: incomplete embed markup');
+  initialized.add(root);
+  link.addEventListener('click', (event) => {
+    if (event.defaultPrevented || !isPlainActivation(event) || root.dataset.embedState === 'refused') return;
+    event.preventDefault();
+    play(root, link, src);
+  });
+}

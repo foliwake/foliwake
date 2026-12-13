@@ -245,6 +245,20 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - The history viewer and `foliwake dev --remote` show images only, not data files.
   - `data` is accepted as the older name of `files` (its `allow` lists extensions such as `".csv"`); it will be
     removed once nothing uses it.
+- Embedded videos ([writing content](/guide/writing-content#embeds), first version, 2026-12-13):
+  - Only YouTube and Vimeo. Other services (Mux, Cloudflare Stream, Dailymotion, …), playlists and channels are
+    refused (`COMPONENT_EMBED_PROVIDER`, `COMPONENT_EMBED_URL`); link to them in the text instead. A site cannot add
+    a service of its own: each service is a player origin the strict policy must allow, so the list is the engine's.
+  - It is written as a YAML `component` fence. The Google Docs component table (`component | embed`) has not been
+    tried, and the Drupal and Docs editors do not offer it.
+  - No picture is taken from the service: without `poster` the link shows the title on a dark area.
+  - The link and the play button have no translated text of their own: the title is the only text.
+  - The history view refuses every frame (`frame-src 'none'`): there the link opens the video on the service.
+  - A removed or private video is the author's: the page keeps the link, and the player shows the service's own
+    message. Foliwake does not check that the video exists.
+  - The player is the service's, with its own cookies and requests once the reader starts it
+    (`youtube-nocookie.com` and Vimeo `dnt=1` limit tracking; they do not remove it). A site that needs consent
+    first must add it in its own `embed` component.
 - Git text with Drive images (`git-markdown` with `driveImages`, not accepted yet; see
   [connect a Git repository](/guide/connect-git#images-from-a-google-drive-folder)):
   - A change in the Drive art folder alone starts no sync (no Git push, no Drive notification is watched): run

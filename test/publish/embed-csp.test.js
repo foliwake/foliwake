@@ -1,0 +1,102 @@
+// The strict live policy and embedded players (content-components.md §4.9; file-layer-v1.md §14 "E": "a page
+// with an embed publishes under the strict CSP"). The entry of a page with an `embed` records the player origins
+// of its services (`metadata.embed_origins`); its live policy allows frames from those origins and the host only.
+// Pages without one keep the policy (and the entry) they had. Origins off the list never reach a policy.
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { after, test } from 'node:test';
+
+import { startOrigin } from '@foliwake/origin/server';
+import { livePageCsp } from '@foliwake/release-formats/page-csp';
+import { SITE_FILE } from '@foliwake/release-formats/site-config';
+import { createMemoryStore } from '../../dist/store/memory.js';
+import { cleanupAll, commitCode, git, live, makeWorkspace, open } from './helpers.js';
+
+after(cleanupAll);
+
+const YT = 'https://www.youtube-nocookie.com';
+const VIMEO = 'https://player.vimeo.com';
+const STRICT = 'version: 1\ndelivery:\n  csp: strict\n';
+const VIDEO_PAGE = [
+  '---',
+  'id: video',
+  'path: /video',
+  'title: Video',
+  '---',
+  '# Video',
+  '',
+  '```component',
+  'name: embed',
+  'url: https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+  'title: How to water a bed',
+  '```',
+  '',
+  '```component',
+  'name: embed',
+  'url: https://vimeo.com/76979871',
+  'title: The same, on Vimeo',
+  '```',
+  '',
+].join('\n');
+
+function request(port, pathname) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: pathname }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+const frameSrc = (policy) => policy.split('; ').filter((part) => part.startsWith('frame-src'));
+
+test('livePageCsp: frame-src only with listed player origins, sorted and once; nothing else changes', () => {
+  const base = livePageCsp('/code/cd_1/');
+  assert.equal(frameSrc(base).length, 0, 'no frame-src without players: default-src self applies as before');
+  const both = livePageCsp('/code/cd_1/', [], [YT, VIMEO, YT]);
+  assert.deepEqual(frameSrc(both), [`frame-src 'self' ${VIMEO} ${YT}`]);
+  assert.equal(both.replace(`; frame-src 'self' ${VIMEO} ${YT}`, ''), base, 'the rest of the policy is unchanged');
+  const offList = ['https://evil.example', '*', "'unsafe-inline'", 'https://www.youtube.com'];
+  const tampered = livePageCsp('/code/cd_1/', [], offList);
+  assert.equal(tampered, base, 'origins off the list are ignored, never added');
+});
+
+test('a page with embeds publishes under the strict CSP with its players; other pages keep their policy', async (t) => {
+  const ws = await makeWorkspace();
+  await writeFile(path.join(ws, SITE_FILE), STRICT);
+  git(ws, 'add', SITE_FILE);
+  commitCode(ws, 'strict policy');
+  await writeFile(path.join(ws, 'content', 'video.md'), VIDEO_PAGE);
+  const store = createMemoryStore();
+  const publisher = await open(ws, store, { site: 'news' });
+  t.after(() => publisher.close());
+  await publisher.init({ requestedBy: 'test' });
+  await publisher.publish({ pages: ['home', 'video'] });
+  const { sr, cr } = await live(store);
+  assert.deepEqual(cr.entries['/video'].metadata.embed_origins, [VIMEO, YT]);
+  assert.equal(Object.hasOwn(cr.entries['/'].metadata, 'embed_origins'), false, 'other entries keep their digests');
+
+  const server = await startOrigin({ store, site: 'news', port: 0, log() {} });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const { port } = server.address();
+  const codeBase = `/code/${sr.code_release}/`;
+
+  const video = await request(port, '/video');
+  assert.equal(video.status, 200);
+  assert.equal(video.headers['content-security-policy'], livePageCsp(codeBase, [], [YT, VIMEO]));
+  assert.deepEqual(frameSrc(video.headers['content-security-policy']), [`frame-src 'self' ${VIMEO} ${YT}`]);
+  const html = video.body.toString('utf8');
+  assert.equal((html.match(/data-component="embed"/g) ?? []).length, 2);
+  assert.doesNotMatch(html, /<iframe/, 'no player before the reader asks for it');
+  assert.match(html, /data-component-css="embed"|components\/embed\/embed\.css/, 'the shell links the embed styles');
+
+  const home = await request(port, '/');
+  assert.equal(home.headers['content-security-policy'], livePageCsp(codeBase));
+  assert.equal(frameSrc(home.headers['content-security-policy']).length, 0);
+});

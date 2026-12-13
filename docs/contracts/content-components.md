@@ -627,6 +627,61 @@ Attribute order: `data-section`, `id`, `data-section-style`, then other keys as 
 - **Composition** is per request (origin, Worker origin, history, integration review) and in `foliwake dev` (the working pages and the local `site.yaml`); the author's view of one document (`/_foliwake/view/…`) and embedded bodies have no landmarks. `foliwake dev --remote` keeps the remote document's `<header>` and `<footer>` children of `<body>`.
 - A fragment that the release's access rules close, or that an emergency restriction covers, is shown on no page.
 
+### 4.9 Embed (amendment 2026-12-13, additive to HTML contract 2)
+
+The `embed` component shows a video that lives on a listed service (file-layer plan, slice E). Like the fence
+`question` it is **not a catalogue component**: a page that uses it lists `embed` in its components, and "used ⇒
+declared" applies (`CODE_COMPONENT_NOT_DECLARED` in `page check`; preview, publish and code promotion refuse a
+code release that does not declare it). This repository's frontend declares it (`components/embed/`).
+
+````markdown
+```component
+name: embed
+url: https://youtu.be/dQw4w9WgXcQ?t=90
+title: How to water a garden bed
+poster: ./images/poster.jpg
+ratio: 16/9
+```
+````
+
+| Field | Type | Required | HTML |
+|---|---|---|---|
+| `url` | the address of one video of a listed service | yes | `href` of `<a data-field="url">` (the video on the service, rebuilt by the engine) and `data-embed-src` on the root (the player, built by the engine) |
+| `title` | non-empty string | yes | `<span data-field="title">` inside the link; the player's `title` |
+| `poster` | local image (§5.2) | no | `<img data-field="poster" … alt="">` before the title inside the link (decorative: the title names the link) |
+| `ratio` | `16/9`, `4/3`, `1/1` or `9/16` (`COMPONENT_FIELD_VALUE` otherwise) | no | `data-ratio` on the root; absent: `16/9` |
+
+**Listed services** (`@foliwake/release-formats/embeds`, the only list; a site cannot extend it):
+
+| Service | Addresses accepted | Player (`data-embed-src`) | Frame origin |
+|---|---|---|---|
+| YouTube | `youtube.com/watch?v=<id>`, `youtu.be/<id>`, `/shorts/<id>`, `/live/<id>`, `/embed/<id>`, `youtube-nocookie.com/embed/<id>` (`www.` and `m.` hosts; `t` or `start` kept) | `https://www.youtube-nocookie.com/embed/<id>?autoplay=1[&start=<s>]` | `https://www.youtube-nocookie.com` |
+| Vimeo | `vimeo.com/<n>`, `vimeo.com/<n>/<hash>`, `player.vimeo.com/video/<n>[?h=<hash>]` (`#t=` kept) | `https://player.vimeo.com/video/<n>?dnt=1&autoplay=1[&h=<hash>][#t=<s>s]` | `https://player.vimeo.com` |
+
+An address is `http:` or `https:` without credentials or a port. A host of no listed service is
+`COMPONENT_EMBED_PROVIDER`; an address of a listed service that does not name one video (a channel, a playlist,
+an ID of the wrong shape, an unreadable start time) is `COMPONENT_EMBED_URL`; another scheme or a malformed
+address is `COMPONENT_EMBED_URL`. Each is positioned at the `url` value, with a fix. Other query parameters are
+dropped: the engine builds both addresses from the parsed ID, hash and start time only.
+
+Expected HTML:
+
+~~~html
+<div data-component="embed" class="embed" data-provider="youtube" data-ratio="16/9" data-embed-src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&start=90">
+<a data-field="url" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90s"><img data-field="poster" src="…" srcset="…" sizes="…" width="…" height="…" alt=""><span data-field="title">How to water a garden bed</span></a>
+</div>
+~~~
+
+**Click to load.** The generated HTML loads nothing from the service: no frame, no script, no picture. The
+frontend's module (§8.2) replaces the link with the player when the reader activates it. Without JavaScript, the
+link opens the video on the service. The `title` is not a heading (it takes no part in §3.2).
+
+**Policy.** The page's result and its entry record the frame origins of its embeds, sorted and once each
+(`metadata.embed_origins`, only on such entries, so other entries keep their digests). A live page delivered with
+`delivery.csp: strict` adds `frame-src 'self' <origins>` to its policy (`@foliwake/release-formats/page-csp`);
+the origin accepts only origins of the list, so a stored value off the list never reaches a policy. Pages
+without embeds send the policy they sent before. The history view keeps `frame-src 'none'`.
+
 ## 5. URLs, links and local images
 
 ### 5.1 Link and URL safety
@@ -744,6 +799,7 @@ companion record `<file>.companions.json`, when present, names prepared files ne
 - 2026-10-25 amendment (fence-form question, §4.6): `data-question-id` (source ID), `data-select` (`single` or `multiple` only) and `data-version` (`1` only) on `section`; `type` on `input` also allows `checkbox`; `data-correct` on `form` allows one or more source IDs separated by single spaces. All additive; generated only from validated values.
 - 2026-11-16 amendment (tables, §3.6): the elements `table thead tbody tr th td`; `data-table` on `div`; `scope` (value `col` only) on `th`; `data-align` (`left`, `center` or `right` only) on `th` and `td`. Generated from the parsed table only; authors cannot write these elements (raw HTML is rejected).
 - 2026-11-16 amendment (inline references, §3.7), site schema only (the legacy schema of contract 1 does not change): `class` (`ref` and `ref-<kind>` of the kinds the page uses), `title` and `data-ref` (`^[a-z][a-z0-9-]*:\S{1,64}$`) on `img`; `class` and `data-ref` on `a`; `class` (also `ref-unknown`), `title` and `data-ref` on `span`; `class` `ref-unknown` and `data-ref` on `code`. A page that uses a reference is rendered with the site schema. Generated from the table and validated values only.
+- 2026-12-13 amendment (embed, §4.9): `data-provider` (a listed service only), `data-ratio` (`16/9`, `4/3`, `1/1`, `9/16` only) and `data-embed-src` (only player addresses of the form the engine builds, `EMBED_SRC_PATTERN`) on `div`; `class` and `data-component` allow `embed`. The `<a>` and `<img>` of the embed use the existing allowances. All additive; generated from the parsed address only, never copied from author text.
 - YAML cannot execute: no custom tags, no aliases (which also blocks alias expansion bombs), and no JavaScript-specific types.
 
 ## 7. Diagnostics
@@ -825,6 +881,8 @@ content/questions.md:12:5 error COMPONENT_FIELD_UNKNOWN accordion items[0].titel
 | `COMPONENT_VERSION_UNSUPPORTED` | error | 4.6: a fence `question` `version` other than `"1"` |
 | `COMPONENT_FIELD_VALUE` | error | 4.6: a string outside a field's fixed values (`select`) |
 | `COMPONENT_QUESTION_CORRECT_MULTIPLE` | error | 4.6 (and the `:::question` block): more than one correct answer on a single-answer question |
+| `COMPONENT_EMBED_PROVIDER` | error | 4.9: an `embed` address of a service that is not listed |
+| `COMPONENT_EMBED_URL` | error | 4.9: an `embed` address that is not one video of a listed service |
 | `COMPONENT_QUESTION_LANGUAGE` | error | 4.6 (and the block): the page language has no question text (supported: `ru`, `en`, `ka`) |
 | `CODE_DESCRIPTOR_INVALID` / `CODE_ASSET_MISSING` / `CODE_SCHEMA_NOT_DECLARED` | error | `page check` only (8.1): bad descriptor, a declared file that does not exist, or a schema name absent from the descriptor |
 | `CODE_ASSET_UNDECLARED` | warning | For example, `hero.js` exists but the descriptor says `js: false` |
@@ -906,6 +964,20 @@ Lesson enhancement (`components/lesson/lesson.js`):
 - Previous/next show one step; the new step's title receives focus. «Проверить» stays disabled until an option is chosen; checking disables the radios, marks the correct option (✓, «Верный ответ») and a wrong choice (×, «Ошибка»), and writes «Верно» or «Разберёмся», the chosen option's feedback (if any) and the shared feedback into the status region — as text, never as HTML — and moves focus to that region (the retry button is the next tab stop). Retry clears the attempt and focuses the first option. Steps are hidden, not removed, so an attempt survives navigation; a reload resets it.
 - A second `init` on the same root does nothing. Two lesson roots share nothing: every query starts at the root, and radio groups are per question form.
 - Without JavaScript, or when the module fails, every step is shown in order and each question's answer and explanations are in its native `<details>`.
+
+Embed enhancement (`components/embed/embed.js`, §4.9):
+
+- `init` reads the link (`:scope > [data-field="url"]`) and `data-embed-src`, which must match the engine's player
+  pattern; otherwise it throws before changing anything.
+- A plain activation of the link (click or Enter; not a modified click, which keeps opening a tab or window)
+  inserts `<iframe data-field="player">` after the link with that address, the link's title as `title`,
+  `allow="autoplay; encrypted-media; fullscreen; picture-in-picture"`, `referrerpolicy="strict-origin-when-cross-origin"`
+  and a `sandbox` that allows scripts, the frame's own origin, presentation and popups; then hides the link, sets
+  `data-embed-state="playing"` and focuses the player.
+- If the page's policy refuses the frame (`securitypolicyviolation` for `frame-src`), the player is removed, the
+  link shown again, `data-embed-state="refused"` set, and the next activation follows the link.
+- `embed.css` gives the link and the player the shape of `data-ratio` (`aspect-ratio`), draws the play button
+  without text and keeps a visible focus ring.
 
 ### 8.3 Loader: `scripts/components.js`
 

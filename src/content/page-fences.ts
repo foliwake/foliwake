@@ -2,11 +2,20 @@
 // its headings, Markdown fields and images checked, and its HTML prepared for rendering.
 
 import type { Root } from 'mdast';
+import type { DescribedImage } from '../media/index.js';
 import { nodeOffset, parseYaml, type ParsedYaml, type SourcePosition } from '@foliwake/release-formats/yaml';
 import { makeDiagnostic } from './diagnostics.js';
 import { checkMarkdownField, scalarOffset } from './markdown-field.js';
 import { componentHast } from './render.js';
-import { type ComponentPayload, knownComponentName, validateComponent } from './schemas.js';
+import { embedHast, embedOf, noteEmbedOrigin } from './embed-html.js';
+import { type ScalarFieldSpec, schemaFor } from './component-schemas.js';
+import {
+  type ComponentPayload,
+  type EmbedFencePayload,
+  type FenceComponentName,
+  knownComponentName,
+  validateComponent,
+} from './schemas.js';
 import type { HeadingMark } from './page-headings.js';
 import { type PageTask, startOf } from './page-walk.js';
 import { type PageTaskFacts, checkFenceImages } from './page-images.js';
@@ -56,9 +65,32 @@ export async function prepareFenceTask(
   }
   if (validated.diagnostics.length === 0 && imagesOk && markdownOk) {
     // No diagnostics: every field passed its check, so the value is the full payload of `name`.
-    const component = { name, value: validated.value } as Exclude<ComponentPayload, { name: 'question' }>;
+    if (name === 'embed') {
+      prepareEmbed(facts, task, validated.value as EmbedFencePayload, images);
+      return;
+    }
+    const component = { name, value: validated.value } as Exclude<ComponentPayload, { name: 'question' | 'embed' }>;
     task.render = () => componentHast(component, images, markdown);
   }
+}
+
+// An embed (§4.9) without problems: its player origin goes on the page (the live CSP), its link is rendered.
+function prepareEmbed(
+  facts: PageTaskFacts,
+  task: Extract<PageTask, { kind: 'component' }>,
+  value: EmbedFencePayload,
+  images: ReadonlyMap<string, DescribedImage>,
+): void {
+  noteEmbedOrigin(facts.result, embedOf(value));
+  const poster = value.poster === undefined ? undefined : images.get('poster');
+  task.render = () => embedHast(value, poster);
+}
+
+// Whether a component's `title` is one of the page's h2 headings (hero, accordion, lesson steps); an embed's is not.
+function titleIsHeading(name: FenceComponentName | null): boolean {
+  if (name === null) return false;
+  const spec = schemaFor(name).fields.title as ScalarFieldSpec | undefined;
+  return spec?.heading === 2;
 }
 
 function fenceHeadings(
@@ -69,7 +101,7 @@ function fenceHeadings(
 ): void {
   // Component h2s take part in the heading sequence (§3.2): the hero and
   // accordion `title`, and every lesson step title (§4.5).
-  const titleNode = validated.nodes.get('title');
+  const titleNode = titleIsHeading(validated.name) ? validated.nodes.get('title') : undefined;
   if (validated.name === 'hero' || titleNode) {
     headings.push({ level: 2, ...(titleNode ? parsed.position(nodeOffset(titleNode)) : fence) });
   }

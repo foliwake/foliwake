@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 import { buildSite } from '../../dist/content/index.js';
 import { SANITIZE_SCHEMA } from '../../dist/content/render.js';
+import { EMBED_SRC_PATTERN } from '@foliwake/release-formats/embeds';
 import { SOURCE_ID_PATTERN } from '../../dist/content/schemas.js';
 import { collect, serializeSchema } from '../../tools/compat/make-html-golden.mjs';
 
@@ -101,8 +102,12 @@ test('the sanitizer allow-list is a strict superset of e7cd995: only the listed,
   }
   for (const [tag, list] of Object.entries(before.attributes)) assert.ok(after.attributes[tag], `${tag} is still allowed`), assert.ok(list.length <= after.attributes[tag].length);
   assert.deepEqual(added.sort(), [
+    // Embed (§4.9): the player address the engine built (listed services only), the service and the shape.
+    `div[dataEmbedSrc]=${JSON.stringify([{ re: EMBED_SRC_PATTERN.source }])}`,
+    'div[dataProvider]=["youtube","vimeo"]',
     // Fence question attributes on the block root (§4.6), and the GFM table scroll container (§3.6, tables.ts tableHast).
     'div[dataQuestionId]=[{"re":"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"}]',
+    'div[dataRatio]=["16/9","4/3","1/1","9/16"]',
     'div[dataSelect]=["single","multiple"]',
     'div[dataTable]=null',
     'div[dataVersion]=["1"]',
@@ -115,7 +120,13 @@ test('the sanitizer allow-list is a strict superset of e7cd995: only the listed,
     'th[dataAlign]=["left","center","right"]',
     'th[scope]=["col"]',
   ]);
-  assert.deepEqual(widened.sort(), ['form[dataCorrect]', 'input[type]']);
+  assert.deepEqual(widened.sort(), ['div[className]', 'div[dataComponent]', 'form[dataCorrect]', 'input[type]']);
+  // The block root names: the old ones plus the `embed` component (§4.9), nothing else.
+  for (const name of ['className', 'dataComponent']) {
+    const values = (list) => list.find((rule) => Array.isArray(rule) && rule[0] === name).slice(1);
+    const old = values(before.attributes.div);
+    assert.deepEqual(values(after.attributes.div).filter((value) => !old.includes(value)), ['embed'], name);
+  }
   assert.deepEqual(after.attributes.input.find((r) => r[0] === 'type'), ['type', 'radio', 'checkbox']);
   // form[data-correct]: the source-ID pattern became "one or more source IDs
   // separated by single spaces" — every value the old pattern accepted still matches.

@@ -7,7 +7,18 @@ import remarkRehype, { type Options as RemarkRehypeOptions } from 'remark-rehype
 import rehypeSanitize, { type Options as SanitizeSchema } from 'rehype-sanitize';
 import { toHtml } from 'hast-util-to-html';
 import { CODE_LANG_PATTERN, ALLOWED_LINK_SCHEMES } from '@foliwake/release-formats/constants';
-import { COMPONENT_NAMES, OPTION_ID_PATTERN, QUESTION_VERSIONS, SOURCE_ID_PATTERN, type ComponentPayload, type LessonOptionPayload, type LessonQuestionPayload, type QuestionFencePayload } from './schemas.js';
+import { EMBED_PROVIDER_IDS, EMBED_SRC_PATTERN } from '@foliwake/release-formats/embeds';
+import {
+  EMBED_RATIOS,
+  FENCE_COMPONENT_NAMES,
+  OPTION_ID_PATTERN,
+  QUESTION_VERSIONS,
+  SOURCE_ID_PATTERN,
+  type ComponentPayload,
+  type LessonOptionPayload,
+  type LessonQuestionPayload,
+  type QuestionFencePayload,
+} from './schemas.js';
 import { checkLinkUrl } from './urls.js';
 import { IMAGE_SIZES, type DescribedImage } from '../media/index.js';
 import type { ImageLoading } from '../media/resize.js';
@@ -29,10 +40,11 @@ export interface ComponentFenceNode {
   data: { hast: Element };
 }
 
-// Section names the generator emits: the YAML catalogue plus the block-only
-// `question` card (markdown-authoring-plan.md §6.2). Not a schema list: the
-// descriptor rule (every catalogue name declared) still uses COMPONENT_NAMES.
-const SECTION_NAMES: readonly string[] = Object.freeze([...COMPONENT_NAMES, 'question'].sort());
+// Section names the generator emits: the YAML catalogue plus the optional fence
+// components, `question` (also the `:::question` card, markdown-authoring-plan.md §6.2)
+// and `embed`. Not a schema list: the descriptor rule (every catalogue name declared)
+// still uses COMPONENT_NAMES.
+const SECTION_NAMES: readonly string[] = FENCE_COMPONENT_NAMES;
 
 // `data-correct` of a fence question (§4.6): one or more option IDs separated
 // by single spaces. Every single source ID also matches, so the `form`
@@ -78,6 +90,10 @@ export const SANITIZE_SCHEMA: Readonly<SanitizeSchema> = Object.freeze<SanitizeS
       ['dataQuestionId', SOURCE_ID_PATTERN],
       ['dataSelect', 'single', 'multiple'],
       ['dataVersion', ...QUESTION_VERSIONS],
+      // Embed (§4.9): the listed service, the shape and the player address the engine built.
+      ['dataProvider', ...EMBED_PROVIDER_IDS],
+      ['dataRatio', ...EMBED_RATIOS],
+      ['dataEmbedSrc', EMBED_SRC_PATTERN],
       'dataTable',
     ],
     th: [['scope', 'col'], ['dataAlign', 'left', 'center', 'right']],
@@ -283,7 +299,7 @@ export function questionFenceHast(value: QuestionFencePayload, language: Questio
  * (`steps[0].body`) to its checked mdast root. Absent optional fields emit no element.
  */
 export function componentHast(
-  component: Exclude<ComponentPayload, { name: 'question' }>,
+  component: Exclude<ComponentPayload, { name: 'question' | 'embed' }>,
   images: ReadonlyMap<string, DescribedImage>,
   markdown: ReadonlyMap<string, MdastRoot> = new Map(),
 ): Element {
@@ -488,8 +504,8 @@ export function serializeHast(hast: HastNodes): string {
 /**
  * Throws when an `<a>` has an `<a>` ancestor (content-components.md §5.1,
  * CONTENT_LINK_NESTED). page.ts and the Markdown-field check reject nested
- * links before rendering, and no component emits `<a>` of its own, so this
- * is a generator bug if it fires. The sanitizer does not remove nested links.
+ * links before rendering, and the one component link (the `embed` link) holds
+ * no author Markdown, so this is a generator bug if it fires. The sanitizer does not remove nested links.
  */
 export function assertNoNestedLinks(node: HastNodes, insideLink = false): void {
   const isLink = node.type === 'element' && node.tagName === 'a';

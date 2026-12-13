@@ -76,7 +76,7 @@ const SINGLE_HTML = `<div data-component="question" class="question" data-questi
 
 test('schema: question is an optional fence component, not in the catalogue every frontend declares', () => {
   assert.deepEqual(Object.keys(COMPONENT_SCHEMAS).sort(), ['accordion', 'hero', 'lesson']);
-  assert.deepEqual(Object.keys(OPTIONAL_COMPONENT_SCHEMAS), ['question']);
+  assert.deepEqual(Object.keys(OPTIONAL_COMPONENT_SCHEMAS), ['question', 'embed']);
   assert.deepEqual(Object.keys(OPTIONAL_COMPONENT_SCHEMAS.question.fields), ['id', 'version', 'select', 'prompt', 'options', 'correct', 'explanation']);
   assert.ok(Object.isFrozen(OPTIONAL_COMPONENT_SCHEMAS.question.fields.select.values));
   // Stable option ID rule: a source ID starting with a letter.

@@ -1,0 +1,94 @@
+/* Embedded video (content-components.md §4.9). Without JavaScript the link opens the video on its
+   service; embed.js replaces it with the player on activation. Both keep the shape of `data-ratio`. */
+
+.embed {
+  margin-block: 1.5rem;
+}
+
+.embed > [data-field='url'],
+.embed > [data-field='player'] {
+  display: block;
+  position: relative;
+  inline-size: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background: #18181b;
+}
+
+.embed[data-ratio='4/3'] > * {
+  aspect-ratio: 4 / 3;
+}
+
+.embed[data-ratio='1/1'] > * {
+  aspect-ratio: 1 / 1;
+}
+
+.embed[data-ratio='9/16'] > * {
+  aspect-ratio: 9 / 16;
+  max-block-size: 80vh;
+  inline-size: auto;
+  margin-inline: auto;
+}
+
+.embed > [data-field='url'] {
+  color: #ffffff;
+  text-decoration: none;
+}
+
+.embed > [data-field='url'][hidden] {
+  display: none;
+}
+
+.embed > [data-field='url'] > [data-field='poster'] {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.embed > [data-field='url'] > [data-field='title'] {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  padding: 2.5rem 1rem 1rem;
+  font-weight: 600;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.75));
+}
+
+/* The play button: drawn, no text, so the link's name stays the title. */
+.embed > [data-field='url']::before,
+.embed > [data-field='url']::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+}
+
+.embed > [data-field='url']::before {
+  inline-size: 4rem;
+  block-size: 4rem;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.7);
+}
+
+.embed > [data-field='url']::after {
+  inline-size: 1.4rem;
+  block-size: 1.6rem;
+  translate: -35% -50%;
+  background: #ffffff;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.embed > [data-field='url']:hover::before {
+  background-color: rgb(0 0 0 / 0.85);
+}
+
+.embed > [data-field='url']:focus-visible {
+  outline: 3px solid var(--color-focus, #2563eb);
+  outline-offset: 3px;
+}
