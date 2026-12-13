@@ -660,7 +660,7 @@ ratio: 16/9
 | YouTube | `youtube.com/watch?v=<id>`, `youtu.be/<id>`, `/shorts/<id>`, `/live/<id>`, `/embed/<id>` (not `videoseries` or `live_stream`), `youtube-nocookie.com/embed/<id>` (`www.` and `m.` hosts; `t` or `start` kept) | `https://www.youtube-nocookie.com/embed/<id>?autoplay=1[&start=<s>]` | `https://www.youtube-nocookie.com` |
 | Vimeo | `vimeo.com/<n>`, `vimeo.com/<n>/<hash>`, `player.vimeo.com/video/<n>[?h=<hash>]` (`#t=` kept) | `https://player.vimeo.com/video/<n>?[h=<hash>&]dnt=1&autoplay=1[#t=<s>s]` | `https://player.vimeo.com` |
 
-An address is `http:` or `https:` without credentials or a port (an explicit default port is refused too). A host of no listed service is
+An address is written `http://` or `https://` and a host name, without credentials or a port (an explicit default port is refused too) and without backslashes; forms that URL parsing would repair (`https:host`, `https:///host`) are refused. A host of no listed service is
 `COMPONENT_EMBED_PROVIDER`; an address of a listed service that does not name one video (a channel, a playlist,
 an ID of the wrong shape, an unreadable start time) is `COMPONENT_EMBED_URL`; another scheme or a malformed
 address is `COMPONENT_EMBED_URL`. Each is positioned at the `url` value, with a fix. Other query parameters are

@@ -6,7 +6,8 @@
 import '../isolate-ledger.js';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import { livePageCsp } from '@foliwake/release-formats/page-csp';
@@ -14,10 +15,12 @@ import { buildSite } from '../../dist/content/index.js';
 import { useBrowser } from './setup.js';
 import { shell, statuses, waitForSettled } from './harness.js';
 
+const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const ctx = useBrowser();
 let body;
 let verticalBody;
 let longTitleBody;
+let posterBody;
 let dir;
 
 const fence = (url, title, extra = []) => [
@@ -65,6 +68,10 @@ before(async () => {
   body = await bodyOf(PAGE);
   verticalBody = await bodyOf(VERTICAL_PAGE);
   longTitleBody = await bodyOf(PAGE.replace('How to water a bed', LONG_TITLE));
+  await cp(path.join(REPO, 'content', 'images'), path.join(dir, 'content', 'images'), { recursive: true });
+  posterBody = await bodyOf(
+    PAGE.replace('title: How to water a bed', 'title: How to water a bed\nposter: ./images/road.jpg'),
+  );
 });
 
 after(async () => {
@@ -224,4 +231,19 @@ test('a long title on a narrow screen wraps below the play button and is not cut
   assert.ok(title.y >= box.y + 64, 'the play button (4rem) is above the title');
   assert.ok(title.y + title.height <= box.y + box.height + 0.5, 'the title is inside the link');
   assert.ok(title.x >= box.x && title.x + title.width <= box.x + box.width + 0.5, 'no horizontal overflow');
+});
+
+test('with a poster: the play button and the title stay above it, the title on a dark background', async () => {
+  const { page, external } = await load({ page: posterBody });
+  const link = page.locator('[data-provider="youtube"] > a');
+  assert.equal(await link.locator('img[data-field="poster"]').count(), 1);
+  const box = await link.boundingBox();
+  const hit = (x, y) => page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.tagName, [x, y]);
+  assert.equal(await hit(box.x + box.width / 2, box.y + box.height / 2), 'A', 'the play button, not the poster');
+  const title = link.locator('[data-field="title"]');
+  const titleBox = await title.boundingBox();
+  assert.equal(await hit(titleBox.x + 4, titleBox.y + 4), 'SPAN', 'the title, not the poster');
+  const background = await title.evaluate((node) => getComputedStyle(node).backgroundColor);
+  assert.equal(background, 'rgba(0, 0, 0, 0.75)');
+  assert.deepEqual(external, []);
 });

@@ -7,7 +7,8 @@
 
 // The same rule as the engine's EMBED_SRC_PATTERN (release-formats embeds.ts): listed services only.
 const PLAYER = new RegExp(
-  '^https://(?:www\\.youtube-nocookie\\.com/embed/[A-Za-z0-9_-]{11}\\?autoplay=1(?:&start=\\d{1,6})?' +
+  '^https://(?:www\\.youtube-nocookie\\.com/embed/(?!videoseries\\?|live_stream\\?)[A-Za-z0-9_-]{11}' +
+    '\\?autoplay=1(?:&start=\\d{1,6})?' +
     '|player\\.vimeo\\.com/video/[1-9]\\d{0,11}\\?(?:h=[0-9a-f]{6,20}&)?dnt=1&autoplay=1(?:#t=\\d{1,6}s)?)$',
 );
 const ALLOW = 'autoplay; encrypted-media; fullscreen; picture-in-picture';

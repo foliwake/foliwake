@@ -74,7 +74,8 @@ test('every existing fixture page renders byte for byte as at e7cd995 (bodies, c
 // The player addresses the sanitizer allows on an embed root (§4.9), as reviewed: pinned here, not read from the
 // code, so a wider pattern fails this test instead of changing both sides.
 const EMBED_SRC_REVIEWED = [
-  String.raw`^https:\/\/(?:www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}\?autoplay=1(?:&start=\d{1,6})?`,
+  String.raw`^https:\/\/(?:www\.youtube-nocookie\.com\/embed\/(?!videoseries\?|live_stream\?)[A-Za-z0-9_-]{11}`,
+  String.raw`\?autoplay=1(?:&start=\d{1,6})?`,
   String.raw`|player\.vimeo\.com\/video\/[1-9]\d{0,11}\?(?:h=[0-9a-f]{6,20}&)?dnt=1&autoplay=1(?:#t=\d{1,6}s)?)$`,
 ].join('');
 

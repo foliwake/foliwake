@@ -57,6 +57,7 @@
 .embed > [data-field='url']::before {
   content: '';
   position: relative;
+  z-index: 1;
   flex: none;
   margin: auto;
   inline-size: 4rem;
@@ -67,12 +68,14 @@
 
 .embed > [data-field='url'] > [data-field='title'] {
   position: relative;
-  padding: 2rem 1rem 1rem;
+  z-index: 1;
+  padding: 0.75rem 1rem 1rem;
   font-weight: 600;
   overflow-wrap: anywhere;
   border-end-start-radius: inherit;
   border-end-end-radius: inherit;
-  background: linear-gradient(transparent, rgb(0 0 0 / 0.75));
+  /* Dark enough behind every line, whatever the poster. */
+  background: rgb(0 0 0 / 0.75);
 }
 
 .embed > [data-field='url']:hover::before {

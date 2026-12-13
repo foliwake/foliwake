@@ -134,6 +134,10 @@ test('addresses: broken addresses, other schemes, ports and credentials are COMP
     'https://user:pw@www.youtube.com/watch?v=dQw4w9WgXcQ',
     'https://www.youtube.com:8443/watch?v=dQw4w9WgXcQ',
     'https://www.youtube.com:443/watch?v=dQw4w9WgXcQ',
+    'https:youtube.com:8443/watch?v=dQw4w9WgXcQ',
+    'https:///vimeo.com:443/123',
+    'https://vimeo.com:8443\\123',
+    'https://vimeo.com\\76979871',
     'https://www.youtube.com/embed/videoseries?list=PL123',
     'https://www.youtube.com/embed/live_stream?channel=UC123',
     'https://www.youtube.com/watch?v=short',
@@ -163,14 +167,21 @@ test('player addresses: all built ones match EMBED_SRC_PATTERN; embed.js checks 
     const parsed = parseEmbedUrl(url);
     assert.ok(parsed.ok && EMBED_SRC_PATTERN.test(parsed.embed.src), url);
   }
-  const foreign = ['https://www.youtube.com/embed/dQw4w9WgXcQ', 'https://player.vimeo.com/video/1?autoplay=1'];
+  const foreign = [
+    'https://www.youtube.com/embed/dQw4w9WgXcQ',
+    'https://player.vimeo.com/video/1?autoplay=1',
+    'https://www.youtube-nocookie.com/embed/videoseries?autoplay=1',
+    'https://www.youtube-nocookie.com/embed/live_stream?autoplay=1',
+    'https://player.vimeo.com/video/1?dnt=1&autoplay=1&h=abcdef',
+  ];
   for (const src of [...foreign, 'https://evil.example/']) {
     assert.ok(!EMBED_SRC_PATTERN.test(src), src);
   }
   const script = await readFile(path.join(REPO, 'components/embed/embed.js'), 'utf8');
-  const literal = /const PLAYER = new RegExp\(\n\s*'([^']*)' \+\n\s*'([^']*)',\n\);/.exec(script);
-  assert.ok(literal, 'embed.js declares PLAYER as two string parts');
-  const source = (literal[1] + literal[2]).replaceAll('\\\\', '\\');
+  const declaration = /const PLAYER = new RegExp\(\n([\s\S]*?)\n\);/.exec(script);
+  assert.ok(declaration, 'embed.js declares PLAYER as string parts');
+  const parts = [...declaration[1].matchAll(/'([^']*)'/g)].map((match) => match[1]);
+  const source = parts.join('').replaceAll('\\\\', '\\');
   assert.equal(new RegExp(source).source, EMBED_SRC_PATTERN.source);
 });
 
@@ -275,6 +286,12 @@ test('sanitizer: a player address the engine did not build is removed (defense i
   root.properties.dataProvider = 'evil';
   const out = serializeHast(sanitizeHast(tampered));
   assert.doesNotMatch(out, /evil|data-embed-src|data-provider/);
+  for (const reserved of ['videoseries', 'live_stream']) {
+    const again = dom(p.body);
+    const div = again.children.find((node) => node.tagName === 'div');
+    div.properties.dataEmbedSrc = `https://www.youtube-nocookie.com/embed/${reserved}?autoplay=1`;
+    assert.doesNotMatch(serializeHast(sanitizeHast(again)), /data-embed-src/, reserved);
+  }
 });
 
 test('frontends: a page with an embed requires a frontend that declares embed (used ⇒ declared)', async () => {

@@ -40,15 +40,21 @@ export type EmbedResult =
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 /** Embed paths of the right length that name a playlist or a channel's stream, not one video. */
 const YOUTUBE_RESERVED = new Set(['videoseries', 'live_stream']);
-/** An explicit port, also a default one that URL parsing would drop (`:443`). */
-const EXPLICIT_PORT = /^[a-z]+:\/\/[^/?#]*:\d*(?:[/?#]|$)/i;
+/**
+ * The written form an address must have before it is parsed: `http(s)://`, a host of letters, digits, dots and
+ * hyphens (no credentials, no port, not even a default one), then a path, query, fragment or nothing. URL parsing
+ * repairs other forms (`https:host`, `https:///host`, backslashes); they are refused instead.
+ */
+const WRITTEN_FORM = /^https?:\/\/[a-z0-9.-]+(?:[/?#][^\\]*)?$/i;
 const VIMEO_ID = /^[1-9]\d{0,11}$/;
 const VIMEO_HASH = /^[0-9a-f]{6,20}$/;
 /** A start time: seconds (`90`, `90s`) or `1h2m3s` parts. */
 const START_TIME = /^(?:(\d{1,2})h)?(?:(\d{1,4})m)?(?:(\d{1,6})s?)?$/;
 const MAX_START_SECONDS = 999_999;
 
-const YOUTUBE_SRC = String.raw`www\.youtube-nocookie\.com/embed/[A-Za-z0-9_-]{11}\?autoplay=1(?:&start=\d{1,6})?`;
+// One video's ID: never the reserved `videoseries` or `live_stream` (YOUTUBE_RESERVED).
+const YOUTUBE_VIDEO = String.raw`(?!videoseries\?|live_stream\?)[A-Za-z0-9_-]{11}`;
+const YOUTUBE_SRC = String.raw`www\.youtube-nocookie\.com/embed/${YOUTUBE_VIDEO}\?autoplay=1(?:&start=\d{1,6})?`;
 // Vimeo wants the private-link hash `h` first, before the other parameters.
 const VIMEO_PATH = String.raw`player\.vimeo\.com/video/[1-9]\d{0,11}\?(?:h=[0-9a-f]{6,20}&)?`;
 const VIMEO_SRC = `${VIMEO_PATH}${String.raw`dnt=1&autoplay=1(?:#t=\d{1,6}s)?`}`;
@@ -164,7 +170,7 @@ function vimeoEmbed(value: string, url: URL): EmbedResult {
 export function parseEmbedUrl(value: string): EmbedResult {
   const url = parsedUrl(value);
   const isHttp = url !== null && (url.protocol === 'https:' || url.protocol === 'http:');
-  if (!url || !isHttp || url.username || url.password || EXPLICIT_PORT.test(value)) {
+  if (!url || !isHttp || !WRITTEN_FORM.test(value) || url.port) {
     return problem(
       'COMPONENT_EMBED_URL',
       `${JSON.stringify(value)} is not the https:// address of a video.`,
