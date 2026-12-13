@@ -26,12 +26,14 @@ export type HeldLookup = 'member' | 'not_member' | 'other_place';
  * bytes that hashed to the digest, so a held shard can never carry another shard's members.
  */
 export function holdShard(bytes: Uint8Array, context: ShardContext): Parsed<HeldShard> {
-  const parsed = parseShard(bytes, context);
+  // One snapshot of the context: the digest checked against the bytes is the digest the shard is held under.
+  const { digest, set, bits, shard } = context;
+  const place = Object.freeze({ digest, set, bits, shard });
+  const parsed = parseShard(bytes, place);
   if (!parsed.ok) return parsed;
-  const { set, bits, shard, members } = parsed.value;
-  const place = Object.freeze({ set, bits, shard, digest: context.digest as Digest });
+  const { members } = parsed.value;
   const packed = set === 'code' ? packCodeMembers(members) : packMediaMembers(members);
-  return { ok: true, value: { place, packed } };
+  return { ok: true, value: { place: place as HeldShard['place'], packed } };
 }
 
 const samePlace = (a: ShardPlace, b: ShardPlace): boolean =>

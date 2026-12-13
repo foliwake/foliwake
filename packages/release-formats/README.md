@@ -40,7 +40,8 @@ release without a root: one written before the index, or a rootless one it gives
   `ELIGIBILITY_INDEX_OVERFLOW` diagnostic; the publisher then writes `{ epoch, unindexed: "overflow" }`.
   `ELIGIBILITY_INDEX_NEAR_LIMIT` warns at 13 bits, or when the largest shard at 13 bits passes half its ceiling.
   A build checks the whole set. A merge checks the width of every set and the largest shard of the places it
-  changed only (it reads no other shard); `eligibilityWarnings` gives the complete answer for whole sets.
+  changed; `eligibilityWarnings` gives the complete answer for whole sets. A merge reads the places its
+  additions fall into, and every shard of a set it splits.
 - **Strict parser.** Size first, then the digest asked for (roots and shards; a head record has none), canonical
   bytes (refusing spacing, duplicate keys and non-integer numbers), the schema, exact fields, and the reader's
   context: site and channel for a root and a head record, set, width and place for a shard (a cached shard

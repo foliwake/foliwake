@@ -169,6 +169,18 @@ test('a held shard is bound to the bytes of its digest: another shard of its pla
   const mixed = holdShard(a.bytes, { ...place, digest: b.digest });
   assert.equal(mixed.ok, false);
   assert.equal(mixed.code, 'digest_mismatch');
+  let reads = 0;
+  const shifting = {
+    ...place,
+    get digest() {
+      reads += 1;
+      return reads === 1 ? a.digest : b.digest;
+    },
+  };
+  const once = holdShard(a.bytes, shifting);
+  assert.equal(reads, 1, 'the context is read once');
+  assert.equal(once.value.place.digest, a.digest);
+  assert.equal(heldLookup(once.value, { ...place, digest: b.digest }, short), 'other_place');
   const held = holdShard(b.bytes, { ...place, digest: b.digest }).value;
   assert.equal(heldLookup(held, { ...place, digest: b.digest }, short), 'not_member');
   assert.equal(heldLookup(held, { ...place, digest: b.digest }, long), 'member');
