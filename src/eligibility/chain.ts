@@ -222,14 +222,14 @@ export function setsAsArrays(sets: ChainSets): Record<string, string[]> {
 /**
  * The head a channel's reference names, with its record; null only when there is no reference at all. A
  * reference that is not a `site-ref/1` of this channel naming a valid release id is incomplete history, never "no
- * history". Its site must be this site; or, when `boundToSite` (the store's own binding names this site: an
- * adopted legacy install, also after a storage move), a non-empty legacy name that its release record carries too.
+ * history". Its site must be this site; or, when `adopted` (the store's own binding names this site and records it as
+ * adopted: a legacy install, also after a storage move), a non-empty legacy name that its release record carries too.
  */
 export async function readRefHead(
   store: Store,
   site: string,
   channel: Channel,
-  boundToSite = false,
+  adopted = false,
 ): Promise<KnownHead | null> {
   const key = refKey(channel);
   const got = await store.get(key);
@@ -246,15 +246,15 @@ export async function readRefHead(
   if (fields.schema !== 'site-ref/1' || fields.channel !== channel) throw refused;
   if (typeof id !== 'string' || !SITE_RELEASE_ID.test(id)) throw refused;
   const record = await siteRelease(store, channel, id as SiteReleaseId);
-  if (!namesThisSite(fields.site, record, site, boundToSite)) throw refused;
+  if (!namesThisSite(fields.site, record, site, adopted)) throw refused;
   return { id: id as SiteReleaseId, record };
 }
 
 /**
- * The reference and its release name the same site: this one, or (in a store bound to this site) a non-empty
- * legacy name. Adoption provenance is not checked: a storage move does not keep it (see the limitations).
+ * The reference and its release name the same site: this one, or (in a store whose binding records this site as
+ * adopted) a non-empty legacy name. The flag proves adoption, not which legacy name the install had.
  */
-function namesThisSite(refSite: unknown, record: SiteReleaseRecord, site: string, boundToSite: boolean): boolean {
+function namesThisSite(refSite: unknown, record: SiteReleaseRecord, site: string, adopted: boolean): boolean {
   if (typeof refSite !== 'string' || refSite === '' || record.site !== refSite) return false;
-  return refSite === site || boundToSite;
+  return refSite === site || adopted;
 }

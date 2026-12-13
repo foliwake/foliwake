@@ -1105,7 +1105,7 @@ foliwake drive to-docs --tree "<Drive>/Lessons/Georgia" --mappings rules.json --
 
 Write the eligibility index of a site's current release when it carries none
 
-Reads the whole committed history of the channel from the store and writes the index and a head record (eligibility/heads/&lt;release&gt;.json), create-only. Nothing reads the index yet; the next publish builds on it. Exits non-zero when the history cannot be read whole, does not fit, or keeps moving.
+Reads the whole committed history of the channel from the store and writes the index and a head record (eligibility/heads/&lt;release&gt;.json), create-only. Origins and Workers do not read the index yet; the next publish builds on it. Exits non-zero when the history cannot be read whole, does not fit, or keeps moving.
 
 ```text
 foliwake eligibility backfill [flags]

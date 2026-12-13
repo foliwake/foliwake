@@ -12,6 +12,7 @@ import { buildEligibilityIndex, buildHeadRecord } from '@foliwake/release-format
 
 import { backfillEligibility } from '../../dist/eligibility/backfill.js';
 import { fencedWrites } from '../../dist/eligibility/fence.js';
+import { storeAdoption } from '../../dist/eligibility/site.js';
 import { verifyEligibility } from '../../dist/eligibility/verify.js';
 import { SITE, randomHex, seeded } from './helpers.js';
 import { history, tamperable } from './history.js';
@@ -381,7 +382,13 @@ test('verify with a damaged shard still reports a wrong positive in a readable o
   assert.equal(found.missing.count, 0, 'nothing is called missing for the unreadable shard');
 });
 
-test('an adopted legacy install (also after a storage move): references keep the legacy site name', async () => {
+/** The store's own site.json, as init (adopted: false), `site adopt` or a storage move writes it. */
+function bindStore(store, site, adopted) {
+  const record = { schema: 'site-binding/1', site, storage_target: 'http://moved/bucket', created_at: 'x', adopted };
+  store.replace('site.json', JSON.stringify(record));
+}
+
+test('legacy site names in references: accepted only in a store whose site.json records the adoption', async () => {
   for (const channel of ['live', 'preview']) {
     const store = tamperable();
     const chain = history(store, channel);
@@ -390,16 +397,32 @@ test('an adopted legacy install (also after a storage move): references keep the
     await chain.commit({ code: newCodeId(), kind, legacy: true, extra: legacy });
     await chain.commit({ media: media(1), legacy: true, extra: legacy });
     const ref = (site) => ({ schema: 'site-ref/1', site, channel, generation: 2, site_release: chain.head() });
-    const request = { store, site: SITE, channel, fenced: direct };
     store.replace(`refs/${channel}.json`, JSON.stringify(ref('local')));
-    await assert.rejects(backfillEligibility(request), { code: 'ELIGIBILITY_HISTORY_INCOMPLETE' }, 'not bound');
-    assert.equal((await backfillEligibility({ ...request, boundToSite: true })).state, 'written', channel);
-    assert.equal((await verifyEligibility({ store, site: SITE, channel, boundToSite: true })).ok, true, channel);
+    const resolved = async () => ({ store, site: SITE, channel, adopted: await storeAdoption(store, SITE) });
+    const incomplete = { code: 'ELIGIBILITY_HISTORY_INCOMPLETE' };
+    // Never adopted (init), or adopted and moved by an older engine (the flag lost), or adopted as another site.
+    for (const [site, adopted] of [
+      [SITE, false],
+      ['other', true],
+    ]) {
+      bindStore(store, site, adopted);
+      await assert.rejects(backfillEligibility({ ...(await resolved()), fenced: direct }), incomplete, site);
+      const report = await verifyEligibility(await resolved());
+      assert.ok(
+        report.problems.some((item) => item.code === incomplete.code),
+        `${site} ${adopted}`,
+      );
+      assert.equal((await store.get(headKey(chain.head()))).status, 'missing', 'no head record written');
+    }
+    // Adopted (also a storage move by this engine, which keeps the flag).
+    bindStore(store, SITE, true);
+    assert.equal((await backfillEligibility({ ...(await resolved()), fenced: direct })).state, 'written', channel);
+    assert.equal((await verifyEligibility(await resolved())).ok, true, channel);
     for (const other of ['', 'elsewhere']) {
       store.replace(`refs/${channel}.json`, JSON.stringify(ref(other)));
-      const report = await verifyEligibility({ store, site: SITE, channel, boundToSite: true });
+      const report = await verifyEligibility(await resolved());
       assert.ok(
-        report.problems.some((item) => item.code === 'ELIGIBILITY_HISTORY_INCOMPLETE'),
+        report.problems.some((item) => item.code === incomplete.code),
         `${other}`,
       );
     }

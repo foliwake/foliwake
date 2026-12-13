@@ -60,8 +60,8 @@ export interface VerifyRequest {
   store: Store;
   site: string;
   channel: Channel;
-  /** The store's own binding names this site (legacy reference names are then accepted, see readRefHead). */
-  boundToSite?: boolean;
+  /** The store's binding records this site as adopted (legacy reference names are then accepted: readRefHead). */
+  adopted?: boolean;
 }
 
 /** The members of one set that could be read, and the shard places that could not. */
@@ -205,7 +205,7 @@ function compareCanonical(request: VerifyRequest, chain: ChainRead, root: Digest
 }
 
 async function verifyHead(request: VerifyRequest, report: VerifyReport): Promise<void> {
-  const head = await readRefHead(request.store, request.site, request.channel, request.boundToSite);
+  const head = await readRefHead(request.store, request.site, request.channel, request.adopted);
   if (!head) return;
   report.head = head.id;
   const chain = await readChain(request.store, request.channel, head.id, null, head);

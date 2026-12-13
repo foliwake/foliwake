@@ -36,8 +36,8 @@ export interface BackfillRequest {
   /** Runs one batch of writes inside the site's state lease, after its storage binding is checked again. */
   fenced: <T>(writes: () => Promise<T>) => Promise<T>;
   maxPasses?: number;
-  /** The store's own binding names this site (legacy reference names are then accepted, see readRefHead). */
-  boundToSite?: boolean;
+  /** The store's binding records this site as adopted (legacy reference names are then accepted: readRefHead). */
+  adopted?: boolean;
 }
 
 export type BackfillState = 'no_history' | 'already_indexed' | 'written' | 'lagging' | 'diverged';
@@ -77,7 +77,7 @@ interface Indexed {
 /** The channel's head, strictly: a malformed reference or head record is an incomplete history. */
 async function readHead(request: BackfillRequest) {
   try {
-    return await readRefHead(request.store, request.site, request.channel, request.boundToSite);
+    return await readRefHead(request.store, request.site, request.channel, request.adopted);
   } catch (error) {
     if (error instanceof IncompleteHistory) throw new BackfillError('ELIGIBILITY_HISTORY_INCOMPLETE', error.message);
     throw error;

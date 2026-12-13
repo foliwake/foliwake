@@ -31,7 +31,7 @@ export default class EligibilityVerify extends DirectCommand {
       const report = await verifyEligibility({
         store: opened.store,
         site: opened.site.id,
-        boundToSite: opened.boundToSite,
+        adopted: opened.adopted,
         channel: flags.channel as 'live' | 'preview',
       });
       for (const line of verifyLines(report)) this.log(line);

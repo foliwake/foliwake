@@ -7,7 +7,8 @@ export default class EligibilityBackfill extends DirectCommand {
 
   static description =
     'Reads the whole committed history of the channel from the store and writes the index and a head record ' +
-    '(eligibility/heads/<release>.json), create-only. Nothing reads the index yet; the next publish builds on it. ' +
+    '(eligibility/heads/<release>.json), create-only. Origins and Workers do not read the index yet; ' +
+    'the next publish builds on it. ' +
     'Exits non-zero when the history cannot be read whole, does not fit, or keeps moving.';
 
   static examples = [
@@ -36,7 +37,7 @@ export default class EligibilityBackfill extends DirectCommand {
         site: opened.site.id,
         channel,
         fenced,
-        boundToSite: opened.boundToSite,
+        adopted: opened.adopted,
       });
       this.log(backfillLine(report));
       if (report.state === 'lagging' || report.state === 'diverged') process.exitCode = 1;

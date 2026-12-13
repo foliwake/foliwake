@@ -9,8 +9,8 @@ import type { Store } from '../store/types.js';
 export interface EligibilitySite {
   site: CredentialedSite;
   store: Store;
-  /** The store's own binding (`site.json`) names this site. */
-  boundToSite: boolean;
+  /** The store's own binding (`site.json`) names this site and records it as adopted (`site adopt`). */
+  adopted: boolean;
   close(): void;
 }
 
@@ -27,10 +27,18 @@ export async function openEligibilitySite(
     context.close();
     throw error;
   }
-  const binding = await readSiteBinding(context.store).catch((error: unknown) => {
+  const adopted = await storeAdoption(context.store, site.id).catch((error: unknown) => {
     context.close();
     throw error;
   });
-  const boundToSite = binding?.site === site.id;
-  return { site, store: context.store, boundToSite, close: () => context.close() };
+  return { site, store: context.store, adopted, close: () => context.close() };
+}
+
+/**
+ * Whether the store's own binding (`site.json`) names `siteId` and records it as adopted: the only case in which
+ * references may carry another, legacy site name. A storage move keeps the flag (storage-move/run.ts).
+ */
+export async function storeAdoption(store: Pick<Store, 'get'>, siteId: string): Promise<boolean> {
+  const binding = await readSiteBinding(store);
+  return binding?.site === siteId && binding.adopted === true;
 }
