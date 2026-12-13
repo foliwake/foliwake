@@ -5,7 +5,7 @@ import '../isolate-ledger.js';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { rm, writeFile } from 'node:fs/promises';
+import { rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createDevServer } from '../../dist/server/server.js';
 import { DATA, TROOPS, siteWith } from '../content/data-helpers.js';
@@ -112,4 +112,44 @@ test('a file changed on disk is checked again: a new ETag, and a 404 once it fai
   const refused = await get('/media/audio/b.mp3', { headers: { Range: 'bytes=0-0' } });
   assert.equal(refused.status, 404);
   await refused.arrayBuffer();
+});
+
+test('a matching If-None-Match is 304 before any range, on GET and HEAD', async () => {
+  for (const [method, range] of [
+    ['GET', undefined],
+    ['HEAD', undefined],
+    ['GET', 'bytes=0-1'],
+    ['GET', 'bytes=999-'],
+  ]) {
+    const headers = { 'If-None-Match': ETAG, ...(range ? { Range: range } : {}) };
+    const response = await get(URL_PATH, { method, headers });
+    assert.equal(response.status, 304, `${method} ${range}`);
+    assert.equal(response.headers.get('etag'), ETAG);
+    await response.arrayBuffer();
+  }
+});
+
+test('the range unit is case-insensitive', async () => {
+  const response = await get(URL_PATH, { headers: { Range: 'Bytes=0-1' } });
+  assert.equal(response.status, 206);
+  assert.deepEqual(await bytesOf(response), MP3.subarray(0, 2));
+});
+
+test('one file under two extensions is checked by each kind: a GeoJSON file is not an MP3 by a link', async () => {
+  const link = path.join(dir, 'content', 'data', 'troops-link.mp3');
+  await symlink(path.join(dir, 'content', 'data', 'troops.geojson'), link);
+  assert.equal((await get('/media/data/troops.geojson')).status, 200, 'checked and kept as GeoJSON');
+  const refused = await get('/media/data/troops-link.mp3', { headers: { Range: 'bytes=0-0' } });
+  assert.equal(refused.status, 404, 'the audio check runs and refuses it');
+  await refused.arrayBuffer();
+});
+
+test('a reader that goes away mid-file leaves the server answering', async () => {
+  const controller = new AbortController();
+  const response = await get(URL_PATH, { signal: controller.signal });
+  controller.abort();
+  await response.arrayBuffer().catch(() => {});
+  const again = await get(URL_PATH, { headers: { Range: 'bytes=0-0' } });
+  assert.equal(again.status, 206);
+  await again.arrayBuffer();
 });

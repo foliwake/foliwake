@@ -3,9 +3,10 @@
 // as a data link. Anything else under /media/ stays with the image route; a refused file is a 404.
 //
 // The file is streamed from one open handle, whole or by one byte range (dev-ranges.ts), so a player can seek.
-// Its check reads it whole once; the result is kept for that handle's file as long as its identity, size and
-// times stay the same, so the many range requests of one playback do not read it again. The ETag is the
-// SHA-256 of the bytes, the same ETag the file has on a published site.
+// Its check reads it whole once; the result is kept for that file and kind as long as its identity, size and
+// times stay the same, so the many range requests of one playback do not read it again. Only the last 64 files
+// are kept: an older one is read and checked again. The ETag is the SHA-256 of the bytes, the same ETag the
+// file has on a published site.
 import { createHash } from 'node:crypto';
 import { type FileHandle, open } from 'node:fs/promises';
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
@@ -33,7 +34,7 @@ export interface DevDataRequest {
   headers?: IncomingHttpHeaders;
 }
 
-/** A file that passed its kind's check, by what identifies its contents on disk. */
+/** A file that passed one kind's check, by what identifies its contents on disk. */
 interface CheckedFile {
   identity: string;
   sha256: string;
@@ -46,14 +47,12 @@ const checkedFiles = new Map<string, CheckedFile>();
 export async function serveDevData(res: ServerResponse, request: DevDataRequest): Promise<void> {
   const { realPath, kind, contentType } = await findDataFile(request);
   const handle = await open(realPath, 'r');
-  try {
-    const { size, sha256 } = await checkedFacts(handle, realPath, kind, request.rest);
-    const file = { handle, size, etag: `"${sha256}"`, headers: { 'Content-Type': contentType } };
-    answerDevFile(res, { method: request.method, headers: request.headers ?? {} }, file);
-  } catch (error) {
+  const { size, sha256 } = await checkedFacts(handle, realPath, kind, request.rest).catch(async (error: unknown) => {
     await handle.close();
     throw error;
-  }
+  });
+  const file = { handle, size, etag: `"${sha256}"`, headers: { 'Content-Type': contentType } };
+  await answerDevFile(res, { method: request.method, headers: request.headers ?? {} }, file);
 }
 
 async function findDataFile({ contentRoot, data, rest }: DevDataRequest) {
@@ -70,9 +69,9 @@ function identityOf(stats: { dev: number; ino: number; size: number; mtimeMs: nu
   return [stats.dev, stats.ino, stats.size, stats.mtimeMs, stats.ctimeMs].join(':');
 }
 
-function remember(realPath: string, checked: CheckedFile): void {
-  checkedFiles.delete(realPath);
-  checkedFiles.set(realPath, checked);
+function remember(checkedAs: string, checked: CheckedFile): void {
+  checkedFiles.delete(checkedAs);
+  checkedFiles.set(checkedAs, checked);
   const oldest = checkedFiles.keys().next().value;
   if (checkedFiles.size > CHECKED_FILES_KEPT && oldest !== undefined) checkedFiles.delete(oldest);
 }
@@ -81,13 +80,15 @@ function remember(realPath: string, checked: CheckedFile): void {
 async function checkedFacts(handle: FileHandle, realPath: string, kind: FileKind, rest: readonly string[]) {
   const stats = await handle.stat();
   if (!stats.isFile() || stats.size > kind.maxBytes) throw new NotFound();
+  // Keyed by kind too: one file reached under two extensions (a link) passes each kind's check on its own.
+  const checkedAs = `${kind.id}:${realPath}`;
   const identity = identityOf(stats);
-  const known = checkedFiles.get(realPath);
+  const known = checkedFiles.get(checkedAs);
   if (known?.identity === identity) return { size: stats.size, sha256: known.sha256 };
   const bytes = await handle.readFile();
   const isSameSize = bytes.length === stats.size;
   if (!isSameSize || !kind.validate(bytes, JSON.stringify(rest.join('/'))).ok) throw new NotFound();
   const sha256 = createHash('sha256').update(bytes).digest('hex');
-  remember(realPath, { identity, sha256 });
+  remember(checkedAs, { identity, sha256 });
   return { size: stats.size, sha256 };
 }

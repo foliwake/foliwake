@@ -460,3 +460,45 @@ test('memory: a file costs twice its size read whole, and the same small amount 
   assert.ok(streamed256.peakGrowthMegabytes < 64, `256 MiB streamed: ${streamed256.peakGrowthMegabytes} MiB`);
   assert.ok(streamed1024.peakGrowthMegabytes < 64, `1 GiB streamed: ${streamed1024.peakGrowthMegabytes} MiB`);
 });
+
+// A store that answers a range with another number of bytes than it promised.
+function lyingRangeStreams(store, sentBytes) {
+  return {
+    head: (key) => store.head(key),
+    open: async () => {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array(sentBytes).fill(48));
+          controller.close();
+        },
+      });
+      const contentRange = `bytes 0-9/${FILE_BYTES.length}`;
+      return { status: 'ok', stream, size: 10, token: null, contentRange, contentType: null };
+    },
+  };
+}
+
+/** The status and the bytes that arrived; `complete` is false when the transfer broke off. */
+function rawRequest(port, pathname, headers) {
+  return new Promise((resolve) => {
+    const req = http.request({ host: '127.0.0.1', port, path: pathname, headers }, (res) => {
+      let length = 0;
+      res.on('data', (chunk) => (length += chunk.length));
+      res.on('end', () => resolve({ status: res.statusCode, complete: res.complete, length }));
+      res.on('error', () => resolve({ status: res.statusCode, complete: false, length }));
+    });
+    req.on('error', () => resolve({ status: null, complete: false, length: 0 }));
+    req.end();
+  });
+}
+
+for (const [what, sent] of [['fewer', 4], ['more', 16]]) {
+  test(`a range whose store sends ${what} bytes than it promised never completes`, async () => {
+    const { store } = s3Over(smallSite());
+    const assetStreams = lyingRangeStreams(store, sent);
+    const server = await startOrigin({ port: 0, log() {}, store, channel: 'live', assetStreams });
+    servers.push(server);
+    const response = await rawRequest(server.address().port, `/${MEDIA_KEY}`, { Range: 'bytes=0-9' });
+    assert.equal(response.complete && response.length === 10, false, JSON.stringify(response));
+  });
+}

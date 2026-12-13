@@ -849,12 +849,19 @@ Pages, plain bodies, indexes and sitemaps ignore `Range` and answer the whole 20
 differences:
 
 - No ceiling and no cache copy: a Docker origin sets no `readLimits` and has no response cache of its own. A GET is one
-  store read and a HEAD one head.
+  store read and a HEAD one head. A range beyond the end costs one more head when the store's `416` does not name the
+  size.
+- A failed check after the headers went closes the connection: Node has no bare `500` to fall back on, so the reader
+  sees a broken transfer. A range is held to the length the store gave it: more bytes or fewer break it the same way.
+- A `206` carries the file's immutable `Cache-Control`, as on the Worker: the bytes behind a hash URL never change, so
+  a browser or a cache outside the origin may keep the part. Its bytes were counted, not hashed.
 - On preview, every asset response, `206` and `416` included, carries the preview headers of §8.1 (`Cache-Control:
   no-store, private`, `X-Robots-Tag: noindex`).
 - A whole GET answers what it answered before, the same status, body and headers, plus `Accept-Ranges: bytes`. Two
   things differ in how: bytes that do not match the file's hash now fail the transfer as above, where the origin used to
   send them with their own hash as the ETag; and a matching `If-None-Match` answers `304` with no read.
+- The range unit is case-insensitive, and a range is passed to the store in one normalized form; a last byte before the
+  first is not a range, and the whole file is sent.
 - A store that cannot stream (no `head` or `getStream`) is read whole and `Range` is ignored, as before. Every store the
   engine opens streams. A local folder store (`file://`) reads the whole object for a stream or a range and checks it
   against its SHA-256 (SQLite reads a value only whole); an S3-compatible store reads only the range.
@@ -864,7 +871,7 @@ differences:
   not stored.
 
 `foliwake dev` answers one range of a data file the same way, with `Cache-Control: no-store` and the SHA-256 of the file
-as its ETag. Its image variants ignore `Range`.
+as its ETag, and a matching `If-None-Match` with `304`. Its image variants ignore `Range`.
 
 #### 8.6.3 Freshness: the 5-minute bound, and no outage grace
 

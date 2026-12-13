@@ -14,31 +14,55 @@ import type { StreamResult } from './types.js';
 export type ByteRangeAnswer =
   { kind: 'whole' } | { kind: 'range'; start: number; end: number } | { kind: 'unsatisfiable' };
 
-/** The one-range forms. Several ranges, or any other unit, do not match. */
-export const ONE_BYTE_RANGE = /^bytes=(?:(\d+)-(\d*)|-(\d+))$/;
+/** The one-range forms; the unit is case-insensitive (RFC 9110 §14.1). Several ranges do not match. */
+export const ONE_BYTE_RANGE = /^bytes=(?:(\d+)-(\d*)|-(\d+))$/i;
+
+/** One range as asked, in exact integers: offsets of any length keep their order. */
+type AskedRange = { kind: 'from'; first: bigint; last: bigint | null } | { kind: 'suffix'; length: bigint };
 
 const WHOLE: ByteRangeAnswer = { kind: 'whole' };
 const UNSATISFIABLE: ByteRangeAnswer = { kind: 'unsatisfiable' };
 
-function fromStart(start: number, lastAsked: number | null, size: number): ByteRangeAnswer {
-  if (lastAsked !== null && lastAsked < start) return WHOLE;
-  if (start >= size) return UNSATISFIABLE;
-  const end = lastAsked === null ? size - 1 : Math.min(lastAsked, size - 1);
-  return { kind: 'range', start, end };
+/** The one range `value` asks for; null for no value, another form, or a last byte before the first. */
+function parseOneRange(value: string | null | undefined): AskedRange | null {
+  const match = typeof value === 'string' ? ONE_BYTE_RANGE.exec(value) : null;
+  if (!match) return null;
+  const [, first, last, suffixLength] = match;
+  if (suffixLength !== undefined) return { kind: 'suffix', length: BigInt(suffixLength) };
+  const asked: AskedRange = { kind: 'from', first: BigInt(first), last: last === '' ? null : BigInt(last) };
+  return asked.last !== null && asked.last < asked.first ? null : asked;
 }
 
-function suffix(length: number, size: number): ByteRangeAnswer {
-  if (length === 0 || size === 0) return UNSATISFIABLE;
-  return { kind: 'range', start: Math.max(0, size - length), end: size - 1 };
+/**
+ * `value` in the one form every reader and store reads alike (`bytes=a-b`, `bytes=a-`, `bytes=-n`, lowercase,
+ * no leading zeros), or null when it is not one range a reader honours: the whole file is meant.
+ */
+export function normalizedByteRange(value: string | null | undefined): string | null {
+  const asked = parseOneRange(value);
+  if (asked === null) return null;
+  if (asked.kind === 'suffix') return `bytes=-${asked.length}`;
+  return `bytes=${asked.first}-${asked.last ?? ''}`;
+}
+
+function fromStart(first: bigint, last: bigint | null, size: number): ByteRangeAnswer {
+  const total = BigInt(size);
+  if (first >= total) return UNSATISFIABLE;
+  const end = last === null || last >= total ? size - 1 : Number(last);
+  return { kind: 'range', start: Number(first), end };
+}
+
+function suffix(length: bigint, size: number): ByteRangeAnswer {
+  if (length === 0n || size === 0) return UNSATISFIABLE;
+  const start = length >= BigInt(size) ? 0 : size - Number(length);
+  return { kind: 'range', start, end: size - 1 };
 }
 
 /** The range `value` asks of an object of `size` bytes; no value, or a form not honoured, is the whole. */
 export function resolveByteRange(value: string | null | undefined, size: number): ByteRangeAnswer {
-  const match = typeof value === 'string' ? ONE_BYTE_RANGE.exec(value) : null;
-  if (!match) return WHOLE;
-  const [, first, last, suffixLength] = match;
-  if (suffixLength !== undefined) return suffix(Number(suffixLength), size);
-  return fromStart(Number(first), last === '' ? null : Number(last), size);
+  const asked = parseOneRange(value);
+  if (asked === null) return WHOLE;
+  if (asked.kind === 'suffix') return suffix(asked.length, size);
+  return fromStart(asked.first, asked.last, size);
 }
 
 /** The `Content-Range` value of a range that was answered. */

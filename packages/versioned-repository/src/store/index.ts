@@ -19,7 +19,7 @@ export {
   type StoreConfigFields,
 } from './capability-cache.js';
 export { DEFAULT_SESSION_LIFETIME_MS, MAX_SESSION_LIFETIME_MS, withCapabilitySession } from './capability-session.js';
-export { ONE_BYTE_RANGE, contentRangeOf, resolveByteRange, type ByteRangeAnswer } from './byte-ranges.js';
+export { contentRangeOf, normalizedByteRange, resolveByteRange, type ByteRangeAnswer } from './byte-ranges.js';
 export { StoreError, type StoreErrorKind } from './errors.js';
 export { putImmutable } from './immutable.js';
 export { onStoreIntegrityFailure, reportStoreIntegrityFailure } from './integrity-events.js';

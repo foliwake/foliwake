@@ -195,13 +195,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - On a Worker host the read broker opens any `media/<sha256>.<ext>` for its delivery Worker without checking
     which release lists it, so a file stored only for a preview is readable there by its hash if the delivery
     Worker itself is compromised. Public routes still answer `404` until a live release lists the file.
-  - One byte range per request is answered by every reader: the Worker, the Docker origin on live and preview
-    (`foliwake server`, `foliwake serve`) and `foliwake dev` for data files. Several ranges in one request get the
-    whole file. A range from an S3-compatible store is held to its length but not hashed (the hash on record is of
-    the whole file); a range from a local folder store (`file://`) reads the whole object and checks it. `foliwake
-    dev` reads a data file whole once to check it, and again only when it changes; its image variants are sent
-    whole, without ranges. Every data file kind answers ranges, not only audio: a per-kind range policy comes with
-    the kinds registry v2.
+  - One byte range per request is answered by every reader: the Worker, the Docker origin on live and preview (`foliwake
+    server`, `foliwake serve`) and `foliwake dev` for data files. Several ranges in one request get the whole file. A
+    range from an S3-compatible store is held to its length but not hashed (the hash on record is of the whole file); a
+    range from a local folder store (`file://`) reads the whole object and checks it. `foliwake dev` reads a data file
+    whole to check it, and again when it changes or when 64 other files were checked since; its image variants are sent
+    whole, without ranges. Every data file kind answers ranges, not only audio: a per-kind range policy comes with the
+    kinds registry v2.
   - Behind the Varnish of `foliwake server` or `cache:up`, the first range of a file fetches the whole file into
     the cache, and later ranges come from that copy. A player that seeks near the end of a large file waits until
     Varnish has it. Ranges of a file over the Worker's 100 MiB ceiling are not answered by a Worker (bounded

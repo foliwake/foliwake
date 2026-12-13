@@ -80,7 +80,7 @@ before(async () => {
   publisher = await open(ws, store, { data: DATA });
   assert.ok(['committed', 'done'].includes((await publisher.init({})).state));
   assert.equal((await publisher.preview({ requestedBy: 'test' })).state, 'done');
-  const served = servedSite(siteEntry(), store);
+  const served = servedSite(siteEntry(), countingReads(store));
   assert.ok(served.assetStreams, 'a served site streams its assets');
   ports.live = await startChannel('live', served);
   ports.preview = await startChannel('preview', served);
@@ -95,6 +95,22 @@ after(async () => {
 });
 
 const CHANNELS = { live, preview };
+
+/** What was read of the MP3 itself: 'head', 'get' or 'getStream', in order. */
+const reads = [];
+
+// The store as the served site sees it, recording each read of the MP3's key.
+function countingReads(inner) {
+  const note = (op, key) => key.endsWith(`${HASH}.mp3`) && reads.push(op);
+  return {
+    kind: inner.kind,
+    get: (key) => (note('get', key), inner.get(key)),
+    head: (key) => (note('head', key), inner.head(key)),
+    getStream: (key, options) => (note('getStream', key), inner.getStream(key, options)),
+    putCreateOnly: (...args) => inner.putCreateOnly(...args),
+    putIfMatch: (...args) => inner.putIfMatch(...args),
+  };
+}
 
 describe('before the publish: the preview answers ranges, live does not have the file', () => {
   test('preview: one range is 206 with its bytes, and preview headers', async () => {
@@ -147,29 +163,38 @@ describe('after the publish: live and preview alike', () => {
       assert.match(response.headers['cache-control'], /no-store/);
     });
 
-    test(`${name}: If-Range with the ETag keeps the range; another value or several ranges send the whole`, async () => {
+    test(`${name}: If-Range with the ETag keeps the range; another value or several ranges: the whole`, async () => {
       const same = await get(URL_PATH, { headers: { Range: 'bytes=0-9', 'If-Range': ETAG } });
       assert.equal(same.status, 206);
       assert.deepEqual(same.body, MP3.subarray(0, 10));
       const stale = await get(URL_PATH, { headers: { Range: 'bytes=0-9', 'If-Range': '"another"' } });
       assert.equal(stale.status, 200);
       assert.deepEqual(stale.body, MP3);
-      const several = await get(URL_PATH, { headers: { Range: 'bytes=0-1,5-6' } });
-      assert.equal(several.status, 200);
-      assert.deepEqual(several.body, MP3);
+      for (const range of ['bytes=0-1,5-6', 'bytes=9-3']) {
+        const whole = await get(URL_PATH, { headers: { Range: range } });
+        assert.equal(whole.status, 200, range);
+        assert.deepEqual(whole.body, MP3, range);
+      }
+      const upper = await get(URL_PATH, { headers: { Range: 'Bytes=0-1' } });
+      assert.equal(upper.status, 206, 'the unit is case-insensitive');
+      assert.deepEqual(upper.body, MP3.subarray(0, 2));
     });
 
-    test(`${name}: a matching If-None-Match is 304 without a body`, async () => {
-      const response = await get(URL_PATH, { headers: { 'If-None-Match': ETAG } });
+    test(`${name}: a matching If-None-Match is 304 without a body and reads nothing of the file`, async () => {
+      reads.length = 0;
+      const response = await get(URL_PATH, { headers: { 'If-None-Match': ETAG, Range: 'bytes=0-9' } });
       assert.equal(response.status, 304);
       assert.equal(response.body.length, 0);
+      assert.deepEqual(reads, []);
     });
 
-    test(`${name}: HEAD ignores Range and reads no bytes`, async () => {
+    test(`${name}: HEAD ignores Range and reads the size only`, async () => {
+      reads.length = 0;
       const response = await get(URL_PATH, { method: 'HEAD', headers: { Range: 'bytes=0-9' } });
       assert.equal(response.status, 200);
       assert.equal(response.headers['content-length'], String(MP3.length));
       assert.equal(response.body.length, 0);
+      assert.deepEqual(reads, ['head']);
     });
   }
 
