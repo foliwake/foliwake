@@ -241,6 +241,37 @@ test('without limits, a failed read in a walk waits for the reads under way, the
   assert.equal((await get(port, `/${mediaKeyOf(40)}`)).statusCode, 200, 'the next request walks again');
 });
 
+const olderKeys = [40, 41, 42, 43, 44].map((index) => `/${mediaKeyOf(index)}`);
+const isRecordRead = (key) => !key.startsWith('refs/') && !key.startsWith('media/');
+
+test('without limits, cold requests for older keys walk at once and read each record once', HELD, async () => {
+  const { store, reads, underWay, release } = storeWithHistory(50, { isHeld: isOlderContent });
+  const { port } = await originOver(store);
+  const answers = olderKeys.map((pathname) => get(port, pathname));
+  try {
+    await until(() => underWay.get('content-releases/') >= 8);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  } finally {
+    release();
+  }
+  assert.deepEqual((await Promise.all(answers)).map((answer) => answer.statusCode), [200, 200, 200, 200, 200]);
+  const readTwice = reads.filter((key, at) => isRecordRead(key) && reads.indexOf(key) !== at);
+  assert.deepEqual(readTwice, [], 'walks under way together share each record read');
+});
+
+test('without limits, a failure shared by walks under way together fails each, and each is retried', async () => {
+  const missing = [`content-releases/${idOf('cr', 3)}.json`];
+  const { store, reads, restore } = storeWithHistory(50, { missing, delays: { 'content-releases/': 5 } });
+  const { port } = await originOver(store);
+  const failed = await Promise.all(olderKeys.map((pathname) => get(port, pathname)));
+  assert.deepEqual(failed.map((answer) => answer.statusCode), [503, 503, 503, 503, 503]);
+  restore();
+  reads.length = 0;
+  const answers = await Promise.all(olderKeys.map((pathname) => get(port, pathname)));
+  assert.deepEqual(answers.map((answer) => answer.statusCode), [200, 200, 200, 200, 200]);
+  assert.ok(reads.includes(missing[0]), 'the record that failed is read again');
+});
+
 test('without limits, the code of the current release is proved from that release alone', async () => {
   const { store, reads } = storeWithHistory(50);
   const { port } = await originOver(store);

@@ -502,23 +502,23 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   are deploy variables, not a table of sites read from the installation.
 - After a restart, a Docker origin proves a code or media file in a few store reads when the release live now
   lists it: four on live (its reference, site, content and code release). On preview: three for media of the
-  current preview (four if it is a migration), three for code of the release live now, and six for code of the
-  default branch's selection (the live head first, then the branch reference, its selection and its code
-  release). Everything else still
+  current preview (four if it is a migration) and three for code of the release live now. Everything else still
   walks a whole committed history once per restart, in the request that needs it: a file that only an older
-  release lists, a file no release lists (`404`), and any asset on an explicit branch host
+  release lists, a file no release lists (`404`), code of a branch (its first request walks the live and preview
+  histories, then the branch's selections, as before), and any asset on an explicit branch host
   (`<label>.<preview host>`, readable branch names), whose first request walks the branch's selection history.
   A walk of site releases costs about one store round trip per release, so 150 releases at 70 ms a read take
   about 11 s. A branch walk reads its selections one after another and then their code releases one after
   another: about two round trips per selection, so 150 selections with code of their own take about 21 s. That
   is longer than the 10 s first-byte timeout of the Varnish package, so the first such live request after a
-  restart can answer `503`; the walk goes on, and later requests are answered from what it proved. Requests that miss
-  together each start a walk; they share every record read. A failed walk is walked again by the next request.
-  A committed index of eligible files would remove the walk; it is not built.
-- On preview, a request that is reading a branch's selections when another request finds the branch deleted
+  restart can answer `503`; the walk goes on, and later requests are answered from what it proved. Requests
+  that miss together each start a walk: a record that one of them is reading is read once for all, a record
+  read before is taken from the record cache while it holds it, and each reads the reference itself. A failed
+  walk is walked again by the next request. A committed index of eligible files would remove the walk; it is
+  not built.
+- On preview, a request that is walking a branch's selections when another request finds the branch deleted
   can keep that branch's code eligible on the default preview host until a later request reads the deleted
-  reference again. Preview only, behind its sign-in. It was there before the read changes above, which keep
-  branch evidence only in a request for that branch's code.
+  reference again. Preview only, behind its sign-in; the read changes above do not touch branch walks.
 - The host of resized images is set per site (`media.cdnBase`) and again in an application's `foliwake.remote.json`
   (`app.media.base`); there is no installation-wide media host, and an application does not read it from delivery.
 - Varnish is the cache tested end to end. Cloudflare purge by tag and the Worker origin are available but are configured and operated by you ([deploy the Worker origin](/guide/deploy-cloudflare-worker)). Other CDN adapters do not exist yet.

@@ -1,4 +1,5 @@
-// A restarted preview origin proves the code it is asked for from the heads, not from whole histories.
+// A restarted preview origin proves code of the release live now, and media of the current preview, from those
+// releases alone; everything else from the walks, as before.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
@@ -56,45 +57,32 @@ function putBranch(put) {
   }
 }
 
-// `put` changes the store while the origin runs; a read for which `isHeld(key)` is true waits for `release()`.
-function recordingStore({ isHeld = () => false } = {}) {
+// `put` changes the store while the origin runs.
+function recordingStore() {
   const objects = new Map();
   const put = (key, value) => objects.set(key, Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)));
   putChains(put);
   putBranch(put);
   const reads = [];
-  let release;
-  const held = new Promise((resolve) => (release = resolve));
   const store = {
     async get(key) {
       reads.push(key);
-      if (isHeld(key)) await held;
       const body = objects.get(key);
       return body ? { status: 'ok', body, token: '"t"', contentType: null } : { status: 'missing' };
     },
   };
-  const remove = (key) => objects.delete(key);
-  return { store, reads, put, remove, release };
+  return { store, reads, put };
 }
 
-async function previewOrigin(options) {
-  const { store, ...recorded } = recordingStore(options);
+async function previewOrigin() {
+  const { store, ...recorded } = recordingStore();
   const server = await startOrigin({ port: 0, store, channel: 'preview', log: () => {} });
   servers.push(server);
   const get = (pathname) => fetch(`http://127.0.0.1:${server.address().port}${pathname}`);
   return { get, ...recorded };
 }
 
-/** Waits until `isTrue()`, checking every millisecond, for at most two seconds. */
-async function until(isTrue) {
-  for (let waited = 0; !isTrue(); waited++) {
-    if (waited > 2000) throw new Error('timed out waiting');
-    await new Promise((resolve) => setTimeout(resolve, 1));
-  }
-}
-
 const branchRefKey = `branches/${LABEL}/ref.json`;
-const headSelectionKey = `branches/${LABEL}/selections/${selectionOf(2)}.json`;
 const liveHeadReads = ['refs/live.json', `site-releases/${idOf('sr', 0)}.json`, `code-releases/${idOf('cd', 0)}.json`];
 const retiredRef = {
   schema: 'branch-ref/1',
@@ -110,13 +98,6 @@ test('the code of the release live now is proved from that release alone', async
   assert.deepEqual(reads, [...liveHeadReads, `code/${idOf('cd', 0)}/app.js`]);
 });
 
-test('the code of the branch head is proved from the live head and the selection alone', async () => {
-  const { get, reads } = await previewOrigin();
-  assert.equal((await get(codeFileOf(idOf('cd', 102)))).status, 200);
-  const branchHead = [branchRefKey, headSelectionKey, `code-releases/${idOf('cd', 102)}.json`];
-  assert.deepEqual(reads, [...liveHeadReads, ...branchHead, `code/${idOf('cd', 102)}/app.js`]);
-});
-
 test('older code is still proved by the walks, and code outside every history is not', async () => {
   const { get } = await previewOrigin();
   assert.equal((await get(codeFileOf(idOf('cd', RELEASES - 1)))).status, 200, 'oldest live release');
@@ -129,28 +110,6 @@ test('a request for live code keeps no branch evidence: deleting the branch then
   const { get, put } = await previewOrigin();
   assert.equal((await get(codeFileOf(idOf('cd', 0)))).status, 200);
   put(branchRefKey, retiredRef);
-  assert.equal((await get(codeFileOf(idOf('cd', 102)))).status, 404);
-});
-
-test('a branch found deleted by the head shortcut loses its code, even when live code answers', async () => {
-  const { get, put } = await previewOrigin();
-  assert.equal((await get(codeFileOf(idOf('cd', 102)))).status, 200, 'branch head code');
-  put(branchRefKey, retiredRef);
-  assert.equal((await get(codeFileOf(idOf('cd', RELEASES - 1)))).status, 200, 'older live code, after the deletion');
-  assert.equal((await get(codeFileOf(idOf('cd', 102)))).status, 404, 'branch code is no longer eligible');
-});
-
-// The read held open is released in `finally`; the timeout is a last guard against a hang.
-test('older live code read while the branch is deleted keeps no branch evidence', { timeout: 10000 }, async () => {
-  const { get, put, reads, release } = await previewOrigin({ isHeld: (key) => key === headSelectionKey });
-  const older = get(codeFileOf(idOf('cd', RELEASES - 1)));
-  try {
-    await until(() => reads.includes(headSelectionKey));
-    put(branchRefKey, retiredRef);
-  } finally {
-    release();
-  }
-  assert.equal((await older).status, 200);
   assert.equal((await get(codeFileOf(idOf('cd', 102)))).status, 404);
 });
 
@@ -177,19 +136,3 @@ test('preview media of a current migration preview also reads its code release',
   assert.deepEqual(reads, ['refs/preview.json', ...currentPreview, code, PREVIEW_MEDIA]);
 });
 
-test('a failed request for a file the branch head does not declare keeps no branch evidence', async () => {
-  const unreadable = `site-releases/${idOf('sr', 10)}.json`;
-  const { get, put, remove } = await previewOrigin();
-  remove(unreadable);
-  assert.equal((await get(`/code/${idOf('cd', 102)}/undeclared.js`)).status, 503, 'the live walk cannot finish');
-  put(branchRefKey, retiredRef);
-  put(unreadable, { content_release: idOf('cr', 0), code_release: idOf('cd', 10), parent: idOf('sr', 11) }); // back
-  assert.equal((await get(codeFileOf(idOf('cd', 102)))).status, 404, 'deleted branch: its code is not eligible');
-});
-
-test('a branch head selection that is JSON null: older live code answers, branch code is a 503', async () => {
-  const { get, put } = await previewOrigin();
-  put(headSelectionKey, 'null');
-  assert.equal((await get(codeFileOf(idOf('cd', RELEASES - 1)))).status, 200, 'older live code');
-  assert.equal((await get(codeFileOf(idOf('cd', 102)))).status, 503, 'branch code needs the branch: unreadable');
-});
