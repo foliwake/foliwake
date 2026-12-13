@@ -75,9 +75,10 @@ async function storedWithSize(store: Store, key: string, bytes: Uint8Array): Pro
   return true;
 }
 
-// verifyExisting: a shared media key already holding `bytes` (read back, SHA-256 compared); nothing is sent.
+// verifyExisting: a shared media key already holding `bytes`, read back and its SHA-256 compared (no ETag
+// shortcut: the point is to read them); nothing is sent.
 async function storedAndRead(store: Store, key: string, digest: string, bytes: Uint8Array): Promise<boolean> {
-  const found = await checkStoredBytes(store, key, digest, rememberContentEtag(digest, bytes));
+  const found = await checkStoredBytes(store, key, digest, null);
   if (found.status !== 'same') return false;
   count('upload.reused');
   count('upload.reused.bytes', bytes.byteLength);
@@ -98,12 +99,60 @@ async function existingSharedMedia(
   return (await storedWithSize(store, key, bytes)) ? 'skipped' : null;
 }
 
+// Read first (see the header): a key the base release references, checked against `digest` before an upload.
+// `bytes`: the bytes to be stored, when the caller holds them (their MD5 lets the store answer without
+// sending them back: @foliwake/versioned-repository/store stored-bytes.ts).
+async function readFirst(
+  store: Store,
+  expected: ReadonlySet<string>,
+  { key, digest, bytes }: { key: string; digest: string; bytes?: Uint8Array },
+): Promise<boolean> {
+  if (!expected.has(key)) return false;
+  const etag = bytes === undefined ? knownContentEtag(digest) : rememberContentEtag(digest, bytes);
+  const found = await checkStoredBytes(store, key, digest, etag);
+  if (found.status !== 'same') return false;
+  // An existing immutable object reused after checking its bytes (the #36 reuse counters), found by a read first.
+  count('upload.reused');
+  count('upload.reused.bytes', bytes?.byteLength ?? found.read);
+  count('upload.verified-existing');
+  return true;
+}
+
+/** One object to store: its key, bytes, their SHA-256 and content type. */
+interface Upload {
+  key: string;
+  bytes: Uint8Array;
+  digest: string;
+  contentType: string;
+}
+
+/** What one upload needs of its session. */
+interface UploadContext {
+  store: Store;
+  expected: ReadonlySet<string>;
+  verifyExisting: boolean;
+  skipped: Set<string>;
+}
+
+// One upload: skipped or read back when the shared object is there, read first when expected, else written
+// create-only. True when the stored bytes are verified by their SHA-256; a skip by size is not.
+async function uploadOne(context: UploadContext, upload: Upload): Promise<boolean> {
+  const { store, expected, verifyExisting, skipped } = context;
+  const existing = await existingSharedMedia(store, upload, verifyExisting);
+  if (existing === 'skipped') skipped.add(upload.key);
+  if (existing === 'skipped') return false; // trusted by its size only: never counted as verified
+  if (existing === 'read') return true;
+  if (await readFirst(store, expected, upload)) return true;
+  await putEntryObject(store, upload.key, upload.bytes, upload.contentType);
+  return true;
+}
+
 export function createUploadSession(
   store: Store,
   expected: ReadonlySet<string> = new Set(),
   { verifyExisting = false }: UploadSessionOptions = {},
 ): UploadSession {
-  const skipped = new Set<string>(); // keys skipped by their size, checked again by missingSkipped()
+  const context: UploadContext = { store, expected, verifyExisting, skipped: new Set() };
   const verifiedKeys = new Map<string, string>(); // key → SHA-256 verified there by this operation
   const inflight = new Map<string, { digest: string; done: Promise<boolean> }>(); // key → its first check/upload
   const once = (key: string, digest: string, run: () => Promise<boolean>): Promise<boolean> => {
@@ -116,19 +165,6 @@ export function createUploadSession(
     inflight.set(key, { digest, done });
     return done;
   };
-  // `bytes`: the bytes to be stored, when the caller holds them (their MD5 lets the store answer
-  // without sending them back: @foliwake/versioned-repository/store stored-bytes.ts).
-  const readFirst = async (key: string, digest: string, bytes?: Uint8Array): Promise<boolean> => {
-    if (!expected.has(key)) return false;
-    const etag = bytes === undefined ? knownContentEtag(digest) : rememberContentEtag(digest, bytes);
-    const found = await checkStoredBytes(store, key, digest, etag);
-    if (found.status !== 'same') return false;
-    // An existing immutable object reused after checking its bytes (the #36 reuse counters), found by a read first.
-    count('upload.reused');
-    count('upload.reused.bytes', bytes?.byteLength ?? found.read);
-    count('upload.verified-existing');
-    return true;
-  };
   return {
     verified: (key, digest) => verifiedKeys.get(key) === digest,
     markVerified: (key, digest) => {
@@ -138,22 +174,14 @@ export function createUploadSession(
       if (verifiedKeys.get(key) === digest) return true;
       const pending = inflight.get(key);
       if (pending && pending.digest === digest && (await pending.done)) return true;
-      return readFirst(key, digest);
+      return readFirst(store, expected, { key, digest });
     },
     async put(key, bytes, contentType) {
       const digest = digestBytes(bytes);
       if (verifiedKeys.get(key) === digest || inflight.get(key)?.digest === digest) count('upload.deduplicated');
-      await once(key, digest, async () => {
-        const existing = await existingSharedMedia(store, { key, digest, bytes }, verifyExisting);
-        if (existing === 'skipped') skipped.add(key);
-        if (existing === 'skipped') return false; // trusted by its size only: never counted as verified
-        if (existing === 'read') return true;
-        if (await readFirst(key, digest, bytes)) return true;
-        await putEntryObject(store, key, bytes, contentType);
-        return true;
-      });
+      await once(key, digest, () => uploadOne(context, { key, bytes, digest, contentType }));
     },
-    recheckSkipped: (forEach) => recheck(store, [...skipped], forEach),
+    recheckSkipped: (forEach) => recheck(store, [...context.skipped], forEach),
   };
 }
 

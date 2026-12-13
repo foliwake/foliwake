@@ -12,8 +12,11 @@ import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
+import { forgetContentEtags } from '@foliwake/versioned-repository/store';
 import { verifyExistingOf } from '../../dist/publish/upload-session.js';
+import { createS3Store } from '../../dist/store/index.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
+import { fakeS3 } from '../store/fake-s3.js';
 import { REPO, cleanupAll, commitCode, dbIn, editFile, helpPage, live, open, readJson, setup } from './helpers.js';
 
 after(cleanupAll);
@@ -328,5 +331,32 @@ test("a size check never stands in for the digest check of an untrusted preview'
     assert.deepEqual(await readJson(store, 'refs/preview.json'), before, 'the preview is unchanged');
   } finally {
     other.close();
+  }
+});
+
+test('verifyExisting on S3 with MD5 ETags reads the object (no 304 shortcut) and sends nothing', async () => {
+  forgetContentEtags();
+  const file = mp3Of(64 * 1024);
+  const key = `media/${sha(file)}.mp3`;
+  const fake = fakeS3({ md5Etags: true });
+  const store = createS3Store(fake.options);
+  const { ws, publisher } = await walkSite(store, file);
+  const preview = await publisher.preview({ pages: ['walk'], requestedBy: 'test' });
+  assert.equal(preview.state, 'done', JSON.stringify(preview));
+  publisher.close();
+  const verifying = await open(ws, store, { data: DATA, verifyExisting: true });
+  try {
+    const mark = fake.state.log.length;
+    const expect = { preview: preview.siteRelease };
+    const published = await verifying.publish({ pages: ['walk'], requestedBy: 'test', expect });
+    assert.equal(published.state, 'committed', JSON.stringify(published));
+    const requests = fake.state.log.slice(mark).filter((entry) => entry.key.endsWith(key));
+    assert.deepEqual(
+      requests.map(({ method, status }) => `${method} ${status}`),
+      ['GET 200'],
+      'one full read of the file',
+    );
+  } finally {
+    verifying.close();
   }
 });

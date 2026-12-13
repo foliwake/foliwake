@@ -34,6 +34,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { StoreError, type StoreErrorKind } from './errors.js';
+import { readFacts, readObject, sqliteMessage } from './filesystem-reads.js';
 import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store } from './types.js';
 
 export const DATABASE_FILE = 'foliwake-store.sqlite';
@@ -183,8 +184,10 @@ function privateDatabase(database: string): Stats {
 
 const sameFile = (a: Stats, b: Stats): boolean => a.dev === b.dev && a.ino === b.ino;
 
-function sqliteMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+// A read's injected failure (tests), before it is applied.
+function throwIfInjected(fault: FilesystemFault | null, op: 'get' | 'head', key: string): void {
+  const kind = fault?.kind ?? 'unavailable';
+  if (fault) throw new StoreError(kind, `injected ${kind} before ${op} ${key}`);
 }
 
 /** Opens (and on first use initialises) the filesystem store at `root`. */
@@ -308,34 +311,12 @@ export function createFilesystemStore({ root, faults: initialFaults = [], busyTi
     rootId,
     createdSchema,
     async get(key): Promise<GetResult> {
-      const fault = takeFault('get', key, 'before');
-      if (fault) throw new StoreError(fault.kind ?? 'unavailable', `injected ${fault.kind ?? 'unavailable'} before get ${key}`);
-      let row: Record<string, unknown> | undefined;
-      try {
-        row = select.get(key) as Record<string, unknown> | undefined;
-      } catch (error) {
-        throw new StoreError('unavailable', `get ${key} failed (${sqliteMessage(error)})`, { cause: error });
-      }
-      if (!row) return { status: 'missing' };
-      const body = Buffer.from(row.bytes as Uint8Array); // BLOB column: node:sqlite returns a Uint8Array
-      if (createHash('sha256').update(body).digest('hex') !== row.sha256) throw new StoreError('integrity', `${key}: stored bytes do not match their recorded SHA-256`);
-      return { status: 'ok', body, token: row.token as string, contentType: (row.content_type as string | null) ?? null };
+      throwIfInjected(takeFault('get', key, 'before'), 'get', key);
+      return readObject(select, key);
     },
-    // The size of the row's bytes, by SQLite; they are neither read nor checked against their SHA-256 (get() does).
     async head(key): Promise<HeadResult> {
-      const fault = takeFault('head', key, 'before');
-      if (fault) {
-        const kind = fault.kind ?? 'unavailable';
-        throw new StoreError(kind, `injected ${kind} before head ${key}`);
-      }
-      let row: Record<string, unknown> | undefined;
-      try {
-        row = selectFacts.get(key) as Record<string, unknown> | undefined;
-      } catch (error) {
-        throw new StoreError('unavailable', `head ${key} failed (${sqliteMessage(error)})`, { cause: error });
-      }
-      if (!row) return { status: 'missing' };
-      return { status: 'ok', size: Number(row.size), contentType: (row.content_type as string | null) ?? null };
+      throwIfInjected(takeFault('head', key, 'before'), 'head', key);
+      return readFacts(selectFacts, key);
     },
     async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
       return transaction<PutCreateOnlyResult>('putCreateOnly', key, () => {

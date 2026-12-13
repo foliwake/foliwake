@@ -125,3 +125,11 @@ export async function readChannel(store: Pick<Store, 'get'>, channel: 'live' | '
 export function asLiveEntry(entry: ContentEntry): ContentEntry {
   return { ...entry, media: entry.media.map((key) => (key.startsWith(PREVIEW_PREFIX) ? key.slice(PREVIEW_PREFIX.length) : key)) };
 }
+
+/**
+ * The key a review target lists for the media file `name`: the shared `media/<name>` (contract §2), or the
+ * `preview/media/<name>` copy that targets recorded before media keys were shared list; null when neither.
+ */
+export function reviewMediaKey(name: string, isListed: (key: string) => boolean): string | null {
+  return [`media/${name}`, `preview/media/${name}`].find(isListed) ?? null;
+}

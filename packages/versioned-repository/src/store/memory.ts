@@ -30,6 +30,12 @@ function tokenFor(bytes: Uint8Array, counter: number): string {
   return `"mem-${counter}-${createHash('md5').update(bytes).digest('hex').slice(0, 8)}"`;
 }
 
+function factsOf(object: { body: Buffer; contentType: string } | undefined): HeadResult {
+  return object
+    ? { status: 'ok', size: object.body.byteLength, contentType: object.contentType }
+    : { status: 'missing' };
+}
+
 export function createMemoryStore(): MemoryStore {
   const objects = new Map<string, { body: Buffer; token: string; contentType: string }>();
   let counter = 0;
@@ -75,10 +81,7 @@ export function createMemoryStore(): MemoryStore {
     async head(key): Promise<HeadResult> {
       log.push(['head', key]);
       maybeFail('head', key, 'before');
-      const object = objects.get(key);
-      return object
-        ? { status: 'ok', size: object.body.byteLength, contentType: object.contentType }
-        : { status: 'missing' };
+      return factsOf(objects.get(key));
     },
     async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
       log.push(['putCreateOnly', key]);

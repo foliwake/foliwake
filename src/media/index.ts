@@ -34,7 +34,7 @@ import { SHARP_VERSIONS, validateDecode, variantOf, type ImageFormat, type Sourc
 import { PIXEL_BUDGET } from './limiter.js';
 import { createVariantCache } from './variant-cache.js';
 import { cdnImageUrl } from '@foliwake/release-formats/media-urls';
-import type { ImageResize } from './resize.js';
+import type { MediaArtifact, PublishMediaOptions, PublishMediaProvider } from './publish-types.js';
 
 /** Source size limits (§5.2). */
 export interface MediaLimits {
@@ -83,19 +83,7 @@ export interface LocalMediaProvider extends MediaProvider {
   variant(request?: { relativePath?: string; width?: number }): Promise<VariantResult>;
 }
 
-/** A generated variant for create-only upload. */
-export interface MediaArtifact {
-  key: string;
-  bytes: Buffer;
-  contentType: string;
-}
-
-export interface PublishMediaProvider extends MediaProvider {
-  readonly kind: 'publish';
-  readonly limits: Readonly<MediaLimits>;
-  keyForUrl(url: string): string;
-  artifacts(): MediaArtifact[];
-}
+export type { MediaArtifact, PublishMediaProvider } from './publish-types.js';
 
 export const VARIANT_WIDTHS: readonly number[] = Object.freeze([480, 960, 1600]);
 export const IMAGE_SIZES = '(max-width: 68rem) 100vw, 68rem';
@@ -323,15 +311,6 @@ export function createLocalMediaProvider({ contentRoot, cacheDir, limits }: { co
       return { ok: true, bytes: variant.bytes, contentType: source.contentType };
     },
   };
-}
-
-/** The options of createPublishMediaProvider. */
-interface PublishMediaOptions {
-  contentRoot?: string;
-  limits?: Partial<MediaLimits>;
-  onRead?: (relativePath: string) => void;
-  cacheDir?: string;
-  resize?: ImageResize;
 }
 
 /**

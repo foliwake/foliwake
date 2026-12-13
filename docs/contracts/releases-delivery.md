@@ -42,7 +42,10 @@ refs/preview.json                     MUTABLE    preview reference (CAS only)
 ~~~
 
 - Immutable keys are written with create-only conditional writes (`If-None-Match: *`). A 412 on retry is resolved by reading the object back and comparing its application digest; equal means success, different means a bug (stop).
-- Unselected drafts stay in the working directory or under `preview/`. Preparing a selected publish may upload its bodies and media to immutable keys, but uploading does not authorize public delivery. Public routes never read `preview/` or `refs/preview.json`.
+- Unselected drafts stay in the working directory or, previewed, in the preview: their bodies and Markdown under
+  `preview/`, their media at the shared `media/` keys (no-copy amendment below), public only once a live release
+  lists them (§2.1). Preparing a selected publish may upload its bodies and media to immutable keys, but uploading
+  does not authorize public delivery. Public routes never read `preview/` or `refs/preview.json`.
 - The backing store is private: browsers and the CDN access assets through the origin, never through a public bucket URL. Media enters `media/` during preparation; public eligibility begins only when a site release referencing it successfully commits. Section 2.1 defines this gate independently of SQLite.
 - Nothing is deleted in the MVP. Destructive garbage collection is deferred (09 §2).
 - **No-copy amendment (2026-12-13, file layer slice 2).** Media keys are shared by both channels: a preview stores
@@ -507,7 +510,9 @@ Unless a scenario says otherwise, it starts from the state right after 6.1 (gen 
 3. Upload body blob and `cr_example_02`, `sr_example_02` (parent `sr_example_01`). Record `commit_pending`. CAS `If-Match: <opaque-token-6>` → 200, gen 2. Commit.
 4. Invalidate `/questions` only.
 
-Outcome: only `/questions` changes. B's edits and its image remain in the working directory and, if previewed, under `preview/` behind protection. They have no public URL.
+Outcome: only `/questions` changes. B's edits and its image remain in the working directory and, if previewed,
+in the preview behind protection: the body under `preview/`, the image at its shared `media/` key, which no live
+release lists. They have no public URL (§2.1).
 
 ### 6.2 Release JS/CSS
 

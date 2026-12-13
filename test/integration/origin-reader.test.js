@@ -20,6 +20,8 @@ import * as current from '@foliwake/origin/server';
 import { createBranchManager } from '../../dist/branches/index.js';
 import { branchHostKey, branchLabel, branchRefKey, selectionKey } from '@foliwake/release-formats/branches';
 import { StoreError as CurrentStoreError } from '../../dist/store/errors.js';
+import { canonicalBytes, contentReleaseId, contentReleaseRecord } from '../../dist/publish/records.js';
+import { newSiteReleaseId } from '../../dist/publish/records.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { LIVE_HOST, SITE, buildHistoryFixture } from '../history/fixture.js';
 import { appendFile } from 'node:fs/promises';
@@ -43,6 +45,7 @@ let memory;
 let codeZ; // a code release only the branch selected
 let k; // store keys and URL paths of the fixture
 
+const keysOfFixture = () => k;
 const json = (key) => memory.get(key).then((got) => JSON.parse(got.body.toString('utf8')));
 const hexOf = (digest) => digest.slice('sha256:'.length);
 
@@ -116,7 +119,7 @@ after(async () => {
 });
 
 /** Per-key faults over the fixture store; records every GET key. */
-function faultyStore(faults, StoreErrorClass) {
+function faultyStore(faults, StoreErrorClass, base = memory) {
   const reads = [];
   return {
     reads,
@@ -130,7 +133,7 @@ function faultyStore(faults, StoreErrorClass) {
         if (fault?.throwPlain) throw new TypeError(fault.throwPlain);
         // A text fault answers with those bytes whether or not the fixture holds the key.
         if (typeof fault?.text === 'string') return { status: 'ok', body: Buffer.from(fault.text), token: '"fault"', contentType: 'application/json' };
-        const got = await memory.get(key);
+        const got = await base.get(key);
         if (got.status !== 'ok' || fault === undefined) return got;
         if (fault === 'tamper') return { ...got, body: Buffer.concat([got.body, Buffer.from(' tampered')]) };
         throw new Error(`unknown fault ${JSON.stringify(fault)}`);
@@ -168,8 +171,8 @@ function view(res) {
  * One scenario on fresh live and preview listeners built from `mod`: two rounds of the same
  * requests (handler caches carry over between rounds); per request, the response and its GETs.
  */
-async function run(mod, StoreErrorClass, faults) {
-  const { store, reads } = faultyStore(faults, StoreErrorClass);
+async function run(mod, StoreErrorClass, faults, base = memory) {
+  const { store, reads } = faultyStore(faults, StoreErrorClass, base);
   const logs = [];
   const site = { id: SITE, store, liveHosts: [LIVE_HOST], previewBaseHost: PREVIEW_BASE, branchHostDomain: BRANCH_DOMAIN };
   const live = mod.createSitesOrigin({ channel: 'live', sites: [site], log: (line) => logs.push(line) });
@@ -213,7 +216,7 @@ const text = (value) => ({ text: typeof value === 'string' ? value : JSON.string
 const refTo = (siteRelease) => text({ schema: 'site-ref/1', site: SITE, channel: 'live', generation: 99, site_release: siteRelease });
 
 // Scenarios per matrix row of the origin server.
-const SCENARIOS = () => ({
+const SCENARIOS = (k = keysOfFixture()) => ({
   healthy: {},
   // Refs (never cached): missing, not JSON, falsy JSON (treated as no ref), truthy without a valid ID.
   'live ref missing': { [k.ref]: 'missing' },
@@ -295,6 +298,54 @@ const SCENARIOS = () => ({
   'live ref and head release both broken': { [k.ref]: text('{'), [k.head]: text('[') },
 });
 
+// What the new origin answers on the "preview media" rows (statuses, then reads by fixture key), per scenario.
+const PREVIEW_MEDIA_HEALTHY = '200:pref+pmedia | 200:pmedia';
+const PREVIEW_MEDIA_ROWS = {
+  'preview ref missing': '404:pref+pref | 404:pref+pref',
+  'preview ref not JSON': '503:pref | 503:pref',
+  'preview ref JSON null': '404:pref+pref | 404:pref+pref',
+  'preview ref JSON false': '404:pref+pref | 404:pref+pref',
+  'preview ref {}': '404:pref+pref | 404:pref+pref',
+  'preview ref site_release "nope"': '503:pref | 503:pref',
+  'preview head release missing': '503:pref+phead | 503:pref+phead',
+  'preview head release not JSON': '503:pref+phead | 503:pref+phead',
+  'preview content release not JSON': '503:pref+pcr | 503:pref+pcr',
+  'preview media missing': '503:pref+pmedia | 503:pmedia',
+};
+
+// The fixture as an older engine left it: the current preview, in its place in the chain, lists its media
+// under `preview/media/…` with the bytes there (a copy of the fixture store; the fixture is not changed).
+async function legacyLayout() {
+  const store = createMemoryStore();
+  for (const key of memory.keys()) {
+    const object = await memory.get(key);
+    await store.putCreateOnly(key, object.body, object.contentType);
+  }
+  const read = async (key) => JSON.parse((await store.get(key)).body.toString('utf8'));
+  const ref = await read(k.pref);
+  const sr = await read(k.phead);
+  const cr = await read(k.pcr);
+  const entries = {};
+  for (const [entryPath, entry] of Object.entries(cr.entries)) {
+    for (const key of entry.media) {
+      const object = await store.get(key);
+      await store.putCreateOnly(`preview/${key}`, object.body, object.contentType);
+    }
+    entries[entryPath] = { ...entry, media: entry.media.map((key) => `preview/${key}`) };
+  }
+  const oldCr = contentReleaseRecord(entries, cr.html_contract);
+  const pcr = `preview/content-releases/${contentReleaseId(oldCr)}.json`;
+  await store.putCreateOnly(pcr, canonicalBytes(oldCr), 'application/json');
+  const srId = newSiteReleaseId();
+  const phead = `preview/site-releases/${srId}.json`;
+  const oldSr = { ...sr, content_release: contentReleaseId(oldCr) };
+  await store.putCreateOnly(phead, canonicalBytes(oldSr), 'application/json');
+  const { token } = await store.get(k.pref);
+  const newRef = canonicalBytes({ ...ref, generation: ref.generation + 1, site_release: srId });
+  assert.equal((await store.putIfMatch(k.pref, newRef, token, 'application/json')).status, 'ok');
+  return { store, keys: { ...k, phead, pcr, pmedia: `preview/${k.pmedia}` } };
+}
+
 describe('origin server through the raw reader: expected behaviour per matrix row', () => {
   const runNew = (name) => run(current, CurrentStoreError, SCENARIOS()[name]);
   const at = ({ results }, name) => results.find((r) => r.name === name);
@@ -362,30 +413,28 @@ describe('origin server through the raw reader: expected behaviour per matrix ro
     assert.equal(at(out, 'preview code #1').res.status, 200, 'live code is unaffected');
   });
 
-  // The rows the no-copy change alters (the old/new comparison below leaves them out): the preview lists
-  // its media at the shared key, and the preview origin reads that key only once its chain lists it.
-  test('preview media: the shared key the preview lists; a broken preview chain is 404 or 503', async () => {
-    const expected = {
-      healthy: 200,
-      'preview ref missing': 404,
-      'preview ref not JSON': 503,
-      'preview ref JSON null': 404,
-      'preview ref {}': 404,
-      'preview head release missing': 503,
-      'preview content release not JSON': 503,
-      'preview media missing': 503,
-    };
-    for (const [name, status] of Object.entries(expected)) {
+  // The rows the no-copy change alters (the old/new comparison of the shared layout leaves them out): the
+  // preview lists its media at the shared key, and the preview origin reads that key once its chain lists it.
+  // Every scenario, both rounds: status and the reads, named by their fixture key.
+  test('preview media: the shared key the preview lists, in every scenario and round', async () => {
+    const names = new Map(Object.entries(k).map(([name, key]) => [key, name]));
+    const named = (reads) => reads.map((key) => names.get(key) ?? key).join('+');
+    for (const name of Object.keys(SCENARIOS())) {
       const out = await runNew(name);
-      for (const round of [1, 2]) {
-        const row = at(out, `preview media #${round}`);
-        if (round === 1 || status === 200) assert.equal(row.res.status, status, `${name}, round ${round}`);
-        assert.ok(!row.reads.some((key) => key.startsWith('preview/media/')), `${name}: no preview/media read`);
-        if (status !== 404) assert.ok(row.reads.length > 0, `${name}: the chain or the object was read`);
-      }
+      const rows = [1, 2].map((round) => at(out, `preview media #${round}`));
+      const seen = rows.map((row) => `${row.res.status}:${named(row.reads)}`).join(' | ');
+      assert.equal(seen, PREVIEW_MEDIA_ROWS[name] ?? PREVIEW_MEDIA_HEALTHY, name);
     }
-    const healthy = at(await runNew('healthy'), 'preview media #1');
-    assert.equal(healthy.reads.at(-1), k.pmedia, 'the shared object is what is read');
+  });
+
+  test('an older preview (preview/media keys): the preview origin reads the key it lists', async () => {
+    const legacy = await legacyLayout();
+    const out = await run(current, CurrentStoreError, {}, legacy.store);
+    for (const round of [1, 2]) {
+      const row = at(out, `preview media #${round}`);
+      assert.equal(row.res.status, 200, `round ${round}`);
+      assert.equal(row.reads.at(-1), legacy.keys.pmedia, `round ${round}: the preview/ copy is read`);
+    }
   });
 
   test('store failures: a StoreError is 503, any other error 500', async () => {
@@ -398,7 +447,9 @@ describe('origin server through the raw reader: expected behaviour per matrix ro
 
 // Rows the no-copy change (contract §2) alters by design: preview media are listed and stored at their shared
 // key, which the old origin never looks for on preview (it reads `preview/media/…`). Everything else is equal.
-// The expectations of the new rows are the "preview media" test above.
+// The old engine reads preview media under `preview/media/…`. On the layout it wrote (legacyLayout) old and new
+// must agree on every row; on the shared layout they differ only on the "preview media" rows, whose new answers
+// are the "preview media" test above.
 const isChangedRow = (result) => /^preview media #/.test(result.name);
 const mentionsPreviewMedia = (line) => line.includes(k.pmedia.slice('media/'.length));
 
@@ -406,27 +457,35 @@ function unchangedPart({ results, logs }) {
   return { results: results.filter((r) => !isChangedRow(r)), logs: logs.filter((l) => !mentionsPreviewMedia(l)) };
 }
 
+async function oldEngine() {
+  const origin = await import(pathToFileURL(path.join(OLD, 'dist', 'origin', 'server.js')).href);
+  const errors = await import(pathToFileURL(path.join(OLD, 'dist', 'store', 'errors.js')).href);
+  return { origin, StoreError: errors.StoreError };
+}
+
 describe('origin server: old and new are identical per matrix row (HTTP, logs and GETs per request)', { skip: oldSkip }, () => {
-  test('every scenario', async () => {
-    const oldOrigin = await import(pathToFileURL(path.join(OLD, 'dist', 'origin', 'server.js')).href);
-    const { StoreError: OldStoreError } = await import(pathToFileURL(path.join(OLD, 'dist', 'store', 'errors.js')).href);
-    for (const [name, faults] of Object.entries(SCENARIOS())) {
-      const before = await run(oldOrigin, OldStoreError, faults);
-      const after = await run(current, CurrentStoreError, faults);
-      assert.deepEqual(unchangedPart(after), unchangedPart(before), name);
+  test('every scenario on the layout the old engine wrote: everything equal', async () => {
+    const old = await oldEngine();
+    const legacy = await legacyLayout();
+    for (const [name, faults] of Object.entries(SCENARIOS(legacy.keys))) {
+      const before = await run(old.origin, old.StoreError, faults, legacy.store);
+      const after = await run(current, CurrentStoreError, faults, legacy.store);
+      assert.deepEqual(after, before, name);
     }
   });
 
-  test('the changed rows: the new origin serves shared preview media, the old one does not find them', async () => {
-    const oldOrigin = await import(pathToFileURL(path.join(OLD, 'dist', 'origin', 'server.js')).href);
-    const oldErrors = pathToFileURL(path.join(OLD, 'dist', 'store', 'errors.js')).href;
-    const { StoreError: OldStoreError } = await import(oldErrors);
-    const before = await run(oldOrigin, OldStoreError, {});
-    const after = await run(current, CurrentStoreError, {});
-    for (const round of [1, 2]) {
-      const name = `preview media #${round}`;
-      assert.equal(after.results.find((r) => r.name === name).res.status, 200, `${name}: new`);
-      assert.notEqual(before.results.find((r) => r.name === name).res.status, 200, `${name}: old`);
+  test('every scenario on the shared layout: equal except the preview media rows', async () => {
+    const old = await oldEngine();
+    for (const [name, faults] of Object.entries(SCENARIOS())) {
+      const before = await run(old.origin, old.StoreError, faults);
+      const after = await run(current, CurrentStoreError, faults);
+      assert.deepEqual(unchangedPart(after), unchangedPart(before), name);
+      for (const round of [1, 2]) {
+        const row = (out) => out.results.find((r) => r.name === `preview media #${round}`);
+        const label = `${name}, round ${round}: the old origin does not find shared preview media`;
+        if (row(after).res.status === 200) assert.notEqual(row(before).res.status, 200, label);
+      }
     }
   });
 });
+

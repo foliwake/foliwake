@@ -1,0 +1,44 @@
+// The reads of the filesystem store (filesystem.ts): one row by key, whole (get) or its facts only (head).
+// A failed SELECT is StoreError('unavailable'); stored bytes that do not match their recorded SHA-256 are
+// StoreError('integrity').
+import { createHash } from 'node:crypto';
+import type { StatementSync } from 'node:sqlite';
+
+import { StoreError } from './errors.js';
+import type { GetResult, HeadResult } from './types.js';
+
+type Row = Record<string, unknown>;
+
+/** The SQLite error's message, for a StoreError's text. */
+export function sqliteMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function selectRow(statement: StatementSync, op: string, key: string): Row | undefined {
+  try {
+    return statement.get(key) as Row | undefined;
+  } catch (error) {
+    throw new StoreError('unavailable', `${op} ${key} failed (${sqliteMessage(error)})`, { cause: error });
+  }
+}
+
+/** get(): the row of `key` (SELECT token, content_type, bytes, sha256), its bytes checked against their SHA-256. */
+export function readObject(select: StatementSync, key: string): GetResult {
+  const row = selectRow(select, 'get', key);
+  if (!row) return { status: 'missing' };
+  const body = Buffer.from(row.bytes as Uint8Array); // BLOB column: node:sqlite returns a Uint8Array
+  if (createHash('sha256').update(body).digest('hex') !== row.sha256) {
+    throw new StoreError('integrity', `${key}: stored bytes do not match their recorded SHA-256`);
+  }
+  return { status: 'ok', body, token: row.token as string, contentType: (row.content_type as string | null) ?? null };
+}
+
+/**
+ * head(): the size of the row's bytes, by SQLite (SELECT length(bytes) AS size, content_type), and its type.
+ * The bytes are neither read nor checked against their SHA-256 (readObject does that).
+ */
+export function readFacts(selectFacts: StatementSync, key: string): HeadResult {
+  const row = selectRow(selectFacts, 'head', key);
+  if (!row) return { status: 'missing' };
+  return { status: 'ok', size: Number(row.size), contentType: (row.content_type as string | null) ?? null };
+}

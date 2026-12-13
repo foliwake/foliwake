@@ -23,7 +23,6 @@ export type SiteReleaseId = `sr_${string}`;
 export type OperationId = `op_${string}`;
 
 export type Channel = 'live' | 'preview';
-/** The channel prefix of bodies, Markdown and records; media keys carry none (isSharedMediaKey). */
 export type KeyPrefix = '' | 'preview/';
 
 // ---------------------------------------------------------------- records
@@ -179,12 +178,6 @@ export const JSON_TYPE = 'application/json';
 export const HTML_TYPE = 'text/html; charset=utf-8';
 
 export const blobKey = (digest: Digest): string => `blobs/sha256/${hexOf(digest)}`;
-// Media keys are shared by both channels (no-copy, contract §2): a preview entry lists `media/<sha256>.<ext>`
-// as a live entry does. Entries of previews written before that list `preview/media/<sha256>.<ext>`; such keys
-// stay valid and readable, and nothing new is written there.
-const SHARED_MEDIA_KEY = /^media\/[0-9a-f]{64}\.[a-z0-9]+$/;
-/** Whether `key` is a shared media key `media/<sha256>.<ext>` (never a `preview/` key). */
-export const isSharedMediaKey = (key: string): boolean => SHARED_MEDIA_KEY.test(key);
 // Preview Markdown URLs: the pinned Markdown of a preview entry. Own namespace (never
 // `blobs/`), only ever written with the preview prefix; no origin route maps to it.
 export const MARKDOWN_TYPE = 'text/markdown; charset=utf-8';
