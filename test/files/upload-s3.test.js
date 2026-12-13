@@ -74,7 +74,9 @@ describe('upload routes over SeaweedFS', { skip: env.skip, timeout: 240_000 }, (
     assert.deepEqual(await media(file), { status: 'missing' });
   });
 
-  test('two sessions of one file that both complete leave one object', async () => {
+  // A characterization of SeaweedFS, not the contract: the create-only contract of two completions at once is held
+  // strictly on the memory store (upload-resume.test.js), which joins them one at a time.
+  test('SeaweedFS: two sessions of one file that both complete leave the checked bytes', async () => {
     const bytes = mp3Bytes(6 * MiB);
     const file = await localFile(t.scratch, 'race.mp3', bytes);
     const declared = declare(SETTINGS, file).file;

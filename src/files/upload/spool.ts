@@ -190,13 +190,31 @@ const IDLE_FOLDER_MS = 60 * 60 * 1000;
 const SWEEP_FOLDERS = 50;
 
 /**
- * Removes the folders of sessions that ended (or are gone) while this server held parts of them: a session completed
- * or taken over on another server process never comes back here to remove its folder. Only folders idle for an hour
- * are asked about, a few at a time; `stillNeeded` reads the session record. Never throws.
+ * Removes the folders of sessions that ended, expired or are gone while this server held parts of them: a session
+ * completed or taken over on another server process never comes back here to remove its folder. Only folders idle
+ * for an hour are asked about, a few at a time, from `start` in the sorted list of folders on (so every folder comes
+ * up in turn); `stillNeeded` reads the session record. Answers where the next sweep starts. Never throws.
  */
-export async function sweepScratch(site: FileSite, stillNeeded: (id: string) => Promise<boolean>, now: number) {
+export async function sweepScratch(
+  site: FileSite,
+  stillNeeded: (id: string) => Promise<boolean>,
+  now: number,
+  start = 0,
+): Promise<number> {
   const names = await listing(site.scratchDir).catch(() => [] as string[]);
-  const sessions = names.filter((name) => UPLOAD_ID.test(name)).slice(0, SWEEP_FOLDERS);
+  const all = names.filter((name) => UPLOAD_ID.test(name)).sort();
+  const from = start < all.length ? start : 0;
+  const sessions = all.slice(from, from + SWEEP_FOLDERS);
+  await sweepFolders(site, sessions, stillNeeded, now);
+  return from + sessions.length;
+}
+
+async function sweepFolders(
+  site: FileSite,
+  sessions: string[],
+  stillNeeded: (id: string) => Promise<boolean>,
+  now: number,
+) {
   for (const id of sessions) {
     const modified = (await stat(sessionDir(site, id)).catch(() => null))?.mtimeMs ?? now;
     if (now - modified < IDLE_FOLDER_MS) continue;

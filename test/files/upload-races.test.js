@@ -3,7 +3,7 @@
 // changed, a session declared again with another size, a client between server processes that lose each other's
 // parts, and request bodies the routes refuse.
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -17,7 +17,7 @@ import { completeUpload } from '../../dist/files/upload/complete.js';
 import { declare } from '../../dist/files/upload/declared.js';
 import { receivePart } from '../../dist/files/upload/parts.js';
 import { createSession } from '../../dist/files/upload/sessions.js';
-import { neededBytes, pruneSpool, spoolPart } from '../../dist/files/upload/spool.js';
+import { neededBytes, pruneSpool, spoolPart, sweepScratch } from '../../dist/files/upload/spool.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { MiB, SETTINGS, batch, localFile, mp3Bytes, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
@@ -469,6 +469,64 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
       await chmod(dir, 0o700);
     }
     assert.deepEqual(await readdir(dir), []);
+  });
+
+  test('a retry that finds the file stored ends the session whose completion was not recorded', async () => {
+    const plain = withoutMultipart(store);
+    t.use(plain);
+    const file = await localFile(t.scratch, 'unrecorded.mp3', mp3Bytes(2.5 * MiB));
+    const { href } = (await batch(t, [file])).body.objects[0].upload;
+    const id = href.split('/').pop();
+    const failRecord = () => injectCompletionFault(store, id);
+    await assert.rejects(uploadFile(t.client(t.ownerKey, { onPart: (n) => (n === 3 ? failRecord() : null) }), file));
+    store.clearFaults();
+    assert.equal((await store.head(`media/${file.sha256}.mp3`)).status, 'ok', 'the object was written');
+    assert.deepEqual(await uploadFile(t.client(), file), { status: 'present', sent: 0 });
+    assert.notEqual((await (await request(t, href)).json()).state, 'open');
+    assert.ok(!(await readdir(t.scratch)).includes(id), 'its spooled parts are gone');
+  });
+
+  test('sweeps go through every scratch folder in turn, more than one sweep holds', async () => {
+    const scratchDir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-sweep-turns-'));
+    const ids = Array.from({ length: 60 }, (_, index) => `up_${index.toString(16).padStart(32, '0')}`);
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    for (const id of ids) {
+      await mkdir(path.join(scratchDir, id));
+      await utimes(path.join(scratchDir, id), old, old);
+    }
+    const ended = new Set(ids.slice(55)); // the last five in the sorted list ended
+    const site = { id: 'acme', store, settings: SETTINGS, scratchDir };
+    const stillNeeded = async (id) => !ended.has(id);
+    const next = await sweepScratch(site, stillNeeded, Date.now(), 0);
+    assert.equal((await readdir(scratchDir)).length, 60, 'the first sweep saw only the first fifty');
+    await sweepScratch(site, stillNeeded, Date.now(), next);
+    assert.equal((await readdir(scratchDir)).length, 55);
+  });
+
+  test('a spooled completion whose parts another completion removed answers present', async () => {
+    const plain = withoutMultipart(store);
+    const bytes = mp3Bytes(2.5 * MiB);
+    const file = declare(SETTINGS, { sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' }).file;
+    const site = { id: 'acme', store: plain, settings: SETTINGS, scratchDir: t.scratch };
+    const made = await createSession(store, {
+      file,
+      mode: 'spool',
+      partBytes: MiB,
+      principal: 'account:a',
+      now: Date.now(),
+    });
+    const id = made.value.id;
+    await sendParts(contextOf(site), id, bytes);
+    let reads = 0;
+    // The second read of the session (A's, before it reads the parts) lets B complete it all first; A goes on with
+    // the record it read: open, its parts gone.
+    const get = async (key) => {
+      const found = await store.get(key);
+      if (key === `uploads/${id}.json` && ++reads === 2) await completeUpload(contextOf(site), id);
+      return found;
+    };
+    const slow = contextOf({ ...site, store: { ...plain, get } });
+    assert.deepEqual(await completeUpload(slow, id), { status: 'present', created: false });
   });
 
   test('a batch body that is not JSON, or not sent as JSON, is refused with its own status', async () => {

@@ -3,7 +3,7 @@
 // ask again later) or `refused` (before any byte). The shape follows the Git LFS batch API. No claim of the collector
 // is written yet (slice 10a-1, file-layer §11.5): nothing is deleted before then, so the `claim` field is absent.
 import { mapBounded } from '../../shared/bounded.js';
-import { claimUpload, dropUnneeded, endOwnRedeclared } from './claims.js';
+import { claimUpload, dropUnneeded, endOwnRedeclared, endUnfinished } from './claims.js';
 import type { UploadContext } from './context.js';
 import { type DeclaredFile, type Refusal, declare } from './declared.js';
 import { type UploadSessionRecord, nextPartOf, partCountOf } from './sessions.js';
@@ -101,6 +101,7 @@ async function answerFor(context: UploadContext, links: UploadLinks, input: Reco
   if (!declared.ok) return refusedAnswer(input.sha256, declared.refusal);
   const { file } = declared;
   const stored = await storedState(context.site.store, file, context.settings.verifyExisting);
+  if (stored.status === 'present') await endUnfinished(context, file);
   if (stored.status === 'present') return { sha256: file.sha256, status: 'present' } as ObjectAnswer;
   if (stored.status === 'refused') return refusedAnswer(file.sha256, stored.refusal);
   return missingAnswer(context, links, file);

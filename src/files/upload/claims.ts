@@ -122,6 +122,20 @@ export async function endOwnRedeclared(context: UploadContext, file: DeclaredFil
   await endSession(context, claim.value.session, REDECLARED, isRedeclared);
 }
 
+/**
+ * Ends the claimed session of a file that is stored now when it is the caller's own or idle: an upload whose object
+ * was written before its completion was recorded (a server that died there) is never completed by its client, which
+ * finds the file present. Another caller's active session is left to finish (its completion answers present).
+ */
+export async function endUnfinished(context: UploadContext, file: DeclaredFile): Promise<void> {
+  const claim = await readClaim(context.site.store, file);
+  if (claim === null || (await readClaimedSession(context.site.store, file, claim)) === null) return;
+  const now = context.settings.now();
+  const isUnfinished = (session: UploadSessionRecord) =>
+    session.state === 'open' && (session.principal === context.principal || !holdsClaim(session, now));
+  await endSession(context, claim.value.session, NOT_NEEDED, isUnfinished);
+}
+
 /** The session the caller uploads `file` into, or the active session it should wait for. */
 export async function claimUpload(context: UploadContext, file: DeclaredFile): Promise<ClaimAnswer> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {

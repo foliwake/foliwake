@@ -160,6 +160,17 @@ async function readSpooled(context: UploadContext, file: DeclaredFile, session: 
 }
 
 async function completeSpooled(context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) {
+  try {
+    return await spoolToStore(context, file, current);
+  } catch (error) {
+    // A concurrent completion of this session stored the file and removed the spooled parts this one was reading.
+    if (error instanceof UploadProblem || !(await alreadyStored(context, file, current))) throw error;
+    return markComplete(context, current, false);
+  }
+}
+
+// The spooled file checked whole, then streamed to the store create-only; its receipt after it.
+async function spoolToStore(context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) {
   const session = current.value;
   const read = await readSpooled(context, file, session);
   const isDeclared = read.bytes === file.bytes && read.sha256 === file.sha256;
@@ -220,8 +231,10 @@ async function openOrCompleted(context: UploadContext, id: string): Promise<Rere
   try {
     return { open: await openSessionOf(context, id) };
   } catch (error) {
-    if (!(error instanceof UploadProblem) || error.code !== 'UPLOAD_COMPLETE') throw error;
-    return { completed: await completedEarlier(context, await sessionOf(context, id)) };
+    if (!(error instanceof UploadProblem)) throw error;
+    const now = await sessionOf(context, id); // completed meanwhile (a conflict, or a completed session found)
+    if (now.value.state !== 'complete') throw error;
+    return { completed: await completedEarlier(context, now) };
   }
 }
 
