@@ -189,10 +189,31 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     pinned copy stays on disk until the operation ends. Its format's check still reads what it needs (the first
     bytes of an MP3; a GeoJSON or text file whole, within its limit). The size limits are checked after
     preparation, before the first upload, and again on each rebase. `page check` and `foliwake dev` read only what
-    a format's check needs, and `foliwake dev` hashes the file in chunks. No large-file upload route (a file still
-    reaches the engine through a source or a local folder), no pointer files (`.ptr`), no `foliwake asset`
-    commands; one streamed request per file (no multipart upload; an S3 store's single-request limit applies, 5 GiB
-    on AWS).
+    a format's check needs, and `foliwake dev` hashes the file in chunks. A preview or publish sends one streamed
+    request per file (an S3 store's single-request limit applies, 5 GiB on AWS); multipart writes are used only by
+    the upload routes below.
+  - Upload routes (`/api/sites/<site>/files/*`, `docs/contracts/files-api.md`, slice 4c, 2026-12-14): a batch check
+    and uploads in 16 MiB parts that resume. Nothing uses them yet: no pointer files (`.ptr`) and no
+    `foliwake asset` commands (slice 4d), so an uploaded file is stored but no page can name it. Not yet: downloads
+    (`operation: "download"`, with pulled pointers), `maxSiteBytes`, takedown refusals, the collector's claims, a cap on open
+    upload sessions per site, and an upload grant for CI keys (people with `files.write` only). The rate limit (120
+    batch checks and whole-file uploads a minute per key) counts per server process.
+  - Upload sessions, claims and receipts are records in the site's store that are never deleted (small JSON). A
+    session expires after 7 days; its store multipart upload is aborted when a later request finds it expired or
+    takes it over, otherwise it stays at the store (set the bucket's lifecycle rule for incomplete multipart
+    uploads). No `foliwake asset uploads --abort-stale` yet.
+  - On a local folder store (no multipart writes), and for GeoJSON and text files on any store, parts are spooled to
+    the server's scratch folder under the site's state folder; a request that reaches another server process sends
+    the parts that process lacks again. Spooled parts of a session nobody finishes stay on disk until a later
+    request takes the session over or finds it expired; scratch space is bounded only by the per-file limits.
+  - On the multipart path the server hashes each file with a SHA-256 written in JavaScript (its state is saved in
+    the session record, so any process can take the next part): about 140 MB/s, a few seconds for a 300 MB file.
+  - Each part must arrive within the listener's request timeout (60 s; 120 s through `foliwake server`'s one port):
+    a 16 MiB part needs about 2.3 Mbit/s or more.
+  - A conditional completion (`If-None-Match: *` on `CompleteMultipartUpload`) and the part tests are verified on
+    SeaweedFS 4.48 only; AWS S3 documents it; R2 and MinIO are not verified. The completion request has the store's
+    request timeout (10 s by default), which a store that takes long to join many parts may exceed (the upload is
+    then asked to complete again).
   - A store without streaming writes (a custom store; every built-in one has them) gets each data file read whole
     into memory, up to 100 MiB; a larger file is refused (`PUBLISH_DATA_LIMIT`).
   - A local folder store (`file://`) keeps a file over 4 MiB that a preview or publish streamed as checked 4 MiB

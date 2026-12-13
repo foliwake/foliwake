@@ -34,6 +34,12 @@ export const ACTIONS = {
   /** Members and invitations of an organisation. */
   'org.admin': { roles: ['admin'] },
   'org.members.read': { roles: ['admin', 'developer'] },
+  /**
+   * Data files of a site over `/api/sites/<site>/files/*` (file-layer §6): reading stored files and their facts
+   * (with downloads, not offered yet), and the batch check and uploads. People only: a CI key needs an explicit grant (not in v1).
+   */
+  'files.read': { roles: ROLES },
+  'files.write': { roles: ROLES },
 } as const satisfies Record<string, Rule>;
 
 export type Action = keyof typeof ACTIONS;

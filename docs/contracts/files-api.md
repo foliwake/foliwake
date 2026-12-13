@@ -1,0 +1,110 @@
+# Files API: batch check and uploads (file-layer slice 4c)
+
+Routes of the engine's API listener (`foliwake server`, `src/http/files-routes.ts`), outside the 1 MB RPC. Design:
+file-layer §6.1, §6.2. Clients: `src/files/upload/client.ts` (`foliwake asset add` from slice 4d uses it).
+
+Every request needs a sign-in key as `Authorization: Bearer …` whose grant has `files.write` on the site
+(`admin`, `developer` and `author` roles; no CI key; an author extension's key is refused with `KEY_FORBIDS`).
+Through `foliwake server`'s one port, a request under `/api/sites/<site>/files/` with a Bearer key reaches this
+listener; without one it reaches the dashboard, which has no such route. Answers are JSON; a refusal is
+`{"error": {"code", "message", …}}` with its HTTP status.
+
+## Batch check
+
+```http
+POST /api/sites/<site>/files/batch
+Content-Type: application/json
+
+{ "operation": "upload",
+  "objects": [ { "sha256": "<64 hex>", "bytes": 91226112, "ext": "mp3" }, … ] }      // 1 to 1000
+```
+
+```json
+{ "objects": [
+  { "sha256": "…", "status": "present" },
+  { "sha256": "…", "status": "missing",
+    "upload": { "href": "https://…/api/sites/acme/files/<sha256>.mp3", "method": "PUT" } },
+  { "sha256": "…", "status": "missing",
+    "upload": { "href": "https://…/api/sites/acme/files/uploads/up_…", "partBytes": 16777216,
+                "nextPart": 1, "parts": 6, "expiresAt": "…" } },
+  { "sha256": "…", "status": "uploading", "retryAfter": 5, "progress": { "received": 2, "parts": 6 } },
+  { "sha256": "…", "status": "refused", "code": "CONTENT_DATA_TOO_LARGE", "message": "…" } ] }
+```
+
+- `present`: the object `media/<sha256>.<ext>` exists with the declared size and a validation receipt says its bytes
+  passed the format's current check. An object without a receipt is checked now (its head, or the whole file of a
+  `whole` format) and the receipt written. Nothing is sent.
+- `missing`: a file no larger than `partBytes` goes in one PUT; a larger one into the upload session `href`. The
+  caller's own open session of the same file is answered again (resume).
+- `uploading`: another caller's session is sending the same file now (active within 10 minutes). Ask again after
+  `retryAfter` seconds; when it completes the answer is `present`. A session idle for 10 minutes, expired or ended
+  without the object is taken over by the next caller (its parts then fail with `UPLOAD_TAKEN_OVER`).
+- `refused`, before any byte: `FILES_NOT_ENABLED` (no `files` setting), `FILE_KIND_NOT_ALLOWED`,
+  `CONTENT_DATA_TOO_LARGE` (over the kind's limit on the site), `FILE_DECLARATION_INVALID`; and for a stored object
+  that fails: `FILE_STORED_DIFFERENT`, `CONTENT_DATA_INVALID`. The type comes from the registry, never the client.
+- Not yet: `operation: "download"` (with pulled pointers), the collector's `claim` (slice 10a-1), `maxSiteBytes` (10a-1),
+  takedown refusals (10b), `header` in an upload action (the caller uses its own key).
+
+## Whole file
+
+```http
+PUT /api/sites/<site>/files/<sha256>.<ext>
+Content-Length: <bytes>            (required; at most partBytes, else 413 UPLOAD_USE_PARTS)
+```
+
+The body is held in memory, its size and SHA-256 compared with the path, its format checked, then written
+create-only (an existing object must hold the same bytes) and its receipt written. `200 {"status": "present",
+"created": true|false}`; `422` `UPLOAD_SIZE_MISMATCH`, `UPLOAD_HASH_MISMATCH` or the format's code; nothing stored.
+
+## Upload session
+
+```http
+GET    <href>                       → { id, sha256, bytes, state, partBytes, nextPart, expiresAt }
+PUT    <href>/parts/<n>             X-Part-Sha256: <64 hex>; Content-Length: the part's size → { nextPart }
+POST   <href>/complete              → { status: "present", created }
+DELETE <href>                       → the session's state (aborted)
+```
+
+- Parts are sent **in order**, each of `partBytes` except the last. A part out of order answers `409
+  PART_OUT_OF_ORDER` with `nextPart`; a part whose bytes do not have its `X-Part-Sha256` answers `422 PART_REJECTED`
+  and is sent again; a part already received with the same SHA-256 answers `200` (repeat). Two requests that change
+  one session at once: one answers `409 UPLOAD_CONFLICT`; ask `GET <href>` and go on from `nextPart`.
+- `complete` makes the object visible only when the whole file has the declared size and SHA-256 and passed its
+  format's check; otherwise `422` (`UPLOAD_HASH_MISMATCH`, `CONTENT_DATA_INVALID`), the session is `refused` and
+  nothing is stored. An object that is already there (another upload of the file won) answers `present` with
+  `created: false`. `409 UPLOAD_INCOMPLETE` names the missing `nextPart`.
+- A session lives 7 days (`410 UPLOAD_EXPIRED` after). An ended session answers its outcome (`410`), a completed one
+  `409 UPLOAD_COMPLETE` to a part and `present` to `complete`.
+
+## How a session travels
+
+| Format check | Store with multipart writes (S3) | Store without (local folder) |
+|---|---|---|
+| `head`, `none` | parts → the store's multipart upload; running SHA-256 in the session record | spooled |
+| `whole` | spooled | spooled |
+
+- **Multipart**: each part streams to the store held to its size and SHA-256 (no part with other bytes is ever
+  complete there) and feeds a running SHA-256 whose state is saved in the session record after each part, with the
+  head bytes the format's check reads. Any server process can take the next part. Every attempt at a part gets its
+  own store part number, reserved in the record first, so the completion joins exactly the attempt the record kept.
+  Completion: `CompleteMultipartUpload` with `If-None-Match: *`; a refused or lost upload is aborted.
+- **Spool**: parts go to the server's scratch folder (`<site state folder>/uploads/<session>/<n>.part`, written only
+  when the part has its declared size and SHA-256); `complete` hashes and checks the whole file (a `whole` format in
+  memory, at most 64 MiB), then streams it to the store create-only. A request that reaches a server process without
+  those parts rolls the session back to the first missing part.
+
+## Records in the site's store
+
+| Key | What |
+|---|---|
+| `uploads/<id>.json` | a session: file, mode, parts (size, SHA-256, store part and token), running hash, head, state |
+| `uploads/claims/<sha256><ext>.json` | which session uploads that file now (issue #91) |
+| `file-facts/v1/<sha256>.json` | validation receipt: the formats the bytes passed, with the engine's check version |
+
+Records are written create-only or over the token read; nothing is locked and nothing is deleted (file-layer §11).
+
+## Store port (`@foliwake/versioned-repository/store`)
+
+`createMultipart`, `putPart` (streamed, held to size and SHA-256), `completeMultipartCreateOnly`, `abortMultipart`:
+all four or none (`hasMultipart`). Memory store, prefixed views and the S3 adapter have them; the filesystem store and
+local buckets do not. Conformance: `test/store/multipart-conformance.js` (memory, SeaweedFS 4.48).

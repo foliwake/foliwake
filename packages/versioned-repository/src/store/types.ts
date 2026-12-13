@@ -34,6 +34,49 @@ export interface StreamPutOptions {
   contentType?: string;
 }
 
+/** One stored part of a multipart upload: its number (from 1) and the token (ETag) the store answered for it. */
+export interface StoredPart {
+  partNumber: number;
+  token: StoreToken;
+}
+
+/**
+ * Multipart writes (file-layer §6.2, slice 4c), all four or none. A part is written from a stream held to its
+ * declared size and SHA-256 (as putStreamCreateOnly holds a body); writing a part number again replaces it. Nothing
+ * is visible under `key` until completeMultipartCreateOnly, which joins exactly the named parts in order and only
+ * when the key is absent: an existing key answers `exists` and the caller aborts the upload. The completion never joins
+ * bytes other than those the named tokens name: a part replaced since its token was taken fails it (StoreError
+ * 'unavailable', nothing stored; S3, memory) or is joined as the token names it (SeaweedFS 4.48 keeps both). Abort
+ * drops the parts; an upload already completed or aborted is no error.
+ */
+export interface MultipartStore {
+  createMultipart(key: string, options?: { contentType?: string }): Promise<{ uploadId: string }>;
+  putPart(
+    key: string,
+    uploadId: string,
+    partNumber: number,
+    body: ReadableStream<Uint8Array>,
+    options: StreamPutOptions,
+  ): Promise<{ token: StoreToken }>;
+  completeMultipartCreateOnly(
+    key: string,
+    uploadId: string,
+    parts: readonly StoredPart[],
+  ): Promise<PutCreateOnlyResult>;
+  abortMultipart(key: string, uploadId: string): Promise<void>;
+}
+
+/** Whether a store has the multipart members (all four). */
+export function hasMultipart(store: Store): store is Store & MultipartStore {
+  const parts = store as Partial<MultipartStore>;
+  return (
+    typeof parts.createMultipart === 'function' &&
+    typeof parts.putPart === 'function' &&
+    typeof parts.completeMultipartCreateOnly === 'function' &&
+    typeof parts.abortMultipart === 'function'
+  );
+}
+
 /** A conditional read's answer: what get() answers, or `not_modified` (the stored ETag is the one asked about; no bytes were sent). */
 export type ConditionalGetResult = GetResult | { status: 'not_modified' };
 

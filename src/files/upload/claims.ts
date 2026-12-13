@@ -1,0 +1,93 @@
+// The upload claim of a file (issue #91): which session uploads it now. The batch check of a missing file larger
+// than one part either gets a session to upload into (a new one, or the caller's own open one, to resume) or is
+// told to wait because another caller's session is active. A session idle for CLAIM_IDLE_MS, expired or ended
+// without the object is taken over: marked aborted over its token (so a part that arrives at the same moment loses),
+// its store upload aborted, and a new session claimed.
+import { hasMultipart } from '@foliwake/versioned-repository/store';
+
+import { refusal } from '../../core/errors.js';
+import { type UploadContext, modeOf } from './context.js';
+import type { DeclaredFile } from './declared.js';
+import {
+  type UploadClaim,
+  type UploadSessionRecord,
+  createSession,
+  holdsClaim,
+  isExpired,
+  readClaim,
+  readSession,
+  updateSession,
+  writeClaim,
+} from './sessions.js';
+import { removeSpool } from './spool.js';
+import type { Stored } from './store-json.js';
+
+/** A session to upload into, or another caller's active session to wait for. */
+export type ClaimAnswer = { use: UploadSessionRecord } | { wait: UploadSessionRecord };
+
+const ATTEMPTS = 4;
+
+// The caller's own open session, which it may resume whatever its idle time.
+const isOwnOpen = (context: UploadContext, session: UploadSessionRecord): boolean =>
+  session.state === 'open' && session.principal === context.principal && !isExpired(session, context.settings.now());
+
+/** Ends a session that no longer holds its claim; false when it changed meanwhile (it is active after all). */
+export async function retireSession(
+  context: UploadContext,
+  current: Stored<UploadSessionRecord>,
+  outcome: { code: string; message: string },
+): Promise<boolean> {
+  const { store } = context.site;
+  if (current.value.state !== 'open') return true;
+  const retired = await updateSession(store, current, { state: 'aborted', outcome }, context.settings.now());
+  if (!retired) return false;
+  await abortStoreUpload(context, current.value);
+  await removeSpool(context.site, current.value.id);
+  return true;
+}
+
+/** Drops a session's parts at the store; best effort (a store lifecycle rule removes what is left). */
+export async function abortStoreUpload(context: UploadContext, session: UploadSessionRecord): Promise<void> {
+  const { store } = context.site;
+  if (session.storeUploadId === undefined || !hasMultipart(store)) return;
+  await store.abortMultipart(session.key, session.storeUploadId).catch(() => {});
+}
+
+const TAKEN_OVER = { code: 'UPLOAD_TAKEN_OVER', message: 'Another upload of the same file took over this session.' };
+
+// What the current claim says: use or wait for its session, or null when the claim is free to take.
+async function claimedSession(
+  context: UploadContext,
+  claim: Stored<UploadClaim>,
+): Promise<ClaimAnswer | 'retry' | null> {
+  const current = await readSession(context.site.store, claim.value.session);
+  if (current === null) return null;
+  if (isOwnOpen(context, current.value)) return { use: current.value };
+  if (holdsClaim(current.value, context.settings.now())) return { wait: current.value };
+  return (await retireSession(context, current, TAKEN_OVER)) ? null : 'retry';
+}
+
+// A new session, claimed over `previous`; null when another caller claimed the file first.
+async function claimNew(context: UploadContext, file: DeclaredFile, previous: Stored<UploadClaim> | null) {
+  const { store } = context.site;
+  const { partBytes, now } = context.settings;
+  const mode = modeOf(store, file);
+  const created = await createSession(store, { file, mode, partBytes, principal: context.principal, now: now() });
+  if (await writeClaim(store, file, created.value.id, previous)) return created.value;
+  const unused = { code: 'UPLOAD_CLAIMED', message: 'Another upload claimed the same file first.' };
+  await updateSession(store, created, { state: 'aborted', outcome: unused }, now());
+  return null;
+}
+
+/** The session the caller uploads `file` into, or the active session it should wait for. */
+export async function claimUpload(context: UploadContext, file: DeclaredFile): Promise<ClaimAnswer> {
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const claim = await readClaim(context.site.store, file);
+    const claimed = claim === null ? null : await claimedSession(context, claim);
+    if (claimed === 'retry') continue;
+    if (claimed !== null) return claimed;
+    const session = await claimNew(context, file, claim);
+    if (session !== null) return { use: session };
+  }
+  throw refusal('UPLOAD_BUSY', 'busy', 'Several uploads of this file started at once; try again.');
+}

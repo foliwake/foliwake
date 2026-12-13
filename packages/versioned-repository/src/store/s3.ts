@@ -15,12 +15,14 @@ import { StoreError } from './errors.js';
 import { type RequestParts, signS3Request } from './s3-signing.js';
 import { answerOfStreamedGet, headSizeOf } from './s3-streams.js';
 import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes, s3ErrorCode } from './s3-errors.js';
+import { tokenOfAnswer, unexpectedAnswer } from './s3-errors.js';
 import { checksumChecked } from './s3-checksum.js';
+import { s3Multipart } from './s3-multipart.js';
 import { streamedPut, throttleDelayOf } from './s3-stream-put.js';
 import { fetchTransport, nodeTransport } from './s3-stream-transport.js';
 import { type StoreMetrics, recordBackoff, recordLogical, recordPhysical } from './metrics.js';
 import type { ConditionalGetResult, GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
-import type { StreamPutOptions } from './types.js';
+import type { MultipartStore, StreamPutOptions } from './types.js';
 
 const SIGNING = Symbol('s3.internals');
 
@@ -45,7 +47,7 @@ interface S3Internals {
   deleteObject(key: string): Promise<RawResponse>;
 }
 
-export interface S3Store extends Store {
+export interface S3Store extends Store, MultipartStore {
   readonly kind: 's3';
   readonly bucket: string;
   readonly endpoint: string;
@@ -93,34 +95,6 @@ const STORE_OPS: ReadonlySet<string> = new Set([
   'createBucket',
   'deleteObject',
 ]);
-
-// Statuses that no branch of the adapter handles.
-function unexpectedAnswer(op: string, key: string, res: RawResponse, write: boolean, identity: string): StoreError {
-  const code = s3ErrorCode(res.body.toString('utf8'));
-  const detail = `${op} ${key}: HTTP ${res.status}${code ? ` ${code}` : ''}`;
-  // The store or its configuration is not what a capability probe saw: the next operation probes again.
-  const isMisconfigured = [400, 401, 403, 405, 501].includes(res.status) || code === 'NoSuchBucket';
-  if (isMisconfigured) invalidateStoreCapabilities(identity);
-  if (res.status === 501) {
-    return new StoreError('unsupported', `${detail} (store does not implement this request)`, { status: res.status });
-  }
-  if (write && (res.status >= 500 || res.status === 409)) {
-    return new StoreError('ambiguous', `${detail} (write outcome unknown)`, { status: res.status });
-  }
-  // 5xx on a read, or a 4xx rejection (auth, bad request, missing bucket):
-  // nothing was applied.
-  return new StoreError('unavailable', detail, { status: res.status });
-}
-
-// An answer's version token: its ETag. A store that sends none breaks the contract (C2/C8): probe again.
-function tokenOfAnswer(res: RawResponse, op: string, key: string, identity: string): string {
-  const etag = res.headers.get('etag');
-  if (etag === null || etag === '') {
-    invalidateStoreCapabilities(identity);
-    throw new StoreError('unsupported', `${op} ${key}: store returned no ETag`, { status: res.status });
-  }
-  return etag;
-}
 
 // An error's body is small, and says whether the bucket is missing.
 async function bufferedForError(response: Response): Promise<RawResponse> {
@@ -264,6 +238,9 @@ export function createS3Store({
   const probeRemove = (key: string) =>
     sendOnce('deleteObject', key, objectUrl(key), { method: 'DELETE', write: true });
   const tokenOf = (res: RawResponse, op: string, key: string): string => tokenOfAnswer(res, op, key, identity);
+  const isOwnFetch = fetchImpl === globalThis.fetch;
+  const transport = isOwnFetch ? nodeTransport : fetchTransport(fetchImpl);
+  const streaming = { timeoutMs, metrics, objectUrl, transport, countsSent: isOwnFetch };
 
   // A read whose body stays unread: the timeout covers the wait for the headers only, because a
   // large object may take far longer to arrive than any request should take to start.
@@ -383,17 +360,14 @@ export function createS3Store({
 
     throttleDelay: throttleDelayOf({ throttleRetries, throttleDelayMs, metrics }),
     putStreamCreateOnly: streamedPut({
-      timeoutMs,
-      metrics,
-      objectUrl,
-      transport: fetchImpl === globalThis.fetch ? nodeTransport : fetchTransport(fetchImpl),
+      ...streaming,
       sign: (key, parts) => signedRequest('putStreamCreateOnly', key, objectUrl(key), parts),
       tokenOf: (answer, key) => tokenOf(answer, 'putStreamCreateOnly', key),
       unexpected: (answer, key, write) => unexpected('putStreamCreateOnly', key, answer, write),
       invalidate: () => invalidateStoreCapabilities(identity),
       checksumChecked: () => checksumChecked({ identity, put: probePut, remove: probeRemove }),
-      countsSent: fetchImpl === globalThis.fetch,
     }),
+    ...s3Multipart({ ...streaming, request: sendThrottled, sign: signedRequest, tokenOf, unexpected }),
 
     async putIfMatch(key, bytes, token, contentType = 'application/json'): Promise<PutIfMatchResult> {
       if (typeof token !== 'string' || token === '') {

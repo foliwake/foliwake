@@ -1,0 +1,101 @@
+// The batch check (file-layer §6.1): for each declared file, `present` (stored, checked, nothing to send),
+// `missing` (with where to upload it), `uploading` (another caller's session is sending it now: ask again later,
+// issue #91) or `refused` (before any byte). The shape follows the Git LFS batch API. No claim of the collector is
+// written yet (slice 10a-1, file-layer §11.5): nothing is deleted before then, so the `claim` field is absent.
+import { mapBounded } from '../../shared/bounded.js';
+import { claimUpload } from './claims.js';
+import type { UploadContext } from './context.js';
+import { type DeclaredFile, type Refusal, declare } from './declared.js';
+import { type UploadSessionRecord, nextPartOf, partCountOf } from './sessions.js';
+import { storedState } from './stored.js';
+
+/** At most this many objects per batch (file-layer §6.1). */
+export const MAX_BATCH_OBJECTS = 1000;
+/** How many objects of one batch are looked up at once. */
+const LOOKUPS_AT_ONCE = 8;
+/** How long a caller waits before it asks again about a file another caller is uploading, in seconds. */
+export const RETRY_AFTER_S = 5;
+
+/** Where the client sends a file: one PUT of the whole body, or the parts of a session. */
+export type UploadAction =
+  | { href: string; method: 'PUT' }
+  | { href: string; partBytes: number; nextPart: number; parts: number; expiresAt: string };
+
+export type ObjectAnswer =
+  | { sha256: string; status: 'present' }
+  | { sha256: string; status: 'missing'; upload: UploadAction }
+  | { sha256: string; status: 'uploading'; retryAfter: number; progress: { received: number; parts: number } }
+  | ({ sha256: string; status: 'refused' } & Refusal);
+
+/** How the routes name upload addresses (files-routes.ts). */
+export interface UploadLinks {
+  single(file: DeclaredFile): string;
+  session(id: string): string;
+}
+
+/** A session's upload action. */
+export function sessionAction(links: UploadLinks, session: UploadSessionRecord): UploadAction {
+  const { partBytes, expiresAt } = session;
+  return {
+    href: links.session(session.id),
+    partBytes,
+    nextPart: nextPartOf(session),
+    parts: partCountOf(session),
+    expiresAt,
+  };
+}
+
+const refusedAnswer = (sha256: unknown, refusal: Refusal): ObjectAnswer => ({
+  sha256: typeof sha256 === 'string' ? sha256 : '',
+  status: 'refused',
+  ...refusal,
+});
+
+// A store that can take a large file only whole, in memory (none of the built-in ones).
+const STORE_CANNOT_STREAM: Refusal = {
+  code: 'FILE_STORE_CANNOT_STREAM',
+  message: "This site's store cannot take a file larger than one part; use a built-in store.",
+};
+
+// Where a missing file goes: one PUT up to a part's size; else a session (or wait for another caller's).
+async function missingAnswer(context: UploadContext, links: UploadLinks, file: DeclaredFile): Promise<ObjectAnswer> {
+  const { sha256 } = file;
+  if (file.bytes <= context.settings.partBytes) {
+    return { sha256, status: 'missing', upload: { href: links.single(file), method: 'PUT' } };
+  }
+  if (!context.site.store.putStreamCreateOnly) return refusedAnswer(sha256, STORE_CANNOT_STREAM);
+  const claimed = await claimUpload(context, file);
+  if ('use' in claimed) return { sha256, status: 'missing', upload: sessionAction(links, claimed.use) };
+  const progress = { received: claimed.wait.parts.length, parts: partCountOf(claimed.wait) };
+  return { sha256, status: 'uploading', retryAfter: RETRY_AFTER_S, progress };
+}
+
+/** The answer for one declared object. */
+async function answerFor(context: UploadContext, links: UploadLinks, input: Record<string, unknown>) {
+  const declared = declare(context.site.settings, { sha256: input.sha256, bytes: input.bytes, ext: input.ext });
+  if (!declared.ok) return refusedAnswer(input.sha256, declared.refusal);
+  const { file } = declared;
+  const stored = await storedState(context.site.store, file, context.settings.verifyExisting);
+  if (stored.status === 'present') return { sha256: file.sha256, status: 'present' } as ObjectAnswer;
+  if (stored.status === 'refused') return refusedAnswer(file.sha256, stored.refusal);
+  return missingAnswer(context, links, file);
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** The objects of a batch request, or why the request is refused as a whole. */
+export function batchObjects(body: Record<string, unknown>): Record<string, unknown>[] | string {
+  if (body.operation !== 'upload') return 'operation must be "upload"; downloads are not offered yet.';
+  const objects = body.objects;
+  if (!Array.isArray(objects) || objects.length === 0) return 'objects must be a non-empty list.';
+  if (objects.length > MAX_BATCH_OBJECTS) return `A batch names at most ${MAX_BATCH_OBJECTS} objects.`;
+  if (!objects.every(isObject)) return 'Each object must be {"sha256", "bytes", "ext"}.';
+  return objects;
+}
+
+/** The batch answer: one entry per declared object, in order. */
+export async function answerBatch(context: UploadContext, links: UploadLinks, objects: Record<string, unknown>[]) {
+  const answers = await mapBounded(objects, LOOKUPS_AT_ONCE, (object) => answerFor(context, links, object));
+  return { objects: answers };
+}
