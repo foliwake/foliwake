@@ -1,4 +1,4 @@
-// Previews written before media keys were shared (file layer slice 2, contract §2 no-copy amendment) list
+// Previews written before media keys were shared (contract §2 no-copy amendment) list
 // `preview/media/<sha256>.<ext>`. They keep working with this engine, and nothing is migrated or deleted:
 // the preview origin serves their media from the key they list, `publish --expect` publishes them, a
 // selected-page update keeps their entries as they are, and a migration commit copies their media to live.

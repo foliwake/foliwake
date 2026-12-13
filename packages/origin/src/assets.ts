@@ -131,8 +131,13 @@ function mediaKeysOf(state: HandlerState, fileName: string): [string, ...string[
   return state.layout.prefix === '' ? [shared] : [shared, `${state.layout.prefix}media/${fileName}`];
 }
 
-/** The first of `keys` this channel's committed chain lists, or null: only a listed key is ever read. */
+/**
+ * The first of `keys` this channel's committed chain lists, or null: only a listed key is ever read. A key
+ * already proved is taken before any chain walk, so an older preview's key costs no extra read.
+ */
 async function listedMediaKey(state: HandlerState, keys: readonly string[]): Promise<string | null> {
+  const proved = keys.find((key) => state.eligibleMedia.has(key));
+  if (proved !== undefined) return proved;
   for (const key of keys) {
     if (await isMediaEligible(state, key)) return key;
   }

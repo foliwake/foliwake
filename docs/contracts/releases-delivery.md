@@ -48,7 +48,7 @@ refs/preview.json                     MUTABLE    preview reference (CAS only)
   does not authorize public delivery. Public routes never read `preview/` or `refs/preview.json`.
 - The backing store is private: browsers and the CDN access assets through the origin, never through a public bucket URL. Media enters `media/` during preparation; public eligibility begins only when a site release referencing it successfully commits. Section 2.1 defines this gate independently of SQLite.
 - Nothing is deleted in the MVP. Destructive garbage collection is deferred (09 §2).
-- **No-copy amendment (2026-12-13, file layer slice 2).** Media keys are shared by both channels: a preview stores
+- **No-copy amendment (2026-12-13, file layer).** Media keys are shared by both channels: a preview stores
   an image variant, a reference image or a data file at `media/<sha256>.<ext>`, the key a live release lists, and a
   preview entry lists that key. Preview and live therefore hold one object per hash; publishing a reviewed preview
   copies no media and sends none of its bytes again (the publisher asks the store for the object's size with `head`

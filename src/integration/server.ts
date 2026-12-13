@@ -24,7 +24,8 @@ import { escapeHtml } from '../server/html.js';
 import { type AssertionKind, verifyAssertion } from './assertion.js';
 import { type ConnectionSecrets, INTEGRATION_PROTOCOL } from './config.js';
 import { FRESHNESS_PROTOCOL, RelatedNotVerifiable } from './freshness.js';
-import { type PreviewRelease, readChannel, readDescriptor, readPreviewBody, readPreviewRelease, readReviewFrame, readTemplates, reviewMediaKey } from './release.js';
+import { type PreviewRelease, readChannel, readDescriptor, readPreviewBody, readPreviewRelease, readReviewFrame, readTemplates } from './release.js';
+import { reviewMediaKey } from './release.js';
 import { type Actor, type CommandRow, IdempotencyConflict, type PageRef, type ReviewRecord, type ReviewTarget, newId } from './store.js';
 import { type ConnectionRuntime, type Worker } from './worker.js';
 import { CODE_ASSET_TYPES, codeFileHeaders } from '@foliwake/release-formats/code-files';
@@ -504,8 +505,7 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
     res.end(method === 'HEAD' ? undefined : html);
   }
 
-  // Media referenced root-relative by reviewed bodies: only media of a review target of the
-  // connection whose login was given (content-addressed names; reviewMediaKey picks the listed key).
+  // Media referenced root-relative by reviewed bodies: only media a review target of the login's connection lists.
   async function media(req: IncomingMessage, res: ServerResponse, name: string): Promise<void> {
     const method = req.method ?? 'GET';
     if (method !== 'GET' && method !== 'HEAD') return sendText(res, 405, 'Method not allowed\n', method, { Allow: 'GET, HEAD' });

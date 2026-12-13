@@ -17,8 +17,8 @@
 //   with the bytes whose SHA-256 names it, and nothing deletes it; the size check catches a truncated
 //   object. FOLIWAKE_VERIFY_EXISTING=1 (verifyExisting) replaces the shortcut: an existing shared object is
 //   read and its SHA-256 compared before any upload (its bytes are still not sent). After its commit an
-//   operation asks `missingSkipped()`, which heads every skipped key again: a check of that trust, not a
-//   part of the protocol.
+//   operation asks `recheckSkipped()`, which heads every skipped key again and reports the missing ones and
+//   the ones whose check failed: a check of that trust, not a part of the protocol.
 // - Bounded concurrency is the caller's: it runs independent session calls of one phase at
 //   most its object concurrency at a time (src/shared/bounded.ts).
 import { checkStoredBytes, knownContentEtag, rememberContentEtag } from '@foliwake/versioned-repository/store';
@@ -26,6 +26,7 @@ import { isSharedMediaKey, putEntryObject } from '@foliwake/versioned-repository
 
 import { digestBytes } from '../shared/canonical.js';
 import { count } from '../observability/timings.js';
+import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
 import { type CodeReleaseId, type ContentReleaseRecord, type KeyPrefix, codeFileKey, entryObjectKeys } from './records.js';
 
@@ -76,9 +77,13 @@ async function storedWithSize(store: Store, key: string, bytes: Uint8Array): Pro
 }
 
 // verifyExisting: a shared media key already holding `bytes`, read back and its SHA-256 compared (no ETag
-// shortcut: the point is to read them); nothing is sent.
+// shortcut: the point is to read them); nothing is sent. Other bytes there are an integrity failure at once:
+// nothing later may accept the key. Only a missing object goes on to be uploaded.
 async function storedAndRead(store: Store, key: string, digest: string, bytes: Uint8Array): Promise<boolean> {
   const found = await checkStoredBytes(store, key, digest, null);
+  if (found.status === 'different') {
+    throw new StoreError('integrity', `Immutable key ${key} already holds different bytes`);
+  }
   if (found.status !== 'same') return false;
   count('upload.reused');
   count('upload.reused.bytes', bytes.byteLength);

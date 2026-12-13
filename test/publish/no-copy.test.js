@@ -1,4 +1,4 @@
-// No-copy preview and publish (file layer slice 2, contract §2): a previewed file is stored once, at its shared key
+// No-copy preview and publish (contract §2): a previewed file is stored once, at its shared key
 // `media/<sha256>.<ext>`, and the publish of the reviewed preview neither sends its bytes again nor reads them back
 // (counted here at the store). An object of another size at the key is not trusted; `verifyExisting`
 // (FOLIWAKE_VERIFY_EXISTING=1) reads an existing object back instead; an object skipped by its size that is gone
@@ -13,7 +13,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { forgetContentEtags } from '@foliwake/versioned-repository/store';
-import { verifyExistingOf } from '../../dist/publish/upload-session.js';
+import { createUploadSession, verifyExistingOf } from '../../dist/publish/upload-session.js';
 import { createS3Store } from '../../dist/store/index.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { fakeS3 } from '../store/fake-s3.js';
@@ -359,4 +359,17 @@ test('verifyExisting on S3 with MD5 ETags reads the object (no 304 shortcut) and
   } finally {
     verifying.close();
   }
+});
+
+test('verifyExisting refuses other bytes at once; a later conditional read cannot accept them', async () => {
+  const file = mp3Of(4096);
+  const key = `media/${sha(file)}.mp3`;
+  const memory = createMemoryStore();
+  const other = Buffer.from(file).fill(0x41, 0, 1);
+  await memory.putCreateOnly(key, other, 'audio/mpeg');
+  // A store whose conditional read claims the expected bytes although a full read shows others.
+  const lying = { ...memory, getIfNoneMatch: async () => ({ status: 'not_modified' }) };
+  const session = createUploadSession(lying, new Set([key]), { verifyExisting: true });
+  await assert.rejects(session.put(key, file, 'audio/mpeg'), /already holds different bytes/);
+  assert.equal(session.verified(key, `sha256:${sha(file)}`), false);
 });
