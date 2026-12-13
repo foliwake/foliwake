@@ -162,7 +162,19 @@ interface ReleasesRead {
   contentReleases: Set<string>;
 }
 
-async function readReleases(store: Store, channel: Channel, head: SiteReleaseId, stopAt: SiteReleaseId | null) {
+/** The head release, read already by the caller: the walk does not read it again. */
+export interface KnownHead {
+  id: SiteReleaseId;
+  record: SiteReleaseRecord;
+}
+
+async function readReleases(
+  store: Store,
+  channel: Channel,
+  head: SiteReleaseId,
+  stopAt: SiteReleaseId | null,
+  known?: KnownHead,
+) {
   const read: ChainRead = { sets: emptySets(channel), epoch: 0, releases: [], malformed: [], stoppedAt: null };
   const result: ReleasesRead = { read, contentReleases: new Set() };
   const seen = new Set<string>();
@@ -172,7 +184,7 @@ async function readReleases(store: Store, channel: Channel, head: SiteReleaseId,
       break;
     }
     seen.add(id);
-    const record = await siteRelease(store, channel, id);
+    const record = known?.id === id ? known.record : await siteRelease(store, channel, id);
     const epoch = fieldEpoch(record);
     if (epoch === 'malformed') read.malformed.push(id);
     else if (epoch !== null) read.epoch = Math.max(read.epoch, epoch);
@@ -193,8 +205,9 @@ export async function readChain(
   channel: Channel,
   head: SiteReleaseId,
   stopAt: SiteReleaseId | null = null,
+  known?: KnownHead,
 ): Promise<ChainRead> {
-  const { read, contentReleases } = await readReleases(store, channel, head, stopAt);
+  const { read, contentReleases } = await readReleases(store, channel, head, stopAt, known);
   await forEachBounded([...contentReleases], CONTENT_READS_AT_ONCE, async (id) => {
     addMedia(channel, await contentMediaKeys(store, channel, id), read.sets);
   });
@@ -208,14 +221,16 @@ export function setsAsArrays(sets: ChainSets): Record<string, string[]> {
 
 /**
  * The head a channel's reference names, with its record; null only when there is no reference at all. A
- * reference that is not a `site-ref/1` of this site and channel naming a valid release id is incomplete history,
- * never "no history".
+ * reference that is not a `site-ref/1` of this channel naming a valid release id, or that names another site, is
+ * incomplete history, never "no history". `adopted`: the store's binding records the site as adopted from a
+ * legacy install, whose references keep the legacy site name; their site name is then not compared.
  */
 export async function readRefHead(
   store: Store,
   site: string,
   channel: Channel,
-): Promise<{ id: SiteReleaseId; record: SiteReleaseRecord } | null> {
+  adopted = false,
+): Promise<KnownHead | null> {
   const key = refKey(channel);
   const got = await store.get(key);
   if (got.status !== 'ok') return null;
@@ -227,7 +242,8 @@ export async function readRefHead(
   }
   const fields = isObject(ref) ? ref : {};
   const id = fields.site_release;
-  const own = fields.schema === 'site-ref/1' && fields.site === site && fields.channel === channel;
+  const ownSite = fields.site === site || (adopted && typeof fields.site === 'string');
+  const own = fields.schema === 'site-ref/1' && ownSite && fields.channel === channel;
   if (!own || typeof id !== 'string' || !SITE_RELEASE_ID.test(id)) {
     throw new IncompleteHistory(`${key} is not a reference of site ${site}, channel ${channel}, to a release`);
   }

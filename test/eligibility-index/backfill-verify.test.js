@@ -380,3 +380,78 @@ test('verify with a damaged shard still reports a wrong positive in a readable o
   assert.equal(found.partial, true);
   assert.equal(found.missing.count, 0, 'nothing is called missing for the unreadable shard');
 });
+
+test('an adopted legacy install: references keep the legacy site name, on live and preview', async () => {
+  for (const channel of ['live', 'preview']) {
+    const store = tamperable();
+    const chain = history(store, channel);
+    await chain.commit({ code: newCodeId(), kind: channel === 'live' ? 'code_release' : 'preview', legacy: true });
+    await chain.commit({ media: media(1), legacy: true });
+    const ref = { schema: 'site-ref/1', site: 'local', channel, generation: 2, site_release: chain.head() };
+    store.replace(`refs/${channel}.json`, JSON.stringify(ref));
+    const request = { store, site: SITE, channel, fenced: direct };
+    await assert.rejects(backfillEligibility(request), { code: 'ELIGIBILITY_HISTORY_INCOMPLETE' }, 'not adopted');
+    assert.equal((await backfillEligibility({ ...request, adopted: true })).state, 'written', channel);
+    assert.equal((await verifyEligibility({ store, site: SITE, channel, adopted: true })).ok, true, channel);
+  }
+});
+
+test('verify calls a head record that cannot be read damaged, not absent; reads the head release once', async () => {
+  const { store, chain } = await unindexed(2);
+  await store.putCreateOnly(headKey(chain.head()), Buffer.alloc(8 * 1024, 0x20));
+  const report = await verify(store);
+  assert.ok(
+    report.problems.some((item) => item.code === 'ELIGIBILITY_HEAD_DAMAGED'),
+    JSON.stringify(report),
+  );
+  assert.ok(!report.problems.some((item) => item.code === 'ELIGIBILITY_NOT_INDEXED'));
+
+  const reads = [];
+  const counting = { ...store, get: (key) => (reads.push(key), store.get(key)) };
+  await verifyEligibility({ store: counting, site: SITE, channel: 'live' });
+  assert.equal(reads.filter((key) => key === `site-releases/${chain.head()}.json`).length, 1);
+});
+
+test('a head that moves to a divergent history in the last pass is reported diverged, not ahead', async () => {
+  const { store, chain } = await unindexed(3);
+  const forkParent = chain.releases[1].id;
+  const diverging = async (writes) => {
+    const done = await writes();
+    const fork = await chain.commit({ parent: forkParent, media: media(1), legacy: true });
+    setHead(store, fork.id);
+    return done;
+  };
+  const report = await backfill(store, { fenced: diverging, maxPasses: 1 });
+  assert.equal(report.state, 'diverged');
+});
+
+test('a storage move during the history scan: the first write batch writes nothing', async () => {
+  const { store } = await unindexed(2);
+  const stateDir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-eligibility-fence-'));
+  temps.push(stateDir);
+  const bindingFile = path.join(stateDir, 'site-binding.json');
+  const bound = (target) => ({
+    schema: 'site-state-binding/1',
+    site: SITE,
+    storage_target: target,
+    created_at: 'x',
+    adopted: false,
+  });
+  await writeFile(bindingFile, JSON.stringify(bound('http://old/bucket')));
+  const site = { id: SITE, stateDir, storageTarget: 'http://old/bucket', dbPath: path.join(stateDir, 'state.sqlite') };
+  let moved = false;
+  const scanning = {
+    ...store,
+    async get(key) {
+      if (!moved && key.startsWith('content-releases/')) {
+        moved = true;
+        await writeFile(bindingFile, JSON.stringify(bound('http://new/bucket'))); // the move fences mid-scan
+      }
+      return store.get(key);
+    },
+  };
+  const fenced = fencedWrites(site, 'eligibility backfill');
+  await assert.rejects(backfill(scanning, { fenced }), { code: 'SITE_STATE_CONFLICT' });
+  assert.ok(moved, 'the move happened during the scan');
+  assert.ok(!store.keys().some((key) => key.startsWith('eligibility/')), 'nothing written after the fence');
+});

@@ -60,6 +60,8 @@ export interface VerifyRequest {
   store: Store;
   site: string;
   channel: Channel;
+  /** The store's binding records an adopted legacy install (references keep the legacy site name). */
+  adopted?: boolean;
 }
 
 /** The members of one set that could be read, and the shard places that could not. */
@@ -80,8 +82,12 @@ async function headRecordRoot(
 ): Promise<number | undefined> {
   const key = eligibilityHeadKey(request.channel, id);
   const read = await readBounded(request.store, key, pieceLimit(ELIGIBILITY_LIMITS.headMaxBytes));
-  if (read.status !== 'ok') {
+  if (read.status === 'missing') {
     report.problems.push(problem('ELIGIBILITY_NOT_INDEXED', `${id} names no root and has no head record`));
+    return undefined;
+  }
+  if (read.status !== 'ok') {
+    report.problems.push(problem('ELIGIBILITY_HEAD_DAMAGED', `${key} cannot be read: ${read.status}`));
     return undefined;
   }
   const head = parseHeadRecord(read.bytes, { site: request.site, channel: request.channel, siteRelease: id });
@@ -199,10 +205,10 @@ function compareCanonical(request: VerifyRequest, chain: ChainRead, root: Digest
 }
 
 async function verifyHead(request: VerifyRequest, report: VerifyReport): Promise<void> {
-  const head = await readRefHead(request.store, request.site, request.channel);
+  const head = await readRefHead(request.store, request.site, request.channel, request.adopted);
   if (!head) return;
   report.head = head.id;
-  const chain = await readChain(request.store, request.channel, head.id);
+  const chain = await readChain(request.store, request.channel, head.id, null, head);
   report.releases = chain.releases.length;
   const epoch = await rootOfHead(request, head.id, head.record, report);
   if (!report.root || epoch === undefined) return;

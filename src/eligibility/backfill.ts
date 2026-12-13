@@ -20,7 +20,7 @@ import {
 } from '@foliwake/release-formats/eligibility';
 import { putEntryObject } from '@foliwake/versioned-repository/foliwake-records';
 
-import { type ChainSets, IncompleteHistory, readChain, readRefHead, setsAsArrays } from './chain.js';
+import { type ChainSets, IncompleteHistory, type KnownHead, readChain, readRefHead, setsAsArrays } from './chain.js';
 import { JSON_TYPE, type SiteReleaseId, type SiteReleaseRecord } from '../publish/records.js';
 import { forEachBounded } from '../shared/bounded.js';
 import { StoreError } from '../store/errors.js';
@@ -36,9 +36,11 @@ export interface BackfillRequest {
   /** Runs one batch of writes inside the site's state lease, after its storage binding is checked again. */
   fenced: <T>(writes: () => Promise<T>) => Promise<T>;
   maxPasses?: number;
+  /** The store's binding records an adopted legacy install (references keep the legacy site name). */
+  adopted?: boolean;
 }
 
-export type BackfillState = 'no_history' | 'already_indexed' | 'written' | 'lagging';
+export type BackfillState = 'no_history' | 'already_indexed' | 'written' | 'lagging' | 'diverged';
 
 export interface BackfillReport {
   channel: Channel;
@@ -48,7 +50,8 @@ export interface BackfillReport {
   root: Digest | null;
   epoch: number | null;
   passes: number;
-  /** `lagging`: how many releases the head is ahead of the release indexed. */
+  /** `lagging`: how many releases the head is ahead of the release indexed (`diverged`: its history does not
+   * reach that release at all). */
   behind: number;
 }
 
@@ -74,7 +77,7 @@ interface Indexed {
 /** The channel's head, strictly: a malformed reference or head record is an incomplete history. */
 async function readHead(request: BackfillRequest) {
   try {
-    return await readRefHead(request.store, request.site, request.channel);
+    return await readRefHead(request.store, request.site, request.channel, request.adopted);
   } catch (error) {
     if (error instanceof IncompleteHistory) throw new BackfillError('ELIGIBILITY_HISTORY_INCOMPLETE', error.message);
     throw error;
@@ -90,8 +93,8 @@ function headField(id: SiteReleaseId, record: SiteReleaseRecord) {
 }
 
 /** The sets of the head's history, reusing the last pass's only when this walk reaches its very release. */
-async function setsOf(request: BackfillRequest, head: SiteReleaseId, previous: Indexed | null) {
-  const read = await readChain(request.store, request.channel, head, previous?.head ?? null);
+async function setsOf(request: BackfillRequest, head: KnownHead, previous: Indexed | null) {
+  const read = await readChain(request.store, request.channel, head.id, previous?.head ?? null, head);
   if (read.malformed.length) {
     const message = `releases with a malformed eligibility field: ${read.malformed.join(', ')}; run verify`;
     throw new BackfillError('ELIGIBILITY_FIELD_MALFORMED', message);
@@ -132,7 +135,7 @@ async function indexHead(
   previous: Indexed | null,
 ) {
   const field = headField(head.id, head.record);
-  const { sets, epoch } = await setsOf(request, head.id, previous);
+  const { sets, epoch } = await setsOf(request, head, previous);
   // The head record carries the highest epoch on the chain; a rootless head must name that same epoch, or
   // publishers would refuse the record (or the record would lower the history's epoch).
   if (field && field.epoch !== epoch) {
@@ -152,10 +155,10 @@ async function indexHead(
   return { head: head.id, sets, epoch, root: built.root.digest } satisfies Indexed;
 }
 
-/** How many releases the head is ahead of `indexed`, or the whole history when it does not reach it. */
-async function behindBy(request: BackfillRequest, head: SiteReleaseId, indexed: SiteReleaseId): Promise<number> {
+/** How many releases the head is ahead of `indexed`; null when its history does not reach that release. */
+async function behindBy(request: BackfillRequest, head: SiteReleaseId, indexed: SiteReleaseId): Promise<number | null> {
   const read = await readChain(request.store, request.channel, head, indexed);
-  return read.releases.length;
+  return read.stoppedAt === indexed ? read.releases.length : null;
 }
 
 function report(request: BackfillRequest, state: BackfillState, passes: number, indexed: Partial<Indexed> = {}) {
@@ -184,5 +187,7 @@ export async function backfillEligibility(request: BackfillRequest): Promise<Bac
   const head = await readHead(request);
   if (!head || head.id === previous!.head) return report(request, 'written', passes, previous!);
   const behind = await behindBy(request, head.id, previous!.head);
+  // A head whose history does not reach the release indexed (a fork, a restored store) is not "ahead".
+  if (behind === null) return report(request, 'diverged', passes, previous!);
   return { ...report(request, 'lagging', passes, previous!), behind };
 }
