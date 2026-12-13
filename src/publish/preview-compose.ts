@@ -1,6 +1,6 @@
 // Composing a preview (releases contract §3.4, preview-preserve amendment), moved from index.ts: the
-// shape of a composition, the live objects copied under preview/, and the checks of what a preview
-// keeps without compiling it. composePreview is in preview-composition.ts.
+// shape of a composition, the live bodies copied under preview/ (media keys are shared, never copied),
+// and the checks of what a preview keeps without compiling it. composePreview is in preview-composition.ts.
 import { checkStoredBytes } from '@foliwake/versioned-repository/store';
 
 import type { PublishIntent, RetainedEntry } from './db.js';
@@ -26,7 +26,7 @@ import { StoreError } from '../store/errors.js';
 
 export interface PreviewComposition {
   entries: Record<string, ContentEntry>;
-  /** Live entries the preview shows: their bytes are copied into preview/. */
+  /** Live entries the preview shows: their bodies are copied into preview/; their media keys are shared. */
   fromLive: ContentEntry[];
   /** Entries kept from the base preview: their preview/ objects are verified, never rewritten. */
   kept: Array<{ path: string; entry: ContentEntry }>;
@@ -37,11 +37,6 @@ export interface PreviewComposition {
   inherited: Array<{ path: string; entry: ContentEntry }>;
 }
 
-// A live entry as a preview entry: its media copied under preview/ (bodies are addressed by digest).
-export const asPreviewEntry = (entry: ContentEntry): ContentEntry => ({
-  ...entry,
-  media: entry.media.map((key) => `${PREVIEW_PREFIX}${key}`),
-});
 export const reconcile = (message: string): PublishError =>
   new PublishError('PUBLISH_PREVIEW_RECONCILE', `${message} The preview is unchanged.`);
 
@@ -161,8 +156,8 @@ export function previewChecks(
     });
   }
 
-  // Every body and media object of the kept entries must be present under preview/ with the
-  // bytes its content address names (no double prefix: kept keys already start with preview/).
+  // Every body and media object of the kept entries must be present with the bytes its content
+  // address names: the body under preview/, media at the key the entry lists (shared or preview/).
   async function verifyKept(
     kept: PreviewComposition['kept'],
     session: UploadSession,

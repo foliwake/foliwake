@@ -100,6 +100,11 @@ export interface PublisherOptions {
    */
   objectConcurrency?: number;
   /**
+   * Read back an existing shared media object instead of trusting it by its size (upload-session.ts head
+   * first); absent: FOLIWAKE_VERIFY_EXISTING=1, else false.
+   */
+  verifyExisting?: boolean;
+  /**
    * The cache purger. `null`: no cache is configured — live commits record
    * their invalidation as `not_required` and are done at once (nothing is
    * queued, so nothing is ever sent to a cache configured later); refreshes

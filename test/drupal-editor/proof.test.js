@@ -40,7 +40,7 @@ describe('Drupal editor integration: proof binding and related pages', { skip },
     assert.equal(ok.state, 'preview-ready', JSON.stringify(ok.error));
     const media = /src="\/media\/([0-9a-f]{64})\.jpg"/.exec((await h.previewBlob(ok.reviewTarget.pages[0].bodySha256)).toString('utf8'))?.[1];
     assert.ok(media);
-    const stored = await h.store.get(`preview/media/${media}.jpg`);
+    const stored = await h.store.get(`media/${media}.jpg`);
     assert.equal(stored.status, 'ok');
   });
 

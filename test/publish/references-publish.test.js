@@ -122,7 +122,7 @@ test(MEDIA_OBJECT_TEST, async (t) => {
   );
 });
 
-test('preview: the image goes to the preview prefix', async () => {
+test('preview: the image is stored once at its shared media key; no preview/ copy', async () => {
   const { ws, store, publisher } = await setup();
   try {
     await defineTag(ws, TAG, 'tag table');
@@ -133,10 +133,11 @@ test('preview: the image goes to the preview prefix', async () => {
     await writeContent(ws, 'a.md', page('a', '`tag:2.3`'));
     assert.equal((await publisher.preview({ pages: ['a'], requestedBy: 'test' })).state, 'done');
     const entry = await entryOf(store, 'a', 'preview/');
-    assert.deepEqual(entry.media, [`preview/media/${hex}.svg`]);
+    assert.deepEqual(entry.media, [`media/${hex}.svg`]);
     assert.match(await bodyOf(store, entry, 'preview/'), new RegExp(`src="/media/${hex}\\.svg"`));
-    assert.equal((await store.get(`preview/media/${hex}.svg`)).body.toString('utf8'), SVG);
-    assert.equal((await store.get(`media/${hex}.svg`)).status, 'missing', 'nothing public before publication');
+    assert.equal((await store.get(`media/${hex}.svg`)).body.toString('utf8'), SVG);
+    // Stored is not public: live serves it only once a live release lists it (contract §2.1, test/origin-streaming).
+    assert.equal((await store.get(`preview/media/${hex}.svg`)).status, 'missing', 'no preview copy');
   } finally {
     publisher.close();
   }

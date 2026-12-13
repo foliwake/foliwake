@@ -1,5 +1,5 @@
 // An in-memory S3-compatible endpoint as an injectable `fetch` for createS3Store (TEST ONLY).
-// Implements GET / HEAD bucket / PUT with If-None-Match: * and If-Match, DELETE, with ETags.
+// Implements GET / HEAD (bucket and object) / PUT with If-None-Match: * and If-Match, DELETE, with ETags.
 // Fault modes (speed work package W0/W1):
 //   throttle: 'concurrent-writes'  — a conditional PUT to a key while another PUT to that key is in
 //              flight is answered 429 (what Cloudflare R2 answers to concurrent writes on one key);
@@ -70,6 +70,11 @@ export function fakeS3({ bucket = 'fake-bucket', latencyMs = 0, throttle = null,
       if (method === 'GET' && current && state.md5Etags && request.headers.get('if-none-match') === current.etag) {
         const stated = state.etagOn304 === undefined ? current.etag : state.etagOn304;
         return done(reply(304, '', stated === null ? {} : { etag: stated }));
+      }
+      if (method === 'HEAD') {
+        if (!current) return done(reply(404));
+        const facts = { 'content-length': String(current.body.length), 'content-type': 'application/octet-stream' };
+        return done(reply(200, null, { ...(state.noEtag ? {} : { etag: current.etag }), ...facts }));
       }
       if (method === 'GET' && current) state.bytesDown += current.body.length;
       if (method === 'GET') return done(current ? reply(200, current.body, { ...(state.noEtag ? {} : { etag: current.etag }), 'content-type': 'application/octet-stream' }) : reply(404, xmlError('NoSuchKey')));

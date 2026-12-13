@@ -44,7 +44,6 @@ function codeProvenance(
 async function pageReferenceUploads(
   page: PageResult,
   references: CompiledReferences | undefined,
-  keyPrefix: string,
   readOnce: Map<string, Promise<Buffer>>,
 ): Promise<ReferenceMediaUpload[]> {
   const images = page.references?.images ?? [];
@@ -54,7 +53,7 @@ async function pageReferenceUploads(
     }
     return [];
   }
-  return referenceMediaUploads(images, references, keyPrefix, readOnce);
+  return referenceMediaUploads(images, references, readOnce);
 }
 
 // Page fields and the page image only on pages that have them, so other entries keep their digests.
@@ -106,8 +105,8 @@ async function sourceDigestOf(context: SnapshotContext, page: PageResult, source
 
 // The page's media keys (image variants and inline reference images) and their uploads.
 async function mediaUploadsOf(context: SnapshotContext, page: PageResult) {
-  const { media, artifacts, compilation, keyPrefix, referenceReads } = context;
-  const referenceUploads = await pageReferenceUploads(page, compilation.references, keyPrefix, referenceReads);
+  const { media, artifacts, compilation, referenceReads } = context;
+  const referenceUploads = await pageReferenceUploads(page, compilation.references, referenceReads);
   const variantKeys = new Set(page.media.map((m) => media.keyForUrl(m.url)));
   const referenceKeys = referenceUploads.map((upload) => upload.key);
   const mediaKeys = [...new Set([...variantKeys, ...referenceKeys])].sort();
@@ -169,7 +168,7 @@ export async function prepareEntry(context: SnapshotContext, page: PageResult): 
   const bodyBytes = Buffer.from(pageBody, 'utf8');
   const body = digestBytes(bodyBytes);
   const images = await mediaUploadsOf(context, page);
-  const data = entryDataOf(page, context.data, keyPrefix);
+  const data = entryDataOf(page, context.data);
   const uploads: Upload[] = [{ key: `${keyPrefix}${blobKey(body)}`, bytes: bodyBytes, contentType: HTML_TYPE }];
   uploads.push(...images.uploads, ...data.uploads.filter((item) => !images.mediaKeys.includes(item.key)));
   const markdown = previewMarkdownOf(keyPrefix, sourceBytes);

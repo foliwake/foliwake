@@ -86,10 +86,10 @@ describe('preview-preserve: Drupal update keeps Docs/Git/other Drupal preview pa
       const blob = await h.store.get(`preview/blobs/sha256/${e.body.slice(7)}`);
       assert.equal(sha(blob.body), e.body.slice(7), `${p} body`);
       for (const key of e.media) {
-        assert.match(key, /^preview\/media\/[0-9a-f]{64}\.[a-z]+$/);
+        assert.match(key, /^media\/[0-9a-f]{64}\.[a-z]+$/);
         const media = await h.store.get(key);
         assert.equal(media.status, 'ok', `${p} ${key}`);
-        assert.equal(sha(media.body), key.slice('preview/media/'.length, 'preview/media/'.length + 64));
+        assert.equal(sha(media.body), key.slice('media/'.length, 'media/'.length + 64));
       }
     }
     assert.ok(now['/articles/a'].media.length > 0 && now['/company/about'].media.length > 0 && now['/lessons/grow-lamps'].media.length > 0);

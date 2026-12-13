@@ -18,6 +18,7 @@ import type { PublisherCore } from './publisher-core.js';
 import type { PreviewVersion, PublishResult } from './publisher-types.js';
 import {
   type CodeReleaseId,
+  type ContentEntry,
   type ContentReleaseId,
   type SiteReleaseRecord,
   HTML_CONTRACT,
@@ -26,6 +27,7 @@ import {
   contentReleaseKey,
   contentReleaseRecord,
   entryObjectKeys,
+  isSharedMediaKey,
   newSiteReleaseId,
   siteReleaseKey,
 } from './records.js';
@@ -62,9 +64,7 @@ export function previewContent({ store }: PublisherCore, steps: PreviewContentSt
     const base = required(intent.base, 'base', intent).site_release;
     const trusted = trustedBaseObjects(base, references);
     await timings.phase('upload.copy-live', () =>
-      forEachBounded(uniqueByKey(composition.fromLive.flatMap((entry) => entryObjectKeys(entry, ''))), (object) =>
-        copyToPreview(object, session, trusted),
-      ),
+      forEachBounded(liveBodiesOf(composition.fromLive), (object) => copyToPreview(object, session, trusted)),
     );
     await timings.phase('upload.content', () =>
       forEachBounded(
@@ -87,6 +87,12 @@ export function previewContent({ store }: PublisherCore, steps: PreviewContentSt
   }
 
   return { writePreviewContent };
+}
+
+// The objects of live entries a preview copies under preview/: their bodies. Their media keys are shared.
+function liveBodiesOf(entries: readonly ContentEntry[]) {
+  const objects = entries.flatMap((entry) => entryObjectKeys(entry, ''));
+  return uniqueByKey(objects.filter((object) => !isSharedMediaKey(object.key)));
 }
 
 export type PreviewReleaseSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload'>;

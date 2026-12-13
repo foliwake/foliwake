@@ -28,6 +28,7 @@ export {
   entryDigest,
   entryObjectKeys,
   findEntry,
+  isSharedMediaKey,
   liveEntryDigest,
   liveRefRecord,
   markdownKey,

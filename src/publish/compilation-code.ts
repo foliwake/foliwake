@@ -42,7 +42,7 @@ export interface CompiledReferences extends PageReferences {
   mediaKey(releasePath: string): string;
 }
 
-/** One reference image of a page, to be stored create-only at its media key (`keyPrefix` + `media/…`). */
+/** One reference image of a page, to be stored create-only at its shared media key (`media/…`). */
 export interface ReferenceMediaUpload {
   key: string;
   bytes: Buffer;
@@ -57,7 +57,6 @@ export interface ReferenceMediaUpload {
 export async function referenceMediaUploads(
   images: readonly string[],
   references: CompiledReferences,
-  keyPrefix: string,
   readOnce: Map<string, Promise<Buffer>>,
 ): Promise<ReferenceMediaUpload[]> {
   const upload = async (releasePath: string): Promise<ReferenceMediaUpload> => {
@@ -66,7 +65,7 @@ export async function referenceMediaUploads(
       bytes = references.read(releasePath);
       readOnce.set(releasePath, bytes);
     }
-    const key = `${keyPrefix}${references.mediaKey(releasePath)}`;
+    const key = references.mediaKey(releasePath);
     const contentType = CODE_ASSET_TYPES[extensionOf(releasePath)] ?? 'application/octet-stream';
     return { key, bytes: await bytes, contentType };
   };

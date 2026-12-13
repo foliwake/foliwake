@@ -155,19 +155,18 @@ test('GIF: one original-size re-encode, no resizing', async () => {
   assert.deepEqual([meta.format, meta.width], ['gif', 2000]);
 });
 
-test('deterministic: identical bytes across providers and runs', async () => {
+test('deterministic: identical bytes across providers and runs, at shared media keys', async () => {
   const a = createPublishMediaProvider({ contentRoot: root });
-  const b = createPublishMediaProvider({ contentRoot: root, keyPrefix: 'preview/' });
+  const b = createPublishMediaProvider({ contentRoot: root });
   for (const name of ['big.jpg', 'rotated.jpg', 'small.png', 'exact.webp', 'pic.avif', 'anim.gif']) {
     const da = await a.describe(name);
     const db = await b.describe(name);
-    assert.deepEqual(db, da, `${name}: same URLs regardless of key prefix`);
+    assert.deepEqual(db, da, `${name}: same URLs in every run`);
   }
   const keysA = a.artifacts().map((x) => [x.key, sha(x.bytes)]);
-  const keysB = b.artifacts().map((x) => [x.key.replace(/^preview\//, ''), sha(x.bytes)]);
+  const keysB = b.artifacts().map((x) => [x.key, sha(x.bytes)]);
   assert.deepEqual(keysB, keysA);
-  assert.ok(b.artifacts().every((x) => x.key.startsWith('preview/media/')));
-  assert.throws(() => createPublishMediaProvider({ contentRoot: root, keyPrefix: 'other/' }), TypeError);
+  assert.ok(b.artifacts().every((x) => x.key === `media/${sha(x.bytes)}${path.extname(x.key)}`), 'no channel prefix');
 });
 
 test('limits: bytes and decoded pixels → CONTENT_IMAGE_TOO_LARGE (lowered through options)', async () => {

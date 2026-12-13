@@ -105,7 +105,9 @@ before(async () => {
     siteJson: 'site.json',
   };
   assert.ok(k.media && k.pmedia && codeFile && phome.markdown, 'the fixture has media, a code file and preview Markdown');
-  assert.ok(k.pmedia.startsWith('preview/media/'), k.pmedia);
+  // Media keys are shared by both channels since the no-copy change (contract §2): the old engine looked for
+  // `preview/media/…` and so differs on the "preview media" rows by design.
+  assert.ok(k.pmedia.startsWith('media/'), k.pmedia);
   assert.ok(newest.parent && (await memory.get(k.hostRecord)).status === 'ok', 'the branch has two selections and a readable host');
 });
 after(async () => {
@@ -191,7 +193,7 @@ async function run(mod, StoreErrorClass, faults) {
       await step(`preview /about #${round}`, preview, PREVIEW_BASE, '/about', AUTH);
       await step(`preview /index.md #${round}`, preview, PREVIEW_BASE, '/index.md', AUTH);
       await step(`preview /about.md #${round}`, preview, PREVIEW_BASE, '/about.md', AUTH);
-      await step(`preview media #${round}`, preview, PREVIEW_BASE, `/${k.pmedia.slice('preview/'.length)}`, AUTH);
+      await step(`preview media #${round}`, preview, PREVIEW_BASE, `/${k.pmedia}`, AUTH);
       await step(`preview code #${round}`, preview, PREVIEW_BASE, `/${k.codeFile}`, AUTH);
       await step(`preview branch host #${round}`, preview, `${FEATURE}.${PREVIEW_BASE}`, '/', AUTH);
       await step(`preview branch code #${round}`, preview, `${FEATURE}.${PREVIEW_BASE}`, `/code/${codeZ}/styles/styles.css`, AUTH);

@@ -28,7 +28,9 @@ test('preview requires an initialized live site', async () => {
   publisher.close();
 });
 
-test('first preview: refs/preview.json generation 1 (create-only), live untouched, everything under preview/', async () => {
+const FIRST_PREVIEW = 'first preview: refs/preview.json generation 1 (create-only), live untouched, bodies under preview/';
+
+test(FIRST_PREVIEW, async () => {
   const { ws, store, publisher } = await setup();
   await publisher.publish({ pages: ['home', 'questions'] });
   const liveBefore = await store.get('refs/live.json');
@@ -45,7 +47,9 @@ test('first preview: refs/preview.json generation 1 (create-only), live untouche
 
   const keys = writtenKeys(store, mark);
   assert.ok(keys.length > 0);
-  for (const key of keys) assert.ok(key.startsWith('preview/') || key === 'refs/preview.json', key);
+  // Media keys are shared by both channels (contract §2): stored is not public; live lists decide (§2.1).
+  const isMedia = (key) => /^media\/[0-9a-f]{64}\.[a-z0-9]+$/.test(key);
+  for (const key of keys) assert.ok(key.startsWith('preview/') || key === 'refs/preview.json' || isMedia(key), key);
   const refWrites = writes(store, mark).filter(([, key]) => key === 'refs/preview.json');
   assert.deepEqual(refWrites.map(([op]) => op), ['putCreateOnly'], 'first preview creates the reference');
   const liveAfter = await store.get('refs/live.json');
@@ -63,12 +67,15 @@ test('first preview: refs/preview.json generation 1 (create-only), live untouche
   assert.deepEqual(sr.operation.pages, ['help', 'home', 'questions'], 'default: every page without errors');
   assert.deepEqual(Object.keys(cr.entries).sort(), ['/', '/help', '/questions']);
 
-  // Unchanged live page: same body digest; media and body copied into preview/.
+  // Unchanged live page: same body digest; its body copied into preview/, its media keys shared as they are.
   const home = cr.entries['/'];
   const liveHome = liveState.cr.entries['/'];
   assert.equal(home.body, liveHome.body);
-  assert.deepEqual(home.media, liveHome.media.map((key) => `preview/${key}`));
-  for (const key of [...home.media, `preview/blobs/sha256/${home.body.slice(7)}`]) {
+  assert.deepEqual(home.media, liveHome.media);
+  for (const key of home.media) {
+    assert.equal((await store.get(`preview/${key}`)).status, 'missing', `no copy of ${key}`);
+  }
+  for (const key of [`preview/blobs/sha256/${home.body.slice(7)}`]) {
     const copy = await store.get(key);
     const original = await store.get(key.replace(/^preview\//, ''));
     assert.equal(copy.status, 'ok', key);
@@ -80,7 +87,9 @@ test('first preview: refs/preview.json generation 1 (create-only), live untouche
   assert.ok((await store.get(`preview/blobs/sha256/${cr.entries['/questions'].body.slice(7)}`)).status === 'ok');
   assert.equal((await store.get(`blobs/sha256/${cr.entries['/questions'].body.slice(7)}`)).status, 'missing', 'draft body not under blobs/');
   assert.equal((await store.get(`blobs/sha256/${cr.entries['/help'].body.slice(7)}`)).status, 'missing');
-  for (const entry of Object.values(cr.entries)) for (const key of entry.media) assert.match(key, /^preview\/media\/[0-9a-f]{64}\.jpg$/);
+  for (const entry of Object.values(cr.entries)) {
+    for (const key of entry.media) assert.match(key, /^media\/[0-9a-f]{64}\.jpg$/);
+  }
   assert.deepEqual(await live(store), liveState, 'live state unchanged');
 
   const status = await publisher.status();

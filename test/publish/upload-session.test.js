@@ -28,10 +28,11 @@ test('one operation uploads each object once, also when pages share media', asyn
   const mark = store.log.length;
   const result = await publisher.preview({ pages: ['help', 'questions'] });
   assert.equal(result.state, 'done', JSON.stringify(result));
-  const puts = ops(store, mark, 'putCreateOnly', /^preview\/(media|blobs)\//);
-  assert.ok(puts.some((k) => k.startsWith('preview/media/')));
+  const puts = ops(store, mark, 'putCreateOnly', /^(preview\/blobs|media)\//);
+  assert.ok(puts.some((k) => k.startsWith('media/')), 'media at the shared key');
+  assert.ok(!puts.some((k) => k.startsWith('preview/media/')), 'no preview copy of media');
   assert.deepEqual(dupes(puts), [], 'no object PUT twice in one operation');
-  const gets = ops(store, mark, 'get', /^preview\/(media|blobs)\//);
+  const gets = ops(store, mark, 'get', /^(preview\/blobs|media)\//);
   assert.deepEqual(dupes(gets), [], 'no object read twice in one operation');
   publisher.close();
 });

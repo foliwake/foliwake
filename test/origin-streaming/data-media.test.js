@@ -1,6 +1,7 @@
 // Data files through the origin (packages/origin/src/assets.ts): `/media/<sha256>.geojson` is 404 until a release
-// lists it and then 200 with `application/geo+json`, `nosniff` and an immutable cache; a preview key is never
-// served on live. An MP3 is `audio/mpeg`; through the streamed origin (the Worker's) one byte range is answered
+// lists it and then 200 with `application/geo+json`, `nosniff` and an immutable cache. A previewed file is stored
+// at that same shared key (no copy), served by the preview origin and still 404 on live until a live release
+// lists it. An MP3 is `audio/mpeg`; through the streamed origin (the Worker's) one byte range is answered
 // 206, so a player can seek; the store-read origin sends the whole file (200, no Accept-Ranges). A companion
 // archive is always a download (Content-Disposition: attachment).
 import assert from 'node:assert/strict';
@@ -46,7 +47,7 @@ async function origin(options) {
   return server.address().port;
 }
 
-test('a published GeoJSON file: 404 before its release, then 200 geo+json; a preview key is not live', async () => {
+test('a published GeoJSON file: 404 before its release, then 200 geo+json; a previewed file is not live', async () => {
   const store = createMemoryStore();
   const ws = await makeWorkspace();
   await mkdir(path.join(ws, 'content', 'data'), { recursive: true });
@@ -56,9 +57,17 @@ test('a published GeoJSON file: 404 before its release, then 200 geo+json; a pre
   try {
     assert.ok(['committed', 'done'].includes((await publisher.init({})).state));
     const port = await origin({ store, site: 'test', channel: 'live' });
+    const previewPort = await origin({ store, site: 'test', channel: 'preview' });
     const url = `/media/${sha(GEO)}.geojson`;
     assert.equal((await publisher.preview({ requestedBy: 'test' })).state, 'done');
-    assert.equal((await request(port, url)).status, 404, 'only in preview: not served on live');
+    assert.equal((await store.get(url.slice(1))).status, 'ok', 'the preview stored the file at its shared key');
+    assert.equal((await store.get(`preview${url}`)).status, 'missing', 'and made no preview copy');
+    const previewed = await request(previewPort, url);
+    assert.equal(previewed.status, 200, 'the preview serves it');
+    assert.equal(previewed.body.toString('utf8'), GEO);
+    const notLive = await request(port, url);
+    assert.equal(notLive.status, 404, 'only in preview: not served on live, although stored');
+    assert.match(notLive.headers['cache-control'], /no-store/);
     assert.equal((await publisher.publish({ pages: ['map'], requestedBy: 'test' })).state, 'committed');
     const response = await request(port, url);
     assert.equal(response.status, 200);

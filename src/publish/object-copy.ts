@@ -5,6 +5,7 @@ import { putEntryObject } from '@foliwake/versioned-repository/foliwake-records'
 
 import { digestBytes } from '../shared/canonical.js';
 import { count } from '../observability/timings.js';
+import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
 import { PublishError } from './errors.js';
 import { PREVIEW_PREFIX } from './records.js';
@@ -20,7 +21,8 @@ export function objectConcurrencyOf(option: number | undefined, env: NodeJS.Proc
 }
 
 /**
- * The live object of a reviewed entry, byte for byte from preview/. A key without a content address
+ * The live object of a reviewed entry, byte for byte from preview/: bodies, and media of previews made
+ * before media keys were shared. A key without a content address
  * is copied as it is; putEntryObject refuses other bytes at an existing key.
  *
  * A content-addressed key that live already references (`onLive`) is checked first, without its
@@ -29,6 +31,29 @@ export function objectConcurrencyOf(option: number | undefined, env: NodeJS.Proc
  * uploaded. The ETag is known when this process saw the bytes (the rebuild of the same deploy
  * uploaded them); otherwise the preview object is read first, as before.
  */
+/**
+ * A shared media key a reviewed preview entry lists (contract §2): live reads that same object, so
+ * nothing is copied. It is checked as a live object of the release always was: it must hold the bytes
+ * its address names (without them where the store's ETag proves it: stored-bytes.ts).
+ */
+export async function requireSharedObject(
+  store: Store,
+  { key, digest }: { key: string; digest: string },
+): Promise<void> {
+  const found = await checkStoredBytes(store, key, digest);
+  if (found.status === 'same') {
+    count('upload.shared-kept');
+    return;
+  }
+  if (found.status === 'different') {
+    throw new StoreError('integrity', `Immutable key ${key} already holds different bytes than its address names`);
+  }
+  throw new PublishError(
+    'PUBLISH_PREVIEW_OBJECT_MISSING',
+    `The reviewed preview's object ${key} is missing from the store. Prepare the migration again. Live is unchanged.`,
+  );
+}
+
 export async function copyPreviewObjectToLive(store: Store, { key, digest }: { key: string; digest: string | null }, onLive: ReadonlySet<string>): Promise<void> {
   const readPreview = async () => {
     const object = await store.get(`${PREVIEW_PREFIX}${key}`);

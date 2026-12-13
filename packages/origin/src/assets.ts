@@ -121,6 +121,24 @@ export async function serveCodeFile(
   await serveAsset(state, exchange, key, hashOf, proveEligible, true);
 }
 
+/**
+ * The keys a media file may be listed under on this channel, in the order they are tried: the shared
+ * `media/<file>` (both channels, contract §2), and on preview also `preview/media/<file>`, which entries of
+ * previews made before media keys were shared list.
+ */
+function mediaKeysOf(state: HandlerState, fileName: string): [string, ...string[]] {
+  const shared = `media/${fileName}`;
+  return state.layout.prefix === '' ? [shared] : [shared, `${state.layout.prefix}media/${fileName}`];
+}
+
+/** The first of `keys` this channel's committed chain lists, or null: only a listed key is ever read. */
+async function listedMediaKey(state: HandlerState, keys: readonly string[]): Promise<string | null> {
+  for (const key of keys) {
+    if (await isMediaEligible(state, key)) return key;
+  }
+  return null;
+}
+
 /** GET/HEAD /media/<hash>.<ext>. */
 export async function serveMediaFile(
   state: HandlerState,
@@ -128,10 +146,11 @@ export async function serveMediaFile(
   fileName: string,
   branch: RequestBranch,
 ): Promise<void> {
-  const key = `${state.layout.prefix}media/${fileName}`;
   if (!MEDIA_FILE_NAME.test(fileName)) throw new NotFound();
+  const keys = mediaKeysOf(state, fileName);
   if (await answeredUnknownBranchOfAsset(state, exchange, branch)) return;
-  if (await answerAssetUnlessRange(state, exchange, assetCacheKey(state.site, key))) return;
+  if (await answerAssetUnlessRange(state, exchange, assetCacheKey(state.site, keys[0]))) return;
   const hashOf = async (): Promise<string> => fileName.slice(0, fileName.indexOf('.'));
-  await serveAsset(state, exchange, key, hashOf, () => isMediaEligible(state, key));
+  const listed = await listedMediaKey(state, keys);
+  await serveAsset(state, exchange, listed ?? keys[0], hashOf, async () => listed !== null);
 }

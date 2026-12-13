@@ -12,10 +12,16 @@
 //   bytes → the unchanged create-only path (a mismatch still fails as an integrity error).
 //   Where the store's strong MD5 ETag proves the bytes, the read sends none of them back
 //   (@foliwake/versioned-repository/store stored-bytes.ts).
+// - Head first (no-copy, contract §2): a shared media key `media/<sha256>.<ext>` whose stored object has the
+//   size of the bytes is not uploaded and not read. Trust: this engine writes such a key only create-only,
+//   with the bytes whose SHA-256 names it, and nothing deletes it; the size check catches a truncated
+//   object. FOLIWAKE_VERIFY_EXISTING=1 (verifyExisting) turns the shortcut off: an existing object is then
+//   read back as before. After its commit an operation asks `missingSkipped()`, which heads every skipped
+//   key again: a check of that trust, not a part of the protocol.
 // - Bounded concurrency is the caller's: it runs independent session calls of one phase at
 //   most its object concurrency at a time (src/shared/bounded.ts).
 import { checkStoredBytes, knownContentEtag, rememberContentEtag } from '@foliwake/versioned-repository/store';
-import { putEntryObject } from '@foliwake/versioned-repository/foliwake-records';
+import { isSharedMediaKey, putEntryObject } from '@foliwake/versioned-repository/foliwake-records';
 
 import { digestBytes } from '../shared/canonical.js';
 import { count } from '../observability/timings.js';
@@ -31,9 +37,42 @@ export interface UploadSession {
   verified(key: string, digest: string): boolean;
   /** Records a verification made by the caller (it read the bytes and compared their SHA-256). */
   markVerified(key: string, digest: string): void;
+  /**
+   * The keys this session skipped by their size (head first) that the store no longer has; asked after a
+   * commit. `forEach` bounds the requests (the publisher's forEachBounded).
+   */
+  missingSkipped(forEach: ForEachBounded): Promise<string[]>;
 }
 
-export function createUploadSession(store: Store, expected: ReadonlySet<string> = new Set()): UploadSession {
+/** Runs `fn` for every item, a bounded number at a time (src/publish/receipts.ts forEachBounded). */
+type ForEachBounded = <T>(items: readonly T[], fn: (item: T) => Promise<void>) => Promise<void>;
+
+export interface UploadSessionOptions {
+  /** FOLIWAKE_VERIFY_EXISTING=1: no head-first shortcut; an existing object is read back (verifyExistingOf). */
+  verifyExisting?: boolean;
+}
+
+/** Whether existing objects are read back, not trusted by their size: the option, else FOLIWAKE_VERIFY_EXISTING=1. */
+export function verifyExistingOf(option: boolean | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
+  return option ?? env.FOLIWAKE_VERIFY_EXISTING === '1';
+}
+
+// A shared media key already stored with `bytes`' size: skipped, nothing sent or read (see the header).
+async function storedWithSize(store: Store, key: string, bytes: Uint8Array): Promise<boolean> {
+  if (!store.head || !isSharedMediaKey(key)) return false;
+  const found = await store.head(key);
+  if (found.status !== 'ok' || found.size !== bytes.byteLength) return false;
+  count('upload.head-skipped');
+  count('upload.head-skipped.bytes', bytes.byteLength);
+  return true;
+}
+
+export function createUploadSession(
+  store: Store,
+  expected: ReadonlySet<string> = new Set(),
+  { verifyExisting = false }: UploadSessionOptions = {},
+): UploadSession {
+  const skipped = new Set<string>(); // keys skipped by their size, checked again by missingSkipped()
   const verifiedKeys = new Map<string, string>(); // key → SHA-256 verified there by this operation
   const inflight = new Map<string, { digest: string; done: Promise<boolean> }>(); // key → its first check/upload
   const once = (key: string, digest: string, run: () => Promise<boolean>): Promise<boolean> => {
@@ -74,10 +113,23 @@ export function createUploadSession(store: Store, expected: ReadonlySet<string> 
       const digest = digestBytes(bytes);
       if (verifiedKeys.get(key) === digest || inflight.get(key)?.digest === digest) count('upload.deduplicated');
       await once(key, digest, async () => {
+        if (!verifyExisting && (await storedWithSize(store, key, bytes))) {
+          skipped.add(key);
+          return true;
+        }
         if (await readFirst(key, digest, bytes)) return true;
         await putEntryObject(store, key, bytes, contentType);
         return true;
       });
+    },
+    async missingSkipped(forEach) {
+      const head = store.head?.bind(store);
+      const missing: string[] = [];
+      if (!head) return missing;
+      await forEach([...skipped], async (key) => {
+        if ((await head(key)).status !== 'ok') missing.push(key);
+      });
+      return missing.sort();
     },
   };
 }

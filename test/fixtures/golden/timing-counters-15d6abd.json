@@ -175,9 +175,11 @@
       "pages.from-live": 0,
       "pages.kept": 0,
       "pages.prepared": 4,
-      "upload.created": 12,
-      "upload.created.bytes": 26610,
-      "upload.deduplicated": 2
+      "upload.created": 10,
+      "upload.created.bytes": 7557,
+      "upload.deduplicated": 2,
+      "upload.reused": 2,
+      "upload.reused.bytes": 19021
      }
     },
     {
@@ -238,9 +240,11 @@
      "path": "preview/upload.content",
      "count": 1,
      "counters": {
-      "upload.created": 10,
-      "upload.created.bytes": 24176,
-      "upload.deduplicated": 2
+      "upload.created": 8,
+      "upload.created.bytes": 5155,
+      "upload.deduplicated": 2,
+      "upload.reused": 2,
+      "upload.reused.bytes": 19021
      }
     },
     {
@@ -288,9 +292,11 @@
     "pages.from-live": 0,
     "pages.kept": 0,
     "pages.prepared": 4,
-    "upload.created": 12,
-    "upload.created.bytes": 26610,
-    "upload.deduplicated": 2
+    "upload.created": 10,
+    "upload.created.bytes": 7557,
+    "upload.deduplicated": 2,
+    "upload.reused": 2,
+    "upload.reused.bytes": 19021
    }
   },
   {
@@ -303,9 +309,9 @@
       "pages.from-live": 3,
       "pages.kept": 0,
       "pages.prepared": 1,
-      "preview.base.trusted": 8,
+      "preview.base.trusted": 6,
       "upload.created": 4,
-      "upload.created.bytes": 3585
+      "upload.created.bytes": 3553
      }
     },
     {
@@ -347,7 +353,7 @@
      "path": "selected-preview/upload.copy-live",
      "count": 1,
      "counters": {
-      "preview.base.trusted": 5
+      "preview.base.trusted": 3
      }
     },
     {
@@ -403,9 +409,9 @@
     "pages.from-live": 3,
     "pages.kept": 0,
     "pages.prepared": 1,
-    "preview.base.trusted": 8,
+    "preview.base.trusted": 6,
     "upload.created": 4,
-    "upload.created.bytes": 3585
+    "upload.created.bytes": 3553
    }
   },
   {

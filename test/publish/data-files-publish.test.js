@@ -2,8 +2,9 @@
 // published with both files stored as they are at `media/<sha256>.<ext>`, listed in `entry.media`, and described
 // in `metadata.files` without any storage key. The same bytes again are a no-op; an edit of only the data file or
 // only the companion is a new source digest (a record-only edit: test/core/data-changes.test.js); `publish
-// --expect` accepts a fresh preview and an entry the preview copied from live; a rollback brings back the old
-// address, and both files stay stored.
+// --expect` accepts a fresh preview and an entry the preview copied from live, both at the shared `media/` keys
+// (no preview copy, nothing sent again at publish); a rollback brings back the old address, and both files stay
+// stored.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -147,12 +148,16 @@ test('publish --expect accepts a freshly rendered preview of a data page', async
     assert.equal(preview.state, 'done', JSON.stringify(preview));
     const cr = await previewState(store);
     const geo = sha(JSON.stringify(TROOPS));
-    assert.ok(cr.entries['/map'].media.includes(`preview/media/${geo}.geojson`), 'preview keys carry the prefix');
-    assert.equal((await store.get(`preview/media/${geo}.geojson`)).status, 'ok');
+    assert.ok(cr.entries['/map'].media.includes(`media/${geo}.geojson`), 'preview lists the shared key');
+    assert.equal((await store.get(`media/${geo}.geojson`)).status, 'ok');
+    assert.equal((await store.get(`preview/media/${geo}.geojson`)).status, 'missing', 'no preview copy');
     assert.equal(cr.entries['/map'].metadata.files['data/troops.geojson'].sha256, geo, 'no key in the record');
     const expect = { preview: preview.siteRelease };
+    const mark = store.log.length;
     const published = await publisher.publish({ pages: ['map'], requestedBy: 'test', expect });
     assert.equal(published.state, 'committed', JSON.stringify(published));
+    const sent = store.log.slice(mark).filter(([op, key]) => op === 'putCreateOnly' && key.startsWith('media/'));
+    assert.deepEqual(sent, [], 'publish sends no file the preview stored');
     const liveEntry = (await live(store)).cr.entries['/map'];
     assert.deepEqual(liveEntry.metadata.files, cr.entries['/map'].metadata.files, 'the same record in both channels');
   } finally {
@@ -169,10 +174,7 @@ test('publish --expect accepts a data page the preview copied from live', async 
     const copied = (await previewState(store)).entries['/map'];
     const liveEntry = (await live(store)).cr.entries['/map'];
     assert.deepEqual(copied.metadata.files, liveEntry.metadata.files);
-    assert.deepEqual(
-      copied.media,
-      liveEntry.media.map((key) => `preview/${key}`),
-    );
+    assert.deepEqual(copied.media, liveEntry.media, 'a copy of live lists the same shared keys');
     for (const key of copied.media) assert.equal((await store.get(key)).status, 'ok', key);
     const expect = { preview: preview.siteRelease };
     const again = await publisher.publish({ pages: ['map'], requestedBy: 'test', expect });

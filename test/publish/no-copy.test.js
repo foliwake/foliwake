@@ -1,0 +1,156 @@
+// No-copy preview and publish (file layer slice 2, contract §2): a previewed file is stored once, at its shared key
+// `media/<sha256>.<ext>`, and the publish of the reviewed preview neither sends its bytes again nor reads them back
+// (counted here at the store). An object of another size at the key is not trusted; `verifyExisting`
+// (FOLIWAKE_VERIFY_EXISTING=1) reads an existing object back instead; an object skipped by its size that is gone
+// after the commit is reported. That a previewed-only file is 404 on live: test/origin-streaming/data-media.test.js.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { after, test } from 'node:test';
+
+import { verifyExistingOf } from '../../dist/publish/upload-session.js';
+import { createMemoryStore } from '../../dist/store/memory.js';
+import { cleanupAll, open, readJson, setup } from './helpers.js';
+
+after(cleanupAll);
+
+const DATA = { allow: [], maxReleaseBytes: 50 * 1024 * 1024 };
+const MB = 1000 * 1000;
+const WALK = '---\nid: walk\npath: /walk\ntitle: Walk\n---\n\n# Walk\n\n[Listen](./audio/walk.mp3)\n';
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+// An MP3 of `bytes` bytes: an ID3 signature (all the audio check reads), then filler.
+function mp3Of(bytes) {
+  const file = Buffer.alloc(bytes, 0x55);
+  file.write('ID3', 0, 'latin1');
+  return file;
+}
+
+// The memory store, with the bytes it is sent and sends back per call kind, for `media/` keys only.
+function countingStore(store = createMemoryStore()) {
+  const counts = { put: 0, get: 0, head: 0 };
+  const isMedia = (key) => key.startsWith('media/') || key.startsWith('preview/media/');
+  return {
+    counts,
+    reset: () => Object.assign(counts, { put: 0, get: 0, head: 0 }),
+    kind: store.kind,
+    log: store.log,
+    keys: () => store.keys(),
+    async get(key) {
+      const result = await store.get(key);
+      if (isMedia(key) && result.status === 'ok') counts.get += result.body.byteLength;
+      return result;
+    },
+    async head(key) {
+      if (isMedia(key)) counts.head += 1;
+      return store.head(key);
+    },
+    putCreateOnly(key, bytes, contentType) {
+      if (isMedia(key)) counts.put += bytes.byteLength;
+      return store.putCreateOnly(key, bytes, contentType);
+    },
+    putIfMatch: (...args) => store.putIfMatch(...args),
+  };
+}
+
+async function walkSite(store, file) {
+  const site = await setup({ store, data: DATA });
+  await mkdir(path.join(site.ws, 'content', 'audio'), { recursive: true });
+  await writeFile(path.join(site.ws, 'content', 'audio', 'walk.mp3'), file);
+  await writeFile(path.join(site.ws, 'content', 'walk.md'), WALK);
+  return site;
+}
+
+async function previewEntry(store, entryPath) {
+  const ref = await readJson(store, 'refs/preview.json');
+  const sr = await readJson(store, `preview/site-releases/${ref.site_release}.json`);
+  return (await readJson(store, `preview/content-releases/${sr.content_release}.json`)).entries[entryPath];
+}
+
+const mediaKeys = (store) => store.keys().filter((key) => /(^|\/)media\//.test(key));
+
+test('a 20 MB MP3: preview then publish → one object; the publish sends and reads 0 of its bytes', async () => {
+  const file = mp3Of(20 * MB);
+  const key = `media/${sha(file)}.mp3`;
+  const store = countingStore();
+  const { publisher } = await walkSite(store, file);
+  try {
+    const preview = await publisher.preview({ pages: ['walk'], requestedBy: 'test' });
+    assert.equal(preview.state, 'done', JSON.stringify(preview));
+    assert.deepEqual((await previewEntry(store, '/walk')).media, [key], 'the preview lists the shared key');
+    assert.equal(store.counts.put, file.byteLength, 'the preview sent the file once');
+    store.reset();
+    const expect = { preview: preview.siteRelease };
+    const published = await publisher.publish({ pages: ['walk'], requestedBy: 'test', expect });
+    assert.equal(published.state, 'committed', JSON.stringify(published));
+    assert.deepEqual({ put: store.counts.put, get: store.counts.get }, { put: 0, get: 0 }, 'no file byte sent or read');
+    assert.ok(store.counts.head >= 1, 'the publish asked the store whether it has the file');
+    assert.deepEqual(mediaKeys(store), [key], 'one object for preview and live');
+    store.reset();
+    assert.equal((await publisher.preview({ pages: ['walk'], requestedBy: 'test' })).state, 'done');
+    assert.deepEqual({ put: store.counts.put, get: store.counts.get }, { put: 0, get: 0 }, 'a second preview: none');
+  } finally {
+    publisher.close();
+  }
+});
+
+test('an object of another size at the shared key is not trusted: the create-only PUT finds it and refuses it', async () => {
+  const file = mp3Of(64 * 1024);
+  const store = createMemoryStore();
+  await store.putCreateOnly(`media/${sha(file)}.mp3`, Buffer.from('ID3 not these bytes'), 'audio/mpeg');
+  const { publisher } = await walkSite(store, file);
+  try {
+    const refused = await publisher.preview({ pages: ['walk'], requestedBy: 'test' });
+    assert.equal(refused.state, 'failed', JSON.stringify(refused));
+    assert.equal(refused.code, 'PUBLISH_STORE_FAILED');
+    assert.match(refused.message, /already holds different bytes/);
+  } finally {
+    publisher.close();
+  }
+});
+
+test('verifyExisting (FOLIWAKE_VERIFY_EXISTING=1) reads an existing object back instead of trusting its size', async () => {
+  assert.equal(verifyExistingOf(undefined, { FOLIWAKE_VERIFY_EXISTING: '1' }), true);
+  assert.equal(verifyExistingOf(undefined, {}), false);
+  assert.equal(verifyExistingOf(false, { FOLIWAKE_VERIFY_EXISTING: '1' }), false, 'the option wins');
+  const file = mp3Of(64 * 1024);
+  const store = countingStore();
+  const { ws, publisher } = await walkSite(store, file);
+  const preview = await publisher.preview({ pages: ['walk'], requestedBy: 'test' });
+  assert.equal(preview.state, 'done', JSON.stringify(preview));
+  publisher.close();
+  const verifying = await open(ws, store, { data: DATA, verifyExisting: true });
+  try {
+    store.reset();
+    const expect = { preview: preview.siteRelease };
+    const published = await verifying.publish({ pages: ['walk'], requestedBy: 'test', expect });
+    assert.equal(published.state, 'committed', JSON.stringify(published));
+    assert.equal(store.counts.head, 0, 'no head-first shortcut');
+    assert.equal(store.counts.get, file.byteLength, 'the existing object is read back');
+  } finally {
+    verifying.close();
+  }
+});
+
+test('an object skipped by its size that is gone after the commit is reported as RELEASE_OBJECT_MISSING', async () => {
+  const file = mp3Of(64 * 1024);
+  const key = `media/${sha(file)}.mp3`;
+  const store = countingStore();
+  const { ws, publisher } = await walkSite(store, file);
+  const preview = await publisher.preview({ pages: ['walk'], requestedBy: 'test' });
+  assert.equal(preview.state, 'done', JSON.stringify(preview));
+  publisher.close();
+  // The store answers the first head of the file and has lost it by the next one (after the commit).
+  let heads = 0;
+  const losing = { ...store, head: async (k) => (k === key && ++heads > 1 ? { status: 'missing' } : store.head(k)) };
+  const reporting = await open(ws, losing, { data: DATA });
+  try {
+    const expect = { preview: preview.siteRelease };
+    const published = await reporting.publish({ pages: ['walk'], requestedBy: 'test', expect });
+    assert.equal(published.state, 'committed', JSON.stringify(published));
+    assert.match(published.message, new RegExp(`RELEASE_OBJECT_MISSING: .*${key}`));
+  } finally {
+    reporting.close();
+  }
+});

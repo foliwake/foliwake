@@ -23,6 +23,7 @@ export type SiteReleaseId = `sr_${string}`;
 export type OperationId = `op_${string}`;
 
 export type Channel = 'live' | 'preview';
+/** The channel prefix of bodies, Markdown and records; media keys carry none (isSharedMediaKey). */
 export type KeyPrefix = '' | 'preview/';
 
 // ---------------------------------------------------------------- records
@@ -169,8 +170,8 @@ export interface CodeProvenanceRecord {
 export const HTML_CONTRACT = 2;
 export const LIVE_KEY = 'refs/live.json';
 export const PREVIEW_KEY = 'refs/preview.json';
-// Preview channel (releases contract §3.4): bodies,
-// media and records live under this prefix; code releases stay shared.
+// Preview channel (releases contract §3.4): bodies, Markdown and records live under this prefix;
+// code releases and media are shared (media of older previews: under it).
 export const PREVIEW_PREFIX = 'preview/';
 export const refKey = (channel: Channel | null): string => (channel === 'preview' ? PREVIEW_KEY : LIVE_KEY);
 export const channelPrefix = (channel: Channel | null): KeyPrefix => (channel === 'preview' ? PREVIEW_PREFIX : '');
@@ -178,6 +179,12 @@ export const JSON_TYPE = 'application/json';
 export const HTML_TYPE = 'text/html; charset=utf-8';
 
 export const blobKey = (digest: Digest): string => `blobs/sha256/${hexOf(digest)}`;
+// Media keys are shared by both channels (no-copy, contract §2): a preview entry lists `media/<sha256>.<ext>`
+// as a live entry does. Entries of previews written before that list `preview/media/<sha256>.<ext>`; such keys
+// stay valid and readable, and nothing new is written there.
+const SHARED_MEDIA_KEY = /^media\/[0-9a-f]{64}\.[a-z0-9]+$/;
+/** Whether `key` is a shared media key `media/<sha256>.<ext>` (never a `preview/` key). */
+export const isSharedMediaKey = (key: string): boolean => SHARED_MEDIA_KEY.test(key);
 // Preview Markdown URLs: the pinned Markdown of a preview entry. Own namespace (never
 // `blobs/`), only ever written with the preview prefix; no origin route maps to it.
 export const MARKDOWN_TYPE = 'text/markdown; charset=utf-8';
@@ -253,7 +260,7 @@ export interface EntryObject {
  * Every stored object a content entry references — the ONE list the publisher's
  * live→preview copy, kept-entry verification and uploads iterate (preview-preserve):
  * its body blob (`<prefix>blobs/sha256/<hex>`, prefix of the channel the entry belongs
- * to), its media keys as listed (already in channel form) and, when set, its
+ * to), its media keys as listed (shared `media/…`; `preview/media/…` in older previews) and, when set, its
  * preview Markdown (`<prefix>markdown/sha256/<hex>`; only preview entries carry it).
  */
 export function entryObjectKeys(entry: Pick<ContentEntry, 'body' | 'media' | 'markdown'>, prefix: KeyPrefix): EntryObject[] {

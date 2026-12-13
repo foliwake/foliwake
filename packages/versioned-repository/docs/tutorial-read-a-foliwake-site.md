@@ -18,7 +18,8 @@ Foliwake writes a few kinds of objects. The keys are fixed by the Foliwake recor
 
 Preview keys follow these rules, and the reader's `channel` argument applies them:
 - **With a `preview/` prefix:** site releases, content releases, page bodies and Markdown sources (`preview/site-releases/…`, `preview/content-releases/…`, `preview/blobs/sha256/…`, `preview/markdown/sha256/…`). For a preview page body, read `'preview/' + blobKey(entry.body)`: `blobKey` itself has no prefix.
-- **Media:** `entry.media` already holds each complete key, prefix included, so use it as is.
+- **Media:** `entry.media` already holds each complete key, so use it as is. Preview and live share
+  `media/<sha256>.<ext>`; previews written before that shared key list `preview/media/<sha256>.<ext>`.
 - **The preview ref** is `refs/preview.json`. It has no prefix; it is a different file name.
 - **Code releases and code files** (`code-releases/…`, `code/<cd>/…`) are **shared** by both channels and never prefixed.
 

@@ -6,6 +6,11 @@
 //                      and a closed route needs a service token the broker verifies itself
 //   everything else    refused: preview, drafts, anything unknown
 //
+// Media are `media/<sha256>.<ext>` by shape alone: the broker does not check which release lists one. A file
+// uploaded for a publish that never committed, and since the no-copy change (contract §2) a file stored only
+// for a preview, is therefore readable here by its hash. Public delivery still serves only files a committed
+// live release lists (delivery's eligibility check, contract §2.1).
+//
 // What this guarantees: new reads from the store are limited as above, also when delivery has a bug or
 // is compromised. It does not cover what delivery already holds or has cached, and a compromised
 // delivery can replay a token it sees until it expires. Release records list closed pages' titles and

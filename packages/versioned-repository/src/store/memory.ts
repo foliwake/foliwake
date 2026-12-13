@@ -4,9 +4,9 @@
 import { createHash } from 'node:crypto';
 
 import { StoreError, type StoreErrorKind } from './errors.js';
-import type { GetResult, PutCreateOnlyResult, PutIfMatchResult, Store } from './types.js';
+import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store } from './types.js';
 
-type Op = 'get' | 'putCreateOnly' | 'putIfMatch';
+type Op = 'get' | 'head' | 'putCreateOnly' | 'putIfMatch';
 
 /** An injected failure: before the call is applied, or after it applied (lost response). */
 export interface Fault {
@@ -18,6 +18,7 @@ export interface Fault {
 }
 
 export interface MemoryStore extends Store {
+  head(key: string): Promise<HeadResult>;
   injectFault(fault: Fault): void;
   clearFaults(): void;
   keys(): string[];
@@ -69,6 +70,14 @@ export function createMemoryStore(): MemoryStore {
       const object = objects.get(key);
       return object
         ? { status: 'ok', body: Buffer.from(object.body), token: object.token, contentType: object.contentType }
+        : { status: 'missing' };
+    },
+    async head(key): Promise<HeadResult> {
+      log.push(['head', key]);
+      maybeFail('head', key, 'before');
+      const object = objects.get(key);
+      return object
+        ? { status: 'ok', size: object.body.byteLength, contentType: object.contentType }
         : { status: 'missing' };
     },
     async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {

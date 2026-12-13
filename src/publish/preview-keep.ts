@@ -22,6 +22,7 @@ import {
   contentReleaseKey,
   entryDigest,
   findEntry,
+  isSharedMediaKey,
   siteReleaseKey,
 } from './records.js';
 import type { PublisherSteps } from './step-types.js';
@@ -68,6 +69,11 @@ function recheckSelected(intent: PublishIntent, base: BasePreview, snapshot: rea
   }
 }
 
+// A media key a preview entry may list: a shared `media/…` key, or a `preview/` key of an older preview.
+function isPreviewMediaKey(key: string): boolean {
+  return isSharedMediaKey(key) || key.startsWith(PREVIEW_PREFIX);
+}
+
 /** The facts one base preview entry is judged by. */
 interface KeepContext {
   intent: PublishIntent;
@@ -87,9 +93,10 @@ function keepEntries({ intent, live, base, selectedIds, sources, knownAtPin, bas
     const pageId = entry.page_id;
     // Replaced by its prepared version (its old path goes with it), or removed (unpreview.ts).
     if (selectedIds.has(pageId) || intent.unpreview?.includes(pageId)) continue;
-    if (!entry.media.every((key) => key.startsWith(PREVIEW_PREFIX))) {
+    if (!entry.media.every(isPreviewMediaKey)) {
       throw reconcile(
-        `Preview ${baseId} lists media of page "${pageId}" outside preview/; it cannot be kept. Run a full preview (every page) instead.`,
+        `Preview ${baseId} lists media of page "${pageId}" that are neither shared media keys nor under ` +
+          'preview/; it cannot be kept. Run a full preview (every page) instead.',
       );
     }
     const digest = entryDigest(asLiveEntry(entry), base.cr.html_contract);
