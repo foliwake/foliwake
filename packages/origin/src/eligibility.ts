@@ -1,6 +1,7 @@
 // Proven-positive eligibility of code and media (contract §2.1): evidence grows only by walking a
 // committed chain from its current reference; negative results are never kept.
 import {
+  type ContentReleaseRecord,
   type SiteReleaseId,
   type SiteRefRecord,
   type SiteReleaseRecord,
@@ -15,7 +16,14 @@ import {
   branchNameProblem,
   branchRefKey,
 } from '@foliwake/release-formats/branches';
-import { assertReleaseId, walkChain, walkChainUntil } from './chain-walks.js';
+import {
+  type ChainProgress,
+  type Visit,
+  type WalkOutcome,
+  assertReleaseId,
+  walkChain,
+  walkChainWithinLimits,
+} from './chain-walks.js';
 import { Unavailable } from './errors.js';
 import type { HandlerState } from './handler-state.js';
 import {
@@ -36,6 +44,8 @@ const HEAP_BYTES_PER_EVIDENCE_KEY = 180;
 
 function evidenceBytes(state: HandlerState): number {
   let keys = state.eligibleMedia.size + state.liveCode.size + state.committed.size + state.liveCommitted.size;
+  // A learned release holds its id and its parent's.
+  keys += 2 * (state.committedLearned.size + state.liveCommittedLearned.size);
   for (const files of state.codeFiles.values()) keys += files.size;
   return keys * HEAP_BYTES_PER_EVIDENCE_KEY;
 }
@@ -44,30 +54,68 @@ function isEvidenceOverBudget(state: HandlerState): boolean {
   return state.limits !== null && evidenceBytes(state) > state.limits.evidenceBytes;
 }
 
-// Evidence can always be proved again, so what is over budget is dropped and not kept partly.
+// Evidence can always be proved again, so what is over budget is dropped and not kept partly. A walk under
+// way that passed kept evidence then proves no absence (chain-walks.ts), so nothing dropped answers 404.
 function dropEvidenceIfOverBudget(state: HandlerState): void {
   if (!isEvidenceOverBudget(state)) return;
-  state.log(`[origin] asset eligibility evidence is over its budget of ${state.limits?.evidenceBytes} bytes; proving it again, and an asset only an older release lists can answer 404`);
+  state.log(
+    `[origin] asset eligibility evidence is over its budget of ${state.limits?.evidenceBytes} bytes; ` +
+      'dropped, and proved again by the next walk',
+  );
+  state.evidenceGeneration += 1;
   state.eligibleMedia.clear();
   state.codeFiles.clear();
   state.liveCode.clear();
   state.committed.clear();
   state.liveCommitted.clear();
+  state.committedLearned.clear();
+  state.liveCommittedLearned.clear();
 }
 
-async function learnCode(state: HandlerState, codeReleaseId: string): Promise<void> {
-  if (state.codeFiles.has(codeReleaseId)) return;
+/**
+ * What the walks with limits have learned (chain-walks.ts): of this channel's media, or of the live chain's
+ * code releases. With limits the two are walked apart, so each keeps its own progress.
+ */
+function progressOf(state: HandlerState, evidence: 'media' | 'live code'): ChainProgress {
+  const isMedia = evidence === 'media';
+  return {
+    known: isMedia ? state.committed : state.liveCommitted,
+    learned: isMedia ? state.committedLearned : state.liveCommittedLearned,
+    generation: () => state.evidenceGeneration,
+  };
+}
+
+/** A walk that could not prove absence answers 503, never 404: the asset may be listed further back. */
+function provedOrAbsent<T>(outcome: WalkOutcome<T>): T | null {
+  if (outcome.kind === 'proved') return outcome.proof;
+  if (outcome.kind === 'absent') return null;
+  throw new Unavailable(`asset eligibility is unproved, so not 404: ${outcome.reason}`);
+}
+
+/** The files a code release declares, kept as evidence. */
+async function codeFilesOf(state: HandlerState, codeReleaseId: string): Promise<Set<string>> {
+  const kept = state.codeFiles.get(codeReleaseId);
+  if (kept) return kept;
   const isCodeReleaseId = RELEASE_ID_PATTERN.test(codeReleaseId) && codeReleaseId.startsWith('cd_');
   if (!isCodeReleaseId) throw new Unavailable(`invalid code release id ${codeReleaseId}`);
   const codeRelease = await readCodeRelease(state, codeReleaseId);
-  state.codeFiles.set(codeReleaseId, new Set(Object.keys(codeRelease.files)));
+  const files = new Set(Object.keys(codeRelease.files));
+  state.codeFiles.set(codeReleaseId, files);
+  return files;
 }
 
-async function learnMedia(state: HandlerState, siteRelease: SiteReleaseRecord): Promise<void> {
-  const contentRelease = await readContentRelease(state, siteRelease.content_release);
+async function learnCode(state: HandlerState, codeReleaseId: string): Promise<void> {
+  await codeFilesOf(state, codeReleaseId);
+}
+
+function keepMediaOf(state: HandlerState, contentRelease: ContentReleaseRecord): void {
   for (const entry of Object.values(contentRelease.entries)) {
     for (const key of entry.media) state.eligibleMedia.add(key);
   }
+}
+
+async function learnMedia(state: HandlerState, siteRelease: SiteReleaseRecord): Promise<void> {
+  keepMediaOf(state, await readContentRelease(state, siteRelease.content_release));
 }
 
 /** What one committed release of this channel proves: its media and, on live, its code. */
@@ -187,15 +235,23 @@ async function learnedCurrentRelease(state: HandlerState, id: SiteReleaseId): Pr
   return true;
 }
 
-/** The release live now, which is what nearly every asset request is for. Null when nothing is published. */
-async function readCurrentRelease(state: HandlerState): Promise<SiteReleaseRecord | null> {
-  const siteRef = await readRef(state, state.layout);
-  return siteRef ? readSiteRelease(state, siteRef.site_release) : null;
-}
-
 /** The first of `keys` the evidence proves, in their order, or null. */
 function firstProvedMedia(state: HandlerState, keys: readonly string[]): string | null {
   return keys.find((key) => state.eligibleMedia.has(key)) ?? null;
+}
+
+/** The first of `keys`, in their order, that an entry of the content release lists, or null. */
+function firstListedMedia(contentRelease: ContentReleaseRecord, keys: readonly string[]): string | null {
+  const entries = Object.values(contentRelease.entries);
+  return keys.find((key) => entries.some((entry) => entry.media.includes(key))) ?? null;
+}
+
+// One release of a media walk: always checked for the keys; its media kept only within the budget.
+async function visitForMedia(state: HandlerState, siteRelease: SiteReleaseRecord, keys: readonly string[]) {
+  const contentRelease = await readContentRelease(state, siteRelease.content_release);
+  const retained = !isEvidenceOverBudget(state);
+  if (retained) keepMediaOf(state, contentRelease);
+  return { proof: firstListedMedia(contentRelease, keys), retained } satisfies Visit<string>;
 }
 
 // With limits: the current release first, so that the usual request walks no history, then history, up
@@ -204,43 +260,44 @@ async function eligibleMediaKeyWithinLimits(state: HandlerState, keys: readonly 
   const proved = firstProvedMedia(state, keys);
   if (proved !== null) return proved;
   dropEvidenceIfOverBudget(state);
-  const current = await readCurrentRelease(state);
-  if (!current) return null;
-  await learnMedia(state, current);
-  if (firstProvedMedia(state, keys) === null) await walkCommittedUntilMediaProved(state, keys);
-  const found = firstProvedMedia(state, keys);
-  dropEvidenceIfOverBudget(state);
-  return found;
-}
-
-function walkCommittedUntilMediaProved(state: HandlerState, keys: readonly string[]): Promise<void> {
-  return walkChainUntil(state, state.layout, state.committed, async (siteRelease) => {
-    if (isEvidenceOverBudget(state)) return false;
-    await learnMedia(state, siteRelease);
-    return firstProvedMedia(state, keys) !== null;
-  });
+  try {
+    const visit = (siteRelease: SiteReleaseRecord) => visitForMedia(state, siteRelease, keys);
+    const outcome = await walkChainWithinLimits(state, state.layout, progressOf(state, 'media'), visit);
+    // Absent on this walk, but a walk beside it may have kept the key meanwhile.
+    return provedOrAbsent(outcome) ?? firstProvedMedia(state, keys);
+  } finally {
+    dropEvidenceIfOverBudget(state);
+  }
 }
 
 // Which code releases are on the live chain takes only the site release records, and those ids are all
-// that is kept of the walk: no file names, and the walk stops at the release asked for.
-function walkLiveCodeUntilFound(state: HandlerState, codeReleaseId: string): Promise<void> {
-  return walkChainUntil(state, LIVE_LAYOUT, state.liveCommitted, (siteRelease) => {
-    state.liveCode.add(siteRelease.code_release);
-    return siteRelease.code_release === codeReleaseId;
-  });
+// that is kept of the walk (within the budget): no file names, and the walk stops at the release asked for.
+async function isOnLiveChainWithinLimits(state: HandlerState, codeReleaseId: string): Promise<boolean> {
+  if (state.liveCode.has(codeReleaseId)) return true;
+  const visit = async (siteRelease: SiteReleaseRecord): Promise<Visit<true>> => {
+    const retained = !isEvidenceOverBudget(state);
+    if (retained) state.liveCode.add(siteRelease.code_release);
+    return { proof: siteRelease.code_release === codeReleaseId ? true : null, retained };
+  };
+  const outcome = await walkChainWithinLimits(state, LIVE_LAYOUT, progressOf(state, 'live code'), visit);
+  return provedOrAbsent(outcome) ?? state.liveCode.has(codeReleaseId);
 }
 
-// With limits: file names are read only for the code release asked for.
-async function isLiveCodeEligibleWithinLimits(state: HandlerState, codeReleaseId: string, filePath: string): Promise<boolean> {
-  const isOnChain = (): boolean => state.liveCode.has(codeReleaseId);
-  if (isOnChain() && declaresFile(state, codeReleaseId, filePath)) return true;
+// With limits: file names are read only for the code release asked for, and checked in that record itself,
+// so evidence another request drops meanwhile cannot turn the answer into a 404.
+async function isLiveCodeEligibleWithinLimits(
+  state: HandlerState,
+  codeReleaseId: string,
+  filePath: string,
+): Promise<boolean> {
+  if (state.liveCode.has(codeReleaseId) && declaresFile(state, codeReleaseId, filePath)) return true;
   dropEvidenceIfOverBudget(state);
-  if (!isOnChain()) await walkLiveCodeUntilFound(state, codeReleaseId);
-  if (!isOnChain()) return false;
-  await learnCode(state, codeReleaseId);
-  const isDeclared = declaresFile(state, codeReleaseId, filePath);
-  dropEvidenceIfOverBudget(state);
-  return isDeclared;
+  try {
+    if (!(await isOnLiveChainWithinLimits(state, codeReleaseId))) return false;
+    return (await codeFilesOf(state, codeReleaseId)).has(filePath);
+  } finally {
+    dropEvidenceIfOverBudget(state);
+  }
 }
 
 function declaresFile(state: HandlerState, codeReleaseId: string, filePath: string): boolean {

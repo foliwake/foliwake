@@ -6,6 +6,7 @@ import type { ServerResponse } from 'node:http';
 import {
   type Channel,
   type SiteRefRecord,
+  type SiteReleaseId,
   createRawReader,
 } from '@foliwake/versioned-repository/foliwake-records';
 import type { GetResult, Store } from '@foliwake/versioned-repository/store';
@@ -83,8 +84,16 @@ export interface HandlerState extends IndexReadState {
   // committed chain from the current live reference. Negative results are never kept.
   /** Site release IDs known to be on this channel's committed chain. */
   committed: Set<string>;
-  /** Live site release IDs walked. On a live handler this is the same set as `committed`. */
+  /** Live site release IDs walked. On a live handler without limits this is the same set as `committed`. */
   liveCommitted: Set<string>;
+  /**
+   * With limits: releases of `committed` and `liveCommitted` learned by walks that stopped short, each with
+   * its parent, so the next walk goes on below them (chain-walks.ts).
+   */
+  committedLearned: Map<string, SiteReleaseId | null>;
+  liveCommittedLearned: Map<string, SiteReleaseId | null>;
+  /** Counts the times evidence over its budget was dropped. */
+  evidenceGeneration: number;
   /** '<prefix>media/<hex>.<ext>'. */
   eligibleMedia: Set<string>;
   /** Code release ID -> its declared file paths (immutable record). */
@@ -184,6 +193,9 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     indexCache: { entries: new Map(), bytes: 0, limitBytes: readLimits?.indexCacheBytes ?? null },
     committed,
     liveCommitted,
+    committedLearned: new Map(),
+    liveCommittedLearned: new Map(),
+    evidenceGeneration: 0,
     eligibleMedia: new Set(),
     codeFiles: new Map(),
     liveCode: new Set(),

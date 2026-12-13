@@ -12,7 +12,7 @@ export function assertReleaseId(id: string): void {
 /**
  * The releases from a chain's reference back to the first already-known one, newest first. Every release
  * on that path is committed (contract §3.3 parent rule). `readSiteRef`: the reference as this request read
- * it, if it did.
+ * it, if it did. A walk that cannot reach the end of that path throws: it never returns as if it had.
  */
 async function* releasesOfChain(
   state: HandlerState,
@@ -22,23 +22,20 @@ async function* releasesOfChain(
 ): AsyncGenerator<{ id: SiteReleaseId; siteRelease: SiteReleaseRecord }> {
   const siteRef = readSiteRef === undefined ? await readRef(state, chain) : readSiteRef;
   if (!siteRef) return;
-  const maxReleases = state.limits?.maxHistoryReleases ?? Infinity;
   const visited = new Set<string>();
   let id: SiteReleaseId | null = siteRef.site_release;
   while (id && !known.has(id)) {
     assertReleaseId(id);
-    if (visited.has(id)) throw new Unavailable(`the history of ${chain.ref} has a cycle at ${id}`);
-    if (visited.size >= maxReleases) {
-      state.log(
-        `[origin] history walk of ${chain.ref} stopped at ${maxReleases} releases: older assets answer 404 here`,
-      );
-      return;
-    }
+    if (visited.has(id)) throw cycleAt(chain, id);
     visited.add(id);
     const siteRelease: SiteReleaseRecord = await readSiteRelease(state, id, chain);
     yield { id, siteRelease };
     id = siteRelease.parent;
   }
+}
+
+function cycleAt(chain: Layout, id: string): Unavailable {
+  return new Unavailable(`the history of ${chain.ref} has a cycle at ${id}`);
 }
 
 /** Tasks run at most `limit` at once. The first failure stops new ones and is thrown by `add` or `rethrow`. */
@@ -71,8 +68,9 @@ function boundedTasks(limit: number) {
 // it, this many at once: a cold walk costs about one store round trip per release, not one per record.
 const RELEASES_LEARNED_AT_ONCE = 8;
 
-// Nothing is recorded as walked (`known`) unless the whole segment was readable, so a failed walk is walked
-// again. What `onRelease` proved before the failure stays proved: every release it was given is committed.
+// Without limits: the whole path, its records read beside it. Nothing is recorded as walked (`known`) unless
+// the whole segment was readable, so a failed walk is walked again. What `onRelease` proved before the
+// failure stays proved: every release it was given is committed.
 export async function walkChain(
   state: HandlerState,
   chain: Layout,
@@ -80,6 +78,7 @@ export async function walkChain(
   onRelease: (siteRelease: SiteReleaseRecord) => Promise<void>,
   siteRef?: SiteRefRecord | null,
 ): Promise<void> {
+  if (state.limits) throw new TypeError('walkChain reads a whole history; with read limits, walkChainWithinLimits');
   const discovered: SiteReleaseId[] = [];
   const learning = boundedTasks(RELEASES_LEARNED_AT_ONCE);
   try {
@@ -94,18 +93,133 @@ export async function walkChain(
   for (const id of discovered) known.add(id);
 }
 
-// With limits: one release in memory at a time, stopping as soon as `isProved` answers true. A stopped
-// walk records nothing as known, because what is older than where it stopped has not been looked at.
-export async function walkChainUntil(
+/** What a walk with limits ends with. Only `absent` lets a caller answer 404. */
+export type WalkOutcome<T> =
+  | { kind: 'proved'; proof: T }
+  | { kind: 'absent' }
+  | { kind: 'incomplete'; reason: string };
+
+/** What a visit of one release found, and whether its evidence is kept (so no later walk reads it again). */
+export interface Visit<T> {
+  proof: T | null;
+  retained: boolean;
+}
+
+/**
+ * What the walks of one chain have learned. `known`: releases whose evidence is kept, and the evidence of
+ * every release older than them. `learned`: releases whose evidence is kept, each with its parent, by walks
+ * that stopped short of `known`; the next walk passes them without reading them and goes on below.
+ */
+export interface ChainProgress {
+  known: Set<string>;
+  learned: Map<string, SiteReleaseId | null>;
+  /** Changes whenever kept evidence is dropped: a walk that passed kept evidence then proves no absence. */
+  generation: () => number;
+}
+
+/** One walk's own account: where it is, what it passed, how much it read. */
+interface WalkCursor {
+  id: SiteReleaseId | null;
+  passed: SiteReleaseId[];
+  visited: Set<string>;
+  reads: number;
+  /** Every release this walk passed is kept evidence, so a complete walk may record the path as known. */
+  isAllKept: boolean;
+  /** The walk passed releases by kept evidence instead of reading them. */
+  isRelyingOnKept: boolean;
+}
+
+function startCursor(id: SiteReleaseId | null): WalkCursor {
+  return { id, passed: [], visited: new Set(), reads: 0, isAllKept: true, isRelyingOnKept: false };
+}
+
+function readsAllowed(state: HandlerState): number {
+  return state.limits?.maxHistoryReleases ?? Infinity;
+}
+
+/** Moves the cursor past releases an earlier walk learned, without reading them. */
+function passLearned(chain: Layout, progress: ChainProgress, cursor: WalkCursor): void {
+  while (cursor.id && progress.learned.has(cursor.id)) {
+    if (cursor.visited.has(cursor.id)) throw cycleAt(chain, cursor.id);
+    cursor.visited.add(cursor.id);
+    cursor.passed.push(cursor.id);
+    cursor.isRelyingOnKept = true;
+    cursor.id = progress.learned.get(cursor.id) ?? null;
+  }
+}
+
+/** A walk that reached the end of the path and kept every release on it: the whole path is known now. */
+function recordCompleteWalk(progress: ChainProgress, cursor: WalkCursor): void {
+  for (const id of cursor.passed) {
+    progress.known.add(id);
+    progress.learned.delete(id);
+  }
+}
+
+function incomplete(reason: string): { kind: 'incomplete'; reason: string } {
+  return { kind: 'incomplete', reason };
+}
+
+/**
+ * With limits: from the chain's reference back, one release in memory at a time, until `visit` proves
+ * what is asked or the path ends. The release live now comes first, so the usual request reads one.
+ *
+ * `absent` only when every release on the path was checked: by this walk, or by kept evidence that no
+ * request dropped meanwhile. Reading more than `maxHistoryReleases` releases stops the walk `incomplete`;
+ * what it learned and kept is recorded in `progress.learned`, so the next walk goes on below it, a bounded
+ * batch per request. Nothing is recorded as `known` unless every release on the path was kept.
+ */
+export async function walkChainWithinLimits<T>(
   state: HandlerState,
   chain: Layout,
-  known: Set<string>,
-  isProved: (siteRelease: SiteReleaseRecord) => boolean | Promise<boolean>,
-): Promise<void> {
-  const walked: SiteReleaseId[] = [];
-  for await (const { id, siteRelease } of releasesOfChain(state, chain, known)) {
-    if (await isProved(siteRelease)) return;
-    walked.push(id);
+  progress: ChainProgress,
+  visit: (siteRelease: SiteReleaseRecord) => Promise<Visit<T>>,
+): Promise<WalkOutcome<T>> {
+  const generation = progress.generation();
+  const siteRef = await readRef(state, chain);
+  const cursor = startCursor(siteRef?.site_release ?? null);
+  while (true) {
+    passLearned(chain, progress, cursor);
+    if (!cursor.id) break;
+    if (progress.known.has(cursor.id)) {
+      cursor.isRelyingOnKept = true;
+      break;
+    }
+    const id: SiteReleaseId = cursor.id;
+    assertReleaseId(id);
+    if (cursor.visited.has(id)) throw cycleAt(chain, id);
+    if (cursor.reads >= readsAllowed(state)) {
+      return incomplete(`the walk of ${chain.ref} read ${cursor.reads} releases, its limit, before its end`);
+    }
+    cursor.visited.add(id);
+    cursor.reads += 1;
+    const proved = await visitRelease(state, chain, progress, cursor, id, visit);
+    if (proved) return proved;
   }
-  for (const id of walked) known.add(id);
+  if (cursor.isRelyingOnKept && progress.generation() !== generation) {
+    return incomplete(`evidence of ${chain.ref} was dropped while it was walked`);
+  }
+  if (cursor.isAllKept) recordCompleteWalk(progress, cursor);
+  return { kind: 'absent' };
+}
+
+/** Reads and visits one release, recording it as learned when its evidence is kept. */
+async function visitRelease<T>(
+  state: HandlerState,
+  chain: Layout,
+  progress: ChainProgress,
+  cursor: WalkCursor,
+  id: SiteReleaseId,
+  visit: (siteRelease: SiteReleaseRecord) => Promise<Visit<T>>,
+): Promise<{ kind: 'proved'; proof: T } | null> {
+  const siteRelease: SiteReleaseRecord = await readSiteRelease(state, id, chain);
+  const generation = progress.generation();
+  const { proof, retained } = await visit(siteRelease);
+  if (proof !== null) return { kind: 'proved', proof };
+  const isKept = retained && progress.generation() === generation;
+  if (isKept) progress.learned.set(id, siteRelease.parent);
+  cursor.isAllKept &&= isKept;
+  cursor.passed.push(id);
+  cursor.id = siteRelease.parent;
+  return null;
 }

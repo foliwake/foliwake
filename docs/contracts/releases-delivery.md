@@ -951,11 +951,30 @@ A Worker isolate has 128 MiB, shared by all its requests, and going over ends th
 | Bodies kept | 8 MiB | As above |
 | Indexes and sitemaps kept | 8 MiB of heap | As above |
 | Cache copies held until proved | 16 MiB, at most 4 | Not copied: another store read on the next request. Over 16 MiB, never cached |
-| Eligibility evidence | 4 MiB of heap, held to it at the end of each request | Dropped and proved again; an asset only an older release lists can answer 404 meanwhile |
-| Releases read by one history walk | 100 | An asset only an older release lists answers `404 no-store`; logged |
+| Eligibility evidence | 4 MiB of heap, held to it at the end of each request | Dropped and proved again. Over it a walk still checks every release it reads, and keeps nothing of them (amended 2026-12-13) |
+| Releases read by one history walk | 100 | `503 no-store`, never `404`, when the walk has not reached the end of the chain; logged. The next request goes on below what was kept (amended 2026-12-13) |
 | Largest code or media file delivered (`maxAssetBytes`) | 100 MiB, set by `MAX_ASSET_BYTES` in the Worker's configuration | `503 no-store`, before any of it is read; logged with its key and size |
 
 Eligibility looks in the current release first, so the usual asset request walks no history. A walk stops at the release that proves the asset. A code file's proof reads no content release, and of all the code releases it passes it reads only the one asked for: the walk keeps their ids, not their file names. A negative answer is never kept. A burst of misses reads a record or body once per isolate. A history that loops answers 503, in every mode.
+
+**Three outcomes of a walk (amended 2026-12-13).** With limits, a walk for a media key or a live code release ends
+in one of three ways, and only one of them answers `404`:
+
+- **Proved**: a release on the chain lists the key or names the code release. Served after the remaining checks.
+- **Absent**: every release from the current reference to the end of the chain was checked, by this walk or by
+  evidence kept from an earlier one that no request dropped meanwhile. `404 no-store`, as §2.1 says.
+- **Incomplete**: anything else — the walk read its 100 releases before the end, evidence it relied on was dropped
+  while it walked, or (as before) a record could not be read or the history loops. `503 no-store` with
+  `Retry-After`, logged with its reason. Never cached, and never recorded as a negative.
+
+A walk keeps what it learned within the evidence budget: each release it read, with its parent. The next walk
+passes those releases without reading them and goes on below, so a history longer than 100 releases is checked in
+batches of 100, one per request, and a key that only an older release lists is served after a `503` or more,
+never answered `404`. A release whose evidence is not kept (over the budget) is still checked for the key asked
+for; it is only checked again by the next walk. Only a walk that kept every release on its path records the path
+as fully known. Evidence over the budget is still dropped at the end of a request, progress with it, so on a site
+whose evidence of 100 releases does not fit 4 MiB, a key only a release beyond the 100th lists answers `503` on
+every request. Delivery by Docker sets no limits: its walk reads the whole chain, and has no such outcome.
 
 **CPU time and the asset ceiling.** Delivery by a Worker requires Workers Paid. Its CPU allowance, `limits.cpu_ms`, is set in the Worker's configuration. By [Cloudflare's limits](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) a request has 10 ms of CPU on Workers Free, and on Paid 30 seconds by default and up to 5 minutes. Hashing is what costs: about 18 ms of CPU per MiB read, which is **one measurement**, of one 4.7 MiB trial on the test Worker, not a rate to rely on. At that rate a file of 100 MiB costs about 1.8 s, and one small enough to cache costs twice its share on its first miss.
 
