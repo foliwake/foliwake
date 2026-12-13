@@ -94,6 +94,14 @@ The current `refs/live.json` and the site-release `parent` chain rooted there ar
   `Content-Disposition: attachment`. A companion file is in no HTML, but it is public at its address to whoever knows
   its hash. One byte range is answered `206` where the origin streams assets (the Worker's origin); the store-read
   origin sends the whole file.
+- **Kinds registry v2 amendment (2026-12-13).** Each row of `DATA_FILE_FORMATS` (`@foliwake/release-formats/data-files`)
+  carries the type and the delivery of one stored format: `range`, `disposition` (`inline` or `attachment`) and
+  `sandbox` (`Content-Security-Policy: default-src 'none'; sandbox`). The engine's kinds registry takes its data
+  formats' types and deliveries from that table and refuses to start when they disagree. A format without `range`
+  (`.geojson`, `.csv`, `.json`, `.txt`) ignores `Range` on every origin and in `foliwake dev`: the whole file, `200`,
+  no `Accept-Ranges` (Varnish still answers ranges from its own copy, §8.6.2). `.mp3` and the `.zip` companion
+  answer one range as before; no current format is sandboxed. A stored key keeps its format's own extension; only
+  true aliases of one format are folded, and no data format has one yet.
 - `/code/<cd-id>/<path>` likewise requires a code release referenced by that chain, and `<path>` must be listed in its `files`. This also keeps prepared code releases private.
 - The origin may cache **proven positive** eligibility because committed history and assets are retained. On an eligibility cache miss, it reads the current live reference and walks the committed chain (immutable records may be cached). It MUST NOT reuse an old negative result across requests. No live reference or a complete chain without a match → `404` with `Cache-Control: no-store` and no CDN cacheability. An unavailable store or an incomplete/unreadable chain → `503 no-store`, never a guessed approval.
 - A commit makes its assets eligible immediately through the reference; no subsequent promotion write, SQLite update or publisher acknowledgement is required. A failed publish or lost CAS does not expose newly uploaded assets. Identical bytes already referenced by a previous commit remain public.
@@ -146,8 +154,9 @@ Stored as `content-releases/cr_example_01.json`.
   each data file, its companion record and its companions (`page-inputs/1` with a `data` map, only when the page has
   some). Pages without data links carry neither and keep their entries and digests. A release is refused with
   `PUBLISH_DATA_LIMIT` when the data files it lists (each sha256 once) exceed the site's `files.maxReleaseBytes`
-  (default 50 MB, at most 1 GB): checked before the first upload of a publish, a preview and a migration, and again
-  on the composition of every attempt, so a rebased composition over the limit writes nothing further and is not
+  (default 50 MB, at most the installation's ceiling, 1 GB unless its top-level `files.maxReleaseBytes` sets
+  another): checked before the first upload of a publish, a preview and a migration, and again on the
+  composition of every attempt, so a rebased composition over the limit writes nothing further and is not
   committed (the immutable uploads of an earlier attempt stay in the store, in no release). The engine's release
   view (`src/publish/release-data-files.ts`) reads this record as one row per data file and companion.
 - `metadata.fields` holds the page fields of a page (open front matter keys, content-components.md §2.2): name → text or list of texts. Only on entries of pages that have some, so others keep their digests.
@@ -871,8 +880,9 @@ differences:
   Varnish passes (credentials, cookies, an unknown host) reaches the origin with its `Range`, and the origin's `206` is
   not stored.
 
-`foliwake dev` answers one range of a data file the same way, with `Cache-Control: no-store` and the SHA-256 of the file
-as its ETag, and a matching `If-None-Match` with `304`. Its image variants ignore `Range`.
+`foliwake dev` answers one range of a data file whose format takes ranges (registry v2 amendment, §2.1) the same way,
+with `Cache-Control: no-store` and the SHA-256 of the file as its ETag, and a matching `If-None-Match` with `304`.
+Its image variants ignore `Range`.
 
 #### 8.6.3 Freshness: the 5-minute bound, and no outage grace
 

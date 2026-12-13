@@ -20,6 +20,8 @@ export interface DevRangedFile {
   /** The SHA-256 of the checked bytes, in hex; the ETag names it. */
   sha256: string;
   headers: OutgoingHttpHeaders;
+  /** False for a kind delivered without ranges (its registry entry): `Range` is ignored. Default: true. */
+  ranges?: boolean;
   /** Whether the open file is still the one that was checked (not written to since). */
   isUnchanged(): Promise<boolean>;
 }
@@ -55,10 +57,11 @@ function wholeAnswer(request: DevRangeRequest, headers: OutgoingHttpHeaders, siz
 function answerOf(request: DevRangeRequest, file: DevRangedFile): DevAnswer {
   const { size, headers: fileHeaders } = file;
   const etag = etagOf(file);
-  const headers = { ...BASE_HEADERS, ...fileHeaders, ETag: etag, 'Accept-Ranges': 'bytes' };
+  const ranges = file.ranges !== false;
+  const headers = { ...BASE_HEADERS, ...fileHeaders, ETag: etag, ...(ranges ? { 'Accept-Ranges': 'bytes' } : {}) };
   const ifNoneMatch = request.headers['if-none-match'];
   if (ifNoneMatchHits(ifNoneMatch, etag)) return { status: 304, headers, bytes: null };
-  const asked = resolveByteRange(askedRange(request, etag), size);
+  const asked = resolveByteRange(ranges ? askedRange(request, etag) : undefined, size);
   if (asked.kind === 'unsatisfiable') {
     return { status: 416, headers: { ...BASE_HEADERS, 'Content-Range': `bytes */${size}` }, bytes: null };
   }

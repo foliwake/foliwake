@@ -1,17 +1,27 @@
-// The size limits of data files and how a message shows a size.
+// The size limits of the kinds and how a message shows a size. Each kind has a default (the limit of a site that
+// sets none) and a ceiling (the default ceiling of an installation, src/files/size-limits.ts).
 
-export const GEOJSON_MAX_BYTES = 5 * 1024 * 1024;
-/** The largest MP3 narration file. */
-export const AUDIO_MAX_BYTES = 20 * 1024 * 1024;
-/** The largest file of the `text` kind (a CSV, JSON or text file). */
-export const TEXT_MAX_BYTES = 5 * 1024 * 1024;
+const MB = 1024 * 1024;
+
+export const GEOJSON_MAX_BYTES = 5 * MB;
+export const GEOJSON_CEILING_BYTES = 50 * MB;
+/** The default limit of an MP3 narration file. */
+export const AUDIO_MAX_BYTES = 20 * MB;
+export const AUDIO_CEILING_BYTES = 200 * MB;
+/** The default limit of a file of the `text` kind (a CSV, JSON or text file). */
+export const TEXT_MAX_BYTES = 5 * MB;
+export const TEXT_CEILING_BYTES = 50 * MB;
+/** The largest source image (the image pipeline's own limit, src/media/index.ts DEFAULT_LIMITS). */
+export const IMAGE_MAX_BYTES = 20 * MB;
+/** The largest file a format may check whole: a kind whose check reads the whole file stays at or below it. */
+export const WHOLE_VALIDATION_MAX = 64 * MB;
 /** The largest companion file (a file prepared next to a data file, src/files/prepared.ts). */
-export const COMPANION_MAX_BYTES = 5 * 1024 * 1024;
+export const COMPANION_MAX_BYTES = 5 * MB;
 /** The largest companion record (`<data file>.companions.json`). */
 export const COMPANIONS_RECORD_MAX_BYTES = 64 * 1024;
 
 /** A size in megabytes for a message: one decimal, e.g. `6.2 MB`. */
 export function megabytes(bytes: number): string {
-  const value = bytes / (1024 * 1024);
+  const value = bytes / MB;
   return `${Number.isInteger(value) ? value : value.toFixed(1)} MB`;
 }

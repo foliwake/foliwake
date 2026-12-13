@@ -693,11 +693,21 @@ Only on a site with the `files` setting (`data` is its older name, an alias). A 
 path names a local file with the extension of a kind of the engine's kinds registry (`src/files/kinds.ts`) is a data
 link. The kinds:
 
-| Kind | Extensions | Media type | Limit | Check | On |
+| Kind | Extensions | Media type | Limit (default / default ceiling) | Check | On |
 | --- | --- | --- | --- | --- | --- |
-| `geojson` | `.geojson` | `application/geo+json` | 5 MB | UTF-8 RFC 7946 shape, WGS84 ranges, no `crs`; counts features | always |
-| `audio` | `.mp3` | `audio/mpeg` | 20 MB | MP3 signature (ID3 tag or frame sync) | always |
-| `text` | `.csv` `.json` `.txt` | `text/csv`, `application/json`, `text/plain` | 5 MB | UTF-8 | only with `files.allow: ["text"]` |
+| `geojson` | `.geojson` | `application/geo+json` | 5 MB / 50 MB | whole: UTF-8 RFC 7946 shape, WGS84 ranges, no `crs`; counts features | always |
+| `audio` | `.mp3` | `audio/mpeg` | 20 MB / 200 MB | head (3 bytes): MP3 signature (ID3 tag or frame sync) | always |
+| `text` | `.csv` `.json` `.txt` | `text/csv`, `application/json`, `text/plain` | 5 MB / 50 MB | whole: UTF-8 | only with `files.allow: ["text"]` |
+
+**Registry v2 amendment (2026-12-13).** A kind is policy: its default limit and default ceiling, whether a site must
+allow it, its delivery (releases-delivery.md §2.1) and, for `image`, that its files are re-encoded into variants.
+A format is what the bytes are: one extension (plus true aliases), one media type, one check, run as `whole` (every
+byte), `head` (the first bytes only) or `none`. The limit of a file is the site's `files.limits.<kind>.maxBytes`, or
+the kind's default, held to the installation's ceiling (its own top-level `files.limits.<kind>.maxBytes`, by
+default the kind's ceiling); a kind checked whole has a ceiling of at most 64 MiB. A file over its limit is
+`CONTENT_DATA_TOO_LARGE`, and the message names the site's limit and the ceiling. `image` is a registry entry that
+no data link matches: image links keep §5.2. A site without the new keys gets exactly the entries, HTML and records
+it got before.
 
 No kind is a type a browser runs or renders as a page (HTML, SVG, scripts, WebAssembly); such a type cannot be
 allowed. The path follows rules 1–4 of §5.2 with `CONTENT_DATA_*` codes. The file is checked by its kind; its
@@ -716,7 +726,10 @@ companion record `<file>.companions.json`, when present, names prepared files ne
   `SessionContext.dataExtensions`) and offers each data file, an MP3's narration sidecar, the record and the
   companion files it names as media (plugin helpers `dataMediaFiles`). Sources that do: `local-markdown`,
   `git-markdown`. Others do not yet (website/reference/limitations.md).
-- A new kind is one entry of the registry plus its media type in `@foliwake/release-formats/data-files`.
+- A new kind is one entry of the registry plus a row per format in `@foliwake/release-formats/data-files`
+  (`DATA_FILE_FORMATS`: media type and delivery); the engine refuses to start when the two disagree.
+- A source plugin is not told the limits: it holds a data file to its kind's default (plugin helpers
+  `dataMaxBytesOf`).
 
 ## 6. HTML safety summary
 

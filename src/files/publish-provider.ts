@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { DataSettings } from './kinds.js';
+import { type DataSettings, storedExtOf } from './kinds.js';
 import { preparedKind } from './prepared.js';
 import { type DataDescription, type DataProvider, type DescribedData, describeData } from './provider.js';
 
@@ -34,9 +34,9 @@ export function dataMediaUrl(file: Pick<StoredFile, 'sha256' | 'ext'>): string {
   return `/media/${file.sha256}.${file.ext}`;
 }
 
-// The data file's own extension, lowercase, without the dot.
+// The extension a data file is stored under, without the dot: its format's own (only true aliases fold).
 function dataExtOf(relativePath: string): string {
-  return path.posix.extname(relativePath).slice(1).toLowerCase();
+  return storedExtOf(path.posix.extname(relativePath).toLowerCase());
 }
 
 /**

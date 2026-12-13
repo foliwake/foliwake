@@ -113,7 +113,7 @@ export function siteRuntime({
     addresses,
     sitemapOrigin: site.sitemap ? normalizeSitemapOrigin(site.sitemap.origin) : null,
     codeRelease: site.codeRelease ?? DEFAULT_CODE_RELEASE,
-    ...dataSettingOf(site),
+    ...dataSettingOf(site, top.fileCeilings),
     rescanIntervalMs: Number(get('RESCAN_INTERVAL_MS', 30000)),
     cache: {
       url: top.cacheUrl,

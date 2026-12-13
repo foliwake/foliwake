@@ -29,13 +29,15 @@ Local raster images can be referenced with a relative path such as `./images/roa
 
 On a site with data files (`"files": {}` in the site entry, see [configuration and storage](/guide/configuration-storage#data-files)), a page can link a file next to it with a relative path, such as `[The army's route](./data/troops.geojson)` or `[Listen](./audio/chapter-1.mp3)`. Foliwake checks the file, stores it as it is under the hash of its bytes and links it with its type (`type="application/geo+json" data-file="geojson"`); site code can then load it.
 
-| Kind | Files | Limit | Checked |
-| --- | --- | --- | --- |
-| `geojson` | `.geojson` | 5 MB | valid GeoJSON (RFC 7946), longitude/latitude in WGS84, no `crs` |
-| `audio` | `.mp3` | 20 MB | an MP3 file |
-| `text` | `.csv`, `.json`, `.txt` | 5 MB | UTF-8 text; only when the site allows it: `"files": {"allow": ["text"]}` |
+| Kind | Files | Limit (default / default ceiling) | Checked | Byte ranges |
+| --- | --- | --- | --- | --- |
+| `geojson` | `.geojson` | 5 MB / 50 MB | the whole file: valid GeoJSON (RFC 7946), longitude/latitude in WGS84, no `crs` | no |
+| `audio` | `.mp3` | 20 MB / 200 MB | its first bytes: an MP3 file | yes |
+| `text` | `.csv`, `.json`, `.txt` | 5 MB / 50 MB | the whole file: UTF-8 text; only when the site allows it: `"files": {"allow": ["text"]}` | no |
 
-HTML, SVG, scripts and programs are never data files. A missing, too large or broken file is a page problem (`CONTENT_DATA_*`) in `page check`, `foliwake dev` and preview, with the fix. Two optional files sit next to a data file: `<file>.companions.json` names files prepared from it (a zipped shapefile, `"kind": "shapefile-zip"`), which are stored and published with it but not linked; `<file>.mp3.source.json` records the hash of the chapter text an MP3 was made from, and `page check` warns when the text changed since. Data files come from a local folder or a Git repository ([sources](/guide/sources#data-files)); a release holds at most 50 MB of them by default (`"files": {"maxReleaseBytes": …}`, up to 1 GB). What is not supported yet is in the [limitations](/reference/limitations).
+A site can change a kind's limit up to the installation's ceiling: `"files": {"limits": {"audio": {"maxBytes": 104857600}}}`, or `foliwake site set files.limits.audio.maxBytes 104857600` on a server ([configuration and storage](/guide/configuration-storage#data-files)). A file over the limit is refused with the site's limit, the ceiling and the command that raises it. Each file keeps its own extension and type: a `.json` file is never stored or served as `.csv`.
+
+HTML, SVG, scripts and programs are never data files. A missing, too large or broken file is a page problem (`CONTENT_DATA_*`) in `page check`, `foliwake dev` and preview, with the fix. Two optional files sit next to a data file: `<file>.companions.json` names files prepared from it (a zipped shapefile, `"kind": "shapefile-zip"`), which are stored and published with it but not linked; `<file>.mp3.source.json` records the hash of the chapter text an MP3 was made from, and `page check` warns when the text changed since. Data files come from a local folder or a Git repository ([sources](/guide/sources#data-files)); a release holds at most 50 MB of them by default (`"files": {"maxReleaseBytes": …}`, up to the installation's ceiling, 1 GB unless it sets another). What is not supported yet is in the [limitations](/reference/limitations).
 
 Tables use GitHub-style pipe syntax: a header row, a `---` row (`:---`, `:---:` and `---:` align a column left, center or right), then the rows. Cells may hold emphasis, code and links; write `\|` for a `|` inside a cell. A row with too few or too many cells is a warning, and the row is padded or cut to the header. Tables are not supported inside `:::` blocks. The HTML shape is in [the content contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/content-components.md#36-tables-gfm-pipe-tables-amendment-2026-11-16).
 

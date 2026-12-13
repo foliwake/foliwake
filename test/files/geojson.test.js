@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { checkGeoJson, geojsonKind } from '../../dist/files/geojson.js';
-import { GEOJSON_MAX_BYTES, fileContentType } from '../../dist/files/kinds.js';
+import { GEOJSON_MAX_BYTES, extensionsOf, fileContentType } from '../../dist/files/kinds.js';
 
 const bytes = (value) => new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value));
 const check = (value) => checkGeoJson(bytes(value), '"./data/troops.geojson"');
@@ -114,7 +114,9 @@ test('geometry rules: own types only, lines of two positions, closed rings of fo
 });
 
 test('the geojson kind: one extension, 5 MB, application/geo+json', () => {
-  assert.deepEqual(geojsonKind.extensions, ['.geojson']);
+  assert.deepEqual(extensionsOf(geojsonKind), ['.geojson']);
+  assert.equal(geojsonKind.formats[0].validate, 'whole');
+  assert.equal(geojsonKind.ceilingBytes, 50 * 1024 * 1024);
   assert.equal(geojsonKind.maxBytes, GEOJSON_MAX_BYTES);
   assert.equal(GEOJSON_MAX_BYTES, 5 * 1024 * 1024);
   assert.equal(fileContentType('.geojson'), 'application/geo+json');

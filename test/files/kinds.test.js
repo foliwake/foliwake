@@ -1,46 +1,122 @@
-// The kinds registry (src/files/kinds.ts): one entry per kind, each extension in one kind with a media type of the
-// shared table, lookups that honour the site's `files` setting, and no kind a browser runs or renders as a page.
+// The kinds registry v2 (src/files/kinds.ts): a kind is policy (default, ceiling, availability, delivery), a format
+// is what the bytes are (extension, true aliases, media type, check). Each extension in one format of one kind,
+// each data format with the type and delivery of the shared table origins read, `image` a policy entry that no
+// data lookup returns, and no kind a browser runs or renders as a page.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DATA_FILE_TYPES } from '@foliwake/release-formats/data-files';
+import { DATA_FILE_FORMATS, DATA_FILE_TYPES } from '@foliwake/release-formats/data-files';
+import { bytesReader, bytesToCheck } from '../../dist/files/byte-reader.js';
 import {
+  DATA_KINDS,
   FILE_KINDS,
   allowableKinds,
+  dataCacheContext,
   dataExtensionsOf,
   dataSettingsOfExtensions,
+  extensionsOf,
   fileContentType,
+  fileKindById,
   kindFor,
   kindForAny,
+  storedExtOf,
 } from '../../dist/files/kinds.js';
+import { WHOLE_VALIDATION_MAX } from '../../dist/files/limits.js';
+import { NEVER_KIND_EXTENSIONS, registryProblems } from '../../dist/files/registry-rules.js';
+import { DEFAULT_LIMITS } from '../../dist/media/index.js';
 
 const NONE = { allow: [], maxReleaseBytes: 1 };
 const NEVER = ['.html', '.htm', '.xhtml', '.svg', '.js', '.mjs', '.wasm', '.exe', '.sh'];
 
-test('the registry: geojson, audio and text, each extension in exactly one kind, each with a media type', () => {
+test('the registry: geojson, audio, text and the image policy entry; each extension in one format', () => {
   assert.deepEqual(
     FILE_KINDS.map((kind) => kind.id),
+    ['geojson', 'audio', 'text', 'image'],
+  );
+  assert.deepEqual(
+    DATA_KINDS.map((kind) => kind.id),
     ['geojson', 'audio', 'text'],
   );
-  const all = FILE_KINDS.flatMap((kind) => kind.extensions);
-  assert.equal(new Set(all).size, all.length, 'no extension in two kinds');
-  for (const extension of all) {
-    assert.equal(extension, extension.toLowerCase());
-    assert.ok(DATA_FILE_TYPES[extension], `${extension} has a media type`);
-  }
+  const all = FILE_KINDS.flatMap(extensionsOf);
+  assert.equal(new Set(all).size, all.length, 'no extension in two formats');
+  assert.deepEqual(registryProblems(FILE_KINDS), []);
   for (const kind of FILE_KINDS) {
-    assert.ok(kind.maxBytes > 0 && kind.noun && kind.tooLargeFix, kind.id);
+    assert.ok(kind.maxBytes > 0 && kind.maxBytes <= kind.ceilingBytes && kind.noun && kind.tooLargeFix, kind.id);
   }
+});
+
+test('defaults and ceilings are registry data; a kind checked whole stays within WHOLE_VALIDATION_MAX', () => {
+  const sizes = Object.fromEntries(FILE_KINDS.map((kind) => [kind.id, [kind.maxBytes, kind.ceilingBytes]]));
+  const MB = 1024 * 1024;
+  assert.deepEqual(sizes, {
+    geojson: [5 * MB, 50 * MB],
+    audio: [20 * MB, 200 * MB],
+    text: [5 * MB, 50 * MB],
+    image: [20 * MB, 20 * MB],
+  });
+  for (const kind of FILE_KINDS.filter((each) => each.formats.some((format) => format.validate === 'whole'))) {
+    assert.ok(kind.ceilingBytes <= WHOLE_VALIDATION_MAX, kind.id);
+  }
+  assert.equal(fileKindById('image').maxBytes, DEFAULT_LIMITS.maxBytes, 'the image pipeline has the same limit');
+});
+
+test('a data format has the type and delivery of the shared table that origins read', () => {
+  for (const kind of DATA_KINDS) {
+    for (const format of kind.formats) {
+      assert.equal(format.contentType, DATA_FILE_TYPES[format.ext], format.ext);
+      assert.deepEqual(DATA_FILE_FORMATS[format.ext].delivery, kind.delivery, format.ext);
+    }
+  }
+  assert.equal(fileKindById('audio').delivery.range, true);
+  assert.equal(fileKindById('geojson').delivery.range, false);
+  assert.equal(fileKindById('text').delivery.range, false);
+});
+
+test('the rules catch a broken entry: two formats of one extension, a never-kind, a whole check over the bound', () => {
+  const [geojson, audio] = FILE_KINDS;
+  const twice = { ...audio, id: 'other', formats: audio.formats };
+  assert.match(registryProblems([geojson, audio, twice]).join('\n'), /\.mp3 is in two formats/);
+  const html = { ...audio, id: 'page', formats: [{ ...audio.formats[0], ext: '.html' }] };
+  assert.match(registryProblems([html]).join('\n'), /\.html can never be a kind/);
+  const huge = { ...geojson, ceilingBytes: WHOLE_VALIDATION_MAX + 1 };
+  assert.match(registryProblems([huge]).join('\n'), /whole check over WHOLE_VALIDATION_MAX/);
+  const headless = { ...audio, formats: [{ ...audio.formats[0], headBytes: undefined }] };
+  assert.match(registryProblems([headless]).join('\n'), /names its headBytes/);
 });
 
 test('never a kind: types a browser runs or renders as a page', () => {
   for (const extension of NEVER) {
+    assert.ok(NEVER_KIND_EXTENSIONS.includes(extension), extension);
     assert.equal(kindForAny(extension), null, extension);
     assert.equal(kindFor(extension, { allow: [extension], maxReleaseBytes: 1 }), null, extension);
     assert.equal(DATA_FILE_TYPES[extension], undefined, extension);
   }
   assert.equal(fileContentType('.html'), 'application/octet-stream');
+});
+
+test('the key keeps the format extension: .webm is never MP4, .json never .csv; image is no data kind', () => {
+  assert.equal(kindForAny('.webm'), null, 'no video kind before slice V1');
+  assert.equal(storedExtOf('.webm'), 'webm');
+  assert.equal(fileContentType('.webm'), 'application/octet-stream');
+  assert.equal(storedExtOf('.json'), 'json');
+  assert.equal(storedExtOf('.csv'), 'csv');
+  assert.equal(fileContentType('.json'), 'application/json');
+  for (const extension of ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif']) {
+    assert.equal(kindForAny(extension), null, `${extension} stays an image link`);
+  }
+  assert.deepEqual(fileKindById('image').formats[0].aliases, ['.jpeg']);
+});
+
+test('how much a check reads: the head of an MP3, the whole of GeoJSON and text, nothing of an image', () => {
+  const size = 150 * 1024 * 1024;
+  const [mp3] = fileKindById('audio').formats;
+  assert.equal(bytesToCheck(mp3, size), 3);
+  assert.equal(bytesToCheck(fileKindById('geojson').formats[0], 10), 10);
+  assert.equal(bytesToCheck(fileKindById('image').formats[0], size), 0);
+  const head = bytesReader(new Uint8Array([0x49, 0x44, 0x33]), size);
+  assert.deepEqual(mp3.check(head, '"a.mp3"'), { ok: true }, 'a 150 MB file is checked by its 3 first bytes');
+  assert.throws(() => head.read(0, 4), RangeError, 'a check cannot read past what was loaded');
 });
 
 test('lookups: nothing without the setting; `allow` kinds only when the site lists their extensions', () => {
@@ -62,4 +138,16 @@ test('the extensions a plugin is told, and the settings they stand for', () => {
   assert.deepEqual(dataExtensionsOf(withCsv), ['.csv', '.geojson', '.mp3']);
   assert.deepEqual(dataSettingsOfExtensions(['.mp3', '.csv', '.geojson']).allow, ['.csv']);
   assert.deepEqual(dataSettingsOfExtensions(['.html']).allow, []);
+});
+
+test('the page cache context: as before without changed limits; a changed limit starts a new cache', () => {
+  assert.deepEqual(dataCacheContext(null), {});
+  assert.deepEqual(dataCacheContext(NONE), { data: ['.geojson', '.mp3'] });
+  const same = { audio: { maxBytes: 20 * 1024 * 1024, siteMaxBytes: null, ceilingBytes: 200 * 1024 * 1024 } };
+  assert.deepEqual(dataCacheContext({ ...NONE, limits: same }), { data: ['.geojson', '.mp3'] });
+  const raised = { audio: { maxBytes: 100, siteMaxBytes: 100, ceilingBytes: 200 } };
+  assert.deepEqual(dataCacheContext({ ...NONE, limits: raised }), {
+    data: ['.geojson', '.mp3'],
+    limits: { audio: 100 },
+  });
 });
