@@ -411,3 +411,49 @@ test('a conflicting index object is reported as a store integrity failure; an un
     stop();
   }
 });
+
+test('damage found in an inherited root or shard is reported as an integrity failure, even when rebuilt', async () => {
+  const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
+  for (const which of ['root', 'shard']) {
+    const base = tamperable();
+    const chain = history(base, 'live');
+    await chain.commit({ code: newCodeId(), kind: 'code_release', media: media(2) });
+    const parent = await chain.commit({ media: media(1) });
+    const index = await readIndex(base, 'live', parent.record.eligibility.root);
+    const key = which === 'root' ? keyOf(parent.record.eligibility.root) : keyOf(index.root.sets.media.shards[0]);
+    base.replace(key, Buffer.from('{"schema":"eligibility-shard/1"}'));
+    const reported = [];
+    const stop = onStoreIntegrityFailure((store) => reported.push(store));
+    try {
+      const code = parent.record.code_release;
+      // New members: the rebuilt layout names new digests, so no create-only conflict reports it instead.
+      const rebuilt = await history(base, 'live').commit({ parent: parent.id, code, media: media(1) });
+      assert.ok(rebuilt.record.eligibility.root, which);
+      assert.ok(reported.length >= 1, `the damaged ${which} is reported`);
+    } finally {
+      stop();
+    }
+  }
+});
+
+test('an "exists" answer for an unreadable index object invalidates the store capabilities', async () => {
+  const { ensureStoreCapabilities, setStoreIdentity } = await import('@foliwake/versioned-repository/store');
+  const base = tamperable();
+  const chain = history(base, 'live');
+  await chain.commit({ code: newCodeId(), kind: 'code_release', media: media(1) });
+  const ghost = {
+    ...base,
+    putCreateOnly: async () => ({ status: 'exists' }),
+    getStream: async () => ({ status: 'missing' }),
+  };
+  setStoreIdentity(ghost, `eligibility-test-${randomHex(random, 8)}`);
+  let probes = 0;
+  const probe = async () => ((probes += 1), { ok: true, failures: [] });
+  await ensureStoreCapabilities(ghost, { probe, ttlMs: 60_000 });
+  await ensureStoreCapabilities(ghost, { probe, ttlMs: 60_000 });
+  assert.equal(probes, 1, 'cached');
+  const code = chain.releases[0].record.code_release;
+  await assert.rejects(history(ghost, 'live').commit({ parent: null, code, media: media(1) }), /cannot be read/);
+  await ensureStoreCapabilities(ghost, { probe, ttlMs: 60_000 });
+  assert.equal(probes, 2, 'probed again after the invalidation');
+});
