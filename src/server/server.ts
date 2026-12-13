@@ -33,50 +33,14 @@ import { DEV_CLIENT_PATH, DEV_CLIENT_SCRIPT, DEV_EVENTS_PATH, type ReloadHub, cr
 import { devPlainPath, plainPageOf } from './dev-plain.js';
 import { DESCRIPTOR_URL, isTemplateAsset, sendGeneratedDescriptor } from './site-code-routes.js';
 import { devSiteIssues } from './dev-site-issues.js';
+import type { DevServerOptions, LiveReloadOptions, StartDevServerOptions } from './dev-options.js';
+import { isDevDataRequest, serveDevData } from './dev-data.js';
 
 const TAG = `[${BRAND.command}]`;
 
 export { DEFAULT_HOST, devListenHost };
+export type { DevServerOptions, LiveReloadOptions, StartDevServerOptions };
 export const DEFAULT_PORT = 3000;
-
-/** createDevServer() options; `cwd` is the working directory served. */
-export interface DevServerOptions {
-  cwd: string;
-  /** Absolute content root (default `<cwd>/content`). */
-  contentRoot?: string;
-  /** The path mappings of the content root's sources (buildSite `mapper`); absent: none. */
-  mapper?: PageMapper | null;
-  /** The source IDs of a combined multi-source root (buildSite `sourceRoots`); absent: one root. */
-  sourceRoots?: readonly string[] | null;
-  lang?: string;
-  log?: (text: string) => void;
-  /** Dev auto-reload: serves its event stream and client and injects the client into every HTML response. */
-  reload?: ReloadHub;
-}
-
-/** Options of `foliwake dev --watch` (browser auto-reload). */
-export interface LiveReloadOptions {
-  /** quiet window merging several saves into one reload (default 200 ms) */
-  debounceMs?: number;
-  /**
-   * Code watching backend: true = stat polling, false = native fs.watch events
-   * (`--watch-polling` / `--no-watch-polling`). Absent: FOLIWAKE_WATCH_POLLING,
-   * then the platform default (polling on macOS). See resolveWatchPolling.
-   */
-  polling?: boolean;
-  /** polling interval for local code roots (including editor/) (default 1000 ms; polling only) */
-  codePollingIntervalMs?: number;
-}
-
-/** startDevServer() options. */
-export interface StartDevServerOptions extends DevServerOptions {
-  port?: number;
-  /** Re-validate after file changes (file source with periodic rescans). */
-  watch?: boolean;
-  rescanIntervalMs?: number;
-  /** `--watch`: reload open browser pages after local changes (implies `watch`). */
-  liveReload?: boolean | LiveReloadOptions;
-}
 
 /** The dev server: an http.Server that can also re-validate the site. */
 export type DevServer = http.Server & {
@@ -97,6 +61,7 @@ export function createDevServer({
   lang = SHELL_LANG,
   log = (text) => process.stderr.write(text + '\n'),
   reload,
+  data = null,
 }: DevServerOptions): DevServer {
   let lastReport: string | null = null;
   // One long-lived provider: decode validation is memoised, variants are cached on disk.
@@ -129,6 +94,7 @@ export function createDevServer({
       mapper,
       sourceRoots,
       references: localReferences(siteCode.references),
+      data,
     });
     // Print the terminal form whenever the set of diagnostics changes.
     const otherLines = otherIssues.map((issue) => `${issue.file}: ${issue.message}`);
@@ -179,16 +145,6 @@ export function createDevServer({
     );
   }
 
-  // components/components.json as parsed JSON; null when it is missing or not JSON
-  // (`check` and the loader report that, the shell just links no component CSS).
-  async function readDescriptorFile(): Promise<unknown> {
-    try {
-      return JSON.parse(await readFile(path.join(cwd, DESCRIPTOR_PATH), 'utf8'));
-    } catch {
-      return null;
-    }
-  }
-
   async function servePage(res: ServerResponse, rawPath: string, method: Method): Promise<void> {
     const site = await loadSite();
     const matches = site.pages.filter((page) => page.path === rawPath);
@@ -220,7 +176,7 @@ export function createDevServer({
     // apply at first paint (no flash of unstyled blocks); the loader reuses these links.
     // The descriptor: the one read with the site code (generated from block folders or the
     // hand-written file), else the file in the working directory, read each time.
-    const descriptor = siteCode?.descriptor ?? (await readDescriptorFile());
+    const descriptor = siteCode?.descriptor ?? (await readDescriptorFile(cwd));
     sendHtml(res, 200, await localPageHtml(matches[0], lang, siteCode, descriptor, site.pages), method);
   }
 
@@ -265,6 +221,9 @@ export function createDevServer({
       if (rawPath === DESCRIPTOR_URL && siteCode && sendGeneratedDescriptor(res, siteCode, method)) return;
       if ((CODE_PREFIXES.includes(first) && segments.length > 1) || isEngineFile(segments)) return await serveCode(res, first, rest, method);
       if (isTemplateAsset(segments, siteCode?.templates)) return await serveCode(res, first, rest, method);
+      if (first === 'media' && isDevDataRequest(data, rest)) {
+        return await serveDevData(res, { contentRoot, data, rest, method });
+      }
       if (first === 'media' && segments.length > 1) return await serveMedia(res, rest, query, method);
       if (rawPath === '/_dev/diagnostics') return await serveDiagnostics(res, method);
       const blocksPage = await devBlocksPage(cwd, rawPath, lang);
@@ -291,6 +250,16 @@ export function createDevServer({
     handle(req, res);
   });
   return Object.assign(server, { loadSite });
+}
+
+// components/components.json as parsed JSON; null when it is missing or not JSON
+// (`check` and the loader report that, the shell just links no component CSS).
+async function readDescriptorFile(cwd: string): Promise<unknown> {
+  try {
+    return JSON.parse(await readFile(path.join(cwd, DESCRIPTOR_PATH), 'utf8'));
+  } catch {
+    return null;
+  }
 }
 
 // Starts listening on loopback. Rejects (instead of choosing another port)

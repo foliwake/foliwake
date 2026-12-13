@@ -76,6 +76,22 @@ reason), and providers that are planned but not available yet, such as Notion or
 
 One site can combine several sources, for example Git for `/docs` and Drupal for `/news`.
 
+### Data files {#data-files}
+
+On a site with data files (`"files": {}` in the site entry, see [writing content](/guide/writing-content#data-files)),
+a page can link a GeoJSON file, an MP3 or a text file the site allows, with its companion files. Two connectors read
+them:
+
+| Connector | Data files |
+| --- | --- |
+| `local-markdown` (also a created site's project pages) | Yes |
+| `git-markdown` | Yes, from the same commit as the page ([details](/guide/connect-git#what-it-reads)) |
+| `google-drive-markdown`, `google-docs`, `drupal` | Not yet: linking a data file fails the sync (`SOURCE_MEDIA_INCOMPLETE`) |
+
+Both apply the same rules: which files a page brings (the data file, its companion record
+`<file>.companions.json`, the companion files the record names, an MP3's narration sidecar), their types and their
+size limits.
+
 ## Add a source
 
 There are three ways to add a source to a site:
