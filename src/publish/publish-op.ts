@@ -12,7 +12,7 @@ import type { pinPrepare } from './pin-prepare.js';
 import { type RegisteredPrecommit, checkedPrecommit, runPrecommitCheck } from './precommit.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PagesRequest, RollbackRequest } from './publisher-requests.js';
-import { type PublishResult, isSiteReleaseId } from './publisher-types.js';
+import { type ObjectWarning, type PublishResult, isSiteReleaseId } from './publisher-types.js';
 import { type CodeReleaseId, type OperationId, entryDigest, findEntry, liveEntryDigest } from './records.js';
 import { checkExpect, checkInputs, isPageIdList, refuseOtherLive } from './request-checks.js';
 import type { PreparedEntry } from './snapshot.js';
@@ -213,6 +213,16 @@ async function noteSkippedRecheck(out: PublishResult, recheck: () => Promise<Ski
   const { missing, unchecked } = await recheck();
   if (missing.length > 0) appendNote(out, missingObjectsNote(missing));
   if (unchecked.length > 0) appendNote(out, recheckFailedNote(unchecked));
+  const warnings = objectWarnings(missing, unchecked);
+  if (warnings.length > 0) out.objectWarnings = warnings;
+}
+
+// The same findings, structured for callers that do not show `message` (the integration API).
+function objectWarnings(missing: readonly string[], unchecked: SkippedRecheck['unchecked']): ObjectWarning[] {
+  const warnings: ObjectWarning[] = [];
+  if (missing.length > 0) warnings.push({ code: 'RELEASE_OBJECT_MISSING', keys: [...missing] });
+  if (unchecked.length > 0) warnings.push({ code: 'RELEASE_OBJECT_RECHECK_FAILED', keys: unchecked.map((u) => u.key) });
+  return warnings;
 }
 
 export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guarded' | 'terminal' | 'requireLive'> &

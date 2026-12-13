@@ -301,11 +301,11 @@ const SCENARIOS = (k = keysOfFixture()) => ({
 // What the new origin answers on the "preview media" rows (statuses, then reads by fixture key), per scenario.
 const PREVIEW_MEDIA_HEALTHY = '200:pref+pmedia | 200:pmedia';
 const PREVIEW_MEDIA_ROWS = {
-  'preview ref missing': '404:pref+pref | 404:pref+pref',
+  'preview ref missing': '404:pref | 404:pref',
   'preview ref not JSON': '503:pref | 503:pref',
-  'preview ref JSON null': '404:pref+pref | 404:pref+pref',
-  'preview ref JSON false': '404:pref+pref | 404:pref+pref',
-  'preview ref {}': '404:pref+pref | 404:pref+pref',
+  'preview ref JSON null': '404:pref | 404:pref',
+  'preview ref JSON false': '404:pref | 404:pref',
+  'preview ref {}': '404:pref | 404:pref',
   'preview ref site_release "nope"': '503:pref | 503:pref',
   'preview head release missing': '503:pref+phead | 503:pref+phead',
   'preview head release not JSON': '503:pref+phead | 503:pref+phead',

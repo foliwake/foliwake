@@ -108,6 +108,7 @@ export { isSiteReleaseId } from './publisher-types.js';
 export type {
   InvalidationRun,
   InvalidationSettlement,
+  ObjectWarning,
   PreviewVersion,
   PublishResult,
   Publisher,

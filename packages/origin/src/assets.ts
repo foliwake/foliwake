@@ -9,7 +9,7 @@ import { MEDIA_FILE_NAME, UNSERVED_CODE_FILES } from './asset-urls.js';
 import { type RequestBranch, answeredUnknownBranchOfAsset } from './branch-hosts.js';
 import { hasRangeRequest, serveStreamedAsset } from './asset-streams.js';
 import { answerAssetFromCache } from './cached-responses.js';
-import { isLiveCodeEligible, isMediaEligible, isPreviewCodeEligible } from './eligibility.js';
+import { eligibleMediaKey, isLiveCodeEligible, isPreviewCodeEligible } from './eligibility.js';
 import { NotFound, Unavailable } from './errors.js';
 import type { HandlerState } from './handler-state.js';
 import { RELEASE_ID_PATTERN, readCodeRelease, readObject } from './release-reads.js';
@@ -131,19 +131,6 @@ function mediaKeysOf(state: HandlerState, fileName: string): [string, ...string[
   return state.layout.prefix === '' ? [shared] : [shared, `${state.layout.prefix}media/${fileName}`];
 }
 
-/**
- * The first of `keys` this channel's committed chain lists, or null: only a listed key is ever read. A key
- * already proved is taken before any chain walk, so an older preview's key costs no extra read.
- */
-async function listedMediaKey(state: HandlerState, keys: readonly string[]): Promise<string | null> {
-  const proved = keys.find((key) => state.eligibleMedia.has(key));
-  if (proved !== undefined) return proved;
-  for (const key of keys) {
-    if (await isMediaEligible(state, key)) return key;
-  }
-  return null;
-}
-
 /** GET/HEAD /media/<hash>.<ext>. */
 export async function serveMediaFile(
   state: HandlerState,
@@ -156,6 +143,6 @@ export async function serveMediaFile(
   if (await answeredUnknownBranchOfAsset(state, exchange, branch)) return;
   if (await answerAssetUnlessRange(state, exchange, assetCacheKey(state.site, keys[0]))) return;
   const hashOf = async (): Promise<string> => fileName.slice(0, fileName.indexOf('.'));
-  const listed = await listedMediaKey(state, keys);
+  const listed = await eligibleMediaKey(state, keys);
   await serveAsset(state, exchange, listed ?? keys[0], hashOf, async () => listed !== null);
 }

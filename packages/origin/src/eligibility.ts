@@ -215,25 +215,31 @@ async function readCurrentRelease(state: HandlerState): Promise<SiteReleaseRecor
   return siteRef ? readSiteRelease(state, siteRef.site_release) : null;
 }
 
-// With limits: the current release first, so that the usual request walks no history, then history, up
-// to the release that lists the key. What is over budget is dropped once this request has its answer.
-async function isMediaEligibleWithinLimits(state: HandlerState, key: string): Promise<boolean> {
-  if (state.eligibleMedia.has(key)) return true;
-  dropEvidenceIfOverBudget(state);
-  const current = await readCurrentRelease(state);
-  if (!current) return false;
-  await learnMedia(state, current);
-  if (!state.eligibleMedia.has(key)) await walkCommittedUntilMediaProved(state, key);
-  const isEligible = state.eligibleMedia.has(key);
-  dropEvidenceIfOverBudget(state);
-  return isEligible;
+/** The first of `keys` the evidence proves, in their order, or null. */
+function firstProvedMedia(state: HandlerState, keys: readonly string[]): string | null {
+  return keys.find((key) => state.eligibleMedia.has(key)) ?? null;
 }
 
-function walkCommittedUntilMediaProved(state: HandlerState, key: string): Promise<void> {
+// With limits: the current release first, so that the usual request walks no history, then history, up
+// to the release that lists one of the keys. What is over budget is dropped once this request has its answer.
+async function eligibleMediaKeyWithinLimits(state: HandlerState, keys: readonly string[]): Promise<string | null> {
+  const proved = firstProvedMedia(state, keys);
+  if (proved !== null) return proved;
+  dropEvidenceIfOverBudget(state);
+  const current = await readCurrentRelease(state);
+  if (!current) return null;
+  await learnMedia(state, current);
+  if (firstProvedMedia(state, keys) === null) await walkCommittedUntilMediaProved(state, keys);
+  const found = firstProvedMedia(state, keys);
+  dropEvidenceIfOverBudget(state);
+  return found;
+}
+
+function walkCommittedUntilMediaProved(state: HandlerState, keys: readonly string[]): Promise<void> {
   return walkChainUntil(state, state.layout, state.committed, async (siteRelease) => {
     if (isEvidenceOverBudget(state)) return false;
     await learnMedia(state, siteRelease);
-    return state.eligibleMedia.has(key);
+    return firstProvedMedia(state, keys) !== null;
   });
 }
 
@@ -263,9 +269,14 @@ function declaresFile(state: HandlerState, codeReleaseId: string, filePath: stri
   return state.codeFiles.get(codeReleaseId)?.has(filePath) ?? false;
 }
 
-export function isMediaEligible(state: HandlerState, key: string): Promise<boolean> {
-  if (state.limits) return isMediaEligibleWithinLimits(state, key);
-  return isEligible(state, () => state.eligibleMedia.has(key));
+/**
+ * The first of `keys` (in their order) that this channel's committed chain lists, or null. One chain walk
+ * answers for all of them, so a key that is listed under none costs the reads of one key.
+ */
+export async function eligibleMediaKey(state: HandlerState, keys: readonly string[]): Promise<string | null> {
+  if (state.limits) return eligibleMediaKeyWithinLimits(state, keys);
+  const isAnyProved = (): boolean => firstProvedMedia(state, keys) !== null;
+  return (await isEligible(state, isAnyProved)) ? firstProvedMedia(state, keys) : null;
 }
 
 export function isLiveCodeEligible(

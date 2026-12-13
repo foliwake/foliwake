@@ -201,6 +201,8 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
       liveRelease: typeof result.liveRelease === 'string' ? result.liveRelease : null,
       generation: typeof result.generation === 'number' ? result.generation : null,
       refresh: isRecord(result.refresh) ? result.refresh : null,
+      // publish-reviewed: what the post-commit recheck found (RELEASE_OBJECT_MISSING / _RECHECK_FAILED); [] if none.
+      ...(cmd.kind === 'publish-reviewed' ? { warnings: Array.isArray(result.warnings) ? result.warnings : [] } : {}),
       // W5: what the Update's sync actually read and retained (source scope; the preview covers every page).
       ...(cmd.kind === 'update-preview' ? { sync: isRecord(result.sync) ? result.sync : null } : {}),
       events: rt.store.events(cmd.commandId).slice(-20),

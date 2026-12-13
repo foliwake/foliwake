@@ -183,7 +183,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - A previewed file (data file or image variant) and its published version are one object at
     `media/<sha256>.<ext>`, and publishing the reviewed preview sends none of its bytes again. A page's HTML body
     is still stored twice (under `preview/` for the preview, then for live). The publisher trusts a stored file
-    by its size (`head`) rather than reading it back; `FOLIWAKE_VERIFY_EXISTING=1` reads it back.
+    by its size (`head`) rather than reading it back; `FOLIWAKE_VERIFY_EXISTING=1` reads it back. A store
+    without `head` (none of the built-in ones) gets the bytes again. A file found gone after the commit is
+    reported (`RELEASE_OBJECT_MISSING`), not undone: the publish still succeeds and live answers `503` for that
+    file until it is stored again.
   - A preview origin of an engine older than this change shows the images and files of newer previews as
     missing: upgrade the origin with the engine. Previews made before it keep their `preview/media/` objects and
     still open.

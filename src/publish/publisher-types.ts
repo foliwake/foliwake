@@ -175,6 +175,17 @@ export interface PublishResult {
   deploySequence?: number;
   /** Preview: the pages it left out, with why (their error diagnostics); absent when none. */
   leftOut?: SkippedPage[];
+  /** Live publish: what the post-commit recheck of skipped objects found (also in `message`); absent when none. */
+  objectWarnings?: ObjectWarning[];
+}
+
+/**
+ * A committed release lists objects that the post-commit recheck found gone (RELEASE_OBJECT_MISSING) or could
+ * not check (RELEASE_OBJECT_RECHECK_FAILED). The commit stands; the keys are store keys (`media/<sha256>.<ext>`).
+ */
+export interface ObjectWarning {
+  code: 'RELEASE_OBJECT_MISSING' | 'RELEASE_OBJECT_RECHECK_FAILED';
+  keys: string[];
 }
 
 export interface InvalidationRun {

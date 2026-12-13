@@ -13,6 +13,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { forgetContentEtags } from '@foliwake/versioned-repository/store';
+import { committedPageUrls } from '../../dist/cli/commands.js';
 import { createUploadSession, verifyExistingOf } from '../../dist/publish/upload-session.js';
 import { createS3Store } from '../../dist/store/index.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
@@ -159,6 +160,7 @@ test('an object skipped by its size that is gone after the commit is reported as
     const published = await reporting.publish({ pages: ['walk'], requestedBy: 'test', expect });
     assert.equal(published.state, 'committed', JSON.stringify(published));
     assert.match(published.message, new RegExp(`RELEASE_OBJECT_MISSING: .*${key}`));
+    assert.deepEqual(published.objectWarnings, [{ code: 'RELEASE_OBJECT_MISSING', keys: [key] }]);
   } finally {
     reporting.close();
   }
@@ -298,6 +300,10 @@ test('the check after the commit asks every skipped file: one gone, one whose ch
     assert.match(published.message, new RegExp(`RELEASE_OBJECT_MISSING: .*${goneKey}`));
     const failed = new RegExp(`RELEASE_OBJECT_RECHECK_FAILED: .*${failingKey} \\(store unreachable\\)`);
     assert.match(published.message, failed);
+    assert.deepEqual(published.objectWarnings, [
+      { code: 'RELEASE_OBJECT_MISSING', keys: [goneKey] },
+      { code: 'RELEASE_OBJECT_RECHECK_FAILED', keys: [failingKey] },
+    ]);
   } finally {
     reporting.close();
   }
@@ -372,4 +378,15 @@ test('verifyExisting refuses other bytes at once; a later conditional read canno
   const session = createUploadSession(lying, new Set([key]), { verifyExisting: true });
   await assert.rejects(session.put(key, file, 'audio/mpeg'), /already holds different bytes/);
   assert.equal(session.verified(key, `sha256:${sha(file)}`), false);
+});
+
+// The CLI prints a committed publish's page URLs after the commit: a store that fails then (the outage a recheck
+// reports) leaves them out with a note instead of turning the committed publish into a failure exit.
+test('page URLs after a commit are best-effort: a failing store read leaves a note, never throws', async () => {
+  const failed = await committedPageUrls(async () => {
+    throw new Error('store unreachable');
+  });
+  assert.deepEqual(failed.urls, []);
+  assert.match(failed.note, /could not be read \(store unreachable\); the commit stands/);
+  assert.deepEqual(await committedPageUrls(async () => ['http://x/walk']), { urls: ['http://x/walk'] });
 });

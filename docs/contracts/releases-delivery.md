@@ -52,9 +52,15 @@ refs/preview.json                     MUTABLE    preview reference (CAS only)
   an image variant, a reference image or a data file at `media/<sha256>.<ext>`, the key a live release lists, and a
   preview entry lists that key. Preview and live therefore hold one object per hash; publishing a reviewed preview
   copies no media and sends none of its bytes again (the publisher asks the store for the object's size with `head`
-  first, §9; `FOLIWAKE_VERIFY_EXISTING=1` reads it back instead). Stored is not public: §2.1 is unchanged, so a
-  file stored for a preview answers `404 no-store` on live until a committed live release lists it. Bodies and
-  Markdown keep their `preview/` keys. Entries of previews written before this amendment list
+  first, §9; `FOLIWAKE_VERIFY_EXISTING=1` reads it back instead). `head` is optional in the store port: every
+  built-in store has it, and a store without it gets the bytes again through the create-only write (412, then
+  read back). After a live commit the publisher asks `head` again for every key it skipped by size. A key that is
+  gone is reported as `RELEASE_OBJECT_MISSING` and a key whose check failed as `RELEASE_OBJECT_RECHECK_FAILED`, in
+  the result's message and its `objectWarnings` (the integration API's `warnings`). The commit stands and the
+  command exits 0: the release is live and answers `503` for a missing object until it is put back (by
+  publishing or previewing the same file again, or from a backup); nothing in Foliwake deletes stored objects.
+  Stored is not public: §2.1 is unchanged, so a file stored for a preview answers `404 no-store` on live until a
+  committed live release lists it. Bodies and Markdown keep their `preview/` keys. Entries of previews written before this amendment list
   `preview/media/<sha256>.<ext>`; those keys stay valid: the preview origin reads the key an entry lists (the
   shared one first), a selected-page update keeps such entries, and a migration commit copies such objects to
   live as before. Nothing is migrated or deleted.
