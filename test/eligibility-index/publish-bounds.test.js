@@ -496,3 +496,40 @@ test('reported: a history record not what its id says, a missing shard beside a 
     stop();
   }
 });
+
+test('a history record that is not JSON, or a shard of other bytes beside a stalled one, is reported', async () => {
+  const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
+  const reported = [];
+  const stop = onStoreIntegrityFailure((store) => reported.push(store));
+  try {
+    const store = tamperable();
+    const chain = history(store, 'live');
+    await chain.commit({ code: newCodeId(), kind: 'code_release', legacy: true });
+    const fieldless = await chain.commit({ media: media(1), legacy: true });
+    store.replace(`content-releases/${fieldless.record.content_release}.json`, '{');
+    const code = fieldless.record.code_release;
+    const caught = await history(store, 'live').commit({ parent: fieldless.id, code, media: media(1) });
+    assert.equal(caught.record.eligibility, undefined);
+    assert.equal(reported.length, 1, 'the content record that is not JSON is reported');
+
+    const base = tamperable();
+    const split = history(base, 'live');
+    const first = await split.commit({ code: newCodeId(), kind: 'code_release', media: media(3000) });
+    await split.commit({ media: media(400), legacy: true });
+    const root = await readIndex(base, 'live', first.record.eligibility.root);
+    const [wrongShard, ...rest] = root.root.sets.media.shards.filter(Boolean);
+    base.replace(keyOf(wrongShard), '{}');
+    const stalledKeys = new Set(rest.map(keyOf));
+    const { store: stalled } = stalling(base, (key) => stalledKeys.has(key));
+    const before = reported.length;
+    const parent = split.head();
+    await history(stalled, 'live', { bounds: SHORT }).commit({
+      parent,
+      code: first.record.code_release,
+      media: media(1),
+    });
+    assert.ok(reported.length > before, 'the shard of other bytes is reported though a sibling timed out');
+  } finally {
+    stop();
+  }
+});

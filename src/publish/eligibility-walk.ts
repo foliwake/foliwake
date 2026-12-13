@@ -175,7 +175,8 @@ async function readJson(ctx: WalkContext, key: string, budget: WalkBudget): Prom
   try {
     return { ok: true, value: JSON.parse(read.bytes.toString('utf8')) as unknown };
   } catch {
-    return { ok: false, end: unreadable(`${key} is not JSON`) };
+    // Bytes read whole that are not JSON are a damaged committed record, not a slow or failed read: reported.
+    return { ok: false, end: damaged(ctx, `${key} is not JSON`) };
   }
 }
 
