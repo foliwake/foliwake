@@ -1,0 +1,130 @@
+// One file of `foliwake dev` answered from an open handle, whole or by one byte range, as an origin answers a
+// streamed asset (contract §8.6.2): `Accept-Ranges: bytes`; a matching `If-None-Match` is `304`; one range is
+// `206` with `Content-Range`; a range past the end is `416` with `Content-Range: bytes */<size>`; any other form
+// is ignored and the whole file sent; `If-Range` with any value but the ETag sends the whole file; HEAD ignores
+// Range. The handle is closed before an answer without a body, and when the transfer of one with a body ends.
+import { createHash } from 'node:crypto';
+import type { FileHandle } from 'node:fs/promises';
+import type { IncomingHttpHeaders, OutgoingHttpHeaders, ServerResponse } from 'node:http';
+import { Transform, type TransformCallback, pipeline } from 'node:stream';
+
+import { ifNoneMatchHits } from '@foliwake/origin/server';
+import { contentRangeOf, resolveByteRange } from '@foliwake/versioned-repository/store';
+
+import { BASE_HEADERS } from './local-code.js';
+
+/** The open file and what its check found. The handle is closed by the answer. */
+export interface DevRangedFile {
+  handle: FileHandle;
+  size: number;
+  /** The SHA-256 of the checked bytes, in hex; the ETag names it. */
+  sha256: string;
+  headers: OutgoingHttpHeaders;
+  /** Whether the open file is still the one that was checked (not written to since). */
+  isUnchanged(): Promise<boolean>;
+}
+
+type ByteSpan = { start: number; end: number };
+
+export interface DevRangeRequest {
+  method: string | undefined;
+  headers: IncomingHttpHeaders;
+}
+
+/** What to answer: the status and headers, and the bytes to send, if any. */
+interface DevAnswer {
+  status: number;
+  headers: OutgoingHttpHeaders;
+  bytes: ByteSpan | null;
+}
+
+const etagOf = (file: DevRangedFile): string => `"${file.sha256}"`;
+
+function askedRange({ method, headers }: DevRangeRequest, etag: string): string | undefined {
+  const ifRange = headers['if-range'];
+  const isOtherVersion = ifRange !== undefined && ifRange !== etag;
+  return method !== 'GET' || isOtherVersion ? undefined : headers.range;
+}
+
+function wholeAnswer(request: DevRangeRequest, headers: OutgoingHttpHeaders, size: number): DevAnswer {
+  const hasBody = request.method !== 'HEAD' && size > 0;
+  const bytes = hasBody ? { start: 0, end: size - 1 } : null;
+  return { status: 200, headers: { ...headers, 'Content-Length': size }, bytes };
+}
+
+function answerOf(request: DevRangeRequest, file: DevRangedFile): DevAnswer {
+  const { size, headers: fileHeaders } = file;
+  const etag = etagOf(file);
+  const headers = { ...BASE_HEADERS, ...fileHeaders, ETag: etag, 'Accept-Ranges': 'bytes' };
+  const ifNoneMatch = request.headers['if-none-match'];
+  if (ifNoneMatchHits(ifNoneMatch, etag)) return { status: 304, headers, bytes: null };
+  const asked = resolveByteRange(askedRange(request, etag), size);
+  if (asked.kind === 'unsatisfiable') {
+    return { status: 416, headers: { ...BASE_HEADERS, 'Content-Range': `bytes */${size}` }, bytes: null };
+  }
+  if (asked.kind === 'whole') return wholeAnswer(request, headers, size);
+  const { start, end } = asked;
+  const range = { 'Content-Range': contentRangeOf(start, end, size), 'Content-Length': end - start + 1 };
+  return { status: 206, headers: { ...headers, ...range }, bytes: { start, end } };
+}
+
+/**
+ * The bytes as read, held to what was checked: counted, hashed when they are the whole file, and the file
+ * asked again whether it changed. The newest chunk waits for the next and the last for these checks, so a
+ * file written to while it is sent never reaches the reader complete under the old ETag.
+ */
+function checkedBytes(file: DevRangedFile, { start, end }: ByteSpan): Transform {
+  const expected = end - start + 1;
+  const hasher = start === 0 && expected === file.size ? createHash('sha256') : null;
+  let received = 0;
+  let held: Buffer | null = null;
+  return new Transform({
+    transform(chunk: Buffer, _encoding, callback: TransformCallback) {
+      if (chunk.length === 0) return callback(); // an empty chunk must not release the held one
+      received += chunk.length;
+      hasher?.update(chunk);
+      const previous = held;
+      held = chunk;
+      callback(null, previous ?? undefined);
+    },
+    flush(callback: TransformCallback) {
+      finalCheck(file, received === expected, hasher).then(
+        (problem) => callback(problem ? new Error(problem) : null, held ?? undefined),
+        (error: unknown) => callback(error instanceof Error ? error : new Error(String(error))),
+      );
+    },
+  });
+}
+
+async function finalCheck(file: DevRangedFile, isFullLength: boolean, hasher: ReturnType<typeof createHash> | null) {
+  if (!isFullLength) return 'the file changed while it was sent (another length)';
+  if (hasher && hasher.digest('hex') !== file.sha256) return 'the file changed while it was sent (other bytes)';
+  return (await file.isUnchanged()) ? null : 'the file changed while it was sent';
+}
+
+// The handle is closed once the transfer ended, failed or the reader went away.
+function streamBytes(res: ServerResponse, file: DevRangedFile, span: ByteSpan): void {
+  const read = file.handle.createReadStream({ ...span, autoClose: false });
+  pipeline(read, checkedBytes(file, span), res, (error) => {
+    void file.handle.close().catch(() => {});
+    if (error) res.destroy(error);
+  });
+}
+
+/** Answers `request` from `file`: 304, 200 whole, 206 one range, or 416. */
+export async function answerDevFile(res: ServerResponse, request: DevRangeRequest, file: DevRangedFile): Promise<void> {
+  const answer = answerOf(request, file);
+  if (answer.bytes === null) {
+    await file.handle.close();
+    res.writeHead(answer.status, answer.headers);
+    res.end();
+    return;
+  }
+  try {
+    res.writeHead(answer.status, answer.headers);
+    streamBytes(res, file, answer.bytes);
+  } catch (error) {
+    await file.handle.close();
+    throw error;
+  }
+}

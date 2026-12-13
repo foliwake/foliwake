@@ -3,10 +3,11 @@
 // lost response after the write applied, or a failure before it was sent.
 import { createHash } from 'node:crypto';
 
+import { streamFromBytes } from './byte-ranges.js';
 import { StoreError, type StoreErrorKind } from './errors.js';
-import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store } from './types.js';
+import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
 
-type Op = 'get' | 'head' | 'putCreateOnly' | 'putIfMatch';
+type Op = 'get' | 'head' | 'getStream' | 'putCreateOnly' | 'putIfMatch';
 
 /** An injected failure: before the call is applied, or after it applied (lost response). */
 export interface Fault {
@@ -19,6 +20,7 @@ export interface Fault {
 
 export interface MemoryStore extends Store {
   head(key: string): Promise<HeadResult>;
+  getStream(key: string, options?: { range?: string }): Promise<StreamResult>;
   injectFault(fault: Fault): void;
   clearFaults(): void;
   keys(): string[];
@@ -36,11 +38,9 @@ function factsOf(object: { body: Buffer; contentType: string } | undefined): Hea
     : { status: 'missing' };
 }
 
-export function createMemoryStore(): MemoryStore {
-  const objects = new Map<string, { body: Buffer; token: string; contentType: string }>();
-  let counter = 0;
+/** The injected faults of one store: each matching call takes one, until its `times` are used. */
+function createFaults() {
   const faults: Fault[] = [];
-  const log: Array<[Op, string]> = [];
 
   function matchFault(op: Op, key: string, when: Fault['when']): Fault | null {
     const index = faults.findIndex(
@@ -56,10 +56,26 @@ export function createMemoryStore(): MemoryStore {
     return fault;
   }
 
-  function maybeFail(op: Op, key: string, when: Fault['when']): void {
-    const fault = matchFault(op, key, when);
-    if (fault) throw new StoreError(fault.kind, `injected ${fault.kind} ${when} ${op} ${key}`);
-  }
+  return {
+    maybeFail(op: Op, key: string, when: Fault['when']): void {
+      const fault = matchFault(op, key, when);
+      if (fault) throw new StoreError(fault.kind, `injected ${fault.kind} ${when} ${op} ${key}`);
+    },
+    inject(fault: Fault): void {
+      faults.push({ ...fault });
+    },
+    clear(): void {
+      faults.length = 0;
+    },
+  };
+}
+
+export function createMemoryStore(): MemoryStore {
+  const objects = new Map<string, { body: Buffer; token: string; contentType: string }>();
+  let counter = 0;
+  const faults = createFaults();
+  const maybeFail = faults.maybeFail;
+  const log: Array<[Op, string]> = [];
 
   function write(key: string, bytes: Uint8Array, contentType: string): string {
     const body = Buffer.from(bytes);
@@ -83,6 +99,14 @@ export function createMemoryStore(): MemoryStore {
       maybeFail('head', key, 'before');
       return factsOf(objects.get(key));
     },
+    async getStream(key, { range } = {}): Promise<StreamResult> {
+      log.push(['getStream', key]);
+      maybeFail('getStream', key, 'before');
+      const object = objects.get(key);
+      if (!object) return { status: 'missing' };
+      const facts = { token: object.token, contentType: object.contentType };
+      return streamFromBytes(Buffer.from(object.body), facts, range);
+    },
     async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
       log.push(['putCreateOnly', key]);
       maybeFail('putCreateOnly', key, 'before');
@@ -103,10 +127,10 @@ export function createMemoryStore(): MemoryStore {
     },
     // Test controls (not part of the store interface).
     injectFault(fault: Fault) {
-      faults.push({ ...fault });
+      faults.inject(fault);
     },
     clearFaults() {
-      faults.length = 0;
+      faults.clear();
     },
     keys() {
       return [...objects.keys()].sort();

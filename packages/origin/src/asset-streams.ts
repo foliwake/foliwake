@@ -5,20 +5,19 @@
 //          own, is checked the same way, and is offered whole
 //   HEAD   the size from the store, no bytes read, nothing hashed
 //   If-None-Match   no read at all: the file is immutable, and its hash is on record
-//   Range  one range of bytes, from the store, never cached. A form that cannot be honoured as one
-//          range is ignored, which RFC 9110 §14.2 allows, and the whole file is sent
+//   Range  one range of bytes, from the store, counted, never cached here. A form that cannot be honoured
+//          as one range is ignored, which RFC 9110 §14.2 allows, and the whole file is sent
 //   Over readLimits.maxAssetBytes   all but If-None-Match are refused, by the size alone (contract §8.6.6)
 import { createHash } from 'node:crypto';
 import type { OutgoingHttpHeaders } from 'node:http';
 
-import type { HeadResult, StreamResult } from '@foliwake/versioned-repository/store';
+import { type HeadResult, type StreamResult, normalizedByteRange } from '@foliwake/versioned-repository/store';
 import { Unavailable } from './errors.js';
 import type { HandlerState } from './handler-state.js';
 import type { AssetStreams } from './options.js';
 import { translated } from './release-reads.js';
 import { type Exchange, ifNoneMatchHits, send, sendStream } from './responses.js';
 
-const ONE_RANGE = /^bytes=(?:\d+-\d*|-\d+)$/;
 const CONTENT_RANGE_TOTAL = /\/(\d+)$/;
 
 export interface StreamedAsset {
@@ -57,6 +56,7 @@ function verifiedStream(body: ReadableStream<Uint8Array>, asset: StreamedAsset, 
   let held: Uint8Array | null = null;
   const verifying = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
+      if (chunk.length === 0) return; // an empty chunk must not release the held one
       check.add(chunk);
       if (held) controller.enqueue(held);
       held = chunk;
@@ -69,10 +69,31 @@ function verifiedStream(body: ReadableStream<Uint8Array>, asset: StreamedAsset, 
   return body.pipeThrough(verifying);
 }
 
+// A range is held to its length, not hashed: more bytes than promised, or fewer, fail the response. As in
+// verifiedStream, the newest chunk waits for the next, and the last for the end of the store's stream, so a
+// reader never gets all the bytes its Content-Length promised from a store that then sends more.
+function countedStream(body: ReadableStream<Uint8Array>, key: string, size: number): ReadableStream<Uint8Array> {
+  let received = 0;
+  let held: Uint8Array | null = null;
+  const counting = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      if (chunk.length === 0) return; // an empty chunk must not release the held one
+      received += chunk.length;
+      if (received > size) throw new Unavailable(`asset ${key} sent more than the ${size} bytes of its range`);
+      if (held) controller.enqueue(held);
+      held = chunk;
+    },
+    flush(controller) {
+      if (received !== size) throw new Unavailable(`asset ${key} sent ${received} of the ${size} bytes of its range`);
+      if (held) controller.enqueue(held);
+    },
+  });
+  return body.pipeThrough(counting);
+}
+
+// The store is asked in one normalized form, so every store reads the same range (byte-ranges.ts).
 function rangeHeaderOf({ req, method }: Exchange): string | null {
-  const range = req.headers.range;
-  const isOneRange = method === 'GET' && typeof range === 'string' && ONE_RANGE.test(range);
-  return isOneRange ? (range as string) : null;
+  return method === 'GET' ? normalizedByteRange(req.headers.range) : null;
 }
 
 export function hasRangeRequest(exchange: Exchange): boolean {
@@ -157,10 +178,11 @@ async function answerRange(state: HandlerState, exchange: Exchange, streams: Ass
   }
   await refuseRangeOverCeiling(state, streams, asset, opened);
   const headers = fullHeaders(asset, opened.size);
-  // A store may ignore a range, and then this is the whole file. A real range is counted where it is
-  // delivered, but cannot be hashed: the hash on record is of the whole file.
+  // A store may ignore a range, and then this is the whole file. A real range is counted against the length
+  // the store gave it, but cannot be hashed: the hash on record is of the whole file.
   if (opened.contentRange === null) return sendStream(state, exchange, 200, headers, verifiedStream(opened.stream, asset, opened.size));
-  sendStream(state, exchange, 206, { ...headers, 'Content-Range': opened.contentRange }, opened.stream);
+  const part = countedStream(opened.stream, asset.key, opened.size);
+  sendStream(state, exchange, 206, { ...headers, 'Content-Range': opened.contentRange }, part);
 }
 
 // Whole and checked before the cache sees any of it: the Cache API does not say what a put does with a

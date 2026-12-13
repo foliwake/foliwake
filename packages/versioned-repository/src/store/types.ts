@@ -41,6 +41,12 @@ export interface Store {
    * without it as "no shortcut" and reads with get() or writes create-only as before.
    */
   head?(key: string): Promise<HeadResult>;
+  /**
+   * Optional: an object's bytes as a stream. `range`: one RFC 9110 `bytes=` range (byte-ranges.ts); a range
+   * the store does not honour is ignored and the whole object streamed (`contentRange` null). A caller treats
+   * a store without it as "no shortcut" and reads with get().
+   */
+  getStream?(key: string, options?: { range?: string }): Promise<StreamResult>;
   /** Writes only when the key is absent (If-None-Match: *). */
   putCreateOnly(key: string, bytes: Uint8Array, contentType?: string): Promise<PutCreateOnlyResult>;
   /** Replaces the object only when its token is still `token` (If-Match). */

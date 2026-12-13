@@ -45,6 +45,8 @@ export interface SiteHandlerOptions {
   access?: AccessControl | null;
   responseCache?: ResponseCache | null;
   assetStreams?: AssetStreams | null;
+  /** The runtime drops Content-Length from a streamed body (the Worker): restate it (responses.ts). */
+  streamLengthHeader?: boolean;
   readLimits?: ReadLimits | null;
   /** Live only: the site's public address; pages name their canonical address under it. */
   liveUrl?: string | null;
@@ -71,6 +73,7 @@ export interface HandlerState extends IndexReadState {
   access: AccessControl | null;
   responseCache: ResponseCache | null;
   assetStreams: AssetStreams | null;
+  streamLengthHeader: boolean;
   /** The origin of the site's public live address; null: pages name no canonical address. */
   liveUrl: string | null;
   /** The public addresses `/.well-known/foliwake.json` names (origins only). */
@@ -108,7 +111,7 @@ export interface HandlerState extends IndexReadState {
 }
 
 function assertLiveOnlyOptions(
-  { authToken, access, responseCache, assetStreams, readLimits, liveUrl }: SiteHandlerOptions,
+  { authToken, access, responseCache, readLimits, liveUrl }: SiteHandlerOptions,
   channel: Channel,
 ): void {
   if (authToken != null && channel !== 'preview') {
@@ -119,9 +122,6 @@ function assertLiveOnlyOptions(
   }
   if (responseCache != null && channel !== 'live') {
     throw new TypeError('responseCache is only supported for the live channel');
-  }
-  if (assetStreams != null && channel !== 'live') {
-    throw new TypeError('assetStreams is only supported for the live channel');
   }
   if (readLimits != null && channel !== 'live') {
     throw new TypeError('readLimits is only supported for the live channel');
@@ -142,6 +142,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     access = null,
     responseCache = null,
     assetStreams = null,
+    streamLengthHeader = false,
     readLimits = null,
     liveUrl = null,
     discovery = null,
@@ -168,6 +169,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     access,
     responseCache,
     assetStreams,
+    streamLengthHeader,
     liveUrl: liveUrlOrigin(liveUrl),
     discovery: discoveryFactsOf(discovery, liveUrl),
     limits: readLimits,

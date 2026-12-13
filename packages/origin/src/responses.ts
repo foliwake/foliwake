@@ -111,6 +111,13 @@ export function send(
 // that runtime to restore and remove (worker-origin/src/index.js).
 export const STREAM_LENGTH_HEADER = 'X-Stream-Length';
 
+// Only a runtime that drops Content-Length asks for it again (HandlerState.streamLengthHeader).
+function withStreamLength(state: HandlerState, headers: OutgoingHttpHeaders): OutgoingHttpHeaders {
+  const length = headers['Content-Length'];
+  if (!state.streamLengthHeader || length === undefined) return headers;
+  return { ...headers, [STREAM_LENGTH_HEADER]: length };
+}
+
 /** Like send(), for a body that arrives as a stream. Nothing here is offered to the cache. */
 export function sendStream(
   state: HandlerState,
@@ -119,15 +126,15 @@ export function sendStream(
   headers: OutgoingHttpHeaders,
   body: ReadableStream<Uint8Array>,
 ): void {
-  const finalHeaders = withOutgoingRules(state, res, headers);
+  const channelHeaders = state.channel === 'preview' ? withPreviewRules(headers) : headers;
+  const finalHeaders = withOutgoingRules(state, res, channelHeaders);
   if (method === 'HEAD') {
     body.cancel().catch(() => {});
     res.writeHead(status, finalHeaders);
     res.end();
     return;
   }
-  const length = finalHeaders['Content-Length'];
-  res.writeHead(status, length === undefined ? finalHeaders : { ...finalHeaders, [STREAM_LENGTH_HEADER]: length });
+  res.writeHead(status, withStreamLength(state, finalHeaders));
   const source = Readable.fromWeb(body as NodeReadableStream<Uint8Array>);
   pipeline(source, res, (error) => {
     const isReaderGone = error?.code === 'ERR_STREAM_PREMATURE_CLOSE';

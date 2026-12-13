@@ -72,7 +72,7 @@ function recordingCache() {
 }
 
 test('a whole file arrives with the headers of a read file', async () => {
-  const { port } = await originWith(smallSite());
+  const { port } = await originWith(smallSite(), { streamLengthHeader: true });
   const response = await request(port, `/${MEDIA_KEY}`);
   assert.equal(response.status, 200);
   assert.deepEqual(response.body, FILE_BYTES);
@@ -82,6 +82,13 @@ test('a whole file arrives with the headers of a read file', async () => {
   assert.equal(response.headers['x-content-type-options'], 'nosniff');
   assert.equal(response.headers['accept-ranges'], 'bytes');
   assert.equal(response.headers['x-stream-length'], String(FILE_BYTES.length), 'for the Worker to restore');
+});
+
+test('a runtime that keeps Content-Length (Node, a Docker origin) is not sent X-Stream-Length', async () => {
+  const { port } = await originWith(smallSite());
+  const response = await request(port, `/${MEDIA_KEY}`);
+  assert.equal(response.headers['content-length'], String(FILE_BYTES.length));
+  assert.equal(response.headers['x-stream-length'], undefined);
 });
 
 test('the ETag of a streamed code file is the digest its code release lists, the hash of its bytes', async () => {
@@ -139,9 +146,17 @@ test('suffix and open-ended ranges are honoured', async () => {
   assert.equal(openEnded.body.toString(), 'ij');
 });
 
+test('the range unit is case-insensitive: the store is asked in the normalized form', async () => {
+  // The fake bucket reads only the lowercase form, as some stores do.
+  const { port } = await originWith(smallSite());
+  const response = await request(port, `/${MEDIA_KEY}`, { headers: { Range: 'Bytes=0-1' } });
+  assert.equal(response.status, 206);
+  assert.equal(response.body.toString(), '01');
+});
+
 test('several ranges, or a form that is not one range, get the whole file', async () => {
   const { port } = await originWith(smallSite());
-  for (const range of ['bytes=0-1,4-5', 'items=0-1', 'bytes=abc']) {
+  for (const range of ['bytes=0-1,4-5', 'items=0-1', 'bytes=abc', 'bytes=9-3']) {
     const response = await request(port, `/${MEDIA_KEY}`, { headers: { Range: range } });
     assert.equal(response.status, 200, range);
     assert.deepEqual(response.body, FILE_BYTES, range);
@@ -264,9 +279,11 @@ test('without the option, an asset is read whole and a range is ignored, as ever
   assert.ok(counters.gets.includes(MEDIA_KEY));
 });
 
-test('the option is refused on a preview listener', async () => {
+test('the option is taken on a preview listener too (docker-ranges.test.js serves a preview with it)', async () => {
   const { store } = s3Over({});
-  assert.throws(() => startOrigin({ port: 0, log() {}, store, channel: 'preview', assetStreams: streamsOf(store) }), /only supported for the live channel/);
+  const server = await startOrigin({ port: 0, log() {}, store, channel: 'preview', assetStreams: streamsOf(store) });
+  servers.push(server);
+  assert.ok(server.address().port > 0);
 });
 
 test('the broker streams code and media to anyone, and nothing else', async () => {
@@ -450,4 +467,113 @@ test('memory: a file costs twice its size read whole, and the same small amount 
   // What remains is short-lived chunks the collector has not reached yet: it does not grow with the file.
   assert.ok(streamed256.peakGrowthMegabytes < 64, `256 MiB streamed: ${streamed256.peakGrowthMegabytes} MiB`);
   assert.ok(streamed1024.peakGrowthMegabytes < 64, `1 GiB streamed: ${streamed1024.peakGrowthMegabytes} MiB`);
+});
+
+// A store that answers a range with another number of bytes than it promised.
+function lyingRangeStreams(store, sentBytes) {
+  return {
+    head: (key) => store.head(key),
+    open: async () => {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array(sentBytes).fill(48));
+          controller.close();
+        },
+      });
+      const contentRange = `bytes 0-9/${FILE_BYTES.length}`;
+      return { status: 'ok', stream, size: 10, token: null, contentRange, contentType: null };
+    },
+  };
+}
+
+/** The status and the bytes that arrived; `complete` is false when the transfer broke off. */
+function rawRequest(port, pathname, headers) {
+  return new Promise((resolve) => {
+    const req = http.request({ host: '127.0.0.1', port, path: pathname, headers }, (res) => {
+      let length = 0;
+      res.on('data', (chunk) => (length += chunk.length));
+      res.on('end', () => resolve({ status: res.statusCode, complete: res.complete, length }));
+      res.on('error', () => resolve({ status: res.statusCode, complete: false, length }));
+    });
+    req.on('error', () => resolve({ status: null, complete: false, length: 0 }));
+    req.end();
+  });
+}
+
+// The promised 10 bytes, and then, a moment later, more: the reader must not get a complete response.
+function lateOverflowStreams(store) {
+  return {
+    head: (key) => store.head(key),
+    open: async () => {
+      const stream = new ReadableStream({
+        async start(controller) {
+          controller.enqueue(new Uint8Array(10).fill(48));
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          controller.enqueue(new Uint8Array(3).fill(49));
+          controller.close();
+        },
+      });
+      const contentRange = `bytes 0-9/${FILE_BYTES.length}`;
+      return { status: 'ok', stream, size: 10, token: null, contentRange, contentType: null };
+    },
+  };
+}
+
+test('a range whose store sends its promised bytes and then more never completes', async () => {
+  const { store } = s3Over(smallSite());
+  const assetStreams = lateOverflowStreams(store);
+  const server = await startOrigin({ port: 0, log() {}, store, channel: 'live', assetStreams });
+  servers.push(server);
+  const response = await rawRequest(server.address().port, `/${MEDIA_KEY}`, { Range: 'bytes=0-9' });
+  assert.equal(response.complete && response.length === 10, false, JSON.stringify(response));
+});
+
+for (const [what, sent] of [['fewer', 4], ['more', 16]]) {
+  test(`a range whose store sends ${what} bytes than it promised never completes`, async () => {
+    const { store } = s3Over(smallSite());
+    const assetStreams = lyingRangeStreams(store, sent);
+    const server = await startOrigin({ port: 0, log() {}, store, channel: 'live', assetStreams });
+    servers.push(server);
+    const response = await rawRequest(server.address().port, `/${MEDIA_KEY}`, { Range: 'bytes=0-9' });
+    assert.equal(response.complete && response.length === 10, false, JSON.stringify(response));
+  });
+}
+
+// Ten bytes, an empty chunk, and then (a moment later) the end or more: `then` is what follows the empty chunk.
+function emptyChunkStreams(store, { then, size, contentRange }) {
+  return {
+    head: (key) => store.head(key),
+    open: async () => {
+      const stream = new ReadableStream({
+        async start(controller) {
+          controller.enqueue(new Uint8Array(10).fill(48));
+          controller.enqueue(new Uint8Array(0));
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          if (then) controller.enqueue(then);
+          controller.close();
+        },
+      });
+      return { status: 'ok', stream, size, token: null, contentRange, contentType: null };
+    },
+  };
+}
+
+test('an empty chunk does not release the held one: a late overflow of a range never completes', async () => {
+  const { store } = s3Over(smallSite());
+  const contentRange = `bytes 0-9/${FILE_BYTES.length}`;
+  const assetStreams = emptyChunkStreams(store, { then: new Uint8Array(3), size: 10, contentRange });
+  const server = await startOrigin({ port: 0, log() {}, store, channel: 'live', assetStreams });
+  servers.push(server);
+  const response = await rawRequest(server.address().port, `/${MEDIA_KEY}`, { Range: 'bytes=0-9' });
+  assert.equal(response.complete && response.length === 10, false, JSON.stringify(response));
+});
+
+test('an empty chunk does not release the held one: a whole file that fails its hash never completes', async () => {
+  const { objects } = releaseObjects({ mediaKeys: [`media/${'0'.repeat(64)}.bin`] });
+  const { store } = s3Over(objects);
+  const assetStreams = emptyChunkStreams(store, { then: null, size: 10, contentRange: null });
+  const server = await startOrigin({ port: 0, log() {}, store, channel: 'live', assetStreams });
+  servers.push(server);
+  const response = await rawRequest(server.address().port, `/media/${'0'.repeat(64)}.bin`, {});
+  assert.equal(response.complete && response.length === 10, false, JSON.stringify(response));
 });

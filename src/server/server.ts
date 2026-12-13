@@ -222,7 +222,7 @@ export function createDevServer({
       if ((CODE_PREFIXES.includes(first) && segments.length > 1) || isEngineFile(segments)) return await serveCode(res, first, rest, method);
       if (isTemplateAsset(segments, siteCode?.templates)) return await serveCode(res, first, rest, method);
       if (first === 'media' && isDevDataRequest(data, rest)) {
-        return await serveDevData(res, { contentRoot, data, rest, method });
+        return await serveDevData(res, { contentRoot, data, rest, method, headers: req.headers });
       }
       if (first === 'media' && segments.length > 1) return await serveMedia(res, rest, query, method);
       if (rawPath === '/_dev/diagnostics') return await serveDiagnostics(res, method);

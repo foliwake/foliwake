@@ -39,9 +39,11 @@ export interface AccessControl {
 }
 
 /**
- * Reads of code and media that never hold a whole object in memory. With this option an asset is
- * streamed: HEAD reads no bytes, its ETag comes from the digest already on record, and one byte range is
- * honoured. Without it, an asset is read whole, as it always has been.
+ * Reads of code and media that the origin never holds whole in memory, on either channel (a store's adapter
+ * may: the filesystem store reads a whole object for a stream). With this option an
+ * asset is streamed: HEAD reads no bytes, its ETag comes from the digest already on record, and one byte
+ * range is honoured. Without it, an asset is read whole and Range is ignored, as it always has been.
+ * storeAssetStreams() makes them of a store that has head and getStream.
  */
 export interface AssetStreams {
   head(key: string): Promise<HeadResult>;
@@ -62,8 +64,10 @@ export interface OriginOptions {
   access?: AccessControl | null;
   /** Live only. */
   responseCache?: ResponseCache | null;
-  /** Live only. */
+  /** Both channels. */
   assetStreams?: AssetStreams | null;
+  /** A runtime that drops Content-Length from a streamed body (the Worker) gets it in X-Stream-Length. */
+  streamLengthHeader?: boolean;
   /** Live only. Without it nothing here is bounded by bytes, as it always has been. */
   readLimits?: ReadLimits | null;
   /** Live only: the site's public address (`https://www.example.com`); pages link their canonical address. */
@@ -111,6 +115,8 @@ export interface OriginSite {
   access?: AccessControl | null;
   /** Live listener only. */
   responseCache?: ResponseCache | null;
+  /** Both listeners: code and media streamed, one byte range honoured (AssetStreams). */
+  assetStreams?: AssetStreams | null;
   /** Live listener only: the site's public address; pages link their canonical address under it. */
   liveUrl?: string | null;
   /** Both listeners: the public addresses of the site's discovery document. */

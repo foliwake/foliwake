@@ -38,6 +38,7 @@ function startOriginOnce() {
     access: { verifyToken, emergencyDeny },
     responseCache: edgeCache,
     assetStreams,
+    streamLengthHeader: true,
     readLimits,
     liveUrl: env.LIVE_URL || null,
     log: (text) => console.error(text),
