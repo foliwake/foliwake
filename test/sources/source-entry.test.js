@@ -1,6 +1,6 @@
 // The entry `foliwake source add` builds from its flags (@foliwake/cli's source-entry.ts): Drive folder
 // links reduced to their ID, file links and SSH addresses refused with the fix, the defaults
-// (identity file-id, key FOLIWAKE_GOOGLE_SA_KEY, branch main).
+// (identity file-id, key GOOGLE_SA_KEY since @foliwake/cli 0.14.1, branch main).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -37,7 +37,7 @@ test('a Drive entry: identity file-id and the installation key by default', () =
     plugin: 'google-drive-markdown',
     owns: ['/lessons'],
     settings: { auth: 'service-account', folderId: ID, identity: 'file-id', subfolder: 'Georgia' },
-    credentials: { serviceAccountKey: 'FOLIWAKE_GOOGLE_SA_KEY' },
+    credentials: { serviceAccountKey: 'GOOGLE_SA_KEY' },
   });
   const front = entryOf(
     { plugin: 'google-drive-markdown', id: 'x', owns: ['/x'], folder: ID, identity: 'front-matter', key: 'OTHER_KEY' },

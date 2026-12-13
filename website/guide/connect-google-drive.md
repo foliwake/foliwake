@@ -108,9 +108,6 @@ foliwake source add --site my-site --id docs --owns /docs --key GOOGLE_SA_KEY \
   --folder "https://drive.google.com/drive/folders/<folder ID>"
 ```
 
-Pass `--key`: without it the command names `FOLIWAKE_GOOGLE_SA_KEY`, which the server refuses as one of its own
-names (see [limitations](../reference/limitations.md)).
-
 The command first checks everything without saving. It checks the entry, whether the key is set (and the service
 account's e-mail address), whether the folder opens, and which files it holds with the page address each would get.
 Then it asks before it saves. Useful flags:

@@ -16,7 +16,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`GET /api/version`, API 1) but the server does not refuse an old CLI by version.
 - `foliwake create` is the `@foliwake/cli` command and writes the project with `create-foliwake`, the one project
   writer: the engine has no starters of its own (`blocks new --react` takes `scripts/react-view.js` from
-  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.14.0), so `create`,
+  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.14.1), so `create`,
   `blocks new --react` and the engine's tests use the same starters; the two always move together.
 - The Docker package runs the server only. Outside it stay: the HTTPS proxy with its certificates and wildcard DNS,
   the CMS (Drupal, its database and cron), and hosting of these docs. See [run Foliwake for a team](/guide/run-for-a-team).
@@ -44,9 +44,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   the server's own secrets to a plugin; they do not contain a plugin, which can still read the process environment
   (above). The rule knows names, not values: a source may still name a variable that the same configuration uses for
   something else, such as a site's storage keys under names of its own (`AWS_SECRET_ACCESS_KEY`); give a source a
-  credential of its own. `@foliwake/cli` 0.14's `source add` still names `FOLIWAKE_GOOGLE_SA_KEY` by default for a
-  Google Drive or Docs source, which the server refuses: pass `--key` until the next `@foliwake/cli` changes the
-  default. `credential set` still stores a `FOLIWAKE_…` name that is not a server setting (a cache hook secret may use
+  credential of its own. `credential set` still stores a `FOLIWAKE_…` name that is not a server setting (a cache hook secret may use
   one); no source can name it.
 
 ## People and sign-in

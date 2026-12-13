@@ -109,8 +109,8 @@ There are three ways to add a source to a site:
   ```
 
   `--mappings rules.json` adds path mapping rules; `--check-only` saves nothing; `--yes` saves without asking. A
-  Google Drive source gets `identity: file-id` unless you pass `--identity`. Pass `--key GOOGLE_SA_KEY` (or another name
-  of your own): the command's default key name `FOLIWAKE_GOOGLE_SA_KEY` is reserved for the server and refused. The same command run again changes nothing. Another entry under a used id is refused.
+  Google Drive source gets `identity: file-id` unless you pass `--identity`. Without `--key` the key name is `GOOGLE_SA_KEY`;
+  pass `--key` to use another name of your own. The same command run again changes nothing. Another entry under a used id is refused.
 - **Dashboard:** open the site, then **Sources** › **Add a source**. The form shows the settings and credential
   fields of the chosen connector.
 - **By hand:** `foliwake site edit --site <site>` opens the site's settings in your editor. Add an entry to `sources`
