@@ -453,10 +453,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     `ELIGIBILITY_INDEX_NEAR_LIMIT`.
   - A release built on one without an index (an older engine published in between) catches up from the records
     within 32 releases, 64 MiB of records and 30 s; past that it carries no index, and so does every later release,
-    until backfill writes a head record. The commands `foliwake eligibility backfill` and `verify`, which the
-    warning names, are not in this version yet.
-  - A damaged shard that a release does not need to read is not noticed by publishing; it would be found by a
-    reader or by `verify`. Old index objects, and those of attempts that never committed, are never collected.
+    until `foliwake eligibility backfill` writes a head record. Backfill reads the whole history in one process
+    and holds its sets in memory (about 90 MB at 500,000 files, estimated); it follows a moving head for at most
+    five passes. `foliwake eligibility verify` reads every record and every index piece, so it costs about one
+    store round trip per release and per piece.
+  - A damaged shard that a release does not need to read is not noticed by publishing; `verify` finds it (no
+    reader exists yet). `site status` does not show the index state. Old index objects, and those of attempts
+    that never committed, are never collected.
 - A site has one preview. While new code waits there, an author's preview of a few pages is refused.
 - Branch previews show branch code over the shared preview content; their pages are not rebuilt against the branch code.
 - There is no page-level rollback. `release rollback` restores a whole earlier site release, code and pages.

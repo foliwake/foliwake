@@ -501,9 +501,17 @@ Additive: no migration of stored records; older releases carry no field. The for
   rebuilt from the records within the same bounds, or the release goes out `damaged_base`. A key that holds other
   bytes than its digest is never overwritten (`ELIGIBILITY_INDEX_CONFLICT`). A shard the publisher does not touch
   is not checked by it.
-- **Head records** (`eligibility/heads/<sr-id>.json`) are written only by backfill, which is not part of this
-  amendment yet. A publisher reads one only when the parent's field names no root, and never lets it override a
-  root in a field.
+- **Head records** (`eligibility/heads/<sr-id>.json`) are written only by `foliwake eligibility backfill`: the
+  canonical index of the head's whole history (records only), its shards and root first, then the record, all
+  create-only; other bytes under a key stop the command (`ELIGIBILITY_HEAD_CONFLICT`); a history that cannot be
+  read whole, does not fit, or carries a malformed field writes no record. While the head moves it follows it for
+  at most five passes, then reports the lag. Its writes run inside the site's state lease after the binding check,
+  as every writer of a site's storage does (the storage-move fence); their correctness rests on create-only,
+  content-addressed or id-keyed writes, not on the lease. A publisher reads a head record only when the parent's
+  field names no root, and never lets it override a root in a field.
+- **Verify.** `foliwake eligibility verify` reads the channel's whole history and every piece of the head's index
+  (its field's root, else its head record's), and reports members the history does not list, members it lacks,
+  missing or damaged pieces, a wrong count, layout or root. It writes nothing; an incomplete history fails it.
 - **Read side.** Not yet: no origin and no Worker reads these keys, and the read broker refuses them. Until it does,
   a wrong index changes no answer. When the read side exists, the procedure for an index that is wrong is manual:
   switch the site's index reading off (the walk then decides), rotate the site's asset cache generation by hand and

@@ -1101,6 +1101,52 @@ foliwake drive to-docs --tree "<Drive>/Lessons/Georgia" --mappings rules.json --
 foliwake drive to-docs --tree "<Drive>/Lessons/Georgia" --mappings rules.json --code ../site/build --lang ru --out ./to-docs --path-prefix /v2 --site-url https://lessons.example.org --upload --to <new root folder ID>
 ```
 
+### `foliwake eligibility backfill`
+
+Write the eligibility index of a site's current release when it carries none
+
+Reads the whole committed history of the channel from the store and writes the index and a head record (eligibility/heads/&lt;release&gt;.json), create-only. Nothing reads the index yet; the next publish builds on it. Exits non-zero when the history cannot be read whole, does not fit, or keeps moving.
+
+```text
+foliwake eligibility backfill [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--channel <value>` | the channel to index |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--site <value>` | site id from the project configuration (required when it lists several sites) |
+
+```bash
+foliwake eligibility backfill
+foliwake eligibility backfill --channel preview
+```
+
+### `foliwake eligibility verify`
+
+Check the eligibility index of a site's current release against its whole history
+
+Reads the whole committed history of the channel and every piece of the current index, and lists members the index has and the history does not (wrong positives), members it lacks, and missing or damaged pieces. Writes nothing. Exits non-zero on any problem, an incomplete history included.
+
+```text
+foliwake eligibility verify [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--channel <value>` | the channel to check |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--site <value>` | site id from the project configuration (required when it lists several sites) |
+
+```bash
+foliwake eligibility verify
+foliwake eligibility verify --channel preview --json
+```
+
 ### `foliwake login`
 
 Sign this computer in to a Foliwake server through the browser (device code)
