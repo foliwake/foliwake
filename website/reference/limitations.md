@@ -256,6 +256,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - The plain preview host checks that the code declares the components of the page itself, not those of its
     header and footer fragments (as for every component): an `embed` only in a fragment, previewed with code that
     does not declare it, shows the link without the player. Publish and code promotion check every entry.
+  - On the plain and branch preview hosts, a code release that declares `embed` without `"js": true` is refused
+    with "does not declare component(s)"; `page check`, publish and code promotion name the missing script.
   - The history view refuses every frame (`frame-src 'none'`): there the link opens the video on the service.
   - A removed or private video is the author's: the page keeps the link, and the player shows the service's own
     message. Foliwake does not check that the video exists.

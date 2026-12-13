@@ -2,6 +2,9 @@
    service; embed.js replaces it with the player on activation. Both keep the shape of `data-ratio`. */
 
 .embed {
+  /* A white triangle; the backslash-newlines continue the string. */
+  --embed-play-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' \
+viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M8 5v14l11-7z'/%3E%3C/svg%3E");
   margin-block: 1.5rem;
 }
 
@@ -52,8 +55,9 @@
 }
 
 /* The play button and the title are in the flow, one above the other: they never overlap, and a long
-   title makes the link taller instead of being cut. The button is a picture (play.svg, from the site's
-   own host), so the link's only text is the title. */
+   title makes the link taller instead of being cut. The button is a picture (an inline data: image,
+   which the strict policy's `img-src data:` allows; a code release carries no SVG files), so the link's only
+   text is the title. */
 .embed > [data-field='url']::before {
   content: '';
   position: relative;
@@ -63,7 +67,7 @@
   inline-size: 4rem;
   block-size: 4rem;
   border-radius: 50%;
-  background: rgb(0 0 0 / 0.7) url('./play.svg') center / 55% no-repeat;
+  background: rgb(0 0 0 / 0.7) var(--embed-play-icon) center / 55% no-repeat;
 }
 
 .embed > [data-field='url'] > [data-field='title'] {

@@ -89,7 +89,7 @@ test('live code without lesson rejects a lesson publish before any upload; previ
   const published = await publisher.publish({ pages: ['lesson'] });
   assert.equal(published.state, 'failed');
   assert.equal(published.code, 'INCOMPATIBLE_HTML_CONTRACT');
-  assert.match(published.message, new RegExp(`${legacy}.*page "lesson" uses component "lesson".*declared: accordion, hero`));
+  assert.match(published.message, new RegExp(`${legacy}.*page "lesson" uses component "lesson".*declared: accordion, embed, hero`));
   assert.deepEqual(writes(store, mark), [], 'nothing uploaded or committed');
   assert.deepEqual((await live(store)).ref, before.ref);
 
