@@ -184,8 +184,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     and an installation may raise), and image variants keep answering byte ranges although the entry's delivery says
     no ranges.
   - A preview or publish still reads each data file whole into memory, up to its effective limit, and holds the
-    files of the pages it prepares (each distinct file once) until it uploads them; `files.maxReleaseBytes` is
-    checked on the composed release, after that. `page check` and `foliwake dev` read only what a format's check
+    files of the pages it prepares (each distinct file once) until it uploads them; the size limits
+    are checked after preparation, before the first upload, and again on each rebase. `page check` and `foliwake dev` read only what a format's check
     needs (the first bytes of an MP3; a GeoJSON or text file whole), and `foliwake dev` hashes the file in chunks.
     No large-file upload, no pointer files (`.ptr`), no `foliwake asset` commands.
   - A sync holds each data file and image to its kind's limit on the site, but every file a source plugin hands over
