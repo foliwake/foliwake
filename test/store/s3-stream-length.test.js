@@ -142,7 +142,8 @@ test('a whole GET without its length whose HEAD fails: the GET body is cancelled
   ];
   for (const [what, head, message] of answers) {
     const { store, state } = bucketAnswering({ get, head, failCancel: true });
-    const isHeadError = (error) => error instanceof StoreError && message.test(error.message);
+    const isHeadError = (error) =>
+      error instanceof StoreError && error.kind === 'unavailable' && message.test(error.message);
     await assert.rejects(store.getStream(KEY), isHeadError, what);
     assert.equal(state.cancelled, 1, what);
   }
@@ -173,5 +174,28 @@ test('a 416 names the size; else a HEAD does; an object gone by then is missing;
   for (const [what, get, head, expected] of cases) {
     const { store } = bucketAnswering({ get, head });
     assert.deepEqual(await store.getStream(KEY, { range: 'bytes=9-' }), expected, what);
+  }
+});
+
+test('a Content-Length that is not a byte count is refused, on a GET and on the HEAD after a 416', async () => {
+  const isUnavailable = (error) => error instanceof StoreError && error.kind === 'unavailable';
+  for (const length of ['abc', '-1', '9007199254740993', '1e2']) {
+    const whole = bucketAnswering({
+      get: () => ({ status: 200, headers: { 'content-length': length }, bytes: BYTES }),
+    });
+    await assert.rejects(whole.store.getStream(KEY), isUnavailable, `GET ${length}`);
+    const get = () => ({ status: 416, headers: {}, bytes: new Uint8Array(0) });
+    const head = () => new Response(null, { status: 200, headers: { 'content-length': length } });
+    const after416 = bucketAnswering({ get, head });
+    await assert.rejects(after416.store.getStream(KEY, { range: 'bytes=9-' }), isUnavailable, `HEAD ${length}`);
+  }
+});
+
+test("a 416 for a range the size can satisfy is the store's error, named or from a HEAD", async () => {
+  const isUnavailable = (error) => error instanceof StoreError && error.kind === 'unavailable';
+  const head = () => new Response(null, { status: 200, headers: { 'content-length': '3' } });
+  for (const headers of [{ 'content-range': 'bytes */3' }, {}]) {
+    const { store } = bucketAnswering({ get: () => ({ status: 416, headers, bytes: new Uint8Array(0) }), head });
+    await assert.rejects(store.getStream(KEY, { range: 'bytes=0-1' }), isUnavailable, JSON.stringify(headers));
   }
 });

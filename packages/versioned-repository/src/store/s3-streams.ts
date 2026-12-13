@@ -17,14 +17,31 @@ export interface StreamedGet {
 const PART = /^bytes (\d+)-(\d+)\/(\d+)$/i;
 const UNSATISFIED = /^bytes \*\/(\d+)$/i;
 
+const DECIMAL = /^\d+$/;
+
 const isOffset = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
 const refused = (key: string, why: string) => new StoreError('unavailable', `get ${key}: ${why}`);
 
-/** A HEAD's size of the object; a HEAD that does not say it is refused rather than read as 0. */
+/** A Content-Length value as a byte count: decimal digits and a safe integer, else null. */
+function byteCount(value: string | null): number | null {
+  const count = value !== null && DECIMAL.test(value) ? Number(value) : NaN;
+  return isOffset(count) ? count : null;
+}
+
+/** The Content-Length the answer states: null when it sends none; refused when it is not a byte count. */
+function statedLength(response: Response, what: string): number | null {
+  const value = response.headers.get('content-length');
+  if (value === null) return null;
+  const count = byteCount(value);
+  if (count === null) throw new StoreError('unavailable', `${what}: the store's Content-Length is not a size`);
+  return count;
+}
+
+/** A HEAD's size of the object; a HEAD that does not say it, or says no size, is refused rather than read as 0. */
 export function headSizeOf(response: Response, key: string): number {
-  const length = response.headers.get('content-length');
-  if (length === null) throw new StoreError('unavailable', `head ${key}: the store did not say the object's size`);
-  return Number(length);
+  const size = statedLength(response, `head ${key}`);
+  if (size === null) throw new StoreError('unavailable', `head ${key}: the store did not say the object's size`);
+  return size;
 }
 
 /** A 206's offsets and total, or null when its Content-Range is malformed or out of order. */
@@ -44,15 +61,15 @@ function partLength({ key, range }: StreamedGet, response: Response): number {
   const isAsked = asked.kind === 'range' && asked.start === part.start && asked.end === part.end;
   if (!isAsked) throw refused(key, `the store answered ${part.start}-${part.end} for ${range ?? 'no range'}`);
   const length = part.end - part.start + 1;
-  const stated = response.headers.get('content-length');
-  if (stated !== null && Number(stated) !== length) throw refused(key, "the store's Content-Length disagrees");
+  const stated = statedLength(response, `get ${key}`);
+  if (stated !== null && stated !== length) throw refused(key, "the store's Content-Length disagrees");
   return length;
 }
 
 /** The bytes a 200 carries: its `Content-Length`, or else the object's size by a HEAD. */
 async function wholeLength({ key, head }: StreamedGet, response: Response): Promise<number> {
-  const stated = response.headers.get('content-length');
-  if (stated !== null) return Number(stated);
+  const stated = statedLength(response, `get ${key}`);
+  if (stated !== null) return stated;
   const facts = await head();
   if (facts.status !== 'ok') throw refused(key, 'the object went missing between GET and HEAD');
   return facts.size;
@@ -80,15 +97,22 @@ async function openStream(get: StreamedGet, response: Response): Promise<StreamR
   };
 }
 
-// The size a 416 names, or a HEAD's when it names none: not every store says it. A HEAD that finds no object
-// makes the read `missing`.
-async function unsatisfiable({ head }: StreamedGet, response: Response): Promise<StreamResult> {
-  await response.body?.cancel().catch(() => {});
+/** The size a 416 names, or null when it names none or something that is not a size. */
+function namedTotalOf(response: Response): number | null {
   const named = UNSATISFIED.exec(response.headers.get('content-range') ?? '');
-  const total = named ? Number(named[1]) : null;
-  if (total !== null && isOffset(total)) return { status: 'unsatisfiable', totalSize: total };
-  const facts = await head();
-  return facts.status === 'ok' ? { status: 'unsatisfiable', totalSize: facts.size } : { status: 'missing' };
+  return named ? byteCount(named[1]) : null;
+}
+
+// The size a 416 names, or a HEAD's when it names none: not every store says it. A HEAD that finds no object
+// makes the read `missing`. A 416 for a range that the size can satisfy is the store's error, not the reader's.
+async function unsatisfiable({ key, range, head }: StreamedGet, response: Response): Promise<StreamResult> {
+  await response.body?.cancel().catch(() => {});
+  const named = namedTotalOf(response);
+  const facts = named === null ? await head() : null;
+  if (facts?.status === 'missing') return { status: 'missing' };
+  const total = named ?? (facts?.status === 'ok' ? facts.size : 0);
+  if (resolveByteRange(range, total).kind !== 'unsatisfiable') throw refused(key, `416 for ${range} of ${total} bytes`);
+  return { status: 'unsatisfiable', totalSize: total };
 }
 
 /** getStream's result for a 200, 206 or 416 answer. */
