@@ -9,12 +9,14 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { livePageCsp } from '@foliwake/release-formats/page-csp';
 import { buildSite } from '../../dist/content/index.js';
 import { useBrowser } from './setup.js';
 import { shell, statuses, waitForSettled } from './harness.js';
 
 const ctx = useBrowser();
 let body;
+let verticalBody;
 let dir;
 
 const fence = (url, title, extra = []) => [
@@ -39,17 +41,26 @@ const PAGE = [
   '',
 ].join('\n');
 
-before(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'fw-embed-browser-'));
-  await mkdir(path.join(dir, 'content'), { recursive: true });
-  await writeFile(path.join(dir, 'content', 'video.md'), PAGE);
-  const site = await buildSite({ cwd: dir });
-  const [built] = site.pages;
+const VERTICAL_PAGE = ['---', 'id: short', 'path: /short', 'title: Short', '---', '# Short', '']
+  .concat(fence('https://www.youtube.com/shorts/dQw4w9WgXcQ', 'A short', ['ratio: 9/16']), [''])
+  .join('\n');
+
+/** The generated body of one page text (checked: no errors). */
+async function bodyOf(text) {
+  await writeFile(path.join(dir, 'content', 'page.md'), text);
+  const [built] = (await buildSite({ cwd: dir })).pages;
   assert.deepEqual(
     built.diagnostics.filter((d) => d.severity === 'error'),
     [],
   );
-  body = built.body;
+  return built.body;
+}
+
+before(async () => {
+  dir = await mkdtemp(path.join(os.tmpdir(), 'fw-embed-browser-'));
+  await mkdir(path.join(dir, 'content'), { recursive: true });
+  body = await bodyOf(PAGE);
+  verticalBody = await bodyOf(VERTICAL_PAGE);
 });
 
 after(async () => {
@@ -57,18 +68,18 @@ after(async () => {
 });
 
 /** Opens the page; every request to another host gets a stub page and is listed in `external`. */
-async function load({ javaScriptEnabled = true, csp = null } = {}) {
-  const url = ctx.server.setPage('/video', shell(body));
+async function load({ javaScriptEnabled = true, headers = null, page = body } = {}) {
+  const url = ctx.server.setPage('/video', shell(page));
   const opened = await ctx.open({ javaScriptEnabled });
   const external = [];
   await opened.page.route(/^https:\/\//, (route) => {
     external.push(route.request().url());
     return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>stub</title>' });
   });
-  if (csp !== null) {
+  if (headers !== null) {
     await opened.page.route(url, async (route) => {
       const response = await route.fetch();
-      await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': csp } });
+      await route.fulfill({ response, headers: { ...response.headers(), ...headers } });
     });
   }
   await opened.page.goto(url);
@@ -135,15 +146,66 @@ test('without JavaScript the link opens the video on the service', async () => {
   assert.equal(page.url(), 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30s');
 });
 
-test("a policy that refuses the player's frame: the link comes back, then opens the video", async () => {
-  const { page } = await load({ csp: "frame-src 'none'" });
+test("a policy that refuses the player's frame: the link is back, focused; Enter opens the video", async () => {
+  const { page } = await load({ headers: { 'content-security-policy': "frame-src 'none'" } });
   const root = page.locator('[data-provider="youtube"]');
   const link = root.locator('a[data-field="url"]');
-  await link.click();
+  await link.focus();
+  await page.keyboard.press('Enter');
   const refused = () => document.querySelector('[data-provider="youtube"]')?.dataset.embedState === 'refused';
   await page.waitForFunction(refused);
   assert.equal(await root.locator('iframe').count(), 0);
   assert.equal(await link.isVisible(), true);
-  await link.click();
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.field), 'url', 'focus is back on the link');
+  assert.equal(await page.locator('[data-provider="vimeo"]').getAttribute('data-embed-state'), null);
+  await page.keyboard.press('Enter');
   await page.waitForURL(/youtube\.com\/watch/);
 });
+
+test('a report-only policy refuses nothing: the player stays', async () => {
+  const { page } = await load({ headers: { 'content-security-policy-report-only': "frame-src 'none'" } });
+  const root = page.locator('[data-provider="youtube"]');
+  await root.locator('a[data-field="url"]').click();
+  await root.locator('iframe').waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(await root.getAttribute('data-embed-state'), 'playing');
+  assert.equal(await root.locator('iframe').count(), 1);
+});
+
+test('strict live policy of a YouTube-only page: YouTube plays, Vimeo is refused and stays a link', async () => {
+  const policy = livePageCsp('/code/cd_1/', [], ['https://www.youtube-nocookie.com']);
+  const { page, external } = await load({ headers: { 'content-security-policy': policy } });
+  const youtube = page.locator('[data-provider="youtube"]');
+  await youtube.locator('a').click();
+  await youtube.locator('iframe').waitFor();
+  const vimeo = page.locator('[data-provider="vimeo"]');
+  await vimeo.locator('a').click();
+  const refused = () => document.querySelector('[data-provider="vimeo"]')?.dataset.embedState === 'refused';
+  await page.waitForFunction(refused);
+  assert.equal(await youtube.getAttribute('data-embed-state'), 'playing');
+  assert.equal(await youtube.locator('iframe').count(), 1);
+  assert.deepEqual(
+    external.map((url) => new URL(url).origin),
+    ['https://www.youtube-nocookie.com'],
+  );
+});
+
+for (const viewport of [
+  { width: 375, height: 700 },
+  { width: 1280, height: 800 },
+]) {
+  test(`vertical (9/16) at ${viewport.width}px: the player keeps the link's size`, async () => {
+    const { page } = await load({ page: verticalBody });
+    await page.setViewportSize(viewport);
+    const root = page.locator('[data-component="embed"]');
+    const before = await root.locator('a').boundingBox();
+    await root.locator('a').click();
+    const after = await root.locator('iframe').boundingBox();
+    assert.equal(ratioOf(before), 0.56);
+    assert.deepEqual(
+      [Math.round(after.width), Math.round(after.height)],
+      [Math.round(before.width), Math.round(before.height)],
+    );
+    assert.ok(before.height <= viewport.height * 0.8 + 1, 'fits the screen');
+  });
+}

@@ -33,17 +33,27 @@ function playerFrame(src, title) {
   return frame;
 }
 
-// The policy refused the frame: remove it, show the link again and let it work as a link.
+// Whether a violation event is the enforced refusal of this frame (a report-only policy refuses nothing).
+// The browser reports it at the frame element; a report at the document counts when it names the player's origin.
+function refusesFrame(event, frame, origin) {
+  if (event.disposition !== 'enforce' || event.effectiveDirective !== 'frame-src') return false;
+  if (event.target === frame) return true;
+  return event.target === document && event.blockedURI.startsWith(origin);
+}
+
+// The policy refused the frame: remove it, show the link again (with the focus it had) and let it work as a link.
 function watchRefusal(root, link, frame, src) {
   const origin = new URL(src).origin;
   const onViolation = (event) => {
-    if (event.effectiveDirective !== 'frame-src' || !event.blockedURI.startsWith(origin)) return;
-    document.removeEventListener('securitypolicyviolation', onViolation);
+    if (!refusesFrame(event, frame, origin)) return;
+    document.removeEventListener('securitypolicyviolation', onViolation, true);
+    const hadFocus = document.activeElement === frame;
     frame.remove();
     link.hidden = false;
     root.dataset.embedState = 'refused';
+    if (hadFocus) link.focus();
   };
-  document.addEventListener('securitypolicyviolation', onViolation);
+  document.addEventListener('securitypolicyviolation', onViolation, true);
 }
 
 function play(root, link, src) {

@@ -25,10 +25,10 @@
   aspect-ratio: 1 / 1;
 }
 
+/* Vertical: one explicit width for the link and the player, so the shape does not change on activation. */
 .embed[data-ratio='9/16'] > * {
   aspect-ratio: 9 / 16;
-  max-block-size: 80vh;
-  inline-size: auto;
+  inline-size: min(100%, 45vh);
   margin-inline: auto;
 }
 

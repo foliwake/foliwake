@@ -253,6 +253,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     tried, and the Drupal and Docs editors do not offer it.
   - No picture is taken from the service: without `poster` the link shows the title on a dark area.
   - The link and the play button have no translated text of their own: the title is the only text.
+  - The plain preview host checks that the code declares the components of the page itself, not those of its
+    header and footer fragments (as for every component): an `embed` only in a fragment, previewed with code that
+    does not declare it, shows the link without the player. Publish and code promotion check every entry.
   - The history view refuses every frame (`frame-src 'none'`): there the link opens the video on the service.
   - A removed or private video is the author's: the page keeps the link, and the player shows the service's own
     message. Foliwake does not check that the video exists.

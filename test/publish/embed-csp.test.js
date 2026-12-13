@@ -100,3 +100,17 @@ test('a page with embeds publishes under the strict CSP with its players; other 
   assert.equal(home.headers['content-security-policy'], livePageCsp(codeBase));
   assert.equal(frameSrc(home.headers['content-security-policy']).length, 0);
 });
+
+test('chrome fragments: an embed in a fragment alone allows its player; values off the list do not', async () => {
+  const { pageCspHeader } = await import('../../packages/origin/dist/live-delivery.js');
+  const strict = { assetPrefix: '', csp: 'strict', canonicalUrl: null };
+  const page = { metadata: { components: [] } };
+  const header = { metadata: { components: ['embed'], embed_origins: [YT] } };
+  const policy = pageCspHeader(strict, '/code/cd_1/', [page, header])['Content-Security-Policy'];
+  assert.deepEqual(frameSrc(policy), [`frame-src 'self' ${YT}`], 'only the provider used: Vimeo stays blocked');
+  const tampered = { metadata: { components: ['embed'], embed_origins: ['https://evil.example', YT, 7] } };
+  const filtered = pageCspHeader(strict, '/code/cd_1/', [tampered])['Content-Security-Policy'];
+  assert.deepEqual(frameSrc(filtered), [`frame-src 'self' ${YT}`]);
+  const off = { assetPrefix: '', csp: 'off', canonicalUrl: null };
+  assert.deepEqual(pageCspHeader(off, '/code/cd_1/', [header]), {}, 'no policy without csp: strict');
+});

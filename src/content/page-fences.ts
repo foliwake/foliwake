@@ -39,20 +39,7 @@ export async function prepareFenceTask(
     return;
   }
   const validated = validateComponent(parsed.contents, parsed.sourceOf);
-  const componentPosition = (offset: number): SourcePosition => (node.value === '' ? fence : parsed.position(offset));
-  for (const issue of validated.diagnostics) {
-    diagnostics.push(
-      makeDiagnostic({
-        code: issue.code,
-        file,
-        ...componentPosition(issue.offset),
-        component: validated.name,
-        field: issue.field,
-        message: issue.message,
-        fix: issue.fix,
-      }),
-    );
-  }
+  reportValidation(facts, validated, parsed, task);
   if (!validated.name) return;
   const name = validated.name;
 
@@ -71,6 +58,23 @@ export async function prepareFenceTask(
     }
     const component = { name, value: validated.value } as Exclude<ComponentPayload, { name: 'question' | 'embed' }>;
     task.render = () => componentHast(component, images, markdown);
+  }
+}
+
+// The validator's issues as page diagnostics, at their YAML positions (an empty fence: the fence line).
+function reportValidation(
+  { file, diagnostics }: PageTaskFacts,
+  validated: NamedValidation | ReturnType<typeof validateComponent>,
+  parsed: ParsedYaml,
+  { node }: Extract<PageTask, { kind: 'component' }>,
+): void {
+  const fence = startOf(node);
+  const at = (offset: number): SourcePosition => (node.value === '' ? fence : parsed.position(offset));
+  for (const issue of validated.diagnostics) {
+    const { code, field, message, fix } = issue;
+    diagnostics.push(
+      makeDiagnostic({ code, file, ...at(issue.offset), component: validated.name, field, message, fix }),
+    );
   }
 }
 

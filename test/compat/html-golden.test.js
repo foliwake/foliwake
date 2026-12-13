@@ -19,7 +19,6 @@ import { fileURLToPath } from 'node:url';
 
 import { buildSite } from '../../dist/content/index.js';
 import { SANITIZE_SCHEMA } from '../../dist/content/render.js';
-import { EMBED_SRC_PATTERN } from '@foliwake/release-formats/embeds';
 import { SOURCE_ID_PATTERN } from '../../dist/content/schemas.js';
 import { collect, serializeSchema } from '../../tools/compat/make-html-golden.mjs';
 
@@ -72,6 +71,13 @@ test('every existing fixture page renders byte for byte as at e7cd995 (bodies, c
   assert.ok(pages >= 120 && bodies >= 40, `${pages} pages, ${bodies} rendered`);
 });
 
+// The player addresses the sanitizer allows on an embed root (§4.9), as reviewed: pinned here, not read from the
+// code, so a wider pattern fails this test instead of changing both sides.
+const EMBED_SRC_REVIEWED = [
+  String.raw`^https:\/\/(?:www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}\?autoplay=1(?:&start=\d{1,6})?`,
+  String.raw`|player\.vimeo\.com\/video\/[1-9]\d{0,11}\?dnt=1&autoplay=1(?:&h=[0-9a-f]{6,20})?(?:#t=\d{1,6}s)?)$`,
+].join('');
+
 // Every (element, attribute) the old schema allowed is still allowed with at
 // least the same values; the differences are exactly the listed additions.
 test('the sanitizer allow-list is a strict superset of e7cd995: only the listed, additive entries', () => {
@@ -103,7 +109,7 @@ test('the sanitizer allow-list is a strict superset of e7cd995: only the listed,
   for (const [tag, list] of Object.entries(before.attributes)) assert.ok(after.attributes[tag], `${tag} is still allowed`), assert.ok(list.length <= after.attributes[tag].length);
   assert.deepEqual(added.sort(), [
     // Embed (§4.9): the player address the engine built (listed services only), the service and the shape.
-    `div[dataEmbedSrc]=${JSON.stringify([{ re: EMBED_SRC_PATTERN.source }])}`,
+    `div[dataEmbedSrc]=${JSON.stringify([{ re: EMBED_SRC_REVIEWED }])}`,
     'div[dataProvider]=["youtube","vimeo"]',
     // Fence question attributes on the block root (§4.6), and the GFM table scroll container (§3.6, tables.ts tableHast).
     'div[dataQuestionId]=[{"re":"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"}]',

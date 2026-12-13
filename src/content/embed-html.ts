@@ -42,11 +42,24 @@ function rootProperties(embed: Embed, ratio: EmbedRatio): Properties {
   };
 }
 
+// A poster loads from the page's own host only: no request may reach another host before the reader asks.
+// `src` is always the engine's `/media/…`; `srcset` candidates of an image CDN (`media.resize: "cdn"`) are
+// dropped, and with them `srcset` and `sizes` when none is left.
+function posterProperties(poster: DescribedImage): Properties {
+  const ownHost = poster.srcset.filter((variant) => /^\/(?!\/)/.test(variant.url));
+  const properties = imageProperties({ ...poster, srcset: ownHost }, '', 'poster');
+  if (ownHost.length === 0) {
+    delete properties.srcSet;
+    delete properties.sizes;
+  }
+  return properties;
+}
+
 // The poster is decorative: the title next to it names the link.
 function linkChildren(value: EmbedFencePayload, poster: DescribedImage | undefined): Element[] {
   const title = element('span', { dataField: 'title' }, [{ type: 'text', value: value.title }]);
   if (poster === undefined) return [title];
-  return [element('img', imageProperties(poster, '', 'poster'), []), title];
+  return [element('img', posterProperties(poster), []), title];
 }
 
 /** The embed root: `<div data-component="embed">` with the link to the video. `poster`: the described image. */

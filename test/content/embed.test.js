@@ -292,3 +292,26 @@ test('frontends: a page with an embed requires a frontend that declares embed (u
   const descriptor = JSON.parse(await readFile(path.join(REPO, 'components/components.json'), 'utf8'));
   assert.deepEqual(descriptor.components.embed, { css: true, js: true }, 'the repository frontend ships embed');
 });
+
+test('poster under an image CDN: only the own-host `src`, no CDN candidate before the reader asks', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'fw-embed-cdn-'));
+  try {
+    await mkdir(path.join(dir, 'content', 'images'), { recursive: true });
+    await writeFile(path.join(dir, 'content', 'images', 'poster.jpg'), 'not read by the stub');
+    const own = `/media/${'a'.repeat(64)}.jpg`;
+    const cdn = (w) => `https://img.example.com/cdn-cgi/image/width=${w},format=auto,quality=80,metadata=none${own}`;
+    const described = { ok: true, width: 1600, height: 900, src: own };
+    const media = {
+      describe: async () => ({ ...described, srcset: [480, 1600].map((w) => ({ width: w, url: cdn(w) })) }),
+    };
+    const embed = fence('https://youtu.be/dQw4w9WgXcQ', ['poster: ./images/poster.jpg']);
+    const text = ['---', 'id: p', 'path: /p', 'title: P', '---', '# T', '', embed, ''].join('\n');
+    await writeFile(path.join(dir, 'content', 'p.md'), text);
+    const [p] = (await buildSite({ cwd: dir, media })).pages;
+    assert.deepEqual(where(p), []);
+    assert.match(p.body, new RegExp(`<img data-field="poster" src="${own}" width="1600" height="900"`));
+    assert.doesNotMatch(p.body, /img\.example\.com|srcset|sizes=/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
