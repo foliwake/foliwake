@@ -108,6 +108,18 @@ describe('filesystem store: checked chunks', () => {
     assert.ok((await bytesOf(intact.stream)).equals(bytes.subarray(0, 100)));
   });
 
+  for (const change of [-1, 1]) {
+    test(`a recorded size ${change < 0 ? 'shorter' : 'longer'} than the stored chunks fails every read`, async () => {
+      const { root, store } = freshStore();
+      const bytes = randomBytes(4 * MiB + 3);
+      await put(store, 'media/sized.mp3', bytes);
+      inDatabase(root, (db) => db.prepare('UPDATE streamed SET size = size + ?').run(change));
+      await assert.rejects(store.get('media/sized.mp3'), (error) => error.kind === 'integrity');
+      const opened = await store.getStream('media/sized.mp3');
+      await assert.rejects(bytesOf(opened.stream), (error) => error.kind === 'integrity');
+    });
+  }
+
   test('putIfMatch over a streamed object: new bytes in its row; the sweep takes the old chunks', async () => {
     const { root, store } = freshStore();
     const bytes = randomBytes(5 * MiB);

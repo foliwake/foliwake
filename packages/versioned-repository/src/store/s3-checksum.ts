@@ -2,15 +2,19 @@
 // verify a SHA-256 itself, it does"; "the capability probe decides"). Decided once per store configuration and
 // process: one PUT of a few bytes under `_probe/` whose x-amz-checksum-sha256 names other bytes. A store that checks
 // refuses it (400 BadDigest or a checksum-mismatch code): streamed PUTs then carry the header. A store that stores it
-// ignores the header (the probe object is deleted again, best effort); another refusal (a store that does not take
-// the header) means the header is not sent. A throttled, failed or unauthorised probe decides nothing: the next
-// write asks again. Without the header the engine's guard (stream-body.ts) still holds every body to its bytes.
+// ignores the header (the probe object is deleted again, best effort); a refusal of the header itself
+// (InvalidArgument, InvalidRequest, NotImplemented) means it is not sent. Any other answer (throttled, timed out,
+// failed, unauthorised) decides nothing: the next write asks again. An invalidation of the store's capabilities
+// forgets the decision. Without the header the engine's guard (stream-body.ts) still holds every body to its bytes.
 import { createHash, randomBytes } from 'node:crypto';
 
+import { onStoreCapabilitiesInvalidated } from './capability-cache.js';
 import { s3ErrorCode } from './s3-errors.js';
 
 /** The answers that prove the store compared the checksum with the bytes it received. */
 const CHECKED_CODES = new Set(['BadDigest', 'XAmzContentChecksumMismatch', 'InvalidDigest']);
+/** The refusals that prove the store does not take the header. */
+const UNSUPPORTED_CODES = new Set(['InvalidArgument', 'InvalidRequest', 'NotImplemented']);
 
 /** A PUT of `body` with `headers` (the probe's own request), and the deletion of its object. */
 export interface ChecksumProbeDeps {
@@ -29,10 +33,17 @@ export const checksumHeader = (sha256: string): Record<string, string> => ({
 
 const sha256Of = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
-/** A probe answer that decides nothing (throttled, a server error, refused credentials): asked again later. */
+/** A probe answer that decides nothing (throttled, timed out, a server error, refused credentials...). */
 class Inconclusive extends Error {}
 
-const isTransient = (status: number) => status === 429 || status >= 500 || status === 401 || status === 403;
+// Only these answers decide: the store compared the checksum (true), stored the object (false), or refused the
+// header itself (false). Any other answer is asked again by a later write.
+function decisionOf(status: number, code: string | null): boolean {
+  if (status === 200) return false;
+  if (status === 400 && code !== null && CHECKED_CODES.has(code)) return true;
+  if ((status === 400 || status === 501) && code !== null && UNSUPPORTED_CODES.has(code)) return false;
+  throw new Inconclusive(`checksum probe answered ${status}${code ? ` ${code}` : ''}`);
+}
 
 async function probe(deps: ChecksumProbeDeps): Promise<boolean> {
   const key = `_probe/${randomBytes(8).toString('hex')}/checksum`;
@@ -43,15 +54,14 @@ async function probe(deps: ChecksumProbeDeps): Promise<boolean> {
     ...checksumHeader(sha256Of(Buffer.from('other bytes'))),
   };
   const answer = await deps.put(key, body, headers);
-  if (isTransient(answer.status)) throw new Inconclusive(`checksum probe answered ${answer.status}`);
   if (answer.status === 200) await deps.remove(key).catch(() => {});
-  return answer.status === 400 && CHECKED_CODES.has(s3ErrorCode(answer.body.toString('utf8')) ?? '');
+  return decisionOf(answer.status, s3ErrorCode(answer.body.toString('utf8')));
 }
 
 /**
  * Whether this store configuration checks the checksum header. Decided once (concurrent first writes share one
  * probe); an inconclusive or failed probe decides nothing: this write goes without the header, a later one asks
- * again. forgetChecksumDecision drops a decision when the store's capabilities are invalidated.
+ * again.
  */
 export async function checksumChecked(deps: ChecksumProbeDeps): Promise<boolean> {
   let decision = decided.get(deps.identity);
@@ -67,7 +77,5 @@ export async function checksumChecked(deps: ChecksumProbeDeps): Promise<boolean>
   }
 }
 
-/** Forgets the decision of a configuration (the store is not what was probed: s3.ts invalidation). */
-export function forgetChecksumDecision(identity: string): void {
-  decided.delete(identity);
-}
+// The store is not what was probed (capability-cache.ts invalidation, whatever caused it): decide again.
+onStoreCapabilitiesInvalidated((identity) => decided.delete(identity));

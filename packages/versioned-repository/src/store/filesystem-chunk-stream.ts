@@ -17,7 +17,7 @@ const notWhole = (key: string) =>
 /** get(): every chunk, then the whole checked against the object's SHA-256. */
 export function wholeOfChunks(chunks: ChunkTables, key: string, body: StreamedBody, sha256: string): Buffer {
   const parts: Buffer[] = [];
-  for (let n = 0; n < chunkCount(body.size); n++) parts.push(chunks.chunk(body.blob, n, key));
+  for (let n = 0; n < chunkCount(body.size); n++) parts.push(sizedChunk(chunks, key, body, n));
   const whole = Buffer.concat(parts);
   const isRecorded = whole.byteLength === body.size && createHash('sha256').update(whole).digest('hex') === sha256;
   if (!isRecorded) throw notWhole(key);
@@ -37,13 +37,21 @@ function partOf(chunk: Buffer, n: number, span: Span): Buffer {
   return chunk.subarray(Math.max(0, span.start - offset), Math.min(chunk.byteLength, span.end + 1 - offset));
 }
 
+// Chunk n of a body of `size` bytes holds CHUNK_BYTES, the last one the rest: any other length is not that body.
+function sizedChunk(chunks: ChunkTables, key: string, body: StreamedBody, n: number): Buffer {
+  const chunk = chunks.chunk(body.blob, n, key);
+  const expected = Math.min(CHUNK_BYTES, body.size - n * CHUNK_BYTES);
+  if (chunk.byteLength !== expected) throw notWhole(key);
+  return chunk;
+}
+
 function chunkStream(chunks: ChunkTables, key: string, body: StreamedBody & { sha256: string }, span: Span) {
   const { first, last } = chunksOf(span.start, span.end);
   const hash = span.whole ? createHash('sha256') : null;
   let n = first;
   return new ReadableStream<Uint8Array>({
     pull(controller) {
-      const chunk = chunks.chunk(body.blob, n, key);
+      const chunk = sizedChunk(chunks, key, body, n);
       hash?.update(chunk);
       if (n === last && hash && hash.digest('hex') !== body.sha256) throw notWhole(key);
       controller.enqueue(partOf(chunk, n, span));

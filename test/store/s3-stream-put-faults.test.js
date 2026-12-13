@@ -9,6 +9,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 
 import {
+  invalidateStoreCapabilities,
   checkStoredStream,
   createStoreMetrics,
   forgetContentEtags,
@@ -220,24 +221,52 @@ test('the checksum header goes only to a store that checks it (decided once, by 
   );
 });
 
-test('the checksum probe: one for concurrent first writes; a throttled or failed probe decides nothing', async () => {
-  const bytes = randomBytes(500);
+/** A store whose probe PUTs are answered from `answers` (then BadDigest); every PUT's checksum header is recorded. */
+function probedStore(answers) {
   const fake = fakeS3();
-  const probeAnswers = [503, 400];
-  let probes = 0;
+  const seen = { probes: 0, checksums: [] };
   const fetch = async (request) => {
-    if (!(request.method === 'PUT' && request.url.includes('/_probe/'))) return fake.fetch(request);
-    probes += 1;
+    const isProbe = request.method === 'PUT' && request.url.includes('/_probe/');
+    if (!isProbe && request.method === 'PUT') seen.checksums.push(request.headers.get('x-amz-checksum-sha256'));
+    if (!isProbe) return fake.fetch(request);
+    seen.probes += 1;
     await request.arrayBuffer();
-    const status = probeAnswers.shift() ?? 400;
-    return new Response('<Error><Code>BadDigest</Code></Error>', { status });
+    const [status, code] = answers.shift() ?? [400, 'BadDigest'];
+    return new Response(`<Error><Code>${code}</Code></Error>`, { status });
   };
   const store = createS3Store({ ...fake.options, fetch });
-  const write = (name) => store.putStreamCreateOnly(`media/${name}.bin`, streamOf(bytes).stream, options(bytes));
-  await write('first'); // the probe answers 503: undecided
-  assert.equal(probes, 1);
-  await Promise.all(['a', 'b', 'c', 'd', 'e'].map(write).map((done) => done.catch(() => {})));
-  assert.equal(probes, 2, 'asked again once, shared by five concurrent writes');
-  await write('later');
-  assert.equal(probes, 2, 'decided');
+  const write = (name, bytes) => store.putStreamCreateOnly(`media/${name}.bin`, streamOf(bytes).stream, options(bytes));
+  return { store, seen, write };
+}
+
+test('the checksum probe: one for concurrent first writes; a throttled or timed out probe decides nothing', async () => {
+  const bytes = randomBytes(500);
+  const answers = [
+    [503, 'ServiceUnavailable'],
+    [408, 'RequestTimeout'],
+    [400, 'RequestTimeout'],
+  ];
+  const { seen, write } = probedStore(answers);
+  for (const name of ['first', 'second', 'third']) assert.equal((await write(name, bytes)).status, 'created');
+  assert.equal(seen.probes, 3, 'each inconclusive answer is asked again');
+  assert.deepEqual(seen.checksums, [null, null, null], 'undecided: no header');
+  const concurrent = await Promise.all(['a', 'b', 'c', 'd', 'e'].map((name) => write(name, bytes)));
+  assert.deepEqual(
+    concurrent.map((result) => result.status),
+    Array(5).fill('created'),
+  );
+  assert.equal(seen.probes, 4, 'one probe shared by five concurrent writes');
+  const expected = createHash('sha256').update(bytes).digest('base64');
+  assert.deepEqual(seen.checksums.slice(3), Array(5).fill(expected), 'decided: every write carries the checksum');
+});
+
+test('an invalidation of the store forgets the checksum decision', async () => {
+  const bytes = randomBytes(500);
+  const { store, seen, write } = probedStore([[400, 'InvalidArgument']]);
+  await write('before', bytes);
+  assert.deepEqual([seen.probes, seen.checksums], [1, [null]], 'the store refuses the header: not sent');
+  invalidateStoreCapabilities(store);
+  await write('after', bytes);
+  assert.equal(seen.probes, 2, 'asked again');
+  assert.equal(seen.checksums.at(-1), createHash('sha256').update(bytes).digest('base64'));
 });
