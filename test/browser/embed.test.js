@@ -17,8 +17,14 @@ const ctx = useBrowser();
 let body;
 let dir;
 
-const fence = (url, title, extra = []) =>
-  ['```component', 'name: embed', `url: ${url}`, `title: ${title}`, ...extra, '```'];
+const fence = (url, title, extra = []) => [
+  '```component',
+  'name: embed',
+  `url: ${url}`,
+  `title: ${title}`,
+  ...extra,
+  '```',
+];
 const PAGE = [
   '---',
   'id: video',
@@ -39,7 +45,10 @@ before(async () => {
   await writeFile(path.join(dir, 'content', 'video.md'), PAGE);
   const site = await buildSite({ cwd: dir });
   const [built] = site.pages;
-  assert.deepEqual(built.diagnostics.filter((d) => d.severity === 'error'), []);
+  assert.deepEqual(
+    built.diagnostics.filter((d) => d.severity === 'error'),
+    [],
+  );
   body = built.body;
 });
 
@@ -97,7 +106,10 @@ test('keyboard: Enter on the link puts the titled player of the built address in
   assert.equal(await root.getAttribute('data-embed-state'), 'playing');
   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'IFRAME');
   assert.equal(ratioOf(await frame.boundingBox()), 1.78);
-  assert.deepEqual(external.map((url) => new URL(url).origin), ['https://www.youtube-nocookie.com']);
+  assert.deepEqual(
+    external.map((url) => new URL(url).origin),
+    ['https://www.youtube-nocookie.com'],
+  );
   assert.equal(await page.locator('[data-provider="vimeo"] iframe').count(), 0, 'the other embed is untouched');
 });
 
@@ -109,7 +121,10 @@ test('mouse: a click loads the Vimeo player with dnt=1 in the 4/3 shape', async 
   await frame.waitFor();
   assert.equal(await frame.getAttribute('src'), 'https://player.vimeo.com/video/76979871?dnt=1&autoplay=1');
   assert.equal(ratioOf(await frame.boundingBox()), 1.33);
-  assert.deepEqual(external.map((url) => new URL(url).origin), ['https://player.vimeo.com']);
+  assert.deepEqual(
+    external.map((url) => new URL(url).origin),
+    ['https://player.vimeo.com'],
+  );
 });
 
 test('without JavaScript the link opens the video on the service', async () => {

@@ -172,7 +172,10 @@ test('player addresses: all built ones match EMBED_SRC_PATTERN; embed.js checks 
 });
 
 test('frame origins: only the listed players', () => {
-  assert.deepEqual(Object.values(EMBED_PROVIDERS).map((provider) => provider.frameOrigin), [YT, VIMEO]);
+  assert.deepEqual(
+    Object.values(EMBED_PROVIDERS).map((provider) => provider.frameOrigin),
+    [YT, VIMEO],
+  );
   for (const origin of [YT, VIMEO]) assert.equal(isEmbedFrameOrigin(origin), true);
   for (const origin of ['https://www.youtube.com', 'https://evil.example', '*', "'self'", null]) {
     assert.equal(isEmbedFrameOrigin(origin), false, String(origin));
@@ -206,15 +209,22 @@ test('page: two services, poster and ratio; the poster is decorative and the tit
   ].join('\n');
   const p = await one(body, { images: true });
   assert.deepEqual(where(p), []);
-  assert.deepEqual(p.diagnostics.map((d) => d.code), [], 'no heading warnings: an embed title is not an h2');
+  assert.deepEqual(
+    p.diagnostics.map((d) => d.code),
+    [],
+    'no heading warnings: an embed title is not an h2',
+  );
   assert.deepEqual(p.embedOrigins, [VIMEO, YT]);
   assert.deepEqual(p.images, ['images/road.jpg']);
   const roots = dom(p.body).children.filter((node) => node.tagName === 'div');
-  assert.deepEqual(roots.map((root) => [root.properties.dataProvider, root.properties.dataRatio]), [
-    ['vimeo', '4/3'],
-    ['youtube', '16/9'],
-    ['youtube', '9/16'],
-  ]);
+  assert.deepEqual(
+    roots.map((root) => [root.properties.dataProvider, root.properties.dataRatio]),
+    [
+      ['vimeo', '4/3'],
+      ['youtube', '16/9'],
+      ['youtube', '9/16'],
+    ],
+  );
   const link = roots[0].children[0];
   const [poster, title] = link.children;
   assert.equal(poster.tagName, 'img');
@@ -239,7 +249,10 @@ test('page problems: another service, a broken address, no title, an unknown rat
   assert.match(errors(broken)[0].fix, /Share button/);
 
   const untitled = await one(['```component', 'name: embed', 'url: https://youtu.be/dQw4w9WgXcQ', '```'].join('\n'));
-  assert.deepEqual(where(untitled).map((key) => key.split(':')[0]), ['COMPONENT_FIELD_MISSING']);
+  assert.deepEqual(
+    where(untitled).map((key) => key.split(':')[0]),
+    ['COMPONENT_FIELD_MISSING'],
+  );
 
   const ratio = await one(fence('https://youtu.be/dQw4w9WgXcQ', ['ratio: wide']));
   assert.deepEqual(where(ratio), ['COMPONENT_FIELD_VALUE:12:8:ratio']);
@@ -269,7 +282,10 @@ test('frontends: a page with an embed requires a frontend that declares embed (u
     await mkdir(path.join(dir, 'components'), { recursive: true });
     await writeFile(path.join(dir, 'components', 'components.json'), JSON.stringify(OLD));
     const missing = await checkUsedComponents({ cwd: dir, pages: [p] });
-    assert.deepEqual(missing.map((d) => [d.code, d.component]), [['CODE_COMPONENT_NOT_DECLARED', 'embed']]);
+    assert.deepEqual(
+      missing.map((d) => [d.code, d.component]),
+      [['CODE_COMPONENT_NOT_DECLARED', 'embed']],
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

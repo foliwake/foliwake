@@ -35,8 +35,7 @@ export interface Embed {
 export type EmbedProblemCode = 'COMPONENT_EMBED_URL' | 'COMPONENT_EMBED_PROVIDER';
 
 export type EmbedResult =
-  | { ok: true; embed: Embed }
-  | { ok: false; code: EmbedProblemCode; message: string; fix: string };
+  { ok: true; embed: Embed } | { ok: false; code: EmbedProblemCode; message: string; fix: string };
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 const VIMEO_ID = /^[1-9]\d{0,11}$/;
