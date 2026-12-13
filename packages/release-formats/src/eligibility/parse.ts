@@ -60,10 +60,10 @@ function byteLengthOf(bytes: Uint8Array): number {
   return TYPED_ARRAY_BYTE_LENGTH.call(bytes) as number;
 }
 
-/** One copy of the bytes, taken through the intrinsic `slice`: hashed, decoded and compared as the same bytes. */
+/** One fresh copy of the bytes: hashed, decoded and compared as the same bytes. */
 function snapshotBytes(bytes: Uint8Array): Buffer {
-  const copy = Uint8Array.prototype.slice.call(bytes) as Uint8Array;
-  return Buffer.from(copy.buffer, 0, copy.byteLength);
+  const copy = new Uint8Array(bytes);
+  return Buffer.from(copy.buffer, copy.byteOffset, copy.byteLength);
 }
 
 /**

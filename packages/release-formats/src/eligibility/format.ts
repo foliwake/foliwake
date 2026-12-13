@@ -6,7 +6,7 @@ export const ROOT_SCHEMA = 'eligibility-root/1';
 export const SHARD_SCHEMA = 'eligibility-shard/1';
 export const HEAD_SCHEMA = 'eligibility-head/1';
 
-/** The constants of format 1. Changing one changes the bytes of every index: a new format. */
+/** The constants of format 1. They are part of the format: changing one needs a format compatibility decision. */
 export const ELIGIBILITY_LIMITS = Object.freeze({
   /** Condition 1 of the layout rule: members per shard the layout aims at. */
   targetMembers: 1024,

@@ -194,7 +194,7 @@ test('near-limit warnings: a set at 13 bits is reported by every merge, changed 
   );
 });
 
-test('a base count past safe integers (accepted by the parser) is recounted from the shards, never thrown', () => {
+test('a merge that would exceed safe integers recounts from the shards', () => {
   const root = {
     schema: 'eligibility-root/1',
     site: SITE,
