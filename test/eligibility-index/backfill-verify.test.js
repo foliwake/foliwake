@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
-import { buildEligibilityIndex, buildHeadRecord } from '@foliwake/release-formats/eligibility';
+import { buildEligibilityIndex, buildHeadRecord, eligibilityHeadKey } from '@foliwake/release-formats/eligibility';
 
 import { backfillEligibility } from '../../dist/eligibility/backfill.js';
 import { fencedWrites } from '../../dist/eligibility/fence.js';
@@ -412,7 +412,7 @@ test('legacy site names in references: accepted only in a store whose site.json 
         report.problems.some((item) => item.code === incomplete.code),
         `${site} ${adopted}`,
       );
-      assert.equal((await store.get(headKey(chain.head()))).status, 'missing', 'no head record written');
+      assert.equal((await store.get(eligibilityHeadKey(channel, chain.head()))).status, 'missing', 'no head record');
     }
     // Adopted (also a storage move by this engine, which keeps the flag).
     bindStore(store, SITE, true);

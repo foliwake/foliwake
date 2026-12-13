@@ -16,7 +16,7 @@ import { createCliRuntime } from '../../dist/cli/core-runtime.js';
 import { closeCore, createOperatorCaller } from '../../dist/core/index.js';
 import { moveRecoveryTestHooks } from '../../dist/core/sites/storage/move-recovery.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
-import { closeLocalStores } from '../../dist/store/index.js';
+import { closeLocalStores, openStore } from '../../dist/store/index.js';
 import { closeSiteStores } from '../../dist/sites/store/open.js';
 import { deleteTestBucket } from '../store/helpers.js';
 import { coreErrorOf } from './helpers.js';
@@ -96,6 +96,8 @@ describe('a storage move whose process dies at each phase', { skip: skipStore, t
     // Killed during the copy of a move that paused publishing: recovery opens publishing again.
     let operation = await runUntilKilled(file(), 'start', start, 'copied');
     const move = await recoverDead(operation);
+    const bindingBytes = async () => (await openStore(s3Config(bucket)).get('site.json')).body.toString('utf8');
+    const firstBinding = await bindingBytes();
     const published = await withCore(file(), (core) => previewAndPublish(core, 'a', fixture.project.root));
     assert.ok(published, 'publishing is open again after recovery');
 
@@ -135,6 +137,7 @@ describe('a storage move whose process dies at each phase', { skip: skipStore, t
       ok(await finished(core, await core.sites.resumeStorageMove({ site: 'a', move: move.id })), 'last resume'),
     );
     assert.equal(done.result.resumed, true);
+    assert.equal(await bindingBytes(), firstBinding, 'the resumed runs kept the binding the first one wrote');
     const moved = await snapshotOf(s3Config(bucket));
     for (const [key, sha] of Object.entries(oldFiles)) {
       if (!key.startsWith('refs/')) assert.equal(moved[key], sha, key);
