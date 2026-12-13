@@ -132,7 +132,11 @@ async function loadShards(
     const read = await timed(budget, () => readShardBytes(ctx.store, ctx.channel, digest, stillInTime(budget)));
     if (read === LATE || read.status === 'late') failures.push(TIME_BOUND);
     else if (read.status === 'ok') into.set(digest, read.bytes);
-    else failures.push(`shard ${digest} is ${read.status}`);
+    else {
+      // Reported as soon as it is found, whatever a sibling read's lateness makes of the merge.
+      reportStoreIntegrityFailure(ctx.store);
+      failures.push(`shard ${digest} is ${read.status}`);
+    }
   });
   return failures;
 }

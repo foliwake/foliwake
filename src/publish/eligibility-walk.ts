@@ -19,6 +19,7 @@ import {
   trustRecord,
 } from './records.js';
 import type { Store } from '../store/types.js';
+import { reportStoreIntegrityFailure } from '@foliwake/versioned-repository/store';
 
 /** How far a publish walks by itself: releases, bytes of records read, milliseconds. */
 export interface WalkBounds {
@@ -142,6 +143,12 @@ interface Collected {
 }
 
 const bound = (why: string): WalkStop => ({ kind: 'bound', why });
+
+/** An unreadable record found damaged in the store: reported as an integrity failure. */
+function damaged(ctx: WalkContext, why: string): WalkStop {
+  reportStoreIntegrityFailure(ctx.store);
+  return unreadable(why);
+}
 const unreadable = (why: string): WalkStop => ({ kind: 'unreadable', why });
 
 /** Reserves a record's bytes from the budget before they are read (synchronous: reads made at once share it). */
@@ -267,8 +274,9 @@ async function addContentRelease(ctx: WalkContext, id: ContentReleaseId, into: C
   const read = await readJson(ctx, key, budget);
   if (!read.ok) return read.end;
   const record = trustRecord('content-release', read.value);
-  if (!hashesTo(record, id)) return unreadable(`${key} does not hash to its id`);
-  if (!addMediaOf(ctx.channel, entriesOf(record), into.members)) return unreadable(`${key} has malformed entries`);
+  // A committed record that is not what its id says is damage of the store: reported (live-code.ts re-checks).
+  if (!hashesTo(record, id)) return damaged(ctx, `${key} does not hash to its id`);
+  if (!addMediaOf(ctx.channel, entriesOf(record), into.members)) return damaged(ctx, `${key} has malformed entries`);
   budget.contentRead.add(id);
   return null;
 }

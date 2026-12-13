@@ -457,3 +457,42 @@ test('an "exists" answer for an unreadable index object invalidates the store ca
   await ensureStoreCapabilities(ghost, { probe, ttlMs: 60_000 });
   assert.equal(probes, 2, 'probed again after the invalidation');
 });
+
+test('a history record that is not what its id says, or a missing shard beside a stalled one, is reported', async () => {
+  const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
+  const reported = [];
+  const stop = onStoreIntegrityFailure((store) => reported.push(store));
+  try {
+    const store = tamperable();
+    const chain = history(store, 'live');
+    await chain.commit({ code: newCodeId(), kind: 'code_release', legacy: true });
+    const fieldless = await chain.commit({ media: media(1), legacy: true });
+    const other = await putContent(store, 'live', media(1));
+    // Another content release's bytes under this id.
+    store.replace(`content-releases/${fieldless.record.content_release}.json`, JSON.stringify(other.record));
+    const code = fieldless.record.code_release;
+    const caught = await history(store, 'live').commit({ parent: fieldless.id, code, media: media(1) });
+    assert.equal(caught.record.eligibility, undefined);
+    assert.equal(reported.length, 1, 'the content record that does not hash to its id is reported');
+
+    const base = tamperable();
+    const split = history(base, 'live');
+    const first = await split.commit({ code: newCodeId(), kind: 'code_release', media: media(3000) });
+    await split.commit({ media: media(400), legacy: true });
+    const root = await readIndex(base, 'live', first.record.eligibility.root);
+    const [missingShard, ...rest] = root.root.sets.media.shards.filter(Boolean);
+    base.hide(keyOf(missingShard));
+    const stalledKeys = new Set(rest.map(keyOf));
+    const { store: stalled } = stalling(base, (key) => stalledKeys.has(key));
+    const before = reported.length;
+    const parent = split.head();
+    await history(stalled, 'live', { bounds: SHORT }).commit({
+      parent,
+      code: first.record.code_release,
+      media: media(1),
+    });
+    assert.ok(reported.length > before, 'the missing shard is reported though a sibling timed out');
+  } finally {
+    stop();
+  }
+});
