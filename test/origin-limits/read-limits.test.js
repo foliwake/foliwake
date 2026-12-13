@@ -211,15 +211,22 @@ test('without limits, a walk reads 8 content records beside the chain; a ninth w
   assert.equal(busiest.get('content-releases/'), 8);
 });
 
-test('without limits, a failed read in a walk lets the reads under way end, then answers 503', HELD, async () => {
+test('without limits, a failed read in a walk waits for the reads under way, then answers 503', HELD, async () => {
   const missing = [`content-releases/${idOf('cr', 3)}.json`];
-  const { store, reads, underWay, release, restore } = storeWithHistory(50, { missing, isHeld: isOlderContent });
+  // The missing record fails at once; the older ones stay under way until released.
+  const isHeld = (key) => isOlderContent(key) && key !== missing[0];
+  const { store, reads, underWay, release, restore } = storeWithHistory(50, { missing, isHeld });
   const { port } = await originOver(store);
-  const answer = get(port, `/${mediaKeyOf(40)}`);
+  let answered = false;
+  const answer = get(port, `/${mediaKeyOf(40)}`).then((response) => {
+    answered = true;
+    return response;
+  });
   let readsWhenFailed;
   try {
     await until(() => reads.includes(missing[0]) && underWay.get('content-releases/') >= 2);
     await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(answered, false, 'no answer while reads of the walk are under way');
     readsWhenFailed = countOf(reads, 'content-releases/');
   } finally {
     release();

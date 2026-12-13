@@ -98,8 +98,6 @@ export interface HandlerState extends IndexReadState {
   branchSeen: Map<string, Set<string>>;
   /** Label -> code release IDs. */
   branchCode: Map<string, Set<string>>;
-  /** Label -> how often its evidence was dropped: a branch read begun before a drop keeps nothing. */
-  branchDrops: Map<string, number>;
 
   cacheTargets: WeakMap<ServerResponse, CacheTarget>;
   /** Responses authorized by a service token: send() keeps them out of every downstream cache. */
@@ -192,7 +190,6 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     migrationCode: new Set(),
     branchSeen: new Map(),
     branchCode: new Map(),
-    branchDrops: new Map(),
     cacheTargets: new WeakMap(),
     closedResponses: new WeakSet(),
     accessConfigs: new Map(),
