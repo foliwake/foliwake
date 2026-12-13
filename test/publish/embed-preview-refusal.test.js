@@ -14,6 +14,8 @@ import { branchLabel, createBranchManager } from '../../dist/branches/index.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { cleanupAll, commitCode, dbIn, git, live, makeWorkspace, open } from './helpers.js';
 
+after(cleanupAll);
+
 const EMBED = ['```component', 'name: embed', 'url: https://youtu.be/dQw4w9WgXcQ', 'title: Welcome', '```'].join('\n');
 const MISSING_SCRIPT = /"embed" is declared in components\/components\.json without "js": true/;
 const SCRIPT_FIX = /Set "js": true for "embed" in components\/components\.json and add components\/embed\/embed\.js/;
@@ -123,4 +125,27 @@ describe('preview hosts and embed declared without "js": true', () => {
     const host = `${branchLabel('feature/video')}.localhost:${port}`;
     assertNamesMissingScript(await request(port, '/video', host), /Incompatible branch preview/);
   });
+});
+
+test('code promotion: CSS-only embed code is refused while live plays an embed; live is unchanged', async (t) => {
+  const ws = await makeWorkspace();
+  await writePages(ws);
+  const store = createMemoryStore();
+  const publisher = await open(ws, store, { site: 'news' });
+  t.after(() => publisher.close());
+  assert.ok(['committed', 'done'].includes((await publisher.init({ requestedBy: 'test' })).state));
+  const published = await publisher.publish({ pages: ['video'], requestedBy: 'test' });
+  assert.ok(['committed', 'done'].includes(published.state), JSON.stringify(published));
+  const before = await live(store);
+  await dropEmbedScript(ws);
+  commitCode(ws, 'embed without its script');
+  const prepared = await publisher.prepareCode({ requestedBy: 'test' });
+  assert.equal(prepared.state, 'done', JSON.stringify(prepared));
+  const promoted = await publisher.promoteCode({ codeRelease: prepared.codeRelease, requestedBy: 'test' });
+  assert.equal(promoted.state, 'failed', JSON.stringify(promoted));
+  assert.equal(promoted.code, 'INCOMPATIBLE_HTML_CONTRACT');
+  assert.match(promoted.message, /used by live content: embed/);
+  assert.match(promoted.message, MISSING_SCRIPT);
+  assert.match(promoted.message, SCRIPT_FIX);
+  assert.deepEqual((await live(store)).ref, before.ref, 'live is unchanged');
 });

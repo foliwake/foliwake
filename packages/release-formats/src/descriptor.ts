@@ -182,14 +182,39 @@ export function undeclaredComponents(
   return [...new Set(entries.flatMap((entry) => undeclaredComponentsOf(entry, declared)))].sort();
 }
 
+/**
+ * Whether the descriptor is the site's own `components/components.json` (false), the one the engine generates from
+ * the block folders (true), or not known, as for a stored code release (null). The fix differs.
+ */
+export type DescriptorSource = boolean | null;
+
+/** Whether a page's use of `name` needs the component's script: the engine's player needs `embed.js`. */
+export function needsScript(name: string, usesPlayer: boolean): boolean {
+  return usesPlayer && SCRIPT_COMPONENTS.has(name);
+}
+
 /** Why a declared component is not enough: it lacks the script its player needs. */
-export function missingScriptProblem(name: string): string {
+export function missingScriptProblem(name: string, generated: DescriptorSource = null): string {
+  if (generated === true) return `"${name}" has no components/${name}/${name}.js, and its player needs the script`;
   return `"${name}" is declared in ${DESCRIPTOR_PATH} without "js": true, and its player needs the script`;
 }
 
-/** How to declare the script a component needs (a sentence without its final period). */
-export function missingScriptFix(name: string): string {
-  return `Set "js": true for "${name}" in ${DESCRIPTOR_PATH} and add components/${name}/${name}.js`;
+/** How to add the script a component needs (a sentence without its final period). */
+export function missingScriptFix(name: string, generated: DescriptorSource = null): string {
+  const file = `components/${name}/${name}.js`;
+  const written = `Set "js": true for "${name}" in ${DESCRIPTOR_PATH} and add ${file}`;
+  if (generated === false) return written;
+  if (generated === true) return `Add ${file}: the descriptor generated from the block folders then declares it`;
+  return `${written} (a site without its own ${DESCRIPTOR_PATH}: add ${file} only)`;
+}
+
+/** How to declare a component a page uses but the descriptor lacks (a clause; callers add their alternative). */
+export function declareComponentFix(name: string, generated: boolean, scriptNeeded: boolean): string {
+  const folder = `components/${name}/`;
+  if (generated && scriptNeeded) return `Create ${folder}${name}.js (and ${name}.css for its look)`;
+  if (generated) return `Create ${folder} with ${name}.css or ${name}.js`;
+  const js = scriptNeeded ? 'true' : '…';
+  return `Add "${name}": {"css": …, "js": ${js}} to ${DESCRIPTOR_PATH} with its files under ${folder}`;
 }
 
 /**

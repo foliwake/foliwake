@@ -372,6 +372,29 @@ test('a frontend that declares embed without its script cannot play it: check an
   assert.doesNotThrow(() => assertComponentsDeclared(entries, withScript, 'cd_x'));
 });
 
+test('a generated descriptor (no components.json): the fix is the block file, never components.json', async () => {
+  const p = await one(fence('https://youtu.be/dQw4w9WgXcQ'));
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'fw-embed-generated-'));
+  const block = async (name, file) => {
+    await mkdir(path.join(dir, 'components', name), { recursive: true });
+    await writeFile(path.join(dir, 'components', name, file), '.x{}\n');
+  };
+  try {
+    await block('embed', 'embed.css');
+    const [cssOnly] = await checkUsedComponents({ cwd: dir, pages: [p] });
+    assert.match(cssOnly.message, /"embed" has no components\/embed\/embed\.js/);
+    assert.match(cssOnly.fix, /^Add components\/embed\/embed\.js: the descriptor generated from the block folders/);
+    assert.doesNotMatch(`${cssOnly.message} ${cssOnly.fix}`, /components\.json/);
+    await rm(path.join(dir, 'components', 'embed'), { recursive: true });
+    await block('hero', 'hero.css');
+    const [missing] = await checkUsedComponents({ cwd: dir, pages: [p] });
+    assert.match(missing.message, /the descriptor generated from components\/ does not declare it/);
+    assert.match(missing.fix, /^Create components\/embed\/embed\.js \(and embed\.css for its look\)/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("a site's own :::embed block keeps the plain rule: CSS only is enough where no player is used", async () => {
   const descriptor = { htmlContract: 2, components: { embed: { css: true, js: false } } };
   const dir = await mkdtemp(path.join(os.tmpdir(), 'fw-embed-siteblock-'));
