@@ -325,6 +325,15 @@ export function createLocalMediaProvider({ contentRoot, cacheDir, limits }: { co
   };
 }
 
+/** The options of createPublishMediaProvider. */
+interface PublishMediaOptions {
+  contentRoot?: string;
+  limits?: Partial<MediaLimits>;
+  onRead?: (relativePath: string) => void;
+  cacheDir?: string;
+  resize?: ImageResize;
+}
+
 /**
  * Publication / preview provider over a pinned snapshot root. Its keys are `media/<sha256>.<ext>` on both
  * channels: preview and live share one object per variant (contract §2).
@@ -337,7 +346,7 @@ export function createPublishMediaProvider({
   onRead,
   cacheDir,
   resize = { by: 'engine' },
-}: { contentRoot?: string; limits?: Partial<MediaLimits>; onRead?: (relativePath: string) => void; cacheDir?: string; resize?: ImageResize } = {}): PublishMediaProvider {
+}: PublishMediaOptions = {}): PublishMediaProvider {
   if (typeof contentRoot !== 'string' || !path.isAbsolute(contentRoot)) throw new TypeError('createPublishMediaProvider: `contentRoot` must be absolute');
   const checkedRoot: string = contentRoot; // the checked value, for the functions below
   const activeLimits = checkLimits(limits);

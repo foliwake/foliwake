@@ -2,7 +2,8 @@
 // `media/<sha256>.<ext>`, and the publish of the reviewed preview neither sends its bytes again nor reads them back
 // (counted here at the store). An object of another size at the key is not trusted; `verifyExisting`
 // (FOLIWAKE_VERIFY_EXISTING=1) reads an existing object back instead; an object skipped by its size that is gone
-// after the commit is reported. That a previewed-only file is 404 on live: test/origin-streaming/data-media.test.js.
+// after the commit is reported, and a failed check after the commit never hides it. A migration commit copies no
+// shared media and still refuses one that is missing or holds other bytes. That a previewed-only file is 404 on live: test/origin-streaming/data-media.test.js.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -11,7 +12,7 @@ import { after, test } from 'node:test';
 
 import { verifyExistingOf } from '../../dist/publish/upload-session.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
-import { cleanupAll, open, readJson, setup } from './helpers.js';
+import { cleanupAll, commitCode, editFile, live, open, readJson, setup } from './helpers.js';
 
 after(cleanupAll);
 
@@ -128,6 +129,7 @@ test('verifyExisting (FOLIWAKE_VERIFY_EXISTING=1) reads an existing object back,
     assert.equal(published.state, 'committed', JSON.stringify(published));
     assert.equal(store.counts.head, 0, 'no head-first shortcut');
     assert.equal(store.counts.get, file.byteLength, 'the existing object is read back');
+    assert.equal(store.counts.put, 0, 'and none of its bytes is sent');
   } finally {
     verifying.close();
   }
@@ -152,5 +154,111 @@ test('an object skipped by its size that is gone after the commit is reported as
     assert.match(published.message, new RegExp(`RELEASE_OBJECT_MISSING: .*${key}`));
   } finally {
     reporting.close();
+  }
+});
+
+test('a failed check after the commit is reported, and the committed publish is still its result', async () => {
+  const file = mp3Of(64 * 1024);
+  const key = `media/${sha(file)}.mp3`;
+  const store = countingStore();
+  const { ws, publisher } = await walkSite(store, file);
+  const preview = await publisher.preview({ pages: ['walk'], requestedBy: 'test' });
+  assert.equal(preview.state, 'done', JSON.stringify(preview));
+  publisher.close();
+  let heads = 0;
+  const failing = async (k) => {
+    if (k === key && ++heads > 1) throw new Error('store unreachable');
+    return store.head(k);
+  };
+  const reporting = await open(ws, { ...store, head: failing }, { data: DATA });
+  try {
+    const expect = { preview: preview.siteRelease };
+    const published = await reporting.publish({ pages: ['walk'], requestedBy: 'test', expect });
+    assert.equal(published.state, 'committed', JSON.stringify(published));
+    assert.match(published.message, /RELEASE_OBJECT_RECHECK_FAILED: .*store unreachable/);
+    assert.ok((await live(store)).cr.entries['/walk'], 'live has the page');
+  } finally {
+    reporting.close();
+  }
+});
+
+// A live site whose home page has an image, with new code prepared and the migration preview built.
+async function migrationSite() {
+  const store = countingStore();
+  const site = await setup({ store });
+  assert.equal((await site.publisher.publish({ pages: ['home'], requestedBy: 'test' })).state, 'committed');
+  await editFile(site.ws, 'styles/styles.css', (text) => `${text}\n/* new code */\n`);
+  commitCode(site.ws, 'new code');
+  const code = (await site.publisher.prepareCode({ requestedBy: 'test' })).codeRelease;
+  store.reset();
+  const rebuilt = await site.publisher.prepareMigration({ codeRelease: code, requestedBy: 'test' });
+  assert.equal(rebuilt.state, 'done', JSON.stringify(rebuilt));
+  const image = (await live(store)).cr.entries['/'].media[0];
+  assert.match(image, /^media\//);
+  return { ...site, store, rebuilt, image };
+}
+
+test('a migration commit copies no shared media and sends none of their bytes', async () => {
+  const { store, publisher, rebuilt } = await migrationSite();
+  try {
+    assert.equal(store.counts.put, 0, 'the migration preview sent no media bytes');
+    const released = await publisher.commitMigration({ preview: rebuilt.siteRelease, requestedBy: 'test' });
+    assert.ok(['committed', 'done'].includes(released.state), JSON.stringify(released));
+    assert.equal(store.counts.put, 0, 'the commit sent no media bytes');
+    assert.deepEqual(mediaKeys(store).filter((key) => key.startsWith('preview/')), [], 'no preview copies');
+  } finally {
+    publisher.close();
+  }
+});
+
+for (const [name, change] of [
+  ['missing', () => ({ status: 'missing' })],
+  ['other bytes of the same size', (found) => ({ ...found, body: Buffer.from(found.body).fill(0x41, 0, 1) })],
+]) {
+  test(`a migration commit refuses a shared media object that is ${name}; live is unchanged`, async () => {
+    const { ws, store, publisher, rebuilt, image } = await migrationSite();
+    publisher.close();
+    const broken = {
+      ...store,
+      get: async (key) => {
+        const found = await store.get(key);
+        return key === image && found.status === 'ok' ? change(found) : found;
+      },
+    };
+    const committing = await open(ws, broken);
+    try {
+      const before = await readJson(store, 'refs/live.json');
+      const refused = await committing
+        .commitMigration({ preview: rebuilt.siteRelease, requestedBy: 'test' })
+        .catch((error) => ({ state: 'threw', message: error.message }));
+      assert.ok(!['committed', 'done'].includes(refused.state), JSON.stringify(refused));
+      assert.match(refused.message, /missing from the store|different bytes/);
+      assert.deepEqual(await readJson(store, 'refs/live.json'), before, 'live is unchanged');
+    } finally {
+      committing.close();
+    }
+  });
+}
+
+test('a preview refuses a copy of live whose shared media object is missing; the preview is unchanged', async () => {
+  const store = countingStore();
+  const { ws, publisher } = await setup({ store });
+  assert.equal((await publisher.publish({ pages: ['home'], requestedBy: 'test' })).state, 'committed');
+  publisher.close();
+  const image = (await live(store)).cr.entries['/'].media[0];
+  const hide = (key, found) => (key === image ? { status: 'missing' } : found);
+  const losing = {
+    ...store,
+    get: async (key) => hide(key, await store.get(key)),
+    head: async (key) => hide(key, await store.head(key)),
+  };
+  const previewing = await open(ws, losing);
+  try {
+    const refused = await previewing.preview({ pages: ['questions'], requestedBy: 'test' });
+    assert.notEqual(refused.state, 'done', JSON.stringify(refused));
+    assert.match(refused.message, new RegExp(`Live object ${image} is missing`));
+    assert.equal((await store.get('refs/preview.json')).status, 'missing', 'no preview was committed');
+  } finally {
+    previewing.close();
   }
 });

@@ -21,17 +21,6 @@ export function objectConcurrencyOf(option: number | undefined, env: NodeJS.Proc
 }
 
 /**
- * The live object of a reviewed entry, byte for byte from preview/: bodies, and media of previews made
- * before media keys were shared. A key without a content address
- * is copied as it is; putEntryObject refuses other bytes at an existing key.
- *
- * A content-addressed key that live already references (`onLive`) is checked first, without its
- * bytes where the store's ETag proves them (@foliwake/versioned-repository/store stored-bytes.ts):
- * holding the bytes its address names, it stays as it is, and the preview copy is neither read nor
- * uploaded. The ETag is known when this process saw the bytes (the rebuild of the same deploy
- * uploaded them); otherwise the preview object is read first, as before.
- */
-/**
  * A shared media key a reviewed preview entry lists (contract §2): live reads that same object, so
  * nothing is copied. It is checked as a live object of the release always was: it must hold the bytes
  * its address names (without them where the store's ETag proves it: stored-bytes.ts).
@@ -54,6 +43,16 @@ export async function requireSharedObject(
   );
 }
 
+/**
+ * The live object of a reviewed entry, byte for byte from preview/: bodies, and media of previews made
+ * before media keys were shared. A key without a content address is copied as it is; putEntryObject refuses other bytes at an existing key.
+ *
+ * A content-addressed key that live already references (`onLive`) is checked first, without its
+ * bytes where the store's ETag proves them (@foliwake/versioned-repository/store stored-bytes.ts):
+ * holding the bytes its address names, it stays as it is, and the preview copy is neither read nor
+ * uploaded. The ETag is known when this process saw the bytes (the rebuild of the same deploy
+ * uploaded them); otherwise the preview object is read first, as before.
+ */
 export async function copyPreviewObjectToLive(store: Store, { key, digest }: { key: string; digest: string | null }, onLive: ReadonlySet<string>): Promise<void> {
   const readPreview = async () => {
     const object = await store.get(`${PREVIEW_PREFIX}${key}`);

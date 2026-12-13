@@ -370,6 +370,15 @@ describe('origin server through the raw reader: expected behaviour per matrix ro
   });
 });
 
+// Rows the no-copy change (contract §2) alters by design: preview media are listed and stored at their shared
+// key, which the old origin never looks for on preview (it reads `preview/media/…`). Everything else is equal.
+const isChangedRow = (result) => /^preview media #/.test(result.name);
+const mentionsPreviewMedia = (line) => line.includes(k.pmedia.slice('media/'.length));
+
+function unchangedPart({ results, logs }) {
+  return { results: results.filter((r) => !isChangedRow(r)), logs: logs.filter((l) => !mentionsPreviewMedia(l)) };
+}
+
 describe('origin server: old and new are identical per matrix row (HTTP, logs and GETs per request)', { skip: oldSkip }, () => {
   test('every scenario', async () => {
     const oldOrigin = await import(pathToFileURL(path.join(OLD, 'dist', 'origin', 'server.js')).href);
@@ -377,7 +386,19 @@ describe('origin server: old and new are identical per matrix row (HTTP, logs an
     for (const [name, faults] of Object.entries(SCENARIOS())) {
       const before = await run(oldOrigin, OldStoreError, faults);
       const after = await run(current, CurrentStoreError, faults);
-      assert.deepEqual(after, before, name);
+      assert.deepEqual(unchangedPart(after), unchangedPart(before), name);
+    }
+  });
+
+  test('the changed rows: the new origin serves shared preview media, the old one does not find them', async () => {
+    const oldOrigin = await import(pathToFileURL(path.join(OLD, 'dist', 'origin', 'server.js')).href);
+    const { StoreError: OldStoreError } = await import(pathToFileURL(path.join(OLD, 'dist', 'store', 'errors.js')).href);
+    const before = await run(oldOrigin, OldStoreError, {});
+    const after = await run(current, CurrentStoreError, {});
+    for (const round of [1, 2]) {
+      const name = `preview media #${round}`;
+      assert.equal(after.results.find((r) => r.name === name).res.status, 200, `${name}: new`);
+      assert.notEqual(before.results.find((r) => r.name === name).res.status, 200, `${name}: old`);
     }
   });
 });

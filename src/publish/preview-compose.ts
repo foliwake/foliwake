@@ -97,6 +97,21 @@ export function previewCopies({ store, readRecord }: PublisherCore) {
     await session.put(target, object.body, object.contentType ?? 'application/octet-stream');
   }
 
+  // A shared media key a copy of live lists is not copied (contract §2), but it must be in the store, as
+  // the copy of it had to be: a key a trusted base names is not asked for (trustedBaseObjects), any other is
+  // asked with `head` where the store has it, else read.
+  async function requireLiveMedia(
+    { key, digest }: { key: string; digest: string | null },
+    session: UploadSession,
+    trusted: ReadonlySet<string> = new Set(),
+  ): Promise<void> {
+    if (digest !== null && trustObject(key, digest, session, trusted)) return;
+    if (digest !== null && session.verified(key, digest)) return;
+    const found = store.head ? await store.head(key) : await store.get(key);
+    timings.count('preview.live-media.checked');
+    if (found.status !== 'ok') throw new StoreError('integrity', `Live object ${key} is missing from the store`);
+  }
+
   // The objects the base preview (intent.base) references: the keys uploads read first.
   async function previewReferences(intent: PublishIntent): Promise<Set<string>> {
     const baseId = required(intent.base, 'base', intent).site_release;
@@ -108,7 +123,7 @@ export function previewCopies({ store, readRecord }: PublisherCore) {
     );
   }
 
-  return { copyToPreview, previewReferences };
+  return { copyToPreview, requireLiveMedia, previewReferences };
 }
 
 /**

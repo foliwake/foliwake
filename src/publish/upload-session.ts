@@ -15,9 +15,10 @@
 // - Head first (no-copy, contract §2): a shared media key `media/<sha256>.<ext>` whose stored object has the
 //   size of the bytes is not uploaded and not read. Trust: this engine writes such a key only create-only,
 //   with the bytes whose SHA-256 names it, and nothing deletes it; the size check catches a truncated
-//   object. FOLIWAKE_VERIFY_EXISTING=1 (verifyExisting) turns the shortcut off: an existing object is then
-//   read back as before. After its commit an operation asks `missingSkipped()`, which heads every skipped
-//   key again: a check of that trust, not a part of the protocol.
+//   object. FOLIWAKE_VERIFY_EXISTING=1 (verifyExisting) replaces the shortcut: an existing shared object is
+//   read and its SHA-256 compared before any upload (its bytes are still not sent). After its commit an
+//   operation asks `missingSkipped()`, which heads every skipped key again: a check of that trust, not a
+//   part of the protocol.
 // - Bounded concurrency is the caller's: it runs independent session calls of one phase at
 //   most its object concurrency at a time (src/shared/bounded.ts).
 import { checkStoredBytes, knownContentEtag, rememberContentEtag } from '@foliwake/versioned-repository/store';
@@ -59,12 +60,35 @@ export function verifyExistingOf(option: boolean | undefined, env: NodeJS.Proces
 
 // A shared media key already stored with `bytes`' size: skipped, nothing sent or read (see the header).
 async function storedWithSize(store: Store, key: string, bytes: Uint8Array): Promise<boolean> {
-  if (!store.head || !isSharedMediaKey(key)) return false;
+  if (!store.head) return false;
   const found = await store.head(key);
   if (found.status !== 'ok' || found.size !== bytes.byteLength) return false;
   count('upload.head-skipped');
   count('upload.head-skipped.bytes', bytes.byteLength);
   return true;
+}
+
+// verifyExisting: a shared media key already holding `bytes` (read back, SHA-256 compared); nothing is sent.
+async function storedAndRead(store: Store, key: string, digest: string, bytes: Uint8Array): Promise<boolean> {
+  const found = await checkStoredBytes(store, key, digest, rememberContentEtag(digest, bytes));
+  if (found.status !== 'same') return false;
+  count('upload.reused');
+  count('upload.reused.bytes', bytes.byteLength);
+  count('upload.verified-existing');
+  return true;
+}
+
+/** What a shared media key's stored object spares an upload: `skipped` by its size, `read` back, or null. */
+type ExistingShared = 'skipped' | 'read' | null;
+
+async function existingSharedMedia(
+  store: Store,
+  { key, digest, bytes }: { key: string; digest: string; bytes: Uint8Array },
+  verifyExisting: boolean,
+): Promise<ExistingShared> {
+  if (!isSharedMediaKey(key)) return null;
+  if (verifyExisting) return (await storedAndRead(store, key, digest, bytes)) ? 'read' : null;
+  return (await storedWithSize(store, key, bytes)) ? 'skipped' : null;
 }
 
 export function createUploadSession(
@@ -113,10 +137,9 @@ export function createUploadSession(
       const digest = digestBytes(bytes);
       if (verifiedKeys.get(key) === digest || inflight.get(key)?.digest === digest) count('upload.deduplicated');
       await once(key, digest, async () => {
-        if (!verifyExisting && (await storedWithSize(store, key, bytes))) {
-          skipped.add(key);
-          return true;
-        }
+        const existing = await existingSharedMedia(store, { key, digest, bytes }, verifyExisting);
+        if (existing === 'skipped') skipped.add(key);
+        if (existing !== null) return true;
         if (await readFirst(key, digest, bytes)) return true;
         await putEntryObject(store, key, bytes, contentType);
         return true;

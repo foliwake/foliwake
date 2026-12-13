@@ -185,15 +185,37 @@ function notePendingCode(out: PublishResult, pendingCode: CodeReleaseId | null |
   out.message = [out.message, note].filter(Boolean).join(' ');
 }
 
-// After a live commit: an object the upload skipped because the store had it (upload-session.ts head
-// first) and that is gone now is reported loudly. Nothing deletes objects, so this is a check of that rule.
-function noteMissingSkipped(out: PublishResult, missing: readonly string[]): void {
-  if (missing.length === 0 || !isCommitted(out)) return;
-  const note =
+function appendNote(out: PublishResult, note: string): void {
+  out.message = [out.message, note].filter(Boolean).join(' ');
+}
+
+function missingObjectsNote(missing: readonly string[]): string {
+  return (
     `RELEASE_OBJECT_MISSING: the committed release lists ${missing.join(', ')}, which the store had when this ` +
     'publish checked it and does not have now. Live answers 503 for it until the object is back. Nothing in ' +
-    "Foliwake deletes stored objects: report this with the store's logs.";
-  out.message = [out.message, note].filter(Boolean).join(' ');
+    "Foliwake deletes stored objects: report this with the store's logs."
+  );
+}
+
+function recheckFailedNote(error: unknown): string {
+  const reason = error instanceof Error ? error.message : String(error);
+  return (
+    'RELEASE_OBJECT_RECHECK_FAILED: the release is committed, but the check that the files this publish ' +
+    `found in the store are still there could not run (${reason}).`
+  );
+}
+
+// After a live commit: an object the upload skipped because the store had it (upload-session.ts head
+// first) and that is gone now is reported loudly. Nothing deletes objects, so this is a check of that rule.
+// The commit stands whatever this check finds: a failure of the check itself is reported, never thrown.
+async function noteMissingSkipped(out: PublishResult, missingSkipped: () => Promise<string[]>): Promise<void> {
+  if (!isCommitted(out)) return;
+  try {
+    const missing = await missingSkipped();
+    if (missing.length > 0) appendNote(out, missingObjectsNote(missing));
+  } catch (error) {
+    appendNote(out, recheckFailedNote(error));
+  }
 }
 
 export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guarded' | 'terminal' | 'requireLive'> &
@@ -268,7 +290,7 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       await timings.phase('records', () => buildTarget(intent, live));
       const out = await commitLoop(intent);
       notePendingCode(out, reviewed?.pendingCode, live);
-      noteMissingSkipped(out, await session.missingSkipped(forEachBounded));
+      await noteMissingSkipped(out, () => session.missingSkipped(forEachBounded));
       return out;
     }).finally(() => precommits.delete(intent.operation_id));
   }

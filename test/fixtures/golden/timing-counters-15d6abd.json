@@ -237,6 +237,11 @@
      "counters": {}
     },
     {
+     "path": "preview/verify.live-media",
+     "count": 1,
+     "counters": {}
+    },
+    {
      "path": "preview/upload.content",
      "count": 1,
      "counters": {
@@ -309,7 +314,7 @@
       "pages.from-live": 3,
       "pages.kept": 0,
       "pages.prepared": 1,
-      "preview.base.trusted": 6,
+      "preview.base.trusted": 8,
       "upload.created": 4,
       "upload.created.bytes": 3553
      }
@@ -354,6 +359,13 @@
      "count": 1,
      "counters": {
       "preview.base.trusted": 3
+     }
+    },
+    {
+     "path": "selected-preview/verify.live-media",
+     "count": 1,
+     "counters": {
+      "preview.base.trusted": 2
      }
     },
     {
@@ -409,7 +421,7 @@
     "pages.from-live": 3,
     "pages.kept": 0,
     "pages.prepared": 1,
-    "preview.base.trusted": 6,
+    "preview.base.trusted": 8,
     "upload.created": 4,
     "upload.created.bytes": 3553
    }

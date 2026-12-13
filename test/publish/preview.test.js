@@ -28,7 +28,7 @@ test('preview requires an initialized live site', async () => {
   publisher.close();
 });
 
-const FIRST_PREVIEW = 'first preview: refs/preview.json generation 1 (create-only), live untouched, bodies under preview/';
+const FIRST_PREVIEW = 'first preview: refs/preview.json generation 1 (create-only), live untouched, bodies in preview/';
 
 test(FIRST_PREVIEW, async () => {
   const { ws, store, publisher } = await setup();
