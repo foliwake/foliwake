@@ -101,12 +101,23 @@ const reads = [];
 
 // The store as the served site sees it, recording each read of the MP3's key.
 function countingReads(inner) {
-  const note = (op, key) => key.endsWith(`${HASH}.mp3`) && reads.push(op);
+  const note = (op, key) => {
+    if (key.endsWith(`${HASH}.mp3`)) reads.push(op);
+  };
   return {
     kind: inner.kind,
-    get: (key) => (note('get', key), inner.get(key)),
-    head: (key) => (note('head', key), inner.head(key)),
-    getStream: (key, options) => (note('getStream', key), inner.getStream(key, options)),
+    get(key) {
+      note('get', key);
+      return inner.get(key);
+    },
+    head(key) {
+      note('head', key);
+      return inner.head(key);
+    },
+    getStream(key, options) {
+      note('getStream', key);
+      return inner.getStream(key, options);
+    },
     putCreateOnly: (...args) => inner.putCreateOnly(...args),
     putIfMatch: (...args) => inner.putIfMatch(...args),
   };

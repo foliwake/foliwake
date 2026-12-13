@@ -39,7 +39,8 @@ export interface AccessControl {
 }
 
 /**
- * Reads of code and media that never hold a whole object in memory, on either channel. With this option an
+ * Reads of code and media that the origin never holds whole in memory, on either channel (a store's adapter
+ * may: the filesystem store reads a whole object for a stream). With this option an
  * asset is streamed: HEAD reads no bytes, its ETag comes from the digest already on record, and one byte
  * range is honoured. Without it, an asset is read whole and Range is ignored, as it always has been.
  * storeAssetStreams() makes them of a store that has head and getStream.

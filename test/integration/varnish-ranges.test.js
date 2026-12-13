@@ -19,10 +19,14 @@ const SIZE = 1_100_000;
 const BYTES = randomBytes(SIZE);
 const HASH = createHash('sha256').update(BYTES).digest('hex');
 const KEY = `media/${HASH}.mp3`;
-// Asked only with a cookie first: what Varnish passes must not become its cached object.
-const PASSED_BYTES = randomBytes(4096);
-const PASSED_HASH = createHash('sha256').update(PASSED_BYTES).digest('hex');
-const PASSED_KEY = `media/${PASSED_HASH}.mp3`;
+
+/** A file asked first with credentials of one kind: what Varnish passes must not become its cached object. */
+function passedFile(credentials) {
+  const bytes = randomBytes(4096);
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  return { credentials, bytes, hash, key: `media/${hash}.mp3` };
+}
+const PASSED = [passedFile({ Cookie: 'a=b' }), passedFile({ Authorization: 'Bearer not-checked-here' })];
 const HOST = 'ranges.localhost';
 
 function recordingProxy(targetPort) {
@@ -44,10 +48,10 @@ function recordingProxy(targetPort) {
 
 async function siteOrigin() {
   const store = createMemoryStore();
-  const { objects } = releaseObjects({ mediaKeys: [KEY, PASSED_KEY] });
+  const { objects } = releaseObjects({ mediaKeys: [KEY, ...PASSED.map(({ key }) => key)] });
   for (const [key, { bytes }] of Object.entries(objects)) await store.putCreateOnly(key, bytes);
   await store.putCreateOnly(KEY, BYTES, 'audio/mpeg');
-  await store.putCreateOnly(PASSED_KEY, PASSED_BYTES, 'audio/mpeg');
+  for (const { key, bytes } of PASSED) await store.putCreateOnly(key, bytes, 'audio/mpeg');
   // The single-site VCL sends every request with `Host: live`.
   const site = { id: 'ranges', store, assetStreams: storeAssetStreams(store), liveHosts: [HOST, 'live'] };
   return startSitesOrigin({ channel: 'live', port: 0, sites: [site], log() {} });
@@ -130,18 +134,21 @@ for (const [name, render] of Object.entries(TEMPLATES)) {
       assert.equal(response.headers['content-range'], `bytes */${SIZE}`);
     });
 
-    test('a request Varnish passes (a cookie) reaches the origin with its Range; its 206 is not kept', async () => {
-      const headers = { Cookie: 'a=b', Range: 'bytes=10-19', 'If-Range': `"${PASSED_HASH}"` };
-      const response = await fetchThrough(varnish.endpoint, headers, PASSED_KEY);
-      assert.equal(response.status, 206);
-      assert.deepEqual(response.body, PASSED_BYTES.subarray(10, 20));
-      const passed = { url: `/${PASSED_KEY}`, range: 'bytes=10-19', ifRange: `"${PASSED_HASH}"` };
-      assert.deepEqual(assetFetches(proxy, PASSED_KEY), [passed]);
-      const whole = await fetchThrough(varnish.endpoint, {}, PASSED_KEY);
-      assert.equal(whole.status, 200);
-      assert.deepEqual(whole.body, PASSED_BYTES);
-      const fetched = { url: `/${PASSED_KEY}`, range: null, ifRange: null };
-      assert.deepEqual(assetFetches(proxy, PASSED_KEY), [passed, fetched], 'fetched whole: nothing was cached');
-    });
+    for (const { credentials, bytes, hash, key } of PASSED) {
+      const kind = Object.keys(credentials)[0];
+      test(`a request Varnish passes (${kind}) reaches the origin with its Range; its 206 is not kept`, async () => {
+        const headers = { ...credentials, Range: 'bytes=10-19', 'If-Range': `"${hash}"` };
+        const response = await fetchThrough(varnish.endpoint, headers, key);
+        assert.equal(response.status, 206);
+        assert.deepEqual(response.body, bytes.subarray(10, 20));
+        const passed = { url: `/${key}`, range: 'bytes=10-19', ifRange: `"${hash}"` };
+        assert.deepEqual(assetFetches(proxy, key), [passed]);
+        const whole = await fetchThrough(varnish.endpoint, {}, key);
+        assert.equal(whole.status, 200);
+        assert.deepEqual(whole.body, bytes);
+        const fetched = { url: `/${key}`, range: null, ifRange: null };
+        assert.deepEqual(assetFetches(proxy, key), [passed, fetched], 'fetched whole: nothing was cached');
+      });
+    }
   });
 }

@@ -146,9 +146,17 @@ test('suffix and open-ended ranges are honoured', async () => {
   assert.equal(openEnded.body.toString(), 'ij');
 });
 
+test('the range unit is case-insensitive: the store is asked in the normalized form', async () => {
+  // The fake bucket reads only the lowercase form, as some stores do.
+  const { port } = await originWith(smallSite());
+  const response = await request(port, `/${MEDIA_KEY}`, { headers: { Range: 'Bytes=0-1' } });
+  assert.equal(response.status, 206);
+  assert.equal(response.body.toString(), '01');
+});
+
 test('several ranges, or a form that is not one range, get the whole file', async () => {
   const { port } = await originWith(smallSite());
-  for (const range of ['bytes=0-1,4-5', 'items=0-1', 'bytes=abc']) {
+  for (const range of ['bytes=0-1,4-5', 'items=0-1', 'bytes=abc', 'bytes=9-3']) {
     const response = await request(port, `/${MEDIA_KEY}`, { headers: { Range: range } });
     assert.equal(response.status, 200, range);
     assert.deepEqual(response.body, FILE_BYTES, range);
@@ -491,6 +499,34 @@ function rawRequest(port, pathname, headers) {
     req.end();
   });
 }
+
+// The promised 10 bytes, and then, a moment later, more: the reader must not get a complete response.
+function lateOverflowStreams(store) {
+  return {
+    head: (key) => store.head(key),
+    open: async () => {
+      const stream = new ReadableStream({
+        async start(controller) {
+          controller.enqueue(new Uint8Array(10).fill(48));
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          controller.enqueue(new Uint8Array(3).fill(49));
+          controller.close();
+        },
+      });
+      const contentRange = `bytes 0-9/${FILE_BYTES.length}`;
+      return { status: 'ok', stream, size: 10, token: null, contentRange, contentType: null };
+    },
+  };
+}
+
+test('a range whose store sends its promised bytes and then more never completes', async () => {
+  const { store } = s3Over(smallSite());
+  const assetStreams = lateOverflowStreams(store);
+  const server = await startOrigin({ port: 0, log() {}, store, channel: 'live', assetStreams });
+  servers.push(server);
+  const response = await rawRequest(server.address().port, `/${MEDIA_KEY}`, { Range: 'bytes=0-9' });
+  assert.equal(response.complete && response.length === 10, false, JSON.stringify(response));
+});
 
 for (const [what, sent] of [['fewer', 4], ['more', 16]]) {
   test(`a range whose store sends ${what} bytes than it promised never completes`, async () => {

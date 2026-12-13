@@ -47,11 +47,14 @@ const checkedFiles = new Map<string, CheckedFile>();
 export async function serveDevData(res: ServerResponse, request: DevDataRequest): Promise<void> {
   const { realPath, kind, contentType } = await findDataFile(request);
   const handle = await open(realPath, 'r');
-  const { size, sha256 } = await checkedFacts(handle, realPath, kind, request.rest).catch(async (error: unknown) => {
-    await handle.close();
-    throw error;
-  });
-  const file = { handle, size, etag: `"${sha256}"`, headers: { 'Content-Type': contentType } };
+  const { size, sha256, identity } = await checkedFacts(handle, realPath, kind, request.rest).catch(
+    async (error: unknown) => {
+      await handle.close();
+      throw error;
+    },
+  );
+  const isUnchanged = async () => identityOf(await handle.stat()) === identity;
+  const file = { handle, size, sha256, headers: { 'Content-Type': contentType }, isUnchanged };
   await answerDevFile(res, { method: request.method, headers: request.headers ?? {} }, file);
 }
 
@@ -84,11 +87,11 @@ async function checkedFacts(handle: FileHandle, realPath: string, kind: FileKind
   const checkedAs = `${kind.id}:${realPath}`;
   const identity = identityOf(stats);
   const known = checkedFiles.get(checkedAs);
-  if (known?.identity === identity) return { size: stats.size, sha256: known.sha256 };
+  if (known?.identity === identity) return { size: stats.size, sha256: known.sha256, identity };
   const bytes = await handle.readFile();
   const isSameSize = bytes.length === stats.size;
   if (!isSameSize || !kind.validate(bytes, JSON.stringify(rest.join('/'))).ok) throw new NotFound();
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   remember(checkedAs, { identity, sha256 });
-  return { size: stats.size, sha256 };
+  return { size: stats.size, sha256, identity };
 }

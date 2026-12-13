@@ -68,17 +68,22 @@ function verifiedStream(body: ReadableStream<Uint8Array>, asset: StreamedAsset, 
   return body.pipeThrough(verifying);
 }
 
-// A range is held to its length, not hashed: more bytes than promised, or fewer, fail the response.
+// A range is held to its length, not hashed: more bytes than promised, or fewer, fail the response. As in
+// verifiedStream, the newest chunk waits for the next, and the last for the end of the store's stream, so a
+// reader never gets all the bytes its Content-Length promised from a store that then sends more.
 function countedStream(body: ReadableStream<Uint8Array>, key: string, size: number): ReadableStream<Uint8Array> {
   let received = 0;
+  let held: Uint8Array | null = null;
   const counting = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       received += chunk.length;
       if (received > size) throw new Unavailable(`asset ${key} sent more than the ${size} bytes of its range`);
-      controller.enqueue(chunk);
+      if (held) controller.enqueue(held);
+      held = chunk;
     },
-    flush() {
+    flush(controller) {
       if (received !== size) throw new Unavailable(`asset ${key} sent ${received} of the ${size} bytes of its range`);
+      if (held) controller.enqueue(held);
     },
   });
   return body.pipeThrough(counting);
