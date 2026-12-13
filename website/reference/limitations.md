@@ -453,12 +453,15 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     index, because sets only grow; the way out is a format 2, not designed yet. Near that limit publishing warns
     `ELIGIBILITY_INDEX_NEAR_LIMIT`.
   - A release built on one without an index (an older engine published in between) catches up from the records
-    within 32 releases, 64 MiB of records and 30 s; past that it carries no index, and so does every later release,
-    until `foliwake eligibility backfill` writes a head record. Backfill reads the whole history in one process
-    and holds its sets in memory (about 90 MB at 500,000 files, estimated); it follows a moving head for at most
-    five passes. `foliwake eligibility verify` reads every site release and every distinct content release once,
-    and for every index piece asks its size and then reads it: about one store request per release and content
-    release, and two per piece.
+    within 32 releases, 64 MiB of records and 30 s. Past a bound, or when a record cannot be read, the release
+    carries no field; the next release tries the catch-up again, and succeeds once the walk fits (a slow store
+    only delays it; a history longer than 32 releases without a summary needs a head record). A release whose
+    catch-up or rebuild met a known epoch carries the rootless field instead, and every later release copies it
+    until a head record of the same epoch exists. `foliwake eligibility backfill` writes that head record: it
+    reads the whole history in one process and holds its sets in memory (about 90 MB at 500,000 files,
+    estimated), and follows a moving head for at most five passes. `foliwake eligibility verify` reads every site
+    release and every distinct content release once, and for every index piece asks its size and then reads it:
+    about one store request per release and content release, and two per piece.
   - A damaged shard that a release does not need to read is not noticed by publishing; `verify` finds it (no
     reader exists yet). `site status` does not show the index state. Old index objects, and those of attempts
     that never committed, are never collected.

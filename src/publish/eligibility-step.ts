@@ -3,7 +3,6 @@
 // root create-only, and put the field into the site release record before that record is uploaded. No
 // write follows the CAS: pieces of an attempt that never commits are orphans nothing names.
 import { type Channel, type StoredPiece, eligibilityPieceKey } from '@foliwake/release-formats/eligibility';
-import { putEntryObject } from '@foliwake/versioned-repository/foliwake-records';
 
 import type { PublishIntent } from './db.js';
 import {
@@ -14,6 +13,7 @@ import {
   contentEntriesKey,
   eligibilityPlanner,
 } from './eligibility-plan.js';
+import { readBounded } from './eligibility-reads.js';
 import { CATCH_UP_BOUNDS, type WalkBounds } from './eligibility-walk.js';
 import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
@@ -64,17 +64,30 @@ export async function writeEligibilityPlan(
   return { field: plan.field, warnings: plan.warnings };
 }
 
+/** Create-only, retried once when the store cannot say whether the first attempt was applied. */
+async function createOnly(store: Store, key: string, bytes: Uint8Array) {
+  try {
+    return await store.putCreateOnly(key, bytes, JSON_TYPE);
+  } catch (error) {
+    if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
+    return store.putCreateOnly(key, bytes, JSON_TYPE);
+  }
+}
+
 /**
- * A create-only write of one index object. An object already at the key is checked by its size first, so one of
- * another size is a conflict found without reading its bytes; one of the same size is compared by the
- * create-only write's own read-back, which reads no more than these bytes.
+ * A create-only write of one index object. When the key already holds an object, it is read back within the
+ * size of these bytes (its size first), so an object of another size, however large, is a conflict found
+ * without reading it, and an equal one is success.
  */
 async function putPiece(store: Store, key: string, bytes: Uint8Array): Promise<void> {
-  const facts = await store.head!(key);
-  if (facts.status === 'ok' && facts.size !== bytes.byteLength) {
-    throw new StoreError('integrity', `${key} holds ${facts.size} bytes, not ${bytes.byteLength}`);
+  const written = await createOnly(store, key, bytes);
+  if (written.status === 'created') return;
+  const read = await readBounded(store, key, { ceiling: bytes.byteLength, sizeFirst: 'required' });
+  if (read.status === 'missing') {
+    throw new StoreError('unsupported', `Create-only PUT reported "exists" for ${key}, but the object cannot be read`);
   }
-  await putEntryObject(store, key, bytes, JSON_TYPE);
+  if (read.status === 'ok' && Buffer.from(bytes).equals(read.bytes)) return;
+  throw new StoreError('integrity', `Immutable key ${key} already holds other bytes (${read.status})`);
 }
 
 /**
