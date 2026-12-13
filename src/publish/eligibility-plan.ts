@@ -26,8 +26,14 @@ import {
   withinDeadline,
 } from './eligibility-plan-parts.js';
 import { type HeadRead, fieldOf, readHead } from './eligibility-reads.js';
-import { hashesTo, reachedFirst, walkBudget, walkHistory } from './eligibility-walk.js';
-import { type Channel, type ContentReleaseRecord, channelPrefix, contentReleaseKey } from './records.js';
+import { LATE, beforeDeadline, hashesTo, inTime, reachedFirst, walkBudget, walkHistory } from './eligibility-walk.js';
+import {
+  type Channel,
+  type ContentReleaseRecord,
+  type SiteReleaseId,
+  channelPrefix,
+  contentReleaseKey,
+} from './records.js';
 
 export type {
   EligibilityParent,
@@ -43,6 +49,7 @@ type Base =
   | { kind: 'rootless'; epoch: number; reason: UnindexedReason }
   | { kind: 'none' }
   | { kind: 'refused'; why: string }
+  | { kind: 'late'; why: string }
   | { kind: 'malformed'; why: string };
 
 type RootBase = Extract<Base, { kind: 'root' }>;
@@ -67,13 +74,22 @@ async function parentBase(ctx: PlanContext, parent: EligibilityParent, warnings:
   if (own.kind === 'field' && own.field.root) {
     return { kind: 'root', digest: own.field.root, epoch: own.field.epoch } satisfies Base;
   }
-  const head = await readHead(ctx.store, ctx.site, ctx.channel, parent.id);
-  if (!head.ok && !head.absent) warnings.push(warn('ELIGIBILITY_HEAD_REFUSED', head.why));
+  const head = await parentHead(ctx, parent.id);
+  if (!head.ok && head.late && own.kind !== 'field') return { kind: 'late', why: head.why } satisfies Base;
+  if (!head.ok && !head.absent && !head.late) warnings.push(warn('ELIGIBILITY_HEAD_REFUSED', head.why));
   if (own.kind === 'field') return rootlessBase(own.field as RootlessField, head, warnings);
   if (head.ok) return { kind: 'root', digest: head.head.root, epoch: head.head.epoch } satisfies Base;
   // A head record that is there and refused is an unusable summary of the parent: records only, epoch unknown.
   if (!head.absent) return { kind: 'refused', why: head.why } satisfies Base;
   return { kind: 'none' } satisfies Base;
+}
+
+/** The parent's head record, read within the plan's deadline (a late read is `late`, never `absent`). */
+async function parentHead(ctx: PlanContext, id: SiteReleaseId): Promise<HeadRead> {
+  const read = await beforeDeadline(ctx.budget, () =>
+    readHead(ctx.store, ctx.site, ctx.channel, id, inTime(ctx.budget)),
+  );
+  return read === LATE ? { ok: false, absent: false, late: true, why: 'the catch-up ran past its time bound' } : read;
 }
 
 /** A rootless parent: a head record of the same epoch gives its root; another epoch is refused. */
@@ -94,7 +110,7 @@ async function rebuild(
   base: RootBase,
   why: string,
 ) {
-  const budget = walkBudget(ctx.bounds, ctx.nowMs);
+  const budget = ctx.budget;
   const walked = await walkHistory(walkContext(ctx), { start: parent, stopAtSummary: false, budget });
   if (!reachedFirst(walked)) {
     const stopped = endWhy(walked.contentFailure ?? walked.end);
@@ -106,17 +122,34 @@ async function rebuild(
   return withinDeadline(withWarnings(buildPlan(ctx, walked.members, base.epoch), [damaged]), budget);
 }
 
-/** A parent with a root: merge what this release adds that the parent does not list itself. */
-async function onRoot(ctx: PlanContext, parent: EligibilityParent, base: RootBase, additions: ReleaseMembers) {
-  const known = await parentMembers(ctx, parent);
-  const candidates = known ? withoutKnown(additions, known) : additions;
+/**
+ * A parent with a root: merge what this release adds that the parent does not list itself. A release that keeps
+ * the parent's content release (a code promotion or rollback) adds its code only.
+ */
+async function onRoot(ctx: PlanContext, request: EligibilityRequest, base: RootBase, additions: ReleaseMembers) {
+  const parent = request.parent!;
+  const sameContent = request.release.content_release === parent.record.content_release;
+  const known = sameContent ? null : await parentMembers(ctx, parent);
+  const candidates = sameContent ? codeOnly(additions) : known ? withoutKnown(additions, known) : additions;
   const merged = await mergeOnto(ctx, base, candidates);
   if (merged.ok) return merged.plan;
   return rebuild(ctx, parent, additions, base, merged.why);
 }
 
-/** A parent whose field names no usable root: no field (malformed), or its rootless field copied. */
+/** The code additions alone: the media of a kept content release are the parent's already. */
+function codeOnly(additions: ReleaseMembers): ReleaseMembers {
+  return Object.fromEntries(
+    Object.entries(additions).map(([set, list]) => [set, set === 'code' ? list : []]),
+  ) as ReleaseMembers;
+}
+
+/** A parent whose field names no usable root: no field (malformed, or its head record late), or its rootless field. */
 function withoutRoot(base: Exclude<Base, { kind: 'root' | 'none' | 'refused' }>, warnings: EligibilityWarning[]) {
+  if (base.kind === 'late') {
+    const late = "the parent's head record was not read within the catch-up's time bound";
+    const message = `${late}; no field is written; ${BACKFILL_HINT}`;
+    return noField([...warnings, warn('ELIGIBILITY_CATCH_UP_INCOMPLETE', message)]);
+  }
   if (base.kind === 'malformed') {
     const message = `the parent's eligibility field is malformed (${base.why}); no field is written`;
     return noField([...warnings, warn('ELIGIBILITY_PARENT_MALFORMED', message)]);
@@ -125,9 +158,15 @@ function withoutRoot(base: Exclude<Base, { kind: 'root' | 'none' | 'refused' }>,
   return rootless(base.epoch, base.reason, [...warnings, warn('ELIGIBILITY_UNINDEXED', message)]);
 }
 
-/** What the new release adds; its own entries are built by the writer, so malformed ones are a caller error. */
+/**
+ * What the new release adds, from the content release it names. The writer built or read that record; one that
+ * does not hash to the named id, or is malformed, is a caller error and never a source of members.
+ */
 function additionsOf(ctx: PlanContext, request: EligibilityRequest): ReleaseMembers {
-  const additions = releaseMembers(ctx.channel, request.release, request.entries);
+  if (!hashesTo(request.content, request.release.content_release)) {
+    throw new TypeError("eligibility: the content given is not the new release's content release");
+  }
+  const additions = releaseMembers(ctx.channel, request.release, request.content.entries);
   if (additions === null) throw new TypeError('eligibility: the new release lists malformed entries');
   return additions;
 }
@@ -139,20 +178,24 @@ async function planFor(ctx: PlanContext, request: EligibilityRequest): Promise<E
   if (parent === null) return buildPlan(ctx, additions, 0);
   const warnings: EligibilityWarning[] = [];
   const base = await parentBase(ctx, parent, warnings);
-  if (base.kind === 'malformed' || base.kind === 'rootless') return withoutRoot(base, warnings);
-  return withWarnings(await planOnBase(ctx, parent, base, additions), warnings);
+  if (base.kind === 'malformed' || base.kind === 'rootless' || base.kind === 'late') return withoutRoot(base, warnings);
+  return withWarnings(await planOnBase(ctx, request, base, additions), warnings);
 }
 
 /** The plan on a parent with a root, a refused head record, or no summary at all. */
-async function planOnBase(ctx: PlanContext, parent: EligibilityParent, base: Base, additions: ReleaseMembers) {
-  if (base.kind === 'root') return onRoot(ctx, parent, base, additions);
+async function planOnBase(ctx: PlanContext, request: EligibilityRequest, base: Base, additions: ReleaseMembers) {
+  const parent = request.parent!;
+  if (base.kind === 'root') return onRoot(ctx, request, base, additions);
   if (base.kind === 'refused') return recordsOnlyFromParent(ctx, parent, additions, base.why);
   return catchUp(ctx, parent, additions);
 }
 
 /** The planner of one site's store. */
 export function eligibilityPlanner(deps: PlannerDeps) {
-  const planEligibility = (request: EligibilityRequest) => planFor({ ...deps, channel: request.channel }, request);
+  const planEligibility = (request: EligibilityRequest) => {
+    const budget = walkBudget(deps.bounds, deps.nowMs);
+    return planFor({ ...deps, channel: request.channel, budget }, request);
+  };
   return { planEligibility };
 }
 

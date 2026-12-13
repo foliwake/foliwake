@@ -184,7 +184,8 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     if (intent.code_sequence !== undefined) srRecord.code_sequence = intent.code_sequence;
     Object.assign(srRecord, indexFields(builtIndexes));
     // The live parent's sets, the converted live content and `artifact.id`; never the preview's root (§8).
-    await attachEligibility(intent, srRecord, { channel: 'live', parent: liveParentOf(live), entries });
+    const content = crRecord;
+    await attachEligibility(intent, srRecord, { channel: 'live', parent: liveParentOf(live), content });
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
   }

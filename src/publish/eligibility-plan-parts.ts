@@ -14,7 +14,14 @@ import {
 
 import { type CodeFacts, type ReleaseMembers, asAdditions } from './eligibility-members.js';
 import { readRoot, readShardBytes } from './eligibility-reads.js';
-import { LATE, type WalkBounds, type WalkBudget, type WalkContext, beforeDeadline } from './eligibility-walk.js';
+import {
+  LATE,
+  type WalkBounds,
+  type WalkBudget,
+  type WalkContext,
+  beforeDeadline,
+  inTime,
+} from './eligibility-walk.js';
 import type { ContentReleaseRecord, SiteReleaseId, SiteReleaseRecord } from './records.js';
 import type { Store } from '../store/types.js';
 
@@ -43,9 +50,10 @@ export interface EligibilityParent {
 export interface EligibilityRequest {
   channel: Channel;
   parent: EligibilityParent | null;
-  /** The new release's code facts (`code_release`, `preview_update`) and the entries it lists. */
-  release: CodeFacts;
-  entries: ContentReleaseRecord['entries'];
+  /** The new release's code and content facts (`code_release`, `preview_update`, `content_release`). */
+  release: CodeFacts & Pick<SiteReleaseRecord, 'content_release'>;
+  /** The content release the new release names; it must hash to `release.content_release`. */
+  content: ContentReleaseRecord;
 }
 
 export interface PlannerDeps {
@@ -58,15 +66,22 @@ export interface PlannerDeps {
   readContent: (channel: Channel, id: string) => Promise<unknown>;
 }
 
-/** The site and channel a plan is for, over the planner's dependencies. */
-export type PlanContext = PlannerDeps & { channel: Channel };
+/**
+ * The site and channel a plan is for, over the planner's dependencies, and the bounds of everything it may walk
+ * or read beyond the parent's own root: one budget, started when the plan starts.
+ */
+export type PlanContext = PlannerDeps & { channel: Channel; budget: WalkBudget };
 
 export type MergeOutcome = { ok: true; plan: EligibilityPlan } | { ok: false; why: string; late?: boolean };
 
 const TIME_BOUND = 'the catch-up ran past its time bound';
 
 /** `work` within the budget's deadline when there is a budget (a catch-up), else as it is. */
-const timed = <T>(budget: WalkBudget | undefined, work: Promise<T>) => (budget ? beforeDeadline(budget, work) : work);
+/** `start()` within the budget's deadline when there is a budget (a catch-up): not started once it has passed. */
+const timed = <T>(budget: WalkBudget | undefined, start: () => Promise<T>) =>
+  budget ? beforeDeadline(budget, start) : start();
+
+const stillInTime = (budget: WalkBudget | undefined) => (budget ? inTime(budget) : undefined);
 
 export const BACKFILL_HINT = 'run `foliwake eligibility backfill` to index this history';
 
@@ -112,8 +127,8 @@ async function loadShards(
 ) {
   const failures: string[] = [];
   await ctx.forEachBounded(digests, async (digest) => {
-    const read = await timed(budget, readShardBytes(ctx.store, ctx.channel, digest));
-    if (read === LATE) failures.push(TIME_BOUND);
+    const read = await timed(budget, () => readShardBytes(ctx.store, ctx.channel, digest, stillInTime(budget)));
+    if (read === LATE || read.status === 'late') failures.push(TIME_BOUND);
     else if (read.status === 'ok') into.set(digest, read.bytes);
     else failures.push(`shard ${digest} is ${read.status}`);
   });
@@ -142,8 +157,8 @@ export async function mergeOnto(
   additions: ReleaseMembers,
   budget?: WalkBudget,
 ): Promise<MergeOutcome> {
-  const read = await timed(budget, readRoot(ctx.store, ctx.site, ctx.channel, base.digest));
-  if (read === LATE) return { ok: false, why: TIME_BOUND, late: true };
+  const read = await timed(budget, () => readRoot(ctx.store, ctx.site, ctx.channel, base.digest, stillInTime(budget)));
+  if (read === LATE || (!read.ok && read.late)) return { ok: false, why: TIME_BOUND, late: true };
   if (!read.ok) return { ok: false, why: read.why };
   const root: EligibilityRoot = read.root;
   const shards = new Map<string, Uint8Array>();

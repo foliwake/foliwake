@@ -25,7 +25,8 @@ export type BoundedRead =
   | { status: 'missing' }
   | { status: 'oversize'; size: number }
   | { status: 'damaged'; why: string }
-  | { status: 'unbounded' };
+  | { status: 'unbounded' }
+  | { status: 'late' };
 
 /**
  * What a read may take: at most `ceiling` bytes, and only if `admit` (called once, synchronously, with the
@@ -37,10 +38,12 @@ export interface ReadLimit {
   admit?: (size: number) => boolean;
   /**
    * Ask the store for the size (`head`) before the object is opened: a store whose reads load the whole object
-   * before they report its size (the SQLite store) is then never asked for bytes beyond the budget. Without
-   * `head` such a read is `unbounded`.
+   * before they report its size (the SQLite store) is then never asked for bytes beyond the limit. `required`:
+   * a store without `head` gives `unbounded`; `preferred`: it is read as it can be.
    */
-  sizeFirst?: boolean;
+  sizeFirst?: 'required' | 'preferred';
+  /** Checked again right before the object is opened (after its size): false gives `late`. */
+  stillInTime?: () => boolean;
 }
 
 const admits = (limit: ReadLimit, size: number): boolean => size <= limit.ceiling && (limit.admit?.(size) ?? true);
@@ -64,9 +67,10 @@ async function streamBytes(stream: ReadableStream<Uint8Array>, size: number): Pr
 
 /** The size from `head`, admitted, then the bytes, which must be exactly that size. */
 async function readSizeFirst(store: Store, key: string, limit: ReadLimit): Promise<BoundedRead> {
-  if (!store.head) return { status: 'unbounded' };
+  if (!store.head) return limit.sizeFirst === 'required' ? { status: 'unbounded' } : readLimited(store, key, limit);
   const facts = await store.head(key);
   if (facts.status !== 'ok') return { status: 'missing' };
+  if (limit.stillInTime && !limit.stillInTime()) return { status: 'late' };
   if (!admits(limit, facts.size)) return { status: 'oversize', size: facts.size };
   const read = await readLimited(store, key, { ceiling: facts.size });
   if (read.status === 'oversize') return { status: 'damaged', why: `${key}: larger than the store declared` };
@@ -110,29 +114,71 @@ export async function readBounded(store: Store, key: string, limit: number | Rea
   }
 }
 
+/**
+ * The limit of an index piece: its kind's ceiling, checked from the store's size before the object is opened
+ * where the store can say it (two requests: the size, then the bytes).
+ */
+export const pieceLimit = (ceiling: number, stillInTime?: () => boolean): ReadLimit => ({
+  ceiling,
+  sizeFirst: 'preferred',
+  ...(stillInTime ? { stillInTime } : {}),
+});
+
 /** A root that passed the parser, or why it cannot be used. */
-export type RootRead = { ok: true; root: EligibilityRoot } | { ok: false; why: string };
+export type RootRead = { ok: true; root: EligibilityRoot } | { ok: false; why: string; late?: boolean };
 
 /** Reads and parses a root of this site and channel by its digest. */
-export async function readRoot(store: Store, site: string, channel: Channel, digest: Digest): Promise<RootRead> {
-  const read = await readBounded(store, eligibilityPieceKey(channel, digest), ELIGIBILITY_LIMITS.rootMaxBytes);
-  if (read.status !== 'ok') return { ok: false, why: `root ${digest} is ${read.status}` };
+export async function readRoot(
+  store: Store,
+  site: string,
+  channel: Channel,
+  digest: Digest,
+  stillInTime?: () => boolean,
+): Promise<RootRead> {
+  const read = await readBounded(
+    store,
+    eligibilityPieceKey(channel, digest),
+    pieceLimit(ELIGIBILITY_LIMITS.rootMaxBytes, stillInTime),
+  );
+  if (read.status !== 'ok') return { ok: false, why: `root ${digest} is ${read.status}`, late: read.status === 'late' };
   const parsed = parseRoot(read.bytes, { digest, site, channel });
   if (!parsed.ok) return { ok: false, why: `root ${digest}: ${parsed.code} (${parsed.message})` };
   return { ok: true, root: parsed.value };
 }
 
 /** Reads the bytes of a shard by digest (parsed by the merge for the place it is used at). */
-export async function readShardBytes(store: Store, channel: Channel, digest: Digest): Promise<BoundedRead> {
-  return readBounded(store, eligibilityPieceKey(channel, digest), ELIGIBILITY_LIMITS.shardMaxBytes);
+export async function readShardBytes(
+  store: Store,
+  channel: Channel,
+  digest: Digest,
+  stillInTime?: () => boolean,
+): Promise<BoundedRead> {
+  return readBounded(
+    store,
+    eligibilityPieceKey(channel, digest),
+    pieceLimit(ELIGIBILITY_LIMITS.shardMaxBytes, stillInTime),
+  );
 }
 
 /** A head record of the release, or why there is none to use (`absent`: no object at its key). */
-export type HeadRead = { ok: true; head: EligibilityHeadRecord } | { ok: false; absent: boolean; why: string };
+export type HeadRead =
+  { ok: true; head: EligibilityHeadRecord } | { ok: false; absent: boolean; why: string; late?: boolean };
 
-export async function readHead(store: Store, site: string, channel: Channel, id: SiteReleaseId): Promise<HeadRead> {
-  const read = await readBounded(store, eligibilityHeadKey(channel, id), ELIGIBILITY_LIMITS.headMaxBytes);
+export async function readHead(
+  store: Store,
+  site: string,
+  channel: Channel,
+  id: SiteReleaseId,
+  stillInTime?: () => boolean,
+): Promise<HeadRead> {
+  const read = await readBounded(
+    store,
+    eligibilityHeadKey(channel, id),
+    pieceLimit(ELIGIBILITY_LIMITS.headMaxBytes, stillInTime),
+  );
   if (read.status === 'missing') return { ok: false, absent: true, why: `no head record for ${id}` };
+  if (read.status === 'late')
+    return { ok: false, absent: false, late: true, why: 'the catch-up ran past its time bound' };
   if (read.status !== 'ok') return { ok: false, absent: false, why: `head record of ${id} is ${read.status}` };
   const parsed = parseHeadRecord(read.bytes, { site, channel, siteRelease: id });
   if (!parsed.ok) return { ok: false, absent: false, why: `head record of ${id}: ${parsed.code} (${parsed.message})` };

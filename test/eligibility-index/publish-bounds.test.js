@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { withinDeadline } from '../../dist/publish/eligibility-plan-parts.js';
 import { randomHex, seeded } from './helpers.js';
 import { history, slowOn, stepOver, tamperable } from './history.js';
-import { newCodeId, newSrId, putSiteRelease, readIndex, siteRelease } from './store-helpers.js';
+import { newCodeId, newSrId, putContent, putSiteRelease, readIndex, siteRelease } from './store-helpers.js';
 
 const random = seeded(23);
 const media = (count = 1) => Array.from({ length: count }, () => `media/${randomHex(random, 64)}.png`);
@@ -130,21 +130,33 @@ test("the parent's media hide a candidate only when its content record is exactl
   await chain.commit({ code: newCodeId(), kind: 'code_release' });
   const parent = await chain.commit({ media: [] });
   const added = media(1)[0];
-  const entries = { '/x': { page_id: 'x', body: 'sha256:00', metadata: {}, media: [added] } };
-  const forged = { schema: 'content-release/1', html_contract: 2, entries };
+  const forgedEntries = { '/x': { page_id: 'x', body: 'sha256:00', metadata: {}, media: [added] } };
+  const forged = { schema: 'content-release/1', html_contract: 2, entries: forgedEntries };
+  const content = await putContent(store, 'live', [added]);
+  const code = parent.record.code_release;
+  const record = siteRelease({ parent: parent.id, content: content.id, code });
+  const forgedParent = { id: parent.id, record: parent.record, content: forged };
   const { attachEligibility } = stepOver(store);
-  const record = siteRelease({
-    parent: parent.id,
-    content: parent.record.content_release,
-    code: parent.record.code_release,
-  });
-  await attachEligibility({}, record, {
-    channel: 'live',
-    parent: { id: parent.id, record: parent.record, content: forged },
-    entries,
-  });
+  await attachEligibility({}, record, { channel: 'live', parent: forgedParent, content: content.record });
   const sets = (await readIndex(store, 'live', record.eligibility.root)).sets;
   assert.ok(sets.media.includes(added.slice('media/'.length)), 'the new key is merged, not filtered out');
+});
+
+test("a content record that is not the release's content release never gives members: the step refuses", async () => {
+  const store = tamperable();
+  const chain = history(store, 'live');
+  await chain.commit({ code: newCodeId(), kind: 'code_release' });
+  const parent = await chain.commit({ media: [] });
+  const unlisted = media(1)[0];
+  const other = await putContent(store, 'live', [unlisted]);
+  const code = parent.record.code_release;
+  const record = siteRelease({ parent: parent.id, content: parent.record.content_release, code });
+  const before = store.keys().filter((key) => key.startsWith('eligibility/')).length;
+  const { attachEligibility } = stepOver(store);
+  const request = { channel: 'live', parent: { id: parent.id, record: parent.record }, content: other.record };
+  await assert.rejects(attachEligibility({}, record, request), /not the new release's content release/);
+  assert.equal(record.eligibility, undefined);
+  assert.equal(store.keys().filter((key) => key.startsWith('eligibility/')).length, before, 'nothing written');
 });
 
 test('a content release read before an unusable summary is not read again: an exact byte budget suffices', async () => {
@@ -170,4 +182,86 @@ test('a content release read before an unusable summary is not read again: an ex
   const written = await bounded.commit({ parent: repeat.id, code, media: media(1) });
   assert.equal(written.record.eligibility.epoch, 2);
   assert.ok(written.record.eligibility.root, JSON.stringify(written.intent));
+});
+
+/** A store whose reads of keys `match` selects never answer, counting how many were started. */
+function stalling(base, match) {
+  const started = { count: 0 };
+  const never = new Promise(() => {});
+  const stall = (key, read) => {
+    if (!match(key)) return read();
+    started.count += 1;
+    return never;
+  };
+  const store = {
+    ...base,
+    kind: base.kind,
+    log: base.log,
+    keys: () => base.keys(),
+    get: (key) => stall(key, () => base.get(key)),
+    getStream: (key, options) => stall(key, () => base.getStream(key, options)),
+    head: (key) => stall(key, () => base.head(key)),
+  };
+  return { store, started };
+}
+
+const SHORT = { releases: 32, bytes: 1 << 26, ms: 60 };
+
+test('a stalled head record read: the immediate parent and an older release, within the deadline', async () => {
+  const base = tamperable();
+  const chain = history(base, 'live');
+  await chain.commit({ code: newCodeId(), kind: 'code_release', legacy: true });
+  const older = await chain.commit({ media: media(1), legacy: true });
+  const parent = await chain.commit({ media: media(1), legacy: true });
+  const code = parent.record.code_release;
+  for (const stalled of [parent.id, older.id]) {
+    const { store } = stalling(base, (key) => key === `eligibility/heads/${stalled}.json`);
+    const started = Date.now();
+    const written = await history(store, 'live', { bounds: SHORT }).commit({
+      parent: parent.id,
+      code,
+      media: media(1),
+    });
+    assert.ok(Date.now() - started < 2000, 'the publish does not wait for the stalled read');
+    assert.equal(written.record.eligibility, undefined);
+    assert.match(written.intent.eligibility_warnings.at(-1).message, /time bound/);
+  }
+});
+
+test('after the deadline no further index read is started', async () => {
+  const base = tamperable();
+  const chain = history(base, 'live');
+  const first = await chain.commit({ code: newCodeId(), kind: 'code_release', media: media(3000) });
+  await chain.commit({ media: media(400), legacy: true });
+  const rootKey = keyOf(first.record.eligibility.root);
+  const shardKey = (key) => key.startsWith('eligibility/sha256/') && key !== rootKey;
+  const { store, started } = stalling(base, shardKey);
+  const code = first.record.code_release;
+  const written = await history(store, 'live', { bounds: SHORT }).commit({
+    parent: chain.head(),
+    code,
+    media: media(1),
+  });
+  assert.deepEqual(written.record.eligibility, { epoch: 0, unindexed: 'damaged_base' });
+  assert.ok(started.count <= 4, `${started.count} shard reads started; the lanes are 4`);
+});
+
+test('an oversized index piece is refused from its size: an eager store never reads its bytes', async () => {
+  const base = tamperable();
+  const chain = history(base, 'live');
+  await chain.commit({ code: newCodeId(), kind: 'code_release', media: media(2) });
+  const parent = await chain.commit({ media: media(1) });
+  const root = keyOf(parent.record.eligibility.root);
+  base.replace(root, Buffer.alloc(5 * 1024 * 1024, 0x20));
+  const opened = [];
+  const { store } = eager(base);
+  const watched = {
+    ...store,
+    get: (key) => (opened.push(key), store.get(key)),
+    getStream: (key, o) => (opened.push(key), store.getStream(key, o)),
+  };
+  const code = parent.record.code_release;
+  const written = await history(watched, 'live').commit({ parent: parent.id, code, media: media(1) });
+  assert.ok(!opened.includes(root), 'the oversized root was never opened');
+  assert.ok(written.intent.eligibility_warnings[0].message.includes('oversize'));
 });

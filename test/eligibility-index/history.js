@@ -97,7 +97,7 @@ export function history(store, channel, options = {}) {
     const record = siteRelease({ parent: parentId, content: content.id, code: codeRelease, kind, extra });
     const intent = {};
     if (!legacy)
-      await attachEligibility(intent, record, { channel, parent: await parentOf(parentId), entries: content.entries });
+      await attachEligibility(intent, record, { channel, parent: await parentOf(parentId), content: content.record });
     const id = newSrId();
     if (!store_) return { id: null, record, intent };
     await putSiteRelease(store, channel, id, record);

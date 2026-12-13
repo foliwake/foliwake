@@ -50,22 +50,21 @@ export function walkBudget(bounds: WalkBounds, nowMs: () => number): WalkBudget 
 export const LATE = Symbol('late');
 
 /**
- * `work`, or LATE when the deadline passes first. The store call goes on in the background and its result is
- * dropped: nothing waits for it, and its failure is not reported.
+ * The result of `start()`, or LATE when the deadline passes first. Nothing is started once the deadline has
+ * passed. A started store call that is late goes on in the background and its result is dropped: nothing waits
+ * for it, and its failure is not reported.
  */
-export async function beforeDeadline<T>(budget: WalkBudget, work: Promise<T>): Promise<T | typeof LATE> {
+export async function beforeDeadline<T>(budget: WalkBudget, start: () => Promise<T>): Promise<T | typeof LATE> {
   const left = budget.deadline - budget.nowMs();
-  if (left <= 0) {
-    work.catch(() => undefined);
-    return LATE;
-  }
+  if (left <= 0) return LATE;
+  const work = start();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<typeof LATE>((resolve) => {
     timer = setTimeout(() => resolve(LATE), left);
   });
   try {
     const first = await Promise.race([work, late]);
-    if (first === LATE || budget.nowMs() > budget.deadline) {
+    if (first === LATE || pastDeadline(budget)) {
       work.catch(() => undefined);
       return LATE;
     }
@@ -74,6 +73,9 @@ export async function beforeDeadline<T>(budget: WalkBudget, work: Promise<T>): P
     clearTimeout(timer);
   }
 }
+
+/** The check a bounded read makes again right before it opens an object. */
+export const inTime = (budget: WalkBudget) => () => !pastDeadline(budget);
 
 /**
  * A summary met on a walk: the release's field (valid or malformed), its head record, or a head record that is
@@ -154,9 +156,10 @@ const UNBOUNDED = 'the store cannot give a record size before it is read, so the
 
 /** Reads a record within the budget: before the deadline, its size reserved before its bytes are read. */
 async function readJson(ctx: WalkContext, key: string, budget: WalkBudget): Promise<ReadOutcome<unknown>> {
-  const limit = { ceiling: RECORD_CEILING, admit: (size: number) => reserve(budget, size), sizeFirst: true };
-  const read = await beforeDeadline(budget, readBounded(ctx.store, key, limit));
-  if (read === LATE) return { ok: false, end: bound(TIME_BOUND) };
+  const admit = (size: number) => reserve(budget, size);
+  const limit = { ceiling: RECORD_CEILING, admit, sizeFirst: 'required' as const, stillInTime: inTime(budget) };
+  const read = await beforeDeadline(budget, () => readBounded(ctx.store, key, limit));
+  if (read === LATE || read.status === 'late') return { ok: false, end: bound(TIME_BOUND) };
   if (read.status === 'unbounded') return { ok: false, end: bound(UNBOUNDED) };
   if (read.status === 'oversize')
     return { ok: false, end: bound('the catch-up read more record bytes than its bound') };
@@ -191,13 +194,17 @@ async function readSiteRelease(ctx: WalkContext, id: SiteReleaseId, budget: Walk
   return { ok: true, value: trustRecord('site-release', read.value) } satisfies ReadOutcome<SiteReleaseRecord>;
 }
 
-/** The summary of an older release: its field, else its head record (refused or not); null without either. */
-async function summaryOf(ctx: WalkContext, id: SiteReleaseId, record: SiteReleaseRecord): Promise<MetSummary | null> {
+/**
+ * The summary of an older release: its field, else its head record (refused or not); null without either; a
+ * WalkStop when the head record could not be read before the deadline.
+ */
+async function summaryOf(ctx: WalkContext, id: SiteReleaseId, record: SiteReleaseRecord, budget: WalkBudget) {
   const own = fieldOf(record);
-  if (own.kind !== 'none') return own;
-  const head = await readHead(ctx.store, ctx.site, ctx.channel, id);
-  if (head.ok) return { kind: 'head', head: head.head };
-  return head.absent ? null : { kind: 'refused_head', why: head.why };
+  if (own.kind !== 'none') return own satisfies MetSummary;
+  const head = await beforeDeadline(budget, () => readHead(ctx.store, ctx.site, ctx.channel, id, inTime(budget)));
+  if (head === LATE || (!head.ok && head.late)) return bound(TIME_BOUND);
+  if (head.ok) return { kind: 'head', head: head.head } satisfies MetSummary;
+  return head.absent ? null : ({ kind: 'refused_head', why: head.why } satisfies MetSummary);
 }
 
 /** The next release to visit, or why the walk ends before it. */
@@ -246,7 +253,8 @@ async function walkReleases(ctx: WalkContext, request: WalkRequest, into: Collec
     const read = await stepTo(ctx, next, budget);
     if (!read.ok) return read.end;
     record = read.value;
-    const summary = stopAtSummary ? await summaryOf(ctx, next, record) : null;
+    const summary = stopAtSummary ? await summaryOf(ctx, next, record, budget) : null;
+    if (summary && (summary.kind === 'bound' || summary.kind === 'unreadable')) return summary;
     if (summary) return { kind: 'summary', id: next, record, summary };
     collect(ctx.channel, record, into, false);
   }

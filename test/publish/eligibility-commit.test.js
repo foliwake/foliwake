@@ -94,6 +94,7 @@ for (const applied of [false, true]) {
     committed(await publisher.init({}));
     await audioPage(ws, 'a');
     const before = new Set(releaseKeys(store));
+    const casMark = cas.length;
     armed = true;
     const unknown = await publisher.publish({ pages: ['a'], requestedBy: 'test' });
     assert.equal(unknown.state, 'commit_unknown', JSON.stringify(unknown));
@@ -106,7 +107,8 @@ for (const applied of [false, true]) {
     const head = await live(store);
     assert.equal(`site-releases/${head.ref.site_release}.json`, preparedKey, 'the identical release');
     assert.deepEqual(head.sr.eligibility, prepared.eligibility, 'the identical field, root included');
-    const attempts = cas.slice(-(applied ? 1 : 2));
+    const attempts = cas.slice(casMark);
+    assert.equal(attempts.length, applied ? 1 : 2, 'one CAS when it applied; the identical one resent when not');
     for (const attempt of attempts)
       assert.deepEqual([attempt.body, attempt.token], [attempts[0].body, attempts[0].token]);
     assert.deepEqual(indexWritesAfter(store, attempts[0].at), [], 'no index object is written after the first CAS');
@@ -276,3 +278,56 @@ test('terminal lost CAS: init conflict, migration commit and unpublish with expe
   await assertLoserOrphaned(r.store, before);
   r.close();
 });
+
+test('terminal lost CAS: code rollback superseded, migration preview conflict, unpreview refused', async () => {
+  const r = await race();
+  const first = (await live(r.store)).sr.code_release;
+  await editFile(r.wsA, 'styles/styles.css', (text) => `${text}\n/* v2 */\n`);
+  commitCode(r.wsA, 'v2');
+  const v2 = (await r.A.prepareCode({ requestedBy: 'test' })).codeRelease;
+  committed(await r.A.promoteCode({ codeRelease: v2, requestedBy: 'test' }));
+  await audioPage(r.wsB, 'b');
+  let before = new Set(releaseKeys(r.store));
+  r.state.interleave = async () => committed(await r.B.publish({ pages: ['b'], requestedBy: 'test' }));
+  const rolled = await r.A.rollbackCode({ to: first, requestedBy: 'test' });
+  assert.equal(rolled.state, 'superseded', JSON.stringify(rolled));
+  await assertLoserOrphaned(r.store, before);
+
+  r.close();
+
+  // The preview side, on pages both workspaces hold.
+  const p = await race();
+  committed(await p.A.publish({ pages: ['help'], requestedBy: 'test' }));
+  committed(await p.B.preview({ pages: ['help', 'questions'], requestedBy: 'test' }));
+  await editFile(p.wsA, 'styles/styles.css', (text) => `${text}\n/* v3 */\n`);
+  commitCode(p.wsA, 'v3');
+  const v3 = (await p.A.prepareCode({ requestedBy: 'test' })).codeRelease;
+  before = new Set(releaseKeys(p.store, 'preview/'));
+  p.state.interleave = async () => committed(await p.B.preview({ pages: ['questions'], requestedBy: 'test' }));
+  const migration = await p.A.prepareMigration({ codeRelease: v3, requestedBy: 'test' });
+  assert.ok(!['committed', 'done'].includes(migration.state), JSON.stringify(migration));
+  await assertPreviewWhole(p.store, before, `migration preview ${JSON.stringify(migration)}`);
+
+  const expectPreview = (await readJson(p.store, 'refs/preview.json')).site_release;
+  before = new Set(releaseKeys(p.store, 'preview/'));
+  p.state.interleave = async () => committed(await p.B.preview({ pages: ['questions'], requestedBy: 'test' }));
+  const unpreview = await p.A.unpreview({ path: '/questions', expectPreview, requestedBy: 'test' });
+  assert.ok(!['committed', 'done'].includes(unpreview.state), JSON.stringify(unpreview));
+  await assertPreviewWhole(p.store, before, `unpreview ${JSON.stringify(unpreview)}`);
+  p.close();
+});
+
+/** After a refused preview operation: the preview head is whole, and what the loser prepared is not on its chain. */
+async function assertPreviewWhole(store, before, label) {
+  const head = (await readJson(store, 'refs/preview.json')).site_release;
+  await assertIndexMatchesWalk(store, 'preview', head);
+  const chain = new Set();
+  for (let id = head; id; id = (await readJson(store, `preview/site-releases/${id}.json`)).parent) {
+    chain.add(`preview/site-releases/${id}.json`);
+  }
+  const added = releaseKeys(store, 'preview/').filter((key) => !before.has(key));
+  assert.ok(
+    added.some((key) => !chain.has(key)),
+    `${label}: prepared a release that never committed`,
+  );
+}

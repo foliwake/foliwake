@@ -202,8 +202,7 @@ export function codeTarget({ store, db, site, ts }: PublisherCore, steps: CodeTa
     await uploadIndexes(builtIndexes, '');
     Object.assign(srRecord, indexFields(builtIndexes));
     // Live content unchanged; the code set gains the promoted id (a code rollback's is on history already).
-    const entries = live.cr.entries;
-    await attachEligibility(intent, srRecord, { channel: 'live', parent: liveParentOf(live), entries });
+    await attachEligibility(intent, srRecord, { channel: 'live', parent: liveParentOf(live), content: live.cr });
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
   }

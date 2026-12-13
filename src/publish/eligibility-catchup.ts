@@ -20,14 +20,7 @@ import {
   warn,
   withinDeadline,
 } from './eligibility-plan-parts.js';
-import {
-  type MetSummary,
-  type WalkBudget,
-  type WalkResult,
-  reachedFirst,
-  walkBudget,
-  walkHistory,
-} from './eligibility-walk.js';
+import { type MetSummary, type WalkBudget, type WalkResult, reachedFirst, walkHistory } from './eligibility-walk.js';
 import type { SiteReleaseId, SiteReleaseRecord } from './records.js';
 
 /** The release whose summary was met; `counted`: the walk that met it already counted it against the bound. */
@@ -119,14 +112,14 @@ export async function recordsOnlyFromParent(
   additions: ReleaseMembers,
   why: string,
 ) {
-  const budget = walkBudget(ctx.bounds, ctx.nowMs);
+  const budget = ctx.budget;
   const start = { ...parent, summary: { kind: 'refused_head', why } as MetSummary, counted: false };
   return recordsFrom(ctx, start, additions, budget, { epoch: null, reason: 'damaged_base', why });
 }
 
 /** §6.5: the plan of a release whose parent has no field and no head record. */
 export async function catchUp(ctx: PlanContext, parent: EligibilityParent, additions: ReleaseMembers) {
-  const budget = walkBudget(ctx.bounds, ctx.nowMs);
+  const budget = ctx.budget;
   const walked = await walkHistory(walkContext(ctx), { start: parent, stopAtSummary: true, budget });
   addMembers(walked.members, additions);
   const end = walked.end;

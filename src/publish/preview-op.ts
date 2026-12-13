@@ -134,8 +134,9 @@ export function previewSiteRelease(
   ): Promise<void> {
     const base = required(intent.base, 'base', intent);
     // Query indexes of the preview's content and pinned code, under preview/ (query-index.md §2).
-    const previewEntries = async () =>
-      (await readRecord('content-release', contentReleaseKey(release.content_release, PREVIEW_PREFIX))).entries;
+    const previewContent = () =>
+      readRecord('content-release', contentReleaseKey(release.content_release, PREVIEW_PREFIX));
+    const previewEntries = async () => (await previewContent()).entries;
     const builtIndexes = await prepareIndexes(previewEntries, release.code_release, intent);
     intent.target = {
       generation: base.generation + 1,
@@ -171,8 +172,8 @@ export function previewSiteRelease(
     Object.assign(srRecord, indexFields(builtIndexes));
     // The preview parent's sets and this preview's content; code only for a migration preview (§6.1).
     const parent = await previewParent(base.site_release);
-    const entries = await previewEntries();
-    await attachEligibility(intent, srRecord, { channel: 'preview', parent, entries });
+    const content = await previewContent();
+    await attachEligibility(intent, srRecord, { channel: 'preview', parent, content });
     await upload(putSiteRelease(store, 'preview', intent.target.site_release, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
   }

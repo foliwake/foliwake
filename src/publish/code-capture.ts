@@ -316,7 +316,7 @@ export function initOp({ store, db, site, ts }: PublisherCore, steps: InitSteps)
       if (intent.source_repository) srRecord.source_repository = intent.source_repository;
       Object.assign(srRecord, indexFields(builtIndexes));
       // The first release: no media, and its code release.
-      await attachEligibility(intent, srRecord, { channel: 'live', parent: null, entries: crRecord.entries });
+      await attachEligibility(intent, srRecord, { channel: 'live', parent: null, content: crRecord });
       await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
       db.saveIntent(intent, ts(), 'prepared');
       return commitLoop(intent);

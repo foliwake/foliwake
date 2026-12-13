@@ -54,7 +54,9 @@ for (const piece of [...base.shards, base.root]) {
 }
 const store = countingStore(memory);
 const entriesOf = (list) =>
-  Object.fromEntries(list.map((name, i) => [`/p${i}`, { page_id: `p${i}`, media: [`media/${name}`] }]));
+  Object.fromEntries(
+    list.map((name, i) => [`/p${i}`, { page_id: `p${i}`, body: 'sha256:00', metadata: {}, media: [`media/${name}`] }]),
+  );
 const parentContent = contentReleaseRecord({}, 2);
 const parentRecord = {
   code_release: code,
@@ -62,12 +64,13 @@ const parentRecord = {
   eligibility: { epoch: 0, root: base.root.digest },
 };
 const parent = { id: `sr_${hex('parent').slice(0, 32)}`, record: parentRecord, content: parentContent };
-const record = { code_release: code };
+const content = contentReleaseRecord(entriesOf(names(count, added)), 2);
+const record = { code_release: code, content_release: contentReleaseId(content) };
 const core = { store, site: SITE, nowMs: () => Date.now(), readRecord: async () => parentContent };
 const { attachEligibility } = eligibilitySteps(core, (items, fn) => forEachBounded(items, 16, fn));
 
 const started = performance.now();
-await attachEligibility({}, record, { channel: 'live', parent, entries: entriesOf(names(count, added)) });
+await attachEligibility({}, record, { channel: 'live', parent, content });
 const ms = performance.now() - started;
 const root = JSON.parse(Buffer.from(base.root.bytes).toString('utf8'));
 const kib = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`;

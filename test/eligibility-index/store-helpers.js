@@ -84,7 +84,7 @@ export const newSrId = () => `sr_${randomBytes(16).toString('hex')}`;
 export const newCodeId = () => `cd_${randomBytes(32).toString('hex')}`;
 export const newMediaKey = (ext = 'png') => `media/${randomBytes(32).toString('hex')}.${ext}`;
 
-/** A content release of the given media keys, one page each; returns its id. */
+/** A content release of the given media keys, one page each; returns its id, entries and record. */
 export async function putContent(store, channel, mediaKeys) {
   const entries = {};
   mediaKeys.forEach((key, at) => {
@@ -94,7 +94,7 @@ export async function putContent(store, channel, mediaKeys) {
   const bytes = canonicalBytes(record);
   const id = `cr_${digestBytes(bytes).slice('sha256:'.length)}`;
   await store.putCreateOnly(`${prefixOf(channel)}content-releases/${id}.json`, bytes);
-  return { id, entries };
+  return { id, entries, record };
 }
 
 /** A site release record, as a writer of this engine (field included) or an older one (no field) writes it. */

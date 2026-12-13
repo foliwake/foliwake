@@ -82,7 +82,7 @@ export function eligibilitySteps(
   async function attachEligibility(
     intent: PublishIntent,
     record: SiteReleaseRecord,
-    request: { channel: Channel; parent: EligibilityParent | null; entries: EligibilityRequest['entries'] },
+    request: { channel: Channel; parent: EligibilityParent | null; content: EligibilityRequest['content'] },
   ): Promise<void> {
     const written = await timings.phase('eligibility', async () => {
       const plan = await planner.planEligibility({ ...request, release: record });

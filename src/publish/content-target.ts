@@ -256,8 +256,8 @@ export function targetRecords(
     Object.assign(srRecord, releaseIndexes);
     if (!isRollback) await upload(putContentRelease(store, 'live', crId, basis.crRecord), intent);
     // The parent's cumulative sets plus this content: a full rollback keeps every later member (§8).
-    const entries = basis.crRecord.entries;
-    await attachEligibility(intent, srRecord, { channel: 'live', parent: liveParentOf(live), entries });
+    const content = basis.crRecord;
+    await attachEligibility(intent, srRecord, { channel: 'live', parent: liveParentOf(live), content });
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
   }
