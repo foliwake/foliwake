@@ -94,10 +94,7 @@ export async function walkChain(
 }
 
 /** What a walk with limits ends with. Only `absent` lets a caller answer 404. */
-export type WalkOutcome<T> =
-  | { kind: 'proved'; proof: T }
-  | { kind: 'absent' }
-  | { kind: 'incomplete'; reason: string };
+export type WalkOutcome<T> = { kind: 'proved'; proof: T } | { kind: 'absent' } | { kind: 'incomplete'; reason: string };
 
 /** What a visit of one release found, and whether its evidence is kept (so no later walk reads it again). */
 export interface Visit<T> {

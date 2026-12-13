@@ -967,7 +967,8 @@ in one of three ways, and only one of them answers `404`:
   while it walked, or (as before) a record could not be read or the history loops. `503 no-store` with
   `Retry-After`, logged with its reason. Never cached, and never recorded as a negative.
 
-A walk keeps what it learned within the evidence budget: each release it read, with its parent. The next walk
+A walk keeps what it learned within the evidence budget: each release it read and passed, with its parent (the
+release that proves the key keeps its evidence, not its parent, and a later walk reads it again). The next walk
 passes those releases without reading them and goes on below, so a history longer than 100 releases is checked in
 batches of 100, one per request, and a key that only an older release lists is served after a `503` or more,
 never answered `404`. A release whose evidence is not kept (over the budget) is still checked for the key asked
