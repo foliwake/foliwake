@@ -1,0 +1,203 @@
+// Rows into records (@foliwake/tabular-core): typed columns from CSV text and JSON values, JSON projection,
+// publicness on every row, the secret check before serialization, the CSV and JSONL parsers. No assertion prints
+// a cell value: comparisons are booleans with rule-only diagnostics.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  CsvParser,
+  JsonlParser,
+  normalizeValue,
+  parseDatasetDocument,
+  planDataset,
+  RowProjector,
+  TabularError,
+} from '@foliwake/tabular-core';
+
+import { documentText } from './fixtures.js';
+
+const T = { timeout: 30_000 };
+
+const column = (type, extra = {}) => ({ name: 'c', type, from: 'c', required: false, paths: null, ...extra });
+const csv = (text) => ({ kind: 'csv', text });
+const json = (value) => ({ kind: 'json', value });
+
+function problem(run) {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  return null;
+}
+
+test('typed columns: what each type accepts from CSV text and from JSON values', T, () => {
+  const ok = (type, source, expected, extra) => {
+    const value = normalizeValue(column(type, extra), source);
+    assert.ok(JSON.stringify(value) === JSON.stringify(expected), `${type} from ${source.kind}`);
+  };
+  ok('string', csv('é'), 'é');
+  ok('int', csv('-42'), -42);
+  ok('int', json(7), 7);
+  ok('decimal', csv('01.50'), '01.50');
+  ok('decimal', json(1.5), '1.5');
+  ok('bool', csv('1'), true);
+  ok('bool', json(false), false);
+  ok('date', csv('2024-02-29'), '2024-02-29');
+  ok('datetime', json('2026-12-14T10:00:00Z'), '2026-12-14T10:00:00Z');
+  ok('json', csv('{"mon":"9-18","x":1}'), { mon: '9-18' }, { paths: ['/mon'] });
+  ok('json', json({ a: { b: 1, c: 2 }, d: 3 }), { a: { b: 1 } }, { paths: ['/a/b'] });
+  ok('json', json([1, 2]), [1, 2], { paths: null });
+  ok('string', csv(''), null);
+  ok('int', json(null), null);
+});
+
+test('typed columns refuse what does not parse, never make it empty, and name no value', T, () => {
+  const refuses = (type, source, extra) => {
+    const error = problem(() => normalizeValue(column(type, extra), source));
+    assert.ok(error !== null, `${type} accepted a bad value`);
+    assert.ok(!String(error.message).includes('SENTINEL'), 'a refusal names the value');
+  };
+  refuses('int', csv('1.5'));
+  refuses('int', csv('9007199254740993'));
+  refuses('int', json('1'));
+  refuses('decimal', csv('1e5'));
+  refuses('decimal', json(1e21));
+  refuses('bool', csv('yes'));
+  refuses('date', csv('2023-02-29'));
+  refuses('datetime', csv('2026-12-14 10:00'));
+  refuses('string', json(5));
+  refuses('json', csv('{"SENTINEL":'));
+  refuses('json', csv('-0'), { paths: null });
+  refuses('json', csv(`${'['.repeat(17)}${']'.repeat(17)}`), { paths: null });
+  refuses('string', csv('￿'));
+  refuses('string', csv('x'.repeat(70_000)));
+  refuses('string', csv(''), { required: true });
+});
+
+function projector(change, leaks = null) {
+  const document = parseDatasetDocument(documentText(change));
+  return new RowProjector(planDataset(document.datasets[0])[0], leaks);
+}
+
+function csvRow(fields) {
+  return { fieldCount: Object.keys(fields).length, get: (name) => csv(fields[name]) };
+}
+
+const STORE = {
+  id: 's1',
+  name: 'Alpha',
+  lat: '41.7',
+  lng: '44.8',
+  hours: '{"mon":"9-18","tue":"x"}',
+  is_public: 'true',
+};
+
+test('publicness: a CSV predicate compares text, a JSON one the value; an acknowledgement takes every row', T, () => {
+  const p = projector();
+  assert.ok(p.project(csvRow(STORE), 1) !== null, 'a public row was dropped');
+  assert.ok(p.project(csvRow({ ...STORE, is_public: 'false' }), 2) === null, 'a private row was kept');
+  assert.ok(p.project(csvRow({ ...STORE, is_public: undefined }), 3) === null, 'a row without the column was kept');
+  const jsonRow = (value) => ({ fieldCount: 2, get: (name) => json({ id: 's1', is_public: value }[name]) });
+  const strict = projector((d) => ({ ...d, public: { when: { column: 'is_public', equals: true } } }));
+  assert.ok(strict.project(jsonRow(true), 1) !== null, 'a JSON true was not public');
+  assert.ok(strict.project(jsonRow('true'), 2) === null, 'a JSON string matched a boolean');
+  const all = projector((d) => ({ ...d, public: { acknowledge: 'every row of stores is public' } }));
+  assert.ok(all.project(csvRow({ ...STORE, is_public: 'false' }), 1) !== null, 'an acknowledged row was dropped');
+});
+
+test('a record: the key and the canonical row of the exported columns only', T, () => {
+  const record = projector().project(csvRow(STORE), 1);
+  assert.ok(new TextDecoder().decode(record.key) === 's1', 'the key');
+  const row = new TextDecoder().decode(record.row);
+  assert.ok(row === '{"hours":{"mon":"9-18"},"id":"s1","lat":"41.7","lng":"44.8","name":"Alpha"}', 'the row');
+  assert.ok(!row.includes('is_public') && !row.includes('tue'), 'an unauthorized value reached the row');
+});
+
+test('P6: a credential value anywhere in a row refuses it, before serialization, naming row and column only', T, () => {
+  const SECRET = 'TOKEN-ABCDEFGH-1234';
+  const leaks = (text) => text.includes(SECRET);
+  const p = projector((d) => d, leaks);
+  for (const fields of [
+    { ...STORE, name: `x${SECRET}y` },
+    { ...STORE, hours: `{"mon":"${SECRET}"}` },
+  ]) {
+    const error = problem(() => p.project(csvRow(fields), 9));
+    assert.ok(error instanceof TabularError && error.code === 'SECRET_IN_ROW', 'the secret was not found');
+    assert.ok(/row 9: column "(name|hours)"/.test(error.message) && !error.message.includes(SECRET), 'the message');
+  }
+  const keyLeak = projector(
+    (d) => ({
+      ...d,
+      columns: [
+        ...d.columns.slice(0, 4),
+        { name: 'hours', type: 'json', acknowledgeSubtree: 'all of hours is public' },
+      ],
+    }),
+    leaks,
+  );
+  const error = problem(() => keyLeak.project(csvRow({ ...STORE, hours: `{"${SECRET}":1}` }), 3));
+  assert.ok(error?.code === 'SECRET_IN_ROW', 'a secret in an object key was not found');
+  assert.ok(p.project(csvRow({ ...STORE, is_public: 'true' }), 4) !== null, 'a clean row was refused');
+});
+
+test('row limits: fields per row and the normalized row size', T, () => {
+  const p = projector();
+  const wide = { fieldCount: 257, get: (name) => csv(STORE[name]) };
+  assert.ok(problem(() => p.project(wide, 1))?.code === 'ROW_INVALID', 'a row of 257 fields');
+  const big = { ...STORE, name: 'n'.repeat(60_000), hours: `{"mon":"${'h'.repeat(10_000)}"}` };
+  assert.ok(/over 65536 bytes/.test(problem(() => p.project(csvRow(big), 1))?.message ?? ''), 'a 70 KB row');
+});
+
+/** Parses `text` fed in pieces of `size` characters. */
+function feed(parser, text, size) {
+  const out = [];
+  for (let i = 0; i < text.length; i += size) out.push(...parser.push(text.slice(i, i + size)));
+  out.push(...parser.end());
+  return out;
+}
+
+test('CSV: quotes, doubled quotes, line breaks in fields, CRLF, a byte order mark, any chunking', T, () => {
+  const text = '﻿a,b\r\n"x,1","say ""hi"""\n"line\nbreak",\n';
+  const whole = JSON.stringify(feed(new CsvParser(), text, text.length));
+  assert.ok(
+    whole ===
+      JSON.stringify([
+        ['a', 'b'],
+        ['x,1', 'say "hi"'],
+        ['line\nbreak', ''],
+      ]),
+    'records',
+  );
+  for (const size of [1, 2, 3, 7])
+    assert.ok(JSON.stringify(feed(new CsvParser(), text, size)) === whole, `chunks ${size}`);
+  assert.ok(JSON.stringify(feed(new CsvParser(';'), 'a;b\n1;2', 1)) === '[["a","b"],["1","2"]]', 'semicolons');
+  for (const bad of ['"open', 'a"b\n', '"a"b\n', 'a\rb\n']) {
+    const error = problem(() => feed(new CsvParser(), bad, 1));
+    assert.ok(error?.code === 'INPUT_INVALID' && /^CSV record 1: /.test(error.message), 'a broken record');
+  }
+});
+
+test('JSONL: objects per line, CRLF, blank lines, any chunking; refusals name the line only', T, () => {
+  const text = '{"a":1}\r\n\n  \n{"a":2}\n{"a":3}';
+  const whole = feed(new JsonlParser(), text, text.length).map((o) => o.a);
+  assert.ok(whole.join() === '1,2,3', 'objects');
+  for (const size of [1, 5])
+    assert.ok(
+      feed(new JsonlParser(), text, size)
+        .map((o) => o.a)
+        .join() === '1,2,3',
+      'chunks',
+    );
+  for (const [bad, rule] of [
+    ['{"SENTINEL": }', /line 1: not JSON/],
+    ['[1]', /line 1: not an object/],
+    ['1\n2', /not an object/],
+  ]) {
+    const error = problem(() => feed(new JsonlParser(), bad, 3));
+    assert.ok(
+      error?.code === 'INPUT_INVALID' && rule.test(error.message) && !error.message.includes('SENTINEL'),
+      'refusal',
+    );
+  }
+});

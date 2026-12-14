@@ -44,6 +44,9 @@ importers:
       '@foliwake/server':
         specifier: 0.11.0
         version: 0.11.0
+      '@foliwake/tabular-core':
+        specifier: workspace:*
+        version: link:packages/tabular-core
       '@foliwake/versioned-repository':
         specifier: workspace:*
         version: link:packages/versioned-repository
@@ -270,6 +273,12 @@ importers:
       yaml:
         specifier: 2.9.1
         version: 2.9.1
+
+  packages/tabular-core:
+    dependencies:
+      '@foliwake/indexed-file':
+        specifier: workspace:*
+        version: link:../indexed-file
 
   packages/versioned-repository:
     dependencies:

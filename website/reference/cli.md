@@ -1101,6 +1101,48 @@ foliwake drive to-docs --tree "<Drive>/Lessons/Georgia" --mappings rules.json --
 foliwake drive to-docs --tree "<Drive>/Lessons/Georgia" --mappings rules.json --code ../site/build --lang ru --out ./to-docs --path-prefix /v2 --site-url https://lessons.example.org --upload --to <new root folder ID>
 ```
 
+### `foliwake index build`
+
+Build one indexed file (.fwix) from CSV or JSONL rows, under the public-projection policy of a dataset document: only authorized columns, only public rows, an accepted schema, no credential values. Prints names and counts, never row values
+
+```text
+foliwake index build [INPUT] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--block-size <value>` | uncompressed block size: 4k to 1m, a power of two |
+| `--config <value>` | the site configuration whose credential values rows are checked against |
+| `--dataset <value>` | the dataset document (tabular-dataset/1) |
+| `--delimiter <value>` | CSV delimiter |
+| `--file <value>` | the file entry of the document to build |
+| `--format <value>` | input format when the names do not tell |
+| `--json` | Format output as json. |
+| `--memory <value>` | sort buffer before run files are written (at least 1m) |
+| `--out <value>` | the .fwix to write (replaced only after the whole check passes) |
+| `--work <value>` | the folder for a private work folder (default: the system temp folder) |
+
+```bash
+foliwake index build stores.csv --dataset stores.dataset.json --file stores --out data/stores.fwix
+foliwake index build part-1.jsonl.gz part-2.jsonl.gz --dataset d.json --file openings --out o.fwix
+```
+
+### `foliwake index verify`
+
+Check a whole indexed file (.fwix): header, meta, every index page, every block and every payload. Prints counts and the key spec, never keys or values
+
+```text
+foliwake index verify [FILE] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--json` | Format output as json. |
+
+```bash
+foliwake index verify data/stores.fwix
+```
+
 ### `foliwake login`
 
 Sign this computer in to a Foliwake server through the browser (device code)

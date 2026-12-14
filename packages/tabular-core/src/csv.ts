@@ -1,0 +1,113 @@
+// A streaming CSV parser (RFC 4180): text in, records out. Quoted fields may hold the delimiter, quotes ("") and
+// line breaks; records end with LF or CRLF; a byte order mark at the start is dropped. A refusal names the record
+// number, never its content.
+import { TabularError } from './errors.js';
+import { LIMITS } from './limits.js';
+
+export type CsvDelimiter = ',' | ';' | '\t';
+
+const enum State {
+  FieldStart,
+  Unquoted,
+  Quoted,
+  QuoteInQuoted,
+  CarriageReturn,
+}
+
+export class CsvParser {
+  private state = State.FieldStart;
+  private field = '';
+  private record: string[] = [];
+  private recordChars = 0;
+  private started = false;
+  private records = 0;
+
+  constructor(private readonly delimiter: CsvDelimiter = ',') {}
+
+  /** Parses the next piece of text; returns the records it completed. */
+  push(text: string): string[][] {
+    const out: string[][] = [];
+    let start = 0;
+    if (!this.started && text.length > 0) {
+      this.started = true;
+      if (text.charCodeAt(0) === 0xfeff) start = 1;
+    }
+    for (let i = start; i < text.length; i += 1) this.step(text[i]!, out);
+    return out;
+  }
+
+  /** Ends the input; returns the last record when the text did not end with a line break. */
+  end(): string[][] {
+    if (this.state === State.Quoted) throw this.error('a quoted field is not closed');
+    if (this.state === State.CarriageReturn) throw this.error('a carriage return without a line feed');
+    const out: string[][] = [];
+    if (this.state !== State.FieldStart || this.record.length > 0) this.endRecord(out);
+    return out;
+  }
+
+  private error(rule: string): TabularError {
+    return new TabularError('INPUT_INVALID', `CSV record ${this.records + 1}: ${rule}`);
+  }
+
+  private step(c: string, out: string[][]): void {
+    this.recordChars += 1;
+    if (this.recordChars > LIMITS.recordBytes) throw this.error(`a record over ${LIMITS.recordBytes} characters`);
+    switch (this.state) {
+      case State.FieldStart:
+        return this.atFieldStart(c, out);
+      case State.Unquoted:
+        return this.inUnquoted(c, out);
+      case State.Quoted:
+        if (c === '"') this.state = State.QuoteInQuoted;
+        else this.field += c;
+        return;
+      case State.QuoteInQuoted:
+        return this.afterQuote(c, out);
+      case State.CarriageReturn:
+        if (c !== '\n') throw this.error('a carriage return without a line feed');
+        this.endRecord(out);
+    }
+  }
+
+  private atFieldStart(c: string, out: string[][]): void {
+    if (c === '"') this.state = State.Quoted;
+    else this.inUnquoted(c, out);
+  }
+
+  private inUnquoted(c: string, out: string[][]): void {
+    if (c === this.delimiter) return this.endField();
+    if (c === '\n') return this.endRecord(out);
+    if (c === '\r') {
+      this.state = State.CarriageReturn;
+      return;
+    }
+    if (c === '"') throw this.error('a quote inside an unquoted field');
+    this.field += c;
+    this.state = State.Unquoted;
+  }
+
+  private afterQuote(c: string, out: string[][]): void {
+    if (c === '"') {
+      this.field += '"';
+      this.state = State.Quoted;
+    } else if (c === this.delimiter) this.endField();
+    else if (c === '\n') this.endRecord(out);
+    else if (c === '\r') this.state = State.CarriageReturn;
+    else throw this.error('text after a closing quote');
+  }
+
+  private endField(): void {
+    this.record.push(this.field);
+    this.field = '';
+    this.state = State.FieldStart;
+    if (this.record.length > LIMITS.fieldsPerRow) throw this.error(`more than ${LIMITS.fieldsPerRow} fields`);
+  }
+
+  private endRecord(out: string[][]): void {
+    this.endField();
+    out.push(this.record);
+    this.record = [];
+    this.recordChars = 0;
+    this.records += 1;
+  }
+}

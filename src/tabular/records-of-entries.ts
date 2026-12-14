@@ -1,0 +1,73 @@
+// Sorted entries → the records a writer takes. Two rows with the same key are an error, unless the file groups
+// rows (`row-json-group/1`): then rows that share a key become one record, ordered by primary key, which no two of
+// them may share. Messages name row numbers, never keys or values.
+import { compareBytes, MAX_RECORD_BYTES } from '@foliwake/indexed-file';
+import { type FilePlan, TabularError } from '@foliwake/tabular-core';
+
+import type { SortEntry } from './external-sort.js';
+
+export interface RecordOut {
+  key: Uint8Array;
+  payload: Uint8Array;
+}
+
+const OPEN = Uint8Array.of(0x5b);
+const COMMA = Uint8Array.of(0x2c);
+const CLOSE = Uint8Array.of(0x5d);
+
+function duplicate(a: SortEntry, b: SortEntry, what: string): TabularError {
+  const [first, second] = [a.ordinal, b.ordinal].sort((x, y) => x - y);
+  return new TabularError('ROW_INVALID', `rows ${first} and ${second} have the same ${what}`);
+}
+
+async function* singleRecords(entries: AsyncIterable<SortEntry>): AsyncGenerator<RecordOut> {
+  let previous: SortEntry | null = null;
+  for await (const entry of entries) {
+    if (previous !== null && compareBytes(previous.key, entry.key) === 0) throw duplicate(previous, entry, 'key');
+    previous = entry;
+    yield { key: entry.key, payload: entry.row };
+  }
+}
+
+/** The canonical JSON array of a group's rows (each already canonical, in primary-key order). */
+function groupPayload(rows: SortEntry[]): Uint8Array {
+  const parts: Uint8Array[] = [OPEN];
+  rows.forEach((entry, i) => parts.push(...(i === 0 ? [entry.row] : [COMMA, entry.row])));
+  parts.push(CLOSE);
+  return new Uint8Array(Buffer.concat(parts));
+}
+
+class Group {
+  rows: SortEntry[] = [];
+  bytes = 2;
+
+  add(entry: SortEntry): void {
+    const last = this.rows[this.rows.length - 1];
+    if (last !== undefined && compareBytes(last.primaryKey, entry.primaryKey) === 0) {
+      throw duplicate(last, entry, 'key and primary key');
+    }
+    this.bytes += entry.row.length + 1;
+    if (this.bytes > MAX_RECORD_BYTES) {
+      throw new TabularError('ROW_INVALID', `the group of row ${entry.ordinal} is larger than 1 MiB`);
+    }
+    this.rows.push(entry);
+  }
+}
+
+async function* groupRecords(entries: AsyncIterable<SortEntry>): AsyncGenerator<RecordOut> {
+  let group = new Group();
+  for await (const entry of entries) {
+    const first = group.rows[0];
+    if (first !== undefined && compareBytes(first.key, entry.key) !== 0) {
+      yield { key: first.key, payload: groupPayload(group.rows) };
+      group = new Group();
+    }
+    group.add(entry);
+  }
+  const first = group.rows[0];
+  if (first !== undefined) yield { key: first.key, payload: groupPayload(group.rows) };
+}
+
+export function groupedRecords(plan: FilePlan, entries: AsyncIterable<SortEntry>): AsyncGenerator<RecordOut> {
+  return plan.meta.payload === 'row-json-group/1' ? groupRecords(entries) : singleRecords(entries);
+}

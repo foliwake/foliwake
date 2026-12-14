@@ -245,6 +245,24 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - The history viewer and `foliwake dev --remote` show images only, not data files.
   - `data` is accepted as the older name of `files` (its `allow` lists extensions such as `".csv"`); it will be
     removed once nothing uses it.
+- Indexed files (`.fwix`, format 2, draft; `foliwake index build` and `index verify`, first version,
+  2026-12-14):
+  - An indexed file answers lookups and scans by its key only: no filters over other columns, no sorting by
+    another column, no text search, no joins. Each access path is a file of its own.
+  - The format is a draft ([spec](https://github.com/foliwake/foliwake/blob/main/docs/contracts/indexed-file.md)):
+    files written today may need a rebuild before it is frozen.
+  - A site cannot link a `.fwix` yet (an `indexed` file kind is planned), and there is no browser reader yet
+    (planned in `@foliwake/client`).
+  - `index build` reads CSV and JSONL, plain or `.gz`; no Parquet. Payloads are rows (`row-json/1`,
+    `row-json-group/1`); opaque `bytes` payloads come only from an application's own builder through
+    `@foliwake/indexed-file`. Pages from rows (`pages`, `datasetPage`) wait for the planned `tabular` source plugin.
+  - The policy refuses column names that look personal unless they are acknowledged. It is a warning against
+    accidents: it cannot detect personal data in values.
+  - The secret check compares rows with the credential values that the site configuration names (`--config`,
+    `FOLIWAKE_CONFIG` or `./foliwake.config.json`). Outside a site configuration the build has no secret check
+    and says so.
+  - One thread compresses: no parallel workers yet. A gigabyte build is bounded in memory by `--memory` but takes
+    its time (2.3 million rows: about 40 s on a laptop).
 - Git text with Drive images (`git-markdown` with `driveImages`, not accepted yet; see
   [connect a Git repository](/guide/connect-git#images-from-a-google-drive-folder)):
   - A change in the Drive art folder alone starts no sync (no Git push, no Drive notification is watched): run
