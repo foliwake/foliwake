@@ -263,12 +263,18 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - The policy refuses column names that look personal unless they are acknowledged. It is a warning against
     accidents: it cannot detect personal data in values.
   - The secret check compares rows with the credential values that the site configuration names (`--config`,
-    `FOLIWAKE_CONFIG` or `./foliwake.config.json`, with the sites of a site store): a value of 8 characters or
-    more anywhere in a cell, a shorter one as a whole cell. Outside a site configuration the build has no secret
-    check and says so; it never knows credentials that the configuration does not name.
+    `FOLIWAKE_CONFIG` or `./foliwake.config.json`, with the sites of a site store; a named configuration other
+    than the folder's stops the build): with the engine's secret set, a value of 3 characters or more anywhere in
+    a cell, a shorter one as a whole cell. Outside a site configuration the build has no secret check and says so;
+    it never knows credentials that the configuration does not name.
   - One thread compresses: no parallel workers yet (2.3 million rows: about 40 s on a laptop). `--memory` bounds
-    the sort buffer; merging adds up to 64 × 64 KiB of read buffers and the writer one block and one leaf page;
-    JavaScript's heap may grow past these until it collects (`--max-old-space-size` caps it).
+    what the sort buffer allocates (row bytes and 28 bytes of numbers a row); a growing buffer and the sort hold a
+    short-lived copy. Merging adds, per run (at most 64), a 64 KiB read buffer, the bytes of one unfinished entry
+    and one parsed entry; the writer holds one block and one leaf page. JavaScript's heap may grow past these
+    until it collects (`--max-old-space-size` caps it).
+  - The new file is staged in a private folder next to `--out` and moved there only after the whole check; an
+    interrupted build (Ctrl-C, SIGTERM) removes its scratch, a killed one (SIGKILL) may leave private
+    `.<name>.staging-*` and work folders, which no build reads again.
 - Git text with Drive images (`git-markdown` with `driveImages`, not accepted yet; see
   [connect a Git repository](/guide/connect-git#images-from-a-google-drive-folder)):
   - A change in the Drive art folder alone starts no sync (no Git push, no Drive notification is watched): run

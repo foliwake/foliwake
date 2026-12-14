@@ -8,6 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { RunReader } from '../../dist/tabular/run-reader.js';
+import { SortBuffer } from '../../dist/tabular/sort-buffer.js';
 import { secretMatcher } from '../../dist/tabular/site-secrets.js';
 import { encodeEntry } from '../../dist/tabular/run-writer.js';
 import { writeAll } from '../../dist/tabular/write-all.js';
@@ -88,4 +89,24 @@ test('the secret matcher: the engine secret set, and values under 3 characters a
   const leaks = secretMatcher(['LONG-CREDENTIAL-VALUE', 'abc', 'xy']);
   assert.ok(leaks('x LONG-CREDENTIAL-VALUE y') && leaks('zabcz') && leaks('xy'), 'found');
   assert.ok(!leaks('xyz') && !leaks('ab') && !leaks('LONG-CREDENTIAL'), 'not found');
+});
+
+test('the sort buffer allocates within its budget, arena and entry arrays together', T, () => {
+  for (const [budget, size] of [
+    [1 << 20, 8],
+    [1 << 20, 3000],
+    [4 << 20, 100],
+  ]) {
+    const buffer = new SortBuffer(budget);
+    let n = 0;
+    const next = () => ({
+      key: Uint8Array.of(n % 256, n >> 8),
+      primaryKey: new Uint8Array(0),
+      row: new Uint8Array(size),
+      ordinal: ++n,
+    });
+    for (let entry = next(); buffer.fits(entry); entry = next()) buffer.add(entry);
+    const allocated = buffer.arena.length + buffer.columns.capacity * 28;
+    assert.ok(buffer.count > 1 && allocated <= budget, `budget ${budget}, rows of ${size} bytes`);
+  }
 });

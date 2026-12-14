@@ -180,3 +180,12 @@ test('the meta of each file is checked with the format rules before any row is r
   const sameGeo = (d) => ({ ...d, files: [{ ...d.files[1], key: [{ geo: ['lat', 'lat'], bits: 28 }, 'id'] }] });
   refused(() => plan(sameGeo), /lat and lng must be two different names/);
 });
+
+test('a "__proto__" member is an unknown field, never inherited publicness', T, () => {
+  const text = documentText((d) => ({ ...d, public: undefined }));
+  const inherited = text.replace(
+    '"name":"stores"',
+    '"__proto__":{"public":{"acknowledge":"every row of stores is public"}},"name":"stores"',
+  );
+  refused(() => planDataset(parseDatasetDocument(inherited).datasets[0]), /unknown field "__proto__"/);
+});

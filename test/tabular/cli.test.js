@@ -363,8 +363,18 @@ test(
         });
         assert.ok(piped.code !== 0 && clean(piped.out), 'piped input reached the output');
       }
-      await writeFile(path.join(dir, 'foliwake.config.json'), '{"version":1,"sites":[]}');
-      await writeFile(path.join(dir, 'other.json'), '{"version":1,"sites":[]}');
+      const site = {
+        id: 'demo',
+        code: { root: '.', repository: null },
+        sources: [{ id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: './content' } }],
+        storage: { endpoint: 'http://127.0.0.1:8333', bucket: 'foliwake-test-unused' },
+        stateDir: './.foliwake',
+        liveHosts: ['127.0.0.1'],
+        previewBaseHost: 'localhost',
+      };
+      const config = (token) => JSON.stringify({ version: 1, sites: [{ ...site, previewTokenEnv: token }] });
+      await writeFile(path.join(dir, 'foliwake.config.json'), config('FOLDER_TOKEN'));
+      await writeFile(path.join(dir, 'other.json'), config('OTHER_TOKEN'));
       const conflict = await build(dir, 'rows.csv', 'o.fwix', '--config', 'other.json');
       assert.ok(conflict.code === 1 && /CONFIG_CONFLICT/.test(conflict.out), 'a named config replaced the folder one');
     } finally {
@@ -372,3 +382,38 @@ test(
     }
   },
 );
+
+test('broken gzip input stops the build with an input refusal and leaves no scratch', T, async () => {
+  const dir = await workspace();
+  try {
+    const whole = gzipSync(csvOf(ROWS));
+    const broken = Buffer.concat([whole.subarray(0, whole.length / 2), Buffer.alloc(64, 7)]);
+    await writeFile(path.join(dir, 'bad.csv.gz'), broken);
+    const work = await mkdtemp(path.join(dir, 'work-'));
+    for (const input of ['bad.csv.gz', 'missing.csv.gz']) {
+      const result = await build(dir, input, 'o.fwix', '--work', work);
+      assert.ok(result.code === 1 && /INPUT_INVALID|ENOENT/.test(result.out) && clean(result.out), input);
+      assert.equal((await readdir(work)).length, 0, `${input}: the work folder was left`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('two rows of one group with one primary key are refused, also in different runs', T, async () => {
+  const group = (d) => ({
+    ...d,
+    columns: [...d.columns, { name: 'city', type: 'string', from: 'lat' }],
+    files: [{ name: 'stores', key: ['city'], payload: 'row-json-group/1', primaryKey: ['id'], tag: 'by-lat/1' }],
+  });
+  const dir = await workspace(group);
+  try {
+    const many = rowsOf(20_000);
+    await writeFile(path.join(dir, 'dup.csv'), csvOf([...many, { ...many[5] }]));
+    const result = await build(dir, 'dup.csv', 'o.fwix', '--memory', '1m');
+    const named = /rows 6 and 20001 have the same key and primary key/.test(result.out);
+    assert.ok(result.code === 1 && named && clean(result.out), 'duplicate across runs');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

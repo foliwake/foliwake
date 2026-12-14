@@ -35,7 +35,12 @@ function byteStream(spec: InputSpec): { stream: Readable; done: Promise<void> } 
   const raw = spec.path === '-' ? process.stdin : createReadStream(spec.path);
   if (!spec.gzip) return { stream: raw, done: Promise.resolve() };
   const gunzip = createGunzip();
-  return { stream: gunzip, done: pipeline(raw, gunzip) };
+  // Settled at once: a failure is never an unhandled rejection; the reader sees it through the stream.
+  const done = pipeline(raw, gunzip).then(
+    () => undefined,
+    () => undefined,
+  );
+  return { stream: gunzip, done };
 }
 
 /** The text of an input, decoded as strict UTF-8, chunk by chunk. */
@@ -53,7 +58,7 @@ async function* textChunks(spec: InputSpec): AsyncGenerator<string> {
     // Also when the build stops early: the file (and gzip) streams are closed, never left open.
     stream.destroy();
     // The pipeline settles once both streams are torn down; its error (if any) was already the reader's.
-    await done.catch(() => {});
+    await done;
   }
 }
 

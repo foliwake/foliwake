@@ -237,19 +237,25 @@ export async function buildIndexFile(options: BuildOptions): Promise<BuildReport
   const plan = await planOf(options);
   const work = await workFolder(options.workDir);
   const staging = await stagingFolder(path.resolve(options.out)).catch(async (error: unknown) => {
-    await removeScratch([work]);
-    throw error;
+    throw withScratchNote(error, await removeScratch([work]));
   });
   const stopWatching = onInterrupt([staging, work]);
-  let report: BuildReport | null = null;
+  let report: BuildReport;
   try {
     report = await finished(options, plan, work, path.join(staging, 'file.fwix'));
-    return report;
-  } finally {
+  } catch (error) {
     stopWatching();
-    const left = await removeScratch([staging, work]);
-    if (left.length > 0 && report !== null) report.scratchLeft = left;
+    throw withScratchNote(error, await removeScratch([staging, work]));
   }
+  stopWatching();
+  report.scratchLeft = await removeScratch([staging, work]);
+  return report;
+}
+
+/** The original failure, its message extended with the private scratch folders that could not be removed. */
+function withScratchNote(error: unknown, left: string[]): unknown {
+  if (left.length > 0 && error instanceof Error) error.message += ` (could not remove: ${left.join(', ')})`;
+  return error;
 }
 
 /** Builds, checks and moves the file into place; the report holds counts and names only. */

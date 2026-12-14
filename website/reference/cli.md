@@ -1118,7 +1118,7 @@ foliwake index build [INPUT] [flags]
 | `--file <value>` | the file entry of the document to build |
 | `--format <value>` | input format when the names do not tell |
 | `--json` | Format output as json. |
-| `--memory <value>` | the sort buffer, at least 1m; merging adds up to 64 x 64 KiB (see the limitations) |
+| `--memory <value>` | what the sort buffer may allocate, at least 1m; merging adds small per-run buffers (see the limitations) |
 | `--out <value>` | the .fwix to write (replaced only after the whole check passes) |
 | `--work <value>` | the folder for a private work folder (default: the system temp folder) |
 

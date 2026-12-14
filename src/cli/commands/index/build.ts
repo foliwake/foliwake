@@ -37,7 +37,8 @@ export default class IndexBuild extends Command {
     }),
     'block-size': Flags.string({ description: 'uncompressed block size: 4k to 1m, a power of two', default: '16k' }),
     memory: Flags.string({
-      description: 'the sort buffer, at least 1m; merging adds up to 64 x 64 KiB (see the limitations)',
+      description:
+        'what the sort buffer may allocate, at least 1m; merging adds small per-run buffers (see the limitations)',
       default: '256m',
     }),
     work: Flags.string({ description: 'the folder for a private work folder (default: the system temp folder)' }),

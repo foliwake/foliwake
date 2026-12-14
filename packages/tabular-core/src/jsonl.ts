@@ -29,7 +29,6 @@ export class JsonlParser {
     return out;
   }
 
-  /** Keeps the unfinished end of the text, refusing a line past the record limit before it grows further. */
   /**
    * Keeps the unfinished end of the text, refusing a line past the record limit before it grows further. A carriage
    * return at the end is not counted: it may be the first half of a CRLF split between two pieces.
@@ -67,7 +66,8 @@ export class JsonlParser {
 
   private parseText(text: string): unknown {
     try {
-      scanJsonText(text, { maxFields: LIMITS.fieldsPerRow, maxFieldBytes: LIMITS.fieldBytes });
+      const limits = { maxFields: LIMITS.fieldsPerRow, maxFieldBytes: LIMITS.fieldBytes, maxDepth: LINE_DEPTH };
+      scanJsonText(text, limits);
       return parseJsonKeepingNumbers(text);
     } catch (error) {
       if (error instanceof JsonTextProblem) throw this.error(this.line, error.message);

@@ -8,8 +8,8 @@ same module and the same dataset document, so neither has a way around the rules
 |---|---|
 | `parseDatasetDocument` | the dataset document `tabular-dataset/1`: strict, refusals with JSON paths |
 | `planDataset` | the policy on the document, before any row is read (below); the meta of each file |
-| `requireAcceptedSchema`, `schemaDigest` | P8: the exported schema's SHA-256 must be the accepted one |
-| `acceptedPlans` | the policy and the schema acceptance in one call: the only plans a `RowProjector` takes |
+| `schemaDigest`, `describeSchema` | P8: the exported schema's SHA-256 and the text a person reviews |
+| `acceptedPlans` | the policy and P8 on one dataset: frozen plans, the only ones a `RowProjector` takes |
 | `RowProjector` | one row → its record: publicness (P2), typed columns, JSON projection (P3), secrets (P6) |
 | `CsvParser`, `JsonlParser` | streaming; fields held to their UTF-8 size as read; duplicate JSON members refused |
 
@@ -23,9 +23,10 @@ The policy:
 - **P4** a name that looks personal (source, renamed, JSON path segment) needs `acknowledgePersonal`. It is a
   warning against accidents; it cannot detect personal data in values;
 - **P5** opaque `bytes` payloads are not built from rows;
-- **P6** every normalized scalar (text, number, boolean) and object key is checked for credential values before
-  serialization, through a `leaksSecret` callback the engine provides (in the CLI: the site configuration's
-  credential values; 8 characters or more anywhere, shorter ones as whole values);
+- **P6** every normalized scalar (text, number, boolean, null) and object key is checked for credential values,
+  column by column, before serialization, through a `leaksSecret` callback the engine provides (in the CLI: the
+  engine's secret set over the site configuration's credential values, 3 characters or more anywhere, shorter
+  ones as whole values);
 - **P7** no message, log or report holds a row value: refusals name a JSON path, a column, a row number;
 - **P8** a schema digest must be accepted in the document.
 

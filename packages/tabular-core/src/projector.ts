@@ -17,7 +17,7 @@ import type { Publicness } from './dataset.js';
 import { rowInvalid, TabularError } from './errors.js';
 import { LIMITS } from './limits.js';
 import { normalizeValue, type SourceValue, ValueProblem } from './normalize.js';
-import type { AcceptedFilePlan } from './schema.js';
+import { type AcceptedFilePlan, isAcceptedPlan } from './schema.js';
 
 /** One row of the input: its fields by source column name. */
 export interface SourceRow {
@@ -71,8 +71,9 @@ export class RowProjector {
     private readonly plan: AcceptedFilePlan,
     private readonly leaksSecret: LeaksSecret | null,
   ) {
-    // The policy boundary: only a plan whose schema was accepted (P8) projects rows.
-    if (plan.accepted !== true) throw new TabularError('SCHEMA_NOT_ACCEPTED', 'a file plan without an accepted schema');
+    // The policy boundary: only a plan that acceptedPlans() issued (P8 passed) projects rows; a copy does not.
+    if (!isAcceptedPlan(plan))
+      throw new TabularError('SCHEMA_NOT_ACCEPTED', 'a file plan acceptedPlans() did not issue');
     this.meta = { ...plan.meta, format: 'fwix/2', writer: WRITER_PROFILE };
   }
 
@@ -80,43 +81,43 @@ export class RowProjector {
   project(row: SourceRow, ordinal: number): ProjectedRow | null {
     if (row.fieldCount > LIMITS.fieldsPerRow) throw rowInvalid(ordinal, `more than ${LIMITS.fieldsPerRow} fields`);
     if (!isPublic(this.plan.dataset.public, row)) return null;
-    const values = this.normalize(row, ordinal);
-    this.checkSecrets(values, ordinal);
-    this.checkSize(values, ordinal);
-    return this.encode(values, ordinal);
+    return this.encode(this.normalize(row, ordinal), ordinal);
   }
 
-  /** The normalized row, in a prototype-free object, held to the row size while it grows. */
+  /**
+   * The normalized row, column by column: each value is checked for secrets (P6) and counted, in exact canonical
+   * UTF-8 bytes, before the next one is made, so a row stops at its first secret or at the row size.
+   */
   private normalize(row: SourceRow, ordinal: number): Row {
     const values = Object.create(null) as Row;
+    let bytes = 1;
     for (const column of this.plan.columns) {
-      try {
-        values[column.name] = normalizeValue(column, row.get(column.from));
-      } catch (error) {
-        if (error instanceof ValueProblem) throw rowInvalid(ordinal, `column "${column.name}": ${error.message}`);
-        throw error;
-      }
+      const value = this.value(column, row, ordinal);
+      this.checkSecrets(column.name, value, ordinal);
+      bytes += memberBytes(column.name, value);
+      if (bytes > LIMITS.rowBytes) throw rowInvalid(ordinal, `a normalized row over ${LIMITS.rowBytes} bytes`);
+      values[column.name] = value;
     }
     return values;
   }
 
-  /** The row's exact canonical size, member by member, before its payload is made. */
-  private checkSize(values: Row, ordinal: number): void {
-    let bytes = 1;
-    for (const [name, value] of Object.entries(values)) {
-      bytes += memberBytes(name, value);
-      if (bytes > LIMITS.rowBytes) throw rowInvalid(ordinal, `a normalized row over ${LIMITS.rowBytes} bytes`);
+  private value(column: AcceptedFilePlan['columns'][number], row: SourceRow, ordinal: number): JsonValue {
+    try {
+      return normalizeValue(column, row.get(column.from));
+    } catch (error) {
+      if (error instanceof ValueProblem) throw rowInvalid(ordinal, `column "${column.name}": ${error.message}`);
+      throw error;
     }
   }
 
-  private checkSecrets(values: Row, ordinal: number): void {
+  private checkSecrets(name: string, value: JsonValue, ordinal: number): void {
     if (this.leaksSecret === null) return;
-    for (const [name, value] of Object.entries(values)) {
-      for (const text of texts(value)) {
-        if (!this.leaksSecret(text)) continue;
-        const message = `row ${ordinal}: column "${name}" holds a configured credential or secret (P6)`;
-        throw new TabularError('SECRET_IN_ROW', message);
-      }
+    for (const text of texts(value)) {
+      if (!this.leaksSecret(text)) continue;
+      throw new TabularError(
+        'SECRET_IN_ROW',
+        `row ${ordinal}: column "${name}" holds a configured credential or secret (P6)`,
+      );
     }
   }
 

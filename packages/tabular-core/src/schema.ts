@@ -56,12 +56,25 @@ export interface AcceptedFilePlan extends FilePlan {
   readonly accepted: true;
 }
 
+/** Freezes a plan and everything in it, also parts that are already frozen themselves. */
 function deepFreeze<T>(value: T): T {
-  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+  if (typeof value === 'object' && value !== null) {
     for (const inner of Object.values(value)) deepFreeze(inner);
     Object.freeze(value);
   }
   return value;
+}
+
+/** The plans acceptedPlans() issued: the identity a projector checks (a structural copy is not one). */
+const ISSUED = new WeakSet<object>();
+
+export function isAcceptedPlan(plan: object): boolean {
+  return ISSUED.has(plan);
+}
+
+function issue(plan: AcceptedFilePlan): AcceptedFilePlan {
+  ISSUED.add(plan);
+  return plan;
 }
 
 /**
@@ -72,7 +85,7 @@ export function acceptedPlans(dataset: Dataset): AcceptedFilePlan[] {
   const plans = planDataset(dataset);
   const digest = schemaDigest(dataset, plans);
   if (dataset.acceptedSchema === digest) {
-    return plans.map((plan) => deepFreeze({ ...plan, schemaDigest: digest, accepted: true as const }));
+    return plans.map((plan) => issue(deepFreeze({ ...plan, schemaDigest: digest, accepted: true as const })));
   }
   const was = dataset.acceptedSchema === null ? 'no acceptedSchema' : `acceptedSchema ${dataset.acceptedSchema}`;
   throw new TabularError(

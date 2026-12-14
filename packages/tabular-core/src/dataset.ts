@@ -85,7 +85,7 @@ function objectAt(value: Json | undefined, path: string, required: string[], opt
   for (const key of Object.keys(value)) {
     if (!required.includes(key) && !optional.includes(key)) throw configInvalid(path, `unknown field "${key}"`);
   }
-  for (const key of required) if (!(key in value)) throw configInvalid(path, `missing field "${key}"`);
+  for (const key of required) if (!Object.hasOwn(value, key)) throw configInvalid(path, `missing field "${key}"`);
   return value;
 }
 
@@ -124,8 +124,8 @@ function jsonPointer(value: Json | undefined, path: string): string {
 }
 
 function jsonProjection(object: JsonObject, name: string, path: string): string[] | null {
-  const hasPaths = 'paths' in object;
-  const hasAck = 'acknowledgeSubtree' in object;
+  const hasPaths = Object.hasOwn(object, 'paths');
+  const hasAck = Object.hasOwn(object, 'acknowledgeSubtree');
   if (hasPaths === hasAck)
     throw configInvalid(path, 'a json column needs exactly one of "paths" or "acknowledgeSubtree"');
   if (hasAck) {
@@ -145,10 +145,11 @@ function column(value: Json, path: string): DatasetColumn {
   const name = nameAt(object.name, `${path}.name`);
   if (!COLUMN_TYPES.includes(object.type as ColumnType)) throw configInvalid(`${path}.type`, 'is not a column type');
   const type = object.type as ColumnType;
-  const from = 'from' in object ? nameAt(object.from, `${path}.from`) : name;
-  if ('required' in object && typeof object.required !== 'boolean') throw configInvalid(`${path}.required`, 'boolean');
+  const from = Object.hasOwn(object, 'from') ? nameAt(object.from, `${path}.from`) : name;
+  if (Object.hasOwn(object, 'required') && typeof object.required !== 'boolean')
+    throw configInvalid(`${path}.required`, 'boolean');
   const isJson = type === 'json';
-  if (!isJson && ('paths' in object || 'acknowledgeSubtree' in object)) {
+  if (!isJson && (Object.hasOwn(object, 'paths') || Object.hasOwn(object, 'acknowledgeSubtree'))) {
     throw configInvalid(path, 'only a json column has "paths" or "acknowledgeSubtree"');
   }
   const paths = isJson ? jsonProjection(object, name, path) : null;
@@ -157,7 +158,7 @@ function column(value: Json, path: string): DatasetColumn {
 
 function publicness(value: Json | undefined, dataset: string, path: string): Publicness {
   if (!isObject(value)) throw configInvalid(path, 'must be {"when": …} or {"acknowledge": …}');
-  if ('acknowledge' in value) {
+  if (Object.hasOwn(value, 'acknowledge')) {
     objectAt(value, path, ['acknowledge'], []);
     const expected = `every row of ${dataset} is public`;
     if (value.acknowledge !== expected) throw configInvalid(`${path}.acknowledge`, `must be "${expected}"`);
@@ -175,19 +176,19 @@ function publicness(value: Json | undefined, dataset: string, path: string): Pub
 
 function keyPart(value: Json, path: string): KeyPart {
   if (typeof value === 'string') return { kind: 'column', column: nameAt(value, path), as: null };
-  if (isObject(value) && 'geo' in value) {
+  if (isObject(value) && Object.hasOwn(value, 'geo')) {
     const object = objectAt(value, path, ['geo', 'bits'], ['name']);
     const [lat, lng] = listAt(object.geo, `${path}.geo`, 2, 2).map((v, i) => nameAt(v, `${path}.geo[${i}]`));
     const bits = object.bits;
     if (typeof bits !== 'number' || !Number.isInteger(bits) || bits < 2 || bits > 60 || bits % 2 !== 0) {
       throw configInvalid(`${path}.bits`, 'must be an even integer from 2 to 60');
     }
-    const name = 'name' in object ? nameAt(object.name, `${path}.name`) : DEFAULT_GEO_NAME;
+    const name = Object.hasOwn(object, 'name') ? nameAt(object.name, `${path}.name`) : DEFAULT_GEO_NAME;
     return { kind: 'geo', name, lat: lat!, lng: lng!, bits };
   }
   const object = objectAt(value, path, ['column'], ['as']);
   const column = nameAt(object.column, `${path}.column`);
-  if (!('as' in object)) return { kind: 'column', column, as: null };
+  if (!Object.hasOwn(object, 'as')) return { kind: 'column', column, as: null };
   if (!KEY_AS.includes(object.as as KeyAs)) throw configInvalid(`${path}.as`, `must be one of ${KEY_AS.join(', ')}`);
   return { kind: 'column', column, as: object.as as KeyAs };
 }
@@ -195,8 +196,8 @@ function keyPart(value: Json, path: string): KeyPart {
 function file(value: Json, path: string): DatasetFile {
   const object = objectAt(value, path, ['name', 'key', 'tag'], ['payload', 'primaryKey', 'columns', 'prepared']);
   const name = textAt(object.name, `${path}.name`, DATASET_NAME, 'must be 1 to 32 of a-z, 0-9, -');
-  const payload = 'payload' in object ? object.payload : 'row-json/1';
-  if (payload === 'bytes' || 'prepared' in object) {
+  const payload = Object.hasOwn(object, 'payload') ? object.payload : 'row-json/1';
+  if (payload === 'bytes' || Object.hasOwn(object, 'prepared')) {
     throw configInvalid(
       path,
       'a bytes payload is written by an application builder through the writer library, not from rows',
@@ -205,9 +206,12 @@ function file(value: Json, path: string): DatasetFile {
   if (payload !== 'row-json/1' && payload !== 'row-json-group/1') throw configInvalid(`${path}.payload`, 'unknown');
   const key = listAt(object.key, `${path}.key`, 1, 8).map((p, i) => keyPart(p, `${path}.key[${i}]`));
   const isGroup = payload === 'row-json-group/1';
-  if (isGroup !== 'primaryKey' in object) throw configInvalid(path, 'a group payload needs "primaryKey", and only it');
+  if (isGroup !== Object.hasOwn(object, 'primaryKey'))
+    throw configInvalid(path, 'a group payload needs "primaryKey", and only it');
   const primaryKey = isGroup ? names(object.primaryKey, `${path}.primaryKey`, 8) : null;
-  const columns = 'columns' in object ? names(object.columns, `${path}.columns`, LIMITS.authorizedColumns) : null;
+  const columns = Object.hasOwn(object, 'columns')
+    ? names(object.columns, `${path}.columns`, LIMITS.authorizedColumns)
+    : null;
   const tag = textAt(object.tag, `${path}.tag`, TAG, 'must be 1 to 64 of a-z, 0-9, ".", "/", "-"');
   return { name, key, tag, payload, primaryKey, columns };
 }
@@ -246,7 +250,7 @@ const DATASET_FIELDS = ['from', 'key', 'acknowledgePersonal', 'acceptedSchema', 
 function dataset(value: Json, path: string): Dataset {
   const object = objectAt(value, path, ['name', 'columns', 'public', 'files'], DATASET_FIELDS);
   for (const later of ['pages', 'datasetPage']) {
-    if (later in object)
+    if (Object.hasOwn(object, later))
       throw configInvalid(
         `${path}.${later}`,
         'pages from rows are not supported yet (planned with the tabular source plugin)',
@@ -264,18 +268,18 @@ function dataset(value: Json, path: string): Dataset {
   const files = listAt(object.files, `${path}.files`, 1, LIMITS.filesPerDataset).map((f, i) =>
     file(f, `${path}.files[${i}]`),
   );
-  const accepted =
-    'acceptedSchema' in object
-      ? textAt(object.acceptedSchema, `${path}.acceptedSchema`, DIGEST, 'sha256:<64 hex>')
-      : null;
+  const accepted = Object.hasOwn(object, 'acceptedSchema')
+    ? textAt(object.acceptedSchema, `${path}.acceptedSchema`, DIGEST, 'sha256:<64 hex>')
+    : null;
   return {
     name,
-    from: 'from' in object ? fileSource(object.from, `${path}.from`) : null,
-    key: 'key' in object ? names(object.key, `${path}.key`, 8) : null,
+    from: Object.hasOwn(object, 'from') ? fileSource(object.from, `${path}.from`) : null,
+    key: Object.hasOwn(object, 'key') ? names(object.key, `${path}.key`, 8) : null,
     columns,
     public: publicness(object.public, name, `${path}.public`),
-    acknowledgePersonal:
-      'acknowledgePersonal' in object ? names(object.acknowledgePersonal, `${path}.acknowledgePersonal`, 64) : [],
+    acknowledgePersonal: Object.hasOwn(object, 'acknowledgePersonal')
+      ? names(object.acknowledgePersonal, `${path}.acknowledgePersonal`, 64)
+      : [],
     acceptedSchema: accepted,
     files,
   };
@@ -289,7 +293,8 @@ function wholeNumbers(value: unknown): Json {
   if (value instanceof JsonNumber) return /^-?(0|[1-9][0-9]{0,15})$/.test(value.source) ? Number(value.source) : NaN;
   if (Array.isArray(value)) return value.map(wholeNumbers);
   if (value === null || typeof value !== 'object') return value as Json;
-  const out: Record<string, Json> = {};
+  // Prototype-free: a "__proto__" member is an ordinary (unknown) field, never an inherited one.
+  const out = Object.create(null) as Record<string, Json>;
   for (const [key, inner] of Object.entries(value)) out[key] = wholeNumbers(inner);
   return out;
 }
@@ -305,7 +310,7 @@ function parseJson(text: string): Json {
   }
 }
 
-/** Parses and checks the shape of a dataset document. Policy rules are checked by `checkPolicy`. */
+/** Parses and checks the shape of a dataset document. Policy rules are checked by `planDataset`. */
 export function parseDatasetDocument(text: string): DatasetDocument {
   if (Buffer.byteLength(text, 'utf8') > LIMITS.documentBytes) throw configInvalid('document', 'is over 64 KiB');
   const object = objectAt(parseJson(text), 'document', ['datasets'], []);

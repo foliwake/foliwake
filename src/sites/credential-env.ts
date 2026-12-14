@@ -79,7 +79,7 @@ export function sourceCredentialProblem(name: unknown, what: string): string | n
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Every field of a site entry (as written) that names a credential variable. */
-function credentialFields(site: Record<string, unknown>): Array<[string, unknown]> {
+export function credentialFields(site: Record<string, unknown>): Array<[string, unknown]> {
   const out: Array<[string, unknown]> = [];
   if (isObject(site.storage)) for (const key of ['accessKeyEnv', 'secretKeyEnv']) out.push([`storage.${key}`, site.storage[key]]);
   out.push(['previewTokenEnv', site.previewTokenEnv]);

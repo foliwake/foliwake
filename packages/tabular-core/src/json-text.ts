@@ -17,6 +17,8 @@ export interface ScanLimits {
   maxFields?: number;
   /** UTF-8 bytes of one top-level member's value (rows: 65 536). */
   maxFieldBytes?: number;
+  /** Nesting depth, checked before a container is opened. */
+  maxDepth?: number;
 }
 
 /** UTF-8 bytes of `text[start, end)`. */
@@ -107,10 +109,16 @@ class Scanner {
   }
 
   private open(object: boolean): void {
+    if (this.limits.maxDepth !== undefined && this.stack.length >= this.limits.maxDepth) {
+      throw new JsonTextProblem(`nested deeper than ${this.limits.maxDepth}`);
+    }
     this.stack.push({ object, names: object ? new Set() : null, expectName: object });
   }
 
+  /** A closing delimiter must close the open container of its kind: nothing unbalanced gets further. */
   private close(i: number): void {
+    const frame = this.stack[this.stack.length - 1];
+    if (frame === undefined || frame.object !== (this.text[i] === '}')) throw new JsonTextProblem('not JSON');
     if (this.stack.length === 1) this.closeTopValue(i);
     this.stack.pop();
   }

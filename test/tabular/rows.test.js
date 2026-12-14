@@ -231,13 +231,16 @@ test('limits do not depend on delimiters, line ends or chunking', T, () => {
   for (const text of [`a,b\n1,${exact}`, `a,b\n${exact},1\n`, `a,b\r\n1,${exact}\r\n`, `a,b\n"${exact}",1\n`]) {
     assert.ok(feed(new CsvParser(), text, 1000).length === 2, 'a field of exactly 65 536 bytes');
   }
-  const line = `{"a":"${'z'.repeat(16 * 1_048_576 - 8)}"}`;
+  // A line of exactly 16 MiB: 255 fields under the field limit, the last one filling the rest.
+  const fields = Array.from({ length: 255 }, (_, i) => `"f${String(i).padStart(3, '0')}":"${'z'.repeat(65_530)}"`);
+  const prefix = `{${fields.join(',')},"last":"`;
+  const line = `${prefix}${'z'.repeat(16 * 1_048_576 - prefix.length - 2)}"}`;
   const crlf = `${line}\r\n`;
   for (const split of [crlf.length - 2, crlf.length - 1, crlf.length]) {
     const parser = new JsonlParser();
     const parts = [crlf.slice(0, split), crlf.slice(split)];
     const error = problem(() => parts.flatMap((part) => parser.push(part)).concat(parser.end()));
-    assert.ok(error === null || !/a line over/.test(error.message), `split ${split}: the line limit depends on CRLF`);
+    assert.ok(error === null, `split ${split}: the line limit depends on where CRLF is split`);
   }
   for (const root of ['5', '[1,2]', '"text"']) {
     const error = problem(() => feed(new JsonlParser(), root, 2));
@@ -253,4 +256,21 @@ test('P6 reads null too: a matcher sees every scalar spelling', T, async () => {
   );
   p.project(csvRow({ ...STORE, name: undefined }), 1);
   assert.ok(seen.has('null'), 'null was not checked');
+});
+
+test('JSON text: unbalanced and deep input is refused while it is scanned; CSV json null is null', T, () => {
+  const unbalanced = `{"a":${'}'.repeat(40)}${'{"b":'.repeat(40)}1${'}'.repeat(40)}}`;
+  for (const bad of [unbalanced, `{"a":${'['.repeat(30)}${']'.repeat(30)}}`, '{"a":[1}}']) {
+    const error = problem(() => feed(new JsonlParser(), bad, 7));
+    assert.ok(error?.code === 'INPUT_INVALID' && /not JSON|nested deeper/.test(error.message), 'controlled refusal');
+  }
+  const value = normalizeValue(column('json', { paths: ['/a'] }), csv('null'));
+  assert.ok(value === null, 'a CSV json null is null, as in JSONL');
+});
+
+test('a copy of an accepted plan is not accepted', T, async () => {
+  const [plan] = await acceptedPlansOf();
+  const error = problem(() => new RowProjector({ ...plan }, null));
+  assert.ok(error?.code === 'SCHEMA_NOT_ACCEPTED', 'a structural copy projected rows');
+  assert.ok(Object.isFrozen(plan.meta.columns[0]) && Object.isFrozen(plan.dataset.columns[0]), 'deeply frozen');
 });

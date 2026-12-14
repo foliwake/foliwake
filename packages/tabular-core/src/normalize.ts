@@ -83,7 +83,7 @@ function toText(source: SourceValue): string {
 function parseCell(raw: string): unknown {
   if (jsonDepth(raw) > LIMITS.jsonDepth) throw problem(`json nested deeper than ${LIMITS.jsonDepth}`);
   try {
-    scanJsonText(raw);
+    scanJsonText(raw, { maxDepth: LIMITS.jsonDepth });
     return parseJsonKeepingNumbers(raw);
   } catch (error) {
     if (error instanceof JsonTextProblem) throw problem(error.message);
@@ -103,7 +103,7 @@ export function jsonDepth(raw: string): number {
       else if (c === 0x22) inString = false;
     } else if (c === 0x22) inString = true;
     else if (c === 0x5b || c === 0x7b) deepest = Math.max(deepest, ++depth);
-    else if (c === 0x5d || c === 0x7d) depth -= 1;
+    else if ((c === 0x5d || c === 0x7d) && --depth < 0) return Number.POSITIVE_INFINITY;
   }
   return deepest;
 }
@@ -172,7 +172,11 @@ function project(value: unknown, paths: string[]): unknown {
 
 function toJson(source: SourceValue, column: DatasetColumn): JsonValue {
   const value = source.kind === 'csv' ? parseCell(source.text!) : source.value;
-  if (value === null && column.required) throw problem('a required value is missing');
+  // A JSON null is a missing value, in a CSV cell as in JSONL: null for an optional column, refused for a required.
+  if (value === null) {
+    if (column.required) throw problem('a required value is missing');
+    return null;
+  }
   const kept = plain(column.paths === null ? value : project(value, column.paths));
   try {
     // Canonical form refuses what a file cannot hold: text that is not NFC or not assigned, depth.

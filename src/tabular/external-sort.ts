@@ -110,7 +110,8 @@ export interface SortStats {
 
 export class ExternalSorter {
   private readonly buffer: SortBuffer;
-  private runs: string[] = [];
+  /** Run files by generation: a run of generation g merges 64 runs of generation g − 1. */
+  private generations: string[][] = [];
   private runCount = 0;
   readonly stats: SortStats = { entries: 0, runs: 0, mergePasses: 0 };
 
@@ -133,37 +134,58 @@ export class ExternalSorter {
     return path.join(this.workDir, `run-${this.runCount}.bin`);
   }
 
-  /**
-   * Writes the buffer as a run. When 64 runs are waiting, they are merged into one at once, so no more than 64
-   * run files (and names) are ever kept, whatever the input size.
-   */
+  /** Writes the buffer as a run of generation 0. */
   private async spill(): Promise<void> {
     if (this.buffer.count === 0) return;
     const file = this.nextRunFile();
     await this.buffer.writeRun(file, this.buffer.order());
-    this.runs.push(file);
     this.buffer.clear();
-    if (this.runs.length >= FAN_IN) await this.mergeWaiting();
+    await this.addRun(0, file);
   }
 
-  private async mergeWaiting(): Promise<void> {
+  /**
+   * Adds a run to its generation; 64 runs of one generation merge into one of the next. Every entry is rewritten
+   * once per generation (logarithmic in the number of runs), and at most 63 runs wait in each generation.
+   */
+  private async addRun(generation: number, file: string): Promise<void> {
+    const runs = (this.generations[generation] ??= []);
+    runs.push(file);
+    if (runs.length < FAN_IN) return;
+    this.generations[generation] = [];
     this.stats.mergePasses += 1;
-    const file = this.nextRunFile();
-    await writeMerged(file, this.runs);
-    this.runs = [file];
+    const merged = this.nextRunFile();
+    await writeMerged(merged, runs);
+    await this.addRun(generation + 1, merged);
+  }
+
+  /** The runs left for the final merge: at most 64, the smaller generations merged first when there are more. */
+  private async finalRuns(): Promise<string[]> {
+    let pending = this.generations.flat();
+    for (let g = 0; pending.length > FAN_IN; g += 1) {
+      const runs = this.generations[g] ?? [];
+      if (runs.length < 2) continue;
+      this.generations[g] = [];
+      this.stats.mergePasses += 1;
+      const merged = this.nextRunFile();
+      await writeMerged(merged, runs);
+      (this.generations[g + 1] ??= []).push(merged);
+      pending = this.generations.flat();
+    }
+    return pending;
   }
 
   /** All entries in order. Entries that fit the budget never touch the disk. */
   async *sorted(): AsyncGenerator<SortEntry> {
-    if (this.runs.length === 0) {
+    if (this.generations.length === 0) {
       for (const i of this.buffer.order()) yield this.buffer.entry(i);
       this.buffer.clear();
       return;
     }
     await this.spill();
     this.buffer.clear(true);
-    if (this.runs.length > 1) this.stats.mergePasses += 1;
-    yield* mergeRuns(this.runs);
+    const runs = await this.finalRuns();
+    if (runs.length > 1) this.stats.mergePasses += 1;
+    yield* mergeRuns(runs);
   }
 }
 

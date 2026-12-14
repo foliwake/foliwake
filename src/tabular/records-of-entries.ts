@@ -1,7 +1,7 @@
 // Sorted entries → the records a writer takes. Two rows with the same key are an error, unless the file groups
 // rows (`row-json-group/1`): then rows that share a key become one record, ordered by primary key, which no two of
 // them may share. Messages name row numbers, never keys or values.
-import { compareBytes, MAX_RECORD_BYTES } from '@foliwake/indexed-file';
+import { compareBytes, keyWidth, MAX_RECORD_BYTES, varintLength } from '@foliwake/indexed-file';
 import { type FilePlan, TabularError } from '@foliwake/tabular-core';
 
 import type { SortEntry } from './external-sort.js';
@@ -37,34 +37,40 @@ function groupPayload(rows: SortEntry[]): Uint8Array {
   return new Uint8Array(Buffer.concat(parts));
 }
 
-/** The record of a group, as the writer will encode it: key, two varints (at most 8 bytes each), `[`, `]`. */
-const RECORD_FRAME = 2 * 8 + 2;
-
+/** A group's rows, with the exact size of the record the writer will encode from them. */
 class Group {
   rows: SortEntry[] = [];
-  bytes = RECORD_FRAME;
+  private payload = 2;
+
+  constructor(private readonly keyWidth: number) {}
+
+  /** The encoded record: key length (variable keys only), key, payload length, payload `[row,row]`. */
+  private recordBytes(key: Uint8Array, payload: number): number {
+    const keyField = this.keyWidth === 0 ? varintLength(key.length) + key.length : key.length;
+    return keyField + varintLength(payload) + payload;
+  }
 
   add(entry: SortEntry): void {
     const last = this.rows[this.rows.length - 1];
     if (last !== undefined && compareBytes(last.primaryKey, entry.primaryKey) === 0) {
       throw duplicate(last, entry, 'key and primary key');
     }
-    // The key once, then the row and its comma, before the row is kept.
-    this.bytes += entry.row.length + 1 + (this.rows.length === 0 ? entry.key.length : 0);
-    if (this.bytes > MAX_RECORD_BYTES) {
+    const payload = this.payload + entry.row.length + (this.rows.length > 0 ? 1 : 0);
+    if (this.recordBytes(entry.key, payload) > MAX_RECORD_BYTES) {
       throw new TabularError('ROW_INVALID', `the group of row ${entry.ordinal} is larger than 1 MiB`);
     }
+    this.payload = payload;
     this.rows.push(entry);
   }
 }
 
-async function* groupRecords(entries: AsyncIterable<SortEntry>): AsyncGenerator<RecordOut> {
-  let group = new Group();
+async function* groupRecords(entries: AsyncIterable<SortEntry>, keyWidth: number): AsyncGenerator<RecordOut> {
+  let group = new Group(keyWidth);
   for await (const entry of entries) {
     const first = group.rows[0];
     if (first !== undefined && compareBytes(first.key, entry.key) !== 0) {
       yield { key: first.key, payload: groupPayload(group.rows) };
-      group = new Group();
+      group = new Group(keyWidth);
     }
     group.add(entry);
   }
@@ -82,5 +88,5 @@ async function* counted(entries: AsyncIterable<SortEntry>, tally: { entries: num
 
 export function groupedRecords(plan: FilePlan, entries: AsyncIterable<SortEntry>, tally: { entries: number }) {
   const all = counted(entries, tally);
-  return plan.meta.payload === 'row-json-group/1' ? groupRecords(all) : singleRecords(all);
+  return plan.meta.payload === 'row-json-group/1' ? groupRecords(all, keyWidth(plan.meta.key)) : singleRecords(all);
 }
