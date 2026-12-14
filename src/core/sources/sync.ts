@@ -1,6 +1,7 @@
 // The work of `sources.sync`: the coordinator's sync of one source or all of
 // them, as the CLI ran it, with the operation's link to each attempt, its claim
 // checked before each selection, cancellation and progress.
+import { siteBlobLookup } from '../../files/site-blobs.js';
 import { liveSiteBlocksReader, publishedPagesReader, readMigrationSiteBlocks } from '../../operations/site-content.js';
 import { siteHostsOf } from '../../sites/site-hosts.js';
 import { dataSyncOptions } from '../../sites/file-settings.js';
@@ -65,6 +66,7 @@ export async function coordinatorOptions(work: WorkContext, config: Credentialed
     siteBlocks: await siteBlocksFor(config, validationCode),
     siteHosts: siteHostsOf(config),
     ...dataSyncOptions(config.data),
+    ...(config.data ? { pointerBlobs: siteBlobLookup(config) } : {}),
     waitForRunning: true, // one sync of a source at a time
     signal: work.signal,
     credentials: credentialsOfRuntime(work.runtime),

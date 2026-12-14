@@ -8,7 +8,7 @@
 // - the engine build and the compile context (code release, dialect, soft checks…): `context`;
 // - a rendered page's images: the digest of each (PageCache.digestOf) must equal the recorded one;
 //   a page whose result depends on the file system in another way (an image not found or outside
-//   the root, any data file problem) is never stored;
+//   the root, any data file or pointer problem) is never stored;
 // - a rendered page's data links (src/content/page-data-inputs.ts): the digest of each data file, record,
 //   companion file and narration sidecar, or its absence (null), must be what was recorded. The data setting
 //   itself is in `context` (src/files/kinds.ts dataCacheContext).
@@ -172,7 +172,8 @@ async function storeEntry(cache: PageCache, key: string, input: CachedPageInput,
 }
 
 function dependsOnFileSystem(diagnostic: { code: string }): boolean {
-  return FILE_SYSTEM_CODES.has(diagnostic.code) || diagnostic.code.startsWith('CONTENT_DATA_');
+  const { code } = diagnostic;
+  return FILE_SYSTEM_CODES.has(code) || code.startsWith('CONTENT_DATA_') || code.startsWith('CONTENT_POINTER_');
 }
 
 // The data dependencies of a page that links data files: their digests, null for a file that is not there.

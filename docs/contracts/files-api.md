@@ -1,10 +1,12 @@
-# Files API: batch check and uploads (file-layer slice 4c)
+# Files API: batch check and uploads (file-layer slices 4c, 4d)
 
 Routes of the engine's API listener (`foliwake server`, `src/http/files-routes.ts`), outside the 1 MB RPC. Design:
-file-layer §6.1, §6.2. Clients: `src/files/upload/client.ts` (`foliwake asset add` from slice 4d uses it).
+file-layer §6.1, §6.2. Clients: `src/files/upload/client.ts` and `src/files/local/server-files.ts` (`foliwake
+asset add`, `push`, `status`, `fetch`, slice 4d).
 
-Every request needs a sign-in key as `Authorization: Bearer …` whose grant has `files.write` on the site
-(`admin`, `developer` and `author` roles; no CI key; an author extension's key is refused with `KEY_FORBIDS`).
+Every request needs a sign-in key as `Authorization: Bearer …` whose grant has `files.write` on the site, a download
+`files.read` (`admin`, `developer` and `author` roles; no CI key; an author extension's key is refused with
+`KEY_FORBIDS`).
 Through `foliwake server`'s one port, a request under `/api/sites/<site>/files/` with a Bearer key reaches this
 listener; without one it reaches the dashboard, which has no such route. The site's store must be bound to the site
 and pass the store's capability probe (C1–C5), as for every write (`SITE_NOT_ADOPTED`, `SITE_BINDING_CONFLICT`,
@@ -48,8 +50,25 @@ Content-Type: application/json
   (more than 5000 parts: S3 numbers 10,000, retries take numbers too), `FILE_STORE_FALLBACK_LIMIT` (over 100 MiB on
   a store whose multipart completion is not create-only, which therefore spools); and for a stored object
   that fails: `FILE_STORED_DIFFERENT`, `CONTENT_DATA_INVALID`. The type comes from the registry, never the client.
-- Not yet: `operation: "download"` (with pulled pointers), the collector's `claim` (slice 10a-1), `maxSiteBytes`
-  (10a-1), takedown refusals (10b), `header` in an upload action (the caller uses its own key).
+- `operation: "check"` (slice 4d, `foliwake asset status` and a push from a folder): the same objects, answered
+  `present`, `missing` (no `upload`) or `refused` only. It begins no upload session, ends none and claims nothing, so
+  asking about a file never makes another uploader wait. It is not free of writes: a stored object without a receipt
+  is read, checked and gets one, as above.
+- Not yet: `operation: "download"` (with pulled pointers and the dev cache), the collector's `claim` (slice 10a-1),
+  `maxSiteBytes` (10a-1), takedown refusals (10b), `header` in an upload action (the caller uses its own key).
+
+## Download
+
+```http
+GET /api/sites/<site>/files/<sha256>.<ext>          (files.read)
+```
+
+The stored object `media/<sha256>.<ext>`, whole, `Content-Type` from the registry, `Content-Disposition:
+attachment`, `Cache-Control: no-store` (slice 4d, `foliwake asset fetch`). Only a kind the site takes
+(`FILES_NOT_ENABLED`, `FILE_KIND_NOT_ALLOWED`, `422`); `404 FILE_NOT_STORED` when the store does not hold it. The
+caller checks the SHA-256 of what it received before it keeps it. No ranges yet. Its scope is every stored file of
+an allowed kind, published or not (an author may read what was uploaded for a preview); publicly a file is served only
+once a live release lists it.
 
 ## Whole file
 

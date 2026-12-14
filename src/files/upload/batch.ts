@@ -2,6 +2,8 @@
 // `missing` (with where to upload it), `uploading` (another caller's session is sending it now, by its upload claim:
 // ask again later) or `refused` (before any byte). The shape follows the Git LFS batch API. No claim of the collector
 // is written yet (slice 10a-1, file-layer §11.5): nothing is deleted before then, so the `claim` field is absent.
+// `operation: "check"` (slice 4d, `foliwake asset status`) answers only `present`, `missing` or `refused`: it begins
+// no upload session, ends none and claims nothing, so asking about a file never makes another uploader wait.
 import { mapBounded } from '../../shared/bounded.js';
 import { claimUpload, dropUnneeded, endOwnRedeclared, endUnfinished } from './claims.js';
 import { type UploadContext, overFallbackLimit } from './context.js';
@@ -22,11 +24,18 @@ export type UploadAction =
   | { href: string; method: 'PUT' }
   | { href: string; partBytes: number; nextPart: number; parts: number; expiresAt: string };
 
+/** What the batch is for: uploading the missing files, or only asking about them (begins nothing). */
+export type BatchOperation = 'upload' | 'check';
+
 export type ObjectAnswer =
   | { sha256: string; status: 'present' }
   | { sha256: string; status: 'missing'; upload: UploadAction }
   | { sha256: string; status: 'uploading'; retryAfter: number; progress: { received: number; parts: number } }
   | ({ sha256: string; status: 'refused' } & Refusal);
+
+/** One object's answer in a `check` batch: what the store has; nothing begun. */
+export type CheckAnswer =
+  { sha256: string; status: 'present' | 'missing' } | ({ sha256: string; status: 'refused' } & Refusal);
 
 /** How the routes name upload addresses (files-routes.ts). */
 export interface UploadLinks {
@@ -46,8 +55,11 @@ export function sessionAction(links: UploadLinks, session: UploadSessionRecord):
   };
 }
 
+/** The SHA-256 an answer repeats: as declared when it is a string. */
+const declaredSha = (sha256: unknown): string => (typeof sha256 === 'string' ? sha256 : '');
+
 const refusedAnswer = (sha256: unknown, refusal: Refusal): ObjectAnswer => ({
-  sha256: typeof sha256 === 'string' ? sha256 : '',
+  sha256: declaredSha(sha256),
   status: 'refused',
   ...refusal,
 });
@@ -101,6 +113,16 @@ async function missingAnswer(context: UploadContext, links: UploadLinks, file: D
   return { sha256, status: 'uploading', retryAfter: RETRY_AFTER_S, progress };
 }
 
+/** The answer of a `check` batch for one declared object: what the store has, nothing begun or ended. */
+async function checkAnswerFor(context: UploadContext, input: Record<string, unknown>): Promise<CheckAnswer> {
+  const declared = declare(context.site.settings, { sha256: input.sha256, bytes: input.bytes, ext: input.ext });
+  if (!declared.ok) return { sha256: declaredSha(input.sha256), status: 'refused', ...declared.refusal };
+  const { file } = declared;
+  const stored = await storedState(context.site.store, file, context.settings.verifyExisting);
+  if (stored.status === 'refused') return { sha256: file.sha256, status: 'refused', ...stored.refusal };
+  return { sha256: file.sha256, status: stored.status };
+}
+
 /** The answer for one declared object. */
 async function answerFor(context: UploadContext, links: UploadLinks, input: Record<string, unknown>) {
   const declared = declare(context.site.settings, { sha256: input.sha256, bytes: input.bytes, ext: input.ext });
@@ -116,18 +138,35 @@ async function answerFor(context: UploadContext, links: UploadLinks, input: Reco
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/** The objects of a batch request, or why the request is refused as a whole. */
-export function batchObjects(body: Record<string, unknown>): Record<string, unknown>[] | string {
-  if (body.operation !== 'upload') return 'operation must be "upload"; downloads are not offered yet.';
-  const objects = body.objects;
+/** A batch request: what it is for and the objects it names. */
+export interface BatchRequest {
+  operation: BatchOperation;
+  objects: Record<string, unknown>[];
+}
+
+const OPERATION_WORDS = 'operation must be "upload" or "check"; downloads are not offered yet.';
+
+/** The operation and objects of a batch request, or why the request is refused as a whole. */
+export function batchObjects(body: Record<string, unknown>): BatchRequest | string {
+  const { operation, objects } = body;
+  if (operation !== 'upload' && operation !== 'check') return OPERATION_WORDS;
   if (!Array.isArray(objects) || objects.length === 0) return 'objects must be a non-empty list.';
   if (objects.length > MAX_BATCH_OBJECTS) return `A batch names at most ${MAX_BATCH_OBJECTS} objects.`;
   if (!objects.every(isObject)) return 'Each object must be {"sha256", "bytes", "ext"}.';
-  return objects;
+  return { operation, objects };
 }
 
 /** The batch answer: one entry per declared object, in order. */
-export async function answerBatch(context: UploadContext, links: UploadLinks, objects: Record<string, unknown>[]) {
+export async function answerBatch(
+  context: UploadContext,
+  links: UploadLinks,
+  objects: Record<string, unknown>[],
+  operation: BatchOperation = 'upload',
+) {
+  if (operation === 'check') {
+    const answers = await mapBounded(objects, LOOKUPS_AT_ONCE, (object) => checkAnswerFor(context, object));
+    return { objects: answers };
+  }
   await sweepScratchNow(context);
   const answers = await mapBounded(objects, LOOKUPS_AT_ONCE, (object) => answerFor(context, links, object));
   return { objects: answers };

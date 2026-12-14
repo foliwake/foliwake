@@ -51,6 +51,7 @@ export const descriptor: PluginDescriptor = {
     supported: [
       'Foliwake Markdown with front matter (id, path, title) and component fences',
       'Local raster images referenced relative to the page',
+      'Data files a page links, their companion files and pointer files (<file>.ptr), on a site with data files',
     ],
     unsupported: ['Files and folders whose names start with "."', 'Symbolic links', 'Remote images'],
   },

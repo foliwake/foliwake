@@ -22,6 +22,7 @@ import type { CompiledReferences } from './compilation-code.js';
 import { type PublishMediaProvider, createPublishMediaProvider } from '../media/index.js';
 import { pageCacheIn } from '../content/page-cache.js';
 import { type DataSettings, dataCacheContext } from '../files/kinds.js';
+import type { BlobLookup } from '../files/pointed.js';
 import { type PublishDataProvider, createPublishDataProvider } from '../files/publish-provider.js';
 import { imageLimitsOf } from '../files/size-limits.js';
 import type { ImageLoading, ImageResize } from '../media/resize.js';
@@ -85,6 +86,8 @@ export interface PinSnapshotOptions {
   imageLoading?: ImageLoading | undefined;
   /** The site's data setting (src/sites/file-settings.ts): data links get hashed addresses; absent: none. */
   data?: DataSettings | null | undefined;
+  /** Where a pointer's blob is looked for: the site's store (file-layer §4); absent: every pointer is refused. */
+  blobs?: BlobLookup | undefined;
   /**
    * The code release content is compiled against and
    * its block definitions (null: it defines none). Pages using site blocks are
@@ -209,15 +212,16 @@ interface PinnedFiles {
   data: PublishDataProvider | null;
 }
 
-function pinnedData(snapshotRoot: string, settings: DataSettings | null | undefined): PublishDataProvider | null {
-  return settings ? createPublishDataProvider({ contentRoot: snapshotRoot, settings }) : null;
+function pinnedData(snapshotRoot: string, options: PinSnapshotOptions): PublishDataProvider | null {
+  const { data: settings, blobs } = options;
+  return settings ? createPublishDataProvider({ contentRoot: snapshotRoot, settings, blobs }) : null;
 }
 
 // The snapshot's site and the helpers bound to it.
 async function snapshotOver(dir: string, snapshotRoot: string, options: PinSnapshotOptions): Promise<PinnedSnapshot> {
   const mediaRead: string[] = []; // content-root-relative sources whose bytes were read
   const media = pinnedMedia(snapshotRoot, options, mediaRead);
-  const data = pinnedData(snapshotRoot, options.data);
+  const data = pinnedData(snapshotRoot, options);
   const site = await buildPinnedSite(dir, snapshotRoot, { media, data }, options);
   const context: SnapshotContext = {
     snapshotRoot,

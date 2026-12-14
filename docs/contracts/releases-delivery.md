@@ -163,6 +163,12 @@ Stored as `content-releases/cr_example_01.json`.
   committed (the immutable uploads of an earlier attempt stay in the store, in no release). A full rollback and an
   unpublish are not checked: they restore or remove what was live. The engine's release
   view (`src/publish/release-data-files.ts`) reads this record as one row per data file and companion.
+- **Pointer amendment (2026-12-14, file-layer slice 4d).** A data file whose bytes came through a pointer file
+  (content-components.md §5.3) is recorded with `pointer: true` in `metadata.files`, set by the engine from its own
+  resolution (nothing a client sends sets it); its companions follow their own path. `files.maxReleaseBytes` counts
+  only the files without it (each sha256 once, companions always); a pointer-backed file is held to its kind's limit.
+  A pointer-backed file is not uploaded by the preview or publish that lists it: the engine found it in the store.
+  Delivery, rollback and pull treat both alike. Entries without pointer-backed files are unchanged.
 - `metadata.fields` holds the page fields of a page (open front matter keys, content-components.md §2.2): name → text or list of texts. Only on entries of pages that have some, so others keep their digests.
 - `source_digest` is the digest of the pinned Markdown snapshot the body was generated from. It supports conflict detection and audit; it does not appear in HTTP output.
 - No timestamps or operation data are stored here, so identical content yields an identical record.

@@ -134,7 +134,7 @@ test('the session context names data extensions only on a site with data; nothin
   assert.deepEqual(context.dataExtensions, extensions);
   assert.ok(Object.isFrozen(context.dataExtensions));
   assert.deepEqual(dataDownloadExtensions(undefined), []);
-  assert.deepEqual(dataDownloadExtensions(extensions), ['.csv', '.geojson', '.json', '.mp3', '.zip']);
+  assert.deepEqual(dataDownloadExtensions(extensions), ['.csv', '.geojson', '.json', '.mp3', '.ptr', '.zip']);
 });
 
 test('dataLimitOf: the class limit (a data file: its kind ceiling) below the job limit, else the job limit', () => {

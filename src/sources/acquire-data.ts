@@ -1,5 +1,6 @@
 // The data-file checks of one page's acquisition (acquire-page.ts), only on a site with data files: every data
 // link was supplied as media, each data file is within its class limit, and how a refused media name is named.
+import { pointerPathOf } from '../files/pointer.js';
 import { limitOf, sizeText } from '../files/size-limits.js';
 import { dataFileKindOf, dataMaxBytesOf } from './data-helpers.js';
 import { dataReferences } from './plugin-helpers.js';
@@ -12,11 +13,14 @@ interface LinkingPage {
   authoringDefault: string | null;
 }
 
-/** The message of each data link of the page that the plugin did not supply (none without data files). */
+/**
+ * The message of each data link of the page that the plugin supplied neither as a file nor as a pointer file (none
+ * without data files).
+ */
 export function unsuppliedDataLinks(job: JobContext, page: LinkingPage, written: { has(path: string): boolean }) {
   const options = { dataExtensions: job.options.dataExtensions ?? null, authoringDefault: page.authoringDefault };
   return dataReferences(page.markdown, page.document, options)
-    .filter((ref) => !written.has(ref.path))
+    .filter((ref) => !written.has(ref.path) && !written.has(pointerPathOf(ref.path)))
     .map(
       (ref) =>
         `${page.document}: data file ${job.redact(ref.reference)} is linked but the plugin supplied no media for it`,
