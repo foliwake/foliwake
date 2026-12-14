@@ -262,9 +262,12 @@ async function writeReserved(temporary: string, part: DeclaredSpoolPart, body: R
   checkSeen(part, seen);
 }
 
-// In the session's turn: the checked part renamed into place, unless the folder was removed meanwhile.
-async function putInPlace(temporary: string, file: string, signal: AbortSignal): Promise<void> {
+// In the session's turn: the checked part renamed into place, unless the folder was removed meanwhile. A part file
+// already there with the part's size (another attempt at the same bytes came first) is kept, never renamed over: a
+// reader may hold it open, and a replaced file it holds would take space that no count sees. The copy goes (finally).
+async function putInPlace(temporary: string, file: string, part: DeclaredSpoolPart, signal: AbortSignal) {
   if (signal.aborted) throw new SpoolRemoved('the spooled parts were removed');
+  if ((await sizeOf(file)) === part.bytes) return;
   await rename(temporary, file);
 }
 
@@ -281,7 +284,8 @@ async function writeOrCheck(
   if (temporary === null) return checkWithoutWriting(part, body, limits.signal);
   try {
     await writeReserved(temporary, part, body, limits.signal);
-    await inTurn(dir, () => putInPlace(temporary, partPath(site, session.id, part), limits.signal));
+    const file = partPath(site, session.id, part);
+    await inTurn(dir, () => putInPlace(temporary, file, part, limits.signal));
   } finally {
     await rm(temporary, { force: true });
   }

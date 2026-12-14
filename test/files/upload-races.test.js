@@ -4,7 +4,7 @@
 // parts, and request bodies the routes refuse. Every server process has a scratch folder of its own (spool.ts): two
 // processes are two sites with one store and a scratch folder each; within one, attempts take turns and pin parts.
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readdir, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, open, readdir, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -754,6 +754,35 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     for (const attempt of attempts) attempt.gate.finish(attempt.piece);
     for (const attempt of attempts) (await attempt.spooled).release();
     assert.equal((await readdir(path.join(a.scratchDir, made.value.id))).length, 3);
+  });
+
+  test('a second attempt at the same bytes never replaces a part file a reader holds open', async () => {
+    const plain = withoutMultipart(store);
+    const made = await spoolSession(plain, mp3Bytes(2.5 * MiB));
+    const [site] = await twoProcesses(plain);
+    const piece = mp3Bytes(MiB);
+    const part = { n: 1, bytes: MiB, sha256: sha256Of(piece) };
+    const begin = () => {
+      const gate = gatedBody();
+      return { gate, spooled: spoolPart(site, made.value, part, gate.body, 10 * MiB) };
+    };
+    const [first, second] = [begin(), begin()];
+    await Promise.all([first.gate.reading, second.gate.reading]); // both reserved before either put its part in place
+    first.gate.finish(piece);
+    (await first.spooled).release();
+    const file = path.join(site.scratchDir, made.value.id, `1.${part.sha256}.part`);
+    const reader = await open(file, 'r'); // as a completion reading it
+    try {
+      const before = (await reader.stat()).ino;
+      second.gate.finish(piece);
+      (await second.spooled).release();
+      assert.equal((await stat(file)).ino, before, 'the file the reader holds is still the part');
+      assert.deepEqual(await readdir(path.dirname(file)), [path.basename(file)], 'the copy went');
+      assert.ok(await updateSession(plain, made, { parts: [part] }, Date.now())); // the first attempt's record write
+      assert.equal(await pruneSpool(site, made.value.id), MiB, 'what is counted is all the scratch it takes');
+    } finally {
+      await reader.close();
+    }
   });
 
   test('a replay of a part this process holds keeps it, also when an attempt that wrote it lost', async () => {
