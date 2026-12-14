@@ -16,6 +16,7 @@ import { uploadFile } from '../../dist/files/upload/client.js';
 import { completeUpload } from '../../dist/files/upload/complete.js';
 import { declare } from '../../dist/files/upload/declared.js';
 import { receivePart } from '../../dist/files/upload/parts.js';
+import { openSessionOf } from '../../dist/files/upload/session-state.js';
 import { createSession } from '../../dist/files/upload/sessions.js';
 import { neededBytes, pruneSpool, spoolBudgetOf, spoolPart, sweepScratch } from '../../dist/files/upload/spool.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
@@ -618,6 +619,74 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     assert.equal((await (await request(t, href)).json()).state, 'complete');
     const again = await request(t, `${href}/complete`, { method: 'POST' });
     assert.equal(again.status, 200, await again.text());
+  });
+
+  test('a completion that stores the file while another process rolls the session back still records it', async () => {
+    const plain = withoutMultipart(store);
+    const bytes = mp3Bytes(2.5 * MiB);
+    const file = declare(SETTINGS, { sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' }).file;
+    const site = { id: 'acme', store: plain, settings: SETTINGS, scratchDir: t.scratch };
+    const made = await createSession(store, {
+      file,
+      mode: 'spool',
+      partBytes: MiB,
+      principal: 'account:a',
+      now: Date.now(),
+    });
+    const id = made.value.id;
+    await sendParts(contextOf(site), id, bytes);
+    const elsewhere = { ...site, scratchDir: await mkdtemp(path.join(os.tmpdir(), 'foliwake-rollback-scratch-')) };
+    // While A writes the object, a status request on a process without the parts rolls the record back.
+    const putStreamCreateOnly = async (key, body, options) => {
+      await openSessionOf(contextOf(elsewhere), id).catch(() => {});
+      return plain.putStreamCreateOnly(key, body, options);
+    };
+    const writing = contextOf({ ...site, store: { ...plain, putStreamCreateOnly } });
+    assert.deepEqual(await completeUpload(writing, id), { status: 'present', created: true });
+    const record = JSON.parse((await store.get(`uploads/${id}.json`)).body);
+    assert.equal(record.state, 'complete');
+    assert.equal(record.parts.length, 3);
+    assert.deepEqual(await completeUpload(contextOf(site), id), { status: 'present', created: false });
+  });
+
+  test('a store upload removed under a session (a bucket rule) ends it; the client begins a new one', async () => {
+    const file = await localFile(t.scratch, 'lifecycle.mp3', mp3Bytes(3.5 * MiB));
+    const removeUpload = async () => {
+      const claim = JSON.parse((await store.get(`uploads/claims/${file.sha256}.mp3.json`)).body);
+      const session = JSON.parse((await store.get(`uploads/${claim.session}.json`)).body);
+      await store.abortMultipart(session.key, session.storeUploadId);
+    };
+    let removed = false;
+    const onPart = async (n) => {
+      if (n === 2 && !removed) {
+        removed = true;
+        await removeUpload();
+      }
+    };
+    const done = await uploadFile(t.client(t.ownerKey, { onPart }), file);
+    assert.equal(done.status, 'present');
+    assert.equal(sha256Of((await store.get(`media/${file.sha256}.mp3`)).body), file.sha256);
+  });
+
+  test('a store whose multipart completion is not create-only takes no file over 100 MiB', async () => {
+    const ceilings = { maxReleaseBytes: 1024 * MiB, maxBytes: { audio: 400 * MiB } };
+    const settings = resolveDataSettings({ files: { limits: { audio: { maxBytes: 400 * MiB } } } }, ceilings);
+    t.use({ ...store, multipartCreateOnly: async () => false }, settings);
+    const { body } = await batch(t, [
+      { sha256: 'a'.repeat(64), bytes: 150 * MiB, ext: 'mp3' },
+      { sha256: 'b'.repeat(64), bytes: 50 * MiB, ext: 'mp3' },
+    ]);
+    assert.equal(body.objects[0].code, 'FILE_STORE_FALLBACK_LIMIT');
+    assert.equal(body.objects[1].status, 'missing');
+  });
+
+  test("another process's attempt holds its reservation only briefly", async () => {
+    const session = { id: 'up_' + '0'.repeat(32), parts: [] };
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-foreign-'));
+    const name = `2.${'d'.repeat(64)}.${'0'.repeat(12)}.${MiB}.tmp`;
+    await writeFile(path.join(dir, name), '');
+    assert.equal(await neededBytes(path.join(dir, name), name, session, Date.now()), MiB);
+    assert.equal(await neededBytes(path.join(dir, name), name, session, Date.now() + 60_000), null);
   });
 
   test('a batch body that is not JSON, or not sent as JSON, is refused with its own status', async () => {

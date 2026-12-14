@@ -45,7 +45,8 @@ Content-Type: application/json
   without the object is taken over by the next caller (its parts then fail with `UPLOAD_TAKEN_OVER`).
 - `refused`, before any byte: `FILES_NOT_ENABLED` (no `files` setting), `FILE_KIND_NOT_ALLOWED`,
   `CONTENT_DATA_TOO_LARGE` (over the kind's limit on the site), `FILE_DECLARATION_INVALID`, `FILE_TOO_MANY_PARTS`
-  (more than 5000 parts: S3 numbers 10,000, retries take numbers too); and for a stored object
+  (more than 5000 parts: S3 numbers 10,000, retries take numbers too), `FILE_STORE_FALLBACK_LIMIT` (over 100 MiB on
+  a store whose multipart completion is not create-only, which therefore spools); and for a stored object
   that fails: `FILE_STORED_DIFFERENT`, `CONTENT_DATA_INVALID`. The type comes from the registry, never the client.
 - Not yet: `operation: "download"` (with pulled pointers), the collector's `claim` (slice 10a-1), `maxSiteBytes`
   (10a-1), takedown refusals (10b), `header` in an upload action (the caller uses its own key).
@@ -79,7 +80,9 @@ DELETE <href>                       → the session's state (aborted)
   nothing is stored. An object that is already there (another upload of the file won) answers `present` with
   `created: false`. `409 UPLOAD_INCOMPLETE` names the missing `nextPart`.
 - A session lives 7 days (`410 UPLOAD_EXPIRED` after); one that used up its store part numbers ends
-  (`410 UPLOAD_TOO_MANY_ATTEMPTS`), and the next batch check begins a new one. A completed session answers `present` again
+  (`410 UPLOAD_TOO_MANY_ATTEMPTS`), and the next batch check begins a new one; so does one whose store upload is
+  gone (`410 UPLOAD_GONE`: a bucket lifecycle rule removed it). The client begins a new session after a `410` twice
+  at most. A completed session answers `present` again
   only while its object is stored (`409 UPLOAD_OBJECT_MISSING` otherwise). An ended session answers its outcome
   (`410`), a completed one `409 UPLOAD_COMPLETE` to a part and `present` to `complete`.
 

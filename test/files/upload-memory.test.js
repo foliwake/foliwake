@@ -57,17 +57,22 @@ function startServer(settings) {
     env: { ...process.env, FOLIWAKE_UPLOAD_SERVER: JSON.stringify(settings) },
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   });
-  // The IPC channel alone does not keep this process waiting for the answer: a timer does.
+  // The IPC channel alone does not keep this process waiting for the answer: a timer does, until a deadline; a server
+  // that exits meanwhile fails the question.
   const ask = (message, field) =>
-    new Promise((resolve) => {
-      const waiting = setInterval(() => {}, 1000);
-      const answer = (reply) => {
-        if (reply[field] === undefined) return;
+    new Promise((resolve, reject) => {
+      const deadline = setTimeout(() => settle(new Error(`no answer to ${message} within 60 s`)), 60_000);
+      const exited = () => settle(new Error(`the upload server exited before it answered ${message}`));
+      const answer = (reply) => reply[field] !== undefined && settle(null, reply[field]);
+      function settle(error, value) {
+        clearTimeout(deadline);
         child.off('message', answer);
-        clearInterval(waiting);
-        resolve(reply[field]);
-      };
+        child.off('exit', exited);
+        if (error) reject(error);
+        else resolve(value);
+      }
       child.on('message', answer);
+      child.once('exit', exited);
       child.send(message);
     });
   return new Promise((resolve, reject) => {
@@ -157,7 +162,6 @@ const clientOf = (running, extra = {}) => ({ origin: running.base, site: 'acme',
  */
 async function interruptedRun(settings, store, file) {
   const first = await startServer(settings);
-  await first.reset();
   let memory;
   const killMidPart = async () => {
     await untilPartBegun(store, file, settings, 6);
@@ -166,6 +170,7 @@ async function interruptedRun(settings, store, file) {
     first.child.kill('SIGKILL');
   };
   try {
+    await first.reset();
     await assert.rejects(uploadFile(clientOf(first, { fetch: halfOfPart(6, killMidPart) }), file));
     assert.ok(memory, 'the server was killed in the middle of part 6');
   } finally {

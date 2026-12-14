@@ -6,7 +6,7 @@
 // the store supports it (AWS S3 and R2: a 412, or an error inside a 200 answer); a store that ignores the condition
 // overwrites the key with the same verified bytes, so the caller looks first (head) and treats that as `exists`.
 // No request is retried here except a throttled one (429), as the adapter's other small requests.
-import { StoreError } from './errors.js';
+import { MultipartUploadGone, StoreError } from './errors.js';
 import { type S3Answer, s3ErrorCode } from './s3-errors.js';
 import { type XmlDocument, readXml } from './s3-xml.js';
 import { type CompletionProbeDeps, conditionalCompletion } from './s3-multipart-probe.js';
@@ -83,6 +83,7 @@ function answerOf200(deps: MultipartDeps, key: string, answer: S3Answer, text: s
 // A refusal: `exists` for a failed condition, nothing stored for a code that proves it, else the adapter's answer.
 function failureOf(deps: MultipartDeps, key: string, answer: S3Answer, code: string | null): PutCreateOnlyResult {
   if (answer.status === 412 || code === 'PreconditionFailed') return { status: 'exists' };
+  if (code === 'NoSuchUpload') throw new MultipartUploadGone(`completeMultipart ${key}: NoSuchUpload`, answer);
   if (code !== null && NOT_COMPLETED.has(code)) throw notStored(key, code, answer.status);
   throw deps.unexpected('completeMultipart', key, answer, true);
 }
@@ -119,6 +120,9 @@ async function putOnePart(
   const { answer, guarded } = await sendGuarded(deps, request, body, declared);
   if (answer.status === 200 && guarded.complete() && answer.bodyWritten !== false) {
     return { token: deps.tokenOf(answer, 'putPart', key) };
+  }
+  if (s3ErrorCode(answer.body.toString('utf8')) === 'NoSuchUpload') {
+    throw new MultipartUploadGone(`putPart ${key} ${partNumber}: NoSuchUpload`, answer);
   }
   throw deps.unexpected('putPart', key, answer, guarded.complete());
 }

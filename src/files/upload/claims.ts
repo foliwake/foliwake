@@ -6,7 +6,7 @@
 import { hasMultipart } from '@foliwake/versioned-repository/store';
 
 import { refusal } from '../../core/errors.js';
-import { sessionConflict } from './problems.js';
+import { UploadProblem, sessionConflict } from './problems.js';
 import { type UploadContext, modeOf } from './context.js';
 import type { DeclaredFile } from './declared.js';
 import {
@@ -50,6 +50,20 @@ export async function retireSession(
   await abortStoreUpload(context, current.value);
   await removeSpool(context.site, current.value.id);
   return true;
+}
+
+const UPLOAD_GONE = {
+  code: 'UPLOAD_GONE',
+  message: 'The store no longer has this upload (a bucket rule may have removed it); ask the batch check again.',
+};
+
+/**
+ * Ends a session whose store upload is gone (a bucket lifecycle rule removed it, or it ended elsewhere): its parts
+ * can never be joined, so the next batch check begins a new session. The problem to answer: 410 UPLOAD_GONE.
+ */
+export async function endGoneUpload(context: UploadContext, current: Stored<UploadSessionRecord>) {
+  await endSession(context, current.value.id, UPLOAD_GONE, (session) => session.state === 'open');
+  return new UploadProblem(410, UPLOAD_GONE.code, UPLOAD_GONE.message);
 }
 
 /** Drops a session's parts at the store; best effort (a store lifecycle rule removes what is left). */

@@ -20,7 +20,7 @@ export {
 } from './capability-cache.js';
 export { DEFAULT_SESSION_LIFETIME_MS, MAX_SESSION_LIFETIME_MS, withCapabilitySession } from './capability-session.js';
 export { contentRangeOf, normalizedByteRange, resolveByteRange, type ByteRangeAnswer } from './byte-ranges.js';
-export { StoreError, type StoreErrorKind } from './errors.js';
+export { MultipartUploadGone, StoreError, type StoreErrorKind } from './errors.js';
 export { putImmutable, putImmutableStream, type StreamSource } from './immutable.js';
 export { onStoreIntegrityFailure, reportStoreIntegrityFailure } from './integrity-events.js';
 export {

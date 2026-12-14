@@ -53,6 +53,19 @@ export function checkPartBytes(partBytes: number): void {
  * multipart completion is not create-only (its probe, s3-multipart-probe.ts); otherwise its parts go to the store's
  * multipart upload.
  */
+/** The largest file that travels the spool path because the store's multipart completion is not create-only. */
+export const FALLBACK_MAX_BYTES = 100 * 1024 * 1024;
+
+/**
+ * Whether a file would take the spool path only because the store's multipart completion is not create-only, and is
+ * over the bound file-layer §6.2 sets for that fallback (100 MiB). The filesystem store, which has no multipart
+ * writes at all, streams any size; whole-checked formats always spool and are bounded by their kind.
+ */
+export async function overFallbackLimit(store: Store, file: DeclaredFile): Promise<boolean> {
+  if (file.bytes <= FALLBACK_MAX_BYTES || file.format.validate === 'whole' || !hasMultipart(store)) return false;
+  return !(await store.multipartCreateOnly());
+}
+
 export async function modeOf(store: Store, file: DeclaredFile): Promise<UploadMode> {
   if (file.format.validate === 'whole' || !hasMultipart(store)) return 'spool';
   return (await store.multipartCreateOnly()) ? 'multipart' : 'spool';

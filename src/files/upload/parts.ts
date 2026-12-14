@@ -4,16 +4,16 @@
 // session record with the part's token. On the spool path the body goes to this server's scratch disk (spool.ts).
 // The record is changed over the token read, so of two requests for one part only one counts.
 import { createHash } from 'node:crypto';
-import { Readable, Transform, pipeline } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 
-import { type MultipartStore, hasMultipart } from '@foliwake/versioned-repository/store';
+import { type MultipartStore, MultipartUploadGone, hasMultipart } from '@foliwake/versioned-repository/store';
 
 import { ResumableSha256 } from '../../shared/resumable-sha256.js';
 import type { Store } from '../../store/types.js';
 import { bytesToCheck } from '../byte-reader.js';
 import type { UploadContext } from './context.js';
 import type { DeclaredFile } from './declared.js';
-import { retireSession } from './claims.js';
+import { endGoneUpload, retireSession } from './claims.js';
 import { UploadProblem, sessionConflict } from './problems.js';
 import { fileOfSession, openSessionOf } from './session-state.js';
 import {
@@ -127,7 +127,11 @@ class PartObserver {
         done(null, chunk);
       },
     });
-    pipeline(body, observed, () => {}); // a failure reaches the store's reader through `observed`
+    // A body that breaks fails `observed`, so the store's reader sees it. Not the other way round: a store that stops
+    // reading leaves the request alive, so its refusal is still answered (the rest of the body is drained).
+    body.on('error', (error) => observed.destroy(error));
+    body.on('aborted', () => observed.destroy(new Error('the client went away')));
+    body.pipe(observed);
     return Readable.toWeb(observed) as ReadableStream<Uint8Array>;
   }
 }
@@ -176,9 +180,12 @@ async function receiveMultipart(
   const headBytes = part.n === 1 && file.format.validate === 'head' ? bytesToCheck(file.format, file.bytes) : 0;
   const seen = new PartObserver(runningHashOf(session), headBytes);
   const declared = { bytes: part.bytes, sha256: part.sha256 };
-  const stored = await store.putPart(session.key, uploadId, storePart, seen.stream(body), declared).catch((error) => {
-    throw partFailure(error, part, seen);
-  });
+  const stored = await store
+    .putPart(session.key, uploadId, storePart, seen.stream(body), declared)
+    .catch(async (error) => {
+      if (error instanceof MultipartUploadGone) throw await endGoneUpload(context, reserved);
+      throw partFailure(error, part, seen);
+    });
   return { current: reserved, change: afterMultipartPart(session, { ...part, storePart }, stored.token, seen) };
 }
 

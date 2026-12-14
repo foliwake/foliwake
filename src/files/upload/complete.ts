@@ -9,11 +9,16 @@
 // exists completes without its parts.
 import { createHash } from 'node:crypto';
 
-import { type StoredPart, hasMultipart, putImmutableStream } from '@foliwake/versioned-repository/store';
+import {
+  MultipartUploadGone,
+  type StoredPart,
+  hasMultipart,
+  putImmutableStream,
+} from '@foliwake/versioned-repository/store';
 
 import { bytesReader, bytesToCheck } from '../byte-reader.js';
 import { WHOLE_VALIDATION_MAX } from '../limits.js';
-import { abortStoreUpload } from './claims.js';
+import { abortStoreUpload, endGoneUpload } from './claims.js';
 import type { UploadContext } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { UploadProblem, sessionConflict } from './problems.js';
@@ -53,7 +58,12 @@ const partsOf = (session: UploadSessionRecord): string =>
  * written over the new token; open with other parts (a rollback and new parts), what was judged no longer holds and
  * the request answers a conflict. Answers the state the session ends in.
  */
-async function settleSession(context: UploadContext, current: Stored<UploadSessionRecord>, change: SessionEnd) {
+async function settleSession(
+  context: UploadContext,
+  current: Stored<UploadSessionRecord>,
+  change: Partial<UploadSessionRecord>,
+  { fenced = true }: { fenced?: boolean } = {},
+) {
   const { store } = context.site;
   const judged = partsOf(current.value);
   let at = current;
@@ -62,13 +72,22 @@ async function settleSession(context: UploadContext, current: Stored<UploadSessi
     if (written) return written.value;
     const again = await readSession(store, at.value.id);
     if (again === null || again.value.state !== 'open') return again?.value ?? at.value;
-    if (partsOf(again.value) !== judged) throw sessionConflict(nextPartOf(again.value));
+    if (fenced && partsOf(again.value) !== judged) throw sessionConflict(nextPartOf(again.value));
     at = again;
   }
   throw sessionConflict();
 }
 
-type SessionEnd = Pick<UploadSessionRecord, 'state' | 'outcome'>;
+// What a completion judged of the session, written back with `complete`: a process without the spooled parts may
+// have rolled the record back meanwhile, but the object it judged is stored, so the record says so again.
+const judgedParts = ({ parts, storeUploadId, storePartsUsed, hash, digest, head }: UploadSessionRecord) => ({
+  parts,
+  storeUploadId,
+  storePartsUsed,
+  hash,
+  digest,
+  head,
+});
 
 // Ends a session whose file is refused: marked refused, then its store upload and spooled parts dropped.
 async function refuseSession(context: UploadContext, current: Stored<UploadSessionRecord>, problem: Refusal) {
@@ -79,11 +98,12 @@ async function refuseSession(context: UploadContext, current: Stored<UploadSessi
   return new UploadProblem(422, problem.code, problem.message);
 }
 
-// The object is visible and checked, so the file is stored, whatever the session's own state ends as: complete, or
-// as an abort or takeover that came first left it (that request's own answer already told its caller). Its spooled
-// parts are no longer needed either way.
+// The object is visible and checked, so the file is stored, whatever the session's own state ends as: complete (with
+// the parts that were judged, also over a rollback that came meanwhile), or as an abort or takeover that came first
+// left it (that request's own answer already told its caller). Its spooled parts are no longer needed either way.
 async function markComplete(context: UploadContext, current: Stored<UploadSessionRecord>, created: boolean) {
-  await settleSession(context, current, { state: 'complete' });
+  const complete = { ...judgedParts(current.value), state: 'complete' as const };
+  await settleSession(context, current, complete, { fenced: false });
   await removeSpool(context.site, current.value.id);
   return { status: 'present', created } as Completed;
 }
@@ -117,6 +137,7 @@ async function completeAtStore(
     return await store.completeMultipartCreateOnly(session.key, session.storeUploadId, parts);
   } catch (error) {
     if (await alreadyStored(context, file, current)) return { status: 'exists' } as const;
+    if (error instanceof MultipartUploadGone) throw await endGoneUpload(context, current);
     throw error;
   }
 }

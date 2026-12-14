@@ -2,7 +2,7 @@
 // to its declared size and SHA-256; completion joins the named parts create-only. For tests of the upload route.
 import { randomBytes } from 'node:crypto';
 
-import { StoreError } from './errors.js';
+import { MultipartUploadGone, StoreError } from './errors.js';
 import { cancelQuietly, guardedBody, readGuarded } from './stream-body.js';
 import type { MultipartStore, PutCreateOnlyResult, StoredPart, StreamPutOptions } from './types.js';
 
@@ -27,7 +27,7 @@ export function memoryMultipart(target: MultipartTarget): MultipartStore & { ope
   const uploads = new Map<string, OpenUpload>();
   const uploadOf = (key: string, uploadId: string): OpenUpload => {
     const upload = uploads.get(uploadId);
-    if (!upload || upload.key !== key) throw new StoreError('unavailable', `multipart ${key}: no such upload`);
+    if (!upload || upload.key !== key) throw new MultipartUploadGone(`multipart ${key}: no such upload`);
     return upload;
   };
   return {

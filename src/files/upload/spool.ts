@@ -59,8 +59,14 @@ export function spoolBudgetOf(session: UploadSessionRecord, checkedWhole: boolea
   return checkedWhole ? Math.min(budget, WHOLE_VALIDATION_MAX) : budget;
 }
 
+/**
+ * This server process's mark in the names of its attempts: an attempt of another process (one that died, or was
+ * restarted) holds its reservation only for a short while, so a restarted server resumes at once.
+ */
+const PROCESS_MARK = randomBytes(4).toString('hex');
+
 const attemptName = (part: { n: number; sha256: string; bytes: number }): string =>
-  `${part.n}.${part.sha256}.${randomBytes(6).toString('hex')}.${part.bytes}.tmp`;
+  `${part.n}.${part.sha256}.${PROCESS_MARK}${randomBytes(2).toString('hex')}.${part.bytes}.tmp`;
 
 // Creates the attempt's temporary file (its reservation), then checks the folder's total; over it, gives it up.
 async function reserve(site: FileSite, session: UploadSessionRecord, part: DeclaredSpoolPart, budget: Budget) {
@@ -140,7 +146,9 @@ export function spooledStream(site: FileSite, session: UploadSessionRecord): Rea
 const ATTEMPT_GRACE_MS = 10 * 60 * 1000;
 const PART_FILE = /^([1-9][0-9]*)\.([0-9a-f]{64})\.part$/;
 
-const TEMPORARY_FILE = /^[1-9][0-9]*\.[0-9a-f]{64}\.[0-9a-f]{12}\.([0-9]+)\.tmp$/;
+const TEMPORARY_FILE = /^[1-9][0-9]*\.[0-9a-f]{64}\.([0-9a-f]{8})[0-9a-f]{4}\.([0-9]+)\.tmp$/;
+/** An attempt of another server process holds its reservation this long after its last write. */
+const FOREIGN_ATTEMPT_GRACE_MS = 30 * 1000;
 
 const isRecent = async (file: string, now: number): Promise<boolean> =>
   now - ((await stat(file).catch(() => null))?.mtimeMs ?? 0) < ATTEMPT_GRACE_MS;
@@ -159,7 +167,8 @@ export async function neededBytes(file: string, name: string, session: UploadSes
   const attempt = TEMPORARY_FILE.exec(name);
   if (attempt === null) return null;
   const modified = (await stat(file).catch(() => null))?.mtimeMs;
-  return modified === undefined || now - modified < ATTEMPT_GRACE_MS ? Number(attempt[1]) : null;
+  const grace = attempt[1] === PROCESS_MARK ? ATTEMPT_GRACE_MS : FOREIGN_ATTEMPT_GRACE_MS;
+  return modified === undefined || now - modified < grace ? Number(attempt[2]) : null;
 }
 
 // The names in a folder; none when it does not exist. Any other failure is an error: a count never fails open.

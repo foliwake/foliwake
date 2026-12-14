@@ -4,7 +4,7 @@
 // is written yet (slice 10a-1, file-layer §11.5): nothing is deleted before then, so the `claim` field is absent.
 import { mapBounded } from '../../shared/bounded.js';
 import { claimUpload, dropUnneeded, endOwnRedeclared, endUnfinished } from './claims.js';
-import type { UploadContext } from './context.js';
+import { type UploadContext, overFallbackLimit } from './context.js';
 import { type DeclaredFile, type Refusal, declare } from './declared.js';
 import { type UploadSessionRecord, nextPartOf, partCountOf } from './sessions.js';
 import { sweepScratchNow } from './scratch-sweep.js';
@@ -74,6 +74,11 @@ async function storedMeanwhile(
 /** The most parts one upload has (S3 numbers 10,000 parts, and retries take numbers too: parts.ts). */
 const MAX_PARTS = 5000;
 
+const OVER_FALLBACK: Refusal = {
+  code: 'FILE_STORE_FALLBACK_LIMIT',
+  message: "This site's store does not complete multipart uploads create-only; it takes files of at most 100 MiB.",
+};
+
 const TOO_MANY_PARTS: Refusal = {
   code: 'FILE_TOO_MANY_PARTS',
   message: `A file is uploaded in at most ${MAX_PARTS} parts; this one would need more.`,
@@ -88,6 +93,7 @@ async function missingAnswer(context: UploadContext, links: UploadLinks, file: D
   }
   if (!context.site.store.putStreamCreateOnly) return refusedAnswer(sha256, STORE_CANNOT_STREAM);
   if (Math.ceil(file.bytes / context.settings.partBytes) > MAX_PARTS) return refusedAnswer(sha256, TOO_MANY_PARTS);
+  if (await overFallbackLimit(context.site.store, file)) return refusedAnswer(sha256, OVER_FALLBACK);
   const claimed = await claimUpload(context, file);
   if ('use' in claimed && (await storedMeanwhile(context, file, claimed))) return { sha256, status: 'present' };
   if ('use' in claimed) return { sha256, status: 'missing', upload: sessionAction(links, claimed.use) };

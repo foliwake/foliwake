@@ -254,19 +254,31 @@ function fitsFile(answer: ObjectAnswer, file: Declared): boolean {
 const isWholeAction = (upload: UploadAction): upload is Extract<UploadAction, { method: 'PUT' }> =>
   (upload as { method?: unknown }).method === 'PUT';
 
+/** How many times an upload whose session ended (410: gone at the store, taken over, expired) begins again. */
+const NEW_SESSIONS = 2;
+
+// The upload of a missing file; null when its session ended under it and a new batch check may begin another.
+async function sendMissing(options: UploadClientOptions, file: LocalFile, upload: UploadAction, again: boolean) {
+  try {
+    return isWholeAction(upload) ? await putWhole(options, file, upload.href) : await putParts(options, file, upload);
+  } catch (error) {
+    if (again && error instanceof UploadClientError && error.status === 410) return null;
+    throw error;
+  }
+}
+
 export async function uploadFile(options: UploadClientOptions, file: LocalFile): Promise<Uploaded> {
   const waitUntil = Date.now() + (options.maxWaitMs ?? 30 * 60 * 1000);
+  let newSessions = NEW_SESSIONS;
   for (;;) {
     const [answer] = await batchCheck(options, [file]); // checked there against the file
     if (answer === undefined) throw unexpectedAnswer(200, 'without an answer');
     if (answer.status === 'present') return { status: 'present', sent: 0 };
     if (answer.status === 'refused') throw new UploadClientError(422, answer.code, answer.message);
     if (answer.status === 'missing') {
-      const { upload } = answer;
-      const sent = isWholeAction(upload)
-        ? await putWhole(options, file, upload.href)
-        : await putParts(options, file, upload);
-      return { status: 'present', sent };
+      const sent = await sendMissing(options, file, answer.upload, newSessions-- > 0);
+      if (sent !== null) return { status: 'present', sent };
+      continue; // its session ended: ask the batch check again
     }
     if (Date.now() >= waitUntil)
       throw new UploadClientError(409, 'UPLOAD_WAIT_TIMEOUT', 'Another upload is still running.');
