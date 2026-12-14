@@ -122,9 +122,9 @@ function relativeTo(document: string, sourcePath: string): string {
 export function dataDownloadExtensions(dataExtensions: readonly string[] | null | undefined): string[] {
   if (!dataExtensions) return [];
   const companions = preparedKindNames().map((name) => preparedKind(name)?.suffix ?? '');
-  const suffixes = [COMPANIONS_SUFFIX, NARRATION_SOURCE_SUFFIX, POINTER_SUFFIX, ...companions];
+  const suffixes = [COMPANIONS_SUFFIX, NARRATION_SOURCE_SUFFIX, ...companions];
   const extensions = suffixes.map((suffix) => path.posix.extname(suffix)).filter((extension) => extension !== '');
-  return [...new Set([...dataExtensions, ...extensions])].sort();
+  return [...new Set([...dataExtensions, ...extensions, POINTER_SUFFIX])].sort();
 }
 
 /** The limit a data file, record, companion or sidecar is checked against before it is read, and its code. */

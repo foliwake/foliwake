@@ -62,7 +62,7 @@ test('download filter: unchanged without data; with data the shared plugin-helpe
   const withData = await openWith(mapTree());
   const expected = [...new Set([...IMAGES_ONLY, ...dataDownloadExtensions(DATA)])];
   assert.deepEqual(withData.requests[0].include, { extensions: expected, hidden: false });
-  assert.deepEqual(dataDownloadExtensions(DATA), ['.geojson', '.json', '.mp3', '.zip']);
+  assert.deepEqual(dataDownloadExtensions(DATA), ['.geojson', '.json', '.mp3', '.ptr', '.zip']);
 });
 
 test('with driveImages: `.json` asked for once; a data file comes from Git, one in art/ is refused', async () => {

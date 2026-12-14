@@ -170,8 +170,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - They come only from `local-markdown` (also a created site's project pages) and `git-markdown`.
     `google-drive-markdown`, `google-docs` and `drupal` do not offer them yet: on a site with `files`, a page of
     theirs that links a data file fails its sync with `SOURCE_MEDIA_INCOMPLETE`. Planned: Drive files and Docs links
-    to Drive files; Drupal later. A folder that the CLI pushes to a server source (`cli-push`) carries Markdown and
-    images only.
+    to Drive files; Drupal later. A server source filled by pushes (`cli-push`) takes data files and pointer files
+    since slice 4d, but the open CLI's `foliwake preview` in a project folder (foliwake-js) still sends Markdown and
+    images only, and does not yet run the batch check or send pointers in place of large files; the engine's side
+    of that push is built (`src/files/local/folder-assets.ts`). Until the CLI catches up, a pushed project gets data
+    files only through another source.
   - `git-markdown`: Git LFS is not supported (an LFS data file is refused; commit it directly, within the limits),
     and a data file inside the Drive art folder of `driveImages` is refused (data files come from the commit only).
   - Three data kinds only: GeoJSON (5 MB by default), MP3 (20 MB) and text (CSV, JSON, text, 5 MB, opt-in). No PDF,
@@ -193,12 +196,29 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     request per file (an S3 store's single-request limit applies, 5 GiB on AWS); multipart writes are used only by
     the upload routes below.
   - Upload routes (`/api/sites/<site>/files/*`, `docs/contracts/files-api.md`, slice 4c, 2026-12-14): a batch check and
-    uploads in 16 MiB parts that resume. Nothing uses them yet: no pointer files (`.ptr`) and no `foliwake asset`
-    commands (slice 4d), so an uploaded file is stored but no page can name it. Not yet: downloads
-    (`operation: "download"`, with pulled pointers), `maxSiteBytes`, takedown refusals, the collector's claims, a cap
-    on open upload sessions per site, and an upload grant for CI keys (people with `files.write` only). The rate
+    uploads in 16 MiB parts that resume, used by `foliwake asset` and pointer files (slice 4d). Not yet: download
+    addresses in the batch check (`operation: "download"`, with pulled pointers, slice 7; `asset fetch` reads one
+    whole file at a time, without ranges), `maxSiteBytes`, takedown refusals, the collector's claims, a cap on open
+    upload sessions per site, and an upload grant for CI keys (people with `files.write` only). The rate
     limits (120 batch checks and whole-file uploads, 600 session requests a minute per account) count per server
     process. A storage move does not carry upload sessions over: an upload in flight starts again on the new storage.
+  - Pointer files (`<file>.ptr`, slice 4d, 2026-12-14) stand for a file already in the site's store. A file behind a
+    pointer is bounded by its kind's limit only: `maxReleaseBytes` counts only files that travelled inside the
+    snapshot, and `maxSiteBytes` is not enforced yet (slice 10a-1), so nothing bounds the total of pointer-backed
+    bytes before then; `site status` does not show that total yet either.
+  - The store is asked about a pointer's file when a page is previewed or published, not at sync: a sync, `page
+    check` and `foliwake dev` check the pointer (its fields, its type, its size against the kind's limit) and a real
+    file beside it, so a missing file (`CONTENT_POINTER_BLOB_MISSING`) shows at preview. `foliwake dev` cannot play a
+    file it has only the pointer of (the local cache comes with slice 7; `foliwake asset fetch --beside` puts the file
+    next to its pointer, where dev uses it). Pointers come from local folders and Git; Drive and Docs follow with
+    their files (slice 5). A GeoJSON file behind a pointer has no feature count in its release record.
+  - The CLI's hash cache (`asset push`) trusts an unchanged file only on file systems it knows: ext4, XFS, Btrfs,
+    tmpfs, ZFS, overlayfs and F2FS on Linux, APFS and HFS+ on macOS (their type numbers checked on macOS 26 only).
+    Elsewhere, on Windows and on network mounts, every file is hashed on every run. Whoever can set a file's ctime
+    (root, a clock change) can make an edited file look unchanged; `--verify` reads every file. The rule that
+    re-hashes files hashed within 24 hours before a publish from a folder exists in the cache but nothing uses it
+    yet (a publish from a project folder is the open CLI's). `asset status` calls a pointer unused when no page of
+    the same folder links it; links from other sources are not seen.
   - Upload sessions, claims and receipts are records in the site's store that are never deleted (small JSON). A
     session expires after 7 days; its store multipart upload is aborted when a later request finds it expired or
     takes it over, otherwise it stays at the store (set the bucket's lifecycle rule for incomplete multipart

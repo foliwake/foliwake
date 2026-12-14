@@ -1,7 +1,8 @@
 // The data provider of a preview or publication (src/publish/snapshot.ts): the same checks as the local provider,
 // over the pinned copy; the link is the hashed address `/media/<sha256>.<ext>`. Each data file and companion is
 // hashed in pieces, never held whole in memory: the entry keeps the pinned file's path, size and SHA-256, and the
-// upload streams the file from there (src/publish/upload-files.ts). Bytes are stored as they are.
+// upload streams the file from there (src/publish/upload-files.ts). Bytes are stored as they are. A data file behind a
+// pointer (file-layer §4) is looked for in the site's store (`blobs`): found, it is listed and never uploaded.
 import path from 'node:path';
 
 import { rememberEtagOf } from '@foliwake/versioned-repository/store';
