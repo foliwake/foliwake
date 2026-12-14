@@ -4,7 +4,7 @@
 // parts, and request bodies the routes refuse. Every server process has a scratch folder of its own (spool.ts): two
 // processes are two sites with one store and a scratch folder each; within one, attempts take turns and pin parts.
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readdir, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, symlink, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -19,7 +19,7 @@ import { completeUpload } from '../../dist/files/upload/complete.js';
 import { declare } from '../../dist/files/upload/declared.js';
 import { receivePart } from '../../dist/files/upload/parts.js';
 import { openSessionOf } from '../../dist/files/upload/session-state.js';
-import { createSession, writeClaim } from '../../dist/files/upload/sessions.js';
+import { createSession, updateSession, writeClaim } from '../../dist/files/upload/sessions.js';
 import { processScratchDir, removeAbandonedFolders } from '../../dist/files/upload/scratch-folder.js';
 import { pruneSpool, removeSpool, spoolBudgetOf, spoolPart, sweepScratch } from '../../dist/files/upload/spool.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
@@ -826,23 +826,60 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     assert.deepEqual(await readdir(site.scratchDir), [], 'nothing left, nothing made again');
   });
 
-  test('a scratch folder of another process goes once nothing in it is newer than the session lifetime', async () => {
+  const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000);
+
+  // A process folder under `root` holding one session folder with one part, all of them `age` days old.
+  async function processFolder(root, name, age, session = 'up_' + '5'.repeat(32)) {
+    const dir = path.join(root, name, session);
+    const part = path.join(dir, `1.${'a'.repeat(64)}.part`);
+    await mkdir(dir, { recursive: true });
+    await writeFile(part, 'bytes');
+    for (const each of [part, dir, path.dirname(dir)]) await utimes(each, daysAgo(age), daysAgo(age));
+    return dir;
+  }
+
+  test("expired session folders of other processes go one by one, and a process's folder only when empty", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'foliwake-abandoned-'));
-    const days = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000);
-    const folder = async (name, fileAge) => {
-      const session = path.join(root, name, 'up_' + '5'.repeat(32));
-      await mkdir(session, { recursive: true });
-      await writeFile(path.join(session, `1.${'a'.repeat(64)}.part`), 'bytes');
-      await utimes(path.join(session, `1.${'a'.repeat(64)}.part`), days(fileAge), days(fileAge));
-      for (const dir of [session, path.dirname(session)]) await utimes(dir, days(8), days(8));
-    };
-    await folder(`process-${'a'.repeat(16)}`, 8); // abandoned: everything in it older than 7 days
-    await folder(`process-${'b'.repeat(16)}`, 6); // a part written 6 days ago: its session may still be open
-    await folder('elsewhere', 8); // not a process folder
+    await processFolder(root, `process-${'a'.repeat(16)}`, 9); // expired: removed, then its empty folder
+    const recent = await processFolder(root, `process-${'b'.repeat(16)}`, 6); // its session may still be open
+    const expired = await processFolder(root, `process-${'b'.repeat(16)}`, 9, 'up_' + '6'.repeat(32));
+    await processFolder(root, 'elsewhere', 9); // not a process folder
     await removeAbandonedFolders(processScratchDir(root), Date.now());
     assert.deepEqual((await readdir(root)).sort(), ['elsewhere', `process-${'b'.repeat(16)}`]);
+    assert.deepEqual(await readdir(path.dirname(recent)), [path.basename(recent)], `${path.basename(expired)} went`);
     await removeAbandonedFolders(path.join(root, 'not-a-process-folder'), Date.now() + 30 * 24 * 60 * 60 * 1000);
     assert.deepEqual((await readdir(root)).sort(), ['elsewhere', `process-${'b'.repeat(16)}`], 'other layouts: kept');
+  });
+
+  test('a process that writes a new session while another removes its expired ones keeps it', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'foliwake-abandoned-race-'));
+    const old = await processFolder(root, `process-${'c'.repeat(16)}`, 9);
+    const fresh = path.join(path.dirname(old), 'up_' + '7'.repeat(32));
+    // Process A, idle for nine days, gets a new upload right after B found its only session folder expired.
+    const beforeRemoving = async () => {
+      await mkdir(fresh);
+      await writeFile(path.join(fresh, `1.${'b'.repeat(64)}.part`), 'new');
+    };
+    await removeAbandonedFolders(processScratchDir(root), Date.now(), { beforeRemoving });
+    assert.deepEqual(await readdir(path.dirname(old)), [path.basename(fresh)], 'the expired one went, the new stayed');
+    assert.deepEqual(await readdir(fresh), [`1.${'b'.repeat(64)}.part`]);
+  });
+
+  test('a part that cannot be looked at fails the count: no attempt is admitted past the ceiling', async () => {
+    const plain = withoutMultipart(store);
+    const bytes = mp3Bytes(2.5 * MiB);
+    const made = await spoolSession(plain, bytes);
+    const first = bytes.subarray(0, MiB);
+    const kept = { n: 1, bytes: MiB, sha256: sha256Of(first) };
+    const recorded = await updateSession(plain, made, { parts: [kept] }, Date.now());
+    const [site] = await twoProcesses(plain);
+    const dir = path.join(site.scratchDir, made.value.id);
+    await mkdir(dir, { recursive: true });
+    await symlink(`1.${kept.sha256}.part`, path.join(dir, `1.${kept.sha256}.part`)); // its stat fails (ELOOP)
+    const piece = bytes.subarray(MiB, 2 * MiB);
+    const part = { n: 2, bytes: MiB, sha256: sha256Of(piece) };
+    await assert.rejects(spoolPart(site, recorded.value, part, Readable.from([piece]), 10 * MiB), { code: 'ELOOP' });
+    assert.deepEqual(await readdir(dir), [`1.${kept.sha256}.part`], 'its reservation was given back');
   });
 
   test('two clients of one caller: one completes the session, the other then finds the file present', async () => {

@@ -130,11 +130,13 @@ const attemptName = (part: DeclaredSpoolPart): string =>
 const PART_FILE = /^[1-9][0-9]*\.[0-9a-f]{64}\.part$/;
 const TEMPORARY_FILE = /^[1-9][0-9]*\.[0-9a-f]{64}\.[0-9a-f]{12}\.([0-9]+)\.tmp$/;
 
+// A file's size, or null when it does not exist. Any other failure is an error: a count never fails open.
 async function sizeOf(file: string): Promise<number | null> {
   try {
     return (await stat(file)).size;
-  } catch {
-    return null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
   }
 }
 
@@ -161,7 +163,13 @@ async function namedParts(site: FileSite, id: string): Promise<Set<string>> {
  * rollback forgot) goes.
  */
 async function neededBytes(file: string, name: string, named: Set<string>, inUse: Set<string>) {
-  if (PART_FILE.test(name)) return named.has(name) || inUse.has(file) ? ((await sizeOf(file)) ?? 0) : null;
+  if (!PART_FILE.test(name)) return reservedBy(name);
+  if (!named.has(name) && !inUse.has(file)) return null;
+  return (await sizeOf(file)) ?? 0; // a part that no longer exists takes no space; a failed stat fails the count
+}
+
+// The bytes an attempt's temporary file reserved, or null when the name is no attempt's.
+function reservedBy(name: string): number | null {
   const attempt = TEMPORARY_FILE.exec(name);
   return attempt === null ? null : Number(attempt[1]);
 }

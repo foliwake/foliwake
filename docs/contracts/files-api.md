@@ -115,7 +115,9 @@ DELETE <href>                       → the session's state (aborted)
   the body sent again is checked against its size and SHA-256 and the file kept. A part the record does not name and
   nobody pins (an attempt that lost, a rollback) goes at the session's next count. Ending a session removes its folder
   in this process and stops its attempts in progress (`409 UPLOAD_CONFLICT`); a removed reservation is never made again.
-  The folder of a process that ended is removed once nothing in it is newer than the 7-day session lifetime.
+  Another process removes a session folder that a process left behind once nothing in it is newer than the 7-day
+  session lifetime and a day, one session folder at a time, and the process folder only when it is empty. A count
+  that cannot look at a part (any failure but a missing file) refuses the attempt and gives its reservation back.
 
 ## Sessions belong to their uploader
 

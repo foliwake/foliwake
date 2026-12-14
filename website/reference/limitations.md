@@ -212,9 +212,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     client stops with `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts. Spooled parts of a session
     nobody finishes stay on disk until a later request on that process ends the session or finds it expired, and a
     batch check removes, at most every ten minutes, that process's folders idle for an hour whose session ended
-    (also elsewhere). The folder of a process that ended stays until nothing in it is newer than 7 days (the session
-    lifetime); a batch check on a later process removes it then. Each session takes at most its file and two parts
-    of one process's scratch.
+    (also elsewhere). What a process that ended leaves stays for 8 days (the 7-day session lifetime and a day); a
+    batch check on a later process then removes it one session folder at a time, and the process folder once empty.
+    Each session takes at most its file and two parts of one process's scratch.
   - On the multipart path the server hashes each file with a SHA-256 written in JavaScript (its state is saved in
     the session record, so any process can take the next part): about 140 MB/s, a few seconds for a 300 MB file.
   - Each part must arrive within the listener's request timeout (60 s; 120 s through `foliwake server`'s one port):
