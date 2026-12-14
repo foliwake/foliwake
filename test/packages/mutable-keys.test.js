@@ -10,10 +10,15 @@ import { test } from 'node:test';
 import { branchHostKey, branchLabel, branchRefKey, selectionKey } from '@foliwake/release-formats/branches';
 import { NAMED_VERSIONS_KEY, isMutableKey, refKey } from '@foliwake/versioned-repository/foliwake-records';
 
+import { receiptKey } from '../../dist/files/upload/receipts.js';
+import { claimKey, sessionKey } from '../../dist/files/upload/sessions.js';
 import { NAMES_KEY } from '../../dist/history/names.js';
 import { PROJECT_ROOT } from '../integration/helpers.js';
 
 const LABEL = branchLabel('feature');
+const SHA = 'ab'.repeat(32);
+const UPLOAD_ID = `up_${'0f'.repeat(16)}`;
+const UPLOADED = { sha256: SHA, format: { ext: '.mp3' } };
 
 // Each `putIfMatch` call outside the store adapters: its file, the key expression it writes, and a key of
 // that form. The store adapters (they implement `putIfMatch`) are not call sites.
@@ -24,6 +29,9 @@ const CALL_SITES = [
   ['src/branches/deletion.ts', 'branchRefKey(label)', [branchRefKey(LABEL)]],
   ['src/branches/deletion.ts', 'branchHostKey(name)', [branchHostKey('feature')]],
   ['src/history/names.ts', 'NAMES_KEY', [NAMES_KEY]],
+  // Upload sessions and claims are replaced over the token read (sessions.ts updateSession, writeClaim), and a
+  // validation receipt gains a second checked format in place (receipts.ts); all through replaceRecord.
+  ['src/files/upload/store-json.ts', 'key', [sessionKey(UPLOAD_ID), claimKey(UPLOADED), receiptKey(SHA)]],
   // A storage move copies a ref in place (copyMutable): only objects the rule calls mutable take that path.
   ['src/operations/storage-move/transfer.ts', 'object.key', [refKey('live'), branchRefKey(LABEL), NAMES_KEY]],
   // A cancelled move back puts the old copy's refs back: only the keys refKeysOf lists (mutable ones).
@@ -91,6 +99,9 @@ test('every write-once key is immutable', () => {
     'refs/live.json.bak',
     'history/other.json',
     '_probe/x',
+    'uploads/other.json',
+    `uploads/claims/${SHA}.json`,
+    `file-facts/v2/${SHA}.json`,
   ];
   for (const key of immutable) assert.equal(isMutableKey(key), false, key);
 });
