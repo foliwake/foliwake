@@ -10,6 +10,7 @@ import { defineConformance } from './conformance.js';
 import { lostResponseFetch, isPut, rand } from './helpers.js';
 import { loadR2Env, r2Run } from './r2-env.js';
 import { defineRangedReads } from './ranged-reads.js';
+import { defineStreamPutConformance } from './stream-put-conformance.js';
 
 const r2 = loadR2Env();
 const skip = r2.missing ? `NOT VERIFIED: ${r2.missing}` : false;
@@ -32,6 +33,19 @@ describe('Cloudflare R2 conformance (C1–C5)', { skip }, () => {
     const result = await checkStoreCapabilities(run.store);
     assert.equal(result.ok, true, result.failures.join('; '));
   });
+});
+
+// The streaming put contract (file-layer §6.2): whether R2 takes a streamed PUT with Content-Length,
+// If-None-Match: * and x-amz-checksum-sha256 is confirmed only by this suite.
+describe('Cloudflare R2 streaming put', { skip }, () => {
+  let run;
+  before(() => {
+    run = r2Run(r2.config);
+  });
+  after(async () => {
+    await run.cleanup();
+  });
+  defineStreamPutConformance(() => ({ store: run.store }), { readsBeforeExists: true });
 });
 
 describe('Cloudflare R2 ambiguous outcomes (C6)', { skip }, () => {

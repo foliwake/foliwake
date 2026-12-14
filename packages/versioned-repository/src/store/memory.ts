@@ -5,9 +5,18 @@ import { createHash } from 'node:crypto';
 
 import { streamFromBytes } from './byte-ranges.js';
 import { StoreError, type StoreErrorKind } from './errors.js';
-import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
+import { cancelQuietly, guardedBody, readGuarded } from './stream-body.js';
+import type {
+  GetResult,
+  HeadResult,
+  PutCreateOnlyResult,
+  PutIfMatchResult,
+  Store,
+  StreamPutOptions,
+  StreamResult,
+} from './types.js';
 
-type Op = 'get' | 'head' | 'getStream' | 'putCreateOnly' | 'putIfMatch';
+type Op = 'get' | 'head' | 'getStream' | 'putCreateOnly' | 'putStreamCreateOnly' | 'putIfMatch';
 
 /** An injected failure: before the call is applied, or after it applied (lost response). */
 export interface Fault {
@@ -21,6 +30,11 @@ export interface Fault {
 export interface MemoryStore extends Store {
   head(key: string): Promise<HeadResult>;
   getStream(key: string, options?: { range?: string }): Promise<StreamResult>;
+  putStreamCreateOnly(
+    key: string,
+    body: ReadableStream<Uint8Array>,
+    options: StreamPutOptions,
+  ): Promise<PutCreateOnlyResult>;
   injectFault(fault: Fault): void;
   clearFaults(): void;
   keys(): string[];
@@ -70,6 +84,38 @@ function createFaults() {
   };
 }
 
+/** What a streamed write needs of a memory store. */
+interface StreamedWriteTarget {
+  has(key: string): boolean;
+  write(key: string, bytes: Uint8Array, contentType: string): string;
+  maybeFail(op: Op, key: string, when: Fault['when']): void;
+}
+
+// A memory store holds every object whole: the body is read whole, held to its size and SHA-256, then stored.
+async function putStreamed(
+  target: StreamedWriteTarget,
+  key: string,
+  body: ReadableStream<Uint8Array>,
+  options: StreamPutOptions,
+): Promise<PutCreateOnlyResult> {
+  try {
+    target.maybeFail('putStreamCreateOnly', key, 'before');
+  } catch (error) {
+    await cancelQuietly(body, error);
+    throw error;
+  }
+  if (target.has(key)) {
+    await cancelQuietly(body);
+    return { status: 'exists' };
+  }
+  const guarded = guardedBody(body, options, `putStreamCreateOnly ${key}`);
+  const bytes = await readGuarded(guarded);
+  if (target.has(key)) return { status: 'exists' };
+  const token = target.write(key, bytes, guarded.declared.contentType ?? 'application/octet-stream');
+  target.maybeFail('putStreamCreateOnly', key, 'after');
+  return { status: 'created', token };
+}
+
 export function createMemoryStore(): MemoryStore {
   const objects = new Map<string, { body: Buffer; token: string; contentType: string }>();
   let counter = 0;
@@ -114,6 +160,10 @@ export function createMemoryStore(): MemoryStore {
       const token = write(key, bytes, contentType);
       maybeFail('putCreateOnly', key, 'after');
       return { status: 'created', token };
+    },
+    putStreamCreateOnly(key, body, options): Promise<PutCreateOnlyResult> {
+      log.push(['putStreamCreateOnly', key]);
+      return putStreamed({ has: (k) => objects.has(k), write, maybeFail }, key, body, options);
     },
     async putIfMatch(key, bytes, token, contentType = 'application/json'): Promise<PutIfMatchResult> {
       log.push(['putIfMatch', key]);

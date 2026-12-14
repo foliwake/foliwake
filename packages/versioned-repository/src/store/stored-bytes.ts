@@ -67,7 +67,12 @@ export interface StoredBytes {
  * and no body; otherwise the bytes are read and their SHA-256 compared. A read body teaches this
  * process its content ETag.
  */
-export async function checkStoredBytes(store: Pick<Store, 'get' | 'getIfNoneMatch'>, key: string, digest: Digest | string, etag: StoreToken | null = knownContentEtag(digest)): Promise<StoredBytes> {
+export async function checkStoredBytes(
+  store: Pick<Store, 'get' | 'getIfNoneMatch'>,
+  key: string,
+  digest: Digest | string,
+  etag: StoreToken | null = knownContentEtag(digest),
+): Promise<StoredBytes> {
   if (etag !== null && typeof store.getIfNoneMatch === 'function') {
     const answer = await store.getIfNoneMatch(key, etag);
     if (answer.status === 'not_modified') {
@@ -90,4 +95,61 @@ function compare(store: Pick<Store, 'get'>, digest: Digest | string, body: Buffe
   }
   rememberContentEtag(digest, body);
   return { status: 'same', read: body.byteLength };
+}
+
+/** The digest (`sha256:<hex>`) of a stream's bytes and how many there were, hashed as they arrive. */
+async function hashStream(stream: ReadableStream<Uint8Array>): Promise<{ digest: string; read: number }> {
+  const hash = createHash('sha256');
+  let read = 0;
+  for await (const chunk of stream) {
+    hash.update(chunk);
+    read += chunk.byteLength;
+  }
+  return { digest: `sha256:${hash.digest('hex')}`, read };
+}
+
+/** Up to this size a stored object may be checked by a conditional read, whose 200 holds the object whole. */
+export const CONDITIONAL_CHECK_MAX_BYTES = 8 * 1024 * 1024;
+
+type StreamingReads = Pick<Store, 'get' | 'getIfNoneMatch' | 'getStream' | 'head'>;
+
+// Whether a known content ETag may answer for `key`: the store reads conditionally and the object is small enough
+// that a 200 (an ETag that is not the MD5, e.g. AWS with SSE-KMS) costs no large allocation. Null: it is missing.
+async function mayAskEtag(store: StreamingReads, key: string, etag: StoreToken | null): Promise<boolean | null> {
+  if (etag === null || typeof store.getIfNoneMatch !== 'function') return false;
+  if (typeof store.head !== 'function') return false;
+  const facts = await store.head(key);
+  if (facts.status !== 'ok') return null;
+  return facts.size <= CONDITIONAL_CHECK_MAX_BYTES;
+}
+
+/**
+ * checkStoredBytes for objects that may be large (data files): where the store streams, the bytes are hashed as
+ * they arrive, never held whole. A known content ETag is asked first only for an object of at most
+ * CONDITIONAL_CHECK_MAX_BYTES (by `head`): a store answers a conditional read that does not match with the whole
+ * object in memory (getIfNoneMatch). A store without getStream is checked by checkStoredBytes.
+ */
+export async function checkStoredStream(
+  store: StreamingReads,
+  key: string,
+  digest: Digest | string,
+  etag: StoreToken | null = knownContentEtag(digest),
+): Promise<StoredBytes> {
+  if (typeof store.getStream !== 'function') return checkStoredBytes(store, key, digest, etag);
+  const askEtag = await mayAskEtag(store, key, etag);
+  if (askEtag === null) return { status: 'missing', read: 0 };
+  if (askEtag) return checkStoredBytes(store, key, digest, etag);
+  const opened = await store.getStream(key);
+  if (opened.status !== 'ok') return { status: 'missing', read: 0 };
+  const { digest: found, read } = await hashStream(opened.stream);
+  if (found === digest) return { status: 'same', read };
+  reportStoreIntegrityFailure(store);
+  return { status: 'different', read };
+}
+
+/** Remembers the content ETag of the bytes with SHA-256 `digest`, computed by the caller (a file hashed in pieces). */
+export function rememberEtagOf(digest: Digest | string, etag: StoreToken): void {
+  if (etags.has(digest)) return;
+  if (etags.size >= MAX_REMEMBERED) etags.delete(etags.keys().next().value as string);
+  etags.set(digest, etag);
 }

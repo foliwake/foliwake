@@ -1089,6 +1089,39 @@ stored size equals the bytes' size (§2). A store without `head` gets no such sh
 reads back, as before. The shared conformance suite (`test/store/conformance.js`) checks `head` on every store it
 runs against.
 
+**`putStreamCreateOnly` (streaming put amendment, 2026-12-13, file-layer slice 4b).** An optional member of the
+store port: `putStreamCreateOnly(key, body, { bytes, sha256, contentType })` writes one object from a
+`ReadableStream`, create-only. Every built-in store has it (memory, filesystem, a local bucket, a prefixed view, S3).
+
+| Point | Rule |
+|---|---|
+| Memory | the store reads `body` with backpressure and never holds the whole of it (the memory store excepted: it is the storage) |
+| Size and hash | a body shorter or longer than `bytes`, or whose SHA-256 is not `sha256`, fails the call (`unavailable`), nothing stored |
+| Visibility | the key becomes visible only after the whole body is stored; a refused, failed or cancelled body leaves no object; an `ambiguous` failure (the answer lost after the whole body was sent, or a failed COMMIT) may have stored it: the caller writes again with a new stream, which answers `exists` |
+| Create-only | an existing key answers `exists` and the body is cancelled (an S3 store answers after it received the body, so the body may be read to its end); nothing is overwritten |
+| Result | `created` or `exists`; anything else throws, and the caller may call again with a new stream |
+| Missing member | the publisher reads the file whole into memory, up to 100 MiB, as before; a larger file is refused (`PUBLISH_DATA_LIMIT`) |
+
+How each store holds to it: the body passes through one guard (`stream-body.ts`) that counts and hashes it and holds
+back its last piece until the caller's stream has ended with the declared size and SHA-256, so no store ever receives
+a complete body other than the declared one. The filesystem store keeps a body of up to 4 MiB in its row (as
+`putCreateOnly` does) and a larger one as checked 4 MiB chunks written before the object's row (`filesystem-chunks.ts`);
+the first such body adds two tables to its database (schema 2), and an older engine refuses to open it. The S3 adapter
+sends one `PutObject` with `Content-Length`, `If-None-Match: *` and the SHA-256 as signed payload hash (the headers
+`putCreateOnly` sends, which the capability probe C1 checks), plus `x-amz-checksum-sha256` where the store checks
+that header: decided once per store configuration and process by one probe `PUT` under `_probe/` whose checksum names
+other bytes (refused with `BadDigest` or a checksum-mismatch code: the store checks; stored: it does not, and the probe
+object is deleted again; anything else: the header is not sent). Only the body is streamed, over `node:http(s)`
+(Node's `fetch` read a streamed request body ahead of the socket); a 200 counts only once the whole body was written,
+and a 200 before that is a broken store (`unsupported`, the next operation probes again), never `created`. Its
+timeout restarts while body bytes flow; a 429 is sent again, with a new stream, by the caller (`putImmutableStream`)
+as the store's own throttling settings allow. SeaweedFS 4.48 checks the checksum header and not the payload hash
+(`test/store/s3-stream-put.test.js`); AWS S3, R2 and MinIO are **[unconfirmed]** (the R2 suite runs the same
+contract tests, `test/store/stream-put-conformance.js`; it needs credentials). The guard holds every store to the
+declared bytes either way.
+Preview and publish stream every data file from the pinned copy through it (`src/publish/upload-files.ts`);
+the multipart path of large uploads is slice 4c.
+
 **Probe policy (amended 2026-10-24, speed work package W1 — proposed, pending review; previously: a full probe before every preview and publication).** The fast probe of C1–C5 (`src/store/capabilities.ts`, 19 requests) runs before a preview or publication unless the same process already holds a **successful** probe of the **exact same effective store configuration** that is still valid (`src/store/capability-cache.ts`, `ensureStoreCapabilities()`; used by `openSitePublisher` and the legacy single-site `openStore`). The 10-minute default below is **proposed, pending review**. **Deploy sessions (2026-11-12):** within one `code deploy` (`withCapabilitySession()`, `capability-session.ts`), the first successful probe of a configuration is granted to the rest of that deploy for at most 30 minutes from its start, whatever the TTL; an invalidation revokes it, and nothing outside that deploy (a later manual release, an independent recovery) uses it.
 
 *9.1 Cache key.* An entry is keyed by a SHA-256 over a random 32-byte salt (generated once per process, never written anywhere) followed by the JSON array of these fields of the S3 adapter (`createS3Store` computes it; nothing else is read):

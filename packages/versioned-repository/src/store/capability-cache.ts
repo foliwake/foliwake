@@ -230,10 +230,19 @@ export async function ensureStoreCapabilities(store: Store, { now = Date.now, tt
   return { ...report, cached: false };
 }
 
+/** Called with the identity of every invalidation (s3-checksum.ts forgets its decision there). */
+const invalidationListeners = new Set<(identity: string) => void>();
+
+/** Runs `listener` on every invalidation of a store identity, whatever caused it. */
+export function onStoreCapabilitiesInvalidated(listener: (identity: string) => void): void {
+  invalidationListeners.add(listener);
+}
+
 /** Drops the cached result (and the claim of a running probe) of a store or identity; the next caller probes. Nothing cached or running: a no-op. */
 export function invalidateStoreCapabilities(target: Store | string | null | undefined): void {
   const key = typeof target === 'string' ? target : storeIdentity(target ?? null);
   if (key === null) return;
+  for (const listener of invalidationListeners) listener(key);
   invalidationGeneration += 1;
   revokeInSessions(key);
   if (entries.delete(key)) {

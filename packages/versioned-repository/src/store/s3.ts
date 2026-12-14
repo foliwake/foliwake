@@ -14,21 +14,13 @@ import { configIdentity, fetchIdentity, invalidateStoreCapabilities, setStoreIde
 import { StoreError } from './errors.js';
 import { type RequestParts, signS3Request } from './s3-signing.js';
 import { answerOfStreamedGet, headSizeOf } from './s3-streams.js';
+import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes, s3ErrorCode } from './s3-errors.js';
+import { checksumChecked } from './s3-checksum.js';
+import { streamedPut, throttleDelayOf } from './s3-stream-put.js';
+import { fetchTransport, nodeTransport } from './s3-stream-transport.js';
 import { type StoreMetrics, recordBackoff, recordLogical, recordPhysical } from './metrics.js';
 import type { ConditionalGetResult, GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
-
-// Error codes that prove the request never left this process (no write applied).
-const NOT_SENT_CODES = new Set([
-  'ECONNREFUSED',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'EADDRNOTAVAIL',
-  'UND_ERR_CONNECT_TIMEOUT',
-  'ERR_INVALID_URL',
-  'TEST_NOT_SENT', // test marker for an injected failure before send
-]);
+import type { StreamPutOptions } from './types.js';
 
 const SIGNING = Symbol('s3.internals');
 
@@ -61,6 +53,12 @@ export interface S3Store extends Store {
   head(key: string): Promise<HeadResult>;
   /** The object's bytes as a stream, so that a large one is never held in memory. `range`: an RFC 9110 `bytes=` value. */
   getStream(key: string, options?: { range?: string }): Promise<StreamResult>;
+  /** One create-only PUT from a stream, never held whole (s3-stream-put.ts). */
+  putStreamCreateOnly(
+    key: string,
+    body: ReadableStream<Uint8Array>,
+    options: StreamPutOptions,
+  ): Promise<PutCreateOnlyResult>;
 }
 
 // The internals sit on a non-enumerable symbol property of S3 stores only.
@@ -86,42 +84,48 @@ export interface S3StoreOptions {
   metrics?: StoreMetrics | null;
 }
 
-// Caught values are unknown; only these optional fields are read from them.
-interface ErrorLike {
-  code?: unknown;
-  errors?: unknown;
-  cause?: unknown;
-  name?: unknown;
-  message?: unknown;
-}
-const asErrorLike = (value: unknown): ErrorLike | null => (value !== null && typeof value === 'object' ? (value as ErrorLike) : null);
-
-function errorCodes(error: unknown): string[] {
-  const codes: string[] = [];
-  let current = asErrorLike(error);
-  for (let depth = 0; current && depth < 6; depth += 1) {
-    if (current.code) codes.push(String(current.code));
-    if (Array.isArray(current.errors)) for (const inner of current.errors) if (asErrorLike(inner)?.code) codes.push(String(asErrorLike(inner)?.code));
-    current = asErrorLike(current.cause);
-  }
-  return codes;
-}
-
-function describeError(error: unknown): string {
-  const codes = errorCodes(error);
-  const like = asErrorLike(error);
-  const name = like?.name ?? 'Error';
-  return codes.length ? `${String(name)} (${codes.join(', ')})` : `${String(name)}: ${String(like?.message ?? error)}`;
-}
-
-function s3ErrorCode(text: string | undefined): string | null {
-  const match = /<Code>([^<]+)<\/Code>/.exec(text ?? '');
-  return match?.[1] ?? null;
-}
-
 // Store operations named in timing counters (`store.requests.<op>`).
-const STORE_OPS: ReadonlySet<string> = new Set(['get', 'putCreateOnly', 'putIfMatch', 'headBucket', 'createBucket', 'deleteObject']);
+const STORE_OPS: ReadonlySet<string> = new Set([
+  'get',
+  'putCreateOnly',
+  'putIfMatch',
+  'headBucket',
+  'createBucket',
+  'deleteObject',
+]);
 
+// Statuses that no branch of the adapter handles.
+function unexpectedAnswer(op: string, key: string, res: RawResponse, write: boolean, identity: string): StoreError {
+  const code = s3ErrorCode(res.body.toString('utf8'));
+  const detail = `${op} ${key}: HTTP ${res.status}${code ? ` ${code}` : ''}`;
+  // The store or its configuration is not what a capability probe saw: the next operation probes again.
+  const isMisconfigured = [400, 401, 403, 405, 501].includes(res.status) || code === 'NoSuchBucket';
+  if (isMisconfigured) invalidateStoreCapabilities(identity);
+  if (res.status === 501) {
+    return new StoreError('unsupported', `${detail} (store does not implement this request)`, { status: res.status });
+  }
+  if (write && (res.status >= 500 || res.status === 409)) {
+    return new StoreError('ambiguous', `${detail} (write outcome unknown)`, { status: res.status });
+  }
+  // 5xx on a read, or a 4xx rejection (auth, bad request, missing bucket):
+  // nothing was applied.
+  return new StoreError('unavailable', detail, { status: res.status });
+}
+
+// An answer's version token: its ETag. A store that sends none breaks the contract (C2/C8): probe again.
+function tokenOfAnswer(res: RawResponse, op: string, key: string, identity: string): string {
+  const etag = res.headers.get('etag');
+  if (etag === null || etag === '') {
+    invalidateStoreCapabilities(identity);
+    throw new StoreError('unsupported', `${op} ${key}: store returned no ETag`, { status: res.status });
+  }
+  return etag;
+}
+
+// An error's body is small, and says whether the bucket is missing.
+async function bufferedForError(response: Response): Promise<RawResponse> {
+  return { status: response.status, headers: response.headers, body: Buffer.from(await response.arrayBuffer()) };
+}
 
 function encodeKey(key: string): string {
   if (typeof key !== 'string' || key === '' || key.startsWith('/')) {
@@ -251,31 +255,15 @@ export function createS3Store({
     return { status: response.status, headers: response.headers, body: responseBody };
   }
 
-  // Statuses that no branch below handles.
-  function unexpected(op: string, key: string, res: RawResponse, write: boolean): StoreError {
-    const code = s3ErrorCode(res.body.toString('utf8'));
-    const detail = `${op} ${key}: HTTP ${res.status}${code ? ` ${code}` : ''}`;
-    // The store or its configuration is not what a capability probe saw: the next operation probes again.
-    if (res.status === 501 || res.status === 400 || res.status === 401 || res.status === 403 || res.status === 405 || code === 'NoSuchBucket') invalidateStoreCapabilities(identity);
-    if (res.status === 501) {
-      return new StoreError('unsupported', `${detail} (store does not implement this request)`, { status: res.status });
-    }
-    if (write && (res.status >= 500 || res.status === 409)) {
-      return new StoreError('ambiguous', `${detail} (write outcome unknown)`, { status: res.status });
-    }
-    // 5xx on a read, or a 4xx rejection (auth, bad request, missing bucket):
-    // nothing was applied.
-    return new StoreError('unavailable', detail, { status: res.status });
-  }
-
-  function tokenOf(res: RawResponse, op: string, key: string): string {
-    const etag = res.headers.get('etag');
-    if (etag === null || etag === '') {
-      invalidateStoreCapabilities(identity);
-      throw new StoreError('unsupported', `${op} ${key}: store returned no ETag`, { status: res.status });
-    }
-    return etag;
-  }
+  // Statuses that no branch below handles (unexpectedAnswer).
+  const unexpected = (op: string, key: string, res: RawResponse, write: boolean): StoreError =>
+    unexpectedAnswer(op, key, res, write, identity);
+  // The checksum probe's own requests (s3-checksum.ts).
+  const probePut = (key: string, body: Uint8Array, headers: Record<string, string>) =>
+    sendOnce('checksumProbe', key, objectUrl(key), { method: 'PUT', headers, body, write: true });
+  const probeRemove = (key: string) =>
+    sendOnce('deleteObject', key, objectUrl(key), { method: 'DELETE', write: true });
+  const tokenOf = (res: RawResponse, op: string, key: string): string => tokenOfAnswer(res, op, key, identity);
 
   // A read whose body stays unread: the timeout covers the wait for the headers only, because a
   // large object may take far longer to arrive than any request should take to start.
@@ -314,11 +302,6 @@ export function createS3Store({
     } finally {
       clearTimeout(timer);
     }
-  }
-
-  // An error's body is small, and says whether the bucket is missing.
-  async function bufferedForError(response: Response): Promise<RawResponse> {
-    return { status: response.status, headers: response.headers, body: Buffer.from(await response.arrayBuffer()) };
   }
 
   const store: S3Store = {
@@ -397,6 +380,20 @@ export function createS3Store({
       if (res.status === 412) return { status: 'exists' };
       throw unexpected('putCreateOnly', key, res, true);
     },
+
+    throttleDelay: throttleDelayOf({ throttleRetries, throttleDelayMs, metrics }),
+    putStreamCreateOnly: streamedPut({
+      timeoutMs,
+      metrics,
+      objectUrl,
+      transport: fetchImpl === globalThis.fetch ? nodeTransport : fetchTransport(fetchImpl),
+      sign: (key, parts) => signedRequest('putStreamCreateOnly', key, objectUrl(key), parts),
+      tokenOf: (answer, key) => tokenOf(answer, 'putStreamCreateOnly', key),
+      unexpected: (answer, key, write) => unexpected('putStreamCreateOnly', key, answer, write),
+      invalidate: () => invalidateStoreCapabilities(identity),
+      checksumChecked: () => checksumChecked({ identity, put: probePut, remove: probeRemove }),
+      countsSent: fetchImpl === globalThis.fetch,
+    }),
 
     async putIfMatch(key, bytes, token, contentType = 'application/json'): Promise<PutIfMatchResult> {
       if (typeof token !== 'string' || token === '') {

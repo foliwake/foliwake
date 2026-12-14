@@ -18,14 +18,24 @@ import { after, test } from 'node:test';
 import { branchLabel, createBranchManager } from '../../dist/branches/index.js';
 import { startOrigin } from '@foliwake/origin/server';
 import { createMemoryStore } from '../../dist/store/memory.js';
-import { cleanupAll, commitCode, editFile, live, makeWorkspace, open, questionsPage, writeContent } from './helpers.js';
+import {
+  cleanupAll,
+  commitCode,
+  editFile,
+  isStoreWrite,
+  live,
+  makeWorkspace,
+  open,
+  questionsPage,
+  writeContent,
+} from './helpers.js';
 
 after(cleanupAll);
 
 const writesSince = (store, from) =>
   store.log
     .slice(from)
-    .filter(([op]) => op === 'putCreateOnly' || op === 'putIfMatch')
+    .filter(([op]) => isStoreWrite(op))
     .map(([, key]) => key);
 
 async function prepareVariant(publisher, ws, label) {

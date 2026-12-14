@@ -46,7 +46,8 @@ async function readJson(store, key) {
 }
 
 const liveSiteRelease = async (store) => readJson(store, `site-releases/${(await readJson(store, 'refs/live.json')).site_release}.json`);
-const writes = (store, from) => store.log.slice(from).filter(([op]) => op === 'putCreateOnly' || op === 'putIfMatch');
+const WRITE_OPS = new Set(['putCreateOnly', 'putStreamCreateOnly', 'putIfMatch']);
+const writes = (store, from) => store.log.slice(from).filter(([op]) => WRITE_OPS.has(op));
 const codeIdsIn = (html) => [...new Set([...html.matchAll(/\/code\/(cd_[0-9a-f]+)\//g)].map((m) => m[1]))];
 
 // The code a site prepared before the lesson component existed has: the current release without

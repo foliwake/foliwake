@@ -21,9 +21,19 @@ export {
 export { DEFAULT_SESSION_LIFETIME_MS, MAX_SESSION_LIFETIME_MS, withCapabilitySession } from './capability-session.js';
 export { contentRangeOf, normalizedByteRange, resolveByteRange, type ByteRangeAnswer } from './byte-ranges.js';
 export { StoreError, type StoreErrorKind } from './errors.js';
-export { putImmutable } from './immutable.js';
+export { putImmutable, putImmutableStream, type StreamSource } from './immutable.js';
 export { onStoreIntegrityFailure, reportStoreIntegrityFailure } from './integrity-events.js';
-export { checkStoredBytes, contentEtag, forgetContentEtags, knownContentEtag, rememberContentEtag, type StoredBytes } from './stored-bytes.js';
+export {
+  checkStoredBytes,
+  checkStoredStream,
+  contentEtag,
+  forgetContentEtags,
+  knownContentEtag,
+  rememberContentEtag,
+  rememberEtagOf,
+  type StoredBytes,
+} from './stored-bytes.js';
+export { cancelQuietly, guardedBody, type GuardedBody } from './stream-body.js';
 export {
   KEY_CLASSES,
   STORE_OPS,
@@ -42,4 +52,14 @@ export {
 } from './metrics.js';
 export { createMemoryStore, type Fault, type MemoryStore } from './memory.js';
 export { createPrefixedStore, type PrefixedStore } from './prefixed.js';
-export type { ConditionalGetResult, GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StoreToken, StreamResult } from './types.js';
+export type {
+  ConditionalGetResult,
+  GetResult,
+  HeadResult,
+  PutCreateOnlyResult,
+  PutIfMatchResult,
+  Store,
+  StoreToken,
+  StreamPutOptions,
+  StreamResult,
+} from './types.js';

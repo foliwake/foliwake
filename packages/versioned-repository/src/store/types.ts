@@ -24,6 +24,16 @@ export type PutCreateOnlyResult = { status: 'created'; token: StoreToken } | { s
 
 export type PutIfMatchResult = { status: 'ok'; token: StoreToken } | { status: 'precondition_failed' } | { status: 'missing' };
 
+/**
+ * What a streamed create-only write declares of its body (file-layer §6.2, streaming put contract): its exact
+ * size, the SHA-256 the caller computed of it (lowercase hex), and the content type to store.
+ */
+export interface StreamPutOptions {
+  bytes: number;
+  sha256: string;
+  contentType?: string;
+}
+
 /** A conditional read's answer: what get() answers, or `not_modified` (the stored ETag is the one asked about; no bytes were sent). */
 export type ConditionalGetResult = GetResult | { status: 'not_modified' };
 
@@ -49,6 +59,26 @@ export interface Store {
   getStream?(key: string, options?: { range?: string }): Promise<StreamResult>;
   /** Writes only when the key is absent (If-None-Match: *). */
   putCreateOnly(key: string, bytes: Uint8Array, contentType?: string): Promise<PutCreateOnlyResult>;
+  /**
+   * Optional: writes one object from a stream, only when the key is absent (streaming put contract, file-layer
+   * §6.2). The store reads `body` with backpressure and never holds the whole of it; a body shorter or longer than
+   * `bytes`, or whose SHA-256 is not `sha256`, fails the call (StoreError 'unavailable', nothing stored); the key
+   * becomes visible only after the whole body is stored, and a refused, failed or cancelled body leaves none (an
+   * 'ambiguous' failure may have stored it: writing again with a new stream answers `exists`); an existing
+   * key answers `exists` and `body` is cancelled. Any other outcome throws, and the caller may call again with a
+   * new stream. A caller treats a store without it as "no streaming": it writes the bytes with putCreateOnly.
+   */
+  putStreamCreateOnly?(
+    key: string,
+    body: ReadableStream<Uint8Array>,
+    options: StreamPutOptions,
+  ): Promise<PutCreateOnlyResult>;
+  /**
+   * Optional: how long a caller waits before it sends a throttled streamed write (StoreError status 429, not
+   * applied) again with a new stream, by attempt (0 first); null: not again. The store's own throttling policy, which
+   * it applies itself to writes of bytes. A store without it is not throttled.
+   */
+  throttleDelay?(attempt: number): number | null;
   /** Replaces the object only when its token is still `token` (If-Match). */
   putIfMatch(key: string, bytes: Uint8Array, token: StoreToken, contentType?: string): Promise<PutIfMatchResult>;
 }

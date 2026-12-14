@@ -30,12 +30,20 @@ import { copyTree, linkTree } from '../shared/copy-tree.js';
 import { type ContentEntry, type KeyPrefix, PREVIEW_PREFIX } from './records.js';
 import { type SnapshotContext, prepareEntry } from './snapshot-entry.js';
 
-/** One create-only upload a prepared entry needs (body blob or image variant). */
-export interface Upload {
-  key: string;
-  bytes: Buffer;
-  contentType: string;
+/** A pinned file an upload streams from: its path, size and SHA-256 (hex), hashed when the pin read it. */
+export interface UploadFile {
+  path: string;
+  bytes: number;
+  sha256: string;
 }
+
+/**
+ * One create-only upload a prepared entry needs: bytes in memory (body blob, image variant, Markdown), or a pinned
+ * data file streamed from disk (src/publish/upload-files.ts).
+ */
+export type Upload = { key: string; contentType: string } & (
+  { bytes: Buffer; file?: undefined } | { file: UploadFile; bytes?: undefined }
+);
 
 /** A page result turned into a content entry, with its uploads. */
 export interface PreparedEntry {
@@ -108,7 +116,6 @@ export interface PinnedSnapshot {
   site: SiteResult;
   mediaRead: string[];
   prepareEntry(page: PageResult): Promise<PreparedEntry>;
-  readUpload(upload: Upload): Promise<Buffer>;
   dispose(): Promise<void>;
 }
 
@@ -228,7 +235,6 @@ async function snapshotOver(dir: string, snapshotRoot: string, options: PinSnaps
     site,
     mediaRead,
     prepareEntry: (page) => prepareEntry(context, page),
-    readUpload: async (upload) => upload.bytes,
     dispose: () => rm(dir, { recursive: true, force: true }),
   };
 }
