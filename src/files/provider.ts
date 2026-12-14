@@ -71,7 +71,7 @@ interface DataFile {
   settings: DataSettings;
   relativePath: string;
   label: string;
-  /** Where a pointer's blob is looked for (preview, publish); absent: no store (check, dev, a sync's render). */
+  /** Where a pointer's blob is looked for (a sync, preview, publish); absent: no store (`page check`, dev). */
   blobs?: BlobLookup | null;
 }
 

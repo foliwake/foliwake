@@ -120,8 +120,7 @@ export async function planFolder(root: string, options: PlanOptions): Promise<Fo
       plan.pointerBytesRead += Math.min(file.size, POINTER_MAX_BYTES + 1);
       const blob = await pointerBlob(file, byPath.get(pointedPathOf(file.path)), options.cache);
       if ('problem' in blob) plan.problems.push(blob.problem);
-      else plan.blobs.push(blob);
-      plan.inline.push(file);
+      else plan.blobs.push(blob); // carried as the canonical bytes checked here, never read again
     } else if (data !== null && byPath.has(pointerPathOf(file.path))) {
       continue; // the real file beside a pointer: its pointer stands for it
     } else if (data !== null && file.size > threshold && hasLineBreak(file.path)) {
@@ -214,9 +213,10 @@ async function inlineFiles(plan: FolderPlan, carries: PushedFileRule): Promise<P
   return files;
 }
 
-// A pointer made in memory for each large file the folder holds without one.
-const madePointers = (blobs: readonly AssetBlob[]): PushedFile[] =>
-  blobs.filter((blob) => !blob.pointed).map((blob) => ({ path: pointerPathOf(blob.path), bytes: pointerBytes(blob) }));
+// The pointer of every blob: the folder's own as checked when it was planned (a pointer is exactly its canonical
+// bytes), and one made in memory for each large file without one.
+const blobPointers = (blobs: readonly AssetBlob[]): PushedFile[] =>
+  blobs.map((blob) => ({ path: pointerPathOf(blob.path), bytes: pointerBytes(blob) }));
 
 /**
  * The files a push of the folder carries (file-layer §8.4): every blob is stored first (uploaded when missing),
@@ -234,7 +234,7 @@ export async function pushFolder(
   const failed = ensured.outcomes.filter((outcome) => !isStored(outcome));
   if (failed.length > 0) throw new FolderPushError(failed.map(outcomeLine));
   const inline = await inlineFiles(plan, options.carries);
-  const files = [...inline, ...madePointers(plan.blobs)];
+  const files = [...inline, ...blobPointers(plan.blobs)];
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const read = { pointers: plan.pointerBytesRead, inline: inline.reduce((sum, file) => sum + file.bytes.length, 0) };
   return { files, outcomes: ensured.outcomes, sent: ensured.sent, read };
@@ -247,6 +247,8 @@ export interface AssetPush {
   /** Pointer files written beside large files. */
   written: string[];
   sent: number;
+  /** Bytes read again, whole, right before a pointer file was written (never from the hash cache). */
+  reread: number;
 }
 
 // A durable pointer is written only from bytes read now, never from a cached digest (hash-cache.ts): a file that is
@@ -272,14 +274,17 @@ export async function pushAssets(client: UploadClientOptions, root: string, opti
   const ensured = await ensureBlobs(client, plan.blobs);
   const written: string[] = [];
   const problems = [...plan.problems];
+  let reread = 0;
   for (const { blob } of ensured.outcomes.filter(isStored)) {
     if (!withLocal(blob)) continue;
     await ignoreInGit(blob.local); // before the pointer, and again on every push: an interrupted one is repaired
-    const installed = blob.pointed ? null : await installPointer(blob);
-    if (installed && 'problem' in installed) problems.push(installed.problem);
-    else if (installed) written.push(installed.written);
+    if (blob.pointed) continue;
+    reread += blob.bytes;
+    const installed = await installPointer(blob);
+    if ('problem' in installed) problems.push(installed.problem);
+    else written.push(installed.written);
   }
-  return { outcomes: ensured.outcomes, problems, written, sent: ensured.sent };
+  return { outcomes: ensured.outcomes, problems, written, sent: ensured.sent, reread };
 }
 
 /** The data extensions of every kind: what `unused` looks for in pages, whatever the site allows. */

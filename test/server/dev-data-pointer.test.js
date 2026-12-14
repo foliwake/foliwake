@@ -4,6 +4,7 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readdirSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -49,4 +50,12 @@ test('another file behind the pointer is a 404, whole and by range; so is a poin
   await writeFile(file('a.mp3'), MP3);
   await writeFile(file('a.mp3.ptr'), `${pointerOf(MP3).toString().trim()}  \n`);
   assert.equal((await get('/media/audio/a.mp3')).status, 404, 'an invalid pointer is a 404');
+});
+
+test('requests refused for an invalid pointer leave no file open', async () => {
+  await writeFile(file('a.mp3.ptr'), 'not a pointer');
+  const before = readdirSync('/dev/fd').length;
+  for (let n = 0; n < 40; n++) assert.equal((await get('/media/audio/a.mp3')).status, 404);
+  assert.ok(readdirSync('/dev/fd').length < before + 20, 'no descriptor per refused request (40 requests)');
+  await writeFile(file('a.mp3.ptr'), pointerOf(MP3));
 });

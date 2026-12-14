@@ -96,6 +96,37 @@ test('a pointer whose blob is not stored fails the sync; the selected snapshot s
   assert.ok(codesOf(unverified).includes('CONTENT_POINTER_UNVERIFIED'), codesOf(unverified).join());
 });
 
+test('a page the cache gives back still has its pointer checked: unavailable store, absent object', async () => {
+  const { dir, site } = await talkSite({ 'audio/talk.mp3.ptr': pointerOf(MP3) });
+  await stored(MP3);
+  const first = await sync(site);
+  assert.equal(first.status, 'selected', JSON.stringify(first.diagnostics));
+  const editOther = (text) =>
+    writeFile(path.join(dir, 'content', 'index.md'), `---\nid: home\npath: /\ntitle: ${text}\n---\n# ${text}\n`);
+  await editOther('Home 2'); // the talk page is unchanged: the page cache gives it back
+  const unavailable = { find: async () => ({ status: 'unavailable', reason: 'test: no store' }) };
+  const unverified = await sync(site, unavailable);
+  assert.notEqual(unverified.status, 'selected');
+  assert.ok(codesOf(unverified).includes('CONTENT_POINTER_UNVERIFIED'), codesOf(unverified).join());
+  await editOther('Home 3');
+  const empty = storeBlobs(createMemoryStore(), false);
+  const missing = await sync(site, empty);
+  assert.notEqual(missing.status, 'selected');
+  assert.ok(codesOf(missing).includes('CONTENT_POINTER_BLOB_MISSING'), codesOf(missing).join());
+  assert.equal((await readSelection(site, 'content')).snapshot, first.snapshot);
+});
+
+test('the store is asked once per blob in one sync', async () => {
+  const twoLinks = '---\nid: two\npath: /two\ntitle: Two\n---\n# Two\n\n[A](./audio/talk.mp3)\n';
+  const { site } = await talkSite({ 'audio/talk.mp3.ptr': pointerOf(MP3), 'two.md': twoLinks });
+  await stored(MP3);
+  let asked = 0;
+  const counting = { find: (file) => ((asked += 1), storeBlobs(store, false).find(file)) };
+  const synced = await sync(site, counting);
+  assert.equal(synced.status, 'selected', JSON.stringify(synced.diagnostics));
+  assert.equal(asked, 1);
+});
+
 test('an invalid pointer is not kept by the page cache: correcting only the pointer syncs', async () => {
   const { dir, site } = await talkSite({ 'audio/talk.mp3.ptr': `${pointerOf(MP3).toString().trim()} ` });
   await stored(MP3);

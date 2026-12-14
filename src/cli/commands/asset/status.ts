@@ -28,6 +28,7 @@ export default class AssetStatus extends DirectCommand {
       this.log(`${state.path}: ${store}${notes.length > 0 ? `; ${notes.join(', ')}` : ''}`);
     }
     for (const problem of report.problems) this.logToStderr(problem);
+    if (report.problems.length > 0) process.exitCode = 1;
     if (report.states.length === 0) this.log('No pointers in this folder.');
     return report;
   }

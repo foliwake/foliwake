@@ -31,6 +31,7 @@ export default class AssetFetch extends DirectCommand {
       this.log(`${one.path}: ${how}${one.beside ? ', written beside its pointer' : ''}`);
     }
     for (const problem of report.problems) this.logToStderr(problem);
+    if (report.problems.length > 0) process.exitCode = 1;
     return report;
   }
 }

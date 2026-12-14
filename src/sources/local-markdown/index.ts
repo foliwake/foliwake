@@ -31,7 +31,7 @@ import type {
 } from '../plugin-api.js';
 import { frontMatterId, imageReferences, isValidPageId, substituteFrontMatterId } from '../plugin-helpers.js';
 import { dataLimitOf, dataMediaTypeOf } from '../plugin-helpers.js';
-import { dataMedia } from './data-media.js';
+import { dataMedia, readWithin } from './data-media.js';
 import { exactEntry, presenceProblem } from './entries.js';
 
 export const LOCAL_MARKDOWN_ID = 'local-markdown';
@@ -178,12 +178,6 @@ function mediaLimitOf(handle: string, maxMediaBytes: number): { code: string; by
   return dataLimitOf(handle, maxMediaBytes);
 }
 
-// Why a file of `size` bytes is too large for its handle; null when it fits.
-function sizeProblem(handle: string, size: number, maxMediaBytes: number): { code: string; message: string } | null {
-  const limit = mediaLimitOf(handle, maxMediaBytes);
-  if (size <= limit.bytes) return null;
-  return { code: limit.code, message: `${handle} has ${size} bytes (limit ${limit.bytes})` };
-}
 
 /** A session over one folder; also the reader of `cli-push` (src/sources/cli-push/), whose folder the CLI fills. */
 export function createSession(settings: Readonly<Record<string, unknown>>, ctx: SessionContext): SourceSession {
@@ -335,9 +329,9 @@ export function createSession(settings: Readonly<Record<string, unknown>>, ctx: 
       try {
         const info = await lstat(absolute);
         if (!info.isFile()) return fail('SOURCE_ITEM_MISSING', `${request.handle} is no longer a regular file`);
-        const tooLarge = sizeProblem(request.handle, info.size, op.limits.maxMediaBytes);
-        if (tooLarge) return fail(tooLarge.code, tooLarge.message);
-        return { kind: 'ready', bytes: await readFile(absolute), mediaType, revision: null };
+        const read = await readWithin({ file: absolute, handle: request.handle, size: info.size }, mediaLimitOf, op);
+        if ('message' in read) return fail(read.code, read.message);
+        return { kind: 'ready', bytes: read.bytes, mediaType, revision: null };
       } catch (error) {
         return errorCode(error) === 'ENOENT' ? fail('SOURCE_ITEM_MISSING', `${request.handle} was removed during the sync`) : fail('SOURCE_UNAVAILABLE', `${request.handle} cannot be read (${errorCode(error)})`, true);
       }

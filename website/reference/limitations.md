@@ -207,9 +207,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     snapshot, and `maxSiteBytes` is not enforced yet (slice 10a-1), so nothing bounds the total of pointer-backed
     bytes before then; `site status` does not show that total yet either.
   - A sync asks the site's store about each pointer's file before its snapshot can be selected; `page check` and
-    `foliwake dev` do not (they check the pointer, its type and size, and a real file beside it). A page whose
-    pointer was found once is kept by the sync's page cache: nothing is deleted from the store before slice 10a-2,
-    which must drop such pages when a file is removed. `foliwake dev` cannot play a file it has only the pointer of
+    `foliwake dev` do not (they check the pointer, its type and size, and a real file beside it). Every sync asks
+    again, once per file, also for pages its page cache gives back. `foliwake dev` cannot play a file it has only the pointer of
     (the local cache comes with slice 7; `foliwake asset fetch --beside` puts the file next to its pointer, where dev
     serves it while it matches). Pointers come from local folders and Git; Drive and Docs follow with their files
     (slice 5). A GeoJSON file behind a pointer has no feature count in its release record.

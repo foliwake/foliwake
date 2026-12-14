@@ -94,7 +94,8 @@ test('an interrupted add leaves no pointer to a missing blob; an older pointer s
 
 // The acceptance "a second push of an unchanged folder reads 0 file bytes", precisely: 0 bytes of the large files
 // (those behind pointers or over the threshold, the only ones it hashes). It still reads the pointer files (at most
-// 1 KiB each, to check them) and the files it carries inline (pages, small data files, the pointers), to send them.
+// 1 KiB each, once, to check them; it sends those checked bytes) and the files it carries inline (pages, small data
+// files), to send them.
 test('a folder push carries pointers; again unchanged it reads no byte of its large files', async (context) => {
   const audio = mp3Bytes(300 * KB);
   const old = mp3Bytes(5 * KB);
@@ -131,7 +132,7 @@ test('a folder push carries pointers; again unchanged it reads no byte of its la
   const second = await push(true);
   assert.equal(second.large, 0, 'an unchanged folder: no byte of its large files read');
   const pointerSize = pointerBytes(pointerOf(old)).length;
-  const carried = Buffer.byteLength(PAGE) + Buffer.byteLength(geojson) + pointerSize; // a pointer is carried too
+  const carried = Buffer.byteLength(PAGE) + Buffer.byteLength(geojson); // pointers are sent as checked, not read again
   assert.deepEqual(second.read, { pointers: pointerSize, inline: carried });
   assert.equal(second.sent, 0);
   const verified = await push(false);
@@ -278,4 +279,41 @@ test('fetch replaces a damaged cached copy and never overwrites another file bes
   assert.deepEqual(await readFile(path.join(root, 'a.mp3')), audio);
   assert.deepEqual(await readFile(path.join(root, 'b.mp3')), different, 'an existing file is left as it is');
   assert.match(fetched.problems.join('\n'), /b\.mp3: a different file is already there/);
+});
+
+test('records, sidecars and prepared companions never go behind a pointer, however low the threshold', async () => {
+  const big = 'x'.repeat(2048);
+  const root = await folderWith({
+    '.git/HEAD': 'x',
+    'map.geojson': '{"type":"FeatureCollection","features":[]}',
+    'map.geojson.companions.json': `{"schema":"data-companions/1","companions":[],"pad":"${big}"}`,
+    'talk.mp3': mp3Bytes(100),
+    'talk.mp3.source.json': `{"pad":"${big}"}`,
+    'map.shp.zip': big,
+    'notes.json': `{"pad":"${big}"}`,
+  });
+  const cache = await openHashCache({ indexFile: path.join(work, 'reserved-index.json'), trust: false });
+  const pushed = await pushAssets(t.client(), root, { cache, thresholdBytes: 1024 });
+  assert.deepEqual(
+    pushed.outcomes.map((outcome) => outcome.blob.path),
+    ['notes.json'],
+    'only a data file of its own (text) is a candidate',
+  );
+  for (const reserved of ['map.geojson.companions.json', 'talk.mp3.source.json', 'map.shp.zip']) {
+    await assert.rejects(readFile(path.join(root, `${reserved}.ptr`)), { code: 'ENOENT' }, reserved);
+    await assert.rejects(addAsset(t.client(), path.join(root, reserved)), /not a data file/, reserved);
+  }
+  assert.doesNotMatch(await readFile(path.join(root, '.gitignore'), 'utf8'), /companions|source\.json|shp/);
+});
+
+test('fetch --beside ignores a matching file already there; --file without a pointer is reported', async () => {
+  const audio = mp3Bytes(150 * KB);
+  const root = await folderWith({ '.git/HEAD': 'x', 'a.mp3': audio });
+  await addAsset(t.client(), path.join(root, 'a.mp3'));
+  await writeFile(path.join(root, '.gitignore'), ''); // as if an earlier fetch stopped before its ignore rule
+  const fetched = await fetchAssets(t.client(), root, { beside: true });
+  assert.deepEqual(fetched.problems, []);
+  assert.equal(await readFile(path.join(root, '.gitignore'), 'utf8'), '/a.mp3\n');
+  const none = await fetchAssets(t.client(), root, { beside: false, only: path.join(root, 'b.mp3') });
+  assert.match(none.problems.join('\n'), /b\.mp3: no pointer stands for it/);
 });

@@ -167,7 +167,9 @@ async function placeBeside(cached: string, each: FolderPointer): Promise<{ besid
   const existing = await lstat(each.absolute).catch(() => null);
   if (existing !== null) {
     const same = existing.isFile() && (await fileDigest(each.absolute)).sha256 === each.pointer.sha256;
-    return same ? { beside: false } : { beside: false, problem: `${each.path}: ${BESIDE_DIFFERS}` };
+    if (!same) return { beside: false, problem: `${each.path}: ${BESIDE_DIFFERS}` };
+    await ignoreInGit(each.absolute); // an earlier fetch may have stopped before its ignore rule
+    return { beside: false };
   }
   await installBeside(cached, each);
   await ignoreInGit(each.absolute);
@@ -192,5 +194,6 @@ export async function fetchAssets(
     if (placed.problem) problems.push(placed.problem);
     fetched.push({ path: each.path, downloaded: !known, beside: placed.beside });
   }
+  if (options.only !== undefined && fetched.length === 0) problems.push(`${options.only}: no pointer stands for it`);
   return { fetched, problems };
 }

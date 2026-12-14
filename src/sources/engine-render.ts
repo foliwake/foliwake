@@ -9,6 +9,7 @@ import { createLocalMediaProvider } from '../media/index.js';
 import { type DataSettings, dataCacheContext, dataSettingsOfExtensions } from '../files/kinds.js';
 import { type BlobLookup, NO_STORE_AT_SYNC } from '../files/pointed.js';
 import { createLocalDataProvider } from '../files/provider.js';
+import { checkPagePointers, oncePerBlob } from './pointer-check.js';
 import { type KindLimit, imageLimitsOf } from '../files/size-limits.js';
 
 /** What pages are compiled with in a sync: the live code's block definitions, default dialect and reference tables. */
@@ -47,10 +48,11 @@ type RenderData = Pick<MaterializedRender, 'dataExtensions' | 'dataLimits' | 'po
 export function renderDataOf(job: { options: RenderData }): RenderData {
   const { dataExtensions, dataLimits, pointerBlobs } = job.options;
   if (!dataExtensions) return {};
-  return { dataExtensions, ...(dataLimits ? { dataLimits } : {}), ...(pointerBlobs ? { pointerBlobs } : {}) };
+  const blobs = pointerBlobs ? { pointerBlobs: oncePerBlob(pointerBlobs) } : {}; // once per blob in this sync
+  return { dataExtensions, ...(dataLimits ? { dataLimits } : {}), ...blobs };
 }
 
-export function renderMaterialized(render: MaterializedRender) {
+export async function renderMaterialized(render: MaterializedRender) {
   const { filesDir, tmp, siteBlocks, authoringDefault, mapper } = render;
   // Images are read, inspected and decoded (the codes preview/publish report), never encoded into variants: the
   // HTML is discarded here. describe() never writes, so the cache folder stays unused. An encoding failure is
@@ -60,11 +62,15 @@ export function renderMaterialized(render: MaterializedRender) {
   const media = createLocalMediaProvider({ contentRoot: filesDir, cacheDir, limits });
   const references = siteBlocks?.references;
   const externalLinks = siteBlocks?.externalLinks;
-  return buildSite({
+  const built = await buildSite({
     cwd: filesDir, contentRoot: filesDir, media, siteBlocks, authoringDefault, mapper, references, externalLinks,
     pageCache: syncPageCache(render),
     ...dataOption(render),
   });
+  // Pages the page cache gave back did not ask the store: every pointer is checked again here (pointer-check.ts).
+  const blobs = render.pointerBlobs ?? NO_STORE_AT_SYNC;
+  if (syncDataSettings(render)) await checkPagePointers(built.pages, filesDir, blobs);
+  return built;
 }
 
 // The data setting a sync renders with: the extensions and the site's limits; none without data files.

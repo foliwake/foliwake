@@ -53,9 +53,9 @@ const checkedFiles = new Map<string, CheckedFile>();
 /** Serves one data file; NotFound for a hidden, missing, oversized or invalid one. */
 export async function serveDevData(res: ServerResponse, request: DevDataRequest): Promise<void> {
   const { realPath, kind, contentType, extension } = await findDataFile(request);
+  const pointer = await pointerOf(request); // before the file is opened: a refused pointer leaves nothing open
   const handle = await open(realPath, 'r');
   const checking = { handle, realPath, kind, extension, data: request.data, rest: request.rest };
-  const pointer = await pointerOf(request);
   const { size, sha256, identity } = await checkedFacts(checking)
     .then((facts) => matchingPointer(facts, pointer))
     .catch(async (error: unknown) => {

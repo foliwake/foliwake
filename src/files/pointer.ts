@@ -5,8 +5,11 @@
 import { open } from 'node:fs/promises';
 import path from 'node:path';
 
+import { isNarrationSidecar } from '../content/narration.js';
 import { canonicalJson } from '../shared/canonical.js';
+import { COMPANIONS_SUFFIX } from './companions.js';
 import { type FileFormat, type FileKind, formatOf, kindForAny } from './kinds.js';
+import { preparedKindOfFile } from './prepared.js';
 
 /** The suffix of a pointer file: `basemap.pmtiles.ptr` stands for `basemap.pmtiles`. */
 export const POINTER_SUFFIX = '.ptr';
@@ -149,8 +152,23 @@ export async function readPointerFor(pointerFile: string, dataPath: string, labe
   return typeProblem ? { ok: false, ...typeProblem } : { ok: true, pointer: parsed.pointer, ...pointed };
 }
 
-/** The kind and format a pointed path's extension names on any site; null when it names no data kind. */
+/**
+ * Whether a path is one the source layer reads as something other than a data file (data-helpers
+ * `dataFileKindOf`): a companion record, a narration sidecar, a prepared companion file or a pointer. Such a path
+ * never stands behind a pointer: sources look for the file itself.
+ */
+export function isReservedDataPath(file: string): boolean {
+  const name = path.posix.basename(file);
+  if (file.endsWith(COMPANIONS_SUFFIX) || isNarrationSidecar(file) || file.endsWith(POINTER_SUFFIX)) return true;
+  return preparedKindOfFile(name) !== null;
+}
+
+/**
+ * The kind and format of a data file a pointer may stand for, classified as the source layer does; null for a
+ * reserved path (isReservedDataPath) or an extension of no data kind.
+ */
 export function pointedFormatOf(pointedPath: string): { kind: FileKind; format: FileFormat } | null {
+  if (isReservedDataPath(pointedPath)) return null;
   const extension = path.posix.extname(pointedPath).toLowerCase();
   const kind = kindForAny(extension);
   const format = kind && formatOf(kind, extension);

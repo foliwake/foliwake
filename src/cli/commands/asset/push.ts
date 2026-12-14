@@ -11,7 +11,8 @@ export default class AssetPush extends DirectCommand {
 
   static description =
     'Data files larger than --assets-over (256 KiB by default) go by pointer. A file whose size, timestamps and ' +
-    'inode are unchanged since it was hashed is not read again; --verify reads every file.';
+    'inode are unchanged since it was hashed is not hashed again; --verify hashes every file. A pointer file is ' +
+    'written only from bytes read again at that moment, and an upload reads what it sends: both are counted apart.';
 
   static examples = ['<%= config.bin %> asset push', '<%= config.bin %> asset push content --verify'];
 
@@ -41,8 +42,9 @@ export default class AssetPush extends DirectCommand {
     for (const written of pushed.written) this.log(`wrote ${written}`);
     const stored = pushed.outcomes.filter((outcome) => outcome.state === 'present' || outcome.state === 'uploaded');
     const counts = `${stored.length} of ${pushed.outcomes.length} file(s) stored`;
-    this.log(`${counts}; ${pushed.sent} bytes sent, ${cache.bytesRead()} bytes read.`);
+    const reads = `${cache.bytesRead()} bytes hashed, ${pushed.reread} read again before writing pointers`;
+    this.log(`${counts}; ${pushed.sent} bytes uploaded (read to send them); ${reads}.`);
     if (stored.length < pushed.outcomes.length || pushed.problems.length > 0) process.exitCode = 1;
-    return { ...pushed, read: cache.bytesRead() };
+    return { ...pushed, hashed: cache.bytesRead() };
   }
 }
