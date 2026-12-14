@@ -25,7 +25,7 @@ import { UploadProblem, sessionConflict } from './problems.js';
 import { writeReceipt } from './receipts.js';
 import { endedProblem, fileOfSession, openSessionOf, sessionOf } from './session-state.js';
 import { type UploadSessionRecord, nextPartOf, partCountOf, readSession, updateSession } from './sessions.js';
-import { SpoolRemoved, holdSpooled, removeSpool, spooledStream } from './spool.js';
+import { type SpoolReaders, SpoolRemoved, holdSpooled, removeSpool, spoolReaders } from './spool.js';
 import type { Stored } from './store-json.js';
 import { storedState } from './stored.js';
 
@@ -177,13 +177,13 @@ async function completeMultipart(context: UploadContext, file: DeclaredFile, cur
 }
 
 // The spooled file hashed, and what its format's check reads of it kept.
-async function readSpooled(context: UploadContext, file: DeclaredFile, session: UploadSessionRecord) {
+async function readSpooled(file: DeclaredFile, session: UploadSessionRecord, readers: SpoolReaders) {
   const needed = bytesToCheck(file.format, file.bytes);
   if (needed > WHOLE_VALIDATION_MAX) throw new Error(`upload ${session.id}: a check would read ${needed} bytes`);
   const hash = createHash('sha256');
   const kept = Buffer.alloc(needed);
   let at = 0;
-  for await (const piece of spooledStream(context.site, session)) {
+  for await (const piece of readers.stream()) {
     hash.update(piece);
     if (at < needed) kept.set(piece.subarray(0, needed - at), at);
     at += piece.byteLength;
@@ -191,32 +191,39 @@ async function readSpooled(context: UploadContext, file: DeclaredFile, session: 
   return { sha256: hash.digest('hex'), bytes: at, kept };
 }
 
-// The spooled parts are pinned while they are read, so nothing in this process unlinks them (spool.ts).
+// The spooled parts are pinned while they are read, until every file read is closed, so nothing in this process
+// unlinks them meanwhile (spool.ts).
 async function completeSpooled(context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) {
+  const readers = spoolReaders(context.site, current.value);
   let release = () => {};
   try {
     release = await holdSpooled(context.site, current.value);
-    return await spoolToStore(context, file, current);
+    return await spoolToStore(context, file, current, readers);
   } catch (error) {
     // A concurrent completion of this session stored the file and removed the spooled parts first.
     if (error instanceof UploadProblem) throw error;
     if (await alreadyStored(context, file, current)) return markComplete(context, current, false);
     throw error instanceof SpoolRemoved ? sessionConflict() : error;
   } finally {
+    await readers.closeAll();
     release();
   }
 }
 
 // The spooled file checked whole, then streamed to the store create-only; its receipt after it.
-async function spoolToStore(context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) {
-  const session = current.value;
-  const read = await readSpooled(context, file, session);
+async function spoolToStore(
+  context: UploadContext,
+  file: DeclaredFile,
+  current: Stored<UploadSessionRecord>,
+  readers: SpoolReaders,
+) {
+  const read = await readSpooled(file, current.value, readers);
   const isDeclared = read.bytes === file.bytes && read.sha256 === file.sha256;
   const problem = isDeclared ? formatProblem(file, read.kept) : HASH_MISMATCH;
   if (problem) throw await refuseSession(context, current, problem);
   const options = { bytes: file.bytes, sha256: file.sha256, contentType: file.format.contentType };
   const store = context.site.store;
-  const written = await putImmutableStream(store, file.key, () => spooledStream(context.site, session), options);
+  const written = await putImmutableStream(store, file.key, () => readers.stream(), options);
   await writeReceipt(store, file);
   return markComplete(context, current, written.created);
 }

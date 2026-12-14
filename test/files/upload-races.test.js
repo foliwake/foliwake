@@ -4,10 +4,12 @@
 // parts, and request bodies the routes refuse. Every server process has a scratch folder of its own (spool.ts): two
 // processes are two sites with one store and a scratch folder each; within one, attempts take turns and pin parts.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { mkdir, mkdtemp, open, readdir, stat, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { after, before, beforeEach, describe, test } from 'node:test';
 
 import { createMemoryStore, putImmutable } from '@foliwake/versioned-repository/store';
@@ -78,6 +80,46 @@ function gatedBody() {
   };
   return { body, reading, finish };
 }
+
+/**
+ * Holds every `fs.close` of the process (the descriptors of `fs` streams) from `hold` until `let`: a stream settles
+ * before its descriptor is closed, and this makes that window as long as a test needs. `asked(n)`: once n closes are
+ * held.
+ */
+function gateCloses() {
+  const real = fs.close;
+  const held = [];
+  const waiters = [];
+  let holding = false;
+  const wake = () => waiters.filter((waiter) => held.length >= waiter.n).forEach((waiter) => waiter.resolve());
+  fs.close = (fd, callback) => {
+    if (!holding) return real(fd, callback);
+    held.push(() => real(fd, callback));
+    wake();
+  };
+  const let_ = () => {
+    holding = false;
+    held.splice(0).forEach((close) => close());
+  };
+  return {
+    hold: () => void (holding = true),
+    asked: (n) => new Promise((resolve) => (waiters.push({ n, resolve }), wake())),
+    let: let_,
+    restore() {
+      let_();
+      fs.close = real;
+    },
+  };
+}
+
+const outcomeOf = (promise) =>
+  promise.then(
+    () => 'ok',
+    () => 'failed',
+  );
+
+/** Whether a promise is still pending after a while (it waits for something the test holds). */
+const stillPending = async (promise) => (await Promise.race([promise, sleep(200).then(() => 'pending')])) === 'pending';
 
 /** A seeded pseudo-random number generator (mulberry32): the same interleavings on every run. */
 function seeded(seed) {
@@ -1008,6 +1050,61 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     assert.deepEqual(await readdir(path.join(site.scratchDir, made.value.id)), []);
   });
 
+  test("a writer's reservation stays charged until its descriptor is closed, after its client went away", async () => {
+    const plain = withoutMultipart(store);
+    const made = await spoolSession(plain, mp3Bytes(2.5 * MiB));
+    const [site] = await twoProcesses(plain);
+    const piece = mp3Bytes(MiB);
+    const part = { n: 1, bytes: MiB, sha256: sha256Of(piece) };
+    const dir = path.join(site.scratchDir, made.value.id);
+    const gate = gatedBody();
+    const closes = gateCloses();
+    closes.hold();
+    try {
+      const settled = outcomeOf(spoolPart(site, made.value, part, gate.body, 10 * MiB));
+      await gate.reading;
+      gate.body.destroy(new Error('the client went away'));
+      await closes.asked(1); // the pipeline failed; the writer's descriptor is still open
+      assert.equal(await stillPending(settled), true, 'the attempt waits for the close');
+      assert.equal(chargedBytes(site, made.value.id), MiB);
+      assert.equal((await readdir(dir)).length, 1, 'its reservation is still there');
+      closes.let();
+      assert.equal(await settled, 'failed');
+      assert.equal(chargedBytes(site, made.value.id), 0);
+      assert.deepEqual(await readdir(dir), []);
+    } finally {
+      closes.restore();
+    }
+  });
+
+  test("a completion's pins stay until every file it read is closed, also when the store write failed", async () => {
+    const plain = withoutMultipart(store);
+    const bytes = mp3Bytes(2.5 * MiB);
+    const made = await spoolSession(plain, bytes);
+    const [site] = await twoProcesses(plain);
+    await sendParts(contextOf(site), made.value.id, bytes);
+    const closes = gateCloses();
+    const putStreamCreateOnly = async (_key, body) => {
+      await body.getReader().read(); // reads a little, then fails without cancelling
+      closes.hold(); // from now on: the check's reading closed its files already, the store's reader not
+      throw new Error('the store failed');
+    };
+    const failing = { ...site, store: { ...plain, putStreamCreateOnly } };
+    try {
+      const settled = outcomeOf(completeUpload(contextOf(failing), made.value.id));
+      await closes.asked(1); // the store's reader is closing
+      assert.equal(await stillPending(settled), true, 'the completion waits for the closes');
+      const current = await readSession(plain, made.value.id);
+      await updateSession(plain, current, { parts: [] }, Date.now()); // another process rolled it back
+      assert.equal(await pruneSpool(site, made.value.id), bytes.length, 'pinned parts are kept and charged');
+      closes.let();
+      assert.equal(await settled, 'failed');
+      assert.equal(await pruneSpool(site, made.value.id), 0, 'let go once closed');
+    } finally {
+      closes.restore();
+    }
+  });
+
   test('random interleavings keep every byte held charged, and the charge within the budget', async () => {
     const plain = withoutMultipart(store);
     const bytes = mp3Bytes(5 * 64 - 20);
@@ -1020,7 +1117,7 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     for (let round = 0; round < 60; round++) {
       const ops = Array.from({ length: 1 + Math.floor(random() * 4) }, () => world.anyOp(random));
       const sample = world.charge().then((charged) => assert.ok(charged <= world.budget, `${charged} in flight`));
-      await Promise.allSettled([...ops.map((op) => op()), sample]);
+      await Promise.all([Promise.allSettled(ops.map((op) => op())), sample]); // a failed sample fails the test
       await world.assertInvariant();
     }
     await world.letAllGo();

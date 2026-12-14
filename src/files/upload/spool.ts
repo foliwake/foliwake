@@ -18,16 +18,20 @@
 // attempt that has not written the record, or a completion reading it): pruning skips pinned parts, and removing the
 // folder (the session ended) dooms them, so the last one to let go unlinks them. A part is never renamed over. Pins
 // are taken only in the folder's turn, after checking the part is still there, so a step in its turn sees every pin.
+// A charge or a pin is let go only after every descriptor of its file is closed (close-fully.ts), never when a stream
+// merely settles: a writer is awaited to 'close' before its reservation is unlinked, and a completion's readers
+// (spoolReaders) before its pins are released.
 // Hence: charged bytes ≥ bytes on disk (open files included) and, since only an admitted reservation adds a charge,
 // charged bytes ≤ the budget of the count that admitted the last reservation.
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { type ReadStream, createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { WHOLE_VALIDATION_MAX } from '../limits.js';
+import { closeFully } from './close-fully.js';
 import type { FileSite } from './context.js';
 import { type ReceivedPart, type UploadSessionRecord, readSession } from './sessions.js';
 import * as ledger from './spool-ledger.js';
@@ -197,12 +201,16 @@ async function checkWithoutWriting(part: DeclaredSpoolPart, body: Readable, sign
   checkSeen(part, seen);
 }
 
-// Writes the body into its reservation, opened without creating it (`r+`). Kept only with the declared size and
-// SHA-256.
+// Writes the body into its reservation, opened without creating it (`r+`); answers once its descriptor is closed,
+// also when the body failed. Kept only with the declared size and SHA-256.
 async function writeReserved(temporary: string, part: DeclaredSpoolPart, body: Readable, signal: AbortSignal) {
   const seen = { bytes: 0, hash: createHash('sha256') };
   const reserved = createWriteStream(temporary, { flags: 'r+', mode: 0o600 });
-  await pipeline(body, hashing(seen), reserved, { signal });
+  try {
+    await pipeline(body, hashing(seen), reserved, { signal });
+  } finally {
+    await closeFully(reserved);
+  }
   checkSeen(part, seen);
 }
 
@@ -312,13 +320,33 @@ export function holdSpooled(site: FileSite, session: UploadSessionRecord): Promi
   });
 }
 
-/** The spooled parts in order, as one stream read in pieces. */
-export function spooledStream(site: FileSite, session: UploadSessionRecord): ReadableStream<Uint8Array> {
+/** A completion's readers of the spooled parts: streams of them, and every file they opened closed at the end. */
+export interface SpoolReaders {
+  /** The spooled parts in order, as one stream read in pieces; as often as asked (a store write tried again). */
+  stream(): ReadableStream<Uint8Array>;
+  /** Stops opening files and answers once every file opened is closed; only then may the parts' pins go. */
+  closeAll(): Promise<void>;
+}
+
+export function spoolReaders(site: FileSite, session: UploadSessionRecord): SpoolReaders {
   const files = session.parts.map((part) => partPath(site, session.id, part));
+  const opened = new Set<ReadStream>();
+  let stopped = false;
   async function* pieces() {
-    for (const file of files) yield* createReadStream(file, { highWaterMark: READ_PIECE_BYTES });
+    for (const file of files) {
+      if (stopped) return;
+      const reader = createReadStream(file, { highWaterMark: READ_PIECE_BYTES });
+      opened.add(reader);
+      yield* reader;
+    }
   }
-  return Readable.toWeb(Readable.from(pieces())) as ReadableStream<Uint8Array>;
+  return {
+    stream: () => Readable.toWeb(Readable.from(pieces())) as ReadableStream<Uint8Array>,
+    async closeAll() {
+      stopped = true;
+      await Promise.all([...opened].map(closeFully));
+    },
+  };
 }
 
 // In the folder's turn: a removed folder with nothing charged any more goes from disk (whatever else is in it).
