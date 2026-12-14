@@ -286,7 +286,6 @@ async function sendMissing(
 const isSessionOver = (error: unknown): boolean =>
   error instanceof UploadClientError && (error.status === 410 || error.code === 'UPLOAD_COMPLETE');
 
-
 export async function uploadFile(options: UploadClientOptions, file: LocalFile): Promise<Uploaded> {
   const waitUntil = Date.now() + (options.maxWaitMs ?? 30 * 60 * 1000);
   let newSessions = NEW_SESSIONS;
