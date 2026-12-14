@@ -12,7 +12,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { WHOLE_VALIDATION_MAX } from '../limits.js';
@@ -81,20 +81,13 @@ function renewing(temporary: string): () => void {
   return () => clearInterval(timer);
 }
 
-// The folder's total with this attempt's reservation. A part file with the same name (kept here before a rollback
-// on another process) holds the bytes this attempt would put in its place, so it is not counted twice.
-async function countedWith(site: FileSite, session: UploadSessionRecord, part: DeclaredSpoolPart, now: number) {
-  const counted = await pruneSpool(site, session, now);
-  return counted - ((await sizeOf(partPath(site, session.id, part))) ?? 0);
-}
-
 // Creates the attempt's temporary file (its reservation), then checks the folder's total; over it, gives it up.
 async function reserve(site: FileSite, session: UploadSessionRecord, part: DeclaredSpoolPart, budget: Budget) {
   const dir = sessionDir(site, session.id);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const temporary = path.join(dir, attemptName(part));
   await writeFile(temporary, '', { flag: 'wx', mode: 0o600 });
-  const counted = await countedWith(site, session, part, budget.now).catch(async (error: unknown) => {
+  const counted = await pruneSpool(site, session, budget.now).catch(async (error: unknown) => {
     await rm(temporary, { force: true }); // a count that failed holds no reservation
     throw error;
   });
@@ -107,6 +100,34 @@ async function reserve(site: FileSite, session: UploadSessionRecord, part: Decla
 export interface Budget {
   bytes: number;
   now: number;
+}
+
+/**
+ * Whether this folder already holds the part's bytes (kept before a rollback on another process): a part file is
+ * named by its SHA-256 and was kept only with its declared size and hash. Its time is renewed, so it stays until the
+ * record names it again. The completion hashes the whole file again in any case.
+ */
+async function keepsPart(site: FileSite, session: UploadSessionRecord, part: DeclaredSpoolPart): Promise<boolean> {
+  const file = partPath(site, session.id, part);
+  if ((await sizeOf(file)) !== part.bytes) return false;
+  const now = new Date();
+  return utimes(file, now, now).then(
+    () => true,
+    () => false,
+  );
+}
+
+// Reads a part body this folder holds already, held to its declared size and SHA-256 like any other; writes nothing.
+async function checkWithoutWriting(part: DeclaredSpoolPart, body: Readable): Promise<void> {
+  const seen = { bytes: 0, hash: createHash('sha256') };
+  await pipeline(body, hashing(seen), new Writable({ write: (_chunk, _encoding, done) => done() }));
+  checkSeen(part, seen);
+}
+
+// A part body read whole: held to its declared size and SHA-256.
+function checkSeen(part: DeclaredSpoolPart, seen: { bytes: number; hash: ReturnType<typeof createHash> }) {
+  if (seen.bytes !== part.bytes) throw new PartMismatch(`part ${part.n} has ${seen.bytes} of ${part.bytes} bytes`);
+  if (seen.hash.digest('hex') !== part.sha256) throw new PartMismatch(`part ${part.n} has another SHA-256`);
 }
 
 /** A part as a request declares it. */
@@ -123,13 +144,13 @@ export async function spoolPart(
   body: Readable,
   budget: Budget,
 ): Promise<void> {
+  if (await keepsPart(site, session, part)) return checkWithoutWriting(part, body);
   const temporary = await reserve(site, session, part, budget);
   const stopRenewing = renewing(temporary);
   const seen = { bytes: 0, hash: createHash('sha256') };
   try {
     await pipeline(body, hashing(seen), createWriteStream(temporary, { mode: 0o600 }));
-    if (seen.bytes !== part.bytes) throw new PartMismatch(`part ${part.n} has ${seen.bytes} of ${part.bytes} bytes`);
-    if (seen.hash.digest('hex') !== part.sha256) throw new PartMismatch(`part ${part.n} has another SHA-256`);
+    checkSeen(part, seen);
     await rename(temporary, partPath(site, session.id, part));
   } finally {
     stopRenewing();

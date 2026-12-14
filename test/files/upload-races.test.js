@@ -757,11 +757,18 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     for (const [i, part] of parts.entries()) {
       await writeFile(path.join(dir, `${part.n}.${part.sha256}.part`), pieces[i]);
     }
-    // The whole file is 40 bytes and the budget 48: each part sent again replaces its own file, so it fits.
+    // The budget is the whole file (40 bytes), no room for one more byte: a part this folder holds is checked against
+    // the body sent again and kept as it is, nothing is written or reserved.
+    const budget = { bytes: 40, now: Date.now() };
+    const other = Buffer.alloc(16, 9);
+    await assert.rejects(
+      spoolPart(site, session, parts[0], Readable.from([other]), budget),
+      (error) => error.constructor.name === 'PartMismatch',
+    );
     for (const [i, part] of parts.entries()) {
-      await spoolPart(site, session, part, Readable.from([pieces[i]]), { bytes: 48, now: Date.now() });
+      await spoolPart(site, session, part, Readable.from([pieces[i]]), budget);
     }
-    assert.equal((await readdir(dir)).length, 3);
+    assert.deepEqual((await readdir(dir)).sort(), parts.map((part) => `${part.n}.${part.sha256}.part`).sort());
   });
 
   test('two clients of one caller: one completes the session, the other then finds the file present', async () => {
