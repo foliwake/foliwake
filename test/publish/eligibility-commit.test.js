@@ -444,3 +444,62 @@ test('a migration commit on reviewed content of other bytes stops, reported; liv
   await assertStopsReported(store, (B) => B.commitMigration({ preview: prepared.siteRelease, requestedBy: 'test' }));
   A.close();
 });
+
+/** A publisher whose next operation stops right before its CAS when `state.stop` is set: an orphaned attempt. */
+async function stoppable(ws, store) {
+  const state = { stop: false };
+  const beforeCas = async () => {
+    if (state.stop) throw new Error('stopped before the CAS');
+  };
+  const publisher = await open(ws, store, { hooks: { beforeCas }, data: DATA });
+  return { publisher, state };
+}
+
+/** Runs `operation` stopped before its CAS; the one site release it prepared (under `prefix`). */
+async function orphanOf(store, state, prefix, operation) {
+  const before = new Set(releaseKeys(store, prefix));
+  state.stop = true;
+  await operation().catch(() => null);
+  state.stop = false;
+  const added = releaseKeys(store, prefix).filter((key) => !before.has(key));
+  assert.equal(added.length, 1, `one orphaned site release: ${added}`);
+  return added[0];
+}
+
+test('publish on a live site release key answering with an orphaned attempt stops, reported', async () => {
+  const { store, swapped } = swappingStore();
+  const ws = await makeWorkspace();
+  const { publisher: A, state } = await stoppable(ws, store);
+  committed(await A.init({}));
+  await audioPage(ws, 'a');
+  committed(await A.publish({ pages: ['a'], requestedBy: 'test' }));
+  await audioPage(ws, 'a');
+  const orphan = await orphanOf(store, state, '', () => A.publish({ pages: ['a'], requestedBy: 'test' }));
+  // The live site release key answers with the attempt that never committed.
+  swapped.set(`site-releases/${(await live(store)).ref.site_release}.json`, orphan);
+  await assertStopsReported(store, async (B, wsB) => {
+    await audioPage(wsB, 'a');
+    return B.publish({ pages: ['a'], requestedBy: 'test' });
+  });
+  A.close();
+});
+
+test('a migration commit on a reviewed key answering with an orphaned preparation stops, reported', async () => {
+  const { store, swapped } = swappingStore();
+  const ws = await makeWorkspace();
+  const { publisher: A, state } = await stoppable(ws, store);
+  committed(await A.init({}));
+  await audioPage(ws, 'a');
+  committed(await A.publish({ pages: ['a'], requestedBy: 'test' }));
+  await editFile(ws, 'styles/styles.css', (text) => `${text}\n/* migration */\n`);
+  commitCode(ws, 'migration');
+  const code = (await A.prepareCode({ requestedBy: 'test' })).codeRelease;
+  const reviewed = committed(await A.prepareMigration({ codeRelease: code, requestedBy: 'test' }));
+  await audioPage(ws, 'a');
+  const prepare = () => A.prepareMigration({ codeRelease: code, requestedBy: 'test' });
+  const orphan = await orphanOf(store, state, 'preview/', prepare);
+  // The reviewed preview's site release key answers with the preparation that never committed.
+  swapped.set(`preview/site-releases/${reviewed.siteRelease}.json`, orphan);
+  await assertStopsReported(store, (B) => B.commitMigration({ preview: reviewed.siteRelease, requestedBy: 'test' }));
+  A.close();
+});

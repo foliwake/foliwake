@@ -474,6 +474,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - A damaged shard that a release does not need to read is not noticed by publishing; `verify` finds it (no
     reader exists yet). `site status` does not show the index state. Old index objects, and those of attempts
     that never committed, are never collected.
+  - Publishing checks what it builds on against what names it: the live site release against the live reference
+    (site and operation), a content release against the id its site release names, and a reviewed migration
+    against the preview reference. A record of other bytes is reported as store damage and stops the operation.
+    Site releases are not content-addressed, so other substitutions are not caught: a store that answers a
+    committed site release key with an attempt that never committed (a rebuilt attempt of the same operation,
+    or one with the same parent named as a rollback target or met in history) passes these checks, and the
+    release built on it can carry a wrong index or content. Binding references and parent links to the exact
+    site release bytes needs a record format change; it is not designed yet.
 - A site has one preview. While new code waits there, an author's preview of a few pages is refused.
 - Branch previews show branch code over the shared preview content; their pages are not rebuilt against the branch code.
 - There is no page-level rollback. `release rollback` restores a whole earlier site release, code and pages.

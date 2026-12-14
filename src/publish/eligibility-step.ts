@@ -17,7 +17,7 @@ import { readBounded } from './eligibility-reads.js';
 import { CATCH_UP_BOUNDS, type WalkBounds, hashesTo } from './eligibility-walk.js';
 import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
-import { type ContentReleaseRecord, JSON_TYPE, type SiteReleaseRecord } from './records.js';
+import { type ContentReleaseRecord, JSON_TYPE, type SiteRefRecord, type SiteReleaseRecord } from './records.js';
 import * as timings from '../observability/timings.js';
 import { invalidateStoreCapabilities } from '../store/capability-cache.js';
 import { StoreError } from '../store/errors.js';
@@ -133,6 +133,21 @@ export async function readNamedContent(
   if (hashesTo(record, id)) return record;
   reportStoreIntegrityFailure(core.store);
   throw new StoreError('integrity', `Record ${key} is not the content release ${id}`);
+}
+
+/**
+ * The site release a channel ref names, checked against the ref: a record of another site or operation (an
+ * attempt that never committed, another release) is store damage, reported, and never built on.
+ */
+export async function readRefRelease(
+  core: Pick<PublisherCore, 'store' | 'readRecord'>,
+  key: string,
+  ref: Pick<SiteRefRecord, 'site' | 'operation'>,
+): Promise<SiteReleaseRecord> {
+  const record = await reportingDamage(core.store, () => core.readRecord('site-release', key));
+  if (record.site === ref.site && record.operation?.id === ref.operation) return record;
+  reportStoreIntegrityFailure(core.store);
+  throw new StoreError('integrity', `Record ${key} is not the site release its ref committed`);
 }
 
 /** The writers' step over the publisher's store and record reader. */
