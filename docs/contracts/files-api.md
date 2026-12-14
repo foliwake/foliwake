@@ -108,7 +108,8 @@ DELETE <href>                       → the session's state (aborted)
   `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts. A session's scratch space is at most the file and
   two parts: an attempt reserves its part's size before its body is read (`409 SPOOL_FULL` when others hold it) and
   renews the reservation every 5 seconds while it runs; one of another server process that stopped renewing for 30
-  seconds (a process that died) is given up. Parts of attempts that lost are removed.
+  seconds (a process that died) is given up. A part sent again (after a rollback on another process) replaces its
+  own file and is not counted twice. Parts of attempts that lost are removed.
 
 ## Sessions belong to their uploader
 

@@ -146,6 +146,12 @@ describe('S3 multipart answers that are not what they seem', () => {
     }
   });
 
+  test('PreconditionFailed quoted inside another answer is no exists', async () => {
+    const quoted = xml('<Gateway><Upstream><Code>PreconditionFailed</Code></Upstream></Gateway>');
+    await assert.rejects(completeOne(scripted(answered(quoted, 503))), { kind: 'ambiguous' });
+    await assert.rejects(completeOne(scripted(answered(quoted))), { kind: 'ambiguous' });
+  });
+
   test('an error status keeps its meaning: 403 nothing applied, 501 unsupported', async () => {
     await assert.rejects(completeOne(scripted(answered(errorDoc('AccessDenied'), 403))), { kind: 'unavailable' });
     await assert.rejects(completeOne(scripted(answered(errorDoc('NotImplemented'), 501))), { kind: 'unsupported' });

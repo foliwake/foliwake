@@ -260,11 +260,11 @@ function fitsFile(answer: ObjectAnswer, file: Declared): boolean {
 const isWholeAction = (upload: UploadAction): upload is Extract<UploadAction, { method: 'PUT' }> =>
   (upload as { method?: unknown }).method === 'PUT';
 
-/** How many times an upload whose session ended (410: gone at the store, taken over, expired) begins again. */
+/** How many times an upload whose session ended (410: gone, taken over, expired; or completed) asks again. */
 const NEW_SESSIONS = 2;
 
-// Sends a missing file, counting what the server took; false when its session ended under it and a new batch check
-// may begin another.
+// Sends a missing file, counting what the server took; false when its session ended under it (or was completed by
+// another client) and the batch check is asked again.
 async function sendMissing(
   options: UploadClientOptions,
   file: LocalFile,
@@ -276,10 +276,15 @@ async function sendMissing(
     else await putParts(options, file, upload, tally);
     return true;
   } catch (error) {
-    if (again && error instanceof UploadClientError && error.status === 410) return false;
+    if (again && isSessionOver(error)) return false;
     throw error;
   }
 }
+
+// A session that ended under the upload (410), or that another client of the same caller completed meanwhile (the
+// batch check asked again answers present when its file is stored).
+const isSessionOver = (error: unknown): boolean =>
+  error instanceof UploadClientError && (error.status === 410 || error.code === 'UPLOAD_COMPLETE');
 
 
 export async function uploadFile(options: UploadClientOptions, file: LocalFile): Promise<Uploaded> {

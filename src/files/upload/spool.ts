@@ -81,13 +81,20 @@ function renewing(temporary: string): () => void {
   return () => clearInterval(timer);
 }
 
+// The folder's total with this attempt's reservation. A part file with the same name (kept here before a rollback
+// on another process) holds the bytes this attempt would put in its place, so it is not counted twice.
+async function countedWith(site: FileSite, session: UploadSessionRecord, part: DeclaredSpoolPart, now: number) {
+  const counted = await pruneSpool(site, session, now);
+  return counted - ((await sizeOf(partPath(site, session.id, part))) ?? 0);
+}
+
 // Creates the attempt's temporary file (its reservation), then checks the folder's total; over it, gives it up.
 async function reserve(site: FileSite, session: UploadSessionRecord, part: DeclaredSpoolPart, budget: Budget) {
   const dir = sessionDir(site, session.id);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const temporary = path.join(dir, attemptName(part));
   await writeFile(temporary, '', { flag: 'wx', mode: 0o600 });
-  const counted = await pruneSpool(site, session, budget.now).catch(async (error: unknown) => {
+  const counted = await countedWith(site, session, part, budget.now).catch(async (error: unknown) => {
     await rm(temporary, { force: true }); // a count that failed holds no reservation
     throw error;
   });

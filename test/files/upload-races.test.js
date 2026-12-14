@@ -747,6 +747,45 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     await writing;
   });
 
+  test('after a rollback elsewhere, parts kept here are sent again without passing the scratch budget', async () => {
+    const site = { id: 'acme', scratchDir: await mkdtemp(path.join(os.tmpdir(), 'foliwake-rolled-back-')) };
+    const session = { id: 'up_' + '2'.repeat(32), parts: [] }; // rolled back to part 1 by another process
+    const pieces = [Buffer.alloc(16, 1), Buffer.alloc(16, 2), Buffer.alloc(8, 3)];
+    const parts = pieces.map((piece, i) => ({ n: i + 1, bytes: piece.length, sha256: sha256Of(piece) }));
+    const dir = path.join(site.scratchDir, session.id);
+    await mkdir(dir, { recursive: true });
+    for (const [i, part] of parts.entries()) {
+      await writeFile(path.join(dir, `${part.n}.${part.sha256}.part`), pieces[i]);
+    }
+    // The whole file is 40 bytes and the budget 48: each part sent again replaces its own file, so it fits.
+    for (const [i, part] of parts.entries()) {
+      await spoolPart(site, session, part, Readable.from([pieces[i]]), { bytes: 48, now: Date.now() });
+    }
+    assert.equal((await readdir(dir)).length, 3);
+  });
+
+  test('two clients of one caller: one completes the session, the other then finds the file present', async () => {
+    const bytes = mp3Bytes(2.5 * MiB);
+    const file = await localFile(t.scratch, 'same-caller.mp3', bytes);
+    let release;
+    const gate = new Promise((resolve) => (release = resolve));
+    let paused;
+    const pausedAfterPart1 = new Promise((resolve) => (paused = resolve));
+    const onPart = async (n) => {
+      if (n !== 1) return;
+      paused();
+      await gate;
+    };
+    const first = uploadFile(t.client(t.ownerKey, { onPart }), file);
+    await pausedAfterPart1;
+    const second = await uploadFile(t.client(t.ownerKey), file); // resumes the same session and completes it
+    release();
+    const done = await first;
+    assert.deepEqual([second.status, done.status], ['present', 'present']);
+    assert.equal(done.sent, MiB, 'the first client sent part 1 only');
+    assert.equal(sha256Of((await store.get(`media/${file.sha256}.mp3`)).body), file.sha256);
+  });
+
   test('a batch body that is not JSON, or not sent as JSON, is refused with its own status', async () => {
     const post = (headers, body) => request(t, 'batch', { method: 'POST', headers, body });
     assert.equal((await post({ 'content-type': 'application/json' }, '{nope')).status, 400);
