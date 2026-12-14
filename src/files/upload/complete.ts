@@ -25,7 +25,7 @@ import { UploadProblem, sessionConflict } from './problems.js';
 import { writeReceipt } from './receipts.js';
 import { endedProblem, fileOfSession, openSessionOf, sessionOf } from './session-state.js';
 import { type UploadSessionRecord, nextPartOf, partCountOf, readSession, updateSession } from './sessions.js';
-import { removeSpool, spooledStream } from './spool.js';
+import { holdSpooled, removeSpool, spooledStream } from './spool.js';
 import type { Stored } from './store-json.js';
 import { storedState } from './stored.js';
 
@@ -191,13 +191,17 @@ async function readSpooled(context: UploadContext, file: DeclaredFile, session: 
   return { sha256: hash.digest('hex'), bytes: at, kept };
 }
 
+// The spooled parts are pinned while they are read, so pruning in this process leaves them.
 async function completeSpooled(context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) {
+  const release = holdSpooled(context.site, current.value);
   try {
     return await spoolToStore(context, file, current);
   } catch (error) {
     // A concurrent completion of this session stored the file and removed the spooled parts this one was reading.
     if (error instanceof UploadProblem || !(await alreadyStored(context, file, current))) throw error;
     return markComplete(context, current, false);
+  } finally {
+    release();
   }
 }
 

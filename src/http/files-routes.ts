@@ -30,7 +30,7 @@ export interface FilesRoutesOptions {
   publicOrigin: string;
   grantOf(token: string): Grant | null;
   mayCall?(token: string, procedure: string): boolean;
-  /** The site as uploads need it; default: its store and `files` setting, scratch under its state folder. */
+  /** The site as uploads need it; default: its store and `files` setting, this process's scratch (files-site.ts). */
   fileSiteOf?(site: CoreSite): Promise<FileSite>;
   partBytes?: number;
   now?(): number;

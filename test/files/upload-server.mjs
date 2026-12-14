@@ -3,7 +3,8 @@
 //   node --expose-gc upload-server.mjs   (settings in FOLIWAKE_UPLOAD_SERVER, JSON: see below)
 // Its one site `acme` stores files in a local folder store (the Docker default) or in an S3 bucket, with
 // `files.limits.audio` raised to 400 MB under an installation ceiling of 400 MB. Accounts live in `authDir`, so a
-// restarted server knows the key of the first one; spooled parts live in `scratchDir`, so they survive a restart.
+// restarted server knows the key of the first one; spooled parts live in its own folder under `scratchDir`, as in
+// production (src/files/upload/scratch-folder.ts), so a restarted server holds none of them.
 // Messages: it sends {ready, base, key} once listening; on 'reset' it starts measuring from now, on 'report' it sends
 // the peak growth of JavaScript heap plus buffers and of the resident set since then.
 import path from 'node:path';
@@ -12,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { openServerAuth } from '../../dist/auth/server-auth.js';
 import { AuthStore, normaliseUserCode } from '../../dist/http/auth-store.js';
 import { startApiServer } from '../../dist/http/server.js';
+import { processScratchDir } from '../../dist/files/upload/scratch-folder.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { createS3Store, ensureBucket, openStore } from '../../dist/store/index.js';
 
@@ -75,7 +77,8 @@ async function keyOf(api, accountsFile, accountId) {
   return answer.access_token;
 }
 
-const site = { id: 'acme', store: await storeOf(), settings: DATA, scratchDir: settings.scratchDir };
+const scratchDir = processScratchDir(settings.scratchDir);
+const site = { id: 'acme', store: await storeOf(), settings: DATA, scratchDir };
 let auth;
 const runtime = {
   logDetail: (detail) => console.error(detail),

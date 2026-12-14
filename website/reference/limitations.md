@@ -204,10 +204,17 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     takes it over, otherwise it stays at the store (set the bucket's lifecycle rule for incomplete multipart
     uploads). No `foliwake asset uploads --abort-stale` yet.
   - On a local folder store (no multipart writes), and for GeoJSON and text files on any store, parts are spooled to
-    the server's scratch folder under the site's state folder; a request that reaches another server process sends
-    the parts that process lacks again. Spooled parts of a session nobody finishes stay on disk until a later
-    request takes the session over or finds it expired, and a batch check removes, at most every ten minutes, folders
-    idle for an hour whose session ended (also elsewhere); each session takes at most its file and two parts.
+    a scratch folder of the server process's own under the site's state folder (`uploads/process-<random>/`); no
+    process reads or removes another's. A request that reaches another server process, or a server started again,
+    rolls the session back to the parts that process holds, and the client sends the rest again: a restart during
+    a spooled upload sends the file again from its first part. Several server processes behind one address (a
+    Cloud or multi-instance deployment) need sticky routing per upload session, or accept such rollbacks; the
+    client stops with `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts. Spooled parts of a session
+    nobody finishes stay on disk until a later request on that process ends the session or finds it expired, and a
+    batch check removes, at most every ten minutes, that process's folders idle for an hour whose session ended
+    (also elsewhere). The folder of a process that ended stays until nothing in it is newer than 7 days (the session
+    lifetime); a batch check on a later process removes it then. Each session takes at most its file and two parts
+    of one process's scratch.
   - On the multipart path the server hashes each file with a SHA-256 written in JavaScript (its state is saved in
     the session record, so any process can take the next part): about 140 MB/s, a few seconds for a 300 MB file.
   - Each part must arrive within the listener's request timeout (60 s; 120 s through `foliwake server`'s one port):

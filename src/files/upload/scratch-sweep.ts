@@ -1,8 +1,10 @@
 // When a batch check asks this server about a site, it also looks, at most every ten minutes per scratch folder, for
-// spooled parts of sessions that ended elsewhere (spool.ts sweepScratch). The scratch folder is this process's cache;
-// so is the time of its last sweep, kept in memory: another process sweeps its own folder.
+// spooled parts of sessions that ended elsewhere (spool.ts sweepScratch), and for scratch folders of processes that
+// are abandoned (scratch-folder.ts). The scratch folder is this process's own cache; so is the time of its last
+// sweep, kept in memory: another process sweeps its own folder.
 import type { UploadContext } from './context.js';
 import { isExpired, readSession } from './sessions.js';
+import { removeAbandonedFolders } from './scratch-folder.js';
 import { sweepScratch } from './spool.js';
 
 const SWEEP_EVERY_MS = 10 * 60 * 1000;
@@ -24,4 +26,5 @@ export async function sweepScratchNow(context: UploadContext): Promise<void> {
   sweeps.set(scratchDir, { at: now, next: last.next });
   const next = await sweepScratch(context.site, (id) => isNeeded(context, id), now, last.next);
   sweeps.set(scratchDir, { at: now, next });
+  await removeAbandonedFolders(scratchDir, now);
 }

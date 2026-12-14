@@ -99,20 +99,23 @@ DELETE <href>                       → the session's state (aborted)
   head bytes the format's check reads. Any server process can take the next part. Every attempt at a part gets its
   own store part number, reserved in the record first, so the completion joins exactly the attempt the record kept.
   Completion: `CompleteMultipartUpload` with `If-None-Match: *`; a refused or lost upload is aborted.
-- **Spool**: parts go to the server's scratch folder (`<site state folder>/uploads/<session>/<n>.<sha256>.part`, kept
-  only when the part has its declared size and SHA-256, so an attempt the record did not keep replaces nothing);
-  `complete` hashes and checks the whole file (a `whole` format in memory, at most 64 MiB), then streams it to the store
-  create-only. A request that reaches a server process without those parts rolls the session back to the first missing
-  part. A completion that died after the object was written completes on any process: a session with every part whose
-  object exists needs no parts. The client (`src/files/upload/client.ts`) bounds its part requests and fails with
-  `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts. A session's scratch space is at most the file and
-  two parts: an attempt reserves its part's size before its body is read (`409 SPOOL_FULL` when others hold it) and
-  renews the reservation every 5 seconds while it runs; one of another server process that stopped renewing for 30
-  seconds (a process that died) is given up. A part this folder still holds (kept before a rollback on another
-  process) is not written again: the body sent again is checked against its size and SHA-256 and the file kept.
-  An attempt whose reservation was given up (its process paused past the grace) stops with `409 SPOOL_FULL`. A part
-  of an attempt that lost to other bytes is removed at once; one the record does not name (a rollback) after the
-  grace time, as a replay may still use it.
+- **Spool**: parts go to the server process's own scratch folder
+  (`<site state folder>/uploads/process-<random>/<session>/<n>.<sha256>.part`, made when the process starts and
+  shared with no other process; kept only when the part has its declared size and SHA-256, so an attempt the record did
+  not keep replaces nothing); `complete` hashes and checks the whole file (a `whole` format in memory, at most 64 MiB),
+  then streams it to the store create-only. A request that reaches a server process without those parts rolls the
+  session back to the first missing part. A completion that died after the object was written completes on any process:
+  a session with every part whose object exists needs no parts. The client (`src/files/upload/client.ts`) bounds its
+  part requests and fails with `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts; a deployment with
+  several server processes needs sticky routing per upload session to avoid such rollbacks. A session's scratch space in
+  one process is at most the file and two parts: an attempt reserves its part's size before its body is read (`409
+  SPOOL_FULL` when others in the process hold it). Within the process, reserving, putting a part in place, pruning and
+  removing take turns per session, and a part an attempt has not recorded yet, or a completion is reading, is pinned:
+  pruning leaves it. A part this folder still holds (kept before a rollback on another process) is not written again:
+  the body sent again is checked against its size and SHA-256 and the file kept. A part the record does not name and
+  nobody pins (an attempt that lost, a rollback) goes at the session's next count. Ending a session removes its folder
+  in this process and stops its attempts in progress (`409 UPLOAD_CONFLICT`); a removed reservation is never made again.
+  The folder of a process that ended is removed once nothing in it is newer than the 7-day session lifetime.
 
 ## Sessions belong to their uploader
 

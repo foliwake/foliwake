@@ -47,7 +47,7 @@ async function heldBack(context: UploadContext, current: Stored<UploadSessionRec
   await completedIfStored(context, current);
   const shortened = await updateSession(context.site.store, current, { parts: held }, context.settings.now());
   if (!shortened) throw sessionConflict();
-  await pruneSpool(context.site, shortened.value, context.settings.now());
+  await pruneSpool(context.site, shortened.value.id);
   return shortened;
 }
 

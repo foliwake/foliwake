@@ -1,6 +1,7 @@
 // File-layer slice 4c acceptance: a 300 MB MP3 uploads in 16 MiB parts with flat memory on the server, which is
 // killed in the middle of a part and started again; the client resumes from the part the session expects and sends
-// only the rest; a second upload finds the file present and sends 0 bytes; the stored object has the file's SHA-256.
+// only the rest (on the spool path the restarted process holds no parts, so that is the whole file again); a second
+// upload finds the file present and sends 0 bytes; the stored object has the file's SHA-256.
 // The server is a child process (upload-server.mjs) that measures its own heap plus buffers and resident set. On the
 // local folder store (the Docker default) the parts spool to the server's scratch disk; on SeaweedFS they go to the
 // store's multipart upload and the running hash lives in the session record. The site raises `files.limits.audio`
@@ -134,7 +135,9 @@ async function untilPartBegun(store, file, settings, n) {
   const begun = async () => {
     const session = await sessionOf(store, file);
     if (settings.mode === 's3') return (session.storePartsUsed ?? 0) >= n;
-    const dir = path.join(settings.scratchDir, session.id);
+    const processes = await readdir(settings.scratchDir).catch(() => []);
+    if (processes.length !== 1) return false; // the server's own folder, once it made it
+    const dir = path.join(settings.scratchDir, processes[0], session.id);
     const names = await readdir(dir).catch(() => []);
     const attempt = names.find((name) => name.startsWith(`${n}.`) && name.endsWith('.tmp'));
     return attempt !== undefined && statSync(path.join(dir, attempt)).size > 0;
@@ -182,15 +185,16 @@ async function interruptedRun(settings, store, file) {
 
 /** The resumed run on a new server: the rest of the file, then a second upload that sends nothing. */
 async function resumedRun(settings, store, file, key) {
-  // The multipart path resumes from the store alone: the second server starts with an empty scratch folder.
-  const scratchDir = settings.mode === 's3' ? `${settings.scratchDir}-second` : settings.scratchDir;
-  const second = await startServer({ ...settings, scratchDir, key });
+  // The multipart path resumes from the store alone; the spool path's parts stay with the process that was killed.
+  const second = await startServer({ ...settings, key });
   try {
     await second.reset();
     const resumed = await uploadFile(clientOf(second), file);
     const memory = await second.report();
-    // Parts 1 to 5 were taken before the kill; part 6, half received, is sent again whole, then the rest.
-    assert.deepEqual(resumed, { status: 'present', sent: SIZE - 5 * PART });
+    // Multipart: parts 1 to 5 were taken before the kill; part 6, half received, is sent again whole, then the rest.
+    // Spool: the new process holds none of the parts, so the session goes back to part 1 and the file is sent again.
+    const sent = settings.mode === 's3' ? SIZE - 5 * PART : SIZE;
+    assert.deepEqual(resumed, { status: 'present', sent });
     assert.deepEqual(await uploadFile(clientOf(second), file), { status: 'present', sent: 0 });
     assert.equal(await sha256Stored(store, `media/${file.sha256}.mp3`), file.sha256);
     return memory;

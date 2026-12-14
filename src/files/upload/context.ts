@@ -1,4 +1,4 @@
-// What every upload step works on: one site's store and file settings, this server's scratch folder for the site,
+// What every upload step works on: one site's store and file settings, this process's scratch folder for the site,
 // and the upload settings. Resolved per request (files-routes.ts), so no step keeps state of its own between
 // requests: a session continues on whichever server process the next request reaches.
 import { hasMultipart } from '@foliwake/versioned-repository/store';
@@ -17,7 +17,7 @@ export interface FileSite {
   store: Store;
   /** The site's `files` setting; null: the site takes no data files. */
   settings: DataSettings | null;
-  /** This server's scratch folder for the site's spooled uploads (spool.ts). */
+  /** This server process's own scratch folder for the site's spooled uploads, shared with no other (spool.ts). */
   scratchDir: string;
   /**
    * Whether the store is still the site's (its settings name it, its binding holds), asked before an answer says a

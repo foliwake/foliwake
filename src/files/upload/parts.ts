@@ -25,7 +25,7 @@ import {
   readSession,
   updateSession,
 } from './sessions.js';
-import { PartMismatch, SpoolFull, dropLostPart, spoolBudgetOf, spoolPart } from './spool.js';
+import { PartMismatch, SpoolFull, SpoolRemoved, spoolBudgetOf, spoolPart } from './spool.js';
 import type { Stored } from './store-json.js';
 
 /** A part as the request declares it. */
@@ -196,23 +196,41 @@ async function receiveSpooled(
   part: DeclaredPart,
   body: Readable,
 ) {
-  const budget = { bytes: spoolBudgetOf(current.value, file.format.validate === 'whole'), now: context.settings.now() };
+  const budget = spoolBudgetOf(current.value, file.format.validate === 'whole');
   try {
-    await spoolPart(context.site, current.value, part, body, budget);
+    const spooled = await spoolPart(context.site, current.value, part, body, budget);
+    return { current, change: { parts: [...current.value.parts, { ...part }] }, release: spooled.release };
   } catch (error) {
     if (error instanceof PartMismatch) throw partRejected(error.message);
     if (error instanceof SpoolFull) throw SPOOL_FULL;
+    if (error instanceof SpoolRemoved) throw sessionConflict(); // the session ended meanwhile
     throw error;
   }
-  return { current, change: { parts: [...current.value.parts, { ...part }] } };
 }
 
-// Another request changed the session first: on the spool path what this attempt left is removed; the conflict
-// names the part the session expects now.
-async function lostAttempt(context: UploadContext, id: string, part: DeclaredPart) {
+// Another request changed the session first: the conflict names the part the session expects now. On the spool path
+// what this attempt left is not needed, and goes with the session's next count (spool.ts prune).
+async function lostAttempt(context: UploadContext, id: string) {
   const now = await readSession(context.site.store, id);
-  if (now?.value.mode === 'spool') await dropLostPart(context.site, now.value, part);
   return sessionConflict(now ? nextPartOf(now.value) : undefined);
+}
+
+// The part recorded over the token the session was read with; a spooled part is let go after, either way.
+async function recordPart(context: UploadContext, id: string, received: ReceivedChange) {
+  try {
+    const updated = await updateSession(context.site.store, received.current, received.change, context.settings.now());
+    if (!updated) throw await lostAttempt(context, id);
+    return { nextPart: nextPartOf(updated.value) };
+  } finally {
+    received.release?.();
+  }
+}
+
+/** What a received part changes in its session, and, on the spool path, how to let its file go. */
+interface ReceivedChange {
+  current: Stored<UploadSessionRecord>;
+  change: Partial<UploadSessionRecord>;
+  release?: () => void;
 }
 
 /** Receives one part; answers the part the session expects next. */
@@ -220,11 +238,9 @@ export async function receivePart(context: UploadContext, id: string, part: Decl
   const current = await openSessionOf(context, id);
   const file = fileOfSession(context, current.value); // the site's settings now, also for a repeated part
   if (checkPlace(current.value, part) === 'repeat') return { nextPart: nextPartOf(current.value) };
-  const received =
+  const received: ReceivedChange =
     current.value.mode === 'multipart'
       ? await receiveMultipart(context, file, current, part, body)
       : await receiveSpooled(context, file, current, part, body);
-  const updated = await updateSession(context.site.store, received.current, received.change, context.settings.now());
-  if (!updated) throw await lostAttempt(context, id, part);
-  return { nextPart: nextPartOf(updated.value) };
+  return recordPart(context, id, received);
 }
