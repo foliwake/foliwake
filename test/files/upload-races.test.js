@@ -3,7 +3,7 @@
 // changed, a session declared again with another size, a client between server processes that lose each other's
 // parts, and request bodies the routes refuse.
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readdir, stat, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
@@ -22,6 +22,7 @@ import { openSessionOf } from '../../dist/files/upload/session-state.js';
 import { createSession, writeClaim } from '../../dist/files/upload/sessions.js';
 import {
   RENEW_MS,
+  dropLostPart,
   neededBytes,
   pruneSpool,
   spoolBudgetOf,
@@ -769,6 +770,34 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
       await spoolPart(site, session, part, Readable.from([pieces[i]]), budget);
     }
     assert.deepEqual((await readdir(dir)).sort(), parts.map((part) => `${part.n}.${part.sha256}.part`).sort());
+  });
+
+  test('an attempt whose reservation another process gave up stops, and writes no more', async () => {
+    const site = { id: 'acme', scratchDir: await mkdtemp(path.join(os.tmpdir(), 'foliwake-given-up-')) };
+    const session = { id: 'up_' + '3'.repeat(32), parts: [] };
+    const piece = Buffer.alloc(16, 5);
+    const part = { n: 1, bytes: 32, sha256: sha256Of(Buffer.concat([piece, piece])) };
+    const body = new PassThrough();
+    const writing = spoolPart(site, session, part, body, { bytes: MiB, now: Date.now() });
+    body.write(piece);
+    const dir = path.join(site.scratchDir, session.id);
+    await rm(await attemptIn(dir)); // as another process's pruning does after the grace time
+    await assert.rejects(writing, (error) => error.constructor.name === 'SpoolFull');
+    assert.deepEqual(await readdir(dir), [], 'nothing written, nothing created again');
+  });
+
+  test('a lost attempt removes its part file only when the record names other bytes for that part', async () => {
+    const site = { id: 'acme', scratchDir: await mkdtemp(path.join(os.tmpdir(), 'foliwake-lost-')) };
+    const id = 'up_' + '4'.repeat(32);
+    const part = { n: 2, sha256: 'e'.repeat(64) };
+    const file = path.join(site.scratchDir, id, `2.${part.sha256}.part`);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, 'bytes');
+    // A rollback: the record does not name part 2, and a replay may be using the file.
+    await dropLostPart(site, { id, parts: [{ n: 1, sha256: 'a'.repeat(64) }] }, part);
+    assert.equal((await readdir(path.dirname(file))).length, 1);
+    await dropLostPart(site, { id, parts: [{ n: 2, sha256: 'f'.repeat(64) }] }, part);
+    assert.equal((await readdir(path.dirname(file))).length, 0);
   });
 
   test('two clients of one caller: one completes the session, the other then finds the file present', async () => {

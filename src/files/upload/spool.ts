@@ -71,11 +71,12 @@ const attemptName = (part: { n: number; sha256: string; bytes: number }): string
 /** How often a live attempt renews its reservation (its temporary file's time): well within the foreign grace. */
 export const RENEW_MS = 5 * 1000;
 
-// Keeps an attempt's reservation alive while it runs, also while its client pauses; answers how to stop.
-function renewing(temporary: string): () => void {
+// Keeps an attempt's reservation alive while it runs, also while its client pauses; answers how to stop. A
+// reservation another process gave up (its file is gone: a process paused past the grace) aborts the attempt.
+function renewing(temporary: string, lost: AbortController): () => void {
   const timer = setInterval(() => {
     const now = new Date();
-    utimes(temporary, now, now).catch(() => {}); // gone: renamed into place or given up
+    utimes(temporary, now, now).catch(() => lost.abort());
   }, RENEW_MS);
   timer.unref();
   return () => clearInterval(timer);
@@ -130,6 +131,12 @@ function checkSeen(part: DeclaredSpoolPart, seen: { bytes: number; hash: ReturnT
   if (seen.hash.digest('hex') !== part.sha256) throw new PartMismatch(`part ${part.n} has another SHA-256`);
 }
 
+// An attempt whose reservation another process gave up (its file gone) has no scratch space: SpoolFull.
+function lostReservation(error: unknown, lost: AbortSignal): unknown {
+  const isGone = lost.aborted || (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
+  return isGone ? new SpoolFull("the attempt's scratch reservation was given up") : error;
+}
+
 /** A part as a request declares it. */
 type DeclaredSpoolPart = { n: number; bytes: number; sha256: string };
 
@@ -146,12 +153,17 @@ export async function spoolPart(
 ): Promise<void> {
   if (await keepsPart(site, session, part)) return checkWithoutWriting(part, body);
   const temporary = await reserve(site, session, part, budget);
-  const stopRenewing = renewing(temporary);
+  const lost = new AbortController();
+  const stopRenewing = renewing(temporary, lost);
   const seen = { bytes: 0, hash: createHash('sha256') };
   try {
-    await pipeline(body, hashing(seen), createWriteStream(temporary, { mode: 0o600 }));
+    // `r+`: the reservation is written, never created again once another process gave it up.
+    const reserved = createWriteStream(temporary, { flags: 'r+', mode: 0o600 });
+    await pipeline(body, hashing(seen), reserved, { signal: lost.signal });
     checkSeen(part, seen);
     await rename(temporary, partPath(site, session.id, part));
+  } catch (error) {
+    throw lostReservation(error, lost.signal);
   } finally {
     stopRenewing();
     await rm(temporary, { force: true });
@@ -244,10 +256,14 @@ export async function pruneSpool(site: FileSite, session: UploadSessionRecord, n
   return kept;
 }
 
-/** Removes this attempt's part file when the session record (read after it lost) does not name those bytes. */
+/**
+ * Removes this attempt's part file when the session record (read after it lost) names other bytes for its part. A
+ * part the record does not name (a rollback) is left: a replay of it may be using the file, and pruning removes it
+ * after the grace time when nothing does.
+ */
 export async function dropLostPart(site: FileSite, session: UploadSessionRecord, part: { n: number; sha256: string }) {
-  const kept = session.parts.some((each) => each.n === part.n && each.sha256 === part.sha256);
-  if (!kept) await rm(partPath(site, session.id, part), { force: true });
+  const named = session.parts.find((each) => each.n === part.n);
+  if (named !== undefined && named.sha256 !== part.sha256) await rm(partPath(site, session.id, part), { force: true });
 }
 
 /** How long a session's folder rests before a sweep asks whether its session still needs it. */

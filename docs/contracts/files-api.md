@@ -110,7 +110,9 @@ DELETE <href>                       → the session's state (aborted)
   renews the reservation every 5 seconds while it runs; one of another server process that stopped renewing for 30
   seconds (a process that died) is given up. A part this folder still holds (kept before a rollback on another
   process) is not written again: the body sent again is checked against its size and SHA-256 and the file kept.
-  Parts of attempts that lost are removed.
+  An attempt whose reservation was given up (its process paused past the grace) stops with `409 SPOOL_FULL`. A part
+  of an attempt that lost to other bytes is removed at once; one the record does not name (a rollback) after the
+  grace time, as a replay may still use it.
 
 ## Sessions belong to their uploader
 
