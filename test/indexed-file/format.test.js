@@ -181,9 +181,9 @@ test('integer and geo key components keep numeric order', T, () => {
   for (let i = 1; i < keys.length; i += 1) assert.ok(lib.compareBytes(keys[i - 1], keys[i]) < 0);
   assert.throws(() => lib.encodeKey([{ name: 'n', type: 'u32' }], [2 ** 32]), { code: 'INVALID_INPUT' });
   assert.throws(() => lib.encodeKey([{ name: 'n', type: 'hash64' }], ['ABCDEF0123456789']), { code: 'INVALID_INPUT' });
-  assert.equal(lib.geoCell(90, 180, 2), lib.geoCell(90, -180, 2));
-  assert.equal(lib.geoCell(-90, -180, 4), 0n);
-  assert.equal(lib.geoCell(90, 179.9999, 4), 15n);
+  assert.ok(lib.geoCell(90, 180, 2) === lib.geoCell(90, -180, 2), 'longitude 180 is -180');
+  assert.ok(lib.geoCell(-90, -180, 4) === 0n, 'the south-west corner is cell 0');
+  assert.ok(lib.geoCell(90, 179.9999, 4) === 15n, 'the north-east corner is the last cell');
   assert.throws(() => lib.geoCell(91, 0, 28), { code: 'INVALID_INPUT' });
 });
 
@@ -360,7 +360,7 @@ test('text: unassigned code points, sparse arrays; geo below 180; frozen meta an
   assert.throws(() => lib.encodeKey([{ name: 'k', type: 'string' }], ['\uffff']), { code: 'INVALID_INPUT' });
   assert.throws(() => lib.canonicalJson({ v: [1, , 2] }), { code: 'INVALID_INPUT', message: /sparse/ });
   const east = lib.geoCell(0, 179.99999999999997, 28);
-  assert.notEqual(east, lib.geoCell(0, -180, 28));
+  assert.ok(east !== lib.geoCell(0, -180, 28), 'the largest double below 180 is not in the westmost column');
   assert.equal(east, lib.geoCell(0, 179.999, 28), 'the largest double below 180 is in the eastmost column');
   const meta = { key: [{ name: 'id', type: 'string' }], payload: 'bytes', tag: 'w/1' };
   const file = await lib.openIndexedFile(bytesSource(await lib.writeIndexedFile(meta, [])));
@@ -578,4 +578,84 @@ test('a root that fits 256 KiB but not the opening window makes two levels; head
   const sized = (h) => lib.encodeHeader({ ...h, fileSize: 96 + h.metaBytes + h.rootBytes + h.dataBytes });
   assert.equal(lib.decodeHeader(sized(exact)).rootBytes, exact.rootBytes);
   assert.throws(() => lib.decodeHeader(sized({ ...exact, rootBytes: exact.rootBytes + 1 })), /fit 65 536/);
+});
+
+test('writer.meta cannot be replaced; encodeKey checks the key spec it is given', T, async () => {
+  const meta = {
+    key: [{ name: 'id', type: 'string' }],
+    payload: 'row-json/1',
+    columns: [{ name: 'id', type: 'string' }],
+    tag: 'w/1',
+  };
+  const writer = new lib.IndexedFileWriter({ meta, onData: () => {}, onLeaf: () => {} });
+  assert.throws(() => {
+    writer.meta = { ...writer.meta, payload: 'bytes' };
+  }, TypeError);
+  await assert.rejects(writer.add(enc.encode('a'), enc.encode('{"id":"b"}')), { code: 'INVALID_INPUT' });
+  const string = { name: 's', type: 'string' };
+  assert.throws(() => lib.encodeKey([string, , string], ['a', 'b', 'c']), { code: 'INVALID_INPUT', message: /hole/ });
+  assert.throws(() => lib.encodeKey([{ name: 'k', type: 'bytes', width: 65 }], [new Uint8Array(65)]), {
+    code: 'INVALID_INPUT',
+  });
+  const nine = Array.from({ length: 9 }, (_, i) => ({ name: `c${i}`, type: 'u32' }));
+  assert.throws(
+    () =>
+      lib.encodeKey(
+        nine,
+        nine.map(() => 1),
+      ),
+    { code: 'INVALID_INPUT', message: /1 to 8/ },
+  );
+  // A decomposed input longer than a key may still normalize into one: 1 200 code units become 900 bytes.
+  const decomposed = '\u03b1\u0313\u0301\u0345'.repeat(300);
+  assert.ok(lib.encodeKey([string], [decomposed]).length === 900, 'NFC did not shorten the key to 900 bytes');
+});
+
+test('lookups and scans copy their keys: a caller may reuse its buffer at once', T, async () => {
+  const meta = { key: [{ name: 'n', type: 'u32' }], payload: 'bytes', tag: 'w/1' };
+  const records = [1, 2, 3].map((n) => ({ key: Uint8Array.of(0, 0, 0, n), payload: Uint8Array.of(n) }));
+  const bytes = await lib.writeIndexedFile(meta, records);
+  const slow = {
+    size: bytes.length,
+    read: async (o, l) => (await new Promise((r) => setTimeout(r, 5)), bytes.subarray(o, o + l)),
+  };
+  const file = await lib.openIndexedFile(slow);
+  const query = Uint8Array.of(0, 0, 0, 2);
+  const pending = file.get(query);
+  query[3] = 3;
+  assert.ok((await pending).payload[0] === 2, 'the lookup used the changed buffer');
+  const to = Uint8Array.of(0, 0, 0, 2);
+  const scan = file.scan({ to });
+  to[3] = 9;
+  assert.ok((await collect(scan)).length === 1, 'the scan used the changed end key');
+});
+
+test('the stored fallback at exact multiples of 65 535; datetime boundaries; length 258 by symbol 284', T, () => {
+  for (const [size, blocks] of [
+    [0, 1],
+    [65_535, 1],
+    [65_536, 2],
+    [131_070, 2],
+  ]) {
+    assert.ok(lib.storedDeflate(new Uint8Array(size)).length === size + 5 * blocks, `size ${size}`);
+  }
+  for (const ok of ['0000-02-29T00:00Z', '9999-12-31T23:59:59.999999999+23:59', '2026-12-14T10:00-00:00']) {
+    assert.ok(lib.isDatetime(ok), 'a valid date-time is refused');
+  }
+  for (const bad of ['2026-12-14T10:60Z', '2026-12-14T10:00:60Z', '2026-12-14T10:00+24:00', '2026-12-14T10:00+05:60']) {
+    assert.ok(!lib.isDatetime(bad), 'an invalid date-time is accepted');
+  }
+  // A fixed block: literal 'a', then length symbol 284 with extra bits 31 (258) at distance 1, then end of block.
+  const bits = new Bits();
+  bits.put(1, 1);
+  bits.put(1, 2);
+  bits.code(0x30 + 0x61, 8);
+  bits.code(0b11000100, 8);
+  bits.put(31, 5);
+  bits.code(0, 5);
+  bits.code(0, 7);
+  const deflate = bits.done();
+  const text = 'a'.repeat(259);
+  assert.ok(Buffer.from(zlib.inflateRawSync(deflate)).toString() === text, 'zlib reads 284 + 31 as 258');
+  assert.ok(Buffer.from(inflateRawExact(deflate, 0, deflate.length, 259)).toString() === text, 'so does the decoder');
 });

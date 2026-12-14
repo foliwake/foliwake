@@ -324,6 +324,7 @@ def check_component(c, where):
         need(bits % 2 == 0, f"{where}: odd bits")
         check_name(c["lat"], where)
         check_name(c["lng"], where)
+        need(c["lat"] != c["lng"], f"{where}: lat and lng are the same name")
         return {"name": c["name"], "type": t, "bits": bits, "lat": c["lat"], "lng": c["lng"]}
     if t == "bytes":
         exact(c, {"name", "type", "width"}, set(), where)
@@ -409,7 +410,7 @@ def geo_bytes(lat_text, lng_text, bits):
 def component_bytes(c, value):
     t = c["type"]
     if t == "string":
-        need(isinstance(value, str), "key: not text")
+        need(isinstance(value, str) and len(value) <= 8192, "key: not text, or too long for a key")
         return unicodedata.normalize("NFC", value).encode("utf-8")
     if t == "hash64":
         need(isinstance(value, str) and HEX16.fullmatch(value), "key: hash64")
@@ -436,6 +437,7 @@ def encode_key(components, row):
             value = row.get(c["name"])
             need(value is not None, "key: null key column")
             part = component_bytes(c, value)
+        need(len(part) <= 1024, "key: a part longer than 1024 bytes")
         if len(components) > 1 and c["type"] == "string":
             part = part.replace(b"\x00", b"\x00\xff") + b"\x00\x01"
         parts.append(part)

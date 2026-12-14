@@ -9,8 +9,8 @@ An indexed file holds many records sorted by key in one static file. A reader op
 request of at most 65 536 bytes and finds a record with at most two more. No server code and no database run at
 read time.
 
-- **Deterministic.** The bytes are a pure function of the records, the key spec, the block size and the writer
-  profile (§9).
+- **Deterministic.** The bytes are a pure function of the records, the meta (key spec, payload kind, columns,
+  primary key, tag), the block size and the writer profile (§9).
 - **Strict.** A reader refuses what this document does not allow. No field is skipped "for later".
 - **Bounded.** Every size has a ceiling that a reader checks before it requests or allocates bytes.
 - **Lossless.** A payload comes back byte for byte.
@@ -61,7 +61,7 @@ every file and reads header, meta and the whole root.
 | 48 | 8 | record count |  |
 | 56 | 8 | block count |  |
 | 64 | 4 | leaf count | 0 with one level |
-| 68 | 4 | longest key | 0 in an empty file, else 1 to 1 024; equal to the key width when that is not 0 |
+| 68 | 4 | longest key | 0 in an empty file; else 1 to 1 024, and equal to the key width when that is not 0 |
 | 72 | 8 | file size | `96 + meta + root + leaf + data`, and the real size of the file |
 | 80 | 4 | meta CRC-32 | of the meta bytes |
 | 84 | 8 | reserved | 0 |
@@ -74,10 +74,11 @@ CRC-32 is the CRC of gzip (IEEE 802.3). A reader checks, in this order: magic (`
 
 - An 8-byte field above 2^53 − 1 is refused. Sums are exact integers below 2^53.
 - `gzipBound(n) = n + 5 × (floor(n / 65 535) + 1) + 18`, the **acceptance cap** of this format: a member that
-  states `n` inflated bytes has at most `gzipBound(n)` bytes (§5.2), the size of `n` bytes in stored deflate
-  blocks plus gzip framing. It is a rule of the format, not a property of every valid deflate stream; the writer
-  profile (§9) falls back to stored blocks when its compressor would pass it. Below, the caps of whole sections
-  use `gzipBound` of the largest inflated size a member of that section may state.
+  states `n` inflated bytes has at most `gzipBound(n)` bytes (§5.2): at least the size of `n` bytes in stored
+  deflate blocks plus gzip framing (5 bytes more when `n` is a positive multiple of 65 535). It is a rule of the
+  format, not a property of every valid deflate stream; the writer profile (§9) falls back to stored blocks when
+  its compressor would pass it. Below, the caps of whole sections use `gzipBound` of the largest inflated size a
+  member of that section may state.
 - A data block inflates to at most 1 048 576 bytes (`maxBlock`), whatever the block size, because one record may
   be that large. So a data block is at most `gzipBound(1 048 576) = 1 048 679` bytes compressed.
 - A leaf page inflates to at most the block size, so it is at most `gzipBound(block size)` compressed.
@@ -201,7 +202,8 @@ its complement; a dynamic block has at most 286 literal/length codes and 30 dist
 is complete; a literal/length or distance code that is over-subscribed is refused, and one that is incomplete is
 accepted only when it is a single code of length 1, or, for the distance code, when it has no codes at all (a
 block of literals only); a code that is not in the set, a length symbol 286 or 287, a distance symbol 30 or 31
-and a distance before the start of the output are refused.
+and a distance before the start of the output are refused. As in zlib, length symbol 284 with all five extra bits
+set means length 258 and is accepted (RFC 1951's table lists 227 to 257 for it; deflate writers use 285).
 
 ### 5.3 Records and blocks
 
@@ -241,7 +243,7 @@ One canonical JSON object with exactly the columns of `meta.columns`, at most 17
 | `decimal` | a string `-?[0-9]{1,40}(\.[0-9]{1,40})?`, as written in the source |
 | `bool` | `true` or `false` |
 | `date` | a string `YYYY-MM-DD`, years 0000 to 9999, a real day of the proleptic Gregorian calendar |
-| `datetime` | `<date>THH:MM[:SS[.f]]` and `Z` or `±HH:MM`; hours 00–23; `f` 1 to 9 digits |
+| `datetime` | `<date>THH:MM[:SS[.f]]`, then `Z` or `±HH:MM`; hours 00–23; minutes, seconds 00–59; `f` 1–9 |
 | `json` | any canonical JSON value |
 
 ### 6.3 `row-json-group/1`
@@ -380,7 +382,9 @@ the writer produces for them: every key type, both row payloads, `bytes`, an emp
 levels. `vectors.json` lists each file's SHA-256 and a digest of its records. The tests rebuild every vector and
 compare the bytes. `fwix2_decode.py` is an independent decoder (Python, its own parser, zlib for inflation) that
 checks every rule of §2 to §7 and prints the records' digest; the tests compare it with the listed one. It is a
-tool for the vectors: it reads files of at most 64 MiB into memory and prints no key, payload or row.
+tool for the vectors: it reads files of at most 64 MiB into memory and prints no key, payload or row. Its NFC
+check uses Python's own Unicode data, which must be 15.1 or later (Python 3.13+) for arbitrary files; the vectors
+hold no character newer than Unicode 6, so any Python 3 checks them.
 
 Error codes of the reference implementation: `NOT_FWIX`, `UNSUPPORTED_VERSION`, `INCOMPATIBLE_TAG`, `DAMAGED`,
 `INVALID_INPUT` (a writer's or encoder's refusal of its input). Messages name the rule and the

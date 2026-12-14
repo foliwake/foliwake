@@ -109,6 +109,7 @@ function checkGeoComponent(object: Record<string, JsonValue>, name: string, wher
   const bits = object.bits as number;
   const lat = checkName(object.lat, `${where}.lat`, fail);
   const lng = checkName(object.lng, `${where}.lng`, fail);
+  if (lat === lng) throw fail(`${where}: lat and lng must be two different names`);
   return { name, type: 'geo' as const, scheme: GEO_SCHEME, bits, lat, lng };
 }
 
@@ -206,6 +207,18 @@ function checkTagAndWriter(object: Record<string, JsonValue>, fail: Fail): { tag
     throw fail('meta.writer must be a profile name such as "fwix-writer/1"');
   }
   return { tag: object.tag, writer: object.writer };
+}
+
+/** Checks a key spec on its own (as `encodeKey` takes it): dense, 1 to 8 components, names, widths. */
+export function checkKeySpec(value: unknown, fail: Fail): KeyComponent[] {
+  const key = checkList(value, MAX_KEY_COMPONENTS, 'key', fail, (v, w) => checkKeyComponent(v, w, fail));
+  checkUnique(
+    key.map((c) => c.name),
+    'key',
+    fail,
+  );
+  if (keyWidth(key) > MAX_KEY_WIDTH) throw fail(`key: a fixed-width key is wider than ${MAX_KEY_WIDTH} bytes`);
+  return key;
 }
 
 /** Checks a parsed meta value; `fail` makes the error (a damaged file for readers, bad input for writers). */

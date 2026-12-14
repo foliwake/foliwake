@@ -92,12 +92,14 @@ class LeafCache {
     return hit.children;
   }
 
+  /** Keeps a page unless it alone would pass the budget (a dense page is then read again when it is needed). */
   put(index: number, children: Children, bytes: number): void {
+    if (bytes > LEAF_CACHE_BYTES) return;
     const replaced = this.pages.get(index);
     if (replaced !== undefined) this.bytes -= replaced.bytes;
     this.pages.set(index, { children, bytes });
     this.bytes += bytes;
-    while (this.pages.size > LEAF_CACHE_PAGES || (this.bytes > LEAF_CACHE_BYTES && this.pages.size > 1)) {
+    while (this.pages.size > LEAF_CACHE_PAGES || this.bytes > LEAF_CACHE_BYTES) {
       const [oldest, entry] = this.pages.entries().next().value!;
       this.pages.delete(oldest);
       this.bytes -= entry.bytes;
@@ -132,7 +134,9 @@ export class IndexedFile {
   }
 
   /** The record with exactly `key`, or null. */
-  async get(key: Uint8Array): Promise<FoundRecord | null> {
+  async get(query: Uint8Array): Promise<FoundRecord | null> {
+    // A copy: the caller may reuse its buffer while the lookup waits for reads.
+    const key = new Uint8Array(query);
     const children = await this.childrenFor(key);
     const index = children === null ? -1 : lastAtOrBelow(children.keys, key);
     if (children === null || index < 0) return null;
@@ -143,9 +147,14 @@ export class IndexedFile {
   }
 
   /** Records with `from` ≤ key < `to`, in key order; stops when the caller stops or at `limit`. */
-  async *scan(options: ScanOptions = {}): AsyncGenerator<FoundRecord> {
-    const { from, to } = options;
-    let left = options.limit ?? Number.POSITIVE_INFINITY;
+  scan(options: ScanOptions = {}): AsyncGenerator<FoundRecord> {
+    // Copies of the bounds, taken when the scan is made: the caller may reuse its buffers.
+    const copy = (bound: Uint8Array | undefined) => (bound === undefined ? undefined : new Uint8Array(bound));
+    return this.scanRange(copy(options.from), copy(options.to), options.limit);
+  }
+
+  private async *scanRange(from: Uint8Array | undefined, to: Uint8Array | undefined, limit: number | undefined) {
+    let left = limit ?? Number.POSITIVE_INFINITY;
     if (left <= 0 || (from !== undefined && atOrPast(from, to))) return;
     for await (const ref of this.blocksFrom(from, to)) {
       for (const record of await readBlock(this.opened, ref.block, ref.interval, ref.where)) {

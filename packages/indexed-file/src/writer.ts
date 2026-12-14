@@ -96,8 +96,13 @@ function checkedMeta(input: MetaInput): { meta: Meta; bytes: Uint8Array } {
 }
 
 export class IndexedFileWriter {
-  readonly meta: Meta;
+  readonly #meta: Meta;
   private readonly metaBytes: Uint8Array;
+
+  /** The checked meta (frozen; the writer keeps it in a private field, so it cannot be replaced either). */
+  get meta(): Meta {
+    return this.#meta;
+  }
   private readonly keyWidth: number;
   private readonly blockSize: number;
   private readonly onData: Sink;
@@ -123,7 +128,7 @@ export class IndexedFileWriter {
 
   constructor(options: WriterOptions) {
     const { meta, bytes } = checkedMeta(options.meta);
-    this.meta = deepFreeze(meta);
+    this.#meta = deepFreeze(meta);
     this.metaBytes = bytes;
     this.keyWidth = keyWidth(meta.key);
     this.blockSize = checkBlockSize(options.blockSize ?? DEFAULT_BLOCK_SIZE);
@@ -178,7 +183,7 @@ export class IndexedFileWriter {
 
   private checkKey(key: Uint8Array): void {
     if (this.keyWidth > 0 && key.length !== this.keyWidth) throw invalidInput(`a key has ${this.keyWidth} bytes`);
-    const problem = encodedKeyProblem(this.meta.key, key);
+    const problem = encodedKeyProblem(this.#meta.key, key);
     if (problem !== null) throw invalidInput(`a key that does not follow the key spec: ${problem}`);
     if (this.lastKey !== null) {
       const order = compareBytes(this.lastKey, key);
@@ -189,9 +194,9 @@ export class IndexedFileWriter {
 
   /** Row payloads are checked as a reader checks them, so the writer never writes a file its reader refuses. */
   private checkPayload(key: Uint8Array, payload: Uint8Array): void {
-    if (this.meta.payload === 'bytes') return;
+    if (this.#meta.payload === 'bytes') return;
     try {
-      checkRowPayload(this.meta, key, payload, 'payload');
+      checkRowPayload(this.#meta, key, payload, 'payload');
     } catch (error) {
       if (error instanceof IndexedFileError) throw invalidInput(error.message);
       throw error;
@@ -260,7 +265,7 @@ export class IndexedFileWriter {
     head.set(encodeHeader(header), 0);
     head.set(this.metaBytes, HEADER_BYTES);
     head.set(root, HEADER_BYTES + this.metaBytes.length);
-    return { head, header, meta: this.meta };
+    return { head, header, meta: this.#meta };
   }
 
   private fitsWindow(root: Uint8Array): boolean {

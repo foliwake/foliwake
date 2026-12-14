@@ -5,6 +5,7 @@ import { damaged, invalidInput } from './errors.js';
 const SEVEN_BITS = 128;
 
 export function varintLength(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) throw invalidInput('a varint must be a safe non-negative integer');
   let length = 1;
   for (let rest = Math.floor(value / SEVEN_BITS); rest > 0; rest = Math.floor(rest / SEVEN_BITS)) length += 1;
   return length;

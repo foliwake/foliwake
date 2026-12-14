@@ -2,7 +2,7 @@
 import { MAX_KEY_BYTES } from './constants.js';
 import { invalidInput } from './errors.js';
 import { geoKeyBytes, uint64Bytes } from './geo.js';
-import type { KeyComponent } from './meta.js';
+import { checkKeySpec, type KeyComponent } from './meta.js';
 import { textProblem } from './unicode.js';
 
 const ENCODER = new TextEncoder();
@@ -27,11 +27,18 @@ export function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   return compareBytes(a, b) === 0;
 }
 
+/**
+ * Input longer than this cannot normalize into a key: NFC composes a character from at most four code points
+ * (Greek with three marks), so eight times the key size leaves a wide margin.
+ */
+const MAX_STRING_INPUT = 8 * MAX_KEY_BYTES;
+
 function stringBytes(value: KeyValue, where: string): Uint8Array {
   if (typeof value !== 'string' || !value.isWellFormed()) throw invalidInput(`${where}: a string key needs text`);
-  // Every UTF-16 code unit is at least one UTF-8 byte: a longer string cannot fit a key, so it is not encoded.
-  if (value.length > MAX_KEY_BYTES) throw invalidInput(`${where}: a key is longer than ${MAX_KEY_BYTES} bytes`);
+  if (value.length > MAX_STRING_INPUT) throw invalidInput(`${where}: a key is longer than ${MAX_KEY_BYTES} bytes`);
   const text = value.normalize('NFC');
+  // Every UTF-16 code unit of the normalized text is at least one UTF-8 byte: a longer text is not encoded.
+  if (text.length > MAX_KEY_BYTES) throw invalidInput(`${where}: a key is longer than ${MAX_KEY_BYTES} bytes`);
   if (textProblem(text) !== null) throw invalidInput(`${where}: a string key with an unassigned code point`);
   return ENCODER.encode(text);
 }
@@ -117,7 +124,8 @@ function escapedLength(bytes: Uint8Array): number {
 }
 
 /** The key of `values` (one per component, in order). Refuses an empty key and one over 1 024 bytes. */
-export function encodeKey(key: readonly KeyComponent[], values: readonly KeyValue[]): Uint8Array {
+export function encodeKey(spec: readonly KeyComponent[], values: readonly KeyValue[]): Uint8Array {
+  const key = checkKeySpec(spec, (message) => invalidInput(message));
   if (values.length !== key.length) throw invalidInput(`a key needs ${key.length} values, got ${values.length}`);
   const parts: (Uint8Array | number[])[] = [];
   let length = 0;

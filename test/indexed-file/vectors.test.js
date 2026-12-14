@@ -94,8 +94,8 @@ async function decoderRefusal(dir, name, bytes) {
     return null;
   } catch (error) {
     assert.equal(error.code, 1, `${name}: exit status`);
-    assert.doesNotMatch(error.stderr, /Traceback/, `${name}: the decoder crashed`);
-    assert.match(error.stderr, /^refused: /, name);
+    assert.ok(!/Traceback/.test(error.stderr), `${name}: the decoder crashed`);
+    assert.ok(/^refused: /.test(error.stderr), `${name}: no refusal line`);
     return error.stderr;
   }
 }

@@ -1,13 +1,16 @@
-// Broken and hostile files: at least one per rule of the header, the gzip members, the index pages, the blocks and
-// the payloads (docs/contracts/indexed-file.md §2 to §8). Each is refused with its code by the lookup reader and by
-// the whole check; none crashes; none allocates what its header claims before checking it against the caps.
+// Broken and hostile files for the rules of the header, the gzip members, the index pages, the blocks and the
+// payloads (docs/contracts/indexed-file.md §2 to §8). Each case is refused with its code by the whole check, and,
+// unless the rule is one only the whole check sees, by opening, by a full scan and, where a probe key is given,
+// by get(). Every read stays within the request cap of its section; the 4 GiB case also bounds allocations.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 
 import {
   decodeHeader,
   encodeBlockEntry,
   gzipBound,
+  MAX_BLOCK_MEMBER,
   encodePage,
   gzipMember,
   IndexedFileError,
@@ -61,16 +64,21 @@ async function errorOf(promise) {
   return null;
 }
 
-async function openAndRead(bytes, options, probe) {
+async function openAndScan(bytes, options) {
   const file = await openIndexedFile(cappedSource(bytes), options);
-  if (probe !== undefined) await file.get(enc.encode(probe));
   for await (const record of file.scan()) assert.ok(record.key.length > 0);
 }
 
+async function openAndGet(bytes, options, probe) {
+  const file = await openIndexedFile(cappedSource(bytes), options);
+  await file.get(enc.encode(probe));
+}
+
+/** Checks a refusal without printing its message (messages are value-free by design; diagnostics stay so too). */
 function expectRefusal(error, code, pattern, who) {
   assert.ok(error !== null, `${who} accepted the file`);
-  assert.equal(error.code, code, `${who}: ${error.message}`);
-  assert.match(error.message, pattern);
+  assert.ok(error.code === code, `${who}: another refusal code than ${code}`);
+  assert.ok(pattern.test(error.message), `${who}: the refusal does not name the expected rule`);
 }
 
 /**
@@ -83,7 +91,8 @@ async function refused(bytes, code, pattern, options = {}) {
   const whole = await errorOf(verifyIndexedFile(cappedSource(bytes), open));
   expectRefusal(whole, code, pattern, 'the whole check');
   if (wholeOnly) return whole;
-  expectRefusal(await errorOf(openAndRead(bytes, open, probe)), code, pattern, 'the lookup reader');
+  expectRefusal(await errorOf(openAndScan(bytes, open)), code, pattern, 'a scan');
+  if (probe !== undefined) expectRefusal(await errorOf(openAndGet(bytes, open, probe)), code, pattern, 'get()');
   return whole;
 }
 
@@ -235,13 +244,31 @@ test('gzip members: header bytes, two members, trailing bytes, CRC, size, caps',
   await refused(oneLevel(STRING_META, GOOD_BLOCKS, { root: rootOverCap }), 'DAMAGED', /root index: inflates to 262145/);
 });
 
+/** Runs `work` with every `new Uint8Array(n)` recorded; returns the largest `n`. */
+async function largestAllocation(work) {
+  const Original = globalThis.Uint8Array;
+  let largest = 0;
+  globalThis.Uint8Array = class extends Original {
+    constructor(...args) {
+      super(...args);
+      if (typeof args[0] === 'number') largest = Math.max(largest, args[0]);
+    }
+  };
+  try {
+    await work();
+  } finally {
+    globalThis.Uint8Array = Original;
+  }
+  return largest;
+}
+
 test('a stated size of 4 GiB is refused before anything is allocated', T, async () => {
   const huge = (m) => setU32(m.slice(), m.length - 4, 0xfffffff0);
   const file = withMember(huge);
-  const before = process.memoryUsage().arrayBuffers;
-  await refused(file, 'DAMAGED', /more than its cap/);
+  const largest = await largestAllocation(() => refused(file, 'DAMAGED', /more than its cap/, { probe: 'a' }));
   // The stated size is checked before the output buffer is allocated: nothing near 4 GiB, nor 1 MiB, is made.
-  assert.ok(process.memoryUsage().arrayBuffers - before < 1 << 20, 'more than 1 MiB allocated for a refusal');
+  assert.ok(largest > 0, 'the allocation spy saw nothing');
+  assert.ok(largest < 1 << 20, 'a buffer of 1 MiB or more was allocated for a refused member');
 });
 
 test('deflate streams: invalid block type, a distance before the start, a stored length mismatch', T, async () => {
@@ -494,11 +521,16 @@ test('a leaf page over its own cap, with every total consistent', T, async () =>
 
 test('a leaf whose blocks sum past one block cap is valid', T, async () => {
   const meta = JSON.parse(JSON.stringify({ ...STRING_META, payload: 'bytes', columns: undefined }));
-  const big = (id) => ({
-    key: enc.encode(id),
-    payload: Uint8Array.from({ length: 700_000 }, (_, i) => (i * 7919) % 251),
-  });
-  const file = twoLevels(meta, [[[big('a')], [big('b')]], [[big('c')]]]);
+  // Incompressible payloads (a SHA-256 chain), so the two blocks of the first leaf really pass one block's cap.
+  const big = (id) => {
+    const parts = [];
+    for (let i = 0; parts.length * 32 < 700_000; i += 1) parts.push(createHash('sha256').update(`${id}${i}`).digest());
+    return { key: enc.encode(id), payload: new Uint8Array(Buffer.concat(parts).subarray(0, 700_000)) };
+  };
+  const [a, b, c] = ['a', 'b', 'c'].map(big);
+  const firstLeafBytes = [a, b].reduce((n, r) => n + gzipMember(rawBlock([r])).length, 0);
+  assert.ok(firstLeafBytes > MAX_BLOCK_MEMBER, 'the first leaf does not pass one block cap');
+  const file = twoLevels(meta, [[[a], [b]], [[c]]]);
   const report = await verifyIndexedFile(cappedSource(file));
   assert.equal(report.records, 3);
   const opened = await openIndexedFile(cappedSource(file));
@@ -511,4 +543,37 @@ test('lookups by key refuse the damage they read', T, async () => {
   await refused(oneLevel(STRING_META, overlapping), 'DAMAGED', /outside its interval/, { probe: 'a' });
   const inherited = twoLevels(STRING_META, [[[row('a')], [row('b'), row('c')]], [[row('c')]]]);
   await refused(inherited, 'DAMAGED', /outside its interval/, { probe: 'b' });
+});
+
+test('record keys that break the key spec, behind a valid first key of their block', T, async () => {
+  const bytesMeta = (key) => JSON.parse(JSON.stringify({ ...STRING_META, key, payload: 'bytes', columns: undefined }));
+  const block = (meta, second) =>
+    oneLevel(bytesMeta(meta), [
+      [
+        { key: Uint8Array.of(0x61), payload: new Uint8Array(0) },
+        { key: second, payload: new Uint8Array(0) },
+      ],
+    ]);
+  const stringKey = [{ name: 'id', type: 'string' }];
+  await refused(block(stringKey, Uint8Array.of(0x62, 0xff)), 'DAMAGED', /block 0: a string key that is not text/);
+  const composite = [
+    { name: 'a', type: 'string' },
+    { name: 'b', type: 'u32' },
+  ];
+  const goodFirst = oneLevel(bytesMeta(composite), [
+    [
+      { key: Uint8Array.of(0x61, 0, 1, 0, 0, 0, 1), payload: new Uint8Array(0) },
+      { key: Uint8Array.of(0x62, 0, 3, 0, 0, 0, 1), payload: new Uint8Array(0) },
+    ],
+  ]);
+  await refused(goodFirst, 'DAMAGED', /block 0: a string part with a bad escape/);
+});
+
+test('geo components name two different coordinates, with row and with bytes payloads', T, async () => {
+  const geo = { name: 'c', type: 'geo', scheme: 'geohash-bits/1', bits: 4, lat: 'p', lng: 'p' };
+  const bytesMeta = JSON.parse(JSON.stringify({ ...STRING_META, key: [geo], payload: 'bytes', columns: undefined }));
+  const cell = [[{ key: new Uint8Array(8), payload: new Uint8Array(0) }]];
+  await refused(oneLevel(bytesMeta, cell), 'DAMAGED', /lat and lng must be two different names/);
+  const rowMeta = { ...STRING_META, key: [geo], columns: [{ name: 'p', type: 'decimal' }] };
+  await refused(oneLevel(rowMeta, cell), 'DAMAGED', /lat and lng must be two different names/);
 });
