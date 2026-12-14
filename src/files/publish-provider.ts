@@ -8,6 +8,7 @@ import { rememberEtagOf } from '@foliwake/versioned-repository/store';
 
 import { fileDigest } from '../shared/file-digest.js';
 import { type DataSettings, storedExtOf } from './kinds.js';
+import type { BlobLookup } from './pointed.js';
 import { preparedKind } from './prepared.js';
 import { type DataDescription, type DataProvider, type DescribedData, describeData } from './provider.js';
 
@@ -15,8 +16,8 @@ import { type DataDescription, type DataProvider, type DescribedData, describeDa
 export interface StoredFile {
   sha256: string;
   ext: string;
-  /** The pinned file (the first one read with these bytes). */
-  path: string;
+  /** The pinned file (the first one read with these bytes); null: a pointer's blob, already in the store. */
+  path: string | null;
   size: number;
 }
 
@@ -24,6 +25,8 @@ export interface StoredFile {
 export interface StoredData {
   file: StoredFile;
   companions: ReadonlyMap<string, StoredFile>;
+  /** The file came through a pointer (file-layer §4): its blob was found in the store, nothing is uploaded. */
+  pointer: boolean;
 }
 
 export interface PublishDataProvider extends DataProvider {
@@ -75,26 +78,40 @@ function sameSize(stored: StoredFile, bytes: number, name: string): StoredFile {
   return stored;
 }
 
+// The stored copy of the data file itself: its pointer's blob, or the pinned file hashed.
+async function storedFileOf(files: StoredFiles, described: DescribedData): Promise<StoredFile> {
+  const ext = dataExtOf(described.source);
+  const { pointer } = described;
+  if (pointer) return { sha256: pointer.sha256, ext, path: null, size: pointer.bytes };
+  return sameSize(await files(described.source, ext), described.bytes, described.source);
+}
+
 async function storedData(files: StoredFiles, described: DescribedData): Promise<StoredData> {
-  const file = sameSize(await files(described.source, dataExtOf(described.source)), described.bytes, described.source);
+  const file = await storedFileOf(files, described);
   const companions = new Map<string, StoredFile>();
   for (const companion of described.companions) {
     const ext = preparedKind(companion.kind)?.ext ?? dataExtOf(companion.name);
     companions.set(companion.name, sameSize(await files(companion.name, ext), companion.bytes, companion.name));
   }
-  return { file, companions };
+  return { file, companions, pointer: described.pointer !== undefined };
 }
+
+// A publish without the site's store cannot prove a pointer's blob: every pointer is missing there.
+const NO_STORE: BlobLookup = { find: async () => ({ status: 'missing' }) };
 
 export function createPublishDataProvider(options: {
   contentRoot: string;
   settings: DataSettings;
+  /** Where the blob of a pointer is looked for: the site's store (file-layer §4). Absent: pointers are refused. */
+  blobs?: BlobLookup | undefined;
 }): PublishDataProvider {
   const { contentRoot, settings } = options;
+  const blobs = options.blobs ?? NO_STORE;
   const stored = new Map<string, StoredData>();
   const files = createStoredFiles(contentRoot);
 
   async function describe(relativePath: string, label = JSON.stringify(relativePath)): Promise<DataDescription> {
-    const described = await describeData({ contentRoot, settings, relativePath, label }, '');
+    const described = await describeData({ contentRoot, settings, relativePath, label, blobs }, '');
     if (!described.ok) return described;
     const copies = stored.get(relativePath) ?? (await storedData(files, described));
     stored.set(relativePath, copies);

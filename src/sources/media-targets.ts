@@ -1,8 +1,9 @@
-// Where a page's media references land in the snapshot (acquire-page.ts). Each name belongs to one of five classes,
+// Where a page's media references land in the snapshot (acquire-page.ts). Each name belongs to one of six classes,
 // each with its own path rule: an image (the content rules, as always); and, only when the site's data setting is
-// on, a data file (a data link's path), its companion record (`<accepted data file>.companions.json`), a
-// companion file (a prepared kind the accepted record names) and the narration sidecar of an accepted MP3
-// (`<accepted .mp3>.source.json`, src/content/narration.ts). Anything else is refused, as before.
+// on, a data file (a data link's path), the pointer file that stands for one (`<data link's path>.ptr`,
+// file-layer §4), its companion record (`<accepted data file>.companions.json`), a companion file (a prepared kind
+// the accepted record names) and the narration sidecar of an accepted MP3 (`<accepted .mp3>.source.json`,
+// src/content/narration.ts). Anything else is refused, as before.
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -12,6 +13,7 @@ import { imageReferencePath } from '../content/media.js';
 import { NARRATION_SOURCE_SUFFIX, isNarrationSidecar } from '../content/narration.js';
 import { COMPANIONS_SUFFIX, parseCompanions } from '../files/companions.js';
 import { type DataSettings, dataSettingsOfExtensions } from '../files/kinds.js';
+import { POINTER_SUFFIX, pointerPathOf } from '../files/pointer.js';
 import { preparedKindOfFile } from '../files/prepared.js';
 
 /** The source-relative path a media name lands at, or null when no class takes it. */
@@ -45,12 +47,25 @@ async function dataTarget(page: PageMedia, name: string): Promise<string | null>
     return target;
   }
   if (target !== null && isAcceptedSidecar(page, target)) return target;
+  const pointed = target === null ? null : pointedData(page, name, target);
+  if (pointed !== null) {
+    page.data.add(pointed);
+    return target;
+  }
   const data = dataReferencePath({ contentRoot: filesDir, sourceFile, reference: name }, settings);
   if (data !== null) {
     page.data.add(data);
     return data;
   }
   return target !== null && (await isNamedCompanion(page, target)) ? target : null;
+}
+
+// The data path a pointer name stands for, when the name without `.ptr` is a data link's path; null otherwise.
+function pointedData(page: PageMedia, name: string, target: string): string | null {
+  if (!target.endsWith(POINTER_SUFFIX) || !name.endsWith(POINTER_SUFFIX)) return null;
+  const reference = name.slice(0, -POINTER_SUFFIX.length);
+  const data = dataReferencePath({ contentRoot: page.filesDir, sourceFile: page.sourceFile, reference }, page.settings);
+  return data !== null && pointerPathOf(data) === target ? data : null;
 }
 
 // The source-relative path a name resolves to by the path rules, hidden names refused; null when unusable.

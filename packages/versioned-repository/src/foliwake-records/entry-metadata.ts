@@ -19,6 +19,12 @@ export interface EntryDataFile extends EntryStoredFile {
   features?: number;
   /** Prepared companion files, with their source-relative names; only when the file has some. */
   companions?: Array<EntryStoredFile & { name: string }>;
+  /**
+   * Only when the bytes came through a pointer file (file-layer §4) and not inside the snapshot: the engine sets it
+   * from its own resolution, for accounting (`files.maxReleaseBytes` counts only files without it). Delivery,
+   * rollback and pull treat both alike.
+   */
+  pointer?: true;
 }
 
 /**

@@ -14,7 +14,7 @@ import { readJson } from './wire.js';
 /** What a path and method under `/api/sites/<site>/files/` name. */
 type Routed =
   | { kind: 'batch' }
-  | { kind: 'single'; sha256: string; ext: string }
+  | { kind: 'single' | 'download'; sha256: string; ext: string }
   | { kind: 'status' | 'abort' | 'complete'; id: string }
   | { kind: 'part'; id: string; n: number }
   | { kind: 'none'; allowed: string };
@@ -41,10 +41,9 @@ function routeOf(method: string, rest: string): Routed {
   const part = PART.exec(rest);
   const complete = COMPLETE.exec(rest);
   if (rest === 'batch') return method === 'POST' ? { kind: 'batch' } : { kind: 'none', allowed: 'POST' };
-  if (single)
-    return method === 'PUT'
-      ? { kind: 'single', sha256: single[1]!, ext: single[2]! }
-      : { kind: 'none', allowed: 'PUT' };
+  if (single && (method === 'PUT' || method === 'GET'))
+    return { kind: method === 'PUT' ? 'single' : 'download', sha256: single[1]!, ext: single[2]! };
+  if (single) return { kind: 'none', allowed: 'GET, PUT' };
   if (session && method === 'GET') return { kind: 'status', id: session[1]! };
   if (session && method === 'DELETE') return { kind: 'abort', id: session[1]! };
   if (session) return { kind: 'none', allowed: 'GET, DELETE' };
@@ -65,7 +64,7 @@ export function filesRequestOf(method: string, pathname: string): FilesRequest |
     return null;
   }
   const routed = routeOf(method, match[2]!);
-  const budget: FilesBudget = routed.kind === 'batch' || routed.kind === 'single' ? 'files' : 'sessions';
+  const budget: FilesBudget = ['batch', 'single', 'download'].includes(routed.kind) ? 'files' : 'sessions';
   return { site, budget, ...routed } as FilesRequest;
 }
 
@@ -101,9 +100,9 @@ function linksOf(publicOrigin: string, site: string): UploadLinks {
 }
 
 async function batch(req: IncomingMessage, context: UploadContext, publicOrigin: string) {
-  const objects = batchObjects(await readJson(req, MAX_BATCH_BODY));
-  if (typeof objects === 'string') throw new UploadProblem(400, 'BATCH_INVALID', objects);
-  return answerBatch(context, linksOf(publicOrigin, context.site.id), objects);
+  const request = batchObjects(await readJson(req, MAX_BATCH_BODY));
+  if (typeof request === 'string') throw new UploadProblem(400, 'BATCH_INVALID', request);
+  return answerBatch(context, linksOf(publicOrigin, context.site.id), request.objects, request.operation);
 }
 
 async function single(req: IncomingMessage, context: UploadContext, request: { sha256: string; ext: string }) {
@@ -151,6 +150,8 @@ export async function handleFiles(req: IncomingMessage, request: FilesRequest, c
       return batch(req, context, origin);
     case 'single':
       return single(req, context, request);
+    case 'download':
+      throw new Error('a download is sent by sendDownload (files-download.ts), not answered as JSON');
     case 'status':
       return status(context, request.id);
     case 'part':

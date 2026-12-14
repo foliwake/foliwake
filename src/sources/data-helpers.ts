@@ -14,6 +14,7 @@ import { documentLinkUrls } from '../content/page.js';
 import { COMPANIONS_SUFFIX, companionsRecordOf, parseCompanions } from '../files/companions.js';
 import { type FileKind, dataSettingsOfExtensions, fileContentType, kindForAny } from '../files/kinds.js';
 import { COMPANION_MAX_BYTES, COMPANIONS_RECORD_MAX_BYTES } from '../files/limits.js';
+import { POINTER_MAX_BYTES, POINTER_MEDIA_TYPE, POINTER_SUFFIX, pointerPathOf } from '../files/pointer.js';
 import { preparedKind, preparedKindNames, preparedKindOfFile } from '../files/prepared.js';
 
 // A virtual absolute root: references are resolved lexically against it.
@@ -73,9 +74,10 @@ export interface DataMediaFile {
 }
 
 /**
- * The data files of a page, in the order the engine accepts them: each data link, then an MP3's narration sidecar
- * and the companion record when the source has them, then the companion files the record names. A data link is
- * listed even when its file is missing (readMedia reports it). Empty when data files are off.
+ * The data files of a page, in the order the engine accepts them: each data link (its pointer `<path>.ptr` in its
+ * place when the source has one: file-layer §4, the real file beside a pointer is never offered), then an MP3's
+ * narration sidecar and the companion record when the source has them, then the companion files the record names. A
+ * data link is listed even when its file is missing (readMedia reports it). Empty when data files are off.
  */
 export async function dataMediaFiles(
   markdown: Uint8Array,
@@ -88,7 +90,9 @@ export async function dataMediaFiles(
     files.push({ path: sourcePath, name });
   };
   for (const ref of dataReferences(markdown, document, options)) {
-    offer(ref.path, ref.reference);
+    const pointer = pointerPathOf(ref.path);
+    if (await access.exists(pointer)) offer(pointer);
+    else offer(ref.path, ref.reference);
     const sidecar = narrationSidecarOf(ref.path);
     if (isNarrationSidecar(sidecar) && (await access.exists(sidecar))) offer(sidecar);
     const record = companionsRecordOf(ref.path);
@@ -113,12 +117,12 @@ function relativeTo(document: string, sourcePath: string): string {
 /**
  * The file extensions (lowercase, with the dot) a source downloads so that it can offer the data files of a site
  * with these data extensions: the extensions themselves, the last extension of companion records and narration
- * sidecars (`.json`) and of every companion kind (`.zip`). Empty when data files are off.
+ * sidecars (`.json`), pointer files (`.ptr`) and every companion kind (`.zip`). Empty when data files are off.
  */
 export function dataDownloadExtensions(dataExtensions: readonly string[] | null | undefined): string[] {
   if (!dataExtensions) return [];
   const companions = preparedKindNames().map((name) => preparedKind(name)?.suffix ?? '');
-  const suffixes = [COMPANIONS_SUFFIX, NARRATION_SOURCE_SUFFIX, ...companions];
+  const suffixes = [COMPANIONS_SUFFIX, NARRATION_SOURCE_SUFFIX, POINTER_SUFFIX, ...companions];
   const extensions = suffixes.map((suffix) => path.posix.extname(suffix)).filter((extension) => extension !== '');
   return [...new Set([...dataExtensions, ...extensions])].sort();
 }
@@ -140,11 +144,12 @@ export function dataLimitOf(sourcePath: string, maxMediaBytes: number): DataLimi
 }
 
 /**
- * The media type a plugin gives a data file, a companion record, a companion file or a narration sidecar; null for
- * anything else.
+ * The media type a plugin gives a data file, a companion record, a companion file, a narration sidecar or a pointer
+ * file; null for anything else.
  */
 export function dataMediaTypeOf(sourcePath: string): string | null {
   if (sourcePath.endsWith(COMPANIONS_SUFFIX) || isNarrationSidecar(sourcePath)) return 'application/json';
+  if (sourcePath.endsWith(POINTER_SUFFIX)) return POINTER_MEDIA_TYPE;
   const prepared = preparedKindOfFile(path.posix.basename(sourcePath));
   if (prepared) return prepared.contentType;
   const extension = path.posix.extname(sourcePath).toLowerCase();
@@ -159,6 +164,7 @@ export function dataMediaTypeOf(sourcePath: string): string | null {
  */
 export function dataMaxBytesOf(sourcePath: string): number | null {
   if (sourcePath.endsWith(COMPANIONS_SUFFIX)) return COMPANIONS_RECORD_MAX_BYTES;
+  if (sourcePath.endsWith(POINTER_SUFFIX)) return POINTER_MAX_BYTES;
   if (isNarrationSidecar(sourcePath)) return SIDECAR_MAX_BYTES;
   if (preparedKindOfFile(path.posix.basename(sourcePath))) return COMPANION_MAX_BYTES;
   return dataFileKindOf(sourcePath)?.ceilingBytes ?? null;
@@ -167,6 +173,7 @@ export function dataMaxBytesOf(sourcePath: string): number | null {
 /** The kind of a data file path (not a record, sidecar or companion, classified as dataMaxBytesOf does); or null. */
 export function dataFileKindOf(sourcePath: string): FileKind | null {
   if (sourcePath.endsWith(COMPANIONS_SUFFIX) || isNarrationSidecar(sourcePath)) return null;
+  if (sourcePath.endsWith(POINTER_SUFFIX)) return null;
   if (preparedKindOfFile(path.posix.basename(sourcePath))) return null;
   return kindForAny(path.posix.extname(sourcePath).toLowerCase());
 }

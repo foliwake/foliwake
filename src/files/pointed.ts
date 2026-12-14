@@ -1,0 +1,144 @@
+// A data file that a page links through a pointer (file-layer §4): `P.ptr` exists beside the place of `P`. The
+// pointer is read and checked (its fields, its type against the format of `P`, its size against the kind's limit on
+// the site), then the blob it names is looked for:
+//   - with a store (preview, publish: BlobLookup): the object `media/<sha256>.<ext>` must be there with the size and
+//     a validation receipt (an object without one is checked once, then accepted), else CONTENT_POINTER_BLOB_MISSING
+//     or CONTENT_POINTER_INVALID;
+//   - without one (`page check`, `foliwake dev`, a sync's render): a real `P` beside the pointer is used only when its
+//     size and SHA-256 match, else CONTENT_POINTER_MISMATCH; with no real `P` the pointer alone is accepted, and the
+//     store is asked when the page is previewed or published.
+// A real `P` beside a pointer is never what a release records: sources hand over the pointer, not the file.
+import { readFile } from 'node:fs/promises';
+
+import { findExactFile } from '../content/local-path.js';
+import { fileDigest } from '../shared/file-digest.js';
+import { readerOfFile } from './byte-reader.js';
+import type { DataSettings, FileFormat, FileKind } from './kinds.js';
+import {
+  POINTER_MAX_BYTES,
+  POINTER_SUFFIX,
+  type Pointer,
+  type PointerProblem,
+  parsePointer,
+  pointerPathOf,
+  pointerTypeProblem,
+} from './pointer.js';
+import { limitOf, tooLargeProblem } from './size-limits.js';
+import { type DeclaredFile, mediaKeyOf } from './upload/declared.js';
+import type { Store } from '../store/types.js';
+import { type StoredState, storedState } from './upload/stored.js';
+
+/** How the blob of a pointer is looked for in the site's store (preview, publish). */
+export interface BlobLookup {
+  find(file: DeclaredFile): Promise<StoredState>;
+}
+
+/** The site's store as a BlobLookup: a stored object with its receipt, or checked once (upload/stored.ts). */
+export function storeBlobs(store: Store, verifyExisting: boolean): BlobLookup {
+  return { find: (file) => storedState(store, file, verifyExisting) };
+}
+
+/** A pointed file's problem, in the shape the data provider reports. */
+export type PointedProblem = { ok: false; code: string; message: string; fix: string };
+
+/** A pointer that resolved: the blob it names, and its format check of a local copy when one was used. */
+export type PointedFile = { ok: true; pointer: Pointer; features?: number } | PointedProblem;
+
+/** Where a pointed file is and how it is checked. */
+export interface PointedRequest {
+  contentRoot: string;
+  settings: DataSettings;
+  relativePath: string;
+  label: string;
+  kind: FileKind;
+  format: FileFormat;
+  /** The site's store; null: resolved without it (check, dev, sync). */
+  blobs: BlobLookup | null;
+}
+
+const BLOB_MISSING_FIX = 'Upload it with `foliwake asset push` (or `foliwake asset add <file>`), then try again.';
+const STORED_DIFFERENT_FIX = 'Report it to the operator of the server; then add the file again.';
+const CHANGED_FIX = 'Save the file again and repeat; it changed while it was read.';
+const MISMATCH_FIX = 'Run `foliwake asset add <file>` to point at the file as it is now, or restore the file.';
+
+const problem = (code: string, message: string, fix: string): PointedProblem => ({ ok: false, code, message, fix });
+
+const fromPointerProblem = (found: PointerProblem): PointedProblem => problem(found.code, found.message, found.fix);
+
+/** The pointer file of a data path, when there is one (exact name and case, a regular file). */
+export async function findPointerFile(contentRoot: string, relativePath: string) {
+  const found = await findExactFile(contentRoot, pointerPathOf(relativePath).split('/'));
+  return found.ok ? found : null;
+}
+
+// The pointer read and checked against the path it stands for; or why it is refused.
+async function readPointer(request: PointedRequest, file: { realPath: string; size: number }) {
+  const label = `${request.label}${POINTER_SUFFIX}`;
+  if (file.size > POINTER_MAX_BYTES) return parsePointer(new Uint8Array(file.size), label);
+  const parsed = parsePointer(await readFile(file.realPath), label);
+  if (!parsed.ok) return parsed;
+  const typeProblem = pointerTypeProblem(parsed.pointer, request.format, label);
+  return typeProblem ? { ok: false as const, ...typeProblem } : parsed;
+}
+
+/** The pointer's blob as the upload layer declares a stored file. */
+export function declaredBlobOf(pointer: Pointer, kind: FileKind, format: FileFormat): DeclaredFile {
+  const { sha256, bytes } = pointer;
+  return { sha256, bytes, kind, format, key: mediaKeyOf(sha256, format) };
+}
+
+// The store's answer about the blob (file-layer §4 table; no tombstones exist before slice 10a-2).
+async function blobInStore(request: PointedRequest, blobs: BlobLookup, pointer: Pointer): Promise<PointedFile> {
+  const found = await blobs.find(declaredBlobOf(pointer, request.kind, request.format));
+  if (found.status === 'present') return { ok: true, pointer };
+  const shown = `${request.label} (sha256 ${pointer.sha256.slice(0, 12)}…)`;
+  if (found.status === 'missing') {
+    return problem('CONTENT_POINTER_BLOB_MISSING', `The file ${shown} is not in the site's store.`, BLOB_MISSING_FIX);
+  }
+  const { code, message } = found.refusal;
+  if (code === 'CONTENT_DATA_INVALID') return problem(code, `${shown}: ${message}`, MISMATCH_FIX);
+  return problem(
+    'CONTENT_POINTER_INVALID',
+    `The stored file of ${shown} does not match its pointer: ${message}`,
+    STORED_DIFFERENT_FIX,
+  );
+}
+
+// A real file beside the pointer, used locally only when it is the pointed blob; then its format is checked.
+async function localCopy(request: PointedRequest, pointer: Pointer, real: { realPath: string; size: number }) {
+  const mismatch = problem(
+    'CONTENT_POINTER_MISMATCH',
+    `${request.label} on disk is not the file its pointer names (other size or SHA-256).`,
+    MISMATCH_FIX,
+  );
+  if (real.size !== pointer.bytes) return mismatch;
+  if ((await fileDigest(real.realPath)).sha256 !== pointer.sha256) return mismatch;
+  const reader = await readerOfFile(real.realPath, real.size, request.format);
+  if (reader === null)
+    return problem('CONTENT_DATA_INVALID', `${request.label} changed while it was read.`, CHANGED_FIX);
+  const checked = request.format.check(reader, request.label);
+  if (!checked.ok) return problem(checked.code, checked.message, checked.fix);
+  const features = checked.features === undefined ? {} : { features: checked.features };
+  return { ok: true as const, pointer, ...features };
+}
+
+// Without a store: a local copy beside the pointer when there is one, else the pointer alone.
+async function withoutStore(request: PointedRequest, pointer: Pointer): Promise<PointedFile> {
+  const real = await findExactFile(request.contentRoot, request.relativePath.split('/'));
+  return real.ok ? localCopy(request, pointer, real) : { ok: true, pointer };
+}
+
+/** Resolves a data path that has a pointer file (`pointerFile`, found by findPointerFile). */
+export async function resolvePointed(
+  request: PointedRequest,
+  pointerFile: { realPath: string; size: number },
+): Promise<PointedFile> {
+  const read = await readPointer(request, pointerFile);
+  if (!read.ok) return fromPointerProblem(read);
+  const { pointer } = read;
+  if (pointer.bytes > limitOf(request.kind, request.settings).maxBytes) {
+    return { ok: false, ...tooLargeProblem(request.kind, request.settings, request.label, pointer.bytes) };
+  }
+  if (request.blobs) return blobInStore(request, request.blobs, pointer);
+  return withoutStore(request, pointer);
+}

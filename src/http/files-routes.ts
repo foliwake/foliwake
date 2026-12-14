@@ -1,10 +1,12 @@
 // `/api/sites/<site>/files/*`: the batch check and uploads of data files (file-layer §6, slice 4c), outside the
 // 1 MB RPC, with the same bearer keys and grants as core: every request needs `files.write` on the site
-// (requireSiteAccess), and an author extension's key may not call them. The work is in src/files/upload; this
-// module reads the request, checks who asks, and writes the answer (docs/contracts/files-api.md).
+// (requireSiteAccess), a download `files.read`, and an author extension's key may not call them. The work is in
+// src/files/upload; this module reads the request, checks who asks, and writes the answer
+// (docs/contracts/files-api.md).
 //
 //   POST   …/files/batch                       which files are present, missing or refused
 //   PUT    …/files/<sha256>.<ext>              a file no larger than one part, whole
+//   GET    …/files/<sha256>.<ext>              the stored file, whole (`files.read`; slice 4d, asset fetch)
 //   GET    …/files/uploads/<id>                a session's state: the part to send next
 //   PUT    …/files/uploads/<id>/parts/<n>      one part, in order, with X-Part-Sha256
 //   POST   …/files/uploads/<id>/complete       the object made visible, once the whole file passed its check
@@ -18,12 +20,18 @@ import { verifyExistingOf } from '../publish/upload-session.js';
 import { RateLimit } from '../shared/rate-limit.js';
 import { DEFAULT_PART_BYTES, type FileSite, type UploadContext, checkPartBytes } from '../files/upload/context.js';
 import { UploadProblem } from '../files/upload/problems.js';
+import { sendDownload } from './files-download.js';
 import { fileSiteOf as defaultFileSiteOf } from './files-site.js';
 import { type FilesBudget, type FilesRequest, filesRequestOf, handleFiles } from './files-handlers.js';
 import { HttpRefusal, bearerOf, sendJson } from './wire.js';
 
 /** The procedure name a key class is asked about (key-classes.ts): an extension key may not upload. */
 export const FILES_PROCEDURE = 'files.write';
+/** The same for a download (slice 4d): an extension key may not read stored files either. */
+export const FILES_READ_PROCEDURE = 'files.read';
+
+/** What a request needs of the caller's grant: reading for a download, writing for everything else. */
+const actionOf = (request: FilesRequest) => (request.kind === 'download' ? FILES_READ_PROCEDURE : FILES_PROCEDURE);
 
 export interface FilesRoutesOptions {
   runtime: CoreRuntime;
@@ -49,15 +57,15 @@ const STATUS_BY_CATEGORY: Record<CoreFailure['coreError']['category'], number> =
 };
 
 // The grant of the request's bearer key, or the refusal.
-function grantFor(req: IncomingMessage, options: FilesRoutesOptions): Grant {
+function grantFor(req: IncomingMessage, options: FilesRoutesOptions, procedure: string): Grant {
   const token = bearerOf(req);
   if (token === null) throw refusal('UNAUTHORIZED', 'unauthorized', 'Send a sign-in key as a bearer token.');
   const grant = options.grantOf(token);
   if (grant === null) {
     throw refusal('TOKEN_INVALID', 'unauthorized', 'The sign-in token is not valid, has expired or was revoked.');
   }
-  if (!(options.mayCall?.(token, FILES_PROCEDURE) ?? true)) {
-    throw refusal('KEY_FORBIDS', 'forbidden', 'This sign-in key may not upload files; use the CLI.');
+  if (!(options.mayCall?.(token, procedure) ?? true)) {
+    throw refusal('KEY_FORBIDS', 'forbidden', 'This sign-in key may not read or upload files; use the CLI.');
   }
   return grant;
 }
@@ -81,11 +89,11 @@ function sendFailure(req: IncomingMessage, res: ServerResponse, error: unknown, 
 
 /** The work of one request: the site, the settings and who asks. */
 async function contextFor(req: IncomingMessage, request: FilesRequest, options: FilesRoutesOptions, limits: Limits) {
-  const grant = grantFor(req, options);
+  const grant = grantFor(req, options, actionOf(request));
   if (!limits[request.budget].hit(grant.principal)) {
     throw refusal('RATE_LIMITED', 'busy', 'Too many file requests from this key; wait a minute.');
   }
-  const site = await requireSiteAccess({ runtime: options.runtime, grant }, request.site, 'files.write');
+  const site = await requireSiteAccess({ runtime: options.runtime, grant }, request.site, actionOf(request));
   const fileSite = await (options.fileSiteOf ?? ((each) => defaultFileSiteOf(options.runtime, each)))(site);
   const partBytes = options.partBytes ?? DEFAULT_PART_BYTES;
   const settings = { partBytes, verifyExisting: verifyExistingOf(undefined), now: options.now ?? Date.now };
@@ -119,6 +127,12 @@ async function requireSameStorage(context: UploadContext, answer: unknown): Prom
   if (saysStored(answer) && context.site.stillCurrent && !(await context.site.stillCurrent())) throw STORAGE_MOVED;
 }
 
+// A download answers the bytes, not JSON (files-download.ts).
+async function downloaded(res: ServerResponse, context: UploadContext, request: { sha256: string; ext: string }) {
+  await sendDownload(res, context, request);
+  return true;
+}
+
 export function filesRoutes(options: FilesRoutesOptions) {
   checkPartBytes(options.partBytes ?? DEFAULT_PART_BYTES);
   const limits = rateLimits();
@@ -127,6 +141,7 @@ export function filesRoutes(options: FilesRoutesOptions) {
     if (request === null) return false;
     try {
       const context = await contextFor(req, request, options, limits);
+      if (request.kind === 'download') return await downloaded(res, context, request);
       const answer = await handleFiles(req, request, context, options.publicOrigin);
       await requireSameStorage(context, answer);
       sendJson(res, 200, answer);

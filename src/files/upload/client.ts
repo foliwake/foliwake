@@ -50,14 +50,14 @@ export class UploadClientError extends Error {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const unexpectedAnswer = (status: number, what: string) =>
+export const unexpectedAnswer = (status: number, what: string) =>
   new UploadClientError(status, 'UPLOAD_UNEXPECTED_ANSWER', `The server answered ${what}, not the upload API.`);
 
 /**
  * The key goes only to the server it belongs to: an address the server names (an upload `href`) on another origin
  * is refused, as is anything but https or http.
  */
-function ownUrl(options: UploadClientOptions, url: string): string {
+export function ownUrl(options: UploadClientOptions, url: string): string {
   const parsed = new URL(url);
   if (parsed.origin === new URL(options.origin).origin) return parsed.href;
   throw new UploadClientError(0, 'UPLOAD_FOREIGN_ADDRESS', 'The server named an upload address on another origin.');
@@ -71,7 +71,8 @@ async function answerOf(response: Response): Promise<Record<string, unknown>> {
   return isObject ? (body as Record<string, unknown>) : {};
 }
 
-async function call(
+/** One request of the files API with the key; a refusal throws UploadClientError. */
+export async function call(
   options: UploadClientOptions,
   url: string,
   init: RequestInit = {},
