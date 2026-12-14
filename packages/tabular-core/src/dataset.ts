@@ -4,6 +4,7 @@
 import { nameProblem } from '@foliwake/indexed-file';
 
 import { configInvalid } from './errors.js';
+import { JsonTextProblem, scanJsonText } from './json-text.js';
 import { LIMITS } from './limits.js';
 
 export const COLUMN_TYPES = ['string', 'int', 'decimal', 'bool', 'date', 'datetime', 'json', 'markdown'] as const;
@@ -39,7 +40,11 @@ export interface DatasetFile {
   columns: string[] | null;
 }
 
-export type Publicness = { kind: 'when'; column: string; equals: string | number | boolean } | { kind: 'acknowledge' };
+/**
+ * P2. A predicate compares a source value with a string (CSV text, or a JSON string) or a boolean (a JSON boolean);
+ * the acknowledgement names the dataset, which is the resource identity of the rows it covers.
+ */
+export type Publicness = { kind: 'when'; column: string; equals: string | boolean } | { kind: 'acknowledge' };
 
 export interface FileSourceSpec {
   kind: 'file';
@@ -161,8 +166,10 @@ function publicness(value: Json | undefined, dataset: string, path: string): Pub
   objectAt(value, path, ['when'], []);
   const when = objectAt(value.when, `${path}.when`, ['column', 'equals'], []);
   const equals = when.equals;
-  const scalar = typeof equals === 'string' || typeof equals === 'boolean' || typeof equals === 'number';
-  if (!scalar) throw configInvalid(`${path}.when.equals`, 'must be a string, a number or a boolean');
+  // No numbers: a number of the input would be compared after a rounding (write "1" to match CSV text 1).
+  if (typeof equals !== 'string' && typeof equals !== 'boolean') {
+    throw configInvalid(`${path}.when.equals`, 'must be a string or a boolean');
+  }
   return { kind: 'when', column: nameAt(when.column, `${path}.when.column`), equals };
 }
 
@@ -188,7 +195,7 @@ function keyPart(value: Json, path: string): KeyPart {
 function file(value: Json, path: string): DatasetFile {
   const object = objectAt(value, path, ['name', 'key', 'tag'], ['payload', 'primaryKey', 'columns', 'prepared']);
   const name = textAt(object.name, `${path}.name`, DATASET_NAME, 'must be 1 to 32 of a-z, 0-9, -');
-  const payload = object.payload ?? 'row-json/1';
+  const payload = 'payload' in object ? object.payload : 'row-json/1';
   if (payload === 'bytes' || 'prepared' in object) {
     throw configInvalid(
       path,
@@ -211,11 +218,26 @@ function names(value: Json | undefined, path: string, max: number): string[] {
   return list;
 }
 
+/** An https URL without user name or password (credentials are references, never part of a URL). */
+function httpsUrl(value: Json | undefined, path: string): string {
+  if (typeof value !== 'string' || value.length > 2048) throw configInvalid(path, 'must be an https URL');
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw configInvalid(path, 'must be an https URL');
+  }
+  if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.href !== value) {
+    throw configInvalid(path, 'must be an https URL, in its normal form, without user name or password');
+  }
+  return value;
+}
+
 function fileSource(value: Json | undefined, path: string): FileSourceSpec {
   const object = objectAt(value, path, ['kind', 'format', 'url'], []);
   if (object.kind !== 'file') throw configInvalid(`${path}.kind`, 'must be "file"');
   if (object.format !== 'csv' && object.format !== 'jsonl') throw configInvalid(`${path}.format`, 'csv or jsonl');
-  const url = textAt(object.url, `${path}.url`, /^https:\/\/[^\s]{1,2040}$/, 'must be an https URL');
+  const url = httpsUrl(object.url, `${path}.url`);
   return { kind: 'file', format: object.format, url };
 }
 
@@ -259,10 +281,13 @@ function dataset(value: Json, path: string): Dataset {
   };
 }
 
+/** The document as JSON: a member name twice in one object (at any depth) is refused, not silently replaced. */
 function parseJson(text: string): Json {
   try {
+    scanJsonText(text);
     return JSON.parse(text) as Json;
-  } catch {
+  } catch (error) {
+    if (error instanceof JsonTextProblem) throw configInvalid('document', error.message);
     throw configInvalid('document', 'is not JSON');
   }
 }

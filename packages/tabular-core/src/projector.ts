@@ -16,7 +16,7 @@ import type { Publicness } from './dataset.js';
 import { rowInvalid, TabularError } from './errors.js';
 import { LIMITS } from './limits.js';
 import { normalizeValue, type SourceValue, ValueProblem } from './normalize.js';
-import type { FilePlan } from './policy.js';
+import type { AcceptedFilePlan } from './schema.js';
 
 /** One row of the input: its fields by source column name. */
 export interface SourceRow {
@@ -43,10 +43,10 @@ function isPublic(rule: Publicness, row: SourceRow): boolean {
   return source.text !== undefined && source.text === String(rule.equals);
 }
 
-/** Every string, number and object key inside a value, as text: what P6 compares. */
+/** Every scalar (string, number, boolean) and object key inside a value, as text: what P6 compares. */
 function* texts(value: JsonValue): Generator<string> {
   if (typeof value === 'string') yield value;
-  else if (typeof value === 'number') yield String(value);
+  else if (typeof value === 'number' || typeof value === 'boolean') yield String(value);
   else if (Array.isArray(value)) for (const item of value) yield* texts(item);
   else if (value !== null && typeof value === 'object') {
     for (const [key, inner] of Object.entries(value)) {
@@ -56,13 +56,21 @@ function* texts(value: JsonValue): Generator<string> {
   }
 }
 
+/** A lower bound of a member's canonical size: name, quotes and separators, and its value's text. */
+function estimatedBytes(name: string, value: JsonValue): number {
+  const text = typeof value === 'string' ? value : value === null ? 'null' : JSON.stringify(value);
+  return name.length + text.length + 4;
+}
+
 export class RowProjector {
   private readonly meta: Meta;
 
   constructor(
-    private readonly plan: FilePlan,
+    private readonly plan: AcceptedFilePlan,
     private readonly leaksSecret: LeaksSecret | null,
   ) {
+    // The policy boundary: only a plan whose schema was accepted (P8) projects rows.
+    if (plan.accepted !== true) throw new TabularError('SCHEMA_NOT_ACCEPTED', 'a file plan without an accepted schema');
     this.meta = { ...plan.meta, format: 'fwix/2', writer: WRITER_PROFILE };
   }
 
@@ -75,11 +83,16 @@ export class RowProjector {
     return this.encode(values, ordinal);
   }
 
+  /** The normalized row, in a prototype-free object, held to the row size while it grows. */
   private normalize(row: SourceRow, ordinal: number): Row {
-    const values: Row = {};
+    const values = Object.create(null) as Row;
+    let bytes = 2;
     for (const column of this.plan.columns) {
       try {
-        values[column.name] = normalizeValue(column, row.get(column.from));
+        const value = normalizeValue(column, row.get(column.from));
+        bytes += estimatedBytes(column.name, value);
+        if (bytes > LIMITS.rowBytes) throw rowInvalid(ordinal, `a normalized row over ${LIMITS.rowBytes} bytes`);
+        values[column.name] = value;
       } catch (error) {
         if (error instanceof ValueProblem) throw rowInvalid(ordinal, `column "${column.name}": ${error.message}`);
         throw error;

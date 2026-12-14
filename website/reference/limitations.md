@@ -253,16 +253,22 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     files written today may need a rebuild before it is frozen.
   - A site cannot link a `.fwix` yet (an `indexed` file kind is planned), and there is no browser reader yet
     (planned in `@foliwake/client`).
+  - `foliwake index inspect`, `index diff` and building a view from a primary file (`--from`) are not there yet.
+  - An indexed file is public data once it is published: anyone with its address can read it whole, block by
+    block (the index lists first keys, every block its keys). Rebuilding or rolling back does not take an
+    earlier published file off the internet while a release in the history names it.
   - `index build` reads CSV and JSONL, plain or `.gz`; no Parquet. Payloads are rows (`row-json/1`,
     `row-json-group/1`); opaque `bytes` payloads come only from an application's own builder through
     `@foliwake/indexed-file`. Pages from rows (`pages`, `datasetPage`) wait for the planned `tabular` source plugin.
   - The policy refuses column names that look personal unless they are acknowledged. It is a warning against
     accidents: it cannot detect personal data in values.
   - The secret check compares rows with the credential values that the site configuration names (`--config`,
-    `FOLIWAKE_CONFIG` or `./foliwake.config.json`). Outside a site configuration the build has no secret check
-    and says so.
-  - One thread compresses: no parallel workers yet. A gigabyte build is bounded in memory by `--memory` but takes
-    its time (2.3 million rows: about 40 s on a laptop).
+    `FOLIWAKE_CONFIG` or `./foliwake.config.json`, with the sites of a site store): a value of 8 characters or
+    more anywhere in a cell, a shorter one as a whole cell. Outside a site configuration the build has no secret
+    check and says so; it never knows credentials that the configuration does not name.
+  - One thread compresses: no parallel workers yet (2.3 million rows: about 40 s on a laptop). `--memory` bounds
+    the sort buffer; merging adds up to 64 × 64 KiB of read buffers and the writer one block and one leaf page;
+    JavaScript's heap may grow past these until it collects (`--max-old-space-size` caps it).
 - Git text with Drive images (`git-markdown` with `driveImages`, not accepted yet; see
   [connect a Git repository](/guide/connect-git#images-from-a-google-drive-folder)):
   - A change in the Drive art folder alone starts no sync (no Git push, no Drive notification is watched): run

@@ -42,9 +42,16 @@ const PERSONAL = new Set([
   'cvv',
 ]);
 
-/** Lower-case words of a name: split at non-letters and digits, and at lower-to-upper case changes. */
+/**
+ * Lower-case words of a name: split at everything but letters and digits, at lower-to-upper case changes, at the
+ * end of an acronym ("SSNNumber" → ssn, number) and between letters and digits ("email2" → email, 2).
+ */
 export function nameWords(name: string): string[] {
-  const spaced = name.replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2');
+  const spaced = name
+    .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
+    .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2')
+    .replace(/(\p{L})(\p{N})/gu, '$1 $2')
+    .replace(/(\p{N})(\p{L})/gu, '$1 $2');
   return spaced
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)

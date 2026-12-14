@@ -1,5 +1,6 @@
 // The external merge sort of `foliwake index build`: the same order for any memory budget, from all entries in
 // memory to hundreds of run files merged in more than one pass.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';

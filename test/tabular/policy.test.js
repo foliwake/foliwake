@@ -1,5 +1,6 @@
 // The dataset document and the public-projection policy (@foliwake/tabular-core, design §2.1 and §3): every rule
 // refuses with SOURCE_CONFIG_INVALID (or SCHEMA_NOT_ACCEPTED) and a JSON path, before any row is read.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -135,7 +136,7 @@ test('P8: the schema digest must be accepted; it changes with what is exported',
     'SCHEMA_NOT_ACCEPTED',
   );
   const accepted = parseDatasetDocument(documentText((d) => ({ ...d, acceptedSchema: digest }))).datasets[0];
-  assert.equal(requireAcceptedSchema(accepted, planDataset(accepted)), digest);
+  assert.ok(requireAcceptedSchema(accepted, planDataset(accepted))[0].schemaDigest === digest, 'accepted');
   const renamed = parseDatasetDocument(
     documentText((d) => ({
       ...d,
@@ -145,7 +146,41 @@ test('P8: the schema digest must be accepted; it changes with what is exported',
   ).datasets[0];
   refused(
     () => requireAcceptedSchema(renamed, planDataset(renamed)),
-    /Columns: id, name, lat, lng, hours/,
+    /It exports:\n  id: string\n  name: string from title/,
     'SCHEMA_NOT_ACCEPTED',
   );
+});
+
+test(
+  'the document is unambiguous: duplicate members, numeric predicates, null payloads, URLs with credentials',
+  T,
+  () => {
+    refused(() => parseDatasetDocument('{"datasets":[],"datasets":[]}'), /a member name appears twice/);
+    const pub = (equals) => (d) => ({ ...d, public: { when: { column: 'is_public', equals } } });
+    refused(() => plan(pub(1)), /must be a string or a boolean/);
+    assert.equal(plan(pub(true)).length, 2);
+    refused(() => plan((d) => ({ ...d, files: [{ ...d.files[0], payload: null }] })), /payload/);
+    const from = (url) => (d) => ({ ...d, from: { kind: 'file', format: 'csv', url } });
+    assert.equal(plan(from('https://exports.example.com/stores.csv')).length, 2);
+    for (const url of [
+      'https://user:pw@exports.example.com/x.csv',
+      'http://exports.example.com/x.csv',
+      'https://a b',
+    ]) {
+      refused(() => plan(from(url)), /https URL/);
+    }
+  },
+);
+
+test('P4 reads common name forms: digits, acronyms, camel case', T, () => {
+  for (const name of ['email2', 'phone1', 'SSNNumber', 'userIDEmail', 'home_Address', 'IPAddress']) {
+    assert.ok(looksPersonal(name), `${name} looks personal`);
+  }
+  for (const name of ['store_id', 'opening2', 'CellBits', 'region']) assert.ok(!looksPersonal(name), `${name}`);
+});
+
+test('the meta of each file is checked with the format rules before any row is read', T, () => {
+  refused(() => plan((d) => ({ ...d, files: [{ ...d.files[0], key: ['id', 'id'] }] })), /the file's meta: .*twice/);
+  const sameGeo = (d) => ({ ...d, files: [{ ...d.files[1], key: [{ geo: ['lat', 'lat'], bits: 28 }, 'id'] }] });
+  refused(() => plan(sameGeo), /lat and lng must be two different names/);
 });

@@ -1,0 +1,90 @@
+// The I/O of `foliwake index build` that tests through the CLI cannot reach: short writes, damaged run files,
+// and the secret matcher of the site configuration's credential values.
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import { RunReader } from '../../dist/tabular/run-reader.js';
+import { secretMatcher } from '../../dist/tabular/site-secrets.js';
+import { encodeEntry } from '../../dist/tabular/sort-buffer.js';
+import { writeAll } from '../../dist/tabular/write-all.js';
+
+const T = { timeout: 30_000 };
+
+test('writeAll finishes short writes and refuses a write without progress', T, async () => {
+  const written = [];
+  const trickle = {
+    write: async (bytes, offset, length) => {
+      const n = Math.min(3, length);
+      written.push(...bytes.subarray(offset, offset + n));
+      return { bytesWritten: n };
+    },
+  };
+  const bytes = Uint8Array.from({ length: 50 }, (_, i) => i);
+  await writeAll(trickle, bytes);
+  assert.ok(written.length === 50 && written.every((b, i) => b === i), 'every byte, in order');
+  const stuck = { write: async () => ({ bytesWritten: 0 }) };
+  await assert.rejects(writeAll(stuck, bytes), /no progress/);
+});
+
+async function withRun(bytes, run) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-run-test-'));
+  try {
+    const file = path.join(dir, 'run.bin');
+    await writeFile(file, bytes);
+    const reader = await RunReader.open(file);
+    try {
+      return await run(reader);
+    } finally {
+      await reader.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+const entry = (n) => ({
+  key: Uint8Array.of(n),
+  primaryKey: new Uint8Array(0),
+  row: Uint8Array.of(1, 2, n),
+  ordinal: n,
+});
+const runBytes = (entries) => Buffer.concat(entries.flatMap(encodeEntry));
+
+test('a run reader reads whole entries and refuses damaged runs at once', T, async () => {
+  const good = runBytes([entry(1), entry(2), entry(3)]);
+  const read = await withRun(good, async (reader) => {
+    const out = [];
+    for (let e = await reader.next(); e !== null; e = await reader.next()) out.push(e.ordinal);
+    return out;
+  });
+  assert.ok(read.join() === '1,2,3', 'entries');
+  await assert.rejects(
+    withRun(good.subarray(0, good.length - 2), (r) =>
+      r
+        .next()
+        .then(() => r.next())
+        .then(() => r.next()),
+    ),
+    /ends inside an entry/,
+  );
+  const tooLong = Buffer.concat([Buffer.from([0x81, 0x10]), Buffer.alloc(10)]);
+  await assert.rejects(
+    withRun(tooLong, (r) => r.next()),
+    /a field longer than its cap/,
+  );
+  const endless = Buffer.alloc(20, 0xff);
+  await assert.rejects(
+    withRun(endless, (r) => r.next()),
+    /longer than 8 bytes/,
+  );
+});
+
+test('the secret matcher: long values anywhere, short values as whole scalars', T, () => {
+  const leaks = secretMatcher(['LONG-CREDENTIAL-VALUE', 'true', 'abc']);
+  assert.ok(leaks('x LONG-CREDENTIAL-VALUE y') && leaks('true') && leaks('abc'), 'found');
+  assert.ok(!leaks('abcdef') && !leaks('untrue') && !leaks('LONG-CREDENTIAL'), 'not found');
+});

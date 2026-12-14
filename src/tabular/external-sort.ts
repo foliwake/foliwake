@@ -3,12 +3,14 @@
 // time. The order is total (key, then primary key, then nothing: equal pairs are the caller's error), so the
 // output does not depend on the input order or the memory budget. Run files live in a private work folder;
 // nothing there is reused.
-import { open, type FileHandle } from 'node:fs/promises';
+import { open, rm } from 'node:fs/promises';
 import path from 'node:path';
 
-import { compareBytes, readVarint } from '@foliwake/indexed-file';
+import { compareBytes } from '@foliwake/indexed-file';
 
+import { RUN_READ_CHUNK, RunReader } from './run-reader.js';
 import { encodeEntry, SortBuffer } from './sort-buffer.js';
+import { writeAll } from './write-all.js';
 
 export interface SortEntry {
   key: Uint8Array;
@@ -21,70 +23,11 @@ export interface SortEntry {
 }
 
 const FAN_IN = 64;
-const READ_CHUNK = 1_048_576;
+/** Bytes a merge collects before it writes them. */
+const WRITE_CHUNK = RUN_READ_CHUNK;
 
 export function compareEntries(a: SortEntry, b: SortEntry): number {
   return compareBytes(a.key, b.key) || compareBytes(a.primaryKey, b.primaryKey);
-}
-
-/** Reads the entries of one run file, in order, with a bounded buffer. */
-class RunReader {
-  private buffer = new Uint8Array(0);
-  private position = 0;
-  private done = false;
-
-  private constructor(private readonly handle: FileHandle) {}
-
-  static async open(file: string): Promise<RunReader> {
-    return new RunReader(await open(file, 'r'));
-  }
-
-  private async fill(): Promise<void> {
-    const chunk = Buffer.alloc(READ_CHUNK);
-    const { bytesRead } = await this.handle.read(chunk, 0, READ_CHUNK, this.position);
-    this.position += bytesRead;
-    if (bytesRead === 0) this.done = true;
-    // A plain Uint8Array, so that slice() below copies (a Buffer's slice() is a view that would pin the chunk).
-    const merged = new Uint8Array(this.buffer.length + bytesRead);
-    merged.set(this.buffer);
-    merged.set(chunk.subarray(0, bytesRead), this.buffer.length);
-    this.buffer = merged;
-  }
-
-  /** Parses one entry from the front of the buffer, or null when the buffer holds no whole entry. */
-  private parse(): SortEntry | null {
-    try {
-      let at = 0;
-      const field = () => {
-        const { value, next } = readVarint(this.buffer, at, 'run');
-        if (next + value > this.buffer.length) throw new RangeError('partial');
-        at = next + value;
-        return this.buffer.slice(next, at);
-      };
-      const [key, primaryKey, row] = [field(), field(), field()];
-      const ordinal = readVarint(this.buffer, at, 'run');
-      this.buffer = this.buffer.subarray(ordinal.next);
-      return { key, primaryKey, row, ordinal: ordinal.value };
-    } catch {
-      return null;
-    }
-  }
-
-  async next(): Promise<SortEntry | null> {
-    for (;;) {
-      const entry = this.parse();
-      if (entry !== null) return entry;
-      if (this.done) {
-        if (this.buffer.length > 0) throw new Error('a run file ends inside an entry');
-        return null;
-      }
-      await this.fill();
-    }
-  }
-
-  close(): Promise<void> {
-    return this.handle.close();
-  }
 }
 
 /** A binary heap of run heads, smallest entry first. */
@@ -131,8 +74,19 @@ class Heap {
   }
 }
 
+async function openRuns(files: string[]): Promise<RunReader[]> {
+  const runs: RunReader[] = [];
+  try {
+    for (const file of files) runs.push(await RunReader.open(file));
+    return runs;
+  } catch (error) {
+    await Promise.allSettled(runs.map((run) => run.close()));
+    throw error;
+  }
+}
+
 async function* mergeRuns(files: string[]): AsyncGenerator<SortEntry> {
-  const runs = await Promise.all(files.map((file) => RunReader.open(file)));
+  const runs = await openRuns(files);
   try {
     const heap = new Heap();
     for (const run of runs) {
@@ -146,7 +100,7 @@ async function* mergeRuns(files: string[]): AsyncGenerator<SortEntry> {
       if (next !== null) heap.push({ entry: next, run });
     }
   } finally {
-    await Promise.all(runs.map((run) => run.close()));
+    await Promise.allSettled(runs.map((run) => run.close()));
   }
 }
 
@@ -196,7 +150,9 @@ export class ExternalSorter {
       const next: string[] = [];
       for (let i = 0; i < this.runs.length; i += FAN_IN) {
         const file = this.nextRunFile();
-        await writeMerged(file, this.runs.slice(i, i + FAN_IN));
+        const inputs = this.runs.slice(i, i + FAN_IN);
+        await writeMerged(file, inputs);
+        await Promise.all(inputs.map((input) => rm(input, { force: true })));
         next.push(file);
       }
       this.runs = next;
@@ -211,6 +167,7 @@ export class ExternalSorter {
       return;
     }
     await this.spill();
+    this.buffer.clear(true);
     await this.reduceRuns();
     if (this.runs.length > 1) this.stats.mergePasses += 1;
     yield* mergeRuns(this.runs);
@@ -225,13 +182,13 @@ async function writeMerged(file: string, inputs: string[]): Promise<void> {
     for await (const entry of mergeRuns(inputs)) {
       entries.push(entry);
       size += entry.key.length + entry.primaryKey.length + entry.row.length;
-      if (size >= READ_CHUNK) {
-        await handle.write(Buffer.concat(entries.flatMap(encodeEntry)));
+      if (size >= WRITE_CHUNK) {
+        await writeAll(handle, Buffer.concat(entries.flatMap(encodeEntry)));
         entries.length = 0;
         size = 0;
       }
     }
-    if (entries.length > 0) await handle.write(Buffer.concat(entries.flatMap(encodeEntry)));
+    if (entries.length > 0) await writeAll(handle, Buffer.concat(entries.flatMap(encodeEntry)));
   } finally {
     await handle.close();
   }

@@ -68,6 +68,15 @@ async function* groupRecords(entries: AsyncIterable<SortEntry>): AsyncGenerator<
   if (first !== undefined) yield { key: first.key, payload: groupPayload(group.rows) };
 }
 
-export function groupedRecords(plan: FilePlan, entries: AsyncIterable<SortEntry>): AsyncGenerator<RecordOut> {
-  return plan.meta.payload === 'row-json-group/1' ? groupRecords(entries) : singleRecords(entries);
+/** Counts the entries that pass, so the build can check that every sorted row reached the writer. */
+async function* counted(entries: AsyncIterable<SortEntry>, tally: { entries: number }): AsyncGenerator<SortEntry> {
+  for await (const entry of entries) {
+    tally.entries += 1;
+    yield entry;
+  }
+}
+
+export function groupedRecords(plan: FilePlan, entries: AsyncIterable<SortEntry>, tally: { entries: number }) {
+  const all = counted(entries, tally);
+  return plan.meta.payload === 'row-json-group/1' ? groupRecords(all) : singleRecords(all);
 }

@@ -8,8 +8,9 @@ const MIN_MEMORY = 1_048_576;
 export default class IndexBuild extends Command {
   static description =
     'Build one indexed file (.fwix) from CSV or JSONL rows, under the public-projection policy of a dataset ' +
-    'document: only authorized columns, only public rows, an accepted schema, no credential values. Prints names ' +
-    'and counts, never row values';
+    'document: only authorized columns, only public rows, an accepted schema, and no credential value that the ' +
+    'site configuration names (when there is one; otherwise it says "no secret check"). Prints names and counts, ' +
+    'never row values';
 
   static examples = [
     '<%= config.bin %> index build stores.csv --dataset stores.dataset.json --file stores --out data/stores.fwix',
@@ -32,7 +33,10 @@ export default class IndexBuild extends Command {
       required: true,
     }),
     'block-size': Flags.string({ description: 'uncompressed block size: 4k to 1m, a power of two', default: '16k' }),
-    memory: Flags.string({ description: 'sort buffer before run files are written (at least 1m)', default: '256m' }),
+    memory: Flags.string({
+      description: 'the sort buffer, at least 1m; merging adds up to 64 x 64 KiB (see the limitations)',
+      default: '256m',
+    }),
     work: Flags.string({ description: 'the folder for a private work folder (default: the system temp folder)' }),
     format: Flags.string({ description: 'input format when the names do not tell', options: ['csv', 'jsonl'] }),
     delimiter: Flags.string({ description: 'CSV delimiter', options: [',', ';', 'tab'] }),
@@ -46,7 +50,10 @@ export default class IndexBuild extends Command {
     const { parseSize } = await import('../../../tabular/sizes.js');
     const blockSize = parseSize(flags['block-size']);
     const memoryBytes = parseSize(flags.memory);
-    if (blockSize === null) this.error('--block-size is a size such as 16k', { exit: 2 });
+    const power = blockSize !== null && (blockSize & (blockSize - 1)) === 0;
+    if (blockSize === null || !power || blockSize < 4096 || blockSize > 1_048_576) {
+      this.error('--block-size is a power of two from 4k to 1m', { exit: 2 });
+    }
     if (memoryBytes === null || memoryBytes < MIN_MEMORY) this.error('--memory is a size of at least 1m', { exit: 2 });
     const { buildIndexFile } = await import('../../../tabular/index-build.js');
     const { describeIndexError } = await import('../../../tabular/describe.js');

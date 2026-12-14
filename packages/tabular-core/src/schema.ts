@@ -7,7 +7,7 @@ import { canonicalJson } from '@foliwake/indexed-file';
 
 import type { Dataset } from './dataset.js';
 import { TabularError } from './errors.js';
-import type { FilePlan } from './policy.js';
+import { type FilePlan, planDataset } from './policy.js';
 
 function schemaValue(dataset: Dataset, plans: FilePlan[]) {
   const columns = dataset.columns.map((c) => ({
@@ -32,15 +32,42 @@ export function schemaDigest(dataset: Dataset, plans: FilePlan[]): string {
   return `sha256:${createHash('sha256').update(text).digest('hex')}`;
 }
 
-/** Refuses a build whose schema digest is not the accepted one. The message lists names, never values. */
-export function requireAcceptedSchema(dataset: Dataset, plans: FilePlan[]): string {
+/** The proposed schema in a few lines, for the person who accepts it: names, types, sources, paths, keys. */
+export function describeSchema(dataset: Dataset, plans: FilePlan[]): string {
+  const column = (c: Dataset['columns'][number]) => {
+    const from = c.from === c.name ? '' : ` from ${c.from}`;
+    const json = c.type !== 'json' ? '' : c.paths === null ? ' (whole value)' : ` (${c.paths.join(', ')})`;
+    return `${c.name}: ${c.type}${from}${json}`;
+  };
+  const file = (plan: FilePlan) => {
+    const key = plan.meta.key.map((k) => `${k.name}:${k.type}`).join(', ');
+    const columns = plan.columns.map((c) => c.name).join(', ');
+    return `file ${plan.file.name}: key ${key}; ${plan.meta.payload}; columns ${columns}`;
+  };
+  return [...dataset.columns.map(column), ...plans.map(file)].map((line) => `  ${line}`).join('\n');
+}
+
+/** A file plan of a dataset whose schema digest is the accepted one: the only plan a projector takes. */
+export interface AcceptedFilePlan extends FilePlan {
+  readonly schemaDigest: string;
+  readonly accepted: true;
+}
+
+/** Refuses a build whose schema digest is not the accepted one. The message lists the schema, never values. */
+export function requireAcceptedSchema(dataset: Dataset, plans: FilePlan[]): AcceptedFilePlan[] {
   const digest = schemaDigest(dataset, plans);
-  if (dataset.acceptedSchema === digest) return digest;
-  const exported = dataset.columns.map((c) => c.name).join(', ');
+  if (dataset.acceptedSchema === digest)
+    return plans.map((plan) => ({ ...plan, schemaDigest: digest, accepted: true }));
   const was = dataset.acceptedSchema === null ? 'no acceptedSchema' : `acceptedSchema ${dataset.acceptedSchema}`;
   throw new TabularError(
     'SCHEMA_NOT_ACCEPTED',
-    `dataset "${dataset.name}": the schema digest is ${digest} (the document has ${was}). Columns: ${exported}. ` +
-      'Review what it exports, then copy the digest into acceptedSchema to accept it (P8).',
+    `dataset "${dataset.name}": the schema digest is ${digest} (the document has ${was}). It exports:\n` +
+      `${describeSchema(dataset, plans)}\n` +
+      'Review it, then copy the digest into acceptedSchema to accept it (P8).',
   );
+}
+
+/** The policy and the schema acceptance in one call: the accepted plans of a dataset, nothing read yet. */
+export function acceptedPlans(dataset: Dataset): AcceptedFilePlan[] {
+  return requireAcceptedSchema(dataset, planDataset(dataset));
 }

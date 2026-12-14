@@ -1,9 +1,10 @@
 // Typed columns (design §2.2): a source value becomes the normalized value of its column, or a row error. A value
-// that does not parse is never made empty. Messages name the column and the rule, never the value.
+// that does not parse is never made empty, and a number is never rounded: JSON numbers arrive as written
+// (JsonNumber). Messages name the column and the rule, never the value.
 import { canonicalJson, isDate, isDatetime, isDecimal, type JsonValue } from '@foliwake/indexed-file';
 
 import type { DatasetColumn } from './dataset.js';
-import { decodeSegment } from './policy.js';
+import { exactNumber, JsonNumber, JsonTextProblem, parseJsonKeepingNumbers, scanJsonText } from './json-text.js';
 import { LIMITS } from './limits.js';
 
 /** A value as the input gave it: CSV text (absent or empty is missing), or a JSON value (absent is missing). */
@@ -13,7 +14,6 @@ export type SourceValue = { kind: 'csv'; text: string | undefined } | { kind: 'j
 export class ValueProblem extends Error {}
 
 const INTEGER = /^-?(0|[1-9][0-9]*)$/;
-const UTF8 = new TextEncoder();
 
 function problem(rule: string): ValueProblem {
   return new ValueProblem(rule);
@@ -30,21 +30,23 @@ function text(source: SourceValue, rule: string): string {
   return value;
 }
 
+/** The written form of a number source: CSV text, or the JSON number's text. */
+function numberText(source: SourceValue, rule: string): string {
+  if (source.kind === 'json' && source.value instanceof JsonNumber) return source.value.source;
+  return text(source, rule);
+}
+
 function toInt(source: SourceValue): number {
-  if (source.kind === 'json') {
-    if (typeof source.value !== 'number' || !Number.isSafeInteger(source.value)) throw problem('not a safe integer');
-    return Object.is(source.value, -0) ? 0 : source.value;
-  }
-  const raw = text(source, 'not an integer');
+  if (source.kind === 'json' && !(source.value instanceof JsonNumber)) throw problem('not an integer');
+  const raw = numberText(source, 'not an integer');
   const value = Number(raw);
-  if (!INTEGER.test(raw) || !Number.isSafeInteger(value)) throw problem('not a safe integer');
+  if (!INTEGER.test(raw) || !Number.isSafeInteger(value)) throw problem('not a safe integer as written');
   return value === 0 ? 0 : value;
 }
 
 function toDecimal(source: SourceValue): string {
-  const value = source.kind === 'json' && typeof source.value === 'number' ? String(source.value) : null;
-  const raw = value ?? text(source, 'not a decimal');
-  if (!isDecimal(raw)) throw problem('not a decimal (digits, an optional sign and fraction)');
+  const raw = numberText(source, 'not a decimal');
+  if (!isDecimal(raw)) throw problem('not a decimal (digits, an optional sign and fraction, as written)');
   return raw;
 }
 
@@ -76,11 +78,14 @@ function toText(source: SourceValue): string {
   return value;
 }
 
-function parseJsonText(raw: string): unknown {
+/** JSON text of a CSV cell: depth, duplicate members and syntax checked; numbers kept as written. */
+function parseCell(raw: string): unknown {
   if (jsonDepth(raw) > LIMITS.jsonDepth) throw problem(`json nested deeper than ${LIMITS.jsonDepth}`);
   try {
-    return JSON.parse(raw) as unknown;
-  } catch {
+    scanJsonText(raw);
+    return parseJsonKeepingNumbers(raw);
+  } catch (error) {
+    if (error instanceof JsonTextProblem) throw problem(error.message);
     throw problem('not JSON');
   }
 }
@@ -102,17 +107,31 @@ export function jsonDepth(raw: string): number {
   return deepest;
 }
 
+/** A JSON object of the input (not a list, not a number kept as written). */
 function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof JsonNumber);
 }
 
-function setPath(target: Record<string, unknown>, segments: string[], value: unknown): void {
-  let node = target;
-  segments.slice(0, -1).forEach((segment) => {
-    if (!isObject(node[segment])) node[segment] = {};
-    node = node[segment] as Record<string, unknown>;
-  });
-  node[segments[segments.length - 1]!] = value;
+function isScalar(value: unknown): boolean {
+  return value === null || value instanceof JsonNumber || ['string', 'boolean'].includes(typeof value);
+}
+
+/** The JSON value as plain data: numbers exact as written or refused, objects without prototypes. */
+function plain(value: unknown): JsonValue {
+  if (value instanceof JsonNumber) {
+    const exact = exactNumber(value.source);
+    if (exact === null) throw problem('a number a double does not hold exactly as written (or -0)');
+    return exact;
+  }
+  if (Array.isArray(value)) return value.map(plain);
+  if (!isObject(value)) return value as JsonValue;
+  const out = Object.create(null) as Record<string, JsonValue>;
+  for (const key of Object.keys(value)) out[key] = plain(value[key]);
+  return out;
+}
+
+export function decodeSegment(segment: string): string {
+  return segment.replace(/~1/g, '/').replace(/~0/g, '~');
 }
 
 function lookup(value: unknown, segments: string[]): { found: boolean; value: unknown } {
@@ -124,27 +143,42 @@ function lookup(value: unknown, segments: string[]): { found: boolean; value: un
   return { found: true, value: node };
 }
 
-/** P3: only the listed JSON pointers (object members) are kept; the rest of the value is never read further. */
+/** Sets a path in a projection built from prototype-free objects, so no member name reaches a prototype. */
+function setPath(target: Record<string, unknown>, segments: string[], value: unknown): void {
+  let node = target;
+  for (const segment of segments.slice(0, -1)) {
+    if (!Object.hasOwn(node, segment)) node[segment] = Object.create(null) as Record<string, unknown>;
+    node = node[segment] as Record<string, unknown>;
+  }
+  node[segments[segments.length - 1]!] = value;
+}
+
+/**
+ * P3: only the listed JSON pointers are kept, and each must lead to a scalar: an object or a list there would
+ * publish members nobody listed (also ones upstream adds later). The rest of the value is never read further.
+ */
 function project(value: unknown, paths: string[]): unknown {
-  const out: Record<string, unknown> = {};
+  const out = Object.create(null) as Record<string, unknown>;
   for (const pointer of paths) {
     const segments = pointer.split('/').slice(1).map(decodeSegment);
     const hit = lookup(value, segments);
-    if (hit.found) setPath(out, segments, hit.value);
+    if (!hit.found) continue;
+    if (!isScalar(hit.value)) throw problem('a listed JSON path holds an object or a list (list its members)');
+    setPath(out, segments, hit.value);
   }
   return out;
 }
 
 function toJson(source: SourceValue, column: DatasetColumn): JsonValue {
-  const value = source.kind === 'csv' ? parseJsonText(source.text!) : source.value;
-  const kept = column.paths === null ? value : project(value, column.paths);
+  const value = source.kind === 'csv' ? parseCell(source.text!) : source.value;
+  const kept = plain(column.paths === null ? value : project(value, column.paths));
   try {
-    // Canonical form refuses what a file cannot hold: -0, unassigned or non-NFC text, non-finite numbers, depth.
+    // Canonical form refuses what a file cannot hold: text that is not NFC or not assigned, depth.
     canonicalJson(kept, LIMITS.jsonDepth);
   } catch {
-    throw problem('a json value a file cannot hold (-0, text that is not NFC, or too deep)');
+    throw problem('a json value a file cannot hold (text that is not NFC, or too deep)');
   }
-  return kept as JsonValue;
+  return kept;
 }
 
 function convert(source: SourceValue, column: DatasetColumn): JsonValue {
@@ -167,18 +201,11 @@ function convert(source: SourceValue, column: DatasetColumn): JsonValue {
   }
 }
 
-function checkFieldSize(source: SourceValue): void {
-  const value = source.kind === 'csv' ? source.text : source.value;
-  const size = typeof value === 'string' ? UTF8.encode(value).length : (JSON.stringify(value)?.length ?? 0);
-  if (size > LIMITS.fieldBytes) throw problem(`a field over ${LIMITS.fieldBytes} bytes`);
-}
-
 /** The normalized value of `column` from `source`. A missing value is null; a required one is a problem. */
 export function normalizeValue(column: DatasetColumn, source: SourceValue): JsonValue {
   if (isMissing(source)) {
     if (column.required) throw problem('a required value is missing');
     return null;
   }
-  checkFieldSize(source);
   return convert(source, column);
 }

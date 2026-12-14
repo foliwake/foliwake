@@ -15,9 +15,10 @@ export {
 } from './dataset.js';
 export { configInvalid, rowInvalid, TabularError, type TabularErrorCode } from './errors.js';
 export { JsonlParser } from './jsonl.js';
+export { exactNumber, JsonNumber, scanJsonText } from './json-text.js';
 export { LIMITS } from './limits.js';
 export { normalizeValue, type SourceValue } from './normalize.js';
 export { looksPersonal } from './personal.js';
 export { planDataset, type FilePlan } from './policy.js';
 export { RowProjector, type LeaksSecret, type ProjectedRow, type SourceRow } from './projector.js';
-export { requireAcceptedSchema, schemaDigest } from './schema.js';
+export { acceptedPlans, describeSchema, requireAcceptedSchema, schemaDigest, type AcceptedFilePlan } from './schema.js';

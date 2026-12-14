@@ -1,30 +1,33 @@
 // `foliwake index build` (design §8.2, §9.3): rows of CSV/JSONL inputs → one `.fwix`, under the dataset
 // document's public-projection policy. Order of work: policy and schema acceptance before any row is read; rows
 // projected (publicness, types, secrets) into an external sort; sorted records written with the writer core;
-// the whole check on the new file; then the rename into place. Output for people holds names and counts only.
+// every sorted row counted into the file; the whole check on the new file; then the rename into place. Output for
+// people holds names and counts only.
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, open, readFile, rename, rm, stat, type FileHandle } from 'node:fs/promises';
+import { chmod, mkdtemp, open, rename, rm, type FileHandle } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 import { IndexedFileWriter, verifyIndexedFile, type VerifyReport } from '@foliwake/indexed-file';
 import {
+  acceptedPlans,
+  type AcceptedFilePlan,
   type CsvDelimiter,
   fileEntry,
-  type FilePlan,
   LIMITS,
   parseDatasetDocument,
-  planDataset,
-  requireAcceptedSchema,
   RowProjector,
   TabularError,
 } from '@foliwake/tabular-core';
 
+import { compareWithExisting } from './existing-file.js';
 import { ExternalSorter, type SortEntry } from './external-sort.js';
 import { fileRangeSource } from './file-source.js';
 import { type InputFormat, inputRows, inputSpec } from './input-rows.js';
 import { groupedRecords, type RecordOut } from './records-of-entries.js';
+import { onInterrupt } from './scratch.js';
 import { siteSecrets } from './site-secrets.js';
+import { writeAll } from './write-all.js';
 
 export interface BuildOptions {
   inputs: string[];
@@ -55,19 +58,31 @@ export interface BuildReport {
   sort: { runs: number; mergePasses: number };
 }
 
+/** The dataset document: at most 64 KiB, strict UTF-8, read through a bounded handle. */
 async function readDocument(file: string): Promise<string> {
-  const size = (await stat(file)).size;
-  if (size > LIMITS.documentBytes) throw new TabularError('SOURCE_CONFIG_INVALID', `${file}: over 64 KiB`);
-  return readFile(file, 'utf8');
+  const handle = await open(file, 'r');
+  try {
+    const buffer = new Uint8Array(LIMITS.documentBytes + 1);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    if (bytesRead > LIMITS.documentBytes) throw new TabularError('SOURCE_CONFIG_INVALID', `${file}: over 64 KiB`);
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, bytesRead));
+  } catch (error) {
+    if (error instanceof TypeError) throw new TabularError('SOURCE_CONFIG_INVALID', `${file}: not UTF-8 text`);
+    throw error;
+  } finally {
+    await handle.close();
+  }
 }
 
-/** The plan of the named file, after every policy rule and the schema acceptance. */
-async function planOf(options: BuildOptions): Promise<{ plan: FilePlan; digest: string }> {
+/** The accepted plan of the named file, after every policy rule and the schema acceptance; no row read yet. */
+async function planOf(options: BuildOptions): Promise<AcceptedFilePlan> {
   const document = parseDatasetDocument(await readDocument(options.datasetFile));
   const { dataset } = fileEntry(document, options.fileName);
-  const plans = planDataset(dataset);
-  const digest = requireAcceptedSchema(dataset, plans);
-  return { plan: plans.find((p) => p.file.name === options.fileName)!, digest };
+  try {
+    return acceptedPlans(dataset).find((p) => p.file.name === options.fileName)!;
+  } catch (error) {
+    throw await compareWithExisting(error, options.out, dataset);
+  }
 }
 
 function sortEntry(projected: { key: Uint8Array; row: Uint8Array; primaryKey: Uint8Array | null }, ordinal: number) {
@@ -107,13 +122,6 @@ async function* withInputName<T>(rows: AsyncGenerator<T>, input: string): AsyncG
   }
 }
 
-/** A sink that appends to a work file in order. */
-function appender(handle: FileHandle): (chunk: Uint8Array) => Promise<void> {
-  return async (chunk) => {
-    await handle.write(chunk);
-  };
-}
-
 async function copyInto(target: FileHandle, source: string): Promise<void> {
   const handle = await open(source, 'r');
   try {
@@ -121,7 +129,7 @@ async function copyInto(target: FileHandle, source: string): Promise<void> {
     for (let position = 0; ;) {
       const { bytesRead } = await handle.read(chunk, 0, chunk.length, position);
       if (bytesRead === 0) return;
-      await target.write(chunk.subarray(0, bytesRead));
+      await writeAll(target, chunk.subarray(0, bytesRead));
       position += bytesRead;
     }
   } finally {
@@ -129,43 +137,45 @@ async function copyInto(target: FileHandle, source: string): Promise<void> {
   }
 }
 
-interface Written {
-  levels: 1 | 2;
+/** Opens each work file in turn; a failure closes what was already opened. */
+async function openWorkFiles(files: string[]): Promise<FileHandle[]> {
+  const handles: FileHandle[] = [];
+  try {
+    for (const file of files) handles.push(await open(file, 'wx', 0o600));
+    return handles;
+  } catch (error) {
+    await Promise.allSettled(handles.map((handle) => handle.close()));
+    throw error;
+  }
 }
 
-/** Writes the sorted records with the writer core: blocks and leaf pages to work files, then the file itself. */
-async function writeFile(
-  plan: FilePlan,
-  records: AsyncIterable<RecordOut>,
-  work: string,
-  target: string,
-  blockSize: number,
-): Promise<Written> {
+/** Writes the sorted records with the writer core: blocks and leaf pages to work files, then the head. */
+async function writeParts(plan: AcceptedFilePlan, records: AsyncIterable<RecordOut>, work: string, blockSize: number) {
   const [dataPath, leafPath] = [path.join(work, 'data.bin'), path.join(work, 'leaves.bin')];
-  const [data, leaves] = await Promise.all([open(dataPath, 'wx', 0o600), open(leafPath, 'wx', 0o600)]);
-  let result;
+  const [data, leaves] = (await openWorkFiles([dataPath, leafPath])) as [FileHandle, FileHandle];
   try {
-    const writer = new IndexedFileWriter({
-      meta: plan.meta,
-      blockSize,
-      onData: appender(data),
-      onLeaf: appender(leaves),
-    });
+    const sink = (handle: FileHandle) => (chunk: Uint8Array) => writeAll(handle, chunk);
+    const writer = new IndexedFileWriter({ meta: plan.meta, blockSize, onData: sink(data), onLeaf: sink(leaves) });
     for await (const record of records) await writer.add(record.key, record.payload);
-    result = await writer.finish();
+    const result = await writer.finish();
+    return { result, dataPath, leafPath };
   } finally {
-    await Promise.all([data.close(), leaves.close()]);
+    await Promise.allSettled([data.close(), leaves.close()]);
   }
-  const out = await open(target, 'wx', 0o644);
+}
+
+/** The file itself, private (0600) until it is complete; readable (0644) just before the rename. */
+async function assemble(parts: Awaited<ReturnType<typeof writeParts>>, target: string): Promise<void> {
+  const out = await open(target, 'wx', 0o600);
   try {
-    await out.write(result.head);
-    if (result.header.levels === 2) await copyInto(out, leafPath);
-    await copyInto(out, dataPath);
+    await writeAll(out, parts.result.head);
+    if (parts.result.header.levels === 2) await copyInto(out, parts.leafPath);
+    await copyInto(out, parts.dataPath);
     await out.sync();
   } finally {
     await out.close();
   }
-  return { levels: result.header.levels };
+  await chmod(target, 0o644);
 }
 
 async function verifyPath(file: string): Promise<VerifyReport> {
@@ -182,24 +192,45 @@ async function workFolder(parent: string | undefined): Promise<string> {
   return mkdtemp(path.join(parent ?? os.tmpdir(), 'foliwake-index-'));
 }
 
+/** The staging name of the output: next to it (one file system, so the rename is atomic), hidden, random. */
 function partialPath(out: string): string {
   return path.join(path.dirname(out), `.${path.basename(out)}.partial-${randomBytes(6).toString('hex')}`);
 }
 
-/** Builds one indexed file. Nothing is left at `out` unless the whole check passed. */
-export async function buildIndexFile(options: BuildOptions): Promise<BuildReport> {
-  const { plan, digest } = await planOf(options);
+/** Removes every scratch path, each on its own: one failure does not keep the others. */
+async function removeScratch(paths: string[]): Promise<void> {
+  await Promise.allSettled(paths.map((p) => rm(p, { recursive: true, force: true })));
+}
+
+/** Every sorted row must have reached the writer: a short read or write can never make a shorter valid file. */
+function checkCounts(sorted: number, written: number): void {
+  if (sorted !== written) {
+    throw new Error(`the build sorted ${sorted} rows but wrote ${written}: nothing was written to --out`);
+  }
+}
+
+async function build(options: BuildOptions, plan: AcceptedFilePlan, work: string, partial: string) {
   const secrets = await siteSecrets(options.config);
   const projector = new RowProjector(plan, secrets.leaksSecret);
+  const sorter = new ExternalSorter(work, options.memoryBytes);
+  const counts = await sortRows(options, projector, sorter);
+  const tally = { entries: 0 };
+  const parts = await writeParts(plan, groupedRecords(plan, sorter.sorted(), tally), work, options.blockSize);
+  checkCounts(sorter.stats.entries, tally.entries);
+  await assemble(parts, partial);
+  const report = await verifyPath(partial);
+  await rename(partial, path.resolve(options.out));
+  return { counts, report, levels: parts.result.header.levels, secrets, sorter };
+}
+
+/** Builds one indexed file. Nothing is left at `out` unless the whole check passed; scratch is always removed. */
+export async function buildIndexFile(options: BuildOptions): Promise<BuildReport> {
+  const plan = await planOf(options);
   const work = await workFolder(options.workDir);
   const partial = partialPath(path.resolve(options.out));
+  const stopWatching = onInterrupt([partial, work]);
   try {
-    const sorter = new ExternalSorter(work, options.memoryBytes);
-    const counts = await sortRows(options, projector, sorter);
-    const records = groupedRecords(plan, sorter.sorted());
-    const { levels } = await writeFile(plan, records, work, partial, options.blockSize);
-    const report = await verifyPath(partial);
-    await rename(partial, path.resolve(options.out));
+    const { counts, report, levels, secrets, sorter } = await build(options, plan, work, partial);
     return {
       file: plan.file.name,
       dataset: plan.dataset.name,
@@ -209,14 +240,14 @@ export async function buildIndexFile(options: BuildOptions): Promise<BuildReport
       leaves: report.leaves,
       levels,
       bytes: report.header.fileSize,
-      schemaDigest: digest,
+      schemaDigest: plan.schemaDigest,
       columns: plan.columns.map((c) => c.name),
       secretCheck: secrets.summary,
       sort: { runs: sorter.stats.runs, mergePasses: sorter.stats.mergePasses },
     };
   } finally {
-    await rm(partial, { force: true });
-    await rm(work, { recursive: true, force: true });
+    stopWatching();
+    await removeScratch([partial, work]);
   }
 }
 

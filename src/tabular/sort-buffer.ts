@@ -6,6 +6,7 @@ import { open } from 'node:fs/promises';
 import { encodeVarint } from '@foliwake/indexed-file';
 
 import type { SortEntry } from './external-sort.js';
+import { writeAll } from './write-all.js';
 
 /** What one entry costs besides its bytes: five numbers in arrays and one in the sort order. */
 const PER_ENTRY = 48;
@@ -47,10 +48,12 @@ export class SortBuffer {
     this.ordinals.push(entry.ordinal);
   }
 
+  /** Grows the arena by doubling, never past the budget (a single entry larger than the budget gets its size). */
   private reserve(bytes: number): void {
     if (this.used + bytes <= this.arena.length) return;
     let size = Math.max(this.arena.length, FIRST_ARENA);
     while (size < this.used + bytes) size *= 2;
+    size = Math.max(this.used + bytes, Math.min(size, this.capacity));
     const grown = new Uint8Array(size);
     grown.set(this.arena.subarray(0, this.used));
     this.arena = grown;
@@ -105,17 +108,19 @@ export class SortBuffer {
           size += part.length;
         }
         if (size < WRITE_CHUNK) continue;
-        await handle.write(Buffer.concat(parts));
+        await writeAll(handle, Buffer.concat(parts));
         [parts, size] = [[], 0];
       }
-      if (parts.length > 0) await handle.write(Buffer.concat(parts));
+      if (parts.length > 0) await writeAll(handle, Buffer.concat(parts));
     } finally {
       await handle.close();
     }
   }
 
-  clear(): void {
+  /** Empties the buffer; `release` also gives its arena back (before a merge, which needs no buffer). */
+  clear(release = false): void {
     this.used = 0;
+    if (release) this.arena = new Uint8Array(0);
     for (const list of [this.starts, this.keyLengths, this.primaryLengths, this.rowLengths, this.ordinals]) {
       list.length = 0;
     }

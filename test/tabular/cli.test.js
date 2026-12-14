@@ -1,6 +1,7 @@
 // `foliwake index build` and `foliwake index verify` through the real CLI: deterministic output whatever the input
 // order, format or memory budget; each policy rule refuses through the CLI as it does in the library; nothing is
 // left at --out or in the work folder after a refusal; no output holds a row value.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -18,17 +19,23 @@ const T = { timeout: 120_000 };
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/cli/foliwake.js');
 const run = promisify(execFile);
 
-/** A value in every row; no command output may contain it. */
+/** A value in every row, and one in every key; no command output may contain either. */
 const SENTINEL = 'SENTINEL-VALUE-7Q';
+const KEY_SENTINEL = 'KEYSENTINEL';
 
-const ROWS = Array.from({ length: 300 }, (_, i) => ({
-  id: `s${String(i).padStart(4, '0')}`,
-  name: `${SENTINEL} ${i}`,
-  lat: `${(i % 170) - 85}.5`,
-  lng: `${(i % 350) - 175}.25`,
-  hours: { mon: `9-${i % 24}`, tue: 'closed' },
-  is_public: i % 7 === 0 ? 'false' : 'true',
-}));
+const rowsOf = (count) =>
+  Array.from({ length: count }, (_, i) => ({
+    id: `${KEY_SENTINEL}${String(i).padStart(6, '0')}`,
+    name: `${SENTINEL} ${i}`,
+    lat: `${(i % 170) - 85}.5`,
+    lng: `${(i % 350) - 175}.25`,
+    hours: { mon: `9-${i % 24}`, tue: 'closed' },
+    is_public: i % 7 === 0 ? 'false' : 'true',
+  }));
+const ROWS = rowsOf(300);
+
+/** True when no command output holds a row value or a key. */
+const clean = (out) => !out.includes(SENTINEL) && !out.includes(KEY_SENTINEL);
 
 function csvOf(rows) {
   const quote = (text) => `"${text.replaceAll('"', '""')}"`;
@@ -102,7 +109,7 @@ test('one file whatever the input order, format and memory budget; verify reads 
     );
     const verified = await cli(['index', 'verify', 'a.fwix'], { cwd: dir });
     assert.ok(verified.code === 0 && /257 records/.test(verified.out), 'verify');
-    for (const result of [first, verified]) assert.ok(!result.out.includes(SENTINEL), 'an output holds a row value');
+    for (const result of [first, verified]) assert.ok(clean(result.out), 'an output holds a row value or a key');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -143,9 +150,17 @@ test('P6: a credential value of the site configuration in a row refuses the buil
   const dir = await workspace();
   const secret = `${SENTINEL} 12`;
   try {
-    const config = {
-      sites: [{ id: 'demo', sources: [{ id: 'x', plugin: 'tabular', credentials: { token: 'DEMO_TOKEN' } }] }],
+    const site = {
+      id: 'demo',
+      code: { root: '.', repository: null },
+      sources: [{ id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: './content' } }],
+      storage: { endpoint: 'http://127.0.0.1:8333', bucket: 'foliwake-test-unused' },
+      stateDir: './.foliwake',
+      liveHosts: ['127.0.0.1'],
+      previewBaseHost: 'localhost',
+      previewTokenEnv: 'DEMO_TOKEN',
     };
+    const config = { version: 1, sites: [site] };
     await writeFile(path.join(dir, 'site.json'), JSON.stringify(config));
     const env = { ...process.env, DEMO_TOKEN: secret };
     const result = await cli(
@@ -165,8 +180,29 @@ test('P6: a credential value of the site configuration in a row refuses the buil
       { cwd: dir, env },
     );
     assert.ok(result.code === 1 && /SECRET_IN_ROW: row 13: column "name"/.test(result.out), 'the secret was not found');
-    assert.ok(!result.out.includes(SENTINEL), 'the refusal printed a value');
+    assert.ok(clean(result.out), 'the refusal printed a value');
     assert.ok(!(await readdir(dir)).some((name) => name.includes('o.fwix')), 'a file was left');
+    await writeFile(path.join(dir, 'broken.json'), '{"version":1,"sites":[{"id":"demo"}]}');
+    const broken = await cli(
+      [
+        'index',
+        'build',
+        'rows.csv',
+        '--dataset',
+        'd.json',
+        '--file',
+        'stores',
+        '--out',
+        'o.fwix',
+        '--config',
+        'broken.json',
+      ],
+      { cwd: dir, env },
+    );
+    assert.ok(
+      broken.code === 1 && /CONFIG_INVALID/.test(broken.out),
+      'an invalid configuration did not stop the build',
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -182,6 +218,9 @@ test('a refused build leaves no output, no partial file and an empty work folder
     const work = await mkdtemp(path.join(dir, 'work-'));
     const result = await build(dir, 'dup.csv', 'out.fwix', '--work', work);
     assert.ok(result.code === 1 && /ROW_INVALID: rows 4 and 301 have the same key/.test(result.out), 'duplicates');
+    assert.ok(clean(result.out), 'the refusal printed a key');
+    const json = await build(dir, 'dup.csv', 'out.fwix', '--json');
+    assert.ok(json.code === 1 && clean(json.out), 'the JSON refusal printed a key');
     assert.ok(!(await readdir(dir)).some((name) => name.includes('out.fwix')), 'an output or partial file was left');
     assert.equal((await readdir(work)).length, 0, 'the work folder was not removed');
     const bad = await cli(['index', 'verify', 'd.json'], { cwd: dir });
@@ -204,6 +243,61 @@ test('a group file: rows that share a key are one record, in primary-key order',
     assert.ok(result.code === 0 && result.out.includes(`records ${groups}\n`), 'grouped records');
     const verified = await cli(['index', 'verify', 'g.fwix'], { cwd: dir });
     assert.ok(verified.code === 0 && /payload row-json-group\/1/.test(verified.out), 'verify');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a build that spills to run files writes the same bytes as one in memory', T, async () => {
+  const dir = await workspace();
+  try {
+    const many = rowsOf(30_000);
+    await writeFile(path.join(dir, 'many.csv'), csvOf(shuffled(many)));
+    const small = await build(dir, 'many.csv', 'small.fwix', '--memory', '1m', '--block-size', '4k', '--json');
+    const large = await build(dir, 'many.csv', 'large.fwix', '--memory', '1g', '--block-size', '4k', '--json');
+    assert.ok(small.code === 0 && large.code === 0, 'a build failed');
+    const runs = (out) => JSON.parse(out.slice(out.indexOf('{'))).sort.runs;
+    assert.ok(runs(small.out) > 1 && runs(large.out) === 0, 'the small budget did not spill, or the large one did');
+    const [a, b] = await Promise.all(['small', 'large'].map((n) => sha256(path.join(dir, `${n}.fwix`))));
+    assert.ok(a === b, 'the memory budget changed the bytes');
+    assert.ok(clean(small.out) && clean(large.out), 'an output holds a row value or a key');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('an interrupted build leaves the previous output as it was, and no staging file or work folder', T, async () => {
+  const dir = await workspace();
+  try {
+    await writeFile(path.join(dir, 'many.csv'), csvOf(rowsOf(150_000)));
+    assert.equal((await build(dir, 'rows.csv', 'out.fwix')).code, 0);
+    const before = await sha256(path.join(dir, 'out.fwix'));
+    const work = await mkdtemp(path.join(dir, 'work-'));
+    const args = [
+      CLI,
+      'index',
+      'build',
+      'many.csv',
+      '--dataset',
+      'd.json',
+      '--file',
+      'stores',
+      '--out',
+      'out.fwix',
+      '--work',
+      work,
+      '--memory',
+      '1m',
+    ];
+    const child = execFile(process.execPath, args, { cwd: dir });
+    const ended = new Promise((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })));
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    child.kill('SIGTERM');
+    const { code } = await ended;
+    assert.ok(code === 143, 'the build was not interrupted (it may have finished first)');
+    assert.ok((await sha256(path.join(dir, 'out.fwix'))) === before, 'the previous output changed');
+    assert.ok(!(await readdir(dir)).some((name) => name.includes('.partial-')), 'a staging file was left');
+    assert.equal((await readdir(work)).length, 0, 'the work folder was left');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

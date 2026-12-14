@@ -9,19 +9,23 @@ same module and the same dataset document, so neither has a way around the rules
 | `parseDatasetDocument` | the dataset document `tabular-dataset/1`: strict, refusals with JSON paths |
 | `planDataset` | the policy on the document, before any row is read (below); the meta of each file |
 | `requireAcceptedSchema`, `schemaDigest` | P8: the exported schema's SHA-256 must be the accepted one |
+| `acceptedPlans` | the policy and the schema acceptance in one call: the only plans a `RowProjector` takes |
 | `RowProjector` | one row → its record: publicness (P2), typed columns, JSON projection (P3), secrets (P6) |
-| `CsvParser`, `JsonlParser` | streaming parsers (text in, rows out) with the row and field limits |
+| `CsvParser`, `JsonlParser` | streaming; fields held to their UTF-8 size as read; duplicate JSON members refused |
 
 The policy:
 
-- **P1** every exported column is authorized: key parts, geo inputs, rename sources, payload columns;
-- **P2** publicness is stated: a predicate checked on every row, or `"every row of <dataset> is public"`;
-- **P3** a `json` column keeps only its listed JSON pointers, or is acknowledged whole;
+- **P1** every exported column is authorized: key parts, geo inputs and payload columns are columns of the
+  document; a column entry with `from` authorizes reading that one source column under its own name;
+- **P2** publicness is stated: a predicate (a string or a boolean) checked on every row, or
+  `"every row of <dataset> is public"` (the dataset name is the resource the rows come from);
+- **P3** a `json` column keeps only its listed JSON pointers, each to a scalar, or is acknowledged whole;
 - **P4** a name that looks personal (source, renamed, JSON path segment) needs `acknowledgePersonal`. It is a
   warning against accidents; it cannot detect personal data in values;
 - **P5** opaque `bytes` payloads are not built from rows;
-- **P6** every normalized value, nested values and object keys included, is checked for credential values before
-  serialization, through a `leaksSecret` callback the caller owns (the engine's secret set);
+- **P6** every normalized scalar (text, number, boolean) and object key is checked for credential values before
+  serialization, through a `leaksSecret` callback the engine provides (in the CLI: the site configuration's
+  credential values; 8 characters or more anywhere, shorter ones as whole values);
 - **P7** no message, log or report holds a row value: refusals name a JSON path, a column, a row number;
 - **P8** a schema digest must be accepted in the document.
 

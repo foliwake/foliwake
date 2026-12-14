@@ -1,7 +1,7 @@
 // The rows of one input file of `foliwake index build`: CSV or JSONL, plain or gzip, a path or standard input.
 // Read as a stream; refusals name the input and a record or line number, never a value.
 import { createReadStream } from 'node:fs';
-import type { Readable } from 'node:stream';
+import { pipeline, type Readable } from 'node:stream';
 import { createGunzip } from 'node:zlib';
 
 import { CsvParser, type CsvDelimiter, JsonlParser, type SourceRow, TabularError } from '@foliwake/tabular-core';
@@ -29,21 +29,34 @@ export function inputSpec(path: string, format?: InputFormat, delimiter?: CsvDel
   return { path, format: chosen, gzip, delimiter: delimiter ?? (extension === 'tsv' ? '\t' : ',') };
 }
 
+/** The bytes of an input. With gzip, a pipeline: an error of either stream ends both and reaches the reader. */
 function byteStream(spec: InputSpec): Readable {
   const raw = spec.path === '-' ? process.stdin : createReadStream(spec.path);
-  return spec.gzip ? raw.pipe(createGunzip()) : raw;
+  if (!spec.gzip) return raw;
+  const gunzip = createGunzip();
+  pipeline(raw, gunzip, () => {});
+  return gunzip;
 }
 
 /** The text of an input, decoded as strict UTF-8, chunk by chunk. */
 async function* textChunks(spec: InputSpec): AsyncGenerator<string> {
   const decoder = new TextDecoder('utf-8', { fatal: true });
+  const stream = byteStream(spec);
   try {
-    for await (const chunk of byteStream(spec)) yield decoder.decode(chunk as Uint8Array, { stream: true });
+    for await (const chunk of stream) yield decoder.decode(chunk as Uint8Array, { stream: true });
     yield decoder.decode();
   } catch (error) {
     if (error instanceof TypeError) throw new TabularError('INPUT_INVALID', `${spec.path}: not UTF-8 text`);
+    if (isGzipError(error)) throw new TabularError('INPUT_INVALID', `${spec.path}: not valid gzip data`);
     throw error;
+  } finally {
+    // Also when the build stops early: the file (and gzip) streams are closed, never left open.
+    stream.destroy();
   }
+}
+
+function isGzipError(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && String(error.code).startsWith('Z_');
 }
 
 function csvRow(header: Map<string, number>, fields: string[]): SourceRow {

@@ -19,3 +19,12 @@ export function documentText(change = (d) => d) {
   };
   return JSON.stringify({ datasets: [change(dataset)] });
 }
+
+/** The accepted plans of the document `documentText(change)`: its schema digest is filled in first. */
+export async function acceptedPlansOf(change = (d) => d) {
+  const { acceptedPlans, parseDatasetDocument, planDataset, schemaDigest } = await import('@foliwake/tabular-core');
+  const dataset = parseDatasetDocument(documentText(change)).datasets[0];
+  const digest = schemaDigest(dataset, planDataset(dataset));
+  const accepted = parseDatasetDocument(documentText((d) => ({ ...change(d), acceptedSchema: digest }))).datasets[0];
+  return acceptedPlans(accepted);
+}

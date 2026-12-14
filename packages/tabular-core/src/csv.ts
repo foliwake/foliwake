@@ -1,6 +1,7 @@
 // A streaming CSV parser (RFC 4180): text in, records out. Quoted fields may hold the delimiter, quotes ("") and
-// line breaks; records end with LF or CRLF; a byte order mark at the start is dropped. A refusal names the record
-// number, never its content.
+// line breaks; records end with LF or CRLF; a byte order mark at the start is dropped. Every field of every record
+// is held to the field and record limits (UTF-8 bytes) while it is read, whether a column uses it or not. A refusal
+// names the record number, never its content.
 import { TabularError } from './errors.js';
 import { LIMITS } from './limits.js';
 
@@ -18,7 +19,8 @@ export class CsvParser {
   private state = State.FieldStart;
   private field = '';
   private record: string[] = [];
-  private recordChars = 0;
+  private recordBytes = 0;
+  private fieldBytes = 0;
   private started = false;
   private records = 0;
 
@@ -49,9 +51,18 @@ export class CsvParser {
     return new TabularError('INPUT_INVALID', `CSV record ${this.records + 1}: ${rule}`);
   }
 
+  /** Counts one character (UTF-16 unit) against the limits, in UTF-8 bytes (a surrogate pair is 4). */
+  private count(c: string): void {
+    const code = c.charCodeAt(0);
+    const bytes = code < 0x80 ? 1 : code < 0x800 || (code >= 0xd800 && code <= 0xdfff) ? 2 : 3;
+    this.recordBytes += bytes;
+    this.fieldBytes += bytes;
+    if (this.fieldBytes > LIMITS.fieldBytes) throw this.error(`a field over ${LIMITS.fieldBytes} bytes`);
+    if (this.recordBytes > LIMITS.recordBytes) throw this.error(`a record over ${LIMITS.recordBytes} bytes`);
+  }
+
   private step(c: string, out: string[][]): void {
-    this.recordChars += 1;
-    if (this.recordChars > LIMITS.recordBytes) throw this.error(`a record over ${LIMITS.recordBytes} characters`);
+    this.count(c);
     switch (this.state) {
       case State.FieldStart:
         return this.atFieldStart(c, out);
@@ -99,6 +110,7 @@ export class CsvParser {
   private endField(): void {
     this.record.push(this.field);
     this.field = '';
+    this.fieldBytes = 0;
     this.state = State.FieldStart;
     if (this.record.length > LIMITS.fieldsPerRow) throw this.error(`more than ${LIMITS.fieldsPerRow} fields`);
   }
@@ -107,7 +119,7 @@ export class CsvParser {
     this.endField();
     out.push(this.record);
     this.record = [];
-    this.recordChars = 0;
+    this.recordBytes = 0;
     this.records += 1;
   }
 }

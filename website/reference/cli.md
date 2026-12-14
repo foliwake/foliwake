@@ -1103,7 +1103,7 @@ foliwake drive to-docs --tree "<Drive>/Lessons/Georgia" --mappings rules.json --
 
 ### `foliwake index build`
 
-Build one indexed file (.fwix) from CSV or JSONL rows, under the public-projection policy of a dataset document: only authorized columns, only public rows, an accepted schema, no credential values. Prints names and counts, never row values
+Build one indexed file (.fwix) from CSV or JSONL rows, under the public-projection policy of a dataset document: only authorized columns, only public rows, an accepted schema, and no credential value that the site configuration names (when there is one; otherwise it says "no secret check"). Prints names and counts, never row values
 
 ```text
 foliwake index build [INPUT] [flags]
@@ -1118,7 +1118,7 @@ foliwake index build [INPUT] [flags]
 | `--file <value>` | the file entry of the document to build |
 | `--format <value>` | input format when the names do not tell |
 | `--json` | Format output as json. |
-| `--memory <value>` | sort buffer before run files are written (at least 1m) |
+| `--memory <value>` | the sort buffer, at least 1m; merging adds up to 64 x 64 KiB (see the limitations) |
 | `--out <value>` | the .fwix to write (replaced only after the whole check passes) |
 | `--work <value>` | the folder for a private work folder (default: the system temp folder) |
 

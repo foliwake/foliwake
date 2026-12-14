@@ -7,11 +7,20 @@
 //   P5 opaque payloads: not built from rows in v1 (dataset.ts refuses them);
 //   P8 the schema digest must be the accepted one (schema.ts).
 // P6 (secrets) and P7 (no values in output) apply to rows: projector.ts and every message of this package.
-import { type KeyComponent, type MetaInput } from '@foliwake/indexed-file';
+import {
+  checkMeta,
+  FORMAT_NAME,
+  type KeyComponent,
+  MAX_META_BYTES,
+  metaBytes,
+  type MetaInput,
+  WRITER_PROFILE,
+} from '@foliwake/indexed-file';
 
 import type { ColumnType, Dataset, DatasetColumn, DatasetFile, KeyAs, KeyPart } from './dataset.js';
 import { configInvalid } from './errors.js';
 import { LIMITS } from './limits.js';
+import { decodeSegment } from './normalize.js';
 import { looksPersonal } from './personal.js';
 
 /** What one file of a dataset exports, after the policy: its columns and the meta its writer uses. */
@@ -93,7 +102,16 @@ function planFile(dataset: Dataset, file: DatasetFile, path: string): FilePlan {
   const metaColumns = columns.map((c) => ({ name: c.name, type: c.type as Exclude<ColumnType, 'markdown'> }));
   const meta: MetaInput = { key, payload: file.payload, columns: metaColumns, tag: file.tag };
   if (file.primaryKey !== null) meta.primaryKey = file.primaryKey;
+  checkFormatMeta(meta, path);
   return { dataset, file, columns, meta };
+}
+
+/** The meta must be one the format accepts (names, key widths, geo inputs, size), before any row is read. */
+function checkFormatMeta(meta: MetaInput, path: string): void {
+  const full = { ...meta, format: FORMAT_NAME, writer: WRITER_PROFILE };
+  const checked = checkMeta(full, (message) => configInvalid(path, `the file's meta: ${message}`));
+  if (metaBytes(checked).length > MAX_META_BYTES)
+    throw configInvalid(path, `the file's meta is over ${MAX_META_BYTES} bytes`);
 }
 
 function checkAuthorizedCount(dataset: Dataset, path: string): void {
@@ -121,10 +139,6 @@ function checkedNames(dataset: Dataset): { name: string; where: string }[] {
       if (part.kind === 'geo') names.push({ name: part.name, where: `files "${file.name}"` });
   }
   return names;
-}
-
-export function decodeSegment(segment: string): string {
-  return segment.replace(/~1/g, '/').replace(/~0/g, '~');
 }
 
 function checkPersonalNames(dataset: Dataset, path: string): void {

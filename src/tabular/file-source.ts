@@ -5,7 +5,13 @@ import type { RangeSource } from '@foliwake/indexed-file';
 
 export async function fileRangeSource(file: string): Promise<{ source: RangeSource; close: () => Promise<void> }> {
   const handle = await open(file, 'r');
-  const size = (await handle.stat()).size;
+  let size: number;
+  try {
+    size = (await handle.stat()).size;
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
   const source: RangeSource = {
     size,
     read: async (offset, length) => {
