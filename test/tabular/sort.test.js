@@ -17,7 +17,7 @@ function entries(count) {
   return Array.from({ length: count }, (_, i) => ({
     key: Uint8Array.from({ length: 1 + (next() % 12) }, () => next() % 4),
     primaryKey: Uint8Array.of(next() % 256, i % 256, (i >> 8) % 256),
-    row: Uint8Array.from({ length: next() % 40 }, () => next() % 256),
+    row: Uint8Array.from({ length: 1 + (next() % 40) }, () => next() % 256),
     ordinal: i + 1,
   }));
 }

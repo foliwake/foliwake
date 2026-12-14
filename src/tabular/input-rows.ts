@@ -1,7 +1,8 @@
 // The rows of one input file of `foliwake index build`: CSV or JSONL, plain or gzip, a path or standard input.
 // Read as a stream; refusals name the input and a record or line number, never a value.
 import { createReadStream } from 'node:fs';
-import { pipeline, type Readable } from 'node:stream';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 
 import { CsvParser, type CsvDelimiter, JsonlParser, type SourceRow, TabularError } from '@foliwake/tabular-core';
@@ -30,18 +31,17 @@ export function inputSpec(path: string, format?: InputFormat, delimiter?: CsvDel
 }
 
 /** The bytes of an input. With gzip, a pipeline: an error of either stream ends both and reaches the reader. */
-function byteStream(spec: InputSpec): Readable {
+function byteStream(spec: InputSpec): { stream: Readable; done: Promise<void> } {
   const raw = spec.path === '-' ? process.stdin : createReadStream(spec.path);
-  if (!spec.gzip) return raw;
+  if (!spec.gzip) return { stream: raw, done: Promise.resolve() };
   const gunzip = createGunzip();
-  pipeline(raw, gunzip, () => {});
-  return gunzip;
+  return { stream: gunzip, done: pipeline(raw, gunzip) };
 }
 
 /** The text of an input, decoded as strict UTF-8, chunk by chunk. */
 async function* textChunks(spec: InputSpec): AsyncGenerator<string> {
   const decoder = new TextDecoder('utf-8', { fatal: true });
-  const stream = byteStream(spec);
+  const { stream, done } = byteStream(spec);
   try {
     for await (const chunk of stream) yield decoder.decode(chunk as Uint8Array, { stream: true });
     yield decoder.decode();
@@ -52,6 +52,8 @@ async function* textChunks(spec: InputSpec): AsyncGenerator<string> {
   } finally {
     // Also when the build stops early: the file (and gzip) streams are closed, never left open.
     stream.destroy();
+    // The pipeline settles once both streams are torn down; its error (if any) was already the reader's.
+    await done.catch(() => {});
   }
 }
 

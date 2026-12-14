@@ -4,7 +4,7 @@
 import { nameProblem } from '@foliwake/indexed-file';
 
 import { configInvalid } from './errors.js';
-import { JsonTextProblem, scanJsonText } from './json-text.js';
+import { JsonNumber, JsonTextProblem, parseJsonKeepingNumbers, scanJsonText } from './json-text.js';
 import { LIMITS } from './limits.js';
 
 export const COLUMN_TYPES = ['string', 'int', 'decimal', 'bool', 'date', 'datetime', 'json', 'markdown'] as const;
@@ -281,11 +281,24 @@ function dataset(value: Json, path: string): Dataset {
   };
 }
 
+/**
+ * The document's numbers as written: an integer stays one, anything else (a fraction, an exponent) becomes NaN,
+ * which every numeric field refuses, so a geo bit count is never rounded into a valid one.
+ */
+function wholeNumbers(value: unknown): Json {
+  if (value instanceof JsonNumber) return /^-?(0|[1-9][0-9]{0,15})$/.test(value.source) ? Number(value.source) : NaN;
+  if (Array.isArray(value)) return value.map(wholeNumbers);
+  if (value === null || typeof value !== 'object') return value as Json;
+  const out: Record<string, Json> = {};
+  for (const [key, inner] of Object.entries(value)) out[key] = wholeNumbers(inner);
+  return out;
+}
+
 /** The document as JSON: a member name twice in one object (at any depth) is refused, not silently replaced. */
 function parseJson(text: string): Json {
   try {
     scanJsonText(text);
-    return JSON.parse(text) as Json;
+    return wholeNumbers(parseJsonKeepingNumbers(text));
   } catch (error) {
     if (error instanceof JsonTextProblem) throw configInvalid('document', error.message);
     throw configInvalid('document', 'is not JSON');

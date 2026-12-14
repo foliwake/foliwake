@@ -5,6 +5,14 @@ import { type Dataset, TabularError } from '@foliwake/tabular-core';
 
 import { fileRangeSource } from './file-source.js';
 
+/** The columns the named file of the dataset exports (its list, or every column that is not markdown). */
+function fileColumns(dataset: Dataset, name: string): string[] {
+  const listed = dataset.files.find((f) => f.name === name)?.columns ?? null;
+  return dataset.columns
+    .filter((c) => c.type !== 'markdown' && (listed === null || listed.includes(c.name)))
+    .map((c) => c.name);
+}
+
 async function columnsOf(file: string): Promise<string[] | null> {
   let opened: Awaited<ReturnType<typeof fileRangeSource>> | null = null;
   try {
@@ -18,15 +26,18 @@ async function columnsOf(file: string): Promise<string[] | null> {
   }
 }
 
-/** The refusal, with the added and removed column names against an existing output file when there is one. */
-export async function compareWithExisting(error: unknown, out: string, dataset: Dataset): Promise<unknown> {
+/**
+ * The refusal, with the added and removed column names of this file against the existing output file. That file is
+ * only a baseline: it shows what was built last, not which schema was accepted before.
+ */
+export async function compareWithExisting(error: unknown, out: string, dataset: Dataset, file: string) {
   if (!(error instanceof TabularError) || error.code !== 'SCHEMA_NOT_ACCEPTED') return error;
   const before = await columnsOf(out);
   if (before === null) return error;
-  const now = dataset.columns.map((c) => c.name);
+  const now = fileColumns(dataset, file);
   const added = now.filter((name) => !before.includes(name));
   const removed = before.filter((name) => !now.includes(name));
   const list = (names: string[]) => (names.length === 0 ? 'none' : names.join(', '));
-  const against = `Against ${out}: columns added ${list(added)}; removed ${list(removed)}.`;
+  const against = `Against the file now at ${out}: columns added ${list(added)}; removed ${list(removed)}.`;
   return new TabularError(error.code, `${error.message}\n${against}`);
 }

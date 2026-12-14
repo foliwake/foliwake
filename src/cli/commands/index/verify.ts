@@ -13,7 +13,7 @@ export default class IndexVerify extends Command {
   static enableJsonFlag = true;
 
   static args = {
-    file: Args.string({ description: 'the .fwix to check', required: true }),
+    file: Args.string({ description: 'the .fwix to check', required: true, ignoreStdin: true }),
   };
 
   async run(): Promise<unknown> {

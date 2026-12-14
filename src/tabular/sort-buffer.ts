@@ -1,17 +1,15 @@
 // The in-memory part of the external sort: entries are copied into one growing byte arena, with five numbers per
 // entry beside it, so the memory a buffer uses is close to what it counts (JavaScript objects per entry would
 // cost several times their bytes). Sorting orders entry numbers; comparing reads the arena in place.
-import { open } from 'node:fs/promises';
-
-import { encodeVarint } from '@foliwake/indexed-file';
-
 import type { SortEntry } from './external-sort.js';
-import { writeAll } from './write-all.js';
+import { writeRunFile } from './run-writer.js';
 
-/** What one entry costs besides its bytes: five numbers in arrays and one in the sort order. */
-const PER_ENTRY = 48;
+/**
+ * What one entry costs besides its bytes: five numbers in arrays and one in the sort order, 8 bytes each, twice
+ * over for the slack of growing arrays and for the sort's work space.
+ */
+const PER_ENTRY = 96;
 const FIRST_ARENA = 1_048_576;
-const WRITE_CHUNK = 1_048_576;
 
 export class SortBuffer {
   private arena = new Uint8Array(0);
@@ -28,7 +26,10 @@ export class SortBuffer {
     return this.starts.length;
   }
 
-  /** True when `entry` still fits the budget (a buffer always takes its first entry). */
+  /**
+   * True when `entry` still fits the budget: its bytes, what is already held and the cost of every entry's numbers
+   * (a buffer always takes its first entry). The arena never grows past the budget left after those numbers.
+   */
   fits(entry: SortEntry): boolean {
     const bytes = entry.key.length + entry.primaryKey.length + entry.row.length;
     return this.count === 0 || this.used + bytes + (this.count + 1) * PER_ENTRY <= this.capacity;
@@ -48,12 +49,13 @@ export class SortBuffer {
     this.ordinals.push(entry.ordinal);
   }
 
-  /** Grows the arena by doubling, never past the budget (a single entry larger than the budget gets its size). */
+  /** Grows the arena by doubling, within the budget left for bytes (a lone oversized entry gets its own size). */
   private reserve(bytes: number): void {
     if (this.used + bytes <= this.arena.length) return;
     let size = Math.max(this.arena.length, FIRST_ARENA);
     while (size < this.used + bytes) size *= 2;
-    size = Math.max(this.used + bytes, Math.min(size, this.capacity));
+    const room = this.capacity - (this.count + 1) * PER_ENTRY;
+    size = Math.max(this.used + bytes, Math.min(size, room));
     const grown = new Uint8Array(size);
     grown.set(this.arena.subarray(0, this.used));
     this.arena = grown;
@@ -98,23 +100,10 @@ export class SortBuffer {
 
   /** Writes the entries in `order` as one run file (the format the run reader takes). */
   async writeRun(file: string, order: number[]): Promise<void> {
-    const handle = await open(file, 'wx', 0o600);
-    try {
-      let parts: Uint8Array[] = [];
-      let size = 0;
-      for (const i of order) {
-        for (const part of encodeEntry(this.entry(i))) {
-          parts.push(part);
-          size += part.length;
-        }
-        if (size < WRITE_CHUNK) continue;
-        await writeAll(handle, Buffer.concat(parts));
-        [parts, size] = [[], 0];
-      }
-      if (parts.length > 0) await writeAll(handle, Buffer.concat(parts));
-    } finally {
-      await handle.close();
-    }
+    const entries = (function* (buffer: SortBuffer) {
+      for (const i of order) yield buffer.entry(i);
+    })(this);
+    await writeRunFile(file, entries);
   }
 
   /** Empties the buffer; `release` also gives its arena back (before a merge, which needs no buffer). */
@@ -125,11 +114,4 @@ export class SortBuffer {
       list.length = 0;
     }
   }
-}
-
-/** The run-file form of an entry: key, primary key and row, each after its varint length, then the ordinal. */
-export function encodeEntry(entry: SortEntry): Uint8Array[] {
-  const { key, primaryKey, row } = entry;
-  const lengths = [key, primaryKey, row].map((part) => encodeVarint(part.length));
-  return [lengths[0]!, key, lengths[1]!, primaryKey, lengths[2]!, row, encodeVarint(entry.ordinal)];
 }

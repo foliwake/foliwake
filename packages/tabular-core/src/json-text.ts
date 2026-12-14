@@ -62,6 +62,12 @@ class Scanner {
   }
 
   private step(i: number): number {
+    // A field's characters are a lower bound of its UTF-8 bytes: a field already longer is refused at once, before
+    // its member names are collected.
+    const max = this.limits.maxFieldBytes;
+    if (max !== undefined && this.topValueStart >= 0 && i - this.topValueStart > max) {
+      throw new JsonTextProblem(`a field over ${max} bytes`);
+    }
     const c = this.text[i]!;
     if (c === '"') return this.string(i);
     if (c === '{' || c === '[') this.open(c === '{');

@@ -3,7 +3,7 @@
 // field's UTF-8 size; numbers are kept as written. A refusal names the line number, never its content (the
 // platform parser's own message quotes the input and is not passed on).
 import { TabularError } from './errors.js';
-import { JsonTextProblem, parseJsonKeepingNumbers, scanJsonText, utf8Length } from './json-text.js';
+import { JsonNumber, JsonTextProblem, parseJsonKeepingNumbers, scanJsonText, utf8Length } from './json-text.js';
 import { LIMITS } from './limits.js';
 import { jsonDepth } from './normalize.js';
 
@@ -30,9 +30,14 @@ export class JsonlParser {
   }
 
   /** Keeps the unfinished end of the text, refusing a line past the record limit before it grows further. */
+  /**
+   * Keeps the unfinished end of the text, refusing a line past the record limit before it grows further. A carriage
+   * return at the end is not counted: it may be the first half of a CRLF split between two pieces.
+   */
   private keep(piece: string): void {
     this.restBytes += utf8Length(piece);
-    if (this.restBytes > LIMITS.recordBytes) throw this.error(this.line + 1, `a line over ${LIMITS.recordBytes} bytes`);
+    const counted = this.restBytes - ((this.rest + piece).endsWith('\r') ? 1 : 0);
+    if (counted > LIMITS.recordBytes) throw this.error(this.line + 1, `a line over ${LIMITS.recordBytes} bytes`);
     this.rest += piece;
   }
 
@@ -51,10 +56,12 @@ export class JsonlParser {
     const text = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
     if (text.trim() === '') throw this.error(this.line, 'an empty line (each line holds one object)');
     if (utf8Length(text) > LIMITS.recordBytes) throw this.error(this.line, `a line over ${LIMITS.recordBytes} bytes`);
+    // The root must be an object before anything is scanned or built (a list or a number is refused at once).
+    if (!text.trimStart().startsWith('{')) throw this.error(this.line, 'not an object');
     if (jsonDepth(text) > LINE_DEPTH) throw this.error(this.line, `nested deeper than ${LINE_DEPTH}`);
     const value = this.parseText(text);
-    if (typeof value !== 'object' || value === null || Array.isArray(value))
-      throw this.error(this.line, 'not an object');
+    const isObject = typeof value === 'object' && value !== null && !Array.isArray(value);
+    if (!isObject || value instanceof JsonNumber) throw this.error(this.line, 'not an object');
     return value as Record<string, unknown>;
   }
 

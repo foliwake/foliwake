@@ -9,7 +9,7 @@ import {
   looksPersonal,
   parseDatasetDocument,
   planDataset,
-  requireAcceptedSchema,
+  acceptedPlans,
   schemaDigest,
 } from '@foliwake/tabular-core';
 
@@ -131,12 +131,12 @@ test('P8: the schema digest must be accepted; it changes with what is exported',
   const digest = schemaDigest(dataset, plans);
   assert.match(digest, /^sha256:[0-9a-f]{64}$/);
   refused(
-    () => requireAcceptedSchema(dataset, plans),
+    () => acceptedPlans(dataset),
     /schema digest is sha256:[0-9a-f]{64} \(the document has no acceptedSchema\)/,
     'SCHEMA_NOT_ACCEPTED',
   );
   const accepted = parseDatasetDocument(documentText((d) => ({ ...d, acceptedSchema: digest }))).datasets[0];
-  assert.ok(requireAcceptedSchema(accepted, planDataset(accepted))[0].schemaDigest === digest, 'accepted');
+  assert.ok(acceptedPlans(accepted)[0].schemaDigest === digest, 'accepted');
   const renamed = parseDatasetDocument(
     documentText((d) => ({
       ...d,
@@ -144,11 +144,7 @@ test('P8: the schema digest must be accepted; it changes with what is exported',
       columns: d.columns.map((c) => (c.name === 'name' ? { ...c, from: 'title' } : c)),
     })),
   ).datasets[0];
-  refused(
-    () => requireAcceptedSchema(renamed, planDataset(renamed)),
-    /It exports:\n  id: string\n  name: string from title/,
-    'SCHEMA_NOT_ACCEPTED',
-  );
+  refused(() => acceptedPlans(renamed), /It exports:\n  id: string\n  name: string from title/, 'SCHEMA_NOT_ACCEPTED');
 });
 
 test(

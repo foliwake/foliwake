@@ -33,7 +33,7 @@ test('typed columns: what each type accepts from CSV text and from JSON values',
   ok('int', csv('-42'), -42);
   ok('int', json(new JsonNumber('7')), 7);
   ok('decimal', csv('01.50'), '01.50');
-  ok('decimal', json(new JsonNumber('1.50')), '1.50');
+  ok('decimal', json('1.50'), '1.50');
   ok('bool', csv('1'), true);
   ok('bool', json(false), false);
   ok('date', csv('2024-02-29'), '2024-02-29');
@@ -58,7 +58,8 @@ test('typed columns refuse what does not parse, never make it empty, and name no
   refuses('int', json(new JsonNumber('9007199254740993')));
   refuses('int', json(7));
   refuses('decimal', csv('1e5'));
-  refuses('decimal', json(new JsonNumber('1e21')));
+  refuses('decimal', json(new JsonNumber('1.50')));
+  refuses('json', csv('null'), { paths: null, required: true });
   refuses('json', json(new JsonNumber('0.10000000000000000000001')), { paths: null });
   refuses('json', json([new JsonNumber('1e-400')]), { paths: null });
   refuses('json', json(new JsonNumber('-0')), { paths: null });
@@ -223,4 +224,33 @@ test('JSON projection writes no prototype; one row never changes another', T, as
   const record = p.project(csvRow({ ...STORE, hours: '{"__proto__":{"polluted":"yes"},"mon":"9"}' }), 1);
   assert.ok(new TextDecoder().decode(record.row).includes('"__proto__":{"polluted":"yes"}'), 'the member is kept');
   assert.ok({}.polluted === undefined && Object.prototype.polluted === undefined, 'a prototype was written');
+});
+
+test('limits do not depend on delimiters, line ends or chunking', T, () => {
+  const exact = 'y'.repeat(65_536);
+  for (const text of [`a,b\n1,${exact}`, `a,b\n${exact},1\n`, `a,b\r\n1,${exact}\r\n`, `a,b\n"${exact}",1\n`]) {
+    assert.ok(feed(new CsvParser(), text, 1000).length === 2, 'a field of exactly 65 536 bytes');
+  }
+  const line = `{"a":"${'z'.repeat(16 * 1_048_576 - 8)}"}`;
+  const crlf = `${line}\r\n`;
+  for (const split of [crlf.length - 2, crlf.length - 1, crlf.length]) {
+    const parser = new JsonlParser();
+    const parts = [crlf.slice(0, split), crlf.slice(split)];
+    const error = problem(() => parts.flatMap((part) => parser.push(part)).concat(parser.end()));
+    assert.ok(error === null || !/a line over/.test(error.message), `split ${split}: the line limit depends on CRLF`);
+  }
+  for (const root of ['5', '[1,2]', '"text"']) {
+    const error = problem(() => feed(new JsonlParser(), root, 2));
+    assert.ok(error?.code === 'INPUT_INVALID' && /not an object/.test(error.message), 'a root that is not an object');
+  }
+});
+
+test('P6 reads null too: a matcher sees every scalar spelling', T, async () => {
+  const seen = new Set();
+  const p = await projector(
+    (d) => d,
+    (text) => (seen.add(text), false),
+  );
+  p.project(csvRow({ ...STORE, name: undefined }), 1);
+  assert.ok(seen.has('null'), 'null was not checked');
 });

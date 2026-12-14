@@ -3,14 +3,14 @@
 // time. The order is total (key, then primary key, then nothing: equal pairs are the caller's error), so the
 // output does not depend on the input order or the memory budget. Run files live in a private work folder;
 // nothing there is reused.
-import { open, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import { compareBytes } from '@foliwake/indexed-file';
 
-import { RUN_READ_CHUNK, RunReader } from './run-reader.js';
-import { encodeEntry, SortBuffer } from './sort-buffer.js';
-import { writeAll } from './write-all.js';
+import { RunReader } from './run-reader.js';
+import { writeRunFile } from './run-writer.js';
+import { SortBuffer } from './sort-buffer.js';
 
 export interface SortEntry {
   key: Uint8Array;
@@ -23,8 +23,6 @@ export interface SortEntry {
 }
 
 const FAN_IN = 64;
-/** Bytes a merge collects before it writes them. */
-const WRITE_CHUNK = RUN_READ_CHUNK;
 
 export function compareEntries(a: SortEntry, b: SortEntry): number {
   return compareBytes(a.key, b.key) || compareBytes(a.primaryKey, b.primaryKey);
@@ -135,28 +133,24 @@ export class ExternalSorter {
     return path.join(this.workDir, `run-${this.runCount}.bin`);
   }
 
+  /**
+   * Writes the buffer as a run. When 64 runs are waiting, they are merged into one at once, so no more than 64
+   * run files (and names) are ever kept, whatever the input size.
+   */
   private async spill(): Promise<void> {
     if (this.buffer.count === 0) return;
     const file = this.nextRunFile();
     await this.buffer.writeRun(file, this.buffer.order());
     this.runs.push(file);
     this.buffer.clear();
+    if (this.runs.length >= FAN_IN) await this.mergeWaiting();
   }
 
-  /** Merges groups of at most 64 runs into new runs until 64 or fewer are left. */
-  private async reduceRuns(): Promise<void> {
-    while (this.runs.length > FAN_IN) {
-      this.stats.mergePasses += 1;
-      const next: string[] = [];
-      for (let i = 0; i < this.runs.length; i += FAN_IN) {
-        const file = this.nextRunFile();
-        const inputs = this.runs.slice(i, i + FAN_IN);
-        await writeMerged(file, inputs);
-        await Promise.all(inputs.map((input) => rm(input, { force: true })));
-        next.push(file);
-      }
-      this.runs = next;
-    }
+  private async mergeWaiting(): Promise<void> {
+    this.stats.mergePasses += 1;
+    const file = this.nextRunFile();
+    await writeMerged(file, this.runs);
+    this.runs = [file];
   }
 
   /** All entries in order. Entries that fit the budget never touch the disk. */
@@ -168,28 +162,13 @@ export class ExternalSorter {
     }
     await this.spill();
     this.buffer.clear(true);
-    await this.reduceRuns();
     if (this.runs.length > 1) this.stats.mergePasses += 1;
     yield* mergeRuns(this.runs);
   }
 }
 
+/** Merges `inputs` into one new run file, then removes them. */
 async function writeMerged(file: string, inputs: string[]): Promise<void> {
-  const entries: SortEntry[] = [];
-  const handle = await open(file, 'wx', 0o600);
-  try {
-    let size = 0;
-    for await (const entry of mergeRuns(inputs)) {
-      entries.push(entry);
-      size += entry.key.length + entry.primaryKey.length + entry.row.length;
-      if (size >= WRITE_CHUNK) {
-        await writeAll(handle, Buffer.concat(entries.flatMap(encodeEntry)));
-        entries.length = 0;
-        size = 0;
-      }
-    }
-    if (entries.length > 0) await writeAll(handle, Buffer.concat(entries.flatMap(encodeEntry)));
-  } finally {
-    await handle.close();
-  }
+  await writeRunFile(file, mergeRuns(inputs));
+  await Promise.all(inputs.map((input) => rm(input, { force: true })));
 }

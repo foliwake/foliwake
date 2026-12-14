@@ -69,6 +69,9 @@ export class RunReader {
     }
     const ordinal = lengthAt(this.buffer, at);
     if (ordinal === null) return null;
+    if (fields[0]!.length === 0 || fields[2]!.length === 0 || ordinal.value === 0) {
+      throw new RunDamaged('an entry without a key, a row or a row number');
+    }
     this.start = ordinal.next;
     return { key: fields[0]!, primaryKey: fields[1]!, row: fields[2]!, ordinal: ordinal.value };
   }

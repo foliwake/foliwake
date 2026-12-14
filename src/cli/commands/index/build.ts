@@ -20,7 +20,10 @@ export default class IndexBuild extends Command {
   static strict = false;
 
   static args = {
-    input: Args.string({ description: 'a CSV or JSONL file (also .gz), or - for standard input; more may follow' }),
+    input: Args.string({
+      description: 'a CSV or JSONL file (also .gz), or - for standard input; more may follow',
+      ignoreStdin: true,
+    }),
   };
 
   static enableJsonFlag = true;
@@ -77,6 +80,7 @@ export default class IndexBuild extends Command {
       this.log(`  ${report.blocks} blocks, ${report.levels} index level(s), ${report.bytes} bytes; whole check passed`);
       this.log(`  columns: ${report.columns.join(', ')}`);
       this.log(`  schema ${report.schemaDigest}; ${report.secretCheck}`);
+      for (const left of report.scratchLeft) this.warn(`could not remove the scratch folder ${left}`);
       return report;
     } catch (error) {
       const message = describeIndexError(error);

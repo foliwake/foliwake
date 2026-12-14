@@ -9,7 +9,7 @@ import { test } from 'node:test';
 
 import { RunReader } from '../../dist/tabular/run-reader.js';
 import { secretMatcher } from '../../dist/tabular/site-secrets.js';
-import { encodeEntry } from '../../dist/tabular/sort-buffer.js';
+import { encodeEntry } from '../../dist/tabular/run-writer.js';
 import { writeAll } from '../../dist/tabular/write-all.js';
 
 const T = { timeout: 30_000 };
@@ -83,8 +83,9 @@ test('a run reader reads whole entries and refuses damaged runs at once', T, asy
   );
 });
 
-test('the secret matcher: long values anywhere, short values as whole scalars', T, () => {
-  const leaks = secretMatcher(['LONG-CREDENTIAL-VALUE', 'true', 'abc']);
-  assert.ok(leaks('x LONG-CREDENTIAL-VALUE y') && leaks('true') && leaks('abc'), 'found');
-  assert.ok(!leaks('abcdef') && !leaks('untrue') && !leaks('LONG-CREDENTIAL'), 'not found');
+test('the secret matcher: the engine secret set, and values under 3 characters as whole scalars', T, () => {
+  // The engine's secret set: 3 characters or more anywhere; shorter values only as whole scalars.
+  const leaks = secretMatcher(['LONG-CREDENTIAL-VALUE', 'abc', 'xy']);
+  assert.ok(leaks('x LONG-CREDENTIAL-VALUE y') && leaks('zabcz') && leaks('xy'), 'found');
+  assert.ok(!leaks('xyz') && !leaks('ab') && !leaks('LONG-CREDENTIAL'), 'not found');
 });

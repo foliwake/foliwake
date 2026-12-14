@@ -21,4 +21,4 @@ export { normalizeValue, type SourceValue } from './normalize.js';
 export { looksPersonal } from './personal.js';
 export { planDataset, type FilePlan } from './policy.js';
 export { RowProjector, type LeaksSecret, type ProjectedRow, type SourceRow } from './projector.js';
-export { acceptedPlans, describeSchema, requireAcceptedSchema, schemaDigest, type AcceptedFilePlan } from './schema.js';
+export { acceptedPlans, describeSchema, schemaDigest, type AcceptedFilePlan } from './schema.js';

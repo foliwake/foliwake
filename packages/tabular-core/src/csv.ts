@@ -5,6 +5,11 @@
 import { TabularError } from './errors.js';
 import { LIMITS } from './limits.js';
 
+function utf8Bytes(c: string): number {
+  const code = c.charCodeAt(0);
+  return code < 0x80 ? 1 : code < 0x800 || (code >= 0xd800 && code <= 0xdfff) ? 2 : 3;
+}
+
 export type CsvDelimiter = ',' | ';' | '\t';
 
 const enum State {
@@ -51,14 +56,17 @@ export class CsvParser {
     return new TabularError('INPUT_INVALID', `CSV record ${this.records + 1}: ${rule}`);
   }
 
-  /** Counts one character (UTF-16 unit) against the limits, in UTF-8 bytes (a surrogate pair is 4). */
+  /** Counts one character (UTF-16 unit) of the raw record, in UTF-8 bytes (a surrogate pair is 4). */
   private count(c: string): void {
-    const code = c.charCodeAt(0);
-    const bytes = code < 0x80 ? 1 : code < 0x800 || (code >= 0xd800 && code <= 0xdfff) ? 2 : 3;
-    this.recordBytes += bytes;
-    this.fieldBytes += bytes;
-    if (this.fieldBytes > LIMITS.fieldBytes) throw this.error(`a field over ${LIMITS.fieldBytes} bytes`);
+    this.recordBytes += utf8Bytes(c);
     if (this.recordBytes > LIMITS.recordBytes) throw this.error(`a record over ${LIMITS.recordBytes} bytes`);
+  }
+
+  /** Adds one character to the field's content (no quote, delimiter or line break counts here). */
+  private append(c: string): void {
+    this.fieldBytes += utf8Bytes(c);
+    if (this.fieldBytes > LIMITS.fieldBytes) throw this.error(`a field over ${LIMITS.fieldBytes} bytes`);
+    this.field += c;
   }
 
   private step(c: string, out: string[][]): void {
@@ -70,7 +78,7 @@ export class CsvParser {
         return this.inUnquoted(c, out);
       case State.Quoted:
         if (c === '"') this.state = State.QuoteInQuoted;
-        else this.field += c;
+        else this.append(c);
         return;
       case State.QuoteInQuoted:
         return this.afterQuote(c, out);
@@ -93,13 +101,13 @@ export class CsvParser {
       return;
     }
     if (c === '"') throw this.error('a quote inside an unquoted field');
-    this.field += c;
+    this.append(c);
     this.state = State.Unquoted;
   }
 
   private afterQuote(c: string, out: string[][]): void {
     if (c === '"') {
-      this.field += '"';
+      this.append('"');
       this.state = State.Quoted;
     } else if (c === this.delimiter) this.endField();
     else if (c === '\n') this.endRecord(out);

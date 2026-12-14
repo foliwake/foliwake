@@ -37,16 +37,20 @@ function groupPayload(rows: SortEntry[]): Uint8Array {
   return new Uint8Array(Buffer.concat(parts));
 }
 
+/** The record of a group, as the writer will encode it: key, two varints (at most 8 bytes each), `[`, `]`. */
+const RECORD_FRAME = 2 * 8 + 2;
+
 class Group {
   rows: SortEntry[] = [];
-  bytes = 2;
+  bytes = RECORD_FRAME;
 
   add(entry: SortEntry): void {
     const last = this.rows[this.rows.length - 1];
     if (last !== undefined && compareBytes(last.primaryKey, entry.primaryKey) === 0) {
       throw duplicate(last, entry, 'key and primary key');
     }
-    this.bytes += entry.row.length + 1;
+    // The key once, then the row and its comma, before the row is kept.
+    this.bytes += entry.row.length + 1 + (this.rows.length === 0 ? entry.key.length : 0);
     if (this.bytes > MAX_RECORD_BYTES) {
       throw new TabularError('ROW_INVALID', `the group of row ${entry.ordinal} is larger than 1 MiB`);
     }

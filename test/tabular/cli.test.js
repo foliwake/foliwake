@@ -44,7 +44,7 @@ function csvOf(rows) {
 }
 
 function jsonlOf(rows) {
-  return rows.map((r) => JSON.stringify({ ...r, lat: Number(r.lat), lng: Number(r.lng) })).join('\n');
+  return rows.map((r) => JSON.stringify(r)).join('\n');
 }
 
 function shuffled(rows) {
@@ -248,26 +248,65 @@ test('a group file: rows that share a key are one record, in primary-key order',
   }
 });
 
-test('a build that spills to run files writes the same bytes as one in memory', T, async () => {
+/** Rows whose keys hold 40 hex digits: incompressible index entries, so a large file needs two index levels. */
+const hexRows = (count) =>
+  rowsOf(count).map((row, i) => ({
+    ...row,
+    id: `${KEY_SENTINEL}${createHash('sha256').update(`${i}`).digest('hex').slice(0, 40)}`,
+  }));
+
+test('a build that spills writes the bytes of one in memory: other input order, two levels, groups', T, async () => {
   const dir = await workspace();
   try {
-    const many = rowsOf(30_000);
-    await writeFile(path.join(dir, 'many.csv'), csvOf(shuffled(many)));
-    const small = await build(dir, 'many.csv', 'small.fwix', '--memory', '1m', '--block-size', '4k', '--json');
-    const large = await build(dir, 'many.csv', 'large.fwix', '--memory', '1g', '--block-size', '4k', '--json');
+    const many = hexRows(120_000);
+    await writeFile(path.join(dir, 'a.csv'), csvOf(many));
+    await writeFile(path.join(dir, 'b.csv'), csvOf(shuffled(many)));
+    const small = await build(dir, 'a.csv', 'small.fwix', '--memory', '16m', '--block-size', '4k', '--json');
+    const large = await build(dir, 'b.csv', 'large.fwix', '--memory', '1g', '--block-size', '4k', '--json');
+    const report = (result) => JSON.parse(result.out.slice(result.out.indexOf('{')));
     assert.ok(small.code === 0 && large.code === 0, 'a build failed');
-    const runs = (out) => JSON.parse(out.slice(out.indexOf('{'))).sort.runs;
-    assert.ok(runs(small.out) > 1 && runs(large.out) === 0, 'the small budget did not spill, or the large one did');
+    assert.ok(report(small).sort.runs > 1 && report(large).sort.runs === 0, 'the 16 MiB budget did not spill');
+    assert.ok(report(small).levels === 2, 'two index levels');
     const [a, b] = await Promise.all(['small', 'large'].map((n) => sha256(path.join(dir, `${n}.fwix`))));
-    assert.ok(a === b, 'the memory budget changed the bytes');
+    assert.ok(a === b, 'the memory budget or the input order changed the bytes');
     assert.ok(clean(small.out) && clean(large.out), 'an output holds a row value or a key');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });
 
-test('an interrupted build leaves the previous output as it was, and no staging file or work folder', T, async () => {
+test('a group file across run files: the same bytes in 1 MiB and in memory', T, async () => {
+  const group = (d) => ({
+    ...d,
+    columns: [...d.columns, { name: 'city', type: 'string', from: 'lat' }],
+    files: [{ name: 'stores', key: ['city'], payload: 'row-json-group/1', primaryKey: ['id'], tag: 'by-lat/1' }],
+  });
+  const dir = await workspace(group);
+  try {
+    await writeFile(path.join(dir, 'many.csv'), csvOf(shuffled(rowsOf(20_000))));
+    const small = await build(dir, 'many.csv', 'small.fwix', '--memory', '1m', '--json');
+    const large = await build(dir, 'many.csv', 'large.fwix', '--memory', '1g', '--json');
+    const runs = JSON.parse(small.out.slice(small.out.indexOf('{'))).sort.runs;
+    assert.ok(small.code === 0 && large.code === 0 && runs > 1, 'a build failed or did not spill');
+    const [a, b] = await Promise.all(['small', 'large'].map((n) => sha256(path.join(dir, `${n}.fwix`))));
+    assert.ok(a === b, 'groups across runs changed the bytes');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+/** Waits until `check` is true, at most `ms`; false when the time ran out. */
+async function waitFor(check, ms) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    if (await check()) return true;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return false;
+}
+
+test('an interrupted build leaves the previous output as it was, and no staging or work folder', T, async () => {
   const dir = await workspace();
+  let child = null;
   try {
     await writeFile(path.join(dir, 'many.csv'), csvOf(rowsOf(150_000)));
     assert.equal((await build(dir, 'rows.csv', 'out.fwix')).code, 0);
@@ -289,16 +328,47 @@ test('an interrupted build leaves the previous output as it was, and no staging 
       '--memory',
       '1m',
     ];
-    const child = execFile(process.execPath, args, { cwd: dir });
-    const ended = new Promise((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })));
-    await new Promise((resolve) => setTimeout(resolve, 2500));
+    child = execFile(process.execPath, args, { cwd: dir });
+    const ended = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
+    // Interrupted once the build has written a run file: it has started, and it is not done.
+    const runFile = async () => {
+      const folders = await readdir(work);
+      return folders.length > 0 && (await readdir(path.join(work, folders[0]))).some((n) => n.startsWith('run-'));
+    };
+    assert.ok(await waitFor(runFile, 60_000), 'the build wrote no run file');
     child.kill('SIGTERM');
-    const { code } = await ended;
-    assert.ok(code === 143, 'the build was not interrupted (it may have finished first)');
+    assert.ok((await ended) === 143, 'the build was not interrupted');
     assert.ok((await sha256(path.join(dir, 'out.fwix'))) === before, 'the previous output changed');
-    assert.ok(!(await readdir(dir)).some((name) => name.includes('.partial-')), 'a staging file was left');
+    assert.ok(!(await readdir(dir)).some((name) => name.includes('.staging-')), 'a staging folder was left');
     assert.equal((await readdir(work)).length, 0, 'the work folder was left');
   } finally {
+    if (child !== null && child.exitCode === null) child.kill('SIGKILL');
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test(
+  'no positional input reads nothing from standard input; a named config may not replace the folder one',
+  T,
+  async () => {
+    const dir = await workspace();
+    try {
+      const args = [CLI, 'index', 'build', '--dataset', 'd.json', '--file', 'stores', '--out', 'o.fwix'];
+      for (const extra of [[], ['--json']]) {
+        const piped = await new Promise((resolve) => {
+          const child = execFile(process.execPath, [...args, ...extra], { cwd: dir }, (error, stdout, stderr) =>
+            resolve({ code: error?.code ?? 0, out: `${stdout}${stderr}` }),
+          );
+          child.stdin.end(`${KEY_SENTINEL}${SENTINEL}\n`);
+        });
+        assert.ok(piped.code !== 0 && clean(piped.out), 'piped input reached the output');
+      }
+      await writeFile(path.join(dir, 'foliwake.config.json'), '{"version":1,"sites":[]}');
+      await writeFile(path.join(dir, 'other.json'), '{"version":1,"sites":[]}');
+      const conflict = await build(dir, 'rows.csv', 'o.fwix', '--config', 'other.json');
+      assert.ok(conflict.code === 1 && /CONFIG_CONFLICT/.test(conflict.out), 'a named config replaced the folder one');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);

@@ -44,8 +44,9 @@ function toInt(source: SourceValue): number {
   return value === 0 ? 0 : value;
 }
 
+/** A decimal is text (design §2.2), in CSV and in JSON alike: a JSON number is refused, its digits are not text. */
 function toDecimal(source: SourceValue): string {
-  const raw = numberText(source, 'not a decimal');
+  const raw = text(source, 'not decimal text');
   if (!isDecimal(raw)) throw problem('not a decimal (digits, an optional sign and fraction, as written)');
   return raw;
 }
@@ -171,6 +172,7 @@ function project(value: unknown, paths: string[]): unknown {
 
 function toJson(source: SourceValue, column: DatasetColumn): JsonValue {
   const value = source.kind === 'csv' ? parseCell(source.text!) : source.value;
+  if (value === null && column.required) throw problem('a required value is missing');
   const kept = plain(column.paths === null ? value : project(value, column.paths));
   try {
     // Canonical form refuses what a file cannot hold: text that is not NFC or not assigned, depth.

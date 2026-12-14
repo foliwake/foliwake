@@ -3,7 +3,6 @@
 // projected (publicness, types, secrets) into an external sort; sorted records written with the writer core;
 // every sorted row counted into the file; the whole check on the new file; then the rename into place. Output for
 // people holds names and counts only.
-import { randomBytes } from 'node:crypto';
 import { chmod, mkdtemp, open, rename, rm, type FileHandle } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,6 +55,8 @@ export interface BuildReport {
   columns: string[];
   secretCheck: string;
   sort: { runs: number; mergePasses: number };
+  /** Scratch paths that could not be removed (empty when everything was cleaned up). */
+  scratchLeft: string[];
 }
 
 /** The dataset document: at most 64 KiB, strict UTF-8, read through a bounded handle. */
@@ -63,9 +64,13 @@ async function readDocument(file: string): Promise<string> {
   const handle = await open(file, 'r');
   try {
     const buffer = new Uint8Array(LIMITS.documentBytes + 1);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    if (bytesRead > LIMITS.documentBytes) throw new TabularError('SOURCE_CONFIG_INVALID', `${file}: over 64 KiB`);
-    return new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, bytesRead));
+    let length = 0;
+    // Reads until the end or the first byte past the limit: one read may return less than the file holds.
+    for (let n = 1; n > 0 && length < buffer.length; length += n) {
+      n = (await handle.read(buffer, length, buffer.length - length, length)).bytesRead;
+    }
+    if (length > LIMITS.documentBytes) throw new TabularError('SOURCE_CONFIG_INVALID', `${file}: over 64 KiB`);
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length));
   } catch (error) {
     if (error instanceof TypeError) throw new TabularError('SOURCE_CONFIG_INVALID', `${file}: not UTF-8 text`);
     throw error;
@@ -81,7 +86,7 @@ async function planOf(options: BuildOptions): Promise<AcceptedFilePlan> {
   try {
     return acceptedPlans(dataset).find((p) => p.file.name === options.fileName)!;
   } catch (error) {
-    throw await compareWithExisting(error, options.out, dataset);
+    throw await compareWithExisting(error, options.out, dataset, options.fileName);
   }
 }
 
@@ -164,7 +169,7 @@ async function writeParts(plan: AcceptedFilePlan, records: AsyncIterable<RecordO
   }
 }
 
-/** The file itself, private (0600) until it is complete; readable (0644) just before the rename. */
+/** The file itself, private (0600) in the private staging folder; made readable only after the whole check. */
 async function assemble(parts: Awaited<ReturnType<typeof writeParts>>, target: string): Promise<void> {
   const out = await open(target, 'wx', 0o600);
   try {
@@ -175,7 +180,6 @@ async function assemble(parts: Awaited<ReturnType<typeof writeParts>>, target: s
   } finally {
     await out.close();
   }
-  await chmod(target, 0o644);
 }
 
 async function verifyPath(file: string): Promise<VerifyReport> {
@@ -192,14 +196,18 @@ async function workFolder(parent: string | undefined): Promise<string> {
   return mkdtemp(path.join(parent ?? os.tmpdir(), 'foliwake-index-'));
 }
 
-/** The staging name of the output: next to it (one file system, so the rename is atomic), hidden, random. */
-function partialPath(out: string): string {
-  return path.join(path.dirname(out), `.${path.basename(out)}.partial-${randomBytes(6).toString('hex')}`);
+/**
+ * The staging folder of the output: a private (0700) folder with a random name next to it, on the same file system,
+ * so the verified file moves to --out by one atomic rename and is never readable by others before that.
+ */
+async function stagingFolder(out: string): Promise<string> {
+  return mkdtemp(path.join(path.dirname(out), `.${path.basename(out)}.staging-`));
 }
 
-/** Removes every scratch path, each on its own: one failure does not keep the others. */
-async function removeScratch(paths: string[]): Promise<void> {
-  await Promise.allSettled(paths.map((p) => rm(p, { recursive: true, force: true })));
+/** Removes every scratch path, each on its own; returns the paths that could not be removed. */
+async function removeScratch(paths: string[]): Promise<string[]> {
+  const results = await Promise.allSettled(paths.map((p) => rm(p, { recursive: true, force: true })));
+  return paths.filter((_, i) => results[i]!.status === 'rejected');
 }
 
 /** Every sorted row must have reached the writer: a short read or write can never make a shorter valid file. */
@@ -219,6 +227,7 @@ async function build(options: BuildOptions, plan: AcceptedFilePlan, work: string
   checkCounts(sorter.stats.entries, tally.entries);
   await assemble(parts, partial);
   const report = await verifyPath(partial);
+  await chmod(partial, 0o644);
   await rename(partial, path.resolve(options.out));
   return { counts, report, levels: parts.result.header.levels, secrets, sorter };
 }
@@ -227,28 +236,40 @@ async function build(options: BuildOptions, plan: AcceptedFilePlan, work: string
 export async function buildIndexFile(options: BuildOptions): Promise<BuildReport> {
   const plan = await planOf(options);
   const work = await workFolder(options.workDir);
-  const partial = partialPath(path.resolve(options.out));
-  const stopWatching = onInterrupt([partial, work]);
+  const staging = await stagingFolder(path.resolve(options.out)).catch(async (error: unknown) => {
+    await removeScratch([work]);
+    throw error;
+  });
+  const stopWatching = onInterrupt([staging, work]);
+  let report: BuildReport | null = null;
   try {
-    const { counts, report, levels, secrets, sorter } = await build(options, plan, work, partial);
-    return {
-      file: plan.file.name,
-      dataset: plan.dataset.name,
-      ...counts,
-      records: report.records,
-      blocks: report.blocks,
-      leaves: report.leaves,
-      levels,
-      bytes: report.header.fileSize,
-      schemaDigest: plan.schemaDigest,
-      columns: plan.columns.map((c) => c.name),
-      secretCheck: secrets.summary,
-      sort: { runs: sorter.stats.runs, mergePasses: sorter.stats.mergePasses },
-    };
+    report = await finished(options, plan, work, path.join(staging, 'file.fwix'));
+    return report;
   } finally {
     stopWatching();
-    await removeScratch([partial, work]);
+    const left = await removeScratch([staging, work]);
+    if (left.length > 0 && report !== null) report.scratchLeft = left;
   }
+}
+
+/** Builds, checks and moves the file into place; the report holds counts and names only. */
+async function finished(options: BuildOptions, plan: AcceptedFilePlan, work: string, partial: string) {
+  const { counts, report, levels, secrets, sorter } = await build(options, plan, work, partial);
+  return {
+    file: plan.file.name,
+    dataset: plan.dataset.name,
+    ...counts,
+    records: report.records,
+    blocks: report.blocks,
+    leaves: report.leaves,
+    levels,
+    bytes: report.header.fileSize,
+    schemaDigest: plan.schemaDigest,
+    columns: plan.columns.map((c) => c.name),
+    secretCheck: secrets.summary,
+    sort: { runs: sorter.stats.runs, mergePasses: sorter.stats.mergePasses },
+    scratchLeft: [] as string[],
+  } satisfies BuildReport;
 }
 
 /** The whole check of an existing file, for `foliwake index verify`. */

@@ -39,8 +39,11 @@ export function describeSchema(dataset: Dataset, plans: FilePlan[]): string {
     const json = c.type !== 'json' ? '' : c.paths === null ? ' (whole value)' : ` (${c.paths.join(', ')})`;
     return `${c.name}: ${c.type}${from}${json}`;
   };
+  const keyPart = (k: FilePlan['meta']['key'][number]) =>
+    k.type === 'geo' ? `${k.name}:geo(${k.lat}, ${k.lng}; ${k.bits} bits)` : `${k.name}:${k.type}`;
   const file = (plan: FilePlan) => {
-    const key = plan.meta.key.map((k) => `${k.name}:${k.type}`).join(', ');
+    const primary = plan.meta.primaryKey === undefined ? '' : `; primary key ${plan.meta.primaryKey.join(', ')}`;
+    const key = `${plan.meta.key.map(keyPart).join(', ')}${primary}`;
     const columns = plan.columns.map((c) => c.name).join(', ');
     return `file ${plan.file.name}: key ${key}; ${plan.meta.payload}; columns ${columns}`;
   };
@@ -53,11 +56,24 @@ export interface AcceptedFilePlan extends FilePlan {
   readonly accepted: true;
 }
 
-/** Refuses a build whose schema digest is not the accepted one. The message lists the schema, never values. */
-export function requireAcceptedSchema(dataset: Dataset, plans: FilePlan[]): AcceptedFilePlan[] {
+function deepFreeze<T>(value: T): T {
+  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+    for (const inner of Object.values(value)) deepFreeze(inner);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/**
+ * The accepted plans of a dataset: the policy (planDataset) and P8 on the same dataset, never on plans made
+ * elsewhere. The plans are frozen, so what was accepted is what projects rows. The refusal lists the schema.
+ */
+export function acceptedPlans(dataset: Dataset): AcceptedFilePlan[] {
+  const plans = planDataset(dataset);
   const digest = schemaDigest(dataset, plans);
-  if (dataset.acceptedSchema === digest)
-    return plans.map((plan) => ({ ...plan, schemaDigest: digest, accepted: true }));
+  if (dataset.acceptedSchema === digest) {
+    return plans.map((plan) => deepFreeze({ ...plan, schemaDigest: digest, accepted: true as const }));
+  }
   const was = dataset.acceptedSchema === null ? 'no acceptedSchema' : `acceptedSchema ${dataset.acceptedSchema}`;
   throw new TabularError(
     'SCHEMA_NOT_ACCEPTED',
@@ -65,9 +81,4 @@ export function requireAcceptedSchema(dataset: Dataset, plans: FilePlan[]): Acce
       `${describeSchema(dataset, plans)}\n` +
       'Review it, then copy the digest into acceptedSchema to accept it (P8).',
   );
-}
-
-/** The policy and the schema acceptance in one call: the accepted plans of a dataset, nothing read yet. */
-export function acceptedPlans(dataset: Dataset): AcceptedFilePlan[] {
-  return requireAcceptedSchema(dataset, planDataset(dataset));
 }

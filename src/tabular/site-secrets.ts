@@ -1,25 +1,31 @@
-// P6 in the CLI (design §3): rows are compared with the credential values of the site configuration the command
-// runs in. The configuration is loaded and checked as every engine command loads it (an invalid one stops the
-// build: it can never weaken the check), with the sites of a server's site store; every credential variable it
-// names is resolved by the engine's credential provider. Values are only compared; none is printed.
+// P6 in the CLI (design §3): rows are compared, with the engine's own secret set, with the credential values of
+// the site configuration the command runs in. The configuration is loaded and checked as every engine command
+// loads it (an invalid one stops the build: it can never weaken the check), with the sites of a server's site
+// store; every credential variable it names is resolved by the engine's credential provider. Values are only
+// compared; none is printed.
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 
 import type { LeaksSecret } from '@foliwake/tabular-core';
 
-import { chooseConfig } from '../cli/config-file.js';
+import { chooseConfig, folderConfig } from '../cli/config-file.js';
+import { SecretSet } from '../sources/secrets.js';
 import { credentialProviderFor } from '../credentials/provider.js';
 import { loadProjectConfig } from '../sites/config.js';
 import { withStoredSites } from '../sites/stored-project.js';
 
+function configProblem(code: string, message: string): Error {
+  return Object.assign(new Error(message), { code });
+}
+
 /** Keys whose string value names a credential variable (accessKeyEnv, previewTokenEnv, purgeTokenEnv …). */
 const CREDENTIAL_KEY = /Env$/;
+/** A credential variable name, as the configuration rules accept it. */
+const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,127}$/;
 /** The variables a `storage` entry uses when it names none. */
 const DEFAULT_STORAGE_NAMES = ['FOLIWAKE_S3_ACCESS_KEY', 'FOLIWAKE_S3_SECRET_KEY'];
-/**
- * Values shorter than this occur in ordinary text, so a row matches them only when a whole value equals one;
- * longer values are found anywhere inside a value.
- */
-const SUBSTRING_MIN = 8;
+/** The engine's secret set leaves out values this short (they occur in ordinary text): they match whole values. */
+const SET_MIN = 3;
 
 export interface SiteSecrets {
   leaksSecret: LeaksSecret | null;
@@ -27,25 +33,47 @@ export interface SiteSecrets {
   summary: string;
 }
 
-/** Every credential variable a configuration names: `*Env` keys and the maps of source `credentials`. */
-export function credentialNames(value: unknown, names = new Set<string>()): Set<string> {
-  if (Array.isArray(value)) value.forEach((item) => credentialNames(item, names));
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return names;
-  for (const [key, inner] of Object.entries(value)) {
-    if (CREDENTIAL_KEY.test(key) && typeof inner === 'string') names.add(inner);
-    else if (key === 'credentials' && inner !== null && typeof inner === 'object') {
-      for (const name of Object.values(inner)) if (typeof name === 'string') names.add(name);
-    } else credentialNames(inner, names);
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** The credential variables of one site: its `*Env` settings, its storage, its sources' credential maps. */
+function siteNames(site: Record<string, unknown>, names: Set<string>): void {
+  const add = (value: unknown) => {
+    if (typeof value === 'string' && ENV_NAME.test(value)) names.add(value);
+  };
+  for (const [key, value] of Object.entries(site)) if (CREDENTIAL_KEY.test(key)) add(value);
+  for (const part of ['cache', 'storage', 'media']) {
+    const inner = site[part];
+    if (isObject(inner)) for (const [key, value] of Object.entries(inner)) if (CREDENTIAL_KEY.test(key)) add(value);
   }
+  if (isObject(site.storage) && site.storage.accessKeyEnv === undefined) DEFAULT_STORAGE_NAMES.forEach(add);
+  for (const source of Array.isArray(site.sources) ? site.sources : []) {
+    if (isObject(source) && isObject(source.credentials)) Object.values(source.credentials).forEach(add);
+  }
+}
+
+/** Every credential variable the sites of a configuration name, and those of its top level (`*Env` keys). */
+export function credentialNames(config: unknown): Set<string> {
+  const names = new Set<string>();
+  if (!isObject(config)) return names;
+  for (const [key, value] of Object.entries(config)) {
+    if (CREDENTIAL_KEY.test(key) && typeof value === 'string' && ENV_NAME.test(value)) names.add(value);
+  }
+  for (const site of Array.isArray(config.sites) ? config.sites : []) if (isObject(site)) siteNames(site, names);
   return names;
 }
 
-/** The configuration as the engine uses it: checked, and with the sites of a site store when it has one. */
+/**
+ * The configuration as the engine uses it, from one reading of the file: checked by the engine's loader, with the
+ * sites of a site store. A file that changes while it is read stops the build.
+ */
 async function effectiveConfiguration(file: string): Promise<unknown> {
+  const text = await readFile(file, 'utf8');
   await loadProjectConfig({ file });
-  const raw = JSON.parse(await readFile(file, 'utf8')) as unknown;
-  const stored = await withStoredSites(raw, file);
-  if ('problems' in stored) throw new Error(`${file}: ${stored.problems.join('; ')}`);
+  if ((await readFile(file, 'utf8')) !== text) throw configProblem('CONFIG_INVALID', `${file} changed while read`);
+  const stored = await withStoredSites(JSON.parse(text) as unknown, file);
+  if ('problems' in stored) throw configProblem('CONFIG_INVALID', `${file}: ${stored.problems.join('; ')}`);
   return stored.raw;
 }
 
@@ -59,20 +87,36 @@ async function resolvedValues(names: Iterable<string>, env: NodeJS.ProcessEnv): 
   return values;
 }
 
-/** P6 over the values: long ones anywhere in a scalar, short ones as whole scalars. */
+/** P6 with the engine's secret set (any value of 3 characters or more, anywhere); shorter ones as whole values. */
 export function secretMatcher(values: string[]): LeaksSecret {
-  const long = values.filter((v) => v.length >= SUBSTRING_MIN);
-  const short = new Set(values.filter((v) => v.length < SUBSTRING_MIN));
-  return (text) => short.has(text) || long.some((value) => text.includes(value));
+  const set = new SecretSet(values);
+  const short = new Set(values.filter((v) => v.length < SET_MIN));
+  return (text) => short.has(text) || set.leaks(text);
 }
 
-/** The secret check of a build: the configuration named by --config, FOLIWAKE_CONFIG or the current folder. */
-export async function siteSecrets(configFlag: string | undefined, env = process.env): Promise<SiteSecrets> {
+/**
+ * The configuration of the build: --config, FOLIWAKE_CONFIG or the current folder's. When one is named and the
+ * folder has another, the build stops: a named file must never replace the credentials of the site it runs in.
+ */
+function chosenConfiguration(configFlag: string | undefined, env: NodeJS.ProcessEnv): string | null {
   const choice = chooseConfig(configFlag, { env, announce: false });
-  if (choice === null) return { leaksSecret: null, summary: 'no secret check: no site configuration here' };
-  const names = credentialNames(await effectiveConfiguration(choice.file));
-  for (const name of DEFAULT_STORAGE_NAMES) names.add(name);
+  if (choice === null || choice.source === 'folder') return choice?.file ?? null;
+  const folder = folderConfig(process.cwd());
+  if (folder !== null && path.resolve(folder) !== path.resolve(choice.file)) {
+    const message =
+      `${choice.file} is named, but this folder has ${folder}: run the build from another folder, ` +
+      "or name the folder's configuration";
+    throw configProblem('CONFIG_CONFLICT', message);
+  }
+  return choice.file;
+}
+
+/** The secret check of a build. */
+export async function siteSecrets(configFlag: string | undefined, env = process.env): Promise<SiteSecrets> {
+  const file = chosenConfiguration(configFlag, env);
+  if (file === null) return { leaksSecret: null, summary: 'no secret check: no site configuration here' };
+  const names = credentialNames(await effectiveConfiguration(file));
   const values = [...new Set(await resolvedValues(names, env))];
-  const summary = `secret check: ${values.length} credential value(s) of ${choice.file}`;
+  const summary = `secret check: ${values.length} credential value(s) of ${file}`;
   return { leaksSecret: secretMatcher(values), summary };
 }

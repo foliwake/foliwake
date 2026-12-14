@@ -2,6 +2,7 @@
 // on every row), the typed columns, P6 (secrets, before serialization) and the row limits. A refusal names the
 // row ordinal and the column, never a value (P7).
 import {
+  canonicalJson,
   encodeRow,
   IndexedFileError,
   type JsonValue,
@@ -46,7 +47,7 @@ function isPublic(rule: Publicness, row: SourceRow): boolean {
 /** Every scalar (string, number, boolean) and object key inside a value, as text: what P6 compares. */
 function* texts(value: JsonValue): Generator<string> {
   if (typeof value === 'string') yield value;
-  else if (typeof value === 'number' || typeof value === 'boolean') yield String(value);
+  else if (value === null || typeof value === 'number' || typeof value === 'boolean') yield String(value);
   else if (Array.isArray(value)) for (const item of value) yield* texts(item);
   else if (value !== null && typeof value === 'object') {
     for (const [key, inner] of Object.entries(value)) {
@@ -56,11 +57,12 @@ function* texts(value: JsonValue): Generator<string> {
   }
 }
 
-/** A lower bound of a member's canonical size: name, quotes and separators, and its value's text. */
-function estimatedBytes(name: string, value: JsonValue): number {
-  const text = typeof value === 'string' ? value : value === null ? 'null' : JSON.stringify(value);
-  return name.length + text.length + 4;
+/** The exact canonical UTF-8 size of one member (`"name":value,`), its value at most one field. */
+function memberBytes(name: string, value: JsonValue): number {
+  return UTF8.encode(`${canonicalJson(name)}:${canonicalJson(value)},`).length;
 }
+
+const UTF8 = new TextEncoder();
 
 export class RowProjector {
   private readonly meta: Meta;
@@ -80,25 +82,31 @@ export class RowProjector {
     if (!isPublic(this.plan.dataset.public, row)) return null;
     const values = this.normalize(row, ordinal);
     this.checkSecrets(values, ordinal);
+    this.checkSize(values, ordinal);
     return this.encode(values, ordinal);
   }
 
   /** The normalized row, in a prototype-free object, held to the row size while it grows. */
   private normalize(row: SourceRow, ordinal: number): Row {
     const values = Object.create(null) as Row;
-    let bytes = 2;
     for (const column of this.plan.columns) {
       try {
-        const value = normalizeValue(column, row.get(column.from));
-        bytes += estimatedBytes(column.name, value);
-        if (bytes > LIMITS.rowBytes) throw rowInvalid(ordinal, `a normalized row over ${LIMITS.rowBytes} bytes`);
-        values[column.name] = value;
+        values[column.name] = normalizeValue(column, row.get(column.from));
       } catch (error) {
         if (error instanceof ValueProblem) throw rowInvalid(ordinal, `column "${column.name}": ${error.message}`);
         throw error;
       }
     }
     return values;
+  }
+
+  /** The row's exact canonical size, member by member, before its payload is made. */
+  private checkSize(values: Row, ordinal: number): void {
+    let bytes = 1;
+    for (const [name, value] of Object.entries(values)) {
+      bytes += memberBytes(name, value);
+      if (bytes > LIMITS.rowBytes) throw rowInvalid(ordinal, `a normalized row over ${LIMITS.rowBytes} bytes`);
+    }
   }
 
   private checkSecrets(values: Row, ordinal: number): void {
