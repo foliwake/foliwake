@@ -1,4 +1,4 @@
-// The whole check (spec §8.2): one pass over every page and block in file order, in bounded memory (one
+// The whole check (spec §8.2): one pass over every page and block in index order, in bounded memory (one
 // leaf page and one block at a time). It adds to the lookup checks: every payload, the record count and the
 // longest key of the header.
 import { damaged } from './errors.js';

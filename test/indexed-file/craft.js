@@ -80,7 +80,10 @@ export function oneLevel(meta, blocks, options = {}) {
   });
 }
 
-/** Parts of a two-level file: `leaves` is a list of leaves, each a list of blocks (record lists). */
+/**
+ * Parts of a two-level file: `leaves` is a list of leaves, each a list of blocks (record lists). Options replace a
+ * part: `leafPage(i, entries)`, `leafMember(i, member)`, `rootEntry(i, entry)`, `header`.
+ */
 export function twoLevels(meta, leaves, options = {}) {
   const width = keyWidth(meta.key);
   const metaBytes = enc.encode(canonical(meta));
@@ -91,7 +94,7 @@ export function twoLevels(meta, leaves, options = {}) {
     const members = blocks.map((records) => gzipMember(rawBlock(records, width)));
     const entries = blocks.map((records, j) => ({ key: records[0].key, size: members[j].length }));
     const page = options.leafPage?.(i, entries) ?? encodePage(entries.map((e) => encodeBlockEntry(e, width)));
-    const member = gzipMember(page);
+    const member = options.leafMember?.(i, gzipMember(page)) ?? gzipMember(page);
     leafMembers.push(member);
     const bytes = members.reduce((n, m) => n + m.length, 0);
     rootEntries.push(

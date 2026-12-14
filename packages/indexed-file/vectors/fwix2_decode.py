@@ -10,8 +10,13 @@ payload or row.
     python3 -I fwix2_decode.py FILE
 
 Exit status 0 when the file is valid; 1 with "refused: <rule>" on stderr when it breaks a rule.
+
+The text check uses the pinned repertoire (unicode-assigned.json) and Python's own NFC data. NFC is exact for
+the vectors with any Python 3 (they hold no character newer than Unicode 6); for other files use a Python whose
+unicodedata is Unicode 15.1 or later (3.13+).
 """
 
+import bisect
 import hashlib
 import json
 import math
@@ -151,13 +156,29 @@ def shortest_digits(x):
 ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\t": "\\t"}
 
 
+def assigned_ranges():
+    """The code points assigned in the pinned Unicode version (unicode-assigned.json, next to this file)."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "unicode-assigned.json")) as f:
+        table = json.load(f)
+    pairs = [tuple(int(x, 16) for x in r.split("-")) for r in table["assigned"].split(" ")]
+    return [p[0] for p in pairs], [p[1] for p in pairs]
+
+
+STARTS, ENDS = assigned_ranges()
+
+
+def assigned(c):
+    i = bisect.bisect_right(STARTS, ord(c)) - 1
+    return i >= 0 and ord(c) <= ENDS[i]
+
+
 def text_ok(s):
-    """Well-formed, every code point assigned, NFC (spec §6.1)."""
+    """Well-formed, every code point assigned in Unicode 15.1, NFC (spec §6.1)."""
     try:
         s.encode("utf-8")
     except UnicodeEncodeError:
         return False
-    if any(unicodedata.category(c) == "Cn" for c in s):
+    if not all(assigned(c) for c in s):
         return False
     return unicodedata.normalize("NFC", s) == s
 
@@ -418,6 +439,7 @@ def encode_key(components, row):
         if len(components) > 1 and c["type"] == "string":
             part = part.replace(b"\x00", b"\x00\xff") + b"\x00\x01"
         parts.append(part)
+        need(sum(len(p) for p in parts) <= 1024, "key: longer than 1024 bytes")
     key = b"".join(parts)
     need(1 <= len(key) <= 1024, "key: length")
     return key

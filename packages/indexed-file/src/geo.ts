@@ -2,8 +2,16 @@
 // Draft: the scheme is frozen only after the search rules are tested (design slice T7).
 import { invalidInput } from './errors.js';
 
+/** Why `bits` is not a cell size of `geohash-bits/1` (an even integer from 2 to 60), or null. */
+export function geoBitsProblem(bits: unknown): string | null {
+  const valid = typeof bits === 'number' && Number.isInteger(bits) && bits >= 2 && bits <= 60 && bits % 2 === 0;
+  return valid ? null : 'an even integer from 2 to 60';
+}
+
 /** The cell of a point as a bigint of `bits` bits. Longitude 180 is written as −180; latitude 90 is the top row. */
 export function geoCell(lat: number, lng: number, bits: number): bigint {
+  const problem = geoBitsProblem(bits);
+  if (problem !== null) throw invalidInput(`geo bits must be ${problem}`);
   if (!Number.isFinite(lat) || lat < -90 || lat > 90) throw invalidInput('a latitude outside [-90, 90]');
   if (!Number.isFinite(lng) || lng < -180 || lng > 180) throw invalidInput('a longitude outside [-180, 180]');
   const half = bits / 2;

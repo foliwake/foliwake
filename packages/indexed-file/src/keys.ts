@@ -109,6 +109,13 @@ function joinParts(parts: (Uint8Array | number[])[]): Uint8Array {
   return out;
 }
 
+/** The encoded length of a string part of a composite key: its bytes, one more per 0x00, and the end mark. */
+function escapedLength(bytes: Uint8Array): number {
+  let zeros = 0;
+  for (const byte of bytes) if (byte === 0) zeros += 1;
+  return bytes.length + zeros + 2;
+}
+
 /** The key of `values` (one per component, in order). Refuses an empty key and one over 1 024 bytes. */
 export function encodeKey(key: readonly KeyComponent[], values: readonly KeyValue[]): Uint8Array {
   if (values.length !== key.length) throw invalidInput(`a key needs ${key.length} values, got ${values.length}`);
@@ -116,10 +123,10 @@ export function encodeKey(key: readonly KeyComponent[], values: readonly KeyValu
   let length = 0;
   key.forEach((component, i) => {
     const bytes = componentBytes(component, values[i]!, `key component "${component.name}"`);
-    const part = key.length > 1 && component.type === 'string' ? escapeStringPart(bytes) : bytes;
-    length += part.length;
+    const escaped = key.length > 1 && component.type === 'string';
+    length += escaped ? escapedLength(bytes) : bytes.length;
     if (length > MAX_KEY_BYTES) throw invalidInput(`a key is longer than ${MAX_KEY_BYTES} bytes`);
-    parts.push(part);
+    parts.push(escaped ? escapeStringPart(bytes) : bytes);
   });
   if (length === 0) throw invalidInput('a key is empty');
   return joinParts(parts);

@@ -17,6 +17,7 @@ import {
 } from './constants.js';
 import { crc32 } from './crc32.js';
 import { IndexedFileError, invalidInput } from './errors.js';
+import { deepFreeze } from './freeze.js';
 import { gzipMember } from './gzip.js';
 import { encodeHeader, type Header } from './header.js';
 import { encodeBlockEntry, encodeLeafEntry, encodePage } from './index-pages.js';
@@ -37,9 +38,12 @@ export type Sink = (chunk: Uint8Array) => void | Promise<void>;
 export interface WriterOptions {
   meta: MetaInput;
   blockSize?: number;
-  /** Receives each compressed data block, in order. */
+  /** Receives each compressed data block, in order; it owns the buffer (it may keep or transfer it). */
   onData: Sink;
-  /** Receives each compressed leaf page, in order. They are part of the file only when it has two levels. */
+  /**
+   * Receives each compressed leaf page, in order, and owns it. Leaf pages are part of the file only when it has
+   * two levels.
+   */
   onLeaf: Sink;
 }
 
@@ -114,10 +118,12 @@ export class IndexedFileWriter {
   private leafCount = 0;
   private leafBytes = 0;
   private finished = false;
+  private busy = false;
+  private failed = false;
 
   constructor(options: WriterOptions) {
     const { meta, bytes } = checkedMeta(options.meta);
-    this.meta = meta;
+    this.meta = deepFreeze(meta);
     this.metaBytes = bytes;
     this.keyWidth = keyWidth(meta.key);
     this.blockSize = checkBlockSize(options.blockSize ?? DEFAULT_BLOCK_SIZE);
@@ -130,7 +136,30 @@ export class IndexedFileWriter {
    * the meta whose key is `key`; a record is at most 1 MiB. The writer keeps its own copy of the key.
    */
   async add(key: Uint8Array, payload: Uint8Array): Promise<void> {
+    return this.exclusive(() => this.addRecord(key, payload));
+  }
+
+  /**
+   * Runs one call at a time: a call made while another is still running is refused, and after any failure the
+   * writer refuses everything, so a file never mixes the state of two calls.
+   */
+  private async exclusive<T>(run: () => Promise<T>): Promise<T> {
+    if (this.failed) throw invalidInput('the writer failed earlier');
+    if (this.busy) throw invalidInput('a writer call is still running: await each call before the next');
+    this.busy = true;
+    try {
+      return await run();
+    } catch (error) {
+      this.failed = true;
+      throw error;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async addRecord(key: Uint8Array, payload: Uint8Array): Promise<void> {
     if (this.finished) throw invalidInput('the writer is finished');
+    if (key.length < 1 || key.length > MAX_KEY_BYTES) throw invalidInput('a key has 1 to 1 024 bytes');
     const length = recordLength(key.length, payload.length, this.keyWidth);
     if (length > MAX_RECORD_BYTES) throw invalidInput('a record is larger than 1 MiB');
     // A copy, also of a Node Buffer (whose slice() is a view of the same memory).
@@ -148,7 +177,6 @@ export class IndexedFileWriter {
   }
 
   private checkKey(key: Uint8Array): void {
-    if (key.length < 1 || key.length > MAX_KEY_BYTES) throw invalidInput('a key has 1 to 1 024 bytes');
     if (this.keyWidth > 0 && key.length !== this.keyWidth) throw invalidInput(`a key has ${this.keyWidth} bytes`);
     const problem = encodedKeyProblem(this.meta.key, key);
     if (problem !== null) throw invalidInput(`a key that does not follow the key spec: ${problem}`);
@@ -178,13 +206,15 @@ export class IndexedFileWriter {
       offset += record.length;
     }
     const member = gzipMember(raw);
+    // The sink owns the member from here (it may transfer its buffer): its size is taken first.
+    const size = member.length;
     await this.onData(member);
     const key = this.blockFirstKey!;
     this.block = [];
     this.blockBytes = 0;
     this.blockCount += 1;
-    this.dataBytes += member.length;
-    await this.addBlockEntry(key, member.length);
+    this.dataBytes += size;
+    await this.addBlockEntry(key, size);
   }
 
   private async addBlockEntry(key: Uint8Array, size: number): Promise<void> {
@@ -203,21 +233,22 @@ export class IndexedFileWriter {
   private async closeLeaf(): Promise<void> {
     const leaf = this.leaf!;
     const member = gzipMember(leaf.page.page());
+    const size = member.length;
     await this.onLeaf(member);
     this.leaf = null;
     this.leafCount += 1;
-    this.leafBytes += member.length;
-    this.root.push(
-      encodeLeafEntry(
-        { key: leaf.firstKey, size: member.length, blocks: leaf.blocks, bytes: leaf.bytes },
-        this.keyWidth,
-      ),
-    );
+    this.leafBytes += size;
+    const entry = { key: leaf.firstKey, size, blocks: leaf.blocks, bytes: leaf.bytes };
+    this.root.push(encodeLeafEntry(entry, this.keyWidth));
     if (this.single === null && this.root.sizeWith(0) > MAX_ROOT_INFLATED) throw tooManyLeaves();
   }
 
   /** Closes the last block and leaf page and returns the head of the file. */
   async finish(): Promise<WriterResult> {
+    return this.exclusive(() => this.finishFile());
+  }
+
+  private async finishFile(): Promise<WriterResult> {
     if (this.finished) throw invalidInput('the writer is finished');
     this.finished = true;
     if (this.block.length > 0) await this.closeBlock();

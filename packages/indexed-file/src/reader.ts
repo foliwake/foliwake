@@ -31,9 +31,11 @@ export interface ScanOptions {
   limit?: number;
 }
 
-/** Leaf pages kept parsed: at most this many, and at most this many inflated bytes. */
+/** Leaf pages kept parsed: at most this many, and at most this many retained bytes (estimated, below). */
 const LEAF_CACHE_PAGES = 64;
-const LEAF_CACHE_BYTES = 4 * 1_048_576;
+const LEAF_CACHE_BYTES = 8 * 1_048_576;
+/** What one parsed entry keeps besides the page bytes: its objects and key view (a generous estimate). */
+const ENTRY_OVERHEAD = 192;
 
 /** The index of the last key ≤ `key`, or −1. */
 function lastAtOrBelow(keys: readonly Uint8Array[], key: Uint8Array): number {
@@ -91,6 +93,8 @@ class LeafCache {
   }
 
   put(index: number, children: Children, bytes: number): void {
+    const replaced = this.pages.get(index);
+    if (replaced !== undefined) this.bytes -= replaced.bytes;
     this.pages.set(index, { children, bytes });
     this.bytes += bytes;
     while (this.pages.size > LEAF_CACHE_PAGES || (this.bytes > LEAF_CACHE_BYTES && this.pages.size > 1)) {
@@ -103,6 +107,8 @@ class LeafCache {
 
 export class IndexedFile {
   private readonly leafCache = new LeafCache();
+  /** Leaf pages being read: callers that need the same page share one read. */
+  private readonly leafReads = new Map<number, Promise<Children>>();
   private readonly rootKeys: Uint8Array[];
 
   private constructor(private readonly opened: OpenedFile) {
@@ -155,7 +161,8 @@ export class IndexedFile {
   private found(record: FileRecord, where: string): FoundRecord {
     const meta = this.opened.meta;
     const rows = meta.payload === 'bytes' ? null : checkRowPayload(meta, record.key, record.payload, where);
-    return { ...record, rows };
+    // Copies: a returned record never shares memory with the block or with other records.
+    return { key: new Uint8Array(record.key), payload: new Uint8Array(record.payload), rows };
   }
 
   private rootChildren(): Children {
@@ -165,10 +172,18 @@ export class IndexedFile {
   private async leaf(index: number): Promise<Children> {
     const cached = this.leafCache.get(index);
     if (cached !== undefined) return cached;
+    const pending = this.leafReads.get(index);
+    if (pending !== undefined) return pending;
+    const read = this.readLeafChildren(index).finally(() => this.leafReads.delete(index));
+    this.leafReads.set(index, read);
+    return read;
+  }
+
+  private async readLeafChildren(index: number): Promise<Children> {
     const interval = childInterval(this.rootKeys, index, WHOLE);
     const { blocks, inflatedBytes } = await readLeaf(this.opened, index, interval);
     const children = { blocks, keys: blocks.map((b) => b.entry.key), interval, label: ` of leaf page ${index}` };
-    this.leafCache.put(index, children, inflatedBytes);
+    this.leafCache.put(index, children, inflatedBytes + blocks.length * ENTRY_OVERHEAD);
     return children;
   }
 

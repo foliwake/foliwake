@@ -4,6 +4,7 @@ import { parseCanonicalJson } from './canonical-json.js';
 import { gzipBound, HEADER_BYTES, MAX_BLOCK_INFLATED, MAX_ROOT_INFLATED, OPEN_WINDOW } from './constants.js';
 import { crc32 } from './crc32.js';
 import { damaged, IndexedFileError } from './errors.js';
+import { deepFreeze } from './freeze.js';
 import { gunzipMember } from './gzip.js';
 import { decodeHeader, type Header } from './header.js';
 import { type BlockEntry, type LeafEntry, parseBlockPage, parseRootOfLeaves } from './index-pages.js';
@@ -103,15 +104,6 @@ function readRoot(opened: OpenedFile, head: Uint8Array): void {
   };
   const leaves = parseRootOfLeaves(root, shape, totals, gzipBound(header.blockSize), 'root index');
   placeLeaves(opened, leaves, leafStart, dataStart);
-}
-
-/** Freezes a parsed value and everything in it: the checked header and meta are never changed afterwards. */
-function deepFreeze<T>(value: T): T {
-  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
-    for (const inner of Object.values(value)) deepFreeze(inner);
-    Object.freeze(value);
-  }
-  return value;
 }
 
 /** Reads and checks the head of a file: one read of at most 65 536 bytes. */

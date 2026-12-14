@@ -23,7 +23,8 @@ File extension `.fwix`. Media type `application/vnd.foliwake.fwix` (proposed; no
 - **Block**: whole records in key order, compressed as one gzip member.
 - **Index page**: entries in key order that give each child's first key and compressed size, compressed as one
   gzip member. The **root** is the first page; with two levels its children are **leaf** pages.
-- All integers in the header are little-endian. All integers elsewhere are varints (§5.1).
+- Integers of the header and of gzip trailers are little-endian; lengths, sizes and counts elsewhere are varints
+  (§5.1); integer key parts have their own big-endian encodings (§4.1).
 
 ## 2. Layout and header
 
@@ -60,7 +61,7 @@ every file and reads header, meta and the whole root.
 | 48 | 8 | record count |  |
 | 56 | 8 | block count |  |
 | 64 | 4 | leaf count | 0 with one level |
-| 68 | 4 | longest key | at most 1 024; 0 in an empty file, else above 0 and equal to a non-zero key width |
+| 68 | 4 | longest key | 0 in an empty file, else 1 to 1 024; equal to the key width when that is not 0 |
 | 72 | 8 | file size | `96 + meta + root + leaf + data`, and the real size of the file |
 | 80 | 4 | meta CRC-32 | of the meta bytes |
 | 84 | 8 | reserved | 0 |
@@ -125,7 +126,7 @@ Canonical JSON (§6.1), at most four levels deep. Unknown fields are refused; al
 - A name (column, key component, coordinate) is 1 to 64 UTF-16 code units of text (§6.1) without control
   characters (U+0000 to U+001F, U+007F to U+009F).
 - Column types: `string`, `int`, `decimal`, `bool`, `date`, `datetime`, `json` (§6.2).
-- No date, host name, source address or path of the building machine is stored anywhere in the file.
+- The writer stores no build time, host name, source address or path of the building machine.
 
 ## 4. Keys
 
@@ -147,7 +148,8 @@ when one is a prefix of the other).
 Byte order equals numeric order for the integer types. A reader checks the structure of **every** key it reads,
 in the index and in the blocks, against the key spec: `string` parts are text (§6.1) and correctly escaped and
 ended (§4.3), `u64` is at most 2^53 − 1, `i64` within ±(2^53 − 1), the bits of a `geo` part below its cell are 0,
-the fixed parts have their widths and nothing follows the last part. The writer refuses such keys.
+the fixed parts have their widths and nothing follows the last part. The writer refuses keys that break these
+rules.
 
 **Key width.** When every component has a fixed size, the key width is their sum (at most 64) and every key has
 it; then neither records nor index entries store a key length. Otherwise the key width is 0.
@@ -155,7 +157,8 @@ it; then neither records nor index entries store a key length. Otherwise the key
 ### 4.2 Geo cells `geohash-bits/1` (draft)
 
 `{"type": "geo", "name": <cell name>, "scheme": "geohash-bits/1", "bits": B, "lat": <column>, "lng": <column>}`.
-`B` is even, 2 to 60. The cell name is not a column name.
+`B` is even, 2 to 60. The cell name is not a column name; `lat` and `lng` are two different names. With row
+payloads they are `decimal` columns; with `bytes` they are labels only (the builder computes the cells).
 
 - Longitude in `[−180, 180]`, `180` counts as `−180`; latitude in `[−90, 90]`.
 - `x = min(floor((lng + 180) / 360 × 2^(B/2)), 2^(B/2) − 1)` and
@@ -214,10 +217,11 @@ entry lists, and every key lies inside the block's interval (§7.2). Nothing is 
 
 RFC 8785 (JCS) with stricter rules:
 
-- strings and object keys are **text**: well-formed Unicode, every code point assigned (general category not
-  `Cn`), in NFC. NFC never changes for assigned code points, so two implementations agree on it; one with an older
-  Unicode version refuses text with code points it does not know (the reference implementation uses the Unicode
-  version of its JavaScript runtime);
+- strings and object keys are **text**: well-formed Unicode, every code point **assigned in Unicode 15.1**
+  (general category other than `Cn` in that version; the list is `vectors/unicode-assigned.json`), in NFC. The
+  repertoire is pinned, so every implementation accepts the same text; NFC never changes for assigned code points,
+  so every implementation with Unicode 15.1 or later computes the same NFC. A later format or profile version may
+  move the pin;
 - a number is finite and not −0, and is written as ECMAScript writes it (a safe integer, or a double that prints
   and parses back to itself);
 - object keys appear once, sorted by UTF-16 code units; no white space.
@@ -236,8 +240,8 @@ One canonical JSON object with exactly the columns of `meta.columns`, at most 17
 | `int` | a safe integer |
 | `decimal` | a string `-?[0-9]{1,40}(\.[0-9]{1,40})?`, as written in the source |
 | `bool` | `true` or `false` |
-| `date` | a string `YYYY-MM-DD`, a real day of the Gregorian calendar |
-| `datetime` | a string `YYYY-MM-DDTHH:MM[:SS[.fraction]]` with `Z` or `±HH:MM`, fraction 1 to 9 digits |
+| `date` | a string `YYYY-MM-DD`, years 0000 to 9999, a real day of the proleptic Gregorian calendar |
+| `datetime` | `<date>THH:MM[:SS[.f]]` and `Z` or `±HH:MM`; hours 00–23; `f` 1 to 9 digits |
 | `json` | any canonical JSON value |
 
 ### 6.3 `row-json-group/1`
@@ -346,8 +350,9 @@ records always give the same file:
 - leaf pages packed by the same rule, the entry count counted; the one-level and two-level rule of §7.3;
 - the gzip header of §5.2;
 - deflate by **fflate 0.8.3** (MIT licence, pure JavaScript), `deflateSync` with `level: 6, mem: 8`; when the
-  member would be larger than `gzipBound` of its inflated size, stored blocks instead: 65 535 bytes each, the last
-  one shorter, one empty block for no bytes, `BFINAL` on the last;
+  member would be larger than `gzipBound` of its inflated size, stored blocks instead: `max(1, ceil(n / 65 535))`
+  blocks of 65 535 bytes, the last one holding the rest (a multiple of 65 535 gets no extra empty block; no bytes
+  get one empty block), `BFINAL` on the last;
 - the rows of a group in primary-key order (§6.3).
 
 A change of any of these is a new profile, `fwix-writer/2`. The block rule is part of the profile, not of the
@@ -374,7 +379,8 @@ format: a reader does not refuse a file whose blocks are packed otherwise.
 the writer produces for them: every key type, both row payloads, `bytes`, an empty file, one level and two
 levels. `vectors.json` lists each file's SHA-256 and a digest of its records. The tests rebuild every vector and
 compare the bytes. `fwix2_decode.py` is an independent decoder (Python, its own parser, zlib for inflation) that
-checks every rule of §2 to §7 and prints the records' digest; the tests compare it with the listed one.
+checks every rule of §2 to §7 and prints the records' digest; the tests compare it with the listed one. It is a
+tool for the vectors: it reads files of at most 64 MiB into memory and prints no key, payload or row.
 
 Error codes of the reference implementation: `NOT_FWIX`, `UNSUPPORTED_VERSION`, `INCOMPATIBLE_TAG`, `DAMAGED`,
 `INVALID_INPUT` (a writer's or encoder's refusal of its input). Messages name the rule and the

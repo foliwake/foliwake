@@ -20,6 +20,15 @@
       "recordsDigest": "f0c2ec9893585e884bc05a496d43ca2ee38e8c679c87fa4b33ad6c7e82c0c7b2"
     },
     {
+      "name": "stored-fallback",
+      "file": "stored-fallback.fwix",
+      "bytes": 70317,
+      "sha256": "73da8ede82401a6de9cd011fcf63f0c52f73bce434cf1c222b868afff3bc03fb",
+      "levels": 1,
+      "records": 2,
+      "recordsDigest": "9889161a44b0e3a31e25eaf3d81858e6c1a15d350524275eecd73794eee927fc"
+    },
+    {
       "name": "composite-timetable",
       "file": "composite-timetable.fwix",
       "bytes": 715,

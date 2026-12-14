@@ -35,12 +35,14 @@ async function requirePython() {
   }
 }
 
-test('the manifest lists every vector input, for the current writer profile', () => {
+test('the manifest lists every vector input, for the current writer profile', T, () => {
   assert.equal(MANIFEST.writer, lib.WRITER_PROFILE);
   assert.deepEqual(
     MANIFEST.vectors.map((v) => v.name),
     VECTORS.map((v) => v.name),
   );
+  const table = JSON.parse(readFileSync(path.join(DIR, 'unicode-assigned.json'), 'utf8'));
+  assert.ok(table.unicode === lib.PINNED_UNICODE && table.assigned === lib.ASSIGNED_RANGES, 'the two Unicode tables');
   const levels = new Set(MANIFEST.vectors.map((v) => v.levels));
   assert.deepEqual([...levels].sort(), [1, 2]);
   assert.ok(MANIFEST.vectors.some((v) => v.records === 0));

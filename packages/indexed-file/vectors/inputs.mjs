@@ -18,6 +18,13 @@ function hashRecords() {
   return records.sort((a, b) => (a.key < b.key ? -1 : 1));
 }
 
+/** 70 000 bytes of a SHA-256 chain: incompressible, so fflate's member would pass the bound (stored blocks). */
+function incompressible() {
+  const parts = [];
+  for (let i = 0; parts.length * 32 < 70_000; i += 1) parts.push(sha256(`stored ${i}`));
+  return hex(Buffer.concat(parts).subarray(0, 70_000));
+}
+
 /** Rows whose 1 006-byte keys force two index levels at the smallest block size. */
 function longKeyRows() {
   const rows = [];
@@ -102,6 +109,15 @@ export const VECTORS = [
     blockSize: 4096,
     meta: { key: [{ name: 'position', type: 'hash64' }], payload: 'bytes', tag: 'vectors/hash64-bytes' },
     records: hashRecords(),
+  },
+  {
+    name: 'stored-fallback',
+    blockSize: 4096,
+    meta: { key: [{ name: 'k', type: 'u32' }], payload: 'bytes', tag: 'vectors/stored-fallback' },
+    records: [
+      { key: '00000001', payload: incompressible() },
+      { key: '00000002', payload: '00' },
+    ],
   },
   {
     name: 'composite-timetable',

@@ -95,7 +95,9 @@ test('write then read gives every record back: random keys, payloads and block s
       assert.ok(same((await file.get(record.key)).payload, record.payload), `seed ${seed}: get`);
     }
     const missing = spec.make(r);
-    if (!records.some((x) => lib.compareBytes(x.key, missing) === 0)) assert.equal(await file.get(missing), null);
+    if (!records.some((x) => lib.compareBytes(x.key, missing) === 0)) {
+      assert.ok((await file.get(missing)) === null, `seed ${seed}: a missing key was found`);
+    }
     if (records.length > 2) {
       const [i, j] = [r.int(records.length), r.int(records.length)].sort((a, b) => a - b);
       const range = await collect(file.scan({ from: records[i].key, to: records[j].key }));
@@ -161,7 +163,7 @@ test('composite keys sort as their tuples, strings with NUL and prefixes include
     { name: 't', type: 'string' },
   ];
   const r = random(5);
-  const strings = ['', 'a', 'a\u0000', 'a\u0000\u0000', 'a\u0001', 'ab', 'b', '\u0000', 'é', 'zÿ'];
+  const strings = ['', 'a', 'a\u0000', 'a\u0000\u0000', 'a\u0001', 'ab', 'b', '\u0000', 'é', 'z\u00ff'];
   const tuples = Array.from({ length: 400 }, () => [
     r.pick(strings.filter(Boolean)),
     r.int(2001) - 1000,
@@ -170,7 +172,7 @@ test('composite keys sort as their tuples, strings with NUL and prefixes include
   const cmpText = (a, b) => lib.compareBytes(enc.encode(a), enc.encode(b));
   const byTuple = [...tuples].sort((a, b) => cmpText(a[0], b[0]) || a[1] - b[1] || cmpText(a[2], b[2]));
   const byBytes = [...tuples].sort((a, b) => lib.compareBytes(lib.encodeKey(key, a), lib.encodeKey(key, b)));
-  assert.deepEqual(byBytes, byTuple);
+  assert.ok(JSON.stringify(byBytes) === JSON.stringify(byTuple), 'encoded order differs from tuple order');
 });
 
 test('integer and geo key components keep numeric order', T, () => {
@@ -196,16 +198,16 @@ test('varints: round trip, shortest form, at most 8 bytes and 2^53 − 1', T, ()
 });
 
 test('canonical JSON: JCS order and numbers; refuses -0, non-NFC, lone surrogates, non-finite numbers', T, () => {
-  assert.equal(
-    lib.canonicalJson({ b: 1, a: [true, null, 'x'], é: 1e21, c: 0.1, d: -5e-7 }),
-    '{"a":[true,null,"x"],"b":1,"c":0.1,"d":-5e-7,"é":1e+21}',
-  );
-  assert.equal(lib.canonicalJson({ '\u{1f600}': 1, '｡': 2 }), '{"\u{1f600}":1,"｡":2}');
-  for (const bad of [-0, 'é', '\ud800', Number.NaN, Infinity, { k: undefined }, new Date(0)]) {
+  const written = lib.canonicalJson({ b: 1, a: [true, null, 'x'], é: 1e21, c: 0.1, d: -5e-7 });
+  assert.ok(written === '{"a":[true,null,"x"],"b":1,"c":0.1,"d":-5e-7,"é":1e+21}', 'JCS order and numbers');
+  const sorted = lib.canonicalJson({ '\u{1f600}': 1, '\uff61': 2 });
+  assert.ok(sorted === '{"\u{1f600}":1,"\uff61":2}', 'keys sorted by UTF-16 code units');
+  for (const bad of [-0, 'e\u0301', '\ud800', Number.NaN, Infinity, { k: undefined }, new Date(0)]) {
     assert.throws(() => lib.canonicalJson({ v: bad }), { code: 'INVALID_INPUT' });
   }
-  assert.deepEqual(lib.parseCanonicalJson(enc.encode('{"a":[1,"b"]}'), 't', 4), { a: [1, 'b'] });
-  for (const text of ['{"a":1,"a":1}', ' {}', '{"a":1.0}', '{"a":"\\u0041"}', '﻿{}', '{"b":1,"a":2}']) {
+  const parsed = lib.parseCanonicalJson(enc.encode('{"a":[1,"b"]}'), 't', 4);
+  assert.ok(JSON.stringify(parsed) === '{"a":[1,"b"]}', 'a canonical text parses back to itself');
+  for (const text of ['{"a":1,"a":1}', ' {}', '{"a":1.0}', '{"a":"\\u0041"}', '\ufeff{}', '{"b":1,"a":2}']) {
     assert.throws(() => lib.parseCanonicalJson(enc.encode(text), 't', 4), { code: 'DAMAGED' });
   }
 });
@@ -287,14 +289,10 @@ test('row helpers: types, groups and the key of a row', T, async () => {
     { city: 'a', id: 2, on: null },
     { city: 'a', id: -1, on: '2024-02-29' },
   ]);
-  assert.equal(
-    new TextDecoder().decode(payload),
-    '[{"city":"a","id":-1,"on":"2024-02-29"},{"city":"a","id":2,"on":null}]',
-  );
-  assert.deepEqual(
-    lib.checkRowPayload(meta, enc.encode('a'), payload, 't').map((r) => r.id),
-    [-1, 2],
-  );
+  const text = new TextDecoder().decode(payload);
+  assert.ok(text === '[{"city":"a","id":-1,"on":"2024-02-29"},{"city":"a","id":2,"on":null}]', 'group order');
+  const ids = lib.checkRowPayload(meta, enc.encode('a'), payload, 't').map((r) => r.id);
+  assert.ok(ids.length === 2 && ids[0] === -1 && ids[1] === 2, 'group rows read back in order');
   assert.ok(lib.isDatetime('2026-12-14T23:59:59.123456789-12:00'));
   assert.ok(!lib.isDatetime('2026-12-14T24:00Z'));
   assert.ok(lib.isDecimal('-0.50') && !lib.isDecimal('1e5') && !lib.isDecimal('.5'));
@@ -305,8 +303,8 @@ test('an empty file: one level, nothing to get or scan', T, async () => {
   const bytes = await lib.writeIndexedFile(meta, []);
   const file = await lib.openIndexedFile(bytesSource(bytes));
   assert.equal(file.header.recordCount, 0);
-  assert.equal(await file.get(enc.encode('a')), null);
-  assert.deepEqual(await collect(file.scan()), []);
+  assert.ok((await file.get(enc.encode('a'))) === null, 'an empty file found a key');
+  assert.ok((await collect(file.scan())).length === 0, 'an empty file scanned records');
 });
 
 test('incompressible members stay within the bound: stored blocks instead of a larger deflate', T, async () => {
@@ -358,8 +356,8 @@ test('the writer keeps its own copy of each key: a producer may reuse its buffer
 });
 
 test('text: unassigned code points, sparse arrays; geo below 180; frozen meta and header', T, async () => {
-  assert.throws(() => lib.canonicalJson({ v: '￿' }), { code: 'INVALID_INPUT', message: /unassigned/ });
-  assert.throws(() => lib.encodeKey([{ name: 'k', type: 'string' }], ['￿']), { code: 'INVALID_INPUT' });
+  assert.throws(() => lib.canonicalJson({ v: '\uffff' }), { code: 'INVALID_INPUT', message: /not assigned/ });
+  assert.throws(() => lib.encodeKey([{ name: 'k', type: 'string' }], ['\uffff']), { code: 'INVALID_INPUT' });
   assert.throws(() => lib.canonicalJson({ v: [1, , 2] }), { code: 'INVALID_INPUT', message: /sparse/ });
   const east = lib.geoCell(0, 179.99999999999997, 28);
   assert.notEqual(east, lib.geoCell(0, -180, 28));
@@ -389,7 +387,7 @@ test('a bounded scan reads no leaf page and no block at or past its end', T, asy
   assert.equal(first.length, 1);
   // The open read, the first leaf page and the first block: nothing past the end key.
   assert.equal(reads.length, 3);
-  assert.deepEqual(await collect(file.scan({ from: records[5].key, to: records[5].key })), []);
+  assert.ok((await collect(file.scan({ from: records[5].key, to: records[5].key }))).length === 0, 'empty range');
   assert.equal(reads.length, 3);
 });
 
@@ -464,8 +462,8 @@ test('deflate code sets: the decoder and zlib agree on complete, incomplete and 
     ['only the end code (one code of length 1)', dynamicBlock({ 256: 1 }, [0], [256]), ''],
   ];
   for (const [name, deflate, text] of accepted) {
-    assert.equal(Buffer.from(zlib.inflateRawSync(deflate)).toString(), text, `zlib: ${name}`);
-    assert.equal(Buffer.from(inflateRawExact(deflate, 0, deflate.length, text.length)).toString(), text, name);
+    assert.ok(Buffer.from(zlib.inflateRawSync(deflate)).toString() === text, `zlib: ${name}`);
+    assert.ok(Buffer.from(inflateRawExact(deflate, 0, deflate.length, text.length)).toString() === text, name);
   }
   const refused = [
     ['an over-subscribed literal code', dynamicBlock({ 65: 1, 66: 1, 256: 1 }, [0], [256])],
@@ -476,4 +474,108 @@ test('deflate code sets: the decoder and zlib agree on complete, incomplete and 
     assert.throws(() => zlib.inflateRawSync(deflate), undefined, `zlib accepted ${name}`);
     assert.throws(() => inflateRawExact(deflate, 0, deflate.length, 0), { code: 'DAMAGED' }, name);
   }
+});
+
+test('the writer: frozen meta, one call at a time, sinks that take their buffers', T, async () => {
+  const meta = { key: [{ name: 'n', type: 'u32' }], payload: 'bytes', tag: 'w/1' };
+  const writer = new lib.IndexedFileWriter({ meta, onData: () => {}, onLeaf: () => {} });
+  assert.throws(() => {
+    writer.meta.payload = 'row-json/1';
+  }, TypeError);
+  const key = (n) => Uint8Array.of(0, 0, 0, n);
+  const first = writer.add(key(1), new Uint8Array(1));
+  await assert.rejects(writer.add(key(2), new Uint8Array(1)), { code: 'INVALID_INPUT', message: /still running/ });
+  await first;
+  await writer.add(key(2), new Uint8Array(1));
+  await writer.finish();
+  for (const blockSize of [4096]) {
+    const pad = 'x'.repeat(1000);
+    const strings = { key: [{ name: 'id', type: 'string' }], payload: 'bytes', tag: 'w/1' };
+    const records = Array.from({ length: 600 }, (_, i) => ({
+      key: enc.encode(`${String(i).padStart(6, '0')}${pad}`),
+      payload: new Uint8Array(500),
+    }));
+    const data = [];
+    const leaves = [];
+    // A sink that transfers each buffer away, as one that posts it to a worker does.
+    const transfer = (list) => (chunk) => {
+      list.push(structuredClone(chunk, { transfer: [chunk.buffer] }));
+    };
+    const transferring = new lib.IndexedFileWriter({
+      meta: strings,
+      blockSize,
+      onData: transfer(data),
+      onLeaf: transfer(leaves),
+    });
+    for (const record of records) await transferring.add(record.key, record.payload);
+    const { head, header } = await transferring.finish();
+    assert.equal(header.levels, 2);
+    const bytes = new Uint8Array(Buffer.concat([head, ...leaves, ...data]));
+    assert.equal((await lib.verifyIndexedFile(bytesSource(bytes))).records, 600);
+  }
+});
+
+test('public values cannot change the format: frozen lists, no exported gzip header', T, async () => {
+  assert.ok(Object.isFrozen(lib.COLUMN_TYPES) && Object.isFrozen(lib.PAYLOAD_KINDS));
+  assert.equal(lib.GZIP_HEADER, undefined);
+  const before = lib.gzipMember(enc.encode('abc'));
+  assert.equal(before[9], 0xff);
+});
+
+test('text outside Unicode 15.1 is refused everywhere, whatever the runtime knows', T, () => {
+  // U+1FAE9 was assigned in Unicode 16.0.
+  assert.equal(lib.PINNED_UNICODE, '15.1');
+  assert.throws(() => lib.canonicalJson({ v: '\u{1fae9}' }), { code: 'INVALID_INPUT', message: /15\.1/ });
+  assert.throws(() => lib.encodeKey([{ name: 'k', type: 'string' }], ['\u{1fae9}']), { code: 'INVALID_INPUT' });
+  assert.equal(lib.nameProblem('a\u{1fae9}') !== null, true);
+  assert.ok(lib.canonicalJson({ v: '\u{1fae8}' }).length > 0, 'U+1FAE8 (Unicode 15.0) is text');
+});
+
+test('records returned by a scan own their bytes: transferring one leaves the next intact', T, async () => {
+  const meta = { key: [{ name: 'n', type: 'u32' }], payload: 'bytes', tag: 'w/1' };
+  const records = [1, 2, 3].map((n) => ({ key: Uint8Array.of(0, 0, 0, n), payload: Uint8Array.of(n, n, n) }));
+  const file = await lib.openIndexedFile(bytesSource(await lib.writeIndexedFile(meta, records)));
+  const seen = [];
+  for await (const record of file.scan()) {
+    seen.push(record.payload.slice());
+    structuredClone(record.payload, { transfer: [record.payload.buffer] });
+  }
+  assert.ok(seen.length === 3 && seen.every((p, i) => p.length === 3 && p[0] === i + 1), 'records after a transfer');
+});
+
+test('geo bits and sparse lists are refused as input errors, and a long key before it is copied', T, async () => {
+  for (const bits of [0, 3, 62, 64, 2.5]) assert.throws(() => lib.geoCell(0, 0, bits), { code: 'INVALID_INPUT' });
+  const geo = [{ name: 'c', type: 'geo', scheme: 'geohash-bits/1', bits: 3, lat: 'y', lng: 'x' }];
+  assert.throws(() => lib.encodeKey(geo, [{ lat: 0, lng: 0 }]), { code: 'INVALID_INPUT' });
+  const sparse = ['key', 'columns'].map((field) => {
+    const meta = {
+      key: [{ name: 'id', type: 'string' }],
+      payload: 'row-json/1',
+      columns: [{ name: 'id', type: 'string' }],
+      tag: 'w/1',
+    };
+    meta[field] = [meta[field][0], , meta[field][0]];
+    return meta;
+  });
+  for (const meta of sparse) {
+    await assert.rejects(lib.writeIndexedFile(meta, []), { code: 'INVALID_INPUT', message: /hole/ });
+  }
+  const meta = { key: [{ name: 'id', type: 'string' }], payload: 'bytes', tag: 'w/1' };
+  const huge = [{ key: new Uint8Array(1 << 20), payload: new Uint8Array(0) }];
+  await assert.rejects(lib.writeIndexedFile(meta, huge), { code: 'INVALID_INPUT', message: /1 to 1 024 bytes/ });
+});
+
+test('a root that fits 256 KiB but not the opening window makes two levels; header window bounds', T, async () => {
+  const meta = { key: [{ name: 'k', type: 'bytes', width: 64 }], payload: 'bytes', tag: 'w/1' };
+  const r = random(21);
+  const records = sortUnique(Array.from({ length: 2000 }, () => ({ key: r.bytes(64), payload: new Uint8Array(4000) })));
+  const bytes = await lib.writeIndexedFile(meta, records, 4096);
+  const header = lib.decodeHeader(bytes);
+  assert.equal(header.levels, 2, 'incompressible entries of 132 KB cannot be one compressed root');
+  assert.equal((await lib.verifyIndexedFile(bytesSource(bytes))).records, records.length);
+  const fields = { ...header, levels: 1, leafBytes: 0, leafCount: 0 };
+  const exact = { ...fields, rootBytes: 65_536 - 96 - header.metaBytes };
+  const sized = (h) => lib.encodeHeader({ ...h, fileSize: 96 + h.metaBytes + h.rootBytes + h.dataBytes });
+  assert.equal(lib.decodeHeader(sized(exact)).rootBytes, exact.rootBytes);
+  assert.throws(() => lib.decodeHeader(sized({ ...exact, rootBytes: exact.rootBytes + 1 })), /fit 65 536/);
 });

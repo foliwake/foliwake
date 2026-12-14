@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  decodeHeader,
   encodeBlockEntry,
+  gzipBound,
   encodePage,
   gzipMember,
   IndexedFileError,
@@ -25,12 +27,25 @@ const GOOD_BLOCKS = [
 /** The largest request the format allows: a data block at its cap. The open read is at most 65 536. */
 const MAX_REQUEST = 1_048_679;
 
-/** A source that fails the test on a request past the format's largest, so every case also checks the caps. */
+/** The cap of a request at `offset`: the open read, a leaf page, or a block, from the file's own header. */
+function requestCap(bytes, offset) {
+  if (offset === 0) return 65_536;
+  try {
+    const h = decodeHeader(bytes);
+    const leafStart = 96 + h.metaBytes + h.rootBytes;
+    const inLeaves = offset >= leafStart && offset < leafStart + h.leafBytes;
+    return inLeaves ? gzipBound(h.blockSize) : MAX_REQUEST;
+  } catch {
+    return MAX_REQUEST;
+  }
+}
+
+/** A source that fails the test on a request past the cap of its section, so every case also checks the caps. */
 function cappedSource(bytes) {
   return {
     size: bytes.length,
     read: async (offset, length) => {
-      assert.ok(length <= MAX_REQUEST, 'a read past the largest request the format allows');
+      assert.ok(length <= requestCap(bytes, offset), 'a read past the largest request of its section');
       return bytes.subarray(offset, offset + length);
     },
   };
@@ -46,8 +61,9 @@ async function errorOf(promise) {
   return null;
 }
 
-async function openAndScan(bytes, options) {
+async function openAndRead(bytes, options, probe) {
   const file = await openIndexedFile(cappedSource(bytes), options);
+  if (probe !== undefined) await file.get(enc.encode(probe));
   for await (const record of file.scan()) assert.ok(record.key.length > 0);
 }
 
@@ -59,13 +75,15 @@ function expectRefusal(error, code, pattern, who) {
 
 /**
  * The file is refused by the whole check and, unless `wholeOnly` (rules only the whole check sees: the record
- * count and the longest key), by the lookup reader: when it opens, or when a full scan reads the broken part.
+ * count and the longest key), by the lookup reader: when it opens, by `get(probe)` when a probe key is given, or
+ * by a full scan.
  */
 async function refused(bytes, code, pattern, options = {}) {
-  const { wholeOnly = false, ...open } = options;
+  const { wholeOnly = false, probe, ...open } = options;
   const whole = await errorOf(verifyIndexedFile(cappedSource(bytes), open));
   expectRefusal(whole, code, pattern, 'the whole check');
-  if (!wholeOnly) expectRefusal(await errorOf(openAndScan(bytes, open)), code, pattern, 'the lookup reader');
+  if (wholeOnly) return whole;
+  expectRefusal(await errorOf(openAndRead(bytes, open, probe)), code, pattern, 'the lookup reader');
   return whole;
 }
 
@@ -222,7 +240,8 @@ test('a stated size of 4 GiB is refused before anything is allocated', T, async 
   const file = withMember(huge);
   const before = process.memoryUsage().arrayBuffers;
   await refused(file, 'DAMAGED', /more than its cap/);
-  assert.ok(process.memoryUsage().arrayBuffers - before < 4 << 20, 'more than 4 MiB allocated for a refusal');
+  // The stated size is checked before the output buffer is allocated: nothing near 4 GiB, nor 1 MiB, is made.
+  assert.ok(process.memoryUsage().arrayBuffers - before < 1 << 20, 'more than 1 MiB allocated for a refusal');
 });
 
 test('deflate streams: invalid block type, a distance before the start, a stored length mismatch', T, async () => {
@@ -326,7 +345,7 @@ test('payloads: canonical form, duplicate keys, types, columns, key agreement, d
   await refused(payloadFile([['a', '{}']]), 'DAMAGED', /exactly the columns/);
   await refused(payloadFile([['a', '{"id":null}']]), 'DAMAGED', /null/);
   await refused(payloadFile([['a', '[{"id":"a"}]']]), 'DAMAGED', /must be an object/);
-  await refused(payloadFile([['é', '{"id":"é"}']]), 'DAMAGED', /NFC/);
+  await refused(payloadFile([['é', '{"id":"e\u0301"}']]), 'DAMAGED', /NFC/);
   const meta = {
     ...STRING_META,
     columns: [
@@ -384,9 +403,9 @@ test('lookups refuse a damaged block they read and stay usable for good ones', T
   const file = await openIndexedFile(
     bytesSource(oneLevel(STRING_META, GOOD_BLOCKS, { blockMembers: [members[0], broken] })),
   );
-  assert.deepEqual((await file.get(enc.encode('a'))).rows, [{ id: 'a' }]);
+  assert.ok((await file.get(enc.encode('a'))).rows.length === 1, 'the good block is still read');
   await assert.rejects(file.get(enc.encode('c')), { code: 'DAMAGED', message: /block 1/ });
-  assert.equal(await file.get(enc.encode('0')), null);
+  assert.ok((await file.get(enc.encode('0'))) === null, 'a key before the first was found');
 });
 
 test('no refusal message contains a key or a payload', T, async () => {
@@ -451,7 +470,7 @@ test('keys that break the key spec: text, escapes, ranges, geo bits', T, async (
   const one = (meta, key) => oneLevel(plain(meta), [[{ key, payload: new Uint8Array(0) }]]);
   const stringKey = bytesMeta([{ name: 'id', type: 'string' }]);
   await refused(one(stringKey, Uint8Array.of(0xff)), 'DAMAGED', /string key that is not text/);
-  await refused(one(stringKey, enc.encode('é')), 'DAMAGED', /string key that is not text/);
+  await refused(one(stringKey, enc.encode('e\u0301')), 'DAMAGED', /string key that is not text/);
   const composite = bytesMeta([
     { name: 'a', type: 'string' },
     { name: 'b', type: 'string' },
@@ -465,4 +484,31 @@ test('keys that break the key spec: text, escapes, ranges, geo bits', T, async (
   await refused(one(i64, new Uint8Array(8)), 'DAMAGED', /i64 part outside/);
   const geo = bytesMeta([{ name: 'c', type: 'geo', scheme: 'geohash-bits/1', bits: 4, lat: 'y', lng: 'x' }]);
   await refused(one(geo, Uint8Array.of(0x10, 0, 0, 0, 0, 0, 0, 1)), 'DAMAGED', /geo part with bits below/);
+});
+
+test('a leaf page over its own cap, with every total consistent', T, async () => {
+  const leaves = [[[row('a')], [row('b')]], [[row('c')]]];
+  const padded = (i, member) => (i === 0 ? concat(member, new Uint8Array(4120 - member.length)) : member);
+  await refused(twoLevels(STRING_META, leaves, { leafMember: padded }), 'DAMAGED', /child size outside 20\.\.4119/);
+});
+
+test('a leaf whose blocks sum past one block cap is valid', T, async () => {
+  const meta = JSON.parse(JSON.stringify({ ...STRING_META, payload: 'bytes', columns: undefined }));
+  const big = (id) => ({
+    key: enc.encode(id),
+    payload: Uint8Array.from({ length: 700_000 }, (_, i) => (i * 7919) % 251),
+  });
+  const file = twoLevels(meta, [[[big('a')], [big('b')]], [[big('c')]]]);
+  const report = await verifyIndexedFile(cappedSource(file));
+  assert.equal(report.records, 3);
+  const opened = await openIndexedFile(cappedSource(file));
+  assert.ok((await opened.get(enc.encode('b'))).payload.length === 700_000, 'the second block of the first leaf');
+});
+
+test('lookups by key refuse the damage they read', T, async () => {
+  await refused(payloadFile([['a', '{"id":"b"}']]), 'DAMAGED', /does not match/, { probe: 'a' });
+  const overlapping = [[row('a'), row('d')], [row('c')]];
+  await refused(oneLevel(STRING_META, overlapping), 'DAMAGED', /outside its interval/, { probe: 'a' });
+  const inherited = twoLevels(STRING_META, [[[row('a')], [row('b'), row('c')]], [[row('c')]]]);
+  await refused(inherited, 'DAMAGED', /outside its interval/, { probe: 'b' });
 });

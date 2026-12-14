@@ -2,12 +2,13 @@
 // duplicate name, or a key component that cannot be computed from the columns is refused.
 import { FORMAT_NAME, MAX_KEY_COMPONENTS, MAX_KEY_WIDTH } from './constants.js';
 import { canonicalJsonBytes, type JsonValue } from './canonical-json.js';
+import { geoBitsProblem } from './geo.js';
 import { textProblem } from './unicode.js';
 
-export const COLUMN_TYPES = ['string', 'int', 'decimal', 'bool', 'date', 'datetime', 'json'] as const;
+export const COLUMN_TYPES = Object.freeze(['string', 'int', 'decimal', 'bool', 'date', 'datetime', 'json'] as const);
 export type ColumnType = (typeof COLUMN_TYPES)[number];
 
-export const PAYLOAD_KINDS = ['row-json/1', 'row-json-group/1', 'bytes'] as const;
+export const PAYLOAD_KINDS = Object.freeze(['row-json/1', 'row-json-group/1', 'bytes'] as const);
 export type PayloadKind = (typeof PAYLOAD_KINDS)[number];
 
 export const GEO_SCHEME = 'geohash-bits/1';
@@ -81,7 +82,12 @@ function checkList<T>(value: unknown, max: number, where: string, fail: Fail, it
   if (!Array.isArray(value) || value.length === 0 || value.length > max) {
     throw fail(`${where} must be a list of 1 to ${max}`);
   }
-  return value.map((entry, i) => item(entry, `${where}[${i}]`));
+  const out: T[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    if (!Object.hasOwn(value, i)) throw fail(`${where} has a hole at ${i}`);
+    out.push(item(value[i], `${where}[${i}]`));
+  }
+  return out;
 }
 
 function checkUnique(names: string[], where: string, fail: Fail): void {
@@ -98,8 +104,9 @@ function checkInteger(value: unknown, min: number, max: number, where: string, f
 function checkGeoComponent(object: Record<string, JsonValue>, name: string, where: string, fail: Fail): KeyComponent {
   exactKeys(object, ['name', 'type', 'scheme', 'bits', 'lat', 'lng'], [], where, fail);
   if (object.scheme !== GEO_SCHEME) throw fail(`${where}.scheme must be "${GEO_SCHEME}"`);
-  const bits = checkInteger(object.bits, 2, 60, `${where}.bits`, fail);
-  if (bits % 2 !== 0) throw fail(`${where}.bits must be even`);
+  const problem = geoBitsProblem(object.bits);
+  if (problem !== null) throw fail(`${where}.bits must be ${problem}`);
+  const bits = object.bits as number;
   const lat = checkName(object.lat, `${where}.lat`, fail);
   const lng = checkName(object.lng, `${where}.lng`, fail);
   return { name, type: 'geo' as const, scheme: GEO_SCHEME, bits, lat, lng };
