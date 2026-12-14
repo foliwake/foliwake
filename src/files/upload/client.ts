@@ -169,13 +169,18 @@ async function sendPart(
  */
 const requestBudgetOf = (parts: number): number => 3 * parts + 5;
 
+/** The bytes an upload sent that the server took, across every session it began. */
+interface Tally {
+  sent: number;
+}
+
 /** One upload session as the client walks it: where, the part to send next, the bytes sent, requests left. */
 interface Walk {
   href: string;
   partBytes: number;
   parts: number;
   n: number;
-  sent: number;
+  tally: Tally;
   left: number;
 }
 
@@ -190,7 +195,7 @@ async function sendParts(options: UploadClientOptions, file: LocalFile, walk: Wa
     const size = n < parts ? partBytes : file.bytes - (parts - 1) * partBytes;
     const next = await sendPart(options, file, walk.href, { n, size, partBytes });
     if (next > n) {
-      walk.sent += size;
+      walk.tally.sent += size;
       await options.onPart?.(n, parts);
     }
     walk.n = next;
@@ -214,14 +219,15 @@ async function putParts(
   options: UploadClientOptions,
   file: LocalFile,
   upload: Extract<UploadAction, { partBytes: number }>,
-) {
+  tally: Tally,
+): Promise<void> {
   const { href, partBytes, parts } = upload;
   const n = nextPartIn(await call(options, href)); // resume where the server is
-  const walk: Walk = { href, partBytes, parts, n, sent: 0, left: requestBudgetOf(parts) };
+  const walk: Walk = { href, partBytes, parts, n, tally, left: requestBudgetOf(parts) };
   for (;;) {
     await sendParts(options, file, walk);
     if (walk.left-- <= 0) throw outOfBudget(walk);
-    if (await complete(options, walk)) return walk.sent;
+    if (await complete(options, walk)) return;
   }
 }
 
@@ -257,27 +263,37 @@ const isWholeAction = (upload: UploadAction): upload is Extract<UploadAction, { 
 /** How many times an upload whose session ended (410: gone at the store, taken over, expired) begins again. */
 const NEW_SESSIONS = 2;
 
-// The upload of a missing file; null when its session ended under it and a new batch check may begin another.
-async function sendMissing(options: UploadClientOptions, file: LocalFile, upload: UploadAction, again: boolean) {
+// Sends a missing file, counting what the server took; false when its session ended under it and a new batch check
+// may begin another.
+async function sendMissing(
+  options: UploadClientOptions,
+  file: LocalFile,
+  upload: UploadAction,
+  { tally, again }: { tally: Tally; again: boolean },
+) {
   try {
-    return isWholeAction(upload) ? await putWhole(options, file, upload.href) : await putParts(options, file, upload);
+    if (isWholeAction(upload)) tally.sent += await putWhole(options, file, upload.href);
+    else await putParts(options, file, upload, tally);
+    return true;
   } catch (error) {
-    if (again && error instanceof UploadClientError && error.status === 410) return null;
+    if (again && error instanceof UploadClientError && error.status === 410) return false;
     throw error;
   }
 }
 
+
 export async function uploadFile(options: UploadClientOptions, file: LocalFile): Promise<Uploaded> {
   const waitUntil = Date.now() + (options.maxWaitMs ?? 30 * 60 * 1000);
   let newSessions = NEW_SESSIONS;
+  const tally: Tally = { sent: 0 };
   for (;;) {
     const [answer] = await batchCheck(options, [file]); // checked there against the file
     if (answer === undefined) throw unexpectedAnswer(200, 'without an answer');
-    if (answer.status === 'present') return { status: 'present', sent: 0 };
+    if (answer.status === 'present') return { status: 'present', sent: tally.sent };
     if (answer.status === 'refused') throw new UploadClientError(422, answer.code, answer.message);
     if (answer.status === 'missing') {
-      const sent = await sendMissing(options, file, answer.upload, newSessions-- > 0);
-      if (sent !== null) return { status: 'present', sent };
+      const sent = await sendMissing(options, file, answer.upload, { tally, again: newSessions-- > 0 });
+      if (sent) return { status: 'present', sent: tally.sent };
       continue; // its session ended: ask the batch check again
     }
     if (Date.now() >= waitUntil)

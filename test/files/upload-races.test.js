@@ -3,22 +3,31 @@
 // changed, a session declared again with another size, a client between server processes that lose each other's
 // parts, and request bodies the routes refuse.
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readdir, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, stat, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { after, before, beforeEach, describe, test } from 'node:test';
 
 import { createMemoryStore, putImmutable } from '@foliwake/versioned-repository/store';
 
 import { answerBatch } from '../../dist/files/upload/batch.js';
 import { uploadFile } from '../../dist/files/upload/client.js';
+import { endUnfinished } from '../../dist/files/upload/claims.js';
 import { completeUpload } from '../../dist/files/upload/complete.js';
 import { declare } from '../../dist/files/upload/declared.js';
 import { receivePart } from '../../dist/files/upload/parts.js';
 import { openSessionOf } from '../../dist/files/upload/session-state.js';
-import { createSession } from '../../dist/files/upload/sessions.js';
-import { neededBytes, pruneSpool, spoolBudgetOf, spoolPart, sweepScratch } from '../../dist/files/upload/spool.js';
+import { createSession, writeClaim } from '../../dist/files/upload/sessions.js';
+import {
+  RENEW_MS,
+  neededBytes,
+  pruneSpool,
+  spoolBudgetOf,
+  spoolPart,
+  sweepScratch,
+} from '../../dist/files/upload/spool.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { MiB, SETTINGS, batch, localFile, mp3Bytes, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
@@ -621,7 +630,7 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     assert.equal(again.status, 200, await again.text());
   });
 
-  test('a completion that stores the file while another process rolls the session back still records it', async () => {
+  async function completeOverRollback(withBatchCheck) {
     const plain = withoutMultipart(store);
     const bytes = mp3Bytes(2.5 * MiB);
     const file = declare(SETTINGS, { sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' }).file;
@@ -634,39 +643,61 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
       now: Date.now(),
     });
     const id = made.value.id;
+    assert.ok(await writeClaim(store, file, id, null));
     await sendParts(contextOf(site), id, bytes);
     const elsewhere = { ...site, scratchDir: await mkdtemp(path.join(os.tmpdir(), 'foliwake-rollback-scratch-')) };
     // While A writes the object, a status request on a process without the parts rolls the record back.
+    // While A writes the object, a status request on a process without the parts rolls the record back; once the
+    // object is there, a batch check of the same caller finds the file stored and ends the shortened session.
     const putStreamCreateOnly = async (key, body, options) => {
       await openSessionOf(contextOf(elsewhere), id).catch(() => {});
-      return plain.putStreamCreateOnly(key, body, options);
+      const written = await plain.putStreamCreateOnly(key, body, options);
+      if (withBatchCheck) await endUnfinished(contextOf(site), file);
+      return written;
     };
     const writing = contextOf({ ...site, store: { ...plain, putStreamCreateOnly } });
     assert.deepEqual(await completeUpload(writing, id), { status: 'present', created: true });
     const record = JSON.parse((await store.get(`uploads/${id}.json`)).body);
     assert.equal(record.state, 'complete');
     assert.equal(record.parts.length, 3);
+    assert.equal(record.outcome, undefined);
     assert.deepEqual(await completeUpload(contextOf(site), id), { status: 'present', created: false });
-  });
+  }
 
-  test('a store upload removed under a session (a bucket rule) ends it; the client begins a new one', async () => {
-    const file = await localFile(t.scratch, 'lifecycle.mp3', mp3Bytes(3.5 * MiB));
+  test('a completion that stores the file while another process rolls the session back still records it', () =>
+    completeOverRollback(false));
+
+  test('... and also when a batch check ends the rolled-back session before the completion records it', () =>
+    completeOverRollback(true));
+
+  // A store upload removed under a session (a bucket rule) after part `at`: the next part or the completion ends it.
+  async function uploadWithUploadRemovedAfter(at, name) {
+    const bytes = mp3Bytes(3.5 * MiB);
+    const file = await localFile(t.scratch, name, bytes);
     const removeUpload = async () => {
       const claim = JSON.parse((await store.get(`uploads/claims/${file.sha256}.mp3.json`)).body);
       const session = JSON.parse((await store.get(`uploads/${claim.session}.json`)).body);
       await store.abortMultipart(session.key, session.storeUploadId);
+      return claim.session;
     };
-    let removed = false;
+    let removed = null;
     const onPart = async (n) => {
-      if (n === 2 && !removed) {
-        removed = true;
-        await removeUpload();
-      }
+      if (n === at && removed === null) removed = await removeUpload();
     };
     const done = await uploadFile(t.client(t.ownerKey, { onPart }), file);
     assert.equal(done.status, 'present');
+    const sentBefore = Math.min(at * MiB, bytes.length);
+    assert.equal(done.sent, sentBefore + bytes.length, 'every byte the server took, in both sessions');
     assert.equal(sha256Of((await store.get(`media/${file.sha256}.mp3`)).body), file.sha256);
-  });
+    const ended = JSON.parse((await store.get(`uploads/${removed}.json`)).body);
+    assert.deepEqual([ended.state, ended.outcome.code], ['aborted', 'UPLOAD_GONE']);
+  }
+
+  test('a store upload removed under a session (a bucket rule) ends it at the next part; a new one begins', () =>
+    uploadWithUploadRemovedAfter(2, 'lifecycle-part.mp3'));
+
+  test('a store upload removed under a session (a bucket rule) ends it at completion; a new one begins', () =>
+    uploadWithUploadRemovedAfter(4, 'lifecycle-complete.mp3'));
 
   test('a store whose multipart completion is not create-only takes no file over 100 MiB', async () => {
     const ceilings = { maxReleaseBytes: 1024 * MiB, maxBytes: { audio: 400 * MiB } };
@@ -687,6 +718,33 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     await writeFile(path.join(dir, name), '');
     assert.equal(await neededBytes(path.join(dir, name), name, session, Date.now()), MiB);
     assert.equal(await neededBytes(path.join(dir, name), name, session, Date.now() + 60_000), null);
+  });
+
+  // The temporary file of the one attempt in a session's scratch folder, once it is there.
+  async function attemptIn(dir) {
+    for (;;) {
+      const names = await readdir(dir).catch(() => []);
+      const name = names.find((each) => each.endsWith('.tmp'));
+      if (name) return path.join(dir, name);
+      await sleep(10);
+    }
+  }
+
+  test('a live attempt renews its reservation while its client pauses', async () => {
+    const site = { id: 'acme', scratchDir: await mkdtemp(path.join(os.tmpdir(), 'foliwake-renew-')) };
+    const session = { id: 'up_' + '1'.repeat(32), parts: [] };
+    const piece = Buffer.alloc(16, 7);
+    const part = { n: 1, bytes: 32, sha256: sha256Of(Buffer.concat([piece, piece])) };
+    const body = new PassThrough();
+    const writing = spoolPart(site, session, part, body, { bytes: MiB, now: Date.now() });
+    body.write(piece);
+    const attempt = await attemptIn(path.join(site.scratchDir, session.id));
+    const longAgo = new Date(Date.now() - 60_000);
+    await utimes(attempt, longAgo, longAgo); // as if another process saw it idle a minute
+    await sleep(RENEW_MS + 1000);
+    assert.ok(Date.now() - (await stat(attempt)).mtimeMs < RENEW_MS + 1000, 'the paused attempt renewed its time');
+    body.end(piece);
+    await writing;
   });
 
   test('a batch body that is not JSON, or not sent as JSON, is refused with its own status', async () => {

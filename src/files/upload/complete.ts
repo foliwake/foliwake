@@ -18,7 +18,7 @@ import {
 
 import { bytesReader, bytesToCheck } from '../byte-reader.js';
 import { WHOLE_VALIDATION_MAX } from '../limits.js';
-import { abortStoreUpload, endGoneUpload } from './claims.js';
+import { abortStoreUpload, endGoneUpload, isEndedBySight } from './claims.js';
 import type { UploadContext } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { UploadProblem, sessionConflict } from './problems.js';
@@ -62,7 +62,7 @@ async function settleSession(
   context: UploadContext,
   current: Stored<UploadSessionRecord>,
   change: Partial<UploadSessionRecord>,
-  { fenced = true }: { fenced?: boolean } = {},
+  { fenced = true, over = () => false }: SettleOptions = {},
 ) {
   const { store } = context.site;
   const judged = partsOf(current.value);
@@ -71,11 +71,21 @@ async function settleSession(
     const written = await updateSession(store, at, change, context.settings.now());
     if (written) return written.value;
     const again = await readSession(store, at.value.id);
-    if (again === null || again.value.state !== 'open') return again?.value ?? at.value;
+    if (again === null) return at.value;
+    if (again.value.state !== 'open' && !over(again.value)) return again.value;
     if (fenced && partsOf(again.value) !== judged) throw sessionConflict(nextPartOf(again.value));
     at = again;
   }
   throw sessionConflict();
+}
+
+/**
+ * `fenced`: a change of the judged parts meanwhile is a conflict. `over`: an ended state the change is written over
+ * (else an ended session stays as it was left).
+ */
+interface SettleOptions {
+  fenced?: boolean;
+  over?: (session: UploadSessionRecord) => boolean;
 }
 
 // What a completion judged of the session, written back with `complete`: a process without the spooled parts may
@@ -99,11 +109,12 @@ async function refuseSession(context: UploadContext, current: Stored<UploadSessi
 }
 
 // The object is visible and checked, so the file is stored, whatever the session's own state ends as: complete (with
-// the parts that were judged, also over a rollback that came meanwhile), or as an abort or takeover that came first
-// left it (that request's own answer already told its caller). Its spooled parts are no longer needed either way.
+// the parts that were judged, also over a rollback, or over an end by a request that saw the file stored or the store
+// upload gone, that came meanwhile), or as an abort or takeover that came first left it (that request's own answer
+// already told its caller). Its spooled parts are no longer needed either way.
 async function markComplete(context: UploadContext, current: Stored<UploadSessionRecord>, created: boolean) {
-  const complete = { ...judgedParts(current.value), state: 'complete' as const };
-  await settleSession(context, current, complete, { fenced: false });
+  const complete = { ...judgedParts(current.value), state: 'complete' as const, outcome: undefined };
+  await settleSession(context, current, complete, { fenced: false, over: isEndedBySight });
   await removeSpool(context.site, current.value.id);
   return { status: 'present', created } as Completed;
 }

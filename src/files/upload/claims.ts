@@ -58,6 +58,13 @@ const UPLOAD_GONE = {
 };
 
 /**
+ * Whether a session was ended by a request that saw its file stored, or its store upload gone, rather than by its
+ * caller (an abort) or another caller (a takeover): a completion that stored the file meanwhile records it complete.
+ */
+export const isEndedBySight = (session: UploadSessionRecord): boolean =>
+  session.state === 'aborted' && [NOT_NEEDED.code, UPLOAD_GONE.code].includes(session.outcome?.code ?? '');
+
+/**
  * Ends a session whose store upload is gone (a bucket lifecycle rule removed it, or it ended elsewhere): its parts
  * can never be joined, so the next batch check begins a new session. The problem to answer: 410 UPLOAD_GONE.
  */

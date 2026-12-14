@@ -81,10 +81,11 @@ DELETE <href>                       → the session's state (aborted)
   `created: false`. `409 UPLOAD_INCOMPLETE` names the missing `nextPart`.
 - A session lives 7 days (`410 UPLOAD_EXPIRED` after); one that used up its store part numbers ends
   (`410 UPLOAD_TOO_MANY_ATTEMPTS`), and the next batch check begins a new one; so does one whose store upload is
-  gone (`410 UPLOAD_GONE`: a bucket lifecycle rule removed it). The client begins a new session after a `410` twice
-  at most. A completed session answers `present` again
-  only while its object is stored (`409 UPLOAD_OBJECT_MISSING` otherwise). An ended session answers its outcome
-  (`410`), a completed one `409 UPLOAD_COMPLETE` to a part and `present` to `complete`.
+  gone (`410 UPLOAD_GONE`: the store answered `404 NoSuchUpload`, e.g. a bucket lifecycle rule removed it). The
+  client begins a new session after a `410` twice at most, and counts every byte the server took in all of them.
+  A completed session answers `present` again only while its object is stored (`409 UPLOAD_OBJECT_MISSING`
+  otherwise). An ended session answers its outcome (`410`), a completed one `409 UPLOAD_COMPLETE` to a part and
+  `present` to `complete`.
 
 ## How a session travels
 
@@ -105,8 +106,9 @@ DELETE <href>                       → the session's state (aborted)
   part. A completion that died after the object was written completes on any process: a session with every part whose
   object exists needs no parts. The client (`src/files/upload/client.ts`) bounds its part requests and fails with
   `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts. A session's scratch space is at most the file and
-  two parts: an attempt reserves its part's size before its body is read (`409 SPOOL_FULL` when others hold it);
-  parts of attempts that lost are removed.
+  two parts: an attempt reserves its part's size before its body is read (`409 SPOOL_FULL` when others hold it) and
+  renews the reservation every 5 seconds while it runs; one of another server process that stopped renewing for 30
+  seconds (a process that died) is given up. Parts of attempts that lost are removed.
 
 ## Sessions belong to their uploader
 

@@ -82,7 +82,9 @@ async function abortDropsTheUpload(store) {
   const part = await putPart(store, key, uploadId, 1, randomBytes(100));
   await store.abortMultipart(key, uploadId);
   await store.abortMultipart(key, uploadId);
-  await assert.rejects(store.completeMultipartCreateOnly(key, uploadId, [{ partNumber: 1, token: part.token }]));
+  const gone = { name: 'MultipartUploadGone' };
+  await assert.rejects(store.completeMultipartCreateOnly(key, uploadId, [{ partNumber: 1, token: part.token }]), gone);
+  await assert.rejects(putPart(store, key, uploadId, 2, randomBytes(100)), gone);
   assert.deepEqual(await store.get(key), { status: 'missing' });
 }
 
@@ -95,5 +97,5 @@ export function defineMultipartConformance(ctx, { label = '', refusesReplacedTok
     joinsOnlyWhatTheTokenNames(store, refusesReplacedToken),
   );
   run('M4 an existing key answers exists, is not replaced, and the store says so', keepsAnExistingKey);
-  run('M5 abort drops the upload; aborting again is no error', abortDropsTheUpload);
+  run('M5 abort drops the upload: gone at a part or completion; aborting again is no error', abortDropsTheUpload);
 }

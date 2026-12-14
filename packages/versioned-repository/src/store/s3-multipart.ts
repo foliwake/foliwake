@@ -80,10 +80,20 @@ function answerOf200(deps: MultipartDeps, key: string, answer: S3Answer, text: s
   return { status: 'created', token };
 }
 
+/**
+ * Whether the store says the upload is gone: a 404 whose body is an S3 error document with the direct child
+ * `<Code>NoSuchUpload</Code>`. A code quoted elsewhere (a gateway's diagnostic inside a 503) proves nothing.
+ */
+function isUploadGone(answer: S3Answer): boolean {
+  if (answer.status !== 404) return false;
+  const document = readXml(answer.body.toString('utf8'));
+  return document?.root === 'Error' && document.children.get('Code') === 'NoSuchUpload';
+}
+
 // A refusal: `exists` for a failed condition, nothing stored for a code that proves it, else the adapter's answer.
 function failureOf(deps: MultipartDeps, key: string, answer: S3Answer, code: string | null): PutCreateOnlyResult {
   if (answer.status === 412 || code === 'PreconditionFailed') return { status: 'exists' };
-  if (code === 'NoSuchUpload') throw new MultipartUploadGone(`completeMultipart ${key}: NoSuchUpload`, answer);
+  if (isUploadGone(answer)) throw new MultipartUploadGone(`completeMultipart ${key}: NoSuchUpload`, answer);
   if (code !== null && NOT_COMPLETED.has(code)) throw notStored(key, code, answer.status);
   throw deps.unexpected('completeMultipart', key, answer, true);
 }
@@ -121,7 +131,7 @@ async function putOnePart(
   if (answer.status === 200 && guarded.complete() && answer.bodyWritten !== false) {
     return { token: deps.tokenOf(answer, 'putPart', key) };
   }
-  if (s3ErrorCode(answer.body.toString('utf8')) === 'NoSuchUpload') {
+  if (isUploadGone(answer)) {
     throw new MultipartUploadGone(`putPart ${key} ${partNumber}: NoSuchUpload`, answer);
   }
   throw deps.unexpected('putPart', key, answer, guarded.complete());

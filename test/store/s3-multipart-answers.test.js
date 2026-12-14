@@ -21,7 +21,9 @@ function multipartAnswer(request, url, script, objects, key) {
   if (method === 'POST' && url.searchParams.has('uploads')) {
     return new Response(xml('<InitiateMultipartUploadResult><UploadId>u1</UploadId></InitiateMultipartUploadResult>'));
   }
-  if (method === 'PUT' && url.searchParams.has('partNumber')) return new Response('', { headers: { etag: '"p1"' } });
+  if (method === 'PUT' && url.searchParams.has('partNumber')) {
+    return script.part?.() ?? new Response('', { headers: { etag: '"p1"' } });
+  }
   if (method === 'POST' && url.searchParams.has('uploadId')) return script.completion(objects.has(key), objects, key);
   if (method === 'DELETE' && url.searchParams.has('uploadId')) return new Response(null, { status: 204 });
   return null;
@@ -45,9 +47,9 @@ function objectAnswer(request, objects, key, body) {
 }
 
 /** A scripted endpoint: objects by key; `completion(existing)` answers CompleteMultipartUpload. */
-function scripted(completion, { refuseUploads = false } = {}) {
+function scripted(completion, { refuseUploads = false, part } = {}) {
   const objects = new Map();
-  const script = { completion, refuseUploads };
+  const script = { completion, refuseUploads, part };
   const fetch = async (request) => {
     const url = new URL(request.url);
     const key = url.pathname.split('/').slice(2).join('/');
@@ -123,6 +125,24 @@ describe('S3 multipart answers that are not what they seem', () => {
     const markup = xml('<CompleteMultipartUploadResult><ETag><N/></ETag></CompleteMultipartUploadResult>');
     for (const text of [empty, twice, nested, markup]) {
       await assert.rejects(completeOne(scripted(answered(text))), { kind: 'ambiguous' }, text);
+    }
+  });
+
+  test('a 404 NoSuchUpload error document is an upload gone, at a part or at completion', async () => {
+    const gone = answered(errorDoc('NoSuchUpload'), 404);
+    await assert.rejects(completeOne(scripted(gone)), { name: 'MultipartUploadGone' });
+    await assert.rejects(completeOne(scripted(answered(RESULT), { part: gone })), { name: 'MultipartUploadGone' });
+  });
+
+  test('NoSuchUpload quoted inside another answer, or with another status, is no upload gone', async () => {
+    const quoted = xml('<Gateway><Upstream><Code>NoSuchUpload</Code></Upstream></Gateway>');
+    const answers = [answered(quoted, 503), answered(quoted, 404), answered(errorDoc('NoSuchUpload'), 503)];
+    for (const answer of answers) {
+      const atCompletion = await completeOne(scripted(answer)).catch((error) => error);
+      assert.notEqual(atCompletion.name, 'MultipartUploadGone');
+      const atPart = await completeOne(scripted(answered(RESULT), { part: answer })).catch((error) => error);
+      assert.notEqual(atPart.name, 'MultipartUploadGone');
+      assert.equal(atPart.name, 'StoreError');
     }
   });
 

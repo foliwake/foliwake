@@ -10,7 +10,7 @@
 // again. Nothing else depends on the folder.
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -68,6 +68,19 @@ const PROCESS_MARK = randomBytes(4).toString('hex');
 const attemptName = (part: { n: number; sha256: string; bytes: number }): string =>
   `${part.n}.${part.sha256}.${PROCESS_MARK}${randomBytes(2).toString('hex')}.${part.bytes}.tmp`;
 
+/** How often a live attempt renews its reservation (its temporary file's time): well within the foreign grace. */
+export const RENEW_MS = 5 * 1000;
+
+// Keeps an attempt's reservation alive while it runs, also while its client pauses; answers how to stop.
+function renewing(temporary: string): () => void {
+  const timer = setInterval(() => {
+    const now = new Date();
+    utimes(temporary, now, now).catch(() => {}); // gone: renamed into place or given up
+  }, RENEW_MS);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
 // Creates the attempt's temporary file (its reservation), then checks the folder's total; over it, gives it up.
 async function reserve(site: FileSite, session: UploadSessionRecord, part: DeclaredSpoolPart, budget: Budget) {
   const dir = sessionDir(site, session.id);
@@ -104,6 +117,7 @@ export async function spoolPart(
   budget: Budget,
 ): Promise<void> {
   const temporary = await reserve(site, session, part, budget);
+  const stopRenewing = renewing(temporary);
   const seen = { bytes: 0, hash: createHash('sha256') };
   try {
     await pipeline(body, hashing(seen), createWriteStream(temporary, { mode: 0o600 }));
@@ -111,6 +125,7 @@ export async function spoolPart(
     if (seen.hash.digest('hex') !== part.sha256) throw new PartMismatch(`part ${part.n} has another SHA-256`);
     await rename(temporary, partPath(site, session.id, part));
   } finally {
+    stopRenewing();
     await rm(temporary, { force: true });
   }
 }
@@ -147,7 +162,10 @@ const ATTEMPT_GRACE_MS = 10 * 60 * 1000;
 const PART_FILE = /^([1-9][0-9]*)\.([0-9a-f]{64})\.part$/;
 
 const TEMPORARY_FILE = /^[1-9][0-9]*\.[0-9a-f]{64}\.([0-9a-f]{8})[0-9a-f]{4}\.([0-9]+)\.tmp$/;
-/** An attempt of another server process holds its reservation this long after its last write. */
+/**
+ * An attempt of another server process holds its reservation this long after its last renewal (RENEW_MS): a live
+ * attempt keeps it, one whose process died gives it up soon.
+ */
 const FOREIGN_ATTEMPT_GRACE_MS = 30 * 1000;
 
 const isRecent = async (file: string, now: number): Promise<boolean> =>
