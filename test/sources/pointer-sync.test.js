@@ -121,10 +121,50 @@ test('the store is asked once per blob in one sync', async () => {
   const { site } = await talkSite({ 'audio/talk.mp3.ptr': pointerOf(MP3), 'two.md': twoLinks });
   await stored(MP3);
   let asked = 0;
-  const counting = { find: (file) => ((asked += 1), storeBlobs(store, false).find(file)) };
+  const counting = {
+    find(file) {
+      asked += 1;
+      return storeBlobs(store, false).find(file);
+    },
+  };
   const synced = await sync(site, counting);
   assert.equal(synced.status, 'selected', JSON.stringify(synced.diagnostics));
   assert.equal(asked, 1);
+});
+
+test('two pointers naming one hash with different sizes: the wrong size fails, in either order', async () => {
+  const wrong = pointerBytes({ sha256: sha(MP3), bytes: MP3.length + 1, type: 'audio/mpeg' });
+  for (const links of [
+    '[A](./audio/talk.mp3) [B](./audio/other.mp3)',
+    '[B](./audio/other.mp3) [A](./audio/talk.mp3)',
+  ]) {
+    const both = `---\nid: both\npath: /both\ntitle: Both\n---\n# Both\n\n${links}\n`;
+    const { site } = await talkSite({
+      'audio/talk.mp3.ptr': pointerOf(MP3),
+      'audio/other.mp3.ptr': wrong,
+      'both.md': both,
+    });
+    await stored(MP3);
+    const synced = await sync(site);
+    assert.notEqual(synced.status, 'selected', links);
+    assert.ok(codesOf(synced).includes('CONTENT_POINTER_INVALID'), `${links}: ${codesOf(synced).join()}`);
+  }
+});
+
+test('with a warm page cache, a new page whose pointer has the wrong size for a stored hash still fails', async () => {
+  const { dir, site } = await talkSite({ 'audio/talk.mp3.ptr': pointerOf(MP3) });
+  await stored(MP3);
+  const first = await sync(site);
+  assert.equal(first.status, 'selected', JSON.stringify(first.diagnostics));
+  const wrong = pointerBytes({ sha256: sha(MP3), bytes: MP3.length + 1, type: 'audio/mpeg' });
+  await writeFile(path.join(dir, 'content', 'audio', 'other.mp3.ptr'), wrong);
+  const other = '---\nid: other\npath: /other\ntitle: Other\n---\n# Other\n\n[B](./audio/other.mp3)\n';
+  await writeFile(path.join(dir, 'content', 'other.md'), other);
+  const synced = await sync(site);
+  assert.notEqual(synced.status, 'selected');
+  const failed = synced.diagnostics.filter((d) => d.code === 'CONTENT_POINTER_INVALID');
+  assert.ok(failed.length > 0, codesOf(synced).join());
+  assert.equal((await readSelection(site, 'content')).snapshot, first.snapshot);
 });
 
 test('an invalid pointer is not kept by the page cache: correcting only the pointer syncs', async () => {

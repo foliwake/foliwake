@@ -217,7 +217,7 @@ test('a cached digest never writes a durable pointer: asset push reads the file 
   const audio = mp3Bytes(300 * KB);
   const other = mp3Bytes(300 * KB);
   await store.putCreateOnly(`media/${sha256Of(other)}.mp3`, other, 'audio/mpeg');
-  const root = await folderWith({ 'a.mp3': audio });
+  const root = await folderWith({ '.git/HEAD': 'x', 'a.mp3': audio });
   if (!(await hashCacheHits(root, 'a.mp3'))) return context.skip('the cache does not trust this file system');
   await sleep(SETTLE_MS);
   const indexFile = path.join(work, `${path.basename(root)}-stale.json`);
@@ -240,6 +240,8 @@ test('a cached digest never writes a durable pointer: asset push reads the file 
   assert.deepEqual(pushed.written, [], 'no pointer from the stale digest');
   assert.match(pushed.problems.join('\n'), /a\.mp3: changed since it was hashed/);
   await assert.rejects(readFile(path.join(root, 'a.mp3.ptr')), { code: 'ENOENT' });
+  await assert.rejects(readFile(path.join(root, '.gitignore')), { code: 'ENOENT' }, 'a refused file is not ignored');
+  assert.equal(pushed.reread, audio.length, 'the bytes read again are counted');
 });
 
 test('every asset push ignores a pointed file in git, also after an interrupted one', async () => {

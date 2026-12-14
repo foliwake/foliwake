@@ -252,13 +252,18 @@ export interface AssetPush {
 }
 
 // A durable pointer is written only from bytes read now, never from a cached digest (hash-cache.ts): a file that is
-// not the stored blob any more gets no pointer. Returns the pointer's path, or the problem.
-async function installPointer(blob: AssetBlob & { local: string }): Promise<{ written: string } | { problem: string }> {
+// not the stored blob any more gets no pointer and no ignore rule. The file is ignored in git before its pointer is
+// installed. Returns the pointer's path or the problem, and the bytes read again.
+type Installed = ({ written: string } | { problem: string }) & { reread: number };
+
+async function installPointer(blob: AssetBlob & { local: string }): Promise<Installed> {
   const now = await fileDigest(blob.local);
   if (now.sha256 !== blob.sha256 || now.size !== blob.bytes) {
-    return { problem: `${blob.path}: changed since it was hashed; no pointer written, run \`asset push\` again` };
+    const problem = `${blob.path}: changed since it was hashed; no pointer written, run \`asset push\` again`;
+    return { problem, reread: now.size };
   }
-  return { written: await writePointerFile(blob.local, blob) };
+  await ignoreInGit(blob.local);
+  return { written: await writePointerFile(blob.local, blob), reread: now.size };
 }
 
 const withLocal = (blob: AssetBlob): blob is AssetBlob & { local: string } => blob.local !== null;
@@ -277,10 +282,12 @@ export async function pushAssets(client: UploadClientOptions, root: string, opti
   let reread = 0;
   for (const { blob } of ensured.outcomes.filter(isStored)) {
     if (!withLocal(blob)) continue;
-    await ignoreInGit(blob.local); // before the pointer, and again on every push: an interrupted one is repaired
-    if (blob.pointed) continue;
-    reread += blob.bytes;
+    if (blob.pointed) {
+      await ignoreInGit(blob.local); // on every push: an interrupted one is repaired
+      continue;
+    }
     const installed = await installPointer(blob);
+    reread += installed.reread;
     if ('problem' in installed) problems.push(installed.problem);
     else written.push(installed.written);
   }

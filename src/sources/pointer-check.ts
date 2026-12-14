@@ -10,13 +10,17 @@ import { type BlobLookup, type BlobState, blobStateProblem, declaredBlobOf, find
 import { pointerPathOf, readPointerFor } from '../files/pointer.js';
 import type { DeclaredFile } from '../files/upload/declared.js';
 
-/** A lookup that asks the store once per blob key, however many pages or rounds ask. */
+/**
+ * A lookup that asks the store once per declared blob (its key and its size), however many pages or rounds ask: two
+ * pointers that name one hash with different sizes are two declarations, each held to the stored object's size.
+ */
 export function oncePerBlob(blobs: BlobLookup): BlobLookup {
   const asked = new Map<string, Promise<BlobState>>();
   return {
     find(file: DeclaredFile) {
-      const known = asked.get(file.key) ?? findBlob(blobs, file);
-      asked.set(file.key, known);
+      const declaration = `${file.key} ${file.bytes}`;
+      const known = asked.get(declaration) ?? findBlob(blobs, file);
+      asked.set(declaration, known);
       return known;
     },
   };
