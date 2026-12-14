@@ -2,6 +2,7 @@
 // data files of every kind, companion records and sidecars (`.json`), companion files (`.zip`) and pointer files
 // (`.ptr`); never a type a browser runs, and never a field of its own beside path and data (no client may say a
 // file is pointer-backed: the engine decides that from the pointer files it reads).
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

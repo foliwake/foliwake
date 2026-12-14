@@ -5,6 +5,7 @@
 // keeps changing gets no digest. Where the cache may trust a stat is an allow-list (unknown file systems, HFS+,
 // overlayfs, Windows, whole-second timestamps: off). Tests that need a hit skip on a host whose temporary folder
 // is not on a trusted file system. Files are made older than the racy margin by waiting, never by a moved clock.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, open, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';

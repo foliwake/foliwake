@@ -2,6 +2,7 @@
 // `page check` resolves a data link through `<file>.ptr` without a store: the pointer alone is accepted; a real file
 // beside it is used only when its size and SHA-256 match (CONTENT_POINTER_MISMATCH otherwise); its type must be the
 // format's; its size is held to the kind's limit on the site.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
