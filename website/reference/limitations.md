@@ -197,7 +197,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     the upload routes below.
   - Upload routes (`/api/sites/<site>/files/*`, `docs/contracts/files-api.md`, slice 4c, 2026-12-14): a batch check and
     uploads in 16 MiB parts that resume, used by `foliwake asset` and pointer files (slice 4d). Not yet: download
-    addresses in the batch check (`operation: "download"`, with pulled pointers, slice 7; `asset fetch` reads one
+    addresses in the batch check (`operation: "download"`, with pulled pointers and the dev cache; `asset fetch` reads one
     whole file at a time, without ranges), `maxSiteBytes`, takedown refusals, the collector's claims, a cap on open
     upload sessions per site, and an upload grant for CI keys (people with `files.write` only). The rate
     limits (120 batch checks and whole-file uploads, 600 session requests a minute per account) count per server
@@ -209,9 +209,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - A sync asks the site's store about each pointer's file before its snapshot can be selected; `page check` and
     `foliwake dev` do not (they check the pointer, its type and size, and a real file beside it). Every sync asks
     again, once per file, also for pages its page cache gives back. `foliwake dev` cannot play a file it has only the pointer of
-    (the local cache comes with slice 7; `foliwake asset fetch --beside` puts the file next to its pointer, where dev
+    (the local cache comes later, with pull; `foliwake asset fetch --beside` puts the file next to its pointer, where dev
     serves it while it matches). Pointers come from local folders and Git; Drive and Docs follow with their files
-    (slice 5). A GeoJSON file behind a pointer has no feature count in its release record.
+    later. A GeoJSON file behind a pointer has no feature count in its release record.
   - The CLI's hash cache (`asset push`) trusts an unchanged file only on ext4, XFS, Btrfs, tmpfs, ZFS and F2FS on
     Linux and APFS on macOS (its type number checked on macOS 26 only), and only for a file whose ctime has a part
     below the second. Elsewhere (HFS+, overlayfs, network mounts, FAT, Windows) every file is read on every run.

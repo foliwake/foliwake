@@ -54,7 +54,7 @@ Content-Type: application/json
   `present`, `missing` (no `upload`) or `refused` only. It begins no upload session, ends none and claims nothing, so
   asking about a file never makes another uploader wait. It is not free of writes: a stored object without a receipt
   is read, checked and gets one, as above.
-- Not yet: `operation: "download"` (with pulled pointers, slice 7), the collector's `claim` (slice 10a-1),
+- Not yet: `operation: "download"` (with pulled pointers and the dev cache), the collector's `claim` (slice 10a-1),
   `maxSiteBytes` (10a-1), takedown refusals (10b), `header` in an upload action (the caller uses its own key).
 
 ## Download

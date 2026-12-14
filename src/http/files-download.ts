@@ -2,7 +2,7 @@
 // data file of the site, whole, to a caller with `files.read` on it (files-routes.ts checks who asks). Only keys of
 // the shared media folder are read, of a kind the site takes; the type comes from the registry. The caller verifies
 // the SHA-256 of what it received before it keeps a byte (src/files/local/blob-cache.ts). Ranges and download
-// `href`s in the batch check come with pull and the dev cache (slice 7).
+// `href`s in the batch check come later, with pull and the dev cache.
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ServerResponse } from 'node:http';
