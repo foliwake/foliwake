@@ -312,7 +312,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   standalone Google Docs connector (an explicit page list) still writes no blocks and stays refused on a site
   with `authoring: blocks-v3`.
 - Variant labels: a Google Docs caption may name a variant by its label
-  (`Вопрос (лампы теплицы)`), but Markdown takes the variant's name only (`:::question lamps`), and
+  (`Question (greenhouse lamps)`), but Markdown takes the variant's name only (`:::question lamps`), and
   `drive to-docs` still writes the name in the captions it makes. A `variantIds` mismatch is a warning, not an
   error: the page publishes and the site decides what it shows (the lessons site, a plain list).
 - Sidekick edit links: a caption with a link to `https://sidekick.foliwake.org/edit` (that
