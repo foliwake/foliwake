@@ -5,17 +5,14 @@ import { rmSync } from 'node:fs';
 
 const SIGNALS = { SIGINT: 130, SIGTERM: 143 } as const;
 
-/** Removes `paths` and ends the process when it is interrupted; returns the function that stops watching. */
+/**
+ * Watches for an interruption from before the first scratch path is made: `paths` is read when the signal comes,
+ * so a path added later is removed too. Returns the function that stops watching (after cleanup).
+ */
 export function onInterrupt(paths: string[]): () => void {
   const handlers = Object.entries(SIGNALS).map(([signal, code]) => {
     const handler = () => {
-      for (const p of paths) {
-        try {
-          rmSync(p, { recursive: true, force: true });
-        } catch {
-          process.stderr.write(`could not remove ${p}\n`);
-        }
-      }
+      for (const p of paths) removeQuietly(p);
       process.exit(code);
     };
     process.once(signal, handler);
@@ -24,4 +21,12 @@ export function onInterrupt(paths: string[]): () => void {
   return () => {
     for (const [signal, handler] of handlers) process.removeListener(signal, handler);
   };
+}
+
+function removeQuietly(p: string): void {
+  try {
+    rmSync(p, { recursive: true, force: true });
+  } catch {
+    process.stderr.write(`could not remove ${p}\n`);
+  }
 }

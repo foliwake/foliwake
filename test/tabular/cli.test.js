@@ -56,7 +56,9 @@ function shuffled(rows) {
 
 async function cli(args, options = {}) {
   try {
-    const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { ...options, maxBuffer: 16 << 20 });
+    // A hard deadline of its own: the child is killed even when the test's timeout is not reached.
+    const limits = { maxBuffer: 16 << 20, timeout: 100_000, killSignal: 'SIGKILL' };
+    const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { ...options, ...limits });
     return { code: 0, out: stdout + stderr };
   } catch (error) {
     return { code: error.code, out: `${error.stdout}${error.stderr}` };
@@ -328,7 +330,7 @@ test('an interrupted build leaves the previous output as it was, and no staging 
       '--memory',
       '1m',
     ];
-    child = execFile(process.execPath, args, { cwd: dir });
+    child = execFile(process.execPath, args, { cwd: dir, timeout: 100_000, killSignal: 'SIGKILL' });
     const ended = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
     // Interrupted once the build has written a run file: it has started, and it is not done.
     const runFile = async () => {
@@ -356,7 +358,8 @@ test(
       const args = [CLI, 'index', 'build', '--dataset', 'd.json', '--file', 'stores', '--out', 'o.fwix'];
       for (const extra of [[], ['--json']]) {
         const piped = await new Promise((resolve) => {
-          const child = execFile(process.execPath, [...args, ...extra], { cwd: dir }, (error, stdout, stderr) =>
+          const options = { cwd: dir, timeout: 60_000, killSignal: 'SIGKILL' };
+          const child = execFile(process.execPath, [...args, ...extra], options, (error, stdout, stderr) =>
             resolve({ code: error?.code ?? 0, out: `${stdout}${stderr}` }),
           );
           child.stdin.end(`${KEY_SENTINEL}${SENTINEL}\n`);
@@ -413,6 +416,24 @@ test('two rows of one group with one primary key are refused, also in different 
     const result = await build(dir, 'dup.csv', 'o.fwix', '--memory', '1m');
     const named = /rows 6 and 20001 have the same key and primary key/.test(result.out);
     assert.ok(result.code === 1 && named && clean(result.out), 'duplicate across runs');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('gzip input with data after its last member is refused, not cut short', T, async () => {
+  const dir = await workspace();
+  try {
+    const [head, tail] = [
+      gzipSync(csvOf(ROWS.slice(0, 10))),
+      gzipSync(csvOf(ROWS.slice(10)).split('\n').slice(1).join('\n')),
+    ];
+    await writeFile(path.join(dir, 'two.csv.gz'), Buffer.concat([head, tail]));
+    await writeFile(path.join(dir, 'gap.csv.gz'), Buffer.concat([head, Buffer.from([0]), tail]));
+    const two = await build(dir, 'two.csv.gz', 'two.fwix');
+    assert.ok(two.code === 0 && /rows read 300/.test(two.out), 'two gzip members are one input');
+    const gap = await build(dir, 'gap.csv.gz', 'gap.fwix');
+    assert.ok(gap.code === 1 && /data after the end of the gzip stream/.test(gap.out), 'trailing data was dropped');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

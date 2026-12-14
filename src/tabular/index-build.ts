@@ -235,21 +235,21 @@ async function build(options: BuildOptions, plan: AcceptedFilePlan, work: string
 /** Builds one indexed file. Nothing is left at `out` unless the whole check passed; scratch is always removed. */
 export async function buildIndexFile(options: BuildOptions): Promise<BuildReport> {
   const plan = await planOf(options);
-  const work = await workFolder(options.workDir);
-  const staging = await stagingFolder(path.resolve(options.out)).catch(async (error: unknown) => {
-    throw withScratchNote(error, await removeScratch([work]));
-  });
-  const stopWatching = onInterrupt([staging, work]);
-  let report: BuildReport;
+  const scratch: string[] = [];
+  // Watched before any scratch exists and until it is gone: an interruption at any point removes what was made.
+  const stopWatching = onInterrupt(scratch);
   try {
-    report = await finished(options, plan, work, path.join(staging, 'file.fwix'));
+    scratch.push(await workFolder(options.workDir));
+    scratch.push(await stagingFolder(path.resolve(options.out)));
+    const [work, staging] = scratch as [string, string];
+    const report = await finished(options, plan, work, path.join(staging, 'file.fwix'));
+    report.scratchLeft = await removeScratch(scratch);
+    return report;
   } catch (error) {
+    throw withScratchNote(error, await removeScratch(scratch));
+  } finally {
     stopWatching();
-    throw withScratchNote(error, await removeScratch([staging, work]));
   }
-  stopWatching();
-  report.scratchLeft = await removeScratch([staging, work]);
-  return report;
 }
 
 /** The original failure, its message extended with the private scratch folders that could not be removed. */

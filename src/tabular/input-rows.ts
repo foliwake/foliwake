@@ -31,24 +31,45 @@ export function inputSpec(path: string, format?: InputFormat, delimiter?: CsvDel
 }
 
 /** The bytes of an input. With gzip, a pipeline: an error of either stream ends both and reaches the reader. */
-function byteStream(spec: InputSpec): { stream: Readable; done: Promise<void> } {
-  const raw = spec.path === '-' ? process.stdin : createReadStream(spec.path);
-  if (!spec.gzip) return { stream: raw, done: Promise.resolve() };
-  const gunzip = createGunzip();
-  // Settled at once: a failure is never an unhandled rejection; the reader sees it through the stream.
-  const done = pipeline(raw, gunzip).then(
-    () => undefined,
-    () => undefined,
-  );
-  return { stream: gunzip, done };
+interface Bytes {
+  stream: Readable;
+  /** Settles when the pipeline is done: its error, or null. Settled at once, never an unhandled rejection. */
+  done: Promise<unknown>;
+  /** After the end: refuses compressed input the decompressor did not consume (data after the last member). */
+  checkConsumed: () => void;
 }
 
-/** The text of an input, decoded as strict UTF-8, chunk by chunk. */
+function byteStream(spec: InputSpec): Bytes {
+  const raw = spec.path === '-' ? process.stdin : createReadStream(spec.path);
+  if (!spec.gzip) return { stream: raw, done: Promise.resolve(null), checkConsumed: () => {} };
+  let compressed = 0;
+  raw.on('data', (chunk: Buffer) => {
+    compressed += chunk.length;
+  });
+  const gunzip = createGunzip();
+  const done = pipeline(raw, gunzip).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  const checkConsumed = () => {
+    if (gunzip.bytesWritten !== compressed) {
+      throw new TabularError('INPUT_INVALID', `${spec.path}: data after the end of the gzip stream`);
+    }
+  };
+  return { stream: gunzip, done, checkConsumed };
+}
+
+/** The text of an input, decoded as strict UTF-8, chunk by chunk; every byte of it, or a refusal. */
 async function* textChunks(spec: InputSpec): AsyncGenerator<string> {
   const decoder = new TextDecoder('utf-8', { fatal: true });
-  const { stream, done } = byteStream(spec);
+  const { stream, done, checkConsumed } = byteStream(spec);
   try {
     for await (const chunk of stream) yield decoder.decode(chunk as Uint8Array, { stream: true });
+    // The decompressor may stop before the end of its input (data after the last member): that is checked first,
+    // as the pipeline then ends with an abort of the unread file.
+    const failure = await done;
+    checkConsumed();
+    if (failure !== null) throw failure;
     yield decoder.decode();
   } catch (error) {
     if (error instanceof TypeError) throw new TabularError('INPUT_INVALID', `${spec.path}: not UTF-8 text`);
@@ -57,7 +78,6 @@ async function* textChunks(spec: InputSpec): AsyncGenerator<string> {
   } finally {
     // Also when the build stops early: the file (and gzip) streams are closed, never left open.
     stream.destroy();
-    // The pipeline settles once both streams are torn down; its error (if any) was already the reader's.
     await done;
   }
 }
@@ -118,7 +138,9 @@ function jsonRow(object: Record<string, unknown>): SourceRow {
 
 async function* jsonlRows(spec: InputSpec): AsyncGenerator<SourceRow> {
   const parser = new JsonlParser();
-  for await (const text of textChunks(spec)) for (const object of parser.push(text)) yield jsonRow(object);
+  for await (const text of textChunks(spec)) {
+    for (const object of parser.push(text)) yield jsonRow(object);
+  }
   for (const object of parser.end()) yield jsonRow(object);
 }
 

@@ -89,6 +89,9 @@ class Scanner {
   }
 
   private name(frame: Frame, literal: string): void {
+    // A member name is bounded before it is decoded (names are short; a field's limit is the bound).
+    const max = this.limits.maxFieldBytes;
+    if (max !== undefined && literal.length > max) throw new JsonTextProblem(`a member name over ${max} bytes`);
     let decoded: string;
     try {
       decoded = JSON.parse(literal) as string;

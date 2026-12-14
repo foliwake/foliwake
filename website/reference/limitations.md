@@ -267,11 +267,15 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     than the folder's stops the build): with the engine's secret set, a value of 3 characters or more anywhere in
     a cell, a shorter one as a whole cell. Outside a site configuration the build has no secret check and says so;
     it never knows credentials that the configuration does not name.
-  - One thread compresses: no parallel workers yet (2.3 million rows: about 40 s on a laptop). `--memory` bounds
+  - One thread compresses: no parallel workers yet (2.3 million rows: about 55 s on a laptop). `--memory` bounds
     what the sort buffer allocates (row bytes and 28 bytes of numbers a row); a growing buffer and the sort hold a
     short-lived copy. Merging adds, per run (at most 64), a 64 KiB read buffer, the bytes of one unfinished entry
     and one parsed entry; the writer holds one block and one leaf page. JavaScript's heap may grow past these
     until it collects (`--max-old-space-size` caps it).
+  - The parsers hold one input record (at most 16 MiB) and may use many times its size in memory while they read
+    it; `--memory` does not bound them.
+  - Normalized values are checked for credentials after their text has been checked (which serializes them once,
+    bounded by the field size), and before the row's payload is made.
   - The new file is staged in a private folder next to `--out` and moved there only after the whole check; an
     interrupted build (Ctrl-C, SIGTERM) removes its scratch, a killed one (SIGKILL) may leave private
     `.<name>.staging-*` and work folders, which no build reads again.

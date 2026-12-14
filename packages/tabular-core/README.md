@@ -24,7 +24,7 @@ The policy:
   warning against accidents; it cannot detect personal data in values;
 - **P5** opaque `bytes` payloads are not built from rows;
 - **P6** every normalized scalar (text, number, boolean, null) and object key is checked for credential values,
-  column by column, before serialization, through a `leaksSecret` callback the engine provides (in the CLI: the
+  column by column, before the row's payload is made, through a `leaksSecret` callback the engine provides (in the CLI: the
   engine's secret set over the site configuration's credential values, 3 characters or more anywhere, shorter
   ones as whole values);
 - **P7** no message, log or report holds a row value: refusals name a JSON path, a column, a row number;

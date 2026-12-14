@@ -10,6 +10,8 @@ import { writeRunFile } from './run-writer.js';
 const PER_ENTRY = 28;
 const FIRST_ARENA = 65_536;
 const FIRST_ENTRIES = 1024;
+/** Arena offsets are 32-bit. */
+const MAX_ARENA = 0xffff_ffff;
 
 class Columns {
   starts: Uint32Array;
@@ -52,19 +54,28 @@ export class SortBuffer {
     return arena + entries * PER_ENTRY;
   }
 
-  /** The arena size and entry capacity after taking `bytes` more, or null when they would pass the budget. */
+  /**
+   * The arena size and entry capacity after taking `bytes` more, or null when the buffer must spill first. Each
+   * grows by doubling; when doubling would pass the budget it grows once to all the budget leaves it, and after
+   * that the buffer spills: no structure is copied more than a logarithmic number of times. Arena offsets stay
+   * below 4 GiB (they are 32-bit).
+   */
   private growth(bytes: number): { arena: number; entries: number } | null {
     const needArena = this.used + bytes;
     const needEntries = this.count + 1;
     let arena = this.arena.length;
     let entries = this.columns.capacity;
-    if (needArena > arena) arena = Math.max(needArena, Math.min(2 * Math.max(arena, FIRST_ARENA), this.capacity));
-    if (needEntries > entries) entries = Math.max(needEntries, 2 * Math.max(entries, FIRST_ENTRIES / 2));
-    if (this.allocated(arena, entries) <= this.capacity) return { arena, entries };
-    // Doubling would pass the budget: take exactly what is needed, if that fits.
-    arena = Math.max(needArena, this.arena.length);
-    entries = Math.max(needEntries, this.columns.capacity);
-    return this.allocated(arena, entries) <= this.capacity ? { arena, entries } : null;
+    if (needEntries > entries) {
+      entries = Math.max(needEntries, 2 * Math.max(entries, FIRST_ENTRIES / 2));
+      if (this.allocated(arena, entries) > this.capacity) entries = Math.floor((this.capacity - arena) / PER_ENTRY);
+      if (entries < needEntries) return null;
+    }
+    if (needArena > arena) {
+      const room = Math.min(this.capacity - entries * PER_ENTRY, MAX_ARENA);
+      arena = Math.min(Math.max(needArena, 2 * Math.max(arena, FIRST_ARENA)), room);
+      if (arena < needArena) return null;
+    }
+    return { arena, entries };
   }
 
   /** True when `entry` fits the budget with everything allocated so far (a buffer always takes its first entry). */
@@ -74,6 +85,7 @@ export class SortBuffer {
 
   add(entry: SortEntry): void {
     const bytes = entry.key.length + entry.primaryKey.length + entry.row.length;
+    // A lone entry larger than the budget still gets a buffer of its own size.
     const size = this.growth(bytes) ?? { arena: this.used + bytes, entries: this.count + 1 };
     if (size.arena > this.arena.length) this.growArena(size.arena);
     if (size.entries > this.columns.capacity) this.columns = this.columns.grown(size.entries, this.count);

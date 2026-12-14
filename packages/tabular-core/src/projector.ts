@@ -48,8 +48,9 @@ function isPublic(rule: Publicness, row: SourceRow): boolean {
 function* texts(value: JsonValue): Generator<string> {
   if (typeof value === 'string') yield value;
   else if (value === null || typeof value === 'number' || typeof value === 'boolean') yield String(value);
-  else if (Array.isArray(value)) for (const item of value) yield* texts(item);
-  else if (value !== null && typeof value === 'object') {
+  else if (Array.isArray(value)) {
+    for (const item of value) yield* texts(item);
+  } else if (value !== null && typeof value === 'object') {
     for (const [key, inner] of Object.entries(value)) {
       yield key;
       yield* texts(inner);
