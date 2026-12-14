@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +15,7 @@ import * as lib from '@foliwake/indexed-file';
 
 import { VECTORS } from '../../packages/indexed-file/vectors/inputs.mjs';
 import { buildVector, recordsDigest, vectorRecords } from '../../packages/indexed-file/vectors/records.mjs';
-import { bytesSource } from './craft.js';
+import { bytesSource, oneLevel, row, STRING_META } from './craft.js';
 
 const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../packages/indexed-file/vectors');
 const MANIFEST = JSON.parse(readFileSync(path.join(DIR, 'vectors.json'), 'utf8'));
@@ -22,12 +24,14 @@ const run = promisify(execFile);
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-async function python() {
+const DECODER = path.join(DIR, 'fwix2_decode.py');
+
+/** The independent decoder is part of T0's acceptance: a missing python3 fails the test, it is not skipped. */
+async function requirePython() {
   try {
     await run('python3', ['--version']);
-    return true;
   } catch {
-    return false;
+    assert.fail('python3 is needed for the independent decoder of the golden vectors');
   }
 }
 
@@ -59,18 +63,17 @@ for (const vector of VECTORS) {
     const scanned = [];
     for await (const record of file.scan()) scanned.push(record);
     assert.equal(recordsDigest(scanned), entry.recordsDigest);
-    for (const record of records) assert.deepEqual((await file.get(record.key))?.payload, record.payload);
+    for (const [i, record] of records.entries()) {
+      const found = await file.get(record.key);
+      assert.ok(found !== null && Buffer.from(found.payload).equals(Buffer.from(record.payload)), `record ${i}`);
+    }
   });
 }
 
-test('the independent decoder reads every vector to the same records', T, async (t) => {
-  if (!(await python())) {
-    t.skip('python3 is not installed');
-    return;
-  }
-  const decoder = path.join(DIR, 'fwix2_decode.py');
+test('the independent decoder reads every vector to the same records', T, async () => {
+  await requirePython();
   for (const entry of MANIFEST.vectors) {
-    const { stdout } = await run('python3', ['-I', decoder, path.join(DIR, entry.file)]);
+    const { stdout } = await run('python3', ['-I', DECODER, path.join(DIR, entry.file)]);
     const out = JSON.parse(stdout);
     assert.deepEqual(
       [out.records, out.levels, out.recordsDigest],
@@ -80,26 +83,50 @@ test('the independent decoder reads every vector to the same records', T, async 
   }
 });
 
-test('the independent decoder refuses what the reader refuses', T, async (t) => {
-  if (!(await python())) {
-    t.skip('python3 is not installed');
-    return;
+/** Runs the decoder on `bytes`; resolves with its refusal line, or null when it accepted the file. */
+async function decoderRefusal(dir, name, bytes) {
+  const file = path.join(dir, `${name}.fwix`);
+  await writeFile(file, bytes);
+  try {
+    await run('python3', ['-I', DECODER, file]);
+    return null;
+  } catch (error) {
+    assert.equal(error.code, 1, `${name}: exit status`);
+    assert.doesNotMatch(error.stderr, /Traceback/, `${name}: the decoder crashed`);
+    assert.match(error.stderr, /^refused: /, name);
+    return error.stderr;
   }
-  const decoder = path.join(DIR, 'fwix2_decode.py');
-  const stored = new Uint8Array(readFileSync(path.join(DIR, 'string-row.fwix')));
-  const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
-  const os = await import('node:os');
+}
+
+async function withTempDir(run) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'fwix-decoder-'));
   try {
-    for (const offset of [5, 92, 120, stored.length - 3]) {
-      const broken = stored.slice();
-      broken[offset] ^= 0x01;
-      const file = path.join(dir, `broken-${offset}.fwix`);
-      await writeFile(file, broken);
-      await assert.rejects(run('python3', ['-I', decoder, file]), { code: 1 });
-      await assert.rejects(lib.verifyIndexedFile(bytesSource(broken)));
-    }
+    await run(dir);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+test('the independent decoder refuses what the reader refuses, with a refusal, never a crash', T, async () => {
+  await requirePython();
+  const stored = new Uint8Array(readFileSync(path.join(DIR, 'string-row.fwix')));
+  const plain = (meta) => JSON.parse(JSON.stringify(meta));
+  const cases = {};
+  for (const offset of [5, 92, 120, stored.length - 3]) {
+    cases[`flip-${offset}`] = stored.slice();
+    cases[`flip-${offset}`][offset] ^= 0x01;
+  }
+  const blocks = [[row('a'), row('b')]];
+  cases['key-type-list'] = oneLevel({ ...STRING_META, key: [{ name: 'id', type: ['string'] }] }, blocks);
+  cases['column-type-object'] = oneLevel({ ...STRING_META, columns: [{ name: 'id', type: { a: 1 } }] }, blocks);
+  const group = { ...STRING_META, payload: 'row-json-group/1', primaryKey: [{ n: 1 }] };
+  cases['primary-key-object'] = oneLevel(group, blocks);
+  const bytesKey = plain({ ...STRING_META, payload: 'bytes', columns: undefined });
+  cases['key-not-text'] = oneLevel(bytesKey, [[{ key: Uint8Array.of(0xff), payload: new Uint8Array(0) }]]);
+  await withTempDir(async (dir) => {
+    for (const [name, bytes] of Object.entries(cases)) {
+      assert.ok((await decoderRefusal(dir, name, bytes)) !== null, `${name}: the decoder accepted it`);
+      await assert.rejects(lib.verifyIndexedFile(bytesSource(bytes)), { name: 'IndexedFileError' }, name);
+    }
+  });
 });

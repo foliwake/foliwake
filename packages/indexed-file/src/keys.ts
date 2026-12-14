@@ -3,6 +3,7 @@ import { MAX_KEY_BYTES } from './constants.js';
 import { invalidInput } from './errors.js';
 import { geoKeyBytes, uint64Bytes } from './geo.js';
 import type { KeyComponent } from './meta.js';
+import { textProblem } from './unicode.js';
 
 const ENCODER = new TextEncoder();
 const HEX64 = /^[0-9a-f]{16}$/;
@@ -28,7 +29,11 @@ export function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
 
 function stringBytes(value: KeyValue, where: string): Uint8Array {
   if (typeof value !== 'string' || !value.isWellFormed()) throw invalidInput(`${where}: a string key needs text`);
-  return ENCODER.encode(value.normalize('NFC'));
+  // Every UTF-16 code unit is at least one UTF-8 byte: a longer string cannot fit a key, so it is not encoded.
+  if (value.length > MAX_KEY_BYTES) throw invalidInput(`${where}: a key is longer than ${MAX_KEY_BYTES} bytes`);
+  const text = value.normalize('NFC');
+  if (textProblem(text) !== null) throw invalidInput(`${where}: a string key with an unassigned code point`);
+  return ENCODER.encode(text);
 }
 
 function safeInteger(value: KeyValue, min: number, max: number, where: string): number {
@@ -105,14 +110,17 @@ function joinParts(parts: (Uint8Array | number[])[]): Uint8Array {
 }
 
 /** The key of `values` (one per component, in order). Refuses an empty key and one over 1 024 bytes. */
-export function encodeKey(key: KeyComponent[], values: KeyValue[]): Uint8Array {
+export function encodeKey(key: readonly KeyComponent[], values: readonly KeyValue[]): Uint8Array {
   if (values.length !== key.length) throw invalidInput(`a key needs ${key.length} values, got ${values.length}`);
-  const parts = key.map((component, i) => {
+  const parts: (Uint8Array | number[])[] = [];
+  let length = 0;
+  key.forEach((component, i) => {
     const bytes = componentBytes(component, values[i]!, `key component "${component.name}"`);
-    return key.length > 1 && component.type === 'string' ? escapeStringPart(bytes) : bytes;
+    const part = key.length > 1 && component.type === 'string' ? escapeStringPart(bytes) : bytes;
+    length += part.length;
+    if (length > MAX_KEY_BYTES) throw invalidInput(`a key is longer than ${MAX_KEY_BYTES} bytes`);
+    parts.push(part);
   });
-  const out = joinParts(parts);
-  if (out.length === 0) throw invalidInput('a key is empty');
-  if (out.length > MAX_KEY_BYTES) throw invalidInput(`a key is longer than ${MAX_KEY_BYTES} bytes`);
-  return out;
+  if (length === 0) throw invalidInput('a key is empty');
+  return joinParts(parts);
 }

@@ -2,18 +2,20 @@
 """An independent decoder of indexed-file format 2 (docs/contracts/indexed-file.md).
 
 It shares no code with the TypeScript package: its own header, varint, page, key, canonical-JSON and payload
-checks, and zlib for inflation. It reads a whole file, checks every rule of sections 2 to 7, and prints JSON:
-the record count, levels and the SHA-256 digest of the records (4-byte big-endian key length, key, 4-byte payload
-length, payload, for each record in order), plus the decoded rows of row payloads with --rows.
+checks, and zlib for inflation. It checks every rule of sections 2 to 7 of a file of at most 64 MiB (the golden
+vectors are a few KiB) and prints JSON: the record count, the levels and the SHA-256 digest of the records
+(4-byte big-endian key length, key, 4-byte payload length, payload, for each record in order). It prints no key,
+payload or row.
 
-    python3 -I fwix2_decode.py FILE [--rows]
+    python3 -I fwix2_decode.py FILE
 
-Exit status 0 when the file is valid, 1 with a message on stderr when it breaks a rule.
+Exit status 0 when the file is valid; 1 with "refused: <rule>" on stderr when it breaks a rule.
 """
 
 import hashlib
 import json
 import math
+import os
 import re
 import struct
 import sys
@@ -26,6 +28,7 @@ MAX_BLOCK = 1048576
 MAX_ROOT = 262144
 GZIP_HEADER = bytes([0x1F, 0x8B, 0x08, 0, 0, 0, 0, 0, 0, 0xFF])
 SAFE = 2**53 - 1
+MAX_INPUT = 64 * 1048576
 
 
 class Bad(Exception):
@@ -86,6 +89,7 @@ def gunzip(member, cap, where):
     need(member[:10] == GZIP_HEADER, f"{where}: gzip header")
     crc, size = struct.unpack("<II", member[-8:])
     need(size <= cap, f"{where}: stated size over cap")
+    need(len(member) <= gzip_bound(size), f"{where}: member larger than the bound of its size")
     inflater = zlib.decompressobj(-15)
     try:
         out = inflater.decompress(member[10:-8], cap + 1)
@@ -147,12 +151,19 @@ def shortest_digits(x):
 ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\t": "\\t"}
 
 
-def es_string(s):
+def text_ok(s):
+    """Well-formed, every code point assigned, NFC (spec §6.1)."""
     try:
         s.encode("utf-8")
     except UnicodeEncodeError:
-        raise Bad("lone surrogate")
-    need(unicodedata.normalize("NFC", s) == s, "string not NFC")
+        return False
+    if any(unicodedata.category(c) == "Cn" for c in s):
+        return False
+    return unicodedata.normalize("NFC", s) == s
+
+
+def es_string(s):
+    need(text_ok(s), "string not well-formed, assigned NFC text")
     out = []
     for ch in s:
         if ch in ESCAPES:
@@ -233,7 +244,7 @@ def parse_canonical(data, max_depth, where):
 
 
 def plain(value):
-    """A parsed value with numbers as Python numbers (for output and key computation)."""
+    """A parsed value with numbers as Python numbers (for key and type checks)."""
     if isinstance(value, Num):
         v = value.value
         return int(v) if v.is_integer() and abs(v) <= SAFE else v
@@ -255,9 +266,10 @@ KEY_FROM = {"string": {"string", "date"}, "hash64": {"string"}, "u64": {"int"}, 
 
 
 def check_name(name, where):
-    need(isinstance(name, str) and 1 <= len(name.encode("utf-16-le")) // 2 <= NAME_MAX, f"{where}: name length")
-    need(unicodedata.normalize("NFC", name) == name, f"{where}: name not NFC")
-    need(not any(ord(c) < 0x20 or ord(c) == 0x7F for c in name), f"{where}: control character")
+    need(isinstance(name, str), f"{where}: name not text")
+    need(1 <= len(name.encode("utf-16-le", "surrogatepass")) // 2 <= NAME_MAX, f"{where}: name length")
+    need(text_ok(name), f"{where}: name not assigned NFC text")
+    need(not any(ord(c) < 0x20 or 0x7F <= ord(c) <= 0x9F for c in name), f"{where}: control character")
     return name
 
 
@@ -283,6 +295,7 @@ def check_component(c, where):
     need(isinstance(c, dict), f"{where}: not an object")
     check_name(c.get("name"), where)
     t = c.get("type")
+    need(isinstance(t, str), f"{where}: key type not text")
     if t == "geo":
         exact(c, {"name", "type", "scheme", "bits", "lat", "lng"}, set(), where)
         need(c["scheme"] == "geohash-bits/1", f"{where}: scheme")
@@ -330,7 +343,7 @@ def check_columns(value, key):
     for i, c in enumerate(check_list(value, 256, "meta.columns")):
         exact(c, {"name", "type"}, set(), f"meta.columns[{i}]")
         check_name(c["name"], f"meta.columns[{i}]")
-        need(c["type"] in COLUMN_TYPES, f"meta.columns[{i}]: type")
+        need(isinstance(c["type"], str) and c["type"] in COLUMN_TYPES, f"meta.columns[{i}]: type")
         columns.append((c["name"], c["type"]))
     types = dict(columns)
     need(len(types) == len(columns), "meta.columns: duplicate name")
@@ -346,7 +359,7 @@ def check_columns(value, key):
 
 def check_primary_key(value, columns):
     types = dict(columns)
-    names = check_list(value, 8, "meta.primaryKey")
+    names = [check_name(n, "meta.primaryKey") for n in check_list(value, 8, "meta.primaryKey")]
     need(len(set(names)) == len(names), "meta.primaryKey: duplicate")
     for name in names:
         need(types.get(name) in ("string", "date", "int"), "meta.primaryKey: column")
@@ -363,7 +376,7 @@ def geo_bytes(lat_text, lng_text, bits):
     need(-90 <= lat <= 90 and -180 <= lng <= 180, "geo: out of range")
     half = bits // 2
     cells = 2.0**half
-    x = math.floor((((-180.0 if lng == 180 else lng) + 180) / 360) * cells)
+    x = min(math.floor((((-180.0 if lng == 180 else lng) + 180) / 360) * cells), int(cells) - 1)
     y = min(math.floor(((lat + 90) / 180) * cells), int(cells) - 1)
     cell = 0
     for i in range(half - 1, -1, -1):
@@ -407,6 +420,60 @@ def encode_key(components, row):
         parts.append(part)
     key = b"".join(parts)
     need(1 <= len(key) <= 1024, "key: length")
+    return key
+
+
+def string_part(key, at):
+    """An escaped string part of a composite key at `at`: its end after 0x00 0x01."""
+    text = bytearray()
+    i = at
+    while i < len(key):
+        if key[i] != 0:
+            text.append(key[i])
+            i += 1
+            continue
+        need(i + 1 < len(key) and key[i + 1] in (0x01, 0xFF), "key: bad escape in a string part")
+        if key[i + 1] == 0x01:
+            check_key_text(bytes(text))
+            return i + 2
+        text.append(0)
+        i += 2
+    raise Bad("key: a string part without its end")
+
+
+def check_key_text(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Bad("key: a string part is not UTF-8")
+    need(text_ok(text), "key: a string part is not assigned NFC text")
+
+
+def check_encoded_key(components, key):
+    if len(components) == 1 and components[0]["type"] == "string":
+        check_key_text(key)
+        return
+    at = 0
+    for c in components:
+        if c["type"] == "string":
+            at = string_part(key, at)
+            continue
+        width = width_of(c)
+        need(at + width <= len(key), "key: shorter than its parts")
+        value = int.from_bytes(key[at : at + width], "big")
+        if c["type"] == "u64":
+            need(value <= SAFE, "key: u64 above 2^53-1")
+        elif c["type"] == "i64":
+            need(-SAFE <= value - 2**63 <= SAFE, "key: i64 out of range")
+        elif c["type"] == "geo":
+            need(value & ((1 << (64 - c["bits"])) - 1) == 0, "key: geo bits below the cell")
+        at += width
+    need(at == len(key), "key: bytes after the last part")
+
+
+def read_key(cursor, h):
+    key = cursor.key(h["width"], h["longest"])
+    check_encoded_key(h["spec"], key)
     return key
 
 
@@ -541,7 +608,7 @@ def parse_page(page, h, low, high, count, total, where, leaf_root=False):
     order = Order(low, high, where)
     entries = []
     for _ in range(n):
-        key = c.key(h["width"], h["longest"])
+        key = read_key(c, h)
         order.next(key)
         size = c.varint()
         if leaf_root:
@@ -572,10 +639,13 @@ class Decoder:
         need(zlib.crc32(meta_bytes) == self.h["meta_crc"], "meta CRC")
         self.meta = check_meta(parse_canonical(meta_bytes, 4, "meta"))
         need(self.meta["width"] == self.h["width"], "key width differs from the meta")
+        self.h["spec"] = self.meta["key"]
         self.root = gunzip(data[start : start + self.h["root"]], MAX_ROOT, "root")
         self.leaf_start = start + self.h["root"]
         self.data_start = self.leaf_start + self.h["leaf"]
-        self.records = []
+        self.count = 0
+        self.longest = 0
+        self.digest = hashlib.sha256()
 
     def run(self):
         h = self.h
@@ -584,8 +654,8 @@ class Decoder:
             self.blocks(entries, self.data_start, None, "root")
         else:
             self.two_levels()
-        need(len(self.records) == h["records"], "record count")
-        need(max((len(k) for k, _ in self.records), default=0) == h["longest"], "longest key")
+        need(self.count == h["records"], "record count")
+        need(self.longest == h["longest"], "longest key")
 
     def two_levels(self):
         h = self.h
@@ -618,38 +688,34 @@ class Decoder:
         count = 0
         while not c.done():
             start = c.pos
-            key = c.key(self.h["width"], self.h["longest"])
+            key = read_key(c, self.h)
             payload = c.take(c.varint())
             need(c.pos - start <= MAX_BLOCK, f"{where}: record over 1 MiB")
             order.next(key)
             if self.meta["payload"] != "bytes":
                 check_payload(self.meta, key, payload, where)
-            self.records.append((key, payload))
+            self.digest.update(struct.pack(">I", len(key)) + key + struct.pack(">I", len(payload)) + payload)
+            self.longest = max(self.longest, len(key))
+            self.count += 1
             count += 1
         need(count > 0, f"{where}: empty block")
 
 
-def digest(records):
-    h = hashlib.sha256()
-    for key, payload in records:
-        h.update(struct.pack(">I", len(key)) + key + struct.pack(">I", len(payload)) + payload)
-    return h.hexdigest()
-
-
 def main(argv):
-    path = argv[1]
-    with open(path, "rb") as f:
-        data = f.read()
+    with open(argv[1], "rb") as f:
+        size = os.fstat(f.fileno()).st_size
+        if size > MAX_INPUT:
+            print("refused: larger than 64 MiB (this decoder is for the golden vectors)", file=sys.stderr)
+            return 1
+        data = f.read(size)
     try:
         decoder = Decoder(data)
         decoder.run()
     except Bad as error:
         print(f"refused: {error}", file=sys.stderr)
         return 1
-    out = {"records": len(decoder.records), "levels": decoder.h["levels"], "recordsDigest": digest(decoder.records)}
-    if "--rows" in argv and decoder.meta["payload"] != "bytes":
-        out["rows"] = [plain(parse_canonical(p, 18, "row")) for _, p in decoder.records]
-    print(json.dumps(out, ensure_ascii=False))
+    out = {"records": decoder.count, "levels": decoder.h["levels"], "recordsDigest": decoder.digest.hexdigest()}
+    print(json.dumps(out))
     return 0
 
 

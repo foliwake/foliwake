@@ -105,6 +105,15 @@ function readRoot(opened: OpenedFile, head: Uint8Array): void {
   placeLeaves(opened, leaves, leafStart, dataStart);
 }
 
+/** Freezes a parsed value and everything in it: the checked header and meta are never changed afterwards. */
+function deepFreeze<T>(value: T): T {
+  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+    for (const inner of Object.values(value)) deepFreeze(inner);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 /** Reads and checks the head of a file: one read of at most 65 536 bytes. */
 export async function openFile(source: RangeSource, options: OpenOptions = {}): Promise<OpenedFile> {
   checkSourceSize(source.size);
@@ -112,21 +121,29 @@ export async function openFile(source: RangeSource, options: OpenOptions = {}): 
   const header = decodeHeader(head);
   if (header.fileSize !== source.size)
     throw damaged(`header: file size ${header.fileSize}, the source has ${source.size}`);
-  const meta = readMeta(head, header, options.accept);
-  const shape = { keyWidth: header.keyWidth, longestKey: header.longestKey };
+  const meta = deepFreeze(readMeta(head, header, options.accept));
+  deepFreeze(header);
+  const shape = { keyWidth: header.keyWidth, longestKey: header.longestKey, spec: meta.key };
   const opened: OpenedFile = { source, header, meta, shape, blocks: [], leaves: [], leafDataOffsets: [] };
   readRoot(opened, head);
   return opened;
 }
 
+export interface LeafRead {
+  blocks: Placed<BlockEntry>[];
+  /** The inflated size of the page, for a cache that is bounded by bytes. */
+  inflatedBytes: number;
+}
+
 /** Reads, inflates and parses the leaf page at `index` of a two-level file. */
-export async function readLeaf(opened: OpenedFile, index: number, interval: Interval): Promise<Placed<BlockEntry>[]> {
+export async function readLeaf(opened: OpenedFile, index: number, interval: Interval): Promise<LeafRead> {
   const { entry, offset } = opened.leaves[index]!;
   const where = `leaf page ${index}`;
   const member = await readExact(opened.source, offset, entry.size, where);
   const page = gunzipMember(member, opened.header.blockSize, where);
   const totals = { count: entry.blocks, bytes: entry.bytes };
-  return place(parseBlockPage(page, opened.shape, interval, totals, where), opened.leafDataOffsets[index]!);
+  const blocks = place(parseBlockPage(page, opened.shape, interval, totals, where), opened.leafDataOffsets[index]!);
+  return { blocks, inflatedBytes: page.length };
 }
 
 /** Reads, inflates and parses one data block; `where` names it in refusals. */

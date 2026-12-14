@@ -16,13 +16,15 @@ import {
   MAX_BLOCK_SIZE,
 } from './constants.js';
 import { crc32 } from './crc32.js';
-import { invalidInput } from './errors.js';
+import { IndexedFileError, invalidInput } from './errors.js';
 import { gzipMember } from './gzip.js';
 import { encodeHeader, type Header } from './header.js';
 import { encodeBlockEntry, encodeLeafEntry, encodePage } from './index-pages.js';
 import { compareBytes } from './keys.js';
 import { checkMeta, keyWidth, type Meta, metaBytes } from './meta.js';
-import { encodeRecord, type FileRecord } from './records.js';
+import { encodedKeyProblem } from './key-check.js';
+import { encodeRecord, type FileRecord, recordLength } from './records.js';
+import { checkRowPayload } from './rows.js';
 import { varintLength } from './varint.js';
 
 export const WRITER_PROFILE = 'fwix-writer/1';
@@ -75,7 +77,7 @@ interface OpenLeaf {
 }
 
 function checkBlockSize(blockSize: number): number {
-  const power = blockSize > 0 && (blockSize & (blockSize - 1)) === 0;
+  const power = Number.isSafeInteger(blockSize) && blockSize > 0 && (blockSize & (blockSize - 1)) === 0;
   if (!power || blockSize < MIN_BLOCK_SIZE || blockSize > MAX_BLOCK_SIZE) {
     throw invalidInput('the block size must be a power of two from 4 KiB to 1 MiB');
   }
@@ -123,28 +125,48 @@ export class IndexedFileWriter {
     this.onLeaf = options.onLeaf;
   }
 
-  /** Adds one record. Keys must rise strictly; a record is at most 1 MiB. */
+  /**
+   * Adds one record. Keys must rise strictly and follow the key spec; a row payload must be a canonical row of
+   * the meta whose key is `key`; a record is at most 1 MiB. The writer keeps its own copy of the key.
+   */
   async add(key: Uint8Array, payload: Uint8Array): Promise<void> {
     if (this.finished) throw invalidInput('the writer is finished');
-    this.checkKey(key);
-    const record = encodeRecord({ key, payload }, this.keyWidth);
-    if (record.length > MAX_RECORD_BYTES) throw invalidInput('a record is larger than 1 MiB');
+    const length = recordLength(key.length, payload.length, this.keyWidth);
+    if (length > MAX_RECORD_BYTES) throw invalidInput('a record is larger than 1 MiB');
+    // A copy, also of a Node Buffer (whose slice() is a view of the same memory).
+    const owned = new Uint8Array(key);
+    this.checkKey(owned);
+    this.checkPayload(owned, payload);
+    const record = encodeRecord({ key: owned, payload }, this.keyWidth);
     if (this.block.length > 0 && this.blockBytes + record.length > this.blockSize) await this.closeBlock();
-    if (this.block.length === 0) this.blockFirstKey = key;
+    if (this.block.length === 0) this.blockFirstKey = owned;
     this.block.push(record);
     this.blockBytes += record.length;
     this.recordCount += 1;
-    this.longestKey = Math.max(this.longestKey, key.length);
-    this.lastKey = key;
+    this.longestKey = Math.max(this.longestKey, owned.length);
+    this.lastKey = owned;
   }
 
   private checkKey(key: Uint8Array): void {
     if (key.length < 1 || key.length > MAX_KEY_BYTES) throw invalidInput('a key has 1 to 1 024 bytes');
     if (this.keyWidth > 0 && key.length !== this.keyWidth) throw invalidInput(`a key has ${this.keyWidth} bytes`);
+    const problem = encodedKeyProblem(this.meta.key, key);
+    if (problem !== null) throw invalidInput(`a key that does not follow the key spec: ${problem}`);
     if (this.lastKey !== null) {
       const order = compareBytes(this.lastKey, key);
       if (order === 0) throw invalidInput('two records have the same key');
       if (order > 0) throw invalidInput('records are not in key order');
+    }
+  }
+
+  /** Row payloads are checked as a reader checks them, so the writer never writes a file its reader refuses. */
+  private checkPayload(key: Uint8Array, payload: Uint8Array): void {
+    if (this.meta.payload === 'bytes') return;
+    try {
+      checkRowPayload(this.meta, key, payload, 'payload');
+    } catch (error) {
+      if (error instanceof IndexedFileError) throw invalidInput(error.message);
+      throw error;
     }
   }
 

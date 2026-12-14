@@ -4,7 +4,7 @@ import { MAX_BLOCK_MEMBER, MIN_MEMBER_BYTES } from './constants.js';
 import { Cursor } from './cursor.js';
 import { damaged } from './errors.js';
 import { type Interval, KeyOrder } from './interval.js';
-import type { KeyShape } from './records.js';
+import type { KeyShape } from './cursor.js';
 import { encodeVarint } from './varint.js';
 
 /** An entry whose child is a data block (a leaf page, or the root of one level). */
@@ -85,7 +85,7 @@ export function parseBlockPage(
   const entries: BlockEntry[] = [];
   let bytes = 0;
   for (let i = 0; i < count; i += 1) {
-    const key = cursor.key(shape.keyWidth, shape.longestKey);
+    const key = cursor.key(shape);
     const size = checkSize(cursor.varint(), MAX_BLOCK_MEMBER, where);
     order.next(key);
     bytes += size;
@@ -104,7 +104,7 @@ export interface RootTotals {
 }
 
 function readLeafEntry(cursor: Cursor, shape: KeyShape, maxLeaf: number): LeafEntry {
-  const key = cursor.key(shape.keyWidth, shape.longestKey);
+  const key = cursor.key(shape);
   const size = checkSize(cursor.varint(), maxLeaf, cursor.where);
   const blocks = cursor.varint();
   const bytes = cursor.varint();

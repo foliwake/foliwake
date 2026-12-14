@@ -12,10 +12,8 @@ const hex = (bytes) => Buffer.from(bytes).toString('hex');
 function hashRecords() {
   const records = [];
   for (let i = 0; i < 300; i += 1) {
-    records.push({
-      key: hex(sha256(`key ${i}`).subarray(0, 8)),
-      payload: hex(sha256(`payload ${i}`).subarray(0, i % 40)),
-    });
+    const payload = Buffer.concat([sha256(`payload ${i}`), sha256(`more ${i}`)]).subarray(0, i % 40);
+    records.push({ key: hex(sha256(`key ${i}`).subarray(0, 8)), payload: hex(payload) });
   }
   return records.sort((a, b) => (a.key < b.key ? -1 : 1));
 }
@@ -181,6 +179,7 @@ export const VECTORS = [
       { id: 'west-edge', lat: '0', lng: '-180' },
       { id: 'origin', lat: '0', lng: '0' },
       { id: 'origin-2', lat: '0.0000001', lng: '-0.0000001' },
+      { id: 'below-180', lat: '89.99999999999999', lng: '179.99999999999997' },
     ],
   },
   {

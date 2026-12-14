@@ -13,11 +13,11 @@
     {
       "name": "hash64-bytes",
       "file": "hash64-bytes.fwix",
-      "bytes": 8472,
-      "sha256": "18331def7d929f68839a24e25cafde6787d8059eb7d945cc8a43ef8f26e06b57",
+      "bytes": 8702,
+      "sha256": "9b4fc50ed5f29d73f072129edac4f60cb154498c10b7928b3684c62939bcb314",
       "levels": 1,
       "records": 300,
-      "recordsDigest": "e2418e1d1758282a157542a65a27009909739d7b0819b9eb1586a3cda883b5e4"
+      "recordsDigest": "f0c2ec9893585e884bc05a496d43ca2ee38e8c679c87fa4b33ad6c7e82c0c7b2"
     },
     {
       "name": "composite-timetable",
@@ -49,11 +49,11 @@
     {
       "name": "geo-stores",
       "file": "geo-stores.fwix",
-      "bytes": 671,
-      "sha256": "ca769c103e1b4067dcf9e6879c0f5ff65578f85b3fffd047dac3848405c0aa18",
+      "bytes": 707,
+      "sha256": "281942115bcc575968215c18dc67d8581248145b8f85790f43c7dfdcad60e7bf",
       "levels": 1,
-      "records": 7,
-      "recordsDigest": "ffe3dffdf6d384e7654ed05925c632d784ce5072e3f15679a2d3784685920045"
+      "records": 8,
+      "recordsDigest": "1cfecc007e14641eba4075e5e35c61f54d415e9b36caa8e5d75a106c4d1b3985"
     },
     {
       "name": "group",

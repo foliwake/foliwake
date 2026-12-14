@@ -1,18 +1,21 @@
 // Records and data blocks (spec §5): `[key length]` key, payload length, payload; whole records in key order.
 import { MAX_RECORD_BYTES } from './constants.js';
-import { Cursor } from './cursor.js';
+import { Cursor, type KeyShape } from './cursor.js';
 import { damaged } from './errors.js';
 import { type Interval, KeyOrder } from './interval.js';
-import { encodeVarint } from './varint.js';
+import { encodeVarint, varintLength } from './varint.js';
 
 export interface FileRecord {
   key: Uint8Array;
   payload: Uint8Array;
 }
 
-export interface KeyShape {
-  keyWidth: number;
-  longestKey: number;
+export type { KeyShape } from './cursor.js';
+
+/** The encoded length of a record, computed before anything is allocated. */
+export function recordLength(keyLength: number, payloadLength: number, keyWidth: number): number {
+  const keyField = keyWidth === 0 ? varintLength(keyLength) + keyLength : keyLength;
+  return keyField + varintLength(payloadLength) + payloadLength;
 }
 
 /** The bytes of one record: key length (variable keys only), key, payload length, payload. */
@@ -37,7 +40,7 @@ export function parseBlock(block: Uint8Array, shape: KeyShape, interval: Interva
   const records: FileRecord[] = [];
   while (!cursor.done) {
     const start = cursor.pos;
-    const key = cursor.key(shape.keyWidth, shape.longestKey);
+    const key = cursor.key(shape);
     const payload = cursor.take(cursor.varint());
     if (cursor.pos - start > MAX_RECORD_BYTES) throw damaged(`${where}: a record is larger than 1 MiB`);
     order.next(key);

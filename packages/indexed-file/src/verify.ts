@@ -62,7 +62,7 @@ async function checkLeaves(opened: OpenedFile, tally: Tally, options: VerifyOpti
   const rootKeys = opened.leaves.map((leaf) => leaf.entry.key);
   for (let i = 0; i < opened.leaves.length; i += 1) {
     const interval = childInterval(rootKeys, i, WHOLE);
-    const blocks = await readLeaf(opened, i, interval);
+    const { blocks } = await readLeaf(opened, i, interval);
     await checkBlocks(opened, blocks, interval, ` of leaf page ${i}`, tally, options);
   }
 }

@@ -60,7 +60,7 @@ every file and reads header, meta and the whole root.
 | 48 | 8 | record count |  |
 | 56 | 8 | block count |  |
 | 64 | 4 | leaf count | 0 with one level |
-| 68 | 4 | longest key | at most 1 024; the key width when that is not 0; 0 only in an empty file |
+| 68 | 4 | longest key | at most 1 024; 0 in an empty file, else above 0 and equal to a non-zero key width |
 | 72 | 8 | file size | `96 + meta + root + leaf + data`, and the real size of the file |
 | 80 | 4 | meta CRC-32 | of the meta bytes |
 | 84 | 8 | reserved | 0 |
@@ -72,9 +72,11 @@ CRC-32 is the CRC of gzip (IEEE 802.3). A reader checks, in this order: magic (`
 ### 2.3 Arithmetic, before anything is allocated
 
 - An 8-byte field above 2^53 − 1 is refused. Sums are exact integers below 2^53.
-- `gzipBound(n) = n + 5 × (floor(n / 65 535) + 1) + 18`. It is the **acceptance cap** of this format for a member
-  of `n` inflated bytes: the size of `n` bytes in stored deflate blocks plus gzip framing. It is not a property
-  of every valid deflate stream; a writer whose member would be larger cannot write the file.
+- `gzipBound(n) = n + 5 × (floor(n / 65 535) + 1) + 18`, the **acceptance cap** of this format: a member that
+  states `n` inflated bytes has at most `gzipBound(n)` bytes (§5.2), the size of `n` bytes in stored deflate
+  blocks plus gzip framing. It is a rule of the format, not a property of every valid deflate stream; the writer
+  profile (§9) falls back to stored blocks when its compressor would pass it. Below, the caps of whole sections
+  use `gzipBound` of the largest inflated size a member of that section may state.
 - A data block inflates to at most 1 048 576 bytes (`maxBlock`), whatever the block size, because one record may
   be that large. So a data block is at most `gzipBound(1 048 576) = 1 048 679` bytes compressed.
 - A leaf page inflates to at most the block size, so it is at most `gzipBound(block size)` compressed.
@@ -118,9 +120,10 @@ Canonical JSON (§6.1), at most four levels deep. Unknown fields are refused; al
 | `columns` | required with the two row payloads, absent with `bytes`: 1 to 256 `{"name", "type"}`, names unique |
 | `primaryKey` | only and always with `row-json-group/1`: 1 to 8 unique columns of type `string`, `date`, `int` |
 | `tag` | the application's name for the content: 1 to 64 of `a-z 0-9 . / -`, starting with a letter or digit |
-| `writer` | the writer profile (§9), `<name>/<number>` |
+| `writer` | the writer profile (§9): `[a-z0-9][a-z0-9-]{0,31}/[1-9][0-9]{0,5}` |
 
-- A name (column, key component, coordinate) is 1 to 64 characters of NFC text without control characters.
+- A name (column, key component, coordinate) is 1 to 64 UTF-16 code units of text (§6.1) without control
+  characters (U+0000 to U+001F, U+007F to U+009F).
 - Column types: `string`, `int`, `decimal`, `bool`, `date`, `datetime`, `json` (§6.2).
 - No date, host name, source address or path of the building machine is stored anywhere in the file.
 
@@ -133,7 +136,7 @@ when one is a prefix of the other).
 
 | Type | Bytes | Value | From a column of type (row payloads) |
 |---|---|---|---|
-| `string` | UTF-8 after NFC; variable | text | `string`, `date` |
+| `string` | UTF-8 of text (§6.1); variable | text | `string`, `date` |
 | `hash64` | 8, big-endian | 16 lowercase hex digits (a precomputed 64-bit hash) | `string` |
 | `u64` | 8, big-endian | an integer from 0 to 2^53 − 1 | `int` |
 | `i64` | 8, big-endian, sign bit flipped | an integer from −(2^53 − 1) to 2^53 − 1 | `int` |
@@ -141,7 +144,10 @@ when one is a prefix of the other).
 | `bytes` (`"width": N`, 1 to 64) | N raw bytes | bytes | none: `bytes` payload only |
 | `geo` (§4.2) | 8, big-endian | a point | two `decimal` columns |
 
-Byte order equals numeric order for the integer types.
+Byte order equals numeric order for the integer types. A reader checks the structure of **every** key it reads,
+in the index and in the blocks, against the key spec: `string` parts are text (§6.1) and correctly escaped and
+ended (§4.3), `u64` is at most 2^53 − 1, `i64` within ±(2^53 − 1), the bits of a `geo` part below its cell are 0,
+the fixed parts have their widths and nothing follows the last part. The writer refuses such keys.
 
 **Key width.** When every component has a fixed size, the key width is their sum (at most 64) and every key has
 it; then neither records nor index entries store a key length. Otherwise the key width is 0.
@@ -152,8 +158,10 @@ it; then neither records nor index entries store a key length. Otherwise the key
 `B` is even, 2 to 60. The cell name is not a column name.
 
 - Longitude in `[−180, 180]`, `180` counts as `−180`; latitude in `[−90, 90]`.
-- `x = floor((lng + 180) / 360 × 2^(B/2))`, `y = min(floor((lat + 90) / 180 × 2^(B/2)), 2^(B/2) − 1)`, in IEEE
-  double arithmetic in this order; a cell holds its west and south edges, and the top row also latitude 90.
+- `x = min(floor((lng + 180) / 360 × 2^(B/2)), 2^(B/2) − 1)` and
+  `y = min(floor((lat + 90) / 180 × 2^(B/2)), 2^(B/2) − 1)`, in IEEE double arithmetic in this order (the
+  minimum catches the largest doubles below 180 and 90, which round up to the edge); a cell holds its west and
+  south edges, and the top row also latitude 90.
 - The cell number interleaves the bits of `x` and `y` from the most significant, longitude first.
 - The component is the cell number in the top `B` bits of 64, the rest 0, big-endian.
 - Coordinates in a row are `decimal` text (§6.2), read as the nearest double.
@@ -181,10 +189,16 @@ Every page and block is exactly one gzip member:
 - an 8-byte trailer: CRC-32 and size of the inflated bytes, little-endian;
 - the member ends exactly at the size its parent gives. No second member, no trailing bytes.
 
-A reader checks the header itself, checks the stated size against the cap of what it inflates (§2.3) before it
-allocates, inflates the middle as raw deflate that must end exactly before the trailer and produce exactly the
-stated size, and checks the CRC-32. Deflate code sets follow zlib's rules: an over-subscribed code is refused,
-and an incomplete one is accepted only when it is a single code of length 1.
+A reader checks the header itself; checks the stated size against the cap of what it inflates (§2.3) and the
+member's length against `gzipBound` of the stated size, before it allocates; inflates the middle as raw deflate
+that must end exactly before the trailer and produce exactly the stated size; and checks the CRC-32.
+
+Deflate streams follow RFC 1951 with zlib's rules: block type 3 is refused; a stored block's length must match
+its complement; a dynamic block has at most 286 literal/length codes and 30 distance codes; the code-length code
+is complete; a literal/length or distance code that is over-subscribed is refused, and one that is incomplete is
+accepted only when it is a single code of length 1, or, for the distance code, when it has no codes at all (a
+block of literals only); a code that is not in the set, a length symbol 286 or 287, a distance symbol 30 or 31
+and a distance before the start of the output are refused.
 
 ### 5.3 Records and blocks
 
@@ -200,7 +214,10 @@ entry lists, and every key lies inside the block's interval (§7.2). Nothing is 
 
 RFC 8785 (JCS) with stricter rules:
 
-- strings and object keys are well-formed Unicode in NFC;
+- strings and object keys are **text**: well-formed Unicode, every code point assigned (general category not
+  `Cn`), in NFC. NFC never changes for assigned code points, so two implementations agree on it; one with an older
+  Unicode version refuses text with code points it does not know (the reference implementation uses the Unicode
+  version of its JavaScript runtime);
 - a number is finite and not −0, and is written as ECMAScript writes it (a safe integer, or a double that prints
   and parses back to itself);
 - object keys appear once, sorted by UTF-16 code units; no white space.
@@ -271,7 +288,8 @@ this for every page and block it reads, not only for the first key. Keys therefo
 
 ### 7.3 Shape
 
-Written by the writer, checked by the reader through §2.3:
+A reader checks the caps of §2.3 and §7.1; the packing below is the writer profile's rule (§9) and is not
+checked by readers:
 
 - Leaf pages are packed with the block rule (§9) under the block size, the entry count counted.
 - **One level** when the single page of all block entries inflates to at most 262 144 bytes and
@@ -302,9 +320,9 @@ format.
 
 ### 8.2 The whole check
 
-One pass in file order: the head as in §8.1, then every leaf page and every block in order, each checked as in
-§8.1, every payload checked, and at the end the record count and the longest key equal the header's. Memory is
-bounded by one leaf page and one block.
+One pass in index order: the head as in §8.1, then, for two levels, each leaf page followed by its blocks (for
+one level, the blocks), each checked as in §8.1, every payload checked, and at the end the record count and the
+longest key equal the header's. Memory is bounded by one leaf page and one block.
 
 ### 8.3 What the checks do not give
 
@@ -327,7 +345,9 @@ records always give the same file:
   size; a record larger than the block size gets a block of its own; no block is closed for any other reason;
 - leaf pages packed by the same rule, the entry count counted; the one-level and two-level rule of §7.3;
 - the gzip header of §5.2;
-- deflate by **fflate 0.8.3** (MIT licence, pure JavaScript), `deflateSync` with `level: 6, mem: 8`;
+- deflate by **fflate 0.8.3** (MIT licence, pure JavaScript), `deflateSync` with `level: 6, mem: 8`; when the
+  member would be larger than `gzipBound` of its inflated size, stored blocks instead: 65 535 bytes each, the last
+  one shorter, one empty block for no bytes, `BFINAL` on the last;
 - the rows of a group in primary-key order (§6.3).
 
 A change of any of these is a new profile, `fwix-writer/2`. The block rule is part of the profile, not of the

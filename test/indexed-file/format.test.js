@@ -7,7 +7,13 @@ import zlib from 'node:zlib';
 
 import * as lib from '@foliwake/indexed-file';
 
+// The raw-deflate decoder itself, below the format's member bound (zlib's own output may pass that bound).
+import { inflateRawExact } from '../../packages/indexed-file/dist/inflate.js';
+
 import { bytesSource, enc } from './craft.js';
+
+/** Byte equality without printing the bytes (test output carries no keys or payloads). */
+const same = (a, b) => a.length === b.length && Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
 
 const T = { timeout: 120_000 };
 
@@ -69,8 +75,7 @@ async function collect(iterable) {
 function sameRecords(actual, expected) {
   assert.equal(actual.length, expected.length);
   actual.forEach((record, i) => {
-    assert.deepEqual(record.key, expected[i].key);
-    assert.deepEqual(record.payload, expected[i].payload);
+    assert.ok(same(record.key, expected[i].key) && same(record.payload, expected[i].payload), `record ${i}`);
   });
 }
 
@@ -87,7 +92,7 @@ test('write then read gives every record back: random keys, payloads and block s
     const file = await lib.openIndexedFile(bytesSource(bytes));
     sameRecords(await collect(file.scan()), records);
     for (const record of records.filter(() => r.next() < 0.2)) {
-      assert.deepEqual((await file.get(record.key)).payload, record.payload);
+      assert.ok(same((await file.get(record.key)).payload, record.payload), `seed ${seed}: get`);
     }
     const missing = spec.make(r);
     if (!records.some((x) => lib.compareBytes(x.key, missing) === 0)) assert.equal(await file.get(missing), null);
@@ -110,7 +115,7 @@ test('the same records give the same bytes: runs, sink timing and a streaming wr
     records.map((x) => ({ key: x.key.slice(), payload: x.payload.slice() })),
     4096,
   );
-  assert.deepEqual(second, first);
+  assert.ok(same(second, first), 'a second run wrote other bytes');
   const data = [];
   const leaves = [];
   const slowSink = (list) => async (chunk) => {
@@ -121,7 +126,7 @@ test('the same records give the same bytes: runs, sink timing and a streaming wr
   for (const record of records) await writer.add(record.key, record.payload);
   const { head, header } = await writer.finish();
   const streamed = Buffer.concat([head, ...(header.levels === 2 ? leaves : []), ...data]);
-  assert.deepEqual(new Uint8Array(streamed), first);
+  assert.ok(same(streamed, first), 'the streaming writer wrote other bytes');
 });
 
 test('two levels when the root outgrows one page, and an error when it outgrows the opening window', T, async () => {
@@ -205,14 +210,6 @@ test('canonical JSON: JCS order and numbers; refuses -0, non-NFC, lone surrogate
   }
 });
 
-function zlibMember(raw, options) {
-  const deflated = zlib.deflateRawSync(raw, options);
-  const trailer = Buffer.alloc(8);
-  trailer.writeUInt32LE(lib.crc32(raw), 0);
-  trailer.writeUInt32LE(raw.length, 4);
-  return new Uint8Array(Buffer.concat([Buffer.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff]), deflated, trailer]));
-}
-
 test('the strict decoder inflates what zlib writes, every strategy and level, and matches CRC-32', T, () => {
   const r = random(3);
   const inputs = [
@@ -233,11 +230,12 @@ test('the strict decoder inflates what zlib writes, every strategy and level, an
     assert.equal(lib.crc32(input), zlib.crc32(input));
     for (const level of [0, 1, 6, 9]) {
       for (const strategy of strategies) {
-        const out = lib.gunzipMember(zlibMember(input, { level, strategy }), 1 << 20, 't');
-        assert.deepEqual(out, input);
+        const deflated = zlib.deflateRawSync(input, { level, strategy });
+        const out = inflateRawExact(deflated, 0, deflated.length, input.length);
+        assert.ok(same(out, input), `level ${level} strategy ${strategy}`);
       }
     }
-    assert.deepEqual(lib.gunzipMember(lib.gzipMember(input), 1 << 20, 't'), input);
+    assert.ok(same(lib.gunzipMember(lib.gzipMember(input), 1 << 20, 't'), input), 'gzipMember round trip');
   }
 });
 
@@ -309,4 +307,173 @@ test('an empty file: one level, nothing to get or scan', T, async () => {
   assert.equal(file.header.recordCount, 0);
   assert.equal(await file.get(enc.encode('a')), null);
   assert.deepEqual(await collect(file.scan()), []);
+});
+
+test('incompressible members stay within the bound: stored blocks instead of a larger deflate', T, async () => {
+  const r = random(11);
+  for (const size of [0, 1, 4096, 65_535, 65_536, 1 << 20]) {
+    const raw = r.bytes(size);
+    const member = lib.gzipMember(raw);
+    assert.ok(member.length <= lib.gzipBound(size), `size ${size}: member over the bound`);
+    assert.ok(same(lib.gunzipMember(member, 1 << 20, 't'), raw), `size ${size}: round trip`);
+  }
+  const meta = { key: [{ name: 'k', type: 'bytes', width: 1 }], payload: 'bytes', tag: 'w/1' };
+  const records = [{ key: Uint8Array.of(1), payload: r.bytes((1 << 20) - 8) }];
+  const bytes = await lib.writeIndexedFile(meta, records, 4096);
+  assert.equal((await lib.verifyIndexedFile(bytesSource(bytes))).records, 1);
+});
+
+test('the writer refuses row payloads its reader would refuse, and keys that break the key spec', T, async () => {
+  const meta = {
+    key: [{ name: 'id', type: 'string' }],
+    payload: 'row-json/1',
+    columns: [{ name: 'id', type: 'string' }],
+    tag: 'w/1',
+  };
+  const write = (key, payload) => lib.writeIndexedFile(meta, [{ key: enc.encode(key), payload: enc.encode(payload) }]);
+  await assert.rejects(write('a', '{"id":"b"}'), { code: 'INVALID_INPUT', message: /does not match its payload/ });
+  await assert.rejects(write('a', '{ "id":"a"}'), { code: 'INVALID_INPUT', message: /not canonical/ });
+  await assert.rejects(write('a', '{"id":1}'), { code: 'INVALID_INPUT', message: /does not hold a string/ });
+  const bytesMeta = { key: [{ name: 'id', type: 'string' }], payload: 'bytes', tag: 'w/1' };
+  const notText = [{ key: Uint8Array.of(0xc3), payload: new Uint8Array(0) }];
+  await assert.rejects(lib.writeIndexedFile(bytesMeta, notText), { code: 'INVALID_INPUT', message: /not text/ });
+  await assert.rejects(lib.writeIndexedFile(bytesMeta, [], 4096.5), { code: 'INVALID_INPUT', message: /power of two/ });
+});
+
+test('the writer keeps its own copy of each key: a producer may reuse its buffer', T, async () => {
+  const meta = { key: [{ name: 'n', type: 'u32' }], payload: 'bytes', tag: 'w/1' };
+  for (const make of [(n) => new Uint8Array(n), (n) => Buffer.alloc(n)]) {
+    const shared = make(4);
+    async function* reused() {
+      for (let i = 0; i < 3000; i += 1) {
+        new DataView(shared.buffer, shared.byteOffset).setUint32(0, i);
+        yield { key: shared, payload: Uint8Array.of(i & 0xff) };
+      }
+    }
+    const bytes = await lib.writeIndexedFile(meta, reused(), 4096);
+    const file = await lib.openIndexedFile(bytesSource(bytes));
+    const keys = (await collect(file.scan())).map((r) => new DataView(r.key.buffer, r.key.byteOffset).getUint32(0));
+    assert.ok(keys.length === 3000 && keys.every((k, i) => k === i), 'keys changed with the shared buffer');
+  }
+});
+
+test('text: unassigned code points, sparse arrays; geo below 180; frozen meta and header', T, async () => {
+  assert.throws(() => lib.canonicalJson({ v: '￿' }), { code: 'INVALID_INPUT', message: /unassigned/ });
+  assert.throws(() => lib.encodeKey([{ name: 'k', type: 'string' }], ['￿']), { code: 'INVALID_INPUT' });
+  assert.throws(() => lib.canonicalJson({ v: [1, , 2] }), { code: 'INVALID_INPUT', message: /sparse/ });
+  const east = lib.geoCell(0, 179.99999999999997, 28);
+  assert.notEqual(east, lib.geoCell(0, -180, 28));
+  assert.equal(east, lib.geoCell(0, 179.999, 28), 'the largest double below 180 is in the eastmost column');
+  const meta = { key: [{ name: 'id', type: 'string' }], payload: 'bytes', tag: 'w/1' };
+  const file = await lib.openIndexedFile(bytesSource(await lib.writeIndexedFile(meta, [])));
+  assert.throws(() => {
+    file.meta.payload = 'row-json/1';
+  }, TypeError);
+  assert.throws(() => {
+    file.header.blockSize = 1;
+  }, TypeError);
+});
+
+test('a bounded scan reads no leaf page and no block at or past its end', T, async () => {
+  const meta = { key: [{ name: 'id', type: 'string' }], payload: 'bytes', tag: 'w/1' };
+  const pad = 'x'.repeat(1000);
+  const records = Array.from({ length: 600 }, (_, i) => ({
+    key: enc.encode(`${String(i).padStart(6, '0')}${pad}`),
+    payload: new Uint8Array(1000),
+  }));
+  const bytes = await lib.writeIndexedFile(meta, records, 4096);
+  const reads = [];
+  const source = { size: bytes.length, read: async (o, l) => (reads.push(o), bytes.subarray(o, o + l)) };
+  const file = await lib.openIndexedFile(source);
+  const first = await collect(file.scan({ to: records[1].key }));
+  assert.equal(first.length, 1);
+  // The open read, the first leaf page and the first block: nothing past the end key.
+  assert.equal(reads.length, 3);
+  assert.deepEqual(await collect(file.scan({ from: records[5].key, to: records[5].key })), []);
+  assert.equal(reads.length, 3);
+});
+
+/** Writes bits least significant first, as deflate does; Huffman codes most significant first. */
+class Bits {
+  bytes = [];
+  current = 0;
+  count = 0;
+
+  put(value, n) {
+    for (let i = 0; i < n; i += 1) this.bit((value >> i) & 1);
+  }
+
+  code(value, length) {
+    for (let i = length - 1; i >= 0; i -= 1) this.bit((value >> i) & 1);
+  }
+
+  bit(b) {
+    this.current |= b << this.count;
+    this.count += 1;
+    if (this.count === 8) this.flush();
+  }
+
+  flush() {
+    this.bytes.push(this.current);
+    this.current = 0;
+    this.count = 0;
+  }
+
+  done() {
+    if (this.count > 0) this.flush();
+    return Uint8Array.from(this.bytes);
+  }
+}
+
+const CODE_LENGTH_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+
+/**
+ * A final dynamic block whose literal/length code gives the listed lengths (others 0) and whose distance code has
+ * `dist` lengths; the code-length code gives symbols 0 to 15 four bits each. Then `symbols` are written.
+ */
+function dynamicBlock(litLengths, dist, symbols) {
+  const bits = new Bits();
+  bits.put(1, 1);
+  bits.put(2, 2);
+  bits.put(0, 5);
+  bits.put(dist.length - 1, 5);
+  bits.put(15, 4);
+  for (const symbol of CODE_LENGTH_ORDER) bits.put(symbol < 16 ? 4 : 0, 3);
+  const lit = Array.from({ length: 257 }, (_, i) => litLengths[i] ?? 0);
+  for (const length of [...lit, ...dist]) bits.code(length, 4);
+  const codes = canonicalCodes(lit);
+  for (const symbol of symbols) bits.code(codes[symbol], lit[symbol]);
+  return bits.done();
+}
+
+function canonicalCodes(lengths) {
+  const codes = [];
+  let code = 0;
+  for (let length = 1; length <= 15; length += 1) {
+    lengths.forEach((l, symbol) => {
+      if (l === length) codes[symbol] = code++;
+    });
+    code <<= 1;
+  }
+  return codes;
+}
+
+test('deflate code sets: the decoder and zlib agree on complete, incomplete and over-subscribed codes', T, () => {
+  const accepted = [
+    ['a literal and the end, no distance codes', dynamicBlock({ 65: 1, 256: 1 }, [0], [65, 256]), 'A'],
+    ['only the end code (one code of length 1)', dynamicBlock({ 256: 1 }, [0], [256]), ''],
+  ];
+  for (const [name, deflate, text] of accepted) {
+    assert.equal(Buffer.from(zlib.inflateRawSync(deflate)).toString(), text, `zlib: ${name}`);
+    assert.equal(Buffer.from(inflateRawExact(deflate, 0, deflate.length, text.length)).toString(), text, name);
+  }
+  const refused = [
+    ['an over-subscribed literal code', dynamicBlock({ 65: 1, 66: 1, 256: 1 }, [0], [256])],
+    ['an incomplete literal code of two codes', dynamicBlock({ 65: 2, 256: 2 }, [0], [256])],
+    ['an incomplete distance code of two codes', dynamicBlock({ 65: 1, 256: 1 }, [2, 2], [256])],
+  ];
+  for (const [name, deflate] of refused) {
+    assert.throws(() => zlib.inflateRawSync(deflate), undefined, `zlib accepted ${name}`);
+    assert.throws(() => inflateRawExact(deflate, 0, deflate.length, 0), { code: 'DAMAGED' }, name);
+  }
 });

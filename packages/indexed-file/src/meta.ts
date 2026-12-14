@@ -2,6 +2,7 @@
 // duplicate name, or a key component that cannot be computed from the columns is refused.
 import { FORMAT_NAME, MAX_KEY_COMPONENTS, MAX_KEY_WIDTH } from './constants.js';
 import { canonicalJsonBytes, type JsonValue } from './canonical-json.js';
+import { textProblem } from './unicode.js';
 
 export const COLUMN_TYPES = ['string', 'int', 'decimal', 'bool', 'date', 'datetime', 'json'] as const;
 export type ColumnType = (typeof COLUMN_TYPES)[number];
@@ -41,7 +42,7 @@ const NAME_MAX = 64;
 const TAG = /^[a-z0-9][a-z0-9./-]{0,63}$/;
 const WRITER = /^[a-z0-9][a-z0-9-]{0,31}\/[1-9][0-9]{0,5}$/;
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f]/;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
 function isObject(value: unknown): value is Record<string, JsonValue> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -56,10 +57,10 @@ function exactKeys(value: unknown, required: string[], optional: string[], where
   return value;
 }
 
-/** A column or key component name: 1 to 64 characters of NFC text, no control characters. */
+/** A name: 1 to 64 UTF-16 code units of text (unicode.ts), without C0, DEL or C1 control characters. */
 export function nameProblem(name: unknown): string | null {
   if (typeof name !== 'string' || name.length === 0 || name.length > NAME_MAX) return `1 to ${NAME_MAX} characters`;
-  if (!name.isWellFormed() || name.normalize('NFC') !== name) return 'NFC text';
+  if (textProblem(name) !== null) return 'NFC text of assigned characters';
   return CONTROL.test(name) ? 'no control characters' : null;
 }
 

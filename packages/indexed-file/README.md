@@ -19,9 +19,9 @@ Every refusal is an `IndexedFileError` with a code (`NOT_FWIX`, `UNSUPPORTED_VER
 `DAMAGED`, `INVALID_INPUT`). Messages never contain a key or a payload.
 
 ```ts
-import { openIndexedFile, encodeKey, writeIndexedFile } from '@foliwake/indexed-file';
+import { encodeKey, type MetaInput, openIndexedFile, writeIndexedFile } from '@foliwake/indexed-file';
 
-const meta = { key: [{ name: 'id', type: 'string' }], payload: 'bytes', tag: 'example/1' } as const;
+const meta: MetaInput = { key: [{ name: 'id', type: 'string' }], payload: 'bytes', tag: 'example/1' };
 const bytes = await writeIndexedFile(meta, [{ key: encodeKey(meta.key, ['a']), payload: new Uint8Array([1]) }]);
 const file = await openIndexedFile({ size: bytes.length, read: async (o, n) => bytes.subarray(o, o + n) });
 const record = await file.get(encodeKey(meta.key, ['a']));

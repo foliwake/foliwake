@@ -1,11 +1,12 @@
 // Canonical JSON of format 2 (spec §6.1): RFC 8785 (JCS) with stricter strings and numbers.
 //
-// - Strings and object keys are well-formed Unicode in NFC.
+// - Strings and object keys are well-formed Unicode in NFC, every code point assigned (unicode.ts).
 // - A number is finite and not -0; it is written as ECMAScript writes it, so it reads back to itself.
 // - Object keys are sorted by UTF-16 code units; a key appears once.
 // A parser checks canonical form by writing what it parsed again and comparing: that also refuses duplicate
 // keys, white space, other number spellings and escapes.
 import { damaged, invalidInput } from './errors.js';
+import { textProblem } from './unicode.js';
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
@@ -18,15 +19,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-/** Why a string is not allowed in canonical JSON, or null. */
-export function stringProblem(text: string): string | null {
-  if (!text.isWellFormed()) return 'a string with a lone surrogate';
-  if (text.normalize('NFC') !== text) return 'a string that is not in NFC';
-  return null;
-}
-
 function writeString(text: string): string {
-  const problem = stringProblem(text);
+  const problem = textProblem(text);
   if (problem !== null) throw invalidInput(`canonical JSON: ${problem}`);
   return JSON.stringify(text);
 }
@@ -39,7 +33,12 @@ function writeNumber(value: number): string {
 
 function writeArray(items: unknown[], depth: number, maxDepth: number): string {
   checkDepth(depth, maxDepth);
-  return `[${items.map((item) => writeValue(item, depth, maxDepth)).join(',')}]`;
+  const parts: string[] = [];
+  for (let i = 0; i < items.length; i += 1) {
+    if (!Object.hasOwn(items, i)) throw invalidInput('canonical JSON: a sparse array');
+    parts.push(writeValue(items[i], depth, maxDepth));
+  }
+  return `[${parts.join(',')}]`;
 }
 
 function compareCodeUnits(a: string, b: string): number {

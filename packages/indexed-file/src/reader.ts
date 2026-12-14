@@ -1,10 +1,11 @@
 // Lookups and scans over a range source (spec §8). Network code belongs to the caller: a source only reads
-// byte ranges. Every page and block is checked when it is read; a record's payload when it is returned.
-import { childInterval, type BlockEntry } from './index-pages.js';
+// byte ranges. Every page and block is checked when it is read; a record's payload when it is returned. A scan
+// never reads a leaf page or a block whose first key is at or past its end.
+import type { Header } from './header.js';
+import { type BlockEntry, childInterval } from './index-pages.js';
 import { type Interval, WHOLE } from './interval.js';
 import { compareBytes } from './keys.js';
 import type { Meta } from './meta.js';
-import type { Header } from './header.js';
 import {
   type OpenedFile,
   openFile,
@@ -30,10 +31,12 @@ export interface ScanOptions {
   limit?: number;
 }
 
-const LEAF_CACHE = 64;
+/** Leaf pages kept parsed: at most this many, and at most this many inflated bytes. */
+const LEAF_CACHE_PAGES = 64;
+const LEAF_CACHE_BYTES = 4 * 1_048_576;
 
 /** The index of the last key ≤ `key`, or −1. */
-function lastAtOrBelow(keys: Uint8Array[], key: Uint8Array): number {
+function lastAtOrBelow(keys: readonly Uint8Array[], key: Uint8Array): number {
   let low = 0;
   let high = keys.length - 1;
   let found = -1;
@@ -49,14 +52,57 @@ function lastAtOrBelow(keys: Uint8Array[], key: Uint8Array): number {
   return found;
 }
 
+/** A list of children whose first keys are known: the root's blocks, or the blocks of one leaf page. */
+interface Children {
+  blocks: Placed<BlockEntry>[];
+  keys: Uint8Array[];
+  interval: Interval;
+  label: string;
+}
+
 interface BlockRef {
   block: Placed<BlockEntry>;
   interval: Interval;
   where: string;
 }
 
+function refOf(children: Children, index: number): BlockRef {
+  return {
+    block: children.blocks[index]!,
+    interval: childInterval(children.keys, index, children.interval),
+    where: `block ${index}${children.label}`,
+  };
+}
+
+function atOrPast(key: Uint8Array, end: Uint8Array | undefined): boolean {
+  return end !== undefined && compareBytes(key, end) >= 0;
+}
+
+class LeafCache {
+  private readonly pages = new Map<number, { children: Children; bytes: number }>();
+  private bytes = 0;
+
+  get(index: number): Children | undefined {
+    const hit = this.pages.get(index);
+    if (hit === undefined) return undefined;
+    this.pages.delete(index);
+    this.pages.set(index, hit);
+    return hit.children;
+  }
+
+  put(index: number, children: Children, bytes: number): void {
+    this.pages.set(index, { children, bytes });
+    this.bytes += bytes;
+    while (this.pages.size > LEAF_CACHE_PAGES || (this.bytes > LEAF_CACHE_BYTES && this.pages.size > 1)) {
+      const [oldest, entry] = this.pages.entries().next().value!;
+      this.pages.delete(oldest);
+      this.bytes -= entry.bytes;
+    }
+  }
+}
+
 export class IndexedFile {
-  private readonly leafCache = new Map<number, Placed<BlockEntry>[]>();
+  private readonly leafCache = new LeafCache();
   private readonly rootKeys: Uint8Array[];
 
   private constructor(private readonly opened: OpenedFile) {
@@ -69,18 +115,22 @@ export class IndexedFile {
     return new IndexedFile(await openFile(source, options));
   }
 
-  get header(): Header {
+  /** The checked header (frozen). */
+  get header(): Readonly<Header> {
     return this.opened.header;
   }
 
-  get meta(): Meta {
+  /** The checked meta (frozen). */
+  get meta(): Readonly<Meta> {
     return this.opened.meta;
   }
 
   /** The record with exactly `key`, or null. */
   async get(key: Uint8Array): Promise<FoundRecord | null> {
-    const ref = await this.blockFor(key);
-    if (ref === null) return null;
+    const children = await this.childrenFor(key);
+    const index = children === null ? -1 : lastAtOrBelow(children.keys, key);
+    if (children === null || index < 0) return null;
+    const ref = refOf(children, index);
     const records = await readBlock(this.opened, ref.block, ref.interval, ref.where);
     const record = records.find((r) => compareBytes(r.key, key) === 0);
     return record === undefined ? null : this.found(record, ref.where);
@@ -88,12 +138,13 @@ export class IndexedFile {
 
   /** Records with `from` ≤ key < `to`, in key order; stops when the caller stops or at `limit`. */
   async *scan(options: ScanOptions = {}): AsyncGenerator<FoundRecord> {
+    const { from, to } = options;
     let left = options.limit ?? Number.POSITIVE_INFINITY;
-    if (left <= 0) return;
-    for await (const ref of this.blocksFrom(options.from)) {
+    if (left <= 0 || (from !== undefined && atOrPast(from, to))) return;
+    for await (const ref of this.blocksFrom(from, to)) {
       for (const record of await readBlock(this.opened, ref.block, ref.interval, ref.where)) {
-        if (options.from !== undefined && compareBytes(record.key, options.from) < 0) continue;
-        if (options.to !== undefined && compareBytes(record.key, options.to) >= 0) return;
+        if (from !== undefined && compareBytes(record.key, from) < 0) continue;
+        if (atOrPast(record.key, to)) return;
         yield this.found(record, ref.where);
         left -= 1;
         if (left <= 0) return;
@@ -107,66 +158,43 @@ export class IndexedFile {
     return { ...record, rows };
   }
 
-  private async leaf(index: number): Promise<Placed<BlockEntry>[]> {
+  private rootChildren(): Children {
+    return { blocks: this.opened.blocks, keys: this.rootKeys, interval: WHOLE, label: '' };
+  }
+
+  private async leaf(index: number): Promise<Children> {
     const cached = this.leafCache.get(index);
-    if (cached !== undefined) {
-      this.leafCache.delete(index);
-      this.leafCache.set(index, cached);
-      return cached;
-    }
-    const blocks = await readLeaf(this.opened, index, childInterval(this.rootKeys, index, WHOLE));
-    if (this.leafCache.size >= LEAF_CACHE) this.leafCache.delete(this.leafCache.keys().next().value!);
-    this.leafCache.set(index, blocks);
-    return blocks;
+    if (cached !== undefined) return cached;
+    const interval = childInterval(this.rootKeys, index, WHOLE);
+    const { blocks, inflatedBytes } = await readLeaf(this.opened, index, interval);
+    const children = { blocks, keys: blocks.map((b) => b.entry.key), interval, label: ` of leaf page ${index}` };
+    this.leafCache.put(index, children, inflatedBytes);
+    return children;
   }
 
-  private async blocksOfLeaf(index: number): Promise<BlockRef[]> {
-    const blocks = await this.leaf(index);
-    const keys = blocks.map((b) => b.entry.key);
-    const leafInterval = childInterval(this.rootKeys, index, WHOLE);
-    return blocks.map((block, j) => ({
-      block,
-      interval: childInterval(keys, j, leafInterval),
-      where: `block ${j} of leaf page ${index}`,
-    }));
+  /** The blocks among which `key` would be: the root's, or those of its leaf page; null when it is before all. */
+  private async childrenFor(key: Uint8Array): Promise<Children | null> {
+    if (this.opened.header.levels === 1) return this.rootChildren();
+    const leaf = lastAtOrBelow(this.rootKeys, key);
+    return leaf < 0 ? null : this.leaf(leaf);
   }
 
-  private rootBlockRef(index: number): BlockRef {
-    return {
-      block: this.opened.blocks[index]!,
-      interval: childInterval(this.rootKeys, index, WHOLE),
-      where: `block ${index}`,
-    };
-  }
-
-  private async blockFor(key: Uint8Array): Promise<BlockRef | null> {
-    const index = lastAtOrBelow(this.rootKeys, key);
-    if (index < 0) return null;
-    if (this.opened.header.levels === 1) return this.rootBlockRef(index);
-    const refs = await this.blocksOfLeaf(index);
-    const inLeaf = lastAtOrBelow(
-      refs.map((r) => r.block.entry.key),
-      key,
-    );
-    return refs[inLeaf] ?? null;
-  }
-
-  private async *blocksFrom(from: Uint8Array | undefined): AsyncGenerator<BlockRef> {
+  private async *blocksFrom(from: Uint8Array | undefined, to: Uint8Array | undefined): AsyncGenerator<BlockRef> {
     const start = Math.max(0, from === undefined ? 0 : lastAtOrBelow(this.rootKeys, from));
-    for (let i = start; i < this.rootKeys.length; i += 1) {
-      if (this.opened.header.levels === 1) {
-        yield this.rootBlockRef(i);
-        continue;
-      }
-      const refs = await this.blocksOfLeaf(i);
-      const first =
-        i === start && from !== undefined
-          ? lastAtOrBelow(
-              refs.map((r) => r.block.entry.key),
-              from,
-            )
-          : 0;
-      yield* refs.slice(Math.max(0, first));
+    if (this.opened.header.levels === 1) {
+      yield* this.blocksOf(this.rootChildren(), start, to);
+      return;
+    }
+    for (let i = start; i < this.rootKeys.length && !atOrPast(this.rootKeys[i]!, to); i += 1) {
+      const children = await this.leaf(i);
+      const first = i === start && from !== undefined ? Math.max(0, lastAtOrBelow(children.keys, from)) : 0;
+      yield* this.blocksOf(children, first, to);
+    }
+  }
+
+  private *blocksOf(children: Children, first: number, to: Uint8Array | undefined): Generator<BlockRef> {
+    for (let j = first; j < children.keys.length && !atOrPast(children.keys[j]!, to); j += 1) {
+      yield refOf(children, j);
     }
   }
 }

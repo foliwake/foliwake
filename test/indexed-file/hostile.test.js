@@ -22,21 +22,51 @@ const GOOD_BLOCKS = [
   [row('c'), row('d')],
 ];
 
-async function refusal(bytes, options = {}) {
-  try {
-    await verifyIndexedFile(bytesSource(bytes), options);
-  } catch (error) {
-    assert.ok(error instanceof IndexedFileError, `not an IndexedFileError: ${error}`);
-    return error;
-  }
-  assert.fail('the file was accepted');
+/** The largest request the format allows: a data block at its cap. The open read is at most 65 536. */
+const MAX_REQUEST = 1_048_679;
+
+/** A source that fails the test on a request past the format's largest, so every case also checks the caps. */
+function cappedSource(bytes) {
+  return {
+    size: bytes.length,
+    read: async (offset, length) => {
+      assert.ok(length <= MAX_REQUEST, 'a read past the largest request the format allows');
+      return bytes.subarray(offset, offset + length);
+    },
+  };
 }
 
-async function refused(bytes, code, pattern, options) {
-  const error = await refusal(bytes, options);
-  assert.equal(error.code, code, error.message);
+async function errorOf(promise) {
+  try {
+    await promise;
+  } catch (error) {
+    assert.ok(error instanceof IndexedFileError, 'not an IndexedFileError');
+    return error;
+  }
+  return null;
+}
+
+async function openAndScan(bytes, options) {
+  const file = await openIndexedFile(cappedSource(bytes), options);
+  for await (const record of file.scan()) assert.ok(record.key.length > 0);
+}
+
+function expectRefusal(error, code, pattern, who) {
+  assert.ok(error !== null, `${who} accepted the file`);
+  assert.equal(error.code, code, `${who}: ${error.message}`);
   assert.match(error.message, pattern);
-  return error;
+}
+
+/**
+ * The file is refused by the whole check and, unless `wholeOnly` (rules only the whole check sees: the record
+ * count and the longest key), by the lookup reader: when it opens, or when a full scan reads the broken part.
+ */
+async function refused(bytes, code, pattern, options = {}) {
+  const { wholeOnly = false, ...open } = options;
+  const whole = await errorOf(verifyIndexedFile(cappedSource(bytes), open));
+  expectRefusal(whole, code, pattern, 'the whole check');
+  if (!wholeOnly) expectRefusal(await errorOf(openAndScan(bytes, open)), code, pattern, 'the lookup reader');
+  return whole;
 }
 
 function setU32(bytes, offset, value) {
@@ -72,6 +102,7 @@ test('header: magic, version, fixed fields, reserved bytes and CRC', T, async ()
   await refused(crc, 'DAMAGED', /header: CRC-32/);
   await refused(fixHeaderCrc(setU16(good(), 16, 3)), 'DAMAGED', /levels/);
   await refused(new Uint8Array(40), 'NOT_FWIX', /shorter than a header/);
+  await refused(fixHeaderCrc(setU16(good(), 10, 97)), 'DAMAGED', /header bytes must be 96/);
 });
 
 test('header arithmetic: unsafe integers, window, sums, counts, sizes, the empty file', T, async () => {
@@ -145,7 +176,14 @@ test('gzip members: header bytes, two members, trailing bytes, CRC, size, caps',
   await refused(
     withMember((m) => concat(m, m)),
     'DAMAGED',
-    /bytes follow its end|CRC/,
+    /larger than the bound of its size/,
+  );
+  // Two members of a compressible block fit the bound of the stated size: the first stream ends early.
+  const zeros = gzipMember(new Uint8Array(1000));
+  await refused(
+    withMember(() => concat(zeros, zeros)),
+    'DAMAGED',
+    /bytes follow its end/,
   );
   const trailing = (m) => concat(m.subarray(0, m.length - 8), Uint8Array.of(0), m.subarray(m.length - 8));
   await refused(withMember(trailing), 'DAMAGED', /bytes follow its end/);
@@ -160,8 +198,14 @@ test('gzip members: header bytes, two members, trailing bytes, CRC, size, caps',
     return out;
   };
   await refused(withMember(bigger), 'DAMAGED', /fewer bytes than stated/);
-  const smaller = (m) => setU32(m.slice(), m.length - 4, 1);
-  await refused(withMember(smaller), 'DAMAGED', /past its stated size/);
+  const tooLong = (m) => setU32(m.slice(), m.length - 4, 1);
+  await refused(withMember(tooLong), 'DAMAGED', /larger than the bound of its size/);
+  // 1 000 zero bytes compress to a few bytes; stated as 500 the member fits the bound and inflates past it.
+  await refused(
+    withMember(() => setU32(zeros.slice(), zeros.length - 4, 500)),
+    'DAMAGED',
+    /past its stated size/,
+  );
   const huge = (m) => setU32(m.slice(), m.length - 4, 0xffffffff);
   await refused(withMember(huge), 'DAMAGED', /more than its cap of 1048576/);
   await refused(
@@ -174,13 +218,14 @@ test('gzip members: header bytes, two members, trailing bytes, CRC, size, caps',
 });
 
 test('a stated size of 4 GiB is refused before anything is allocated', T, async () => {
-  const before = process.memoryUsage().arrayBuffers;
   const huge = (m) => setU32(m.slice(), m.length - 4, 0xfffffff0);
-  await refused(withMember(huge), 'DAMAGED', /more than its cap/);
-  assert.ok(process.memoryUsage().arrayBuffers - before < 64 << 20);
+  const file = withMember(huge);
+  const before = process.memoryUsage().arrayBuffers;
+  await refused(file, 'DAMAGED', /more than its cap/);
+  assert.ok(process.memoryUsage().arrayBuffers - before < 4 << 20, 'more than 4 MiB allocated for a refusal');
 });
 
-test('deflate streams: invalid block type, over-subscribed code, a distance before the start', T, async () => {
+test('deflate streams: invalid block type, a distance before the start, a stored length mismatch', T, async () => {
   const header = Uint8Array.of(0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff);
   const trailer = (crc, size) => {
     const t = new Uint8Array(8);
@@ -191,19 +236,19 @@ test('deflate streams: invalid block type, over-subscribed code, a distance befo
   const member = (deflate, size) => concat(header, deflate, trailer(0, size));
   // BFINAL=1, BTYPE=11.
   await refused(
-    withMember(() => concat(member(Uint8Array.of(0x07, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 5))),
+    withMember(() => concat(member(Uint8Array.of(0x07, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 100))),
     'DAMAGED',
     /invalid block type/,
   );
   // A fixed block whose first code is a match of distance 1 with nothing written yet.
   await refused(
-    withMember(() => member(Uint8Array.of(0x03, 0x02, 0x00, 0, 0, 0, 0, 0, 0, 0, 0), 3)),
+    withMember(() => member(Uint8Array.of(0x03, 0x02, 0x00, 0, 0, 0, 0, 0, 0, 0, 0), 100)),
     'DAMAGED',
     /distance before the start|invalid|truncated/,
   );
   // A stored block whose length and its complement disagree.
   await refused(
-    withMember(() => member(Uint8Array.of(0x01, 0x05, 0x00, 0x00, 0x00, 1, 2, 3, 4, 5), 5)),
+    withMember(() => member(Uint8Array.of(0x01, 0x05, 0x00, 0x00, 0x00, 1, 2, 3, 4, 5), 100)),
     'DAMAGED',
     /stored block length/,
   );
@@ -360,7 +405,64 @@ test('no refusal message contains a key or a payload', T, async () => {
     payloadFile([[secret, `{"id":"${secret}","v":"${secret}`]], meta),
   ];
   for (const bytes of cases) {
-    const error = await refusal(bytes);
-    assert.ok(!error.message.includes(secret), error.message);
+    const error = await errorOf(verifyIndexedFile(bytesSource(bytes)));
+    assert.ok(error !== null && !error.message.includes(secret), 'a refusal message contains a row value');
   }
+});
+
+test('totals only the whole check sees: the record count and the longest key', T, async () => {
+  const moreRecords = oneLevel(STRING_META, GOOD_BLOCKS, { header: { recordCount: 5 } });
+  await refused(moreRecords, 'DAMAGED', /4 records, the header says 5/, { wholeOnly: true });
+  const longer = oneLevel(STRING_META, GOOD_BLOCKS, { header: { longestKey: 2 } });
+  await refused(longer, 'DAMAGED', /longest key differs/, { wholeOnly: true });
+});
+
+test('a child size over its own cap, even when the sizes sum to the section', T, async () => {
+  const blockMembers = [new Uint8Array(1_048_680), new Uint8Array(20)];
+  const entries = [
+    { key: enc.encode('a'), size: 1_048_680 },
+    { key: enc.encode('c'), size: 20 },
+  ];
+  const file = oneLevel(STRING_META, GOOD_BLOCKS, { blockMembers, entries });
+  await refused(file, 'DAMAGED', /child size outside 20\.\.1048679/);
+  const leaves = [[[row('a')]], [[row('c')]]];
+  const overLeaf = twoLevels(STRING_META, leaves, {
+    rootEntry: (i, e) => (i === 0 ? { ...e, blocks: 1, bytes: 1_048_680 } : e),
+  });
+  await refused(overLeaf, 'DAMAGED', /block bytes under a leaf outside their bounds/);
+});
+
+test('intervals: the exclusive end of a block, and the end a last block inherits from its leaf', T, async () => {
+  await refused(
+    oneLevel(STRING_META, [
+      [row('a'), row('c')],
+      [row('c'), row('d')],
+    ]),
+    'DAMAGED',
+    /block 0: a key is outside its interval/,
+  );
+  const inherited = twoLevels(STRING_META, [[[row('a')], [row('b'), row('c')]], [[row('c')]]]);
+  await refused(inherited, 'DAMAGED', /block 1 of leaf page 0: a key is outside its interval/);
+});
+
+test('keys that break the key spec: text, escapes, ranges, geo bits', T, async () => {
+  const bytesMeta = (key) => ({ ...STRING_META, key, payload: 'bytes', columns: undefined });
+  const plain = (meta) => JSON.parse(JSON.stringify(meta));
+  const one = (meta, key) => oneLevel(plain(meta), [[{ key, payload: new Uint8Array(0) }]]);
+  const stringKey = bytesMeta([{ name: 'id', type: 'string' }]);
+  await refused(one(stringKey, Uint8Array.of(0xff)), 'DAMAGED', /string key that is not text/);
+  await refused(one(stringKey, enc.encode('é')), 'DAMAGED', /string key that is not text/);
+  const composite = bytesMeta([
+    { name: 'a', type: 'string' },
+    { name: 'b', type: 'string' },
+  ]);
+  await refused(one(composite, Uint8Array.of(0x61, 0, 1, 0x62)), 'DAMAGED', /without its end/);
+  await refused(one(composite, Uint8Array.of(0x61, 0, 2, 0, 1)), 'DAMAGED', /bad escape/);
+  await refused(one(composite, Uint8Array.of(0x61, 0, 1, 0x62, 0, 1, 0x63)), 'DAMAGED', /bytes after the last/);
+  const u64 = bytesMeta([{ name: 'n', type: 'u64' }]);
+  await refused(one(u64, Uint8Array.of(0, 0x20, 0, 0, 0, 0, 0, 0)), 'DAMAGED', /u64 part above/);
+  const i64 = bytesMeta([{ name: 'n', type: 'i64' }]);
+  await refused(one(i64, new Uint8Array(8)), 'DAMAGED', /i64 part outside/);
+  const geo = bytesMeta([{ name: 'c', type: 'geo', scheme: 'geohash-bits/1', bits: 4, lat: 'y', lng: 'x' }]);
+  await refused(one(geo, Uint8Array.of(0x10, 0, 0, 0, 0, 0, 0, 1)), 'DAMAGED', /geo part with bits below/);
 });

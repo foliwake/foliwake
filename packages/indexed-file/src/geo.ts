@@ -8,7 +8,8 @@ export function geoCell(lat: number, lng: number, bits: number): bigint {
   if (!Number.isFinite(lng) || lng < -180 || lng > 180) throw invalidInput('a longitude outside [-180, 180]');
   const half = bits / 2;
   const cells = 2 ** half;
-  const x = Math.floor((((lng === 180 ? -180 : lng) + 180) / 360) * cells);
+  // Both indices are clamped: the largest double below 180 (or 90) rounds up to the last edge.
+  const x = Math.min(Math.floor((((lng === 180 ? -180 : lng) + 180) / 360) * cells), cells - 1);
   const y = Math.min(Math.floor(((lat + 90) / 180) * cells), cells - 1);
   return interleave(BigInt(x), BigInt(y), half);
 }
