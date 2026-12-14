@@ -13,7 +13,7 @@ export default class AssetStatus extends DirectCommand {
 
   static enableJsonFlag = true;
 
-  static args = { folder: Args.string({ description: 'the content folder (default: content)', default: 'content' }) };
+  static args = { folder: Args.string({ description: 'the content folder', default: 'content' }) };
 
   static flags = { ...assetFlags };
 

@@ -8,18 +8,15 @@
 //     size and SHA-256 match, else CONTENT_POINTER_MISMATCH; with no real `P` the pointer alone is accepted, and the
 //     store is asked when the page is previewed or published.
 // A real `P` beside a pointer is never what a release records: sources hand over the pointer, not the file.
-import { readFile } from 'node:fs/promises';
-
 import { findExactFile } from '../content/local-path.js';
 import { fileDigest } from '../shared/file-digest.js';
 import { readerOfFile } from './byte-reader.js';
 import type { DataSettings, FileFormat, FileKind } from './kinds.js';
 import {
-  POINTER_MAX_BYTES,
   POINTER_SUFFIX,
   type Pointer,
   type PointerProblem,
-  parsePointer,
+  readPointerAt,
   pointerPathOf,
   pointerTypeProblem,
 } from './pointer.js';
@@ -74,8 +71,7 @@ export async function findPointerFile(contentRoot: string, relativePath: string)
 // The pointer read and checked against the path it stands for; or why it is refused.
 async function readPointer(request: PointedRequest, file: { realPath: string; size: number }) {
   const label = `${request.label}${POINTER_SUFFIX}`;
-  if (file.size > POINTER_MAX_BYTES) return parsePointer(new Uint8Array(file.size), label);
-  const parsed = parsePointer(await readFile(file.realPath), label);
+  const parsed = await readPointerAt(file.realPath, file.size, label);
   if (!parsed.ok) return parsed;
   const typeProblem = pointerTypeProblem(parsed.pointer, request.format, label);
   return typeProblem ? { ok: false as const, ...typeProblem } : parsed;

@@ -1,7 +1,8 @@
 // Pointer files (file-layer §4): `<file name>.ptr` stands, in a source, for a blob that is already in the site's
 // store. It names the bytes only (hash-only, decided 2026-12-13): their SHA-256, their size and their media type.
 // Where the blob is placed is never a pointer field. A pointer is at most 1 KiB of canonical JSON with one trailing
-// newline, so its diff is stable. This module reads and writes the format; it touches no file and no store.
+// newline, so its diff is stable. This module reads and writes the format; it touches no store.
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { canonicalJson } from '../shared/canonical.js';
@@ -84,9 +85,19 @@ function fieldProblem(value: Record<string, unknown>): string | null {
   return null;
 }
 
+/** The refusal of a pointer file larger than POINTER_MAX_BYTES, said before any of it is read. */
+export const pointerTooLarge = (label: string): ParsedPointer =>
+  invalid(label, `is larger than ${POINTER_MAX_BYTES} bytes`);
+
+/** Reads the pointer file at `file` of `size` bytes (never more than POINTER_MAX_BYTES of it). */
+export async function readPointerAt(file: string, size: number, label: string): Promise<ParsedPointer> {
+  if (size > POINTER_MAX_BYTES) return pointerTooLarge(label);
+  return parsePointer(await readFile(file), label);
+}
+
 /** Reads a pointer file's bytes; `label` names it in a message. Exactly the four fields, nothing else. */
 export function parsePointer(bytes: Uint8Array, label: string): ParsedPointer {
-  if (bytes.byteLength > POINTER_MAX_BYTES) return invalid(label, `is larger than ${POINTER_MAX_BYTES} bytes`);
+  if (bytes.byteLength > POINTER_MAX_BYTES) return pointerTooLarge(label);
   const value = parsedJson(bytes);
   if (!isRecord(value)) return invalid(label, 'is not a JSON object');
   const problem = fieldProblem(value);

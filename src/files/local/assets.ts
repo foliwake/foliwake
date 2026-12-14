@@ -10,7 +10,7 @@ import path from 'node:path';
 
 import { dataReferences } from '../../sources/data-helpers.js';
 import { fileDigest } from '../../shared/file-digest.js';
-import { type Pointer, isPointerPath, parsePointer, pointedFormatOf, pointedPathOf } from '../pointer.js';
+import { type Pointer, isPointerPath, pointedFormatOf, pointedPathOf, readPointerAt } from '../pointer.js';
 import { type UploadClientOptions, uploadFile } from '../upload/client.js';
 import { openBlobCache, writeHashed } from './blob-cache.js';
 import { ALL_DATA_EXTENSIONS } from './folder-assets.js';
@@ -70,7 +70,7 @@ export async function folderPointers(root: string): Promise<{ pointers: FolderPo
     if (!isPointerPath(file.path)) continue;
     const dataPath = pointedPathOf(file.path);
     const pointed = pointedFormatOf(dataPath);
-    const parsed = parsePointer(await readFile(file.absolute), file.path);
+    const parsed = await readPointerAt(file.absolute, file.size, file.path);
     if (pointed === null) problems.push(`${file.path}: stands for no data file kind`);
     else if (!parsed.ok) problems.push(`${file.path}: ${parsed.message}`);
     else {

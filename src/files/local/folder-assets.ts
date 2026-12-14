@@ -8,16 +8,16 @@
 // A real file beside a pointer is used only when its size and SHA-256 are the pointer's (CONTENT_POINTER_MISMATCH).
 import { readFile } from 'node:fs/promises';
 
-import { DATA_KINDS, extensionsOf } from '../kinds.js';
+import { DATA_KINDS, type FileFormat, extensionsOf } from '../kinds.js';
 import {
   type Pointer,
   isPointerPath,
-  parsePointer,
   pointedFormatOf,
   pointedPathOf,
   pointerBytes,
   pointerPathOf,
   pointerTypeProblem,
+  readPointerAt,
 } from '../pointer.js';
 import { type UploadClientOptions, uploadFile } from '../upload/client.js';
 import { type FolderFile, folderFiles } from './folder.js';
@@ -63,18 +63,16 @@ export interface PlanOptions {
 
 const DATA_EXTENSIONS: ReadonlySet<string> = new Set(DATA_KINDS.flatMap(extensionsOf));
 
-const isDataPath = (file: string): boolean => pointedFormatOf(file) !== null;
-
 const extOf = (format: { ext: string }): string => format.ext.slice(1);
 
 // The pointer of a pointer file, checked against the format of the path it stands for.
-async function readPointerFile(file: FolderFile): Promise<{ pointer: Pointer } | { problem: string }> {
+async function readPointerFile(file: FolderFile): Promise<{ pointer: Pointer; ext: string } | { problem: string }> {
   const pointed = pointedFormatOf(pointedPathOf(file.path));
   if (pointed === null) return { problem: `${file.path}: stands for no data file kind` };
-  const parsed = parsePointer(await readFile(file.absolute), file.path);
+  const parsed = await readPointerAt(file.absolute, file.size, file.path);
   if (!parsed.ok) return { problem: `${file.path}: ${parsed.message}` };
   const typeProblem = pointerTypeProblem(parsed.pointer, pointed.format, file.path);
-  return typeProblem ? { problem: typeProblem.message } : { pointer: parsed.pointer };
+  return typeProblem ? { problem: typeProblem.message } : { pointer: parsed.pointer, ext: extOf(pointed.format) };
 }
 
 async function pointerBlob(
@@ -84,9 +82,8 @@ async function pointerBlob(
 ): Promise<AssetBlob | { problem: string }> {
   const read = await readPointerFile(file);
   if ('problem' in read) return read;
-  const { pointer } = read;
+  const { pointer, ext } = read;
   const path = pointedPathOf(file.path);
-  const ext = extOf((pointedFormatOf(path) as NonNullable<ReturnType<typeof pointedFormatOf>>).format);
   const blob = { path, sha256: pointer.sha256, bytes: pointer.bytes, ext, type: pointer.type, pointed: true };
   if (local === undefined) return { ...blob, local: null };
   const hashed = await cache.hash(local.absolute);
@@ -96,8 +93,7 @@ async function pointerBlob(
   return { ...blob, local: local.absolute };
 }
 
-async function largeBlob(file: FolderFile, cache: HashCache): Promise<AssetBlob> {
-  const { format } = pointedFormatOf(file.path) as NonNullable<ReturnType<typeof pointedFormatOf>>;
+async function largeBlob(file: FolderFile, format: FileFormat, cache: HashCache): Promise<AssetBlob> {
   const hashed = await cache.hash(file.absolute);
   const { sha256, size } = hashed;
   return {
@@ -118,15 +114,16 @@ export async function planFolder(root: string, options: PlanOptions): Promise<Fo
   const byPath = new Map(files.map((file) => [file.path, file]));
   const plan: FolderPlan = { inline: [], blobs: [], problems: [] };
   for (const file of files) {
+    const data = pointedFormatOf(file.path);
     if (isPointerPath(file.path)) {
       const blob = await pointerBlob(file, byPath.get(pointedPathOf(file.path)), options.cache);
       if ('problem' in blob) plan.problems.push(blob.problem);
       else plan.blobs.push(blob);
       plan.inline.push(file);
-    } else if (isDataPath(file.path) && byPath.has(pointerPathOf(file.path))) {
+    } else if (data !== null && byPath.has(pointerPathOf(file.path))) {
       continue; // the real file beside a pointer: its pointer stands for it
-    } else if (isDataPath(file.path) && file.size > threshold) {
-      plan.blobs.push(await largeBlob(file, options.cache));
+    } else if (data !== null && file.size > threshold) {
+      plan.blobs.push(await largeBlob(file, data.format, options.cache));
     } else {
       plan.inline.push(file);
     }
