@@ -55,13 +55,23 @@ export type QuestionFencePayload = {
   explanation: string;
 };
 
+/** The shape of an embedded player (content-components.md §4.9): width/height, as CSS `aspect-ratio` reads it. */
+export type EmbedRatio = '16/9' | '4/3' | '1/1' | '9/16';
+
+/**
+ * The `embed` component (content-components.md §4.9): a video on a listed service (release-formats embeds.ts),
+ * shown as a link until the reader asks for the player. `poster`: a local image shown on the link.
+ */
+export type EmbedFencePayload = { url: string; title: string; poster?: string; ratio?: EmbedRatio };
+
 /**
  * Fence components outside the catalogue: only sites that use them declare
- * them ("used ⇒ declared", like the `:::question` block they share the name
- * and HTML family with).
+ * them ("used ⇒ declared", like the `:::question` block the question shares
+ * its name and HTML family with).
  */
 export interface OptionalComponentPayloads {
   question: QuestionFencePayload;
+  embed: EmbedFencePayload;
 }
 
 export type OptionalComponentName = keyof OptionalComponentPayloads;

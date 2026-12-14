@@ -319,6 +319,47 @@ describe('the remote document', () => {
     assert.deepEqual(compatibilityProblems({ page: { ...page, htmlContract: '1', components: ['hero'] }, descriptor, descriptorDiagnostics: [], engineContract: 1 }), []);
     assert.equal(compatibilityProblems({ page: { ...page, htmlContract: null, components: [] }, descriptor, descriptorDiagnostics: [], engineContract: 1 })[0].code, 'REMOTE_CONTRACT_MISSING');
   });
+
+  test('compatibility: the engine player needs "js": true for embed, in the page or its chrome', () => {
+    const link = '<a data-embed-src="https://www.youtube-nocookie.com/embed/x">Play</a>';
+    const player = `<div data-component="embed" class="embed">${link}</div>`;
+    const siteBlock = '<div data-component="embed" class="embed"><p>A site block of the same name</p></div>';
+    const html = (header, main) =>
+      `<html data-html-contract="2"><body><header>${header}</header><main>${main}</main></body></html>`;
+    const cssOnly = { htmlContract: 2, components: { embed: { css: true, js: false } } };
+    const problemsOf = (page) =>
+      compatibilityProblems({ page, descriptor: cssOnly, descriptorDiagnostics: [], engineContract: 2 });
+    for (const page of [extractRemotePage(html('', player)), extractRemotePage(html(player, '<p>Text</p>'))]) {
+      assert.equal(page.embedPlayer, true);
+      const [problem, ...rest] = problemsOf(page);
+      assert.deepEqual(rest, []);
+      assert.equal(problem.code, 'CODE_COMPONENT_NOT_DECLARED');
+      assert.match(problem.message, /"embed" is declared in components\/components\.json without "js": true/);
+      assert.match(problem.fix, /Set "js": true for "embed"/);
+    }
+    const site = extractRemotePage(html('', siteBlock));
+    assert.equal(site.embedPlayer, false);
+    assert.deepEqual(problemsOf(site), [], 'a site block keeps the plain rule: CSS only is enough');
+  });
+
+  test('compatibility: with a generated descriptor the embed fix names components/embed/embed.js', () => {
+    const link = '<a data-embed-src="https://www.youtube-nocookie.com/embed/x">Play</a>';
+    const page = extractRemotePage(
+      `<html data-html-contract="2"><body><main><div data-component="embed">${link}</div></main></body></html>`,
+    );
+    const problemOf = (components) =>
+      compatibilityProblems({
+        page,
+        descriptor: { htmlContract: 2, components, generated: true },
+        descriptorDiagnostics: [],
+        engineContract: 2,
+      })[0];
+    const cssOnly = problemOf({ embed: { css: true, js: false } });
+    assert.match(cssOnly.fix, /^Add components\/embed\/embed\.js: the descriptor generated from the block folders/);
+    assert.doesNotMatch(`${cssOnly.message} ${cssOnly.fix}`, /components\.json/);
+    const missing = problemOf({ hero: { css: true, js: false } });
+    assert.match(missing.fix, /^Create components\/embed\/embed\.js \(and embed\.css for its look\)/);
+  });
 });
 
 describe('server boundaries (fake fetch, loopback only)', () => {

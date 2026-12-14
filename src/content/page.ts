@@ -89,6 +89,8 @@ export interface PageResult {
   images: string[];
   /** The data files the page links (page-data.ts), by content-root-relative path; absent without any. */
   data?: Record<string, PageDataFile>;
+  /** The player origins of the page's `embed` components (embed-html.ts), sorted; absent without any. */
+  embedOrigins?: string[];
   body: string | null;
   diagnostics: Diagnostic[];
 }

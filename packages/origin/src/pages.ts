@@ -1,7 +1,11 @@
 // Ordinary pages: the release a request is pinned to, composed with its code.
 import { canonicalBytes, digestRecord, sha256Hex } from '@foliwake/versioned-repository/canonical';
 import type { ContentEntry, SiteRefRecord } from '@foliwake/versioned-repository/foliwake-records';
-import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
+import {
+  type ComponentDescriptor,
+  undeclaredComponents,
+  undeclaredComponentsText,
+} from '@foliwake/release-formats/descriptor';
 import { previewMediaUrls } from '@foliwake/release-formats/media-urls';
 import { COMPOSE_VERSION, composeReleasePage, headValidator } from '@foliwake/release-formats/release-page';
 import type { ShellRecord } from '@foliwake/release-formats/shell';
@@ -9,7 +13,14 @@ import { isFragmentPage } from '@foliwake/release-formats/site-chrome';
 import { type TemplateProblem, type TemplateRegistry, entryTemplateProblems } from '@foliwake/release-formats/templates';
 import { cacheTagHeader, pageTag } from './cache-tags.js';
 import type { HandlerState } from './handler-state.js';
-import { type PageChrome, chromeValidator, fragmentEntries, pageChromeOf } from './page-chrome.js';
+import {
+  type ChromeSource,
+  type PageChrome,
+  chromeValidator,
+  fragmentEntries,
+  pageChromeOf,
+  shownFragmentEntries,
+} from './page-chrome.js';
 import {
   type PageDelivery,
   ROOT_DELIVERY,
@@ -154,15 +165,32 @@ function refuseUndeclaredComponents(
   state: HandlerState,
   exchange: Exchange,
   codeReleaseId: string,
-  missing: string[],
+  missing: { names: string[]; text: string },
 ): void {
-  state.log(`[origin] preview: code ${codeReleaseId} lacks component(s) ${missing.join(', ')}`);
+  state.log(`[origin] preview: code ${codeReleaseId} lacks component(s) ${missing.names.join(', ')}`);
   const headers = { ...DIAGNOSTIC_HEADERS, 'X-Code-Release': codeReleaseId };
   const page = diagnosticsPage('Incompatible preview', [
-    `This preview page uses component(s) ${missing.join(', ')}, which code release ${codeReleaseId} does not declare.`,
+    `This preview page (with its header and footer) uses component(s) that code release ${codeReleaseId} ` +
+      `does not declare: ${missing.text}.`,
     'Nothing was substituted: preview it on a branch whose selected code declares them (foliwake branch update <branch>).',
   ]);
   send(state, exchange, 409, headers, page);
+}
+
+/**
+ * The plain preview host pairs the preview content with the code recorded in its site release (the live code
+ * it was saved against). Preview content may use a component that only branch code has so far, in the page or
+ * in a header or footer it shows: such a pair is refused as the branch path refuses it. Null: nothing missing.
+ */
+async function previewUndeclared(
+  state: HandlerState,
+  source: ChromeSource,
+  descriptor: Partial<ComponentDescriptor> | null,
+): Promise<{ names: string[]; text: string } | null> {
+  const declared = descriptor?.components ?? {};
+  const using = [source.entry, ...(await shownFragmentEntries(state, source))];
+  const names = undeclaredComponents(using, declared);
+  return names.length === 0 ? null : { names, text: undeclaredComponentsText(names, declared) };
 }
 
 function refuseTemplateProblems(
@@ -268,14 +296,10 @@ async function serveEntry(
   const usedComponents = entry.metadata?.components ?? [];
   const descriptorFile = codeRelease.component_assets;
   const descriptor = await readPageDescriptor(state, codeReleaseId, descriptorFile, usedComponents);
-  // The plain preview host pairs the preview content with the code recorded in
-  // its site release (the live code it was saved against). Preview content may use a
-  // component that only branch code has so far; refuse such
-  // a pair as the branch path does instead of serving a page without its code.
   if (state.channel === 'preview' && descriptorFile) {
-    const declared = descriptor?.components ?? {};
-    const missing = usedComponents.filter((name) => !Object.hasOwn(declared, name));
-    if (missing.length > 0) return refuseUndeclaredComponents(state, exchange, codeReleaseId, missing);
+    const source = { shell, entry, entries: contentRelease.entries, siteRef };
+    const missing = await previewUndeclared(state, source, descriptor);
+    if (missing) return refuseUndeclaredComponents(state, exchange, codeReleaseId, missing);
   }
   const templates = await readPageTemplates(state, codeReleaseId, codeRelease, entry);
   if (state.channel === 'preview') {

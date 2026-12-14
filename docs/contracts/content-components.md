@@ -627,6 +627,69 @@ Attribute order: `data-section`, `id`, `data-section-style`, then other keys as 
 - **Composition** is per request (origin, Worker origin, history, integration review) and in `foliwake dev` (the working pages and the local `site.yaml`); the author's view of one document (`/_foliwake/view/…`) and embedded bodies have no landmarks. `foliwake dev --remote` keeps the remote document's `<header>` and `<footer>` children of `<body>`.
 - A fragment that the release's access rules close, or that an emergency restriction covers, is shown on no page.
 
+### 4.9 Embed (amendment 2026-12-13, additive to HTML contract 2)
+
+The `embed` component shows a video that lives on a listed service (file-layer plan, slice E). Like the fence
+`question` it is **not a catalogue component**: a page that uses it lists `embed` in its components, and "used ⇒
+declared" applies, and for a page whose entry lists player origins (below) the declaration must have
+`"js": true`: without its script the embed cannot play (a site's own `:::embed` block keeps the plain rule)
+(`CODE_COMPONENT_NOT_DECLARED` in `page check` and in the diagnostics of `foliwake dev`, where the page is still
+shown; `foliwake dev --remote` applies it to a remote page with the player, an element with `data-embed-src`;
+publish, migration and code promotion refuse a code release that does not declare it so, for every entry; the
+branch preview host does so for the whole preview content, the plain preview host for the page and the header and
+footer fragments it shows). A refusal for an `embed` that is declared without its script names the missing
+`"js": true` and its fix (release-formats `undeclaredComponentsText`); one for an `embed` that is not declared at
+all names it as undeclared, as for any component (`page check` and `foliwake dev --remote` add the script to its
+fix). This repository's frontend declares it (`components/embed/`).
+
+````markdown
+```component
+name: embed
+url: https://youtu.be/abcdefghijk?t=90
+title: How to water a garden bed
+poster: ./images/poster.jpg
+ratio: 16/9
+```
+````
+
+| Field | Type | Required | HTML |
+|---|---|---|---|
+| `url` | the address of one video of a listed service | yes | `href` of `<a data-field="url">` (the video on the service, rebuilt by the engine) and `data-embed-src` on the root (the player, built by the engine) |
+| `title` | non-empty string | yes | `<span data-field="title">` inside the link; the player's `title` |
+| `poster` | local image (§5.2) | no | `<img data-field="poster" … alt="">` before the title inside the link (decorative: the title names the link) |
+| `ratio` | `16/9`, `4/3`, `1/1` or `9/16` (`COMPONENT_FIELD_VALUE` otherwise) | no | `data-ratio` on the root; absent: `16/9` |
+
+**Listed services** (`@foliwake/release-formats/embeds`, the only list; a site cannot extend it):
+
+| Service | Addresses accepted | Player (`data-embed-src`) | Frame origin |
+|---|---|---|---|
+| YouTube | `youtube.com/watch?v=<id>`, `youtu.be/<id>`, `/shorts/<id>`, `/live/<id>`, `/embed/<id>` (not `videoseries` or `live_stream`), `youtube-nocookie.com/embed/<id>` (`www.` and `m.` hosts; `t` or `start` kept) | `https://www.youtube-nocookie.com/embed/<id>?autoplay=1[&start=<s>]` | `https://www.youtube-nocookie.com` |
+| Vimeo | `vimeo.com/<n>`, `vimeo.com/<n>/<hash>`, `player.vimeo.com/video/<n>[?h=<hash>]` (`#t=` kept) | `https://player.vimeo.com/video/<n>?[h=<hash>&]dnt=1&autoplay=1[#t=<s>s]` | `https://player.vimeo.com` |
+
+An address is written `http://` or `https://` and a host name, without credentials or a port (an explicit default port is refused too) and without backslashes; forms that URL parsing would repair (`https:host`, `https:///host`) are refused. A host of no listed service is
+`COMPONENT_EMBED_PROVIDER`; an address of a listed service that does not name one video (a channel, a playlist,
+an ID of the wrong shape, an unreadable start time) is `COMPONENT_EMBED_URL`; another scheme or a malformed
+address is `COMPONENT_EMBED_URL`. Each is positioned at the `url` value, with a fix. Other query parameters are
+dropped: the engine builds both addresses from the parsed ID, hash and start time only.
+
+Expected HTML:
+
+~~~html
+<div data-component="embed" class="embed" data-provider="youtube" data-ratio="16/9" data-embed-src="https://www.youtube-nocookie.com/embed/abcdefghijk?autoplay=1&start=90">
+<a data-field="url" href="https://www.youtube.com/watch?v=abcdefghijk&t=90s"><img data-field="poster" src="…" srcset="…" sizes="…" width="…" height="…" alt=""><span data-field="title">How to water a garden bed</span></a>
+</div>
+~~~
+
+**Click to load.** The generated HTML loads nothing from the service: no frame, no script, no picture. The
+frontend's module (§8.2) replaces the link with the player when the reader activates it. Without JavaScript, the
+link opens the video on the service. The `title` is not a heading (it takes no part in §3.2).
+
+**Policy.** The page's result and its entry record the frame origins of its embeds, sorted and once each
+(`metadata.embed_origins`, only on such entries, so other entries keep their digests). A live page delivered with
+`delivery.csp: strict` adds `frame-src 'self' <origins>` to its policy (`@foliwake/release-formats/page-csp`);
+the origin accepts only origins of the list, so a stored value off the list never reaches a policy. Pages
+without embeds send the policy they sent before. The history view keeps `frame-src 'none'`.
+
 ## 5. URLs, links and local images
 
 ### 5.1 Link and URL safety
@@ -744,6 +807,7 @@ companion record `<file>.companions.json`, when present, names prepared files ne
 - 2026-10-25 amendment (fence-form question, §4.6): `data-question-id` (source ID), `data-select` (`single` or `multiple` only) and `data-version` (`1` only) on `section`; `type` on `input` also allows `checkbox`; `data-correct` on `form` allows one or more source IDs separated by single spaces. All additive; generated only from validated values.
 - 2026-11-16 amendment (tables, §3.6): the elements `table thead tbody tr th td`; `data-table` on `div`; `scope` (value `col` only) on `th`; `data-align` (`left`, `center` or `right` only) on `th` and `td`. Generated from the parsed table only; authors cannot write these elements (raw HTML is rejected).
 - 2026-11-16 amendment (inline references, §3.7), site schema only (the legacy schema of contract 1 does not change): `class` (`ref` and `ref-<kind>` of the kinds the page uses), `title` and `data-ref` (`^[a-z][a-z0-9-]*:\S{1,64}$`) on `img`; `class` and `data-ref` on `a`; `class` (also `ref-unknown`), `title` and `data-ref` on `span`; `class` `ref-unknown` and `data-ref` on `code`. A page that uses a reference is rendered with the site schema. Generated from the table and validated values only.
+- 2026-12-13 amendment (embed, §4.9): `data-provider` (a listed service only), `data-ratio` (`16/9`, `4/3`, `1/1`, `9/16` only) and `data-embed-src` (only player addresses of the form the engine builds, `EMBED_SRC_PATTERN`) on `div`; `class` and `data-component` allow `embed`. The `<a>` and `<img>` of the embed use the existing allowances. All additive; generated from the parsed address only, never copied from author text.
 - YAML cannot execute: no custom tags, no aliases (which also blocks alias expansion bombs), and no JavaScript-specific types.
 
 ## 7. Diagnostics
@@ -825,6 +889,8 @@ content/questions.md:12:5 error COMPONENT_FIELD_UNKNOWN accordion items[0].titel
 | `COMPONENT_VERSION_UNSUPPORTED` | error | 4.6: a fence `question` `version` other than `"1"` |
 | `COMPONENT_FIELD_VALUE` | error | 4.6: a string outside a field's fixed values (`select`) |
 | `COMPONENT_QUESTION_CORRECT_MULTIPLE` | error | 4.6 (and the `:::question` block): more than one correct answer on a single-answer question |
+| `COMPONENT_EMBED_PROVIDER` | error | 4.9: an `embed` address of a service that is not listed |
+| `COMPONENT_EMBED_URL` | error | 4.9: an `embed` address that is not one video of a listed service |
 | `COMPONENT_QUESTION_LANGUAGE` | error | 4.6 (and the block): the page language has no question text (supported: `ru`, `en`, `ka`) |
 | `CODE_DESCRIPTOR_INVALID` / `CODE_ASSET_MISSING` / `CODE_SCHEMA_NOT_DECLARED` | error | `page check` only (8.1): bad descriptor, a declared file that does not exist, or a schema name absent from the descriptor |
 | `CODE_ASSET_UNDECLARED` | warning | For example, `hero.js` exists but the descriptor says `js: false` |
@@ -906,6 +972,20 @@ Lesson enhancement (`components/lesson/lesson.js`):
 - Previous/next show one step; the new step's title receives focus. «Проверить» stays disabled until an option is chosen; checking disables the radios, marks the correct option (✓, «Верный ответ») and a wrong choice (×, «Ошибка»), and writes «Верно» or «Разберёмся», the chosen option's feedback (if any) and the shared feedback into the status region — as text, never as HTML — and moves focus to that region (the retry button is the next tab stop). Retry clears the attempt and focuses the first option. Steps are hidden, not removed, so an attempt survives navigation; a reload resets it.
 - A second `init` on the same root does nothing. Two lesson roots share nothing: every query starts at the root, and radio groups are per question form.
 - Without JavaScript, or when the module fails, every step is shown in order and each question's answer and explanations are in its native `<details>`.
+
+Embed enhancement (`components/embed/embed.js`, §4.9):
+
+- `init` reads the link (`:scope > [data-field="url"]`) and `data-embed-src`, which must match the engine's player
+  pattern; otherwise it throws before changing anything.
+- A plain activation of the link (click or Enter; not a modified click, which keeps opening a tab or window)
+  inserts `<iframe data-field="player">` after the link with that address, the link's title as `title`,
+  `allow="autoplay; encrypted-media; fullscreen; picture-in-picture"`, `referrerpolicy="strict-origin-when-cross-origin"`
+  and a `sandbox` that allows scripts, the frame's own origin, presentation and popups; then hides the link, sets
+  `data-embed-state="playing"` and focuses the player.
+- If the page's policy refuses the frame (`securitypolicyviolation` for `frame-src`), the player is removed, the
+  link shown again, `data-embed-state="refused"` set, and the next activation follows the link.
+- `embed.css` gives the link and the player the shape of `data-ratio` (`aspect-ratio`), draws the play button
+  without text and keeps a visible focus ring.
 
 ### 8.3 Loader: `scripts/components.js`
 
@@ -1222,7 +1302,7 @@ These are the exact assumptions this contract makes. The coordinator should reco
 2. **Code base exposure:** the page shell references `<codeBase>styles/styles.css` and `<script type="module" src="<codeBase>scripts/components.js">`, where `<codeBase>` is the immutable code-release URL prefix ending in `/`. The loader derives everything from `import.meta.url`. No global variable or meta tag is needed. Locally, `<codeBase>` is `/`.
 3. **Root attributes:** the shell sets `<html lang data-env="local|preview|live" data-html-contract="1">`. `lang` precedence: the page's front matter `lang` (entry `metadata.lang`), else the shell/config default. The local server shell sets `data-env="local"`; the origin sets `preview` or `live`. The loader uses `data-html-contract` for its compatibility check and `data-env` for visible error notices.
 4. **Body insertion:** the shell inserts the stored body HTML unchanged inside `<main>`. It emits `<title>` from `metadata.title` and `<meta name="description">` from `metadata.description`, escaped. **Body representation (plain HTML URLs, releases-delivery.md §3.4.4):** the origin also answers `<page path>.plain.html` with exactly these stored body bytes, without the shell (the page adds a newline before and after them inside `<main>`). Its structure is the markup of this contract — sections, block roots `data-component`, fields `data-field`, items `data-item` — not a JSON content API; media and links stay path-absolute as stored. It carries no title, description or other page metadata.
-5. **Compatibility:** `components.json.htmlContract` equals the code release's declared HTML contract version. The origin refuses incompatible content/code pairs before serving. The loader check is defense in depth only. **Lesson-component amendment:** an equal version is not enough for a component that did not exist when the code release was made. A **live publish** rejects a selected page whose `metadata.components` names a component the live code release's descriptor does not declare (`INCOMPATIBLE_HTML_CONTRACT`, the code used for the same rule in promotion), before any upload; a rebase repeats the check before any release record or reference is written (blobs uploaded by the first attempt stay as orphans). **Preview** saving is not checked against live code, because preview code is chosen per branch: a component may exist only in a branch's code. The preview origin refuses an incompatible pair with a protected 409 — on a branch host and, before the default branch is bootstrapped, on the plain preview host for the page being served.
+5. **Compatibility:** `components.json.htmlContract` equals the code release's declared HTML contract version. The origin refuses incompatible content/code pairs before serving. The loader check is defense in depth only. **Lesson-component amendment:** an equal version is not enough for a component that did not exist when the code release was made. A **live publish** rejects a selected page whose `metadata.components` names a component the live code release's descriptor does not declare (`INCOMPATIBLE_HTML_CONTRACT`, the code used for the same rule in promotion), before any upload; a rebase repeats the check before any release record or reference is written (blobs uploaded by the first attempt stay as orphans). **Preview** saving is not checked against live code, because preview code is chosen per branch: a component may exist only in a branch's code. The preview origin refuses an incompatible pair with a protected 409 — on a branch host and, before the default branch is bootstrapped, on the plain preview host for the page being served and the header and footer fragments it shows.
 6. **Component CSS in the shell:** after its own stylesheets and before its module scripts, the shell links `<codeBase>components/<name>/<name>.css` with `data-component-css="<name>"` for each name in the page's `metadata.components` that the code's descriptor declares with `"css": true` (sorted, without duplicates, escaped). An undeclared component or `"css": false` gives no link. The stylesheets then apply at first paint instead of after the loader's module → descriptor → CSS round trips. A loader that includes this change (the engine's `scripts/components.js` from 2026-11-01 on) reuses these links and still tracks their load/error outcome (§8.3). This rule applies to local, live and preview shells; the origin computes it when it composes the page, so pages of existing code releases get the links without republishing. Those releases keep their own immutable, older loader, which adds a second link per component (one more request, the same stylesheet) until a code release with the new loader is promoted. A descriptor the origin cannot read or parse gives no links; the page is served and the loader reports the problem.
 7. **Content output:** content generation outputs `{htmlContract, id, path, title, description, lang, source, components, media[], body, diagnostics}` (4.4); only pages without errors produce a body. The generator's `source` is the content-root-relative file path; the published content-release entry records `source_digest` (digest of the pinned snapshot) instead, per releases-delivery.md §3.1. The body contains no code-release URL, script, stylesheet or environment marker.
 8. **Media mapping:** generation takes an injected `mediaUrl(contentRootRelativePath)`. Local mode uses `/media/<path>`. The publication mapping, which produces immutable media URLs, is defined by releases-delivery.md. The content hash covers the mapped body.

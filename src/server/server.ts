@@ -32,7 +32,7 @@ import { devBlocksPage } from './dev-blocks.js';
 import { DEV_CLIENT_PATH, DEV_CLIENT_SCRIPT, DEV_EVENTS_PATH, type ReloadHub, createReloadHub, injectDevClient } from './dev-reload.js';
 import { devPlainPath, plainPageOf } from './dev-plain.js';
 import { DESCRIPTOR_URL, isTemplateAsset, sendGeneratedDescriptor } from './site-code-routes.js';
-import { devSiteIssues } from './dev-site-issues.js';
+import { devSiteIssues, withUsedComponents } from './dev-site-issues.js';
 import type { DevServerOptions, LiveReloadOptions, StartDevServerOptions } from './dev-options.js';
 import { isDevDataRequest, serveDevData } from './dev-data.js';
 
@@ -83,7 +83,7 @@ export function createDevServer({
     siteCode = await readSiteCode(cwd);
     const { problem, otherIssues } = devSiteIssues(siteCode);
     await writeTypes(siteCode);
-    const site = await buildSite({
+    const site = await withUsedComponents(cwd, await buildSite({
       cwd,
       contentRoot,
       media,
@@ -95,7 +95,7 @@ export function createDevServer({
       sourceRoots,
       references: localReferences(siteCode.references),
       data,
-    });
+    }));
     // Print the terminal form whenever the set of diagnostics changes.
     const otherLines = otherIssues.map((issue) => `${issue.file}: ${issue.message}`);
     const report = [...site.diagnostics.map(formatDiagnostic), ...otherLines].join('\n');

@@ -76,3 +76,9 @@ export function chromeValidator({ fragments }: PageChrome): Record<string, unkno
 export function fragmentEntries({ fragments }: PageChrome): ContentEntry[] {
   return Object.values(fragments).filter((entry): entry is ContentEntry => entry !== undefined);
 }
+
+/** The fragment entries a page shows (those its chrome composes), for checks made before composing it. */
+export async function shownFragmentEntries(state: HandlerState, source: ChromeSource): Promise<ContentEntry[]> {
+  const paths = Object.values(await shownPaths(state, source));
+  return paths.flatMap((path) => (Object.hasOwn(source.entries, path) ? [source.entries[path]] : []));
+}

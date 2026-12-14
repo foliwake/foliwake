@@ -5,7 +5,14 @@ import { parse, serialize, type DefaultTreeAdapterMap } from 'parse5';
 
 import { HTML_CONTRACT } from '../content/index.js';
 import type { Diagnostic } from '../content/diagnostics.js';
-import { DESCRIPTOR_PATH } from '@foliwake/release-formats/descriptor';
+import {
+  DESCRIPTOR_PATH,
+  declareComponentFix,
+  declaresComponent,
+  missingScriptFix,
+  missingScriptProblem,
+  needsScript,
+} from '@foliwake/release-formats/descriptor';
 import { CHROME_SLOTS, type ChromeHtml } from '@foliwake/release-formats/site-chrome';
 import { toProblem } from './dev-checks.js';
 import type { DevProblem } from './dev-reload.js';
@@ -34,6 +41,8 @@ export interface RemotePage {
   chrome: ChromeHtml;
   /** data-component values used in <main> and the chrome, in document order, without duplicates. */
   components: string[];
+  /** Whether <main> or the chrome has the engine's video player (an element with `data-embed-src`). */
+  embedPlayer: boolean;
 }
 
 function isElement(node: Node): node is Element {
@@ -103,11 +112,13 @@ export function extractRemotePage(html: string): RemotePage | null {
     : null;
   const landmarks = chromeLandmarks(body);
   const components: string[] = [];
+  let embedPlayer = false;
   for (const part of [landmarks.get('header'), main, landmarks.get('footer')]) {
     if (!part) continue;
     walk(part, (element) => {
       const name = attr(element, 'data-component')?.trim();
       if (name && !components.includes(name)) components.push(name);
+      if (attr(element, 'data-embed-src') !== null) embedPlayer = true;
     });
   }
   return {
@@ -119,6 +130,7 @@ export function extractRemotePage(html: string): RemotePage | null {
     body: serialize(main),
     chrome: Object.fromEntries([...landmarks].map(([slot, landmark]) => [slot, fragmentHtml(landmark)])),
     components,
+    embedPlayer,
   };
 }
 
@@ -145,21 +157,112 @@ export function remoteText(html: string): string {
     .slice(0, 4000);
 }
 
-// A component of the remote page that the local descriptor does not declare.
-function undeclaredProblem(name: string, descriptor: LocalDescriptor | null): DevProblem {
-  const fix = descriptor?.generated
-    ? `Create components/${name}/ with ${name}.css or ${name}.js, or develop against content without it.`
-    : `Add "${name}": {"css": …, "js": …} with its files under components/${name}/, ` +
-      'or develop against content without it.';
+// A component the remote page plays (the engine's player) that the local descriptor declares without its script.
+function missingScriptDevProblem(name: string, descriptor: LocalDescriptor | null): DevProblem {
+  const generated = descriptor?.generated ?? false;
   return {
-    file: descriptor?.generated ? `components/${name}/` : DESCRIPTOR_PATH,
+    file: generated ? `components/${name}/` : DESCRIPTOR_PATH,
     line: null,
     column: null,
     code: 'CODE_COMPONENT_NOT_DECLARED',
-    message: `The remote page uses component "${name}", but ${descriptorName(descriptor)} does not declare it; ` +
-      'it is not enhanced here.',
-    fix,
+    message:
+      `The remote page uses component "${name}", but ${missingScriptProblem(name, generated)}; ` +
+      'it does not play here.',
+    fix: `${missingScriptFix(name, generated)}.`,
   };
+}
+
+// A component of the remote page that the local descriptor does not declare.
+function undeclaredProblem(name: string, descriptor: LocalDescriptor | null, scriptNeeded: boolean): DevProblem {
+  const generated = descriptor?.generated ?? false;
+  return {
+    file: generated ? `components/${name}/` : DESCRIPTOR_PATH,
+    line: null,
+    column: null,
+    code: 'CODE_COMPONENT_NOT_DECLARED',
+    message:
+      `The remote page uses component "${name}", but ${descriptorName(descriptor)} does not declare it; ` +
+      'it is not enhanced here.',
+    fix: `${declareComponentFix(name, generated, scriptNeeded)}, or develop against content without it.`,
+  };
+}
+
+type CompatibilityInput = {
+  page: RemotePage;
+  descriptor: LocalDescriptor | null;
+  descriptorDiagnostics: readonly Diagnostic[];
+  engineContract?: number;
+};
+
+const REMOTE_PAGE = '(remote page)';
+
+// The remote page has no contract: it does not look like a Foliwake page.
+function missingContractProblem(): DevProblem {
+  return {
+    file: REMOTE_PAGE,
+    line: null,
+    column: null,
+    code: 'REMOTE_CONTRACT_MISSING',
+    message: 'The remote page has no <html data-html-contract>; it does not look like a Foliwake page.',
+    fix: 'Check the configured URL: it must be the Foliwake origin (preview or live).',
+  };
+}
+
+// The engine renders another contract than the remote page uses.
+function engineContractProblem(remote: string, engineContract: number): DevProblem {
+  return {
+    file: REMOTE_PAGE,
+    line: null,
+    column: null,
+    code: 'REMOTE_CONTRACT_MISMATCH',
+    message: `The remote page uses HTML contract ${remote}, this Foliwake engine renders contract ${engineContract}.`,
+    fix:
+      `Use a Foliwake version with HTML contract ${remote}, ` +
+      `or develop against a site published with contract ${engineContract}.`,
+  };
+}
+
+// The local descriptor is written for another contract than the remote page uses.
+function descriptorContractProblem(remote: string, descriptor: LocalDescriptor): DevProblem {
+  const local = JSON.stringify(descriptor.htmlContract);
+  return {
+    file: descriptor.generated ? 'components/' : DESCRIPTOR_PATH,
+    line: null,
+    column: null,
+    code: 'REMOTE_CONTRACT_MISMATCH',
+    message: `${descriptorName(descriptor)} has htmlContract ${local}, the remote page uses ${remote}.`,
+    fix: `Develop this frontend against a site with contract ${local}, or update the components to contract ${remote}.`,
+  };
+}
+
+/** The remote contract equals the engine's and the local descriptor's. */
+function contractProblems({ page, descriptor, engineContract = HTML_CONTRACT }: CompatibilityInput): DevProblem[] {
+  const remote = page.htmlContract;
+  if (remote === null) return [missingContractProblem()];
+  const problems: DevProblem[] = [];
+  if (remote !== String(engineContract)) problems.push(engineContractProblem(remote, engineContract));
+  if (descriptor && String(descriptor.htmlContract) !== remote) {
+    problems.push(descriptorContractProblem(remote, descriptor));
+  }
+  return problems;
+}
+
+/** Every component the page uses is declared locally, with its script where the engine's player needs it. */
+function declarationProblems({ page, descriptor }: CompatibilityInput): DevProblem[] {
+  const declared = descriptor?.components ?? null;
+  if (declared === null) return [];
+  const undeclared = page.components.filter((name) => !declaresComponent(declared, name, page.embedPlayer));
+  return undeclared.map((name) =>
+    Object.hasOwn(declared, name)
+      ? missingScriptDevProblem(name, descriptor)
+      : undeclaredProblem(name, descriptor, needsScript(name, page.embedPlayer)),
+  );
+}
+
+/** Descriptor errors that affect this page: an unreadable descriptor and missing assets of used components. */
+function descriptorErrorProblems({ page, descriptorDiagnostics }: CompatibilityInput): DevProblem[] {
+  const affects = (d: Diagnostic) => d.component === null || page.components.includes(d.component);
+  return descriptorDiagnostics.filter((d) => d.severity === 'error' && affects(d)).map(toProblem);
 }
 
 /**
@@ -167,61 +270,8 @@ function undeclaredProblem(name: string, descriptor: LocalDescriptor | null): De
  * equals the engine's and the local descriptor's, every component the page
  * uses is declared locally, and the descriptor (assets present) is valid.
  */
-export function compatibilityProblems({
-  page,
-  descriptor,
-  descriptorDiagnostics,
-  engineContract = HTML_CONTRACT,
-}: {
-  page: RemotePage;
-  descriptor: LocalDescriptor | null;
-  descriptorDiagnostics: readonly Diagnostic[];
-  engineContract?: number;
-}): DevProblem[] {
-  const problems: DevProblem[] = [];
-  const descriptorFile = descriptor?.generated ? 'components/' : DESCRIPTOR_PATH;
-  const remote = page.htmlContract;
-  if (remote === null) {
-    problems.push({
-      file: '(remote page)',
-      line: null,
-      column: null,
-      code: 'REMOTE_CONTRACT_MISSING',
-      message: 'The remote page has no <html data-html-contract>; it does not look like a Foliwake page.',
-      fix: 'Check the configured URL: it must be the Foliwake origin (preview or live).',
-    });
-  } else {
-    if (remote !== String(engineContract)) {
-      problems.push({
-        file: '(remote page)',
-        line: null,
-        column: null,
-        code: 'REMOTE_CONTRACT_MISMATCH',
-        message: `The remote page uses HTML contract ${remote}, this Foliwake engine renders contract ${engineContract}.`,
-        fix: `Use a Foliwake version with HTML contract ${remote}, or develop against a site published with contract ${engineContract}.`,
-      });
-    }
-    if (descriptor && String(descriptor.htmlContract) !== remote) {
-      problems.push({
-        file: descriptorFile,
-        line: null,
-        column: null,
-        code: 'REMOTE_CONTRACT_MISMATCH',
-        message: `${descriptorName(descriptor)} has htmlContract ${JSON.stringify(descriptor.htmlContract)}, ` +
-          `the remote page uses ${remote}.`,
-        fix: `Develop this frontend against a site with contract ${JSON.stringify(descriptor.htmlContract)}, or update the components to contract ${remote}.`,
-      });
-    }
-  }
-  const declared = descriptor?.components ?? null;
-  const undeclared = declared ? page.components.filter((name) => !Object.hasOwn(declared, name)) : [];
-  for (const name of undeclared) problems.push(undeclaredProblem(name, descriptor));
-  // Descriptor errors that affect this page: an unreadable descriptor and missing assets of used components.
-  for (const d of descriptorDiagnostics) {
-    if (d.severity !== 'error') continue;
-    if (d.component === null || page.components.includes(d.component)) problems.push(toProblem(d));
-  }
-  return problems;
+export function compatibilityProblems(input: CompatibilityInput): DevProblem[] {
+  return [...contractProblems(input), ...declarationProblems(input), ...descriptorErrorProblems(input)];
 }
 
 // ---------- HTML of the dev server itself ----------

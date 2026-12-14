@@ -37,6 +37,10 @@
       "types": "./dist/constants.d.ts",
       "default": "./dist/constants.js"
     },
+    "./embeds": {
+      "types": "./dist/embeds.d.ts",
+      "default": "./dist/embeds.js"
+    },
     "./data-files": {
       "types": "./dist/data-files.d.ts",
       "default": "./dist/data-files.js"

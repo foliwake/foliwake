@@ -4,6 +4,7 @@
 import { digestBytes } from '@foliwake/versioned-repository/canonical';
 import type { ContentEntry } from '@foliwake/versioned-repository/foliwake-records';
 import { cdnOrigin, prefixedMediaUrls } from '@foliwake/release-formats/media-urls';
+import { isEmbedFrameOrigin } from '@foliwake/release-formats/embeds';
 import { livePageCsp } from '@foliwake/release-formats/page-csp';
 import {
   type CspMode,
@@ -101,9 +102,16 @@ function imageOriginsOf(entry: ContentEntry): string[] {
   return parsed?.ok ? [parsed.origin] : [];
 }
 
+// The player origins of an entry's `embed` components (`metadata.embed_origins`): listed services only;
+// anything else in a stored entry is ignored, so the policy never grows beyond the list.
+function frameOriginsOf(entry: ContentEntry): string[] {
+  const origins: unknown = entry.metadata?.embed_origins;
+  return Array.isArray(origins) ? origins.filter(isEmbedFrameOrigin) : [];
+}
+
 /**
  * The policy header of a page delivered with `csp: strict`; none otherwise. `entries`: the page and its
- * chrome fragments, whose images are on the page too.
+ * chrome fragments, whose images and players are on the page too.
  */
 export function pageCspHeader(
   delivery: PageDelivery,
@@ -111,6 +119,7 @@ export function pageCspHeader(
   entries: readonly ContentEntry[],
 ): Record<string, string> {
   if (delivery.csp !== 'strict') return {};
-  const origins = [...new Set(entries.flatMap(imageOriginsOf))];
-  return { 'Content-Security-Policy': livePageCsp(codeBase, origins) };
+  const images = [...new Set(entries.flatMap(imageOriginsOf))];
+  const frames = entries.flatMap(frameOriginsOf);
+  return { 'Content-Security-Policy': livePageCsp(codeBase, images, frames) };
 }

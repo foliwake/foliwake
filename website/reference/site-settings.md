@@ -70,6 +70,10 @@ img-src 'self' data: [the page's image CDN]; font-src 'self'; connect-src 'self'
 object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
 ```
 
+A page with an [embedded video](/guide/writing-content#embeds) also sends `frame-src 'self'` with the player of
+its service (`https://www.youtube-nocookie.com`, `https://player.vimeo.com`); no other page does, and no other
+origin is ever added.
+
 The import map's hash changes with every code release, which is why a CDN rule cannot hold it.
 It is off by default: the policy blocks any script, style, font or embed from another host that a
 site's code may load today. Turn it on once the site's code loads only from its own host. If your CDN

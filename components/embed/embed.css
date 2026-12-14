@@ -1,0 +1,92 @@
+/* Embedded video (content-components.md §4.9). Without JavaScript the link opens the video on its
+   service; embed.js replaces it with the player on activation. Both keep the shape of `data-ratio`. */
+
+.embed {
+  /* A white triangle; the backslash-newlines continue the string. */
+  --embed-play-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' \
+viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M8 5v14l11-7z'/%3E%3C/svg%3E");
+  margin-block: 1.5rem;
+}
+
+.embed > [data-field='url'],
+.embed > [data-field='player'] {
+  display: block;
+  position: relative;
+  inline-size: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 0.75rem;
+  background: #18181b;
+}
+
+.embed[data-ratio='4/3'] > * {
+  aspect-ratio: 4 / 3;
+}
+
+.embed[data-ratio='1/1'] > * {
+  aspect-ratio: 1 / 1;
+}
+
+/* Vertical: one explicit width for the link and the player, so the shape does not change on activation. */
+.embed[data-ratio='9/16'] > * {
+  aspect-ratio: 9 / 16;
+  inline-size: min(100%, 45vh);
+  margin-inline: auto;
+}
+
+.embed > [data-field='url'] {
+  display: flex;
+  flex-direction: column;
+  color: #ffffff;
+  text-decoration: none;
+}
+
+.embed > [data-field='url'][hidden] {
+  display: none;
+}
+
+.embed > [data-field='url'] > [data-field='poster'] {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+
+/* The play button and the title are in the flow, one above the other: they never overlap, and a long
+   title makes the link taller instead of being cut. The button is a picture (an inline data: image,
+   which the strict policy's `img-src data:` allows; a code release carries no SVG files), so the link's only
+   text is the title. */
+.embed > [data-field='url']::before {
+  content: '';
+  position: relative;
+  z-index: 1;
+  flex: none;
+  margin: auto;
+  inline-size: 4rem;
+  block-size: 4rem;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.7) var(--embed-play-icon) center / 55% no-repeat;
+}
+
+.embed > [data-field='url'] > [data-field='title'] {
+  position: relative;
+  z-index: 1;
+  padding: 0.75rem 1rem 1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
+  /* Dark enough behind every line, whatever the poster. */
+  background: rgb(0 0 0 / 0.75);
+}
+
+.embed > [data-field='url']:hover::before {
+  background-color: rgb(0 0 0 / 0.85);
+}
+
+.embed > [data-field='url']:focus-visible {
+  outline: 3px solid var(--color-focus, #2563eb);
+  outline-offset: 3px;
+}

@@ -33,6 +33,7 @@ import {
   diagnosticsPage,
   send,
 } from './responses.js';
+import { undeclaredComponents, undeclaredComponentsText } from '@foliwake/release-formats/descriptor';
 
 type BranchPageRecords = Awaited<ReturnType<typeof readBranchPageRecords>>;
 
@@ -70,11 +71,12 @@ function refuseUndeclaredComponents(
   exchange: Exchange,
   { branch, codeReleaseId, headers }: BranchRefusal,
   missing: string[],
+  { descriptor }: BranchPageRecords,
 ): void {
   state.log(`[origin] preview branch ${branch}: code ${codeReleaseId} lacks component(s) ${missing.join(', ')}`);
   const page = diagnosticsPage('Incompatible branch preview', [
     `Branch "${branch}" selects code release ${codeReleaseId}, which does not declare component(s) ` +
-      `used by the preview content: ${missing.join(', ')}.`,
+      `used by the preview content: ${undeclaredComponentsText(missing, descriptor?.components ?? {})}.`,
     'Nothing was substituted: select code that declares these components for this branch.',
   ]);
   send(state, exchange, 409, { ...DIAGNOSTIC_HEADERS, ...headers }, page);
@@ -125,13 +127,10 @@ function htmlContractsOf(
   return contracts;
 }
 
-// Same rule as live promotion (src/publish/code.js assertCompatible): every
+// Same rule as live promotion (src/publish/code.ts assertCompatible): every
 // component used by the preview content must be declared by the branch code.
-function undeclaredComponents({ contentRelease, descriptor }: BranchPageRecords): string[] {
-  const declared = descriptor?.components ?? {};
-  const entries = Object.values(contentRelease.entries);
-  const used = entries.flatMap((entry) => entry.metadata?.components ?? []);
-  return [...new Set(used)].filter((name) => !Object.hasOwn(declared, name)).sort();
+function undeclaredComponentsIn({ contentRelease, descriptor }: BranchPageRecords): string[] {
+  return undeclaredComponents(Object.values(contentRelease.entries), descriptor?.components ?? {});
 }
 
 // Same rules as live promotion (src/publish/code.ts assertTemplateRules), over the same page set.
@@ -167,8 +166,8 @@ async function serveBranchPage(
   if (new Set(contracts.map(({ version }) => version)).size !== 1) {
     return refuseContractMismatch(state, exchange, refusal, contracts);
   }
-  const missing = undeclaredComponents(records);
-  if (missing.length > 0) return refuseUndeclaredComponents(state, exchange, refusal, missing);
+  const missing = undeclaredComponentsIn(records);
+  if (missing.length > 0) return refuseUndeclaredComponents(state, exchange, refusal, missing, records);
   const problems = templateProblems(records);
   if (problems.length > 0) return refuseTemplateProblems(state, exchange, refusal, problems);
   const { entries } = records.contentRelease;

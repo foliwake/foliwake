@@ -240,6 +240,9 @@ export const OPTION_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 /** Supported `version` values of the fence `question`. */
 export const QUESTION_VERSIONS: readonly string[] = Object.freeze(['1']);
 
+/** The `ratio` values of an `embed` (EmbedRatio); absent: `16/9`. */
+export const EMBED_RATIOS: readonly string[] = Object.freeze(['16/9', '4/3', '1/1', '9/16']);
+
 /**
  * Fence components outside the catalogue (OptionalComponentPayloads). Not
  * part of COMPONENT_SCHEMAS, so the descriptor rule "every catalogue name is
@@ -276,6 +279,24 @@ export const OPTIONAL_COMPONENT_SCHEMAS: Readonly<Record<OptionalComponentName, 
         required: true,
         placeholder: 'explanation shown after every answer',
         element: 'p',
+      },
+    },
+  },
+  embed: {
+    name: 'embed',
+    label: 'Embed',
+    noun: 'embed',
+    allowedLabel: 'fields',
+    fields: {
+      url: { type: 'string', required: true, placeholder: 'https://www.youtube.com/watch?v=…', element: 'a' },
+      title: { type: 'string', required: true, placeholder: 'what the video shows', element: 'span' },
+      poster: { type: 'image', required: false, placeholder: './images/poster.jpg' },
+      ratio: {
+        type: 'enum',
+        required: false,
+        placeholder: '16/9',
+        values: EMBED_RATIOS,
+        code: 'COMPONENT_FIELD_VALUE',
       },
     },
   },

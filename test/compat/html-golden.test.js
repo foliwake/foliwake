@@ -71,6 +71,14 @@ test('every existing fixture page renders byte for byte as at e7cd995 (bodies, c
   assert.ok(pages >= 120 && bodies >= 40, `${pages} pages, ${bodies} rendered`);
 });
 
+// The player addresses the sanitizer allows on an embed root (§4.9), as reviewed: pinned here, not read from the
+// code, so a wider pattern fails this test instead of changing both sides.
+const EMBED_SRC_REVIEWED = [
+  String.raw`^https:\/\/(?:www\.youtube-nocookie\.com\/embed\/(?!videoseries\?|live_stream\?)[A-Za-z0-9_-]{11}`,
+  String.raw`\?autoplay=1(?:&start=\d{1,6})?`,
+  String.raw`|player\.vimeo\.com\/video\/[1-9]\d{0,11}\?(?:h=[0-9a-f]{6,20}&)?dnt=1&autoplay=1(?:#t=\d{1,6}s)?)$`,
+].join('');
+
 // Every (element, attribute) the old schema allowed is still allowed with at
 // least the same values; the differences are exactly the listed additions.
 test('the sanitizer allow-list is a strict superset of e7cd995: only the listed, additive entries', () => {
@@ -101,8 +109,12 @@ test('the sanitizer allow-list is a strict superset of e7cd995: only the listed,
   }
   for (const [tag, list] of Object.entries(before.attributes)) assert.ok(after.attributes[tag], `${tag} is still allowed`), assert.ok(list.length <= after.attributes[tag].length);
   assert.deepEqual(added.sort(), [
+    // Embed (§4.9): the player address the engine built (listed services only), the service and the shape.
+    `div[dataEmbedSrc]=${JSON.stringify([{ re: EMBED_SRC_REVIEWED }])}`,
+    'div[dataProvider]=["youtube","vimeo"]',
     // Fence question attributes on the block root (§4.6), and the GFM table scroll container (§3.6, tables.ts tableHast).
     'div[dataQuestionId]=[{"re":"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"}]',
+    'div[dataRatio]=["16/9","4/3","1/1","9/16"]',
     'div[dataSelect]=["single","multiple"]',
     'div[dataTable]=null',
     'div[dataVersion]=["1"]',
@@ -115,7 +127,13 @@ test('the sanitizer allow-list is a strict superset of e7cd995: only the listed,
     'th[dataAlign]=["left","center","right"]',
     'th[scope]=["col"]',
   ]);
-  assert.deepEqual(widened.sort(), ['form[dataCorrect]', 'input[type]']);
+  assert.deepEqual(widened.sort(), ['div[className]', 'div[dataComponent]', 'form[dataCorrect]', 'input[type]']);
+  // The block root names: the old ones plus the `embed` component (§4.9), nothing else.
+  for (const name of ['className', 'dataComponent']) {
+    const values = (list) => list.find((rule) => Array.isArray(rule) && rule[0] === name).slice(1);
+    const old = values(before.attributes.div);
+    assert.deepEqual(values(after.attributes.div).filter((value) => !old.includes(value)), ['embed'], name);
+  }
   assert.deepEqual(after.attributes.input.find((r) => r[0] === 'type'), ['type', 'radio', 'checkbox']);
   // form[data-correct]: the source-ID pattern became "one or more source IDs
   // separated by single spaces" — every value the old pattern accepted still matches.

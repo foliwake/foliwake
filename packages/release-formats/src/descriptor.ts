@@ -135,3 +135,98 @@ export function shellStylesheets(used: readonly string[] | null | undefined, des
   });
   return [...new Set(linked)].sort();
 }
+
+/** Components whose HTML cannot do its job without the frontend's script: the `embed` plays only through it. */
+const SCRIPT_COMPONENTS: ReadonlySet<string> = new Set(['embed']);
+
+/**
+ * Whether a page uses the engine's video player (`embed` fences): its entry lists player origins
+ * (`metadata.embed_origins`, a page result's `embedOrigins`). A site block of the same name does not.
+ */
+export function usesEmbedPlayer(origins: unknown): boolean {
+  return Array.isArray(origins) && origins.length > 0;
+}
+
+/**
+ * Whether a descriptor's `components` declares `name` well enough for a page that uses it: declared, and, when the
+ * page uses the engine's player (`usesPlayer`), the `embed` with `"js": true`. A site's own `:::embed` block keeps
+ * the plain rule. The one rule of check, preview and publish.
+ */
+export function declaresComponent(
+  declared: Readonly<Record<string, unknown>>,
+  name: string,
+  usesPlayer = false,
+): boolean {
+  if (!Object.hasOwn(declared, name)) return false;
+  if (!usesPlayer || !SCRIPT_COMPONENTS.has(name)) return true;
+  const entry = declared[name];
+  return entry !== null && typeof entry === 'object' && (entry as { js?: unknown }).js === true;
+}
+
+/** What a page using components records: their names and, for the engine's player, its origins. */
+export interface ComponentUse {
+  metadata?: { components?: readonly string[]; embed_origins?: unknown } | null;
+}
+
+/** The components one entry uses that `declared` does not declare well enough (the player needs `"js": true`). */
+export function undeclaredComponentsOf(entry: ComponentUse, declared: Readonly<Record<string, unknown>>): string[] {
+  const player = usesEmbedPlayer(entry.metadata?.embed_origins);
+  return (entry.metadata?.components ?? []).filter((name) => !declaresComponent(declared, name, player));
+}
+
+/** The components `entries` use that `declared` does not declare well enough, sorted, each once. */
+export function undeclaredComponents(
+  entries: readonly ComponentUse[],
+  declared: Readonly<Record<string, unknown>>,
+): string[] {
+  return [...new Set(entries.flatMap((entry) => undeclaredComponentsOf(entry, declared)))].sort();
+}
+
+/**
+ * Whether the descriptor is the site's own `components/components.json` (false), the one the engine generates from
+ * the block folders (true), or not known, as for a stored code release (null). The fix differs.
+ */
+export type DescriptorSource = boolean | null;
+
+/** Whether a page's use of `name` needs the component's script: the engine's player needs `embed.js`. */
+export function needsScript(name: string, usesPlayer: boolean): boolean {
+  return usesPlayer && SCRIPT_COMPONENTS.has(name);
+}
+
+/** Why a declared component is not enough: it lacks the script its player needs. */
+export function missingScriptProblem(name: string, generated: DescriptorSource = null): string {
+  if (generated === true) return `"${name}" has no components/${name}/${name}.js, and its player needs the script`;
+  return `"${name}" is declared in ${DESCRIPTOR_PATH} without "js": true, and its player needs the script`;
+}
+
+/** How to add the script a component needs (a sentence without its final period). */
+export function missingScriptFix(name: string, generated: DescriptorSource = null): string {
+  const file = `components/${name}/${name}.js`;
+  const written = `Set "js": true for "${name}" in ${DESCRIPTOR_PATH} and add ${file}`;
+  if (generated === false) return written;
+  if (generated === true) return `Add ${file}: the descriptor generated from the block folders then declares it`;
+  return `${written} (a site without its own ${DESCRIPTOR_PATH}: add ${file} only)`;
+}
+
+/** How to declare a component a page uses but the descriptor lacks (a clause; callers add their alternative). */
+export function declareComponentFix(name: string, generated: boolean, scriptNeeded: boolean): string {
+  const folder = `components/${name}/`;
+  if (generated && scriptNeeded) return `Create ${folder}${name}.js (and ${name}.css for its look)`;
+  if (generated) return `Create ${folder} with ${name}.css or ${name}.js`;
+  const js = scriptNeeded ? 'true' : '…';
+  return `Add "${name}": {"css": …, "js": ${js}} to ${DESCRIPTOR_PATH} with its files under ${folder}`;
+}
+
+/**
+ * The undeclared components as every refusal names them (check, previews, publish, migration, promotion): the
+ * names, then, for each one declared without its script, the problem and its fix.
+ */
+export function undeclaredComponentsText(
+  names: readonly string[],
+  declared: Readonly<Record<string, unknown>>,
+): string {
+  const withoutScript = names.filter((name) => Object.hasOwn(declared, name));
+  if (withoutScript.length === 0) return names.join(', ');
+  const notes = withoutScript.map((name) => `${missingScriptProblem(name)}. ${missingScriptFix(name)}`);
+  return `${names.join(', ')} (${notes.join(' ')})`;
+}

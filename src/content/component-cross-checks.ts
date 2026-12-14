@@ -1,3 +1,4 @@
+import { parseEmbedUrl } from '@foliwake/release-formats/embeds';
 import { nodeOffset } from '@foliwake/release-formats/yaml';
 import type { ComponentSchema, FieldOwner } from './component-schemas.js';
 import type { FenceComponentName, ValidatedValue } from './component-payloads.js';
@@ -115,6 +116,16 @@ function checkQuestion(validated: ValidatedValue, ctx: ValidatorContext, schema:
   }
 }
 
+// `embed` (§4.9): the address names one video of a listed service (release-formats embeds.ts).
+// An unknown service is COMPONENT_EMBED_PROVIDER, an address the service does not use COMPONENT_EMBED_URL.
+function checkEmbed(validated: ValidatedValue, ctx: ValidatorContext, schema: ComponentSchema): void {
+  const url = validated.url;
+  if (typeof url !== 'string') return;
+  const parsed = parseEmbedUrl(url);
+  if (parsed.ok) return;
+  ctx.report(parsed.code, nodeOffset(ctx.nodes.get('url')), 'url', parsed.message, parsed.fix, schema);
+}
+
 export const CROSS_CHECKS: Readonly<
   Partial<Record<FenceComponentName, (value: ValidatedValue, ctx: ValidatorContext, schema: ComponentSchema) => void>>
-> = Object.freeze({ lesson: checkLesson, question: checkQuestion });
+> = Object.freeze({ lesson: checkLesson, question: checkQuestion, embed: checkEmbed });
