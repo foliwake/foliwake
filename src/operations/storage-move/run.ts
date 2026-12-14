@@ -8,6 +8,7 @@
 import { existsSync } from 'node:fs';
 
 import { writeStoreBinding } from '../../sites/binding.js';
+import { readSiteBinding } from '../../sites/binding-records.js';
 import { fileBucketRoot, isFileEndpoint } from '../../sites/storage-config.js';
 import { ensureBucket, openStore } from '../../store/index.js';
 import { copyPass } from './copy.js';
@@ -28,6 +29,16 @@ const SMALL_DELTA_BYTES = 64 * 1024 * 1024;
 
 export { moveTestHooks };
 
+/**
+ * Whether the old storage's own `site.json` records this site as adopted (`site adopt`): the new copy keeps
+ * that provenance. A binding of another site or storage gives false.
+ */
+async function sourceAdopted(context: MoveContext): Promise<boolean> {
+  const binding = await readSiteBinding(context.from.store);
+  const ours = binding?.site === context.run.site && binding.storage_target === context.run.fromTarget;
+  return ours && binding?.adopted === true;
+}
+
 /** Makes the new storage this site's copy: its folder (local disk) and its own `site.json`. */
 async function bindTarget(context: MoveContext): Promise<void> {
   const { ports, run, store } = context;
@@ -38,7 +49,8 @@ async function bindTarget(context: MoveContext): Promise<void> {
   if (made) setCreatedTarget(store.db, run.id);
   // The record names this site and the new storage; an existing one must name the same (a resumed move).
   const site = { id: run.site, storageTarget: run.toTarget, stateDir: ports.site.stateDir, dbPath: '', store: config };
-  await writeStoreBinding(openStore(config), site, { createdAt: new Date().toISOString(), adopted: false });
+  const adopted = await sourceAdopted(context);
+  await writeStoreBinding(openStore(config), site, { createdAt: new Date().toISOString(), adopted });
   await phaseReached('bound');
 }
 

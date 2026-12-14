@@ -458,10 +458,22 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     carries no field; the next release tries the catch-up again, and succeeds once the walk fits (a slow store
     only delays it; a history longer than 32 releases without a summary needs a head record). A release whose
     catch-up or rebuild met a known epoch carries the rootless field instead, and every later release copies it
-    until a head record of the same epoch exists. The commands `foliwake eligibility backfill` and `verify`,
-    which the warning names, are not in this version yet.
-  - A damaged shard that a release does not need to read is not noticed by publishing; it would be found by a
-    reader or by `verify`. Old index objects, and those of attempts that never committed, are never collected.
+    until a head record of the same epoch exists. `foliwake eligibility backfill` writes that head record: it
+    reads the whole history in one process and holds its sets in memory (about 90 MB at 500,000 files,
+    estimated), and follows a moving head for at most five passes. `foliwake eligibility verify` reads every site
+    release and every distinct content release once, and for every index piece asks its size and then reads it:
+    about one store request per release and content release, and two per piece.
+  - Backfill and verify accept a reference that names another site than the configured one (a legacy install
+    adopted under a new id keeps its old name) only when the store's `site.json` names this site as adopted and
+    the reference and its release carry the same name. The flag proves that the site was adopted, not which old
+    name it had. A storage move keeps the flag; a move made by an engine before this one wrote the new storage's
+    `site.json` without it, and `site adopt` cannot add it to an existing binding. Such a site's backfill and
+    verify refuse a reference with the old name as incomplete history until the channel's reference names the
+    configured site: publish once on live, and update the preview (it changes on its own only when a preview is
+    made).
+  - A damaged shard that a release does not need to read is not noticed by publishing; `verify` finds it (no
+    reader exists yet). `site status` does not show the index state. Old index objects, and those of attempts
+    that never committed, are never collected.
   - Publishing checks what it builds on against what names it: the live site release against the live reference
     (site and operation), a content release against the id its site release names, and a reviewed migration
     against the preview reference. A record of other bytes is reported as store damage and stops the operation.

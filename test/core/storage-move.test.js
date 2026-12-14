@@ -14,7 +14,8 @@ import { isMutableKey } from '@foliwake/versioned-repository/foliwake-records';
 import { moveAcceptTestHooks } from '../../dist/core/sites/storage/move.js';
 import { moveHandlerTestHooks } from '../../dist/core/sites/storage/move-handler.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
-import { closeLocalStores } from '../../dist/store/index.js';
+import { bucketAdmin } from '../../dist/store/bucket-admin.js';
+import { closeLocalStores, openStore } from '../../dist/store/index.js';
 import { closeSiteStores } from '../../dist/sites/store/open.js';
 import { deleteTestBucket } from '../store/helpers.js';
 import { coreErrorOf } from './helpers.js';
@@ -78,6 +79,11 @@ describe(
       const from = await storeOf(fixture.project.file, 'a');
       const before = await siteState(from, 'a');
       assert.equal(before.page.status, 200);
+      // The site was adopted (`site adopt`): the new storage's own site.json keeps that provenance.
+      const sourceBinding = await readJsonKey(from, 'site.json');
+      await bucketAdmin(from).remove(['site.json']);
+      const adoptedBinding = Buffer.from(JSON.stringify({ ...sourceBinding, adopted: true }));
+      await openStore(from).putCreateOnly('site.json', adoptedBinding, 'application/json');
       const bucket = await freshBucket(made);
       const done = await withCore(fixture.project.file, async (core) => {
         const accepted = await startMove(core, 'a', s3Target(bucket));
@@ -93,6 +99,8 @@ describe(
       );
       const to = await storeOf(fixture.project.file, 'a');
       assert.equal(to.bucket, bucket, 'the site entry names the new storage');
+      const moved = await readJsonKey(to, 'site.json');
+      assert.deepEqual([moved.site, moved.adopted], ['a', true], 'the new site.json keeps the adoption');
       await assertMovedIntact('a', before, from, to);
       const published = await withCore(fixture.project.file, (core) =>
         previewAndPublish(core, 'a', fixture.project.root),

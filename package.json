@@ -44,6 +44,7 @@
       "config": { "description": "Project configurations on this computer" },
       "data": { "description": "The data folder of `foliwake server`: backup and restore" },
       "docker": { "description": "Foliwake instances in Docker on this computer: install, list, start, update, remove" },
+      "eligibility": { "description": "The committed eligibility index of a site: backfill and verify" },
       "drive": {
         "description": "Google Drive lessons on this computer: check one, move Markdown to Docs, remove or hide IDs"
       },
