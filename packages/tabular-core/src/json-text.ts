@@ -91,7 +91,7 @@ class Scanner {
   private name(frame: Frame, literal: string): void {
     // A member name is bounded before it is decoded (names are short; a field's limit is the bound).
     const max = this.limits.maxFieldBytes;
-    if (max !== undefined && literal.length > max) throw new JsonTextProblem(`a member name over ${max} bytes`);
+    if (max !== undefined && utf8Length(literal) > max) throw new JsonTextProblem(`a member name over ${max} bytes`);
     let decoded: string;
     try {
       decoded = JSON.parse(literal) as string;
@@ -154,6 +154,13 @@ export function parseJsonKeepingNumbers(text: string): unknown {
   return JSON.parse(text, keep as (key: string, value: unknown) => unknown) as unknown;
 }
 
+/** The index of the last digit that is not 0 (−1 for none): one backward scan. */
+function lastNonZero(digits: string): number {
+  let i = digits.length - 1;
+  while (i >= 0 && digits.charCodeAt(i) === 0x30) i -= 1;
+  return i;
+}
+
 /** Sign, significant digits and exponent of a decimal number text (`-0.0120e3` → `-`, `12`, `0`). */
 function decimalParts(text: string): { negative: boolean; digits: string; exponent: number } {
   const match = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(text);
@@ -161,7 +168,7 @@ function decimalParts(text: string): { negative: boolean; digits: string; expone
   const [, sign, whole, fraction = '', exp = '0'] = match;
   let digits = `${whole}${fraction}`.replace(/^0+/, '');
   let exponent = Number(exp) - fraction.length;
-  const trimmed = digits.replace(/0+$/, '');
+  const trimmed = digits.slice(0, lastNonZero(digits) + 1);
   exponent += digits.length - trimmed.length;
   digits = trimmed;
   return { negative: sign === '-' && digits !== '', digits, exponent: digits === '' ? 0 : exponent };

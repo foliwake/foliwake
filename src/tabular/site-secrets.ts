@@ -3,7 +3,6 @@
 // loads it (an invalid one stops the build: it can never weaken the check), with the sites of a server's site
 // store; every credential variable it names is resolved by the engine's credential provider. Values are only
 // compared; none is printed.
-import { existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -14,8 +13,10 @@ import { chooseConfig, folderConfig } from '../cli/config-file.js';
 import { credentialProviderFor } from '../credentials/provider.js';
 import { parseProjectConfig } from '../sites/config.js';
 import { credentialFields, SITE_CREDENTIAL_DEFAULTS } from '../sites/credential-env.js';
-import { siteStoreSettingOf, withStoredSites } from '../sites/stored-project.js';
+import type { JsonObject } from '../sites/store/types.js';
+import { serverSettingsOf, siteStoreSettingOf, storedSitesProblems } from '../sites/stored-project.js';
 import { SecretSet } from '../sources/secrets.js';
+import { readStoredSites } from './stored-sites.js';
 
 function configProblem(code: string, message: string): Error {
   return Object.assign(new Error(message), { code });
@@ -48,13 +49,17 @@ function provisioningNames(value: unknown, add: (name: unknown) => void): void {
   }
 }
 
-/** The engine's default variables a site uses because it names none: storage keys, and the preview token. */
+/**
+ * The engine's default storage variables, for a site whose S3 storage names no keys (a file-system store needs
+ * none). An absent preview token resolves to none, so it adds nothing.
+ */
 function defaultNames(site: Record<string, unknown>): string[] {
-  const storage = isObject(site.storage) && site.storage.accessKeyEnv === undefined;
-  const defaults = [...SITE_CREDENTIAL_DEFAULTS].filter((setting) =>
-    setting === 'PREVIEW_TOKEN' ? isObject(site.storage) && site.previewTokenEnv === undefined : storage,
-  );
-  return defaults.map((setting) => `${BRAND.envPrefix}${setting}`);
+  const storage = site.storage;
+  if (!isObject(storage) || storage.accessKeyEnv !== undefined) return [];
+  if (typeof storage.endpoint === 'string' && storage.endpoint.startsWith('file:')) return [];
+  return [...SITE_CREDENTIAL_DEFAULTS]
+    .filter((setting) => setting !== 'PREVIEW_TOKEN')
+    .map((setting) => `${BRAND.envPrefix}${setting}`);
 }
 
 /**
@@ -93,15 +98,16 @@ async function effectiveConfiguration(file: string, env: NodeJS.ProcessEnv): Pro
   } catch {
     throw configProblem('CONFIG_INVALID', `${file}: not JSON`);
   }
-  // A site store must exist already: discovery never creates a database, and a missing one is no empty one.
+  // A site store is read without touching it (stored-sites.ts); its sites take the place of the file's.
   const setting = siteStoreSettingOf(raw, file);
-  if (setting !== null && !(existsSync(setting.file) && statSync(setting.file).size > 0)) {
-    throw configProblem('CONFIG_INVALID', `${file}: its site store ${setting.file} does not exist`);
+  let composed = raw;
+  if (setting !== null) {
+    const problems = storedSitesProblems(raw as JsonObject);
+    if (problems.length > 0) throw configProblem('CONFIG_INVALID', `${file}: ${problems.join('; ')}`);
+    composed = { ...serverSettingsOf(raw as JsonObject), sites: readStoredSites(setting.file) };
   }
-  const stored = await withStoredSites(raw, file);
-  if ('problems' in stored) throw configProblem('CONFIG_INVALID', `${file}: ${stored.problems.join('; ')}`);
-  await parseProjectConfig({ raw: stored.raw, file, env, allowNoSites: stored.siteStore !== null });
-  return stored.raw;
+  await parseProjectConfig({ raw: composed, file, env, allowNoSites: setting !== null });
+  return composed;
 }
 
 async function resolvedValues(names: Iterable<string>, env: NodeJS.ProcessEnv): Promise<string[]> {

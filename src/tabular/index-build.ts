@@ -3,7 +3,8 @@
 // projected (publicness, types, secrets) into an external sort; sorted records written with the writer core;
 // every sorted row counted into the file; the whole check on the new file; then the rename into place. Output for
 // people holds names and counts only.
-import { chmod, mkdtemp, open, rename, rm, type FileHandle } from 'node:fs/promises';
+import { mkdtempSync } from 'node:fs';
+import { chmod, open, rename, rm, type FileHandle } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -192,16 +193,16 @@ async function verifyPath(file: string): Promise<VerifyReport> {
 }
 
 /** A private work folder (mode 0700, random name) under `parent`; removed by the caller in `finally`. */
-async function workFolder(parent: string | undefined): Promise<string> {
-  return mkdtemp(path.join(parent ?? os.tmpdir(), 'foliwake-index-'));
+function workFolder(parent: string | undefined): string {
+  return mkdtempSync(path.join(parent ?? os.tmpdir(), 'foliwake-index-'));
 }
 
 /**
  * The staging folder of the output: a private (0700) folder with a random name next to it, on the same file system,
  * so the verified file moves to --out by one atomic rename and is never readable by others before that.
  */
-async function stagingFolder(out: string): Promise<string> {
-  return mkdtemp(path.join(path.dirname(out), `.${path.basename(out)}.staging-`));
+function stagingFolder(out: string): string {
+  return mkdtempSync(path.join(path.dirname(out), `.${path.basename(out)}.staging-`));
 }
 
 /** Removes every scratch path, each on its own; returns the paths that could not be removed. */
@@ -239,8 +240,9 @@ export async function buildIndexFile(options: BuildOptions): Promise<BuildReport
   // Watched before any scratch exists and until it is gone: an interruption at any point removes what was made.
   const stopWatching = onInterrupt(scratch);
   try {
-    scratch.push(await workFolder(options.workDir));
-    scratch.push(await stagingFolder(path.resolve(options.out)));
+    // Made synchronously and recorded at once: no interruption can come between a folder and its record.
+    scratch.push(workFolder(options.workDir));
+    scratch.push(stagingFolder(path.resolve(options.out)));
     const [work, staging] = scratch as [string, string];
     const report = await finished(options, plan, work, path.join(staging, 'file.fwix'));
     report.scratchLeft = await removeScratch(scratch);

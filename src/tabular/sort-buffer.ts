@@ -47,6 +47,8 @@ export class SortBuffer {
   private used = 0;
   private columns = new Columns(0);
   count = 0;
+  /** How many times the arena or the entry arrays were reallocated (a test bounds the copying with it). */
+  growths = 0;
 
   constructor(private readonly capacity: number) {}
 
@@ -88,7 +90,10 @@ export class SortBuffer {
     // A lone entry larger than the budget still gets a buffer of its own size.
     const size = this.growth(bytes) ?? { arena: this.used + bytes, entries: this.count + 1 };
     if (size.arena > this.arena.length) this.growArena(size.arena);
-    if (size.entries > this.columns.capacity) this.columns = this.columns.grown(size.entries, this.count);
+    if (size.entries > this.columns.capacity) {
+      this.columns = this.columns.grown(size.entries, this.count);
+      this.growths += 1;
+    }
     const i = this.count;
     this.columns.starts[i] = this.used;
     for (const part of [entry.key, entry.primaryKey, entry.row]) {
@@ -103,6 +108,7 @@ export class SortBuffer {
   }
 
   private growArena(size: number): void {
+    this.growths += 1;
     const grown = new Uint8Array(size);
     grown.set(this.arena.subarray(0, this.used));
     this.arena = grown;

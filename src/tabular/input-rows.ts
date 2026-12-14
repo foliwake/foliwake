@@ -61,7 +61,8 @@ function byteStream(spec: InputSpec): Bytes {
 
 /** The text of an input, decoded as strict UTF-8, chunk by chunk; every byte of it, or a refusal. */
 async function* textChunks(spec: InputSpec): AsyncGenerator<string> {
-  const decoder = new TextDecoder('utf-8', { fatal: true });
+  // For CSV the parser removes the one byte order mark it allows; JSONL lets the decoder drop it.
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: spec.format === 'csv' });
   const { stream, done, checkConsumed } = byteStream(spec);
   try {
     for await (const chunk of stream) yield decoder.decode(chunk as Uint8Array, { stream: true });

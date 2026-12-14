@@ -274,3 +274,9 @@ test('a copy of an accepted plan is not accepted', T, async () => {
   assert.ok(error?.code === 'SCHEMA_NOT_ACCEPTED', 'a structural copy projected rows');
   assert.ok(Object.isFrozen(plan.meta.columns[0]) && Object.isFrozen(plan.dataset.columns[0]), 'deeply frozen');
 });
+
+test('one byte order mark: the CSV parser removes one, a second stays in the header', T, () => {
+  const header = (text) => feed(new CsvParser(), text, 3)[0][0];
+  assert.ok(header('a,b\n') === 'a' && header('\ufeffa,b\n') === 'a', 'zero or one mark');
+  assert.ok(header('\ufeff\ufeffa,b\n') === '\ufeffa', 'a second mark is part of the name');
+});

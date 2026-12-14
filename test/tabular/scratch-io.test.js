@@ -9,6 +9,11 @@ import { test } from 'node:test';
 
 import { RunReader } from '../../dist/tabular/run-reader.js';
 import { SortBuffer } from '../../dist/tabular/sort-buffer.js';
+import { readStoredSites } from '../../dist/tabular/stored-sites.js';
+import { SqliteSiteStore } from '../../dist/sites/store/sqlite.js';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { secretMatcher } from '../../dist/tabular/site-secrets.js';
 import { encodeEntry } from '../../dist/tabular/run-writer.js';
 import { writeAll } from '../../dist/tabular/write-all.js';
@@ -108,5 +113,38 @@ test('the sort buffer allocates within its budget, arena and entry arrays togeth
     for (let entry = next(); buffer.fits(entry); entry = next()) buffer.add(entry);
     const allocated = buffer.arena.length + buffer.columns.capacity * 28;
     assert.ok(buffer.count > 1 && allocated <= budget, `budget ${budget}, rows of ${size} bytes`);
+    // Doubling, then one last step: a few dozen reallocations at most, never one per row.
+    assert.ok(buffer.growths <= 40, `budget ${budget}, rows of ${size} bytes: ${buffer.growths} reallocations`);
+  }
+});
+
+test('stored sites are read without touching the store; an unrelated or missing database is refused', T, async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-store-test-'));
+  try {
+    const file = path.join(dir, 'accounts.sqlite');
+    // The engine makes the store; the test adds one row directly (no organization rules to satisfy here).
+    new SqliteSiteStore(file);
+    const db0 = new DatabaseSync(file);
+    db0.exec('PRAGMA foreign_keys = OFF');
+    const entry = JSON.stringify({ id: 'demo', previewTokenEnv: 'DEMO_TOKEN' });
+    db0.prepare('INSERT INTO sites VALUES (?, ?, ?, 1, 0, 0)').run('demo', 'default', entry);
+    db0.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    db0.close();
+    const digest = async (f) =>
+      createHash('sha256')
+        .update(await readFile(f))
+        .digest('hex');
+    const before = await digest(file);
+    const sites = readStoredSites(file);
+    assert.ok(sites.length === 1 && sites[0].previewTokenEnv === 'DEMO_TOKEN', 'the stored site');
+    assert.ok((await digest(file)) === before, 'reading changed the store');
+    const other = path.join(dir, 'other.sqlite');
+    const db = new DatabaseSync(other);
+    db.exec('CREATE TABLE things (a TEXT)');
+    db.close();
+    assert.throws(() => readStoredSites(other), /not an initialized Foliwake site store/);
+    assert.throws(() => readStoredSites(path.join(dir, 'missing.sqlite')), /does not exist/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

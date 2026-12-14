@@ -1,6 +1,6 @@
 // One input row → one record of a file (or nothing, when the row is not public). Applies P2 (publicness, checked
-// on every row), the typed columns, P6 (secrets, before serialization) and the row limits. A refusal names the
-// row ordinal and the column, never a value (P7).
+// on every row), the typed columns, P6 (secrets, before the row's payload is made) and the row limits. A refusal
+// names the row ordinal and the column, never a value (P7).
 import {
   canonicalJson,
   encodeRow,
