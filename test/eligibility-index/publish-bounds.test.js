@@ -627,3 +627,29 @@ test('a broken parent link in history is reported; a caller error with the paren
     stop();
   }
 });
+
+test('a missing site or content release in history is reported; the publish writes no root', async () => {
+  const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
+  const reported = [];
+  const stop = onStoreIntegrityFailure((store) => reported.push(store));
+  try {
+    for (const lost of ['site', 'content']) {
+      const c = tamperable();
+      const old = history(c, 'live');
+      await old.commit({ code: newCodeId(), kind: 'code_release', legacy: true });
+      const gone = await old.commit({ media: media(2), legacy: true });
+      await old.commit({ media: media(1), legacy: true });
+      const key =
+        lost === 'site'
+          ? `site-releases/${gone.id}.json`
+          : `content-releases/${gone.record.content_release}.json`;
+      c.hide(key);
+      const before = reported.length;
+      const caught = await old.commit({ media: media(1) });
+      assert.equal(caught.record.eligibility?.root, undefined, `${lost}: no root without the whole history`);
+      assert.equal(reported.length, before + 1, `${lost}: the missing committed record is reported`);
+    }
+  } finally {
+    stop();
+  }
+});
