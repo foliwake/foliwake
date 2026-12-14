@@ -52,8 +52,8 @@ Content-Type: application/json
   that fails: `FILE_STORED_DIFFERENT`, `CONTENT_DATA_INVALID`. The type comes from the registry, never the client.
 - `operation: "check"` (slice 4d, `foliwake asset status` and a push from a folder): the same objects, answered
   `present`, `missing` (no `upload`) or `refused` only. It begins no upload session, ends none and claims nothing, so
-  asking about a file never makes another uploader wait. A stored object without a receipt is checked and gets one,
-  as above.
+  asking about a file never makes another uploader wait. It is not free of writes: a stored object without a receipt
+  is read, checked and gets one, as above.
 - Not yet: `operation: "download"` (with pulled pointers, slice 7), the collector's `claim` (slice 10a-1),
   `maxSiteBytes` (10a-1), takedown refusals (10b), `header` in an upload action (the caller uses its own key).
 
@@ -66,7 +66,9 @@ GET /api/sites/<site>/files/<sha256>.<ext>          (files.read)
 The stored object `media/<sha256>.<ext>`, whole, `Content-Type` from the registry, `Content-Disposition:
 attachment`, `Cache-Control: no-store` (slice 4d, `foliwake asset fetch`). Only a kind the site takes
 (`FILES_NOT_ENABLED`, `FILE_KIND_NOT_ALLOWED`, `422`); `404 FILE_NOT_STORED` when the store does not hold it. The
-caller checks the SHA-256 of what it received before it keeps it. No ranges yet.
+caller checks the SHA-256 of what it received before it keeps it. No ranges yet. Its scope is every stored file of
+an allowed kind, published or not (an author may read what was uploaded for a preview); publicly a file is served only
+once a live release lists it.
 
 ## Whole file
 

@@ -7,6 +7,8 @@ import { buildSite } from '../content/site.js';
 import { type PageCache, pageCacheIn } from '../content/page-cache.js';
 import { createLocalMediaProvider } from '../media/index.js';
 import { type DataSettings, dataCacheContext, dataSettingsOfExtensions } from '../files/kinds.js';
+import { type BlobLookup, NO_STORE_AT_SYNC } from '../files/pointed.js';
+import { createLocalDataProvider } from '../files/provider.js';
 import { type KindLimit, imageLimitsOf } from '../files/size-limits.js';
 
 /** What pages are compiled with in a sync: the live code's block definitions, default dialect and reference tables. */
@@ -35,15 +37,17 @@ export interface MaterializedRender {
   dataExtensions?: readonly string[] | undefined;
   /** Each data kind's limit on the site (sync option `dataLimits`); absent: the defaults. */
   dataLimits?: Readonly<Record<string, KindLimit>> | undefined;
+  /** The site's store, asked about each pointer's blob (sync option `pointerBlobs`); absent: pointers fail. */
+  pointerBlobs?: BlobLookup | undefined;
 }
 
-type RenderData = Pick<MaterializedRender, 'dataExtensions' | 'dataLimits'>;
+type RenderData = Pick<MaterializedRender, 'dataExtensions' | 'dataLimits' | 'pointerBlobs'>;
 
 /** The data options of a sync's render, from the job's sync options; none without data files. */
 export function renderDataOf(job: { options: RenderData }): RenderData {
-  const { dataExtensions, dataLimits } = job.options;
+  const { dataExtensions, dataLimits, pointerBlobs } = job.options;
   if (!dataExtensions) return {};
-  return { dataExtensions, ...(dataLimits ? { dataLimits } : {}) };
+  return { dataExtensions, ...(dataLimits ? { dataLimits } : {}), ...(pointerBlobs ? { pointerBlobs } : {}) };
 }
 
 export function renderMaterialized(render: MaterializedRender) {
@@ -69,9 +73,13 @@ function syncDataSettings({ dataExtensions, dataLimits }: RenderData): DataSetti
   return { ...dataSettingsOfExtensions(dataExtensions), ...(dataLimits ? { limits: dataLimits } : {}) };
 }
 
-function dataOption(render: RenderData): { data?: DataSettings } {
+// A sync selects nothing whose pointer names a blob the store does not hold (file-layer §4): its data provider asks
+// the store, or, without one, refuses every pointer.
+function dataOption(render: RenderData & { filesDir: string }) {
   const data = syncDataSettings(render);
-  return data ? { data } : {};
+  if (!data) return {};
+  const blobs = render.pointerBlobs ?? NO_STORE_AT_SYNC;
+  return { data, dataProvider: createLocalDataProvider({ contentRoot: render.filesDir, settings: data, blobs }) };
 }
 
 // Unchanged pages (their bytes, mapping and images) compiled with the same code are not compiled again.

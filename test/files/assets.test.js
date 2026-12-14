@@ -4,7 +4,8 @@
 // `--verify` reads them all; `asset push` writes pointers beside large files; `asset status` asks with the `check`
 // batch, which begins no upload; `asset fetch` fills the user's cache, checked, and writes beside on request.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHmac } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
@@ -16,6 +17,7 @@ import { pushInput, pushedPath } from '../../dist/core/sources/push-schema.js';
 import { addAsset, assetStatus, fetchAssets } from '../../dist/files/local/assets.js';
 import { pushAssets, pushFolder } from '../../dist/files/local/folder-assets.js';
 import { openHashCache } from '../../dist/files/local/hash-cache.js';
+import { cacheableFile } from '../../dist/files/local/hash-trust.js';
 import { pointerBytes } from '../../dist/files/pointer.js';
 import { mp3Bytes, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
@@ -53,6 +55,11 @@ async function folderWith(files) {
 
 const pointerOf = (bytes) => ({ sha256: sha256Of(bytes), bytes: bytes.length, type: 'audio/mpeg' });
 const carries = (file) => pushedPath.safeParse(file).success;
+/** Whether the hash cache may hit for this file of the folder (a trusted file system, fine timestamps). */
+const hashCacheHits = async (root, file) => {
+  const absolute = path.join(root, file);
+  return cacheableFile(absolute, await stat(absolute, { bigint: true }));
+};
 const uploadKeys = () => store.keys().filter((key) => key.startsWith('uploads/'));
 
 test('asset add uploads, then writes the pointer and ignores the file in git', async () => {
@@ -85,24 +92,29 @@ test('an interrupted add leaves no pointer to a missing blob; an older pointer s
   );
 });
 
-test('a folder push carries pointers; again unchanged it reads 0 file bytes; --verify reads all', async () => {
+// The acceptance "a second push of an unchanged folder reads 0 file bytes", precisely: 0 bytes of the large files
+// (those behind pointers or over the threshold, the only ones it hashes). It still reads the pointer files (at most
+// 1 KiB each, to check them) and the files it carries inline (pages, small data files, the pointers), to send them.
+test('a folder push carries pointers; again unchanged it reads no byte of its large files', async (context) => {
   const audio = mp3Bytes(300 * KB);
   const old = mp3Bytes(5 * KB);
   await store.putCreateOnly(`media/${sha256Of(old)}.mp3`, old, 'audio/mpeg');
+  const geojson = '{"type":"FeatureCollection","features":[]}';
   const root = await folderWith({
     'p.md': PAGE,
     'audio/a.mp3': audio,
     'audio/b.mp3.ptr': pointerBytes(pointerOf(old)),
-    'data/small.geojson': '{"type":"FeatureCollection","features":[]}',
+    'data/small.geojson': geojson,
     'notes.docx': 'not pushed',
   });
+  if (!(await hashCacheHits(root, 'audio/a.mp3'))) return context.skip('the cache does not trust this file system');
   await sleep(SETTLE_MS);
   const indexFile = path.join(root, '..', `${path.basename(root)}-index.json`);
   const push = async (trust) => {
     const cache = await openHashCache({ indexFile, trust });
     const pushed = await pushFolder(t.client(), root, { cache, thresholdBytes: 100 * KB, carries });
     await cache.save();
-    return { ...pushed, read: cache.bytesRead() };
+    return { ...pushed, large: cache.bytesRead() };
   };
   const first = await push(true);
   assert.deepEqual(
@@ -111,16 +123,19 @@ test('a folder push carries pointers; again unchanged it reads 0 file bytes; --v
   );
   assert.deepEqual(first.files[0].bytes, pointerBytes(pointerOf(audio)));
   assert.equal(first.sent, audio.length);
-  assert.equal(first.read, audio.length);
+  assert.equal(first.large, audio.length);
   const files = first.files.map((file) => ({ path: file.path, data: file.bytes.toString('base64') }));
   const input = { site: 'acme', source: 'content', files, expect: { selected: null } };
   assert.equal(pushInput.safeParse(input).success, true, 'sources.push takes what the folder push carries');
 
   const second = await push(true);
-  assert.equal(second.read, 0, 'an unchanged folder: no file byte read');
+  assert.equal(second.large, 0, 'an unchanged folder: no byte of its large files read');
+  const pointerSize = pointerBytes(pointerOf(old)).length;
+  const carried = Buffer.byteLength(PAGE) + Buffer.byteLength(geojson) + pointerSize; // a pointer is carried too
+  assert.deepEqual(second.read, { pointers: pointerSize, inline: carried });
   assert.equal(second.sent, 0);
   const verified = await push(false);
-  assert.equal(verified.read, audio.length, '--verify reads every large file');
+  assert.equal(verified.large, audio.length, '--verify reads every large file');
   assert.equal(verified.sent, 0);
 });
 
@@ -195,4 +210,72 @@ test('the download route answers stored bytes only, with the registry type', asy
   assert.equal(kind.status, 422);
   const unsigned = await fetch(`${t.api.base}/api/sites/acme/files/${sha256Of(audio)}.mp3`);
   assert.equal(unsigned.status, 401);
+});
+
+test('a cached digest never writes a durable pointer: asset push reads the file again first', async (context) => {
+  const audio = mp3Bytes(300 * KB);
+  const other = mp3Bytes(300 * KB);
+  await store.putCreateOnly(`media/${sha256Of(other)}.mp3`, other, 'audio/mpeg');
+  const root = await folderWith({ 'a.mp3': audio });
+  if (!(await hashCacheHits(root, 'a.mp3'))) return context.skip('the cache does not trust this file system');
+  await sleep(SETTLE_MS);
+  const indexFile = path.join(work, `${path.basename(root)}-stale.json`);
+  const first = await openHashCache({ indexFile, trust: true });
+  await first.hash(path.join(root, 'a.mp3'));
+  await first.save();
+  // A stale entry, signed with this user's own key (the strongest case: a forged one fails its signature).
+  const secret = await readFile(path.join(work, 'key'));
+  const index = JSON.parse(await readFile(indexFile, 'utf8'));
+  const [key] = Object.keys(index.entries);
+  const fields = index.entries[key].split(' ').slice(0, 5);
+  fields[4] = sha256Of(other);
+  const mac = createHmac('sha256', secret)
+    .update(`${key} ${fields.join(' ')}`)
+    .digest('hex');
+  index.entries[key] = `${fields.join(' ')} ${mac}`;
+  await writeFile(indexFile, JSON.stringify(index));
+  const cache = await openHashCache({ indexFile, trust: true });
+  const pushed = await pushAssets(t.client(), root, { cache, thresholdBytes: 100 * KB });
+  assert.deepEqual(pushed.written, [], 'no pointer from the stale digest');
+  assert.match(pushed.problems.join('\n'), /a\.mp3: changed since it was hashed/);
+  await assert.rejects(readFile(path.join(root, 'a.mp3.ptr')), { code: 'ENOENT' });
+});
+
+test('every asset push ignores a pointed file in git, also after an interrupted one', async () => {
+  const audio = mp3Bytes(150 * KB);
+  await store.putCreateOnly(`media/${sha256Of(audio)}.mp3`, audio, 'audio/mpeg');
+  const root = await folderWith({ '.git/HEAD': 'x', 'a.mp3': audio, 'a.mp3.ptr': pointerBytes(pointerOf(audio)) });
+  const cache = await openHashCache({ indexFile: path.join(work, 'ignore-index.json'), trust: false });
+  await pushAssets(t.client(), root, { cache, thresholdBytes: 100 * KB });
+  assert.equal(await readFile(path.join(root, '.gitignore'), 'utf8'), '/a.mp3\n');
+});
+
+test('a .gitignore that is a link is never written through; a name with a line break gets no pointer', async () => {
+  const audio = mp3Bytes(2 * KB);
+  const root = await folderWith({ '.git/HEAD': 'x', 'a.mp3': audio, 'b\nc.mp3': audio });
+  const outside = path.join(work, 'outside.txt');
+  await writeFile(outside, 'keep\n');
+  await symlink(outside, path.join(root, '.gitignore'));
+  await assert.rejects(addAsset(t.client(), path.join(root, 'a.mp3')), /not a regular file/);
+  assert.equal(await readFile(outside, 'utf8'), 'keep\n');
+  await assert.rejects(readFile(path.join(root, 'a.mp3.ptr')), { code: 'ENOENT' });
+  await assert.rejects(addAsset(t.client(), path.join(root, 'b\nc.mp3')), /line break/);
+});
+
+test('fetch replaces a damaged cached copy and never overwrites another file beside the pointer', async () => {
+  const audio = mp3Bytes(150 * KB);
+  const root = await folderWith({ 'a.mp3': audio, 'b.mp3': audio });
+  await addAsset(t.client(), path.join(root, 'a.mp3'));
+  await addAsset(t.client(), path.join(root, 'b.mp3'));
+  await rm(path.join(root, 'a.mp3'));
+  const cached = path.join(work, 'user-cache', 'files', 'sha256', sha256Of(audio).slice(0, 2), sha256Of(audio));
+  await mkdir(path.dirname(cached), { recursive: true });
+  await writeFile(cached, Buffer.alloc(audio.length, 0)); // same size, other bytes
+  const different = mp3Bytes(100);
+  await writeFile(path.join(root, 'b.mp3'), different);
+  const fetched = await fetchAssets(t.client(), root, { beside: true });
+  assert.deepEqual(fetched.fetched[0], { path: 'a.mp3', downloaded: true, beside: true }, 'damaged copy fetched again');
+  assert.deepEqual(await readFile(path.join(root, 'a.mp3')), audio);
+  assert.deepEqual(await readFile(path.join(root, 'b.mp3')), different, 'an existing file is left as it is');
+  assert.match(fetched.problems.join('\n'), /b\.mp3: a different file is already there/);
 });

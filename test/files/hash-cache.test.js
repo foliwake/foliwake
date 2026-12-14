@@ -1,22 +1,37 @@
 // The CLI's hash cache (file-layer §8.4, slice 4d): an unchanged file is not read again; an in-place edit with a
 // restored mtime is read again (its ctime moved); a file touched in the instant it was hashed is read again (racy
 // rule); `trust: false` (--verify) reads every file; before a publish an entry younger than its minimum age is not
-// trusted. Files are made older than the racy margin by waiting, never by a moved clock.
+// trusted; an entry this CLI did not sign is not trusted; a read whose stat moved is done again, and a file that
+// keeps changing gets no digest. Where the cache may trust a stat is an allow-list (unknown file systems, HFS+,
+// overlayfs, Windows, whole-second timestamps: off). Tests that need a hit skip on a host whose temporary folder
+// is not on a trusted file system. Files are made older than the racy margin by waiting, never by a moved clock.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, open, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { hashCacheTrusted, openHashCache } from '../../dist/files/local/hash-cache.js';
+import { UnstableFileError, hashCacheTrusted, openHashCache } from '../../dist/files/local/hash-cache.js';
+import { cacheableFile, hasFineTimestamps, trustedFileSystem } from '../../dist/files/local/hash-trust.js';
 
 /** Longer than the racy margin (2 s plus the granularity of the file system). */
 const SETTLE_MS = 2300;
 
 let dir;
-before(async () => (dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-hash-cache-'))));
+/** Whether this host's temporary folder is one where the cache may hit (else the hit tests skip). */
+let hits = false;
+before(async () => {
+  dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-hash-cache-'));
+  const probe = path.join(dir, 'probe');
+  await writeFile(probe, 'x');
+  hits = await cacheableFile(probe, await stat(probe, { bigint: true }));
+});
+const needsHits = (t) => {
+  if (!hits) t.skip('the temporary folder is not on a file system the cache trusts');
+  return !hits;
+};
 after(() => rm(dir, { recursive: true, force: true }));
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -31,7 +46,8 @@ async function settledFile(name, bytes) {
 const cacheOf = (name, extra = {}) =>
   openHashCache({ indexFile: path.join(dir, `${name}.json`), trust: true, ...extra });
 
-test('an unchanged file is read once; a second run from the saved index reads 0 bytes', async () => {
+test('an unchanged file is read once; a second run from the saved index reads 0 bytes', async (t) => {
+  if (needsHits(t)) return;
   const bytes = Buffer.alloc(300_000, 3);
   const file = await settledFile('same.bin', bytes);
   const first = await cacheOf('same');
@@ -43,7 +59,8 @@ test('an unchanged file is read once; a second run from the saved index reads 0 
   assert.equal(second.bytesRead(), 0);
 });
 
-test('an in-place edit of the same size with its mtime restored is detected (only ctime moved)', async () => {
+test('an in-place edit of the same size with its mtime restored is detected (only ctime moved)', async (t) => {
+  if (needsHits(t)) return; // without hits every file is read: the test would prove nothing
   const bytes = Buffer.alloc(4096, 1);
   const file = path.join(dir, 'edit.bin');
   await writeFile(file, bytes);
@@ -91,7 +108,8 @@ test('--verify trusts no entry and reads every file', async () => {
   assert.equal(verify.bytesRead(), bytes.length);
 });
 
-test('an entry younger than the minimum age (before a publish) is not trusted', async () => {
+test('an entry younger than the minimum age (before a publish) is not trusted', async (t) => {
+  if (needsHits(t)) return;
   const file = await settledFile('young.bin', Buffer.alloc(100, 2));
   const cache = await cacheOf('young');
   await cache.hash(file);
@@ -108,4 +126,45 @@ test('FOLIWAKE_HASH_CACHE and CI decide whether the cache is trusted', () => {
   assert.equal(hashCacheTrusted({ CI: 'true', FOLIWAKE_HASH_CACHE: 'on' }, false), true);
   assert.equal(hashCacheTrusted({ FOLIWAKE_HASH_CACHE: 'off' }, false), false);
   assert.equal(hashCacheTrusted({ FOLIWAKE_HASH_CACHE: 'on' }, true), false);
+});
+
+test('an entry this CLI did not sign is not trusted', async (t) => {
+  if (needsHits(t)) return;
+  const bytes = Buffer.alloc(500, 4);
+  const file = await settledFile('signed.bin', bytes);
+  const cache = await cacheOf('signed');
+  await cache.hash(file);
+  await cache.save();
+  const indexFile = path.join(dir, 'signed.json');
+  const index = JSON.parse(await readFile(indexFile, 'utf8'));
+  const [key] = Object.keys(index.entries);
+  index.entries[key] = index.entries[key].replace(sha(bytes), sha(Buffer.from('another blob')));
+  await writeFile(indexFile, JSON.stringify(index));
+  const again = await cacheOf('signed');
+  assert.deepEqual(await again.hash(file), { sha256: sha(bytes), size: bytes.length, read: true });
+});
+
+test('a read whose stat moved is done again; a file that keeps changing gets no digest', async () => {
+  const file = path.join(dir, 'moving.bin');
+  await writeFile(file, Buffer.alloc(100, 1));
+  let changes = 1;
+  const afterRead = async () => {
+    if (changes-- > 0) await writeFile(file, Buffer.alloc(100, 2));
+  };
+  const once = await cacheOf('moving', { afterRead });
+  assert.deepEqual(await once.hash(file), { sha256: sha(Buffer.alloc(100, 2)), size: 100, read: true });
+  const always = await cacheOf('moving', { afterRead: () => writeFile(file, Buffer.alloc(100, 3)) });
+  await assert.rejects(always.hash(file), UnstableFileError);
+});
+
+test('the cache trusts only known local file systems with fine timestamps', () => {
+  assert.equal(trustedFileSystem('linux', 0xef53), true, 'ext4');
+  assert.equal(trustedFileSystem('linux', 0x794c7630), false, 'overlayfs: its backing storage is unknown');
+  assert.equal(trustedFileSystem('linux', 0x6969), false, 'NFS');
+  assert.equal(trustedFileSystem('linux', 0x4d44), false, 'FAT');
+  assert.equal(trustedFileSystem('darwin', 26), true, 'APFS');
+  assert.equal(trustedFileSystem('darwin', 17), false, 'HFS+ keeps whole seconds');
+  assert.equal(trustedFileSystem('win32', 0), false);
+  assert.equal(hasFineTimestamps({ ctimeNs: 1_700_000_000_000_000_000n }), false, 'a whole-second ctime');
+  assert.equal(hasFineTimestamps({ ctimeNs: 1_700_000_000_123_456_789n }), true);
 });

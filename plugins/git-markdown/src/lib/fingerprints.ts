@@ -11,6 +11,7 @@ import {
   imageReferences,
   isNarrationSidecar,
   narrationSidecarOf,
+  pointerPathOf,
 } from 'foliwake/plugin-helpers';
 
 import type { ArtKeys } from './art-keys.js';
@@ -83,7 +84,8 @@ async function libraryListing(keys: ArtKeys, op: OperationContext): Promise<unkn
 }
 
 /**
- * The Git entries of the page's data files, their narration sidecars and companion records (contents by oid), or
+ * The Git entries of the page's data files (a data file's pointer in its place when the commit has one, never the
+ * real file beside it), their narration sidecars and companion records (contents by oid), or
  * null when a record exists: the companions it names are known only by reading it, so no fingerprint is given.
  * Empty without data links, so a page without them keeps its fingerprint.
  */
@@ -94,7 +96,9 @@ function dataListing(item: FingerprintInput, scan: FingerprintScan): unknown[] |
     if (scan.byPath.has(companionsRecordOf(ref.path))) return null;
     const sidecar = narrationSidecarOf(ref.path);
     const narration = isNarrationSidecar(sidecar) ? gitListing(scan.byPath, sidecar) : null;
-    listed.push([ref.path, gitListing(scan.byPath, ref.path), narration]);
+    const pointer = pointerPathOf(ref.path);
+    const offered = scan.byPath.has(pointer) ? pointer : ref.path; // the pointer stands for the file (file-layer §4)
+    listed.push([offered, gitListing(scan.byPath, offered), narration]);
   }
   return listed;
 }

@@ -53,7 +53,7 @@ export function companionReferences(record: Uint8Array, dataPath: string): strin
   return parsed.ok ? parsed.companions.map((companion) => companion.name) : [];
 }
 
-export { companionsRecordOf };
+export { companionsRecordOf, pointerPathOf };
 export { isNarrationSidecar, narrationSidecarOf };
 
 /** How a plugin's data files are looked up while `dataMediaFiles` lists them (source-relative posix paths). */

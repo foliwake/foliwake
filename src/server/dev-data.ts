@@ -7,7 +7,8 @@
 // the file is hashed once, in chunks; the result is kept for that file and format as long as its identity, size and
 // times stay the same, so the many range requests of one playback do not read it again. Only the last 64 files
 // are kept: an older one is read and checked again. The ETag is the SHA-256 of the bytes, the same ETag the
-// file has on a published site.
+// file has on a published site. A file with a pointer beside it (`<path>.ptr`, file-layer §4) is served, whole or
+// by range, only when it is the pointer's blob (its size and SHA-256); otherwise, or with an invalid pointer, 404.
 import { createHash } from 'node:crypto';
 import { type FileHandle, open } from 'node:fs/promises';
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
@@ -18,6 +19,7 @@ import { dataFileHeaders } from '@foliwake/release-formats/data-files';
 import { findExactFile } from '../content/local-path.js';
 import { readerOfHandle } from '../files/byte-reader.js';
 import { type DataSettings, type FileKind, fileContentType, formatOf, kindFor, storedExtOf } from '../files/kinds.js';
+import { type Pointer, pointerPathOf, readPointerFor } from '../files/pointer.js';
 import { limitOf } from '../files/size-limits.js';
 import { answerDevFile } from './dev-ranges.js';
 import { NotFound } from './local-code.js';
@@ -53,14 +55,34 @@ export async function serveDevData(res: ServerResponse, request: DevDataRequest)
   const { realPath, kind, contentType, extension } = await findDataFile(request);
   const handle = await open(realPath, 'r');
   const checking = { handle, realPath, kind, extension, data: request.data, rest: request.rest };
-  const { size, sha256, identity } = await checkedFacts(checking).catch(async (error: unknown) => {
-    await handle.close();
-    throw error;
-  });
+  const pointer = await pointerOf(request);
+  const { size, sha256, identity } = await checkedFacts(checking)
+    .then((facts) => matchingPointer(facts, pointer))
+    .catch(async (error: unknown) => {
+      await handle.close();
+      throw error;
+    });
   const isUnchanged = async () => identityOf(await handle.stat()) === identity;
   const headers = { ...dataFileHeaders(extension), 'Content-Type': contentType };
   const file = { handle, size, sha256, headers, ranges: kind.delivery.range, isUnchanged };
   await answerDevFile(res, { method: request.method, headers: request.headers ?? {} }, file);
+}
+
+// The pointer beside the file, when there is one; NotFound when it cannot be used.
+async function pointerOf({ contentRoot, rest }: DevDataRequest): Promise<Pointer | null> {
+  const segments = [...rest.slice(0, -1), pointerPathOf(rest[rest.length - 1] ?? '')];
+  const found = await findExactFile(contentRoot, segments);
+  if (!found.ok) return null;
+  const read = await readPointerFor(found.realPath, rest.join('/'), segments.join('/'));
+  if (!read.ok) throw new NotFound();
+  return read.pointer;
+}
+
+// The facts of the file when it is the pointer's blob (or has no pointer); NotFound otherwise.
+function matchingPointer<T extends { size: number; sha256: string }>(facts: T, pointer: Pointer | null): T {
+  if (pointer === null) return facts;
+  if (facts.size !== pointer.bytes || facts.sha256 !== pointer.sha256) throw new NotFound();
+  return facts;
 }
 
 async function findDataFile({ contentRoot, data, rest }: DevDataRequest) {

@@ -98,7 +98,9 @@ async function storedData(files: StoredFiles, described: DescribedData): Promise
 }
 
 // A publish without the site's store cannot prove a pointer's blob: every pointer is missing there.
-const NO_STORE: BlobLookup = { find: async () => ({ status: 'missing' }) };
+const NO_STORE: BlobLookup = {
+  find: async () => ({ status: 'unavailable', reason: "this operation has no access to the site's store" }),
+};
 
 export function createPublishDataProvider(options: {
   contentRoot: string;

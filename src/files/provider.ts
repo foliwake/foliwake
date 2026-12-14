@@ -53,11 +53,16 @@ export interface DataProvider {
   describe(relativePath: string, label?: string): Promise<DataDescription>;
 }
 
-export function createLocalDataProvider(options: { contentRoot: string; settings: DataSettings }): DataProvider {
-  const { contentRoot, settings } = options;
+/** The local provider; with `blobs` (a sync) a pointer's blob is looked for in the site's store. */
+export function createLocalDataProvider(options: {
+  contentRoot: string;
+  settings: DataSettings;
+  blobs?: BlobLookup | undefined;
+}): DataProvider {
+  const { contentRoot, settings, blobs = null } = options;
   return {
     describe: (relativePath, label = JSON.stringify(relativePath)) =>
-      describeData({ contentRoot, settings, relativePath, label }, localMediaUrl(relativePath)),
+      describeData({ contentRoot, settings, relativePath, label, blobs }, localMediaUrl(relativePath)),
   };
 }
 

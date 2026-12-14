@@ -5,17 +5,17 @@
 //           of the folder links it;
 //   fetch   pointers → bytes into the user's cache (checked by SHA-256), optionally also beside the pointer.
 import { createReadStream } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { link, lstat, readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { dataReferences } from '../../sources/data-helpers.js';
 import { fileDigest } from '../../shared/file-digest.js';
-import { type Pointer, isPointerPath, pointedFormatOf, pointedPathOf, readPointerAt } from '../pointer.js';
+import { type Pointer, isPointerPath, pointedFormatOf, pointedPathOf, readPointerFor } from '../pointer.js';
 import { type UploadClientOptions, uploadFile } from '../upload/client.js';
 import { openBlobCache, writeHashed } from './blob-cache.js';
 import { ALL_DATA_EXTENSIONS } from './folder-assets.js';
 import { folderFiles } from './folder.js';
-import { ignoreInGit, writePointerFile } from './pointer-files.js';
+import { hasLineBreak, ignoreInGit, writePointerFile } from './pointer-files.js';
 import { type BlobId, checkBlobs, downloadBlob } from './server-files.js';
 
 /** What `asset add` did with one file. */
@@ -42,13 +42,14 @@ async function regularSize(file: string): Promise<number> {
 export async function addAsset(client: UploadClientOptions, file: string): Promise<AddedAsset> {
   const pointed = pointedFormatOf(file);
   if (pointed === null) throw new AssetError(`${file} is not a data file of a kind Foliwake knows.`);
+  if (hasLineBreak(file)) throw new AssetError(`${JSON.stringify(file)}: rename the file; its name has a line break.`);
   await regularSize(file);
   const { sha256, size } = await fileDigest(file);
   const ext = pointed.format.ext.slice(1);
   const uploaded = await uploadFile(client, { path: file, sha256, bytes: size, ext });
   const pointer: Pointer = { sha256, bytes: size, type: pointed.format.contentType };
+  const ignored = await ignoreInGit(file); // before the pointer: a refused .gitignore leaves no pointer
   const written = await writePointerFile(file, pointer);
-  const ignored = await ignoreInGit(file);
   return { file, pointer: written, sha256, bytes: size, sent: uploaded.sent, ignored };
 }
 
@@ -69,13 +70,11 @@ export async function folderPointers(root: string): Promise<{ pointers: FolderPo
   for (const file of await folderFiles(root)) {
     if (!isPointerPath(file.path)) continue;
     const dataPath = pointedPathOf(file.path);
-    const pointed = pointedFormatOf(dataPath);
-    const parsed = await readPointerAt(file.absolute, file.size, file.path);
-    if (pointed === null) problems.push(`${file.path}: stands for no data file kind`);
-    else if (!parsed.ok) problems.push(`${file.path}: ${parsed.message}`);
+    const read = await readPointerFor(file.absolute, dataPath, file.path);
+    if (!read.ok) problems.push(`${file.path}: ${read.message}`);
     else {
       const absolute = pointedPathOf(file.absolute);
-      pointers.push({ path: dataPath, absolute, pointer: parsed.pointer, ext: pointed.format.ext.slice(1) });
+      pointers.push({ path: dataPath, absolute, pointer: read.pointer, ext: read.format.ext.slice(1) });
     }
   }
   return { pointers, problems };
@@ -147,14 +146,32 @@ export interface FetchedAsset {
   beside: boolean;
 }
 
-// The real file beside the pointer from the cache: written, checked by SHA-256, only when no file is there yet.
-async function placeBeside(cached: string, each: FolderPointer): Promise<boolean> {
-  const existing = await stat(each.absolute).catch(() => null);
-  if (existing !== null) return false;
-  const written = await writeHashed(createReadStream(cached), each.absolute);
-  if (written.sha256 !== each.pointer.sha256) throw new AssetError(`${each.path}: the cached copy is damaged`);
+const BESIDE_DIFFERS = 'a different file is already there; it was left as it is';
+
+// Copies the verified cached file to a temporary name beside the destination, checks its SHA-256 again, then links
+// it into place: a destination that appeared meanwhile is never overwritten (link fails), and a damaged or partial
+// copy is never installed.
+async function installBeside(cached: string, each: FolderPointer): Promise<void> {
+  const temp = path.join(path.dirname(each.absolute), `.${path.basename(each.absolute)}.${process.pid}.tmp`);
+  try {
+    const written = await writeHashed(createReadStream(cached), temp);
+    if (written.sha256 !== each.pointer.sha256) throw new AssetError(`${each.path}: the cached copy is damaged`);
+    await link(temp, each.absolute);
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
+// The real file beside the pointer: installed when none is there; an existing one is only compared.
+async function placeBeside(cached: string, each: FolderPointer): Promise<{ beside: boolean; problem?: string }> {
+  const existing = await lstat(each.absolute).catch(() => null);
+  if (existing !== null) {
+    const same = existing.isFile() && (await fileDigest(each.absolute)).sha256 === each.pointer.sha256;
+    return same ? { beside: false } : { beside: false, problem: `${each.path}: ${BESIDE_DIFFERS}` };
+  }
+  await installBeside(cached, each);
   await ignoreInGit(each.absolute);
-  return true;
+  return { beside: true };
 }
 
 /** Downloads every pointer's bytes of the folder (or of `only`) into the user's cache; `beside`: also beside it. */
@@ -169,10 +186,11 @@ export async function fetchAssets(
   for (const each of pointers) {
     if (options.only !== undefined && path.resolve(root, each.path) !== path.resolve(options.only)) continue;
     const { sha256, bytes } = each.pointer;
-    const known = await cache.has(sha256, bytes);
+    const known = await cache.verified(sha256, bytes);
     if (!known) await cache.put(sha256, bytes, await downloadBlob(client, blobOf(each)));
-    const beside = options.beside ? await placeBeside(cache.pathOf(sha256), each) : false;
-    fetched.push({ path: each.path, downloaded: !known, beside });
+    const placed = options.beside ? await placeBeside(cache.pathOf(sha256), each) : { beside: false };
+    if (placed.problem) problems.push(placed.problem);
+    fetched.push({ path: each.path, downloaded: !known, beside: placed.beside });
   }
   return { fetched, problems };
 }

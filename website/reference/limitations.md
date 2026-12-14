@@ -206,19 +206,22 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     pointer is bounded by its kind's limit only: `maxReleaseBytes` counts only files that travelled inside the
     snapshot, and `maxSiteBytes` is not enforced yet (slice 10a-1), so nothing bounds the total of pointer-backed
     bytes before then; `site status` does not show that total yet either.
-  - The store is asked about a pointer's file when a page is previewed or published, not at sync: a sync, `page
-    check` and `foliwake dev` check the pointer (its fields, its type, its size against the kind's limit) and a real
-    file beside it, so a missing file (`CONTENT_POINTER_BLOB_MISSING`) shows at preview. `foliwake dev` cannot play a
-    file it has only the pointer of (the local cache comes with slice 7; `foliwake asset fetch --beside` puts the file
-    next to its pointer, where dev uses it). Pointers come from local folders and Git; Drive and Docs follow with
-    their files (slice 5). A GeoJSON file behind a pointer has no feature count in its release record.
-  - The CLI's hash cache (`asset push`) trusts an unchanged file only on file systems it knows: ext4, XFS, Btrfs,
-    tmpfs, ZFS, overlayfs and F2FS on Linux, APFS and HFS+ on macOS (their type numbers checked on macOS 26 only).
-    Elsewhere, on Windows and on network mounts, every file is hashed on every run. Whoever can set a file's ctime
-    (root, a clock change) can make an edited file look unchanged; `--verify` reads every file. The rule that
-    re-hashes files hashed within 24 hours before a publish from a folder exists in the cache but nothing uses it
-    yet (a publish from a project folder is the open CLI's). `asset status` calls a pointer unused when no page of
-    the same folder links it; links from other sources are not seen.
+  - A sync asks the site's store about each pointer's file before its snapshot can be selected; `page check` and
+    `foliwake dev` do not (they check the pointer, its type and size, and a real file beside it). A page whose
+    pointer was found once is kept by the sync's page cache: nothing is deleted from the store before slice 10a-2,
+    which must drop such pages when a file is removed. `foliwake dev` cannot play a file it has only the pointer of
+    (the local cache comes with slice 7; `foliwake asset fetch --beside` puts the file next to its pointer, where dev
+    serves it while it matches). Pointers come from local folders and Git; Drive and Docs follow with their files
+    (slice 5). A GeoJSON file behind a pointer has no feature count in its release record.
+  - The CLI's hash cache (`asset push`) trusts an unchanged file only on ext4, XFS, Btrfs, tmpfs, ZFS and F2FS on
+    Linux and APFS on macOS (its type number checked on macOS 26 only), and only for a file whose ctime has a part
+    below the second. Elsewhere (HFS+, overlayfs, network mounts, FAT, Windows) every file is read on every run.
+    Whoever can set a file's ctime (root, a clock change) can make an edited file look unchanged; `--verify` reads
+    every file. A pointer file is written only from bytes read at that moment, never from a cached digest; the
+    pointers a folder push makes in memory do come from the cache. The rule that re-hashes files hashed within 24
+    hours before a publish from a folder exists in the cache but nothing uses it yet (a publish from a project folder
+    is the open CLI's). `asset status` calls a pointer unused when no page of the same folder links it; its "cached
+    locally" compares the size only (`asset fetch` checks the SHA-256).
   - Upload sessions, claims and receipts are records in the site's store that are never deleted (small JSON). A
     session expires after 7 days; its store multipart upload is aborted when a later request finds it expired or
     takes it over, otherwise it stays at the store (set the bucket's lifecycle rule for incomplete multipart

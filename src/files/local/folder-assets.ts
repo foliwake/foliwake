@@ -8,21 +8,23 @@
 // A real file beside a pointer is used only when its size and SHA-256 are the pointer's (CONTENT_POINTER_MISMATCH).
 import { readFile } from 'node:fs/promises';
 
+import { fileDigest } from '../../shared/file-digest.js';
+
 import { DATA_KINDS, type FileFormat, extensionsOf } from '../kinds.js';
 import {
   type Pointer,
   isPointerPath,
   pointedFormatOf,
   pointedPathOf,
+  POINTER_MAX_BYTES,
   pointerBytes,
   pointerPathOf,
-  pointerTypeProblem,
-  readPointerAt,
+  readPointerFor,
 } from '../pointer.js';
 import { type UploadClientOptions, uploadFile } from '../upload/client.js';
 import { type FolderFile, folderFiles } from './folder.js';
 import type { HashCache } from './hash-cache.js';
-import { ignoreInGit, writePointerFile } from './pointer-files.js';
+import { hasLineBreak, ignoreInGit, writePointerFile } from './pointer-files.js';
 import { type BlobId, checkBlobs } from './server-files.js';
 
 /** Data files above this size go by pointer in a push (`--assets-over` changes it). */
@@ -53,6 +55,8 @@ export interface FolderPlan {
   blobs: AssetBlob[];
   /** Pointers that cannot be used: unreadable, of an unknown kind, or with a local file that is not theirs. */
   problems: string[];
+  /** Bytes of pointer files read (each at most POINTER_MAX_BYTES + 1). */
+  pointerBytesRead: number;
 }
 
 export interface PlanOptions {
@@ -65,14 +69,11 @@ const DATA_EXTENSIONS: ReadonlySet<string> = new Set(DATA_KINDS.flatMap(extensio
 
 const extOf = (format: { ext: string }): string => format.ext.slice(1);
 
-// The pointer of a pointer file, checked against the format of the path it stands for.
+// The pointer of a pointer file, checked against the format of the path it stands for (pointer.ts readPointerFor).
 async function readPointerFile(file: FolderFile): Promise<{ pointer: Pointer; ext: string } | { problem: string }> {
-  const pointed = pointedFormatOf(pointedPathOf(file.path));
-  if (pointed === null) return { problem: `${file.path}: stands for no data file kind` };
-  const parsed = await readPointerAt(file.absolute, file.size, file.path);
-  if (!parsed.ok) return { problem: `${file.path}: ${parsed.message}` };
-  const typeProblem = pointerTypeProblem(parsed.pointer, pointed.format, file.path);
-  return typeProblem ? { problem: typeProblem.message } : { pointer: parsed.pointer, ext: extOf(pointed.format) };
+  const read = await readPointerFor(file.absolute, pointedPathOf(file.path), file.path);
+  if (!read.ok) return { problem: `${file.path}: ${read.message}` };
+  return { pointer: read.pointer, ext: extOf(read.format) };
 }
 
 async function pointerBlob(
@@ -112,16 +113,19 @@ export async function planFolder(root: string, options: PlanOptions): Promise<Fo
   const threshold = options.thresholdBytes ?? ASSET_THRESHOLD_BYTES;
   const files = await folderFiles(root);
   const byPath = new Map(files.map((file) => [file.path, file]));
-  const plan: FolderPlan = { inline: [], blobs: [], problems: [] };
+  const plan: FolderPlan = { inline: [], blobs: [], problems: [], pointerBytesRead: 0 };
   for (const file of files) {
     const data = pointedFormatOf(file.path);
     if (isPointerPath(file.path)) {
+      plan.pointerBytesRead += Math.min(file.size, POINTER_MAX_BYTES + 1);
       const blob = await pointerBlob(file, byPath.get(pointedPathOf(file.path)), options.cache);
       if ('problem' in blob) plan.problems.push(blob.problem);
       else plan.blobs.push(blob);
       plan.inline.push(file);
     } else if (data !== null && byPath.has(pointerPathOf(file.path))) {
       continue; // the real file beside a pointer: its pointer stands for it
+    } else if (data !== null && file.size > threshold && hasLineBreak(file.path)) {
+      plan.problems.push(`${JSON.stringify(file.path)}: rename the file; its name has a line break`);
     } else if (data !== null && file.size > threshold) {
       plan.blobs.push(await largeBlob(file, data.format, options.cache));
     } else {
@@ -186,12 +190,17 @@ export interface PushedFile {
   bytes: Buffer;
 }
 
-/** What `sources.push` carries of a folder, and what it took. */
+/**
+ * What `sources.push` carries of a folder, and what it took. File bytes read besides the hash cache's own
+ * (`HashCache.bytesRead`, the large files): `pointers` (pointer files) and `inline` (files the push carries as
+ * they are, which it must read to send).
+ */
 export interface FolderPush {
   files: PushedFile[];
   outcomes: AssetOutcome[];
   /** Bytes the uploads sent. */
   sent: number;
+  read: { pointers: number; inline: number };
 }
 
 /** Whether a push from a folder carries a file of this path at all (the same rule as `sources.push`). */
@@ -224,9 +233,11 @@ export async function pushFolder(
   const ensured = await ensureBlobs(client, plan.blobs);
   const failed = ensured.outcomes.filter((outcome) => !isStored(outcome));
   if (failed.length > 0) throw new FolderPushError(failed.map(outcomeLine));
-  const files = [...(await inlineFiles(plan, options.carries)), ...madePointers(plan.blobs)];
+  const inline = await inlineFiles(plan, options.carries);
+  const files = [...inline, ...madePointers(plan.blobs)];
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return { files, outcomes: ensured.outcomes, sent: ensured.sent };
+  const read = { pointers: plan.pointerBytesRead, inline: inline.reduce((sum, file) => sum + file.bytes.length, 0) };
+  return { files, outcomes: ensured.outcomes, sent: ensured.sent, read };
 }
 
 /** What `asset push` did. */
@@ -238,21 +249,37 @@ export interface AssetPush {
   sent: number;
 }
 
+// A durable pointer is written only from bytes read now, never from a cached digest (hash-cache.ts): a file that is
+// not the stored blob any more gets no pointer. Returns the pointer's path, or the problem.
+async function installPointer(blob: AssetBlob & { local: string }): Promise<{ written: string } | { problem: string }> {
+  const now = await fileDigest(blob.local);
+  if (now.sha256 !== blob.sha256 || now.size !== blob.bytes) {
+    return { problem: `${blob.path}: changed since it was hashed; no pointer written, run \`asset push\` again` };
+  }
+  return { written: await writePointerFile(blob.local, blob) };
+}
+
+const withLocal = (blob: AssetBlob): blob is AssetBlob & { local: string } => blob.local !== null;
+
 /**
  * `foliwake asset push`: stores every blob of the folder (large files and pointers with a local copy), then writes a
- * pointer beside each large file whose blob is stored, and ignores the file in git. A pointer is never written for
- * a blob the server did not say is stored.
+ * pointer beside each large file whose blob is stored (read again first), and ignores every stored file with a local
+ * copy in git, also one whose pointer an earlier, interrupted push wrote. A pointer is never written for a blob the
+ * server did not say is stored.
  */
 export async function pushAssets(client: UploadClientOptions, root: string, options: PlanOptions): Promise<AssetPush> {
   const plan = await planFolder(root, options);
   const ensured = await ensureBlobs(client, plan.blobs);
   const written: string[] = [];
-  for (const outcome of ensured.outcomes) {
-    if (outcome.blob.pointed || !isStored(outcome) || outcome.blob.local === null) continue;
-    written.push(await writePointerFile(outcome.blob.local, outcome.blob));
-    await ignoreInGit(outcome.blob.local);
+  const problems = [...plan.problems];
+  for (const { blob } of ensured.outcomes.filter(isStored)) {
+    if (!withLocal(blob)) continue;
+    await ignoreInGit(blob.local); // before the pointer, and again on every push: an interrupted one is repaired
+    const installed = blob.pointed ? null : await installPointer(blob);
+    if (installed && 'problem' in installed) problems.push(installed.problem);
+    else if (installed) written.push(installed.written);
   }
-  return { outcomes: ensured.outcomes, problems: plan.problems, written, sent: ensured.sent };
+  return { outcomes: ensured.outcomes, problems, written, sent: ensured.sent };
 }
 
 /** The data extensions of every kind: what `unused` looks for in pages, whatever the site allows. */

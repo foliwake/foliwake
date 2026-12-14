@@ -43,6 +43,8 @@ export const companionsRecordOf: (dataPath: string) => string = dataHelpers.comp
 export const dataMaxBytesOf: (sourcePath: string) => number | null = dataHelpers.dataMaxBytesOf;
 /** The media type of a data file, companion record, companion file or narration sidecar; null otherwise. */
 export const dataMediaTypeOf: (sourcePath: string) => string | null = dataHelpers.dataMediaTypeOf;
+/** The pointer file of a data file (file-layer §4): `<data path>.ptr`. */
+export const pointerPathOf: (dataPath: string) => string = dataHelpers.pointerPathOf;
 /** The narration sidecar of an MP3: `<mp3 path>.source.json`. */
 export const narrationSidecarOf: (audio: string) => string = dataHelpers.narrationSidecarOf;
 /** Whether a path names an MP3's narration sidecar (`<name>.mp3.source.json`). */

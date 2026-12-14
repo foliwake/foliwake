@@ -9,13 +9,16 @@ import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
+import { fileDigest } from '../../shared/file-digest.js';
 import { userCacheDir } from './cache-dir.js';
 
 export interface BlobCache {
   /** Where the file of this SHA-256 is (or would be). */
   pathOf(sha256: string): string;
-  /** Whether the cache holds the file with this SHA-256 and size. */
+  /** Whether the cache holds a file of this name and size (not read: for a listing). */
   has(sha256: string, bytes: number): Promise<boolean>;
+  /** Whether the cache holds the file with exactly these bytes (read and hashed); a damaged copy is removed. */
+  verified(sha256: string, bytes: number): Promise<boolean>;
   /** Writes the stream as the file of this SHA-256 and size; throws, keeping nothing, when its bytes differ. */
   put(sha256: string, bytes: number, body: Readable): Promise<string>;
 }
@@ -27,6 +30,13 @@ export function openBlobCache(root: string = path.join(userCacheDir(), 'files'))
   async function has(sha256: string, bytes: number): Promise<boolean> {
     const found = await stat(pathOf(sha256)).catch(() => null);
     return found !== null && found.isFile() && found.size === bytes;
+  }
+
+  async function verified(sha256: string, bytes: number): Promise<boolean> {
+    if (!(await has(sha256, bytes))) return false;
+    if ((await fileDigest(pathOf(sha256))).sha256 === sha256) return true;
+    await rm(pathOf(sha256), { force: true });
+    return false;
   }
 
   async function put(sha256: string, bytes: number, body: Readable): Promise<string> {
@@ -45,7 +55,7 @@ export function openBlobCache(root: string = path.join(userCacheDir(), 'files'))
     }
   }
 
-  return { pathOf, has, put };
+  return { pathOf, has, verified, put };
 }
 
 /** Streams `body` into `file`, hashing it as it passes. */

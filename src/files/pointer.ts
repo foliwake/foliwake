@@ -2,7 +2,7 @@
 // store. It names the bytes only (hash-only, decided 2026-12-13): their SHA-256, their size and their media type.
 // Where the blob is placed is never a pointer field. A pointer is at most 1 KiB of canonical JSON with one trailing
 // newline, so its diff is stable. This module reads and writes the format; it touches no store.
-import { readFile } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import path from 'node:path';
 
 import { canonicalJson } from '../shared/canonical.js';
@@ -35,13 +35,14 @@ export type ParsedPointer = { ok: true; pointer: Pointer } | ({ ok: false } & Po
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const FIELDS = ['bytes', 'schema', 'sha256', 'type'];
+const NOT_CANONICAL = 'is not written as `foliwake asset add` writes it (canonical JSON, one trailing newline)';
 const REWRITE_FIX = 'Write the pointer again with `foliwake asset add <file>`; do not edit it by hand.';
 
 /** The pointer path of a file: `<file>.ptr`. */
 export const pointerPathOf = (file: string): string => `${file}${POINTER_SUFFIX}`;
 
-/** Whether a path names a pointer file. */
-export const isPointerPath = (file: string): boolean => file.toLowerCase().endsWith(POINTER_SUFFIX);
+/** Whether a path names a pointer file: exactly `.ptr`, lowercase, as sources and the engine look for it. */
+export const isPointerPath = (file: string): boolean => file.endsWith(POINTER_SUFFIX);
 
 /** The file a pointer path stands for: `a.mp3.ptr` → `a.mp3`. */
 export const pointedPathOf = (pointerPath: string): string => pointerPath.slice(0, -POINTER_SUFFIX.length);
@@ -85,17 +86,35 @@ function fieldProblem(value: Record<string, unknown>): string | null {
   return null;
 }
 
-/** The refusal of a pointer file larger than POINTER_MAX_BYTES, said before any of it is read. */
+/** The refusal of a pointer file larger than POINTER_MAX_BYTES, said before more of it is read. */
 export const pointerTooLarge = (label: string): ParsedPointer =>
   invalid(label, `is larger than ${POINTER_MAX_BYTES} bytes`);
 
-/** Reads the pointer file at `file` of `size` bytes (never more than POINTER_MAX_BYTES of it). */
-export async function readPointerAt(file: string, size: number, label: string): Promise<ParsedPointer> {
-  if (size > POINTER_MAX_BYTES) return pointerTooLarge(label);
-  return parsePointer(await readFile(file), label);
+/** At most POINTER_MAX_BYTES + 1 bytes of the file: one more than a pointer may have tells it is too large. */
+async function boundedRead(file: string): Promise<Buffer> {
+  const handle = await open(file, 'r');
+  try {
+    const bytes = Buffer.alloc(POINTER_MAX_BYTES + 1);
+    let filled = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(bytes, filled, bytes.length - filled, filled);
+      if (bytesRead === 0 || filled + bytesRead === bytes.length) return bytes.subarray(0, filled + bytesRead);
+      filled += bytesRead;
+    }
+  } finally {
+    await handle.close();
+  }
 }
 
-/** Reads a pointer file's bytes; `label` names it in a message. Exactly the four fields, nothing else. */
+/** Reads the pointer file at `file`: never more than POINTER_MAX_BYTES + 1 bytes, whatever its size now is. */
+export async function readPointerAt(file: string, label: string): Promise<ParsedPointer> {
+  return parsePointer(await boundedRead(file), label);
+}
+
+/**
+ * Reads a pointer file's bytes; `label` names it in a message. Exactly the four fields, and exactly the canonical
+ * bytes the writer makes (no other order, spacing, duplicate key or missing newline): one pointer, one byte string.
+ */
 export function parsePointer(bytes: Uint8Array, label: string): ParsedPointer {
   if (bytes.byteLength > POINTER_MAX_BYTES) return pointerTooLarge(label);
   const value = parsedJson(bytes);
@@ -103,7 +122,31 @@ export function parsePointer(bytes: Uint8Array, label: string): ParsedPointer {
   const problem = fieldProblem(value);
   if (problem) return invalid(label, problem);
   const pointer = { sha256: value.sha256 as string, bytes: value.bytes as number, type: value.type as string };
+  if (!pointerBytes(pointer).equals(bytes)) return invalid(label, NOT_CANONICAL);
   return { ok: true, pointer };
+}
+
+/** A pointer file read for the data path it stands for: its pointer, kind and format; or why it is refused. */
+export type PointerFor =
+  { ok: true; pointer: Pointer; kind: FileKind; format: FileFormat } | ({ ok: false } & PointerProblem);
+
+/**
+ * The one check of a pointer file for every reader (sources, `asset status`, `fetch`, `push`): the path it stands
+ * for names a data kind, the file is a canonical pointer, and its type is that format's.
+ */
+export async function readPointerFor(pointerFile: string, dataPath: string, label: string): Promise<PointerFor> {
+  const pointed = pointedFormatOf(dataPath);
+  if (pointed === null)
+    return {
+      ok: false,
+      code: 'CONTENT_POINTER_INVALID',
+      message: `${label} stands for no data file kind.`,
+      fix: REWRITE_FIX,
+    };
+  const parsed = await readPointerAt(pointerFile, label);
+  if (!parsed.ok) return parsed;
+  const typeProblem = pointerTypeProblem(parsed.pointer, pointed.format, label);
+  return typeProblem ? { ok: false, ...typeProblem } : { ok: true, pointer: parsed.pointer, ...pointed };
 }
 
 /** The kind and format a pointed path's extension names on any site; null when it names no data kind. */

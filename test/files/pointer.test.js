@@ -43,6 +43,23 @@ test('a pointer with another field, schema, hash, size or over 1 KiB is refused'
   assert.equal(parsePointer(Buffer.from('not json'), 'a.mp3.ptr').ok, false);
 });
 
+test('only the canonical bytes are a pointer: order, spacing, duplicate keys and the newline matter', () => {
+  const canonical = pointerBytes(POINTER).toString('utf8');
+  const record = { schema: 'foliwake-pointer/1', ...POINTER };
+  const variants = [
+    canonical.trimEnd(),
+    `${canonical.trimEnd()}\n\n`,
+    `${JSON.stringify(record)}\n`,
+    `${JSON.stringify(record, null, 2)}\n`,
+    canonical.replace('{"bytes":1000,', '{"bytes":1,"bytes":1000,'),
+  ];
+  for (const text of variants) {
+    const parsed = parsePointer(Buffer.from(text), 'a.mp3.ptr');
+    assert.equal(parsed.ok, false, JSON.stringify(text));
+    assert.equal(parsed.code, 'CONTENT_POINTER_INVALID');
+  }
+});
+
 test('page check: a pointer alone is accepted; the page data says so and the link is the dev address', async () => {
   const page = await buildPage({ 'p.md': PAGE, 'audio/talk.mp3.ptr': pointerBytes(POINTER) }, { data: DATA });
   assert.deepEqual(codesOf(page), []);

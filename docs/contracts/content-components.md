@@ -742,8 +742,10 @@ SHA-256 match, else `CONTENT_POINTER_MISMATCH`); else `P` (as before). The point
 the format of `P`'s extension and its `bytes` within the kind's limit on the site (`CONTENT_POINTER_INVALID`,
 `CONTENT_DATA_TOO_LARGE`). A preview or publish asks the site's store for `media/<sha256>.<ext>`: present with that
 size and a validation receipt (an object without one is checked once) → accepted, nothing uploaded; another size →
-`CONTENT_POINTER_INVALID`; absent → `CONTENT_POINTER_BLOB_MISSING`. `page check`, `foliwake dev` and a sync's render
-do not ask the store. A source offers `P.ptr` as the data link's media (plugin helpers `dataMediaFiles`; `.ptr` is
+`CONTENT_POINTER_INVALID`; absent → `CONTENT_POINTER_BLOB_MISSING`. A sync asks the store the same way before its
+snapshot can be selected (a store it cannot ask: `CONTENT_POINTER_UNVERIFIED`, nothing selected). `page check` and
+`foliwake dev` do not ask it; dev serves a file beside a pointer, whole or by range, only while it is the pointer's
+blob (404 otherwise). A pointer must be exactly the canonical bytes the writer makes. A source offers `P.ptr` as the data link's media (plugin helpers `dataMediaFiles`; `.ptr` is
 JSON, at most 1 KiB) and the engine accepts it as a sixth media class. The page's input is the pointer file, not the
 blob: a new pointer is a change of the page, an edit of a real file beside it is not. Pages without pointers are
 unchanged.
