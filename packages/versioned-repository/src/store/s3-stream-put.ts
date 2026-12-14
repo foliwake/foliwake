@@ -97,13 +97,26 @@ interface SentRequest {
   down: number;
 }
 
-// Counted as a create-only PUT in the metrics and timings (one physical and one logical request).
-function recordStreamedPut(deps: StreamedPutDeps, key: string, { status, ms, up, down }: SentRequest) {
-  recordPhysical({ op: 'putCreateOnly', key, status, ms, up, down }, deps.metrics);
-  recordLogical({ op: 'putCreateOnly', key, ms, attempts: 1 }, deps.metrics);
-  storeRequest('putcreateonly', ms, status, down);
+/** What any streamed request needs of its S3 store: the PUT of an object, or of a part (s3-multipart.ts). */
+export type StreamedSendDeps = Pick<StreamedPutDeps, 'timeoutMs' | 'metrics' | 'transport' | 'countsSent'>;
+
+/** One streamed request: its key and label, the operation the metrics count it as, its headers, its signing. */
+export interface StreamedRequest {
+  key: string;
+  label: string;
+  op: string;
+  headers: Record<string, string>;
+  sign(parts: RequestParts): Promise<Request>;
+}
+
+// Counted as one physical and one logical request of its operation in the metrics and timings.
+function recordStreamed(deps: StreamedSendDeps, { key, op }: StreamedRequest, sent: SentRequest) {
+  const { status, ms, up, down } = sent;
+  recordPhysical({ op, key, status, ms, up, down }, deps.metrics);
+  recordLogical({ op, key, ms, attempts: 1 }, deps.metrics);
+  storeRequest(op.toLowerCase(), ms, status, down);
   count('store.requests');
-  count('store.requests.putcreateonly');
+  count(`store.requests.${op.toLowerCase()}`);
   count('store.bytes.up', up);
   count('store.bytes.down', down);
 }
@@ -114,15 +127,21 @@ async function headersFor(deps: StreamedPutDeps, declared: StreamPutOptions): Pr
   return { ...streamedPutHeaders(declared), ...(checked ? checksumHeader(declared.sha256) : {}) };
 }
 
-// The PUT, sent once under an idle timeout; its small answer read whole.
-async function send(deps: StreamedPutDeps, key: string, body: ReadableStream<Uint8Array>, options: StreamPutOptions) {
-  const label = `putStreamCreateOnly ${key}`;
-  const declared = declarationOf(options); // checked before the timer starts
-  const headers = await headersFor(deps, declared);
+/**
+ * One streamed request, sent once under an idle timeout, its body guarded to `declared` (stream-body.ts); its small
+ * answer read whole. A failure is classified by streamedPutFailure.
+ */
+export async function sendGuarded(
+  deps: StreamedSendDeps,
+  request: StreamedRequest,
+  body: ReadableStream<Uint8Array>,
+  declared: Readonly<StreamPutOptions>,
+) {
+  const { label } = request;
   const idle = idleAbort(deps.timeoutMs);
   const guarded = guardedBody(body, declared, label, () => idle.touch());
   // Signed without the body: its SHA-256 is stated in the headers.
-  const parts = { method: 'PUT', headers, body: undefined, signal: idle.signal };
+  const parts = { method: 'PUT', headers: request.headers, body: undefined, signal: idle.signal };
   const sentAt = performance.now();
   const control = { signal: idle.signal, sent: { bytes: 0 }, received: { bytes: 0 } };
   const counted = (status: number | null): SentRequest => {
@@ -130,18 +149,27 @@ async function send(deps: StreamedPutDeps, key: string, body: ReadableStream<Uin
     return { status, ms: performance.now() - sentAt, up, down: control.received.bytes };
   };
   try {
-    const answer = await deps.transport(await deps.sign(key, parts), guarded.stream, control);
-    recordStreamedPut(deps, key, counted(answer.status));
+    const answer = await deps.transport(await request.sign(parts), guarded.stream, control);
+    recordStreamed(deps, request, counted(answer.status));
     if (!guarded.complete()) await guarded.abandon(); // answered before the whole body was read
     return { answer, guarded };
   } catch (error) {
-    recordStreamedPut(deps, key, counted(null));
+    recordStreamed(deps, request, counted(null));
     await guarded.abandon(error);
     const timedOut = asErrorLike(error)?.name === 'TimeoutError' || idle.signal.aborted;
     throw streamedPutFailure(guarded, label, timedOut ? `idle for ${deps.timeoutMs} ms` : describeError(error), error);
   } finally {
     idle.stop();
   }
+}
+
+// The object PUT, counted as a create-only PUT.
+async function send(deps: StreamedPutDeps, key: string, body: ReadableStream<Uint8Array>, options: StreamPutOptions) {
+  const declared = declarationOf(options); // checked before the timer starts
+  const headers = await headersFor(deps, declared);
+  const sign = (parts: RequestParts) => deps.sign(key, parts);
+  const request = { key, label: `putStreamCreateOnly ${key}`, op: 'putCreateOnly', headers, sign };
+  return sendGuarded(deps, request, body, declared);
 }
 
 // A 200 for a body the store had not received whole: it did not hold the write to its Content-Length.

@@ -43,3 +43,11 @@ export async function signS3Request(client: RequestSigner, url: string, parts: R
   if (isRanged(headers)) request.headers.set('Accept-Encoding', IDENTITY);
   return request;
 }
+
+/** A store key as the path of its object's URL: each segment encoded. */
+export function encodeKey(key: string): string {
+  if (typeof key !== 'string' || key === '' || key.startsWith('/')) {
+    throw new TypeError(`Invalid store key: ${JSON.stringify(key)}`);
+  }
+  return key.split('/').map(encodeURIComponent).join('/');
+}

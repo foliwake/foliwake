@@ -37,6 +37,12 @@ describe('routes', () => {
       assert.equal(routeOf('localhost:8080', p, table, 'Basic eDp5'), 'admin', p);
     }
     for (const p of ['/', '/api/session', '/api/sites/x/status', '/auth/sign-in', '/assets/app.js', '/devices']) assert.equal(routeOf('localhost:8080', p, table), 'admin', p);
+    // The upload routes of data files: with the CLI's Bearer key only; the dashboard's /api/sites/… has no files/.
+    for (const p of ['/api/sites/acme/files/batch', '/api/sites/acme/files/uploads/up_1/parts/2']) {
+      assert.equal(routeOf('localhost:8080', p, table, 'Bearer fwk_abc'), 'api', p);
+      assert.equal(routeOf('localhost:8080', p, table), 'admin', p);
+    }
+    assert.equal(routeOf('localhost:8080', '/api/sites/acme/status', table, 'Bearer fwk_abc'), 'admin');
     assert.equal(routeOf('localhost:8080', PREVIEW_ACCESS_PATH, table), 'preview-access');
   });
   test('preview hosts, live hosts, custom hosts and bad Host headers', () => {

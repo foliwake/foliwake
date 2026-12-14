@@ -5,8 +5,10 @@ import { createHash } from 'node:crypto';
 
 import { streamFromBytes } from './byte-ranges.js';
 import { StoreError, type StoreErrorKind } from './errors.js';
+import { memoryMultipart } from './memory-multipart.js';
 import { cancelQuietly, guardedBody, readGuarded } from './stream-body.js';
 import type {
+  MultipartStore,
   GetResult,
   HeadResult,
   PutCreateOnlyResult,
@@ -16,7 +18,17 @@ import type {
   StreamResult,
 } from './types.js';
 
-type Op = 'get' | 'head' | 'getStream' | 'putCreateOnly' | 'putStreamCreateOnly' | 'putIfMatch';
+type Op =
+  | 'get'
+  | 'head'
+  | 'getStream'
+  | 'putCreateOnly'
+  | 'putStreamCreateOnly'
+  | 'putIfMatch'
+  | 'createMultipart'
+  | 'putPart'
+  | 'completeMultipart'
+  | 'abortMultipart';
 
 /** An injected failure: before the call is applied, or after it applied (lost response). */
 export interface Fault {
@@ -27,7 +39,7 @@ export interface Fault {
   times?: number;
 }
 
-export interface MemoryStore extends Store {
+export interface MemoryStore extends Store, MultipartStore {
   head(key: string): Promise<HeadResult>;
   getStream(key: string, options?: { range?: string }): Promise<StreamResult>;
   putStreamCreateOnly(
@@ -38,6 +50,8 @@ export interface MemoryStore extends Store {
   injectFault(fault: Fault): void;
   clearFaults(): void;
   keys(): string[];
+  /** How many multipart uploads are open (neither completed nor aborted). */
+  openUploads(): number;
   readonly log: Array<[Op, string]>;
 }
 
@@ -175,6 +189,10 @@ export function createMemoryStore(): MemoryStore {
       maybeFail('putIfMatch', key, 'after');
       return { status: 'ok', token: newToken };
     },
+    ...loggedMultipart(
+      memoryMultipart({ has: (k) => objects.has(k), write, tokenFor: (b) => tokenFor(b, ++counter) }),
+      log,
+    ),
     // Test controls (not part of the store interface).
     injectFault(fault: Fault) {
       faults.inject(fault);
@@ -186,5 +204,28 @@ export function createMemoryStore(): MemoryStore {
       return [...objects.keys()].sort();
     },
     log,
+  };
+}
+
+// The multipart members, each call logged with its key.
+function loggedMultipart<T extends MultipartStore>(members: T, log: Array<[Op, string]>): T {
+  return {
+    ...members,
+    createMultipart: (key, options) => {
+      log.push(['createMultipart', key]);
+      return members.createMultipart(key, options);
+    },
+    putPart: (key, id, n, body, options) => {
+      log.push(['putPart', key]);
+      return members.putPart(key, id, n, body, options);
+    },
+    completeMultipartCreateOnly: (key, id, parts) => {
+      log.push(['completeMultipart', key]);
+      return members.completeMultipartCreateOnly(key, id, parts);
+    },
+    abortMultipart: (key, id) => {
+      log.push(['abortMultipart', key]);
+      return members.abortMultipart(key, id);
+    },
   };
 }

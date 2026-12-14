@@ -189,10 +189,41 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     pinned copy stays on disk until the operation ends. Its format's check still reads what it needs (the first
     bytes of an MP3; a GeoJSON or text file whole, within its limit). The size limits are checked after
     preparation, before the first upload, and again on each rebase. `page check` and `foliwake dev` read only what
-    a format's check needs, and `foliwake dev` hashes the file in chunks. No large-file upload route (a file still
-    reaches the engine through a source or a local folder), no pointer files (`.ptr`), no `foliwake asset`
-    commands; one streamed request per file (no multipart upload; an S3 store's single-request limit applies, 5 GiB
-    on AWS).
+    a format's check needs, and `foliwake dev` hashes the file in chunks. A preview or publish sends one streamed
+    request per file (an S3 store's single-request limit applies, 5 GiB on AWS); multipart writes are used only by
+    the upload routes below.
+  - Upload routes (`/api/sites/<site>/files/*`, `docs/contracts/files-api.md`, slice 4c, 2026-12-14): a batch check and
+    uploads in 16 MiB parts that resume. Nothing uses them yet: no pointer files (`.ptr`) and no `foliwake asset`
+    commands (slice 4d), so an uploaded file is stored but no page can name it. Not yet: downloads
+    (`operation: "download"`, with pulled pointers), `maxSiteBytes`, takedown refusals, the collector's claims, a cap
+    on open upload sessions per site, and an upload grant for CI keys (people with `files.write` only). The rate
+    limits (120 batch checks and whole-file uploads, 600 session requests a minute per account) count per server
+    process. A storage move does not carry upload sessions over: an upload in flight starts again on the new storage.
+  - Upload sessions, claims and receipts are records in the site's store that are never deleted (small JSON). A
+    session expires after 7 days; its store multipart upload is aborted when a later request finds it expired or
+    takes it over, otherwise it stays at the store (set the bucket's lifecycle rule for incomplete multipart
+    uploads). No `foliwake asset uploads --abort-stale` yet.
+  - On a local folder store (no multipart writes), and for GeoJSON and text files on any store, parts are spooled to
+    a scratch folder of the server process's own under the site's state folder (`uploads/process-<random>/`); no
+    process reads or removes another's. A request that reaches another server process, or a server started again,
+    rolls the session back to the parts that process holds, and the client sends the rest again: a restart during
+    a spooled upload sends the file again from its first part. Several server processes behind one address (a
+    Cloud or multi-instance deployment) need sticky routing per upload session, or accept such rollbacks; the
+    client stops with `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts. Spooled parts of a session
+    nobody finishes stay on disk until a later request on that process ends the session or finds it expired, and a
+    batch check removes, at most every ten minutes, that process's folders idle for an hour whose session ended
+    (also elsewhere). What a process that ended leaves stays for 8 days (the 7-day session lifetime and a day); a
+    batch check on a later process then removes it one session folder at a time, and the process folder once empty.
+    Each session takes at most its file and two parts of one process's scratch.
+  - On the multipart path the server hashes each file with a SHA-256 written in JavaScript (its state is saved in
+    the session record, so any process can take the next part): about 140 MB/s, a few seconds for a 300 MB file.
+  - Each part must arrive within the listener's request timeout (60 s; 120 s through `foliwake server`'s one port):
+    a 16 MiB part needs about 2.3 Mbit/s or more.
+  - A conditional completion (`If-None-Match: *` on `CompleteMultipartUpload`) and the part tests are verified on
+    SeaweedFS 4.48 only, where two completions of one file at the same moment may both write it (the same checked
+    bytes, written twice); AWS S3 documents it; R2 and MinIO are not verified. The completion request has the store's
+    request timeout (10 s by default), which a store that takes long to join many parts may exceed (the upload is
+    then asked to complete again).
   - A store without streaming writes (a custom store; every built-in one has them) gets each data file read whole
     into memory, up to 100 MiB; a larger file is refused (`PUBLISH_DATA_LIMIT`).
   - A local folder store (`file://`) keeps a file over 4 MiB that a preview or publish streamed as checked 4 MiB
