@@ -341,8 +341,8 @@ async function assertPreviewWhole(store, before, label) {
   );
 }
 
-test('a full rollback whose target content reads back as other bytes stops, reported; live is unchanged', async () => {
-  const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
+/** A memory store whose keys in `swapped` answer with another key's bytes (a damaged or substituted read). */
+function swappingStore() {
   const memory = createMemoryStore();
   const swapped = new Map();
   const store = {
@@ -354,6 +354,41 @@ test('a full rollback whose target content reads back as other bytes stops, repo
     getStream: (key, ...rest) => memory.getStream(swapped.get(key) ?? key, ...rest),
     head: (key) => memory.head(swapped.get(key) ?? key),
   };
+  return { store, swapped };
+}
+
+/** The content release key of the current preview: an ordinary preview's, with its preview-only pages. */
+async function previewContentKey(store) {
+  const preview = await readJson(store, 'refs/preview.json');
+  const previewSr = await readJson(store, `preview/site-releases/${preview.site_release}.json`);
+  return `preview/content-releases/${previewSr.content_release}.json`;
+}
+
+/**
+ * Runs `operation` on a second publisher (nothing cached in its process) over the swapped store and checks it
+ * stops, reported, with live unchanged.
+ */
+async function assertStopsReported(store, operation) {
+  const { onStoreIntegrityFailure } = await import('@foliwake/versioned-repository/store');
+  const before = (await live(store)).ref;
+  const wsB = await makeWorkspace();
+  const B = await open(wsB, store, { dbPath: path.join(wsB, '.foliwake', 'b.sqlite'), data: DATA });
+  const reported = [];
+  const stop = onStoreIntegrityFailure((s) => reported.push(s));
+  let result;
+  try {
+    result = await operation(B, wsB).catch((error) => error);
+  } finally {
+    stop();
+  }
+  assert.ok(!['committed', 'done'].includes(result?.state), JSON.stringify(result?.state ?? String(result)));
+  assert.ok(reported.length > 0, 'the record of other bytes is reported');
+  assert.deepEqual((await live(store)).ref, before, 'live is unchanged');
+  B.close();
+}
+
+test('a full rollback whose target content reads back as other bytes stops, reported; live is unchanged', async () => {
+  const { store, swapped } = swappingStore();
   const ws = await makeWorkspace();
   const A = await open(ws, store, { data: DATA });
   committed(await A.init({}));
@@ -365,27 +400,47 @@ test('a full rollback whose target content reads back as other bytes stops, repo
   committed(await A.publish({ pages: ['a'], requestedBy: 'test' }));
   // The rollback target's live content key answers with the preview's content release.
   const target = await readJson(store, `site-releases/${first.siteRelease}.json`);
-  const preview = await readJson(store, 'refs/preview.json');
-  const previewSr = await readJson(store, `preview/site-releases/${preview.site_release}.json`);
-  swapped.set(
-    `content-releases/${target.content_release}.json`,
-    `preview/content-releases/${previewSr.content_release}.json`,
-  );
-  const before = (await live(store)).ref;
-  // A second publisher: nothing of the target is cached in its process.
-  const wsB = await makeWorkspace();
-  const B = await open(wsB, store, { dbPath: path.join(wsB, '.foliwake', 'b.sqlite'), data: DATA });
-  const reported = [];
-  const stop = onStoreIntegrityFailure((s) => reported.push(s));
-  let result;
-  try {
-    result = await B.rollback({ to: first.siteRelease, requestedBy: 'test' }).catch((error) => error);
-  } finally {
-    stop();
-  }
-  assert.ok(!['committed', 'done'].includes(result?.state), JSON.stringify(result?.state ?? String(result)));
-  assert.ok(reported.length > 0, 'the record of other bytes is reported');
-  assert.deepEqual((await live(store)).ref, before, 'live is unchanged');
+  swapped.set(`content-releases/${target.content_release}.json`, await previewContentKey(store));
+  await assertStopsReported(store, (B) => B.rollback({ to: first.siteRelease, requestedBy: 'test' }));
   A.close();
-  B.close();
+});
+
+test('publish and unpublish on a live content record of other bytes stop, reported; live is unchanged', async () => {
+  const { store, swapped } = swappingStore();
+  const ws = await makeWorkspace();
+  const A = await open(ws, store, { data: DATA });
+  committed(await A.init({}));
+  await audioPage(ws, 'a');
+  committed(await A.publish({ pages: ['a'], requestedBy: 'test' }));
+  await audioPage(ws, 'p');
+  committed(await A.preview({ pages: ['p'], requestedBy: 'test' }));
+  // The live content key answers with the preview's content release.
+  const head = (await live(store)).sr;
+  swapped.set(`content-releases/${head.content_release}.json`, await previewContentKey(store));
+  await assertStopsReported(store, async (B, wsB) => {
+    await audioPage(wsB, 'b');
+    return B.publish({ pages: ['b'], requestedBy: 'test' });
+  });
+  await assertStopsReported(store, (B) => B.unpublish({ pages: ['a'], requestedBy: 'test' }));
+  A.close();
+});
+
+test('a migration commit on reviewed content of other bytes stops, reported; live is unchanged', async () => {
+  const { store, swapped } = swappingStore();
+  const ws = await makeWorkspace();
+  const A = await open(ws, store, { data: DATA });
+  committed(await A.init({}));
+  await audioPage(ws, 'a');
+  committed(await A.publish({ pages: ['a'], requestedBy: 'test' }));
+  await audioPage(ws, 'p');
+  committed(await A.preview({ pages: ['p'], requestedBy: 'test' }));
+  const ordinary = await previewContentKey(store);
+  await editFile(ws, 'styles/styles.css', (text) => `${text}\n/* migration */\n`);
+  commitCode(ws, 'migration');
+  const code = (await A.prepareCode({ requestedBy: 'test' })).codeRelease;
+  const prepared = committed(await A.prepareMigration({ codeRelease: code, requestedBy: 'test' }));
+  // The reviewed migration's content key answers with the ordinary preview's content release.
+  swapped.set(await previewContentKey(store), ordinary);
+  await assertStopsReported(store, (B) => B.commitMigration({ preview: prepared.siteRelease, requestedBy: 'test' }));
+  A.close();
 });

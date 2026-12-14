@@ -8,7 +8,7 @@ import { type CodeArtifact, isCodeReleaseId } from './code.js';
 import type { codeProvenance, codeRules } from './code-capture.js';
 import type { promotionOrder, provenanceResolution } from './code-promote.js';
 import type { PublishIntent } from './db.js';
-import { liveParentOf } from './eligibility-step.js';
+import { liveParentOf, readNamedContent } from './eligibility-step.js';
 import { PublishError } from './errors.js';
 import { indexFields, indexScope } from './index-steps.js';
 import type { LiveState } from './live-state.js';
@@ -222,7 +222,9 @@ export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSte
         `Preview ${preview} was not prepared by a migration. Run \`migration prepare\` and review what it builds.`,
       );
     }
-    const cr = await readRecord('content-release', contentReleaseKey(sr.content_release, PREVIEW_PREFIX));
+    // Checked against the id the reviewed preview names: only what was reviewed goes live.
+    const crKey = contentReleaseKey(sr.content_release, PREVIEW_PREFIX);
+    const cr = await readNamedContent(core, crKey, sr.content_release);
     if (sr.live_site_release !== live.srId) await pending.refuseLiveChangesNotInPreview(sr, cr, live);
     return { id: preview, sr, cr };
   }

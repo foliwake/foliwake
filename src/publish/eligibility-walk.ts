@@ -170,7 +170,8 @@ async function readJson(ctx: WalkContext, key: string, budget: WalkBudget): Prom
   if (read.status === 'unbounded') return { ok: false, end: bound(UNBOUNDED) };
   if (read.status === 'oversize')
     return { ok: false, end: bound('the catch-up read more record bytes than its bound') };
-  if (read.status === 'missing') return { ok: false, end: unreadable(`${key} is missing`) };
+  // Every record read here is named by a committed record, and none is ever deleted: missing is damage, reported.
+  if (read.status === 'missing') return { ok: false, end: damaged(ctx, `${key} is missing`) };
   if (read.status === 'damaged') return { ok: false, end: unreadable(read.why) };
   try {
     return { ok: true, value: JSON.parse(read.bytes.toString('utf8')) as unknown };
