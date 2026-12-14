@@ -10,9 +10,16 @@
 // finds the parts missing there, and the session goes back to the first missing part (spooledPrefix), so the client
 // sends them again.
 //
-// Within the process, the steps that change a session's folder take turns (one at a time per folder): reserving
-// scratch, putting a part in place, pruning, removing. A part file that an attempt or a completion still uses is
-// pinned, and pruning leaves it; only removing the folder (the session ended) takes it, and stops those attempts.
+// THE BUDGET INVARIANT. A session's scratch budget is counted from an in-memory ledger per session folder
+// (spool-ledger.ts), never from listing the folder: every byte this process may still hold there is charged, from
+// before its file exists until it is unlinked and nothing holds it open. A reservation is charged in the folder's turn
+// after the count admits it, and stays charged until its attempt removed its temporary file; renaming it into place
+// moves the charge to the part. A part stays charged until it is unlinked, and it is never unlinked while pinned (an
+// attempt that has not written the record, or a completion reading it): pruning skips pinned parts, and removing the
+// folder (the session ended) dooms them, so the last one to let go unlinks them. A part is never renamed over. Pins
+// are taken only in the folder's turn, after checking the part is still there, so a step in its turn sees every pin.
+// Hence: charged bytes ≥ bytes on disk (open files included) and, since only an admitted reservation adds a charge,
+// charged bytes ≤ the budget of the count that admitted the last reservation.
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -23,6 +30,7 @@ import { pipeline } from 'node:stream/promises';
 import { WHOLE_VALIDATION_MAX } from '../limits.js';
 import type { FileSite } from './context.js';
 import { type ReceivedPart, type UploadSessionRecord, readSession } from './sessions.js';
+import * as ledger from './spool-ledger.js';
 
 const READ_PIECE_BYTES = 1024 * 1024;
 
@@ -45,92 +53,30 @@ export class PartMismatch extends Error {}
 /** The session's scratch space is taken by other attempts at it. */
 export class SpoolFull extends Error {}
 
-/** The session's spooled parts were removed (it ended) while the attempt ran. */
+/** The session's spooled parts were removed (it ended), or a part is no longer held. */
 export class SpoolRemoved extends Error {}
 
 /** A part as a request declares it. */
 type DeclaredSpoolPart = { n: number; bytes: number; sha256: string };
 
-/** Steps on one session folder that must not interleave, by folder: each waits for the one before it. */
-const turns = new Map<string, Promise<void>>();
-
-async function inTurn<T>(dir: string, step: () => Promise<T>): Promise<T> {
-  const before = turns.get(dir) ?? Promise.resolve();
-  const mine = before.then(step);
-  const done = mine.then(
-    () => {},
-    () => {},
-  );
-  turns.set(dir, done);
-  try {
-    return await mine;
-  } finally {
-    if (turns.get(dir) === done) turns.delete(dir);
-  }
-}
-
-/** Part files in use, by path, with how many users: pruning leaves them. */
-const pins = new Map<string, number>();
-
-// Pins the files; answers how to let them go (once).
-function pin(files: string[]): () => void {
-  for (const file of files) pins.set(file, (pins.get(file) ?? 0) + 1);
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    for (const file of files) unpin(file);
-  };
-}
-
-function unpin(file: string): void {
-  const left = (pins.get(file) ?? 1) - 1;
-  if (left > 0) pins.set(file, left);
-  else pins.delete(file);
-}
-
-// The files of a folder pinned now.
-function pinnedIn(dir: string): Set<string> {
-  return new Set([...pins.keys()].filter((file) => path.dirname(file) === dir));
-}
-
-/** Attempts in progress, by session folder: removing the folder stops them. */
-const attempts = new Map<string, Set<AbortController>>();
-
-// Registers an attempt on the folder; answers its signal and how to end the registration.
-function track(dir: string) {
-  const attempt = new AbortController();
-  const all = attempts.get(dir) ?? new Set<AbortController>();
-  all.add(attempt);
-  attempts.set(dir, all);
-  const untrack = () => {
-    all.delete(attempt);
-    if (all.size === 0 && attempts.get(dir) === all) attempts.delete(dir);
-  };
-  return { signal: attempt.signal, untrack };
-}
-
-function stopAttempts(dir: string): void {
-  for (const attempt of attempts.get(dir) ?? []) attempt.abort();
-}
-
 /**
  * The scratch a session may take: the file and two parts (attempts in progress besides the parts the record names);
- * for a file its format checks whole, never more than WHOLE_VALIDATION_MAX (file-layer §6.2). An attempt reserves its
- * part's size first (its temporary file, empty, with that size in its name), counted in the session's turn.
+ * for a file its format checks whole, never more than WHOLE_VALIDATION_MAX (file-layer §6.2).
  */
 export function spoolBudgetOf(session: UploadSessionRecord, checkedWhole: boolean): number {
   const budget = session.bytes + 2 * session.partBytes;
   return checkedWhole ? Math.min(budget, WHOLE_VALIDATION_MAX) : budget;
 }
 
+/** The bytes a session's folder charges now (the budget invariant above). */
+export const chargedBytes = (site: FileSite, id: string): number => ledger.chargedIn(sessionDir(site, id));
+
 const attemptName = (part: DeclaredSpoolPart): string =>
   `${part.n}.${part.sha256}.${randomBytes(6).toString('hex')}.${part.bytes}.tmp`;
 
-const PART_FILE = /^[1-9][0-9]*\.[0-9a-f]{64}\.part$/;
-const TEMPORARY_FILE = /^[1-9][0-9]*\.[0-9a-f]{64}\.[0-9a-f]{12}\.([0-9]+)\.tmp$/;
+const isPartName = (name: string): boolean => name.endsWith('.part');
 
-// A file's size, or null when it does not exist. Any other failure is an error: a count never fails open.
+// A file's size, or null when it does not exist. Any other failure is an error.
 async function sizeOf(file: string): Promise<number | null> {
   try {
     return (await stat(file)).size;
@@ -140,14 +86,12 @@ async function sizeOf(file: string): Promise<number | null> {
   }
 }
 
-// The names in a folder; none when it does not exist. Any other failure is an error: a count never fails open.
-async function listing(dir: string): Promise<string[]> {
-  try {
-    return await readdir(dir);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
+// Whether the folder holds the part: charged, not doomed, and on disk with its size.
+async function isHeld(dir: string, part: DeclaredSpoolPart): Promise<boolean> {
+  const name = partName(part);
+  const file = path.join(dir, name);
+  if (ledger.chargeOf(dir, name) !== part.bytes || ledger.isDoomed(file)) return false;
+  return (await sizeOf(file)) === part.bytes;
 }
 
 // The part files the session record names now, read from the store.
@@ -156,62 +100,49 @@ async function namedParts(site: FileSite, id: string): Promise<Set<string>> {
   return new Set((found?.value.parts ?? []).map(partName));
 }
 
-/**
- * What a file of the session's folder counts for, or null when it is no longer needed: a part the record names or
- * one in use (its size), or an attempt in progress (the size it reserved: every temporary file here belongs to an
- * attempt of this process that removes it when it ends). Anything else (a part of an attempt that lost, a part a
- * rollback forgot) goes.
- */
-async function neededBytes(file: string, name: string, named: Set<string>, inUse: Set<string>) {
-  if (!PART_FILE.test(name)) return reservedBy(name);
-  if (!named.has(name) && !inUse.has(file)) return null;
-  return (await sizeOf(file)) ?? 0; // a part that no longer exists takes no space; a failed stat fails the count
-}
-
-// The bytes an attempt's temporary file reserved, or null when the name is no attempt's.
-function reservedBy(name: string): number | null {
-  const attempt = TEMPORARY_FILE.exec(name);
-  return attempt === null ? null : Number(attempt[1]);
+// Unlinks a charged file, then lets its charge go (a failed unlink keeps it charged).
+async function unlinkCharged(dir: string, name: string): Promise<void> {
+  await rm(path.join(dir, name), { force: true });
+  ledger.discharge(dir, name);
 }
 
 /**
- * In the session's turn: removes what is no longer needed and answers the bytes the folder holds or has reserved.
- * The pins are taken before the record is read: an attempt lets its part go only after it wrote the record, so a
- * part not pinned then is either named by the record read after, or not needed.
+ * In the session's turn: unlinks the parts nothing needs (not named by the record, not pinned) and answers the
+ * bytes the folder charges. The pins are read before the record: no pin is taken outside a turn, and an attempt lets
+ * its part go only after it wrote the record, so a part not pinned then is named by the record read after, or unused.
  */
 async function prune(site: FileSite, id: string): Promise<number> {
   const dir = sessionDir(site, id);
-  const inUse = pinnedIn(dir);
-  const names = await listing(dir);
+  const inUse = ledger.pinnedIn(dir);
   const named = await namedParts(site, id);
-  let kept = 0;
-  for (const name of names) {
-    const file = path.join(dir, name);
-    const needed = await neededBytes(file, name, named, inUse);
-    if (needed === null) await rm(file, { force: true });
-    else kept += needed;
+  for (const name of ledger.chargedNames(dir)) {
+    const unused = isPartName(name) && !named.has(name) && !inUse.has(path.join(dir, name));
+    if (unused) await unlinkCharged(dir, name);
   }
-  return kept;
+  return ledger.chargedIn(dir);
 }
 
-/** Removes what the session no longer needs (see prune); answers the bytes its folder holds or has reserved. */
+/** Unlinks what the session no longer needs (see prune); answers the bytes its folder charges. */
 export function pruneSpool(site: FileSite, id: string): Promise<number> {
-  return inTurn(sessionDir(site, id), () => prune(site, id));
+  return ledger.inTurn(sessionDir(site, id), () => prune(site, id));
 }
 
-// In the session's turn: creates the attempt's temporary file (its reservation), then counts; over it, gives it up.
+// In the session's turn: charges and creates the attempt's temporary file, then counts; over the budget (or a count
+// that failed), the reservation is given back.
 async function reserve(site: FileSite, id: string, part: DeclaredSpoolPart, budget: number): Promise<string> {
   const dir = sessionDir(site, id);
   await mkdir(dir, { recursive: true, mode: 0o700 });
+  ledger.unmarkRemoved(dir);
   const temporary = path.join(dir, attemptName(part));
-  await writeFile(temporary, '', { flag: 'wx', mode: 0o600 });
-  const counted = await prune(site, id).catch(async (error: unknown) => {
-    await rm(temporary, { force: true }); // a count that failed holds no reservation
+  ledger.charge(dir, path.basename(temporary), part.bytes);
+  try {
+    await writeFile(temporary, '', { flag: 'wx', mode: 0o600 });
+    if ((await prune(site, id)) > budget) throw new SpoolFull(`upload ${id}: its scratch space is taken`);
+    return temporary;
+  } catch (error) {
+    await unlinkCharged(dir, path.basename(temporary));
     throw error;
-  });
-  if (counted <= budget) return temporary;
-  await rm(temporary, { force: true });
-  throw new SpoolFull(`upload ${id}: its scratch space is taken`);
+  }
 }
 
 /** What an attempt is held to: the session's scratch budget, and the signal that its folder was removed. */
@@ -220,12 +151,25 @@ interface AttemptLimits {
   signal: AbortSignal;
 }
 
-// In the session's turn: null when the folder already holds the part's bytes (kept before a rollback elsewhere;
-// a part file is named by its SHA-256 and was kept only with its declared size), else the attempt's reservation.
-async function heldOrReserved(site: FileSite, id: string, part: DeclaredSpoolPart, limits: AttemptLimits) {
+/** An attempt begun: its part pinned, and its reservation, or null when the folder holds the part already. */
+interface Begun {
+  release(): void;
+  temporary: string | null;
+}
+
+// In the session's turn: pins the part, then reserves scratch for it unless the folder holds it already (kept before
+// a rollback elsewhere: a part file is named by its SHA-256 and was kept only with its declared size).
+async function begin(site: FileSite, id: string, part: DeclaredSpoolPart, limits: AttemptLimits): Promise<Begun> {
   if (limits.signal.aborted) throw new SpoolRemoved('the spooled parts were removed');
-  if ((await sizeOf(partPath(site, id, part))) === part.bytes) return null;
-  return reserve(site, id, part, limits.budget);
+  const dir = sessionDir(site, id);
+  const release = ledger.pin([path.join(dir, partName(part))], unlinkWhenFree);
+  try {
+    const temporary = (await isHeld(dir, part)) ? null : await reserve(site, id, part, limits.budget);
+    return { release, temporary };
+  } catch (error) {
+    release();
+    throw error;
+  }
 }
 
 // Counts and hashes what passes on.
@@ -253,8 +197,8 @@ async function checkWithoutWriting(part: DeclaredSpoolPart, body: Readable, sign
   checkSeen(part, seen);
 }
 
-// Writes the body into its reservation, opened without creating it (`r+`): a reservation removed meanwhile is never
-// made again. Kept only with the declared size and SHA-256.
+// Writes the body into its reservation, opened without creating it (`r+`). Kept only with the declared size and
+// SHA-256.
 async function writeReserved(temporary: string, part: DeclaredSpoolPart, body: Readable, signal: AbortSignal) {
   const seen = { bytes: 0, hash: createHash('sha256') };
   const reserved = createWriteStream(temporary, { flags: 'r+', mode: 0o600 });
@@ -262,32 +206,52 @@ async function writeReserved(temporary: string, part: DeclaredSpoolPart, body: R
   checkSeen(part, seen);
 }
 
-// In the session's turn: the checked part renamed into place, unless the folder was removed meanwhile. A part file
-// already there with the part's size (another attempt at the same bytes came first) is kept, never renamed over: a
-// reader may hold it open, and a replaced file it holds would take space that no count sees. The copy goes (finally).
-async function putInPlace(temporary: string, file: string, part: DeclaredSpoolPart, signal: AbortSignal) {
-  if (signal.aborted) throw new SpoolRemoved('the spooled parts were removed');
-  if ((await sizeOf(file)) === part.bytes) return;
+// In the session's turn: the checked part renamed into place, its charge moved from the reservation to the part. A
+// part already held (another attempt at the same bytes came first) is kept, never renamed over: a reader may hold it
+// open. The copy goes with the attempt (writeAndPlace).
+async function putInPlace(dir: string, temporary: string, part: DeclaredSpoolPart, signal: AbortSignal) {
+  const file = path.join(dir, partName(part));
+  if (signal.aborted || ledger.isDoomed(file)) throw new SpoolRemoved('the spooled parts were removed');
+  if (await isHeld(dir, part)) return;
   await rename(temporary, file);
+  ledger.discharge(dir, path.basename(temporary));
+  ledger.charge(dir, partName(part), part.bytes);
 }
 
-// The part checked against what the folder holds, or written there; nothing is left of an attempt that failed.
+// The body written into the reservation and put in place; the reservation is given back in any case.
+async function writeAndPlace(
+  dir: string,
+  temporary: string,
+  part: DeclaredSpoolPart,
+  body: Readable,
+  signal: AbortSignal,
+) {
+  try {
+    await writeReserved(temporary, part, body, signal);
+    await ledger.inTurn(dir, () => putInPlace(dir, temporary, part, signal));
+  } finally {
+    await unlinkCharged(dir, path.basename(temporary));
+    await settle(dir);
+  }
+}
+
+// The part checked against what the folder holds, or written there; answers how to let the part go.
 async function writeOrCheck(
   site: FileSite,
   session: UploadSessionRecord,
   part: DeclaredSpoolPart,
   body: Readable,
   limits: AttemptLimits,
-): Promise<void> {
+): Promise<() => void> {
   const dir = sessionDir(site, session.id);
-  const temporary = await inTurn(dir, () => heldOrReserved(site, session.id, part, limits));
-  if (temporary === null) return checkWithoutWriting(part, body, limits.signal);
+  const begun = await ledger.inTurn(dir, () => begin(site, session.id, part, limits));
   try {
-    await writeReserved(temporary, part, body, limits.signal);
-    const file = partPath(site, session.id, part);
-    await inTurn(dir, () => putInPlace(temporary, file, part, limits.signal));
-  } finally {
-    await rm(temporary, { force: true });
+    if (begun.temporary === null) await checkWithoutWriting(part, body, limits.signal);
+    else await writeAndPlace(dir, begun.temporary, part, body, limits.signal);
+    return begun.release;
+  } catch (error) {
+    begun.release();
+    throw error;
   }
 }
 
@@ -299,8 +263,8 @@ export interface SpooledPart {
 
 /**
  * Spools part `n`: checked against the folder's file when it holds the part already, otherwise written into a
- * reserved temporary file, kept only when it has the declared size and SHA-256 (then renamed into place; a part file
- * is named by its SHA-256, so it replaces only the same bytes). The part stays pinned until the answer's release.
+ * reserved temporary file, kept only when it has the declared size and SHA-256 (then renamed into place). The part
+ * stays pinned until the answer's release.
  */
 export async function spoolPart(
   site: FileSite,
@@ -309,33 +273,43 @@ export async function spoolPart(
   body: Readable,
   budget: number,
 ): Promise<SpooledPart> {
-  const dir = sessionDir(site, session.id);
-  const release = pin([partPath(site, session.id, part)]);
-  const attempt = track(dir);
+  const attempt = ledger.track(sessionDir(site, session.id));
   try {
-    await writeOrCheck(site, session, part, body, { budget, signal: attempt.signal });
+    const release = await writeOrCheck(site, session, part, body, { budget, signal: attempt.signal });
     return { release };
   } catch (error) {
-    release();
     throw attempt.signal.aborted ? new SpoolRemoved(`upload ${session.id}: its spooled parts were removed`) : error;
   } finally {
     attempt.untrack();
   }
 }
 
-/** The received parts this server holds, from the first: the session continues after the last of them. */
+/** The received parts this process holds, from the first: the session continues after the last of them. */
 export async function spooledPrefix(site: FileSite, session: UploadSessionRecord): Promise<ReceivedPart[]> {
+  const dir = sessionDir(site, session.id);
   const held: ReceivedPart[] = [];
   for (const part of session.parts) {
-    if ((await sizeOf(partPath(site, session.id, part))) !== part.bytes) break;
+    if (!(await isHeld(dir, part))) break;
     held.push(part);
   }
   return held;
 }
 
-/** Pins the session's parts while a completion reads them; answers how to let them go. */
-export function holdSpooled(site: FileSite, session: UploadSessionRecord): () => void {
-  return pin(session.parts.map((part) => partPath(site, session.id, part)));
+/**
+ * In the session's turn: pins the session's parts while a completion reads them, once each is found still held;
+ * answers how to let them go. A part no longer held: SpoolRemoved.
+ */
+export function holdSpooled(site: FileSite, session: UploadSessionRecord): Promise<() => void> {
+  const dir = sessionDir(site, session.id);
+  return ledger.inTurn(dir, async () => {
+    for (const part of session.parts) {
+      if (!(await isHeld(dir, part))) throw new SpoolRemoved(`upload ${session.id}: part ${part.n} is not held`);
+    }
+    return ledger.pin(
+      session.parts.map((part) => path.join(dir, partName(part))),
+      unlinkWhenFree,
+    );
+  });
 }
 
 /** The spooled parts in order, as one stream read in pieces. */
@@ -345,6 +319,46 @@ export function spooledStream(site: FileSite, session: UploadSessionRecord): Rea
     for (const file of files) yield* createReadStream(file, { highWaterMark: READ_PIECE_BYTES });
   }
   return Readable.toWeb(Readable.from(pieces())) as ReadableStream<Uint8Array>;
+}
+
+// In the folder's turn: a removed folder with nothing charged any more goes from disk (whatever else is in it).
+async function settleNow(dir: string): Promise<void> {
+  if (!ledger.isRemoved(dir) || ledger.chargedIn(dir) > 0) return;
+  await rm(dir, { recursive: true, force: true });
+  ledger.unmarkRemoved(dir);
+}
+
+const settle = (dir: string): Promise<void> => ledger.inTurn(dir, () => settleNow(dir)).catch(() => {});
+
+// A doomed part nothing pins any more: unlinked in its folder's turn, then its folder settled.
+function unlinkWhenFree(file: string): void {
+  const dir = path.dirname(file);
+  const unlink = async () => {
+    if (ledger.isPinned(file)) return; // pinned again meanwhile (an attempt begun): its release frees it
+    ledger.spare(file);
+    await unlinkCharged(dir, path.basename(file));
+    await settleNow(dir);
+  };
+  void ledger.inTurn(dir, unlink).catch(() => {});
+}
+
+// In the folder's turn: stops the attempts, unlinks the parts nothing pins and dooms the pinned ones; reservations
+// go with their attempts. The folder goes once nothing in it is charged.
+async function removeNow(dir: string): Promise<void> {
+  ledger.stopAttempts(dir);
+  ledger.markRemoved(dir);
+  for (const name of ledger.chargedNames(dir).filter(isPartName)) {
+    const file = path.join(dir, name);
+    if (ledger.isPinned(file)) ledger.doom(file);
+    else await unlinkCharged(dir, name);
+  }
+  await settleNow(dir);
+}
+
+/** Removes a session's spooled parts (as the budget invariant allows) and stops its attempts; never throws. */
+export async function removeSpool(site: FileSite, id: string): Promise<void> {
+  const dir = sessionDir(site, id);
+  await ledger.inTurn(dir, () => removeNow(dir)).catch(() => {});
 }
 
 /** How long a session's folder rests before a sweep asks whether its session still needs it. */
@@ -364,7 +378,7 @@ export async function sweepScratch(
   now: number,
   start = 0,
 ): Promise<number> {
-  const names = await listing(site.scratchDir).catch(() => [] as string[]);
+  const names = await readdir(site.scratchDir).catch(() => [] as string[]);
   const all = names.filter((name) => UPLOAD_ID.test(name)).sort();
   const from = start < all.length ? start : 0;
   const sessions = all.slice(from, from + SWEEP_FOLDERS);
@@ -383,14 +397,4 @@ async function sweepFolders(
     if (now - modified < IDLE_FOLDER_MS) continue;
     if (!(await stillNeeded(id).catch(() => true))) await removeSpool(site, id);
   }
-}
-
-/** Removes a session's spooled parts, in its turn, and stops its attempts in progress; never throws. */
-export async function removeSpool(site: FileSite, id: string): Promise<void> {
-  const dir = sessionDir(site, id);
-  const remove = async () => {
-    stopAttempts(dir);
-    await rm(dir, { recursive: true, force: true });
-  };
-  await inTurn(dir, remove).catch(() => {});
 }

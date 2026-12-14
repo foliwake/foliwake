@@ -4,7 +4,7 @@
 // parts, and request bodies the routes refuse. Every server process has a scratch folder of its own (spool.ts): two
 // processes are two sites with one store and a scratch folder each; within one, attempts take turns and pin parts.
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, open, readdir, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, stat, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -19,9 +19,17 @@ import { completeUpload } from '../../dist/files/upload/complete.js';
 import { declare } from '../../dist/files/upload/declared.js';
 import { receivePart } from '../../dist/files/upload/parts.js';
 import { openSessionOf } from '../../dist/files/upload/session-state.js';
-import { createSession, updateSession, writeClaim } from '../../dist/files/upload/sessions.js';
+import { createSession, readSession, updateSession, writeClaim } from '../../dist/files/upload/sessions.js';
 import { processScratchDir, removeAbandonedFolders } from '../../dist/files/upload/scratch-folder.js';
-import { pruneSpool, removeSpool, spoolBudgetOf, spoolPart, sweepScratch } from '../../dist/files/upload/spool.js';
+import {
+  chargedBytes,
+  holdSpooled,
+  pruneSpool,
+  removeSpool,
+  spoolBudgetOf,
+  spoolPart,
+  sweepScratch,
+} from '../../dist/files/upload/spool.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { MiB, SETTINGS, batch, localFile, mp3Bytes, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
@@ -69,6 +77,103 @@ function gatedBody() {
     body.push(null);
   };
   return { body, reading, finish };
+}
+
+/** A seeded pseudo-random number generator (mulberry32): the same interleavings on every run. */
+function seeded(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** The bytes a folder takes on disk, with the files that readers hold open after they were unlinked. */
+async function bytesOnDisk(dir, handles) {
+  let total = 0;
+  for (const name of await readdir(dir).catch(() => [])) {
+    total += (await stat(path.join(dir, name)).catch(() => ({ size: 0 }))).size;
+  }
+  for (const handle of handles) {
+    const held = await handle.stat();
+    if (held.nlink === 0) total += held.size;
+  }
+  return total;
+}
+
+/**
+ * One session's spool folder driven at random: attempts (some with other bytes) that record their part when it is
+ * the next, completions that hold the parts open, prunes, removals and rollbacks by another process.
+ */
+function spoolWorld(store, site, id, bytes) {
+  const partBytes = 64;
+  const count = Math.ceil(bytes.length / partBytes);
+  const budget = bytes.length + 2 * partBytes;
+  const dir = path.join(site.scratchDir, id);
+  const holds = [];
+  const record = async () => readSession(store, id);
+  const pieceOf = (n) => bytes.subarray((n - 1) * partBytes, n * partBytes);
+
+  async function attempt(random) {
+    const n = 1 + Math.floor(random() * count);
+    const piece = random() < 0.1 ? Buffer.alloc(pieceOf(n).length, 7) : pieceOf(n);
+    const part = { n, bytes: piece.length, sha256: sha256Of(pieceOf(n)) };
+    const current = await record();
+    const spooled = await spoolPart(site, current.value, part, Readable.from([piece]), budget);
+    if (current.value.parts.length === n - 1)
+      await updateSession(store, current, { parts: [...current.value.parts, part] }, Date.now());
+    spooled.release();
+  }
+  async function hold() {
+    const current = await record();
+    const release = await holdSpooled(site, current.value);
+    const handles = [];
+    for (const part of current.value.parts) handles.push(await open(path.join(dir, `${part.n}.${part.sha256}.part`)));
+    holds.push({ release, handles });
+  }
+  async function letGo(random) {
+    const [held] = holds.splice(Math.floor(random() * holds.length), 1);
+    if (!held) return;
+    for (const handle of held.handles) await handle.close();
+    held.release();
+  }
+  async function rollback(random) {
+    const current = await record();
+    const kept = current.value.parts.slice(0, Math.floor(random() * (current.value.parts.length + 1)));
+    await updateSession(store, current, { parts: kept }, Date.now());
+  }
+  const ops = [
+    attempt,
+    attempt,
+    attempt,
+    hold,
+    letGo,
+    () => pruneSpool(site, id),
+    () => removeSpool(site, id),
+    rollback,
+  ];
+  return {
+    budget,
+    anyOp: (random) => {
+      const op = ops[Math.floor(random() * ops.length)];
+      return () => op(random);
+    },
+    charge: () => pruneSpool(site, id).then(() => chargedBytes(site, id)),
+    async letAllGo() {
+      while (holds.length > 0) await letGo(() => 0);
+    },
+    async assertInvariant() {
+      const charged = await this.charge(); // in the folder's turn: every queued step has ended
+      const onDisk = await bytesOnDisk(
+        dir,
+        holds.flatMap((held) => held.handles),
+      );
+      assert.ok(charged >= onDisk, `charged ${charged} < on disk ${onDisk}`);
+      assert.ok(charged <= budget, `charged ${charged} > budget ${budget}`);
+    },
+  };
 }
 
 describe('upload races and recoveries', { timeout: 120_000 }, () => {
@@ -459,31 +564,6 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     assert.notEqual(next.href, href);
   });
 
-  test('a scratch folder that cannot be listed refuses the attempt and keeps no reservation', async () => {
-    const bytes = mp3Bytes(1.5 * MiB);
-    const file = declare(SETTINGS, { sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' }).file;
-    const made = await createSession(store, {
-      file,
-      mode: 'spool',
-      partBytes: MiB,
-      principal: 'account:a',
-      now: Date.now(),
-    });
-    const dir = path.join(t.scratch, made.value.id);
-    await mkdir(dir, { recursive: true });
-    await chmod(dir, 0o300); // writable, not listable
-    const site = { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch };
-    const piece = bytes.subarray(0, MiB);
-    try {
-      await assert.rejects(
-        spoolPart(site, made.value, { n: 1, bytes: MiB, sha256: sha256Of(piece) }, Readable.from([piece]), 10 * MiB),
-      );
-    } finally {
-      await chmod(dir, 0o700);
-    }
-    assert.deepEqual(await readdir(dir), []);
-  });
-
   test('a retry that finds the file stored ends the session whose completion was not recorded', async () => {
     const plain = withoutMultipart(store);
     t.use(plain);
@@ -543,31 +623,30 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
   });
 
   test('a whole-checked file never takes more scratch than a whole check reads (64 MiB)', async () => {
-    const bytes = 40 * MiB;
-    const declared = { sha256: 'f'.repeat(64), bytes, ext: 'geojson' };
+    const declared = { sha256: 'f'.repeat(64), bytes: 40 * MiB, ext: 'geojson' };
     const file = declare(SETTINGS, declared).file;
-    const made = await createSession(store, {
-      file,
-      mode: 'spool',
-      partBytes: 16 * MiB,
-      principal: 'account:a',
-      now: Date.now(),
-    });
+    const plain = withoutMultipart(store);
+    const now = Date.now();
+    const made = await createSession(plain, { file, mode: 'spool', partBytes: 16 * MiB, principal: 'account:a', now });
     assert.equal(spoolBudgetOf(made.value, true), 64 * MiB);
     assert.equal(spoolBudgetOf(made.value, false), 72 * MiB);
-    // Attempts in progress already reserve 60 MiB: one more 8 MiB part would pass 64 MiB, and is refused.
-    const dir = path.join(t.scratch, made.value.id);
-    await mkdir(dir, { recursive: true });
-    for (let i = 0; i < 6; i++)
-      await writeFile(path.join(dir, `1.${'a'.repeat(64)}.${String(i).repeat(12)}.${10 * MiB}.tmp`), '');
-    const piece = Buffer.alloc(8 * MiB, 1);
-    const site = { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch };
+    const [site] = await twoProcesses(plain);
     const budget = spoolBudgetOf(made.value, true);
-    const part = { n: 3, bytes: piece.length, sha256: sha256Of(piece) };
-    await assert.rejects(
-      spoolPart(site, made.value, part, Readable.from([piece]), budget),
-      (error) => error.constructor.name === 'SpoolFull',
+    const reserve = (n, bytes, i) => {
+      const gate = gatedBody();
+      const part = { n, bytes, sha256: String(i).repeat(64) };
+      return { gate, spooled: spoolPart(site, made.value, part, gate.body, budget) };
+    };
+    // Four attempts at a 16 MiB part reserve 64 MiB: one more 8 MiB part would pass 64 MiB, and is refused.
+    const open = [1, 2, 3, 4].map((i) => reserve(1, 16 * MiB, i));
+    for (const attempt of open) await attempt.gate.reading;
+    await assert.rejects(reserve(3, 8 * MiB, 5).spooled, (error) => error.constructor.name === 'SpoolFull');
+    assert.equal(chargedBytes(site, made.value.id), 64 * MiB);
+    const stopped = open.map((attempt) =>
+      assert.rejects(attempt.spooled, (error) => error.constructor.name === 'SpoolRemoved'),
     );
+    await removeSpool(site, made.value.id); // stops the four
+    await Promise.all(stopped);
   });
 
   test('two attempts at one multipart part: own store parts, the record keeps one, the object is right', async () => {
@@ -806,16 +885,15 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
 
   test('after a rollback elsewhere, parts kept here are sent again without passing the scratch budget', async () => {
     const site = { id: 'acme', store, scratchDir: await mkdtemp(path.join(os.tmpdir(), 'foliwake-rolled-back-')) };
-    const session = { id: 'up_' + '2'.repeat(32), parts: [] }; // rolled back to part 1 by another process
+    const session = { id: 'up_' + '2'.repeat(32), parts: [] }; // its record is gone: nothing is named
     const pieces = [Buffer.alloc(16, 1), Buffer.alloc(16, 2), Buffer.alloc(8, 3)];
     const parts = pieces.map((piece, i) => ({ n: i + 1, bytes: piece.length, sha256: sha256Of(piece) }));
-    const dir = path.join(site.scratchDir, session.id);
-    await mkdir(dir, { recursive: true });
-    for (const [i, part] of parts.entries()) {
-      await writeFile(path.join(dir, `${part.n}.${part.sha256}.part`), pieces[i]);
-    }
-    // The budget is the whole file (40 bytes), no room for one more byte: a part this folder holds is checked against
-    // the body sent again and kept as it is, nothing is written or reserved.
+    const kept = [];
+    for (const [i, part] of parts.entries())
+      kept.push(await spoolPart(site, session, part, Readable.from([pieces[i]]), 40));
+    for (const each of kept) each.release(); // rolled back to part 1 by another process
+    // The folder charges the whole file (40 bytes), no room for one more byte: a part this folder holds is checked
+    // against the body sent again and kept as it is, nothing is written or reserved.
     const other = Buffer.alloc(16, 9);
     await assert.rejects(
       spoolPart(site, session, parts[0], Readable.from([other]), 40),
@@ -824,7 +902,9 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     for (const [i, part] of parts.entries()) {
       (await spoolPart(site, session, part, Readable.from([pieces[i]]), 40)).release();
     }
+    const dir = path.join(site.scratchDir, session.id);
     assert.deepEqual((await readdir(dir)).sort(), parts.map((part) => `${part.n}.${part.sha256}.part`).sort());
+    assert.equal(chargedBytes(site, session.id), 40);
   });
 
   test('an attempt whose session folder this process removes while it writes stops', async () => {
@@ -894,21 +974,57 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     assert.deepEqual(await readdir(fresh), [`1.${'b'.repeat(64)}.part`]);
   });
 
-  test('a part that cannot be looked at fails the count: no attempt is admitted past the ceiling', async () => {
-    const plain = withoutMultipart(store);
+  test('a completion that pins its parts while a prune is paused after reading its state waits for it', async () => {
     const bytes = mp3Bytes(2.5 * MiB);
+    let paused = null;
+    const get = async (key) => {
+      const found = await store.get(key);
+      if (paused && key.startsWith('uploads/up_')) {
+        paused.reached();
+        await paused.gate;
+      }
+      return found;
+    };
+    const plain = { ...withoutMultipart(store), get };
     const made = await spoolSession(plain, bytes);
-    const first = bytes.subarray(0, MiB);
-    const kept = { n: 1, bytes: MiB, sha256: sha256Of(first) };
-    const recorded = await updateSession(plain, made, { parts: [kept] }, Date.now());
     const [site] = await twoProcesses(plain);
-    const dir = path.join(site.scratchDir, made.value.id);
-    await mkdir(dir, { recursive: true });
-    await symlink(`1.${kept.sha256}.part`, path.join(dir, `1.${kept.sha256}.part`)); // its stat fails (ELOOP)
-    const piece = bytes.subarray(MiB, 2 * MiB);
-    const part = { n: 2, bytes: MiB, sha256: sha256Of(piece) };
-    await assert.rejects(spoolPart(site, recorded.value, part, Readable.from([piece]), 10 * MiB), { code: 'ELOOP' });
-    assert.deepEqual(await readdir(dir), [`1.${kept.sha256}.part`], 'its reservation was given back');
+    const first = bytes.subarray(0, MiB);
+    const part = { n: 1, bytes: MiB, sha256: sha256Of(first) };
+    (await spoolPart(site, made.value, part, Readable.from([first]), 10 * MiB)).release();
+    const recorded = await updateSession(plain, made, { parts: [part] }, Date.now());
+    await updateSession(plain, recorded, { parts: [] }, Date.now()); // another process rolled it back
+    let resume;
+    let reached;
+    const gate = new Promise((resolve) => (resume = resolve));
+    paused = { gate, reached: () => reached() };
+    const reading = new Promise((resolve) => (reached = resolve));
+    const pruning = pruneSpool(site, made.value.id);
+    await reading; // the prune read its pins and waits for the record
+    paused = null;
+    const holding = holdSpooled(site, recorded.value); // a completion with the record from before the rollback
+    resume();
+    assert.equal(await pruning, 0, 'the prune unlinked the part nothing pinned');
+    await assert.rejects(holding, (error) => error.constructor.name === 'SpoolRemoved');
+    assert.deepEqual(await readdir(path.join(site.scratchDir, made.value.id)), []);
+  });
+
+  test('random interleavings keep every byte held charged, and the charge within the budget', async () => {
+    const plain = withoutMultipart(store);
+    const bytes = mp3Bytes(5 * 64 - 20);
+    const file = declare(SETTINGS, { sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' }).file;
+    const now = Date.now();
+    const made = await createSession(plain, { file, mode: 'spool', partBytes: 64, principal: 'account:a', now });
+    const [site] = await twoProcesses(plain);
+    const world = spoolWorld(plain, site, made.value.id, bytes);
+    const random = seeded(20261214);
+    for (let round = 0; round < 60; round++) {
+      const ops = Array.from({ length: 1 + Math.floor(random() * 4) }, () => world.anyOp(random));
+      const sample = world.charge().then((charged) => assert.ok(charged <= world.budget, `${charged} in flight`));
+      await Promise.allSettled([...ops.map((op) => op()), sample]);
+      await world.assertInvariant();
+    }
+    await world.letAllGo();
+    await world.assertInvariant();
   });
 
   test('two clients of one caller: one completes the session, the other then finds the file present', async () => {
