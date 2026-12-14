@@ -23,11 +23,15 @@
 // (spoolReaders) before its pins are released.
 // Hence: charged bytes ≥ bytes on disk (open files included) and, since only an admitted reservation adds a charge,
 // charged bytes ≤ the budget of the count that admitted the last reservation.
+//
+// This module reserves, writes, puts in place, prunes and pins; spool-files.ts names, finds and unlinks the files,
+// spool-readers.ts reads them for a completion, spool-removal.ts removes a folder, and spool-ledger.ts keeps the
+// in-memory state. Each holds to the invariant above.
 import { createHash, randomBytes } from 'node:crypto';
-import { type ReadStream, createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { Readable, Writable } from 'node:stream';
+import { type Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { WHOLE_VALIDATION_MAX } from '../limits.js';
@@ -35,21 +39,10 @@ import { closeFully } from './close-fully.js';
 import type { FileSite } from './context.js';
 import { type ReceivedPart, type UploadSessionRecord, readSession } from './sessions.js';
 import * as ledger from './spool-ledger.js';
+import { isHeld, isPartName, partName, sessionDir, settle, unlinkCharged, unlinkWhenFree } from './spool-files.js';
 
-const READ_PIECE_BYTES = 1024 * 1024;
-
-const UPLOAD_ID = /^up_[0-9a-f]{32}$/;
-
-// A session's folder; only for an id this engine makes (sessions.ts checks every record it reads).
-function sessionDir(site: FileSite, id: string): string {
-  if (!UPLOAD_ID.test(id)) throw new Error(`not an upload session id: ${JSON.stringify(id)}`);
-  return path.join(site.scratchDir, id);
-}
-
-const partName = (part: Pick<ReceivedPart, 'n' | 'sha256'>): string => `${part.n}.${part.sha256}.part`;
-
-const partPath = (site: FileSite, id: string, part: Pick<ReceivedPart, 'n' | 'sha256'>): string =>
-  path.join(sessionDir(site, id), partName(part));
+export { type SpoolReaders, spoolReaders } from './spool-readers.js';
+export { removeSpool, sweepScratch } from './spool-removal.js';
 
 /** A part that did not arrive as declared: its size or its SHA-256. */
 export class PartMismatch extends Error {}
@@ -78,36 +71,10 @@ export const chargedBytes = (site: FileSite, id: string): number => ledger.charg
 const attemptName = (part: DeclaredSpoolPart): string =>
   `${part.n}.${part.sha256}.${randomBytes(6).toString('hex')}.${part.bytes}.tmp`;
 
-const isPartName = (name: string): boolean => name.endsWith('.part');
-
-// A file's size, or null when it does not exist. Any other failure is an error.
-async function sizeOf(file: string): Promise<number | null> {
-  try {
-    return (await stat(file)).size;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
-  }
-}
-
-// Whether the folder holds the part: charged, not doomed, and on disk with its size.
-async function isHeld(dir: string, part: DeclaredSpoolPart): Promise<boolean> {
-  const name = partName(part);
-  const file = path.join(dir, name);
-  if (ledger.chargeOf(dir, name) !== part.bytes || ledger.isDoomed(file)) return false;
-  return (await sizeOf(file)) === part.bytes;
-}
-
 // The part files the session record names now, read from the store.
 async function namedParts(site: FileSite, id: string): Promise<Set<string>> {
   const found = await readSession(site.store, id);
   return new Set((found?.value.parts ?? []).map(partName));
-}
-
-// Unlinks a charged file, then lets its charge go (a failed unlink keeps it charged).
-async function unlinkCharged(dir: string, name: string): Promise<void> {
-  await rm(path.join(dir, name), { force: true });
-  ledger.discharge(dir, name);
 }
 
 /**
@@ -318,111 +285,4 @@ export function holdSpooled(site: FileSite, session: UploadSessionRecord): Promi
       unlinkWhenFree,
     );
   });
-}
-
-/** A completion's readers of the spooled parts: streams of them, and every file they opened closed at the end. */
-export interface SpoolReaders {
-  /** The spooled parts in order, as one stream read in pieces; as often as asked (a store write tried again). */
-  stream(): ReadableStream<Uint8Array>;
-  /** Stops opening files and answers once every file opened is closed; only then may the parts' pins go. */
-  closeAll(): Promise<void>;
-}
-
-export function spoolReaders(site: FileSite, session: UploadSessionRecord): SpoolReaders {
-  const files = session.parts.map((part) => partPath(site, session.id, part));
-  const opened = new Set<ReadStream>();
-  let stopped = false;
-  async function* pieces() {
-    for (const file of files) {
-      if (stopped) return;
-      const reader = createReadStream(file, { highWaterMark: READ_PIECE_BYTES });
-      opened.add(reader);
-      yield* reader;
-    }
-  }
-  return {
-    stream: () => Readable.toWeb(Readable.from(pieces())) as ReadableStream<Uint8Array>,
-    async closeAll() {
-      stopped = true;
-      await Promise.all([...opened].map(closeFully));
-    },
-  };
-}
-
-// In the folder's turn: a removed folder with nothing charged any more goes from disk (whatever else is in it).
-async function settleNow(dir: string): Promise<void> {
-  if (!ledger.isRemoved(dir) || ledger.chargedIn(dir) > 0) return;
-  await rm(dir, { recursive: true, force: true });
-  ledger.unmarkRemoved(dir);
-}
-
-const settle = (dir: string): Promise<void> => ledger.inTurn(dir, () => settleNow(dir)).catch(() => {});
-
-// A doomed part nothing pins any more: unlinked in its folder's turn, then its folder settled.
-function unlinkWhenFree(file: string): void {
-  const dir = path.dirname(file);
-  const unlink = async () => {
-    if (ledger.isPinned(file)) return; // pinned again meanwhile (an attempt begun): its release frees it
-    ledger.spare(file);
-    await unlinkCharged(dir, path.basename(file));
-    await settleNow(dir);
-  };
-  void ledger.inTurn(dir, unlink).catch(() => {});
-}
-
-// In the folder's turn: stops the attempts, unlinks the parts nothing pins and dooms the pinned ones; reservations
-// go with their attempts. The folder goes once nothing in it is charged.
-async function removeNow(dir: string): Promise<void> {
-  ledger.stopAttempts(dir);
-  ledger.markRemoved(dir);
-  for (const name of ledger.chargedNames(dir).filter(isPartName)) {
-    const file = path.join(dir, name);
-    if (ledger.isPinned(file)) ledger.doom(file);
-    else await unlinkCharged(dir, name);
-  }
-  await settleNow(dir);
-}
-
-/** Removes a session's spooled parts (as the budget invariant allows) and stops its attempts; never throws. */
-export async function removeSpool(site: FileSite, id: string): Promise<void> {
-  const dir = sessionDir(site, id);
-  await ledger.inTurn(dir, () => removeNow(dir)).catch(() => {});
-}
-
-/** How long a session's folder rests before a sweep asks whether its session still needs it. */
-const IDLE_FOLDER_MS = 60 * 60 * 1000;
-/** At most this many folders are asked about in one sweep. */
-const SWEEP_FOLDERS = 50;
-
-/**
- * Removes the folders of sessions that ended, expired or are gone while this process held parts of them: a session
- * completed or taken over on another server process never comes back here to remove its folder. Only folders idle
- * for an hour are asked about, a few at a time, from `start` in the sorted list of folders on (so every folder comes
- * up in turn); `stillNeeded` reads the session record. Answers where the next sweep starts. Never throws.
- */
-export async function sweepScratch(
-  site: FileSite,
-  stillNeeded: (id: string) => Promise<boolean>,
-  now: number,
-  start = 0,
-): Promise<number> {
-  const names = await readdir(site.scratchDir).catch(() => [] as string[]);
-  const all = names.filter((name) => UPLOAD_ID.test(name)).sort();
-  const from = start < all.length ? start : 0;
-  const sessions = all.slice(from, from + SWEEP_FOLDERS);
-  await sweepFolders(site, sessions, stillNeeded, now);
-  return from + sessions.length;
-}
-
-async function sweepFolders(
-  site: FileSite,
-  sessions: string[],
-  stillNeeded: (id: string) => Promise<boolean>,
-  now: number,
-) {
-  for (const id of sessions) {
-    const modified = (await stat(sessionDir(site, id)).catch(() => null))?.mtimeMs ?? now;
-    if (now - modified < IDLE_FOLDER_MS) continue;
-    if (!(await stillNeeded(id).catch(() => true))) await removeSpool(site, id);
-  }
 }
