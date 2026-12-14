@@ -1,6 +1,7 @@
 // Lookups and scans over a range source (spec §8). Network code belongs to the caller: a source only reads
 // byte ranges. Every page and block is checked when it is read; a record's payload when it is returned. A scan
 // never reads a leaf page or a block whose first key is at or past its end.
+import { MAX_KEY_BYTES } from './constants.js';
 import type { Header } from './header.js';
 import { type BlockEntry, childInterval } from './index-pages.js';
 import { type Interval, WHOLE } from './interval.js';
@@ -135,6 +136,7 @@ export class IndexedFile {
 
   /** The record with exactly `key`, or null. */
   async get(query: Uint8Array): Promise<FoundRecord | null> {
+    if (query.length < 1 || query.length > MAX_KEY_BYTES) return null;
     // A copy: the caller may reuse its buffer while the lookup waits for reads.
     const key = new Uint8Array(query);
     const children = await this.childrenFor(key);
@@ -149,7 +151,9 @@ export class IndexedFile {
   /** Records with `from` ≤ key < `to`, in key order; stops when the caller stops or at `limit`. */
   scan(options: ScanOptions = {}): AsyncGenerator<FoundRecord> {
     // Copies of the bounds, taken when the scan is made: the caller may reuse its buffers.
-    const copy = (bound: Uint8Array | undefined) => (bound === undefined ? undefined : new Uint8Array(bound));
+    // A bound longer than any key compares like its first 1 025 bytes, so no more is copied.
+    const copy = (bound: Uint8Array | undefined) =>
+      bound === undefined ? undefined : new Uint8Array(bound.subarray(0, MAX_KEY_BYTES + 1));
     return this.scanRange(copy(options.from), copy(options.to), options.limit);
   }
 

@@ -1,6 +1,7 @@
 // Properties of format 2: write → read gives the input back for random records, key types, payload sizes and
 // block sizes; the bytes depend only on the records; composite keys sort as their tuples; the decoder matches
 // zlib; the writer refuses what the format cannot hold.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
@@ -293,9 +294,9 @@ test('row helpers: types, groups and the key of a row', T, async () => {
   assert.ok(text === '[{"city":"a","id":-1,"on":"2024-02-29"},{"city":"a","id":2,"on":null}]', 'group order');
   const ids = lib.checkRowPayload(meta, enc.encode('a'), payload, 't').map((r) => r.id);
   assert.ok(ids.length === 2 && ids[0] === -1 && ids[1] === 2, 'group rows read back in order');
-  assert.ok(lib.isDatetime('2026-12-14T23:59:59.123456789-12:00'));
-  assert.ok(!lib.isDatetime('2026-12-14T24:00Z'));
-  assert.ok(lib.isDecimal('-0.50') && !lib.isDecimal('1e5') && !lib.isDecimal('.5'));
+  assert.ok(lib.isDatetime('2026-12-14T23:59:59.123456789-12:00'), 'a date-time with a fraction and an offset');
+  assert.ok(!lib.isDatetime('2026-12-14T24:00Z'), 'hour 24');
+  assert.ok(lib.isDecimal('-0.50') && !lib.isDecimal('1e5') && !lib.isDecimal('.5'), 'the decimal grammar');
 });
 
 test('an empty file: one level, nothing to get or scan', T, async () => {
@@ -361,7 +362,7 @@ test('text: unassigned code points, sparse arrays; geo below 180; frozen meta an
   assert.throws(() => lib.canonicalJson({ v: [1, , 2] }), { code: 'INVALID_INPUT', message: /sparse/ });
   const east = lib.geoCell(0, 179.99999999999997, 28);
   assert.ok(east !== lib.geoCell(0, -180, 28), 'the largest double below 180 is not in the westmost column');
-  assert.equal(east, lib.geoCell(0, 179.999, 28), 'the largest double below 180 is in the eastmost column');
+  assert.ok(east === lib.geoCell(0, 179.999, 28), 'the largest double below 180 is in the eastmost column');
   const meta = { key: [{ name: 'id', type: 'string' }], payload: 'bytes', tag: 'w/1' };
   const file = await lib.openIndexedFile(bytesSource(await lib.writeIndexedFile(meta, [])));
   assert.throws(() => {
@@ -381,7 +382,13 @@ test('a bounded scan reads no leaf page and no block at or past its end', T, asy
   }));
   const bytes = await lib.writeIndexedFile(meta, records, 4096);
   const reads = [];
-  const source = { size: bytes.length, read: async (o, l) => (reads.push(o), bytes.subarray(o, o + l)) };
+  const source = {
+    size: bytes.length,
+    read: async (o, l) => {
+      reads.push(o);
+      return bytes.subarray(o, o + l);
+    },
+  };
   const file = await lib.openIndexedFile(source);
   const first = await collect(file.scan({ to: records[1].key }));
   assert.equal(first.length, 1);
@@ -617,7 +624,10 @@ test('lookups and scans copy their keys: a caller may reuse its buffer at once',
   const bytes = await lib.writeIndexedFile(meta, records);
   const slow = {
     size: bytes.length,
-    read: async (o, l) => (await new Promise((r) => setTimeout(r, 5)), bytes.subarray(o, o + l)),
+    read: async (o, l) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return bytes.subarray(o, o + l);
+    },
   };
   const file = await lib.openIndexedFile(slow);
   const query = Uint8Array.of(0, 0, 0, 2);

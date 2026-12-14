@@ -1,5 +1,6 @@
 // Golden vectors (docs/contracts/indexed-file.md §11): the writer rebuilds every checked-in file byte for byte,
 // the reader and the whole check accept it, and the independent Python decoder reads the same records.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';

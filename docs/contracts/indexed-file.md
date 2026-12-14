@@ -354,7 +354,7 @@ records always give the same file:
 - deflate by **fflate 0.8.3** (MIT licence, pure JavaScript), `deflateSync` with `level: 6, mem: 8`; when the
   member would be larger than `gzipBound` of its inflated size, stored blocks instead: `max(1, ceil(n / 65 535))`
   blocks of 65 535 bytes, the last one holding the rest (a multiple of 65 535 gets no extra empty block; no bytes
-  get one empty block), `BFINAL` on the last;
+  get one empty block), `BFINAL` on the last, the bits that align each stored block to a byte all 0;
 - the rows of a group in primary-key order (§6.3).
 
 A change of any of these is a new profile, `fwix-writer/2`. The block rule is part of the profile, not of the

@@ -2,6 +2,7 @@
 // payloads (docs/contracts/indexed-file.md §2 to §8). Each case is refused with its code by the whole check, and,
 // unless the rule is one only the whole check sees, by opening, by a full scan and, where a probe key is given,
 // by get(). Every read stays within the request cap of its section; the 4 GiB case also bounds allocations.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
@@ -290,7 +291,7 @@ test('deflate streams: invalid block type, a distance before the start, a stored
   await refused(
     withMember(() => member(Uint8Array.of(0x03, 0x02, 0x00, 0, 0, 0, 0, 0, 0, 0, 0), 100)),
     'DAMAGED',
-    /distance before the start|invalid|truncated/,
+    /distance before the start/,
   );
   // A stored block whose length and its complement disagree.
   await refused(
@@ -409,12 +410,18 @@ test('group payloads: order, duplicates, empty, the key of every row', T, async 
 
 test('two levels: leaf totals, the first key of a leaf, a leaf page over its cap', T, async () => {
   const leaves = [[[row('a')], [row('b')]], [[row('c')]]];
-  const wrongCount = twoLevels(STRING_META, leaves, { rootEntry: (i, e) => (i === 0 ? { ...e, blocks: 1 } : e) });
-  await refused(wrongCount, 'DAMAGED', /block count|entries/);
+  // Block counts moved between the leaves: the root's totals still match, leaf page 0 does not.
+  const fourBlocks = [
+    [[row('a')], [row('b')]],
+    [[row('c')], [row('d')]],
+  ];
+  const moved = (i, e) => ({ ...e, blocks: i === 0 ? e.blocks + 1 : e.blocks - 1 });
+  const movedCounts = twoLevels(STRING_META, fourBlocks, { rootEntry: moved });
+  await refused(movedCounts, 'DAMAGED', /leaf page 0: 2 entries, expected 3/);
   const wrongBytes = twoLevels(STRING_META, leaves, {
     rootEntry: (i, e) => (i === 0 ? { ...e, bytes: e.bytes + 1 } : i === 1 ? { ...e, bytes: e.bytes - 1 } : e),
   });
-  await refused(wrongBytes, 'DAMAGED', /sum to|block 0 of leaf|gzip|deflate/);
+  await refused(wrongBytes, 'DAMAGED', /leaf page 0: child sizes sum to/);
   const wrongKey = twoLevels(STRING_META, leaves, {
     rootEntry: (i, e) => (i === 0 ? { ...e, key: enc.encode('0') } : e),
   });
