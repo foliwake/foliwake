@@ -8,6 +8,7 @@ import { isArtReference, resolveArtReference } from './art-keys.js';
 import {
   CONTROL,
   CONTROL_FIX,
+  ENCODING_FIX,
   type FileProblem,
   type LexicalProblem,
   SCHEME,
@@ -188,11 +189,7 @@ function lexicalFailure(lexical: LexicalProblem, shown: string): ImageReferenceF
     case 'backslash':
       return fail('CONTENT_IMAGE_PATH', `Image path ${shown} contains a backslash.`, 'Use `/` to separate folders.');
     case 'encoding':
-      return fail(
-        'CONTENT_IMAGE_PATH',
-        `Image path ${shown} has invalid percent-encoding.`,
-        'Write the file name without `%` escapes.',
-      );
+      return fail('CONTENT_IMAGE_PATH', `Image path ${shown} has invalid percent-encoding.`, ENCODING_FIX);
     case 'outside':
       return fail(
         'CONTENT_IMAGE_OUTSIDE_ROOT',

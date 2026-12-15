@@ -13,6 +13,10 @@ export const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 export const CONTROL_FIX =
   'Remove tabs, line breaks and other control characters from the path, also escaped ones such as `%0D`; ' +
   'rename the file if its name has one.';
+/** The fix for a path whose percent escapes cannot be decoded: usually a `%` that belongs to the file name. */
+export const ENCODING_FIX =
+  'Write a literal percent sign as `%25`, e.g. `100%25.png` for the file `100%.png`; ' +
+  'any other escape must be valid, e.g. `%20` for a space.';
 
 /** Why a reference is not a usable relative path; `suggestion` is set for a root path. */
 export type LexicalProblem =

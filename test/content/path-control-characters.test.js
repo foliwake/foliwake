@@ -60,6 +60,19 @@ test('a data link and an image name the refused link and how to fix it', async (
   }
 });
 
+test('a data link and an image with a bare percent sign: the fix says to write it as %25, and that works', async () => {
+  const cases = { 'data/100%.geojson': ['CONTENT_DATA_PATH', ''], 'img/100%.png': ['CONTENT_IMAGE_PATH', '!'] };
+  for (const [reference, [code, mark]] of Object.entries(cases)) {
+    const page = await buildPage({ 'p.md': pageText(`${mark}[x](./${reference})`) });
+    const [problem] = errors(page);
+    assert.equal(problem.code, code);
+    assert.ok(problem.message.includes(`"./${reference}" has invalid percent-encoding`), problem.message);
+    assert.match(problem.fix, /`100%25\.png` for the file `100%\.png`/);
+  }
+  const files = { 'p.md': pageText('[x](./data/100%25.geojson)'), 'data/100%.geojson': TROOPS };
+  assert.deepEqual(errors(await buildPage(files)), []);
+});
+
 test('sources are offered no such path, and a plugin media name with one lands nowhere', async () => {
   const targetOf = mediaTargets(ROOT, 'p.md', ['.geojson']);
   const input = { contentRoot: ROOT, sourceFile: PAGE };
