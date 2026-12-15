@@ -15,6 +15,7 @@ import { authRoutes } from './auth-routes.js';
 import { AuthStore } from './auth-store.js';
 import { DEFAULT_DEVICE_FLOW, DeviceFlow, type DeviceFlowOptions } from './device-flow.js';
 import { BodyTooLarge, sendResponse, toRequest } from '../auth/node-bridge.js';
+import { type FilesRoutesOptions, filesRoutes } from './files-routes.js';
 import { rpcRoute } from './rpc.js';
 import { versionRoute } from './version.js';
 import { openPeople } from '../accounts/people.js';
@@ -39,6 +40,8 @@ export interface ApiServerOptions {
   /** Operator warnings, such as an untrusted proxy in front (default: stderr). */
   warn?: (message: string) => void;
   deviceFlow?: Partial<DeviceFlowOptions>;
+  /** The upload routes' site resolver, part size and clock (tests); absent: the defaults. */
+  files?: Pick<FilesRoutesOptions, 'fileSiteOf' | 'partBytes' | 'now'>;
 }
 
 export interface ApiServer {
@@ -79,14 +82,20 @@ function adapterRoute(auth: ServerAuth, publicOrigin: string, clientKey: (req: I
 }
 
 /** Every route of the listener, in the order they are asked. */
-function apiRoutes(runtime: CoreRuntime, flow: DeviceFlow, auth: ServerAuth, publicOrigin: string, clientKey: (req: IncomingMessage) => string): Route[] {
+function apiRoutes(
+  runtime: CoreRuntime,
+  flow: DeviceFlow,
+  auth: ServerAuth,
+  publicOrigin: string,
+  clientKey: (req: IncomingMessage) => string,
+  files: ApiServerOptions['files'],
+): Route[] {
+  const grantOf = (key: string) => flow.grantOf(key);
+  const mayCall = (key: string, procedure: string) => flow.mayCall(key, procedure);
   return [
     versionRoute(),
-    rpcRoute({
-      runtime,
-      grantOf: (key) => flow.grantOf(key),
-      mayCall: (key, procedure) => flow.mayCall(key, procedure),
-    }),
+    rpcRoute({ runtime, grantOf, mayCall }),
+    filesRoutes({ runtime, publicOrigin, grantOf, mayCall, ...files }),
     authRoutes({ flow, publicOrigin, clientKey }),
     approvalRoutes({ flow, adapter: auth.adapter, accounts: auth.accounts, publicOrigin, clientKey }),
     adapterRoute(auth, publicOrigin, clientKey),
@@ -149,7 +158,7 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
   const ciKeys = new CiKeyStore(auth.accountsFile);
   const flowOptions = { ...DEFAULT_DEVICE_FLOW, ...options.deviceFlow };
   const flow = new DeviceFlow(store, auth.accounts, flowOptions, Date.now, ciKeys);
-  routes = apiRoutes(options.runtime, flow, auth, publicOrigin, clientKey);
+  routes = apiRoutes(options.runtime, flow, auth, publicOrigin, clientKey, options.files);
 
   return {
     server,

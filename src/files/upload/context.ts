@@ -1,0 +1,72 @@
+// What every upload step works on: one site's store and file settings, this process's scratch folder for the site,
+// and the upload settings. Resolved per request (files-routes.ts), so no step keeps state of its own between
+// requests: a session continues on whichever server process the next request reaches.
+import { hasMultipart } from '@foliwake/versioned-repository/store';
+
+import type { Store } from '../../store/types.js';
+import type { DataSettings } from '../kinds.js';
+import type { DeclaredFile } from './declared.js';
+import type { UploadMode } from './sessions.js';
+
+/** Parts of 16 MiB (file-layer §6.2): above S3's 5 MiB minimum, and 10,000 of them hold 160 GiB. */
+export const DEFAULT_PART_BYTES = 16 * 1024 * 1024;
+
+/** One site, as the upload steps need it. */
+export interface FileSite {
+  id: string;
+  store: Store;
+  /** The site's `files` setting; null: the site takes no data files. */
+  settings: DataSettings | null;
+  /** This server process's own scratch folder for the site's spooled uploads, shared with no other (spool.ts). */
+  scratchDir: string;
+  /**
+   * Whether the store is still the site's (its settings name it, its binding holds), asked before an answer says a
+   * file is stored: a storage move that switched meanwhile may have copied everything but this file. Absent: always.
+   */
+  stillCurrent?(): Promise<boolean>;
+}
+
+export interface UploadSettings {
+  /** The size of every part but the last; a multiple of 64 (the running hash is saved between whole blocks). */
+  partBytes: number;
+  /** FOLIWAKE_VERIFY_EXISTING=1: a stored object is read and hashed before the batch check relies on it. */
+  verifyExisting: boolean;
+  now(): number;
+}
+
+/** One request's work: the site, the settings, and who asked. */
+export interface UploadContext {
+  site: FileSite;
+  settings: UploadSettings;
+  principal: string;
+}
+
+/** Throws unless `partBytes` is a usable part size. */
+export function checkPartBytes(partBytes: number): void {
+  const usable = Number.isSafeInteger(partBytes) && partBytes >= 64 && partBytes % 64 === 0;
+  if (!usable) throw new TypeError(`partBytes must be a positive multiple of 64, got ${partBytes}`);
+}
+
+/**
+ * How a file larger than one part travels: a `whole` format is spooled (its check reads the complete file before
+ * anything is written), and so is every file on a store without multipart writes (the filesystem store) or whose
+ * multipart completion is not create-only (its probe, s3-multipart-probe.ts); otherwise its parts go to the store's
+ * multipart upload.
+ */
+/** The largest file that travels the spool path because the store's multipart completion is not create-only. */
+export const FALLBACK_MAX_BYTES = 100 * 1024 * 1024;
+
+/**
+ * Whether a file would take the spool path only because the store's multipart completion is not create-only, and is
+ * over the bound file-layer §6.2 sets for that fallback (100 MiB). The filesystem store, which has no multipart
+ * writes at all, streams any size; whole-checked formats always spool and are bounded by their kind.
+ */
+export async function overFallbackLimit(store: Store, file: DeclaredFile): Promise<boolean> {
+  if (file.bytes <= FALLBACK_MAX_BYTES || file.format.validate === 'whole' || !hasMultipart(store)) return false;
+  return !(await store.multipartCreateOnly());
+}
+
+export async function modeOf(store: Store, file: DeclaredFile): Promise<UploadMode> {
+  if (file.format.validate === 'whole' || !hasMultipart(store)) return 'spool';
+  return (await store.multipartCreateOnly()) ? 'multipart' : 'spool';
+}

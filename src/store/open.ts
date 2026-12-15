@@ -12,6 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
+import { cancelQuietly, readBounded, type StreamPutOptions } from '@foliwake/versioned-repository/store';
 import { createFilesystemStore, type FilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
 import { fileBucketRoot, isFileEndpoint } from '../sites/storage-config.js';
@@ -40,6 +41,18 @@ function backing(root: string, { create = false }: { create?: boolean } = {}): F
   return store;
 }
 
+// A missing folder is a rejected promise, and the body nobody will read is cancelled.
+async function putStreamIn(root: string, key: string, body: ReadableStream<Uint8Array>, options: StreamPutOptions) {
+  let store: FilesystemStore;
+  try {
+    store = backing(root);
+  } catch (error) {
+    await cancelQuietly(body, error);
+    throw error;
+  }
+  return store.putStreamCreateOnly(key, body, options);
+}
+
 function localBucket(root: string): LocalBucketStore {
   const store: LocalBucketStore = {
     kind: 'local',
@@ -48,7 +61,9 @@ function localBucket(root: string): LocalBucketStore {
     get: async (key) => backing(root).get(key),
     head: async (key) => backing(root).head(key),
     getStream: async (key, options) => backing(root).getStream(key, options),
+    readBounded: async (key, maxBytes) => readBounded(backing(root), key, maxBytes),
     putCreateOnly: async (key, bytes, contentType) => backing(root).putCreateOnly(key, bytes, contentType),
+    putStreamCreateOnly: async (key, body, options) => putStreamIn(root, key, body, options),
     putIfMatch: async (key, bytes, token, contentType) => backing(root).putIfMatch(key, bytes, token, contentType),
   };
   Object.defineProperty(store, LOCAL, { enumerable: false, value: true });

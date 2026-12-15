@@ -1,10 +1,10 @@
 // The size limits of a release's data files: each data file within its kind's limit on the site (an entry made
 // under a higher limit, such as a reviewed preview, can meet a lowered one), and the bytes of every data file and
-// companion file the composed release lists (`metadata.files`), each sha256 counted once, within
-// `files.maxReleaseBytes`. Nothing is read from the store. Checked before the first upload of a publish, a preview
-// and a migration, and again on the composition of every attempt (a rebase): a refusal after an earlier attempt's
-// uploads writes nothing further and commits nothing; the immutable objects that attempt wrote stay in the store,
-// in no release.
+// companion file the composed release lists (`metadata.files`) that travelled inside the snapshot (no `pointer:
+// true`, file-layer §3), each sha256 counted once, within `files.maxReleaseBytes`. Nothing is read from the store.
+// Checked before the first upload of a publish, a preview and a migration, and again on the composition of every
+// attempt (a rebase): a refusal after an earlier attempt's uploads writes nothing further and commits nothing; the
+// immutable objects that attempt wrote stay in the store, in no release.
 import { DATA_KINDS, type DataSettings, type FileKind, fileKindById } from '../files/kinds.js';
 import {
   DEFAULT_FILE_CEILINGS,
@@ -22,24 +22,35 @@ import type { PreparedEntry } from './snapshot.js';
 
 type ReleaseSettings = Pick<DataSettings, 'maxReleaseBytes' | 'releaseCeilingBytes' | 'settingName' | 'limits'>;
 
-// Every stored file of an entry's data: each data file and its companions.
-function storedFilesOf(entry: ContentEntry): EntryStoredFile[] {
-  return Object.values(entry.metadata.files ?? {}).flatMap((file) => [file, ...(file.companions ?? [])]);
+// Every stored file of an entry's data that travelled inside the snapshot: each data file not recorded as
+// `pointer: true` (file-layer §3, slice 4d), and every companion (companions follow their own path, never a pointer).
+function inlineFilesOf(entry: ContentEntry): EntryStoredFile[] {
+  return Object.values(entry.metadata.files ?? {}).flatMap((file) => {
+    const own = file.pointer === true ? [] : [file];
+    return [...own, ...(file.companions ?? [])];
+  });
 }
 
-/** The bytes of the data files of these entries, each sha256 once. */
+/**
+ * The bytes of the data files of these entries that travelled inside the snapshot, each sha256 once. A
+ * pointer-backed file is bounded by its kind's limit only (and, from slice 10a-1, by `maxSiteBytes`).
+ */
 export function releaseDataBytes(entries: Iterable<ContentEntry>): number {
   const sizes = new Map<string, number>();
-  for (const entry of entries) for (const file of storedFilesOf(entry)) sizes.set(file.sha256, file.bytes);
+  for (const entry of entries) for (const file of inlineFilesOf(entry)) sizes.set(file.sha256, file.bytes);
   return [...sizes.values()].reduce((sum, bytes) => sum + bytes, 0);
 }
+
+/** Files behind a pointer do not count against `maxReleaseBytes` (file-layer §3). */
+const POINTER_HINT = 'A large file can go behind a pointer instead: `foliwake asset add <file>`.';
 
 // How to get past the release limit: raise it while the installation allows, otherwise make the files smaller.
 function releaseFix(settings: ReleaseSettings): string {
   const shrink = 'Remove or shrink a data file';
   const ceiling = settings.releaseCeilingBytes ?? DEFAULT_RELEASE_CEILING_BYTES;
-  if (settings.maxReleaseBytes >= ceiling) return `${shrink}; this installation allows at most ${sizeText(ceiling)}.`;
-  return `${shrink}, or ${raiseText(settings, 'files.maxReleaseBytes', ceiling)}.`;
+  const limit = settings.maxReleaseBytes >= ceiling ? `; this installation allows at most ${sizeText(ceiling)}` : '';
+  const raise = limit === '' ? `, or ${raiseText(settings, 'files.maxReleaseBytes', ceiling)}` : '';
+  return `${shrink}${limit}${raise}. ${POINTER_HINT}`;
 }
 
 /** The refusal of `total` data bytes over the site's release limit (PUBLISH_DATA_LIMIT). */

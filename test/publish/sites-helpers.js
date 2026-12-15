@@ -11,7 +11,7 @@ import path from 'node:path';
 import { AwsClient } from 'aws4fetch';
 
 import { loadProjectConfig } from '../../dist/sites/config.js';
-import { REPO, commitCode, git, gitInit, helpPage } from './helpers.js';
+import { REPO, commitCode, git, gitInit, helpPage, isStoreWrite } from './helpers.js';
 
 export { git, helpPage };
 
@@ -71,7 +71,7 @@ export async function memorySnapshot(store) {
   return out;
 }
 
-export const writesIn = (store, from = 0) => store.log.slice(from).filter(([op]) => op === 'putCreateOnly' || op === 'putIfMatch');
+export const writesIn = (store, from = 0) => store.log.slice(from).filter(([op]) => isStoreWrite(op));
 
 function digest(bytes) {
   return createHash('sha256').update(bytes).digest('hex');

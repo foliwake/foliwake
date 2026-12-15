@@ -170,8 +170,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - They come only from `local-markdown` (also a created site's project pages) and `git-markdown`.
     `google-drive-markdown`, `google-docs` and `drupal` do not offer them yet: on a site with `files`, a page of
     theirs that links a data file fails its sync with `SOURCE_MEDIA_INCOMPLETE`. Planned: Drive files and Docs links
-    to Drive files; Drupal later. A folder that the CLI pushes to a server source (`cli-push`) carries Markdown and
-    images only.
+    to Drive files; Drupal later. A server source filled by pushes (`cli-push`) takes data files and pointer files
+    since slice 4d, but the open CLI's `foliwake preview` in a project folder (foliwake-js) still sends Markdown and
+    images only, and does not yet run the batch check or send pointers in place of large files; the engine's side
+    of that push is built (`src/files/local/folder-assets.ts`). Until the CLI catches up, a pushed project gets data
+    files only through another source.
   - `git-markdown`: Git LFS is not supported (an LFS data file is refused; commit it directly, within the limits),
     and a data file inside the Drive art folder of `driveImages` is refused (data files come from the commit only).
   - Three data kinds only: GeoJSON (5 MB by default), MP3 (20 MB) and text (CSV, JSON, text, 5 MB, opt-in). No PDF,
@@ -183,15 +186,82 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - `image` is a policy entry of the registry: images keep their own pipeline (default 20 MB, which a site may lower
     and an installation may raise), and image variants keep answering byte ranges although the entry's delivery says
     no ranges.
-  - A preview or publish still reads each data file whole into memory, up to its effective limit, and holds the
-    files of the pages it prepares (each distinct file once) until it uploads them; the size limits
-    are checked after preparation, before the first upload, and again on each rebase. `page check` and `foliwake dev` read only what a format's check
-    needs (the first bytes of an MP3; a GeoJSON or text file whole), and `foliwake dev` hashes the file in chunks.
-    No large-file upload, no pointer files (`.ptr`), no `foliwake asset` commands.
+  - A preview or publish hashes each data file in pieces and streams it from its pinned copy of the content to the
+    store (create-only, held to its size and SHA-256 before it becomes visible): no data file is held whole in
+    memory (a 150 MB MP3 previews and publishes with tens of MB, on a local folder store and on SeaweedFS). The
+    pinned copy stays on disk until the operation ends. Its format's check still reads what it needs (the first
+    bytes of an MP3; a GeoJSON or text file whole, within its limit). The size limits are checked after
+    preparation, before the first upload, and again on each rebase. `page check` and `foliwake dev` read only what
+    a format's check needs, and `foliwake dev` hashes the file in chunks. A preview or publish sends one streamed
+    request per file (an S3 store's single-request limit applies, 5 GiB on AWS); multipart writes are used only by
+    the upload routes below.
+  - Upload routes (`/api/sites/<site>/files/*`, `docs/contracts/files-api.md`, slice 4c, 2026-12-14): a batch check and
+    uploads in 16 MiB parts that resume, used by `foliwake asset` and pointer files (slice 4d). Not yet: download
+    addresses in the batch check (`operation: "download"`, with pulled pointers and the dev cache; `asset fetch` reads one
+    whole file at a time, without ranges), `maxSiteBytes`, takedown refusals, the collector's claims, a cap on open
+    upload sessions per site, and an upload grant for CI keys (people with `files.write` only). The rate
+    limits (120 batch checks and whole-file uploads, 600 session requests a minute per account) count per server
+    process. A storage move does not carry upload sessions over: an upload in flight starts again on the new storage.
+  - Pointer files (`<file>.ptr`, slice 4d, 2026-12-14) stand for a file already in the site's store. A file behind a
+    pointer is bounded by its kind's limit only: `maxReleaseBytes` counts only files that travelled inside the
+    snapshot, and `maxSiteBytes` is not enforced yet (slice 10a-1), so nothing bounds the total of pointer-backed
+    bytes before then; `site status` does not show that total yet either.
+  - A sync asks the site's store about each pointer's file before its snapshot can be selected; `page check` and
+    `foliwake dev` do not (they check the pointer, its type and size, and a real file beside it). Every sync asks
+    again, once per file, also for pages its page cache gives back. `foliwake dev` cannot play a file it has only the pointer of
+    (the local cache comes later, with pull; `foliwake asset fetch --beside` puts the file next to its pointer, where dev
+    serves it while it matches). Pointers come from local folders and Git; Drive and Docs follow with their files
+    later. A GeoJSON file behind a pointer has no feature count in its release record.
+  - The CLI's hash cache (`asset push`) trusts an unchanged file only on ext4, XFS, Btrfs, tmpfs, ZFS and F2FS on
+    Linux and APFS on macOS (its type number checked on macOS 26 only), and only for a file whose ctime has a part
+    below the second. Elsewhere (HFS+, overlayfs, network mounts, FAT, Windows) every file is read on every run.
+    Whoever can set a file's ctime (root, a clock change) can make an edited file look unchanged; `--verify` reads
+    every file. A pointer file is written only from bytes read at that moment, never from a cached digest; the
+    pointers a folder push makes in memory do come from the cache. The rule that re-hashes files hashed within 24
+    hours before a publish from a folder exists in the cache but nothing uses it yet (a publish from a project folder
+    is the open CLI's). `asset status` calls a pointer unused when no page of the same folder links it; its "cached
+    locally" compares the size only (`asset fetch` checks the SHA-256).
+  - Upload sessions, claims and receipts are records in the site's store that are never deleted (small JSON). A
+    session expires after 7 days; its store multipart upload is aborted when a later request finds it expired or
+    takes it over, otherwise it stays at the store (set the bucket's lifecycle rule for incomplete multipart
+    uploads). No `foliwake asset uploads --abort-stale` yet.
+  - On a local folder store (no multipart writes), and for GeoJSON and text files on any store, parts are spooled to
+    a scratch folder of the server process's own under the site's state folder (`uploads/process-<random>/`); no
+    process reads or removes another's. A request that reaches another server process, or a server started again,
+    rolls the session back to the parts that process holds, and the client sends the rest again: a restart during
+    a spooled upload sends the file again from its first part. Several server processes behind one address (a
+    Cloud or multi-instance deployment) need sticky routing per upload session, or accept such rollbacks; the
+    client stops with `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts. Spooled parts of a session
+    nobody finishes stay on disk until a later request on that process ends the session or finds it expired, and a
+    batch check removes, at most every ten minutes, that process's folders idle for an hour whose session ended
+    (also elsewhere). What a process that ended leaves stays for 8 days (the 7-day session lifetime and a day); a
+    batch check on a later process then removes it one session folder at a time, and the process folder once empty.
+    Each session takes at most its file and two parts of one process's scratch.
+  - On the multipart path the server hashes each file with a SHA-256 written in JavaScript (its state is saved in
+    the session record, so any process can take the next part): about 140 MB/s, a few seconds for a 300 MB file.
+  - Each part must arrive within the listener's request timeout (60 s; 120 s through `foliwake server`'s one port):
+    a 16 MiB part needs about 2.3 Mbit/s or more.
+  - A conditional completion (`If-None-Match: *` on `CompleteMultipartUpload`) and the part tests are verified on
+    SeaweedFS 4.48 only, where two completions of one file at the same moment may both write it (the same checked
+    bytes, written twice); AWS S3 documents it; R2 and MinIO are not verified. The completion request has the store's
+    request timeout (10 s by default), which a store that takes long to join many parts may exceed (the upload is
+    then asked to complete again).
+  - A store without streaming writes (a custom store; every built-in one has them) gets each data file read whole
+    into memory, up to 100 MiB; a larger file is refused (`PUBLISH_DATA_LIMIT`).
+  - A local folder store (`file://`) keeps a file over 4 MiB that a preview or publish streamed as checked 4 MiB
+    pieces in its database; the first such file upgrades the database (schema 2), after which an older engine
+    refuses to open that store. Downgrading the engine then needs the store's backup from before the upgrade.
+  - Some checks of a stored data file still read it whole into memory where no content ETag answers for it: a
+    reviewed preview's older `preview/` copies (previews made before shared media keys), and the storage move.
+    Checks of shared files (a migration's reviewed preview, a preview over another state database's preview,
+    `FOLIWAKE_VERIFY_EXISTING=1`) hash them as they stream, reading the whole file from the store even where a
+    content ETag could have answered without it. An S3 store is asked to check the SHA-256 itself
+    (`x-amz-checksum-sha256`) only where a probe showed that it does (SeaweedFS 4.48 does; AWS S3, R2 and MinIO are
+    not verified yet); the engine holds every store to the declared bytes whether or not the store checks them.
   - A sync holds each data file and image to its kind's limit on the site, but every file a source plugin hands over
-    is also held to the 20 MB limit of a source job (bytes travel in memory until streaming upload): a raised limit
-    above 20 MB works for local folders (`page check`, `foliwake dev`, preview and publish of a folder), not through
-    a sync. A plugin is told the extensions, not the limits: before it reads, it holds a data file to the kind's
+    is also held to the 20 MB limit of a source job (a plugin hands bytes over in memory; planned with Drive
+    files): a raised limit above 20 MB works for local folders (`page check`, `foliwake dev`, preview and publish of
+    a folder), not through a sync. A plugin is told the extensions, not the limits: before it reads, it holds a data file to the kind's
     default ceiling (GeoJSON and text 50 MB, MP3 200 MB), and the engine applies the site's limit to what it got.
   - Lowering a kind's data file limit (or `maxReleaseBytes`) below a file a live page links makes the next preview,
     publish or migration refuse (`PUBLISH_DATA_LIMIT`), as a lowered `maxReleaseBytes` did, until the file is
@@ -346,7 +416,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   standalone Google Docs connector (an explicit page list) still writes no blocks and stays refused on a site
   with `authoring: blocks-v3`.
 - Variant labels: a Google Docs caption may name a variant by its label
-  (`Вопрос (лампы теплицы)`), but Markdown takes the variant's name only (`:::question lamps`), and
+  (`Question (greenhouse lamps)`), but Markdown takes the variant's name only (`:::question lamps`), and
   `drive to-docs` still writes the name in the captions it makes. A `variantIds` mismatch is a warning, not an
   error: the page publishes and the site decides what it shows (the lessons site, a plain list).
 - Sidekick edit links: a caption with a link to `https://sidekick.foliwake.org/edit` (that

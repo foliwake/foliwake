@@ -1,7 +1,7 @@
 // Composing a preview (releases contract §3.4, preview-preserve amendment), moved from index.ts: the
 // shape of a composition, the live bodies copied under preview/ (media keys are shared, never copied),
 // and the checks of what a preview keeps without compiling it. composePreview is in preview-composition.ts.
-import { checkStoredBytes, knownContentEtag } from '@foliwake/versioned-repository/store';
+import { checkStoredBytes, checkStoredStream, knownContentEtag } from '@foliwake/versioned-repository/store';
 
 import type { PublishIntent, RetainedEntry } from './db.js';
 import { entryDialectChanged } from './dialects.js';
@@ -120,7 +120,7 @@ export function previewCopies(
 
   // verifyExisting: a live media object a copy of live lists, read and its SHA-256 compared (no ETag).
   async function readLiveMedia(key: string, digest: string, session: UploadSession): Promise<void> {
-    const found = await checkStoredBytes(store, key, digest, null);
+    const found = await checkStoredStream(store, key, digest, null); // a data file is hashed as it streams
     if (found.status === 'missing') throw new StoreError('integrity', `Live object ${key} is missing from the store`);
     if (found.status === 'different') {
       throw new StoreError('integrity', `Live object ${key} is not the bytes its address names`);
@@ -181,7 +181,8 @@ async function keptObjectStatus(
 ): Promise<'same' | 'different' | 'missing'> {
   if (digest === null) return (await store.get(key)).status === 'ok' ? 'same' : 'missing';
   const etag = verifyExisting ? null : knownContentEtag(digest);
-  return (await checkStoredBytes(store, key, digest, etag)).status;
+  const check = isSharedMediaKey(key) ? checkStoredStream : checkStoredBytes; // a data file is hashed as it streams
+  return (await check(store, key, digest, etag)).status;
 }
 
 /**

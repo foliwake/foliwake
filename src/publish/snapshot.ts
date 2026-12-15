@@ -22,6 +22,7 @@ import type { CompiledReferences } from './compilation-code.js';
 import { type PublishMediaProvider, createPublishMediaProvider } from '../media/index.js';
 import { pageCacheIn } from '../content/page-cache.js';
 import { type DataSettings, dataCacheContext } from '../files/kinds.js';
+import type { BlobLookup } from '../files/pointed.js';
 import { type PublishDataProvider, createPublishDataProvider } from '../files/publish-provider.js';
 import { imageLimitsOf } from '../files/size-limits.js';
 import type { ImageLoading, ImageResize } from '../media/resize.js';
@@ -30,12 +31,20 @@ import { copyTree, linkTree } from '../shared/copy-tree.js';
 import { type ContentEntry, type KeyPrefix, PREVIEW_PREFIX } from './records.js';
 import { type SnapshotContext, prepareEntry } from './snapshot-entry.js';
 
-/** One create-only upload a prepared entry needs (body blob or image variant). */
-export interface Upload {
-  key: string;
-  bytes: Buffer;
-  contentType: string;
+/** A pinned file an upload streams from: its path, size and SHA-256 (hex), hashed when the pin read it. */
+export interface UploadFile {
+  path: string;
+  bytes: number;
+  sha256: string;
 }
+
+/**
+ * One create-only upload a prepared entry needs: bytes in memory (body blob, image variant, Markdown), or a pinned
+ * data file streamed from disk (src/publish/upload-files.ts).
+ */
+export type Upload = { key: string; contentType: string } & (
+  { bytes: Buffer; file?: undefined } | { file: UploadFile; bytes?: undefined }
+);
 
 /** A page result turned into a content entry, with its uploads. */
 export interface PreparedEntry {
@@ -77,6 +86,8 @@ export interface PinSnapshotOptions {
   imageLoading?: ImageLoading | undefined;
   /** The site's data setting (src/sites/file-settings.ts): data links get hashed addresses; absent: none. */
   data?: DataSettings | null | undefined;
+  /** Where a pointer's blob is looked for: the site's store (file-layer §4); absent: every pointer is refused. */
+  blobs?: BlobLookup | undefined;
   /**
    * The code release content is compiled against and
    * its block definitions (null: it defines none). Pages using site blocks are
@@ -108,7 +119,6 @@ export interface PinnedSnapshot {
   site: SiteResult;
   mediaRead: string[];
   prepareEntry(page: PageResult): Promise<PreparedEntry>;
-  readUpload(upload: Upload): Promise<Buffer>;
   dispose(): Promise<void>;
 }
 
@@ -202,15 +212,16 @@ interface PinnedFiles {
   data: PublishDataProvider | null;
 }
 
-function pinnedData(snapshotRoot: string, settings: DataSettings | null | undefined): PublishDataProvider | null {
-  return settings ? createPublishDataProvider({ contentRoot: snapshotRoot, settings }) : null;
+function pinnedData(snapshotRoot: string, options: PinSnapshotOptions): PublishDataProvider | null {
+  const { data: settings, blobs } = options;
+  return settings ? createPublishDataProvider({ contentRoot: snapshotRoot, settings, blobs }) : null;
 }
 
 // The snapshot's site and the helpers bound to it.
 async function snapshotOver(dir: string, snapshotRoot: string, options: PinSnapshotOptions): Promise<PinnedSnapshot> {
   const mediaRead: string[] = []; // content-root-relative sources whose bytes were read
   const media = pinnedMedia(snapshotRoot, options, mediaRead);
-  const data = pinnedData(snapshotRoot, options.data);
+  const data = pinnedData(snapshotRoot, options);
   const site = await buildPinnedSite(dir, snapshotRoot, { media, data }, options);
   const context: SnapshotContext = {
     snapshotRoot,
@@ -228,7 +239,6 @@ async function snapshotOver(dir: string, snapshotRoot: string, options: PinSnaps
     site,
     mediaRead,
     prepareEntry: (page) => prepareEntry(context, page),
-    readUpload: async (upload) => upload.bytes,
     dispose: () => rm(dir, { recursive: true, force: true }),
   };
 }

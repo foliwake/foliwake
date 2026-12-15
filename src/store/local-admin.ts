@@ -2,6 +2,7 @@
 // count them, check one, delete some, and the free space of its disk. SQL on the store's `objects` table
 // (packages/versioned-repository/src/store/filesystem.ts) through a connection of its own, as short as
 // one call. A folder without the store's database holds nothing: every answer is empty.
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { statfs } from 'node:fs/promises';
 import path from 'node:path';
@@ -37,12 +38,32 @@ function withDatabase<T>(root: string, readOnly: boolean, use: (db: DatabaseSync
   }
 }
 
-const LIST_SQL =
-  'SELECT key, length(bytes) AS size, sha256 FROM objects WHERE key >= ? AND key > ? ORDER BY key LIMIT ?';
+// An object's size. A streamed object (filesystem-chunks.ts: an empty row, whose SHA-256 is not that of no
+// bytes, standing for a body kept as chunks) has its size in the `streamed` table, which exists only once the
+// store has taken such a body (schema 2).
+const EMPTY_SHA256 = createHash('sha256').update(new Uint8Array(0)).digest('hex');
+const INLINE_SIZE = 'length(o.bytes)';
+const IS_STREAMED = `length(o.bytes) = 0 AND o.sha256 <> '${EMPTY_SHA256}' AND s.size IS NOT NULL`;
+const STREAMED_SIZE = `CASE WHEN ${IS_STREAMED} THEN s.size ELSE length(o.bytes) END`;
+const STREAMED_JOIN = 'LEFT JOIN streamed s ON s.key = o.key';
+
+const hasStreamedTable = (db: DatabaseSync): boolean =>
+  Boolean(db.prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'streamed'").get());
+
+/** The size expression and the join it needs, for the schema `db` has. */
+function sizeOf(db: DatabaseSync): { size: string; join: string } {
+  return hasStreamedTable(db) ? { size: STREAMED_SIZE, join: STREAMED_JOIN } : { size: INLINE_SIZE, join: '' };
+}
+
+function listSql(db: DatabaseSync): string {
+  const { size, join } = sizeOf(db);
+  return `SELECT o.key, ${size} AS size, o.sha256 FROM objects o ${join}
+    WHERE o.key >= ? AND o.key > ? ORDER BY o.key LIMIT ?`;
+}
 
 /** One page of objects under `prefix`, in key order. Shorter than `limit` only at the end. */
 export function listLocalPage(root: string, { prefix, after, limit }: LocalPageQuery): LocalObject[] {
-  const rows = withDatabase(root, true, (db) => db.prepare(LIST_SQL).all(prefix, after, limit)) ?? [];
+  const rows = withDatabase(root, true, (db) => db.prepare(listSql(db)).all(prefix, after, limit)) ?? [];
   const page: LocalObject[] = [];
   for (const row of rows) {
     const key = String(row.key);
@@ -53,12 +74,15 @@ export function listLocalPage(root: string, { prefix, after, limit }: LocalPageQ
   return page;
 }
 
-const COUNT_SQL =
-  'SELECT COUNT(*) AS n, COALESCE(SUM(length(bytes)), 0) AS b FROM objects WHERE substr(key, 1, length(?)) = ?';
+function countSql(db: DatabaseSync): string {
+  const { size, join } = sizeOf(db);
+  return `SELECT COUNT(*) AS n, COALESCE(SUM(${size}), 0) AS b FROM objects o ${join}
+    WHERE substr(o.key, 1, length(?)) = ?`;
+}
 
 /** How many objects are under `prefix`, and their bytes. */
 export function countLocal(root: string, prefix: string): { objects: number; bytes: number } {
-  const row = withDatabase(root, true, (db) => db.prepare(COUNT_SQL).get(prefix, prefix));
+  const row = withDatabase(root, true, (db) => db.prepare(countSql(db)).get(prefix, prefix));
   return { objects: Number(row?.n ?? 0), bytes: Number(row?.b ?? 0) };
 }
 
@@ -68,15 +92,28 @@ export function hasLocalObject(root: string, key: string): boolean {
   return row !== null && row !== undefined;
 }
 
-/** Deletes the objects at `keys` in one transaction; answers how many there were. */
+// As the store's own putIfMatch forgets a streamed object (filesystem-chunks.ts forget): its `streamed` row goes,
+// and its chunks stay a day (their time restarts) for readers that still stream them; then a sweep deletes them.
+function forgetStreamed(db: DatabaseSync): (key: string) => void {
+  const touch = db.prepare('UPDATE chunks SET written_at = ? WHERE blob IN (SELECT blob FROM streamed WHERE key = ?)');
+  const remove = db.prepare('DELETE FROM streamed WHERE key = ?');
+  return (key) => {
+    touch.run(Date.now(), key);
+    remove.run(key);
+  };
+}
+
+/** Deletes the objects at `keys` in one transaction (a streamed object's body record too); answers how many. */
 export function deleteLocalObjects(root: string, keys: readonly string[]): number {
   if (keys.length === 0) return 0;
   const deleted = withDatabase(root, false, (db) => {
     const remove = db.prepare('DELETE FROM objects WHERE key = ?');
+    const forget = hasStreamedTable(db) ? forgetStreamed(db) : null;
     db.exec('BEGIN IMMEDIATE');
     try {
       let changes = 0;
       for (const key of keys) changes += Number(remove.run(key).changes);
+      for (const key of keys) forget?.(key);
       db.exec('COMMIT');
       return changes;
     } catch (error) {
@@ -93,23 +130,4 @@ export async function localFreeBytes(root: string): Promise<number> {
   while (!existsSync(folder) && path.dirname(folder) !== folder) folder = path.dirname(folder);
   const stats = await statfs(folder);
   return Number(stats.bavail) * Number(stats.bsize);
-}
-
-/** A read of at most `maxBytes`: the object, or only its size when it is larger (its bytes are not loaded). */
-export type LocalBoundedRead =
-  | { status: 'ok'; body: Buffer; token: string; contentType: string | null }
-  | { status: 'missing' }
-  | { status: 'larger'; size: number };
-
-// The length is checked in the same query: a larger object's bytes are never materialised.
-const BOUNDED_SQL = `SELECT token, content_type, length(bytes) AS size,
-  CASE WHEN length(bytes) <= ? THEN bytes END AS bytes FROM objects WHERE key = ?`;
-
-/** The object at `key` if it has at most `maxBytes`; otherwise its size only. */
-export function readLocalBounded(root: string, key: string, maxBytes: number): LocalBoundedRead {
-  const row = withDatabase(root, true, (db) => db.prepare(BOUNDED_SQL).get(maxBytes, key));
-  if (!row) return { status: 'missing' };
-  if (row.bytes === null) return { status: 'larger', size: Number(row.size) };
-  const body = Buffer.from(row.bytes as Uint8Array);
-  return { status: 'ok', body, token: String(row.token), contentType: (row.content_type as string | null) ?? null };
 }

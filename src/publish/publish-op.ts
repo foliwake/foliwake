@@ -17,7 +17,7 @@ import { type CodeReleaseId, type OperationId, entryDigest, findEntry, liveEntry
 import { checkExpect, checkInputs, isPageIdList, refuseOtherLive } from './request-checks.js';
 import type { PreparedEntry } from './snapshot.js';
 import type { PublisherSteps } from './step-types.js';
-import { type SkippedRecheck, referencedObjects } from './upload-session.js';
+import { type SkippedRecheck, putUpload, referencedObjects } from './upload-session.js';
 import * as timings from '../observability/timings.js';
 
 export function checkPages(pages: unknown): string[] {
@@ -291,7 +291,7 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       await timings.phase('upload.content', () =>
         forEachBounded(
           changing.flatMap((p) => p.uploads),
-          (item) => session.put(item.key, item.bytes, item.contentType),
+          (item) => putUpload(session, item),
         ),
       );
       await timings.phase('records', () => buildTarget(intent, live));

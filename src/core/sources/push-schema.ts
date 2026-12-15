@@ -1,12 +1,41 @@
 // `sources.push`: the pages of a project folder, sent by the CLI to a `cli-push` source. The answer is the sync operation of that push.
+import path from 'node:path';
+
 import { z } from 'zod';
+
+import { DATA_KINDS, extensionsOf } from '../../files/kinds.js';
+import { POINTER_SUFFIX } from '../../files/pointer.js';
 
 import { idempotencyKeySchema } from '../operations/schemas.js';
 
 /** A source-relative path of a page or an image: `/`-separated names, none hidden, none climbing. */
 const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
-const PUSHED_FILE = /\.(md|png|jpe?g|gif|webp|avif)$/i;
-export const pushedPath = z.string().max(400).refine((value) => value.split('/').length <= 16 && value.split('/').every((segment) => SEGMENT.test(segment) && segment !== '..') && PUSHED_FILE.test(value));
+const PAGE_OR_IMAGE = /\.(md|png|jpe?g|gif|webp|avif)$/i;
+
+/**
+ * The extensions of the files a page brings besides images (file-layer slice 4d, cli-push carries files): every data
+ * kind's, `.json` of companion records and narration sidecars, `.zip` of companion files, and `.ptr` of pointer files.
+ * Whether the site takes them is decided when the push is read (its `files` setting), as for any source.
+ */
+const DATA_FILE_EXTENSIONS: ReadonlySet<string> = new Set([
+  ...DATA_KINDS.flatMap(extensionsOf),
+  '.json',
+  '.zip',
+  POINTER_SUFFIX,
+]);
+
+const isPushedFile = (value: string): boolean =>
+  PAGE_OR_IMAGE.test(value) || DATA_FILE_EXTENSIONS.has(path.posix.extname(value).toLowerCase());
+
+const isPushedPath = (value: string): boolean => {
+  const segments = value.split('/');
+  return segments.length <= 16 && segments.every((segment) => SEGMENT.test(segment) && segment !== '..');
+};
+
+export const pushedPath = z
+  .string()
+  .max(400)
+  .refine((value) => isPushedPath(value) && isPushedFile(value));
 
 /** At most 700 KB of base64 in all: the API takes 1 MB per request. */
 export const MAX_PUSH_BASE64 = 700_000;
@@ -20,5 +49,9 @@ export const pushInput = z
     expect: z.strictObject({ selected: z.string().nullable() }),
     idempotencyKey: idempotencyKeySchema.optional(),
   })
-  .refine((input) => input.files.reduce((total, file) => total + file.data.length, 0) <= MAX_PUSH_BASE64, { message: 'too large' })
-  .refine((input) => new Set(input.files.map((file) => file.path.toLowerCase())).size === input.files.length, { message: 'duplicate path' });
+  .refine((input) => input.files.reduce((total, file) => total + file.data.length, 0) <= MAX_PUSH_BASE64, {
+    message: 'too large',
+  })
+  .refine((input) => new Set(input.files.map((file) => file.path.toLowerCase())).size === input.files.length, {
+    message: 'duplicate path',
+  });

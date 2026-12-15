@@ -62,7 +62,7 @@ test('download filter: unchanged without data; with data the shared plugin-helpe
   const withData = await openWith(mapTree());
   const expected = [...new Set([...IMAGES_ONLY, ...dataDownloadExtensions(DATA)])];
   assert.deepEqual(withData.requests[0].include, { extensions: expected, hidden: false });
-  assert.deepEqual(dataDownloadExtensions(DATA), ['.geojson', '.json', '.mp3', '.zip']);
+  assert.deepEqual(dataDownloadExtensions(DATA), ['.geojson', '.json', '.mp3', '.ptr', '.zip']);
 });
 
 test('with driveImages: `.json` asked for once; a data file comes from Git, one in art/ is refused', async () => {
@@ -286,4 +286,14 @@ test('fingerprints: a data file edit changes the page; pages without data links 
   assert.notEqual(withoutData.schools, before.schools, 'the data link is no input without `files`');
   const withRecord = await listedFingerprints({ ...base, 'data/schools.geojson.companions.json': RECORD }, DATA);
   assert.equal(withRecord.schools, null, 'a companion record: no fingerprint, the page is read again');
+});
+
+// The listing covers the folders on the way (their tree ids), so an edit of the real file beside a pointer still
+// changes its folder's id: at worst a page read again, never a change missed.
+test('fingerprints: a pointer is the input of its data file: a pointer-only change is a change', async () => {
+  const talk = { 'talk.md': page('talk', 'Talk', '[Listen](./audio/a.mp3)'), 'audio/a.mp3': 'ID3-bytes' };
+  const pointed = { ...talk, 'audio/a.mp3.ptr': '{"pointer":1}' };
+  const first = await listedFingerprints(pointed, DATA);
+  const repointed = await listedFingerprints({ ...pointed, 'audio/a.mp3.ptr': '{"pointer":2}' }, DATA);
+  assert.notEqual(repointed.talk, first.talk, 'a pointer-only change changes the page');
 });

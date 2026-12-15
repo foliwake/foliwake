@@ -26,6 +26,8 @@ export interface PageDataFile {
   record?: string;
   /** The files prepared next to the data file, named by the record. */
   companions: Array<{ name: string; kind: string; type: string; bytes: number }>;
+  /** Only when a pointer file (`<path>.ptr`) stands for the file (file-layer §4): its digest is the page's input. */
+  pointer?: true;
 }
 
 /** What processPage gives the data step: the site's setting and where data files are described. */
@@ -145,5 +147,6 @@ function pageDataFile(file: DescribedData): PageDataFile {
     ...(file.features === undefined ? {} : { features: file.features }),
     ...(file.record === null ? {} : { record: file.record }),
     companions,
+    ...(file.pointer === undefined ? {} : { pointer: true as const }),
   };
 }

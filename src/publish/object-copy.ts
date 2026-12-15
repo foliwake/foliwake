@@ -1,6 +1,11 @@
 // Object requests of a publisher's upload and check phases (code-deploy speed work, 2026-11-12):
 // how many run at a time, and the release copy of a reviewed preview object to live.
-import { checkStoredBytes, knownContentEtag, rememberContentEtag } from '@foliwake/versioned-repository/store';
+import {
+  checkStoredBytes,
+  checkStoredStream,
+  knownContentEtag,
+  rememberContentEtag,
+} from '@foliwake/versioned-repository/store';
 import { putEntryObject } from '@foliwake/versioned-repository/foliwake-records';
 
 import { digestBytes } from '../shared/canonical.js';
@@ -32,7 +37,7 @@ export async function requireSharedObject(
   { verifyExisting = false }: { verifyExisting?: boolean } = {},
 ): Promise<void> {
   const etag = verifyExisting ? null : knownContentEtag(digest);
-  const found = await checkStoredBytes(store, key, digest, etag);
+  const found = await checkStoredStream(store, key, digest, etag); // a data file is hashed as it streams
   if (found.status === 'same') {
     count('upload.shared-kept');
     return;
