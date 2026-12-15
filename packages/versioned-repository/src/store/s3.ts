@@ -15,6 +15,7 @@ import { StoreError } from './errors.js';
 import { type RequestParts, encodeKey, signS3Request } from './s3-signing.js';
 import { answerOfStreamedGet, headSizeOf } from './s3-streams.js';
 import { boundedErrorBody, isMissingKey } from './s3-error-body.js';
+import { headerReads } from './s3-header-reads.js';
 import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes, s3ErrorCode } from './s3-errors.js';
 import { tokenOfAnswer, unexpectedAnswer } from './s3-errors.js';
 import { checksumChecked } from './s3-checksum.js';
@@ -56,7 +57,7 @@ export interface S3Store extends Store, MultipartStore {
   /** The object's size and type, without its bytes. */
   head(key: string): Promise<HeadResult>;
   /** The object's bytes as a stream, so that a large one is never held in memory. `range`: an RFC 9110 `bytes=` value. */
-  getStream(key: string, options?: { range?: string }): Promise<StreamResult>;
+  getStream(key: string, options?: { range?: string; signal?: AbortSignal }): Promise<StreamResult>;
   /** One create-only PUT from a stream, never held whole (s3-stream-put.ts). */
   putStreamCreateOnly(
     key: string,
@@ -232,44 +233,8 @@ export function createS3Store({
   const streaming = { timeoutMs, metrics, objectUrl, transport, countsSent: isOwnFetch };
   const completionProbe = { identity, remove: probes.remove, store: () => store };
 
-  // A read whose body stays unread: the timeout covers the wait for the headers only, because a
-  // large object may take far longer to arrive than any request should take to start.
-  async function sendForHeaders(op: string, key: string, method: string, headers: Record<string, string>): Promise<Response> {
-    const start = performance.now();
-    let attempts = 0;
-    try {
-      for (let attempt = 0; ; attempt++) {
-        attempts += 1;
-        const response = await sendOnceForHeaders(op, key, method, headers);
-        if (response.status !== 429 || attempt >= throttleRetries) return response;
-        await response.body?.cancel();
-        const delay = throttleDelayMs * 2 ** attempt * (1 + Math.random());
-        recordBackoff(delay, metrics);
-        await new Promise((resolve) => setTimeout(resolve, delay));
-      }
-    } finally {
-      recordLogical({ op, key, ms: performance.now() - start, attempts }, metrics);
-    }
-  }
-
-  async function sendOnceForHeaders(op: string, key: string, method: string, headers: Record<string, string>): Promise<Response> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new DOMException(`timed out after ${timeoutMs} ms`, 'TimeoutError')), timeoutMs);
-    const sentAt = performance.now();
-    try {
-      const request = await signedRequest(op, key, objectUrl(key), { method, headers, body: undefined, signal: controller.signal });
-      const response = await fetchImpl(request);
-      const down = Number(response.headers.get('content-length') ?? 0);
-      recordPhysical({ op, key, status: response.status, ms: performance.now() - sentAt, up: 0, down }, metrics);
-      return response;
-    } catch (error) {
-      if (error instanceof StoreError) throw error;
-      recordPhysical({ op, key, status: null, ms: performance.now() - sentAt, up: 0, down: 0 }, metrics);
-      throw new StoreError('unavailable', `${op} ${key}: store unavailable (${describeError(error)})`, { cause: error });
-    } finally {
-      clearTimeout(timer);
-    }
-  }
+  const headerContext = { timeoutMs, throttleRetries, throttleDelayMs, metrics, objectUrl, fetch: fetchImpl };
+  const readHeaders = headerReads({ ...headerContext, sign: signedRequest });
 
   const store: S3Store = {
     kind: 's3',
@@ -320,17 +285,18 @@ export function createS3Store({
     },
 
     async head(key): Promise<HeadResult> {
-      const response = await sendForHeaders('head', key, 'HEAD', {});
+      const response = await readHeaders({ op: 'head', key, method: 'HEAD', headers: {} });
       if (response.status === 404) return { status: 'missing' };
       if (response.status !== 200) throw unexpected('head', key, await boundedErrorBody(response), false);
       return { status: 'ok', size: headSizeOf(response, key), contentType: response.headers.get('content-type') };
     },
 
-    async getStream(key, { range } = {}): Promise<StreamResult> {
-      const response = await sendForHeaders('get', key, 'GET', range ? { Range: range } : {});
+    async getStream(key, { range, signal } = {}): Promise<StreamResult> {
+      const headers: Record<string, string> = range ? { Range: range } : {};
+      const response = await readHeaders({ op: 'get', key, method: 'GET', headers, signal });
       const isAnswered = response.status === 200 || response.status === 206 || response.status === 416;
       if (isAnswered) return answerOfStreamedGet({ key, range, head: () => store.head(key) }, response);
-      const error = await boundedErrorBody(response);
+      const error = await boundedErrorBody(response, signal);
       if (isMissingKey(error)) return { status: 'missing' };
       throw unexpected('get', key, error, false);
     },

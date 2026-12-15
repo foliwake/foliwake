@@ -1,7 +1,9 @@
 // The bounded read (readBounded) on S3, against the local SeaweedFS of docker-compose.yml (test keys only). The
 // answers' bodies are replaced by streams that give bytes only when the reader pulls, counting pulls, bytes and
 // cancellations: an oversize object is refused before any of its body is pulled, and an error answer's body is
-// read no further than an error can need (a 404 cut short is never taken as a missing key).
+// read no further than an error can need (a 404 cut short is never taken as a missing key). Answers made up in
+// the test (no SeaweedFS needed): a deadline ends the request itself, also while an error body stalls; a
+// cancellation that never ends never holds a read; a 200 whose Content-Range names a part is refused.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -125,5 +127,93 @@ describe('S3 bounded reads (local SeaweedFS)', { skip: env.skip }, () => {
     await assert.rejects(readBounded(store, 'absent', CEILING), { name: 'StoreError' });
     const plain = createS3Store(config);
     assert.deepEqual(await readBounded(plain, 'absent', CEILING), { status: 'missing' });
+  });
+});
+
+/** A store whose every request is answered by `answer(request)`, recording the requests. */
+function madeUpStore(answer) {
+  const requests = [];
+  const fetchAnswer = async (input, init) => {
+    const request = new Request(input, init);
+    requests.push(request);
+    return answer(request);
+  };
+  const config = { endpoint: 'http://127.0.0.1:9', bucket: 'made-up', accessKeyId: 'k', secretAccessKey: 's' };
+  return { store: createS3Store({ ...config, fetch: fetchAnswer, throttleRetries: 0 }), requests };
+}
+
+/** A body that gives `first` and then nothing; `cancel` runs when it is cancelled, `stalled` when it stalls. */
+function stallingBody(first, cancel, stalled = () => {}) {
+  let given = false;
+  const pull = (controller) => {
+    if (given) {
+      stalled();
+      return new Promise(() => {});
+    }
+    given = true;
+    controller.enqueue(new Uint8Array(first));
+  };
+  return new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
+}
+
+const never = () => new Promise(() => {});
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+describe('S3 bounded reads: deadlines, cancellations, contradictions (made-up answers)', () => {
+  test('an error answer whose body stalls: the deadline aborts the request and cancels the body', async () => {
+    const meter = { cancels: 0, pulled: null };
+    const cancel = () => {
+      meter.cancels += 1;
+    };
+    const pulled = new Promise((resolve) => {
+      meter.pulled = resolve;
+    });
+    const body = stallingBody(Buffer.from('<Error>'), cancel, meter.pulled);
+    const { store, requests } = madeUpStore(() => new Response(body, { status: 500 }));
+    const deadline = new AbortController();
+    const reading = readBounded(store, 'k', 64, { signal: deadline.signal });
+    await pulled; // the error body is being read, and stalls
+    deadline.abort();
+    await assert.rejects(reading, { name: 'StoreError', kind: 'unavailable' });
+    await nextTurn();
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].signal.aborted, true, 'the request itself was aborted');
+    assert.equal(meter.cancels, 1, 'the stalled error body was cancelled');
+  });
+
+  test('an oversize 200 whose cancellation never ends: too large at once', { timeout: 5000 }, async () => {
+    const body = stallingBody(Buffer.alloc(0), never);
+    const headers = { 'content-length': '100', etag: '"t"' };
+    const { store } = madeUpStore(() => new Response(body, { status: 200, headers }));
+    assert.deepEqual(await readBounded(store, 'k', 4), { status: 'too_large', size: 100 });
+  });
+
+  test(
+    'more bytes than declared, with a cancellation that never ends: an integrity failure at once',
+    {
+      timeout: 5000,
+    },
+    async () => {
+      const body = stallingBody(Buffer.alloc(8, 1), never);
+      const headers = { 'content-length': '4', etag: '"t"' };
+      const { store } = madeUpStore(() => new Response(body, { status: 200, headers }));
+      await assert.rejects(readBounded(store, 'k', 64), { name: 'StoreError', kind: 'integrity' });
+    },
+  );
+
+  test('a 200 whose Content-Range names a part is refused and cancelled; one naming the whole is read', async () => {
+    const meter = { cancels: 0 };
+    const cancel = () => {
+      meter.cancels += 1;
+    };
+    const part = { 'content-length': '4', 'content-range': 'bytes 0-3/9', etag: '"t"' };
+    const partial = madeUpStore(() => new Response(stallingBody(Buffer.from('abcd'), cancel), { headers: part }));
+    await assert.rejects(readBounded(partial.store, 'k', 4), { name: 'StoreError', kind: 'unavailable' });
+    await nextTurn();
+    assert.equal(meter.cancels, 1);
+    const whole = { 'content-length': '4', 'content-range': 'bytes 0-3/4', etag: '"t"' };
+    const full = madeUpStore(() => new Response(Buffer.from('abcd'), { headers: whole }));
+    const got = await readBounded(full.store, 'k', 4);
+    assert.deepEqual([got.status, got.body.toString()], ['ok', 'abcd']);
   });
 });

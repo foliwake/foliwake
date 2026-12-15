@@ -1,7 +1,8 @@
 // The answers of an S3 store's getStream (s3.ts) to a 200, 206 or 416, and a HEAD's size. A part must be the
 // range that was asked for, as its Content-Range names it, with a numeric total, and Content-Length must agree. A
-// whole object without Content-Length (a chunked answer) takes its size from a HEAD. A 416 names the total, or a
-// HEAD does. An answer that cannot be told or does not agree is refused, and its body cancelled.
+// whole object without Content-Length (a chunked answer) takes its size from a HEAD; a 200 whose Content-Range
+// names only a part is refused. A 416 names the total, or a HEAD does. An answer that cannot be told or does not
+// agree is refused, and its body cancelled (not waited for: a cancellation that never ends must not hold a read).
 import { resolveByteRange } from './byte-ranges.js';
 import { StoreError } from './errors.js';
 import type { HeadResult, StreamResult } from './types.js';
@@ -66,9 +67,23 @@ function partLength({ key, range }: StreamedGet, response: Response): number {
   return length;
 }
 
+/**
+ * A 200 is the whole object. A Content-Range beside it must name the whole object, of the stated length: one
+ * that names a part (or that cannot be read) contradicts the 200, and the answer is refused, never taken whole.
+ */
+function checkWholeRange(key: string, response: Response, stated: number | null): void {
+  const contentRange = response.headers.get('content-range');
+  if (contentRange === null) return;
+  const part = partOf(contentRange);
+  const isWhole = part !== null && part.start === 0 && part.end === part.total - 1;
+  const agrees = isWhole && (stated === null || stated === part.total);
+  if (!agrees) throw refused(key, `a 200 whose Content-Range ${contentRange} is not the whole object`);
+}
+
 /** The bytes a 200 carries: its `Content-Length`, or else the object's size by a HEAD. */
 async function wholeLength({ key, head }: StreamedGet, response: Response): Promise<number> {
   const stated = statedLength(response, `get ${key}`);
+  checkWholeRange(key, response, stated);
   if (stated !== null) return stated;
   const facts = await head();
   if (facts.status !== 'ok') throw refused(key, 'the object went missing between GET and HEAD');
@@ -80,7 +95,7 @@ async function lengthOf(get: StreamedGet, response: Response): Promise<number> {
   try {
     return response.status === 206 ? partLength(get, response) : await wholeLength(get, response);
   } catch (error) {
-    await response.body?.cancel().catch(() => {});
+    void response.body?.cancel().catch(() => {});
     throw error;
   }
 }
@@ -106,7 +121,7 @@ function namedTotalOf(response: Response): number | null {
 // The size a 416 names, or a HEAD's when it names none: not every store says it. A HEAD that finds no object
 // makes the read `missing`. A 416 for a range that the size can satisfy is the store's error, not the reader's.
 async function unsatisfiable({ key, range, head }: StreamedGet, response: Response): Promise<StreamResult> {
-  await response.body?.cancel().catch(() => {});
+  void response.body?.cancel().catch(() => {});
   const named = namedTotalOf(response);
   const facts = named === null ? await head() : null;
   if (facts?.status === 'missing') return { status: 'missing' };

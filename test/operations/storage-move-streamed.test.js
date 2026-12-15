@@ -50,7 +50,11 @@ async function streamedSource(name) {
 
 async function listedSizes(admin) {
   const sizes = {};
-  for await (const page of admin.list()) for (const object of page) sizes[object.key] = object.size;
+  for await (const page of admin.list()) {
+    for (const object of page) {
+      sizes[object.key] = object.size;
+    }
+  }
   return sizes;
 }
 

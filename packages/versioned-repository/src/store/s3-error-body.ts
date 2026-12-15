@@ -17,17 +17,32 @@ export interface ErrorAnswer {
   truncated: boolean;
 }
 
-/** The answer's status and headers, and its body read no further than ERROR_BODY_MAX_BYTES. */
-export async function boundedErrorBody(response: Response): Promise<ErrorAnswer> {
+/**
+ * The answer's status and headers, and its body read no further than ERROR_BODY_MAX_BYTES. A caller's signal
+ * ends the read of the body: the body is cancelled, and the read fails as unavailable.
+ */
+export async function boundedErrorBody(response: Response, signal?: AbortSignal): Promise<ErrorAnswer> {
   const { status, headers } = response;
   if (!response.body) return { status, headers, body: Buffer.alloc(0), truncated: false };
+  const reader = response.body.getReader();
+  const stop = () => dropReader(reader);
+  if (signal?.aborted) stop();
+  signal?.addEventListener('abort', stop, { once: true });
   try {
-    const read = await prefixOf(response.body.getReader());
+    const read = await prefixOf(reader);
+    if (signal?.aborted) throw new Error('the read was ended by its caller');
     return { status, headers, ...read };
   } catch (error) {
     throw new StoreError('unavailable', `HTTP ${status}: the error body failed while it arrived`, { cause: error });
+  } finally {
+    signal?.removeEventListener('abort', stop);
   }
 }
+
+/** Cancels what nobody will read, without waiting for the cancellation to end. */
+const dropReader = (reader: ReadableStreamDefaultReader<Uint8Array>): void => {
+  reader.cancel().catch(() => {});
+};
 
 /**
  * Whether a failed GET says the key is absent: a 404 whose code is not NoSuchBucket (a missing bucket is a
@@ -47,11 +62,11 @@ async function prefixOf(reader: ReadableStreamDefaultReader<Uint8Array>) {
     const room = ERROR_BODY_MAX_BYTES - length;
     chunks.push(value.subarray(0, room));
     length += Math.min(value.byteLength, room);
-    if (value.byteLength > room) return { body: await cancelled(reader, chunks, length), truncated: true };
+    if (value.byteLength > room) return { body: cancelled(reader, chunks, length), truncated: true };
   }
 }
 
-async function cancelled(reader: ReadableStreamDefaultReader<Uint8Array>, chunks: Uint8Array[], length: number) {
-  await reader.cancel().catch(() => {});
+function cancelled(reader: ReadableStreamDefaultReader<Uint8Array>, chunks: Uint8Array[], length: number) {
+  dropReader(reader);
   return Buffer.concat(chunks, length);
 }

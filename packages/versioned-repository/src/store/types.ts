@@ -112,10 +112,11 @@ export interface Store {
   head?(key: string): Promise<HeadResult>;
   /**
    * Optional: an object's bytes as a stream. `range`: one RFC 9110 `bytes=` range (byte-ranges.ts); a range
-   * the store does not honour is ignored and the whole object streamed (`contentRange` null). A caller treats
-   * a store without it as "no shortcut" and reads with get().
+   * the store does not honour is ignored and the whole object streamed (`contentRange` null). `signal`: a
+   * store that takes it ends the request, its body included, when it aborts (the S3 adapter does). A caller
+   * treats a store without it as "no shortcut" and reads with get().
    */
-  getStream?(key: string, options?: { range?: string }): Promise<StreamResult>;
+  getStream?(key: string, options?: { range?: string; signal?: AbortSignal }): Promise<StreamResult>;
   /**
    * Optional: the object only when it has at most `maxBytes`, refused by its size before its bytes are
    * materialized (a store whose other reads load an object whole before they know its size has it). Callers use

@@ -8,13 +8,13 @@
 //   and the memory store (the held buffer's length, checked before it is copied);
 // - any other store with `getStream` (S3 and R2, a broker's store) is asked for the first `maxBytes` bytes as a
 //   range; the size it declares (Content-Range or Content-Length, else a HEAD) is checked before the body is
-//   read, and an oversize body is cancelled unread;
+//   read, and an oversize body is cancelled unread; the caller's deadline goes with the request;
 // - a store with neither cannot bound a read: StoreError('unsupported').
 //
 // The bytes that arrive are counted (bounded-body.ts). A stream that holds more or fewer bytes than its store
 // declared is StoreError('integrity'). A failure while the body arrives (a reset connection), or a read past
 // the deadline its caller gave, is StoreError('unavailable').
-import { type OpenedStream, bodyOf, deadlinePassed, dropStream, openedBefore, passing } from './bounded-body.js';
+import { type OpenedStream, bodyOf, deadlinePassed, dropStream, openedBefore } from './bounded-body.js';
 import { StoreError } from './errors.js';
 import type { BoundedReadResult, Store } from './types.js';
 
@@ -75,12 +75,13 @@ const rangeWithin = (maxBytes: number): string | undefined =>
 async function readStreamWithin(read: StreamRead, ranged: boolean): Promise<BoundedReadResult> {
   const { store, key, maxBytes, signal } = read;
   const getStream = store.getStream as NonNullable<Store['getStream']>;
-  const opening = getStream.call(store, key, ranged ? { range: rangeWithin(maxBytes) } : {});
+  const options = ranged ? { range: rangeWithin(maxBytes), signal } : { signal };
+  const opening = getStream.call(store, key, options);
   const opened = await openedBefore(key, opening, signal);
   if (opened.status === 'missing') return MISSING;
   if (opened.status === 'unsatisfiable') return unranged(read, ranged);
   const size = wholeSizeOf(key, opened);
-  if (size > maxBytes) return refuse(key, opened, size);
+  if (size > maxBytes) return refuse(opened, size);
   if (size !== opened.size) refuseDamaged(key, opened, `a part of an object of ${size} bytes`);
   const body = await bodyOf(key, opened, signal);
   if (opened.token === null && ranged) return readStreamWithin(read, false);
@@ -102,12 +103,9 @@ function wholeSizeOf(key: string, opened: OpenedStream): number {
   throw new StoreError('unavailable', `read ${key}: the store's Content-Range names no size`);
 }
 
-async function refuse(key: string, opened: OpenedStream, size: number): Promise<BoundedReadResult> {
-  try {
-    await opened.stream.cancel();
-  } catch (error) {
-    throw passing(key, error);
-  }
+/** Too large: the stream is cancelled, and the answer does not wait for the cancellation to end. */
+function refuse(opened: OpenedStream, size: number): BoundedReadResult {
+  dropStream(opened);
   return tooLarge(size);
 }
 

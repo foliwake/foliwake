@@ -1,7 +1,8 @@
 // The body of a bounded read through a stream (bounded-read.ts): exactly the bytes the store declared, counted
 // as they arrive, and a deadline over the whole read. A stream that holds more or fewer bytes than declared is
 // StoreError('integrity'); a failure while it arrives (a reset connection) is StoreError('unavailable'); a read
-// past its deadline is StoreError('unavailable'), and its stream is cancelled, also one that opens late.
+// past its deadline is StoreError('unavailable'), and its stream is cancelled, also one that opens late. No
+// cancellation is waited for: a stream whose cancel never ends must not hold the read.
 import { StoreError } from './errors.js';
 import type { StreamResult } from './types.js';
 
@@ -78,7 +79,7 @@ async function collect(reader: ReadableStreamDefaultReader<Uint8Array>, limit: n
     if (done) return Buffer.concat(chunks, length);
     length += value.byteLength;
     if (length > limit) {
-      await reader.cancel();
+      reader.cancel().catch(() => {}); // not awaited: a cancellation that never ends must not hold the read
       return null;
     }
     chunks.push(value);
