@@ -114,6 +114,41 @@ function isRequireCallee(callee, source) {
   return bindingsOf(source, callee.text).some(isMade);
 }
 
+/** The `createRequire(...)` call that made `callee`, when it is a made require; else null. */
+function maker(callee, source) {
+  if (isCreateRequireCall(callee, source)) return callee;
+  if (!ts.isIdentifier(callee)) return null;
+  const made = bindingsOf(source, callee.text).find(
+    (binding) => ts.isVariableDeclaration(binding) && isCreateRequireCall(binding.initializer, source),
+  );
+  return made?.initializer ?? null;
+}
+
+const isImportMetaUrl = (node) =>
+  ts.isPropertyAccessExpression(node) && ts.isMetaProperty(node.expression) && node.name.text === 'url';
+
+/**
+ * The file a made require resolves from, repository-relative: `import.meta.url`, or `new URL('<literal>',
+ * import.meta.url)` (a directory URL resolves as a file in it, as Node does). Null when it cannot be told.
+ */
+function baseOf(made, file) {
+  const [argument] = made.arguments;
+  if (argument && isImportMetaUrl(argument)) return file;
+  const isUrl = argument && ts.isNewExpression(argument) && argument.expression.getText() === 'URL';
+  const [target, against] = isUrl ? (argument.arguments ?? []) : [];
+  if (!target || !ts.isStringLiteralLike(target) || !against || !isImportMetaUrl(against)) return null;
+  const url = new URL(target.text, pathToFileURL(path.join(ROOT, file)));
+  const base = url.pathname.endsWith('/') ? new URL('noop.js', url) : url;
+  return toPosix(path.relative(ROOT, fileURLToPath(base)));
+}
+
+/** Where a require call resolves from: the file itself, a made require's base, or `unknown`. */
+function requireBase(node, source) {
+  const made = maker(node.expression, source);
+  if (made === null) return source.fileName;
+  return baseOf(made, source.fileName) ?? 'unknown';
+}
+
 function callKind(node, source) {
   if (node.expression.kind === ts.SyntaxKind.ImportKeyword) return 'dynamic';
   return isRequireCallee(node.expression, source) ? 'require' : null;
@@ -176,7 +211,8 @@ function callEdge(node, source) {
   const specifier = isLiteral ? argument.text : null;
   const expression = argument ? argument.getText(source) : '';
   const constant = isLiteral ? null : constantOf(argument, source);
-  return { kind, specifier, names: null, line: lineOf(source, node), expression, constant };
+  const base = kind === 'require' ? requireBase(node, source) : source.fileName;
+  return { kind, specifier, names: null, line: lineOf(source, node), expression, constant, base };
 }
 
 /** Every edge of a file, in source order. */
@@ -354,10 +390,17 @@ export function resolveEdge(from, specifier) {
 }
 
 /** The resolved edges of a file: each edge with where it lands (`to`), computed ones with `to: null`. */
+/** Where one edge of `file` lands. */
+export function resolveEdgeOf(file, edge) {
+  if (edge.specifier === null) return null;
+  if (edge.base === 'unknown') return { kind: 'unknown-base', specifier: edge.specifier };
+  return resolveEdge(edge.base ?? file, edge.specifier);
+}
+
 export function resolvedEdgesOf(file) {
   return edgesOf(file).map((edge) => ({
     ...edge,
-    to: edge.specifier === null ? null : resolveEdge(file, edge.specifier),
+    to: resolveEdgeOf(file, edge),
   }));
 }
 
