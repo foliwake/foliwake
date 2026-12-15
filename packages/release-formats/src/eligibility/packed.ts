@@ -35,9 +35,17 @@ function packHex(hex: string, into: Uint8Array, offset: number): void {
   into.set(Buffer.from(hex, 'hex'), offset);
 }
 
-/** The 64 hex digits of the 32 bytes at `offset`. */
+/** Refuses an offset whose 32 bytes are not all inside the view (not merely inside its backing buffer). */
+function checkRowInView(from: Uint8Array, offset: number): void {
+  const inView = Number.isSafeInteger(offset) && offset >= 0 && offset + HASH_BYTES <= from.byteLength;
+  if (!inView) throw new RangeError(`eligibility: no 32-byte row at offset ${offset} of ${from.byteLength} bytes`);
+}
+
+/** The 64 hex digits of the 32 bytes at `offset` of the view. */
 function unpackHex(from: Uint8Array, offset: number): string {
-  return Buffer.from(from.buffer, from.byteOffset + offset, HASH_BYTES).toString('hex');
+  checkRowInView(from, offset);
+  const row = from.subarray(offset, offset + HASH_BYTES);
+  return Buffer.from(row.buffer, row.byteOffset, row.byteLength).toString('hex');
 }
 
 /** The searches below rely on the format's order: members strictly increasing, as `parseShard` returns them. */
@@ -65,7 +73,17 @@ export function packMediaMembers(members: readonly string[]): PackedMediaShard {
   return { hashes, extensionIndex, extensions };
 }
 
+/** Rows of a packed media shard: exactly one 32-byte hash per extension index, or a damaged shard. */
+function mediaRowCount(shard: PackedMediaShard): number {
+  const count = shard.extensionIndex.length;
+  if (shard.hashes.byteLength !== count * HASH_BYTES) {
+    throw new RangeError(`eligibility: ${shard.hashes.byteLength} hash bytes for ${count} media rows`);
+  }
+  return count;
+}
+
 export function unpackMediaMembers(shard: PackedMediaShard): string[] {
+  mediaRowCount(shard);
   return Array.from(shard.extensionIndex, (index, row) => {
     return `${unpackHex(shard.hashes, row * HASH_BYTES)}.${shard.extensions[index]}`;
   });
@@ -98,7 +116,7 @@ export function packedMediaHas(shard: PackedMediaShard, fileName: string): boole
   const key = new Uint8Array(HASH_BYTES);
   packHex(fileName.slice(0, HASH_HEX_DIGITS), key, 0);
   const extension = fileName.slice(HASH_HEX_DIGITS + 1);
-  const count = shard.extensionIndex.length;
+  const count = mediaRowCount(shard);
   let row = lowerBound(shard.hashes, count, HASH_BYTES, key, HASH_BYTES);
   for (; row < count && compareRows(shard.hashes, row * HASH_BYTES, key, 0, HASH_BYTES) === 0; row += 1) {
     if (shard.extensions[shard.extensionIndex[row]!] === extension) return true;
@@ -129,8 +147,16 @@ export function packCodeMembers(members: readonly string[]): PackedCodeShard {
   return { rows };
 }
 
+/** Rows of a packed code shard; a length that is not whole rows is a damaged shard, never truncated. */
+function codeRowCount(rows: Uint8Array): number {
+  if (rows.byteLength % CODE_ROW_BYTES !== 0) {
+    throw new RangeError(`eligibility: ${rows.byteLength} bytes are not whole ${CODE_ROW_BYTES}-byte code rows`);
+  }
+  return rows.byteLength / CODE_ROW_BYTES;
+}
+
 export function unpackCodeMembers(shard: PackedCodeShard): string[] {
-  const count = shard.rows.length / CODE_ROW_BYTES;
+  const count = codeRowCount(shard.rows);
   return Array.from({ length: count }, (_, row) => unpackCodeId(shard.rows, row * CODE_ROW_BYTES));
 }
 
@@ -138,7 +164,7 @@ export function unpackCodeMembers(shard: PackedCodeShard): string[] {
 export function packedCodeHas(shard: PackedCodeShard, id: string): boolean {
   if (!CODE_MEMBER_PATTERN.test(id)) return false;
   const key = packCodeId(id);
-  const count = shard.rows.length / CODE_ROW_BYTES;
+  const count = codeRowCount(shard.rows);
   const row = lowerBound(shard.rows, count, CODE_ROW_BYTES, key, CODE_ROW_BYTES);
   return row < count && compareRows(shard.rows, row * CODE_ROW_BYTES, key, 0, CODE_ROW_BYTES) === 0;
 }

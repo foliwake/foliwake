@@ -62,7 +62,7 @@ test('every set of the channel must be given, and no other; members must have th
   assert.throws(() => buildEligibilityIndex({ site: '', channel: 'live', sets: { code: [], media: [] } }));
   assert.throws(() => buildEligibilityIndex({ site: SITE, channel: 'branch', sets: { code: [], media: [] } }));
   assert.throws(() => buildLive([`${'a'.repeat(64)}.PNG`]), /not a member of set media/);
-  for (const digits of [31, 32, 63, 65]) {
+  for (const digits of [31, 32, 33, 63, 65]) {
     assert.throws(() => buildLive([], [`cd_${'a'.repeat(digits)}`]), /not a member of set code/, `${digits}`);
   }
   const preview = buildEligibilityIndex({

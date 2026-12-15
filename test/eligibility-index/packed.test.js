@@ -90,6 +90,44 @@ test('packed code rows search in the JSON order of random ids', () => {
   assert.equal(packedByteLength(packed), ids.length * 32);
 });
 
+test('a code row is read from its own view: a subarray never reads past its end into the backing buffer', () => {
+  const id = `cd_${'ab'.repeat(32)}`;
+  const backing = new Uint8Array(40);
+  backing.set(packCodeId(id), 4);
+  const view = backing.subarray(4, 36);
+  assert.equal(unpackCodeId(view), id, 'a view with a non-zero byte offset');
+  assert.throws(() => unpackCodeId(backing.subarray(4, 35)), RangeError, '31 bytes of a longer buffer');
+  assert.throws(() => unpackCodeId(packCodeId(id).subarray(0, 31)), RangeError, '31 bytes from offset 0');
+  for (const offset of [-1, 1, 0.5, 32]) {
+    assert.throws(() => unpackCodeId(view, offset), RangeError, `offset ${offset}`);
+  }
+});
+
+test('a packed code shard of partial rows is refused, never truncated', () => {
+  const ids = [`cd_${'1'.repeat(64)}`, `cd_${'2'.repeat(64)}`];
+  const rows = packCodeMembers(ids).rows;
+  const backing = new Uint8Array(rows.length + 8);
+  backing.set(rows, 3);
+  assert.deepEqual(unpackCodeMembers({ rows: backing.subarray(3, 3 + rows.length) }), ids);
+  for (const partial of [rows.subarray(0, 63), backing.subarray(3, 3 + rows.length + 1), rows.subarray(1)]) {
+    assert.throws(() => unpackCodeMembers({ rows: partial }), RangeError, `${partial.length} bytes`);
+    assert.throws(() => packedCodeHas({ rows: partial }, ids[0]), RangeError, `${partial.length} bytes`);
+  }
+});
+
+test('a packed media shard needs one whole hash per row, read from its own view', () => {
+  const members = [`${'a'.repeat(64)}.png`, `${'b'.repeat(64)}.jpg`];
+  const packed = packMediaMembers(members);
+  const backing = new Uint8Array(packed.hashes.length + 8);
+  backing.set(packed.hashes, 5);
+  const shifted = { ...packed, hashes: backing.subarray(5, 5 + packed.hashes.length) };
+  assert.deepEqual(unpackMediaMembers(shifted), members);
+  assert.ok(packedMediaHas(shifted, members[1]));
+  const short = { ...packed, hashes: backing.subarray(5, 4 + packed.hashes.length) };
+  assert.throws(() => unpackMediaMembers(short), RangeError);
+  assert.throws(() => packedMediaHas(short, members[1]), RangeError);
+});
+
 test('media: one hash under two extensions is two members; another extension is a miss', () => {
   const hash = 'c'.repeat(64);
   const members = [`${hash}.jpg`, `${hash}.png`, `${'d'.repeat(64)}.${'z'.repeat(200)}`, `${'e'.repeat(64)}.a`].sort();

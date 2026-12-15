@@ -131,8 +131,10 @@ test('additions of a set the channel does not have, or of the wrong shape, are r
   const root = parsedRoot(buildLive([], []));
   assert.throws(() => mergeEligibilityIndex({ base: root, additions: { 'preview/media': [] } }), TypeError);
   assert.throws(() => mergeEligibilityIndex({ base: root, additions: { code: ['cd_1'] } }), TypeError);
-  const short = `cd_${'1'.repeat(32)}`;
-  assert.throws(() => mergeEligibilityIndex({ base: root, additions: { code: [short] } }), TypeError);
+  for (const digits of [31, 32, 33, 63, 65]) {
+    const code = [`cd_${'1'.repeat(digits)}`];
+    assert.throws(() => mergeEligibilityIndex({ base: root, additions: { code } }), TypeError, `${digits} digits`);
+  }
 });
 
 test('additions must be arrays: a retry after needs_shards reads them again', () => {
