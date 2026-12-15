@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 if (!process.argv[2]) throw new Error('usage: node tools/perf/media-fixture.mjs <out-dir>');
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = path.resolve(process.argv[2]);
-const sharp = createRequire(path.join(REPO, 'package.json'))('sharp');
+const sharp = createRequire(import.meta.url)('sharp');
 const PAGES = 73;
 const IMAGES = 250;
 

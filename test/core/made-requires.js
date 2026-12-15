@@ -42,6 +42,11 @@ function isMemberName(node) {
   return (isMember || ts.isTypeElement(parent)) && parent.name === node;
 }
 
+/** Whether a string names a member: `x['load']`, `{ 'load': y }`. Any other string is only text. */
+const isMemberString = (node) =>
+  ts.isStringLiteralLike(node) &&
+  (ts.isElementAccessExpression(node.parent) || ts.isBindingElement(node.parent) || isMemberName(node));
+
 const isCalled = (node) => ts.isCallExpression(node.parent) && node.parent.expression === node;
 
 /** Whether `node` is the require of a path lookup: `node.resolve(...)`. */
@@ -95,7 +100,7 @@ function readMadeRequires(source) {
   const found = { loads: new Map(), refused: [] };
   const isOwnImport = (node) => [...makers.values()].includes(node.parent);
   for (const node of nodes) {
-    const isName = ts.isIdentifier(node) || ts.isStringLiteralLike(node);
+    const isName = ts.isIdentifier(node) || isMemberString(node);
     const isMaker = ts.isIdentifier(node) && makers.has(node.text) && !isMemberName(node);
     if (!isName || (node.text !== NAME && !isMaker) || isOwnImport(node)) continue;
     if (!isMaker || !isCalled(node)) found.refused.push({ node, why: REASONS.maker });
