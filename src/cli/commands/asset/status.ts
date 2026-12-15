@@ -19,9 +19,10 @@ export default class AssetStatus extends DirectCommand {
 
   async run(): Promise<unknown> {
     const { args, flags } = await this.parse(AssetStatus);
-    const { assetClientOf } = await import('../../asset-target.js');
+    const { assetClientOf, assetPathOf } = await import('../../asset-target.js');
+    const folder = await assetPathOf(args.folder);
     const { assetStatus } = await import('../../../files/local/assets.js');
-    const report = await assetStatus(await assetClientOf(flags), args.folder);
+    const report = await assetStatus(await assetClientOf(flags), folder);
     for (const state of report.states) {
       const notes = [state.cached ? 'cached locally' : null, state.unused ? 'unused' : null].filter(Boolean);
       const store = state.code ? `${state.store} (${state.code})` : state.store;
