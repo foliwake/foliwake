@@ -36,15 +36,19 @@ export function createPrefixedStore(store: Store, prefix: string): PrefixedStore
   const conditional = store.getIfNoneMatch;
   const head = store.head;
   const getStream = store.getStream;
+  const bounded = store.readBounded;
   const putStream = store.putStreamCreateOnly;
   const throttleDelay = store.throttleDelay;
   return {
     kind: store.kind,
     prefix,
     get: (key) => store.get(prefix + key),
-    ...(conditional ? { getIfNoneMatch: (key: string, etag: string) => conditional.call(store, prefix + key, etag) } : {}),
+    ...(conditional
+      ? { getIfNoneMatch: (key: string, etag: string) => conditional.call(store, prefix + key, etag) }
+      : {}),
     ...(head ? { head: (key: string) => head.call(store, prefix + key) } : {}),
     ...(getStream ? { getStream: streamUnder(prefix, store, getStream) } : {}),
+    ...(bounded ? { readBounded: (key: string, max: number) => bounded.call(store, prefix + key, max) } : {}),
     putCreateOnly: (key, bytes, contentType) => store.putCreateOnly(prefix + key, bytes, contentType),
     ...(putStream ? { putStreamCreateOnly: streamedPutUnder(prefix, store, putStream) } : {}),
     ...(throttleDelay ? { throttleDelay: (attempt: number) => throttleDelay.call(store, attempt) } : {}),

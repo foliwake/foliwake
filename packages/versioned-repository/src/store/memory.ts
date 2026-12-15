@@ -8,6 +8,7 @@ import { StoreError, type StoreErrorKind } from './errors.js';
 import { memoryMultipart } from './memory-multipart.js';
 import { cancelQuietly, guardedBody, readGuarded } from './stream-body.js';
 import type {
+  BoundedReadResult,
   MultipartStore,
   GetResult,
   HeadResult,
@@ -22,6 +23,7 @@ type Op =
   | 'get'
   | 'head'
   | 'getStream'
+  | 'readBounded'
   | 'putCreateOnly'
   | 'putStreamCreateOnly'
   | 'putIfMatch'
@@ -130,8 +132,38 @@ async function putStreamed(
   return { status: 'created', token };
 }
 
+/** An object as the memory store holds it. */
+interface Held {
+  body: Buffer;
+  token: string;
+  contentType: string;
+}
+
+/** readBounded(): the held object's length is checked before it is copied; a larger one is never copied. */
+function heldWithin(object: Held | undefined, maxBytes: number): BoundedReadResult {
+  if (!object) return { status: 'missing' };
+  if (object.body.byteLength > maxBytes) return { status: 'too_large', size: object.body.byteLength };
+  return { status: 'ok', body: Buffer.from(object.body), token: object.token, contentType: object.contentType };
+}
+
+/** What the memory store's bounded read uses of it. */
+interface BoundedReadsOf {
+  objects: Map<string, Held>;
+  log: Array<[Op, string]>;
+  maybeFail(op: Op, key: string, when: Fault['when']): void;
+}
+
+/** The store's readBounded, logged; a bounded read is a get for injected faults. */
+function boundedReads({ objects, log, maybeFail }: BoundedReadsOf) {
+  return async (key: string, maxBytes: number): Promise<BoundedReadResult> => {
+    log.push(['readBounded', key]);
+    maybeFail('get', key, 'before');
+    return heldWithin(objects.get(key), maxBytes);
+  };
+}
+
 export function createMemoryStore(): MemoryStore {
-  const objects = new Map<string, { body: Buffer; token: string; contentType: string }>();
+  const objects = new Map<string, Held>();
   let counter = 0;
   const faults = createFaults();
   const maybeFail = faults.maybeFail;
@@ -167,6 +199,7 @@ export function createMemoryStore(): MemoryStore {
       const facts = { token: object.token, contentType: object.contentType };
       return streamFromBytes(Buffer.from(object.body), facts, range);
     },
+    readBounded: boundedReads({ objects, log, maybeFail }),
     async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
       log.push(['putCreateOnly', key]);
       maybeFail('putCreateOnly', key, 'before');

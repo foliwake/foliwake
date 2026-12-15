@@ -84,6 +84,15 @@ export function hasMultipart(store: Store): store is Store & MultipartStore {
   );
 }
 
+/**
+ * A bounded read's answer (bounded-read.ts): the bytes, `missing`, or `too_large` with the object's size when it
+ * has more bytes than the read allowed (none of them were materialized).
+ */
+export type BoundedReadResult =
+  | { status: 'ok'; body: Buffer; token: StoreToken | null; contentType: string | null }
+  | { status: 'missing' }
+  | { status: 'too_large'; size: number };
+
 /** A conditional read's answer: what get() answers, or `not_modified` (the stored ETag is the one asked about; no bytes were sent). */
 export type ConditionalGetResult = GetResult | { status: 'not_modified' };
 
@@ -103,10 +112,18 @@ export interface Store {
   head?(key: string): Promise<HeadResult>;
   /**
    * Optional: an object's bytes as a stream. `range`: one RFC 9110 `bytes=` range (byte-ranges.ts); a range
-   * the store does not honour is ignored and the whole object streamed (`contentRange` null). A caller treats
-   * a store without it as "no shortcut" and reads with get().
+   * the store does not honour is ignored and the whole object streamed (`contentRange` null). `signal`: a
+   * store that takes it ends the request, its body included, when it aborts (the S3 adapter does). A caller
+   * treats a store without it as "no shortcut" and reads with get().
    */
-  getStream?(key: string, options?: { range?: string }): Promise<StreamResult>;
+  getStream?(key: string, options?: { range?: string; signal?: AbortSignal }): Promise<StreamResult>;
+  /**
+   * Optional: the object only when it has at most `maxBytes`, refused by its size before its bytes are
+   * materialized (a store whose other reads load an object whole before they know its size has it). Callers use
+   * readBounded(store, …) of bounded-read.ts, which reads any other store through getStream. A store that wraps
+   * another passes it on.
+   */
+  readBounded?(key: string, maxBytes: number): Promise<BoundedReadResult>;
   /** Writes only when the key is absent (If-None-Match: *). */
   putCreateOnly(key: string, bytes: Uint8Array, contentType?: string): Promise<PutCreateOnlyResult>;
   /**

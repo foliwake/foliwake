@@ -1,9 +1,12 @@
 // The bounded read of a storage move on S3 (src/operations/storage-move/bounded-read.ts), against the local
 // SeaweedFS of docker-compose.yml (test keys only), with fetch intercepted: every path reads no more than it
-// was allowed, also when the object grows between two requests of one read, and a body that breaks while it
-// arrives is a passing failure that the transfer tries again.
+// was allowed, also when the object grows between two requests of one read; a body that breaks while it
+// arrives is a passing failure that the transfer tries again. A made-up answer whose body stalls fails the read
+// at its deadline.
+// On a local bucket, a streamed object (its row empty, its body in chunks) is read whole, not as its empty row.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +16,7 @@ import { closeLocalStores } from '../../dist/store/index.js';
 import { placeOf } from '../../dist/operations/storage-move/bounded-read.js';
 import { transferObject } from '../../dist/operations/storage-move/transfer.js';
 import { createTestBucket, s3Environment } from '../store/helpers.js';
+import { streamOf } from '../store/stream-put-conformance.js';
 import { localPlace } from './storage-move-helpers.js';
 
 const env = await s3Environment();
@@ -59,6 +63,39 @@ async function breaking(response) {
   });
   return new Response(body, { status: response.status, headers: response.headers });
 }
+
+/** A made-up 200 of `size` bytes that sends its first 100 bytes and then nothing more, counting cancellations. */
+function stalling(size, meter) {
+  let sent = false;
+  const pull = (controller) => {
+    if (sent) return new Promise(() => {});
+    sent = true;
+    controller.enqueue(new Uint8Array(100));
+  };
+  const cancel = () => {
+    meter.cancels += 1;
+  };
+  const body = new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
+  return new Response(body, { status: 200, headers: { 'content-length': String(size), etag: '"stalls"' } });
+}
+
+describe('the deadline of a move read (a made-up store answer)', () => {
+  test('a body that stalls after its headers fails the read at its deadline, and is cancelled', async () => {
+    const meter = { cancels: 0 };
+    const config = {
+      endpoint: 'http://127.0.0.1:9',
+      bucket: 'made-up',
+      region: 'us-east-1',
+      accessKeyId: 'k',
+      secretAccessKey: 's',
+      timeoutMs: 50,
+      fetch: async () => stalling(4096, meter),
+    };
+    const reading = placeOf(config).store.readWithin('reads/stalls', 4096);
+    await assert.rejects(reading, { name: 'StoreError', kind: 'unavailable', message: /deadline/ });
+    assert.equal(meter.cancels, 1, 'the stalled body was cancelled');
+  });
+});
 
 describe('bounded reads on S3 (local SeaweedFS)', { skip: env.skip }, () => {
   const cleanups = [];
@@ -137,5 +174,18 @@ describe('bounded reads on S3 (local SeaweedFS)', { skip: env.skip }, () => {
     assert.equal(copied.size, 23);
     assert.equal(gets, 2, 'read once more after the broken body');
     assert.equal((await to.store.get(key)).body.toString(), 'a body that breaks once');
+  });
+});
+
+describe('bounded reads on a local bucket', () => {
+  test('a streamed object (kept as chunks) is read whole within its bound, and refused above it', async () => {
+    const { place } = await localPlace(dir, 'streamed-reads');
+    const body = randomBytes(5 * 1024 * 1024);
+    const sha256 = createHash('sha256').update(body).digest('hex');
+    await place.store.putStreamCreateOnly('blobs/streamed', streamOf(body).stream, { bytes: body.length, sha256 });
+    const got = await place.store.readWithin('blobs/streamed', body.length);
+    assert.deepEqual([got.status, got.body.equals(body), typeof got.token], ['ok', true, 'string']);
+    const refused = await place.store.readWithin('blobs/streamed', body.length - 1);
+    assert.deepEqual(refused, { status: 'larger', size: body.length });
   });
 });

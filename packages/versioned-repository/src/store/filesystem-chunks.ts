@@ -59,6 +59,11 @@ export interface ChunkTables {
   streamedBody(key: string): StreamedBody | null;
   /** Chunk `n` of `blob`, checked against its own SHA-256. */
   chunk(blob: string, n: number, key: string): Buffer;
+  /**
+   * Chunk `n` of `blob` only when it has exactly `size` bytes: a chunk of any other length is an integrity failure,
+   * and its BLOB is never selected. Its SHA-256 is returned, not checked, so that a caller can count the bytes first.
+   */
+  chunkOfSize(blob: string, n: number, size: number, key: string): { bytes: Buffer; sha256: string };
   insertChunk(blob: string, n: number, bytes: Uint8Array): void;
   insertStreamed(key: string, body: StreamedBody): void;
   /**
@@ -77,6 +82,7 @@ export interface ChunkTables {
 interface Prepared {
   streamed: StatementSync;
   chunk: StatementSync;
+  chunkOfSize: StatementSync;
   insertChunk: StatementSync;
   insertStreamed: StatementSync;
   deleteStreamed: StatementSync;
@@ -90,6 +96,9 @@ function prepare(db: DatabaseSync): Prepared {
   return {
     streamed: db.prepare('SELECT blob, size FROM streamed WHERE key = ?'),
     chunk: db.prepare('SELECT bytes, sha256 FROM chunks WHERE blob = ? AND n = ?'),
+    chunkOfSize: db.prepare(
+      'SELECT CASE WHEN length(bytes) = ? THEN bytes END AS bytes, sha256 FROM chunks WHERE blob = ? AND n = ?',
+    ),
     insertChunk: db.prepare('INSERT INTO chunks (blob, n, bytes, sha256, written_at) VALUES (?, ?, ?, ?, ?)'),
     insertStreamed: db.prepare('INSERT INTO streamed (key, blob, size) VALUES (?, ?, ?)'),
     deleteStreamed: db.prepare('DELETE FROM streamed WHERE key = ?'),
@@ -125,6 +134,23 @@ function readChunk(statement: StatementSync, blob: string, n: number, key: strin
   const isRecorded = sha256Hex(bytes) === row.sha256;
   if (!isRecorded) throw new StoreError('integrity', `${key}: chunk ${n} does not match its recorded SHA-256`);
   return bytes;
+}
+
+type SizedChunkRow = { bytes: Uint8Array | null; sha256: string } | undefined;
+
+function readChunkOfSize(statement: StatementSync, blob: string, n: number, size: number, key: string) {
+  let row: SizedChunkRow;
+  try {
+    row = statement.get(size, blob, n) as SizedChunkRow;
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    throw new StoreError('unavailable', `${key}: reading chunk ${n} failed (${why})`, { cause: error });
+  }
+  if (!row) throw new StoreError('integrity', `${key}: chunk ${n} of its stored body is missing`);
+  if (row.bytes === null)
+    throw new StoreError('integrity', `${key}: chunk ${n} is not the ${size} bytes its body needs`);
+  const bytes = Buffer.from(row.bytes.buffer, row.bytes.byteOffset, row.bytes.byteLength);
+  return { bytes, sha256: row.sha256 };
 }
 
 /** Runs `read` in one read transaction; ending it never hides the error `read` threw. */
@@ -177,6 +203,7 @@ export function chunkTables(db: DatabaseSync): ChunkTables {
       return row ? { blob: row.blob, size: Number(row.size) } : null;
     },
     chunk: (blob, n, key) => readChunk(use().chunk, blob, n, key),
+    chunkOfSize: (blob, n, size, key) => readChunkOfSize(use().chunkOfSize, blob, n, size, key),
     insertChunk: (blob, n, bytes) =>
       void use().insertChunk.run(blob, n, Buffer.from(bytes), sha256Hex(bytes), Date.now()),
     insertStreamed: (key, { blob, size }) => void use().insertStreamed.run(key, blob, size),
