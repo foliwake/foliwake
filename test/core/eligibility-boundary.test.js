@@ -194,6 +194,24 @@ test('a file the production graph reaches is held to production rules, whatever 
   }
 });
 
+test('a require made by createRequire, or called with more arguments, is an edge like any other', () => {
+  const made = "import { createRequire } from 'node:module';\n";
+  const loaders = [
+    `${made}createRequire(import.meta.url)('@foliwake/eligibility/bench');`,
+    "import { createRequire as made } from 'node:module';\nmade(import.meta.url)('@foliwake/eligibility/bench');",
+    "import * as node from 'node:module';\nnode.createRequire(import.meta.url)('@foliwake/eligibility/bench');",
+    `${made}const load = createRequire(import.meta.url);\nload('@foliwake/eligibility/bench');`,
+    `${made}const require = createRequire(import.meta.url);\nrequire('@foliwake/eligibility/bench', {});`,
+  ];
+  for (const text of loaders) {
+    const edges = edgesOfText('src/bootstrap/launch.js', text);
+    const loaded = edges.find((edge) => edge.specifier === '@foliwake/eligibility/bench');
+    assert.ok(loaded, text);
+    const to = resolveEdge('src/bootstrap/launch.js', loaded.specifier);
+    assert.notEqual(edgeViolation('src/bootstrap/launch.js', { ...loaded, to }), null, text);
+  }
+});
+
 test('an audited constant is bound only when no other binding of its name exists in the file', () => {
   const audited = "const specifier: string = '@foliwake/git-markdown/art-tree';\n";
   const shadowed = [
