@@ -9,7 +9,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { ROOT, lineCount } from './code-shape.js';
-import { reachableFrom, resolveEdge, resolvedEdgesOf, sourceFiles } from './import-graph.js';
+import { pathToFileURL } from 'node:url';
+
+import { edgesOfText, reachableFrom, resolveEdge, resolvedEdgesOf, sourceFiles } from './import-graph.js';
 import { COMPUTED_IMPORT_EXCEPTIONS, checkExceptionTarget } from './eligibility-loaders.js';
 
 const PACKAGE = '@foliwake/eligibility';
@@ -97,12 +99,26 @@ function packageEdgeViolation(file, edge) {
   return isBench || !target.startsWith(BENCH_SRC) ? null : 'production code reaches ./bench';
 }
 
+const isTestFile = (file) => file.startsWith('test/') || /^(packages|plugins)\/[^/]+\/test\//.test(file);
+const landsInPackage = (edge) => edge.to.kind === 'file' && edge.to.file.startsWith(PACKAGE_DIR);
+
+/**
+ * Why an edge of a file production code runs is not allowed, wherever that file is: no URL that is not a file,
+ * no test file, the package's own rules inside it, and outside it only an adapter's entries.
+ */
+function productionEdgeViolation(file, edge) {
+  if (edge.to === null) return null;
+  if (edge.to.kind === 'url') return 'imports a URL that is not a file';
+  if (edge.to.kind === 'file' && isTestFile(edge.to.file)) return 'production code imports a test file';
+  if (file.startsWith(PACKAGE_SRC)) return packageEdgeViolation(file, edge);
+  return landsInPackage(edge) ? entryViolation(file, edge, ADAPTERS[file] ?? []) : null;
+}
+
 /** Why one resolved edge of `file` is not allowed; null when it is. Computed edges are judged elsewhere. */
 export function edgeViolation(file, edge) {
   if (edge.to === null) return null;
-  if (file.startsWith(PACKAGE_SRC)) return packageEdgeViolation(file, edge);
-  const landsInPackage = edge.to.kind === 'file' && edge.to.file.startsWith(PACKAGE_DIR);
-  return landsInPackage ? entryViolation(file, edge, entriesAllowedTo(file)) : null;
+  if (isProduction(file)) return productionEdgeViolation(file, edge);
+  return landsInPackage(edge) ? entryViolation(file, edge, entriesAllowedTo(file)) : null;
 }
 
 function checkFileEdges(file) {
@@ -138,6 +154,60 @@ test('a route through the workspace link lands on the package itself, and is ref
     assert.ok(to.file.startsWith(PACKAGE_SRC), `${specifier} from ${file} resolves to ${to.file}`);
     assert.notEqual(edgeViolation(file, { to, names: null }), null, `${specifier} from ${file} is refused`);
   }
+});
+
+/** Spellings of a route into the package that Node resolves as the path they encode. */
+const ENCODED_ROUTES = [
+  ['src/bootstrap/launch.js', '../../packages/%65ligibility/dist/bench/index.js'],
+  ['src/bootstrap/launch.js', '../../packages/eligibility/src/bench/index.ts?query#hash'],
+  ['src/bootstrap/launch.js', pathToFileURL(path.join(ROOT, 'packages/eligibility/dist/bench/index.js')).href],
+  ['src/bootstrap/launch.js', pathToFileURL(path.join(ROOT, 'packages/eligibility/dist/index.js')).href],
+];
+
+test('an encoded path or a file URL lands on the package itself, and is refused there', () => {
+  for (const [file, specifier] of ENCODED_ROUTES) {
+    const to = resolveEdge(file, specifier);
+    assert.ok(to.file?.startsWith(PACKAGE_SRC), `${specifier} from ${file} resolves to ${JSON.stringify(to)}`);
+    assert.notEqual(edgeViolation(file, { to, names: null }), null, `${specifier} from ${file} is refused`);
+  }
+});
+
+test('a URL that is not a file is refused in production code', () => {
+  for (const specifier of ['data:text/javascript,export default 1', 'https://example.test/x.js']) {
+    const to = resolveEdge('src/bootstrap/launch.js', specifier);
+    assert.notEqual(edgeViolation('src/bootstrap/launch.js', { to, names: null }), null, specifier);
+  }
+});
+
+test('production code imports no test file: a helper cannot carry a test exemption into production', () => {
+  const to = resolveEdge('src/bootstrap/launch.js', '../../test/eligibility-index/helpers.js');
+  assert.notEqual(edgeViolation('src/bootstrap/launch.js', { to, names: null }), null);
+});
+
+test('a file the production graph reaches is held to production rules, whatever its directory', () => {
+  const reached = reachableFrom(ROOTS, edgesOf);
+  for (const file of [...reached].filter((reachedFile) => !isProduction(reachedFile))) {
+    for (const edge of edgesOf(file)) {
+      const violation = productionEdgeViolation(file, edge);
+      assert.equal(violation, null, `${where(file, edge)}: reached from production, ${violation}`);
+    }
+  }
+});
+
+test('an audited constant is bound only when no other binding of its name exists in the file', () => {
+  const audited = "const specifier: string = '@foliwake/git-markdown/art-tree';\n";
+  const shadowed = [
+    `${audited}await ((specifier: string) => import(specifier))('@foliwake/eligibility/bench');`,
+    `${audited}function load(specifier: string) { return import(specifier); }`,
+    `${audited}{ let specifier = 'x'; await import(specifier); }`,
+    `${audited}for (const specifier of ['x']) await import(specifier);`,
+  ];
+  for (const text of shadowed) {
+    const [edge] = edgesOfText('src/sources/art-pull.ts', text).filter((found) => found.specifier === null);
+    assert.equal(edge.constant, null, text);
+  }
+  const [plain] = edgesOfText('src/sources/art-pull.ts', `${audited}await import(specifier);`);
+  assert.equal(plain.constant, '@foliwake/git-markdown/art-tree');
 });
 
 test('the production graph, from every host, never reaches ./bench', () => {
