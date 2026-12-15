@@ -171,10 +171,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     `google-drive-markdown`, `google-docs` and `drupal` do not offer them yet: on a site with `files`, a page of
     theirs that links a data file fails its sync with `SOURCE_MEDIA_INCOMPLETE`. Planned: Drive files and Docs links
     to Drive files; Drupal later. A server source filled by pushes (`cli-push`) takes data files and pointer files
-    since slice 4d, but the open CLI's `foliwake preview` in a project folder (foliwake-js) still sends Markdown and
-    images only, and does not yet run the batch check or send pointers in place of large files; the engine's side
-    of that push is built (`src/files/local/folder-assets.ts`). Until the CLI catches up, a pushed project gets data
-    files only through another source.
+    since slice 4d. The open CLI sends them from a project folder since `@foliwake/cli` 0.15.0: `foliwake preview`
+    pushes data files and pointer files, runs the batch check first and uploads large or missing files through the
+    files API, so the push carries pointers in their place. An older CLI sends Markdown and images only.
   - `git-markdown`: Git LFS is not supported (an LFS data file is refused; commit it directly, within the limits),
     and a data file inside the Drive art folder of `driveImages` is refused (data files come from the commit only).
   - Three data kinds only: GeoJSON (5 MB by default), MP3 (20 MB) and text (CSV, JSON, text, 5 MB, opt-in). No PDF,
