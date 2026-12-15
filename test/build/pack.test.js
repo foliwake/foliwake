@@ -33,7 +33,10 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const manifest = JSON.parse(readFileSync(path.join(REPO, 'package.json'), 'utf8'));
 
 async function packedFiles() {
-  const { stdout } = await run('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: REPO, maxBuffer: 64 << 20 });
+  const { stdout } = await run('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
+    cwd: REPO,
+    maxBuffer: 64 << 20,
+  });
   const [entry] = JSON.parse(stdout);
   return new Set(entry.files.map((f) => f.path));
 }
@@ -48,7 +51,9 @@ function exportTargets(value, out = []) {
 /** Relative module specifiers a plain-JS launcher imports, resolved to package paths. */
 function relativeImports(file) {
   const source = readFileSync(path.join(REPO, file), 'utf8');
-  return [...source.matchAll(/(?:from|import)\s*\(?\s*'(\.{1,2}\/[^']+)'/g)].map((m) => path.posix.join(path.posix.dirname(file), m[1]));
+  return [...source.matchAll(/(?:from|import)\s*\(?\s*'(\.{1,2}\/[^']+)'/g)].map((m) =>
+    path.posix.join(path.posix.dirname(file), m[1]),
+  );
 }
 
 test('npm pack contains the compiled engine, its launchers, exports and runtime templates', async () => {
@@ -68,7 +73,10 @@ test('npm pack contains the compiled engine, its launchers, exports and runtime 
   // Entry points the launchers load (loadEngine('cli/main.js'), loadEngine('cdn/cache-setup.js')).
   assert.deepEqual(missing(['dist/cli/main.js', 'dist/cdn/cache-setup.js']), []);
   // The dashboard bundle and the Varnish templates the engine reads at run time.
-  assert.ok([...files].some((f) => f.startsWith('dist/admin-ui/') && f.endsWith('index.html')), 'dashboard bundle');
+  assert.ok(
+    [...files].some((f) => f.startsWith('dist/admin-ui/') && f.endsWith('index.html')),
+    'dashboard bundle',
+  );
   assert.deepEqual(missing(['config/varnish/default.vcl.template', 'config/varnish/sites.vcl.template']), []);
   // `create` is @foliwake/cli's (create-foliwake, a dependency): no project writer, starters or React here.
   const writer = [...files].filter((f) => /^(dist\/create|dist\/vendor|starters)\//.test(f));
@@ -101,14 +109,44 @@ test('npm pack leaves out repository-only material', async () => {
 });
 
 test('the storage library packs its built dist/ (stamp, manifest, declarations) and nothing repository-only', async () => {
-  const { stdout } = await run('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: path.join(REPO, 'packages/versioned-repository'), maxBuffer: 64 << 20 });
+  const { stdout } = await run('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
+    cwd: path.join(REPO, 'packages/versioned-repository'),
+    maxBuffer: 64 << 20,
+  });
   const files = new Set(JSON.parse(stdout)[0].files.map((f) => f.path));
-  for (const f of ['package.json', 'LICENSE', 'README.md', 'dist/.build-stamp', 'dist/.build-manifest.json', 'dist/store/index.js', 'dist/store/index.d.ts', 'dist/canonical.js', 'dist/instrumentation.js']) assert.ok(files.has(f), f);
+  for (const f of [
+    'package.json',
+    'LICENSE',
+    'README.md',
+    'dist/.build-stamp',
+    'dist/.build-manifest.json',
+    'dist/store/index.js',
+    'dist/store/index.d.ts',
+    'dist/canonical.js',
+    'dist/instrumentation.js',
+  ])
+    assert.ok(files.has(f), f);
   // R3 P4: the documentation and runnable examples ship with the library.
-  for (const f of ['docs/quickstart-store.md', 'examples/store-basics.mjs', 'examples/conditional-update.mjs', 'examples/read-site-history.mjs', 'docs/tutorial-read-a-foliwake-site.md', 'dist/store/filesystem.js', 'dist/foliwake-records/reader.js']) assert.ok(files.has(f), f);
+  for (const f of [
+    'docs/quickstart-store.md',
+    'examples/store-basics.mjs',
+    'examples/conditional-update.mjs',
+    'examples/read-site-history.mjs',
+    'docs/tutorial-read-a-foliwake-site.md',
+    'dist/store/filesystem.js',
+    'dist/foliwake-records/reader.js',
+  ])
+    assert.ok(files.has(f), f);
   const library = JSON.parse(readFileSync(path.join(REPO, 'packages/versioned-repository/package.json'), 'utf8'));
-  assert.deepEqual(exportTargets(library.exports).filter((f) => !files.has(f)), [], 'every exported file is in the tarball');
-  assert.deepEqual([...files].filter((f) => f.endsWith('.map') || f.startsWith('src/') || f === 'tsconfig.json'), []);
+  assert.deepEqual(
+    exportTargets(library.exports).filter((f) => !files.has(f)),
+    [],
+    'every exported file is in the tarball',
+  );
+  assert.deepEqual(
+    [...files].filter((f) => f.endsWith('.map') || f.startsWith('src/') || f === 'tsconfig.json'),
+    [],
+  );
 });
 
 // A strict TypeScript plugin in `project` that imports the plugin API types from the installed engine: the
@@ -142,128 +180,192 @@ async function typecheckInstalledPluginApi(project) {
 }
 
 const optIn = process.env.FOLIWAKE_PACK_TEST === '1';
-test('packed engine installed outside the repository runs its bin (offline install)', { skip: optIn ? false : 'opt-in: FOLIWAKE_PACK_TEST=1 (packs, installs offline from the pnpm store)', timeout: 300_000 }, async (t) => {
-  const work = await realpath(await mkdtemp(path.join(os.tmpdir(), 'foliwake-engine-pack-')));
-  t.after(() => rm(work, { recursive: true, force: true }));
-  assert.ok(!work.startsWith(REPO + path.sep), 'outside the repository');
-  // EXPERIMENTAL tarball installation: the engine and its three shipped connectors,
-  // `pnpm pack`ed, with overrides for the unpublished names (test/helpers/workspace-pack.js).
-  const tarballs = await packWorkspace(path.join(work, 'tarballs'));
-  const project = path.join(work, 'deployment');
-  await installDeployment(project, 'engine-deployment', tarballs);
-  const installed = await realpath(path.join(project, 'node_modules', 'foliwake'));
-  assert.ok(installed.startsWith(project + path.sep), 'a copy inside the deployment, not a link to the repository');
-  const env = { ...process.env, NODE_NO_WARNINGS: '1' };
-  delete env.FOLIWAKE_PLUGINS;
-  delete env.FOLIWAKE_CONFIG; // the created project and the dev site are found by their folder
-  env.FOLIWAKE_CONFIG_DIR = path.join(work, 'user-config'); // sign-ins and trusted configurations of this test only
-  const { stdout } = await run(path.join(project, 'node_modules', '.bin', 'foliwake'), ['source', 'plugins', '--json'], { cwd: project, env });
-  const listed = JSON.parse(stdout);
-  assert.equal(listed.apiVersion, 1);
-  assert.deepEqual(listed.problems, []);
-  assert.deepEqual(listed.plugins.map((p) => [p.id, p.origin]), [['local-markdown', 'bundled'], ['drupal', 'shipped'], ['git-markdown', 'shipped'], ['google-docs', 'shipped'], ['google-drive-markdown', 'shipped']], 'the installed engine default selects its shipped connectors');
-  // The commands on oclif and core, from the installed package.
-  const bin = path.join(project, 'node_modules', '.bin', 'foliwake');
-  assert.deepEqual(JSON.parse((await run(bin, ['whoami', '--json'], { cwd: project, env })).stdout), { server: null, principal: 'operator:cli', installation: true, memberships: [] });
-  assert.match((await run(bin, ['site', 'status', '--help'], { cwd: project, env })).stdout, /core sites\.status/);
-  const api = await import(path.join(installed, 'dist', 'sources', 'plugin-api.js'));
-  assert.equal(api.PLUGIN_API_VERSION, 1);
-  await typecheckInstalledPluginApi(project);
-  // R3 P1: the installed engine resolves the storage library inside the deployment, as one module
-  // instance, and its launcher check (stamps, artifact manifests) passes in this runtime layout.
-  const library = await realpath(path.dirname(createRequire(path.join(installed, 'package.json')).resolve('@foliwake/versioned-repository/package.json')));
-  assert.ok(library.startsWith(project + path.sep), `the library resolved inside the deployment: ${library}`);
-  const viaPackage = await import(path.join(library, 'dist', 'store', 'index.js'));
-  const viaEngine = await import(path.join(installed, 'dist', 'store', 'errors.js'));
-  assert.equal(viaEngine.StoreError, viaPackage.StoreError, 'one StoreError class in the installed engine');
-  const { staleReason } = await import(path.join(installed, 'src', 'bootstrap', 'stamp.js'));
-  assert.equal(staleReason(), null);
-
-  // `foliwake create` from the installed package: create-foliwake (with its starters and vendored React) is
-  // installed with the engine, and the new project passes `page check` there (no Git step: this machine's
-  // identity is not assumed).
-  for (const template of ['minimal', 'examples']) {
-    const react = template === 'examples';
-    const folder = `created-${template}`;
-    const flags = [...(react ? ['--react'] : []), '--no-git', '--no-connect', '--no-interactive'];
-    const args = ['create', folder, '--template', template, ...flags];
-    const created = await run(bin, args, { cwd: work, env });
-    const shown = `Created ${folder} \\(template ${template}${react ? ', React' : ''}, create-foliwake \\d`;
-    assert.match(created.stdout, new RegExp(shown));
-    const files = readdirSync(path.join(work, folder), { recursive: true }).map(String);
-    const workflow = path.join('.github', 'workflows', 'production.yml');
-    const dotfiles = files.includes('.gitignore') && files.includes(workflow) && !files.includes('_gitignore');
-    assert.ok(dotfiles, files.join(', '));
-    assert.equal(files.includes(path.join('scripts', 'vendor', 'react.js')), react, 'the vendored React with --react');
-    const check = await run(bin, ['page', 'check'], { cwd: path.join(work, folder), env });
-    assert.match(check.stdout, /page\(s\) checked: 0 error\(s\), 0 warning\(s\)\./);
-  }
-
-  // R3 P4: the library's examples run from the installed package (its own name resolves to itself).
-  for (const name of Object.keys(EXPECTED_OUTPUT)) assertOutput(name, await runExample(path.join(library, 'examples', name), project));
-
-  // `dev --watch` from the installed package: Chokidar comes from the deployment's own
-  // node_modules (a runtime dependency of the tarball), and a code edit reloads.
-  const installedManifest = JSON.parse(readFileSync(path.join(installed, 'package.json'), 'utf8'));
-  assert.equal(installedManifest.engines.node, '>=22.22');
-  assert.equal(installedManifest.dependencies.chokidar, manifest.dependencies.chokidar);
-  const [major, minor] = process.versions.node.split('.').map(Number);
-  assert.ok(major > 22 || (major === 22 && minor >= 22), `this run uses node ${process.version} (engines >=22.22)`);
-  // Resolved the way the installed engine resolves it (pnpm puts it next to the package).
-  const chokidarDir = await realpath(path.dirname(createRequire(path.join(installed, 'package.json')).resolve('chokidar')));
-  assert.ok(chokidarDir.startsWith(project + path.sep), `chokidar resolved inside the deployment: ${chokidarDir}`);
-  assert.equal(JSON.parse(readFileSync(path.join(chokidarDir, 'package.json'), 'utf8')).version, manifest.dependencies.chokidar);
-  const site = path.join(work, 'site');
-  for (const dir of ['content', 'components', 'scripts', 'styles']) await cp(path.join(REPO, dir), path.join(site, dir), { recursive: true });
-  // `dev` finds ./foliwake.config.json in its folder (no --config, no FOLIWAKE_CONFIG).
-  await writeFile(path.join(site, 'foliwake.config.json'), JSON.stringify({ version: 1, sites: [{ id: 'packed', code: { root: '.', repository: null }, sources: [{ id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: './content' } }], storage: { endpoint: 'http://127.0.0.1:8333', bucket: 'foliwake-test-unused' }, stateDir: './.foliwake', liveHosts: ['packed.localhost'], previewBaseHost: 'preview.packed.localhost' }] }));
-  const devEnv = { ...env };
-  delete devEnv.FOLIWAKE_CONFIG;
-  // A found configuration is used only once trusted on this computer.
-  assert.match((await run(bin, ['config', 'trust'], { cwd: site, env })).stdout, /Trusted on this computer/);
-  const child = spawn(path.join(project, 'node_modules', '.bin', 'foliwake'), ['dev', '--watch', '--port', '0'], { cwd: site, env: devEnv, stdio: ['ignore', 'pipe', 'pipe'] });
-  const exited = new Promise((resolve) => child.once('exit', resolve));
-  try {
-    let output = '';
-    const origin = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`installed dev --watch did not start: ${output}`)), 30_000);
-      const onData = (chunk) => {
-        output += chunk;
-        const url = /Working files: (http:\/\/127\.0\.0\.1:\d+)\//.exec(output)?.[1];
-        if (url && /Press Ctrl\+C/.test(output)) {
-          clearTimeout(timer);
-          resolve(url);
-        }
-      };
-      child.stdout.on('data', onData);
-      child.stderr.on('data', onData);
+test(
+  'packed engine installed outside the repository runs its bin (offline install)',
+  {
+    skip: optIn ? false : 'opt-in: FOLIWAKE_PACK_TEST=1 (packs, installs offline from the pnpm store)',
+    timeout: 300_000,
+  },
+  async (t) => {
+    const work = await realpath(await mkdtemp(path.join(os.tmpdir(), 'foliwake-engine-pack-')));
+    t.after(() => rm(work, { recursive: true, force: true }));
+    assert.ok(!work.startsWith(REPO + path.sep), 'outside the repository');
+    // EXPERIMENTAL tarball installation: the engine and its three shipped connectors,
+    // `pnpm pack`ed, with overrides for the unpublished names (test/helpers/workspace-pack.js).
+    const tarballs = await packWorkspace(path.join(work, 'tarballs'));
+    const project = path.join(work, 'deployment');
+    await installDeployment(project, 'engine-deployment', tarballs);
+    const installed = await realpath(path.join(project, 'node_modules', 'foliwake'));
+    assert.ok(installed.startsWith(project + path.sep), 'a copy inside the deployment, not a link to the repository');
+    const env = { ...process.env, NODE_NO_WARNINGS: '1' };
+    delete env.FOLIWAKE_PLUGINS;
+    delete env.FOLIWAKE_CONFIG; // the created project and the dev site are found by their folder
+    env.FOLIWAKE_CONFIG_DIR = path.join(work, 'user-config'); // sign-ins and trusted configurations of this test only
+    const { stdout } = await run(
+      path.join(project, 'node_modules', '.bin', 'foliwake'),
+      ['source', 'plugins', '--json'],
+      { cwd: project, env },
+    );
+    const listed = JSON.parse(stdout);
+    assert.equal(listed.apiVersion, 1);
+    assert.deepEqual(listed.problems, []);
+    assert.deepEqual(
+      listed.plugins.map((p) => [p.id, p.origin]),
+      [
+        ['local-markdown', 'bundled'],
+        ['drupal', 'shipped'],
+        ['git-markdown', 'shipped'],
+        ['google-docs', 'shipped'],
+        ['google-drive-markdown', 'shipped'],
+      ],
+      'the installed engine default selects its shipped connectors',
+    );
+    // The commands on oclif and core, from the installed package.
+    const bin = path.join(project, 'node_modules', '.bin', 'foliwake');
+    assert.deepEqual(JSON.parse((await run(bin, ['whoami', '--json'], { cwd: project, env })).stdout), {
+      server: null,
+      principal: 'operator:cli',
+      installation: true,
+      memberships: [],
     });
-    assert.match(output, /code watching: (polling|native events) \(/);
-    assert.match(output, /Configuration: \.\/foliwake\.config\.json \(found in this folder/);
-    const reload = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`no reload event after a CSS edit: ${output}`)), 15_000);
-      const req = http.get(`${origin}/_dev/events`, (res) => {
-        let buffer = '';
-        res.setEncoding('utf8');
-        res.on('data', (chunk) => {
-          buffer += chunk;
-          if (buffer.includes('event: hello') && !req.edited) {
-            req.edited = true;
-            writeFile(path.join(site, 'styles', 'styles.css'), `${readFileSync(path.join(site, 'styles', 'styles.css'), 'utf8')}\n/* packed edit */\n`).catch(reject);
-          }
-          const block = /event: reload\ndata: (.*)\n/.exec(buffer);
-          if (block) {
+    assert.match((await run(bin, ['site', 'status', '--help'], { cwd: project, env })).stdout, /core sites\.status/);
+    const api = await import(path.join(installed, 'dist', 'sources', 'plugin-api.js'));
+    assert.equal(api.PLUGIN_API_VERSION, 1);
+    await typecheckInstalledPluginApi(project);
+    // R3 P1: the installed engine resolves the storage library inside the deployment, as one module
+    // instance, and its launcher check (stamps, artifact manifests) passes in this runtime layout.
+    const library = await realpath(
+      path.dirname(
+        createRequire(path.join(installed, 'package.json')).resolve('@foliwake/versioned-repository/package.json'),
+      ),
+    );
+    assert.ok(library.startsWith(project + path.sep), `the library resolved inside the deployment: ${library}`);
+    const viaPackage = await import(path.join(library, 'dist', 'store', 'index.js'));
+    const viaEngine = await import(path.join(installed, 'dist', 'store', 'errors.js'));
+    assert.equal(viaEngine.StoreError, viaPackage.StoreError, 'one StoreError class in the installed engine');
+    const { staleReason } = await import(path.join(installed, 'src', 'bootstrap', 'stamp.js'));
+    assert.equal(staleReason(), null);
+
+    // `foliwake create` from the installed package: create-foliwake (with its starters and vendored React) is
+    // installed with the engine, and the new project passes `page check` there (no Git step: this machine's
+    // identity is not assumed).
+    for (const template of ['minimal', 'examples']) {
+      const react = template === 'examples';
+      const folder = `created-${template}`;
+      const flags = [...(react ? ['--react'] : []), '--no-git', '--no-connect', '--no-interactive'];
+      const args = ['create', folder, '--template', template, ...flags];
+      const created = await run(bin, args, { cwd: work, env });
+      const shown = `Created ${folder} \\(template ${template}${react ? ', React' : ''}, create-foliwake \\d`;
+      assert.match(created.stdout, new RegExp(shown));
+      const files = readdirSync(path.join(work, folder), { recursive: true }).map(String);
+      const workflow = path.join('.github', 'workflows', 'production.yml');
+      const dotfiles = files.includes('.gitignore') && files.includes(workflow) && !files.includes('_gitignore');
+      assert.ok(dotfiles, files.join(', '));
+      assert.equal(
+        files.includes(path.join('scripts', 'vendor', 'react.js')),
+        react,
+        'the vendored React with --react',
+      );
+      const check = await run(bin, ['page', 'check'], { cwd: path.join(work, folder), env });
+      assert.match(check.stdout, /page\(s\) checked: 0 error\(s\), 0 warning\(s\)\./);
+    }
+
+    // R3 P4: the library's examples run from the installed package (its own name resolves to itself).
+    for (const name of Object.keys(EXPECTED_OUTPUT))
+      assertOutput(name, await runExample(path.join(library, 'examples', name), project));
+
+    // `dev --watch` from the installed package: Chokidar comes from the deployment's own
+    // node_modules (a runtime dependency of the tarball), and a code edit reloads.
+    const installedManifest = JSON.parse(readFileSync(path.join(installed, 'package.json'), 'utf8'));
+    assert.equal(installedManifest.engines.node, '>=22.22');
+    assert.equal(installedManifest.dependencies.chokidar, manifest.dependencies.chokidar);
+    const [major, minor] = process.versions.node.split('.').map(Number);
+    assert.ok(major > 22 || (major === 22 && minor >= 22), `this run uses node ${process.version} (engines >=22.22)`);
+    // Resolved the way the installed engine resolves it (pnpm puts it next to the package).
+    const chokidarDir = await realpath(
+      path.dirname(createRequire(path.join(installed, 'package.json')).resolve('chokidar')),
+    );
+    assert.ok(chokidarDir.startsWith(project + path.sep), `chokidar resolved inside the deployment: ${chokidarDir}`);
+    assert.equal(
+      JSON.parse(readFileSync(path.join(chokidarDir, 'package.json'), 'utf8')).version,
+      manifest.dependencies.chokidar,
+    );
+    const site = path.join(work, 'site');
+    for (const dir of ['content', 'components', 'scripts', 'styles'])
+      await cp(path.join(REPO, dir), path.join(site, dir), { recursive: true });
+    // `dev` finds ./foliwake.config.json in its folder (no --config, no FOLIWAKE_CONFIG).
+    await writeFile(
+      path.join(site, 'foliwake.config.json'),
+      JSON.stringify({
+        version: 1,
+        sites: [
+          {
+            id: 'packed',
+            code: { root: '.', repository: null },
+            sources: [{ id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: './content' } }],
+            storage: { endpoint: 'http://127.0.0.1:8333', bucket: 'foliwake-test-unused' },
+            stateDir: './.foliwake',
+            liveHosts: ['packed.localhost'],
+            previewBaseHost: 'preview.packed.localhost',
+          },
+        ],
+      }),
+    );
+    const devEnv = { ...env };
+    delete devEnv.FOLIWAKE_CONFIG;
+    // A found configuration is used only once trusted on this computer.
+    assert.match((await run(bin, ['config', 'trust'], { cwd: site, env })).stdout, /Trusted on this computer/);
+    const child = spawn(path.join(project, 'node_modules', '.bin', 'foliwake'), ['dev', '--watch', '--port', '0'], {
+      cwd: site,
+      env: devEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    try {
+      let output = '';
+      const origin = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`installed dev --watch did not start: ${output}`)), 30_000);
+        const onData = (chunk) => {
+          output += chunk;
+          const url = /Working files: (http:\/\/127\.0\.0\.1:\d+)\//.exec(output)?.[1];
+          if (url && /Press Ctrl\+C/.test(output)) {
             clearTimeout(timer);
-            req.destroy();
-            resolve(JSON.parse(block[1]));
+            resolve(url);
           }
-        });
+        };
+        child.stdout.on('data', onData);
+        child.stderr.on('data', onData);
       });
-      req.on('error', () => {});
-    });
-    assert.deepEqual(reload.files, ['styles/styles.css']);
-  } finally {
-    child.kill('SIGINT');
-    await exited;
-  }
-});
+      assert.match(output, /code watching: (polling|native events) \(/);
+      assert.match(output, /Configuration: \.\/foliwake\.config\.json \(found in this folder/);
+      const reload = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`no reload event after a CSS edit: ${output}`)), 15_000);
+        const req = http.get(`${origin}/_dev/events`, (res) => {
+          let buffer = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk) => {
+            buffer += chunk;
+            if (buffer.includes('event: hello') && !req.edited) {
+              req.edited = true;
+              writeFile(
+                path.join(site, 'styles', 'styles.css'),
+                `${readFileSync(path.join(site, 'styles', 'styles.css'), 'utf8')}\n/* packed edit */\n`,
+              ).catch(reject);
+            }
+            const block = /event: reload\ndata: (.*)\n/.exec(buffer);
+            if (block) {
+              clearTimeout(timer);
+              req.destroy();
+              resolve(JSON.parse(block[1]));
+            }
+          });
+        });
+        req.on('error', () => {});
+      });
+      assert.deepEqual(reload.files, ['styles/styles.css']);
+    } finally {
+      child.kill('SIGINT');
+      await exited;
+    }
+  },
+);
