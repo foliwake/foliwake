@@ -227,9 +227,18 @@ test("a relative load through a made require resolves against that require's bas
 load('./packages/eligibility/dist/bench/index.js');`,
     `${made}createRequire(new URL('../../', import.meta.url))('./packages/eligibility/dist/index.js');`,
     `${made}const base = process.cwd();\ncreateRequire(base)('./packages/eligibility/dist/index.js');`,
+    `${made}function local() {
+  const load = createRequire(import.meta.url);
+  return load('node:path');
+}
+function other() {
+  const load = createRequire(new URL('../../package.json', import.meta.url));
+  return load('./packages/eligibility/dist/bench/index.js');
+}`,
   ];
   for (const text of loaders) {
-    const [edge] = edgesOfText('src/bootstrap/launch.js', text).filter((found) => found.kind === 'require');
+    const edges = edgesOfText('src/bootstrap/launch.js', text).filter((found) => found.kind === 'require');
+    const edge = edges.at(-1);
     const to = resolveEdgeOf('src/bootstrap/launch.js', edge);
     assert.notEqual(edgeViolation('src/bootstrap/launch.js', { ...edge, to }), null, `${text} -> ${to.file}`);
   }
