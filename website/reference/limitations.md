@@ -758,6 +758,15 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - The host of resized images is set per site (`media.cdnBase`) and again in an application's `foliwake.remote.json`
   (`app.media.base`); there is no installation-wide media host, and an application does not read it from delivery.
 - Varnish is the cache tested end to end. Cloudflare purge by tag and the Worker origin are available but are configured and operated by you ([deploy the Worker origin](/guide/deploy-cloudflare-worker)). Other CDN adapters do not exist yet.
+- A CDN that keys its cache by the whole address, in front of a Docker origin, its Varnish or the Worker, keeps one
+  copy of a code or media file for each asset prefix it is asked with, invented ones included (`/any/_thing/media/…`):
+  the delivery service answers every well-formed prefix. Let the CDN pass on or cache only the prefix your site uses
+  ([`delivery.assetPrefix`](/reference/site-settings#delivery-assetprefix)). Varnish and the Worker's own cache keep
+  one copy. Query strings on these files make no copies in a CDN that respects `Cache-Control: private`.
+- Page addresses are cached with their query string, as sent: `/a?x=1` and `/a?x=2` are two copies of the page in
+  Varnish. A copy answers for 5 minutes and stays in memory for a day, in case the origin goes down; the answer for
+  an address with no page stays for 1 minute. A purge of the page removes all its copies. Limit floods of invented
+  addresses in your proxy or CDN.
 - Operators provide and secure their own storage, backups, HTTPS and access protection. A preview exposed beyond loopback needs HTTPS and a preview token.
 - Wrong preview tokens (HTTP Basic `preview:<token>`) are not rate-limited per client. A guess has no realistic
   chance: `foliwake server` accepts only tokens of at least 32 characters, and the derived ones carry 256 bits.

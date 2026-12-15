@@ -24,6 +24,9 @@ backend origin {
   .first_byte_timeout = 10s;
 }
 
+# One address for each immutable asset (src/cdn/varnish-assets.ts).
+@ASSET_ADDRESS@
+
 sub vcl_recv {
   # Cache invalidation: BAN with a shared token (purger adapter).
   if (req.method == "BAN") {
@@ -66,6 +69,8 @@ sub vcl_recv {
   if (req.http.Authorization || req.http.Cookie) {
     return (pass);
   }
+  # An asset has one stored copy, whatever prefix or query string it was asked with.
+  call asset_address;
   # Stale objects are used only while the origin is unhealthy (stale-if-error);
   # a healthy origin is always asked once an object's TTL has expired.
   if (std.healthy(req.backend_hint)) {
@@ -116,6 +121,7 @@ sub vcl_backend_response {
 }
 
 sub vcl_deliver {
+  call asset_cache_control;
   if (obj.hits > 0) {
     set resp.http.X-Cache = "HIT";
   } else {

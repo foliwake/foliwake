@@ -770,6 +770,18 @@ Why `CDN-Cache-Control` instead of `s-maxage` with `stale-if-error`: in [RFC 911
 **One section of a host (amended 2026-11-17).** A site can be served on some paths of a host that another system serves (guide: migrate step by step). Three settings of the live response come from data, never from the request:
 
 - `site.yaml` `delivery.assetPrefix` (a path whose last segment starts with `_`, such as `/news/_fw`): live pages name code at `<prefix>/code/<cd>/` (shell, import map, templates, component stylesheets) and media at `<prefix>/media/<hash>.<ext>` (each `src`, `srcset` candidate, `href` and `poster` value that is exactly an engine media URL, rewritten when the response is composed). Stored bodies, digests and plain bodies are unchanged; preview and branch hosts keep the root form. Both listeners and the Worker accept an asset URL under any such prefix as its root form, before any other check (access, emergency restrictions, the Worker's asset cache), so no setting is needed to route it. The prefix is part of the code release, so the page ETag (code release) and the code-release purge cover a change.
+- **One stored copy of an asset (amended 2026-12-15).** The bytes and headers of `/code/…` and `/media/…` depend on
+  neither the asset prefix nor the query string, so neither may make another copy in a shared cache:
+  - Both Varnish templates drop an accepted prefix and the query string of an asset before the hash and before the
+    request to the origin. They use the origin's own prefix rule, so an address the origin refuses stays refused.
+    `.fwix` addresses are passed as they were sent (§8.6.8).
+  - An asset asked with a query string is answered as without one, except `Cache-Control: private, max-age=31536000,
+    immutable` (on `206` and `304` too): the browser keeps it, a shared cache does not. The origin, the Worker and
+    Varnish all say so, which covers a CDN in front of any of them. It is not refused or redirected, because a
+    stylesheet or script of a code release may name a file with a query string (§3.2).
+  - A prefixed address without a query string stays `public`: it is the address live pages name. The origin does not
+    compare it with the site's setting, so a CDN that keys by URL stores a copy for each prefix it is asked with.
+  - The asset caches of the origin and the Worker are keyed by site and store key and hold one entry for a file.
 - `site.yaml` `delivery.csp: strict` (default `off`): live pages send `Content-Security-Policy` with the import map's hash (`@foliwake/release-formats/page-csp`, shared with the history view): own host only for scripts, styles, fonts and requests, images also from the entry's `image_cdn`. Off by default: a strict policy blocks every third-party script, style, font or embed a site may load today.
 - The site's public address (`sites[].liveUrl`; the Worker's `LIVE_URL`): live pages link `<link rel="canonical" href="<origin><path>">`, and, for a page with an authored `lang`, its own `hreflang` alternate. The address is part of the page ETag (`canonical`), since it is not in the release. Without it the document is as compose/4 composed it, so `COMPOSE_VERSION` is unchanged; the response cache format is `v7`.
 

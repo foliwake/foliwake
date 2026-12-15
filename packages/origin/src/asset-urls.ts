@@ -17,6 +17,22 @@ export const UNSERVED_ROOT_FILES: readonly string[] = Object.freeze(UNSERVED_COD
 const CODE_FILE_URL = /^\/(code\/cd_[0-9a-f]+\/[^?#]+)$/;
 const MEDIA_FILE_URL = new RegExp(`^/(media/${MEDIA_FILE_NAME.source.slice(1, -1)})$`);
 
+/** The caching of a committed code or media file: its address names its bytes. */
+export const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+
+// The same for the browser that asked; no shared cache keeps a copy.
+const BROWSER_ONLY_IMMUTABLE = 'private, max-age=31536000, immutable';
+
+/**
+ * The `Cache-Control` sent for a request of `url`. The query string of an asset URL is ignored, so `?x=1`,
+ * `?x=2`, … would each become one more copy of the file in a shared cache that keys by the whole URL. A
+ * stylesheet may name a font as `font.woff2?v=1`, so such a request is answered and browsers keep the file.
+ */
+export function cacheControlForUrl<T>(cacheControl: T, url: string): T | string {
+  const isSharedImmutable = cacheControl === IMMUTABLE_CACHE_CONTROL;
+  return isSharedImmutable && /[?#]/.test(url) ? BROWSER_ONLY_IMMUTABLE : cacheControl;
+}
+
 /** The default form of an asset URL under an asset prefix (`/news/_fw/media/…` → `/media/…`). */
 export const assetPathOf = unprefixedAssetPath;
 
