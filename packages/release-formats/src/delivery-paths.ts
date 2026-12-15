@@ -16,9 +16,10 @@ const ASSET_PREFIX = new RegExp(`^(?:/${PAGE_SEGMENT})*/${MARKER_SEGMENT}$`);
 
 /**
  * A prefixed asset URL: the prefix, then `/code/…` or `/media/…`. Text, because the Varnish configuration
- * is written from the same expression.
+ * is written from the same expression. Varnish matches a whole address, so a query string alone must not pass
+ * for the file after `/media/`.
  */
-export const PREFIXED_ASSET_PATTERN = `^((?:/${PAGE_SEGMENT})*/${MARKER_SEGMENT})(/(?:code|media)/.+)$`;
+export const PREFIXED_ASSET_PATTERN = `^((?:/${PAGE_SEGMENT})*/${MARKER_SEGMENT})(/(?:code|media)/[^?#].*)$`;
 const PREFIXED_ASSET = new RegExp(PREFIXED_ASSET_PATTERN);
 
 function firstSegmentIsReserved(path: string): boolean {

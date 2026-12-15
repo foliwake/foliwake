@@ -17,7 +17,10 @@ const PREFIXED_ASSET = WITHOUT_WAY_BACK.replace('^', `^${NOT_RESERVED}`);
 // The shapes the origin serves as immutable. Any other address keeps its query string.
 const ASSET_WITH_QUERY = '^/(?:code/cd_[0-9a-f]+/[^?#]+|media/[0-9a-f]{64}\\.[a-z0-9]+)[?#]';
 
-/** The subroutines `asset_address` (called before the hash) and `asset_cache_control` (called on delivery). */
+/**
+ * The subroutines `asset_address` (called before the hash), `asset_ban_path` (called before a ban by path) and
+ * `asset_cache_control` (called on delivery).
+ */
 export const ASSET_ADDRESS_VCL = `sub asset_address {
   # \`/news/_fw/media/…\` is \`/media/…\`. A prefix longer than the origin takes is left as it is, for its 404.
   if (regsub(req.url, "${PREFIXED_ASSET}", "\\1") !~ "^.{${ASSET_PREFIX_MAX_LENGTH + 1}}") {
@@ -29,6 +32,13 @@ export const ASSET_ADDRESS_VCL = `sub asset_address {
     set req.url = regsub(req.url, "[?#].*$", "");
     set req.http.X-Asset-Query = "1";
   }
+}
+
+sub asset_ban_path {
+  # A copy is recorded under its one address, so a ban by another address of the asset means that one.
+  set req.url = req.http.X-Ban-Path;
+  call asset_address;
+  set req.http.X-Ban-Path = req.url;
 }
 
 sub asset_cache_control {

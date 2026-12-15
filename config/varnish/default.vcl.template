@@ -44,6 +44,7 @@ sub vcl_recv {
       return (synth(200, "Banned all HTML"));
     }
     if (req.http.X-Ban-Path) {
+      call asset_ban_path;
       ban("obj.http.X-Cache-Path == " + req.http.X-Ban-Path);
       if (req.http.X-Ban-Path == "/") {
         # `/index.plain.html` is the root page's body too (recorded as /index). Ban

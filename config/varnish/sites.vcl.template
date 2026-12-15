@@ -59,6 +59,7 @@ sub vcl_recv {
       if (req.http.X-Ban-Path !~ {"^/[^\s"?#]*$"}) {
         return (synth(400, "Invalid X-Ban-Path"));
       }
+      call asset_ban_path;
       ban("obj.http.X-Cache-Site == " + req.http.X-Ban-Site + " && obj.http.X-Cache-Path == " + req.http.X-Ban-Path);
       if (req.http.X-Ban-Path == "/") {
         # `/index.plain.html` is the root page's body too (recorded as /index). Ban

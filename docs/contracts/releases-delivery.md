@@ -774,7 +774,8 @@ Why `CDN-Cache-Control` instead of `s-maxage` with `stale-if-error`: in [RFC 911
   neither the asset prefix nor the query string, so neither may make another copy in a shared cache:
   - Both Varnish templates drop an accepted prefix and the query string of an asset before the hash and before the
     request to the origin. They use the origin's own prefix rule, so an address the origin refuses stays refused.
-    `.fwix` addresses are passed as they were sent (§8.6.8).
+    `.fwix` addresses are passed as they were sent (§8.6.8). A BAN by the path of an asset takes the same form, so a
+    prefixed path evicts the one copy.
   - An asset asked with a query string is answered as without one, except `Cache-Control: private, max-age=31536000,
     immutable` (on `206` and `304` too): the browser keeps it, a shared cache does not. The origin, the Worker and
     Varnish all say so, which covers a CDN in front of any of them. It is not refused or redirected, because a

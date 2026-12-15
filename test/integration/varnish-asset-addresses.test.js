@@ -33,7 +33,8 @@ const image = mediaFile('png', 4096);
 const ranged = mediaFile('mp3', 300_000);
 const other = mediaFile('png', 2048);
 const parity = mediaFile('png', 1024);
-const MEDIA = [image, ranged, other, parity];
+const banned = mediaFile('png', 512);
+const MEDIA = [image, ranged, other, parity, banned];
 const { objects, code } = releaseObjects({
   mediaKeys: MEDIA.map(({ key }) => key),
   codeFiles: { 'styles/site.css': `sha256:${sha256(CSS)}` },
@@ -43,6 +44,7 @@ const stylesheet = { bytes: CSS, hash: sha256(CSS), path: `/code/${code}/styles/
 const LONGEST_PREFIX = `/${'a'.repeat(96)}/_b`;
 const PREFIXES = ['', '/_fw', '/news/_fw', '/zz/_probe', '/a-b/c_d/_e-1', '/news/code/_x', LONGEST_PREFIX];
 const QUERIES = ['', '?', '?x=1', '?x=2', '?v=/news/_fw/media/a.png', '?a.b&c=%2F?d'];
+const PURGE_TOKEN = randomBytes(16).toString('hex');
 const ADDRESSES = PREFIXES.flatMap((prefix) => QUERIES.map((query) => ({ prefix, query })));
 
 async function startSite() {
@@ -73,9 +75,9 @@ function recordingProxy(targetPort) {
 }
 
 const TEMPLATES = {
-  'single-site VCL': (backendPort) => renderVcl({ backendPort, purgeToken: randomBytes(16).toString('hex') }),
+  'single-site VCL': (backendPort) => renderVcl({ backendPort, purgeToken: PURGE_TOKEN }),
   'multi-site VCL': (backendPort) => {
-    const sites = [{ id: 'assets', hosts: [HOST], purgeToken: randomBytes(16).toString('hex') }];
+    const sites = [{ id: 'assets', hosts: [HOST], purgeToken: PURGE_TOKEN }];
     return renderSitesVcl({ backendPort, sites });
   },
 };
@@ -123,15 +125,24 @@ for (const [name, render] of Object.entries(TEMPLATES)) {
 
     test('ranges, HEAD and If-None-Match are answered from the one copy', T, async () => {
       const Range = 'bytes=1000-1999';
-      for (const address of [`/zz/_probe${ranged.path}?x=1`, ranged.path, `${ranged.path}?x=2`]) {
+      const first = `/zz/_probe${ranged.path}?x=1`;
+      for (const address of [first, ranged.path, `${ranged.path}?x=2`]) {
+        const cacheControl = address.includes('?') ? BROWSER_ONLY : SHARED;
         const part = await ask(address, { headers: { Range } });
         assert.equal(part.status, 206, address);
+        assert.equal(part.headers['x-cache'], address === first ? 'MISS' : 'HIT', address);
+        assert.equal(part.headers['cache-control'], cacheControl, address);
         assert.equal(part.headers['content-range'], `bytes 1000-1999/${ranged.bytes.length}`);
         assert.ok(part.body.equals(ranged.bytes.subarray(1000, 2000)), address);
-        assert.equal((await ask(address, { method: 'HEAD' })).status, 200, address);
+        const again = await ask(address, { headers: { Range } });
+        assert.equal(again.headers['x-cache'], 'HIT', address);
+        assert.equal(again.headers['cache-control'], cacheControl, address);
+        const head = await ask(address, { method: 'HEAD' });
+        assert.equal(head.status, 200, address);
+        assert.equal(head.headers['cache-control'], cacheControl, `HEAD ${address}`);
         const known = await ask(address, { headers: { 'If-None-Match': `"${ranged.hash}"` } });
         assert.equal(known.status, 304, address);
-        assert.equal(known.headers['cache-control'], address.includes('?') ? BROWSER_ONLY : SHARED, address);
+        assert.equal(known.headers['cache-control'], cacheControl, address);
       }
       assert.deepEqual(fetchesNaming(ranged.hash), [ranged.path]);
     });
@@ -158,6 +169,35 @@ for (const [name, render] of Object.entries(TEMPLATES)) {
       for (const address of refused) {
         assert.equal((await askOrigin(address)).status, 404, address);
         assert.equal((await ask(address)).status, 404, address);
+      }
+    });
+
+    test('an address that only resembles a prefixed asset is answered as the origin answers it', T, async () => {
+      const paths = ['/_fw', '/_fw/', '/_fw/media', '/_fw/media/', '/_fw/code', '/_fw/code/', '/media/', '/code/'];
+      const nested = ['/_fw/media/a/b', '/_fw/code/a', '/_fw/code/cd_1/'];
+      const encoded = [`/_fw/media%2F${parity.hash}.png`, `/_fw%2Fmedia/${parity.hash}.png`, '/_fw/media/%2Fa'];
+      const compared = ['content-type', 'cache-control', 'cache-tag', 'etag', 'x-foliwake-site'];
+      const facts = ({ status, headers, body }) => {
+        return { status, body: body.toString(), headers: compared.map((name) => headers[name]) };
+      };
+      for (const path of [...paths, ...nested, ...encoded]) {
+        for (const query of ['', '?', '?x=1', '?/media/a.png']) {
+          const address = `${path}${query}`;
+          assert.deepEqual(facts(await ask(address)), facts(await askOrigin(address)), address);
+        }
+      }
+    });
+
+    test('a ban by any address of an asset evicts its one copy', T, async () => {
+      const prefixed = `/news/_fw${banned.path}`;
+      const ban = (path) => ask('/', { method: 'BAN', headers: { 'X-Purge-Token': PURGE_TOKEN, 'X-Ban-Path': path } });
+      await ask(banned.path);
+      for (const path of [prefixed, banned.path]) {
+        for (const address of [banned.path, prefixed]) {
+          assert.equal((await ask(address)).headers['x-cache'], 'HIT', `${address} before the ban`);
+          assert.equal((await ban(path)).status, 200);
+          assert.equal((await ask(address)).headers['x-cache'], 'MISS', `${address} after a ban of ${path}`);
+        }
       }
     });
 
