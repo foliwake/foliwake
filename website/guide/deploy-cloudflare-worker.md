@@ -322,7 +322,7 @@ Each line is an expected answer through the Worker:
 | A closed page with a valid token | `200`, `private, no-store`, `X-Robots-Tag: noindex` |
 | A token for `/a` used on `/a.plain.html` | `401` |
 | A token with another site's `aud`, `exp - iat` over 120 s, expired, or an unknown `kid` | `401` |
-| `/code/<code release>/…` and `/media/<hash>.<ext>` without a token | `200`, immutable; Range `206` (a `.geojson`, `.csv`, `.json` or `.txt` data file ignores Range: the whole `200`); HEAD without a body; `If-None-Match` `304` |
+| `/code/<code release>/…` and `/media/<hash>.<ext>` without a token | `200`, immutable; Range `206` (a `.geojson`, `.csv`, `.json` or `.txt` data file ignores Range: the whole `200`; an indexed file over 8 MiB is sent [in parts only](/guide/writing-content#large-indexed-files): `403` without a closed range of at most 2 MiB, always `no-store`); HEAD without a body; `If-None-Match` `304` |
 | A media hash that does not exist | `404` |
 | `/access.yaml`, `/site.yaml`, `/_preview/…`, `/_dev/…` | not `200` |
 | `/sitemap.xml` | `401` |
@@ -378,7 +378,7 @@ For a bad Worker build only, `wrangler rollback --config <file>` returns to the 
 | Site size | About **18,800 pages**. A miss reads the whole content release record, and the largest object read whole is 12 MiB. A larger site answers 503 on misses. |
 | Largest code or media file | `MAX_ASSET_BYTES`, 100 MiB by default. Larger files answer `503 no-store` for GET, HEAD and Range alike, before any byte is read. If you raise it, keep `limits.cpu_ms` above what one read of the largest file costs. |
 | Files cached | Up to 16 MiB each (at most 4 copies, 16 MiB together, per isolate at once). Larger files are streamed from R2 on every request and stop working while R2 is down. |
-| Range | One range per request, read from R2, never cached. Ranges are length-checked but not hashed. A GeoJSON, CSV, JSON or text data file ignores Range and is answered whole, from the cache when it is there. |
+| Range | One range per request, read from R2, never cached. Ranges are length-checked but not hashed. A GeoJSON, CSV, JSON or text data file ignores Range and is answered whole, from the cache when it is there. An indexed file over 8 MiB is answered only by a closed range of at most 2 MiB and is never cached; its parts stop, like any file, at `MAX_ASSET_BYTES`. |
 | Outage | No `stale-if-error` grace: with R2 unreachable, only entries within their 5 minutes and cached assets keep working. |
 
 The full delivery contract, including streaming, HEAD and Range, freshness, purges and memory bounds, is §8.6 of [releases and delivery](https://github.com/foliwake/foliwake/blob/main/docs/contracts/releases-delivery.md). The package's own notes are in [`packages/worker-origin/README.md`](https://github.com/foliwake/foliwake/blob/main/packages/worker-origin/README.md).
