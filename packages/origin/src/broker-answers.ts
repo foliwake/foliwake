@@ -13,7 +13,7 @@ import {
   StoreError,
 } from '@foliwake/versioned-repository/store';
 import { decodeAnswer } from './broker-frames.js';
-import { createBodyGate } from './broker-gate.js';
+import { type BodyGate, createBodyGate } from './broker-gate.js';
 import { createBoundedStore } from './read-limits.js';
 
 export type RefusalReason = 'key' | 'class';
@@ -66,13 +66,28 @@ function refusalAsOutage(error: unknown): never {
   throw error;
 }
 
+/**
+ * The broker's frame for one read. From the moment the gate exists, the caller's signal stops it: the broker
+ * may be reading its store before its frame arrives, and the gate's end aborts that read.
+ */
+async function askWithGate(ask: AskBroker, key: string, gate: BodyGate, signal: AbortSignal | undefined) {
+  const stop = () => gate.stop();
+  if (signal?.aborted) stop();
+  signal?.addEventListener('abort', stop, { once: true });
+  try {
+    return await ask(key, gate.stream);
+  } catch (error) {
+    stop();
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
 /** The broker's answer to one read, its frame cancelled by `signal` until the answer is there. */
 async function openAnswer(ask: AskBroker, key: string, signal: AbortSignal | undefined): Promise<StreamResult> {
   const gate = createBodyGate();
-  const framed = await ask(key, gate.stream).catch((error: unknown) => {
-    gate.stop();
-    throw error;
-  });
+  const framed = await askWithGate(ask, key, gate, signal);
   const answer = await decodeAnswer(framed, gate, signal).catch((error: unknown) => {
     throw error instanceof StoreError ? error : new StoreError('unavailable', `read broker: ${messageOf(error)}`);
   });

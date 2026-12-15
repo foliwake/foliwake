@@ -235,3 +235,39 @@ test('a release record two reads share is aborted only when both have left', asy
   for (let turn = 0; turn < 20 && !shared[0].signal.aborted; turn += 1) await nextTurn();
   assert.equal(shared[0].signal.aborted, true, 'aborted once nobody waits');
 });
+
+test('a read aborted while its frame is still on the way: the broker, already reading, is stopped', async () => {
+  const started = signalled();
+  const { broker, requests } = brokerOverS3({ [PIECE]: { size: 1024 } }, stalledBeforeHeaders(PIECE, started.fire));
+  const binding = bindingOf(broker);
+  let release;
+  const withheld = {
+    read: async (key, grant, gate) => {
+      const framed = await binding.read(key, grant, gate);
+      return new Promise((resolve) => (release = () => resolve(framed)));
+    },
+  };
+  const reading = new AbortController();
+  const read = workerStoreOver(withheld).readBounded(PIECE, ROOT_MAX, { signal: reading.signal });
+  await started.fired;
+  reading.abort();
+  assert.deepEqual(await read, { status: 'aborted' });
+  const request = requests.find((sent) => sent.url.endsWith(PIECE));
+  for (let turn = 0; turn < 20 && !request.signal.aborted; turn += 1) await nextTurn();
+  assert.equal(request.signal.aborted, true, 'the S3 request was aborted before the frame arrived');
+  release();
+});
+
+test('a binding that cancels the gate and then fails is still an outage, StoreError unavailable', async () => {
+  const failing = {
+    read: async (key, grant, gate) => {
+      await gate.cancel();
+      throw new Error('the service binding failed');
+    },
+  };
+  await assert.rejects(workerStoreOver(failing).readBounded(PIECE, ROOT_MAX), (error) => {
+    assert.ok(error instanceof StoreError, String(error));
+    assert.equal(error.kind, 'unavailable');
+    return true;
+  });
+});

@@ -23,6 +23,8 @@ interface Shared<T> {
   promise: Promise<T>;
   reading: AbortController;
   waiters: number;
+  /** The read has settled: nothing is left to abort. */
+  isDone: boolean;
 }
 
 /** Reads shared by key: one at a time per key, each ended only when every request waiting for it has left. */
@@ -31,18 +33,29 @@ export function createSharedReads<T>() {
 
   function begin(key: string, start: () => Promise<T>): Shared<T> {
     const reading = new AbortController();
-    const shared: Shared<T> = { reading, waiters: 0, promise: readSignals.run(reading.signal, start) };
-    const forget = () => inFlight.get(key) === shared && inFlight.delete(key);
+    const promise = readSignals.run(reading.signal, start);
+    const shared: Shared<T> = { reading, waiters: 0, promise, isDone: false };
+    const forget = () => {
+      shared.isDone = true;
+      if (inFlight.get(key) === shared) inFlight.delete(key);
+    };
     shared.promise.then(forget, forget);
     inFlight.set(key, shared);
     return shared;
   }
 
-  function leave(key: string, shared: Shared<T>): void {
-    shared.waiters -= 1;
-    if (shared.waiters > 0) return;
-    if (inFlight.get(key) === shared) inFlight.delete(key);
-    shared.reading.abort();
+  /** A waiter's one way out: counted down once, and the read aborted when nobody waits for it any more. */
+  function leaving(key: string, shared: Shared<T>, signal: AbortSignal | undefined, onAbort: () => void) {
+    let hasLeft = false;
+    return (): void => {
+      if (hasLeft) return;
+      hasLeft = true;
+      signal?.removeEventListener('abort', onAbort);
+      shared.waiters -= 1;
+      if (shared.waiters > 0 || shared.isDone) return;
+      if (inFlight.get(key) === shared) inFlight.delete(key);
+      shared.reading.abort();
+    };
   }
 
   /** The shared read of `key`, started by `start` when none runs; ended for this caller by its own signal. */
@@ -52,19 +65,21 @@ export function createSharedReads<T>() {
     const signal = readSignals.getStore();
     return new Promise<T>((resolve, reject) => {
       const onAbort = () => {
-        leave(key, shared);
+        leave();
         reject(signal?.reason);
       };
+      const leave = leaving(key, shared, signal, onAbort);
       if (signal?.aborted) return onAbort();
       signal?.addEventListener('abort', onAbort, { once: true });
-      const settle = () => {
-        signal?.removeEventListener('abort', onAbort);
-        shared.waiters -= 1;
+      const settled = (value: T) => {
+        leave();
+        resolve(value);
       };
-      shared.promise.then(
-        (value) => (settle(), resolve(value)),
-        (error: unknown) => (settle(), reject(error)),
-      );
+      const failed = (error: unknown) => {
+        leave();
+        reject(error);
+      };
+      shared.promise.then(settled, failed);
     });
   };
 }

@@ -16,9 +16,11 @@ export interface BodyGate {
 export function createBodyGate(): BodyGate {
   let controller: ReadableByteStreamController | null = null;
   const state = { went: false, stopped: false };
+  // The broker, or the transport between, may cancel the gate: it is then stopped, and stop() has no more to do.
   const stream = new ReadableStream({
     type: 'bytes',
     start: (started: ReadableByteStreamController) => void (controller = started),
+    cancel: () => void (state.stopped = true),
   });
   return {
     stream,
