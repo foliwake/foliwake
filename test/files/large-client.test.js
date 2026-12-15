@@ -15,12 +15,17 @@ import { addAsset, assetStatus } from '../../dist/files/local/assets.js';
 import { ensureBlobs } from '../../dist/files/local/folder-assets.js';
 import { uploadFile } from '../../dist/files/upload/client.js';
 import { LargeChecks } from '../../dist/files/upload/large-checks.js';
-import { FWIX_TYPE, INDEXED_DATA, withBrokenTail } from './indexed-helpers.js';
+import { FWIX_TYPE, INDEXED_DATA, indexedFileOfSize, withBrokenTail } from './indexed-helpers.js';
 import * as large from './large-helpers.js';
-import { localFile, sha256Of, startUploadApi } from './upload-helpers.js';
+import { MiB, localFile, sha256Of, startUploadApi } from './upload-helpers.js';
 
 const { LARGE_OVER, asked, keyOf, receiptOf } = large;
 const PART = 256 * large.KiB;
+/** Checks that never end. */
+const NEVER = { check: () => new Promise(() => {}), close: async () => {} };
+const WAIT_OVER = { code: 'FILE_CHECK_WAIT_TIMEOUT', message: /Run the same command again/ };
+/** Whether a request only asks how a file stands. */
+const isQuestion = (init) => String(init?.body).includes('"operation":"check"');
 
 describe('the clients of a large file', { timeout: 180_000 }, () => {
   let store;
@@ -56,15 +61,13 @@ describe('the clients of a large file', { timeout: 180_000 }, () => {
   test('a good file: sent once, waited for, and present by its receipt; a second run sends nothing', async () => {
     const t = await server();
     const file = await fileOf(t, good);
-    let checks = 0;
-    const onCheck = () => {
-      checks += 1;
-    };
-    assert.deepEqual(await uploadFile(clientOf(t, { onCheck }), file), { status: 'present', sent: good.length });
+    const stages = [];
+    const onStage = (stage) => stages.push(stage);
+    assert.deepEqual(await uploadFile(clientOf(t, { onStage }), file), { status: 'present', sent: good.length });
     assert.equal(await receipt(good), 'ok');
-    assert.equal(checks, 1);
-    assert.deepEqual(await uploadFile(clientOf(t, { onCheck }), file), { status: 'present', sent: 0 });
-    assert.equal(checks, 1, 'an accepted file is not waited for');
+    assert.deepEqual(stages, ['uploading', 'checking']);
+    assert.deepEqual(await uploadFile(clientOf(t, { onStage }), file), { status: 'present', sent: 0 });
+    assert.equal(stages.length, 2, 'an accepted file is not waited for');
   });
 
   test('a broken tail: the client gets the refusal, also from a second run that sends nothing', async () => {
@@ -94,18 +97,110 @@ describe('the clients of a large file', { timeout: 180_000 }, () => {
 
   test('questions that reach only another process: the wait ends by its own clock and says what to do', async () => {
     const other = await server();
-    const never = { check: () => new Promise(() => {}), close: async () => {} };
-    const slow = await server({ pool: never });
+    const slow = await server({ pool: NEVER });
     const file = await fileOf(slow, good);
     const viaOther = (url, init) => {
-      if (!String(init.body).includes('"operation":"check"')) return fetch(url, init);
+      if (!isQuestion(init)) return fetch(url, init);
       const headers = { ...init.headers, authorization: `Bearer ${other.ownerKey}` };
       return fetch(String(url).replace(slow.api.base, other.api.base), { ...init, headers });
     };
     const impatient = clientOf(slow, { fetch: viaOther, maxCheckMs: 300 });
-    const over = { code: 'FILE_CHECK_WAIT_TIMEOUT', message: /Run the same command again/ };
-    await assert.rejects(uploadFile(impatient, file), over);
+    await assert.rejects(uploadFile(impatient, file), WAIT_OVER);
     assert.equal(await receipt(good), 'missing');
+  });
+
+  test('a server that stops answering: the wait ends on time, in the request and in its body', async () => {
+    const slow = await server({ pool: NEVER });
+    const file = await fileOf(slow, good);
+    const silent = (url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal.addEventListener('abort', () => reject(init.signal.reason));
+      });
+    const deaf = () => new Promise(() => {}); // hears no abort either
+    const bodiless = async () => new Response(new ReadableStream({}), { status: 200 });
+    for (const stalled of [silent, deaf, bodiless]) {
+      const stalling = (url, init) => (isQuestion(init) ? stalled(url, init) : fetch(url, init));
+      const from = Date.now();
+      await assert.rejects(uploadFile(clientOf(slow, { fetch: stalling, maxCheckMs: 500 }), file), WAIT_OVER);
+      assert.ok(Date.now() - from < 20_000, `${Date.now() - from} ms`);
+    }
+  });
+
+  test('a `present` that comes after the wait is over does not count', async () => {
+    const t = await server();
+    const late = async (url, init) => {
+      const answer = await fetch(url, init.signal ? { ...init, signal: null } : init);
+      if (!isQuestion(init)) return answer;
+      const until = performance.now() + 600; // the process stands still over the deadline: no timer fires in time
+      while (performance.now() < until);
+      return new Response(JSON.stringify({ objects: [{ sha256: sha256Of(good), status: 'present' }] }));
+    };
+    const file = await fileOf(t, good);
+    await assert.rejects(uploadFile(clientOf(t, { fetch: late, maxCheckMs: 500 }), file), WAIT_OVER);
+  });
+
+  test('a busy server and then silence: the question that would start the check is bounded too', async () => {
+    const t = await server({ largeChecks: large.NO_CHECKS });
+    let batches = 0;
+    const silentLater = (url, init) => {
+      if (!String(url).endsWith('/batch')) return fetch(url, init);
+      batches += 1;
+      return batches < 4 ? fetch(url, init) : new Promise(() => {});
+    };
+    const stages = [];
+    const onStage = (stage) => stages.push(stage);
+    const client = clientOf(t, { fetch: silentLater, maxCheckMs: 700, onStage });
+    await assert.rejects(uploadFile(client, await fileOf(t, good)), WAIT_OVER);
+    assert.deepEqual(stages, ['uploading', 'waiting'], 'waiting for a free check is not called checking');
+  });
+
+  test('a long transfer takes nothing from the time of the check', async () => {
+    const t = await server();
+    const onPart = () => new Promise((resolve) => setTimeout(resolve, 1000));
+    const client = clientOf(t, { onPart, maxCheckMs: 5000 });
+    const from = Date.now();
+    assert.equal((await uploadFile(client, await fileOf(t, good))).status, 'present');
+    assert.ok(Date.now() - from > 5000, 'the transfer alone took longer than the check may');
+  });
+
+  test('a connection lost within the answer: the completion and a question are recovered', async () => {
+    const t = await server();
+    const cut = { complete: 0, question: 0 };
+    const cutting = async (url, init) => {
+      const answer = await fetch(url, init);
+      const which = String(url).endsWith('/complete') ? 'complete' : isQuestion(init) && 'question';
+      if (!which || cut[which] > 0) return answer;
+      cut[which] += 1;
+      const text = await answer.text();
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(text.slice(0, 10)));
+        },
+        pull: (controller) => controller.error(new TypeError('terminated')),
+      });
+      return new Response(body, { status: 200 });
+    };
+    const sent = await uploadFile(clientOf(t, { fetch: cutting }), await fileOf(t, good));
+    assert.deepEqual(
+      [sent, cut],
+      [
+        { status: 'present', sent: good.length },
+        { complete: 1, question: 1 },
+      ],
+    );
+  });
+
+  test('a whole answer that is not of the upload API is an error, not a lost one', async () => {
+    const t = await server();
+    let completions = 0;
+    const page = through((url, send) => {
+      if (!url.endsWith('/complete')) return send();
+      completions += 1;
+      return Promise.resolve(new Response('{"status": "pres', { status: 200 }));
+    });
+    const malformed = { code: 'UPLOAD_UNEXPECTED_ANSWER' };
+    await assert.rejects(uploadFile(clientOf(t, { fetch: page }), await fileOf(t, good)), malformed);
+    assert.equal(completions, 1);
   });
 
   test('the answer of the completion is lost: the client asks again and sends no part twice', async () => {
@@ -150,7 +245,7 @@ describe('the clients of a large file', { timeout: 180_000 }, () => {
     const t = await server();
     let failed = 0;
     const flaky = (url, init) => {
-      if (!String(init.body).includes('"operation":"check"') || failed >= 3) return fetch(url, init);
+      if (!isQuestion(init) || failed >= 3) return fetch(url, init);
       failed += 1;
       if (failed === 1) return Promise.reject(new TypeError('fetch failed'));
       return Promise.resolve(new Response('', { status: failed === 2 ? 504 : 429 }));
@@ -173,12 +268,16 @@ describe('the clients of a large file', { timeout: 180_000 }, () => {
   test('the client dies after the completion: the check still ends, and the next run only finds it', async () => {
     const t = await server();
     const file = await fileOf(t, good);
+    let dead = false;
     const dies = through(async (url, send) => {
-      const answer = await send();
-      if (url.endsWith('/complete')) throw new Error('killed');
-      return answer;
+      if (!dead) {
+        const answer = await send();
+        if (!url.endsWith('/complete')) return answer;
+      }
+      dead = true; // from here on no request reaches the server and no answer the client
+      throw new TypeError('killed');
     });
-    await assert.rejects(uploadFile(clientOf(t, { fetch: dies }), file), /killed/);
+    await assert.rejects(uploadFile(clientOf(t, { fetch: dies }), file), { code: 'UPLOAD_ANSWER_LOST' });
     while ((await asked(t, good)).status === 'verifying') await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(await receipt(good), 'ok', 'nobody asked for it');
     assert.deepEqual(await uploadFile(clientOf(t), file), { status: 'present', sent: 0 });
@@ -203,6 +302,27 @@ describe('the clients of a large file', { timeout: 180_000 }, () => {
       assert.deepEqual([added.sha256, added.sent], [sha256Of(good), 0]);
       assert.equal(JSON.parse(await readFile(`${file}.ptr`, 'utf8')).sha256, sha256Of(good));
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test('asset add of a large file the store has: hashed, not checked here again, nothing sent', async () => {
+    const t = await startUploadApi({ partBytes: 16 * MiB });
+    const root = await mkdtemp(path.join(os.tmpdir(), 'foliwake-large-again-'));
+    try {
+      t.use(store, INDEXED_DATA);
+      await mkdir(path.join(root, '.git'));
+      const file = path.join(root, 'games.fwix');
+      const bytes = indexedFileOfSize(64 * MiB + 1);
+      await writeFile(file, bytes);
+      const stages = [];
+      const client = { ...t.client(), pollMs: 100, onStage: (stage) => stages.push(stage) };
+      assert.equal((await addAsset(client, file)).sent, bytes.length);
+      assert.deepEqual(stages.splice(0), ['hashing', 'checking-here', 'uploading', 'checking']);
+      assert.equal((await addAsset(client, file)).sent, 0);
+      assert.deepEqual(stages, ['hashing'], 'a receipt of the server is worth more than a check here');
+    } finally {
+      await t.close();
       await rm(root, { recursive: true, force: true });
     }
   });

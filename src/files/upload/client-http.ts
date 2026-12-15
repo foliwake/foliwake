@@ -17,9 +17,15 @@ export interface UploadClientOptions {
   maxCheckMs?: number;
   /** Called after each part the server took (tests stop a client here). */
   onPart?(n: number, parts: number): void | Promise<void>;
-  /** Called once when the file is stored and the wait for its check begins. */
-  onCheck?(): void;
+  /** Called when a large file reaches its next stage, so that a command can say what takes so long. */
+  onStage?(stage: UploadStage): void;
 }
+
+/**
+ * What happens to a large file: it is read and hashed, checked whole on this computer, sent in parts, waits for a free
+ * check on the server, or is checked there.
+ */
+export type UploadStage = 'hashing' | 'checking-here' | 'uploading' | 'waiting' | 'checking';
 
 /** A refusal of the server: its status, code and message, and the part to send next where it says one. */
 export class UploadClientError extends Error {
@@ -34,6 +40,22 @@ export class UploadClientError extends Error {
     super(`${code}: ${message}`);
   }
 }
+
+/** The connection ended before the whole answer came: the server may have done what it was asked. */
+export class AnswerLost extends UploadClientError {
+  constructor(cause: unknown) {
+    super(0, 'UPLOAD_ANSWER_LOST', "The connection ended before the server's answer arrived; try again.");
+    this.cause = cause;
+  }
+}
+
+/**
+ * Whether the server may have done what it was asked although no answer of it says so: the answer was lost, or a server
+ * or a proxy failed. A check without a verdict (FILE_CHECK_*) is an answer.
+ */
+export const isLost = (error: unknown): boolean =>
+  error instanceof AnswerLost ||
+  (error instanceof UploadClientError && error.status >= 500 && !error.code.startsWith('FILE_CHECK_'));
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -53,9 +75,17 @@ export function ownUrl(options: UploadClientOptions, url: string): string {
   throw new UploadClientError(0, 'UPLOAD_FOREIGN_ADDRESS', 'The server named an upload address on another origin.');
 }
 
-// The answer's JSON object: a 200 must be one (a proxy's HTML page is no answer of the upload API).
-async function answerOf(response: Response): Promise<Record<string, unknown>> {
-  const body: unknown = await response.json().catch(() => null);
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+// The answer's JSON object: a whole 200 must be one (a proxy's HTML page is no answer of the upload API).
+function answerOf(response: Response, text: string): Record<string, unknown> {
+  const body = parsed(text);
   const isObject = body !== null && typeof body === 'object' && !Array.isArray(body);
   if (!isObject && response.ok) throw unexpectedAnswer(response.status, 'with something other than JSON');
   return isObject ? (body as Record<string, unknown>) : {};
@@ -67,13 +97,16 @@ function busyFor(options: UploadClientOptions, error: unknown): number | null {
   return options.pollMs ?? (error.retryAfter ?? 5) * 1000;
 }
 
-/** One request of the files API with the key, sent again while the server is busy checking other files. */
+/**
+ * One request of the files API with the key, sent again while the server is busy checking other files, at most until
+ * `waitUntil`.
+ */
 export async function call(
   options: UploadClientOptions,
   url: string,
   init: RequestInit = {},
+  waitUntil: number = Date.now() + waitOf(options),
 ): Promise<Record<string, unknown>> {
-  const waitUntil = Date.now() + waitOf(options);
   for (;;) {
     try {
       return await callOnce(options, url, init);
@@ -85,6 +118,18 @@ export async function call(
   }
 }
 
+// The request and the whole of its answer. A connection that fails before or within the answer is AnswerLost; an abort
+// by the caller stays what it is.
+async function send(options: UploadClientOptions, url: string, init: RequestInit) {
+  try {
+    const response = await (options.fetch ?? globalThis.fetch)(url, init);
+    return { response, text: await response.text() };
+  } catch (error) {
+    init.signal?.throwIfAborted();
+    throw new AnswerLost(error);
+  }
+}
+
 /** One request of the files API with the key; a refusal throws UploadClientError. */
 async function callOnce(
   options: UploadClientOptions,
@@ -92,8 +137,8 @@ async function callOnce(
   init: RequestInit = {},
 ): Promise<Record<string, unknown>> {
   const headers = { authorization: `Bearer ${options.token}`, ...(init.headers as Record<string, string>) };
-  const response = await (options.fetch ?? globalThis.fetch)(ownUrl(options, url), { ...init, headers });
-  const body = await answerOf(response);
+  const { response, text } = await send(options, ownUrl(options, url), { ...init, headers });
+  const body = answerOf(response, text);
   if (response.ok) return body;
   const error = (body.error ?? {}) as { code?: string; message?: string; nextPart?: number; retryAfter?: number };
   const { code = 'HTTP_ERROR', message = '', nextPart, retryAfter } = error;

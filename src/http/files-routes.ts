@@ -147,6 +147,12 @@ const STORAGE_MOVED = new UploadProblem(
   "The site's storage changed while the file was stored; ask the batch check again and upload it again.",
 );
 
+const FILES_CHANGED = new UploadProblem(
+  503,
+  'FILES_SETTINGS_CHANGED',
+  "The site's file settings changed while the request ran; ask the batch check again.",
+);
+
 /** The statuses that say a file is stored, accepted or not. */
 const STORED: readonly unknown[] = ['present', 'verifying', 'unverified'];
 
@@ -157,9 +163,12 @@ function saysStored(answer: unknown): boolean {
   return Array.isArray(objects) && objects.some((object) => STORED.includes((object as { status?: unknown })?.status));
 }
 
-/** An answer that a file is stored counts only while the store is still the site's (FileSite stillCurrent). */
-async function requireSameStorage(context: UploadContext, answer: unknown): Promise<void> {
-  if (saysStored(answer) && context.site.stillCurrent && !(await context.site.stillCurrent())) throw STORAGE_MOVED;
+/** An answer that a file is stored counts only while the site's store, kinds and limits are the ones it used. */
+async function requireSameSite(context: UploadContext, answer: unknown): Promise<void> {
+  if (!saysStored(answer)) return;
+  const changed = await context.site.changed?.();
+  if (changed === 'storage') throw STORAGE_MOVED;
+  if (changed === 'files') throw FILES_CHANGED;
 }
 
 // A download answers the bytes, not JSON (files-download.ts).
@@ -179,7 +188,7 @@ export function filesRoutes(options: FilesRoutesOptions) {
       const context = await contextFor(req, request, options, { limits, signal });
       if (request.kind === 'download') return await downloaded(res, context, request);
       const answer = await handleFiles(req, request, context, options.publicOrigin);
-      await requireSameStorage(context, answer);
+      await requireSameSite(context, answer);
       sendJson(res, 200, answer);
     } catch (error) {
       sendFailure(req, res, error, options.runtime);

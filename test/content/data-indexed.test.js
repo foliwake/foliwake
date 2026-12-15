@@ -88,8 +88,16 @@ test('a large local copy beside its pointer: its SHA-256 and its head count, not
   const whole = indexedFileOfSize(64 * MB + 1);
   const pointed = (bytes, pointer = bytes) =>
     build({ 'data/games.fwix': bytes, 'data/games.fwix.ptr': pointerOf(pointer) }, raised);
-  assert.deepEqual(codesOf(await pointed(whole)), []);
-  assert.deepEqual(codesOf(await pointed(withBrokenTail(whole))), []);
+  for (const bytes of [whole, withBrokenTail(whole)]) {
+    const page = await pointed(bytes);
+    assert.deepEqual(codesOf(page), []);
+    const said = page.diagnostics.filter(({ severity }) => severity === 'warning');
+    assert.deepEqual(
+      said.map(({ code }) => code),
+      ['CONTENT_DATA_PARTLY_CHECKED'],
+    );
+    assert.match(said[0].fix, /foliwake index verify .*data\/games\.fwix/);
+  }
   assert.deepEqual(codesOf(await pointed(withBrokenHead(whole))), ['CONTENT_DATA_INVALID']);
   assert.deepEqual(codesOf(await pointed(withBrokenTail(whole), whole)), ['CONTENT_POINTER_MISMATCH']);
 });

@@ -6,8 +6,6 @@ import { Args, Flags } from '@oclif/core';
 import { DirectCommand } from '../../DirectCommand.js';
 import { assetFlags } from '../../asset-target.js';
 
-const CHECKING = 'A large file is stored; the server checks all of it now, which can take minutes.';
-
 export default class AssetPush extends DirectCommand {
   static summary = 'Upload the large files and the missing pointed files of a folder; write their pointers';
 
@@ -33,7 +31,9 @@ export default class AssetPush extends DirectCommand {
     const { assetClientOf } = await import('../../asset-target.js');
     const { pushAssets, outcomeLine } = await import('../../../files/local/folder-assets.js');
     const { hashCacheTrusted, openHashCache } = await import('../../../files/local/hash-cache.js');
-    const client = { ...(await assetClientOf(flags)), onCheck: () => this.logToStderr(CHECKING) };
+    const { printedStages } = await import('../../asset-stages.js');
+    const onStage = printedStages((line) => this.logToStderr(line));
+    const client = { ...(await assetClientOf(flags)), onStage };
     const cache = await openHashCache({ trust: hashCacheTrusted(process.env, flags.verify ?? false) });
     const options = { cache, ...(flags['assets-over'] ? { thresholdBytes: flags['assets-over'] } : {}) };
     const pushed = await pushAssets(client, args.folder, options).finally(() => cache.save());

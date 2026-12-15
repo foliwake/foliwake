@@ -4,8 +4,6 @@
 import { DirectCommand } from '../../DirectCommand.js';
 import { assetFlags } from '../../asset-target.js';
 
-const CHECKING = 'The file is stored; the server checks all of it now, which can take minutes.';
-
 export default class AssetAdd extends DirectCommand {
   static summary = 'Upload files to the site and put a pointer (<file>.ptr) beside each';
 
@@ -30,7 +28,9 @@ export default class AssetAdd extends DirectCommand {
     if (files.length === 0) throw new UsageError('Name the files to add: `asset add <file>…`.');
     const { assetClientOf } = await import('../../asset-target.js');
     const { addAsset } = await import('../../../files/local/assets.js');
-    const client = { ...(await assetClientOf(flags)), onCheck: () => this.logToStderr(CHECKING) };
+    const { printedStages } = await import('../../asset-stages.js');
+    const onStage = printedStages((line) => this.logToStderr(line));
+    const client = { ...(await assetClientOf(flags)), onStage };
     const added = [];
     for (const file of files) {
       const one = await addAsset(client, file);

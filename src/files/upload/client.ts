@@ -7,8 +7,9 @@ import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 
 import type { ObjectAnswer, UploadAction } from './batch.js';
-import { type CheckWait, awaitCheck, checkWaitOf, pauseForCheck } from './client-check.js';
-import { type UploadClientOptions, UploadClientError, call, sleep, unexpectedAnswer, waitOf } from './client-http.js';
+import { type CheckWait, awaitCheck, checkWaitOf, pauseForCheck, within } from './client-check.js';
+import { type UploadClientOptions, type UploadStage, UploadClientError } from './client-http.js';
+import { call, isLost, sleep, unexpectedAnswer, waitOf } from './client-http.js';
 
 /** A file as the batch check declares it; `path`: where it is on disk, null when only the store may have it. */
 export interface LocalFile {
@@ -35,12 +36,18 @@ async function callStored(options: UploadClientOptions, url: string, init: Reque
   return answer.status as Taken;
 }
 
-/** The batch check of these files (at most 1000). */
-export async function batchCheck(options: UploadClientOptions, files: readonly Omit<LocalFile, 'path'>[]) {
+/** The batch check of these files (at most 1000); `limit` ends it when a wait is over. */
+export async function batchCheck(
+  options: UploadClientOptions,
+  files: readonly Omit<LocalFile, 'path'>[],
+  limit: { until?: number; signal?: AbortSignal } = {},
+) {
   const url = `${options.origin}/api/sites/${encodeURIComponent(options.site)}/files/batch`;
   const objects = files.map(({ sha256, bytes, ext }) => ({ sha256, bytes, ext }));
   const body = JSON.stringify({ operation: 'upload', objects });
-  const answer = await call(options, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+  const headers = { 'content-type': 'application/json' };
+  const request = { method: 'POST', headers, body, signal: limit.signal ?? null };
+  const answer = await call(options, url, request, limit.until);
   const answers = answer.objects;
   const fits = Array.isArray(answers) && answers.length === files.length;
   if (!fits || !answers.every((each, index) => fitsFile(each as ObjectAnswer, files[index] as Declared))) {
@@ -218,13 +225,6 @@ const LOST_PAUSE_MS = 3000;
 const isSessionOver = (error: unknown): boolean =>
   error instanceof UploadClientError && (error.status === 410 || error.code === 'UPLOAD_COMPLETE');
 
-// A request of a session whose answer never came, or came from something that failed: the server may have done it. A
-// check without a verdict (FILE_CHECK_*) is an answer.
-function isLost(error: unknown): boolean {
-  if (error instanceof TypeError) return true; // what fetch throws when the connection fails
-  return error instanceof UploadClientError && error.status >= 500 && !error.code.startsWith('FILE_CHECK_');
-}
-
 // Sends a missing file, counting what the server took; null when the batch check is to be asked again: its session
 // ended under it (or was completed by another client), or an answer was lost, a completion's too.
 async function sendMissing(
@@ -251,8 +251,9 @@ class Upload {
   private readonly waitUntil: number;
   private readonly tally: Tally = { sent: 0 };
   private again = ASK_AGAIN;
-  /** The time for the server's check: it begins when the file is stored. */
+  /** The time for the server's check: it begins when the file is stored, and no part is sent within it. */
   private check: CheckWait | null = null;
+  private stage: UploadStage | null = null;
 
   constructor(
     private readonly options: UploadClientOptions,
@@ -268,7 +269,7 @@ class Upload {
 
   /** One question to the batch check and what follows from it; true once the file is accepted. */
   private async step(): Promise<boolean> {
-    const [answer] = await batchCheck(this.options, [this.file]); // checked there against the file
+    const answer = await this.ask();
     if (answer === undefined) throw unexpectedAnswer(200, 'without an answer');
     switch (answer.status) {
       case 'present':
@@ -285,10 +286,24 @@ class Upload {
     }
   }
 
+  private enter(stage: UploadStage): void {
+    if (this.stage !== stage) this.options.onStage?.(stage);
+    this.stage = stage;
+  }
+
+  // The batch check, held to the time of the server's check once that began. It checks the answer against the file.
+  private async ask(): Promise<ObjectAnswer | undefined> {
+    const { check, options, file } = this;
+    if (check === null) return (await batchCheck(options, [file]))[0];
+    return within(check, async (signal) => (await batchCheck(options, [file], { ...check, signal }))[0]);
+  }
+
   private async send(upload: UploadAction): Promise<Taken | null> {
     const { path } = this.file;
     if (path === null) throw new UploadClientError(404, 'FILE_NOT_STORED', 'The store does not hold this file.');
     const again = this.again-- > 0;
+    this.check = null;
+    if (!isWholeAction(upload)) this.enter('uploading');
     return sendMissing(this.options, { ...this.file, path }, upload, { tally: this.tally, again });
   }
 
@@ -297,6 +312,7 @@ class Upload {
     if (taken === null) return false;
     if (taken === 'present') return true;
     this.check ??= checkWaitOf(this.options, this.file.bytes);
+    this.enter(taken === 'unverified' ? 'waiting' : 'checking');
     if (taken === 'unverified') {
       await pauseForCheck(this.options, this.check);
       return false;

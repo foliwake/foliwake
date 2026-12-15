@@ -333,13 +333,30 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - **For trusted uploaders only.** A file that fails the check stays in the store, and nothing bounds such bytes yet:
       there is no `maxSiteBytes` and no cleanup. Watch the storage of a site that uses this.
     - One server process checks one such file at a time, beside up to two small ones: plan for three busy threads. It
-      gives the check 3 minutes and 1 minute more for each 100 MiB. A file of 2.1 GB took 80 seconds of one laptop core;
-      a server was not measured. These numbers have no setting.
+      gives the check 3 minutes and 1 minute more for each 100 MiB. These numbers have no setting.
+    - What a file of 2.1 GB (159 million records) cost, measured twice, with the server, the command and SeaweedFS on one
+      laptop that was busy with other work (load average 50 to 250, the whole run at low priority). A quiet machine is
+      faster: the check alone took 80 seconds of one core there. A real server, AWS S3 and R2 were not measured.
+
+      | Cost | Measured |
+      |---|---|
+      | Check and hash on your computer, before the upload | 415 to 417 s |
+      | The same command again, when the server has accepted the file | 4 s (it hashes the file and sends nothing) |
+      | Upload in parts of 16 MiB | 108 to 123 s |
+      | Whole check on the server | 271 to 347 s |
+      | Memory of the server during it | 174 to 205 MB more |
+      | Reads from the store for the check | 2.1 GB; 4.2 GB when it was found in the store and is hashed first |
+      | Storage | 2.1 GB for every version you add, kept after it is replaced or refused |
+
+    - An upload that is stopped and never finished leaves its parts in the store. Foliwake ends such an upload only when
+      somebody adds the same file again; set a rule on the bucket that removes incomplete multipart uploads after
+      8 days or more (an upload can be continued for 7).
     - The server remembers why a check failed for ten minutes and only in the process that ran it. After a restart, or
       behind several processes, the command may end with `FILE_CHECK_WAIT_TIMEOUT`: run it again, nothing is sent
       twice.
     - `page check` reads a copy beside its pointer whole on every run, to compare its SHA-256, and checks only its
-      first 64 KiB. `foliwake dev` does not serve such a copy yet: the page shows, the file answers 404.
+      first 64 KiB; it says so (`CONTENT_DATA_PARTLY_CHECKED`). `foliwake index verify` checks the whole file.
+      `foliwake dev` does not serve such a copy yet: the page shows, the file answers 404.
   - <a id="storage-move-large-files"></a>A storage move copies no file over 256 MiB, of any kind, because it reads each
     one whole into memory (`STORAGE_MOVE_OBJECT_TOO_LARGE`). A site that holds one when the move starts is refused
     before anything is copied; when one appears during the move, the next pass stops and the new storage keeps what was
@@ -350,16 +367,18 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     a pointer is checked again.
   - The whole check stops at 1 GiB of unpacked records, or 8 times the file if that is more
     (`CONTENT_DATA_TOO_LARGE`). Files that compress more than 16 times can reach this bound below 64 MiB.
-  - The whole check takes from a second to a minute of processor time for a 64 MiB file, measured on a laptop. It runs
+  - The whole check of a file up to 64 MiB takes up to a minute of processor time, measured on a laptop. It runs
     on its own thread, so the server answers other requests meanwhile, and it is stopped after 180 seconds
     (`CONTENT_DATA_UNCHECKED` on a page, `FILE_CHECK_TIMEOUT` for an upload): a slow or very busy server can reach that
     with a good file that compresses well; try again or split it. One server process runs two checks at once and at
     most one for uploads; others wait, and an upload is asked to come back when eight wait. These numbers have no
     setting yet. A preview or a publish cannot be cancelled during a check.
-  - The completion of an upload waits for the check. A proxy that gives up on the request earlier (often after 60 or
-    100 seconds) ends the check too, so for large files its timeout must be longer than the check takes.
-  - The check runs again in `page check`, `foliwake dev` (once per version of the file), a sync, every preview and every
-    publish of a page that links the file; a file behind a pointer is checked once and has a receipt after that.
+  - For a file up to 64 MiB the completion of an upload waits for the check. A proxy that gives up on the request
+    earlier (often after 60 or 100 seconds) ends the check too, so its timeout must be longer than the check takes. A
+    larger file is checked after the request was answered, so no proxy ends its check.
+  - The whole check of a file up to 64 MiB runs again in `page check`, `foliwake dev` (once per version of the file), a
+    sync, every preview and every publish of a page that links the file; a file behind a pointer is checked once and has
+    a receipt after that.
   - Ranges of an indexed file are read from the store for every request and are not cached on a Worker. A range from
     an S3-compatible store is not hashed: a reader checks each block itself (CRC-32, which finds accidents, not
     attackers).

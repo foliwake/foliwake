@@ -38,7 +38,8 @@ Content-Type: application/json
 
 - `present`: the object `media/<sha256>.<ext>` exists with the declared size and a validation receipt says its bytes
   have that SHA-256 and passed the format's current check. An object without a receipt is read and hashed whole now,
-  its format checked, and only then the receipt written. Nothing is sent.
+  its format checked, and only then the receipt written; an indexed file over 64 MiB is not, see `verifying`. Nothing is
+  sent.
 - `verifying`, `unverified`: a stored indexed file over 64 MiB that is not accepted yet
   ([below](#indexed-files-over-64-mib)).
 - `missing`: a file no larger than `partBytes` goes in one PUT; a larger one into the upload session `href`. The
@@ -56,7 +57,7 @@ Content-Type: application/json
 - `operation: "check"` (slice 4d, `foliwake asset status` and a push from a folder): the same objects, answered
   `present`, `missing` (no `upload`), `verifying`, `unverified` or `refused` only. It begins no upload session, ends
   none and claims nothing, so asking about a file never makes another uploader wait. It is not free of writes: a stored
-  object without a receipt is read, checked and gets one, as above.
+  object without a receipt is read, checked and gets one, as above, unless it is an indexed file over 64 MiB.
 - Not yet: `operation: "download"` (with pulled pointers and the dev cache), the collector's `claim` (slice 10a-1),
   `maxSiteBytes` (10a-1), takedown refusals (10b), `header` in an upload action (the caller uses its own key).
 
@@ -87,13 +88,15 @@ create-only (an existing object must hold the same bytes) and its receipt writte
 
 ## A whole check without a verdict
 
-A `.fwix` file is checked whole on a thread of the server (content-components.md §5.3) before a whole-file PUT, a
-completion, or a batch that finds an object without a receipt is answered. When there is no verdict on an object, the
-answer of the whole request is `503`. For **that object** nothing is stored, refused or receipted, and its session
-stays open with its parts. A batch looks its objects up independently, so for **other objects** of the same batch
-receipts may have been written and upload sessions begun, although the answer names none of them. The same request may
-be sent again: it goes on with those sessions and finds those receipts, so their objects are not read again (with
-`FOLIWAKE_VERIFY_EXISTING=1` no receipt is trusted, and every stored object is read and checked again).
+This section is about files of at most 64 MiB; a larger indexed file is checked after the upload, apart from every
+request ([below](#indexed-files-over-64-mib)). A `.fwix` file is checked whole on a thread of the server
+(content-components.md §5.3) before a whole-file PUT, a completion, or a batch that finds an object without a receipt is
+answered. When there is no verdict on an object, the answer of the whole request is `503`. For **that object** nothing
+is stored, refused or receipted, and its session stays open with its parts. A batch looks its objects up independently,
+so for **other objects** of the same batch receipts may have been written and upload sessions begun, although the answer
+names none of them. The same request may be sent again: it goes on with those sessions and finds those receipts, so
+their objects are not read again (with `FOLIWAKE_VERIFY_EXISTING=1` no receipt is trusted, and every stored object is
+read and checked again; the receipt of an indexed file over 64 MiB is trusted).
 
 | Code | Why |
 |---|---|
@@ -137,9 +140,11 @@ into a release. The kind's limit on the site still holds before any byte.
 - **The client** (`client.ts`, `client-check.ts`) sends the parts, then asks `operation: "check"` every `retryAfter`
   seconds. It calls the file stored only on `present`. A refusal and `CHECK_UNFINISHED` end its wait; `unverified`
   without a code does not, since another process may have answered. Its time for the check begins after the last part
-  (the check's own limit and 5 minutes); then it fails with `FILE_CHECK_WAIT_TIMEOUT`, and the same command again goes
-  on without sending a byte. When the answer to a request of the session is lost, or is a server error, it asks the
-  batch check again, twice at most: a completion that did its work is found that way.
+  (the check's own limit and 5 minutes) and ends requests, answers and pauses alike: an answer that comes later does not
+  count, and a server that stops answering holds nobody. Then the client fails with `FILE_CHECK_WAIT_TIMEOUT`, and the
+  same command again goes on without sending a byte. When the answer to a request of the session is lost (the connection
+  failed before or within it), or is a server error, it asks the batch check again, twice at most: a completion that did
+  its work is found that way.
 - **Bytes that are refused stay in the store.** Nothing bounds them yet (`maxSiteBytes` and the collector are not
   there), so give `files.write` only to people you trust with the storage.
 
@@ -226,8 +231,9 @@ Records are written create-only or over the token read; nothing is locked and no
 receipt is written only after the object was read and hashed whole (never on a content ETag). A storage move does not
 copy these records: an upload in flight starts again on the new storage, and receipts are checked again there. An
 answer that a file is stored (a whole-file PUT, a completion, a batch with a `present` object) is given only while the
-site's settings still name the store it went to and its binding holds; otherwise `503 STORAGE_MOVED`, and the client
-asks the batch check again.
+site's settings still name the store it went to and its binding holds (otherwise `503 STORAGE_MOVED`), and while its
+`files` setting is the one the request was judged by (otherwise `503 FILES_SETTINGS_CHANGED`). The client asks the batch
+check again, which answers by the kinds and limits of that moment.
 
 ## Store port (`@foliwake/versioned-repository/store`)
 

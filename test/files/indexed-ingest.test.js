@@ -175,7 +175,12 @@ describe('indexed uploads', { timeout: 180_000 }, () => {
       const offline = t.client(t.ownerKey, { fetch: async () => assert.fail('a request was made') });
       await assert.rejects(addAsset(offline, file), /CONTENT_DATA_INVALID: .*not a valid indexed file/);
       await writeFile(file, withBrokenTail(indexedFileOfSize(64 * MiB + 1)));
-      await assert.rejects(addAsset(offline, file), /CONTENT_DATA_INVALID: .*not a valid indexed file/);
+      const asks = async (url, init) => {
+        assert.match(String(init.body), /"operation":"check"/, 'only a question was sent');
+        return fetch(url, init);
+      };
+      const asking = t.client(t.ownerKey, { fetch: asks });
+      await assert.rejects(addAsset(asking, file), /CONTENT_DATA_INVALID: .*not a valid indexed file/);
       await assert.rejects(stat(`${file}.ptr`), { code: 'ENOENT' });
       await writeFile(file, good);
       assert.equal((await addAsset(t.client(), file)).sent, good.length);

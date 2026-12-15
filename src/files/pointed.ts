@@ -43,7 +43,15 @@ export function storeBlobs(store: Store, verifyExisting: boolean, run: CheckRun 
 export type PointedProblem = { ok: false; code: string; message: string; fix: string };
 
 /** A pointer that resolved: the blob it names, and its format check of a local copy when one was used. */
-export type PointedFile = { ok: true; pointer: Pointer; features?: number } | PointedProblem;
+export type PointedFile =
+  | {
+      ok: true;
+      pointer: Pointer;
+      features?: number;
+      /** A large local copy: only its size, SHA-256 and first bytes were checked. */
+      partlyChecked?: true;
+    }
+  | PointedProblem;
 
 /** Where a pointed file is and how it is checked. */
 export interface PointedRequest {
@@ -140,7 +148,7 @@ async function localCopy(request: PointedRequest, pointer: Pointer, real: { real
   const checked = isLarge ? await checkHead(real.realPath, file) : await checkPageFile(real.realPath, file, run);
   if (!checked.ok) return problem(checked.code, checked.message, checked.fix);
   const features = checked.features === undefined ? {} : { features: checked.features };
-  return { ok: true as const, pointer, ...features };
+  return { ok: true as const, pointer, ...features, ...(isLarge ? { partlyChecked: true as const } : {}) };
 }
 
 // Without a store: a local copy beside the pointer when there is one, else the pointer alone.

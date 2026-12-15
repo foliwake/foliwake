@@ -100,77 +100,122 @@ async function whileChecked({ checking, other, file, publisher }) {
   assert.ok(codes(refused).includes('FILE_NOT_VERIFIED'), JSON.stringify(refused).slice(0, 500));
 }
 
-async function run({ bucket, dir, servers, closing }) {
+/** The site, the file and what the stages below share. */
+async function prepare({ bucket, dir, servers, closing }) {
   const { found, timed } = notes();
   const { size } = await stat(FILE);
   const { sha256 } = await timed('hash the file', () => fileDigest(FILE));
-  const file = { path: FILE, sha256, bytes: size, ext: 'fwix' };
-  const declared = { sha256, bytes: size, ext: 'fwix' };
   const store = bucket.makeStore({ timeoutMs: 10_000 });
   const { ws, publisher } = await setup({ store, data: DATA });
   closing.push(async () => publisher.close());
   await mkdir(path.join(ws, 'content', 'data'), { recursive: true });
   await writeFile(path.join(ws, 'content', 'games.md'), PAGE);
   const pointer = path.join(ws, 'content', 'data', 'games.fwix.ptr');
-  const publish = () => publisher.publish({ pages: ['games'], requestedBy: 'test' });
-
-  const first = await servers.start();
-  const onPart = (n) => n === KILL_AFTER_PART && servers.kill(first);
-  const cut = uploadFile(servers.clientOf(first, { onPart, pollMs: 500 }), file);
-  await timed(`upload ${KILL_AFTER_PART} parts`, () => assert.rejects(cut));
-
-  const [second, third] = [await servers.start(), await servers.start()];
-  const local = path.join(dir, 'games.fwix');
-  await symlink(FILE, local);
+  const declared = { sha256, bytes: size, ext: 'fwix' };
   await writeFile(pointer, pointerBytes({ ...declared, type: FWIX_TYPE }));
-  const clock = { begun: performance.now() };
+  return { found, timed, dir, servers, closing, store, publisher, pointer, declared };
+}
+
+/** A publish of the page, and the files its live entry names. */
+async function published({ publisher, store }) {
+  const result = await publisher.publish({ pages: ['games'], requestedBy: 'test' });
+  assert.equal(result.state, 'committed', JSON.stringify(result).slice(0, 500));
+  return (await live(store)).cr.entries['/games'].media;
+}
+
+/** An upload whose server is killed on the way. */
+async function cutUpload({ servers, timed, declared }) {
+  const server = await servers.start();
+  const onPart = (n) => n === KILL_AFTER_PART && servers.kill(server);
+  const cut = uploadFile(servers.clientOf(server, { onPart, pollMs: 500 }), { path: FILE, ...declared });
+  await timed(`upload ${KILL_AFTER_PART} parts`, () => assert.rejects(cut));
+}
+
+/** `asset add` on another server: the rest of the parts, and the whole check with everybody asking meanwhile. */
+async function resumedAdd(run, local, { checking, other }) {
+  const { servers, found, declared, publisher, pointer } = run;
+  const at = { begun: performance.now() };
   let observed;
-  const onCheck = () => {
-    clock.stored = performance.now();
-    const [checking, other] = [servers.clientOf(second), servers.clientOf(third)];
-    observed = whileChecked({ checking, other, file: declared, publisher }).catch((error) => error);
+  const onStage = (stage) => {
+    at[stage] = performance.now();
+    console.log(`stage: ${stage}`);
+    if (stage !== 'checking') return;
+    const clients = { checking: servers.clientOf(checking), other: servers.clientOf(other) };
+    observed = whileChecked({ ...clients, file: declared, publisher }).catch((error) => error);
   };
-  const resumed = (n) => {
-    clock.part ??= performance.now();
+  const onPart = (n) => {
     found['resumed at part'] ??= n;
   };
-  const added = await addAsset(servers.clientOf(second, { onCheck, onPart: resumed }), local);
+  const added = await addAsset(servers.clientOf(checking, { onStage, onPart }), local);
   const ended = performance.now();
   assert.equal(await observed, undefined);
-  found['local check and hash before the upload'] = Math.round((clock.part - clock.begun) / 1000);
-  found['upload of the rest'] = Math.round((clock.stored - clock.part) / 1000);
-  found['whole check on the server'] = Math.round((ended - clock.stored) / 1000);
+  const seconds = (from, to) => Math.round((to - from) / 1000);
+  found['hash, then check on this computer'] = seconds(at.begun, at.uploading);
+  found['upload of the rest'] = seconds(at.uploading, at.checking);
+  found['whole check on the server'] = seconds(at.checking, ended);
   assert.equal(found['resumed at part'], KILL_AFTER_PART + 1);
-  assert.equal(added.sent, size - KILL_AFTER_PART * 16 * MiB);
-  found['server memory growth, MB'] = await second.report();
+  assert.equal(added.sent, declared.bytes - KILL_AFTER_PART * 16 * MiB);
+  found['server memory growth, MB'] = await checking.report();
   await copyFile(added.pointer, pointer);
+}
 
+/** The same command again: the server has the file, so it is hashed and nothing else. */
+async function addedAgain({ servers, timed }, local, server) {
+  const stages = [];
+  const client = servers.clientOf(server, { onStage: (stage) => stages.push(stage) });
+  assert.equal((await timed('asset add again', () => addAsset(client, local))).sent, 0);
+  assert.deepEqual(stages, ['hashing']);
+}
+
+/** The preview, the release and a lookup in the last block; how to go back to that release and look it up again. */
+async function firstVersion(run) {
+  const { timed, found, publisher, store, closing, declared } = run;
   assert.equal((await timed('preview', () => publisher.preview({ pages: ['games'] }))).state, 'done');
-  assert.equal((await timed('publish', publish)).state, 'committed');
+  await timed('publish', () => published(run));
   const release = (await live(store)).ref.site_release;
-  const streams = storeAssetStreams(store);
-  const server = await startOrigin({ store, site: 'test', channel: 'live', port: 0, assetStreams: streams, log() {} });
-  closing.push(() => new Promise((resolve) => server.close(resolve)));
-  const expected = await lastRecordOf(FILE, size);
-  const address = `http://127.0.0.1:${server.address().port}/media/${sha256}.fwix`;
-  found['lookup in the last block'] = await timed('lookup', () => lookedUp(address, size, expected));
+  const options = { store, site: 'test', channel: 'live', port: 0, assetStreams: storeAssetStreams(store), log() {} };
+  const origin = await startOrigin(options);
+  closing.push(() => new Promise((resolve) => origin.close(resolve)));
+  const expected = await lastRecordOf(FILE, declared.bytes);
+  const address = `http://127.0.0.1:${origin.address().port}/media/${declared.sha256}.fwix`;
+  const lookup = () => lookedUp(address, declared.bytes, expected);
+  found['lookup in the last block'] = await timed('lookup', lookup);
+  return { release, lookup };
+}
 
+async function secondVersion(run, server) {
+  const { timed, dir, servers, pointer } = run;
   const next = path.join(dir, 'next.fwix');
   await writeFile(next, indexedFileOfSize(70 * MiB));
-  const version = await timed('second version, 70 MiB, added', () => addAsset(servers.clientOf(third), next));
-  await copyFile(version.pointer, pointer);
-  assert.equal((await timed('second version published', publish)).state, 'committed');
-  assert.ok((await live(store)).cr.entries['/games'].media.includes(`media/${version.sha256}.fwix`));
+  const added = await timed('second version, 70 MiB, added', () => addAsset(servers.clientOf(server), next));
+  await copyFile(added.pointer, pointer);
+  const media = await timed('second version published', () => published(run));
+  assert.ok(media.includes(`media/${added.sha256}.fwix`));
+}
 
-  await servers.killAll(); // a rollback uploads and checks nothing
+/** Back to the first version with no server running: a rollback uploads and checks nothing. */
+async function rolledBack({ servers, timed, publisher, store, declared }, { release, lookup }) {
+  await servers.killAll();
   const back = await timed('rollback', () => publisher.rollback({ to: release, requestedBy: 'test' }));
   assert.equal(back.state, 'committed');
-  assert.ok((await live(store)).cr.entries['/games'].media.includes(`media/${sha256}.fwix`));
-  await timed('lookup after the rollback', () => lookedUp(address, size, expected));
-  found['peak memory of the command, the publisher and the origin in one process, MB'] = Math.round(
-    process.resourceUsage().maxRSS / 1024,
-  );
-  return found;
+  assert.ok((await live(store)).cr.entries['/games'].media.includes(`media/${declared.sha256}.fwix`));
+  await timed('lookup after the rollback', lookup);
+}
+
+async function wholeWay(made) {
+  const run = await prepare(made);
+  await cutUpload(run);
+  const [checking, other] = [await run.servers.start(), await run.servers.start()];
+  const local = path.join(run.dir, 'games.fwix');
+  await symlink(FILE, local);
+  await resumedAdd(run, local, { checking, other });
+  await addedAgain(run, local, other);
+  const first = await firstVersion(run);
+  await secondVersion(run, other);
+  await rolledBack(run, first);
+  const peak = Math.round(process.resourceUsage().maxRSS / 1024);
+  run.found['peak memory of the command, the publisher and the origin in one process, MB'] = peak;
+  return run.found;
 }
 
 test('a real file of gigabytes, from asset add to a rollback', { skip: !FILE, timeout: 75 * 60_000 }, async () => {
@@ -182,7 +227,7 @@ test('a real file of gigabytes, from asset add to a rollback', { skip: !FILE, ti
   const servers = serversOver(bucket, dir);
   const closing = [];
   try {
-    console.log(JSON.stringify(await run({ bucket, dir, servers, closing }), null, 2));
+    console.log(JSON.stringify(await wholeWay({ bucket, dir, servers, closing }), null, 2));
   } finally {
     await servers.killAll();
     for (const close of closing.reverse()) await close();

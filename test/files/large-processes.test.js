@@ -71,9 +71,9 @@ describe('several server processes', { skip: env.skip, timeout: 300_000 }, () =>
         const { status } = await answer.clone().json();
         assert.equal(status, 'verifying');
         await kill(second); // during the check, or just after it
-        throw new Error('the server is gone');
+        throw new TypeError('the server is gone');
       };
-      await assert.rejects(uploadFile(clientOf(second, { fetch: dying }), file), /the server is gone/);
+      await assert.rejects(uploadFile(clientOf(second, { fetch: dying }), file), { code: 'UPLOAD_ANSWER_LOST' });
       assert.equal(sent, parts - 1, 'the second process took the parts the first one had not');
 
       const third = await start();
