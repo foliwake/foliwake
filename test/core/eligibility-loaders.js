@@ -1,9 +1,11 @@
 // The audited loaders of the engine: the only dynamic imports whose specifier is not a string literal (design
-// §18.4). Each is matched by its file and the exact specifier expression, with why it loads by a computed name
-// and the restriction on what it can load. The guard checks the restriction where it can; the loader enforces
-// it at run time. None of them can reach `packages/eligibility`. A new computed import anywhere else fails.
+// §18.4). Each exception matches exactly one call, by its file and its specifier expression, and states why it
+// loads by a computed name and what it may load. The restriction is enforced by the loader before it imports
+// anything, and checked here by running it, or, for a fixed name, by resolving the one literal the call's
+// identifier is bound to. None of them can reach `packages/eligibility`. A new computed import anywhere fails.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { ROOT } from './code-shape.js';
@@ -12,9 +14,8 @@ import { resolveEdge } from './import-graph.js';
 const PACKAGE_DIR = 'packages/eligibility/';
 
 /**
- * A connector module of a fixed name, typed through a `string` variable so that the engine's compile does not
- * resolve the connector, which is built after the engine against its declarations. The guard reads the name
- * from the variable's initializer and resolves it.
+ * A connector module of a fixed name, typed through a `string` constant so that the engine's compile does not
+ * resolve the connector, which is built after the engine against its declarations.
  */
 function fixedConnector(file, name, why) {
   return { file, expression: 'specifier', why, restriction: { kind: 'fixed', name } };
@@ -23,13 +24,13 @@ function fixedConnector(file, name, why) {
 export const COMPUTED_IMPORT_EXCEPTIONS = [
   {
     file: 'src/bootstrap/launch.js',
-    expression: 'pathToFileURL(path.join(DIST, relative)).href',
+    expression: 'engineModuleUrl(relative)',
     why: 'the launchers load the built engine module a command names, after its freshness check',
-    restriction: { kind: 'under', variable: 'DIST', dir: 'dist/' },
+    restriction: { kind: 'engine-dist' },
   },
   {
     file: 'src/sources/registry-packages.ts',
-    expression: 'pathToFileURL(resolved).href',
+    expression: 'pathToFileURL(target.entry).href',
     why: 'a content-source plugin package named in the plugin registry',
     restriction: { kind: 'plugin-entry' },
   },
@@ -42,36 +43,60 @@ export const COMPUTED_IMPORT_EXCEPTIONS = [
   fixedConnector('src/sources/docs-migration/versions.ts', '@foliwake/google-docs/blocks', 'the Docs converter'),
 ];
 
-const textOf = (file) => readFileSync(path.join(ROOT, file), 'utf8');
-
-/** A fixed connector: the variable holds one literal name, and that name lands outside the package. */
-function checkFixed(exception) {
-  const declaration = `const specifier: string = '${exception.restriction.name}';`;
-  assert.ok(textOf(exception.file).includes(declaration), `${exception.file}: the specifier is not ${declaration}`);
-  const target = resolveEdge(exception.file, exception.restriction.name);
-  assert.equal(target.kind, 'file', `${exception.restriction.name} is not a workspace module`);
+/** A fixed connector: the call's identifier is bound to that one literal, which lands outside the package. */
+function checkFixed(exception, matched) {
+  const { name } = exception.restriction;
+  assert.equal(matched.constant, name, `${exception.file}:${matched.line}: the specifier is not the constant ${name}`);
+  const target = resolveEdge(exception.file, name);
+  assert.equal(target.kind, 'file', `${name} is not a workspace module`);
   assert.ok(!target.file.startsWith(PACKAGE_DIR), `${exception.file} loads from the eligibility package`);
 }
 
-/** A loader under a directory: the variable it joins to is that directory, outside the package. */
-function checkUnder(exception) {
-  const { variable, dir } = exception.restriction;
-  assert.match(
-    textOf('src/bootstrap/stamp.js'),
-    new RegExp(`export const ${variable} = path\\.join\\(ROOT, '${dir.slice(0, -1)}'\\)`),
-  );
-  assert.ok(!dir.startsWith(PACKAGE_DIR), `${exception.file} loads from the eligibility package`);
+const ENGINE_DIST_ESCAPES = ['../packages/eligibility/dist/bench/index.js', '../packages/eligibility/dist/index.js'];
+
+/** The launcher refuses, before importing, any module outside the engine's dist/. */
+async function checkEngineDist() {
+  const { engineModuleUrl } = await import('../../src/bootstrap/launch.js');
+  for (const escape of [...ENGINE_DIST_ESCAPES, '..', '.', path.join(ROOT, PACKAGE_DIR, 'dist/index.js')]) {
+    assert.throws(() => engineModuleUrl(escape), /is not a module of the engine's dist/, escape);
+  }
+  assert.equal(engineModuleUrl('cli/main.js'), new URL(`file://${path.join(ROOT, 'dist/cli/main.js')}`).href);
 }
 
-/** A registry plugin: the loader refuses an entry outside the plugin's own package directory. */
-function checkPluginEntry(exception) {
-  const refusal = 'has no ESM entry inside the package';
-  assert.ok(textOf(exception.file).includes(refusal), `${exception.file}: the entry is no longer held to its package`);
+function pluginPackage(dir, manifest, entry = null) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version: '1.0.0', ...manifest }));
+  if (entry) symlinkSync(entry, path.join(dir, 'index.js'));
+  return dir;
 }
 
-const RESTRICTIONS = { fixed: checkFixed, under: checkUnder, 'plugin-entry': checkPluginEntry };
+/** The registry loader refuses the eligibility package and any entry that leaves its package, before import. */
+async function checkPluginEntry() {
+  const { loadPackageDir } = await import('../../dist/sources/registry-packages.js');
+  const base = mkdtempSync(path.join(os.tmpdir(), 'foliwake-loader-'));
+  try {
+    const eligibility = path.join(ROOT, PACKAGE_DIR);
+    const linkedIn = path.join(ROOT, PACKAGE_DIR, 'dist/index.js');
+    const refused = [
+      [eligibility, /engine library/],
+      [pluginPackage(path.join(base, 'named'), { name: '@foliwake/eligibility', main: 'x.js' }), /engine library/],
+      [pluginPackage(path.join(base, 'up'), { name: 'up', main: '../outside.js' }), /no ESM entry inside/],
+      [pluginPackage(path.join(base, 'link'), { name: 'link' }, linkedIn), /no ESM entry inside/],
+    ];
+    for (const [dir, problem] of refused) {
+      const loaded = await loadPackageDir(dir);
+      assert.equal(loaded.ok, false, dir);
+      assert.match(loaded.problem, problem, dir);
+    }
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+}
 
-/** Checks what an exception can load, as far as the guard can see it. */
-export function checkExceptionTarget(exception) {
-  RESTRICTIONS[exception.restriction.kind](exception);
+const RESTRICTIONS = { 'engine-dist': checkEngineDist, 'plugin-entry': checkPluginEntry };
+
+/** Checks what an exception can load: the one call it matched, and its loader's refusals. */
+export async function checkExceptionTarget(exception, matched) {
+  if (exception.restriction.kind === 'fixed') return checkFixed(exception, matched);
+  return RESTRICTIONS[exception.restriction.kind]();
 }

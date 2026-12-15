@@ -59,9 +59,30 @@ interface StreamRead {
   admit: BoundedReadOptions['admit'];
 }
 
-/** Whether the caller takes an object of this size; asked once, before any of its body is read. */
-export function admitted(options: BoundedReadOptions, size: number): boolean {
-  return options.admit === undefined || options.admit(size);
+/**
+ * Whether the caller takes an object of this size; asked once, before any of its body is read. The caller's
+ * signal is checked before the question and after its answer: a read cancelled meanwhile, even by the callback
+ * itself, ends as its deadline does (StoreError 'unavailable'), and nothing is read.
+ */
+export function admitted(key: string, options: BoundedReadOptions, size: number): boolean {
+  failIfAborted(key, options.signal);
+  const isAdmitted = options.admit === undefined || options.admit(size);
+  failIfAborted(key, options.signal);
+  return isAdmitted;
+}
+
+function failIfAborted(key: string, signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw deadlinePassed(key);
+}
+
+/** admitted(), for an opened stream: a read that ends there cancels its stream unread. */
+function streamAdmitted(read: StreamRead, opened: OpenedStream, size: number): boolean {
+  try {
+    return admitted(read.key, read, size);
+  } catch (error) {
+    dropStream(opened);
+    throw error;
+  }
 }
 
 function checkCeiling(key: string, maxBytes: number): void {
@@ -92,7 +113,7 @@ async function readStreamWithin(read: StreamRead, ranged: boolean): Promise<Boun
   if (size > maxBytes) return refuse(opened, size);
   if (size !== opened.size) refuseDamaged(key, opened, `a part of an object of ${size} bytes`);
   if (isTokenlessPart(opened, ranged)) return readWholeAgain(read, opened);
-  if (!admitted(read, size)) return refuse(opened, size);
+  if (!streamAdmitted(read, opened, size)) return refuse(opened, size);
   const body = await bodyOf(key, opened, signal);
   return { status: 'ok', body, token: opened.token, contentType: opened.contentType };
 }

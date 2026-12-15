@@ -71,3 +71,20 @@ export async function assertsAbortedBeforeRead(store, key, ceiling) {
   await assert.rejects(reading, { name: 'StoreError', kind: 'unavailable' });
   assert.deepEqual(budget.asked, []);
 }
+
+/**
+ * An admission callback that cancels its own read and still answers true: the read ends as cancelled
+ * (StoreError 'unavailable'), after one admission, and the caller checks that nothing was materialized.
+ */
+export async function assertsAbortInsideAdmission(store, key, ceiling) {
+  const reading = new AbortController();
+  const asked = [];
+  const admit = (size) => {
+    asked.push(size);
+    reading.abort();
+    return true;
+  };
+  const read = readBounded(store, key, ceiling, { signal: reading.signal, admit });
+  await assert.rejects(read, { name: 'StoreError', kind: 'unavailable' });
+  assert.equal(asked.length, 1, 'admission was asked once');
+}

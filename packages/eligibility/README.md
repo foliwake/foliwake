@@ -21,10 +21,10 @@ be imported. `test/core/eligibility-boundary.test.js` holds these rules.
 The stored format of the committed eligibility index: a summary, per site release and channel, of the media
 files and code releases its committed chain made eligible (on the preview channel, code releases of migration
 previews only), so the origin can prove or refuse an asset with a constant number of store reads. The format
-is the package's main entry: build, merge, strict parse, lookup, the packed in-memory forms and the keys. **Nothing in the engine
-calls it yet**: the publisher, the origin, and the backfill, verify and repair commands will use it in later
-changes, which also amend `docs/contracts/releases-delivery.md`. Until then this section is the format's
-reference.
+is the package's main entry: build, merge, strict parse, lookup, the packed in-memory forms and the keys.
+**Nothing in the engine calls it yet**: the publisher, the origin, and the backfill, verify and repair commands
+will use it in later changes, which also amend `docs/contracts/releases-delivery.md`. Until then this section is
+the format's reference.
 
 **Objects.** All canonical JSON (`canonicalBytes`), create-only.
 

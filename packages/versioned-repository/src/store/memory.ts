@@ -146,11 +146,13 @@ interface Held {
  * readBounded(): the held object's length is checked, and admitted by the caller, before it is copied; a larger
  * or refused one is never copied.
  */
-function heldWithin(object: Held | undefined, maxBytes: number, options: BoundedReadOptions): BoundedReadResult {
-  if (!object) return { status: 'missing' };
+function heldWithin(key: string, object: Held | undefined, maxBytes: number, options: BoundedReadOptions) {
+  if (!object) return { status: 'missing' } satisfies BoundedReadResult;
   const size = object.body.byteLength;
-  if (size > maxBytes || !admitted(options, size)) return { status: 'too_large', size };
-  return { status: 'ok', body: Buffer.from(object.body), token: object.token, contentType: object.contentType };
+  if (size > maxBytes || !admitted(key, options, size))
+    return { status: 'too_large', size } satisfies BoundedReadResult;
+  const body = Buffer.from(object.body);
+  return { status: 'ok', body, token: object.token, contentType: object.contentType } satisfies BoundedReadResult;
 }
 
 /** What the memory store's bounded read uses of it. */
@@ -166,7 +168,7 @@ function boundedReads({ objects, log, maybeFail }: BoundedReadsOf) {
     log.push(['readBounded', key]);
     if (options.signal?.aborted) throw deadlinePassed(key);
     maybeFail('get', key, 'before');
-    return heldWithin(objects.get(key), maxBytes, options);
+    return heldWithin(key, objects.get(key), maxBytes, options);
   };
 }
 
