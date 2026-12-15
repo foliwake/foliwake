@@ -16,6 +16,16 @@ function requestOptions(port, url, method, headers) {
   };
 }
 
+/** Paths that carry a secret in themselves (one-time sign-in links, device approval). */
+const SECRET_PATHS = /^\/(auth|device|api\/auth)\b/;
+
+/** `url` safe to print: no query, no fragment, no secret-bearing path. */
+export function redacted(url) {
+  const target = new URL(url);
+  const pathname = SECRET_PATHS.test(target.pathname) ? '/<redacted>' : target.pathname;
+  return `${target.protocol}//${target.host}${pathname}`;
+}
+
 /**
  * One request: { status, headers, body, ttfbMs, totalMs, bytes }. Times are measured from the call:
  * `ttfbMs` when the status line arrived, `totalMs` when the last byte did.
@@ -34,8 +44,9 @@ export function request(port, url, { method = 'GET', headers = {}, body, timeout
         resolve({ status: res.statusCode, headers: res.headers, body: bytes, ttfbMs, totalMs, bytes: bytes.length });
       });
     });
-    req.setTimeout(timeoutMs, () => req.destroy(new Error(`timeout after ${timeoutMs} ms: ${method} ${url}`)));
-    req.on('error', reject);
+    const where = redacted(url);
+    req.setTimeout(timeoutMs, () => req.destroy(new Error(`timeout after ${timeoutMs} ms: ${method} ${where}`)));
+    req.on('error', (error) => reject(new Error(`${method} ${where}: ${error.message}`)));
     req.end(body);
   });
 }

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
-import { pngOf, pushFilesOf } from '../../tools/bench/lib/content.mjs';
+import { largestPush, pngOf, pushFilesOf } from '../../tools/bench/lib/content.mjs';
 import { NEW_PAGES, RESERVED, generatePlan } from '../../tools/bench/lib/generate.mjs';
 import { folderAfter } from '../../tools/bench/lib/plan-model.mjs';
 import { summary } from '../../tools/bench/lib/stats.mjs';
@@ -53,13 +53,15 @@ test('rollbacks return to an earlier live operation after the last reserved even
   }
 });
 
-test('the largest push of each profile fits one sources.push (2,000 files, 500 KB)', () => {
-  for (const name of ['small', 'medium']) {
+test('the largest push after any operation of each profile fits one sources.push (2,000 files, 500 KB)', () => {
+  for (const name of ['small', 'medium', 'issue-102']) {
     const plan = generatePlan(profileOf(name), 'push');
+    const largest = largestPush(plan);
+    assert.ok(largest.files <= 2000, `${name}: ${largest.files} files`);
+    assert.ok(largest.bytes <= 500_000, `${name}: ${largest.bytes} bytes`);
     const files = pushFilesOf(plan.seed, folderAfter(plan.pages, plan.ops));
-    const bytes = files.reduce((total, file) => total + Buffer.from(file.data, 'base64').length, 0);
-    assert.ok(files.length <= 2000, `${name}: ${files.length} files`);
-    assert.ok(bytes <= 500_000, `${name}: ${bytes} bytes`);
+    const final = files.reduce((total, file) => total + Buffer.from(file.data, 'base64').length, 0);
+    assert.ok(largest.bytes >= final, 'the tracked size covers the final folder');
   }
 });
 

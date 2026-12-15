@@ -51,25 +51,48 @@ function perKind(records) {
   return Object.fromEntries(Object.entries(byKind).map(([kind, values]) => [kind, median(values.slice(-50))]));
 }
 
+/** Bytes the run's files gained per operation so far (series, phase reports, kept traces). */
+function filesPerOp(fileBytes, opsDone) {
+  return opsDone > 0 ? fileBytes / opsDone : 0;
+}
+
 /**
- * The rest of the build: time (operations by kind, checkpoints at the last one's cost) and disk (each kept or
- * rotating checkpoint at the last snapshot's size, scaled by the depth still to come), against free disk.
+ * The disk the rest needs, item by item: snapshots (kept ones still to come, the rotating ones, one being
+ * written and its verification copy) at the final depth's size, the working data volume at that size, the
+ * project archives, and the series, phases and traces still to be written.
  */
-export async function estimate({ records, plan, nextIndex, checkpoint, checkpointsLeft, keptLeft, dir }) {
+function diskBudget({ checkpoint, plan, keptLeft, rotating, fileBytes, opsDone, remainingOps }) {
+  const growth = plan.depth / Math.max(1, checkpoint.depth);
+  const snapshot = checkpoint.files.data.bytes * growth;
+  return {
+    snapshots: snapshot * (keptLeft + rotating + 1),
+    verifyCopy: snapshot,
+    workingVolume: snapshot,
+    projectArchives: checkpoint.files.project.bytes * (keptLeft + rotating + 1),
+    seriesAndTraces: filesPerOp(fileBytes, opsDone) * remainingOps,
+  };
+}
+
+/**
+ * The rest of the build: time (operations by kind, checkpoints at the last one's cost, one restore at the last
+ * measured restore's cost) and disk (diskBudget), against free disk with a margin.
+ */
+export async function estimate(input) {
+  const { records, plan, nextIndex, checkpoint, checkpointsLeft, restoreMs = 0, dir } = input;
   const costs = perKind(records);
   const fallback = median(Object.values(costs)) ?? 0;
   const remaining = plan.ops.slice(nextIndex);
   const opsMs = remaining.reduce((total, op) => total + (costs[op.kind] ?? fallback), 0);
   const checkpointMs = Object.values(checkpoint.times).reduce((total, ms) => total + ms, 0);
-  const growth = plan.depth / Math.max(1, checkpoint.depth);
-  const snapshotBytes = checkpoint.files.data.bytes * growth;
-  const diskBytes = snapshotBytes * (keptLeft + 3);
+  const budget = diskBudget({ ...input, opsDone: nextIndex, remainingOps: remaining.length });
+  const diskBytes = Object.values(budget).reduce((total, bytes) => total + bytes, 0);
   const free = await freeBytes(dir);
   return {
     remainingOps: remaining.length,
     msPerKind: costs,
-    etaMs: opsMs + checkpointsLeft * checkpointMs,
+    etaMs: opsMs + checkpointsLeft * checkpointMs + restoreMs,
     diskBytes,
+    budget,
     freeBytes: free,
     enoughDisk: free >= DISK_MARGIN * diskBytes,
   };

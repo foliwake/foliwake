@@ -1,25 +1,30 @@
-// `build`: the loop around build.mjs. One process at a time per run (the state file says `running`); a clean
+// `build`: the loop around build.mjs. One process at a time per run (the run lock); a clean
 // stop (time limit, signal, pilot end) ends on a checkpoint, anything else leaves `running` set, so the next
 // build restores the last checkpoint first.
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 
 import { anomalyTracker } from './anomalies.mjs';
-import { checkpointAt, estimateAt, liveReleases, resumePoint, runOne } from './build.mjs';
+import { checkpointAt, estimateAt, liveReleases, resumePoint, runOne, writeState } from './build.mjs';
 import { checkpoints, restoreCheckpoint } from './checkpoint.mjs';
-import { openContext } from './context.mjs';
+import { openContext, runDirOf } from './context.mjs';
+import { withRunLock } from './run-lock.mjs';
 import { updateManifest } from './manifest.mjs';
 import { folderAfter } from './plan-model.mjs';
 import { progressLog } from './progress.mjs';
+import { ensureRunning } from './service.mjs';
 import { readLines } from './series.mjs';
 import { traceCollector } from './traces.mjs';
 
 const ADJACENT = 5;
-const writeState = (file, state) => writeFile(file, JSON.stringify(state, null, 2));
 
 async function buildContext(id) {
+  const offline = await openContext(id, { online: false });
+  if (offline.manifest.downAt) throw new Error(`run ${id} was torn down`);
+  await ensureRunning(offline.run);
   const ctx = await openContext(id);
-  await mkdir(ctx.files.traces, { recursive: true });
+  await mkdir(ctx.files.traces, { recursive: true, mode: 0o700 });
   ctx.anomalies = anomalyTracker();
+  ctx.previewToken = (await ctx.core.call('sites.previewToken', { site: ctx.site })).token;
   const { jaegerPort } = ctx.run;
   ctx.traces = traceCollector({ jaegerPort, phasesFile: ctx.files.phases, tracesDir: ctx.files.traces });
   return ctx;
@@ -65,8 +70,15 @@ async function recordAchieved(ctx, manifest) {
   return achieved;
 }
 
-/** Builds the run's history. options: { maxMinutes, pilot } (pilot: stop after N operations, then restore). */
-export async function build(id, options = {}) {
+/**
+ * Builds the run's history, holding the run's lock. options: { maxMinutes, pilot } (pilot: stop after N
+ * operations, then restore once and estimate the rest).
+ */
+export function build(id, options = {}) {
+  return withRunLock(runDirOf(id), 'build', () => buildLocked(id, options));
+}
+
+async function buildLocked(id, options) {
   const ctx = await buildContext(id);
   const log = progressLog(ctx.files.progress, ctx.plan.ops.length);
   const signal = {};
@@ -97,7 +109,7 @@ async function buildFrom(ctx, log, options, signal) {
     await log.op(record, performance.now() - opStart, resumed.index);
     const { due, keep } = checkpointDueAt(ctx, index + 1, record.depthAfter);
     if (!due) continue;
-    last = await checkpointAt(ctx, index + 1, keep, log);
+    last = await checkpointAt(ctx, index + 1, keep, log, last);
     await estimateAt(ctx, index + 1, last, log);
     adjacentLeft = ADJACENT;
   }
@@ -117,13 +129,15 @@ function checkpointDueAt(ctx, next, depth) {
 /** A clean stop: a checkpoint at `index` (unless the last one is there); a pilot also restores it once. */
 async function stopCleanly(ctx, log, index, last, reason) {
   let manifest = last;
-  if (last.index !== index) manifest = await checkpointAt(ctx, index, false, log);
+  if (last.index !== index) manifest = await checkpointAt(ctx, index, false, log, last);
+  let estimate = null;
   if (reason === 'pilot') {
-    const times = await restoreCheckpoint(ctx.run, manifest);
+    const times = await restoreCheckpoint(ctx.run, manifest, ctx.site);
     log.write(`pilot restore of checkpoint ${index}: ${JSON.stringify(times)}`);
-    await estimateAt(ctx, index, manifest, log);
+    ctx.lastRestoreMs = Object.values(times).reduce((total, ms) => total + ms, 0);
+    estimate = await estimateAt(ctx, index, manifest, log);
   }
   await writeState(ctx.files.state, { running: false, cleanStopAt: manifest.index, reason });
   log.write(`stopped cleanly at ${manifest.index}: ${reason}`);
-  return { done: false, stoppedAt: manifest.index, reason };
+  return { done: false, stoppedAt: manifest.index, reason, estimate };
 }

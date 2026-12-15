@@ -52,17 +52,15 @@ function buildOptions(values) {
   return { maxMinutes, pilot: values.pilot ? Number(values.pilot) : undefined };
 }
 
+/** All steps in order; with --down, the run is torn down only after it completed and measured cleanly. */
 async function runAll(values) {
   const id = await upFrom(values);
   console.log(`run ${id}`);
-  try {
-    const built = await build(id, buildOptions(values));
-    if (!built.done) return console.log(`build stopped: ${built.reason}`);
-    await measure(id);
-    console.log(await writeReport(id));
-  } finally {
-    if (values.down) await down(id);
-  }
+  const built = await build(id, buildOptions(values));
+  if (!built.done) return console.log(JSON.stringify(built));
+  await measure(id);
+  console.log(await writeReport(id));
+  if (values.down) await down(id);
 }
 
 const COMMANDS = {

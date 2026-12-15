@@ -8,10 +8,20 @@ histories built through the engine's real write paths, timed as they are built, 
 - One Compose project per run, `foliwake-bench-<run id>`, from `deploy/docker/compose.yaml` and its
   observability overlay, unchanged. The run's override only adds labels, environment variables the package
   leaves unset, and `restart: "no"`.
-- Loopback ports only (default 18610 for the server, 18611 for Jaeger's UI); `up` refuses ports in use.
-- Every container and volume carries `dev.foliwake.bench.run=<run id>`. `down` refuses to remove anything of
-  the project that does not carry it. Nothing else on the machine is touched.
-- The runner talks only to its own loopback origin.
+- Docker and Compose run with a controlled environment: no inherited variable reaches them (an inherited
+  `FOLIWAKE_BIND`, `FOLIWAKE_IMAGE`, `COMPOSE_*` or `DOCKER_*` is ignored), and only a local daemon (a unix
+  socket) is used. Before anything starts, the resolved Compose configuration must name the pinned image,
+  loopback ports and the run's labels.
+- Loopback ports only (default 18610 for the server, 18611 for Jaeger's UI); `up` refuses ports in use and
+  any existing container or volume of the project.
+- Every container and volume carries `dev.foliwake.bench.run=<run id>`, and the run folder holds a marker.
+  Every step that changes them (start, stop, snapshot, restore, teardown) first checks the marker, every
+  label and that the service container mounts the run's data volume. `down` removes nothing else.
+- The token is sent only after the run's own running container is verified to publish the origin's port. A
+  run that was torn down is refused.
+- The run folder is readable by its owner only; snapshots hold the installation's secrets and are 0600.
+- One command at a time per run (build, measure, up, down): an operating-system lock on `run.lock`, released
+  when the command ends, whatever the cause. It names no process or host.
 
 ## Run it
 
@@ -26,8 +36,9 @@ node tools/bench/bench.mjs export <run id> --to <folder>  # copy results (never 
 node tools/bench/bench.mjs down <run id>
 ```
 
-`run --profile small --image <ref> [--down]` does all of it in order. `--pilot <n>` builds `n` operations,
-takes a checkpoint, restores it once and prints the estimate of the whole build.
+`run --profile small --image <ref> [--down]` does all of it in order; `--down` tears down only after the build
+finished and the scenarios passed. `--pilot <n>` builds `n` operations, takes a checkpoint, restores it once
+and prints the estimate of the rest (time; disk item by item).
 
 ## What a run holds (`tools/bench/out/<run id>/`, never committed)
 
@@ -36,7 +47,9 @@ takes a checkpoint, restores it once and prints the estimate of the whole build.
   limits.
 - `plan.json`: every operation with its expected effects, written before anything runs.
 - `series.jsonl`: one line per operation as it ends: steps and their times, depth, references, checks, flags.
-- `phases.jsonl`: each step's phase table from its trace (span names and durations; the span count).
+- `phases.jsonl`: each step's phase table from its trace (span names, durations and the engine's counters;
+  the span count and the spans the engine dropped).
+- `diagnostics.jsonl`: checkpoint times and estimates (never truncated on resume).
 - `progress.log`: one line per operation, a summary per minute, checkpoints and estimates.
 - `checkpoints/`: snapshots (data volume and project folder) with their manifests.
 - `traces/`: full traces of a share of operations and of flagged ones (bounded).
@@ -55,34 +68,49 @@ report there. Nothing uploads by itself.
   pages. A code release is a preview with the new commit's code, then `code.release`. Unpublish and full
   rollback are `channels.unpublish` and `channels.rollback`. Every call goes through `/api/rpc` with a token
   from the device sign-in.
-- After each operation the planned effects are checked: live and preview references (advanced or not,
-  generation, parent, kind, operation), a rollback's or code release's releases, and the touched pages on
-  live (their revision marker, or 404). A mismatch stops the build and keeps the evidence in `evidence/`.
+- After each operation the planned effects are checked: live (advanced by one or not at all, parent, kind,
+  the operation that moved it, unchanged code unless a code release or a rollback), preview (advanced by one
+  to the release the preview step built, or not at all), a rollback's or code release's releases, the
+  touched pages on live (their revision marker, or 404) and a preview-only operation's pages on the preview
+  host. The plan never asks for a rollback to a state equal to live (the engine answers that with a no-op).
+  A mismatch stops the build and keeps the evidence in `evidence/`.
 - A main step five times slower than its kind's running median is flagged; at each checkpoint a kind whose
   time grows faster than depth is flagged. The first five operations after a checkpoint or a restore are
   marked checkpoint-adjacent and left out of medians.
 - Checkpoints: before the first operation, every `checkpoint.every` operations, at the profile's depths and
-  at the end. Writers fenced (nothing queued or running, no delivery pending), service stopped, the data
-  volume and the project folder archived, checksums and a chain walk with the image's own readers verified
-  (depth and head size as planned), then the manifest published by rename. Depth checkpoints and the last
-  are kept; the others rotate.
-- Restart: a clean stop (time limit, signal, pilot) ends on a checkpoint. After any other stop the next
-  `build` restores the last checkpoint, truncates the series to its offsets and continues from its index.
+  at the end. Writers fenced on both layers (every publisher operation in a terminal state, every core
+  operation finished, no delivery or invalidation pending), service stopped, the data volume and the project
+  folder archived, the archive itself unpacked into a temporary volume and walked with the image's own readers
+  (depth, head size, both references), then the manifest published by rename. Depth checkpoints and the last
+  are kept; the others rotate. There must be room for the snapshot first.
+- Restart: a clean stop (time limit, signal, pilot) ends on a checkpoint. After any other stop (including a
+  missing or malformed state file) the next `build` restores the last checkpoint, walks the restored volume
+  against its manifest before starting the service, truncates the series to its offsets (a series shorter
+  than them is refused) and continues from its index.
 
 ## Scenarios
 
-- A: the same 10-page publish on each kept depth checkpoint, restored every time, interleaved across depths.
+- A: the same 10-page publish on each kept depth checkpoint, restored every time, interleaved across depths,
+  ten times; each probe is checked (live advanced by its publish, the ten pages at the probe revision). The
+  probe is the first operation after a restore, on a cold process.
 - C: each reserved key (head-only page and image, oldest-only and middle-only images, a never-published
   image, a preview-only page, an unpublished and a republished page, a plain page) after a process restart,
   its answer checked against the key's history.
-- D: the same keys warm, 1,000 times each; closed-loop concurrency over a page mix; bursts of 100 requests
-  for one key and for 100 distinct keys on a cold process.
+- D: the same keys warm, 1,000 times each; closed-loop concurrency (1, 8, 64, 256 clients) and an open-loop
+  run at a fixed rate over a warmed page mix, each page checked for its final revision; bursts of 100
+  requests for one key and for 100 distinct keys on a cold process.
 - E: on each depth checkpoint, a cold request for the oldest-only image and for a never-published image.
-  Docker's walk has no release limit, so the metric is its cost.
+  Docker's walk has no release limit, so the metric is its cost. Memory is the container's (`docker stats`),
+  not the process's resident size.
+
+Every answer is checked against its key's history; a failed request counts as wrong. Any wrong answer fails
+`measure` after `measure.json` (the evidence) is written.
 
 ## Profiles and their limits
 
-`small` (100 releases, 1,000 pages) and `medium` (1,000 releases, 1,500 pages). The `cli-push` source takes
-at most 2,000 files and about 500 KB a push, so the head size and the media cardinality of the design's
-profiles cannot be reached this way; `up` refuses a plan whose push would not fit, and the manifest records
-what was achieved. The design's other limits of this first baseline are in `run.json` and in every report.
+`small` (100 releases, 1,000 pages), `issue-102` (150 releases, 700 pages; its media count is not matched) and
+`medium` (1,000 releases, 1,500 pages). The `cli-push` source takes at most 2,000 files and about 500 KB a
+push, so the head size and the media cardinality of the design's profiles cannot be reached this way; `up`
+refuses a plan whose push would not fit after any of its operations, and the manifest records what was
+achieved. The other limits of this first baseline are in `run.json`, in every report and in
+`website/reference/limitations.md`.

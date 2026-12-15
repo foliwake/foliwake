@@ -7,13 +7,23 @@
   "imagePages": 300,
   "maxParagraphs": 3,
   "maxPagesPerPublish": 20,
-  "mix": { "code": 4, "rollback": 3, "unpublish": 5, "preview": 6 },
-  "checkpoint": { "every": 50, "depths": [10, 30, 100], "keep": 2 },
+  "mix": {
+    "code": 4,
+    "rollback": 3,
+    "unpublish": 5,
+    "preview": 6
+  },
+  "checkpoint": {
+    "every": 50,
+    "depths": [10, 30, 100],
+    "keep": 2
+  },
   "measure": {
-    "probeReps": 5,
+    "probeReps": 10,
     "walkReps": 3,
     "warmRequests": 1000,
-    "concurrency": [1, 8, 64],
-    "burst": 100
+    "concurrency": [1, 8, 64, 256],
+    "burst": 100,
+    "openLoopRate": 500
   }
 }

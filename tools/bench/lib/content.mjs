@@ -74,3 +74,35 @@ export function pushFilesOf(seed, folder) {
   }
   return files;
 }
+
+/** The bytes and files one page contributes to a push at revision `rev`. */
+function pageCost(seed, page, rev) {
+  const markdown = Buffer.byteLength(markdownOf(seed, page, rev));
+  const image = page.image ? pngOf(`${seed}/${page.id}/${rev}`).length : 0;
+  return { bytes: markdown + image, files: page.image ? 2 : 1 };
+}
+
+/** The largest push of a plan: the folder after every operation, tracked page by page. */
+export function largestPush(plan) {
+  const costs = new Map();
+  let bytes = 0;
+  let files = 0;
+  const set = (page, rev) => {
+    const old = costs.get(page.id);
+    const cost = pageCost(plan.seed, page, rev);
+    bytes += cost.bytes - (old?.bytes ?? 0);
+    files += cost.files - (old?.files ?? 0);
+    costs.set(page.id, cost);
+  };
+  const pages = new Map(plan.pages.map((page) => [page.id, page]));
+  for (const page of plan.pages) set(page, 1);
+  let largest = { bytes, files, index: 0 };
+  for (const op of plan.ops) {
+    for (const edit of op.edits ?? []) {
+      if (edit.page) pages.set(edit.id, edit.page);
+      set(pages.get(edit.id), edit.rev);
+    }
+    if (bytes > largest.bytes || files > largest.files) largest = { bytes, files, index: op.index };
+  }
+  return largest;
+}

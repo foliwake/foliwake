@@ -699,3 +699,19 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - Element IDs that authors write (`{#id}`, section and slide IDs) are delivered without a prefix. An author can give
   an element the ID that site code expects, or one that shadows a `window` global: site code must not depend on
   either ([frontend components](/guide/frontend-components)).
+
+## Load-test bench
+
+The bench in `tools/bench` (measurement only) has a first baseline. Not yet covered:
+
+- Only the SQLite store. The S3 variant, the latency proxy and physical-request counters for SQLite (statements,
+  bytes) are not there; on SQLite the logical store counters of the traces stay at zero.
+- No per-operation timing report in the engine: phases come from exported traces, the time from acceptance to
+  the executor's claim and the commit acknowledgement are not measured, and a trace at the span cap is incomplete.
+- No spans inside a delivery request, no Varnish scenarios (the Docker package has no Varnish: delivery numbers
+  are the bypass case), no multi-site memory and no process resident size (container memory only).
+- No tracing-off control run for the observer effect, and cold starts do not drop the operating system's page
+  cache.
+- Pages go through the `cli-push` source (2,000 files, about 500 KB a push): heads of 10,000 pages and the
+  design's media cardinality cannot be built; the `issue-102` profile matches depth and head size, not media.
+- The `deep` profile (5,000 and 10,000 releases) and paired build comparison are not there yet.

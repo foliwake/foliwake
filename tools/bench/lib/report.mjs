@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { analyse } from './analysis.mjs';
 import { checkpoints } from './checkpoint.mjs';
-import { openContext } from './context.mjs';
+import { openContext, readPlan } from './context.mjs';
 import { readLines } from './series.mjs';
 
 const ms = (value) => (value === null || value === undefined ? '–' : `${Math.round(value)}`);
@@ -54,7 +54,8 @@ function stepRows(steps) {
     v.serverMs.n,
     ms(v.serverMs.p50),
     ms(v.serverMs.max),
-    ms(v.queueMs.p50),
+    ms(v.acceptToTraceStartMs.p50),
+    ms(v.storeRequests.p50),
     v.incompleteTraces,
     v.missingTraces,
   ]);
@@ -63,8 +64,10 @@ function stepRows(steps) {
 function buildSection(build) {
   const note = [
     'Main step: the step that moves live (publish, unpublish, rollback, code release), or the preview of a',
-    'preview-only operation. Server time: the operation row, accepted to finished. Queue: accepted to the',
-    "trace root's start. Checkpoint-adjacent samples are left out.",
+    'preview-only operation. Server time: the operation row, accepted to finished. Accept to trace start: the',
+    "operation root's start minus acceptance (the root starts before the executor's claim, so this is not the",
+    "queue delay). Store requests: the root span's counter (the SQLite store reports none).",
+    'Checkpoint-adjacent samples are left out.',
   ].join('\n');
   const kinds = table(['kind', 'n', 'main p50 ms', 'main max ms', 'whole operation p50 ms'], kindRows(build.byKind));
   const header = [
@@ -72,7 +75,8 @@ function buildSection(build) {
     'n',
     'server p50 ms',
     'server max ms',
-    'queue p50 ms',
+    'accept to trace start p50 ms',
+    'store requests p50',
     'traces at the span cap',
     'traces without root',
   ];
@@ -105,8 +109,10 @@ function sectionA(A) {
     ms(A.steps.sync[depth]?.p50),
     ms(A.steps.preview[depth]?.p50),
     ms(A.totalMs[depth]?.p50),
+    v.wrong,
   ]);
   const header = ['depth', 'n', 'publish p50 ms', 'publish max ms', 'sync p50 ms', 'preview p50 ms', 'whole p50 ms'];
+  header.push('wrong');
   return section('A. The same 10-page publish against depth (restored checkpoints, interleaved)', table(header, rows));
 }
 
@@ -134,13 +140,27 @@ function sectionD(D) {
     ms(v.wallMs),
     ms(v.ttfbMs.p50),
     ms(v.ttfbMs.max),
+    v.errors,
     v.wrong,
   ]);
+  const open = D.openLoop
+    ? [
+        [
+          D.openLoop.rate,
+          D.openLoop.total,
+          ms(D.openLoop.ttfbMs.p50),
+          ms(D.openLoop.ttfbMs.p99),
+          D.openLoop.errors,
+          D.openLoop.wrong,
+        ],
+      ]
+    : [];
   return section(
     'D. Delivery, warm',
     table(['key', 'n', 'p50 ms', 'p95 ms', 'p99 ms', 'wrong'], warm),
     table(['clients', 'requests', 'req/s', 'p50 ms', 'p95 ms', 'p99 ms', 'errors', 'wrong'], loop),
-    table(['burst (cold process)', 'requests', 'wall ms', 'ttfb p50 ms', 'ttfb max ms', 'wrong'], bursts),
+    table(['open loop req/s', 'requests', 'p50 ms', 'p99 ms', 'errors', 'wrong'], open),
+    table(['burst (cold process)', 'requests', 'wall ms', 'ttfb p50 ms', 'ttfb max ms', 'errors', 'wrong'], bursts),
   );
 }
 
@@ -148,10 +168,10 @@ function sectionE(E) {
   const rows = [];
   for (const [key, depths] of Object.entries(E)) {
     for (const [depth, v] of Object.entries(depths)) {
-      rows.push([key, depth, v.ttfbMs.n, ms(v.ttfbMs.p50), ms(v.ttfbMs.max), ms(v.memoryMiB.p50), v.wrong]);
+      rows.push([key, depth, v.ttfbMs.n, ms(v.ttfbMs.p50), ms(v.ttfbMs.max), ms(v.containerMemoryMiB.p50), v.wrong]);
     }
   }
-  const header = ['key', 'depth', 'n', 'ttfb p50 ms', 'ttfb max ms', 'RSS p50 MiB', 'wrong'];
+  const header = ['key', 'depth', 'n', 'ttfb p50 ms', 'ttfb max ms', 'container memory p50 MiB', 'wrong'];
   return section("E. Docker's cold walk against depth (no release limit: a cost, never a 503)", table(header, rows));
 }
 
@@ -168,7 +188,7 @@ async function resultsOf(ctx) {
   const measured = await readFile(path.join(ctx.run.dir, 'measure.json'), 'utf8').then(JSON.parse, () => null);
   return analyse({
     manifest: ctx.manifest,
-    plan: ctx.plan,
+    plan: await readPlan(ctx),
     measured,
     checkpoints: await checkpoints(ctx.run),
     series: await readLines(ctx.files.series),
@@ -178,7 +198,7 @@ async function resultsOf(ctx) {
 
 /** Writes results.json and report.md; returns the report's path. */
 export async function writeReport(id) {
-  const ctx = await openContext(id);
+  const ctx = await openContext(id, { online: false });
   const results = await resultsOf(ctx);
   await writeFile(ctx.files.results, `${JSON.stringify(results, null, 2)}\n`);
   const sections = [headerSection(results, ctx.manifest), buildSection(results.build), curveSection(results.build)];

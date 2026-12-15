@@ -1,37 +1,50 @@
-// Checkpoints of the build: fence writers, stop the service, snapshot everything together, verify the snapshot
-// (checksums, both references readable, the chain's depth and head size as planned), then publish the
-// checkpoint's manifest atomically (written beside, then renamed). Without a published manifest a checkpoint
-// does not exist. Checkpoints at scenario depths are kept; the others rotate (the last `keep`).
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+// Checkpoints of the build: fence writers on both operation layers, stop the service, snapshot everything
+// together, verify the ARCHIVE (checksums; unpacked and walked: both references readable, the chain's depth and
+// head size as planned), then publish the checkpoint's manifest atomically. Without a published manifest a
+// checkpoint does not exist. Checkpoints at scenario depths are kept; the others rotate (the last `keep`).
+// A restore verifies checksums, unpacks, walks the restored volume against the manifest, and only then starts
+// the service; a failed restore leaves it stopped.
+import { chmod, mkdir, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 
+import { readJsonOr, writeJsonAtomic } from './atomic.mjs';
+import { fenceProblems } from './fence.mjs';
 import { lengthOf } from './series.mjs';
 import { startService, stopService } from './service.mjs';
-import { restoreSnapshot, takeSnapshot, verifyChecksums, walkStore } from './snapshot.mjs';
-
-const UNFINISHED = new Set(['queued', 'running', 'accepted', 'pending', 'unknown']);
+import { restoreSnapshot, takeSnapshot, verifyChecksums, walkArchive, walkStore } from './snapshot.mjs';
 
 export const checkpointsDir = (run) => path.join(run.dir, 'checkpoints');
 const nameOf = (index) => `cp-${String(index).padStart(6, '0')}`;
 
-/** No operation queued, running or unknown, and no delivery work pending: refuses otherwise. */
+/** Refuses a checkpoint while any writer is unfinished on either layer, or delivery work is pending. */
 async function fenceWriters(ctx) {
   const status = await ctx.core.call('sites.status', { site: ctx.site });
-  const open = status.operations.filter((operation) => UNFINISHED.has(operation.state));
-  if (open.length) throw new Error(`cannot checkpoint: ${open.length} operation(s) unfinished`);
-  if (status.pendingInvalidations > 0) throw new Error('cannot checkpoint: delivery work pending');
+  const { operations } = await ctx.core.call('operations.list', { site: ctx.site, limit: 100 });
+  const problems = fenceProblems(status, operations);
+  if (problems.length) throw new Error(`cannot checkpoint: ${problems.join('; ')}`);
   await ctx.traces?.drain();
 }
 
-function verifyWalk(walk, expected) {
-  if (!walk.live) throw new Error('snapshot: the live reference is not readable');
-  if (expected.preview && !walk.preview) throw new Error('snapshot: the preview reference is not readable');
-  if (walk.live.depth !== expected.depth)
-    throw new Error(`snapshot: depth ${walk.live.depth}, planned ${expected.depth}`);
-  if (walk.live.ref.generation !== expected.depth) throw new Error('snapshot: live generation is not the depth');
+/** Problems of a walk against what the plan (or a manifest) expects. */
+export function walkProblems(walk, expected) {
+  const problems = [];
+  if (!walk.live) return ['the live reference is not readable'];
+  if (expected.preview && !walk.preview) problems.push('the preview reference is not readable');
+  if (walk.live.depth !== expected.depth) problems.push(`depth ${walk.live.depth}, expected ${expected.depth}`);
+  if (walk.live.ref.generation !== expected.depth) problems.push('the live generation is not the depth');
   if (walk.live.head.pages !== expected.livePages) {
-    throw new Error(`snapshot: ${walk.live.head.pages} pages in the head, planned ${expected.livePages}`);
+    problems.push(`${walk.live.head.pages} pages in the head, expected ${expected.livePages}`);
   }
+  if (expected.liveRelease && walk.live.ref.site_release !== expected.liveRelease) problems.push('live differs');
+  if (expected.previewRelease && walk.preview?.site_release !== expected.previewRelease) {
+    problems.push('preview differs');
+  }
+  return problems;
+}
+
+function refuseWalk(what, walk, expected) {
+  const problems = walkProblems(walk, expected);
+  if (problems.length) throw new Error(`${what}: ${problems.join('; ')}`);
 }
 
 async function timed(times, name, work) {
@@ -41,30 +54,37 @@ async function timed(times, name, work) {
   return result;
 }
 
+/** Archives the stopped installation and verifies the archive; returns the manifest, unpublished. */
+async function snapshotVerified(ctx, dir, index, expected, keep, times) {
+  const files = await timed(times, 'snapshotMs', () => takeSnapshot(ctx.run, dir));
+  const walk = await timed(times, 'verifyMs', () => walkArchive(ctx.run, dir, ctx.site));
+  refuseWalk('snapshot', walk, expected);
+  const offsets = { series: await lengthOf(ctx.files.series), phases: await lengthOf(ctx.files.phases) };
+  const references = { liveRelease: walk.live.ref.site_release, previewRelease: walk.preview?.site_release ?? null };
+  return { index, keep, at: new Date().toISOString(), ...expected, ...references, files, walk, offsets, times };
+}
+
 /**
  * Takes a checkpoint before plan operation `index` (all operations before it are done). `expected`:
- * { depth, livePages, preview }. Returns the published manifest.
+ * { depth, livePages, preview }. Returns the published manifest; its times (start included) also go to
+ * the diagnostics file.
  */
 export async function takeCheckpoint(ctx, index, expected, { keep = false } = {}) {
-  const run = ctx.run;
-  const dir = path.join(checkpointsDir(run), nameOf(index));
+  const dir = path.join(checkpointsDir(ctx.run), nameOf(index));
   await rm(dir, { recursive: true, force: true });
-  await mkdir(dir, { recursive: true });
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await chmod(checkpointsDir(ctx.run), 0o700);
   const times = {};
   await timed(times, 'fenceMs', () => fenceWriters(ctx));
-  await timed(times, 'stopMs', () => stopService(run));
+  await timed(times, 'stopMs', () => stopService(ctx.run));
+  let manifest;
   try {
-    const files = await timed(times, 'snapshotMs', () => takeSnapshot(run, dir));
-    const walk = await timed(times, 'verifyMs', () => walkStore(run, ctx.site));
-    verifyWalk(walk, expected);
-    const offsets = { series: await lengthOf(ctx.files.series), phases: await lengthOf(ctx.files.phases) };
-    const manifest = { index, keep, at: new Date().toISOString(), ...expected, files, walk, offsets, times };
-    await writeFile(path.join(dir, 'manifest.json.tmp'), JSON.stringify(manifest, null, 2));
-    await rename(path.join(dir, 'manifest.json.tmp'), path.join(dir, 'manifest.json'));
-    return manifest;
+    manifest = await snapshotVerified(ctx, dir, index, expected, keep, times);
+    await writeJsonAtomic(path.join(dir, 'manifest.json'), manifest);
   } finally {
-    await timed(times, 'startMs', () => startService(run));
+    await timed(times, 'startMs', () => startService(ctx.run));
   }
+  return manifest;
 }
 
 /** Every published checkpoint manifest, oldest first. */
@@ -72,8 +92,7 @@ export async function checkpoints(run) {
   const names = (await readdir(checkpointsDir(run)).catch(() => [])).filter((name) => name.startsWith('cp-')).sort();
   const manifests = [];
   for (const name of names) {
-    const file = path.join(checkpointsDir(run), name, 'manifest.json');
-    const manifest = await readFile(file, 'utf8').then(JSON.parse, () => null);
+    const manifest = await readJsonOr(path.join(checkpointsDir(run), name, 'manifest.json'), null);
     if (manifest) manifests.push(manifest);
   }
   return manifests;
@@ -92,16 +111,15 @@ export async function rotateCheckpoints(run, keep) {
   }
 }
 
-/** Restores the installation to a checkpoint (service stopped, volume replaced, service started). */
-export async function restoreCheckpoint(run, manifest) {
+/** Restores the installation to a checkpoint; the service starts only after the restored volume verified. */
+export async function restoreCheckpoint(run, manifest, site = 'bench') {
   const dir = path.join(checkpointsDir(run), nameOf(manifest.index));
   const times = {};
   await timed(times, 'verifyMs', () => verifyChecksums(dir, manifest.files));
   await timed(times, 'stopMs', () => stopService(run));
-  try {
-    await timed(times, 'restoreMs', () => restoreSnapshot(run, dir));
-  } finally {
-    await timed(times, 'startMs', () => startService(run));
-  }
+  await timed(times, 'restoreMs', () => restoreSnapshot(run, dir));
+  const walk = await timed(times, 'walkMs', () => walkStore(run, site));
+  refuseWalk('restore', walk, manifest);
+  await timed(times, 'startMs', () => startService(run));
   return times;
 }

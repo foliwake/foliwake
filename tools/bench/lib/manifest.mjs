@@ -13,13 +13,16 @@ const BENCH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** What B1 cannot measure yet, stated in every manifest and report. */
 export const LIMITS = [
-  'SQLite store only; it has no physical-request counters yet: times, phases and logical operations only.',
+  'SQLite store only; it has no physical-request counters: times, phases and logical counters (zero on SQLite).',
   'Phases come from exported traces (Jaeger), not from a per-operation timing report in the engine.',
+  "No claim time: 'accept to trace start' is measured, which precedes the executor's claim.",
   'No commit acknowledgement time: live committed_at is fixed before the CAS and is recorded only as such.',
   'Delivery has no spans inside a request.',
   'The Docker package has no Varnish: every delivery number is the Varnish-bypass case.',
   'Pages go through the cli-push source: at most 2,000 files and about 500 KB a push, which caps the head size.',
   'A cold start restarts the process; the operating system page cache is not dropped.',
+  "Memory is the container's (docker stats), not the process's resident size.",
+  'No tracing-off control run for the observer effect.',
 ];
 
 const run = (command, args, cwd) =>

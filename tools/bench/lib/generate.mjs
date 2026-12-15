@@ -95,10 +95,14 @@ function planUnpublish(context, op) {
   return [...op.unpublish, ...untouchedSample(context, op.unpublish)];
 }
 
-/** Live operations a rollback may return to: after the last reserved event, before the latest live one. */
+/**
+ * Live operations a rollback may return to: after the last reserved event, before the latest live one, and
+ * not equivalent to live now (the same pages and code: the engine answers such a rollback with a no-op).
+ */
 function rollbackTargets(context) {
-  const { liveOps, lastReserved } = context;
-  return liveOps.filter((index) => index > lastReserved && index < context.state.lastLiveOp).slice(-3);
+  const { liveOps, lastReserved, state } = context;
+  const candidates = liveOps.filter((index) => index > lastReserved && index < state.lastLiveOp);
+  return candidates.filter((index) => !model.sameAsLive(state, index)).slice(-3);
 }
 
 function planRollback(context, op) {

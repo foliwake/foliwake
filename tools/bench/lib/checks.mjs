@@ -36,11 +36,17 @@ function checkLive(op, before, after, main, problems) {
     problems.push(`depth ${after.live.generation}, planned ${expect.depthAfter}`);
 }
 
-function checkPreview(op, before, after, problems) {
+/** Preview advanced by exactly one, to the release the operation's preview step built, or did not move. */
+function checkPreview(ctx, op, before, after, problems) {
   const was = before.preview?.generation ?? 0;
   const now = after.preview?.generation ?? 0;
-  if (op.expect.preview && now <= was) problems.push('preview did not advance');
-  if (!op.expect.preview && now !== was) problems.push('preview moved; it should not have');
+  if (!op.expect.preview) {
+    if (now !== was) problems.push('preview moved; it should not have');
+    return;
+  }
+  if (now !== was + 1) problems.push(`preview generation ${now}, expected ${was + 1}`);
+  const built = ctx.steps.filter((step) => step.name === 'preview').at(-1)?.result?.siteRelease;
+  if (after.preview?.site_release !== built) problems.push('preview is not the release the preview step built');
 }
 
 function checkReleases(ctx, op, before, after, problems) {
@@ -49,6 +55,8 @@ function checkReleases(ctx, op, before, after, problems) {
     if (after.live.content_release !== target.contentRelease) problems.push('rollback: content is not the target');
     if (after.live.code_release !== target.codeRelease) problems.push('rollback: code is not the target');
   }
+  const keepsCode = ['initial', 'publish', 'preview', 'unpublish'].includes(op.kind);
+  if (keepsCode && after.live.code_release !== before.live.code_release) problems.push('live code changed');
   if (op.kind === 'code') {
     if (after.live.code_release === before.live.code_release) problems.push('code release: live code unchanged');
     if (after.live.content_release !== before.live.content_release) problems.push('code release: content changed');
@@ -73,12 +81,25 @@ async function checkPages(ctx, op, problems) {
   return media;
 }
 
+/** A preview-only operation's edited pages on the preview host (HTTP Basic with the site's preview token). */
+async function checkPreviewPages(ctx, op, problems) {
+  if (op.kind !== 'preview') return;
+  const authorization = `Basic ${Buffer.from(`preview:${ctx.previewToken}`).toString('base64')}`;
+  for (const { id, rev } of op.edits) {
+    const response = await request(ctx.port, `${ctx.previewBase}${ctx.pathOf.get(id)}`, { headers: { authorization } });
+    if (response.status !== 200 || !textOf(response).includes(markerOf(id, rev))) {
+      problems.push(`preview ${id}: HTTP ${response.status}, expected revision ${rev}`);
+    }
+  }
+}
+
 /** The checks of `op` given the site status before and after it: { problems, media }. */
 export async function checkOp(ctx, op, before, after, main) {
   const problems = [];
   checkLive(op, before, after, main, problems);
-  checkPreview(op, before, after, problems);
+  checkPreview(ctx, op, before, after, problems);
   checkReleases(ctx, op, before, after, problems);
   const media = await checkPages(ctx, op, problems);
+  await checkPreviewPages(ctx, op, problems);
   return { problems, media };
 }

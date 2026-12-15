@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { NEW_PAGES, generatePlan } from './generate.mjs';
 import { readManifest } from './manifest.mjs';
+import { assertEndpoint } from './ownership.mjs';
 import { rpcClient } from './rpc.mjs';
 
 export const SITE = 'bench';
@@ -39,6 +40,8 @@ export function filesOf(dir) {
     state: path.join(dir, 'build-state.json'),
     token: path.join(dir, 'secrets', 'token'),
     traces: path.join(dir, 'traces'),
+    diagnostics: path.join(dir, 'diagnostics.jsonl'),
+    marker: path.join(dir, 'owner.json'),
     evidence: path.join(dir, 'evidence'),
     results: path.join(dir, 'results.json'),
     report: path.join(dir, 'report.md'),
@@ -63,25 +66,34 @@ async function withFinalLive(plan) {
   return { ...plan, finalLive: again.finalLive };
 }
 
-/** Everything a build or a scenario needs, for the run with ID `id`. */
-export async function openContext(id) {
+/**
+ * Everything a build or a scenario needs, for the run with ID `id`. `online` (the default): the run is not torn
+ * down and its own running container serves the origin's port, verified before the token is read or sent.
+ * Offline (report, export, teardown): no token, no requests.
+ */
+export async function openContext(id, { online = true } = {}) {
   const dir = runDirOf(id);
   const manifest = await readManifest(dir);
   const run = runOf(dir, manifest);
   const files = filesOf(dir);
+  const ctx = { run, manifest, files, site: SITE, seed: manifest.seed, port: run.port };
+  if (!online) return ctx;
+  if (manifest.downAt) throw new Error(`run ${id} was torn down at ${manifest.downAt}`);
+  await assertEndpoint(run);
   const plan = await withFinalLive(JSON.parse(await readFile(files.plan, 'utf8')));
   const token = (await readFile(files.token, 'utf8')).trim();
   return {
-    run,
-    manifest,
-    files,
+    ...ctx,
     plan,
-    site: SITE,
-    seed: manifest.seed,
-    port: run.port,
     core: rpcClient({ origin: run.origin, port: run.port, token }),
     liveBase: `http://${SITE}.live.localhost:${run.port}`,
+    previewBase: `http://${SITE}.preview.localhost:${run.port}`,
     pathOf: pathsOf(plan),
     project: path.join(dir, 'project'),
   };
+}
+
+/** The plan of a run, without the server (report). */
+export async function readPlan(ctx) {
+  return withFinalLive(JSON.parse(await readFile(ctx.files.plan, 'utf8')));
 }

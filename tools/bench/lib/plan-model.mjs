@@ -42,6 +42,14 @@ export function unpublishPages(model, ids) {
   for (const id of ids) model.live.delete(id);
 }
 
+/** Whether live after the operation at `index` was the same pages at the same revisions, on the same code. */
+export function sameAsLive(model, index) {
+  const state = model.states.get(index);
+  if (!state || state.codeRev !== model.codeRev || state.live.size !== model.live.size) return false;
+  for (const [id, rev] of state.live) if (model.live.get(id) !== rev) return false;
+  return true;
+}
+
 /** Live becomes what it was after the operation at `target`. */
 export function rollbackTo(model, target) {
   const state = model.states.get(target);

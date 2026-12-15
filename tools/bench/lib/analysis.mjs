@@ -27,7 +27,10 @@ function opRecords(series) {
   return series.filter((record) => record.type === 'op');
 }
 
-/** The queue delay of a step: its trace root's start (the executor's claim) minus its acceptance. */
+/**
+ * Acceptance to trace start: the operation root's start minus the row's acceptance. The root starts before the
+ * executor's claim, so this is not the queue delay; it bounds it from below until claim times exist.
+ */
 function queueOf(step, report) {
   if (!hasRoot(report)) return null;
   return report.rootStartMs - Date.parse(step.acceptedAt);
@@ -58,7 +61,10 @@ function stepSummary(list) {
     serverMs: summary(values(list, 'serverMs')),
     clientMs: summary(values(list, 'clientMs')),
     submitMs: summary(values(list, 'submitMs')),
-    queueMs: summary(values(list, 'queueMs')),
+    acceptToTraceStartMs: summary(values(list, 'queueMs')),
+    storeRequests: summary(
+      list.map((step) => step.report?.counters?.['foliwake.store.requests']).filter(Number.isFinite),
+    ),
     incompleteTraces: list.filter((step) => step.report?.incomplete).length,
     missingTraces: list.filter((step) => !hasRoot(step.report)).length,
   };
@@ -91,7 +97,8 @@ function phaseMedians(steps) {
 
 /** The publish step's phases in the first and the last fifth of the chain. */
 function publishPhases(steps, depth) {
-  const publish = steps.filter((step) => step.name === 'publish' && step.report?.phases && !step.adjacent);
+  const complete = (step) => hasRoot(step.report) && !step.report.incomplete;
+  const publish = steps.filter((step) => step.name === 'publish' && complete(step) && !step.adjacent);
   const width = depth / BINS;
   const first = publish.filter((step) => step.depth < width);
   const last = publish.filter((step) => step.depth >= depth - width);
@@ -107,7 +114,7 @@ export function summarizeBy(samples, by, field = 'ttfbMs') {
 function scenarioA(samples) {
   const stepsNamed = (name) =>
     samples.flatMap((sample) =>
-      sample.steps.filter((step) => step.name === name).map((step) => ({ ...step, depth: sample.depth })),
+      (sample.steps ?? []).filter((step) => step.name === name).map((step) => ({ ...step, depth: sample.depth })),
     );
   return {
     mainServerMs: summarizeBy(samples, 'depth', 'mainServerMs'),
@@ -131,6 +138,7 @@ function scenarioD(D) {
   return {
     warm: mapValues(D.warm, (samples) => summarizeBy(samples, 'key')[samples[0].key]),
     concurrency: D.concurrency.map(requestSummary),
+    openLoop: D.openLoop ? requestSummary(D.openLoop) : null,
     bursts: mapValues(D.bursts, requestSummary),
   };
 }
@@ -142,7 +150,7 @@ function scenarioE(samples) {
       groupBy(list, (sample) => sample.depth),
       (atDepth) => ({
         ttfbMs: summary(values(atDepth, 'ttfbMs')),
-        memoryMiB: summary(values(atDepth, 'memoryMiB')),
+        containerMemoryMiB: summary(values(atDepth, 'containerMemoryMiB')),
         wrong: wrongCount(atDepth),
       }),
     ),
@@ -176,27 +184,28 @@ function flagsOf(series, records) {
   return [...perOperation, ...series.filter((record) => record.type === 'flag')];
 }
 
+const byKindOf = (records) =>
+  mapValues(
+    groupBy(records, (record) => record.kind),
+    kindSummary,
+  );
+const byStepOf = (steps) =>
+  mapValues(
+    groupBy(steps, (step) => step.name),
+    stepSummary,
+  );
+
+/** The build's summaries; checkpoint-adjacent operations and their steps are summarized apart. */
 function buildResults({ plan, series, phases, checkpoints }) {
   const records = opRecords(series);
   const steady = records.filter((record) => !record.adjacent);
   const steps = stepsWithPhases(series, phases);
   return {
     operations: records.length,
-    byKind: mapValues(
-      groupBy(steady, (record) => record.kind),
-      kindSummary,
-    ),
-    adjacent: mapValues(
-      groupBy(
-        records.filter((record) => record.adjacent),
-        (record) => record.kind,
-      ),
-      kindSummary,
-    ),
-    steps: mapValues(
-      groupBy(steps, (step) => step.name),
-      stepSummary,
-    ),
+    byKind: byKindOf(steady),
+    adjacent: byKindOf(records.filter((record) => record.adjacent)),
+    steps: byStepOf(steps.filter((step) => !step.adjacent)),
+    adjacentSteps: byStepOf(steps.filter((step) => step.adjacent)),
     curve: curve(steady, plan.depth),
     publishPhases: publishPhases(steps, plan.depth),
     flags: flagsOf(series, records),
