@@ -66,6 +66,40 @@ test('a hero written in Markdown follows the same rule; its YAML form says it wi
   assert.match(fenced.body, /<img data-field="image" [^>]*alt=""/);
 });
 
+const BLANKS = { 'a tab': '\t', 'a line break': '\n', 'a non-breaking space': '\u00a0', 'its entity': '&nbsp;' };
+
+for (const [name, blank] of Object.entries(BLANKS)) {
+  test(`${name} between the brackets says nothing: reported, and rendered as an empty alt`, async () => {
+    for (const alt of [blank, ` ${blank} `]) {
+      const page = await pageOf(`Text ![${alt}](images/road.jpg) here.`);
+      assert.deepEqual(codes(page), ['CONTENT_IMAGE_ALT_MISSING']);
+      assert.match(page.body, /<img [^>]*alt=""/);
+    }
+  });
+}
+
+test('several spaces are one word; the YAML of a component keeps a blank alt as written', async () => {
+  assert.deepEqual(codes(await pageOf('![   ](images/road.jpg)')), []);
+  const yaml = 'name: hero\ntitle: Title\nimage:\n  src: ./images/road.jpg\n  alt: " "\n';
+  const page = await pageOf(`\`\`\`component\n${yaml}\`\`\``, 'blocks-v1');
+  assert.deepEqual(codes(page), []);
+  assert.match(page.body, /alt=" "/);
+});
+
+test('a link needs a name: text, or a described picture', async () => {
+  const road = 'images/road.jpg';
+  for (const named of [`[![ ](${road}) Home](/p)`, `[![Home](${road})](/p)`, '[`code`](/p)', '[**Home**](/p)']) {
+    assert.deepEqual(codes(await pageOf(named)), [], named);
+  }
+  for (const unnamed of [`[![ ](${road})](/p)`, `[![ ](${road}) ![ ](${road})](/p)`, '[](/p)', '[ ][home]']) {
+    const page = await pageOf(`${unnamed}\n\n[home]: /p`);
+    assert.deepEqual(codes(page), ['CONTENT_LINK_UNNAMED'], unnamed);
+    assert.equal(page.diagnostics[0].severity, 'warning');
+  }
+  const forgotten = await pageOf(`[![](${road})](/p)`);
+  assert.deepEqual(codes(forgotten), ['CONTENT_IMAGE_ALT_MISSING'], 'said once: its description names the link');
+});
+
 test('a description keeps its spaces as written', async () => {
   const page = await pageOf('![ A road ](images/road.jpg)');
   assert.deepEqual(codes(page), []);

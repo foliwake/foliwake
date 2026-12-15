@@ -152,9 +152,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 ## Content
 
 - Local images must be raster images. SVG and remote image URLs are refused.
-- A picture can be marked as decorative in Markdown only (`![ ](picture.jpg)`). A picture without alternative text in a
-  Google Doc or in Drupal always gives the warning `CONTENT_IMAGE_ALT_MISSING`: these sources do not pass on whether
-  the text was left out on purpose.
+- A picture can be marked as decorative in Markdown (`![ ](picture.jpg)`) and in component YAML (`alt: ""`) only.
+  Google Docs and Drupal do not pass on whether a missing description was left out on purpose: a picture without one
+  gives the warning `CONTENT_IMAGE_ALT_MISSING`. The exception is a picture in a component table of a Google Doc,
+  such as the image of a hero: without a description it becomes `alt: ""`, so it counts as decorative and a forgotten
+  description is not reported.
 - A disabled source (`"enabled": false`) has no `foliwake source disable|enable` command yet: use
   `foliwake site set … sources.<n>.enabled`, the dashboard or core `sources.disable` / `sources.enable`. A local
   Markdown folder cannot be disabled. A Drupal editor integration bound to a disabled source fails its «Update
