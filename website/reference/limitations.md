@@ -604,10 +604,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `deploy/docker/compose.yaml` (by hand) has no Varnish service; use `foliwake docker` for it.
 - The Worker origin serves one site per deployment: its site, cache host, token issuer, keys, limits and live address
   are deploy variables, not a table of sites read from the installation.
-- The broker and delivery Workers must run the same build. They share one broker contract (how a read's answer
-  crosses between them); a delivery Worker of another build gets a clear refusal, never a misread answer. Deploy
-  both from the same commit, one right after the other: between the two deploys, reads the edge cache does not
-  hold answer `503` (uncacheable) with a log line naming both contracts. A rollback rolls back both.
+- The broker and delivery Workers must speak the same broker contract (the form in which a read's answer crosses
+  between them), and there is no compatibility between versions of it. Deploy both from the same commit, one right
+  after the other, and roll back both. While their contracts differ, every read of a record, a page or an index
+  fails closed: a request that needs one gets an uncacheable `503`, never a misread answer. The delivery log names
+  both contracts only when both Workers have one; across the update that introduced it, the log says instead that
+  the broker has no method `read` (older delivery) or `readAnswer` (older broker).
 - After a restart, a Docker origin proves a code or media file in a few store reads when the release live now
   lists it: four on live (its reference, site, content and code release). On preview: three for media of the
   current preview (four if it is a migration) and three for code of the release live now. Everything else still
