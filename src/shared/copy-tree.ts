@@ -38,7 +38,8 @@ async function walkTree(from: string, to: string, place: Place): Promise<void> {
   await mkdir(to, { recursive: true });
   const entries = (await readdir(from, { withFileTypes: true })).filter((entry) => !entry.name.startsWith('.'));
   const files = entries.filter((entry) => !entry.isDirectory());
-  for (let i = 0; i < files.length; i += BATCH) await Promise.all(files.slice(i, i + BATCH).map((entry) => copyEntry(from, to, entry, place)));
+  for (let i = 0; i < files.length; i += BATCH)
+    await Promise.all(files.slice(i, i + BATCH).map((entry) => copyEntry(from, to, entry, place)));
   // Folders one after another: the bound holds however deep the tree is.
   for (const entry of entries.filter((e) => e.isDirectory())) await copyEntry(from, to, entry, place);
 }
