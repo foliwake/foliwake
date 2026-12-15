@@ -56,18 +56,22 @@ test('a file over 8 MiB: one closed range of at most 2 MiB, never the whole file
   assert.equal(part.headers['content-type'], FWIX_TYPE);
 });
 
-test('a refused request does not read the file: it is refused though the file is damaged; a part is 404', T, async () => {
-  const size = WHOLE_LIMIT + 1;
-  for (const name of ['damaged.fwix', 'mismatched.fwix']) {
-    const get = (headers, method) => request(port, `/media/data/${name}`, { headers, method });
-    for (const [form, headers] of Object.entries(refusedRequests({ size }))) assertRefused(await get(headers), form);
-    assert.equal((await get({ Range: `bytes=${size}-${size}` })).status, 416);
-    for (const headers of [{ Range: 'bytes=0-9' }, { Range: 'bytes=0-9', 'If-Range': `"${'0'.repeat(64)}"` }]) {
-      assert.equal((await get(headers)).status, 404, name);
+test(
+  'a refused request does not read the file: it is refused though the file is damaged; a part is 404',
+  T,
+  async () => {
+    const size = WHOLE_LIMIT + 1;
+    for (const name of ['damaged.fwix', 'mismatched.fwix']) {
+      const get = (headers, method) => request(port, `/media/data/${name}`, { headers, method });
+      for (const [form, headers] of Object.entries(refusedRequests({ size }))) assertRefused(await get(headers), form);
+      assert.equal((await get({ Range: `bytes=${size}-${size}` })).status, 416);
+      for (const headers of [{ Range: 'bytes=0-9' }, { Range: 'bytes=0-9', 'If-Range': `"${'0'.repeat(64)}"` }]) {
+        assert.equal((await get(headers)).status, 404, name);
+      }
+      assert.equal((await get({}, 'HEAD')).status, 404, name);
     }
-    assert.equal((await get({}, 'HEAD')).status, 404, name);
-  }
-});
+  },
+);
 
 test('a file of 8 MiB is sent whole, and by an open range', T, async () => {
   const file = files['small.fwix'];
