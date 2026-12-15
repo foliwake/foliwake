@@ -328,6 +328,9 @@ Provenance (Git revision, author) is recorded on the operation and site release,
 - `fenced_by` is optional. It names an operation that rewrote the ref to stop its own timed-out CAS from landing (§6.6); the other fields stay as they were. Readers ignore it, and the next commit drops it.
 - The store returns an ETag for this object, for example `<opaque-token-7>`. That token is an opaque CAS token: the publisher copies it into `If-Match` and never parses it, compares it across stores, or treats it as a content hash. Application digests are always the `sha256:` values defined in section 5.
 - `refs/preview.json` has the same shape with `"channel": "preview"`, its own generation sequence, and site releases whose content release lives under `preview/`. A preview operation never writes `refs/live.json` and vice versa.
+  One exception (2026-12-15): a preview that brings its code (`channels.preview` with `code`) to a site without any
+  live release first makes release 1 from that code, the code and no pages, as the first `code prepare` does. That is
+  a live write of its own, with its own operation record; it needs the right to prepare code, and no page is published.
 
 ### 3.4.1 Amendment: branch preview
 

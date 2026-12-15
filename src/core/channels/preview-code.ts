@@ -1,91 +1,107 @@
-// The code a preview brings (`channels.preview` with `code`): its bundle is checked out on the server and
-// prepared as a code release. On a site that has no live release yet, created without code, that code
-// becomes release 1 first, code and no pages, as the first `code prepare` makes it.
-import path from 'node:path';
-
+// The code a preview is compiled with. With `code`, the bundle it brings is checked out on the server and prepared
+// as a code release. On a site that has no live release yet, created without code, that code becomes release 1
+// first, code and no pages, as the first `code prepare` makes it. Without `code` live code is used, and on a site
+// that has none the refusal says so.
 import { refreshTimeoutMs, settleCommitted } from '../../operations/content-operation.js';
-import { committedFact } from '../../operations/delivery.js';
-import { bundleFile, checkoutFromBundle, isFreshSite } from '../../operations/site-creation.js';
-import type { Publisher } from '../../publish/index.js';
-import { withFileLock } from '../../shared/file-lock.js';
+import { checkoutFromBundle } from '../../operations/site-creation.js';
+import { bucketHasLive } from '../../sites/binding-records.js';
+import { inspectBinding } from '../../sites/binding.js';
 import type { CredentialedSite } from '../../sites/config.js';
-import { refusal } from '../errors.js';
+import { ensureBucket, openStore } from '../../store/index.js';
+import { withCheckout } from '../code/checkout.js';
+import { CoreFailure, refusal } from '../errors.js';
+import { engineError } from '../operations/engine-errors.js';
 import type { WorkContext } from '../operations/executor.js';
+import type { Outcome } from '../operations/table.js';
 import { scrubberFor } from '../scrub.js';
-
-export const bundleDir = (stateDir: string): string => path.join(stateDir, 'preview-code');
+import { previewBundle } from './preview-bundles.js';
+import { outcomeOf } from './publisher-work.js';
 
 interface PushedCode {
   commit: string;
   bundleId: string;
 }
 
-type Prepared = Pick<Awaited<ReturnType<Publisher['init']>>, 'code' | 'message'>;
+/** What the pages are compiled with (null: live code) and whether release 1 was made for it, or why not. */
+export type PreviewCode = { compilationCode: string | null; releaseOne: boolean } | { refused: Outcome };
 
-/** Why the pushed code was not prepared: the engine's code and its reason (scrubbed), as `code prepare` says it. */
-function notPrepared(work: WorkContext, prepared: Prepared) {
-  const scrub = scrubberFor(work.site.privateValues);
-  const reason = prepared.message ? `: ${scrub(prepared.message)}` : '.';
-  return refusal(prepared.code ?? 'CODE_PREPARE_FAILED', 'refused', `The pushed code could not be prepared${reason}`);
+const LIVE_CODE = { compilationCode: null, releaseOne: false };
+
+const NO_RELEASE =
+  'This site has no release yet: it was created without code. Run `foliwake preview` in the project folder linked ' +
+  'to the site, which sends its code and makes release 1, or `foliwake code prepare` where the server has the code.';
+
+/** Why the pushed code was not prepared, as `code prepare` says it: the engine's code, category and reason. */
+function notPrepared(work: WorkContext, code: string | null | undefined, message: string | null | undefined) {
+  const reason = message ? `: ${scrubberFor(work.site.privateValues)(message)}` : '.';
+  return engineError(code ?? 'CODE_PREPARE_FAILED', `The pushed code could not be prepared${reason}`);
 }
 
-/** Release 1 of the site from the checked-out commit. Its code is live code, so the preview needs no other. */
-async function makeReleaseOne(work: WorkContext, commit: string): Promise<null> {
+/** Whether the site has a live release; refuses storage or a state folder that is not this site's. */
+async function hasRelease(site: CredentialedSite): Promise<boolean> {
+  const store = openStore(site.store);
+  await ensureBucket(store, { create: false });
+  const live = await bucketHasLive(store);
+  await inspectBinding({ store, site, intent: live ? 'use' : 'init' });
+  return live;
+}
+
+/** Release 1 of the site from the checked-out commit. Its code is live code then: the preview needs no other. */
+async function makeReleaseOne(work: WorkContext, commit: string): Promise<PreviewCode> {
   work.stage('release-1');
-  const publisher = await work.runtime.openPublisher(work.site.id, { initialize: true });
+  const publisher = await work.runtime.openPublisher(work.site.id, {
+    initialize: true,
+    linkIntent: (db, intent) => work.linkIntent(db, intent.operation_id),
+  });
   try {
     const release = await publisher.init({ rev: commit, requestedBy: work.principal });
-    const fact = committedFact(release);
-    if (fact === 'commit_unknown') {
-      const message = 'Whether release 1 of this site was made is not known yet; preview again.';
-      throw refusal('COMMIT_UNKNOWN', 'unavailable', message);
+    const outcome = outcomeOf(release, scrubberFor(work.site.privateValues));
+    if (outcome.state === 'unknown') return { refused: outcome };
+    if (outcome.state !== 'succeeded') {
+      return { refused: { ...outcome, error: notPrepared(work, release.code, release.message) } };
     }
-    if (fact === 'not_committed') throw notPrepared(work, release);
     // What the wait leaves pending stays recorded, and recovery finishes it, as after every live change.
-    if (fact === 'refresh_pending') {
+    if (outcome.delivery?.state === 'pending') {
       await settleCommitted(publisher, release, refreshTimeoutMs(work.settings), work.signal);
     }
-    return null;
+    return { compilationCode: null, releaseOne: true };
   } finally {
     publisher.close();
   }
 }
 
-/** The commit as a code release: its id, or null when it is the live code already. */
-async function prepareRelease(work: WorkContext, commit: string): Promise<string | null> {
+/** The commit as a code release; live code when it is that already. */
+async function prepareRelease(work: WorkContext, commit: string): Promise<PreviewCode> {
   const publisher = await work.runtime.openPublisher(work.site.id, {});
   try {
     const prepared = await publisher.prepareCode({ rev: commit, requestedBy: work.principal });
-    if (prepared.state !== 'done' || !prepared.codeRelease) throw notPrepared(work, prepared);
+    if (prepared.state !== 'done' || !prepared.codeRelease) {
+      throw new CoreFailure(notPrepared(work, prepared.code, prepared.message));
+    }
     const live = (await publisher.status()).live;
-    return prepared.codeRelease !== live?.code_release ? prepared.codeRelease : null;
+    return prepared.codeRelease === live?.code_release
+      ? LIVE_CODE
+      : { compilationCode: prepared.codeRelease, releaseOne: false };
   } finally {
     publisher.close();
   }
 }
 
-/** The code release the preview compiles with, from the code it brings; null: the live code. */
-export async function preparePushedCode(
-  work: WorkContext,
-  site: CredentialedSite,
-  code: PushedCode,
-): Promise<string | null> {
+/** The code a preview brings, prepared on the server. The bindings are checked before the checkout is replaced. */
+export function pushedCode(work: WorkContext, site: CredentialedSite, code: PushedCode): Promise<PreviewCode> {
   work.stage('preparing-code');
-  const bundle = bundleFile(bundleDir(site.stateDir), code.bundleId);
-  const prepare = async () => {
+  const bundle = previewBundle(site.stateDir, code.bundleId);
+  return withCheckout(site.stateDir, async () => {
+    const released = await hasRelease(site);
     await checkoutFromBundle({ codeRoot: site.codeRoot, bundle, commit: code.commit, repository: site.repository });
-    return (await isFreshSite(site)) ? makeReleaseOne(work, code.commit) : prepareRelease(work, code.commit);
-  };
-  // One checkout and preparation of a site at a time: another preview's would replace this checkout.
-  return withFileLock(path.join(site.stateDir, 'checkout.lock'), prepare, { waitMs: 120_000 });
+    return released ? prepareRelease(work, code.commit) : makeReleaseOne(work, code.commit);
+  });
 }
 
-/** A preview without code needs live code: refused, with the step that makes it, while the site has no release. */
-export async function requireLiveCode(site: CredentialedSite): Promise<void> {
-  if (!(await isFreshSite(site))) return;
-  const message =
-    'This site has no release yet: it was created without code. Run `foliwake preview` in the project folder ' +
-    'linked to the site, which sends its code and makes release 1, or `foliwake code prepare` where the ' +
-    'server has the code.';
-  throw refusal('SITE_NO_RELEASE', 'refused', message);
+/**
+ * Why a preview without code failed before it started: the site has no live code at all, or the failure itself.
+ * Asked only then, so an ordinary preview makes no request for it.
+ */
+export async function withoutLiveCode(site: CredentialedSite, failure: unknown): Promise<unknown> {
+  return (await hasRelease(site)) ? failure : refusal('SITE_NO_RELEASE', 'refused', NO_RELEASE);
 }

@@ -56,7 +56,10 @@ export class CoreFailure extends TRPCError {
   }
 }
 
-/** A refusal of core itself. Fixed texts only: what the caller asked for is not checked yet. A `busy` one may be tried again. */
+/**
+ * A refusal of core itself. Fixed texts only: what the caller asked for is not checked yet. A `busy` one may be
+ * tried again.
+ */
 export function refusal(code: string, category: CoreError['category'], message: string): CoreFailure {
   return new CoreFailure({ code, category, message, retryable: category === 'busy' });
 }
@@ -99,7 +102,8 @@ const STORE_ERRORS: Record<StoreErrorKind, Pick<CoreError, 'code' | 'category' |
 const SOURCE_ERROR_TEXTS: Readonly<Record<string, string>> = {
   SOURCE_NOT_SYNCED: 'A content source of this site has no selected snapshot; sync it first.',
   SOURCE_CONTENT_OVERRIDE_REFUSED:
-    'A content folder cannot replace the sources of this site: they need the page ledger. Configure the folder as a source instead.',
+    'A content folder cannot replace the sources of this site: they need the page ledger. Configure the folder ' +
+    'as a source instead.',
   SOURCE_UNKNOWN: 'This site has no such content source.',
 };
 
@@ -120,7 +124,8 @@ const PROVISIONING_ERRORS: Record<ProvisioningErrorCode, Pick<CoreError, 'catego
     category: 'invalid',
     retryable: false,
     message:
-      "The new site does not fit the server's configuration (for example, one of its addresses belongs to another site).",
+      "The new site does not fit the server's configuration (for example, one of its addresses belongs to " +
+      'another site).',
   },
   SITE_CONFIG_CONFLICT: {
     category: 'busy',
@@ -142,7 +147,8 @@ const PROVISIONING_ERRORS: Record<ProvisioningErrorCode, Pick<CoreError, 'catego
     category: 'refused',
     retryable: false,
     message:
-      'The code sent with this request is refused: a symbolic link points out of its folder, or it holds too many or too large files.',
+      'The code sent with this request is refused: a symbolic link points out of its folder, or it holds too ' +
+      'many or too large files.',
   },
   SITE_ORG_UNKNOWN: {
     category: 'refused',
@@ -187,19 +193,23 @@ const STORAGE_RESET_ERRORS: Record<StorageResetErrorCode, Pick<CoreError, 'categ
     category: 'conflict',
     retryable: false,
     message:
-      "The storage of this site is bound to another site, or holds a published site that is not bound to it; a reset deletes only storage bound to this very site. Check the site's storage settings; nothing was archived or deleted.",
+      'The storage of this site is bound to another site, or holds a published site that is not bound to it; a ' +
+      "reset deletes only storage bound to this very site. Check the site's storage settings; nothing was " +
+      'archived or deleted.',
   },
   RESET_STORAGE_NOT_EMPTY: {
     category: 'conflict',
     retryable: true,
     message:
-      'Objects were written to the storage of this site while the reset emptied it. Stop what writes to it, then run the reset again: it goes on from this step.',
+      'Objects were written to the storage of this site while the reset emptied it. Stop what writes to it, then ' +
+      'run the reset again: it goes on from this step.',
   },
   RESET_STORAGE_MARKER_INVALID: {
     category: 'internal',
     retryable: false,
     message:
-      "The progress record of an earlier storage reset of this site cannot be used (unreadable, or written for other storage); the operator has to inspect the site's state folder.",
+      'The progress record of an earlier storage reset of this site cannot be used (unreadable, or written for ' +
+      "other storage); the operator has to inspect the site's state folder.",
   },
 };
 
@@ -263,7 +273,8 @@ export function toCoreFailure(error: unknown): CoreFailure {
       { code: 'SITE_HAS_NO_STORAGE', category: 'refused', retryable: false, message: cause.message },
       cause,
     );
-  // Its problems can quote the file, the endpoint and the bucket, and it is read before any grant is checked against a site.
+  // Its problems can quote the file, the endpoint and the bucket, and it is read before any grant is checked
+  // against a site.
   if (cause instanceof ConfigError)
     return new CoreFailure(
       {

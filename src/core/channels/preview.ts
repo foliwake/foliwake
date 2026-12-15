@@ -5,156 +5,168 @@
 // from its bundle (preview-code.ts); live code is not changed, except that a site without any
 // release gets its release 1 from it.
 import path from 'node:path';
-
-import { readPreviewPin } from '../../operations/content-operation.js';
-import { createHash, randomBytes } from 'node:crypto';
-
-import { bundleFile, keepBundleAs } from '../../operations/site-creation.js';
-import { readdir, rm } from 'node:fs/promises';
-import { refusal } from '../errors.js';
-import { type Grant, requireGrant, requireSiteAccess } from '../grants.js';
-import { executorOf } from '../operations/executor-of.js';
-import { type OperationTable, openOperationTable } from '../operations/table.js';
-import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
-import type { Handler } from '../operations/executor.js';
-import type { Operation } from '../operations/schemas.js';
-import type { CoreRuntime } from '../runtime.js';
-import { scrubberFor } from '../scrub.js';
-import { credentialedSite } from '../sites/settings.js';
-import { bundleDir, preparePushedCode, requireLiveCode } from './preview-code.js';
-import { outcomeOf } from './publisher-work.js';
-import { type previewInput, previewWork } from './schemas.js';
 import type { z } from 'zod';
 
-export async function submitPreview(
-  ctx: { runtime: CoreRuntime; grant: Grant | null },
-  input: z.output<typeof previewInput>,
-): Promise<Operation> {
+import { readPreviewPin } from '../../operations/content-operation.js';
+import type { CredentialedSite, Site } from '../../sites/config.js';
+import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
+import { refusal, toCoreFailure } from '../errors.js';
+import { type Grant, requireGrant, requireSiteAccess } from '../grants.js';
+import type { Handler, Work, WorkContext } from '../operations/executor.js';
+import { executorOf } from '../operations/executor-of.js';
+import { afterReleaseOne } from '../operations/release-one.js';
+import type { Operation } from '../operations/schemas.js';
+import { openOperationTable } from '../operations/table.js';
+import type { CoreRuntime, CoreSite } from '../runtime.js';
+import { scrubberFor } from '../scrub.js';
+import { credentialedSite } from '../sites/settings.js';
+import { bundlesInUse, dropPreviewBundle, keepPreviewBundle, reclaimBundles } from './preview-bundles.js';
+import { pushedCode, withoutLiveCode } from './preview-code.js';
+import { outcomeOf } from './publisher-work.js';
+import { type previewInput, previewWork } from './schemas.js';
+
+type Context = { runtime: CoreRuntime; grant: Grant | null };
+type PreviewInput = z.output<typeof previewInput>;
+type PreviewWork = z.output<typeof previewWork>;
+type Build = (onStarted: () => void) => Promise<Work>;
+
+const NO_PREVIEWS = 'This server does not build previews through core.';
+const BEING_ACCEPTED = 'Another preview of this site is being accepted; try again.';
+const UNREADABLE = 'The current preview of this site cannot be read; try again.';
+const CHANGED_SINCE = 'The preview changed since you read it; read it again and preview again.';
+const CHANGED_MEANWHILE = 'The preview changed while this one was built; read it again and preview again.';
+
+export async function submitPreview(ctx: Context, input: PreviewInput): Promise<Operation> {
   const site = await requireSiteAccess(ctx, input.site, 'preview');
   // Pushed code is prepared on the server: only who may prepare code may bring it (again when it runs).
   if (input.code) await requireSiteAccess(ctx, input.site, 'code.prepare');
-  if (!ctx.runtime.runContent)
-    throw refusal('PREVIEW_UNAVAILABLE', 'refused', 'This server does not build previews through core.');
+  if (!ctx.runtime.runContent) throw refusal('PREVIEW_UNAVAILABLE', 'refused', NO_PREVIEWS);
   const settings = await ctx.runtime.siteSettings(site.id);
-  // Under one lock per site: bundles no unfinished preview names are reclaimed (a crash, a refused or
-  // repeated request left them), this one is kept, and the operation accepted; nothing can fall between.
-  return withFileLock(path.join(settings.stateDir, 'preview-code.lock'), async () => {
-    const table = await openOperationTable(settings.dbPath);
-    let kept: string | null = null;
-    try {
-      const inUse = new Set(
-        table
-          .unfinished(site.id)
-          .filter((row) => row.operation.kind === 'preview')
-          .map((row) => (row.input as { code?: { bundleId?: string } | null }).code?.bundleId),
-      );
-      const stored = await readdir(path.dirname(bundleFile(bundleDir(settings.stateDir), 'x'))).catch(
-        () => [] as string[],
-      );
-      for (const name of stored)
-        if (name.endsWith('.bundle') && !inUse.has(name.slice(0, -'.bundle'.length)))
-          await rm(path.join(path.dirname(bundleFile(bundleDir(settings.stateDir), 'x')), name), { force: true });
-      // Kept under its hash until the work cloned it: the stored input names the hash, not the bytes.
-      // Each operation its own bundle file, so no other request's end deletes what this one has still to read.
-      // With a retry key the name follows from the key and the bytes: the same request names the same file.
-      if (input.code) {
-        const bytes = Buffer.from(input.code.bundle, 'base64');
-        kept = input.idempotencyKey
-          ? createHash('sha256').update(`${input.idempotencyKey}\0`).update(bytes).digest('hex')
-          : randomBytes(32).toString('hex');
-        await keepBundleAs(bundleDir(settings.stateDir), kept, bytes);
-      }
-      const code = input.code && kept ? { commit: input.code.commit, bundleId: kept } : null;
-      const work = previewWork.parse({ site: site.id, pages: input.pages, expect: input.expect, code });
-      const operation = await executorOf(ctx.runtime).submit({
-        runtime: ctx.runtime,
-        grant: requireGrant(ctx.grant),
-        site,
-        kind: 'preview',
-        input: work,
-        idempotencyKey: input.idempotencyKey ?? null,
-      });
-      // A repeated request answers its earlier operation: if that one is over, its bundle is not needed.
-      if (kept && !['queued', 'running'].includes(operation.state) && !inUse.has(kept))
-        await rm(bundleFile(bundleDir(settings.stateDir), kept), { force: true });
-      return operation;
-    } catch (error) {
-      if (kept && !inUseNow(table, site.id, kept))
-        await rm(bundleFile(bundleDir(settings.stateDir), kept), { force: true });
-      throw error;
-    } finally {
-      table.close();
-    }
-  }).catch((error: unknown) => {
-    throw error instanceof FileLockBusy
-      ? refusal('PREVIEW_BUSY', 'busy', 'Another preview of this site is being accepted; try again.')
-      : error;
+  // Under one lock per site: bundles no unfinished preview names are reclaimed, this one is kept, and the
+  // operation accepted; nothing can fall between.
+  const lock = path.join(settings.stateDir, 'preview-code.lock');
+  return withFileLock(lock, () => acceptPreview(ctx, site, settings, input)).catch((error: unknown) => {
+    throw error instanceof FileLockBusy ? refusal('PREVIEW_BUSY', 'busy', BEING_ACCEPTED) : error;
   });
 }
 
-function inUseNow(table: OperationTable, site: string, hash: string): boolean {
-  return table
-    .unfinished(site)
-    .some(
-      (row) =>
-        row.operation.kind === 'preview' &&
-        (row.input as { code?: { bundleId?: string } | null }).code?.bundleId === hash,
-    );
+async function acceptPreview(ctx: Context, site: CoreSite, settings: Site, input: PreviewInput): Promise<Operation> {
+  const { stateDir, dbPath } = settings;
+  const { pages, expect, code: pushed } = input;
+  const table = await openOperationTable(dbPath);
+  let kept: string | null = null;
+  try {
+    const inUse = bundlesInUse(table, site.id);
+    await reclaimBundles(stateDir, inUse);
+    if (pushed) kept = await keepPreviewBundle(stateDir, pushed.bundle, input.idempotencyKey);
+    const code = pushed && kept ? { commit: pushed.commit, bundleId: kept } : null;
+    const operation = await executorOf(ctx.runtime).submit({
+      runtime: ctx.runtime,
+      grant: requireGrant(ctx.grant),
+      site,
+      kind: 'preview',
+      input: previewWork.parse({ site: site.id, pages, expect, code }),
+      idempotencyKey: input.idempotencyKey ?? null,
+    });
+    // A repeated request answers its earlier operation: if that one is over, its bundle is not needed.
+    const over = !['queued', 'running'].includes(operation.state);
+    if (kept && over && !inUse.has(kept)) await dropPreviewBundle(stateDir, kept);
+    return operation;
+  } catch (error) {
+    if (kept && !bundlesInUse(table, site.id).has(kept)) await dropPreviewBundle(stateDir, kept);
+    throw error;
+  } finally {
+    table.close();
+  }
+}
+
+async function requireExpectedPreview(site: CredentialedSite, expected: string | null): Promise<void> {
+  const current = await readPreviewPin(site);
+  if (current === undefined) throw refusal('PREVIEW_UNREADABLE', 'unavailable', UNREADABLE);
+  if (current !== expected) throw refusal('PREVIEW_CHANGED', 'conflict', CHANGED_SINCE);
 }
 
 /** Marks the precommit refusal of a preview whose expected preview moved on while it was built. */
 const MOVED_ON = 'foliwake: the preview moved on';
 
+/** Builds the preview with that code. `onStarted`: its engine record exists, and only that says what became of it. */
+async function buildPreview(
+  work: WorkContext,
+  site: CredentialedSite,
+  { pages, expect }: PreviewWork,
+  compilationCode: string | null,
+  onStarted: () => void,
+): Promise<Work> {
+  work.stage('validating');
+  const { result, refresh, warnings } = await work.runtime.runContent!(site.id, {
+    kind: 'preview',
+    pages,
+    requestedBy: work.principal,
+    wait: true,
+    compilationCode,
+    linkIntent: (db, intent) => {
+      work.linkIntent(db, intent.operation_id);
+      onStarted();
+    },
+    // The expectation holds at the commit itself: right before the preview CAS (and again after a rebase).
+    precommit: async () => {
+      if ((await readPreviewPin(site)) !== expect.preview) throw new Error(MOVED_ON);
+    },
+  });
+  // The publisher refused before its CAS: nothing was committed, so a definite failure (not `unknown`).
+  if (result.code === 'PUBLISH_PRECOMMIT_REJECTED' && (result.message ?? '').includes(MOVED_ON)) {
+    const { coreError } = refusal('PREVIEW_CHANGED', 'conflict', CHANGED_MEANWHILE);
+    return { outcome: { state: 'failed', error: coreError } };
+  }
+  const scrub = scrubberFor(work.site.privateValues);
+  const settled = outcomeOf(result, scrub, { warnings: warnings.map(scrub) });
+  if (settled.state !== 'succeeded' || !refresh) return { outcome: settled };
+  if (refresh.state !== 'pending') {
+    return { outcome: { ...settled, delivery: { state: refresh.state === 'done' ? 'done' : 'not_required' } } };
+  }
+  return { outcome: { ...settled, delivery: { state: 'pending', reason: scrub(refresh.reason ?? 'not finished') } } };
+}
+
+/** The preview after its release 1: a failure says that live changed all the same. */
+async function buildOnReleaseOne(work: WorkContext, build: Build): Promise<Work> {
+  let started = false;
+  try {
+    const built = await build(() => (started = true));
+    const { outcome } = built;
+    if (outcome.state !== 'failed' || !outcome.error) return built;
+    return { ...built, outcome: { ...outcome, error: afterReleaseOne(outcome.error) } };
+  } catch (error) {
+    if (started) throw error; // recovery reads the preview's own record, and says the same of release 1
+    work.runtime.logDetail(String(error instanceof Error ? error.stack : error));
+    return { outcome: { state: 'failed', error: afterReleaseOne(toCoreFailure(error).coreError) } };
+  }
+}
+
+/** A preview on live code; on a site without any, the refusal names the step that makes release 1. */
+async function buildOnLiveCode(site: CredentialedSite, build: Build): Promise<Work> {
+  let started = false;
+  try {
+    return await build(() => (started = true));
+  } catch (error) {
+    throw started ? error : await withoutLiveCode(site, error);
+  }
+}
+
 export const previewHandler: Handler = async (work) => {
   const input = previewWork.parse(work.input);
   const site = await credentialedSite(work.runtime, work.site.id);
-  const scrub = scrubberFor(work.site.privateValues);
+  const buildWith =
+    (compilationCode: string | null): Build =>
+    (onStarted) =>
+      buildPreview(work, site, input, compilationCode, onStarted);
   try {
-    const current = await readPreviewPin(site);
-    if (current === undefined)
-      throw refusal('PREVIEW_UNREADABLE', 'unavailable', 'The current preview of this site cannot be read; try again.');
-    if (current !== input.expect.preview)
-      throw refusal(
-        'PREVIEW_CHANGED',
-        'conflict',
-        'The preview changed since you read it; read it again and preview again.',
-      );
-    if (!input.code) await requireLiveCode(site);
-    const compilationCode = input.code ? await preparePushedCode(work, site, input.code) : null;
-    work.stage('validating');
-    const outcome = await work.runtime.runContent!(site.id, {
-      kind: 'preview',
-      pages: input.pages,
-      requestedBy: work.principal,
-      wait: true,
-      compilationCode,
-      linkIntent: (db, intent) => work.linkIntent(db, intent.operation_id),
-      // The expectation holds at the commit itself: right before the preview CAS (and again after a rebase).
-      precommit: async () => {
-        if ((await readPreviewPin(site)) !== input.expect.preview) throw new Error(MOVED_ON);
-      },
-    });
-    // The publisher refused before its CAS: nothing was committed, so a definite failure (not `unknown`).
-    if (outcome.result.code === 'PUBLISH_PRECOMMIT_REJECTED' && (outcome.result.message ?? '').includes(MOVED_ON))
-      return {
-        outcome: {
-          state: 'failed',
-          error: refusal(
-            'PREVIEW_CHANGED',
-            'conflict',
-            'The preview changed while this one was built; read it again and preview again.',
-          ).coreError,
-        },
-      };
-    const settled = outcomeOf(outcome.result, scrub, { warnings: outcome.warnings.map(scrub) });
-    if (settled.state !== 'succeeded' || !outcome.refresh) return { outcome: settled };
-    const delivery =
-      outcome.refresh.state === 'pending'
-        ? { state: 'pending' as const, reason: scrub(outcome.refresh.reason ?? 'not finished') }
-        : { state: outcome.refresh.state === 'done' ? ('done' as const) : ('not_required' as const) };
-    return { outcome: { ...settled, delivery } };
+    await requireExpectedPreview(site, input.expect.preview);
+    if (!input.code) return await buildOnLiveCode(site, buildWith(null));
+    const code = await pushedCode(work, site, input.code);
+    if ('refused' in code) return { outcome: code.refused };
+    const build = buildWith(code.compilationCode);
+    return code.releaseOne ? await buildOnReleaseOne(work, build) : await build(() => {});
   } finally {
-    if (input.code)
-      await rm(bundleFile(bundleDir(site.stateDir), input.code.bundleId), { force: true }).catch(() => {});
+    if (input.code) await dropPreviewBundle(site.stateDir, input.code.bundleId).catch(() => {});
   }
 };

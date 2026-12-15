@@ -106,7 +106,8 @@ export async function readLiveSiteBlocks(store: Pick<Store, 'get'>): Promise<Liv
       return {
         pack: null,
         problem:
-          'The site has no live code release yet, so its site blocks are not defined: run `foliwake code prepare` (it makes release 1), then promote the site code.',
+          'The site has no live code release yet, so its site blocks are not defined: preview the site with its ' +
+          'code, or run `foliwake code prepare`. Either makes release 1 from it, which is live at once.',
         references: UNDECLARED_REFERENCES,
       };
     const release = trustRecord('site-release', await json(siteReleaseKey(trustRecord('site-ref', ref).site_release)));
@@ -120,13 +121,17 @@ export async function readLiveSiteBlocks(store: Pick<Store, 'get'>): Promise<Liv
       ? { pack, ...authoring }
       : {
           pack: null,
-          problem: `The live code release ${release.code_release} defines no site blocks (components/<name>/<name>.json): promote site code that defines them.`,
+          problem:
+            `The live code release ${release.code_release} defines no site blocks ` +
+            '(components/<name>/<name>.json): promote site code that defines them.',
           ...authoring,
         };
   } catch (error) {
     return {
       pack: null,
-      problem: `The site blocks of the live code release could not be read: ${error instanceof Error ? error.message : String(error)}`,
+      problem:
+        'The site blocks of the live code release could not be read: ' +
+        `${error instanceof Error ? error.message : String(error)}`,
     };
   }
 }
@@ -197,7 +202,8 @@ export async function readMigrationSiteBlocks(
   if (artifact.record.html_contract !== HTML_CONTRACT) {
     throw new PublishError(
       'INCOMPATIBLE_HTML_CONTRACT',
-      `Code release ${codeRelease} supports html_contract ${artifact.record.html_contract}; this engine compiles pages for ${HTML_CONTRACT}.`,
+      `Code release ${codeRelease} supports html_contract ${artifact.record.html_contract}; this engine compiles ` +
+        `pages for ${HTML_CONTRACT}.`,
     );
   }
   const problem = sectionsSourceProblem(artifact.authoring, sourcePlugins);
@@ -241,12 +247,16 @@ export async function openSiteContentRoot(
   });
 }
 
-/** A folder in place of the site's sources, unless their identity needs the ledger: no second path around its checks. */
+/**
+ * A folder in place of the site's sources, unless their identity needs the ledger: no second path around its
+ * checks.
+ */
 export function contentFolderRoot(config: Site, folder: string): ContentRoot {
   if (needsLedger(config.sources))
     throw new SourceError(
       'SOURCE_CONTENT_OVERRIDE_REFUSED',
-      `--content cannot be used with site "${config.id}": its sources need the page ledger (reservation, ownership, published-path and stale-source checks). Configure the folder as a source instead.`,
+      `--content cannot be used with site "${config.id}": its sources need the page ledger (reservation, ` +
+        'ownership, published-path and stale-source checks). Configure the folder as a source instead.',
     );
   return fixedRoot(folder);
 }

@@ -11,6 +11,7 @@ import { suggestName } from './diagnostics.js';
 import { PAGE_PROBLEMS, type ProblemText } from './reference-messages.js';
 import {
   DEFAULT_SET,
+  REFERENCE_KIND_PATTERN,
   REFERENCE_LIMITS,
   type ReferenceEntry,
   type ReferenceTable,
@@ -202,6 +203,13 @@ function writtenReference(
   return { node, kind: match[1], value: match[2], form: 'link', insideLink: false };
 }
 
+/** Schemes a page must never link to: an error also before any kind is known (content-components.md §5.1). */
+const PROHIBITED_SCHEMES: readonly string[] = ['javascript', 'data', 'vbscript', 'file'];
+
+/** Whether `kind` could be a reference kind of code that does not exist yet. */
+const mayBeDeclared = (kind: string): boolean =>
+  REFERENCE_KIND_PATTERN.test(kind) && !ALLOWED_LINK_SCHEMES.includes(kind) && !PROHIBITED_SCHEMES.includes(kind);
+
 /** Links to `kind:value` while no kind is declared yet: shown as unknown references and reported. Their kinds. */
 function markUndeclared(tree: Root, report: Report): string[] {
   const definitions = linkDefinitions(tree);
@@ -210,7 +218,7 @@ function markUndeclared(tree: Root, report: Report): string[] {
     if (node.type !== 'link' && node.type !== 'linkReference') return;
     const url = node.type === 'link' ? node.url : definitions.get(node.identifier)?.url;
     const match = url === undefined ? null : LINK_REFERENCE.exec(url);
-    if (!match || ALLOWED_LINK_SCHEMES.includes(match[1])) return;
+    if (!match || !mayBeDeclared(match[1])) return;
     const { message, fix } = PAGE_PROBLEMS.kindUndeclared(match[0]);
     report('REFERENCE_UNKNOWN', positionOf(node), message, fix);
     kinds.add(match[1]);
