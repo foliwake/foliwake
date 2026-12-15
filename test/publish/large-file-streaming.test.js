@@ -1,10 +1,10 @@
 // File-layer slice 4b acceptance: a 150 MB MP3 previews and publishes with flat memory. The site raises
 // `files.limits.audio` (and `maxReleaseBytes`) to 200 MB through the 4a limit layers; no default changes. Preview
 // streams the file from the pinned copy to the store once; publishing the reviewed preview sends none of it. Each
-// run is a child process (large-file-memory.mjs) that measures what the code holds (heap and buffers right after a
-// forced collection, so that garbage V8 has not collected yet does not count), the same with its garbage, and the
-// resident set. It also previews again with stored files read back (verify mode) and publishes a second file directly.
-// A 50 MB run shows that what is held does not grow with the file.
+// run is a child process (large-file-memory.mjs) that approximates what the code holds (heap and buffers right
+// after forced collections, so that garbage V8 has not collected yet hardly counts), and measures the same with its
+// garbage, and the resident set. It also previews again with stored files read back (verify mode) and publishes a
+// second file directly. A 50 MB run shows that what is held does not grow with the file.
 // SeaweedFS: unreachable → the S3 case FAILS; FOLIWAKE_SKIP_STORE=1 → it skips.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
@@ -20,17 +20,18 @@ import { s3Environment } from '../store/helpers.js';
 
 const MB = 1024 * 1024;
 const FILE_MEGABYTES = 150;
-/** What the code may hold at any moment: a few pieces of 1 MB and chunks of 4 MB (12.3 MB at most when written). */
+/** What the code may hold at a time, approximately: pieces of 1 MB and chunks of 4 MB (12.3 MB at most measured). */
 const HELD_MEGABYTES = 20;
 /** 100 MB more file may not hold more than this: holding a tenth of the file would add about 10 MB. */
 const HELD_SCALING_MEGABYTES = 4;
 /**
- * Heap and buffers with the garbage of the last few milliseconds, for a large piece that is read and dropped between
- * two collections. Collections are forced all the time, so little garbage gathers (21.5 MB in all when written).
+ * Heap and buffers with their garbage, read every 5 ms, for a large piece that is gone before the next collection
+ * (27.5 MB at most measured: growth of 8 MB is collected at once). One buffer of a fifth of the file that lives only
+ * inside one synchronous call is not always seen.
  */
-const FLAT_HEAP_MEGABYTES = 48;
+const FLAT_HEAP_MEGABYTES = 40;
 /** The same for a file three times larger. */
-const HEAP_SCALING_MEGABYTES = 24;
+const HEAP_SCALING_MEGABYTES = 16;
 /** The resident set may hold buffers the allocator keeps; still well under the file (a whole read alone is 1×). */
 const FLAT_RSS_SHARE = 0.75;
 const probe = path.join(path.dirname(fileURLToPath(import.meta.url)), 'large-file-memory.mjs');
