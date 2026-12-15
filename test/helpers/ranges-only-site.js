@@ -21,7 +21,14 @@ const SELECTION = `sel_${'4'.repeat(32)}`;
 function mediaFile(size, extension = 'fwix') {
   const bytes = randomBytes(size);
   const hash = createHash('sha256').update(bytes).digest('hex');
-  return { bytes, size, hash, etag: `"${hash}"`, key: `media/${hash}.${extension}`, path: `/media/${hash}.${extension}` };
+  return {
+    bytes,
+    size,
+    hash,
+    etag: `"${hash}"`,
+    key: `media/${hash}.${extension}`,
+    path: `/media/${hash}.${extension}`,
+  };
 }
 
 /** One byte over the limit; exactly at it; another kind over it; and a large file of an older preview. */
@@ -52,7 +59,8 @@ export async function rangesOnlyStore({ large, small, audio, legacy }) {
     if (key.startsWith('refs/')) await put('refs/preview.json', bytes);
     else if (!key.startsWith('code-releases/')) await put(`preview/${key}`, bytes);
   }
-  for (const [key, record] of Object.entries(branchRecords(live.code))) await put(key, Buffer.from(JSON.stringify(record)));
+  for (const [key, record] of Object.entries(branchRecords(live.code)))
+    await put(key, Buffer.from(JSON.stringify(record)));
   for (const { key, bytes } of [large, small, audio]) await put(key, bytes);
   await put(legacyKey, legacy.bytes);
   return store;

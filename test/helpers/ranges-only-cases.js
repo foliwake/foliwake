@@ -69,7 +69,10 @@ export async function assertParts(get, file) {
 
 /** 416 past the end, HEAD with the size, and 304 for a request that is otherwise allowed. */
 export async function assertWithoutBytes(get, file) {
-  for (const [start, end] of [[file.size, file.size + 9], [file.size * 2, file.size * 2]]) {
+  for (const [start, end] of [
+    [file.size, file.size + 9],
+    [file.size * 2, file.size * 2],
+  ]) {
     const past = await get({ headers: { Range: `bytes=${start}-${end}`, 'Accept-Encoding': 'identity' } });
     assert.equal(past.status, 416);
     assert.equal(past.headers['content-range'], `bytes */${file.size}`);

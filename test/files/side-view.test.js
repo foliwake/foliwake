@@ -25,17 +25,20 @@ function assertRefused(response) {
   assert.match(response.headers['cache-control'], /no-store/);
 }
 
-/** `store` with extra reads recorded and its objects `change`d on the way out. */
+/** `store`, with its reads of indexed files recorded. */
 function watched(store) {
   const reads = [];
-  const note = (op, key) => key.endsWith('.fwix') && reads.push(`${op} ${key}`);
+  const noted = (op, read) => (key, options) => {
+    if (key.endsWith('.fwix')) reads.push(`${op} ${key}`);
+    return read(key, options);
+  };
   return {
     reads,
     store: {
       ...store,
-      get: (key) => (note('get', key), store.get(key)),
-      head: (key) => (note('head', key), store.head(key)),
-      getStream: (key, options) => (note('getStream', key), store.getStream(key, options)),
+      get: noted('get', store.get),
+      head: noted('head', store.head),
+      getStream: noted('getStream', store.getStream),
     },
   };
 }

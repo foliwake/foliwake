@@ -33,8 +33,7 @@ export type RangesOnlyDecision =
 const REFUSED: RangesOnlyDecision = { kind: 'refused' };
 
 /** The body of a refusal, one line. */
-export const RANGES_ONLY_REFUSAL =
-  `This file is sent in parts only: ask for one range with both ends, at most ${LONGEST_RANGE_BYTES} bytes.\n`;
+export const RANGES_ONLY_REFUSAL = `This file is sent in parts only: ask for one range with both ends, at most ${LONGEST_RANGE_BYTES} bytes.\n`;
 
 /** No cache keeps any answer: one that joins parts could otherwise send the whole file itself. */
 const NO_STORE = { 'Cache-Control': 'no-store' };

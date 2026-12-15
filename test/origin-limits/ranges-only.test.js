@@ -50,15 +50,24 @@ function watchedStreams() {
   return {
     reads,
     assetStreams: {
-      head: (key) => (reads.push(`head ${key}`), streams.head(key)),
-      open: (key, range) => (reads.push(`open ${key} ${range}`), streams.open(key, range)),
+      head(key) {
+        reads.push(`head ${key}`);
+        return streams.head(key);
+      },
+      open(key, range) {
+        reads.push(`open ${key} ${range}`);
+        return streams.open(key, range);
+      },
     },
   };
 }
 
 test('the rule: indexed files over 8 MiB, parts of at most 2 MiB, which hold the largest block', () => {
   assert.equal(rangesOnlyAbove('.fwix'), WHOLE_LIMIT);
-  assert.deepEqual([WHOLE_LIMIT, WHOLE_LIMIT + 1].map((size) => isRangesOnly('.fwix', size)), [false, true]);
+  assert.deepEqual(
+    [WHOLE_LIMIT, WHOLE_LIMIT + 1].map((size) => isRangesOnly('.fwix', size)),
+    [false, true],
+  );
   for (const other of ['.mp3', '.zip', '.geojson', '.jpg']) assert.equal(isRangesOnly(other, 1e12), false, other);
   assert.equal(LONGEST_RANGE_BYTES, LONGEST_RANGE);
   assert.ok(MAX_BLOCK_MEMBER <= LONGEST_RANGE_BYTES);
@@ -129,7 +138,10 @@ describe('what is read and kept', () => {
     const headers = { ETag: large.etag, 'Content-Length': large.size, 'Cache-Control': IMMUTABLE };
     const entry = { status: 200, headers, body: large.bytes, freshUntil: null, closed: false, tags: [] };
     const responseCache = {
-      match: async (key) => (calls.push(`match ${key}`), entry),
+      async match(key) {
+        calls.push(`match ${key}`);
+        return entry;
+      },
       put: (key) => calls.push(`put ${key}`),
       putFromStream: (key) => calls.push(`copy ${key}`),
     };
@@ -147,7 +159,9 @@ function alteredStreams(change) {
   const open = async (key, range) => {
     const opened = await change(streams, key, range);
     if (opened.status !== 'ok') return opened;
-    const cancel = () => Promise.resolve((state.cancelled += 1));
+    const cancel = async () => {
+      state.cancelled += 1;
+    };
     return { ...opened, stream: Object.assign(opened.stream, { cancel }) };
   };
   return { state, assetStreams: { head: streams.head, open } };
@@ -181,7 +195,11 @@ describe('a store that answers a range with anything else is cancelled, and the 
   test('the size is asked for again afterwards, so a repaired object is served', T, async () => {
     const streams = storeAssetStreams(store);
     let heads = 0;
-    const head = async (key) => ({ ...(await streams.head(key)), size: large.size + (heads++ === 0 ? 1 : 0) });
+    const head = async (key) => {
+      heads += 1;
+      const facts = await streams.head(key);
+      return heads === 1 ? { ...facts, size: large.size + 1 } : facts;
+    };
     const port = await origin({ assetStreams: { head, open: streams.open } });
     const ask = () => request(port, large.path, { headers: { Range: 'bytes=0-9' } });
     assert.deepEqual([(await ask()).status, (await ask()).status], [503, 206]);
@@ -191,7 +209,13 @@ describe('a store that answers a range with anything else is cancelled, and the 
 describe('an origin that does not stream', () => {
   test('refuses a large file and reads none of it; a small one is sent whole', T, async () => {
     const gets = [];
-    const reading = { ...store, get: (key) => (gets.push(key), store.get(key)), head: (key) => store.head(key) };
+    const reading = {
+      get(key) {
+        gets.push(key);
+        return store.get(key);
+      },
+      head: (key) => store.head(key),
+    };
     const port = await origin({ store: reading, assetStreams: null });
     await assertRefusals(asking(port, large.path), large);
     const part = await request(port, large.path, { headers: { Range: 'bytes=0-9' } });
@@ -220,7 +244,12 @@ describe('a Worker', () => {
 
   test('its cache in front of the origin is never asked for an indexed file', T, async () => {
     const asked = [];
-    const edgeCache = { lookup: async (key) => (asked.push(key), null) };
+    const edgeCache = {
+      async lookup(key) {
+        asked.push(key);
+        return null;
+      },
+    };
     const options = { site: 's', edgeCache, isEmergencyDenied: () => false, maxAssetBytes: Infinity };
     for (const file of [large, audio]) {
       for (const pathname of [file.path, `/news/_fw${file.path}`]) {

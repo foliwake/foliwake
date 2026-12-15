@@ -311,7 +311,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     copy of any cached file.
   - Behind the Varnish of `foliwake server` or `cache:up`, the first range of a file fetches the whole file into
     the cache, and later ranges come from that copy. A player that seeks near the end of a large file waits until
-    Varnish has it. Ranges of a file over the Worker's 100 MiB ceiling are not answered by a Worker (bounded
+    Varnish has it. An indexed file is never in that cache: its ranges go to the server. Ranges of a file over the Worker's 100 MiB ceiling are not answered by a Worker (bounded
     ranges, planned).
   - No asset metadata (credit, licence, alt by file), no takedown list and no cleanup of unused files.
   - The history viewer and `foliwake dev --remote` show images only, not data files.
