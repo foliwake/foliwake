@@ -26,7 +26,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `dev` and `page check` only); `create-foliwake` 0.9.0 and later write such a project. The dashboard
   (`foliwake admin`) shows such an entry as a problem: its sites name their storage.
 - `foliwake docker configure` has no storage flags: the storage of new sites follows `FOLIWAKE_STORAGE_*` at each
-  start, which `foliwake docker install` writes into the instance's managed `.env` block.
+  start, which `foliwake docker install` writes into the instance's managed `.env` block. To change it later, edit
+  these lines inside the block by hand. A line outside the block is refused with the advice to set it with
+  `foliwake docker configure`, which cannot do that yet.
+- `foliwake create --template <demo>` (with the release of `create-foliwake` and `@foliwake/cli` that brings the
+  showroom templates, after 0.15.0) does not check that the engine image is new enough for the demo. If `foliwake dev`
+  refuses its configuration, run `docker pull ghcr.io/foliwake/foliwake:main`.
 - With the engine's `foliwake`, `FOLIWAKE_CONFIG` still comes before `FOLIWAKE_SERVER` until the engine pins the next
   `@foliwake/cli` release: inside the Docker image (which sets `FOLIWAKE_CONFIG` for its own commands) a command
   meant for a server needs `--server`. The image keeps `FOLIWAKE_CONFIG`: `docker exec … foliwake account link` and
@@ -183,6 +188,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     Video, when it comes (slice V1), has a default of 100 MiB per file and an installation ceiling of 2 GiB by default;
     the default ceiling becomes 20 GB only after a 20 GB end-to-end test passes (after bounded ranges and streaming
     upload). An operator may set a higher ceiling before that, at their own risk.
+  - A page that links a data file of a kind the site does not take (an opt-in kind that `files.allow` does not name, or
+    any data file on a site without `files`) gets no diagnostic. `page check` finds no error and no warning, the
+    preview is built and the page can be published, and the link in it leads nowhere: the file is not published.
+    Name the kind in `files.allow` before you link its files. Planned: a problem that names the page, the link and
+    the missing setting. (A pointer file or an upload of such a kind is refused: `FILE_KIND_NOT_ALLOWED`.)
   - `image` is a policy entry of the registry: images keep their own pipeline (default 20 MB, which a site may lower
     and an installation may raise), and image variants keep answering byte ranges although the entry's delivery says
     no ranges.
