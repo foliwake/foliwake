@@ -1,6 +1,7 @@
 // `foliwake asset add`, `status` and `fetch` (file-layer §6.3); `asset push` is folder-assets.ts.
 //   add     reads and hashes each file (never the hash cache: the pointer is durable truth), uploads it unless the
-//           store has it, waits for the server's check of a large one, and only after the server said `present` writes `<file>.ptr` (and ignores the file in git);
+//           store has it, waits for the server's check of a large one, and only after the server said `present`
+//           writes `<file>.ptr` (and ignores the file in git);
 //   status  what the store has of each pointer of a folder, whether the user's cache holds it, and whether a page
 //           of the folder links it;
 //   fetch   pointers → bytes into the user's cache (checked by SHA-256), optionally also beside the pointer.

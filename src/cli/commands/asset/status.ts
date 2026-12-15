@@ -1,6 +1,6 @@
-// `foliwake asset status [folder]` (file-layer §6.3): every pointer of the folder: what the site's store has
-// (present, missing, refused; a large file also: being checked, or stored and not accepted), whether the user's cache holds it, and whether a page of the folder links it. Asks the
-// server with a `check` batch, which begins no upload.
+// `foliwake asset status [folder]` (file-layer §6.3): every pointer of the folder: what the site's store has (present,
+// missing, refused; a large file also: being checked, or stored and not accepted), whether the user's cache holds it,
+// and whether a page of the folder links it. Asks the server with a `check` batch, which begins no upload.
 import { Args } from '@oclif/core';
 
 import { DirectCommand } from '../../DirectCommand.js';

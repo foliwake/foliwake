@@ -1,4 +1,4 @@
-// Runs the upload server of upload-server.mjs as a process of its own, so that a test can kill it and measure its memory.
+// Runs the upload server of upload-server.mjs as a process of its own: a test can kill it and measure its memory.
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 

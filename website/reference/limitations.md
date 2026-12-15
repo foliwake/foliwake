@@ -324,11 +324,22 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - <a id="indexed-files"></a>A site links a `.fwix` file as a data file of the kind `indexed` (opt-in,
     `"files": {"allow": ["indexed"]}`, since 2026-12-15). There is no browser reader yet (planned in
     `@foliwake/client`): page code reads the file through `@foliwake/indexed-file`, which is not on npm yet.
-  - **No indexed file over 64 MiB is accepted yet**, whatever `files.limits.indexed` says (100 MB by default, at most
-    2 GB): `CONTENT_DATA_TOO_LARGE`. Foliwake accepts such a file only after it read every block, and the request or
-    the page render waits for that check; a file of gigabytes needs a check that runs on its own, reports progress
-    and leaves a receipt. The site status shows the kind's limit, not this bound. Split the data until then, for
-    example a file per month.
+  - **An indexed file over 64 MiB** is accepted only by `foliwake asset add` (or `asset push`, or a push from a folder)
+    and a pointer, up to the site's limit (100 MB unless it sets `files.limits.indexed`; the installation's ceiling is
+    2 GB unless it sets another). The server stores it first and then checks all of it, which takes minutes for
+    gigabytes; until that passed it is in no release and cannot be downloaded (`FILE_NOT_VERIFIED`).
+    - It needs a store with multipart uploads that never replace a file: an S3-compatible one. A local folder store
+      refuses it (`FILE_STORE_NO_MULTIPART`).
+    - **For trusted uploaders only.** A file that fails the check stays in the store, and nothing bounds such bytes yet:
+      there is no `maxSiteBytes` and no cleanup. Watch the storage of a site that uses this.
+    - One server process checks one such file at a time, beside up to two small ones: plan for three busy threads. It
+      gives the check 3 minutes and 1 minute more for each 100 MiB. A file of 2.1 GB took 80 seconds of one laptop core;
+      a server was not measured. These numbers have no setting.
+    - The server remembers why a check failed for ten minutes and only in the process that ran it. After a restart, or
+      behind several processes, the command may end with `FILE_CHECK_WAIT_TIMEOUT`: run it again, nothing is sent
+      twice.
+    - `page check` reads a copy beside its pointer whole on every run, to compare its SHA-256, and checks only its
+      first 64 KiB. `foliwake dev` does not serve such a copy yet: the page shows, the file answers 404.
   - <a id="storage-move-large-files"></a>A storage move copies no file over 256 MiB, of any kind, because it reads each
     one whole into memory (`STORAGE_MOVE_OBJECT_TOO_LARGE`). A site that holds one when the move starts is refused
     before anything is copied; when one appears during the move, the next pass stops and the new storage keeps what was
@@ -337,8 +348,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - After the switch, a file of that size that still reached the old storage stays there with a warning
     (`STORAGE_MOVE_LATE_LARGE_FILE`); add it again. A move also leaves validation receipts behind, so every file behind
     a pointer is checked again.
-  - The whole check stops at 1 GiB of unpacked records (`CONTENT_DATA_TOO_LARGE`). Files that compress more than
-    16 times can reach this bound below 64 MiB.
+  - The whole check stops at 1 GiB of unpacked records, or 8 times the file if that is more
+    (`CONTENT_DATA_TOO_LARGE`). Files that compress more than 16 times can reach this bound below 64 MiB.
   - The whole check takes from a second to a minute of processor time for a 64 MiB file, measured on a laptop. It runs
     on its own thread, so the server answers other requests meanwhile, and it is stopped after 180 seconds
     (`CONTENT_DATA_UNCHECKED` on a page, `FILE_CHECK_TIMEOUT` for an upload): a slow or very busy server can reach that

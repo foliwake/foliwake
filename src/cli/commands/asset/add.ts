@@ -11,8 +11,8 @@ export default class AssetAdd extends DirectCommand {
 
   static description =
     'A pointer stands for a large file in a source: commit the pointer, not the file. The file is always read and ' +
-    'hashed again; the pointer is written only after the server accepted the file. An indexed file (.fwix) over 64 MB ' +
-    'is checked whole by the server after the upload, which can take minutes: the command waits, and when it is ' +
+    'hashed again; the pointer is written only after the server accepted the file. An indexed file (.fwix) over 64 ' +
+    'MB is checked whole by the server after the upload, which can take minutes: the command waits, and when it is ' +
     'stopped the same command goes on without sending anything again.';
 
   static examples = ['<%= config.bin %> asset add content/maps/basemap.mp3'];

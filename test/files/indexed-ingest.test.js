@@ -155,7 +155,7 @@ describe('indexed uploads', { timeout: 180_000 }, () => {
     assert.equal((await store.head(receiptOf(good))).status, 'missing');
   });
 
-  test('over 64 MiB a file is asked for in parts; over the limit of the site it is refused before any byte', async () => {
+  test('over 64 MiB a file goes in parts; over the limit of the site it is refused before any byte', async () => {
     const limits = { indexed: { maxBytes: 2048 * MiB } };
     t.use(store, resolveDataSettings({ files: { allow: ['indexed'], limits } }));
     const asked = async (bytes) => (await batch(t, [{ sha256: 'a'.repeat(64), bytes, ext: 'fwix' }])).body.objects[0];

@@ -1,7 +1,7 @@
 // The client side of the upload routes (docs/contracts/files-api.md), for `foliwake asset add` (slice 4d) and the
 // tests: one batch check, then the whole file in one PUT or its parts in order, resumed from the part the server
-// expects, then the completion. It holds at most one part in memory. A file another caller is uploading now is
-// waited for and asked about again; a file already stored sends nothing. A large indexed file is accepted only after the
+// expects, then the completion. It holds at most one part in memory. A file another caller is uploading now is waited
+// for and asked about again; a file already stored sends nothing. A large indexed file is accepted only after the
 // server checked it whole, so the client waits for that too (client-check.ts).
 import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';

@@ -1,6 +1,6 @@
-// One request of the files API (docs/contracts/files-api.md) with the sign-in key, for the clients of this folder: where
-// the key may go, what an answer must look like, and how a refusal is told. Used by the upload client (client.ts), the
-// wait for a check (client-check.ts) and the CLI's reads (src/files/local/server-files.ts).
+// One request of the files API (docs/contracts/files-api.md) with the sign-in key, for the clients of this folder:
+// where the key may go, what an answer must look like, and how a refusal is told. Used by the upload client
+// (client.ts), the wait for a check (client-check.ts) and the CLI's reads (src/files/local/server-files.ts).
 
 export interface UploadClientOptions {
   /** The server's public origin, `https://foliwake.example`. */
@@ -13,7 +13,7 @@ export interface UploadClientOptions {
   maxWaitMs?: number;
   /** How long to wait before asking again about such a file; default what the server says (`retryAfter`). */
   pollMs?: number;
-  /** How long to wait for the server's check of a large file once it is stored; default by its size (client-check.ts). */
+  /** How long to wait for the server's check of a stored large file; default by its size (client-check.ts). */
   maxCheckMs?: number;
   /** Called after each part the server took (tests stop a client here). */
   onPart?(n: number, parts: number): void | Promise<void>;

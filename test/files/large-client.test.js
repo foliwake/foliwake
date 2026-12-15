@@ -92,7 +92,7 @@ describe('the clients of a large file', { timeout: 180_000 }, () => {
     assert.deepEqual(await uploadFile(clientOf(t), file), { status: 'present', sent: 0 });
   });
 
-  test('questions that reach only another process: the wait ends by its own clock and says to run it again', async () => {
+  test('questions that reach only another process: the wait ends by its own clock and says what to do', async () => {
     const other = await server();
     const never = { check: () => new Promise(() => {}), close: async () => {} };
     const slow = await server({ pool: never });
@@ -207,7 +207,7 @@ describe('the clients of a large file', { timeout: 180_000 }, () => {
     }
   });
 
-  test('asset status tells a stored file that is not accepted; a push with its pointer alone has it checked', async () => {
+  test('asset status tells a file that is not accepted; a push with its pointer alone has it checked', async () => {
     const t = await server();
     await stored(good);
     const root = await mkdtemp(path.join(os.tmpdir(), 'foliwake-large-status-'));

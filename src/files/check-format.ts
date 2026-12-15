@@ -35,7 +35,7 @@ export function uncheckableProblem(format: FileFormat, label: string, size: numb
   };
 }
 
-/** Why the size of a file of the content refuses it on a site: too large without a pointer, or over its kind's limit. */
+/** Why the size of a file of the content refuses it on a site: it needs a pointer, or is over its kind's limit. */
 export function sizeProblem(
   file: { kind: FileKind; format: FileFormat; label: string },
   settings: Pick<DataSettings, 'limits' | 'settingName'>,

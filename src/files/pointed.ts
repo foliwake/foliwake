@@ -7,8 +7,9 @@
 //     CONTENT_POINTER_INVALID, or CONTENT_POINTER_UNVERIFIED when the store cannot be asked (a sync without one:
 //     NO_STORE_AT_SYNC; pages a sync's page cache gives back: src/sources/pointer-check.ts);
 //   - without one (`page check`, `foliwake dev`): a real `P` beside the pointer is used only when its size and
-//     SHA-256 match and its format's check passes (of a large indexed file only the head: its whole check belongs to
-//     the upload, so this is a convenience, no proof), else CONTENT_POINTER_MISMATCH; with no real `P` the pointer alone is accepted.
+//     SHA-256 match, else CONTENT_POINTER_MISMATCH, and its format's check passes; of a large indexed file only the
+//     head is checked, since its whole check belongs to the upload: a convenience, no proof. With no real `P` the
+//     pointer alone is accepted.
 // A real `P` beside a pointer is never what a release records: sources hand over the pointer, not the file.
 import { findExactFile } from '../content/local-path.js';
 import { fileDigest } from '../shared/file-digest.js';
