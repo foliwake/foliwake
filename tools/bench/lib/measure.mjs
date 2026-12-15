@@ -2,10 +2,12 @@
 // delivery, concurrency, open loop, bursts) and E (Docker's walk cost against depth). Raw samples go to
 // measure.json; the manifest records the cache state each scenario started from. Every answer is checked: a
 // wrong answer or a failed request fails its scenario, and the command, after the evidence is written.
-// The run ends restored to its final state. Holds the run's lock.
+// The run ends restored to its final state. Holds the run's lock; from its first destructive step until the
+// verified final restore the installation is marked dirty, so an interrupted measurement is recovered first.
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import { recoverOffline, writeState } from './build.mjs';
 import { checkpoints, restoreCheckpoint } from './checkpoint.mjs';
 import { openContext, runDirOf } from './context.mjs';
 import { markerOf } from './content.mjs';
@@ -81,26 +83,78 @@ export function failuresOf({ A, C, D, E }) {
   return Object.fromEntries(Object.entries(counts).filter(([, count]) => count > 0));
 }
 
-async function measureLocked(id) {
-  const ctx = await openContext(id);
-  const settings = ctx.plan.measure;
-  const { depths, final } = await depthCheckpoints(ctx);
-  const restore = (checkpoint) => restoreCheckpoint(ctx.run, checkpoint, ctx.site);
-  const keys = await reservedKeys(ctx);
-  const started = new Date().toISOString();
-  const A = await publishAtDepth(ctx, { checkpoints: depths, reps: settings.probeReps, restore });
-  const walkKeys = keys.filter((key) => ['oldest-only-media', 'never-published-media'].includes(key.name));
-  const E = await walkAtDepth(ctx, { checkpoints: depths, keys: walkKeys, reps: settings.walkReps, restore });
-  await restore(final);
-  const { C, D } = await deliveryScenarios(ctx, keys, settings);
-  const failures = failuresOf({ A, C, D, E });
-  const depthsMeasured = depths.map((checkpoint) => checkpoint.depth);
-  const finished = new Date().toISOString();
+/**
+ * The build states around a measurement: `dirty` from its first destructive step (restores and probe
+ * publishes) is an unclean stop for recovery; `clean` again only after the final checkpoint was restored and
+ * verified.
+ */
+export function measureStates(final) {
+  return {
+    dirty: { running: true, measuring: true, since: final.index },
+    clean: { running: false, cleanStopAt: final.index, done: true, measured: true },
+  };
+}
+
+/**
+ * The order of a measurement: recover offline, open the online context, mark dirty, the destructive scenarios
+ * (A, E), the verified final restore, mark clean, the read-only scenarios (C, D). Any failure before `markClean`
+ * leaves the installation dirty, so the next build or measure restores it first.
+ */
+export async function measureSteps(steps) {
+  await steps.recover();
+  await steps.open();
+  await steps.markDirty();
+  await steps.destructive();
+  await steps.restoreFinal();
+  await steps.markClean();
+  return steps.readOnly();
+}
+
+/** Recovers the installation offline (an interrupted measurement or build), as `build` does. */
+async function recover(id) {
+  const offline = await openContext(id, { online: false });
+  if (offline.manifest.downAt) throw new Error(`run ${id} was torn down`);
+  await recoverOffline(offline);
+}
+
+async function writeResults(ctx, measured) {
+  const failures = failuresOf(measured);
   const file = path.join(ctx.run.dir, 'measure.json');
-  await writeFile(file, JSON.stringify({ started, finished, keys, depthsMeasured, failures, A, C, D, E }));
-  await updateManifest(ctx.run.dir, (m) => (m.scenarios = { cacheState: CACHE_STATES, depths: depthsMeasured }));
+  await writeFile(file, JSON.stringify({ ...measured, failures, finished: new Date().toISOString() }));
+  const depths = measured.depthsMeasured;
+  await updateManifest(ctx.run.dir, (m) => (m.scenarios = { cacheState: CACHE_STATES, depths, failures }));
   if (Object.keys(failures).length) throw new Error(`wrong answers ${JSON.stringify(failures)}; evidence in ${file}`);
   return { file };
+}
+
+async function measureLocked(id) {
+  const state = {};
+  return measureSteps({
+    recover: () => recover(id),
+    open: async () => {
+      state.ctx = await openContext(id);
+      Object.assign(state, await depthCheckpoints(state.ctx));
+      state.keys = await reservedKeys(state.ctx);
+      state.restore = (checkpoint) => restoreCheckpoint(state.ctx.run, checkpoint, state.ctx.site);
+      state.started = new Date().toISOString();
+    },
+    markDirty: () => writeState(state.ctx.files.state, measureStates(state.final).dirty),
+    destructive: async () => {
+      const { ctx, depths, keys, restore } = state;
+      const settings = ctx.plan.measure;
+      state.A = await publishAtDepth(ctx, { checkpoints: depths, reps: settings.probeReps, restore });
+      const walkKeys = keys.filter((key) => ['oldest-only-media', 'never-published-media'].includes(key.name));
+      state.E = await walkAtDepth(ctx, { checkpoints: depths, keys: walkKeys, reps: settings.walkReps, restore });
+    },
+    restoreFinal: () => state.restore(state.final),
+    markClean: () => writeState(state.ctx.files.state, measureStates(state.final).clean),
+    readOnly: async () => {
+      const { C, D } = await deliveryScenarios(state.ctx, state.keys, state.ctx.plan.measure);
+      const depthsMeasured = state.depths.map((checkpoint) => checkpoint.depth);
+      const { started, keys, A, E } = state;
+      return writeResults(state.ctx, { started, keys, depthsMeasured, A, C, D, E });
+    },
+  });
 }
 
 /** Runs the scenarios holding the run's lock; returns where the raw samples are. */

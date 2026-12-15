@@ -13,7 +13,9 @@ import { fileURLToPath } from 'node:url';
 import { docker, inspect } from './docker.mjs';
 import { RUN_LABEL, assertOwned, dataVolumeOf, projectOf } from './ownership.mjs';
 
-const WALKER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'walk-in-image.mjs');
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const WALKER = path.join(HERE, 'walk-in-image.mjs');
+const WRITERS = path.join(HERE, 'stored-writers.mjs');
 const TAR_TIMEOUT_MS = 30 * 60_000;
 const verifyVolumeOf = (run) => `${projectOf(run.id)}_verify`;
 
@@ -79,7 +81,7 @@ export async function restoreSnapshot(run, dir) {
 
 /** The chain as the image's own readers see it (walk-in-image.mjs) on `volume`, with the service stopped. */
 export async function walkStore(run, site, volume = dataVolumeOf(run)) {
-  const mounts = [`${WALKER}:/app/bench-walk.mjs:ro`];
+  const mounts = [`${WALKER}:/app/bench-walk.mjs:ro`, `${WRITERS}:/app/bench-writers.mjs:ro`];
   const text = await inImage(run, { volume, mounts, entrypoint: 'node', args: ['/app/bench-walk.mjs', site] });
   return JSON.parse(text.trim().split('\n').at(-1));
 }

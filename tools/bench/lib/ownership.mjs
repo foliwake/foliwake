@@ -93,10 +93,53 @@ export async function assertOwned(run, what, { complete = true } = {}) {
   return resources;
 }
 
-/** Refuses authenticated requests unless the run's own running container serves the origin's port. */
+/**
+ * A guard of authenticated traffic: `pin(identity)` records the container verified to serve the endpoint (after
+ * the bench's own start), `check()` refuses once the serving container is another one or none (a replaced
+ * listener). `inspectIdentity()` gives { id, startedAt } of the run's verified endpoint, or null. A check is
+ * at most `ttlMs` old.
+ */
+export function endpointGuard({ inspectIdentity, ttlMs = 1000 }) {
+  let pinned = null;
+  let checkedAt = -Infinity;
+  return {
+    pin(identity) {
+      pinned = identity;
+      checkedAt = Date.now();
+    },
+    async check() {
+      if (Date.now() - checkedAt < ttlMs) return;
+      const now = await inspectIdentity();
+      if (!now) throw new Error('refusing authenticated traffic: the service is not running on its endpoint');
+      if (!pinned || now.id !== pinned.id || now.startedAt !== pinned.startedAt) {
+        throw new Error('refusing authenticated traffic: the endpoint was replaced since it was verified');
+      }
+      checkedAt = Date.now();
+    },
+  };
+}
+
+const guards = new Map();
+
+/** The run's identity as its endpoint: { id, startedAt } of its container, or null when it does not serve. */
+async function endpointIdentity(run) {
+  const service = await inspect('container', serviceContainerOf(run));
+  if (endpointProblems(run, service).length) return null;
+  return { id: service.Id, startedAt: service.State.StartedAt };
+}
+
+/** The run's guard (one per run in this process). */
+export function guardOf(run) {
+  if (!guards.has(run.id)) guards.set(run.id, endpointGuard({ inspectIdentity: () => endpointIdentity(run) }));
+  return guards.get(run.id);
+}
+
+/** Refuses authenticated requests unless the run's own running container serves the origin's port; pins it. */
 export async function assertEndpoint(run) {
   refuse('to send the token', markerProblems(run, await readMarker(run.dir)));
-  refuse('to send the token', endpointProblems(run, await inspect('container', serviceContainerOf(run))));
+  const service = await inspect('container', serviceContainerOf(run));
+  refuse('to send the token', endpointProblems(run, service));
+  guardOf(run).pin({ id: service.Id, startedAt: service.State.StartedAt });
 }
 
 /** Refuses `up` when anything of the project already exists (it would not be the new run's). */

@@ -89,6 +89,7 @@ async function checkPreviewPages(ctx, op, problems) {
   if (op.kind !== 'preview') return;
   const authorization = `Basic ${Buffer.from(`preview:${ctx.previewToken}`).toString('base64')}`;
   for (const { id, rev } of op.edits) {
+    await ctx.guard.check();
     const response = await request(ctx.port, `${ctx.previewBase}${ctx.pathOf.get(id)}`, { headers: { authorization } });
     if (response.status !== 200 || !textOf(response).includes(markerOf(id, rev))) {
       problems.push(`preview ${id}: HTTP ${response.status}, expected revision ${rev}`);

@@ -52,13 +52,17 @@ function freePosition(sequence, from) {
   return at;
 }
 
+/** Kinds that move live; only previews may follow the head publish. */
+const MOVES_LIVE = new Set(['publish', 'unpublish', 'rollback', 'code']);
+
 /**
- * The sequence with every rollback after the head publish moved before it (kept in order), so the head-only
- * page stays head-only and every rollback still has live operations to return to. Counts are unchanged.
+ * The sequence with every live-moving operation after the head publish moved before it (kept in order), so
+ * the head publish is the last live release: the head-only page and image are listed by the head only, and
+ * every rollback still has live operations to return to. Counts are unchanged.
  */
-function rollbacksBeforeHead(sequence, head) {
-  const late = sequence.slice(head + 1).filter((op) => op.kind === 'rollback');
-  const rest = sequence.filter((op, index) => !(index > head && op.kind === 'rollback'));
+function headLast(sequence, head) {
+  const late = sequence.slice(head + 1).filter((op) => MOVES_LIVE.has(op.kind));
+  const rest = sequence.filter((op, index) => !(index > head && MOVES_LIVE.has(op.kind)));
   const at = rest.indexOf(sequence[head]);
   return [...rest.slice(0, at), ...late, ...rest.slice(at)];
 }
@@ -72,5 +76,5 @@ export function placeEvents(profile, random) {
   }
   const head = sequence.findLastIndex((op) => op.kind === 'publish' && !op.event);
   sequence[head].event = 'head';
-  return [{ kind: 'initial', event: null }, ...rollbacksBeforeHead(sequence, head)];
+  return [{ kind: 'initial', event: null }, ...headLast(sequence, head)];
 }

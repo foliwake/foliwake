@@ -144,7 +144,9 @@ function sectionC(C) {
 }
 
 function sectionD(D) {
-  const warm = Object.entries(D.warm).map(([key, v]) => [key, v.n, ms(v.p50), ms(v.p95), ms(v.p99), v.wrong]);
+  const warmUp = D.warmUp ? [['(warm-up, untimed)', D.warmUp.n, '–', '–', '–', D.warmUp.wrong]] : [];
+  const keys = Object.entries(D.warm).map(([key, v]) => [key, v.n, ms(v.p50), ms(v.p95), ms(v.p99), v.wrong]);
+  const warm = [...warmUp, ...keys];
   const loop = D.concurrency.map((v) => [
     v.clients,
     v.total,
@@ -217,15 +219,28 @@ async function resultsOf(ctx) {
   });
 }
 
+function statusSection(s) {
+  const failures = s.failures ?? {};
+  const cells = Object.entries(failures).map(([cell, count]) => `- ${cell}: ${count} wrong answer(s)`);
+  const line = { passed: 'Scenarios: passed.', failed: 'Scenarios: FAILED.', unverified: 'Scenarios: unverified.' };
+  const note = s.status === 'unverified' ? 'These samples were recorded before answers were checked.' : '';
+  return section('Result', [line[s.status], ...cells, note].filter(Boolean).join('\n'));
+}
+
+/** The report's Markdown for `results` (pure: used by `report` and by tests). */
+export function renderReport(results, manifest) {
+  const sections = [headerSection(results, manifest), buildSection(results.build), curveSection(results.build)];
+  const s = results.scenarios;
+  if (s) sections.push(statusSection(s), sectionA(s.A), sectionC(s.C), sectionD(s.D), sectionE(s.E));
+  sections.push(flagsSection(results.build.flags), limitsSection(results.limits));
+  return `${sections.join('\n\n')}\n`;
+}
+
 /** Writes results.json and report.md; returns the report's path. */
 export async function writeReport(id) {
   const ctx = await openContext(id, { online: false });
   const results = await resultsOf(ctx);
   await writeFile(ctx.files.results, `${JSON.stringify(results, null, 2)}\n`);
-  const sections = [headerSection(results, ctx.manifest), buildSection(results.build), curveSection(results.build)];
-  const s = results.scenarios;
-  if (s) sections.push(sectionA(s.A), sectionC(s.C), sectionD(s.D), sectionE(s.E));
-  sections.push(flagsSection(results.build.flags), limitsSection(results.limits));
-  await writeFile(ctx.files.report, `${sections.join('\n\n')}\n`);
+  await writeFile(ctx.files.report, renderReport(results, ctx.manifest));
   return ctx.files.report;
 }

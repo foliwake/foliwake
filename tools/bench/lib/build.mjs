@@ -146,6 +146,9 @@ export async function runOne(ctx, op, adjacent) {
   return record;
 }
 
+/** The steps of a content operation whose phases are watched for superlinear growth. */
+const PHASE_STEPS = ['sync', 'preview', 'publish'];
+
 /** Operation depths by plan index, from the series; checkpoint-adjacent operations map to null. */
 function depthsOf(records) {
   const depths = new Map();
@@ -155,11 +158,12 @@ function depthsOf(records) {
   return (index) => depths.get(index) ?? null;
 }
 
-/** Superlinear flags (kinds and publish phases) go to the series BEFORE the checkpoint, so its offsets keep them. */
+/** Superlinear flags (kinds; sync, preview, publish phases) go to the series before the checkpoint offsets. */
 async function flagsBefore(ctx, next, log) {
   await ctx.traces.drain();
   const depthOf = depthsOf(await readLines(ctx.files.series));
-  const phaseFlags = phaseGrowthFlags(await readLines(ctx.files.phases), depthOf);
+  const phases = await readLines(ctx.files.phases);
+  const phaseFlags = PHASE_STEPS.flatMap((step) => phaseGrowthFlags(phases, depthOf, step));
   for (const flag of [...ctx.anomalies.atCheckpoint(), ...phaseFlags]) {
     appendLine(ctx.files.series, { type: 'flag', index: next, ...flag });
     log.write(`FLAG ${JSON.stringify(flag)}`);

@@ -162,6 +162,7 @@ function requestSummary({ samples, ...rest }) {
 
 function scenarioD(D) {
   return {
+    warmUp: { n: (D.warmUp ?? []).length, wrong: wrongCount(D.warmUp ?? []), errors: errorCount(D.warmUp ?? []) },
     warm: mapValues(D.warm, (samples) => summarizeBy(samples, 'key')[samples[0].key]),
     concurrency: D.concurrency.map(requestSummary),
     openLoop: D.openLoop ? requestSummary(D.openLoop) : null,
@@ -183,9 +184,20 @@ function scenarioE(samples) {
   );
 }
 
+/**
+ * The scenarios' overall result as `measure` decided it: passed, failed (with the wrong answers per cell), or
+ * unverified for samples recorded before answers were checked.
+ */
+function statusOf(measured) {
+  if (!measured.failures) return { status: 'unverified', failures: null };
+  const failed = Object.keys(measured.failures).length > 0;
+  return { status: failed ? 'failed' : 'passed', failures: measured.failures };
+}
+
 function scenarios(measured) {
   if (!measured) return null;
   return {
+    ...statusOf(measured),
     depths: measured.depthsMeasured,
     A: scenarioA(measured.A),
     C: summarizeBy(measured.C, 'key'),

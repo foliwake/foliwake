@@ -7,7 +7,7 @@ histories built through the engine's real write paths, timed as they are built, 
 
 - One Compose project per run, `foliwake-bench-<run id>`, from `deploy/docker/compose.yaml` and its
   observability overlay, unchanged. The run's override only adds labels, environment variables the package
-  leaves unset, and `restart: "no"`.
+  leaves unset, `restart: "no"` and a memory limit for Jaeger (1g).
 - Docker and Compose run with a controlled environment: no inherited variable reaches them (an inherited
   `FOLIWAKE_BIND`, `FOLIWAKE_IMAGE`, `COMPOSE_*` or `DOCKER_*` is ignored), and only a local daemon (a unix
   socket) is used. Before anything starts, the resolved Compose configuration must name the pinned image,
@@ -75,7 +75,8 @@ report there. Nothing uploads by itself.
   host. The plan never asks for a rollback to a state equal to live (the engine answers that with a no-op).
   A mismatch stops the build and keeps the evidence in `evidence/`.
 - A main step five times slower than its kind's running median is flagged; at each checkpoint a kind whose
-  time grows faster than depth is flagged. The first five operations after a checkpoint or a restore are
+  time grows faster than depth, and a sync, preview or publish phase that does, is flagged. The head publish
+  is the last live release of every plan. The first five operations after a checkpoint or a restore are
   marked checkpoint-adjacent and left out of medians.
 - Checkpoints: before the first operation, every `checkpoint.every` operations, at the profile's depths and
   at the end. Writers fenced (online: publisher operations terminal, recent core operations finished, nothing
@@ -87,7 +88,8 @@ report there. Nothing uploads by itself.
 - Restart: a clean stop (time limit, signal, pilot) ends on a checkpoint. Recovery is decided offline under the
   run lock: after any other stop (including a missing or malformed state file) the last checkpoint is restored
   and the restored volume walked against its manifest before the service starts or any request carries the
-  token. The series is truncated to the checkpoint's offsets (a shorter one is refused), the estimate is
+  token; an interrupted `measure` is recovered the same way (it marks the installation dirty from its first
+  restore until its verified final restore). The series is truncated to the checkpoint's offsets (a shorter one is refused), the estimate is
   checked again, and the build continues from its index. The endpoint is verified again before every
   operation.
 

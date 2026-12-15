@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { NEW_PAGES, generatePlan } from './generate.mjs';
 import { readManifest } from './manifest.mjs';
-import { assertEndpoint } from './ownership.mjs';
+import { assertEndpoint, guardOf } from './ownership.mjs';
 import { rpcClient } from './rpc.mjs';
 
 export const SITE = 'bench';
@@ -91,7 +91,8 @@ export async function openContext(id, { online = true } = {}) {
   return {
     ...ctx,
     plan,
-    core: rpcClient({ origin: run.origin, port: run.port, token }),
+    core: rpcClient({ origin: run.origin, port: run.port, token, guard: guardOf(run) }),
+    guard: guardOf(run),
     liveBase: `http://${SITE}.live.localhost:${run.port}`,
     previewBase: `http://${SITE}.preview.localhost:${run.port}`,
     pathOf: pathsOf(plan),
