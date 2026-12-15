@@ -21,7 +21,7 @@ import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { scrubberFor } from '../scrub.js';
 import { credentialedSite } from '../sites/settings.js';
 import { bundlesInUse, dropPreviewBundle, keepPreviewBundle, reclaimBundles } from './preview-bundles.js';
-import { pushedCode, withoutLiveCode } from './preview-code.js';
+import { missingRelease, pushedCode } from './preview-code.js';
 import { outcomeOf } from './publisher-work.js';
 import { type previewInput, previewWork } from './schemas.js';
 
@@ -142,13 +142,21 @@ async function buildOnReleaseOne(work: WorkContext, build: Build): Promise<Work>
   }
 }
 
-/** A preview on live code; on a site without any, the refusal names the step that makes release 1. */
+/**
+ * A preview on live code. On a site without any, it fails before it starts (no bindings yet) or the publisher
+ * answers that there is nothing to build on (a first code that could not be prepared left the bindings): both are
+ * told as the missing release. Asked only then, so an ordinary preview makes no request for it.
+ */
 async function buildOnLiveCode(site: CredentialedSite, build: Build): Promise<Work> {
   let started = false;
   try {
-    return await build(() => (started = true));
+    const built = await build(() => (started = true));
+    if (built.outcome.error?.code !== 'PUBLISH_NOT_INITIALIZED') return built;
+    // Its own answer stands when the storage cannot be asked now.
+    const missing = await missingRelease(site).catch(() => null);
+    return missing ? { outcome: { state: 'failed', error: missing.coreError } } : built;
   } catch (error) {
-    throw started ? error : await withoutLiveCode(site, error);
+    throw started ? error : ((await missingRelease(site)) ?? error);
   }
 }
 

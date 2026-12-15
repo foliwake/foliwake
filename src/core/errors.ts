@@ -182,9 +182,13 @@ const SITE_BINDING_TEXTS: Record<SiteBindingErrorCode, string> = {
     'The storage and the state of this site are not bound to it yet. A new site is bound by its release 1: ' +
     '`foliwake code prepare` makes it. A site that was published before is attached with `foliwake site adopt` ' +
     'on the server.',
-  SITE_BINDING_CONFLICT: 'The storage of this site is bound to another site.',
+  SITE_BINDING_CONFLICT:
+    'The storage of this site is bound to another site or to other storage settings, or its binding record cannot ' +
+    'be read. Check the storage settings of the site. Nothing was changed.',
   SITE_STATE_CONFLICT:
-    'The state folder of this site belongs to another site, or holds the history of an earlier installation.',
+    'The state folder of this site is bound to another site or to other storage settings, holds the history of an ' +
+    'earlier installation, or its binding record cannot be read. Check the state folder and the storage settings ' +
+    'of the site. Nothing was changed.',
 };
 
 // Fixed texts: the engine's detail names the bucket, its binding and the state folder.
@@ -249,6 +253,73 @@ function invalidInput(cause: ZodError): CoreFailure {
   );
 }
 
+const fail = (coreError: CoreError, cause: unknown): CoreFailure => new CoreFailure(coreError, cause);
+
+/** Making, resetting and moving a site: the fixed texts of their own tables. */
+function siteWorkFailure(cause: unknown): CoreFailure | null {
+  if (cause instanceof ProvisioningError) return fail({ code: cause.code, ...PROVISIONING_ERRORS[cause.code] }, cause);
+  if (cause instanceof StorageResetError) return fail({ code: cause.code, ...STORAGE_RESET_ERRORS[cause.code] }, cause);
+  // A storage move's own errors and the publishing it holds: the fixed texts of the storage table.
+  if (cause instanceof MoveError && isStorageErrorCode(cause.code)) return withCause(storageRefusal(cause.code), cause);
+  if (cause instanceof PublishingHeldError) return withCause(storageRefusal('STORAGE_MOVE_IN_PROGRESS'), cause);
+  return null;
+}
+
+/** The project configuration, before a site of it is used. */
+function configurationFailure(cause: unknown): CoreFailure | null {
+  if (cause instanceof ConfigSelectionError) {
+    return fail({ code: cause.code, category: 'invalid', retryable: false, message: cause.message }, cause);
+  }
+  // A local project entry (no storage) asked for work on a bucket: its text names only the site id.
+  if (cause instanceof SiteHasNoStorageError) {
+    const { message } = cause;
+    return fail({ code: 'SITE_HAS_NO_STORAGE', category: 'refused', retryable: false, message }, cause);
+  }
+  // Its problems can quote the file, the endpoint and the bucket, and it is read before any grant is checked
+  // against a site.
+  if (cause instanceof ConfigError) {
+    const message = 'The project configuration has problems.';
+    return fail({ code: 'SITE_CONFIG_INVALID', category: 'invalid', retryable: false, message }, cause);
+  }
+  return null;
+}
+
+/** What a site is made of: its storage, its code checkout, its bindings and its sources. */
+function sitePartFailure(cause: unknown): CoreFailure | null {
+  const storeError = storeErrorOf(cause);
+  if (storeError) return fail(STORE_ERRORS[storeError.kind], cause);
+  if (cause instanceof RepositoryError) {
+    const message = REPOSITORY_ERROR_TEXTS[cause.code];
+    return fail({ code: cause.code, category: 'refused', retryable: false, message }, cause);
+  }
+  if (cause instanceof SiteBindingError) {
+    const message = SITE_BINDING_TEXTS[cause.code];
+    return fail({ code: cause.code, category: 'conflict', retryable: false, message }, cause);
+  }
+  if (cause instanceof SourceError) {
+    const message = SOURCE_ERROR_TEXTS[cause.code] ?? 'The content sources of this site refused this operation.';
+    return fail({ code: cause.code, category: 'refused', retryable: false, message }, cause);
+  }
+  return null;
+}
+
+/** The publisher and the state it holds. */
+function publisherFailure(cause: unknown): CoreFailure | null {
+  // Its text names the holder (pid, host name, command), which the operator needs for `--break-lock`; no path.
+  if (cause instanceof StateLockedError) {
+    return fail({ code: 'STATE_LOCKED', category: 'busy', retryable: true, message: cause.message }, cause);
+  }
+  // Its text can quote the request and the site's files; its stable code says what failed.
+  if (cause instanceof PublishError) {
+    return fail(engineError(cause.code, 'The publisher refused this operation.'), cause);
+  }
+  if (isBusyError(cause)) {
+    const message = 'The state of this site is busy; try again.';
+    return fail({ code: 'BUSY', category: 'busy', retryable: true, message }, cause);
+  }
+  return null;
+}
+
 /**
  * The failure a client sees for what was raised: by an operation (tRPC keeps a thrown
  * error as `cause`), or by a client reading its sites before it can call one.
@@ -256,75 +327,12 @@ function invalidInput(cause: ZodError): CoreFailure {
 export function toCoreFailure(error: unknown): CoreFailure {
   if (error instanceof CoreFailure) return error;
   const cause = error instanceof TRPCError ? error.cause : error;
-  if (error instanceof TRPCError && error.code === 'BAD_REQUEST' && cause instanceof ZodError)
+  if (error instanceof TRPCError && error.code === 'BAD_REQUEST' && cause instanceof ZodError) {
     return invalidInput(cause);
-  if (cause instanceof ProvisioningError)
-    return new CoreFailure({ code: cause.code, ...PROVISIONING_ERRORS[cause.code] }, cause);
-  if (cause instanceof StorageResetError)
-    return new CoreFailure({ code: cause.code, ...STORAGE_RESET_ERRORS[cause.code] }, cause);
-  // A storage move's own errors and the publishing it holds: the fixed texts of the storage table.
-  if (cause instanceof MoveError && isStorageErrorCode(cause.code)) return withCause(storageRefusal(cause.code), cause);
-  if (cause instanceof PublishingHeldError) return withCause(storageRefusal('STORAGE_MOVE_IN_PROGRESS'), cause);
-  if (cause instanceof ConfigSelectionError)
-    return new CoreFailure({ code: cause.code, category: 'invalid', retryable: false, message: cause.message }, cause);
-  // A local project entry (no storage) asked for work on a bucket: its text names only the site id.
-  if (cause instanceof SiteHasNoStorageError)
-    return new CoreFailure(
-      { code: 'SITE_HAS_NO_STORAGE', category: 'refused', retryable: false, message: cause.message },
-      cause,
-    );
-  // Its problems can quote the file, the endpoint and the bucket, and it is read before any grant is checked
-  // against a site.
-  if (cause instanceof ConfigError)
-    return new CoreFailure(
-      {
-        code: 'SITE_CONFIG_INVALID',
-        category: 'invalid',
-        retryable: false,
-        message: 'The project configuration has problems.',
-      },
-      cause,
-    );
-  const storeError = storeErrorOf(cause);
-  if (storeError) return new CoreFailure(STORE_ERRORS[storeError.kind], cause);
-  if (cause instanceof RepositoryError)
-    return new CoreFailure(
-      { code: cause.code, category: 'refused', retryable: false, message: REPOSITORY_ERROR_TEXTS[cause.code] },
-      cause,
-    );
-  if (cause instanceof SiteBindingError)
-    return new CoreFailure(
-      {
-        code: cause.code,
-        category: 'conflict',
-        retryable: false,
-        message: SITE_BINDING_TEXTS[cause.code],
-      },
-      cause,
-    );
-  if (cause instanceof SourceError)
-    return new CoreFailure(
-      {
-        code: cause.code,
-        category: 'refused',
-        retryable: false,
-        message: SOURCE_ERROR_TEXTS[cause.code] ?? 'The content sources of this site refused this operation.',
-      },
-      cause,
-    );
-  // Its text names the holder (pid, host name, command), which the operator needs for `--break-lock`; no path.
-  if (cause instanceof StateLockedError)
-    return new CoreFailure({ code: 'STATE_LOCKED', category: 'busy', retryable: true, message: cause.message }, cause);
-  // Its text can quote the request and the site's files; its stable code says what failed.
-  if (cause instanceof PublishError)
-    return new CoreFailure(engineError(cause.code, 'The publisher refused this operation.'), cause);
-  if (isBusyError(cause))
-    return new CoreFailure(
-      { code: 'BUSY', category: 'busy', retryable: true, message: 'The state of this site is busy; try again.' },
-      cause,
-    );
-  return new CoreFailure(
-    { code: 'INTERNAL', category: 'internal', retryable: false, message: 'The operation failed unexpectedly.' },
-    cause ?? error,
-  );
+  }
+  const known =
+    siteWorkFailure(cause) ?? configurationFailure(cause) ?? sitePartFailure(cause) ?? publisherFailure(cause);
+  if (known) return known;
+  const message = 'The operation failed unexpectedly.';
+  return fail({ code: 'INTERNAL', category: 'internal', retryable: false, message }, cause ?? error);
 }

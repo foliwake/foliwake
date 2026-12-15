@@ -560,6 +560,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     `code prepare` on the server has made release 1 and recovery has run. Without code on the server, make a new site.
   - Until release 1 no reference kind is known: a link such as `[text](go:home)` is a warning in the first push, and
     the preview checks it with the code. Kinds named `data` or `file` do not pass that push.
+- A preview that brings code and `code prepare` take turns with the server's checkout of a site. `code deploy` and
+  branch previews (`branch update`) do not yet: one that runs while a preview replaces the checkout can fail. Run
+  it again; it names its commit, so it never takes the code of the preview instead.
 - In a folder linked to a site, `foliwake page check` checks the site's pages on the server; with `--content <dir>` it
   checks local files. A local check shows page paths in its messages; a check over HTTP still shows `<path>`.
   `foliwake dev` serves `<path>.plain.html` like preview and live (no headers of a release: it has none).

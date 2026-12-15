@@ -98,10 +98,7 @@ export function pushedCode(work: WorkContext, site: CredentialedSite, code: Push
   });
 }
 
-/**
- * Why a preview without code failed before it started: the site has no live code at all, or the failure itself.
- * Asked only then, so an ordinary preview makes no request for it.
- */
-export async function withoutLiveCode(site: CredentialedSite, failure: unknown): Promise<unknown> {
-  return (await hasRelease(site)) ? failure : refusal('SITE_NO_RELEASE', 'refused', NO_RELEASE);
+/** The refusal of a preview without code on a site without live code; null: the site has a live release. */
+export async function missingRelease(site: CredentialedSite): Promise<CoreFailure | null> {
+  return (await hasRelease(site)) ? null : refusal('SITE_NO_RELEASE', 'refused', NO_RELEASE);
 }

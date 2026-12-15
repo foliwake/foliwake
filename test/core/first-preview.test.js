@@ -113,6 +113,10 @@ describe('the first preview of a site without code', { timeout: 180_000 }, () =>
     assert.equal(refused.error.code, 'CODE_RELEASE_INVALID');
     assert.match(refused.error.message, /^The pushed code could not be prepared: .*site\.yaml/);
     assert.equal(await sites.hasLive('retry'), false, 'no release was made');
+    const bare = await preview('retry');
+    assert.equal(bare.state, 'failed');
+    assert.equal(bare.error.code, 'SITE_NO_RELEASE', 'the bindings exist now; the release is still missing');
+    assert.match(bare.error.message, /foliwake code prepare/);
     succeeded(await preview('retry', { code }));
     assert.equal(await sites.hasLive('retry'), true);
   });

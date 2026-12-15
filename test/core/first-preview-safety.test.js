@@ -2,9 +2,12 @@
 // prepared at the same time, or the storage and the state folder belong to another site.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 
 import { previewOutcome } from '../../dist/core/operations/release-one.js';
 import { openDatabase } from '../../dist/publish/db.js';
@@ -132,26 +135,113 @@ describe('release 1 of a first preview', { timeout: 180_000 }, () => {
     assert.equal(await sites.hasLive('nopages'), true);
   });
 
-  test('two previews with different code and a code prepare at once make one release 1', async () => {
-    for (const site of ['race-a', 'race-b']) {
-      succeeded(await sites.create(site));
-      const accepted = [
-        await core.channels.preview(request(site)),
-        await core.channels.preview(request(site, { code: otherCode })),
-        await core.code.prepare({ site }),
-      ];
-      const [first, second, prepared] = await Promise.all(accepted.map(sites.wait));
-      for (const { state, error } of [first, second]) {
-        if (state !== 'succeeded') assert.deepEqual([error.code, error.category], ['PREVIEW_CHANGED', 'conflict']);
+  /** A runtime whose publishers record the code they capture; `hold` stops the next capture until it is let go. */
+  function watchedRuntime() {
+    const captures = [];
+    const opened = [];
+    let gate = null;
+    const openPublisher = async (site, options) => {
+      opened.push(site);
+      const publisher = await sites.runtime.openPublisher(site, options);
+      for (const name of ['init', 'prepareCode']) {
+        const real = publisher[name].bind(publisher);
+        publisher[name] = async (asked) => {
+          const held = gate;
+          gate = null;
+          held?.reached();
+          await held?.letGo;
+          const result = await real(asked);
+          captures.push({ name, codeRelease: result.codeRelease, sourceRevision: result.sourceRevision });
+          return result;
+        };
       }
-      assert.ok(
-        [first, second].some(({ state }) => state === 'succeeded'),
-        JSON.stringify([first, second]),
-      );
-      const early = 'CODE_ROOT_NOT_GIT'; // it came before any preview brought a checkout
-      assert.ok(prepared.state === 'succeeded' || prepared.error.code === early, JSON.stringify(prepared.error));
-      const { live } = await core.sites.status({ site });
+      return publisher;
+    };
+    function hold() {
+      const held = {};
+      held.atCapture = new Promise((resolve) => (held.reached = resolve));
+      held.letGo = new Promise((resolve) => (held.release = resolve));
+      gate = held;
+      return held;
+    }
+    return { runtime: { ...sites.runtime, openPublisher }, captures, opened, hold };
+  }
+
+  const headOf = async (site) => {
+    const { codeRoot } = await sites.runtime.siteSettings(site);
+    const { stdout } = await promisify(execFile)('git', ['rev-parse', 'HEAD'], { cwd: codeRoot });
+    return stdout.trim();
+  };
+
+  /** Runs `second` while the first one is held at its capture: it must wait for the checkout, then goes on. */
+  async function assertWaits(site, watched, held, commit, second) {
+    await held.atCapture;
+    const opened = watched.opened.length;
+    const accepted = await second();
+    await until(async () => (await core.operations.get({ site, id: accepted.id })).state === 'running');
+    await delay(500);
+    assert.equal((await core.operations.get({ site, id: accepted.id })).state, 'running', 'it waits');
+    assert.equal(watched.opened.length, opened, 'no publisher was opened for it');
+    assert.equal(await headOf(site), commit, 'the checkout is still the one of the first');
+    return accepted;
+  }
+
+  async function until(condition) {
+    const deadline = Date.now() + 20_000;
+    while (!(await condition())) {
+      assert.ok(Date.now() < deadline, 'the condition was not reached');
+      await delay(20);
+    }
+  }
+
+  test('a code prepare waits for the checkout of a first preview, and captures what is in it then', async () => {
+    succeeded(await sites.create('turns-a'));
+    const watched = watchedRuntime();
+    const caller = sites.as(admin, watched.runtime);
+    const held = watched.hold();
+    try {
+      const first = await caller.channels.preview(request('turns-a'));
+      const prepare = () => caller.code.prepare({ site: 'turns-a' });
+      const second = await assertWaits('turns-a', watched, held, code.commit, prepare);
+      held.release();
+      succeeded(await sites.wait(first));
+      const prepared = succeeded(await sites.wait(second));
+      const { live } = await core.sites.status({ site: 'turns-a' });
       assert.equal(live.generation, 1, 'one release 1');
+      const captured = { codeRelease: live.code_release, sourceRevision: `git:${code.commit}` };
+      assert.deepEqual(watched.captures, [
+        { name: 'init', ...captured },
+        { name: 'prepareCode', ...captured },
+      ]);
+      assert.equal(prepared.result.codeRelease, live.code_release);
+    } finally {
+      held.release();
+    }
+  });
+
+  test('a preview with other code waits for a code prepare, and is compiled with its own commit', async () => {
+    succeeded(await sites.create('turns-b'));
+    const before = succeeded(await sites.preview('turns-b', { code })).result.siteRelease;
+    const watched = watchedRuntime();
+    const caller = sites.as(admin, watched.runtime);
+    const held = watched.hold();
+    try {
+      const first = await caller.code.prepare({ site: 'turns-b' });
+      const other = request('turns-b', { code: otherCode, expect: { preview: before } });
+      const second = await assertWaits('turns-b', watched, held, code.commit, () => caller.channels.preview(other));
+      held.release();
+      succeeded(await sites.wait(first));
+      succeeded(await sites.wait(second));
+      const revisions = watched.captures.map(({ sourceRevision }) => sourceRevision);
+      assert.deepEqual(revisions, [`git:${code.commit}`, `git:${otherCode.commit}`]);
+      const status = await core.sites.status({ site: 'turns-b' });
+      assert.equal(status.live.code_release, watched.captures[0].codeRelease, 'live code is unchanged');
+      assert.notEqual(watched.captures[1].codeRelease, status.live.code_release);
+      const record = `preview/site-releases/${status.preview.site_release}.json`;
+      const { body } = await (await sites.storeOf('turns-b')).get(record);
+      assert.equal(JSON.parse(body.toString('utf8')).prepared_for_code, watched.captures[1].codeRelease);
+    } finally {
+      held.release();
     }
   });
 
