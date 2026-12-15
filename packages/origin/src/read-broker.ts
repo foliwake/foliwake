@@ -30,7 +30,9 @@ import {
   readBounded,
 } from '@foliwake/versioned-repository/store';
 import { BoundedMap } from './bounded-map.js';
+import type { BrokerRefusal, BrokerStreamResult } from './broker-answers.js';
 import { INDEX_PIECES } from './eligibility-broker.js';
+import { createSharedReads, signalledGet, withReadSignal } from './broker-signals.js';
 import { HEAP_BYTES_PER_RECORD_BYTE, type ReadLimits, createBoundedStore, wholeObjectOf } from './read-limits.js';
 import { checkAccessFile, plainPagePath, routeIsOpen, sitemapTargetOf } from './route-access.js';
 import type { ServiceTokenVerifier } from './service-token.js';
@@ -44,13 +46,18 @@ export interface ReadGrant {
 }
 
 export { WORKER_READ_LIMITS } from './read-limits.js';
+export { answerStream } from './broker-frames.js';
+export { BROKER_CONTRACT, brokerEntrypoint } from './broker-entrypoint.js';
 
 export class ReadRefused extends Error {}
 
 export interface ReadBroker {
   read(key: string, grant: ReadGrant | null): Promise<GetResult>;
-  /** The same decision as read(), with the bytes as a stream, so that the broker holds none of them. */
-  readStream(key: string, grant: ReadGrant | null): Promise<StreamResult>;
+  /**
+   * The same decision as read(), with the bytes as a stream, so that the broker holds none of them. A refusal
+   * is a value here (broker-answers.ts), so that it crosses RPC as one; `signal` ends the store's request.
+   */
+  readStream(key: string, grant: ReadGrant | null, options?: { signal?: AbortSignal }): Promise<BrokerStreamResult>;
   /** A code or media file's facts, for anyone. */
   headAsset(key: string): Promise<HeadResult>;
   /** A code or media file's bytes as a stream, for anyone. `range`: an RFC 9110 `bytes=` value. */
@@ -60,7 +67,7 @@ export interface ReadBroker {
 /** What the broker needs of a store to stream assets. A store without it can only be read whole. */
 type BrokerStore = Pick<Store, 'get'> & {
   head?(key: string): Promise<HeadResult>;
-  getStream?(key: string, options?: { range?: string }): Promise<StreamResult>;
+  getStream?: Store['getStream'];
   readBounded?: Store['readBounded'];
 };
 
@@ -126,11 +133,38 @@ function overCeiling(key: string, size: number, ceiling: number): ReadRefused {
 }
 
 /** The stream, when its key sets no limit or the size the store reports is within it; else cancelled unread. */
-function streamWithinCeiling(key: string, opened: StreamResult): StreamResult {
+function streamWithinCeiling(key: string, opened: StreamResult): BrokerStreamResult {
   const ceiling = ceilingOfKey(key);
   if (ceiling === null || opened.status !== 'ok' || opened.size <= ceiling) return opened;
   void cancelQuietly(opened.stream); // not awaited: a cancellation that never ends must not hold the refusal
-  throw overCeiling(key, opened.size, ceiling);
+  return { status: 'too_large', size: opened.size };
+}
+
+/** A decision refusing a read: why, and the message read() throws it with. */
+type Refusal = Extract<BrokerRefusal, { status: 'refused' }> & { message: string };
+
+function refusal(why: Refusal['why'], message: string): Refusal {
+  return { status: 'refused', why, message };
+}
+
+/** Throws a refusal as read() does. */
+function throwRefusal(refused: Refusal | null): void {
+  if (refused) throw new ReadRefused(refused.message);
+}
+
+/** A refusal as readStream() answers it: a value, without the message. */
+const refusalValue = ({ status, why }: Refusal): BrokerRefusal => ({ status, why });
+
+/** readStream(): a refusal as its value; else the store's stream, within its key's ceiling. */
+async function streamUnlessRefused(
+  store: BrokerStore,
+  key: string,
+  refused: Refusal | null,
+  signal: AbortSignal | undefined,
+): Promise<BrokerStreamResult> {
+  if (refused) return refusalValue(refused);
+  if (!store.getStream) throw new ReadRefused('this store cannot stream');
+  return streamWithinCeiling(key, await store.getStream(key, { signal }));
 }
 
 /** The whole object; under its key's limit, refused by its size before any of its bytes are read. */
@@ -172,11 +206,13 @@ export function createReadBroker({
 }: { store: BrokerStore; site: string; verifyToken: ServiceTokenVerifier; limits?: ReadLimits | null }): ReadBroker {
   // Everything the broker itself must look at is bounded by the limits. Only a store that streams can
   // tell an object's size before reading it (a store with its own bounded read answers that read itself).
-  const readsToInspect: Pick<Store, 'get'> =
-    limits && store.getStream ? createBoundedStore(store, limits.maxObjectBytes) : store;
+  // Each read made for a request carries that request's signal (broker-signals.ts).
+  const readsToInspect: Pick<Store, 'get'> = signalledGet(
+    limits && store.getStream ? createBoundedStore(store, limits.maxObjectBytes) : store,
+  );
   // Release records never change, so they can be kept; eviction only costs another read.
   const immutableRecords = new BoundedMap<unknown>(limits?.recordCacheBytes ?? 500, () => 1);
-  const recordsInProgress = new Map<string, Promise<unknown>>();
+  const sharedRecord = createSharedReads<unknown>();
 
   async function readAndKeepRecord(key: string): Promise<unknown> {
     const object = await readsToInspect.get(key);
@@ -189,12 +225,7 @@ export function createReadBroker({
   // One read at a time per record: a burst of misses would otherwise hold one copy each.
   async function readImmutable<T>(key: string): Promise<T> {
     if (immutableRecords.has(key)) return immutableRecords.get(key) as T;
-    let reading = recordsInProgress.get(key);
-    if (!reading) {
-      reading = readAndKeepRecord(key).finally(() => recordsInProgress.delete(key));
-      recordsInProgress.set(key, reading);
-    }
-    return (await reading) as T;
+    return (await sharedRecord(key, () => readAndKeepRecord(key))) as T;
   }
 
   async function readPointer(): Promise<{ site_release: string }> {
@@ -274,17 +305,17 @@ export function createReadBroker({
     return grant.token !== null && verifyToken(grant.token, { site, path: grant.path });
   }
 
-  /** Throws unless this caller may read this key now. */
-  async function refuseUnlessAllowed(key: string, grant: ReadGrant | null): Promise<void> {
+  /** Null when this caller may read this key now; else the refusal. Throws only when a record cannot be read. */
+  async function refusalOf(key: string, grant: ReadGrant | null): Promise<Refusal | null> {
     const object = classifyKey(key);
-    if (object.kind === 'public') return;
-    if (object.kind === 'unknown' || !grant) throw new ReadRefused(`read of ${key} refused`);
+    if (object.kind === 'public') return null;
+    if (object.kind === 'unknown') return refusal('class', `read of ${key} refused`);
+    if (!grant) return refusal('key', `read of ${key} refused`);
 
     const release = await readLiveRelease();
     const belongs = await objectBelongsToRoute(object, grant.path, release);
-    if (!belongs || !(await callerMayReadRoute(grant, release))) {
-      throw new ReadRefused(`read of ${key} refused for ${grant.path}`);
-    }
+    const allowed = belongs && (await callerMayReadRoute(grant, release));
+    return allowed ? null : refusal('key', `read of ${key} refused for ${grant.path}`);
   }
 
   /** The key, if it names a code or media file: public, and all a stream is for. */
@@ -306,14 +337,13 @@ export function createReadBroker({
     },
 
     async read(key, grant) {
-      await refuseUnlessAllowed(key, grant);
+      throwRefusal(await refusalOf(key, grant));
       return readWithinCeiling(store, key);
     },
 
-    async readStream(key, grant) {
-      await refuseUnlessAllowed(key, grant);
-      if (!store.getStream) throw new ReadRefused('this store cannot stream');
-      return streamWithinCeiling(key, await store.getStream(key));
+    async readStream(key, grant, options = {}) {
+      const refused = await withReadSignal(options.signal, () => refusalOf(key, grant));
+      return streamUnlessRefused(store, key, refused, options.signal);
     },
   };
 }

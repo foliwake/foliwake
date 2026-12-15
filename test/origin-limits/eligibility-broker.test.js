@@ -4,7 +4,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ReadRefused, createReadBroker } from '@foliwake/origin/read-broker';
+import { ReadRefused, answerStream, brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
 import { WORKER_READ_LIMITS } from '@foliwake/origin/server';
 import { ELIGIBILITY_LIMITS } from '@foliwake/eligibility';
 import { StoreError, createMemoryStore, readBounded } from '@foliwake/versioned-repository/store';
@@ -64,7 +64,7 @@ function brokerOverS3(objects, maxObjectBytes = WORKER_READ_LIMITS.maxObjectByte
   });
   const broker = brokerOver(s3);
   // As the broker Worker answers delivery's one read call (packages/worker-origin/src/broker.js).
-  const binding = { read: (key, grant) => broker.readStream(key, grant) };
+  const binding = brokerEntrypoint(() => broker);
   return { fake, broker, workerStore: createBrokerStore(binding, maxObjectBytes) };
 }
 
@@ -93,7 +93,8 @@ test('near misses of the key shape are refused, preview and head keys too, thoug
   for (const key of NEAR_MISSES) {
     for (const grant of [null, ROUTE]) {
       await assert.rejects(broker.read(key, grant), ReadRefused, JSON.stringify(key));
-      await assert.rejects(broker.readStream(key, grant), ReadRefused, JSON.stringify(key));
+      const refused = await broker.readStream(key, grant);
+      assert.deepEqual(refused, { status: 'refused', why: 'class' }, JSON.stringify(key));
     }
   }
 });
@@ -112,11 +113,7 @@ test('readStream: a piece of exactly the root ceiling is streamed; one byte more
   assert.equal(await drained(opened), ROOT_MAX);
 
   const over = brokerOverS3({ [PIECE]: { size: ROOT_MAX + 1 } });
-  await assert.rejects(over.broker.readStream(PIECE, null), (error) => {
-    assert.ok(error instanceof ReadRefused);
-    assert.match(error.message, new RegExp(`${ROOT_MAX + 1} bytes, over the ${ROOT_MAX}`));
-    return true;
-  });
+  assert.deepEqual(await over.broker.readStream(PIECE, null), { status: 'too_large', size: ROOT_MAX + 1 });
   assert.equal(over.fake.counters.bytesGenerated, 0);
   assert.equal(over.fake.counters.cancelled, 1);
 });
@@ -173,9 +170,10 @@ test('a 1 MiB object asked for as a shard passes the broker and is refused by th
   assert.deepEqual(fake.counters.gets, [PIECE], 'one read, not repeated');
 });
 
-test('the Worker adapter: a piece over the root ceiling is refused by the broker, an unavailable read', async () => {
+test('the Worker adapter: a piece over the root ceiling is too large at the broker; whole, unavailable', async () => {
   const { fake, workerStore } = brokerOverS3({ [PIECE]: { size: ROOT_MAX + 1 } });
-  await assert.rejects(readBounded(workerStore, PIECE, ROOT_MAX), (error) => {
+  assert.deepEqual(await workerStore.readBounded(PIECE, ROOT_MAX), { status: 'too_large', size: ROOT_MAX + 1 });
+  await assert.rejects(workerStore.get(PIECE), (error) => {
     assert.ok(error instanceof StoreError);
     assert.equal(error.kind, 'unavailable');
     assert.match(error.message, /^read broker: read of eligibility\/sha256\/[0-9a-f]{64} refused/);
@@ -195,12 +193,13 @@ test("the Worker adapter: a caller's ceiling never lifts the general object limi
 /** A broker binding that answers every read whole and without a token, counting its calls. */
 function tokenlessBinding(bytes) {
   const calls = [];
-  const read = async (key) => {
+  const readAnswer = async (contract, key, grant, gate) => {
     calls.push(key);
     const stream = new Response(bytes).body;
-    return { status: 'ok', stream, size: bytes.length, token: null, contentRange: null, contentType: null };
+    const opened = { status: 'ok', stream, size: bytes.length, token: null, contentRange: null, contentType: null };
+    return answerStream(async () => opened, gate);
   };
-  return { calls, binding: { read } };
+  return { calls, binding: { readAnswer } };
 }
 
 test('the Worker adapter takes a whole answer without a token as it is: one broker call per read', async () => {
