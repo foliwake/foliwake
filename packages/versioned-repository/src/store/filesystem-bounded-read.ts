@@ -34,9 +34,11 @@ export const BOUNDED_SQL =
   'SELECT token, content_type, sha256, length(bytes) AS size, ' +
   'CASE WHEN length(bytes) <= ? THEN bytes END AS bytes FROM objects WHERE key = ?';
 
+/** One bounded statement; any BLOB it returns is counted here, as selected, whatever the read does with it. */
 function selectWithin(select: StatementSync, key: string, maxBytes: number): Row | undefined {
   const row = runSelect(select, key, maxBytes);
   count('store.filesystem.bounded.selects');
+  if (row && row.bytes !== null) count('store.filesystem.bounded.inline-bytes', (row.bytes as Uint8Array).byteLength);
   return row;
 }
 
@@ -57,7 +59,6 @@ function refused(size: number): BoundedReadResult {
 /** An inline row: refused by its length, or its BLOB (counted as selected) checked against its SHA-256. */
 function inlineAnswer(row: Row, key: string): BoundedReadResult {
   if (row.bytes === null) return refused(Number(row.size));
-  count('store.filesystem.bounded.inline-bytes', (row.bytes as Uint8Array).byteLength);
   return { status: 'ok', body: checkedBytes(row, key), ...factsOfRow(row) };
 }
 

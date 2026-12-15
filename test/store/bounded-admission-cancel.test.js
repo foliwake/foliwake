@@ -192,17 +192,21 @@ describe('a declared size that is not a size', () => {
     assert.deepEqual([asked, meter], [[], { given: 0, cancels: 1 }]);
   });
 
-  test('SQLite: a streamed size outside the safe integers is an integrity failure, never admitted', async () => {
+  test('SQLite: a damaged streamed size is an integrity failure for every read, never a size', async () => {
     const { root, store } = freshFilesystem();
     await putStreamed(store, 'k', randomBytes(5 * MiB));
     const db = new DatabaseSync(path.join(root, DATABASE_FILE));
     opened.push({ close: () => db.close() });
-    for (const damaged of [-(2n ** 53n), 2n ** 53n]) {
+    const integrity = { name: 'StoreError', kind: 'integrity' };
+    for (const damaged of [-(2n ** 53n), 2n ** 53n, -123n]) {
       db.prepare('UPDATE streamed SET size = ? WHERE key = ?').run(damaged, 'k');
       const asked = [];
       const read = readBounded(store, 'k', CEILING, { admit: (bytes) => asked.push(bytes) > 0 });
-      await assert.rejects(read, { name: 'StoreError', kind: 'integrity' });
+      await assert.rejects(read, integrity, `readBounded with ${damaged}`);
       assert.deepEqual(asked, []);
+      await assert.rejects(store.head('k'), integrity, `head with ${damaged}`);
+      await assert.rejects(store.getStream('k'), integrity, `getStream with ${damaged}`);
+      await assert.rejects(store.get('k'), integrity, `get with ${damaged}`);
     }
   });
 });
