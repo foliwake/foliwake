@@ -127,7 +127,7 @@ describe('bounded reads on S3 (local SeaweedFS)', { skip: env.skip }, () => {
     assert.equal(consumed.bytes, 0, 'nothing of the grown object was read');
   });
 
-  test('an answer without an ETag is read again within the same bound, also when the object grew', async () => {
+  test('an answer without an ETag is cancelled unread and read again within its bound, also grown', async () => {
     const key = 'reads/no-etag-then-grows';
     const { config, grow } = await bucketWith(key, Buffer.from('hello world'));
     const consumed = { bytes: 0 };
@@ -140,7 +140,7 @@ describe('bounded reads on S3 (local SeaweedFS)', { skip: env.skip }, () => {
     }
     const got = await withFetch(intercept, () => placeOf(config).store.readWithin(key, 11));
     assert.deepEqual(got, { status: 'larger', size: 4096 });
-    assert.equal(consumed.bytes, 11, 'only the first answer, within its bound, was read');
+    assert.equal(consumed.bytes, 0, 'the part without a token was cancelled unread, and the grown object refused');
   });
 
   test('an answer without an ETag is read again for its token', async () => {

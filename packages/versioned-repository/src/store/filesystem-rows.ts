@@ -31,6 +31,9 @@ export const factsOfRow = (row: Row) => ({
 export function streamedBodyOf(chunks: ChunkTables, key: string) {
   const body = chunks.streamedBody(key);
   if (!body) throw new StoreError('integrity', `${key}: its row stands for a streamed body that is not recorded`);
+  // Every read takes its size from here: a damaged one is never passed on (a stream, a HEAD, Content-Length).
+  const isSize = Number.isSafeInteger(body.size) && body.size >= 0;
+  if (!isSize) throw new StoreError('integrity', `${key}: the recorded size of its streamed body is not a size`);
   return body;
 }
 

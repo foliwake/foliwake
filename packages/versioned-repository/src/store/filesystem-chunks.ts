@@ -92,9 +92,16 @@ interface Prepared {
   extent: StatementSync;
 }
 
+/** A recorded size read as text: its integer when it is one in the safe range, else NaN (a damaged row). */
+function recordedSize(text: string | null): number {
+  const value = text !== null && /^-?\d+$/.test(text) ? Number(text) : NaN;
+  return Number.isSafeInteger(value) ? value : NaN;
+}
+
 function prepare(db: DatabaseSync): Prepared {
   return {
-    streamed: db.prepare('SELECT blob, size FROM streamed WHERE key = ?'),
+    // The size as text: node:sqlite throws on an integer outside JavaScript's safe range (a damaged row).
+    streamed: db.prepare('SELECT blob, CAST(size AS TEXT) AS size FROM streamed WHERE key = ?'),
     chunk: db.prepare('SELECT bytes, sha256 FROM chunks WHERE blob = ? AND n = ?'),
     chunkOfSize: db.prepare(
       'SELECT CASE WHEN length(bytes) = ? THEN bytes END AS bytes, sha256 FROM chunks WHERE blob = ? AND n = ?',
@@ -199,8 +206,8 @@ export function chunkTables(db: DatabaseSync): ChunkTables {
     present: () => prepared !== null || tablesExist(db),
     snapshot: (read) => inReadTransaction(db, read),
     streamedBody(key) {
-      const row = use().streamed.get(key) as { blob: string; size: number } | undefined;
-      return row ? { blob: row.blob, size: Number(row.size) } : null;
+      const row = use().streamed.get(key) as { blob: string; size: string | null } | undefined;
+      return row ? { blob: row.blob, size: recordedSize(row.size) } : null;
     },
     chunk: (blob, n, key) => readChunk(use().chunk, blob, n, key),
     chunkOfSize: (blob, n, size, key) => readChunkOfSize(use().chunkOfSize, blob, n, size, key),
