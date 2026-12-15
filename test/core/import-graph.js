@@ -89,10 +89,34 @@ function declarationEdge(node, source) {
   return null;
 }
 
-function callKind(node) {
+/** A name for `createRequire`: itself, or an import of it under another name. */
+function isCreateRequireName(identifier, source) {
+  if (identifier.text === 'createRequire') return true;
+  const isImportOf = (binding) =>
+    ts.isImportSpecifier(binding) && (binding.propertyName ?? binding.name).text === 'createRequire';
+  return bindingsOf(source, identifier.text).some(isImportOf);
+}
+
+/** `createRequire(...)`, under any imported name, or `module.createRequire(...)`: a call that makes a require. */
+function isCreateRequireCall(expression, source) {
+  if (!expression || !ts.isCallExpression(expression)) return false;
+  const callee = expression.expression;
+  if (ts.isPropertyAccessExpression(callee)) return callee.name.text === 'createRequire';
+  return ts.isIdentifier(callee) && isCreateRequireName(callee, source);
+}
+
+/** Whether `callee` loads a module the way `require` does: `require`, a made require, or one bound to a name. */
+function isRequireCallee(callee, source) {
+  if (isCreateRequireCall(callee, source)) return true;
+  if (!ts.isIdentifier(callee)) return false;
+  if (callee.text === 'require') return true;
+  const isMade = (binding) => ts.isVariableDeclaration(binding) && isCreateRequireCall(binding.initializer, source);
+  return bindingsOf(source, callee.text).some(isMade);
+}
+
+function callKind(node, source) {
   if (node.expression.kind === ts.SyntaxKind.ImportKeyword) return 'dynamic';
-  const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
-  return isRequire && node.arguments.length === 1 ? 'require' : null;
+  return isRequireCallee(node.expression, source) ? 'require' : null;
 }
 
 /** The identifier a declaration binds, when it binds one by name (parameters and patterns included). */
@@ -145,7 +169,7 @@ function constantOf(argument, source) {
  */
 function callEdge(node, source) {
   if (!ts.isCallExpression(node)) return null;
-  const kind = callKind(node);
+  const kind = callKind(node, source);
   if (!kind) return null;
   const [argument] = node.arguments;
   const isLiteral = argument !== undefined && ts.isStringLiteralLike(argument);
