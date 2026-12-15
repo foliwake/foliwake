@@ -10,7 +10,7 @@ import { PublishingHeldError } from '../operations/storage-move/publishing-hold.
 import { StorageResetError, type StorageResetErrorCode } from '../operations/storage-reset.js';
 import { PublishError } from '../publish/errors.js';
 import { StateLockedError } from '../shared/state-lock.js';
-import { SiteBindingError } from '../sites/binding.js';
+import { SiteBindingError, type SiteBindingErrorCode } from '../sites/binding.js';
 import { ConfigError } from '../sites/config.js';
 import { ConfigSelectionError } from '../sites/config-required.js';
 import { SiteHasNoStorageError } from '../sites/local-project.js';
@@ -170,6 +170,17 @@ const REPOSITORY_ERROR_TEXTS: Record<RepositoryErrorCode, string> = {
     "The site's code checkout does not point at the repository the site is bound to; nothing was uploaded.",
 };
 
+// Fixed texts: the engine's detail names the bucket and the state folder.
+const SITE_BINDING_TEXTS: Record<SiteBindingErrorCode, string> = {
+  SITE_NOT_ADOPTED:
+    'The storage and the state of this site are not bound to it yet. A new site is bound by its release 1: ' +
+    '`foliwake code prepare` makes it. A site that was published before is attached with `foliwake site adopt` ' +
+    'on the server.',
+  SITE_BINDING_CONFLICT: 'The storage of this site is bound to another site.',
+  SITE_STATE_CONFLICT:
+    'The state folder of this site belongs to another site, or holds the history of an earlier installation.',
+};
+
 // Fixed texts: the engine's detail names the bucket, its binding and the state folder.
 const STORAGE_RESET_ERRORS: Record<StorageResetErrorCode, Pick<CoreError, 'category' | 'retryable' | 'message'>> = {
   RESET_STORAGE_FOREIGN: {
@@ -276,7 +287,7 @@ export function toCoreFailure(error: unknown): CoreFailure {
         code: cause.code,
         category: 'conflict',
         retryable: false,
-        message: 'The storage of this site is bound to another site or state.',
+        message: SITE_BINDING_TEXTS[cause.code],
       },
       cause,
     );

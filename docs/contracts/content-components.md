@@ -884,7 +884,7 @@ content/questions.md:12:5 error COMPONENT_FIELD_UNKNOWN accordion items[0].titel
 | `SITE_CONFIG_INVALID` | error | 4.8: `site.yaml` is invalid (`page check`; refuses a code release) |
 | `TEMPLATE_UNKNOWN` / `TEMPLATE_PATH` / `TEMPLATE_BLOCK` | error | §13 page rules (`TEMPLATE_MISSING` was removed 2026-11-15) |
 | `TEMPLATE_DEFINITION_INVALID` | error | §13: a template folder or definition is invalid (`page check`; refuses a code release) |
-| `REFERENCE_UNKNOWN` | warning | 3.7: the value is not in the page's set; shown as marked code, with a "Did you mean" fix |
+| `REFERENCE_UNKNOWN` | warning | 3.7: the value is not in the page's set; shown as marked code, with a "Did you mean" fix. Also, in a sync before the site's first code release, a link to `kind:value`: no kind is declared yet, and the preview checks it with its code |
 | `REFERENCE_VALUE_INVALID` | warning | 3.7: the value does not match the table's `pattern`; shown as ordinary code |
 | `REFERENCE_SET_MISSING` / `REFERENCE_SET_UNKNOWN` | error | 3.7: the page has no `by` field / its value names no set (once per kind and page) |
 | `REFERENCES_TABLE_INVALID` / `REFERENCES_IMAGE_MISSING` | error | 3.7: a table breaks the format or a limit / names an image the release does not have (`page check`; refuses a code release) |

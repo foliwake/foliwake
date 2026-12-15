@@ -111,6 +111,7 @@
     "SITE_EXISTS": "conflict",
     "SITE_HAS_LIVE_PAGES": "refused",
     "SITE_HAS_NO_STORAGE": "refused",
+    "SITE_NO_RELEASE": "refused",
     "SITE_ORG_FIXED": "refused",
     "SITE_ORG_UNKNOWN": "refused",
     "SITE_REFERENCED": "refused",

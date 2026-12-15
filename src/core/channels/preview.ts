@@ -2,13 +2,14 @@
 // selected sources, through the same engine path as the CLI's and the admin's preview
 // (src/operations/content-operation.ts). It needs `expect.preview`: the preview the caller
 // saw. With `code`, the pages are compiled against a pushed commit, prepared on the server
-// from its bundle; live code is not changed.
+// from its bundle (preview-code.ts); live code is not changed, except that a site without any
+// release gets its release 1 from it.
 import path from 'node:path';
 
 import { readPreviewPin } from '../../operations/content-operation.js';
 import { createHash, randomBytes } from 'node:crypto';
 
-import { bundleFile, checkoutFromBundle, keepBundleAs } from '../../operations/site-creation.js';
+import { bundleFile, keepBundleAs } from '../../operations/site-creation.js';
 import { readdir, rm } from 'node:fs/promises';
 import { refusal } from '../errors.js';
 import { type Grant, requireGrant, requireSiteAccess } from '../grants.js';
@@ -20,11 +21,10 @@ import type { Operation } from '../operations/schemas.js';
 import type { CoreRuntime } from '../runtime.js';
 import { scrubberFor } from '../scrub.js';
 import { credentialedSite } from '../sites/settings.js';
+import { bundleDir, preparePushedCode, requireLiveCode } from './preview-code.js';
 import { outcomeOf } from './publisher-work.js';
 import { type previewInput, previewWork } from './schemas.js';
 import type { z } from 'zod';
-
-const bundleDir = (stateDir: string): string => path.join(stateDir, 'preview-code');
 
 export async function submitPreview(
   ctx: { runtime: CoreRuntime; grant: Grant | null },
@@ -102,12 +102,6 @@ function inUseNow(table: OperationTable, site: string, hash: string): boolean {
     );
 }
 
-/** Why the pushed code was not prepared: the engine's code and its reason (scrubbed), as `code prepare` says it. */
-function notPrepared(prepared: { code?: string | null; message?: string | null }, scrub: (text: string) => string) {
-  const reason = prepared.message ? `: ${scrub(prepared.message)}` : '.';
-  return refusal(prepared.code ?? 'CODE_PREPARE_FAILED', 'refused', `The pushed code could not be prepared${reason}`);
-}
-
 /** Marks the precommit refusal of a preview whose expected preview moved on while it was built. */
 const MOVED_ON = 'foliwake: the preview moved on';
 
@@ -125,32 +119,8 @@ export const previewHandler: Handler = async (work) => {
         'conflict',
         'The preview changed since you read it; read it again and preview again.',
       );
-    let compilationCode: string | null = null;
-    if (input.code) {
-      work.stage('preparing-code');
-      // One checkout and preparation of a site at a time: another preview's would replace this checkout.
-      compilationCode = await withFileLock(
-        path.join(site.stateDir, 'checkout.lock'),
-        async () => {
-          await checkoutFromBundle({
-            codeRoot: site.codeRoot,
-            bundle: bundleFile(bundleDir(site.stateDir), input.code!.bundleId),
-            commit: input.code!.commit,
-            repository: site.repository,
-          });
-          const publisher = await work.runtime.openPublisher(site.id, {});
-          try {
-            const prepared = await publisher.prepareCode({ rev: input.code!.commit, requestedBy: work.principal });
-            if (prepared.state !== 'done' || !prepared.codeRelease) throw notPrepared(prepared, scrub);
-            const live = (await publisher.status()).live;
-            return prepared.codeRelease !== live?.code_release ? prepared.codeRelease : null;
-          } finally {
-            publisher.close();
-          }
-        },
-        { waitMs: 120_000 },
-      );
-    }
+    if (!input.code) await requireLiveCode(site);
+    const compilationCode = input.code ? await preparePushedCode(work, site, input.code) : null;
     work.stage('validating');
     const outcome = await work.runtime.runContent!(site.id, {
       kind: 'preview',

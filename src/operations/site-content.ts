@@ -5,7 +5,7 @@
 import { SourceError } from '../sources/config.js';
 import { needsLedger } from '../sources/identity.js';
 import type { BlockPack } from '../content/pack.js';
-import type { PageReferences } from '../content/reference-resolve.js';
+import { type PageReferences, UNDECLARED_REFERENCES } from '../content/reference-resolve.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import type { Publisher, PublisherOptions, PublishProgress } from '../publish/index.js';
 import type { OperationRecords } from '../publish/records.js';
@@ -107,6 +107,7 @@ export async function readLiveSiteBlocks(store: Pick<Store, 'get'>): Promise<Liv
         pack: null,
         problem:
           'The site has no live code release yet, so its site blocks are not defined: run `foliwake code prepare` (it makes release 1), then promote the site code.',
+        references: UNDECLARED_REFERENCES,
       };
     const release = trustRecord('site-release', await json(siteReleaseKey(trustRecord('site-ref', ref).site_release)));
     const pack = await phase('code.blocks', () => readCodeBlocks(store, release.code_release));
