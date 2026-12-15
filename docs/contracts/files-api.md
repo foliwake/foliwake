@@ -109,12 +109,27 @@ its receipt is not sent.
 
 **Prepared** in the engine, and not reachable until such uploads are accepted:
 
-- `unverified`, an answer of both batch operations and of `complete`: the object is stored with the declared size and
-  has no validation receipt. Nothing is claimed about it, since a check of that size is never made while a request
-  waits: it is not `present`, and a pointer to it is refused with `FILE_NOT_VERIFIED`. Its receipt is trusted with
-  `FOLIWAKE_VERIFY_EXISTING=1` too.
+- Two answers of both batch operations and of `complete` for an object that is stored with the declared size and has no
+  validation receipt. It is never `present`, and a pointer to it is refused with `FILE_NOT_VERIFIED`. Its receipt is
+  trusted with `FOLIWAKE_VERIFY_EXISTING=1` too.
+  - `verifying`, with `retryAfter` in seconds: its whole check runs in the server process that answers.
+  - `unverified`: nothing is claimed about it. With a `code` and `message` it says why: `FILE_CHECK_BUSY` (the process
+    checks another large file; ask the batch with `operation: "upload"` again after `retryAfter`) or `CHECK_UNFINISHED`
+    (the check ended here without a verdict: out of time, a failed read, a thread that ended). Neither says anything
+    about the file.
+- **The whole check** runs apart from every request. `complete` starts it, and so does a batch with `operation:
+  "upload"` that finds the object without a receipt, which then asks for no upload. `operation: "check"` and a
+  completion asked again start none. The check goes on when its client leaves. One process checks one such file at a
+  time, on a thread of its own, so small files are checked meanwhile.
+- It hashes the object first, except when this completion itself wrote it, then reads every page, block and payload by
+  ranges. It may take 3 minutes and 1 minute more for each 100 MB (23 minutes for 2000 MB), and unpack 1 GiB of records
+  or 8 times the file, whichever is more.
+- **Its only lasting result is the receipt**, read back before any answer says `present`. No progress and no refusal is
+  stored. The process that ran the check remembers the last 100 that ended without a receipt, for 10 minutes: it answers
+  `refused` with the code and message, or `CHECK_UNFINISHED`. Another process, or the same one after a restart, answers
+  `unverified`. A receipt always wins, whoever wrote it.
 - Its parts go to the store's multipart upload, never to the server's disk. `complete` compares the digest, joins the
-  parts and writes no receipt.
+  parts, writes no receipt and starts the check.
 - `FILE_STORE_NO_MULTIPART` refuses it, before any byte, on a store without create-only multipart uploads (a local
   folder).
 

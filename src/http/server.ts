@@ -112,6 +112,35 @@ function apiRoutes(
   ];
 }
 
+// Answers a request whose route failed: a refusal as it is, anything else as an internal error that the log explains.
+function sendFailure(runtime: CoreRuntime, req: IncomingMessage, res: ServerResponse, error: unknown): void {
+  if (res.headersSent) return void res.destroy();
+  if (error instanceof HttpRefusal)
+    return sendJson(res, error.status, { error: { code: error.code, message: error.message } });
+  runtime.logDetail(`api ${req.method} failed: ${error instanceof Error ? error.stack : String(error)}`);
+  sendJson(res, 500, { error: { code: 'INTERNAL', message: 'Unexpected server error.' } });
+}
+
+/** The checks of large files of this process; why one ended without a verdict goes to the log. */
+function openLargeChecks(runtime: CoreRuntime): LargeChecks {
+  const onUnfinished = (error: unknown) =>
+    runtime.logDetail(`check of a large file not finished: ${error instanceof Error ? error.stack : String(error)}`);
+  return new LargeChecks({ onUnfinished });
+}
+
+/** Binds the listener to loopback; the port it got. */
+async function listen(server: Server, port: number): Promise<number> {
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+  const address = server.address();
+  return typeof address === 'object' && address ? address.port : 0;
+}
+
 export async function startApiServer(options: ApiServerOptions): Promise<ApiServer> {
   const configuredOrigin = options.publicOrigin === undefined ? null : originOf(options.publicOrigin);
   const trustProxy = options.trustProxy ?? false;
@@ -137,27 +166,13 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
 
   const server = createServer((req, res) => {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
-    route(req, res).catch((error: unknown) => {
-      if (res.headersSent) return void res.destroy();
-      if (error instanceof HttpRefusal)
-        return sendJson(res, error.status, { error: { code: error.code, message: error.message } });
-      options.runtime.logDetail(`api ${req.method} failed: ${error instanceof Error ? error.stack : String(error)}`);
-      sendJson(res, 500, { error: { code: 'INTERNAL', message: 'Unexpected server error.' } });
-    });
+    route(req, res).catch((error: unknown) => sendFailure(options.runtime, req, res, error));
   });
   server.headersTimeout = 20_000;
   server.requestTimeout = 60_000;
 
   try {
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(options.port ?? DEFAULT_API_PORT, '127.0.0.1', () => {
-        server.off('error', reject);
-        resolve();
-      });
-    });
-    const address = server.address();
-    port = typeof address === 'object' && address ? address.port : 0;
+    port = await listen(server, options.port ?? DEFAULT_API_PORT);
     publicOrigin = configuredOrigin ?? `http://127.0.0.1:${port}`;
     auth = await options.openAuth(publicOrigin);
     store = new AuthStore(auth.accountsFile);
@@ -179,9 +194,7 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
   const ciKeys = new CiKeyStore(auth.accountsFile);
   const flowOptions = { ...DEFAULT_DEVICE_FLOW, ...options.deviceFlow };
   const flow = new DeviceFlow(store, auth.accounts, flowOptions, Date.now, ciKeys);
-  const largeChecks = new LargeChecks({
-    onUnfinished: (error) => options.runtime.logDetail(`check of a large file not finished: ${String(error)}`),
-  });
+  const largeChecks = openLargeChecks(options.runtime);
   const files = { largeChecks, ...options.files };
   routes = apiRoutes(options.runtime, flow, auth, publicOrigin, clientKey, files);
 
