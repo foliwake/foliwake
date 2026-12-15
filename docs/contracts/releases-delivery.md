@@ -1020,7 +1020,8 @@ is `rangesOnlyAbove` in `DATA_FILE_FORMATS`, the longest range is `LONGEST_RANGE
 | a range of an allowed form and length that starts at or past the end | `416`, `Content-Range: bytes */<size>` |
 | `HEAD`, whatever its `Range` | `200` with the size in `Content-Length`, no body |
 | `If-None-Match` that matches, on a `HEAD` or a range that would be a `206` | `304`; a refusal or a `416` stands |
-| a range for which the store sends the whole file, another part or another length | `503`; the store's answer is cancelled before any header is sent |
+| a range for which the store names the whole file, another part or another length | `503`; the store's answer is cancelled before any header is sent |
+| a range for which the store names the right part, and its body then has fewer or more bytes | the response is aborted, see below |
 
 - **Every answer is `Cache-Control: no-store`**, the `206` too (`no-store, private` on preview): a cache may join
   parts that share an ETag and then send the whole file itself. A visitor's browser therefore keeps nothing of the
@@ -1028,10 +1029,20 @@ is `rangesOnlyAbove` in `DATA_FILE_FORMATS`, the longest range is `LONGEST_RANGE
 - **One decision.** `decideRangesOnly` (`@foliwake/origin/server`) takes the request, the ETag and the size, and
   decides for live, preview, branch previews, files of older previews and `foliwake dev`. Both ends and the length
   are judged as they were sent, before the end of the file cuts them.
+- **A store's wrong answer.** What the store says of its answer (the range, its length, the whole size) is checked
+  before any header is sent, and a wrong one is a `503`. A body can break that promise only after the `206` has begun:
+  as for every streamed file (§8.6.2), its bytes are counted as they pass, the newest are held back, and when there are
+  fewer or more than promised the connection ends with an error. The reader never gets as many bytes as
+  `Content-Length` named, so it sees a broken response and never a complete wrong one. Parts are not collected in
+  memory first.
 - **Order.** Emergency denies, then eligibility (a file that no release lists is the same `404`, which says nothing of
   its size), then the size, then the decision; only then at most one read, of the span that is answered. No response
   cache is asked or filled for such a file, so a whole copy that was cached earlier answers nobody. An origin asks the
-  store for the size once for each file and keeps it: the key names the bytes.
+  store for the size once for each file and keeps it (for the last 2,000 files of a site): the key names the bytes.
+  `foliwake dev` knows the size of a local file at once but its ETag only after it checked and hashed the file. It
+  refuses unread whatever is refused for any ETag: every GET without one closed range of at most 2 MiB, an `If-Range`
+  that is no ETag of such a file, and a range past the end without `If-Range`. So a damaged file answers these with
+  `403` or `416`. Every other request waits for the check, which answers `404` for a damaged file.
 - **Smaller files.** An indexed file of at most 8 MiB is delivered as §8.6.2 says, whole, by any range and immutable.
   Only its size is asked first, so a cached copy is used after the eligibility proof and not before it.
 - **An origin whose store cannot stream** answers a part with `503` and refuses the rest as above. One that cannot even

@@ -347,7 +347,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - The check runs again in `page check`, `foliwake dev` (once per version of the file), a sync, every preview and every
     publish of a page that links the file; a file behind a pointer is checked once and has a receipt after that.
   - <a id="indexed-files-in-parts"></a>**An indexed file over 8 MiB is sent in parts only**, since 2026-12-15: one
-    range with both ends, at most 2 MiB; anything else is `403`, on the site, its previews and `foliwake dev`
+    range with both ends, at most 2 MiB; other forms of `GET` are refused with `403` (a range past the end is `416`,
+    a matching `If-None-Match` on an allowed request `304`), on the site, its previews and `foliwake dev`
     ([guide](/guide/writing-content#large-indexed-files)). This stops a download in one go and nothing more: **a
     visitor can still copy the file piece by piece** and put it together. Foliwake does not limit how many requests an
     address makes; that limit belongs to the gateway, the proxy or CDN in front of it. The sizes have no setting, and

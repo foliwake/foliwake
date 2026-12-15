@@ -9,11 +9,14 @@
 // are kept: an older one is read and checked again. The ETag is the SHA-256 of the bytes, the same ETag the
 // file has on a published site. A file with a pointer beside it (`<path>.ptr`, file-layer §4) is served, whole or
 // by range, only when it is the pointer's blob (its size and SHA-256); otherwise, or with an invalid pointer, 404.
+// A large file sent in parts only refuses a whole GET and the like by its size, before it is read (contract §8.6.8).
 import { createHash } from 'node:crypto';
-import { type FileHandle, open } from 'node:fs/promises';
+import type { Stats } from 'node:fs';
+import { type FileHandle, open, stat } from 'node:fs/promises';
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
 import path from 'node:path';
 
+import { refusalAnswer, refusalByForm } from '@foliwake/origin/server';
 import { dataFileHeaders, isRangesOnly } from '@foliwake/release-formats/data-files';
 
 import { findExactFile } from '../content/local-path.js';
@@ -23,7 +26,7 @@ import { type Pointer, pointerPathOf, readPointerFor } from '../files/pointer.js
 import { limitOf } from '../files/size-limits.js';
 import { ClientGone, goneSignal } from '../shared/gone-signal.js';
 import { answerDevFile } from './dev-ranges.js';
-import { NotFound } from './local-code.js';
+import { BASE_HEADERS, NotFound } from './local-code.js';
 
 /** Whether `/media/<rest>` names a data file this site takes (decided by the extension alone). */
 export function isDevDataRequest(data: DataSettings | null, rest: readonly string[]): data is DataSettings {
@@ -53,8 +56,10 @@ const checkedFiles = new Map<string, CheckedFile>();
 
 /** Serves one data file; NotFound for a hidden, missing, oversized or invalid one. */
 export async function serveDevData(res: ServerResponse, request: DevDataRequest): Promise<void> {
-  const { realPath, kind, contentType, extension } = await findDataFile(request);
+  const found = await findDataFile(request);
+  const { realPath, kind, contentType, extension } = found;
   const pointer = await pointerOf(request); // before the file is opened: a refused pointer leaves nothing open
+  if (await refusedUnread(res, request, found)) return;
   const handle = await open(realPath, 'r');
   const checking = {
     handle,
@@ -78,6 +83,25 @@ export async function serveDevData(res: ServerResponse, request: DevDataRequest)
   await answerDevFile(res, { method: request.method, headers: request.headers ?? {} }, file);
 }
 
+// A request that a file of this size refuses in any version (a whole GET, say) is answered from its size alone, before
+// the file is checked or hashed. A path that is no file or over the limit is left to the check's 404.
+async function refusedUnread(res: ServerResponse, request: DevDataRequest, found: FoundDataFile): Promise<boolean> {
+  const { realPath, kind, extension } = found;
+  const stats = await stat(realPath);
+  const { size } = stats;
+  if (!isWithinLimit(stats, kind, request.data) || !isRangesOnly(extension, size)) return false;
+  const refusal = refusalByForm({ method: request.method, headers: request.headers ?? {} }, size);
+  if (refusal === null) return false;
+  const { status, headers, text } = refusalAnswer(refusal, size);
+  res.writeHead(status, { ...BASE_HEADERS, ...headers });
+  res.end(text);
+  return true;
+}
+
+function isWithinLimit(stats: Stats, kind: FileKind, data: DataSettings): boolean {
+  return stats.isFile() && stats.size <= limitOf(kind, data).maxBytes;
+}
+
 // The pointer beside the file, when there is one; NotFound when it cannot be used.
 async function pointerOf({ contentRoot, rest }: DevDataRequest): Promise<Pointer | null> {
   const segments = [...rest.slice(0, -1), pointerPathOf(rest[rest.length - 1] ?? '')];
@@ -95,7 +119,14 @@ function matchingPointer<T extends { size: number; sha256: string }>(facts: T, p
   return facts;
 }
 
-async function findDataFile({ contentRoot, data, rest }: DevDataRequest) {
+interface FoundDataFile {
+  realPath: string;
+  kind: FileKind;
+  contentType: string;
+  extension: string;
+}
+
+async function findDataFile({ contentRoot, data, rest }: DevDataRequest): Promise<FoundDataFile> {
   if (rest.length === 0 || rest.some((segment) => segment === '' || segment.startsWith('.'))) throw new NotFound();
   const extension = path.posix.extname(rest[rest.length - 1]).toLowerCase();
   const kind = kindFor(extension, data);
@@ -154,7 +185,7 @@ async function passesCheck({ handle, kind, extension, rest, signal }: Checking, 
 async function checkedFacts(checking: Checking) {
   const { handle, realPath, kind, data } = checking;
   const stats = await handle.stat();
-  if (!stats.isFile() || stats.size > limitOf(kind, data).maxBytes) throw new NotFound();
+  if (!isWithinLimit(stats, kind, data)) throw new NotFound();
   // Keyed by format too: one file reached under two extensions (a link) passes each format's check on its own.
   const checkedAs = `${storedExtOf(checking.extension)}:${realPath}`;
   const identity = identityOf(stats);

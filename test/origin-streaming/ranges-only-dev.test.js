@@ -7,9 +7,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
+import { pointerBytes } from '../../dist/files/pointer.js';
 import { createDevServer } from '../../dist/server/server.js';
-import { INDEXED_DATA, indexedFileOfSize } from '../files/indexed-helpers.js';
-import { assertPartsOnly } from '../helpers/ranges-only-cases.js';
+import { INDEXED_DATA, indexedFileOfSize, withBrokenTail } from '../files/indexed-helpers.js';
+import { assertPartsOnly, assertRefused, refusedRequests } from '../helpers/ranges-only-cases.js';
 import { FWIX_TYPE, WHOLE_LIMIT, request } from '../helpers/ranges-only-site.js';
 import { cleanupAll, makeWorkspace } from '../publish/helpers.js';
 
@@ -31,6 +32,12 @@ before(async () => {
   await mkdir(directory, { recursive: true });
   await writeData(directory, 'large.fwix', WHOLE_LIMIT + 1);
   await writeData(directory, 'small.fwix', WHOLE_LIMIT);
+  const damaged = withBrokenTail(files['large.fwix'].bytes);
+  await writeFile(path.join(directory, 'damaged.fwix'), damaged);
+  const mismatched = path.join(directory, 'mismatched.fwix');
+  await writeFile(mismatched, files['large.fwix'].bytes);
+  const pointer = { sha256: '0'.repeat(64), bytes: WHOLE_LIMIT + 1, type: FWIX_TYPE };
+  await writeFile(`${mismatched}.ptr`, pointerBytes(pointer));
   server = createDevServer({ cwd: ws, contentRoot: path.join(ws, 'content'), data: INDEXED_DATA, log: () => {} });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   port = server.address().port;
@@ -47,6 +54,19 @@ test('a file over 8 MiB: one closed range of at most 2 MiB, never the whole file
   await assertPartsOnly((options) => request(port, `${file.path}?v=1`, options), file);
   const part = await request(port, file.path, { headers: { Range: 'bytes=0-9' } });
   assert.equal(part.headers['content-type'], FWIX_TYPE);
+});
+
+test('a refused request does not read the file: it is refused though the file is damaged; a part is 404', T, async () => {
+  const size = WHOLE_LIMIT + 1;
+  for (const name of ['damaged.fwix', 'mismatched.fwix']) {
+    const get = (headers, method) => request(port, `/media/data/${name}`, { headers, method });
+    for (const [form, headers] of Object.entries(refusedRequests({ size }))) assertRefused(await get(headers), form);
+    assert.equal((await get({ Range: `bytes=${size}-${size}` })).status, 416);
+    for (const headers of [{ Range: 'bytes=0-9' }, { Range: 'bytes=0-9', 'If-Range': `"${'0'.repeat(64)}"` }]) {
+      assert.equal((await get(headers)).status, 404, name);
+    }
+    assert.equal((await get({}, 'HEAD')).status, 404, name);
+  }
 });
 
 test('a file of 8 MiB is sent whole, and by an open range', T, async () => {

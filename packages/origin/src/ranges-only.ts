@@ -24,13 +24,15 @@ export interface RangesOnlyFile {
 
 /** The answer due: `head` (the size, no body), one span of bytes, or an answer without any of the file. */
 export type RangesOnlyDecision =
-  | { kind: 'head' }
-  | { kind: 'not-modified' }
-  | { kind: 'range'; start: number; end: number }
-  | { kind: 'unsatisfiable' }
-  | { kind: 'refused' };
+  { kind: 'head' } | { kind: 'not-modified' } | { kind: 'range'; start: number; end: number } | RangesOnlyRefusal;
 
-const REFUSED: RangesOnlyDecision = { kind: 'refused' };
+/** The answers that say nothing of the file but its size. */
+export type RangesOnlyRefusal = { kind: 'unsatisfiable' } | { kind: 'refused' };
+
+const REFUSED: RangesOnlyRefusal = { kind: 'refused' };
+
+/** The shape of every ETag these files have: their SHA-256 in hex. */
+const SHA256_ETAG = /^"[0-9a-f]{64}"$/;
 
 /** The body of a refusal, one line. */
 export const RANGES_ONLY_REFUSAL = [
@@ -42,7 +44,10 @@ export const RANGES_ONLY_REFUSAL = [
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 // Both ends are checked as they were sent: a range the end of the file would shorten is still too long.
-function askedSpan(range: string | undefined, size: number): RangesOnlyDecision {
+function askedSpan(
+  range: string | undefined,
+  size: number,
+): { kind: 'range'; start: number; end: number } | RangesOnlyRefusal {
   const asked = closedByteRange(range);
   if (asked === null || asked.last - asked.first >= BigInt(LONGEST_RANGE_BYTES)) return REFUSED;
   if (asked.first >= BigInt(size)) return { kind: 'unsatisfiable' };
@@ -55,6 +60,20 @@ function decideGet(headers: IncomingHttpHeaders, { etag, size }: RangesOnlyFile)
   const ifRange = headers['if-range'];
   if (ifRange !== undefined && ifRange !== etag) return REFUSED;
   return askedSpan(headers.range, size);
+}
+
+/**
+ * The refusal that `request` gets whatever the file's ETag is, or null when the answer may depend on it. For a reader
+ * that learns the ETag only by reading the file (`foliwake dev`): what is refused here is refused unread.
+ */
+export function refusalByForm({ method, headers }: RangesOnlyRequest, size: number): RangesOnlyRefusal | null {
+  if (method === 'HEAD') return null;
+  const ifRange = headers['if-range'];
+  if (ifRange !== undefined && !SHA256_ETAG.test(String(ifRange))) return REFUSED;
+  const asked = askedSpan(headers.range, size);
+  if (asked.kind === 'refused') return asked;
+  // With an If-Range this is a 416 for this version and a 403 for another.
+  return asked.kind === 'unsatisfiable' && ifRange === undefined ? asked : null;
 }
 
 /** What `request` gets of a file that is delivered by ranges only. */
@@ -80,14 +99,19 @@ const withoutBytes = (status: number, headers: OutgoingHttpHeaders, text = ''): 
   bytes: null,
 });
 
+/** A refusal as a response. */
+export function refusalAnswer({ kind }: RangesOnlyRefusal, size: number): RangesOnlyAnswer {
+  if (kind === 'refused') return withoutBytes(403, NO_STORE_TEXT_HEADERS, RANGES_ONLY_REFUSAL);
+  return withoutBytes(416, { ...NO_STORE, 'Content-Range': `bytes */${size}` });
+}
+
 /** The decision as a response. `fileHeaders`: the file's type and what else its format is served with. */
 export function rangesOnlyAnswer(
   decision: RangesOnlyDecision,
   { etag, size }: RangesOnlyFile,
   fileHeaders: OutgoingHttpHeaders,
 ): RangesOnlyAnswer {
-  if (decision.kind === 'refused') return withoutBytes(403, NO_STORE_TEXT_HEADERS, RANGES_ONLY_REFUSAL);
-  if (decision.kind === 'unsatisfiable') return withoutBytes(416, { ...NO_STORE, 'Content-Range': `bytes */${size}` });
+  if (decision.kind === 'refused' || decision.kind === 'unsatisfiable') return refusalAnswer(decision, size);
   const base = { 'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'bytes' };
   const headers = { ...fileHeaders, ...base, ...NO_STORE, ETag: etag };
   if (decision.kind === 'not-modified') return withoutBytes(304, headers);

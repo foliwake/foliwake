@@ -69,7 +69,15 @@ export type {
   TlsOptions,
 } from './options.js';
 export { PLAIN_VERSION } from './plain-pages.js';
-export { type RangesOnlyAnswer, type RangesOnlyDecision, decideRangesOnly, rangesOnlyAnswer } from './ranges-only.js';
+export {
+  type RangesOnlyAnswer,
+  type RangesOnlyDecision,
+  type RangesOnlyRefusal,
+  decideRangesOnly,
+  rangesOnlyAnswer,
+  refusalAnswer,
+  refusalByForm,
+} from './ranges-only.js';
 export { readGrants } from './read-context.js';
 export { type ReadLimits, WORKER_READ_LIMITS, createBoundedStore } from './read-limits.js';
 export { BROKER_CONTRACT } from './broker-entrypoint.js';

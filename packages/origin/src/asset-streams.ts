@@ -74,7 +74,11 @@ function verifiedStream(body: ReadableStream<Uint8Array>, asset: StreamedAsset, 
 // A range is held to its length, not hashed: more bytes than promised, or fewer, fail the response. As in
 // verifiedStream, the newest chunk waits for the next, and the last for the end of the store's stream, so a
 // reader never gets all the bytes its Content-Length promised from a store that then sends more.
-export function countedStream(body: ReadableStream<Uint8Array>, key: string, size: number): ReadableStream<Uint8Array> {
+export function countedStream(
+  body: ReadableStream<Uint8Array>,
+  key: string,
+  size: number,
+): ReadableStream<Uint8Array> {
   let received = 0;
   let held: Uint8Array | null = null;
   const counting = new TransformStream<Uint8Array, Uint8Array>({
@@ -135,7 +139,11 @@ async function headOrFail(streams: AssetStreams, key: string): Promise<Extract<H
   return facts;
 }
 
-export async function openOrFail(streams: AssetStreams, key: string, range?: string): Promise<Exclude<StreamResult, { status: 'missing' }>> {
+export async function openOrFail(
+  streams: AssetStreams,
+  key: string,
+  range?: string,
+): Promise<Exclude<StreamResult, { status: 'missing' }>> {
   const opened = await translated(key, () => streams.open(key, range));
   if (opened.status === 'missing') throw new Unavailable(`eligible asset ${key} is missing from the store`);
   return opened;

@@ -77,6 +77,8 @@ export async function assertWithoutBytes(get, file) {
     assert.equal(past.status, 416);
     assert.equal(past.headers['content-range'], `bytes */${file.size}`);
     assert.match(past.headers['cache-control'], NO_STORE);
+    const held = await get({ headers: { Range: `bytes=${start}-${end}`, 'If-None-Match': file.etag } });
+    assert.equal(held.status, 416, 'If-None-Match does not turn a 416 into a 304');
   }
   for (const headers of [{}, { Range: 'bytes=0-9' }, { Range: 'bytes=0-' }]) {
     const head = await get({ method: 'HEAD', headers });

@@ -4,14 +4,23 @@
 // file of another kind are delivered as before.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { after, before, describe, test } from 'node:test';
 
 import { LONGEST_RANGE_BYTES, isRangesOnly, rangesOnlyAbove } from '@foliwake/release-formats/data-files';
 import { assetCacheKey } from '@foliwake/origin/response-cache';
-import { WORKER_READ_LIMITS, startOrigin, storeAssetStreams } from '@foliwake/origin/server';
+import {
+  WORKER_READ_LIMITS,
+  decideRangesOnly,
+  refusalByForm,
+  startOrigin,
+  startSitesOrigin,
+  storeAssetStreams,
+} from '@foliwake/origin/server';
+import { createMemoryStore } from '@foliwake/versioned-repository/store';
 import { MAX_BLOCK_MEMBER } from '../../packages/indexed-file/dist/constants.js';
 import { assetFromCache } from '../../packages/worker-origin/src/asset-response.js';
-import { assertPartsOnly, assertRefused, assertRefusals } from '../helpers/ranges-only-cases.js';
+import { assertPartsOnly, assertRefused, assertRefusals, refusedRequests } from '../helpers/ranges-only-cases.js';
 import {
   BRANCH_HOST,
   FWIX_TYPE,
@@ -21,6 +30,7 @@ import {
   rangesOnlyStore,
   request,
 } from '../helpers/ranges-only-site.js';
+import { releaseObjects } from '../origin-streaming/fake-s3.mjs';
 
 const T = { timeout: 60_000 };
 const IMMUTABLE = 'public, max-age=31536000, immutable';
@@ -203,6 +213,142 @@ describe('a store that answers a range with anything else is cancelled, and the 
     const port = await origin({ assetStreams: { head, open: streams.open } });
     const ask = () => request(port, large.path, { headers: { Range: 'bytes=0-9' } });
     assert.deepEqual([(await ask()).status, (await ask()).status], [503, 206]);
+  });
+});
+
+/** Reads a response that must break off: how many bytes came, and whether it ended as a complete one. */
+function brokenRequest(port, pathname, headers) {
+  return new Promise((resolve) => {
+    const outcome = { status: null, received: 0, complete: false };
+    const done = () => resolve(outcome);
+    const sent = http.get({ host: '127.0.0.1', port, path: pathname, headers, agent: false }, (res) => {
+      outcome.status = res.statusCode;
+      res.on('data', (chunk) => (outcome.received += chunk.length));
+      res.on('error', () => {});
+      res.on('close', () => {
+        outcome.complete = res.complete;
+        done();
+      });
+    });
+    sent.on('error', done);
+  });
+}
+
+describe('a store that names the right part and sends another number of bytes: the response breaks off', () => {
+  const PART = 300_000;
+  const bodies = {
+    'one byte short, in one piece': [PART - 1],
+    'one byte long, in one piece': [PART + 1],
+    'one byte short, in pieces': [100_000, 100_000, 99_999],
+    'one byte long, in pieces': [100_000, 100_000, 100_000, 1],
+    'no byte at all': [],
+  };
+
+  async function partOf(lengths) {
+    const { assetStreams } = alteredStreams(async (streams, key, range) => {
+      const opened = await streams.open(key, range);
+      const stream = ReadableStream.from(lengths.map((length) => new Uint8Array(length)));
+      return { ...opened, stream };
+    });
+    const port = await origin({ assetStreams });
+    return brokenRequest(port, large.path, { Range: `bytes=0-${PART - 1}` });
+  }
+
+  for (const [name, lengths] of Object.entries(bodies)) {
+    test(name, T, async () => {
+      const outcome = await partOf(lengths);
+      assert.equal(outcome.complete, false, 'never a complete response');
+      assert.ok(outcome.received < PART, `${outcome.received} of ${PART} bytes`);
+      assert.ok(outcome.status === null || outcome.status === 206);
+    });
+  }
+
+  test('the right number of bytes completes', T, async () => {
+    const outcome = await partOf([100_000, 100_000, 100_000]);
+    assert.deepEqual(outcome, { status: 206, received: PART, complete: true });
+  });
+});
+
+describe('remembered sizes', () => {
+  /** Streams that tell `sizeOf(key)` for every file, and the keys they were asked about. */
+  function sizes(sizeOf) {
+    const asked = [];
+    const head = async (key) => {
+      asked.push(key);
+      return { status: 'ok', size: sizeOf(key), contentType: null };
+    };
+    const open = () => assert.fail('no file is read');
+    return { asked, assetStreams: { head, open } };
+  }
+
+  async function storeListing(mediaKeys) {
+    const listing = createMemoryStore();
+    const { objects } = releaseObjects({ mediaKeys });
+    for (const [key, { bytes }] of Object.entries(objects)) await listing.putCreateOnly(key, bytes);
+    return listing;
+  }
+
+  test('at most 2,000 are kept: the oldest is asked for again, and answered the same', T, async () => {
+    const keys = Array.from({ length: 2001 }, (_, i) => `media/${i.toString(16).padStart(64, '0')}.fwix`);
+    const { asked, assetStreams } = sizes(() => WHOLE_LIMIT + 1);
+    const port = await origin({ store: await storeListing(keys), assetStreams });
+    const ask = async (key) => {
+      const head = await request(port, `/${key}`, { method: 'HEAD' });
+      assert.equal(head.headers['content-length'], String(WHOLE_LIMIT + 1));
+      assertRefused(await request(port, `/${key}`), key);
+    };
+    for (const key of keys) await request(port, `/${key}`, { method: 'HEAD' });
+    assert.equal(asked.length, keys.length);
+    await ask(keys[2000]);
+    assert.equal(asked.length, keys.length, 'the newest is remembered');
+    await ask(keys[0]);
+    assert.deepEqual(asked.slice(keys.length), [keys[0]]);
+  });
+
+  test('two sites of one listener share neither a size nor the proof that a file is published', T, async () => {
+    const listed = [large.key, legacy.key];
+    const a = sizes(() => WHOLE_LIMIT + 1);
+    const b = sizes(() => WHOLE_LIMIT + 2);
+    const sites = [
+      { id: 'a', store: await storeListing(listed), assetStreams: a.assetStreams, liveHosts: ['a.localhost'] },
+      { id: 'b', store: await storeListing([large.key]), assetStreams: b.assetStreams, liveHosts: ['b.localhost'] },
+    ];
+    const server = await startSitesOrigin({ channel: 'live', port: 0, sites, log() {} });
+    servers.push(server);
+    const sizeAt = async (host, file) => {
+      const head = await request(server.address().port, file.path, { method: 'HEAD', host });
+      return head.status === 200 ? Number(head.headers['content-length']) : head.status;
+    };
+    for (let time = 1; time <= 2; time += 1) {
+      assert.equal(await sizeAt('a.localhost', large), WHOLE_LIMIT + 1);
+      assert.equal(await sizeAt('b.localhost', large), WHOLE_LIMIT + 2);
+      assert.equal(await sizeAt('a.localhost', legacy), WHOLE_LIMIT + 1);
+      assert.equal(await sizeAt('b.localhost', legacy), 404);
+    }
+    assert.deepEqual([a.asked, b.asked], [listed, [large.key]]);
+  });
+});
+
+describe('a refusal that needs no ETag', () => {
+  test('is the answer that the whole decision gives, and covers every refused form', () => {
+    const past = { Range: `bytes=${large.size}-${large.size}` };
+    const forms = Object.entries(refusedRequests(large));
+    for (const [name, sent] of [...forms, ['past the end', past], ['a part', { Range: 'bytes=0-9' }]]) {
+      const headers = Object.fromEntries(Object.entries(sent).map(([key, value]) => [key.toLowerCase(), value]));
+      const asked = { method: 'GET', headers };
+      const early = refusalByForm(asked, large.size);
+      if (name === 'a part') assert.equal(early, null);
+      else assert.deepEqual(early, decideRangesOnly(asked, large), name);
+      assert.equal(refusalByForm({ ...asked, method: 'HEAD' }, large.size), null, name);
+    }
+  });
+
+  test('waits for the ETag when If-Range may name this version', () => {
+    for (const range of ['bytes=0-9', `bytes=${large.size}-${large.size}`]) {
+      const headers = { range, 'if-range': legacy.etag };
+      assert.equal(refusalByForm({ method: 'GET', headers }, large.size), null);
+      assert.equal(decideRangesOnly({ method: 'GET', headers }, large).kind, 'refused');
+    }
   });
 });
 
