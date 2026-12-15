@@ -5,6 +5,28 @@ import { Args, Command, Flags } from '@oclif/core';
 
 const MIN_MEMORY = 1_048_576;
 
+function conflictProblem(named: string, folder: string): Error {
+  const message =
+    `${named} is named, but this folder has ${folder}: run the build from another folder, ` +
+    "or name the folder's configuration";
+  return Object.assign(new Error(message), { code: 'CONFIG_CONFLICT' });
+}
+
+/**
+ * The configuration of the build: --config, FOLIWAKE_CONFIG or the current folder's; undefined when there is none.
+ * When one is named and the folder has another, the build stops: a named file must never replace the credentials
+ * of the site it runs in.
+ */
+async function chosenConfiguration(configFlag: string | undefined): Promise<string | undefined> {
+  const { chooseConfig, folderConfig } = await import('../../config-file.js');
+  const choice = chooseConfig(configFlag, { env: process.env, announce: false });
+  if (choice === null) return undefined;
+  if (choice.source === 'folder') return choice.file;
+  const folder = folderConfig(process.cwd());
+  if (folder !== null && path.resolve(folder) !== path.resolve(choice.file)) throw conflictProblem(choice.file, folder);
+  return choice.file;
+}
+
 export default class IndexBuild extends Command {
   static description =
     'Build one indexed file (.fwix) from CSV or JSONL rows, under the public-projection policy of a dataset ' +
@@ -63,6 +85,7 @@ export default class IndexBuild extends Command {
     const { buildIndexFile } = await import('../../../tabular/index-build.js');
     const { describeIndexError } = await import('../../../tabular/describe.js');
     try {
+      const configFile = await chosenConfiguration(flags.config);
       const report = await buildIndexFile({
         inputs,
         datasetFile: flags.dataset,
@@ -75,7 +98,7 @@ export default class IndexBuild extends Command {
         ...(flags.delimiter === undefined
           ? {}
           : { delimiter: flags.delimiter === 'tab' ? '\t' : (flags.delimiter as ',' | ';') }),
-        ...(flags.config === undefined ? {} : { config: flags.config }),
+        ...(configFile === undefined ? {} : { configFile }),
       });
       this.log(`Built ${path.resolve(flags.out)}: dataset ${report.dataset}, file ${report.file}`);
       this.log(`  rows read ${report.rows}, not public ${report.notPublic}, records ${report.records}`);

@@ -39,7 +39,8 @@ export interface BuildOptions {
   workDir?: string;
   format?: InputFormat;
   delimiter?: CsvDelimiter;
-  config?: string;
+  /** The site configuration file the command chose; absent when there is none (no secret check). */
+  configFile?: string;
 }
 
 export interface BuildReport {
@@ -219,7 +220,7 @@ function checkCounts(sorted: number, written: number): void {
 }
 
 async function build(options: BuildOptions, plan: AcceptedFilePlan, work: string, partial: string) {
-  const secrets = await siteSecrets(options.config);
+  const secrets = await siteSecrets(options.configFile);
   const projector = new RowProjector(plan, secrets.leaksSecret);
   const sorter = new ExternalSorter(work, options.memoryBytes);
   const counts = await sortRows(options, projector, sorter);

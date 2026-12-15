@@ -1,15 +1,13 @@
 // P6 in the CLI (design §3): rows are compared, with the engine's own secret set, with the credential values of
-// the site configuration the command runs in. The configuration is loaded and checked as every engine command
-// loads it (an invalid one stops the build: it can never weaken the check), with the sites of a server's site
-// store; every credential variable it names is resolved by the engine's credential provider. Values are only
-// compared; none is printed.
+// the site configuration the command runs in (the command chooses the file; this layer never imports the CLI).
+// The configuration is loaded and checked as every engine command loads it (an invalid one stops the build: it can
+// never weaken the check), with the sites of a server's site store; every credential variable it names is resolved
+// by the engine's credential provider. Values are only compared; none is printed.
 import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 
 import { BRAND } from '@foliwake/release-formats/brand';
 import type { LeaksSecret } from '@foliwake/tabular-core';
 
-import { chooseConfig, folderConfig } from '../cli/config-file.js';
 import { credentialProviderFor } from '../credentials/provider.js';
 import { parseProjectConfig } from '../sites/config.js';
 import { credentialFields, SITE_CREDENTIAL_DEFAULTS } from '../sites/credential-env.js';
@@ -127,27 +125,9 @@ export function secretMatcher(values: string[]): LeaksSecret {
   return (text) => short.has(text) || set.leaks(text);
 }
 
-/**
- * The configuration of the build: --config, FOLIWAKE_CONFIG or the current folder's. When one is named and the
- * folder has another, the build stops: a named file must never replace the credentials of the site it runs in.
- */
-function chosenConfiguration(configFlag: string | undefined, env: NodeJS.ProcessEnv): string | null {
-  const choice = chooseConfig(configFlag, { env, announce: false });
-  if (choice === null || choice.source === 'folder') return choice?.file ?? null;
-  const folder = folderConfig(process.cwd());
-  if (folder !== null && path.resolve(folder) !== path.resolve(choice.file)) {
-    const message =
-      `${choice.file} is named, but this folder has ${folder}: run the build from another folder, ` +
-      "or name the folder's configuration";
-    throw configProblem('CONFIG_CONFLICT', message);
-  }
-  return choice.file;
-}
-
-/** The secret check of a build. */
-export async function siteSecrets(configFlag: string | undefined, env = process.env): Promise<SiteSecrets> {
-  const file = chosenConfiguration(configFlag, env);
-  if (file === null) return { leaksSecret: null, summary: 'no secret check: no site configuration here' };
+/** The secret check of a build, with the configuration file the command chose (none: no secret check). */
+export async function siteSecrets(file: string | undefined, env = process.env): Promise<SiteSecrets> {
+  if (file === undefined) return { leaksSecret: null, summary: 'no secret check: no site configuration here' };
   const names = credentialNames(await effectiveConfiguration(file, env));
   const values = [...new Set(await resolvedValues(names, env))];
   const summary = `secret check: ${values.length} credential value(s) of ${file}`;
