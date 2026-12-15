@@ -104,9 +104,13 @@ export class CheckPool {
     });
   }
 
-  /** Ends every thread; a check that runs fails. The pool starts new ones when it is asked again. */
+  /** Ends every thread; a check that runs or waits fails. The pool starts new threads when it is asked again. */
   async close(): Promise<void> {
     clearTimeout(this.#idle);
+    for (const job of this.#queue.splice(0)) {
+      job.check.signal?.removeEventListener('abort', job.leave);
+      job.reject(closed());
+    }
     for (const limit of this.#running.values()) limit.stop(closed());
     await Promise.all(this.#all.map((thread) => thread.stop()));
   }

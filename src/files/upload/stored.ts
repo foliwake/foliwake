@@ -111,11 +111,15 @@ function storedSource(store: Store, file: DeclaredFile): ByteSource {
  */
 export type KnownBytes = 'written-now' | 'unknown';
 
-/** The object does not hold the bytes its key names. */
+/** The object was read whole, and its bytes do not have the SHA-256 its key names. */
 class StoredDifferent extends Error {}
 
+// A read that ended without all the bytes: the object went away meanwhile, or the store cut it short. That says nothing
+// about its bytes, so it is an error of the store, never a refusal.
+const incomplete = ({ key }: DeclaredFile) => new StoreError('unavailable', `read ${key}: it is gone or was cut short`);
+
 // The object hashed whole (unless its `bytes` are known), then what its format's check holds in memory, read; throws
-// StoredDifferent.
+// StoredDifferent, or an error of the store when a read gives less than the object.
 async function readStored(
   store: Store,
   file: DeclaredFile,
@@ -123,11 +127,13 @@ async function readStored(
 ): Promise<ByteReader> {
   if (bytes === 'unknown') {
     const read = await checkStoredStream(store, file.key, `sha256:${file.sha256}`, null, { signal }); // never an ETag
-    if (read.status !== 'same') throw new StoredDifferent();
+    const isWhole = read.status !== 'missing' && read.read === file.bytes;
+    if (!isWhole) throw incomplete(file);
+    if (read.status === 'different') throw new StoredDifferent();
   }
   const needed = bytesToCheck(file.format, file.bytes);
   const loaded = await readLeading(store, file.key, needed, signal);
-  if (loaded.length !== needed) throw new StoredDifferent();
+  if (loaded.length !== needed) throw incomplete(file);
   return bytesReader(loaded, file.bytes);
 }
 

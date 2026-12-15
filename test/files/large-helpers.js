@@ -20,6 +20,14 @@ export const keyOf = (bytes) => `media/${sha256Of(bytes)}.fwix`;
 export const receiptOf = (bytes) => `file-facts/v1/${sha256Of(bytes)}.json`;
 export const pointerOf = (bytes) => ({ sha256: sha256Of(bytes), bytes: bytes.length, type: FWIX_TYPE });
 
+/** What NO_CHECKS makes of a stored file that was asked to be checked. */
+export const NOT_CHECKED = {
+  status: 'unverified',
+  code: 'FILE_CHECK_BUSY',
+  message: 'The file is stored; another large file is being checked first. Ask again later.',
+  retryAfter: 5,
+};
+
 /** The answer of a batch about one file. */
 export async function asked(t, bytes, operation = 'check') {
   const { status, body } = await batch(t, [declaredOf(bytes)], t.ownerKey, operation);

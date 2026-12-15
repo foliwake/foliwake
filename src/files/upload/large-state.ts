@@ -9,8 +9,8 @@ import { type KnownBytes, type StoredState, storedState } from './stored.js';
 export const CHECK_POLL_S = 5;
 
 /**
- * A large file that is stored and not accepted. `verifying`: its check runs here. `unverified`: nothing is claimed; with
- * a code, why: FILE_CHECK_BUSY (another file is being checked, ask the upload batch again after `retryAfter`) or
+ * A large file that is stored and not accepted. `verifying`: its check runs here. `unverified`: nothing is claimed;
+ * with a code, why: FILE_CHECK_BUSY (another file is being checked, ask the upload batch again after `retryAfter`) or
  * CHECK_UNFINISHED (the check here ended without a verdict).
  */
 export type Unaccepted =

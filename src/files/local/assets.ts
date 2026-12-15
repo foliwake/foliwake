@@ -115,7 +115,7 @@ export interface PointerStatus {
   path: string;
   sha256: string;
   bytes: number;
-  /** What the site's store has: present, missing, refused, or stored with its whole check still running or not passed. */
+  /** What the site's store has: present, missing, refused, or stored with its whole check running or not passed. */
   store: 'present' | 'missing' | 'verifying' | 'unverified' | 'refused';
   /** The server's code: why a file is refused, or why its check ended without a verdict. */
   code?: string;
