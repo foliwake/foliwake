@@ -153,7 +153,15 @@ async function engineCopy(dir, foliwake) {
   const cli = await realpath(path.join(REPO, 'node_modules', '@foliwake', 'cli'));
   await symlink(cli, path.join(modules, '@foliwake', 'cli'), 'dir');
   // The engine's library packages (read only here; nothing is built in this copy).
-  const libraries = ['plugin-api', 'versioned-repository', 'eligibility', 'release-formats', 'origin'];
+  const libraries = [
+    'plugin-api',
+    'versioned-repository',
+    'eligibility',
+    'release-formats',
+    'origin',
+    'indexed-file',
+    'tabular-core',
+  ];
   const appPackages = ['blocks-contract', 'server', 'client', 'react', 'next'];
   for (const library of [...libraries, ...appPackages]) {
     if (!(library in foliwake)) await symlink(path.join(REPO, 'packages', library), path.join(modules, '@foliwake', library), 'dir');
