@@ -1,0 +1,19 @@
+{
+  "name": "small",
+  "description": "Development profile: a chain of 100 live releases on a 1,000-page site.",
+  "depth": 100,
+  "pages": 1000,
+  "pagesPerFolder": 50,
+  "imagePages": 300,
+  "maxParagraphs": 3,
+  "maxPagesPerPublish": 20,
+  "mix": { "code": 4, "rollback": 3, "unpublish": 5, "preview": 6 },
+  "checkpoint": { "every": 50, "depths": [10, 30, 100], "keep": 2 },
+  "measure": {
+    "probeReps": 5,
+    "walkReps": 3,
+    "warmRequests": 1000,
+    "concurrency": [1, 8, 64],
+    "burst": 100
+  }
+}

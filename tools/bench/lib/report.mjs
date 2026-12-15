@@ -1,0 +1,190 @@
+// `report`: results.json (analysis.mjs) and a short report.md for people.
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import { analyse } from './analysis.mjs';
+import { checkpoints } from './checkpoint.mjs';
+import { openContext } from './context.mjs';
+import { readLines } from './series.mjs';
+
+const ms = (value) => (value === null || value === undefined ? '–' : `${Math.round(value)}`);
+const mib = (bytes) => `${((bytes ?? 0) / 2 ** 20).toFixed(1)} MiB`;
+
+function table(header, rows) {
+  const line = (cells) => `| ${cells.join(' | ')} |`;
+  return [line(header), line(header.map(() => '---')), ...rows.map(line)].join('\n');
+}
+
+const section = (title, ...parts) => `## ${title}\n\n${parts.join('\n\n')}`;
+
+function achievedLines(a) {
+  if (!a) return ['Achieved: not recorded yet (the build has not finished).'];
+  return [
+    `Achieved: depth ${a.depth}, ${a.pagesInHead} pages in the head, ${a.mediaEver} media keys ever on the chain,`,
+    `${a.storeObjects} store objects (${mib(a.storeBytes)}), no-ops ${a.noOps}.`,
+    `Releases by kind: ${JSON.stringify(a.releasesByKind)}.`,
+  ];
+}
+
+function headerSection(results, manifest) {
+  return [
+    `# Bench run ${results.run}`,
+    '',
+    `Profile \`${results.profile}\`, image \`${manifest.image.id}\` (engine ${manifest.engineCommit ?? 'unknown'}),`,
+    `store ${manifest.store.variant}, seed \`${manifest.seed}\`,`,
+    `host ${manifest.host.cpu.model} x${manifest.host.cpu.count}.`,
+    '',
+    ...achievedLines(results.achieved),
+  ].join('\n');
+}
+
+function kindRows(byKind) {
+  return Object.entries(byKind).map(([kind, v]) => [
+    kind,
+    v.mainServerMs.n,
+    ms(v.mainServerMs.p50),
+    ms(v.mainServerMs.max),
+    ms(v.totalMs.p50),
+  ]);
+}
+
+function stepRows(steps) {
+  return Object.entries(steps).map(([name, v]) => [
+    name,
+    v.serverMs.n,
+    ms(v.serverMs.p50),
+    ms(v.serverMs.max),
+    ms(v.queueMs.p50),
+    v.incompleteTraces,
+    v.missingTraces,
+  ]);
+}
+
+function buildSection(build) {
+  const note = [
+    'Main step: the step that moves live (publish, unpublish, rollback, code release), or the preview of a',
+    'preview-only operation. Server time: the operation row, accepted to finished. Queue: accepted to the',
+    "trace root's start. Checkpoint-adjacent samples are left out.",
+  ].join('\n');
+  const kinds = table(['kind', 'n', 'main p50 ms', 'main max ms', 'whole operation p50 ms'], kindRows(build.byKind));
+  const header = [
+    'step',
+    'n',
+    'server p50 ms',
+    'server max ms',
+    'queue p50 ms',
+    'traces at the span cap',
+    'traces without root',
+  ];
+  return section('Build', note, kinds, table(header, stepRows(build.steps)));
+}
+
+function curveSection(build) {
+  const rows = [];
+  for (const [kind, bins] of Object.entries(build.curve)) {
+    for (const [bin, v] of Object.entries(bins)) rows.push([kind, bin, v.n, ms(v.p50), ms(v.max)]);
+  }
+  const { first, last } = build.publishPhases;
+  const names = Object.keys(last)
+    .sort((a, b) => (last[b] ?? 0) - (last[a] ?? 0))
+    .slice(0, 8);
+  const phases = table(
+    ['phase', 'first fifth', 'last fifth'],
+    names.map((name) => [name, ms(first[name]), ms(last[name])]),
+  );
+  const curveTable = table(['kind', 'depth', 'n', 'main p50 ms', 'main max ms'], rows);
+  return section('Time against depth (exploratory: the mixed build)', curveTable, 'Publish phases, median ms:', phases);
+}
+
+function sectionA(A) {
+  const rows = Object.entries(A.mainServerMs).map(([depth, v]) => [
+    depth,
+    v.n,
+    ms(v.p50),
+    ms(v.max),
+    ms(A.steps.sync[depth]?.p50),
+    ms(A.steps.preview[depth]?.p50),
+    ms(A.totalMs[depth]?.p50),
+  ]);
+  const header = ['depth', 'n', 'publish p50 ms', 'publish max ms', 'sync p50 ms', 'preview p50 ms', 'whole p50 ms'];
+  return section('A. The same 10-page publish against depth (restored checkpoints, interleaved)', table(header, rows));
+}
+
+function sectionC(C) {
+  const rows = Object.entries(C).map(([key, v]) => [key, v.n, ms(v.p50), ms(v.max), v.wrong]);
+  const header = ['key', 'n', 'ttfb p50 ms', 'ttfb max ms', 'wrong answers'];
+  return section('C. Delivery, cold (a process restart before each request)', table(header, rows));
+}
+
+function sectionD(D) {
+  const warm = Object.entries(D.warm).map(([key, v]) => [key, v.n, ms(v.p50), ms(v.p95), ms(v.p99), v.wrong]);
+  const loop = D.concurrency.map((v) => [
+    v.clients,
+    v.total,
+    Math.round(v.throughput),
+    ms(v.ttfbMs.p50),
+    ms(v.ttfbMs.p95),
+    ms(v.ttfbMs.p99),
+    v.errors,
+    v.wrong,
+  ]);
+  const bursts = Object.entries(D.bursts).map(([name, v]) => [
+    name,
+    v.requests,
+    ms(v.wallMs),
+    ms(v.ttfbMs.p50),
+    ms(v.ttfbMs.max),
+    v.wrong,
+  ]);
+  return section(
+    'D. Delivery, warm',
+    table(['key', 'n', 'p50 ms', 'p95 ms', 'p99 ms', 'wrong'], warm),
+    table(['clients', 'requests', 'req/s', 'p50 ms', 'p95 ms', 'p99 ms', 'errors', 'wrong'], loop),
+    table(['burst (cold process)', 'requests', 'wall ms', 'ttfb p50 ms', 'ttfb max ms', 'wrong'], bursts),
+  );
+}
+
+function sectionE(E) {
+  const rows = [];
+  for (const [key, depths] of Object.entries(E)) {
+    for (const [depth, v] of Object.entries(depths)) {
+      rows.push([key, depth, v.ttfbMs.n, ms(v.ttfbMs.p50), ms(v.ttfbMs.max), ms(v.memoryMiB.p50), v.wrong]);
+    }
+  }
+  const header = ['key', 'depth', 'n', 'ttfb p50 ms', 'ttfb max ms', 'RSS p50 MiB', 'wrong'];
+  return section("E. Docker's cold walk against depth (no release limit: a cost, never a 503)", table(header, rows));
+}
+
+function flagsSection(flags) {
+  const lines = flags.slice(0, 20).map((flag) => `- ${JSON.stringify(flag)}`);
+  return section('Flags', flags.length ? lines.join('\n') : 'None.');
+}
+
+function limitsSection(limits) {
+  return section('Limits of this baseline', limits.map((limit) => `- ${limit}`).join('\n'));
+}
+
+async function resultsOf(ctx) {
+  const measured = await readFile(path.join(ctx.run.dir, 'measure.json'), 'utf8').then(JSON.parse, () => null);
+  return analyse({
+    manifest: ctx.manifest,
+    plan: ctx.plan,
+    measured,
+    checkpoints: await checkpoints(ctx.run),
+    series: await readLines(ctx.files.series),
+    phases: await readLines(ctx.files.phases),
+  });
+}
+
+/** Writes results.json and report.md; returns the report's path. */
+export async function writeReport(id) {
+  const ctx = await openContext(id);
+  const results = await resultsOf(ctx);
+  await writeFile(ctx.files.results, `${JSON.stringify(results, null, 2)}\n`);
+  const sections = [headerSection(results, ctx.manifest), buildSection(results.build), curveSection(results.build)];
+  const s = results.scenarios;
+  if (s) sections.push(sectionA(s.A), sectionC(s.C), sectionD(s.D), sectionE(s.E));
+  sections.push(flagsSection(results.build.flags), limitsSection(results.limits));
+  await writeFile(ctx.files.report, `${sections.join('\n\n')}\n`);
+  return ctx.files.report;
+}

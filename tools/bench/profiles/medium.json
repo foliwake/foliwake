@@ -1,0 +1,19 @@
+{
+  "name": "medium",
+  "description": "A chain of 1,000 live releases on a 1,500-page site (head size capped by the push limits, see README).",
+  "depth": 1000,
+  "pages": 1500,
+  "pagesPerFolder": 50,
+  "imagePages": 300,
+  "maxParagraphs": 1,
+  "maxPagesPerPublish": 20,
+  "mix": { "code": 30, "rollback": 20, "unpublish": 40, "preview": 60 },
+  "checkpoint": { "every": 250, "depths": [10, 100, 300, 1000], "keep": 2 },
+  "measure": {
+    "probeReps": 5,
+    "walkReps": 3,
+    "warmRequests": 1000,
+    "concurrency": [1, 8, 64],
+    "burst": 100
+  }
+}
