@@ -48,6 +48,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
+    "@foliwake/eligibility": "workspace:*",
     "@foliwake/release-formats": "workspace:*",
     "@foliwake/versioned-repository": "workspace:*",
     "jose": "6.2.15"

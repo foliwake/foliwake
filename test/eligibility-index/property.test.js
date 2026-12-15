@@ -3,13 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import {
-  buildEligibilityIndex,
-  heldLookup,
-  holdShard,
-  lookupMember,
-  parseRoot,
-} from '@foliwake/release-formats/eligibility';
+import { buildEligibilityIndex, heldLookup, holdShard, lookupMember, parseRoot } from '@foliwake/eligibility';
 
 import { SITE, codeIds, mediaMember, mediaMembers, mergeFromStore, piecesOf, readAll, seeded } from './helpers.js';
 

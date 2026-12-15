@@ -53,7 +53,7 @@ const IMAGES = Number(values.images);
 const RTT = Number(values['rtt-ms']);
 const MBPS = Number(values.mbps);
 const IMAGE_PX = Number(values['image-px']); // image widths are IMAGE_PX … 2 × IMAGE_PX
-const sharp = createRequire(path.join(REPO, 'package.json'))('sharp');
+const sharp = createRequire(import.meta.url)('sharp');
 
 const { createCliRuntime } = await import(path.join(REPO, 'dist/cli/core-runtime.js'));
 const { closeCore, createOperatorCaller } = await import(path.join(REPO, 'dist/core/index.js'));

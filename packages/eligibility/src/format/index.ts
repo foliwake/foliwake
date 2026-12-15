@@ -1,6 +1,7 @@
-// `@foliwake/release-formats/eligibility`: format 1 of the committed eligibility index.
+// Format 1 of the committed eligibility index.
 // Pure functions: build, merge, parse, look up, pack. No store access; nothing in the engine calls this yet.
 export * from './format.js';
+export { ELIGIBILITY_KEY, eligibilityKey } from './keys.js';
 export {
   buildEligibilityIndex,
   eligibilityWarnings,

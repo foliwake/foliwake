@@ -1,14 +1,8 @@
 // Shared helpers of the index-work tests: a reader whose reads finish when a test says so, a manual clock,
-// and a way to let queued microtasks run. The module is internal to the origin package (no subpath), so the
-// tests import its built file.
+// and a way to let queued microtasks run. The module is part of `@foliwake/eligibility/reader`.
 import '../isolate-ledger.js';
 
-import {
-  createManualClock,
-  createPieceWork,
-  createWorkGate,
-  PIECE_CEILINGS,
-} from '../../packages/origin/dist/eligibility-work.js';
+import { createManualClock, createPieceWork, createWorkGate, PIECE_CEILINGS } from '@foliwake/eligibility/reader';
 
 /** Lets every queued promise job run, several rounds deep. */
 export async function settle(rounds = 5) {

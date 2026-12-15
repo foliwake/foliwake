@@ -1,7 +1,7 @@
 // How much eligibility-index work one process may do at once: pieces and declared bytes read or parsed
 // together, and how long a request may wait for room. What is kept afterwards is bounded elsewhere
 // (the evidence budget); this bounds only the work in flight.
-import { ELIGIBILITY_LIMITS } from '@foliwake/release-formats/eligibility';
+import { ELIGIBILITY_LIMITS } from '../format/format.js';
 
 /** The kind of index piece a reader asks for. It fixes the ceiling of the read. */
 export type PieceKind = 'root' | 'shard';

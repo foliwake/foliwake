@@ -1,0 +1,43 @@
+{
+  "name": "@foliwake/eligibility",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The eligibility index of the Foliwake engine: its format, writer, reader and verification.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./writer": {
+      "types": "./dist/writer/index.d.ts",
+      "default": "./dist/writer/index.js"
+    },
+    "./reader": {
+      "types": "./dist/reader/index.d.ts",
+      "default": "./dist/reader/index.js"
+    },
+    "./verify": {
+      "types": "./dist/verify/index.d.ts",
+      "default": "./dist/verify/index.js"
+    },
+    "./bench": {
+      "types": "./dist/bench/index.d.ts",
+      "default": "./dist/bench/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@foliwake/versioned-repository": "workspace:*"
+  },
+  "files": [
+    "dist/",
+    "!dist/**/*.map",
+    "LICENSE",
+    "README.md"
+  ]
+}

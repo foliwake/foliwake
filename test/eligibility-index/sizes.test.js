@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ELIGIBILITY_LIMITS } from '@foliwake/release-formats/eligibility';
+import { ELIGIBILITY_LIMITS } from '@foliwake/eligibility';
 
 import { buildLive, mediaMembers, seeded } from './helpers.js';
 
