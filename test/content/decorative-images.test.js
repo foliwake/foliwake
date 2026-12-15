@@ -16,14 +16,18 @@ const PHOTO = { fields: [{ name: 'picture', type: 'image' }] };
 const CARD = { fields: [{ name: 'caption', type: 'text' }] };
 const PACK = JSON.stringify({ schema: 'foliwake-blocks/1', blocks: { photo: PHOTO, card: CARD } });
 
-async function pageOf(body, authoring = 'blocks-v2') {
+async function pageOf(body, authoring = 'blocks-v2', { files = {}, options = {} } = {}) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-decorative-'));
   try {
     await mkdir(path.join(dir, 'content', 'images'), { recursive: true });
     await copyFile(ROAD, path.join(dir, 'content', 'images', 'road.jpg'));
     const front = `---\nid: p\npath: /p\ntitle: P\nauthoring: ${authoring}\n---\n`;
     await writeFile(path.join(dir, 'content', 'p.md'), `${front}# P\n\n${body}\n`);
-    const built = await buildSite({ cwd: dir, siteBlocks: { pack: parsePack(PACK).pack } });
+    for (const [file, text] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(dir, 'content', file)), { recursive: true });
+      await writeFile(path.join(dir, 'content', file), text);
+    }
+    const built = await buildSite({ cwd: dir, siteBlocks: { pack: parsePack(PACK).pack }, ...options });
     return built.pages[0];
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -98,6 +102,51 @@ test('a link needs a name: text, or a described picture', async () => {
   }
   const forgotten = await pageOf(`[![](${road})](/p)`);
   assert.deepEqual(codes(forgotten), ['CONTENT_IMAGE_ALT_MISSING'], 'said once: its description names the link');
+});
+
+test('a data link needs a name too, in the body and in the text of a block', async () => {
+  const troops = JSON.stringify({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [1, 2] } });
+  const data = { allow: [], maxReleaseBytes: 1024 * 1024 };
+  const site = { files: { 'data/troops.geojson': troops }, options: { data } };
+  for (const place of [(link) => `See ${link} here.`, (link) => `:::card\n\nSee ${link} here.\n\n:::`]) {
+    const named = await pageOf(place('[![ ](images/road.jpg) Troops](./data/troops.geojson)'), 'blocks-v2', site);
+    assert.deepEqual(codes(named), []);
+    const unnamed = await pageOf(place('[![ ](images/road.jpg)](./data/troops.geojson)'), 'blocks-v2', site);
+    assert.deepEqual(codes(unnamed), ['CONTENT_LINK_UNNAMED'], 'said once');
+    assert.equal(unnamed.diagnostics[0].severity, 'warning');
+    assert.match(
+      unnamed.body,
+      /<a href="[^"]*troops\.geojson"[^>]*><img [^>]*alt=""[^>]*><\/a>/,
+      'rendered all the same',
+    );
+  }
+});
+
+test('a link in the Markdown of a lesson step needs a name: a warning, and the lesson renders', async () => {
+  const question = [
+    '    question:',
+    '      id: q-one',
+    '      prompt: Which one?',
+    '      options:',
+    '        - id: a',
+    '          text: This',
+    '        - id: b',
+    '          text: That',
+    '      correct: a',
+    '      feedback: This one.',
+  ];
+  const lesson = (link) => {
+    const step = ['  - id: s-one', '    title: One', '    body: |', `      See ${link} now.`, ...question];
+    return ['```component', 'name: lesson', 'lessonId: l-one', 'steps:', ...step, '```'].join('\n');
+  };
+  const named = await pageOf(lesson('[the page](/p)'), 'blocks-v1');
+  assert.deepEqual(codes(named), []);
+  const unnamed = await pageOf(lesson('[](/p)'), 'blocks-v1');
+  assert.deepEqual(
+    unnamed.diagnostics.map((d) => [d.code, d.severity, d.component, d.field, d.line, d.column]),
+    [['CONTENT_LINK_UNNAMED', 'warning', 'lesson', 'steps[0].body', 16, 11]],
+  );
+  assert.match(unnamed.body, /data-component="lesson"[\s\S]*See <a href="\/p"><\/a> now\./);
 });
 
 test('a description keeps its spaces as written', async () => {

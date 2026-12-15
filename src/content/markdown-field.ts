@@ -8,6 +8,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import { visitParents } from 'unist-util-visit-parents';
 import { isNode, type Scalar } from 'yaml';
+import { LINK_UNNAMED, isLinkUnnamed } from './link-name.js';
 import { checkLinkUrl } from './urls.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 
@@ -28,7 +29,10 @@ export interface MarkdownFieldLink {
 
 export interface MarkdownFieldCheck {
   root: Root;
+  /** What stops the component from being rendered. */
   issues: MarkdownFieldIssue[];
+  /** What is only reported: the component is rendered. */
+  warnings: MarkdownFieldIssue[];
   links: MarkdownFieldLink[];
 }
 
@@ -83,6 +87,7 @@ const FIX = 'Lesson text supports paragraphs, *emphasis*, **strong**, lists, [li
 export function checkMarkdownField(value: string): MarkdownFieldCheck {
   const root = parser.parse(value);
   const issues: MarkdownFieldIssue[] = [];
+  const warnings: MarkdownFieldIssue[] = [];
   const links: MarkdownFieldLink[] = [];
   const at = (node: Nodes): SourcePosition => {
     if (!node.position) throw new TypeError('checkMarkdownField: the parser gave a node without a position');
@@ -108,6 +113,7 @@ export function checkMarkdownField(value: string): MarkdownFieldCheck {
       return 'skip';
     }
     if (node.type === 'link') {
+      if (isLinkUnnamed(node)) warnings.push({ ...LINK_UNNAMED, position: at(node) });
       if (ancestors.some(isLinkNode)) issues.push({ ...nestedLinkIssue(node.url), position: at(node) });
       const checked = checkLinkUrl(node.url);
       if (!checked.ok) {
@@ -118,7 +124,7 @@ export function checkMarkdownField(value: string): MarkdownFieldCheck {
     }
     return undefined;
   });
-  return { root, issues, links };
+  return { root, issues, warnings, links };
 }
 
 /**

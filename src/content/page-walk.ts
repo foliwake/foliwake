@@ -17,7 +17,7 @@ import { readPageSiteBlocks, reportPackMissing } from './site-block-step.js';
 import { type Diagnostic, type DiagnosticInput, makeDiagnostic } from './diagnostics.js';
 import { isLinkNode, nestedLinkIssue } from './markdown-field.js';
 import { checkLinkUrl } from './urls.js';
-import { LINK_UNNAMED, isLinkUnnamed } from './link-name.js';
+import { reportUnnamedLinks } from './link-name.js';
 import { isDataLinkNode } from './data-link-html.js';
 import { tableIssues } from './tables.js';
 import type { HeadingMark } from './page-headings.js';
@@ -97,6 +97,8 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
     const resolved = resolveReferences(tree, result, references, report);
     referenceKinds = resolved.kinds;
     if (resolved.use) result.references = resolved.use;
+    // References are no links any more, and the blocks have not taken theirs out of the tree yet.
+    reportUnnamedLinks(tree, report);
   };
   if (dialect === 'blocks-v2' || dialect === 'blocks-v3') {
     // Heading anchors `## Title {#id}` (from blocks-v2): before the blocks are read, so
@@ -248,7 +250,6 @@ function visitLink({ index, report, definitions }: WalkFacts, node: Link | LinkR
     const nested = nestedLinkIssue(url);
     report(nested.code, startOf(node), nested.message, nested.fix);
   }
-  if (isLinkUnnamed(node)) report('CONTENT_LINK_UNNAMED', startOf(node), LINK_UNNAMED.message, LINK_UNNAMED.fix);
   const checked = checkLinkUrl(url);
   if (!checked.ok) {
     report('CONTENT_URL_SCHEME', startOf(node), checked.message, checked.fix);
