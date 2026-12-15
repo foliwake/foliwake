@@ -69,8 +69,9 @@ const rangeWithin = (maxBytes: number): string | undefined =>
 
 /**
  * Through `getStream`, ranged while the ceiling allows a byte. An empty object answers a range as
- * unsatisfiable, and a ranged answer may come without a token: both are read again without the range,
- * under the same bound and deadline.
+ * unsatisfiable, and a part may come without a token: both are read again without the range, under the same
+ * bound and deadline. A whole answer (no Content-Range) is kept as it is, token or not: a store that never
+ * ranges (the Worker's broker adapter) would only send the same answer again.
  */
 async function readStreamWithin(read: StreamRead, ranged: boolean): Promise<BoundedReadResult> {
   const { store, key, maxBytes, signal } = read;
@@ -84,9 +85,13 @@ async function readStreamWithin(read: StreamRead, ranged: boolean): Promise<Boun
   if (size > maxBytes) return refuse(opened, size);
   if (size !== opened.size) refuseDamaged(key, opened, `a part of an object of ${size} bytes`);
   const body = await bodyOf(key, opened, signal);
-  if (opened.token === null && ranged) return readStreamWithin(read, false);
+  if (isTokenlessPart(opened, ranged)) return readStreamWithin(read, false);
   return { status: 'ok', body, token: opened.token, contentType: opened.contentType };
 }
+
+/** A part answered without a token: read whole once more, for the token. */
+const isTokenlessPart = (opened: OpenedStream, ranged: boolean): boolean =>
+  ranged && opened.token === null && opened.contentRange !== null;
 
 /** A ranged read answered as unsatisfiable (an empty object) is read again without the range; once only. */
 function unranged(read: StreamRead, ranged: boolean): Promise<BoundedReadResult> {
