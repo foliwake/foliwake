@@ -1,0 +1,138 @@
+// One way to check a file's bytes against its format, for every path a file comes in by: a page's data file, a
+// pointer's local copy, `foliwake dev`, an upload and an object of the store. A `whole` format is checked over the
+// bytes held in memory, a `head` format over its first bytes, and a `stream` format over its first bytes and then
+// whole, in pieces and in bounded memory, on a thread of its own (check-pool/). No path may accept a `stream` format by
+// its head alone: without a source of the whole file the check throws, and a file too large for the whole check is
+// refused.
+import { type FileHandle, open } from 'node:fs/promises';
+
+import { type ByteReader, readerOfHandle } from './byte-reader.js';
+import { type ByteSource, handleSource, SourceCut } from './byte-source.js';
+import { type CheckPool, type PoolCheck, checkPool } from './check-pool/pool.js';
+import { CheckUnfinished } from './check-pool/unfinished.js';
+import type { DataSettings, FileCheck, FileFormat, FileKind, FileProblem } from './kinds.js';
+import { WHOLE_VALIDATION_MAX } from './limits.js';
+import { limitOf, sizeText, tooLargeProblem } from './size-limits.js';
+
+/** Why a file of this size cannot be checked whole, so it is not accepted at any setting; null when it can. */
+export function uncheckableProblem(format: FileFormat, label: string, size: number): FileProblem | null {
+  if (format.validate !== 'stream' || size <= WHOLE_VALIDATION_MAX) return null;
+  const bound = sizeText(WHOLE_VALIDATION_MAX);
+  const rule = `a ${format.ext} file is accepted only after a check of the whole file, today at most ${bound}`;
+  return {
+    code: 'CONTENT_DATA_TOO_LARGE',
+    message: `${label} is ${sizeText(size)}; ${rule}.`,
+    fix: 'Split the data into several files under that size. Raising the size limit of the site does not change it.',
+  };
+}
+
+/** Why a file's size refuses it on a site: no whole check can cover it, or it is over its kind's limit; or null. */
+export function sizeProblem(
+  file: { kind: FileKind; format: FileFormat; label: string },
+  settings: Pick<DataSettings, 'limits' | 'settingName'>,
+  size: number,
+): FileProblem | null {
+  const uncheckable = uncheckableProblem(file.format, file.label, size);
+  if (uncheckable !== null) return uncheckable;
+  if (size <= limitOf(file.kind, settings).maxBytes) return null;
+  return tooLargeProblem(file.kind, settings, file.label, size);
+}
+
+/** How a check of a whole file is run: whether it may be refused when the pool is full, and what stops it. */
+export interface CheckRun {
+  /** Aborted when nobody waits for the verdict any more: a client that went away, a cancelled sync. */
+  signal?: AbortSignal | undefined;
+  /** `refuse`: an upload, whose client asks again; by default the check waits its turn. */
+  whenBusy?: PoolCheck['whenBusy'];
+  /** The pool of the process, unless a test brings its own. */
+  pool?: Pick<CheckPool, 'check'>;
+}
+
+/**
+ * The format's check: over `reader` (what `bytesToCheck` says), then, for a `stream` format, over the whole file from
+ * `source`, on a thread of the check pool. `source` is null where only the first bytes are at hand; a `stream` format
+ * is a programming error there. Without a verdict it throws (check-pool/unfinished.ts): that is never a pass.
+ */
+export async function checkFormat(
+  file: { format: FileFormat; label: string },
+  reader: ByteReader,
+  source: ByteSource | null,
+  run: CheckRun = {},
+): Promise<FileCheck> {
+  const { format, label } = file;
+  const uncheckable = uncheckableProblem(format, label, reader.size);
+  if (uncheckable !== null) return { ok: false, ...uncheckable };
+  const first = format.check(reader, label);
+  if (!first.ok || format.validate !== 'stream') return first;
+  if (source === null) throw new Error(`${format.ext}: the whole file must be checked`);
+  return checkWhole(file, source, run);
+}
+
+/** The whole check of a `stream` format on a thread of the pool; `before`: its first reads, within the same limits. */
+export function checkWhole(
+  { format, label }: { format: FileFormat; label: string },
+  source: ByteSource,
+  run: CheckRun = {},
+  before?: PoolCheck['before'],
+): Promise<FileCheck> {
+  const { signal, whenBusy = 'wait', pool = checkPool() } = run;
+  return pool.check({ ext: format.ext, label, source, signal, whenBusy, before });
+}
+
+// What changes when the open file is written to. Not its ctime: a preview that pins the folder with hard links changes
+// that, and not a byte.
+async function stateOf(handle: FileHandle): Promise<string> {
+  const { size, mtimeNs } = await handle.stat({ bigint: true });
+  return `${size}:${mtimeNs}`;
+}
+
+/** A file on disk to check: its size when it was found, its format, and how a message names it. */
+export interface FileToCheck {
+  size: number;
+  format: FileFormat;
+  label: string;
+}
+
+/** The format's check of an open file; null when the file changed meanwhile: the verdict may not be about it now. */
+export async function checkHandle(handle: FileHandle, file: FileToCheck, run: CheckRun = {}) {
+  const before = await stateOf(handle);
+  const reader = await readerOfHandle(handle, file.size, file.format);
+  if (reader === null) return null;
+  try {
+    const checked = await checkFormat(file, reader, handleSource(handle, file.size), run);
+    return (await stateOf(handle)) === before ? checked : null;
+  } catch (error) {
+    if (error instanceof SourceCut) return null;
+    throw error;
+  }
+}
+
+/** The format's check of the file at `realPath`; null when it changed while it was read. */
+export async function checkFile(realPath: string, file: FileToCheck, run: CheckRun = {}) {
+  const handle = await open(realPath, 'r');
+  try {
+    return await checkHandle(handle, file, run);
+  } finally {
+    await handle.close();
+  }
+}
+
+/** The check of a page's file, where a file that changed or a check without a verdict is a problem of the page. */
+export async function checkPageFile(realPath: string, file: FileToCheck, run: CheckRun = {}): Promise<FileCheck> {
+  try {
+    return (await checkFile(realPath, file, run)) ?? changed(file.label);
+  } catch (error) {
+    if (error instanceof CheckUnfinished) return unchecked(file.label, error);
+    throw error;
+  }
+}
+
+function changed(label: string): FileCheck {
+  const fix = 'Save the file again and repeat; it changed while it was read.';
+  return { ok: false, code: 'CONTENT_DATA_INVALID', message: `${label} changed while it was read.`, fix };
+}
+
+function unchecked(label: string, error: CheckUnfinished): FileCheck {
+  const fix = 'Try again when the computer is less busy. If it happens again, split the data into smaller files.';
+  return { ok: false, code: 'CONTENT_DATA_UNCHECKED', message: `${label} is not checked: ${error.message}.`, fix };
+}

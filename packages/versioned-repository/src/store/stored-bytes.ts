@@ -19,6 +19,7 @@ import { createHash } from 'node:crypto';
 import { type Digest, digestBytes } from '../canonical.js';
 import { count } from '../instrumentation.js';
 import { reportStoreIntegrityFailure } from './integrity-events.js';
+import { piecesOf } from './stream-pieces.js';
 import type { Store, StoreToken } from './types.js';
 
 /** The ETag an S3-compatible store gives `bytes` uploaded in one part: their MD5 as a quoted hex string. Null where MD5 is unavailable (FIPS). */
@@ -98,10 +99,13 @@ function compare(store: Pick<Store, 'get'>, digest: Digest | string, body: Buffe
 }
 
 /** The digest (`sha256:<hex>`) of a stream's bytes and how many there were, hashed as they arrive. */
-async function hashStream(stream: ReadableStream<Uint8Array>): Promise<{ digest: string; read: number }> {
+async function hashStream(
+  stream: ReadableStream<Uint8Array>,
+  signal?: AbortSignal,
+): Promise<{ digest: string; read: number }> {
   const hash = createHash('sha256');
   let read = 0;
-  for await (const chunk of stream) {
+  for await (const chunk of piecesOf(stream, signal)) {
     hash.update(chunk);
     read += chunk.byteLength;
   }
@@ -127,21 +131,23 @@ async function mayAskEtag(store: StreamingReads, key: string, etag: StoreToken |
  * checkStoredBytes for objects that may be large (data files): where the store streams, the bytes are hashed as
  * they arrive, never held whole. A known content ETag is asked first only for an object of at most
  * CONDITIONAL_CHECK_MAX_BYTES (by `head`): a store answers a conditional read that does not match with the whole
- * object in memory (getIfNoneMatch). A store without getStream is checked by checkStoredBytes.
+ * object in memory (getIfNoneMatch). A store without getStream is checked by checkStoredBytes. `signal` ends the
+ * streamed read when it aborts, and its reason is thrown.
  */
 export async function checkStoredStream(
   store: StreamingReads,
   key: string,
   digest: Digest | string,
   etag: StoreToken | null = knownContentEtag(digest),
+  { signal }: { signal?: AbortSignal | undefined } = {},
 ): Promise<StoredBytes> {
   if (typeof store.getStream !== 'function') return checkStoredBytes(store, key, digest, etag);
   const askEtag = await mayAskEtag(store, key, etag);
   if (askEtag === null) return { status: 'missing', read: 0 };
   if (askEtag) return checkStoredBytes(store, key, digest, etag);
-  const opened = await store.getStream(key);
+  const opened = await store.getStream(key, signal ? { signal } : {});
   if (opened.status !== 'ok') return { status: 'missing', read: 0 };
-  const { digest: found, read } = await hashStream(opened.stream);
+  const { digest: found, read } = await hashStream(opened.stream, signal);
   if (found === digest) return { status: 'same', read };
   reportStoreIntegrityFailure(store);
   return { status: 'different', read };

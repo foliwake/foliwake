@@ -6,7 +6,7 @@ export interface EntryStoredFile {
   sha256: string;
   /** The stored copy's extension, without the dot (`geojson`, `mp3`, `zip`). */
   ext: string;
-  /** The kind of the registry (`geojson`, `audio`, `text`) or the companion kind (`shapefile-zip`). */
+  /** The kind of the registry (`geojson`, `audio`, `text`, `indexed`) or the companion kind (`shapefile-zip`). */
   kind: string;
   /** Its content type. */
   type: string;

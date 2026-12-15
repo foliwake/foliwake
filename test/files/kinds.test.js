@@ -29,14 +29,14 @@ import { DEFAULT_LIMITS } from '../../dist/media/index.js';
 const NONE = { allow: [], maxReleaseBytes: 1 };
 const NEVER = ['.html', '.htm', '.xhtml', '.svg', '.js', '.mjs', '.wasm', '.exe', '.sh'];
 
-test('the registry: geojson, audio, text and the image policy entry; each extension in one format', () => {
+test('the registry: geojson, audio, text, indexed and the image policy entry; each extension in one format', () => {
   assert.deepEqual(
     FILE_KINDS.map((kind) => kind.id),
-    ['geojson', 'audio', 'text', 'image'],
+    ['geojson', 'audio', 'text', 'indexed', 'image'],
   );
   assert.deepEqual(
     DATA_KINDS.map((kind) => kind.id),
-    ['geojson', 'audio', 'text'],
+    ['geojson', 'audio', 'text', 'indexed'],
   );
   const all = FILE_KINDS.flatMap(extensionsOf);
   assert.equal(new Set(all).size, all.length, 'no extension in two formats');
@@ -53,6 +53,7 @@ test('defaults and ceilings are registry data; a kind checked whole stays within
     geojson: [5 * MB, 50 * MB],
     audio: [20 * MB, 200 * MB],
     text: [5 * MB, 50 * MB],
+    indexed: [100 * MB, 2048 * MB],
     image: [20 * MB, 20 * MB],
   });
   for (const kind of FILE_KINDS.filter((each) => each.formats.some((format) => format.validate === 'whole'))) {
@@ -71,6 +72,8 @@ test('a data format has the type and delivery of the shared table that origins r
   assert.equal(fileKindById('audio').delivery.range, true);
   assert.equal(fileKindById('geojson').delivery.range, false);
   assert.equal(fileKindById('text').delivery.range, false);
+  const ranged = { range: true, disposition: 'inline', sandbox: false };
+  assert.deepEqual(fileKindById('indexed').delivery, ranged);
 });
 
 test('the rules catch a broken entry: two formats of one extension, a never-kind, a whole check over the bound', () => {
@@ -83,6 +86,11 @@ test('the rules catch a broken entry: two formats of one extension, a never-kind
   assert.match(registryProblems([huge]).join('\n'), /whole check over WHOLE_VALIDATION_MAX/);
   const headless = { ...audio, formats: [{ ...audio.formats[0], headBytes: undefined }] };
   assert.match(registryProblems([headless]).join('\n'), /names its headBytes/);
+  const indexed = fileKindById('indexed');
+  const unchecked = { ...indexed, formats: [{ ...indexed.formats[0], checkWhole: undefined }] };
+  assert.match(registryProblems([unchecked]).join('\n'), /\.fwix: a stream format, and only one, has checkWhole/);
+  const unbounded = { ...indexed, formats: [{ ...indexed.formats[0], headBytes: undefined }] };
+  assert.match(registryProblems([unbounded]).join('\n'), /\.fwix: a head check names its headBytes/);
 });
 
 test('never a kind: types a browser runs or renders as a page', () => {
@@ -128,7 +136,7 @@ test('lookups: nothing without the setting; `allow` kinds only when the site lis
   assert.equal(kindFor('.json', { allow: ['.csv'], maxReleaseBytes: 1 }), null);
   assert.deepEqual(
     allowableKinds().map((kind) => kind.id),
-    ['text'],
+    ['text', 'indexed'],
   );
 });
 

@@ -7,13 +7,14 @@ Range requests. **The format spec is [docs/contracts/indexed-file.md](../../docs
 Pure TypeScript, no platform APIs beyond `TextEncoder` and `TextDecoder`; no network or file code. One runtime
 dependency, `fflate` 0.8.3 (MIT), the pinned compressor of writer profile `fwix-writer/1`.
 
-| Part | Exports |
-|---|---|
-| Writer | `IndexedFileWriter` (records in key order; bounded memory), `writeIndexedFile` (in memory) |
-| Reader | `openIndexedFile(source)` → `get(key)`, `scan({ from, to, limit })` over a `RangeSource` |
-| Whole check | `verifyIndexedFile(source)`: every page, block and payload, in one pass |
-| Keys and rows | `encodeKey`, `rowKey`, `encodeRow`, `encodeGroup`, `checkRowPayload`, `geoCell` |
-| Low level | header, varint, gzip member, canonical JSON and page encoders (tests and other builders) |
+| Part          | Exports                                                                                             |
+| ------------- | --------------------------------------------------------------------------------------------------- |
+| Writer        | `IndexedFileWriter` (records in key order; bounded memory), `writeIndexedFile` (in memory)          |
+| Reader        | `openIndexedFile(source)` → `get(key)`, `scan({ from, to, limit })` over a `RangeSource`            |
+| Whole check   | `verifyIndexedFile(source)`: every page, block and payload, in one pass                             |
+| Head check    | `checkIndexedHead(head, size)`: header, meta and root index of the first 64 KiB; nothing after them |
+| Keys and rows | `encodeKey`, `rowKey`, `encodeRow`, `encodeGroup`, `checkRowPayload`, `geoCell`                     |
+| Low level     | header, varint, gzip member, canonical JSON and page encoders (tests and other builders)            |
 
 Every refusal is an `IndexedFileError` with a code (`NOT_FWIX`, `UNSUPPORTED_VERSION`, `INCOMPATIBLE_TAG`,
 `DAMAGED`, `INVALID_INPUT`). Messages never contain a key or a payload.

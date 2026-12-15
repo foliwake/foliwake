@@ -9,19 +9,21 @@ import { type DataFileDelivery, DATA_FILE_TYPES } from '@foliwake/release-format
 
 import { audioKind } from './audio.js';
 import type { ByteReader, CheckedFormat } from './byte-reader.js';
+import type { ByteSource } from './byte-source.js';
 import { geojsonKind } from './geojson.js';
 import { imageKind } from './image.js';
+import { indexedKind } from './indexed.js';
 import { assertRegistry } from './registry-rules.js';
 import type { KindLimit } from './size-limits.js';
 import { textKind } from './text.js';
 
 export { COMPANION_MAX_BYTES, GEOJSON_MAX_BYTES } from './limits.js';
 
-export type FileKindId = 'geojson' | 'audio' | 'text' | 'image';
+export type FileKindId = 'geojson' | 'audio' | 'text' | 'indexed' | 'image';
 
 /** Why a data file's bytes are refused: a stable code, a plain message and how to fix it. */
 export interface FileProblem {
-  code: 'CONTENT_DATA_INVALID' | 'CONTENT_DATA_TOO_LARGE';
+  code: 'CONTENT_DATA_INVALID' | 'CONTENT_DATA_TOO_LARGE' | 'CONTENT_DATA_UNCHECKED';
   message: string;
   fix: string;
 }
@@ -39,6 +41,8 @@ export interface FileFormat extends CheckedFormat {
   readonly contentType: string;
   /** Pure: reads only what `validate` says. `label` names the file in a message (the link as written). */
   check(read: ByteReader, label: string): FileCheck;
+  /** Only a `stream` format: the check of the whole file, in pieces; a thread runs it (check-pool/). */
+  checkWhole?(source: ByteSource, label: string): Promise<FileCheck>;
 }
 
 /** One entry of the registry: policy. */
@@ -62,7 +66,13 @@ export interface FileKind {
 }
 
 /** The registry, in lookup order. An extension or alias belongs to exactly one format of one kind. */
-export const FILE_KINDS: readonly FileKind[] = Object.freeze([geojsonKind, audioKind, textKind, imageKind]);
+export const FILE_KINDS: readonly FileKind[] = Object.freeze([
+  geojsonKind,
+  audioKind,
+  textKind,
+  indexedKind,
+  imageKind,
+]);
 assertRegistry(FILE_KINDS);
 
 /** The kinds a page may link as data files: every kind without image variants. */

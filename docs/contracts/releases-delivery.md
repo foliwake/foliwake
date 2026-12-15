@@ -90,19 +90,21 @@ The current `refs/live.json` and the site-release `parent` chain rooted there ar
   channels since the no-copy amendment of §2) and listed in the entry's `media`, so the rules above apply
   unchanged. Served with the media type
   of `@foliwake/release-formats/data-files` (`application/geo+json`, `audio/mpeg`, `text/csv`, `application/json`,
-  `text/plain`, `application/zip`), with `nosniff` and the immutable cache; a `.zip` companion also with
-  `Content-Disposition: attachment`. A companion file is in no HTML, but it is public at its address to whoever knows
-  its hash. For a format that takes ranges (registry v2 amendment below), one byte range is answered `206` where the
-  origin streams assets; the store-read origin sends the whole file.
+  `text/plain`, `application/vnd.foliwake.fwix`, `application/zip`), with `nosniff` and the immutable cache; a `.zip`
+  companion also with `Content-Disposition: attachment`. A companion file is in no HTML, but it is public at its address
+  to whoever knows its hash. For a format that takes ranges (registry v2 amendment below), one byte range is answered
+  `206` where the origin streams assets; the store-read origin sends the whole file.
 - **Kinds registry v2 amendment (2026-12-13).** Each row of `DATA_FILE_FORMATS` (`@foliwake/release-formats/data-files`)
   carries the type and the delivery of one stored format: `range`, `disposition` (`inline` or `attachment`) and
   `sandbox` (`Content-Security-Policy: default-src 'none'; sandbox`). The engine's kinds registry takes its data
   formats' types and deliveries from that table and refuses to start when they disagree. A format without `range`
   (`.geojson`, `.csv`, `.json`, `.txt`) ignores `Range` on every origin and in `foliwake dev`: the whole file, `200`,
   no `Accept-Ranges` (Varnish still answers ranges from its own copy, §8.6.2). Asset cache keys moved to format `v10`
-  with this amendment, so no asset cached with the earlier headers is served again. `.mp3` and the `.zip` companion
-  answer one range as before; no current format is sandboxed. A stored key keeps its format's own extension; only
-  true aliases of one format are folded, and no data format has one yet.
+  with this amendment, so no asset cached with the earlier headers is served again. `.mp3`, `.fwix` (an indexed file,
+  added 2026-12-15) and the `.zip` companion answer one range as before; no current format is sandboxed. A stored key
+  keeps its format's own extension; only true aliases of one format are folded, and no data format has one yet. An
+  origin deployed before a row was added serves that format without its type: deploy the origins (a Worker, the Docker
+  server) before a site allows a new kind.
 - `/code/<cd-id>/<path>` likewise requires a code release referenced by that chain, and `<path>` must be listed in its `files`. This also keeps prepared code releases private.
 - The origin may cache **proven positive** eligibility because committed history and assets are retained. On an eligibility cache miss, it reads the current live reference and walks the committed chain (immutable records may be cached). It MUST NOT reuse an old negative result across requests. No live reference or a complete chain without a match → `404` with `Cache-Control: no-store` and no CDN cacheability. An unavailable store or an incomplete/unreadable chain → `503 no-store`, never a guessed approval.
 - A commit makes its assets eligible immediately through the reference; no subsequent promotion write, SQLite update or publisher acknowledgement is required. A failed publish or lost CAS does not expose newly uploaded assets. Identical bytes already referenced by a previous commit remain public.
@@ -147,22 +149,21 @@ Stored as `content-releases/cr_example_01.json`.
 - **Data files amendment (2026-12-12).** An entry of a page that links data files (site setting `files`,
   content-components.md §5.3) adds `metadata.files`: source-relative path → `{sha256, ext, kind, type, bytes,
   features?, companions?}`, each companion `{name, sha256, ext, kind, type, bytes}`. `kind` is the kind of the
-  registry (`geojson`, `audio`, `text`) or the companion kind (`shapefile-zip`). It names no storage key: the key is
-  `media/<sha256>.<ext>` on both channels (no-copy amendment, §2; `preview/media/…` in older previews), derived where
-  it is needed (`src/publish/data-keys.ts`), so a preview entry and its live copy carry the same record and
-  `publish --expect` compares them unchanged. The keys are in `media` like image keys. `source_digest` also covers
-  the bytes of
-  each data file, its companion record and its companions (`page-inputs/1` with a `data` map, only when the page has
-  some). Pages without data links carry neither and keep their entries and digests. A release is refused with
+  registry (`geojson`, `audio`, `text`, `indexed`) or the companion kind (`shapefile-zip`). It names no storage key: the
+  key is `media/<sha256>.<ext>` on both channels (no-copy amendment, §2; `preview/media/…` in older previews), derived
+  where it is needed (`src/publish/data-keys.ts`), so a preview entry and its live copy carry the same record and
+  `publish --expect` compares them unchanged. The keys are in `media` like image keys. `source_digest` also covers the
+  bytes of each data file, its companion record and its companions (`page-inputs/1` with a `data` map, only when the
+  page has some). Pages without data links carry neither and keep their entries and digests. A release is refused with
   `PUBLISH_DATA_LIMIT` when a data file it lists is over its kind's limit on the site (`files.limits`, registry v2
   amendment of content-components.md §5.3), or when the data files it lists (each sha256 once) exceed the site's
   `files.maxReleaseBytes` (default 50 MB, at most the installation's ceiling, 1 GB unless its top-level
-  `files.maxReleaseBytes` sets another). A site without `files` holds the data files its entries still list (made
-  while it had the setting) to the installation's ceilings. Both are checked before the first upload of a publish, a preview and a migration, and again on the
-  composition of every attempt, so a rebased composition over the limit writes nothing further and is not
-  committed (the immutable uploads of an earlier attempt stay in the store, in no release). A full rollback and an
-  unpublish are not checked: they restore or remove what was live. The engine's release
-  view (`src/publish/release-data-files.ts`) reads this record as one row per data file and companion.
+  `files.maxReleaseBytes` sets another). A site without `files` holds the data files its entries still list (made while
+  it had the setting) to the installation's ceilings. Both are checked before the first upload of a publish, a preview
+  and a migration, and again on the composition of every attempt, so a rebased composition over the limit writes nothing
+  further and is not committed (the immutable uploads of an earlier attempt stay in the store, in no release). A full
+  rollback and an unpublish are not checked: they restore or remove what was live. The engine's release view
+  (`src/publish/release-data-files.ts`) reads this record as one row per data file and companion.
 - **Pointer amendment (2026-12-14, file-layer slice 4d).** A data file whose bytes came through a pointer file
   (content-components.md §5.3) is recorded with `pointer: true` in `metadata.files`, set by the engine from its own
   resolution (nothing a client sends sets it); its companions follow their own path. `files.maxReleaseBytes` counts

@@ -11,9 +11,17 @@ export const AUDIO_CEILING_BYTES = 200 * MB;
 /** The default limit of a file of the `text` kind (a CSV, JSON or text file). */
 export const TEXT_MAX_BYTES = 5 * MB;
 export const TEXT_CEILING_BYTES = 50 * MB;
+/** The default limit of an indexed file (`.fwix`); none above WHOLE_VALIDATION_MAX is accepted yet. */
+export const INDEXED_MAX_BYTES = 100 * MB;
+export const INDEXED_CEILING_BYTES = 2048 * MB;
+/** The most record bytes the whole check of an indexed file unpacks: a small file may compress a thousand times. */
+export const INDEXED_UNPACKED_MAX = 1024 * MB;
 /** The largest source image (the image pipeline's own limit, src/media/index.ts DEFAULT_LIMITS). */
 export const IMAGE_MAX_BYTES = 20 * MB;
-/** The largest file a format may check whole: a kind whose check reads the whole file stays at or below it. */
+/**
+ * The largest file a format may check whole. A kind whose check holds the whole file in memory has no higher ceiling;
+ * a `stream` format, checked in pieces, is refused above it until an upload can be checked outside a request.
+ */
 export const WHOLE_VALIDATION_MAX = 64 * MB;
 /** The largest companion file (a file prepared next to a data file, src/files/prepared.ts). */
 export const COMPANION_MAX_BYTES = 5 * MB;

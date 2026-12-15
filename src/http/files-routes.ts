@@ -17,7 +17,10 @@ import { type CoreFailure, refusal, toCoreFailure } from '../core/errors.js';
 import { type Grant, requireSiteAccess } from '../core/grants.js';
 import type { CoreRuntime, CoreSite } from '../core/runtime.js';
 import { verifyExistingOf } from '../publish/upload-session.js';
+import { CheckUnfinished } from '../files/check-pool/unfinished.js';
+import { ClientGone, goneSignal } from '../shared/gone-signal.js';
 import { RateLimit } from '../shared/rate-limit.js';
+import type { CheckRun } from '../files/check-format.js';
 import { DEFAULT_PART_BYTES, type FileSite, type UploadContext, checkPartBytes } from '../files/upload/context.js';
 import { UploadProblem } from '../files/upload/problems.js';
 import { sendDownload } from './files-download.js';
@@ -41,6 +44,8 @@ export interface FilesRoutesOptions {
   /** The site as uploads need it; default: its store and `files` setting, this process's scratch (files-site.ts). */
   fileSiteOf?(site: CoreSite): Promise<FileSite>;
   partBytes?: number;
+  /** The pool that checks whole files; default: the process's (tests bring one of their own). */
+  checkPool?: CheckRun['pool'];
   now?(): number;
 }
 
@@ -70,10 +75,20 @@ function grantFor(req: IncomingMessage, options: FilesRoutesOptions, procedure: 
   return grant;
 }
 
+/** How long a client waits before it sends a request again that found every check thread busy, in seconds. */
+const CHECK_RETRY_AFTER_S = 5;
+
+// A check without a verdict: nothing was stored and nothing refused, so the same request may be sent again.
+function sendUnfinished(res: ServerResponse, { code, message }: CheckUnfinished): void {
+  const again = code === 'FILE_CHECK_BUSY' ? { retryAfter: CHECK_RETRY_AFTER_S } : {};
+  sendJson(res, 503, { error: { code, message, ...again } });
+}
+
 // Writes the refusal of a failed request; a body nobody read is drained, so the connection stays usable.
 function sendFailure(req: IncomingMessage, res: ServerResponse, error: unknown, runtime: CoreRuntime): void {
   if (!req.complete) req.resume();
-  if (res.headersSent) return void res.destroy();
+  if (res.headersSent || error instanceof ClientGone) return void res.destroy();
+  if (error instanceof CheckUnfinished) return sendUnfinished(res, error);
   if (error instanceof UploadProblem) {
     return sendJson(res, error.status, { error: { code: error.code, message: error.message, ...error.detail } });
   }
@@ -88,7 +103,12 @@ function sendFailure(req: IncomingMessage, res: ServerResponse, error: unknown, 
 }
 
 /** The work of one request: the site, the settings and who asks. */
-async function contextFor(req: IncomingMessage, request: FilesRequest, options: FilesRoutesOptions, limits: Limits) {
+async function contextFor(
+  req: IncomingMessage,
+  request: FilesRequest,
+  options: FilesRoutesOptions,
+  { limits, signal }: { limits: Limits; signal: AbortSignal },
+) {
   const grant = grantFor(req, options, actionOf(request));
   if (!limits[request.budget].hit(grant.principal)) {
     throw refusal('RATE_LIMITED', 'busy', 'Too many file requests from this key; wait a minute.');
@@ -97,7 +117,8 @@ async function contextFor(req: IncomingMessage, request: FilesRequest, options: 
   const fileSite = await (options.fileSiteOf ?? ((each) => defaultFileSiteOf(options.runtime, each)))(site);
   const partBytes = options.partBytes ?? DEFAULT_PART_BYTES;
   const settings = { partBytes, verifyExisting: verifyExistingOf(undefined), now: options.now ?? Date.now };
-  return { site: fileSite, settings, principal: grant.principal } satisfies UploadContext;
+  const run: CheckRun = { signal, whenBusy: 'refuse', ...(options.checkPool ? { pool: options.checkPool } : {}) };
+  return { site: fileSite, settings, principal: grant.principal, run } satisfies UploadContext;
 }
 
 /** The rate limits per key, by budget: per server process (src/shared/rate-limit.ts). */
@@ -139,8 +160,9 @@ export function filesRoutes(options: FilesRoutesOptions) {
   return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
     const request = filesRequestOf(req.method ?? 'GET', pathname);
     if (request === null) return false;
+    const signal = goneSignal(res);
     try {
-      const context = await contextFor(req, request, options, limits);
+      const context = await contextFor(req, request, options, { limits, signal });
       if (request.kind === 'download') return await downloaded(res, context, request);
       const answer = await handleFiles(req, request, context, options.publicOrigin);
       await requireSameStorage(context, answer);

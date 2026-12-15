@@ -4,6 +4,8 @@
 import { hasMultipart } from '@foliwake/versioned-repository/store';
 
 import type { Store } from '../../store/types.js';
+import { isCheckedWhole } from '../byte-reader.js';
+import type { CheckRun } from '../check-format.js';
 import type { DataSettings } from '../kinds.js';
 import type { DeclaredFile } from './declared.js';
 import type { UploadMode } from './sessions.js';
@@ -39,6 +41,8 @@ export interface UploadContext {
   site: FileSite;
   settings: UploadSettings;
   principal: string;
+  /** How the whole check of a file is run: refused when the pool is full, stopped when the client goes away. */
+  run?: CheckRun;
 }
 
 /** Throws unless `partBytes` is a usable part size. */
@@ -48,7 +52,7 @@ export function checkPartBytes(partBytes: number): void {
 }
 
 /**
- * How a file larger than one part travels: a `whole` format is spooled (its check reads the complete file before
+ * How a file larger than one part travels: a format checked whole is spooled (its check reads the complete file before
  * anything is written), and so is every file on a store without multipart writes (the filesystem store) or whose
  * multipart completion is not create-only (its probe, s3-multipart-probe.ts); otherwise its parts go to the store's
  * multipart upload.
@@ -62,11 +66,11 @@ export const FALLBACK_MAX_BYTES = 100 * 1024 * 1024;
  * writes at all, streams any size; whole-checked formats always spool and are bounded by their kind.
  */
 export async function overFallbackLimit(store: Store, file: DeclaredFile): Promise<boolean> {
-  if (file.bytes <= FALLBACK_MAX_BYTES || file.format.validate === 'whole' || !hasMultipart(store)) return false;
+  if (file.bytes <= FALLBACK_MAX_BYTES || isCheckedWhole(file.format) || !hasMultipart(store)) return false;
   return !(await store.multipartCreateOnly());
 }
 
 export async function modeOf(store: Store, file: DeclaredFile): Promise<UploadMode> {
-  if (file.format.validate === 'whole' || !hasMultipart(store)) return 'spool';
+  if (isCheckedWhole(file.format) || !hasMultipart(store)) return 'spool';
   return (await store.multipartCreateOnly()) ? 'multipart' : 'spool';
 }

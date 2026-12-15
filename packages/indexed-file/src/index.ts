@@ -42,7 +42,7 @@ export {
 } from './meta.js';
 export { encodeRecord, type FileRecord } from './records.js';
 export { IndexedFile, openIndexedFile, type FoundRecord, type ScanOptions } from './reader.js';
-export type { OpenOptions, RangeSource } from './open.js';
+export { checkIndexedHead, type OpenOptions, type RangeSource } from './open.js';
 export {
   checkRow,
   checkRowPayload,

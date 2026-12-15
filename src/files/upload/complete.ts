@@ -1,7 +1,8 @@
 // `POST <session>/complete` (file-layer §6.2): the object becomes visible only when the whole file has the declared
 // size and SHA-256 and passed its format's check. Multipart: the running hash's digest and the head kept from the
 // first part are checked, then CompleteMultipartUpload create-only; otherwise the store upload is aborted. Spool:
-// the spooled parts are read once to hash and check them (a `whole` format in memory, at most WHOLE_VALIDATION_MAX),
+// the spooled parts are read once to hash and check them (a `whole` format in memory, at most WHOLE_VALIDATION_MAX; a
+// `stream` format is then read again whole, in windows, by a check thread, before anything is written),
 // then streamed to the store create-only (putStreamCreateOnly holds them to the size and SHA-256 once more). An
 // object that is already there (another upload of the same file won) is checked like any stored object (stored.ts)
 // and answers `present`. The receipt is written after the object; the session is marked complete last, so a
@@ -17,6 +18,8 @@ import {
 } from '@foliwake/versioned-repository/store';
 
 import { bytesReader, bytesToCheck } from '../byte-reader.js';
+import { type ByteSource, streamedSource } from '../byte-source.js';
+import { type CheckRun, checkFormat } from '../check-format.js';
 import { WHOLE_VALIDATION_MAX } from '../limits.js';
 import { abortStoreUpload, endGoneUpload, isEndedBySight } from './claims.js';
 import type { UploadContext } from './context.js';
@@ -40,9 +43,16 @@ const HASH_MISMATCH: Refusal = {
   message: 'The uploaded file does not have the declared SHA-256; nothing was stored.',
 };
 
-// The format's check over what it reads of the file: its first bytes, or all of them.
-function formatProblem(file: DeclaredFile, loaded: Uint8Array): Refusal | null {
-  const checked = file.format.check(bytesReader(loaded, file.bytes), 'The uploaded file');
+// The format's check over what it reads of the file: its first bytes, or all of them. `source` is the whole file where
+// it is at hand: null on the multipart path, which takes no format that is checked whole (context.ts modeOf).
+async function formatProblem(
+  file: DeclaredFile,
+  loaded: Uint8Array,
+  source: ByteSource | null,
+  run?: CheckRun,
+): Promise<Refusal | null> {
+  const named = { format: file.format, label: 'The uploaded file' };
+  const checked = await checkFormat(named, bytesReader(loaded, file.bytes), source, run);
   return checked.ok ? null : { code: checked.code, message: checked.message };
 }
 
@@ -127,7 +137,7 @@ async function alreadyStored(
   file: DeclaredFile,
   current: Stored<UploadSessionRecord>,
 ): Promise<boolean> {
-  const found = await storedState(context.site.store, file, context.settings.verifyExisting);
+  const found = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
   if (found.status !== 'refused') return found.status === 'present';
   const refused = await refuseSession(context, current, found.refusal);
   throw new UploadProblem(409, refused.code, refused.message);
@@ -159,7 +169,7 @@ async function completeMultipart(context: UploadContext, file: DeclaredFile, cur
   const problem =
     session.digest !== file.sha256
       ? HASH_MISMATCH
-      : formatProblem(file, head.subarray(0, bytesToCheck(file.format, file.bytes)));
+      : await formatProblem(file, head.subarray(0, bytesToCheck(file.format, file.bytes)), null);
   if (problem) throw await refuseSession(context, current, problem);
   const parts = session.parts.map(({ n, storePart, token }) => ({
     partNumber: storePart ?? n,
@@ -219,7 +229,8 @@ async function spoolToStore(
 ) {
   const read = await readSpooled(file, current.value, readers);
   const isDeclared = read.bytes === file.bytes && read.sha256 === file.sha256;
-  const problem = isDeclared ? formatProblem(file, read.kept) : HASH_MISMATCH;
+  const source = streamedSource(file.bytes, readers.range);
+  const problem = isDeclared ? await formatProblem(file, read.kept, source, context.run) : HASH_MISMATCH;
   if (problem) throw await refuseSession(context, current, problem);
   const options = { bytes: file.bytes, sha256: file.sha256, contentType: file.format.contentType };
   const store = context.site.store;
@@ -262,7 +273,7 @@ const OBJECT_GONE = new UploadProblem(
 // A session completed earlier: present again only when its object is (checked like any stored object).
 async function completedEarlier(context: UploadContext, found: Stored<UploadSessionRecord>): Promise<Completed> {
   const file = fileOfSession(context, found.value);
-  const stored = await storedState(context.site.store, file, context.settings.verifyExisting);
+  const stored = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
   if (stored.status === 'refused') throw new UploadProblem(409, stored.refusal.code, stored.refusal.message);
   if (stored.status !== 'present') throw OBJECT_GONE;
   return { status: 'present', created: false };

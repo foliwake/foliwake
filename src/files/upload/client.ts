@@ -43,12 +43,17 @@ export class UploadClientError extends Error {
     readonly code: string,
     message: string,
     readonly nextPart?: number,
+    /** How many seconds to wait before the same request is sent again. */
+    readonly retryAfter?: number,
   ) {
     super(`${code}: ${message}`);
   }
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** How long a client waits in all for a busy server or another caller's upload. */
+const waitOf = (options: UploadClientOptions): number => options.maxWaitMs ?? 30 * 60 * 1000;
 
 export const unexpectedAnswer = (status: number, what: string) =>
   new UploadClientError(status, 'UPLOAD_UNEXPECTED_ANSWER', `The server answered ${what}, not the upload API.`);
@@ -71,8 +76,32 @@ async function answerOf(response: Response): Promise<Record<string, unknown>> {
   return isObject ? (body as Record<string, unknown>) : {};
 }
 
-/** One request of the files API with the key; a refusal throws UploadClientError. */
+/** The server checks other files and took nothing of this request (FILE_CHECK_BUSY): how long to wait, in ms. */
+function busyFor(options: UploadClientOptions, error: unknown): number | null {
+  if (!(error instanceof UploadClientError) || error.code !== 'FILE_CHECK_BUSY') return null;
+  return options.pollMs ?? (error.retryAfter ?? 5) * 1000;
+}
+
+/** One request of the files API with the key, sent again while the server is busy checking other files. */
 export async function call(
+  options: UploadClientOptions,
+  url: string,
+  init: RequestInit = {},
+): Promise<Record<string, unknown>> {
+  const waitUntil = Date.now() + waitOf(options);
+  for (;;) {
+    try {
+      return await callOnce(options, url, init);
+    } catch (error) {
+      const wait = busyFor(options, error);
+      if (wait === null || Date.now() + wait >= waitUntil) throw error;
+      await sleep(wait);
+    }
+  }
+}
+
+/** One request of the files API with the key; a refusal throws UploadClientError. */
+async function callOnce(
   options: UploadClientOptions,
   url: string,
   init: RequestInit = {},
@@ -81,8 +110,9 @@ export async function call(
   const response = await (options.fetch ?? globalThis.fetch)(ownUrl(options, url), { ...init, headers });
   const body = await answerOf(response);
   if (response.ok) return body;
-  const error = (body.error ?? {}) as { code?: string; message?: string; nextPart?: number };
-  throw new UploadClientError(response.status, error.code ?? 'HTTP_ERROR', error.message ?? '', error.nextPart);
+  const error = (body.error ?? {}) as { code?: string; message?: string; nextPart?: number; retryAfter?: number };
+  const { code = 'HTTP_ERROR', message = '', nextPart, retryAfter } = error;
+  throw new UploadClientError(response.status, code, message, nextPart, retryAfter);
 }
 
 /** A call whose answer must say the file is stored (a whole-file PUT, a completion). */
@@ -288,7 +318,7 @@ const isSessionOver = (error: unknown): boolean =>
   error instanceof UploadClientError && (error.status === 410 || error.code === 'UPLOAD_COMPLETE');
 
 export async function uploadFile(options: UploadClientOptions, file: LocalFile): Promise<Uploaded> {
-  const waitUntil = Date.now() + (options.maxWaitMs ?? 30 * 60 * 1000);
+  const waitUntil = Date.now() + waitOf(options);
   let newSessions = NEW_SESSIONS;
   const tally: Tally = { sent: 0 };
   for (;;) {

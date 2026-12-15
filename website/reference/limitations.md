@@ -142,8 +142,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   cancel or removal of an old copy is waited out by time: no move goes onto that storage until its last deletes
   can no longer arrive (a 30 s deadline plus 30 s), but an S3 provider that applies an accepted delete even later
   could still remove a file of a new copy there ([#74](https://github.com/foliwake/foliwake/issues/74) will fence
-  by storage generation or on the server); each file is copied whole in memory (one request, no multipart upload:
-  at most 1 GB on this server's disk, 5 GiB on S3 or R2); every file is read back to check it (on AWS S3 that
+  by storage generation or on the server); each file is copied whole in memory, whatever its size (one
+  request, no multipart upload: at most 1,000,000,000 bytes on this server's disk, 5 GiB on S3 or R2; so a file of 2 GB
+  takes 2 GB of memory and cannot move to this server's disk); every file is read back to check it (on AWS S3 that
   traffic is billed); a version name saved in History at the moment the move switches the site over is refused and
   must be saved again; and a Cloudflare Worker that reads the old bucket keeps reading it until its settings are
   changed.
@@ -176,12 +177,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     files API, so the push carries pointers in their place. An older CLI sends Markdown and images only.
   - `git-markdown`: Git LFS is not supported (an LFS data file is refused; commit it directly, within the limits),
     and a data file inside the Drive art folder of `driveImages` is refused (data files come from the commit only).
-  - Three data kinds only: GeoJSON (5 MB by default), MP3 (20 MB) and text (CSV, JSON, text, 5 MB, opt-in). No PDF,
-    video, PMTiles or archive kind yet, no `maxSiteBytes`, and plugins cannot add kinds. Each kind is one registry
-    entry when it comes (PMTiles first). Video, when it comes (slice V1), has a default of 100 MiB per file and an
-    installation ceiling of 2 GiB by default; the default ceiling becomes 20 GB only after a 20 GB end-to-end test
-    passes (after bounded ranges and streaming upload). An operator may set a higher ceiling before that, at their
-    own risk.
+  - Four data kinds only: GeoJSON (5 MB by default), MP3 (20 MB), text (CSV, JSON, text, 5 MB, opt-in) and indexed
+    files (`.fwix`, opt-in; their own limits are [below](#indexed-files)). No PDF, video, PMTiles or archive kind yet,
+    no `maxSiteBytes`, and plugins cannot add kinds. Each kind is one registry entry when it comes (PMTiles first).
+    Video, when it comes (slice V1), has a default of 100 MiB per file and an installation ceiling of 2 GiB by default;
+    the default ceiling becomes 20 GB only after a 20 GB end-to-end test passes (after bounded ranges and streaming
+    upload). An operator may set a higher ceiling before that, at their own risk.
   - `image` is a policy entry of the registry: images keep their own pipeline (default 20 MB, which a site may lower
     and an installation may raise), and image variants keep answering byte ranges although the entry's delivery says
     no ranges.
@@ -261,7 +262,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     is also held to the 20 MB limit of a source job (a plugin hands bytes over in memory; planned with Drive
     files): a raised limit above 20 MB works for local folders (`page check`, `foliwake dev`, preview and publish of
     a folder), not through a sync. A plugin is told the extensions, not the limits: before it reads, it holds a data file to the kind's
-    default ceiling (GeoJSON and text 50 MB, MP3 200 MB), and the engine applies the site's limit to what it got.
+    default ceiling (GeoJSON and text 50 MB, MP3 200 MB, indexed files 2 GB), and the engine applies the site's limit
+    to what it got.
   - Lowering a kind's data file limit (or `maxReleaseBytes`) below a file a live page links makes the next preview,
     publish or migration refuse (`PUBLISH_DATA_LIMIT`), as a lowered `maxReleaseBytes` did, until the file is
     replaced or the limit raised again; a full rollback is not checked and restores the release as it was. A site
@@ -273,10 +275,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - Changing a kind's effective limit (`files.limits`, or an installation ceiling below it) changes the site's source
     digests, so the next sync reads the sources again (as changing `files.allow` does); `maxReleaseBytes` does not.
   - An image refused by the image pipeline names the site's effective limit, not the installation's ceiling.
-  - A file over 100 MiB (possible once a site's MP3 limit is raised above it) is not delivered by a Worker host
-    (`503`) until bounded ranges come; the Docker origin delivers it. `site status --json` marks such a limit
-    (`files.limits.<kind>.overWorkerCeiling`, `files.workerMaxBytes`, the default Worker ceiling: a Worker with
-    its own `MAX_ASSET_BYTES` is not known there).
+  - A file over the ceiling of a Worker host, 100 MiB by default (possible once a site's MP3 limit is raised above it),
+    is not delivered by it (`503`) until bounded ranges come; the Docker origin delivers it. `site status --json` marks
+    such a limit (`files.limits.<kind>.overWorkerCeiling`, `files.workerMaxBytes`, the default Worker ceiling: a Worker
+    with its own `MAX_ASSET_BYTES` is not known there).
   - `site status --json` shows each kind's limits, the release ceiling and the Worker ceiling under `files`; the human
     output of `foliwake site status` does not show them yet (the CLI lives in foliwake-js), and `site show` shows only
     what the site set, not the effective limit.
@@ -320,8 +322,34 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     another column, no text search, no joins. Each access path is a file of its own.
   - The format is a draft ([spec](https://github.com/foliwake/foliwake/blob/main/docs/contracts/indexed-file.md)):
     files written today may need a rebuild before it is frozen.
-  - A site cannot link a `.fwix` yet (an `indexed` file kind is planned), and there is no browser reader yet
-    (planned in `@foliwake/client`).
+  - <a id="indexed-files"></a>A site links a `.fwix` file as a data file of the kind `indexed` (opt-in,
+    `"files": {"allow": ["indexed"]}`, since 2026-12-15). There is no browser reader yet (planned in
+    `@foliwake/client`): page code reads the file through `@foliwake/indexed-file`, which is not on npm yet.
+  - **No indexed file over 64 MiB is accepted yet**, whatever `files.limits.indexed` says (100 MB by default, at most
+    2 GB): `CONTENT_DATA_TOO_LARGE`. Foliwake accepts such a file only after it read every block, and the request or
+    the page render waits for that check; a file of gigabytes needs a check that runs on its own, reports progress
+    and leaves a receipt. The site status shows the kind's limit, not this bound. Split the data until then, for
+    example a file per month.
+  - Files of gigabytes will also need other steps that do not exist yet: a storage move reads each object whole into
+    memory, so one of 2 GB needs that much memory, and a move to this server's disk refuses an object over
+    1,000,000,000 bytes; a move also leaves validation receipts behind, so every file behind a pointer is checked again.
+  - The whole check stops at 1 GiB of unpacked records (`CONTENT_DATA_TOO_LARGE`). Files that compress more than
+    16 times can reach this bound below 64 MiB.
+  - The whole check takes from a second to a minute of processor time for a 64 MiB file, measured on a laptop. It runs
+    on its own thread, so the server answers other requests meanwhile, and it is stopped after 180 seconds
+    (`CONTENT_DATA_UNCHECKED` on a page, `FILE_CHECK_TIMEOUT` for an upload): a slow or very busy server can reach that
+    with a good file that compresses well; try again or split it. One server process runs two checks at once and at
+    most one for uploads; others wait, and an upload is asked to come back when eight wait. These numbers have no
+    setting yet. A preview or a publish cannot be cancelled during a check.
+  - The completion of an upload waits for the check. A proxy that gives up on the request earlier (often after 60 or
+    100 seconds) ends the check too, so for large files its timeout must be longer than the check takes.
+  - The check runs again in `page check`, `foliwake dev` (once per version of the file), a sync, every preview and every
+    publish of a page that links the file; a file behind a pointer is checked once and has a receipt after that.
+  - Ranges of an indexed file are read from the store for every request and are not cached on a Worker. A range from
+    an S3-compatible store is not hashed: a reader checks each block itself (CRC-32, which finds accidents, not
+    attackers).
+  - An origin deployed before this kind existed does not know its type: deploy the Worker and the server first, then
+    allow the kind.
   - `foliwake index inspect`, `index diff` and building a view from a primary file (`--from`) are not there yet.
   - An indexed file is public data once it is published: anyone with its address can read it whole, block by
     block (the index lists first keys, every block its keys). Rebuilding or rolling back does not take an

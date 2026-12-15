@@ -10,7 +10,7 @@ import { type MultipartStore, MultipartUploadGone, hasMultipart } from '@foliwak
 
 import { ResumableSha256 } from '../../shared/resumable-sha256.js';
 import type { Store } from '../../store/types.js';
-import { bytesToCheck } from '../byte-reader.js';
+import { bytesToCheck, isCheckedWhole } from '../byte-reader.js';
 import type { UploadContext } from './context.js';
 import type { DeclaredFile } from './declared.js';
 import { endGoneUpload, retireSession } from './claims.js';
@@ -196,7 +196,7 @@ async function receiveSpooled(
   part: DeclaredPart,
   body: Readable,
 ) {
-  const budget = spoolBudgetOf(current.value, file.format.validate === 'whole');
+  const budget = spoolBudgetOf(current.value, isCheckedWhole(file.format));
   try {
     const spooled = await spoolPart(context.site, current.value, part, body, budget);
     return { current, change: { parts: [...current.value.parts, { ...part }] }, release: spooled.release };

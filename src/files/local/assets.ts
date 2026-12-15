@@ -10,6 +10,8 @@ import path from 'node:path';
 
 import { dataReferences } from '../../sources/data-helpers.js';
 import { fileDigest } from '../../shared/file-digest.js';
+import { checkFile } from '../check-format.js';
+import type { FileFormat } from '../kinds.js';
 import { type Pointer, isPointerPath, pointedFormatOf, pointedPathOf, readPointerFor } from '../pointer.js';
 import { type UploadClientOptions, uploadFile } from '../upload/client.js';
 import { openBlobCache, writeHashed } from './blob-cache.js';
@@ -38,12 +40,21 @@ async function regularSize(file: string): Promise<number> {
   return found.size;
 }
 
+// A format checked whole in pieces is checked here first, so a damaged file is refused before its bytes are sent. The
+// server checks what it receives again: this check only saves the upload.
+async function checkBeforeUpload(file: string, size: number, format: FileFormat): Promise<void> {
+  if (format.validate !== 'stream') return;
+  const checked = await checkFile(file, { size, format, label: file });
+  if (checked === null) throw new AssetError(`${file} changed while it was read; run \`asset add\` again.`);
+  if (!checked.ok) throw new AssetError(`${checked.code}: ${checked.message} ${checked.fix}`);
+}
+
 /** Adds one file: hash, upload unless stored, then the pointer. Nothing is written when the upload fails. */
 export async function addAsset(client: UploadClientOptions, file: string): Promise<AddedAsset> {
   const pointed = pointedFormatOf(file);
   if (pointed === null) throw new AssetError(`${file} is not a data file of a kind Foliwake knows.`);
   if (hasLineBreak(file)) throw new AssetError(`${JSON.stringify(file)}: rename the file; its name has a line break.`);
-  await regularSize(file);
+  await checkBeforeUpload(file, await regularSize(file), pointed.format);
   const { sha256, size } = await fileDigest(file);
   const ext = pointed.format.ext.slice(1);
   const uploaded = await uploadFile(client, { path: file, sha256, bytes: size, ext });

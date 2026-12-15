@@ -61,12 +61,12 @@ Only on a site with the `files` setting. The engine tells `create()` the site's 
   narration sidecar and the companion record when the commit has them, then the companion files the record names. A
   data link to a missing file is still offered; `readMedia` reports `CONTENT_DATA_NOT_FOUND`.
 - **Types and limits:** `dataMediaTypeOf` and `dataLimitOf`, before a file is read: a data file is held to its
-  kind's default ceiling (50 MB for GeoJSON and text, 200 MB for an MP3), a companion to 5 MB, a record to 64 KB,
-  a sidecar to 4 KB (`CONTENT_DATA_TOO_LARGE`); a class limit at or above the job's media limit (20 MiB by default)
-  is the job's limit (`SOURCE_LIMIT_EXCEEDED`). The plugin is not told the site's own limits: the engine then holds
-  each acquired data file to its kind's limit on the site (`CONTENT_DATA_TOO_LARGE`, naming the installation's
-  ceiling). A record that is too large is
-  offered unread (no companions from it) and refused by `readMedia`.
+  kind's default ceiling (50 MB for GeoJSON and text, 200 MB for an MP3, 2 GB for an indexed file), a companion to 5 MB,
+  a record to 64 KB, a sidecar to 4 KB (`CONTENT_DATA_TOO_LARGE`); a class limit at or above the job's media limit (20
+  MiB by default) is the job's limit (`SOURCE_LIMIT_EXCEEDED`). The plugin is not told the site's own limits: the engine
+  then holds each acquired data file to its kind's limit on the site (`CONTENT_DATA_TOO_LARGE`, naming the
+  installation's ceiling). A record that is too large is offered unread (no companions from it) and refused by
+  `readMedia`.
 - **Refused like images:** LFS pointers, submodules, symbolic links and hidden paths, with the data file's own code
   and fix. The engine then checks every file again (kinds, companions, sha256) exactly as for a local folder.
 - **With `driveImages`:** data files are always read from the commit (never routed to Drive); a data link inside the

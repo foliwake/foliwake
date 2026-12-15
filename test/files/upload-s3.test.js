@@ -1,6 +1,6 @@
 // The upload routes over SeaweedFS (file-layer slice 4c): an MP3 in parts through the store's multipart upload, the
-// file present on the second check, wrong bytes and a broken GeoJSON refused and never visible, and two sessions of
-// one file that both complete leaving one object.
+// file present on the second check, wrong bytes and a broken GeoJSON refused and never visible, an indexed file in the
+// bucket checked whole by ranges, and two sessions of one file that both complete leaving one object.
 // Unreachable store → these tests FAIL; FOLIWAKE_SKIP_STORE=1 → skip.
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
@@ -12,6 +12,7 @@ import { declare } from '../../dist/files/upload/declared.js';
 import { receivePart } from '../../dist/files/upload/parts.js';
 import { createSession } from '../../dist/files/upload/sessions.js';
 import { createTestBucket, s3Environment } from '../store/helpers.js';
+import { FWIX_TYPE, INDEXED_DATA, indexedFile, withBrokenTail } from './indexed-helpers.js';
 import { MiB, SETTINGS, batch, localFile, mp3Bytes, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
 const env = await s3Environment();
@@ -72,6 +73,27 @@ describe('upload routes over SeaweedFS', { skip: env.skip, timeout: 240_000 }, (
     const file = await localFile(t.scratch, 'broken.geojson', Buffer.from(text));
     await assert.rejects(uploadFile(t.client(), file), { code: 'CONTENT_DATA_INVALID' });
     assert.deepEqual(await media(file), { status: 'missing' });
+  });
+
+  test('an indexed file found in the bucket without a receipt is checked whole, by ranges', async () => {
+    t.use(store, INDEXED_DATA);
+    try {
+      const good = await indexedFile({ records: 900, payloadBytes: 10_000 });
+      const files = [good, withBrokenTail(good)].map((bytes) => ({ bytes, sha256: sha256Of(bytes) }));
+      for (const { sha256, bytes } of files) await store.putCreateOnly(`media/${sha256}.fwix`, bytes, FWIX_TYPE);
+      const declared = files.map(({ sha256, bytes }) => ({ sha256, bytes: bytes.length, ext: 'fwix' }));
+      const { objects } = (await batch(t, declared)).body;
+      assert.deepEqual(
+        objects.map(({ status, code }) => [status, code]),
+        [
+          ['present', undefined],
+          ['refused', 'CONTENT_DATA_INVALID'],
+        ],
+      );
+      assert.equal((await store.head(`file-facts/v1/${files[1].sha256}.json`)).status, 'missing');
+    } finally {
+      t.use(store);
+    }
   });
 
   // A characterization of SeaweedFS, not the contract: the create-only contract of two completions at once is held

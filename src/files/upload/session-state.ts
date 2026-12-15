@@ -59,7 +59,7 @@ async function heldBack(context: UploadContext, current: Stored<UploadSessionRec
 async function completedIfStored(context: UploadContext, current: Stored<UploadSessionRecord>): Promise<void> {
   if (current.value.parts.length !== partCountOf(current.value)) return;
   const file = fileOfSession(context, current.value);
-  const stored = await storedState(context.site.store, file, context.settings.verifyExisting);
+  const stored = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
   if (stored.status !== 'present') return;
   const completed = await updateSession(context.site.store, current, { state: 'complete' }, context.settings.now());
   if (!completed) throw sessionConflict();

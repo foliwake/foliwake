@@ -40,16 +40,18 @@ export interface MaterializedRender {
   dataLimits?: Readonly<Record<string, KindLimit>> | undefined;
   /** The site's store, asked about each pointer's blob (sync option `pointerBlobs`); absent: pointers fail. */
   pointerBlobs?: BlobLookup | undefined;
+  /** The sync's own: aborted when it is cancelled or out of time; a check of a data file then stops. */
+  signal?: AbortSignal | undefined;
 }
 
-type RenderData = Pick<MaterializedRender, 'dataExtensions' | 'dataLimits' | 'pointerBlobs'>;
+type RenderData = Pick<MaterializedRender, 'dataExtensions' | 'dataLimits' | 'pointerBlobs' | 'signal'>;
 
 /** The data options of a sync's render, from the job's sync options; none without data files. */
-export function renderDataOf(job: { options: RenderData }): RenderData {
+export function renderDataOf(job: { options: Omit<RenderData, 'signal'>; controller: AbortController }): RenderData {
   const { dataExtensions, dataLimits, pointerBlobs } = job.options;
   if (!dataExtensions) return {};
   const blobs = pointerBlobs ? { pointerBlobs: oncePerBlob(pointerBlobs) } : {}; // once per blob in this sync
-  return { dataExtensions, ...(dataLimits ? { dataLimits } : {}), ...blobs };
+  return { dataExtensions, ...(dataLimits ? { dataLimits } : {}), ...blobs, signal: job.controller.signal };
 }
 
 export async function renderMaterialized(render: MaterializedRender) {
@@ -63,13 +65,20 @@ export async function renderMaterialized(render: MaterializedRender) {
   const references = siteBlocks?.references;
   const externalLinks = siteBlocks?.externalLinks;
   const built = await buildSite({
-    cwd: filesDir, contentRoot: filesDir, media, siteBlocks, authoringDefault, mapper, references, externalLinks,
+    cwd: filesDir,
+    contentRoot: filesDir,
+    media,
+    siteBlocks,
+    authoringDefault,
+    mapper,
+    references,
+    externalLinks,
     pageCache: syncPageCache(render),
     ...dataOption(render),
   });
   // Pages the page cache gave back did not ask the store: every pointer is checked again here (pointer-check.ts).
   const blobs = render.pointerBlobs ?? NO_STORE_AT_SYNC;
-  if (syncDataSettings(render)) await checkPagePointers(built.pages, filesDir, blobs);
+  if (syncDataSettings(render)) await checkPagePointers(built.pages, filesDir, blobs, render.signal);
   return built;
 }
 
@@ -85,7 +94,13 @@ function dataOption(render: RenderData & { filesDir: string }) {
   const data = syncDataSettings(render);
   if (!data) return {};
   const blobs = render.pointerBlobs ?? NO_STORE_AT_SYNC;
-  return { data, dataProvider: createLocalDataProvider({ contentRoot: render.filesDir, settings: data, blobs }) };
+  const provider = createLocalDataProvider({
+    contentRoot: render.filesDir,
+    settings: data,
+    blobs,
+    signal: render.signal,
+  });
+  return { data, dataProvider: provider };
 }
 
 // Unchanged pages (their bytes, mapping and images) compiled with the same code are not compiled again.
@@ -94,7 +109,11 @@ function syncPageCache(render: MaterializedRender): PageCache | null {
   if (stateDir === undefined || digestOf === undefined) return null;
   if (siteBlocks?.pack && siteBlocks.codeRelease === undefined) return null; // which code is unknown
   const code = siteBlocks
-    ? { codeRelease: siteBlocks.codeRelease ?? null, problem: siteBlocks.problem ?? null, soft: siteBlocks.soft ?? false }
+    ? {
+        codeRelease: siteBlocks.codeRelease ?? null,
+        problem: siteBlocks.problem ?? null,
+        soft: siteBlocks.soft ?? false,
+      }
     : null;
   const data = dataCacheContext(syncDataSettings(render));
   const compile = { code, references: siteBlocks?.references !== undefined, authoringDefault, ...data };

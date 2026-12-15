@@ -3,6 +3,7 @@
 // the site takes no data files, the extension is no kind the site takes, or the file is over its kind's limit.
 // (`maxSiteBytes` arrives with slice 10a-1 and takedowns with 10b.) The type comes from the registry, never from
 // the client.
+import { uncheckableProblem } from '../check-format.js';
 import { type DataSettings, type FileFormat, type FileKind, formatOf, kindFor } from '../kinds.js';
 import { limitOf, sizeText } from '../size-limits.js';
 
@@ -71,6 +72,8 @@ export function declare(settings: DataSettings | null, input: { sha256: unknown;
   const { kind } = found;
   const format = formatOf(kind, extension as string) as FileFormat; // kindFor found the extension in the kind
   const bytes = input.bytes as number;
+  const uncheckable = uncheckableProblem(format, 'The file', bytes);
+  if (uncheckable !== null) return refused(uncheckable.code, uncheckable.message);
   const limit = limitOf(kind, settings as DataSettings);
   if (bytes > limit.maxBytes) {
     const message = `The file is ${sizeText(bytes)}; this site's ${kind.id} limit is ${sizeText(limit.maxBytes)}.`;
