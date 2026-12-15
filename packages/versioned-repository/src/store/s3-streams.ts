@@ -1,18 +1,22 @@
 // The answers of an S3 store's getStream (s3.ts) to a 200, 206 or 416, and a HEAD's size. A part must be the
 // range that was asked for, as its Content-Range names it, with a numeric total, and Content-Length must agree. A
-// whole object without Content-Length (a chunked answer) takes its size from a HEAD; a 200 whose Content-Range
+// whole object without Content-Length (a chunked answer) takes its size from a HEAD of the same version (the
+// same ETag; an object replaced between them, or no ETag to tell, is refused); a 200 whose Content-Range
 // names only a part is refused. A 416 names the total, or a HEAD does. An answer that cannot be told or does not
 // agree is refused, and its body cancelled (not waited for: a cancellation that never ends must not hold a read).
 import { resolveByteRange } from './byte-ranges.js';
 import { StoreError } from './errors.js';
 import type { HeadResult, StreamResult } from './types.js';
 
+/** A HEAD's facts and the version (ETag) they describe; null when the store sent none. */
+export type VersionedHead = { status: 'missing' } | (Extract<HeadResult, { status: 'ok' }> & { token: string | null });
+
 /** What answering a streamed GET may need besides the response. */
 export interface StreamedGet {
   key: string;
   /** The range asked for, as sent; undefined for the whole object. */
   range: string | undefined;
-  head: () => Promise<HeadResult>;
+  head: () => Promise<VersionedHead>;
 }
 
 const PART = /^bytes (\d+)-(\d+)\/(\d+)$/i;
@@ -84,7 +88,7 @@ function wholeRangeTotal(key: string, response: Response, stated: number | null)
 
 /**
  * The bytes a 200 carries: its `Content-Length`, else the total its Content-Range names, else the object's
- * size by a HEAD. The body is then held to that size by its reader.
+ * size by a HEAD of the same version. The body is then held to that size by its reader.
  */
 async function wholeLength({ key, head }: StreamedGet, response: Response): Promise<number> {
   const stated = statedLength(response, `get ${key}`);
@@ -93,6 +97,9 @@ async function wholeLength({ key, head }: StreamedGet, response: Response): Prom
   if (ranged !== null) return ranged;
   const facts = await head();
   if (facts.status !== 'ok') throw refused(key, 'the object went missing between GET and HEAD');
+  const token = response.headers.get('etag');
+  const isSameVersion = token !== null && facts.token === token;
+  if (!isSameVersion) throw refused(key, 'the HEAD that gives the size is not of the version the GET sent');
   return facts.size;
 }
 

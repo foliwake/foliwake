@@ -76,6 +76,22 @@ export function createSchema(db: DatabaseSync): void {
   }
   // Query index all-mutable scope (query-index.md §5), forward-only: existing rows get 0 (not all-mutable).
   if (!columnsOf('invalidations').includes('all_mutable')) db.exec('ALTER TABLE invalidations ADD COLUMN all_mutable INTEGER NOT NULL DEFAULT 0');
+  createPreviewIndex(db);
+}
+
+/**
+ * The site release a preview operation's target names. The lookup must use this exact expression,
+ * or SQLite does not use the index.
+ */
+export const PREVIEW_TARGET_RELEASE = "json_extract(intent, '$.target.site_release')";
+export const PREVIEW_BY_RELEASE_INDEX = 'operations_preview_by_site_release';
+
+// The reviewed-preview lookup (expected-version.ts) reads the one preview row that targets a
+// release, instead of every committed operation. Forward-only: creating the index indexes the rows
+// already stored, and SQLite keeps it in step with every later write of a preview row.
+function createPreviewIndex(db: DatabaseSync): void {
+  const name = PREVIEW_BY_RELEASE_INDEX;
+  db.exec(`CREATE INDEX IF NOT EXISTS ${name} ON operations (${PREVIEW_TARGET_RELEASE}) WHERE kind = 'preview'`);
 }
 
 export const REFRESH_ROW_PER_CACHE_INDEX = 'invalidations_one_per_cache';

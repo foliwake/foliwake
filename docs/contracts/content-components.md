@@ -651,7 +651,8 @@ The sanitizer schema mirrors this list as `protocols.href = ['http','https','mai
 Image references appear in the hero `image.src` field and in Markdown `![alt](path)`. The same rules apply to both.
 
 1. The reference MUST be a relative reference: no scheme, no leading `/`, no `?` or `#`. Otherwise `CONTENT_IMAGE_PATH`. Remote images are deferred.
-2. Percent-decode the reference, then resolve it against the **directory of the source file**.
+2. Percent-decode the reference, then resolve it against the **directory of the source file**. A control character
+   (C0, DEL or C1), written as it is or as an escape such as `%0D`, → `CONTENT_IMAGE_PATH` (2026-12-15).
 3. The resolved real path (symlinks followed) MUST be inside the real path of the content root → otherwise `CONTENT_IMAGE_OUTSIDE_ROOT`.
 4. It MUST be an existing regular file whose on-disk name matches the reference case exactly, even on case-insensitive filesystems → otherwise `CONTENT_IMAGE_NOT_FOUND`.
 5. Allowed extensions (case-insensitive): `.jpg .jpeg .png .gif .webp .avif` → otherwise `CONTENT_IMAGE_TYPE`. SVG is excluded in version 1 because direct navigation to an SVG can run script.
@@ -718,8 +719,17 @@ companion record `<file>.companions.json`, when present, names prepared files ne
 
 - Local mode: `href="/media/<encoded path>"`. Publication mode: `href="/media/<sha256 of the bytes>.<ext>"`; the
   file and its companions are stored as they are (releases-delivery.md §3.1 `metadata.files`).
-- The link gets `type="<media type>"` and `data-file="<kind>"`, allowed by the sanitizer only on pages that have
-  data links.
+- The link gets `type="<media type>"`, `data-file="<kind>"` and `data-file-name="<base name>"`, allowed by the
+  sanitizer only on pages that have data links.
+- **File name amendment (2026-12-15).** `data-file-name` is the last segment of the file's path in the content: never
+  a folder or a path, percent-escapes of the link decoded, letter case and Unicode form as on disk, escaped like any
+  attribute value. It is the same in local and publication mode, where the `href`s differ. For a file behind a pointer
+  it is the name the page links (`talk.mp3`), not the pointer's (`talk.mp3.ptr`). Only the engine writes it. It is no
+  key: two files in different folders may share a name. The page's source digest covers it (the Markdown bytes and the
+  paths of the data inputs), so a rename with the same bytes is a change of the page. A release made by an earlier
+  engine has no such attribute until its pages are published again. The digest covers sources, not the engine, so
+  `page changes` reports such a page as `unchanged` and `page changes --changed` omits it. A name never holds a
+  control character: the path rules (§5.2, rule 2) refuse the link with `CONTENT_DATA_PATH`.
 - A page depends on each data file it links, its record and its companions: an edit of any of them is a change of
   the page (its source digest, `page changes`, a sync's item digest, the page cache). The page cache also depends
   on the absence of a record and on an MP3's narration sidecar (`<file>.mp3.source.json`), and keeps the setting in

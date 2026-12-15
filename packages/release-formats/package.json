@@ -49,10 +49,6 @@
       "types": "./dist/descriptor.d.ts",
       "default": "./dist/descriptor.js"
     },
-    "./eligibility": {
-      "types": "./dist/eligibility/index.d.ts",
-      "default": "./dist/eligibility/index.js"
-    },
     "./discovery": {
       "types": "./dist/discovery.d.ts",
       "default": "./dist/discovery.js"

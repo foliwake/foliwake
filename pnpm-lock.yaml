@@ -20,6 +20,9 @@ importers:
       '@foliwake/drupal':
         specifier: workspace:*
         version: link:plugins/drupal
+      '@foliwake/eligibility':
+        specifier: workspace:*
+        version: link:packages/eligibility
       '@foliwake/git-markdown':
         specifier: workspace:*
         version: link:plugins/git-markdown
@@ -251,8 +254,17 @@ importers:
         specifier: 0.8.3
         version: 0.8.3
 
+  packages/eligibility:
+    dependencies:
+      '@foliwake/versioned-repository':
+        specifier: workspace:*
+        version: link:../versioned-repository
+
   packages/origin:
     dependencies:
+      '@foliwake/eligibility':
+        specifier: workspace:*
+        version: link:../eligibility
       '@foliwake/release-formats':
         specifier: workspace:*
         version: link:../release-formats

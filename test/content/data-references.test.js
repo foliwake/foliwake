@@ -3,7 +3,7 @@
 import '../isolate-ledger.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DATA, TROOPS, buildPage, errors, pageText } from './data-helpers.js';
+import { DATA, TROOPS, TROOPS_LINK, buildPage, errors, pageText } from './data-helpers.js';
 
 const troops = { 'data/troops.geojson': TROOPS };
 
@@ -20,10 +20,7 @@ test('a link in a list field of a site block is a data link; in a heading field 
   const block = ':::story-map\n\n## Map\n\n- [Army](./data/troops.geojson)\n- [Cities](./data/troops.geojson)\n\n:::';
   const p = await buildPage({ 'p.md': pageText(block, { authoring: 'blocks-v3' }), ...troops });
   assert.deepEqual(errors(p), []);
-  assert.match(
-    p.body,
-    /<a href="\/media\/data\/troops\.geojson" type="application\/geo\+json" data-file="geojson">Army<\/a>/,
-  );
+  assert.ok(p.body.includes(`${TROOPS_LINK}Army</a>`), p.body);
   const heading = ':::story-map\n\n## [Map](./data/troops.geojson)\n\n:::';
   const refused = await buildPage({ 'p.md': pageText(heading, { authoring: 'blocks-v3' }), ...troops });
   const [problem] = errors(refused);
@@ -121,5 +118,5 @@ test('text files only with an allow list; never HTML', async () => {
   assert.equal((await buildPage(files)).data, undefined);
   const allowed = await buildPage(files, { data: { ...DATA, allow: ['.csv'] } });
   assert.equal(allowed.data['data/t.csv'].type, 'text/csv; charset=utf-8');
-  assert.match(allowed.body, /type="text\/csv; charset=utf-8" data-file="text"/);
+  assert.match(allowed.body, /type="text\/csv; charset=utf-8" data-file="text" data-file-name="t\.csv"/);
 });

@@ -5,7 +5,15 @@ import path from 'node:path';
 
 import { type DataSettings, type FileKind, dataExtensionsOf, kindFor } from '../files/kinds.js';
 import { pointerPathOf } from '../files/pointer.js';
-import { type FileProblem, type LexicalProblem, SCHEME, findExactFile, relativeSegments } from './local-path.js';
+import {
+  CONTROL_FIX,
+  ENCODING_FIX,
+  type FileProblem,
+  type LexicalProblem,
+  SCHEME,
+  findExactFile,
+  relativeSegments,
+} from './local-path.js';
 
 export interface DataReferenceInput {
   contentRoot: string;
@@ -111,12 +119,9 @@ function lexicalFailure(lexical: LexicalProblem, shown: string): DataReferenceFa
     case 'backslash':
       return pathProblem('contains a backslash', 'Use `/` to separate folders.');
     case 'encoding':
-      return pathProblem('has invalid percent-encoding', 'Write the file name without `%` escapes.');
+      return pathProblem('has invalid percent-encoding', ENCODING_FIX);
     case 'control':
-      return pathProblem(
-        'contains control characters',
-        'Remove tabs, line breaks and control characters from the path.',
-      );
+      return pathProblem('contains control characters', CONTROL_FIX);
     case 'absolute':
       return pathProblem(
         'must be relative to this file',

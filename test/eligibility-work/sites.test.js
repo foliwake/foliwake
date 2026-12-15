@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createManualClock, createWorkGate } from '../../packages/origin/dist/eligibility-work.js';
+import { createManualClock, createWorkGate } from '@foliwake/eligibility/reader';
 
 import { SHARD, handlerOn, keyOf, settle, track } from './helpers.js';
 

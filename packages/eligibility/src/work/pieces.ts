@@ -7,15 +7,9 @@
 //   `503 no-store`, and does not start the walk as a way around the cap.
 // - The reservation is released when the read settles: on success, on failure and after an abort, never
 //   while the read may still hold memory. A read every request left is aborted through its signal.
-import { type CancelTimer, SYSTEM_CLOCK, type WorkClock } from './eligibility-work-clock.js';
-import type { Reservation, WorkShare } from './eligibility-work-gate.js';
-import {
-  INDEX_WAIT_MS,
-  PIECE_CEILINGS,
-  type PieceKind,
-  checkedWaitMs,
-  isPieceKind,
-} from './eligibility-work-limits.js';
+import { type CancelTimer, SYSTEM_CLOCK, type WorkClock } from './clock.js';
+import type { Reservation, WorkShare } from './gate.js';
+import { INDEX_WAIT_MS, PIECE_CEILINGS, type PieceKind, checkedWaitMs, isPieceKind } from './limits.js';
 
 /** What the reader is given once its piece is admitted. */
 export interface AdmittedRead {

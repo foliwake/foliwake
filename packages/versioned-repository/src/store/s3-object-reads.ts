@@ -7,7 +7,7 @@ import type { StoreError } from './errors.js';
 import { s3ErrorCode } from './s3-errors.js';
 import { type ErrorAnswer, boundedErrorBody, isMissingKey } from './s3-error-body.js';
 import { type HeaderReadContext, headerReads } from './s3-header-reads.js';
-import { answerOfStreamedGet, headSizeOf } from './s3-streams.js';
+import { type VersionedHead, answerOfStreamedGet, headSizeOf } from './s3-streams.js';
 import type { ConditionalGetResult, GetResult, HeadResult, StreamResult } from './types.js';
 
 /** An answer read whole (s3.ts send). */
@@ -34,20 +34,27 @@ type StreamOptions = { range?: string; signal?: AbortSignal };
 export function objectReads(context: ObjectReadContext) {
   const readHeaders = headerReads(context);
 
-  async function head(key: string, signal?: AbortSignal): Promise<HeadResult> {
+  /** A HEAD's facts with the version they describe (its ETag), for a GET that needs its size. */
+  async function versionedHead(key: string, signal?: AbortSignal): Promise<VersionedHead> {
     const response = await readHeaders({ op: 'head', key, method: 'HEAD', headers: {}, signal });
     if (response.status === 404) return { status: 'missing' };
     if (response.status !== 200) {
       throw context.unexpected('head', key, await boundedErrorBody(response, signal), false);
     }
-    return { status: 'ok', size: headSizeOf(response, key), contentType: response.headers.get('content-type') };
+    const contentType = response.headers.get('content-type');
+    return { status: 'ok', size: headSizeOf(response, key), contentType, token: response.headers.get('etag') };
+  }
+
+  async function head(key: string, signal?: AbortSignal): Promise<HeadResult> {
+    const facts = await versionedHead(key, signal);
+    return facts.status === 'ok' ? { status: 'ok', size: facts.size, contentType: facts.contentType } : facts;
   }
 
   async function getStream(key: string, { range, signal }: StreamOptions = {}): Promise<StreamResult> {
     const headers: Record<string, string> = range ? { Range: range } : {};
     const response = await readHeaders({ op: 'get', key, method: 'GET', headers, signal });
     const isAnswered = response.status === 200 || response.status === 206 || response.status === 416;
-    if (isAnswered) return answerOfStreamedGet({ key, range, head: () => head(key, signal) }, response);
+    if (isAnswered) return answerOfStreamedGet({ key, range, head: () => versionedHead(key, signal) }, response);
     const error = await boundedErrorBody(response, signal);
     if (isMissingKey(error)) return { status: 'missing' };
     throw context.unexpected('get', key, error, false);

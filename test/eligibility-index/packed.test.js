@@ -20,7 +20,7 @@ import {
   unpackCodeId,
   unpackCodeMembers,
   unpackMediaMembers,
-} from '@foliwake/release-formats/eligibility';
+} from '@foliwake/eligibility';
 
 import { SITE, buildLive, codeIds, mediaMembers, piecesOf, seeded } from './helpers.js';
 

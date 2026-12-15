@@ -6,7 +6,7 @@
 // - a request the process cannot take yet stops the queue, so that a large piece is never starved by small
 //   ones that keep arriving behind it.
 // A single piece is always admitted when nothing else is in flight, at the share and at the process.
-import { type WorkLimits, PROCESS_WORK_LIMITS, checkedLimits } from './eligibility-work-limits.js';
+import { type WorkLimits, PROCESS_WORK_LIMITS, checkedLimits } from './limits.js';
 
 /** Work in flight, and requests still waiting for room. */
 export interface WorkUsage {

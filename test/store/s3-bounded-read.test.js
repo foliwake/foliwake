@@ -14,53 +14,10 @@ import { createS3Store } from '@foliwake/versioned-repository/store/s3';
 
 import { CEILING, assertsBounds } from './bounded-read-cases.js';
 import { createTestBucket, s3Environment } from './helpers.js';
+import { answeringWith, demandBody, madeUpStore, nextTurn, onDemand, stallingBody } from './s3-answers.js';
 
 const KiB = 1024;
 const env = await s3Environment();
-
-/** A body that gives `bytes` in pieces of `piece` bytes, one piece per pull, and counts what it gave. */
-function demandBody(bytes, piece = 4 * KiB) {
-  const meter = { pulls: 0, given: 0, cancels: 0 };
-  let offset = 0;
-  const pull = (controller) => {
-    meter.pulls += 1;
-    if (offset >= bytes.length) return controller.close();
-    const part = bytes.subarray(offset, offset + piece);
-    offset += part.length;
-    meter.given += part.length;
-    controller.enqueue(new Uint8Array(part));
-  };
-  const cancel = () => {
-    meter.cancels += 1;
-  };
-  const stream = new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
-  return { stream, meter };
-}
-
-/** A fetch whose GET answers keep their status and headers, with `body(response)` in place of their body. */
-function answeringWith(body) {
-  const seen = { ranges: [] };
-  async function fetchReplaced(input, init) {
-    const request = new Request(input, init);
-    const response = await fetch(request);
-    if (request.method !== 'GET') return response;
-    seen.ranges.push(request.headers.get('range'));
-    const replaced = await body(response);
-    return new Response(replaced.stream, {
-      status: replaced.status ?? response.status,
-      headers: replaced.headers ?? response.headers,
-    });
-  }
-  return { fetchReplaced, seen };
-}
-
-/** The real answer's body, given on demand. */
-async function onDemand(response, meters) {
-  const real = Buffer.from(await response.arrayBuffer());
-  const { stream, meter } = demandBody(real);
-  meters.push(meter);
-  return { stream };
-}
 
 describe('S3 bounded reads (local SeaweedFS)', { skip: env.skip }, () => {
   const cleanups = [];
@@ -130,36 +87,6 @@ describe('S3 bounded reads (local SeaweedFS)', { skip: env.skip }, () => {
   });
 });
 
-/** A store whose every request is answered by `answer(request)`, recording the requests. */
-function madeUpStore(answer) {
-  const requests = [];
-  const fetchAnswer = async (input, init) => {
-    const request = new Request(input, init);
-    requests.push(request);
-    return answer(request);
-  };
-  const config = { endpoint: 'http://127.0.0.1:9', bucket: 'made-up', accessKeyId: 'k', secretAccessKey: 's' };
-  return { store: createS3Store({ ...config, fetch: fetchAnswer, throttleRetries: 0 }), requests };
-}
-
-/**
- * A body that gives `first` and then nothing; `cancel` runs when it is cancelled, `stalled` when it stalls. With
- * `ends`, it ends after `first` instead of stalling.
- */
-function stallingBody(first, cancel, stalled = () => {}, ends = false) {
-  let given = false;
-  const pull = (controller) => {
-    if (given && ends) return controller.close();
-    if (given) {
-      stalled();
-      return new Promise(() => {});
-    }
-    given = true;
-    controller.enqueue(new Uint8Array(first));
-  };
-  return new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
-}
-
 const never = () => new Promise(() => {});
 
 /** An answer that never comes, but fails as fetch does when the request's signal aborts. */
@@ -174,7 +101,6 @@ async function until(holds) {
   for (let turn = 0; turn < 1000 && !holds(); turn += 1) await nextTurn();
   assert.ok(holds(), 'the condition came to hold');
 }
-const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('S3 bounded reads: deadlines, cancellations, contradictions (made-up answers)', () => {
   test('an error answer whose body stalls: the deadline aborts the request and cancels the body', async () => {

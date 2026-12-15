@@ -404,7 +404,7 @@ export interface RenderOptions {
   imageLoading?: ImageLoading;
   /** The reference kinds the page uses (reference-resolve.ts): their classes and `data-ref` are allowed. */
   referenceKinds?: readonly string[];
-  /** The page links data files (page-data.ts): their `type` and `data-file` are allowed. */
+  /** The page links data files (page-data.ts): their attributes (data-link-html.ts) are allowed. */
   dataLinks?: boolean;
 }
 

@@ -5,7 +5,7 @@
 // an object over its ceiling (filesystem-bounded-read.ts).
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 
-import type { BoundedReadResult } from './bounded-read.js';
+import type { BoundedReadOptions, BoundedReadResult } from './bounded-read.js';
 import { streamFromBytes } from './byte-ranges.js';
 import { BOUNDED_SQL, readObjectWithin } from './filesystem-bounded-read.js';
 import { streamChunks, wholeOfChunks } from './filesystem-chunk-stream.js';
@@ -104,9 +104,9 @@ export function createReads(db: DatabaseSync, chunks: ChunkTables, failIfInjecte
       failIfInjected('getStream', key);
       return streamObject(select, key, range, chunks);
     },
-    async readBounded(key: string, maxBytes: number): Promise<BoundedReadResult> {
+    async readBounded(key: string, maxBytes: number, options?: BoundedReadOptions): Promise<BoundedReadResult> {
       failIfInjected('get', key);
-      return readObjectWithin(selectWithin, key, maxBytes, chunks);
+      return readObjectWithin(selectWithin, key, maxBytes, chunks, options);
     },
   };
 }

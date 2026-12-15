@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createWorkGate } from '../../packages/origin/dist/eligibility-work.js';
+import { createWorkGate } from '@foliwake/eligibility/reader';
 
 import { seeded } from '../eligibility-index/helpers.js';
 import { ROOT, SHARD, handlerOn, keyOf, laggingClock, settle, track } from './helpers.js';

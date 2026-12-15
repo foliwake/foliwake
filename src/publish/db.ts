@@ -9,7 +9,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import type { BlockDefinitionWarning } from './code.js';
-import { intentWrites, metaQueries, operationReads, statementCache } from './db-intents.js';
+import { intentWrites, metaQueries, operationReads, previewReads, statementCache } from './db-intents.js';
 import type { OnIntentInserted } from './db-intents.js';
 import { invalidationQueries, purgeLogQueries } from './db-invalidations.js';
 import { provenanceQueries } from './db-provenance.js';
@@ -245,6 +245,10 @@ export interface PublisherDatabase {
   saveIntentBody(intent: PublishIntent): void;
   loadIntent(operationId: string): PublishIntent | null;
   intentsInStates(states: readonly OperationState[]): PublishIntent[];
+  /** The newest committed preview operation whose target is `siteRelease` (one indexed row). */
+  committedPreview(siteRelease: string): PublishIntent | null;
+  /** Whether one exists; its body is not read. */
+  hasCommittedPreview(siteRelease: string): boolean;
   allOperations(): OperationRow[];
   history(operationId: string): HistoryRow[];
   enqueueInvalidation(request: { operationId: OperationId; phase: InvalidationPhase; urls: readonly string[]; allHtml: boolean; allMutable?: boolean; dueAt: number; target: string | null }): void;
@@ -304,6 +308,7 @@ function wrap(db: DatabaseSync, onIntentInserted?: OnIntentInserted): PublisherD
     ...metaQueries(statements),
     ...intentWrites(db, statements, transaction, onIntentInserted),
     ...operationReads(db, statements),
+    ...previewReads(statements),
     ...invalidationQueries(db, statements, transaction),
     ...provenanceQueries(statements, transaction),
     ...purgeLogQueries(statements),

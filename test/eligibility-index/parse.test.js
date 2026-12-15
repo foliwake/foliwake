@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { parseRoot, parseShard } from '@foliwake/release-formats/eligibility';
+import { parseRoot, parseShard } from '@foliwake/eligibility';
 import { canonicalBytes, digestBytes } from '@foliwake/versioned-repository/canonical';
 
 import { SITE, buildLive, mediaMembers, seeded } from './helpers.js';

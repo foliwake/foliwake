@@ -1,5 +1,5 @@
 // Format 1 of the committed eligibility index: names, ceilings, member shapes and shard numbers.
-// Pure: no store, no I/O. The format is described in packages/release-formats/README.md.
+// Pure: no store, no I/O. The format is described in packages/eligibility/README.md.
 import { canonicalBytes } from '@foliwake/versioned-repository/canonical';
 
 export const ROOT_SCHEMA = 'eligibility-root/1';

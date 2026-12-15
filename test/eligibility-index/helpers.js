@@ -2,12 +2,7 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 
-import {
-  buildEligibilityIndex,
-  mergeEligibilityIndex,
-  parseRoot,
-  parseShard,
-} from '@foliwake/release-formats/eligibility';
+import { buildEligibilityIndex, mergeEligibilityIndex, parseRoot, parseShard } from '@foliwake/eligibility';
 
 export const SITE = 'example';
 

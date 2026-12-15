@@ -1,7 +1,7 @@
 // The read broker Worker: the only one holding the store credential. Delivery reaches it by service binding,
 // and it has no public route. See packages/origin/src/read-broker.ts.
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { WORKER_READ_LIMITS, createReadBroker } from '@foliwake/origin/read-broker';
+import { WORKER_READ_LIMITS, brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
 import { createServiceTokenVerifier, parseServiceTokenKeys } from '@foliwake/origin/service-token';
 import { createS3Store } from '@foliwake/versioned-repository/store/s3';
 
@@ -31,10 +31,14 @@ export default class ReadBrokerWorker extends WorkerEntrypoint {
     return new Response('Not found', { status: 404 });
   }
 
-  // The bytes as a stream, because a value returned over RPC is limited to 32 MiB, and so that the broker
-  // holds none of them.
-  read(key, grant) {
-    return brokerOf(this.env).readStream(key, grant);
+  // The answer and its bytes as one stream (broker-frames.ts in @foliwake/origin): a value returned over RPC is
+  // limited to 32 MiB, the broker holds none of the bytes, and delivery cancelling the stream aborts the read,
+  // also one still waiting for the store. An AbortSignal cannot cross RPC; a stream's cancellation can.
+  // `gate`: delivery's stream that says when it has admitted the body (broker-gate.ts): no body byte is read
+  // from the store before then, however far RPC reads ahead. `contract` must be this broker's
+  // (broker-entrypoint.ts): both Workers deploy from the same commit; a mismatch fails closed.
+  readAnswer(contract, key, grant, gate) {
+    return brokerEntrypoint(() => brokerOf(this.env)).readAnswer(contract, key, grant, gate);
   }
 
   headAsset(key) {
