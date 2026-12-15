@@ -179,7 +179,12 @@ describe('a large indexed file without its receipt', { timeout: 120_000 }, () =>
     let cancelled = 0;
     const getStream = async () => {
       const stream = new ReadableStream({
-        start: (controller) => setTimeout(() => ((failed = true), controller.error(new Error('store gone'))), 20),
+        start(controller) {
+          setTimeout(() => {
+            failed = true;
+            controller.error(new Error('store gone'));
+          }, 20);
+        },
         cancel: () => void (cancelled += 1),
       });
       return { status: 'ok', size: good.length, stream, token: 't' };
