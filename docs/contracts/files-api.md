@@ -38,13 +38,17 @@ Content-Type: application/json
 
 - `present`: the object `media/<sha256>.<ext>` exists with the declared size and a validation receipt says its bytes
   have that SHA-256 and passed the format's current check. An object without a receipt is read and hashed whole now,
-  its format checked, and only then the receipt written. Nothing is sent.
+  its format checked, and only then the receipt written; an indexed file over 64 MiB is not, see `verifying`. Nothing is
+  sent.
+- `verifying`, `unverified`: a stored indexed file over 64 MiB that is not accepted yet
+  ([below](#indexed-files-over-64-mib)).
 - `missing`: a file no larger than `partBytes` goes in one PUT; a larger one into the upload session `href`. The
   caller's own open session of the same file is answered again (resume); declared again with another size, that
   session ends (`UPLOAD_REDECLARED`) and a new one begins.
 - `uploading`: another caller's session is sending the same file now (active within 10 minutes). Ask again after
-  `retryAfter` seconds; when it completes the answer is `present`. A session idle for 10 minutes, expired or ended
-  without the object is taken over by the next caller (its parts then fail with `UPLOAD_TAKEN_OVER`).
+  `retryAfter` seconds; when it completes the answer is `present`, or `verifying` or `unverified` for an indexed file
+  over 64 MiB that is not accepted yet. A session idle for 10 minutes, expired or ended without the object is taken over
+  by the next caller (its parts then fail with `UPLOAD_TAKEN_OVER`).
 - `refused`, before any byte: `FILES_NOT_ENABLED` (no `files` setting), `FILE_KIND_NOT_ALLOWED`,
   `CONTENT_DATA_TOO_LARGE` (over the kind's limit on the site), `FILE_DECLARATION_INVALID`, `FILE_TOO_MANY_PARTS`
   (more than 5000 parts: S3 numbers 10,000, retries take numbers too), `FILE_STORE_FALLBACK_LIMIT` (over 100 MiB on
@@ -52,9 +56,9 @@ Content-Type: application/json
   that fails: `FILE_STORED_DIFFERENT`, `CONTENT_DATA_INVALID`, `CONTENT_DATA_TOO_LARGE` (it unpacks too far). The type
   comes from the registry, never the client.
 - `operation: "check"` (slice 4d, `foliwake asset status` and a push from a folder): the same objects, answered
-  `present`, `missing` (no `upload`) or `refused` only. It begins no upload session, ends none and claims nothing, so
-  asking about a file never makes another uploader wait. It is not free of writes: a stored object without a receipt
-  is read, checked and gets one, as above.
+  `present`, `missing` (no `upload`), `verifying`, `unverified` or `refused` only. It begins no upload session, ends
+  none and claims nothing, so asking about a file never makes another uploader wait. It is not free of writes: a stored
+  object without a receipt is read, checked and gets one, as above, unless it is an indexed file over 64 MiB.
 - Not yet: `operation: "download"` (with pulled pointers and the dev cache), the collector's `claim` (slice 10a-1),
   `maxSiteBytes` (10a-1), takedown refusals (10b), `header` in an upload action (the caller uses its own key).
 
@@ -86,13 +90,15 @@ create-only (an existing object must hold the same bytes) and its receipt writte
 
 ## A whole check without a verdict
 
-A `.fwix` file is checked whole on a thread of the server (content-components.md §5.3) before a whole-file PUT, a
-completion, or a batch that finds an object without a receipt is answered. When there is no verdict on an object, the
-answer of the whole request is `503`. For **that object** nothing is stored, refused or receipted, and its session
-stays open with its parts. A batch looks its objects up independently, so for **other objects** of the same batch
-receipts may have been written and upload sessions begun, although the answer names none of them. The same request may
-be sent again: it goes on with those sessions and finds those receipts, so their objects are not read again (with
-`FOLIWAKE_VERIFY_EXISTING=1` no receipt is trusted, and every stored object is read and checked again).
+This section is about files of at most 64 MiB; a larger indexed file is checked after the upload, apart from every
+request ([below](#indexed-files-over-64-mib)). A `.fwix` file is checked whole on a thread of the server
+(content-components.md §5.3) before a whole-file PUT, a completion, or a batch that finds an object without a receipt is
+answered. When there is no verdict on an object, the answer of the whole request is `503`. For **that object** nothing
+is stored, refused or receipted, and its session stays open with its parts. A batch looks its objects up independently,
+so for **other objects** of the same batch receipts may have been written and upload sessions begun, although the answer
+names none of them. The same request may be sent again: it goes on with those sessions and finds those receipts, so
+their objects are not read again (with `FOLIWAKE_VERIFY_EXISTING=1` no receipt is trusted, and every stored object is
+read and checked again; the receipt of an indexed file over 64 MiB is trusted).
 
 | Code | Why |
 |---|---|
@@ -102,13 +108,11 @@ be sent again: it goes on with those sessions and finds those receipts, so their
 
 A client that closes its connection ends the check it waits for. A proxy that gives up on a request does the same.
 
-## Indexed files over 64 MiB: prepared, not accepted yet
+## Indexed files over 64 MiB
 
-**Today** the batch check refuses a `.fwix` file over 64 MiB with `CONTENT_DATA_TOO_LARGE` before any byte, and so does
-a pointer to one. Only the download rule above can be met already: an object of that size that is in the store without
-its receipt is not sent.
-
-**Prepared** in the engine, and not reachable until such uploads are accepted:
+The whole check of such a `.fwix` file takes minutes, so the file is stored first and accepted later: by the receipt of
+a completed check, and by nothing else. Until then it is never reported as `present`, sent by the download, or brought
+into a release. The kind's limit on the site still holds before any byte.
 
 - Two answers of both batch operations and of `complete` for an object that is stored with the declared size and has no
   validation receipt. It is never `present`, and a pointer to it is refused with `FILE_NOT_VERIFIED`. Its receipt is
@@ -135,13 +139,24 @@ its receipt is not sent.
   parts, writes no receipt and starts the check.
 - `FILE_STORE_NO_MULTIPART` refuses it, before any byte, on a store without create-only multipart uploads (a local
   folder).
+- **The client** (`client.ts`, `client-check.ts`) sends the parts, then asks `operation: "check"` every `retryAfter`
+  seconds. It calls the file stored only on `present`. A refusal and `CHECK_UNFINISHED` end its wait; `unverified`
+  without a code does not, since another process may have answered. Its time for the check (the check's own limit and 5
+  minutes) begins when the server took the last part, covers the completion and its recovery, and starts anew only when
+  parts have to be sent again. It ends requests, answers and pauses alike: an answer that comes later does not count,
+  and a server that stops answering holds nobody. Then the client fails with `FILE_CHECK_WAIT_TIMEOUT`, and the same
+  command again goes on without sending a byte. When the answer to a request of the session is lost (the connection
+  failed before or within it), or is a server error, it asks the batch check again, twice at most: a completion that did
+  its work is found that way. A completion that answers `CHECK_UNFINISHED` ends the wait like a question does.
+- **Bytes that are refused stay in the store.** Nothing bounds them yet (`maxSiteBytes` and the collector are not
+  there), so give `files.write` only to people you trust with the storage.
 
 ## Upload session
 
 ```http
 GET    <href>                       → { id, sha256, bytes, state, partBytes, nextPart, expiresAt }
 PUT    <href>/parts/<n>             X-Part-Sha256: <64 hex>; Content-Length: the part's size → { nextPart }
-POST   <href>/complete              → { status: "present", created }
+POST   <href>/complete              → { status: "present", created }, or "verifying" / "unverified" (above)
 DELETE <href>                       → the session's state (aborted)
 ```
 
@@ -149,19 +164,22 @@ DELETE <href>                       → the session's state (aborted)
   PART_OUT_OF_ORDER` with `nextPart`; a part whose bytes do not have its `X-Part-Sha256` answers `422 PART_REJECTED`
   and is sent again; a part already received with the same SHA-256 answers `200` (repeat). Two requests that change
   one session at once: one answers `409 UPLOAD_CONFLICT`; ask `GET <href>` and go on from `nextPart`.
-- `complete` makes the object visible only when the whole file has the declared size and SHA-256 and passed its
-  format's check; otherwise `422` (`UPLOAD_HASH_MISMATCH`, `CONTENT_DATA_INVALID`), the session is `refused` and
-  nothing is stored. A format checked whole in pieces (`.fwix`) is never accepted by its first bytes, and over 64 MiB
-  the batch check refuses it (`CONTENT_DATA_TOO_LARGE`) before any byte. An object that is already there (another upload
-  of the file won) answers `present` with `created: false`. `409 UPLOAD_INCOMPLETE` names the missing
-  `nextPart`.
+- `complete` makes the object visible only when the whole file has the declared size and SHA-256 and passed its format's
+  check; otherwise `422` (`UPLOAD_HASH_MISMATCH`, `CONTENT_DATA_INVALID`), the session is `refused` and nothing is
+  stored. A format checked whole in pieces (`.fwix`) is never accepted by its first bytes; over 64 MiB it is stored and
+  not accepted yet (above). An object that is already there (another upload of the file won) answers `present` with
+  `created: false` when it has its receipt, or passes its check now. An indexed file over 64 MiB without a receipt is
+  not checked in the request and answers `verifying` or `unverified` instead, with `created: false`, and this completion
+  starts its check. `409 UPLOAD_INCOMPLETE` names the missing `nextPart`.
 - A session lives 7 days (`410 UPLOAD_EXPIRED` after); one that used up its store part numbers ends
   (`410 UPLOAD_TOO_MANY_ATTEMPTS`), and the next batch check begins a new one; so does one whose store upload is
   gone (`410 UPLOAD_GONE`: the store answered `404 NoSuchUpload`, e.g. a bucket lifecycle rule removed it). The
   client begins a new session after a `410` twice at most, and counts every byte the server took in all of them.
-  A completed session answers `present` again only while its object is stored (`409 UPLOAD_OBJECT_MISSING`
-  otherwise). An ended session answers its outcome (`410`), a completed one `409 UPLOAD_COMPLETE` to a part and
-  `present` to `complete`.
+  An ended session answers its outcome (`410`).
+- A completed session answers `409 UPLOAD_COMPLETE` to a part. To `complete` it answers how its object stands now, and
+  starts no check: `present` when it is accepted; for an indexed file over 64 MiB that is not, `verifying`, `unverified`
+  (with `CHECK_UNFINISHED` when its check ended without a verdict here), or `409` with the code of the check that
+  refused it; `409 UPLOAD_OBJECT_MISSING` when the object is gone.
 
 ## How a session travels
 
@@ -169,6 +187,7 @@ DELETE <href>                       → the session's state (aborted)
 |---|---|---|
 | `head`, `none` | parts → the store's multipart upload, running SHA-256 in the session record (spooled when a probe finds its completion not create-only) | spooled |
 | `whole`, `stream` | spooled | spooled |
+| `stream` over 64 MiB | parts → the store's multipart upload, then the whole check | refused |
 
 - **Multipart**: each part streams to the store held to its size and SHA-256 (no part with other bytes is ever
   complete there) and feeds a running SHA-256 whose state is saved in the session record after each part, with the
@@ -218,8 +237,9 @@ Records are written create-only or over the token read; nothing is locked and no
 receipt is written only after the object was read and hashed whole (never on a content ETag). A storage move does not
 copy these records: an upload in flight starts again on the new storage, and receipts are checked again there. An
 answer that a file is stored (a whole-file PUT, a completion, a batch with a `present` object) is given only while the
-site's settings still name the store it went to and its binding holds; otherwise `503 STORAGE_MOVED`, and the client
-asks the batch check again.
+site's settings still name the store it went to and its binding holds (otherwise `503 STORAGE_MOVED`), and while its
+`files` setting is the one the request was judged by (otherwise `503 FILES_SETTINGS_CHANGED`). The client asks the batch
+check again, which answers by the kinds and limits of that moment.
 
 ## Store port (`@foliwake/versioned-repository/store`)
 

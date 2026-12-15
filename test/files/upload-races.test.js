@@ -388,7 +388,7 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
   });
 
   test("a file stored while the site's storage changed is not answered as stored", async () => {
-    t.state.site = { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch, stillCurrent: async () => false };
+    t.state.site = { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch, changed: async () => 'storage' };
     const bytes = mp3Bytes(1000);
     const response = await request(t, `${sha256Of(bytes)}.mp3`, { method: 'PUT', body: bytes });
     assert.equal(response.status, 503);
@@ -492,7 +492,7 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
   test('a batch that finds a file present while the storage changed is not answered', async () => {
     const file = await localFile(t.scratch, 'moved.mp3', mp3Bytes(1000));
     await uploadFile(t.client(), file);
-    t.state.site = { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch, stillCurrent: async () => false };
+    t.state.site = { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch, changed: async () => 'storage' };
     const { status, body } = await batch(t, [file]);
     assert.equal(status, 503);
     assert.equal(body.error.code, 'STORAGE_MOVED');

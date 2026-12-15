@@ -6,6 +6,7 @@
 // (C1–C5, as before any write of a publisher: src/operations/site-content.ts); a store that does not hold them is
 // refused, since sessions, claims and objects rely on them.
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { credentialedSite } from '../core/sites/settings.js';
 import type { CoreRuntime, CoreSite } from '../core/runtime.js';
@@ -25,15 +26,17 @@ async function requireCapabilities(store: Store, config: CredentialedSite): Prom
   throw new StoreError('unsupported', `${config.storageTarget}: ${capabilities.failures.join('; ')}`);
 }
 
-// Whether the site's settings still name this storage, and the storage is still bound to the site (a finished move
-// fences the old one).
-async function stillTheSitesStore(runtime: CoreRuntime, store: Store, config: CredentialedSite): Promise<boolean> {
+// What changed at the site since `config` was read: its settings name another storage, or the storage is not bound to
+// the site any more (a finished move fences the old one); or its `files` setting differs.
+async function changedSince(runtime: CoreRuntime, store: Store, config: CredentialedSite) {
   const now = await credentialedSite(runtime, config.id);
-  if (now.storageTarget !== config.storageTarget) return false;
-  return checkBinding({ store, site: config, intent: 'use' }).then(
+  if (now.storageTarget !== config.storageTarget) return 'storage';
+  const isBound = await checkBinding({ store, site: config, intent: 'use' }).then(
     () => true,
     () => false,
   );
+  if (!isBound) return 'storage';
+  return isDeepStrictEqual(now.data ?? null, config.data ?? null) ? null : 'files';
 }
 
 export async function fileSiteOf(runtime: CoreRuntime, site: CoreSite): Promise<FileSite> {
@@ -43,13 +46,12 @@ export async function fileSiteOf(runtime: CoreRuntime, site: CoreSite): Promise<
   await checkBinding({ store, site: config, intent: 'use' });
   await requireCapabilities(store, config);
   const scratchDir = processScratchDir(path.join(config.stateDir, 'uploads'));
-  const stillCurrent = () => stillTheSitesStore(runtime, store, config);
   return {
     id: site.id,
     store,
     storage: config.storageTarget,
     settings: config.data ?? null,
     scratchDir,
-    stillCurrent,
+    changed: () => changedSince(runtime, store, config),
   };
 }

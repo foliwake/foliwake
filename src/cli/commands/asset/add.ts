@@ -9,7 +9,9 @@ export default class AssetAdd extends DirectCommand {
 
   static description =
     'A pointer stands for a large file in a source: commit the pointer, not the file. The file is always read and ' +
-    'hashed again; the pointer is written only after the server said the file is stored.';
+    'hashed again; the pointer is written only after the server accepted the file. An indexed file (.fwix) over 64 ' +
+    'MB is checked whole by the server after the upload, which can take minutes: the command waits, and when it is ' +
+    'stopped the same command goes on without sending anything again.';
 
   static examples = ['<%= config.bin %> asset add content/maps/basemap.mp3'];
 
@@ -26,7 +28,9 @@ export default class AssetAdd extends DirectCommand {
     if (files.length === 0) throw new UsageError('Name the files to add: `asset add <file>…`.');
     const { assetClientOf } = await import('../../asset-target.js');
     const { addAsset } = await import('../../../files/local/assets.js');
-    const client = await assetClientOf(flags);
+    const { printedStages } = await import('../../asset-stages.js');
+    const onStage = printedStages((line) => this.logToStderr(line));
+    const client = { ...(await assetClientOf(flags)), onStage };
     const added = [];
     for (const file of files) {
       const one = await addAsset(client, file);

@@ -217,10 +217,13 @@ describe('a large indexed file without its receipt', { timeout: 120_000 }, () =>
     }
   });
 
-  test('an answer about a stored file is not given once the storage moved', async () => {
+  test('an answer about a stored file is not given once the storage or the kinds changed', async () => {
     await store.putCreateOnly(keyOf(good), good, FWIX_TYPE);
-    t.state.site.stillCurrent = async () => false;
+    t.state.site.changed = async () => 'storage';
     await assert.rejects(asked(t, good), /503 .*STORAGE_MOVED/);
+    t.state.site.changed = async () => 'files';
+    await writeReceipt(store, blobOf(good));
+    await assert.rejects(asked(t, good), /503 .*FILES_SETTINGS_CHANGED/);
   });
 });
 

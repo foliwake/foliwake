@@ -9,7 +9,6 @@
 // SeaweedFS: unreachable → the S3 case FAILS; FOLIWAKE_SKIP_STORE=1 → it skips.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { fork } from 'node:child_process';
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { createWriteStream, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
@@ -23,13 +22,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { uploadFile } from '../../dist/files/upload/client.js';
 import { closeLocalStores, openStore } from '../../dist/store/index.js';
 import { createTestBucket, s3Environment } from '../store/helpers.js';
+import { startServer, stopped } from './upload-process.js';
 
 const MB = 1024 * 1024;
 const PART = 16 * MB;
 const SIZE = 300 * MB;
 /** Far below the file and a few parts: the file is never held whole on the server. */
 const FLAT_HEAP_MEGABYTES = 80;
-const server = path.join(path.dirname(fileURLToPath(import.meta.url)), 'upload-server.mjs');
 const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'foliwake-upload-memory-')));
 after(() => {
   closeLocalStores();
@@ -50,53 +49,6 @@ async function writeMp3(file) {
   await pipeline(pieces(), createWriteStream(file));
   return { path: file, sha256: hash.digest('hex'), bytes: SIZE, ext: 'mp3' };
 }
-
-/** Starts the server; resolves with it once it listens. */
-function startServer(settings) {
-  const child = fork(server, [], {
-    execArgv: ['--expose-gc'],
-    env: { ...process.env, FOLIWAKE_UPLOAD_SERVER: JSON.stringify(settings) },
-    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
-  });
-  // The IPC channel alone does not keep this process waiting for the answer: a timer does, until a deadline; a server
-  // that exits meanwhile fails the question.
-  const ask = (message, field) =>
-    new Promise((resolve, reject) => {
-      const deadline = setTimeout(() => settle(new Error(`no answer to ${message} within 60 s`)), 60_000);
-      const exited = () => settle(new Error(`the upload server exited before it answered ${message}`));
-      const answer = (reply) => reply[field] !== undefined && settle(null, reply[field]);
-      function settle(error, value) {
-        clearTimeout(deadline);
-        child.off('message', answer);
-        child.off('exit', exited);
-        if (error) reject(error);
-        else resolve(value);
-      }
-      child.on('message', answer);
-      child.once('exit', exited);
-      child.send(message);
-    });
-  return new Promise((resolve, reject) => {
-    child.once('error', reject);
-    child.once('exit', (code) => reject(new Error(`the upload server exited (${code})`)));
-    child.on('message', (message) => {
-      if (message.ready)
-        resolve({
-          child,
-          base: message.base,
-          key: message.key,
-          reset: () => ask('reset', 'reset'),
-          report: () => ask('report', 'report'),
-        });
-    });
-  });
-}
-
-// Ended: by its own exit, or by a signal (a SIGKILL leaves exitCode null).
-const stopped = (child) =>
-  new Promise((resolve) =>
-    child.exitCode !== null || child.signalCode !== null ? resolve() : child.once('exit', resolve),
-  );
 
 /**
  * A fetch whose request for part `n` declares the whole part, sends half of it, calls `onHalf` and never sends the

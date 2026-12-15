@@ -25,10 +25,11 @@ export interface FileSite {
   /** This server process's own scratch folder for the site's spooled uploads, shared with no other (spool.ts). */
   scratchDir: string;
   /**
-   * Whether the store is still the site's (its settings name it, its binding holds), asked before an answer says a
-   * file is stored: a storage move that switched meanwhile may have copied everything but this file. Absent: always.
+   * What changed at the site since the request began, asked before an answer says a file is stored. `storage`: the
+   * store is not the site's any more (its settings or its binding), and a storage move that switched meanwhile may
+   * have copied everything but this file. `files`: the kinds or the limits the answer was made with. Absent: nothing.
    */
-  stillCurrent?(): Promise<boolean>;
+  changed?(): Promise<'storage' | 'files' | null>;
 }
 
 export interface UploadSettings {

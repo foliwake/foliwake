@@ -2,9 +2,10 @@
 // and it can be killed:
 //   node --expose-gc upload-server.mjs   (settings in FOLIWAKE_UPLOAD_SERVER, JSON: see below)
 // Its one site `acme` stores files in a local folder store (the Docker default) or in an S3 bucket, with
-// `files.limits.audio` raised to 400 MB under an installation ceiling of 400 MB. Accounts live in `authDir`, so a
-// restarted server knows the key of the first one; spooled parts live in its own folder under `scratchDir`, as in
-// production (src/files/upload/scratch-folder.ts), so a restarted server holds none of them.
+// `files.limits.audio` raised to 400 MB under an installation ceiling of 400 MB, and indexed files up to their ceiling.
+// Accounts live in `authDir`, so a restarted server knows the key of the first one; spooled parts live in its own
+// folder under `scratchDir`, as in production (src/files/upload/scratch-folder.ts), so a restarted server holds none of
+// them.
 // Messages: it sends {ready, base, key} once listening; on 'reset' it starts measuring from now, on 'report' it sends
 // the peak growth of JavaScript heap plus buffers and of the resident set since then.
 import path from 'node:path';
@@ -17,13 +18,14 @@ import { processScratchDir } from '../../dist/files/upload/scratch-folder.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { createS3Store, ensureBucket, openStore } from '../../dist/store/index.js';
 
-/** { mode: 'local' | 's3', folder?, s3?, authDir, scratchDir } */
+/** { mode: 'local' | 's3', folder?, s3?, authDir, scratchDir, key?, timeoutMs?, partBytes?, largeOver? } */
 const settings = JSON.parse(process.env.FOLIWAKE_UPLOAD_SERVER);
 const MB = 1024 * 1024;
 const OWNER = 'owner@example.com';
 const AUTH_ENV = { FOLIWAKE_AUTH_SECRET: 's'.repeat(40) };
 const ceilings = { maxReleaseBytes: 1024 * MB, maxBytes: { audio: 400 * MB } };
-const DATA = resolveDataSettings({ files: { limits: { audio: { maxBytes: 400 * MB } } } }, ceilings);
+const limits = { audio: { maxBytes: 400 * MB }, indexed: { maxBytes: 2048 * MB } };
+const DATA = resolveDataSettings({ files: { allow: ['indexed'], limits } }, ceilings);
 
 const inUse = () => {
   const { heapUsed, arrayBuffers, external, rss } = process.memoryUsage();
@@ -37,7 +39,7 @@ setInterval(() => {
 }, 2).unref();
 
 async function storeOf() {
-  if (settings.mode === 's3') return createS3Store({ ...settings.s3, timeoutMs: 60_000 });
+  if (settings.mode === 's3') return createS3Store({ ...settings.s3, timeoutMs: settings.timeoutMs ?? 60_000 });
   const endpoint = pathToFileURL(settings.folder).href;
   const store = openStore({ endpoint, bucket: 'site', region: 'us-east-1', accessKeyId: 'x', secretAccessKey: 'x' });
   await ensureBucket(store);
@@ -78,7 +80,8 @@ async function keyOf(api, accountsFile, accountId) {
 }
 
 const scratchDir = processScratchDir(settings.scratchDir);
-const site = { id: 'acme', store: await storeOf(), settings: DATA, scratchDir };
+const site = { id: 'acme', store: await storeOf(), storage: 'acme-storage', settings: DATA, scratchDir };
+const { partBytes, largeOver } = settings;
 let auth;
 const runtime = {
   logDetail: (detail) => console.error(detail),
@@ -89,7 +92,7 @@ const api = await startApiServer({
   port: 0,
   deviceFlow: { intervalS: 1 },
   openAuth: async (publicOrigin) => (auth = await openAuth(publicOrigin)),
-  files: { fileSiteOf: async () => site },
+  files: { fileSiteOf: async () => site, partBytes, largeOver },
 });
 const accountId = auth.accounts.store.accountByEmail(OWNER).id;
 const key = settings.key ?? (await keyOf(api, auth.accountsFile, accountId));
