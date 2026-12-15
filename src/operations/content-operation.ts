@@ -161,7 +161,8 @@ export async function runContentOperation(config: CredentialedSite, request: Con
       // The publisher's own warnings too, e.g. a publication rebased onto code whose site
       // block definitions differ from those the pages were compiled with.
       const blockLines = (result.blockWarnings ?? []).map((w) => w.message);
-      const reported = [...warnings, ...blockLines, ...objectWarningLines(result)];
+      const indexLines = (result.eligibilityWarnings ?? []).map((w) => `${w.code}: ${w.message}`);
+      const reported = [...warnings, ...blockLines, ...indexLines, ...objectWarningLines(result)];
       outcome = { result, inputs, warnings: reported, refresh: null };
       // W3: report the committed result before the bounded refresh wait (the dashboard shows
       // "Published — cache refresh pending" with the release). A listener error never changes the result.

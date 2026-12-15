@@ -90,6 +90,7 @@
     "get content-releases/cr_82fc49bbdbfd1ec85ab6b8faf8541cd250a8531fe2ddf1a5776c6f315c412ca4.json",
     "get media/5cae3305564a180e137153c30f572ecd9a6eba02a7e1367d25e7b1d01814bf72.jpg",
     "get media/7962dff729c523799bfab2d3e455647a71580dfbada5bf580f22c12929cadf94.jpg",
+    "get preview/content-releases/cr_29e4b3c89c7743e78f346bc58720365c191bb0ff17f10312aa72e235b7ace545.json",
     "get refs/live.json",
     "get refs/preview.json",
     "get site-releases/sr_c2a8ec2020c7efb2e26b147066126b1f.json",
@@ -122,7 +123,7 @@
     "codeRelease": null
    },
    "requests": [
-    "get preview/content-releases/cr_29e4b3c89c7743e78f346bc58720365c191bb0ff17f10312aa72e235b7ace545.json",
+    "get preview/content-releases/cr_fde1fd054c318f63195bb9dd98952cf14d014c2252604a9097edafcd187980eb.json",
     "get preview/site-releases/sr_2718b2961c2756efdf18e5fb757f95d4.json",
     "get refs/live.json",
     "get refs/preview.json",

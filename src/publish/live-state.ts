@@ -1,6 +1,7 @@
 // Reading the channels' references and the live state from the store, moved from index.ts: the current
 // ref with its CAS token, live with the records it names, the chain of site releases, the preview base.
 import type { IntentBase, PublishIntent } from './db.js';
+import { readNamedContent, readRefRelease } from './eligibility-step.js';
 import { PublishError } from './errors.js';
 import type { PublisherCore } from './publisher-core.js';
 import {
@@ -49,8 +50,9 @@ export function liveStateSteps(core: PublisherCore) {
   async function loadLive(): Promise<LiveState | null> {
     const live = await readLiveRef();
     if (!live) return null;
-    const sr = await readRecord('site-release', siteReleaseKey(live.ref.site_release));
-    const cr = await readRecord('content-release', contentReleaseKey(sr.content_release));
+    // Each checked against what names it: the ref, then the site release; every writer builds on them.
+    const sr = await readRefRelease(core, siteReleaseKey(live.ref.site_release), live.ref);
+    const cr = await readNamedContent(core, contentReleaseKey(sr.content_release), sr.content_release);
     const cd = await readRecord('code-release', codeReleaseKey(sr.code_release));
     return { ...live, srId: live.ref.site_release, sr, cr, cd };
   }

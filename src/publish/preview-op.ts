@@ -10,6 +10,7 @@ import type { IntentTarget, PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import type { reviewedPreviews } from './expected-version.js';
 import { required } from './facts.js';
+import type { EligibilityParent } from './eligibility-step.js';
 import { indexFields } from './index-steps.js';
 import { MAX_REBASES } from './intent-lifecycle.js';
 import type { LiveState } from './live-state.js';
@@ -20,6 +21,7 @@ import {
   type CodeReleaseId,
   type ContentEntry,
   type ContentReleaseId,
+  type SiteReleaseId,
   type SiteReleaseRecord,
   HTML_CONTRACT,
   PREVIEW_PREFIX,
@@ -105,14 +107,23 @@ function liveMediaOf(entries: readonly ContentEntry[]) {
   return uniqueByKey(objects.filter((object) => isSharedMediaKey(object.key)));
 }
 
-export type PreviewReleaseSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload'>;
+export type PreviewReleaseSteps = Pick<
+  PublisherSteps,
+  'prepareIndexes' | 'uploadIndexes' | 'upload' | 'attachEligibility'
+>;
 
 /** The preview site release of an intent's content and code pair. */
 export function previewSiteRelease(
   core: PublisherCore,
-  { prepareIndexes, uploadIndexes, upload }: PreviewReleaseSteps,
+  { prepareIndexes, uploadIndexes, upload, attachEligibility }: PreviewReleaseSteps,
 ) {
   const { store, db, site, ts, readRecord } = core;
+
+  // The preview release the new one names as `parent` (intent.base), or null for the first preview.
+  async function previewParent(id: SiteReleaseId | null): Promise<EligibilityParent | null> {
+    if (id === null) return null;
+    return { id, record: await readRecord('site-release', siteReleaseKey(id, PREVIEW_PREFIX)) };
+  }
 
   // Preview site release for the intent's content release, parented on the
   // current preview reference (intent.base). New ID on every (re)build.
@@ -123,8 +134,9 @@ export function previewSiteRelease(
   ): Promise<void> {
     const base = required(intent.base, 'base', intent);
     // Query indexes of the preview's content and pinned code, under preview/ (query-index.md §2).
-    const previewEntries = async () =>
-      (await readRecord('content-release', contentReleaseKey(release.content_release, PREVIEW_PREFIX))).entries;
+    const previewContent = () =>
+      readRecord('content-release', contentReleaseKey(release.content_release, PREVIEW_PREFIX));
+    const previewEntries = async () => (await previewContent()).entries;
     const builtIndexes = await prepareIndexes(previewEntries, release.code_release, intent);
     intent.target = {
       generation: base.generation + 1,
@@ -158,6 +170,10 @@ export function previewSiteRelease(
       srRecord.prepared_for_code = intent.preview_code;
     await uploadIndexes(builtIndexes, PREVIEW_PREFIX);
     Object.assign(srRecord, indexFields(builtIndexes));
+    // The preview parent's sets and this preview's content; code only for a migration preview (§6.1).
+    const parent = await previewParent(base.site_release);
+    const content = await previewContent();
+    await attachEligibility(intent, srRecord, { channel: 'preview', parent, content });
     await upload(putSiteRelease(store, 'preview', intent.target.site_release, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
   }

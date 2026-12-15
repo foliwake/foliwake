@@ -10,6 +10,7 @@ import { chromeChanged } from './chrome-purge.js';
 import { codeChangeWarnings } from './compilation-code.js';
 import type { PublishIntent, SnapshotEntry } from './db.js';
 import { PublishError } from './errors.js';
+import { liveParentOf, readNamedContent } from './eligibility-step.js';
 import { required } from './facts.js';
 import type { IndexBuild } from './indexes.js';
 import { type ReleaseIndexes, indexFields, indexScope } from './index-steps.js';
@@ -204,10 +205,10 @@ export function targetCode({ readRecord }: PublisherCore, steps: TargetCodeSteps
 /** The target saved on the intent, and its records uploaded. */
 export function targetRecords(
   core: PublisherCore,
-  steps: Pick<PublisherSteps, 'upload' | 'uploadIndexes' | 'verifyIndexes'>,
+  steps: Pick<PublisherSteps, 'upload' | 'uploadIndexes' | 'verifyIndexes' | 'attachEligibility'>,
 ) {
   const { store, db, site, ts } = core;
-  const { upload, uploadIndexes, verifyIndexes } = steps;
+  const { upload, uploadIndexes, verifyIndexes, attachEligibility } = steps;
 
   // The target and its purge scope on the intent; the site release ID stored before any upload.
   function saveTarget(intent: PublishIntent, live: LiveState, basis: TargetBasis) {
@@ -254,6 +255,9 @@ export function targetRecords(
     }
     Object.assign(srRecord, releaseIndexes);
     if (!isRollback) await upload(putContentRelease(store, 'live', crId, basis.crRecord), intent);
+    // The parent's cumulative sets plus this content: a full rollback keeps every later member (§8).
+    const content = basis.crRecord;
+    await attachEligibility(intent, srRecord, { channel: 'live', parent: liveParentOf(live), content });
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
   }
@@ -262,7 +266,8 @@ export function targetRecords(
 }
 
 export type ContentTargetSteps = TargetCodeSteps &
-  Pick<PublisherSteps, 'upload' | 'prepareIndexes' | 'uploadIndexes' | 'verifyIndexes' | 'chromeOf'>;
+  Pick<PublisherSteps, 'upload' | 'prepareIndexes' | 'uploadIndexes' | 'verifyIndexes' | 'chromeOf'> &
+  Pick<PublisherSteps, 'attachEligibility'>;
 
 /** buildTarget: the target of a content publish, an unpublish or a full rollback. */
 export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
@@ -281,7 +286,8 @@ export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
       throw new TypeError(`operation ${intent.operation_id}: rollback_to ${rollbackTo} is not a site release ID`);
     }
     const targetSr = await readRecord('site-release', siteReleaseKey(rollbackTo));
-    const crRecord = await readRecord('content-release', contentReleaseKey(targetSr.content_release));
+    const crId = targetSr.content_release;
+    const crRecord = await readNamedContent(core, contentReleaseKey(crId), crId);
     const codeRelease = targetSr.code_release;
     if (targetSr.indexes) copiedIndexes.indexes = targetSr.indexes;
     if (targetSr.sitemap) copiedIndexes.sitemap = targetSr.sitemap;

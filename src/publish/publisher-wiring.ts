@@ -9,6 +9,7 @@ import { compilationCodeReader } from './compilation-code.js';
 import { codeDeclarations, contentTarget } from './content-target.js';
 import type { PublishIntent, PublisherDatabase } from './db.js';
 import { expectedPreview, reviewRecheck, reviewedPreviews } from './expected-version.js';
+import { eligibilitySteps } from './eligibility-step.js';
 import { indexBuilds, indexObjects } from './index-steps.js';
 import { intentCreation, intentEvents, intentResults } from './intent-lifecycle.js';
 import { createLiveCodeCheck } from './live-code.js';
@@ -66,6 +67,7 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     liveCode: createLiveCodeCheck(store),
     ...indexBuilds(core),
     ...indexObjects(store, forEachBounded),
+    ...eligibilitySteps(core, forEachBounded),
     ...codeDeclarations(store),
     sitemapOrigin,
     commitLoop,

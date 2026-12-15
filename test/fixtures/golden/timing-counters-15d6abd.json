@@ -13,6 +13,11 @@
      }
     },
     {
+     "path": "init/eligibility",
+     "count": 1,
+     "counters": {}
+    },
+    {
      "path": "init/provenance",
      "count": 1,
      "counters": {}
@@ -123,6 +128,11 @@
       "upload.created": 2,
       "upload.created.bytes": 2045
      }
+    },
+    {
+     "path": "publish/records/eligibility",
+     "count": 1,
+     "counters": {}
     },
     {
      "path": "publish/provenance",
@@ -271,6 +281,11 @@
      }
     },
     {
+     "path": "preview/records/eligibility",
+     "count": 1,
+     "counters": {}
+    },
+    {
      "path": "preview/provenance",
      "count": 1,
      "counters": {}
@@ -397,6 +412,11 @@
      }
     },
     {
+     "path": "selected-preview/records/eligibility",
+     "count": 1,
+     "counters": {}
+    },
+    {
      "path": "selected-preview/provenance",
      "count": 1,
      "counters": {}
@@ -482,6 +502,11 @@
      }
     },
     {
+     "path": "second-publish/records/eligibility",
+     "count": 1,
+     "counters": {}
+    },
+    {
      "path": "second-publish/provenance",
      "count": 1,
      "counters": {}
@@ -528,6 +553,11 @@
       "upload.created": 1,
       "upload.created.bytes": 464
      }
+    },
+    {
+     "path": "rollback/eligibility",
+     "count": 1,
+     "counters": {}
     },
     {
      "path": "rollback/provenance",
@@ -617,6 +647,11 @@
     },
     {
      "path": "code-promote/code.verify",
+     "count": 1,
+     "counters": {}
+    },
+    {
+     "path": "code-promote/eligibility",
      "count": 1,
      "counters": {}
     },

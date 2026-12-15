@@ -196,6 +196,7 @@ async function finishOperation({ publisher, store, config, result, options, verb
     } else if (result.message) console.log(`Note: ${result.message}`);
     // Live pages compiled with site block definitions this code changes or lacks.
     printBlockWarnings(result.blockWarnings);
+    for (const warning of result.eligibilityWarnings ?? []) console.log(`Warning: ${warning.code}: ${warning.message}`);
   }
   let final: PublishResult & { cacheRefresh?: CacheRefresh } = result;
   const fact = committedFact(result);

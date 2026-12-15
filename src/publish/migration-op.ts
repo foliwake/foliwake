@@ -8,6 +8,7 @@ import { type CodeArtifact, isCodeReleaseId } from './code.js';
 import type { codeProvenance, codeRules } from './code-capture.js';
 import type { promotionOrder, provenanceResolution } from './code-promote.js';
 import type { PublishIntent } from './db.js';
+import { liveParentOf, readNamedContent, readRefRelease } from './eligibility-step.js';
 import { PublishError } from './errors.js';
 import { indexFields, indexScope } from './index-steps.js';
 import type { LiveState } from './live-state.js';
@@ -22,6 +23,7 @@ import {
   type ContentEntry,
   type ContentReleaseRecord,
   type EntryObject,
+  type SiteRefRecord,
   type SiteReleaseId,
   type SiteReleaseRecord,
   PREVIEW_PREFIX,
@@ -46,9 +48,9 @@ type Order = ReturnType<typeof promotionOrder>;
 
 /** The migration preview a commit was reviewed against must still be the current preview. */
 export function migrationReview({ readRef }: Pick<PublisherSteps, 'readRef'>) {
-  async function refuseChangedMigrationPreview(reviewed: SiteReleaseId): Promise<void> {
+  async function refuseChangedMigrationPreview(reviewed: SiteReleaseId): Promise<SiteRefRecord> {
     const current = await readRef('preview');
-    if (current?.ref.site_release === reviewed) return;
+    if (current?.ref.site_release === reviewed) return current.ref;
     throw new PublishError(
       'PUBLISH_PREVIEW_CHANGED',
       `The preview changed since it was reviewed: you reviewed ${reviewed}, the current preview is ${current ? current.ref.site_release : 'none'}. Prepare the migration again and review it. Live is unchanged.`,
@@ -124,11 +126,12 @@ function objectToLive(
 }
 
 export type MigrationTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'progress' | 'forEachBounded'> &
-  Pick<PublisherSteps, 'uploadIndexes' | 'upload' | 'checkDataLimit' | 'verifyExisting'>;
+  Pick<PublisherSteps, 'uploadIndexes' | 'upload' | 'checkDataLimit' | 'verifyExisting' | 'attachEligibility'>;
 
 /** The prepared live site release of a migration: the reviewed preview's pair, copied to live keys. */
 export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: MigrationTargetSteps) {
   const { prepareIndexes, progress, forEachBounded, uploadIndexes, upload, checkDataLimit } = steps;
+  const { attachEligibility } = steps;
 
   async function buildMigrationTarget(
     intent: PublishIntent,
@@ -181,6 +184,9 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     if (intent.source_repository) srRecord.source_repository = intent.source_repository;
     if (intent.code_sequence !== undefined) srRecord.code_sequence = intent.code_sequence;
     Object.assign(srRecord, indexFields(builtIndexes));
+    // The live parent's sets, the converted live content and `artifact.id`; never the preview's root (§8).
+    const content = crRecord;
+    await attachEligibility(intent, srRecord, { channel: 'live', parent: liveParentOf(live), content });
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
   }
@@ -200,7 +206,7 @@ export type CommitMigrationSteps = Pick<PublisherSteps, 'newIntent' | 'progress'
 
 /** `migration commit`: the reviewed migration preview made live. */
 export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSteps) {
-  const { db, ts, readRecord } = core;
+  const { db, ts } = core;
   const { newIntent, progress, guarded, requireLive, liveCode, commitLoop, resolveProvenance } = steps;
   const { provenanceRepository, refuseDefaultForSources, setCodeBase, orderPromotion } = steps;
   const { refuseChangedMigrationPreview, buildMigrationTarget, pending } = steps;
@@ -209,15 +215,17 @@ export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSte
     preview: SiteReleaseId,
     live: LiveState,
   ): Promise<{ id: SiteReleaseId; sr: SiteReleaseRecord; cr: ContentReleaseRecord }> {
-    await refuseChangedMigrationPreview(preview);
-    const sr = await readRecord('site-release', siteReleaseKey(preview, PREVIEW_PREFIX));
+    const reviewedRef = await refuseChangedMigrationPreview(preview);
+    // Checked against the preview ref, then its content against the site release: only what was reviewed goes live.
+    const sr = await readRefRelease(core, siteReleaseKey(preview, PREVIEW_PREFIX), reviewedRef);
     if (sr.preview_update !== 'migration') {
       throw new PublishError(
         'PUBLISH_BAD_REQUEST',
         `Preview ${preview} was not prepared by a migration. Run \`migration prepare\` and review what it builds.`,
       );
     }
-    const cr = await readRecord('content-release', contentReleaseKey(sr.content_release, PREVIEW_PREFIX));
+    const crKey = contentReleaseKey(sr.content_release, PREVIEW_PREFIX);
+    const cr = await readNamedContent(core, crKey, sr.content_release);
     if (sr.live_site_release !== live.srId) await pending.refuseLiveChangesNotInPreview(sr, cr, live);
     return { id: preview, sr, cr };
   }

@@ -220,7 +220,7 @@ export function expectedPreview({ readRecord }: PublisherCore, { readRef, previe
 }
 
 export type RecheckSteps = Pick<PublisherSteps, 'liveCode' | 'readRef'> & {
-  refuseChangedMigrationPreview: (reviewed: SiteReleaseId) => Promise<void>;
+  refuseChangedMigrationPreview: (reviewed: SiteReleaseId) => Promise<unknown>;
 };
 
 /** Right before the CAS (and before a recovery resends it): still the reviewed preview and code. */

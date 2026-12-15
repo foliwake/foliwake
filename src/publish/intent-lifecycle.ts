@@ -51,6 +51,7 @@ function resultSteps(core: PublisherCore) {
     if (intent.code_release) out.codeRelease = intent.code_release;
     if (intent.source_revision) out.sourceRevision = intent.source_revision;
     if (intent.block_warnings && intent.block_warnings.length > 0) out.blockWarnings = intent.block_warnings;
+    if (intent.eligibility_warnings?.length) out.eligibilityWarnings = intent.eligibility_warnings;
     if (intent.source_repository) out.sourceRepository = intent.source_repository;
     const message = extra.message ?? intent.message;
     if (message) out.message = message;

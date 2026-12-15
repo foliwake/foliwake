@@ -140,8 +140,15 @@ export interface SiteReleaseRecord {
   indexes?: Record<string, IndexManifestEntry>;
   /** The sitemap (query-index.md §3); absent: none was built (no sitemap configured, no origin, or an older release). */
   sitemap?: SitemapManifestEntry;
+  /** Eligibility index amendment (contract §3.8): `{ epoch, root }` or `{ epoch, unindexed }`; absent: none. */
+  eligibility?: SiteReleaseEligibility;
   created_at: string;
 }
+
+/** The two forms of a site release's `eligibility` field, exactly one of `root` and `unindexed` beside `epoch`. */
+export type SiteReleaseEligibility =
+  | { epoch: number; root: `sha256:${string}` }
+  | { epoch: number; unindexed: 'overflow' | 'damaged_base' };
 
 /** refs/live.json and refs/preview.json (contract §3.4). */
 export interface SiteRefRecord {
@@ -307,24 +314,6 @@ export function liveRefRecord({
 }
 
 export { canonicalBytes };
-
-// ---------------------------------------------------------------- reading store JSON
-
-/**
- * `value[key]` with JavaScript property-access semantics for parsed JSON:
- * TypeError for null/undefined (as `value.key` throws), undefined for other
- * primitives.
- */
-export function propertyOf(value: unknown, key: string): unknown {
-  if (value === null || value === undefined) throw new TypeError(`Cannot read properties of ${value} (reading '${key}')`);
-  if (typeof value !== 'object') return undefined;
-  return (value as Record<string, unknown>)[key]; // an object (checked above): plain property read
-}
-
-/** `value?.[key]` for parsed JSON. */
-export function optionalPropertyOf(value: unknown, key: string): unknown {
-  return value === null || value === undefined ? undefined : propertyOf(value, key);
-}
 
 /**
  * Release records and refs this engine reads back from the store. They are

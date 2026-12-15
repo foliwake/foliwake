@@ -58,6 +58,7 @@ export {
   type SiteRefRecord,
   type SiteReleaseId,
   type SiteReleaseOperationKind,
+  type SiteReleaseEligibility,
   type SiteReleaseRecord,
   type SourceRepository,
   type TrustedRecords,

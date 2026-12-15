@@ -226,7 +226,17 @@ test('promoteCode: new site release keeps the live content release and every bod
   assert.equal(after.sr.operation.kind, 'code_release');
   assert.equal(after.sr.source_revision, `git:${prepared.sha}`);
   const written = writesSince(store, mark);
-  assert.deepEqual(written, [`site-releases/${after.ref.site_release}.json`, 'refs/live.json'], 'no body, media, content or code written');
+  // The eligibility index gains the promoted code id: its code shard, then its root, then the release and the
+  // CAS. No media shard, no head record, and nothing after the CAS.
+  const pieceKey = (digest) => `eligibility/sha256/${digest.slice('sha256:'.length)}`;
+  const root = await readJson(store, pieceKey(after.sr.eligibility.root));
+  const expected = [
+    pieceKey(root.sets.code.shards[0]),
+    pieceKey(after.sr.eligibility.root),
+    `site-releases/${after.ref.site_release}.json`,
+    'refs/live.json',
+  ];
+  assert.deepEqual(written, expected, 'no body, media, content or code written; the index before the release');
   const purges = publisher.purgeLog().slice(purgeMark);
   assert.ok(purges.length >= 1 && purges.every((p) => p.allHtml === true));
 

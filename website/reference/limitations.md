@@ -429,6 +429,47 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   ([CI key expiry and rotation](/guide/docker-installation#ci-key-expiry-and-rotation)). There is no single rotate
   command: make the new key, update the CI secret, then revoke the old key.
 
+- The eligibility index ([#102](https://github.com/foliwake/foliwake/issues/102)) is written by every operation that
+  creates a site release, live and preview, but **nothing reads it yet**: the origin, the Worker and the read
+  broker still decide by walking the history, and the broker refuses the index keys. A wrong index therefore
+  changes no answer today. Once reading exists (off by default), the procedure for an index that is wrong is
+  manual: switch the site's index reading off, so the walk decides again; rotate the site's asset cache generation
+  by hand; purge the site in Varnish. An ordinary publish does not correct a wrong index: it inherits it, because
+  every release adds to its parent's sets. A corrected index needs a release built from the records alone (the
+  repair operation), which is deferred, so the site's index reading stays off until then. Automatic repair,
+  activation fencing and cache-generation rotation are deferred until Foliwake Cloud or a multi-site production
+  needs them. Without fencing, two risks stay: a deployment whose activation a provider applies late (after the
+  steps above) can bring back a cache generation that was retired, and a shared multi-site Varnish configuration
+  rendered for one site can put back another site's older generation.
+  - Cost per release, measured in memory (`tools/perf/eligibility-publish.mjs`): on a site of 500,000 files a
+    release that adds 10 new files reads 11 index objects and writes 11, about 720 KiB each way, in 33 store
+    requests (every read asks the object's size first: 11 size requests, 11 reads, 11 writes; a write that finds
+    an object already there adds a size request and a read); a release that adds nothing writes none. A release
+    that crosses a layout threshold rewrites that set once: at 524,288 files 513 size requests, 513 reads and
+    1,025 writes, about 36 MB each way. Nothing is deleted, so the index adds about 0.7 GB a year to a 500,000-file site
+    that publishes 10 new files 1,000 times a year, plus one rewrite per doubling of the set.
+  - Capacity of format 1: about 8.4 million files per set with uniform hashes; files whose hashes share a long
+    prefix (more than about 3,600 under one 13-bit prefix) overflow earlier. A set that does not fit gives the
+    release `unindexed: "overflow"` and `ELIGIBILITY_INDEX_OVERFLOW`, and every later release stays without an
+    index, because sets only grow; the way out is a format 2, not designed yet. Near that limit publishing warns
+    `ELIGIBILITY_INDEX_NEAR_LIMIT`.
+  - A release built on one without an index (an older engine published in between) catches up from the records
+    within 32 releases, 64 MiB of records and 30 s. Past a bound, or when a record cannot be read, the release
+    carries no field; the next release tries the catch-up again, and succeeds once the walk fits (a slow store
+    only delays it; a history longer than 32 releases without a summary needs a head record). A release whose
+    catch-up or rebuild met a known epoch carries the rootless field instead, and every later release copies it
+    until a head record of the same epoch exists. The commands `foliwake eligibility backfill` and `verify`,
+    which the warning names, are not in this version yet.
+  - A damaged shard that a release does not need to read is not noticed by publishing; it would be found by a
+    reader or by `verify`. Old index objects, and those of attempts that never committed, are never collected.
+  - Publishing checks what it builds on against what names it: the live site release against the live reference
+    (site and operation), a content release against the id its site release names, and a reviewed migration
+    against the preview reference. A record of other bytes is reported as store damage and stops the operation.
+    Site releases are not content-addressed, so other substitutions are not caught: a store that answers a
+    committed site release key with an attempt that never committed (a rebuilt attempt of the same operation,
+    or one with the same parent named as a rollback target or met in history) passes these checks, and the
+    release built on it can carry a wrong index or content. Binding references and parent links to the exact
+    site release bytes needs a record format change; it is not designed yet.
 - A site has one preview. While new code waits there, an author's preview of a few pages is refused.
 - Branch previews show branch code over the shared preview content; their pages are not rebuilt against the branch code.
 - There is no page-level rollback. `release rollback` restores a whole earlier site release, code and pages.
@@ -548,8 +589,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   restart can answer `503`; the walk goes on, and later requests are answered from what it proved. Requests
   that miss together each start a walk: a record that one of them is reading is read once for all, a record
   read before is taken from the record cache while it holds it, and each reads the reference itself. After a
-  failed walk, the next request that still needs the failed segment walks it again. A committed index of
-  eligible files would remove the walk; it is not built ([#102](https://github.com/foliwake/foliwake/issues/102)).
+  failed walk, the next request that still needs the failed segment walks it again. Publishers now write a
+  committed index of eligible files ([#102](https://github.com/foliwake/foliwake/issues/102)), but no origin reads it
+  yet, so the walk above is unchanged.
 - On preview, a request that is walking a branch's selections when another request finds the branch deleted
   can keep that branch's code eligible on the default preview host until a later request reads the deleted
   reference again. Preview only, behind its sign-in; the read changes above do not touch branch walks.
