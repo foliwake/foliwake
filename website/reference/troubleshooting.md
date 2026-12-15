@@ -2,6 +2,8 @@
 
 **A page fails validation.** Run `pnpm foliwake page check`. The diagnostic names a file, line, column and fix. Check front matter, component field names and local image paths. In local development, inspect `http://127.0.0.1:3000/_dev/diagnostics`.
 
+**The content folder of a source is missing (`SOURCE_FOLDER_MISSING`).** Every command that reads the pages (`dev`, `page check`, `page changes`, `source mappings check`, `preview`, `publish`) stops when the folder of a `local-markdown` source does not exist or cannot be read; nothing is changed. Create the folder, or correct `settings.root` of the named source: a relative path starts at the folder of the configuration file. An empty folder is fine. `foliwake dev` of the npm package runs in a container that sees the project folder only, so a source outside the project is missing there.
+
 **The store cannot be reached.** Start local storage with `pnpm store:up`, or check the configured `storage.endpoint` and credentials. Only release 1 (the first `code prepare` of a site) creates a missing bucket. Run `pnpm foliwake site list` to inspect the configured binding without publishing.
 
 **A code release is refused because inputs are dirty.** Commit changes in the site's frontend Git repository, then run `pnpm foliwake code prepare` again. This check is separate from editing Markdown drafts.

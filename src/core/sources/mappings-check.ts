@@ -12,7 +12,8 @@ import { createPublishMediaProvider } from '../../media/index.js';
 import { type SourceConfig, ownsPath } from '../../sources/config.js';
 import { type MappingRule, pageMapperOf, parseMappings } from '../../sources/mappings.js';
 import { documentPageIds } from '../../sources/snapshot-manifest.js';
-import { findSource, isWorkingFolder, localRoot, markdownFiles, readManifest, readSelection, snapshotFilesDir } from '../../sources/snapshots.js';
+import { findSource, isWorkingFolder, markdownFiles, readManifest, readSelection, snapshotFilesDir } from '../../sources/snapshots.js';
+import { openWorkingFolder } from '../../sources/working-folder.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { refusal } from '../errors.js';
 import { scrubberFor } from '../scrub.js';
@@ -92,11 +93,11 @@ async function checkSource(config: Awaited<ReturnType<typeof credentialedSite>>,
     if (!parsed.ok) return { ...empty, ruleProblems: parsed.problems, errors: parsed.problems.length };
     rules = parsed.rules.map((compiled) => compiled.rule);
   }
-  let root: string | null;
+  let root: string;
   let current: readonly MappingRule[] = source.mappings ?? [];
   let snapshot: string | null = null;
   let pageIds: Map<string, string> | undefined;
-  if (mode === 'working-folder') root = localRoot(source);
+  if (mode === 'working-folder') root = await openWorkingFolder(source);
   else {
     const selection = await readSelection(config, source.id);
     if (!selection) return empty;
@@ -106,7 +107,6 @@ async function checkSource(config: Awaited<ReturnType<typeof credentialedSite>>,
     current = manifest.mappings ?? [];
     pageIds = documentPageIds(manifest);
   }
-  if (!root) return empty;
   const before = await pathsWith(root, source, current, pageIds);
   const after = await pathsWith(root, source, rules, pageIds);
   const diagnostics: Diagnostic[] = [...after.built.diagnostics];

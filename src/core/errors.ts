@@ -153,7 +153,7 @@ export function toCoreFailure(error: unknown): CoreFailure {
   if (storeError) return new CoreFailure(STORE_ERRORS[storeError.kind], cause);
   if (cause instanceof RepositoryError) return new CoreFailure({ code: cause.code, category: 'refused', retryable: false, message: REPOSITORY_ERROR_TEXTS[cause.code] }, cause);
   if (cause instanceof SiteBindingError) return new CoreFailure({ code: cause.code, category: 'conflict', retryable: false, message: 'The storage of this site is bound to another site or state.' }, cause);
-  if (cause instanceof SourceError) return new CoreFailure({ code: cause.code, category: 'refused', retryable: false, message: SOURCE_ERROR_TEXTS[cause.code] ?? 'The content sources of this site refused this operation.' }, cause);
+  if (cause instanceof SourceError) return new CoreFailure({ code: cause.code, category: 'refused', retryable: false, message: cause.shown ?? SOURCE_ERROR_TEXTS[cause.code] ?? 'The content sources of this site refused this operation.' }, cause);
   // Its text names the holder (pid, host name, command), which the operator needs for `--break-lock`; no path.
   if (cause instanceof StateLockedError) return new CoreFailure({ code: 'STATE_LOCKED', category: 'busy', retryable: true, message: cause.message }, cause);
   // Its text can quote the request and the site's files; its stable code says what failed.
