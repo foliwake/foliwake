@@ -335,8 +335,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - One server process checks one such file at a time, beside up to two small ones: plan for three busy threads. It
       gives the check 3 minutes and 1 minute more for each 100 MiB. These numbers have no setting.
     - What a file of 2.1 GB (159 million records) cost, measured twice, with the server, the command and SeaweedFS on
-      one laptop that was busy with other work (load average 50 to 250, the whole run at low priority). A quiet machine is
-      faster: the check alone took 80 seconds of one core there. A real server, AWS S3 and R2 were not measured.
+      one laptop that was busy with other work (load average 50 to 250, the whole run at low priority). A quiet
+      machine is faster: the check alone took 80 seconds of one core there. A real server, AWS S3 and R2 were not
+      measured.
 
       | Cost | Measured |
       |---|---|
