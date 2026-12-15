@@ -10,10 +10,9 @@
 // A real `P` beside a pointer is never what a release records: sources hand over the pointer, not the file.
 import { findExactFile } from '../content/local-path.js';
 import { fileDigest } from '../shared/file-digest.js';
-import { readerOfFile } from './byte-reader.js';
+import { checkFile, sizeProblem } from './check-format.js';
 import type { DataSettings, FileFormat, FileKind } from './kinds.js';
 import { POINTER_SUFFIX, type Pointer, type PointerProblem, readPointerFor, pointerPathOf } from './pointer.js';
-import { limitOf, tooLargeProblem } from './size-limits.js';
 import { type DeclaredFile, mediaKeyOf } from './upload/declared.js';
 import type { Store } from '../store/types.js';
 import { type StoredState, storedState } from './upload/stored.js';
@@ -121,10 +120,9 @@ async function localCopy(request: PointedRequest, pointer: Pointer, real: { real
   );
   if (real.size !== pointer.bytes) return mismatch;
   if ((await fileDigest(real.realPath)).sha256 !== pointer.sha256) return mismatch;
-  const reader = await readerOfFile(real.realPath, real.size, request.format);
-  if (reader === null)
+  const checked = await checkFile(real.realPath, real.size, request.format, request.label);
+  if (checked === null)
     return problem('CONTENT_DATA_INVALID', `${request.label} changed while it was read.`, CHANGED_FIX);
-  const checked = request.format.check(reader, request.label);
   if (!checked.ok) return problem(checked.code, checked.message, checked.fix);
   const features = checked.features === undefined ? {} : { features: checked.features };
   return { ok: true as const, pointer, ...features };
@@ -144,9 +142,8 @@ export async function resolvePointed(
   const read = await readPointer(request, pointerFile);
   if (!read.ok) return fromPointerProblem(read);
   const { pointer } = read;
-  if (pointer.bytes > limitOf(request.kind, request.settings).maxBytes) {
-    return { ok: false, ...tooLargeProblem(request.kind, request.settings, request.label, pointer.bytes) };
-  }
+  const tooLarge = sizeProblem(request, request.settings, pointer.bytes);
+  if (tooLarge !== null) return { ok: false, ...tooLarge };
   if (request.blobs) return blobInStore(request, request.blobs, pointer);
   return withoutStore(request, pointer);
 }

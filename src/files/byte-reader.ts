@@ -1,7 +1,8 @@
 // What a format's check reads: a ByteReader over the bytes the caller loaded. A `whole` format gets every byte; a
-// `head` format only its first `headBytes`, so a large file is checked without reading it; a `none` format
+// `head` format only its first `headBytes`, so a large file is checked without reading it; a `stream` format its
+// first `headBytes` too, and then the whole file in pieces (byte-source.ts, check-format.ts); a `none` format
 // nothing. The check itself is pure: the caller does the I/O, once, and only as much as the format needs.
-import { type FileHandle, open } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 
 /** The bytes of one file that its check may read: `size` is the whole file's, `read` stays inside what was loaded. */
 export interface ByteReader {
@@ -9,13 +10,16 @@ export interface ByteReader {
   read(offset: number, length: number): Uint8Array;
 }
 
-/** How a format's bytes are checked: the whole file, its first bytes only, or not at all. */
-export type ValidationMode = 'whole' | 'head' | 'none';
+/**
+ * How a format's bytes are checked: the whole file in memory, its first bytes only, its first bytes and then the
+ * whole file in pieces, or not at all.
+ */
+export type ValidationMode = 'whole' | 'head' | 'stream' | 'none';
 
 /** What a check needs of a format. */
 export interface CheckedFormat {
   readonly validate: ValidationMode;
-  /** For `head`: how many leading bytes the check reads. */
+  /** For `head` and `stream`: how many leading bytes the check reads. */
   readonly headBytes?: number;
 }
 
@@ -36,10 +40,15 @@ export function bytesReader(loaded: Uint8Array, size: number = loaded.length): B
   };
 }
 
-/** How many leading bytes of a file of `size` bytes a check of this format reads. */
+/** Whether a format is accepted only after a check of the whole file, so its bytes are complete before it is stored. */
+export function isCheckedWhole(format: CheckedFormat): boolean {
+  return format.validate === 'whole' || format.validate === 'stream';
+}
+
+/** How many leading bytes of a file of `size` bytes a check of this format holds in memory at once. */
 export function bytesToCheck(format: CheckedFormat, size: number): number {
   if (format.validate === 'whole') return size;
-  if (format.validate === 'head') return Math.min(format.headBytes ?? 0, size);
+  if (format.validate === 'head' || format.validate === 'stream') return Math.min(format.headBytes ?? 0, size);
   return 0;
 }
 
@@ -67,14 +76,4 @@ export async function readerOfHandle(handle: FileHandle, size: number, format: C
   const loaded = await readLeading(handle, needed);
   if (loaded.length !== needed || (await sizeOf(handle)) !== size) return null;
   return bytesReader(loaded, size);
-}
-
-/** A reader over what a check of `format` needs of the file at `realPath` of `size` bytes. */
-export async function readerOfFile(realPath: string, size: number, format: CheckedFormat) {
-  const handle = await open(realPath, 'r');
-  try {
-    return await readerOfHandle(handle, size, format);
-  } finally {
-    await handle.close();
-  }
 }

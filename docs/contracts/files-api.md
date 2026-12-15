@@ -96,8 +96,9 @@ DELETE <href>                       → the session's state (aborted)
   one session at once: one answers `409 UPLOAD_CONFLICT`; ask `GET <href>` and go on from `nextPart`.
 - `complete` makes the object visible only when the whole file has the declared size and SHA-256 and passed its
   format's check; otherwise `422` (`UPLOAD_HASH_MISMATCH`, `CONTENT_DATA_INVALID`), the session is `refused` and
-  nothing is stored. An object that is already there (another upload of the file won) answers `present` with
-  `created: false`. `409 UPLOAD_INCOMPLETE` names the missing `nextPart`.
+  nothing is stored. A format checked whole in pieces (`.fwix`) is never accepted by its first bytes, and over 64 MiB
+  the batch check refuses it (`CONTENT_DATA_TOO_LARGE`) before any byte. An object that is already there (another upload
+  of the file won) answers `present` with `created: false`. `409 UPLOAD_INCOMPLETE` names the missing `nextPart`.
 - A session lives 7 days (`410 UPLOAD_EXPIRED` after); one that used up its store part numbers ends
   (`410 UPLOAD_TOO_MANY_ATTEMPTS`), and the next batch check begins a new one; so does one whose store upload is
   gone (`410 UPLOAD_GONE`: the store answered `404 NoSuchUpload`, e.g. a bucket lifecycle rule removed it). The
@@ -111,7 +112,7 @@ DELETE <href>                       → the session's state (aborted)
 | Format check | Store with multipart writes (S3) | Store without (local folder) |
 |---|---|---|
 | `head`, `none` | parts → the store's multipart upload, running SHA-256 in the session record (spooled when a probe finds its completion not create-only) | spooled |
-| `whole` | spooled | spooled |
+| `whole`, `stream` | spooled | spooled |
 
 - **Multipart**: each part streams to the store held to its size and SHA-256 (no part with other bytes is ever
   complete there) and feeds a running SHA-256 whose state is saved in the session record after each part, with the
@@ -122,23 +123,23 @@ DELETE <href>                       → the session's state (aborted)
   (`<site state folder>/uploads/process-<random>/<session>/<n>.<sha256>.part`, made when the process starts and
   shared with no other process; kept only when the part has its declared size and SHA-256, so an attempt the record
   did not keep replaces nothing); `complete` hashes and checks the whole file (a `whole` format in memory, at most 64
-  MiB), then streams it to the store create-only. A request that reaches a server process without those parts rolls
-  the session back to the first missing part. A completion that died after the object was written completes on any
-  process: a session with every part whose object exists needs no parts. The client (`src/files/upload/client.ts`)
-  bounds its part requests and fails with `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts; a
-  deployment with several server processes needs sticky routing per upload session to avoid such rollbacks. A
-  session's scratch space in one process is at most the file and two parts, counted from an in-memory ledger of its
-  folder, not from listing it: every byte the process may still hold there is charged, from a reservation the count
-  admitted (`409 SPOOL_FULL` when others in the process hold the space) until its file is unlinked and nothing holds
-  it open. Within the process, reserving, putting a part in place, pinning, pruning and removing take turns per
-  session. A part an attempt has not recorded yet, or a completion is reading, is pinned (only in its turn, once found
-  still there) and never unlinked: pruning skips it, and ending the session dooms it, so the last one to let go
-  unlinks it. A part is never renamed over. A part this folder still holds (kept before a rollback on another process)
-  is not written again: the body sent again is checked against its size and SHA-256. A part the record does not name
-  and nobody pins (an attempt that lost, a rollback) goes at the session's next count. Ending a session stops its
-  attempts in progress (`409 UPLOAD_CONFLICT`); a removed reservation is never made again. Another process removes a
-  session folder that a process left behind once nothing in it is newer than the 7-day session lifetime and a day, one
-  session folder at a time, and the process folder only when it is empty.
+  MiB; a `stream` format, `.fwix`, read again in windows of 4 MiB, every block of it), then streams it to the store
+  create-only. A request that reaches a server process without those parts rolls the session back to the first missing
+  part. A completion that died after the object was written completes on any process: a session with every part whose
+  object exists needs no parts. The client (`src/files/upload/client.ts`) bounds its part requests and fails with
+  `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts; a deployment with several server processes needs
+  sticky routing per upload session to avoid such rollbacks. A session's scratch space in one process is at most the
+  file and two parts, counted from an in-memory ledger of its folder, not from listing it: every byte the process may
+  still hold there is charged, from a reservation the count admitted (`409 SPOOL_FULL` when others in the process hold
+  the space) until its file is unlinked and nothing holds it open. Within the process, reserving, putting a part in
+  place, pinning, pruning and removing take turns per session. A part an attempt has not recorded yet, or a completion
+  is reading, is pinned (only in its turn, once found still there) and never unlinked: pruning skips it, and ending the
+  session dooms it, so the last one to let go unlinks it. A part is never renamed over. A part this folder still holds
+  (kept before a rollback on another process) is not written again: the body sent again is checked against its size and
+  SHA-256. A part the record does not name and nobody pins (an attempt that lost, a rollback) goes at the session's next
+  count. Ending a session stops its attempts in progress (`409 UPLOAD_CONFLICT`); a removed reservation is never made
+  again. Another process removes a session folder that a process left behind once nothing in it is newer than the 7-day
+  session lifetime and a day, one session folder at a time, and the process folder only when it is empty.
 
 ## Sessions belong to their uploader
 

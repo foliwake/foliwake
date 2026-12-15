@@ -699,16 +699,17 @@ link. The kinds:
 | `geojson` | `.geojson` | `application/geo+json` | 5 MB / 50 MB | whole: UTF-8 RFC 7946 shape, WGS84 ranges, no `crs`; counts features | always |
 | `audio` | `.mp3` | `audio/mpeg` | 20 MB / 200 MB | head (3 bytes): MP3 signature (ID3 tag or frame sync) | always |
 | `text` | `.csv` `.json` `.txt` | `text/csv`, `application/json`, `text/plain` | 5 MB / 50 MB | whole: UTF-8 | only with `files.allow: ["text"]` |
+| `indexed` | `.fwix` | `application/vnd.foliwake.fwix` | 100 MB / 2 GB, and at most 64 MiB until larger files can be checked | stream: the first 64 KiB, then every page, block and payload ([indexed-file.md](indexed-file.md) §8.2) | only with `files.allow: ["indexed"]` |
 
 **Registry v2 amendment (2026-12-13).** A kind is policy: its default limit and default ceiling, whether a site must
 allow it, its delivery (releases-delivery.md §2.1) and, for `image`, that its files are re-encoded into variants.
 A format is what the bytes are: one extension (plus true aliases), one media type, one check, run as `whole` (every
-byte), `head` (the first bytes only) or `none`. The limit of a file is the site's `files.limits.<kind>.maxBytes`, or
-the kind's default, held to the installation's ceiling (its own top-level `files.limits.<kind>.maxBytes`, by
-default the kind's ceiling); a kind checked whole has a ceiling of at most 64 MiB. A file over its limit is
-`CONTENT_DATA_TOO_LARGE`, and the message names the site's limit and the ceiling. `image` is a registry entry that
-no data link matches: image links keep §5.2. A site without the new keys gets exactly the entries, HTML and records
-it got before.
+byte), `head` (the first bytes only), `stream` (indexed files amendment below) or `none`. The limit of a file is the
+site's `files.limits.<kind>.maxBytes`, or the kind's default, held to the installation's ceiling (its own top-level
+`files.limits.<kind>.maxBytes`, by default the kind's ceiling); a kind checked `whole` has a ceiling of at most 64 MiB.
+A file over its limit is `CONTENT_DATA_TOO_LARGE`, and the message names the site's limit and the ceiling. `image` is a
+registry entry that no data link matches: image links keep §5.2. A site without the new keys gets exactly the entries,
+HTML and records it got before.
 
 No kind is a type a browser runs or renders as a page (HTML, SVG, scripts, WebAssembly); such a type cannot be
 allowed. The path follows rules 1–4 of §5.2 with `CONTENT_DATA_*` codes. The file is checked by its kind; its
@@ -733,6 +734,16 @@ companion record `<file>.companions.json`, when present, names prepared files ne
   helpers `dataMaxBytesOf`, `dataLimitOf`, and the job's media limit), and the engine holds what was acquired, and its
   sync render, to the site's limits (sync option `dataLimits`, engine-side only).
 
+
+**Indexed files amendment (2026-12-15).** The kind `indexed` and a fourth way to check a format, `stream`: the first
+`headBytes` bytes, then the whole file in pieces and bounded memory (`src/files/check-format.ts`). The first bytes
+refuse a file early and never accept one: the header, the meta and the root index may be good while a block behind
+them is damaged. So the engine reads the whole file on every path: the page checks (`page check`, `foliwake dev`, a
+sync, preview, publish), the local copy beside a pointer, an upload, and an object of the store without a receipt. A
+receipt for `.fwix` means the whole check passed.
+A `.fwix` file over 64 MiB is `CONTENT_DATA_TOO_LARGE` on all these paths whatever the limits say, because the whole
+check runs inside the request or the page render; the check also stops, with the same code, at 1 GiB of unpacked
+records. A damaged file is `CONTENT_DATA_INVALID` with the rule it breaks, never a key or a value.
 
 **Pointer files amendment (2026-12-14, file-layer slice 4d).** A data link's path `P` may be stood for by a pointer
 file `P.ptr` beside the place of `P`: canonical JSON, at most 1 KiB, exactly `{"schema": "foliwake-pointer/1",

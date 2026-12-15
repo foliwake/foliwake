@@ -30,6 +30,8 @@ export const DATA_FILE_FORMATS: Readonly<Record<string, DataFileFormat>> = Objec
   '.csv': format('text/csv; charset=utf-8', WHOLE),
   '.json': format('application/json', WHOLE),
   '.txt': format('text/plain; charset=utf-8', WHOLE),
+  // An indexed file (docs/contracts/indexed-file.md): a reader asks for its index and single blocks by range.
+  '.fwix': format('application/vnd.foliwake.fwix', RANGED),
   // Companion files (a zipped shapefile next to a GeoJSON file): never shown, only downloaded.
   '.zip': format('application/zip', DOWNLOAD),
 });

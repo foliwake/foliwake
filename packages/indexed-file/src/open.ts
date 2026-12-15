@@ -1,9 +1,9 @@
 // Opening a file (spec §8.1, steps 1 to 4): one read of at most 64 KiB, then the header, the meta
-// and the whole root index are checked. Shared by the lookup reader and the whole check.
+// and the whole root index are checked. Shared by the lookup reader, the whole check and the head check.
 import { parseCanonicalJson } from './canonical-json.js';
 import { gzipBound, HEADER_BYTES, MAX_BLOCK_INFLATED, MAX_ROOT_INFLATED, OPEN_WINDOW } from './constants.js';
 import { crc32 } from './crc32.js';
-import { damaged, IndexedFileError } from './errors.js';
+import { damaged, IndexedFileError, invalidInput } from './errors.js';
 import { deepFreeze } from './freeze.js';
 import { gunzipMember } from './gzip.js';
 import { decodeHeader, type Header } from './header.js';
@@ -30,8 +30,8 @@ export interface Placed<T> {
   offset: number;
 }
 
-export interface OpenedFile {
-  source: RangeSource;
+/** What the first bytes of a file say: its header, its meta and its root index. */
+export interface OpenedHead {
   header: Header;
   meta: Meta;
   shape: KeyShape;
@@ -40,6 +40,10 @@ export interface OpenedFile {
   /** Two levels: the leaf pages, each with the offset of its first block in `dataOffsets`. */
   leaves: Placed<LeafEntry>[];
   leafDataOffsets: number[];
+}
+
+export interface OpenedFile extends OpenedHead {
+  source: RangeSource;
 }
 
 const META_DEPTH = 4;
@@ -75,7 +79,7 @@ function place<T extends { size: number }>(entries: T[], start: number): Placed<
   });
 }
 
-function placeLeaves(opened: OpenedFile, entries: LeafEntry[], leafStart: number, dataStart: number): void {
+function placeLeaves(opened: OpenedHead, entries: LeafEntry[], leafStart: number, dataStart: number): void {
   opened.leaves = place(entries, leafStart);
   let offset = dataStart;
   opened.leafDataOffsets = entries.map((entry) => {
@@ -85,7 +89,7 @@ function placeLeaves(opened: OpenedFile, entries: LeafEntry[], leafStart: number
   });
 }
 
-function readRoot(opened: OpenedFile, head: Uint8Array): void {
+function readRoot(opened: OpenedHead, head: Uint8Array): void {
   const { header, shape } = opened;
   const start = HEADER_BYTES + header.metaBytes;
   const root = gunzipMember(head.subarray(start, start + header.rootBytes), MAX_ROOT_INFLATED, 'root index');
@@ -106,19 +110,34 @@ function readRoot(opened: OpenedFile, head: Uint8Array): void {
   placeLeaves(opened, leaves, leafStart, dataStart);
 }
 
+/** Checks the first bytes of a file of `size` bytes: the header, the meta and the root index. */
+function parseHead(head: Uint8Array, size: number, options: OpenOptions): OpenedHead {
+  const header = decodeHeader(head);
+  if (header.fileSize !== size) throw damaged(`header: file size ${header.fileSize}, the source has ${size}`);
+  const meta = deepFreeze(readMeta(head, header, options.accept));
+  deepFreeze(header);
+  const shape = { keyWidth: header.keyWidth, longestKey: header.longestKey, spec: meta.key };
+  const opened: OpenedHead = { header, meta, shape, blocks: [], leaves: [], leafDataOffsets: [] };
+  readRoot(opened, head);
+  return opened;
+}
+
 /** Reads and checks the head of a file: one read of at most 65 536 bytes. */
 export async function openFile(source: RangeSource, options: OpenOptions = {}): Promise<OpenedFile> {
   checkSourceSize(source.size);
   const head = await readExact(source, 0, Math.min(OPEN_WINDOW, source.size), 'open');
-  const header = decodeHeader(head);
-  if (header.fileSize !== source.size)
-    throw damaged(`header: file size ${header.fileSize}, the source has ${source.size}`);
-  const meta = deepFreeze(readMeta(head, header, options.accept));
-  deepFreeze(header);
-  const shape = { keyWidth: header.keyWidth, longestKey: header.longestKey, spec: meta.key };
-  const opened: OpenedFile = { source, header, meta, shape, blocks: [], leaves: [], leafDataOffsets: [] };
-  readRoot(opened, head);
-  return opened;
+  return { source, ...parseHead(head, source.size, options) };
+}
+
+/**
+ * The head check of a file of `size` bytes, over its first `min(65 536, size)` bytes: the header, the meta and the
+ * whole root index. It says nothing about the leaf pages and the blocks; only `verifyIndexedFile` checks those.
+ */
+export function checkIndexedHead(head: Uint8Array, size: number, options: OpenOptions = {}) {
+  checkSourceSize(size);
+  if (head.length !== Math.min(OPEN_WINDOW, size)) throw invalidInput('the head is the first 65 536 bytes');
+  const { header, meta } = parseHead(head, size, options);
+  return { header, meta };
 }
 
 export interface LeafRead {

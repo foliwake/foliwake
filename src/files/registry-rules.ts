@@ -1,7 +1,8 @@
 // The rules every registry entry keeps (src/files/kinds.ts), checked when the registry loads: an engine with a
 // broken registry does not start. An extension or alias is in one format of one kind; nothing a browser runs or
 // renders as a page is ever a kind; a data format has the type and delivery of the shared table that origins
-// read; a default is at most its ceiling; a kind checked whole has a ceiling a whole read can hold.
+// read; a default is at most its ceiling; a kind checked whole in memory has a ceiling a whole read can hold; a format
+// checked whole in pieces (`stream`) says how.
 import { DATA_FILE_FORMATS } from '@foliwake/release-formats/data-files';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -54,17 +55,29 @@ function sizeProblems(kind: FileKind): string[] {
 }
 
 function headProblems(kind: FileKind): string[] {
-  const heads = kind.formats.filter((format) => format.validate === 'head');
+  const heads = kind.formats.filter((format) => format.validate === 'head' || format.validate === 'stream');
   return heads
     .filter((format) => !Number.isSafeInteger(format.headBytes) || (format.headBytes ?? 0) < 1)
     .map((format) => `${format.ext}: a head check names its headBytes`);
+}
+
+// A `stream` format has the whole check its head check stands for, and no other format has one nobody runs.
+function streamProblems(kind: FileKind): string[] {
+  return kind.formats
+    .filter((format) => (format.validate === 'stream') !== (format.checkWhole !== undefined))
+    .map((format) => `${format.ext}: a stream format, and only one, has checkWhole`);
 }
 
 /** Every broken rule of these registry entries; empty when they keep them all. */
 export function registryProblems(kinds: readonly FileKind[]): string[] {
   const ids = kinds.map((kind) => kind.id);
   const sameIds = ids.filter((id, i) => ids.indexOf(id) !== i).map((id) => `kind ${id} is listed twice`);
-  const perKind = kinds.flatMap((kind) => [...sharedTableProblems(kind), ...sizeProblems(kind), ...headProblems(kind)]);
+  const perKind = kinds.flatMap((kind) => [
+    ...sharedTableProblems(kind),
+    ...sizeProblems(kind),
+    ...headProblems(kind),
+    ...streamProblems(kind),
+  ]);
   return [...sameIds, ...extensionProblems(kinds), ...perKind];
 }
 

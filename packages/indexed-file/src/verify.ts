@@ -15,6 +15,7 @@ import {
   readBlock,
   readLeaf,
 } from './open.js';
+import type { FileRecord } from './records.js';
 import { checkRowPayload } from './rows.js';
 
 export interface VerifyReport {
@@ -26,14 +27,27 @@ export interface VerifyReport {
 }
 
 export interface VerifyOptions extends OpenOptions {
-  /** Called after each block with the blocks checked so far. */
-  onProgress?: (blocksChecked: number) => void;
+  /**
+   * Called after each block with the blocks checked so far and the bytes of their records (keys and payloads, as
+   * inflated). What it throws ends the check, so a caller can bound the work a small, highly compressed file makes.
+   */
+  onProgress?: (blocksChecked: number, recordBytes: number) => void;
 }
 
 class Tally {
   records = 0;
   blocks = 0;
+  recordBytes = 0;
   longestKey = 0;
+
+  add(records: readonly FileRecord[]): void {
+    for (const { key, payload } of records) {
+      this.longestKey = Math.max(this.longestKey, key.length);
+      this.recordBytes += key.length + payload.length;
+    }
+    this.records += records.length;
+    this.blocks += 1;
+  }
 }
 
 async function checkBlocks(
@@ -50,11 +64,9 @@ async function checkBlocks(
     const records = await readBlock(opened, blocks[i]!, childInterval(keys, i, parent), where);
     for (const record of records) {
       if (opened.meta.payload !== 'bytes') checkRowPayload(opened.meta, record.key, record.payload, where);
-      tally.longestKey = Math.max(tally.longestKey, record.key.length);
     }
-    tally.records += records.length;
-    tally.blocks += 1;
-    options.onProgress?.(tally.blocks);
+    tally.add(records);
+    options.onProgress?.(tally.blocks, tally.recordBytes);
   }
 }
 

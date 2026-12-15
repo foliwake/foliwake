@@ -6,6 +6,8 @@ import { createHash } from 'node:crypto';
 import { putImmutable } from '@foliwake/versioned-repository/store';
 
 import { bytesReader, bytesToCheck } from '../byte-reader.js';
+import { memorySource } from '../byte-source.js';
+import { checkFormat } from '../check-format.js';
 import type { UploadContext } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { writeReceipt } from './receipts.js';
@@ -14,7 +16,7 @@ import { checkStored } from './stored.js';
 export type SingleOutcome = { status: 'present'; created: boolean } | { status: 'refused'; refusal: Refusal };
 
 /** The bytes' own problem: size, SHA-256 or format; null when they are the declared file. */
-export function bodyProblem(file: DeclaredFile, body: Uint8Array): Refusal | null {
+export async function bodyProblem(file: DeclaredFile, body: Uint8Array): Promise<Refusal | null> {
   if (body.byteLength !== file.bytes) {
     return { code: 'UPLOAD_SIZE_MISMATCH', message: `The body has ${body.byteLength} of ${file.bytes} bytes.` };
   }
@@ -22,13 +24,14 @@ export function bodyProblem(file: DeclaredFile, body: Uint8Array): Refusal | nul
     return { code: 'UPLOAD_HASH_MISMATCH', message: 'The body does not have the declared SHA-256.' };
   }
   const loaded = body.subarray(0, bytesToCheck(file.format, file.bytes));
-  const checked = file.format.check(bytesReader(loaded, file.bytes), 'The uploaded file');
+  const reader = bytesReader(loaded, file.bytes);
+  const checked = await checkFormat(file.format, reader, memorySource(body), 'The uploaded file');
   return checked.ok ? null : { code: checked.code, message: checked.message };
 }
 
 /** Stores a whole small body, checked first; its receipt follows the object. */
 export async function storeSingle(context: UploadContext, file: DeclaredFile, body: Uint8Array) {
-  const refused = bodyProblem(file, body);
+  const refused = await bodyProblem(file, body);
   if (refused) return { status: 'refused', refusal: refused } as SingleOutcome;
   const { store } = context.site;
   const written = await putImmutable(store, file.key, body, file.format.contentType);

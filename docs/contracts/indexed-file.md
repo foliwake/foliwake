@@ -330,6 +330,12 @@ One pass in index order: the head as in §8.1, then, for two levels, each leaf p
 one level, the blocks), each checked as in §8.1, every payload checked, and at the end the record count and the
 longest key equal the header's. Memory is bounded by one leaf page and one block.
 
+The head check (steps 1 to 4 of §8.1 alone) says nothing about the leaf pages and the blocks: a file with a good
+head and a damaged block passes it. It may refuse a file early; it never accepts one. The engine accepts a `.fwix`
+file only after the whole check ([content-components.md](content-components.md) §5.3). Time is bounded by the caller:
+a block of a kilobyte can inflate to 1 MiB, so a checker that takes files from others stops at a total of unpacked
+bytes.
+
 ### 8.3 What the checks do not give
 
 - **CRC-32 finds accidents, not attackers.** Someone who can change the bytes a reader gets can write a block

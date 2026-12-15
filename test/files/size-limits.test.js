@@ -35,7 +35,7 @@ test('a site raises a kind up to the installation ceiling; above it is refused, 
 
 test('the shape of `files.limits`: registry kinds only, `maxBytes` only; the `data` alias has no limits', () => {
   const unknownKind = fileSettingProblems({ files: { limits: { video: { maxBytes: 1 } } } });
-  assert.match(unknownKind[0], /cannot name the kind "video" \(kinds: geojson, audio, text, image\)/);
+  assert.match(unknownKind[0], /cannot name the kind "video" \(kinds: geojson, audio, text, indexed, image\)/);
   const extra = fileSettingProblems({ files: { limits: { audio: { maxBytes: MB, days: 1 } } } });
   assert.match(extra[0], /unknown key "files\.limits\.audio\.days"/);
   assert.match(fileSettingProblems({ files: { limits: { audio: 5 } } })[0], /must be an object/);

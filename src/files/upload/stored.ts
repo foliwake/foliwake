@@ -1,12 +1,16 @@
 // Whether a declared file is already stored and may be relied on (file-layer §6.1 `present`): the object exists with
 // the declared size, and a validation receipt says its bytes have that SHA-256 and passed the format's current
 // check. An object without one is read now, streamed and hashed whole, its format checked on what the check reads
-// (its head, or the whole file of a `whole` format, at most WHOLE_VALIDATION_MAX), and only then is the receipt
-// written: a receipt never certifies bytes nobody hashed. With FOLIWAKE_VERIFY_EXISTING=1 a receipt is not trusted.
+// (its head, or the whole file, at most WHOLE_VALIDATION_MAX: in memory for a `whole` format, in ranged windows for a
+// `stream` one), and only then is the receipt written: a receipt never certifies bytes nobody hashed, nor a `stream`
+// format by its head alone. With FOLIWAKE_VERIFY_EXISTING=1 a receipt is not trusted.
 import { checkStoredStream } from '@foliwake/versioned-repository/store';
 
+import { StoreError } from '../../store/errors.js';
 import type { Store } from '../../store/types.js';
 import { bytesReader, bytesToCheck } from '../byte-reader.js';
+import { type ByteSource, memorySource, windowedSource } from '../byte-source.js';
+import { checkFormat, uncheckableProblem } from '../check-format.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { hasReceipt, writeReceipt } from './receipts.js';
 
@@ -57,14 +61,36 @@ export async function readLeading(store: Store, key: string, length: number): Pr
   return found.status === 'ok' ? leadingOf(found.stream, length) : Buffer.alloc(0);
 }
 
+// One range of a stored object; a store that sends anything but that range is an error, never a fault of the file.
+async function readRange(store: Store, key: string, offset: number, length: number): Promise<Buffer> {
+  const found = await store.getStream?.(key, { range: `bytes=${offset}-${offset + length - 1}` });
+  if (found?.status !== 'ok') throw new StoreError('unavailable', `read ${key}: no bytes at ${offset}`);
+  if (found.contentRange?.startsWith(`bytes ${offset}-${offset + length - 1}/`)) return leadingOf(found.stream, length);
+  await found.stream.cancel().catch(() => {});
+  throw new StoreError('unsupported', `read ${key}: this store does not answer byte ranges`);
+}
+
+/** The stored object as a source: ranged windows, or, on a store without streams, the object read whole. */
+async function storedSource(store: Store, file: DeclaredFile): Promise<ByteSource> {
+  if (store.getStream) {
+    return windowedSource(file.bytes, (offset, length) => readRange(store, file.key, offset, length));
+  }
+  const found = await store.get(file.key);
+  if (found.status !== 'ok') throw new StoreError('unavailable', `read ${file.key}: it is gone`);
+  return memorySource(found.body);
+}
+
 /** The stored object hashed whole, then the format's check over what it reads: null when both pass. */
 export async function checkStored(store: Store, file: DeclaredFile): Promise<Refusal | null> {
+  const uncheckable = uncheckableProblem(file.format, 'The stored file', file.bytes);
+  if (uncheckable) return { code: uncheckable.code, message: uncheckable.message }; // before the object is read
   const read = await checkStoredStream(store, file.key, `sha256:${file.sha256}`, null); // read, never an ETag
   if (read.status !== 'same') return DIFFERENT;
   const needed = bytesToCheck(file.format, file.bytes);
   const loaded = await readLeading(store, file.key, needed);
   if (loaded.length !== needed) return DIFFERENT;
-  const checked = file.format.check(bytesReader(loaded, file.bytes), 'The stored file');
+  const source = file.format.validate === 'stream' ? await storedSource(store, file) : null;
+  const checked = await checkFormat(file.format, bytesReader(loaded, file.bytes), source, 'The stored file');
   return checked.ok ? null : { code: checked.code, message: checked.message };
 }
 

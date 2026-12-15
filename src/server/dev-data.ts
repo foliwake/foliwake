@@ -17,7 +17,7 @@ import path from 'node:path';
 import { dataFileHeaders } from '@foliwake/release-formats/data-files';
 
 import { findExactFile } from '../content/local-path.js';
-import { readerOfHandle } from '../files/byte-reader.js';
+import { checkHandle } from '../files/check-format.js';
 import { type DataSettings, type FileKind, fileContentType, formatOf, kindFor, storedExtOf } from '../files/kinds.js';
 import { type Pointer, pointerPathOf, readPointerFor } from '../files/pointer.js';
 import { limitOf } from '../files/size-limits.js';
@@ -134,8 +134,8 @@ interface Checking {
 // The format's check over what it reads of the file (its head, or all of it); false when it is refused.
 async function passesCheck({ handle, kind, extension, rest }: Checking, size: number): Promise<boolean> {
   const format = formatOf(kind, extension);
-  const reader = format && (await readerOfHandle(handle, size, format));
-  return reader !== null && format !== null && format.check(reader, JSON.stringify(rest.join('/'))).ok;
+  const checked = format && (await checkHandle(handle, size, format, JSON.stringify(rest.join('/'))));
+  return checked?.ok === true;
 }
 
 /** The size and SHA-256 of the open file, after its kind's check: from the last check while it is unchanged. */

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { findExactFile } from '../content/local-path.js';
 import { localMediaUrl } from '../content/media.js';
 import { type Companion, companionsRecordOf, parseCompanions } from './companions.js';
-import { readerOfFile } from './byte-reader.js';
+import { checkFile, sizeProblem } from './check-format.js';
 import {
   type DataSettings,
   type FileFormat,
@@ -20,7 +20,6 @@ import {
 import { COMPANION_MAX_BYTES, COMPANIONS_RECORD_MAX_BYTES, megabytes } from './limits.js';
 import { type BlobLookup, findPointerFile, resolvePointed } from './pointed.js';
 import type { Pointer } from './pointer.js';
-import { limitOf, tooLargeProblem } from './size-limits.js';
 
 /** A companion file as described: its size too. */
 export interface DescribedCompanion extends Companion {
@@ -131,25 +130,16 @@ async function describeRealFile(file: DataFile, kind: FileKind, format: FileForm
   const { contentRoot, settings, relativePath, label } = file;
   const found = await findExactFile(contentRoot, relativePath.split('/'));
   if (!found.ok) return missing(label);
-  if (found.size > limitOf(kind, settings).maxBytes) {
-    return { ok: false, ...tooLargeProblem(kind, settings, label, found.size) };
-  }
-  const checked = await checkFile(found.realPath, found.size, format, label);
+  const tooLarge = sizeProblem({ kind, format, label }, settings, found.size);
+  if (tooLarge !== null) return { ok: false, ...tooLarge };
+  const checked = (await checkFile(found.realPath, found.size, format, label)) ?? changed(label);
   if (!checked.ok) return { ok: false, code: checked.code, message: checked.message, fix: checked.fix };
   return { ok: true, bytes: found.size, ...(checked.features === undefined ? {} : { features: checked.features }) };
 }
 
-// The format's check over only what it reads of the file: its head, or the whole file.
-async function checkFile(realPath: string, size: number, format: FileFormat, label: string) {
-  const reader = await readerOfFile(realPath, size, format);
-  if (reader !== null) return format.check(reader, label);
+function changed(label: string): DataFailure {
   const fix = 'Save the file again and repeat; it changed while it was read.';
-  return {
-    ok: false as const,
-    code: 'CONTENT_DATA_INVALID' as const,
-    message: `${label} changed while it was read.`,
-    fix,
-  };
+  return { ok: false, code: 'CONTENT_DATA_INVALID', message: `${label} changed while it was read.`, fix };
 }
 
 function missing(label: string): DataFailure {
