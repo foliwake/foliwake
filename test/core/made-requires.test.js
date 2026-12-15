@@ -77,6 +77,7 @@ const OTHER_WAYS_TO_IT = {
   'a namespace import': `import * as node from 'node:module';\nnode.${HERE}('${BENCH}');`,
   'a default import': `import node from 'node:module';\nnode.${HERE}('${BENCH}');`,
   'a name in brackets': `import * as node from 'node:module';\nnode['createRequire'](import.meta.url)('${BENCH}');`,
+  'a destructured name in quotes': "import * as node from 'node:module';\nconst { 'createRequire': make } = node;",
   'a destructured dynamic import': "const { createRequire: make } = await import('node:module');",
   'a re-export': "export { createRequire } from 'node:module';",
   'an import from another file': "import { createRequire } from './stamp.js';",

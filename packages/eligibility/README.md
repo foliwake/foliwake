@@ -14,7 +14,8 @@ hosts (the publisher, the origin, the command line) reach it through one adapter
 
 The package depends only on `@foliwake/versioned-repository/canonical`. Its production entries use no Node
 built-in, so they run in a Worker; `./bench` is not production code and may. No other path of the package can
-be imported. `test/core/eligibility-boundary.test.js` holds these rules.
+be imported. `test/core/eligibility-boundary.test.js` holds these rules. It is there
+to stop accidental imports in reviewed code; it is not a sandbox against code that hides them.
 
 ## Format 1 (`@foliwake/eligibility`)
 

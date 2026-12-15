@@ -2,6 +2,10 @@
 // entries, the hosts reach it through one adapter each, and no index logic exists outside it. The guard works
 // on the resolved import graph (import-graph.js), so an edge is judged by the file it lands on, whatever route
 // it took. It fails on any edge into or out of the package that the lists below do not allow.
+//
+// Its purpose is to stop accidental imports across the package boundary in code that people review. It is not a
+// sandbox: code written to hide an import from it (a name put together at run time, `eval`) can do so, and
+// review is what stops that. A loader it cannot read is refused rather than followed by one more special case.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -19,6 +23,7 @@ import {
   resolvedEdgesOf,
   sourceFiles,
 } from './import-graph.js';
+import { loaderViolation } from './import-loaders.js';
 import { COMPUTED_IMPORT_EXCEPTIONS, checkExceptionTarget } from './eligibility-loaders.js';
 
 const PACKAGE = '@foliwake/eligibility';
@@ -109,22 +114,15 @@ function packageEdgeViolation(file, edge) {
 const isTestFile = (file) => file.startsWith('test/') || /^(packages|plugins)\/[^/]+\/test\//.test(file);
 const landsInPackage = (edge) => edge.to.kind === 'file' && edge.to.file.startsWith(PACKAGE_DIR);
 
-/** Whether an edge takes node:module itself, through which createRequire can be reached under any spelling. */
-function takesAllOfNodeModule(edge) {
-  if (!['node:module', 'module'].includes(edge.specifier) || edge.kind === 'type') return false;
-  return edge.names === null || edge.names.includes('default');
-}
-
 /**
- * Why an edge of a file production code runs is not allowed, wherever that file is: no URL that is not a file,
- * no test file, the package's own rules inside it, and outside it only an adapter's entries.
+ * Why an edge of a file production code runs is not allowed, wherever that file is: no refused loader, no URL
+ * that is not a file, no test file, the package's own rules inside it, and outside it only an adapter's entries.
  */
 function productionEdgeViolation(file, edge) {
   if (edge.to === null) return null;
   if (edge.to.kind === 'url') return 'imports a URL that is not a file';
-  if (edge.to.kind === 'refused-loader') return `uses a loader the guard does not follow: ${edge.to.why}`;
-  if (takesAllOfNodeModule(edge)) return 'takes node:module whole: import what it needs by name';
-  if (edge.to.kind === 'unknown-base') return 'loads through a require whose base cannot be told';
+  const loader = loaderViolation(edge, true);
+  if (loader !== null) return loader;
   if (edge.to.kind === 'file' && isTestFile(edge.to.file)) return 'production code imports a test file';
   if (file.startsWith(PACKAGE_SRC)) return packageEdgeViolation(file, edge);
   return landsInPackage(edge) ? entryViolation(file, edge, ADAPTERS[file] ?? []) : null;
@@ -134,6 +132,8 @@ function productionEdgeViolation(file, edge) {
 export function edgeViolation(file, edge) {
   if (edge.to === null) return null;
   if (isProduction(file)) return productionEdgeViolation(file, edge);
+  const loader = loaderViolation(edge, false);
+  if (loader !== null) return loader;
   return landsInPackage(edge) ? entryViolation(file, edge, entriesAllowedTo(file)) : null;
 }
 
@@ -216,54 +216,99 @@ function violationsOfText(file, text) {
   return edges.map((edge) => edgeViolation(file, edge)).filter((violation) => violation !== null);
 }
 
-test('a require made by createRequire, or called with more arguments, is an edge like any other', () => {
-  const made = "import { createRequire } from 'node:module';\n";
+const LAUNCHER = 'src/bootstrap/launch.js';
+const A_TEST = 'test/eligibility-index/build.test.js';
+const A_TOOL = 'tools/perf/speed-bench.mjs';
+const MADE = "import { createRequire } from 'node:module';\n";
+const BENCH = '@foliwake/eligibility/bench';
+const OTHER_ROUTE = 'lands inside the package by another route than its entries';
+const UNKNOWN_BASE = 'loads through a require whose base cannot be told';
+const notImportable = (name) => `may not import ${name} from node:module`;
+const UNFOLLOWED = /^uses a loader the guard does not follow: .*createRequire/;
+
+test('a made require that loads ./bench is refused as any import of it, in production, tests and tools', () => {
   const loaders = [
-    `${made}createRequire(import.meta.url)('@foliwake/eligibility/bench');`,
-    "import { createRequire as made } from 'node:module';\nmade(import.meta.url)('@foliwake/eligibility/bench');",
-    "import * as node from 'node:module';\nnode.createRequire(import.meta.url)('@foliwake/eligibility/bench');",
-    `${made}const load = createRequire(import.meta.url);\nload('@foliwake/eligibility/bench');`,
-    `${made}const require = createRequire(import.meta.url);\nrequire('@foliwake/eligibility/bench', {});`,
+    `${MADE}createRequire(import.meta.url)('${BENCH}');`,
+    `import { createRequire as made } from 'node:module';\nmade(import.meta.url)('${BENCH}');`,
+    `${MADE}const load = createRequire(import.meta.url);\nload('${BENCH}');`,
+    `${MADE}const require = createRequire(import.meta.url);\nrequire('${BENCH}', {});`,
   ];
   for (const text of loaders) {
-    assert.notDeepEqual(violationsOfText('src/bootstrap/launch.js', text), [], text);
+    assert.deepEqual(violationsOfText(LAUNCHER, text), ['may import only nothing of the package'], text);
+    assert.deepEqual(violationsOfText(A_TOOL, text), ['may import only nothing of the package'], text);
+    assert.deepEqual(violationsOfText(A_TEST, text), [`may import only ${TEST_ENTRIES.join(', ')}`], text);
+  }
+});
+
+test('a loader the guard does not follow is refused in every file it scans, tests and tools too', () => {
+  const namespace = `import * as node from 'node:module';\nnode.createRequire(import.meta.url)('${BENCH}');`;
+  const reassigned = `${MADE}let load = createRequire(import.meta.url);\nload('${BENCH}');`;
+  for (const file of [LAUNCHER, A_TEST, A_TOOL]) {
+    const [whole, use, ...rest] = violationsOfText(file, namespace);
+    assert.equal(whole, notImportable('the whole module'), file);
+    assert.match(use, UNFOLLOWED, file);
+    assert.deepEqual(rest, [], file);
+    const [unfollowed, ...others] = violationsOfText(file, reassigned);
+    assert.match(unfollowed, UNFOLLOWED, file);
+    assert.deepEqual(others, [], file);
   }
 });
 
 test("a relative load through a made require resolves against that require's base, or is refused", () => {
-  const made = "import { createRequire } from 'node:module';\n";
-  const loaders = [
-    `${made}const load = createRequire(new URL('../../package.json', import.meta.url));
-load('./packages/eligibility/dist/bench/index.js');`,
-    `${made}createRequire(new URL('../../', import.meta.url))('./packages/eligibility/dist/index.js');`,
-    `${made}const base = process.cwd();\ncreateRequire(base)('./packages/eligibility/dist/index.js');`,
-    `${made}function local() {
+  const target = './packages/eligibility/dist/bench/index.js';
+  const cases = [
+    [
+      `${MADE}const load = createRequire(new URL('../../package.json', import.meta.url));\nload('${target}');`,
+      OTHER_ROUTE,
+    ],
+    [`${MADE}createRequire(new URL('../../', import.meta.url))('${target}');`, OTHER_ROUTE],
+    [`${MADE}const base = process.cwd();\ncreateRequire(base)('${target}');`, UNKNOWN_BASE],
+  ];
+  for (const [text, violation] of cases) {
+    for (const file of [LAUNCHER, A_TEST, A_TOOL]) assert.deepEqual(violationsOfText(file, text), [violation], text);
+  }
+});
+
+test('two made requires of one name are refused: neither is taken for the other', () => {
+  const text = `${MADE}function local() {
   const load = createRequire(import.meta.url);
   return load('node:path');
 }
 function other() {
   const load = createRequire(new URL('../../package.json', import.meta.url));
   return load('./packages/eligibility/dist/bench/index.js');
-}`,
+}`;
+  const unfollowed = violationsOfText(LAUNCHER, text).filter((violation) => UNFOLLOWED.test(violation));
+  assert.equal(unfollowed.length, 2, 'each declaration is a use of the other name');
+});
+
+test('node:module gives only the names on the list, whatever they are imported as', () => {
+  const refused = [
+    ["import * as node from 'node:module';", 'the whole module'],
+    ["const node = await import('node:module');", 'the whole module'],
+    ["const node = require('module');", 'the whole module'],
+    ["export * from 'node:module';", 'the whole module'],
+    ["import node from 'module';", 'default'],
+    ["import { default as node } from 'node:module';", 'default'],
+    ["import { Module } from 'node:module';", 'Module'],
+    ["import { isBuiltin, Module as node } from 'node:module';", 'Module'],
+    ["export { isBuiltin } from 'node:module';", 'isBuiltin to export it'],
   ];
-  for (const text of loaders) {
-    assert.notDeepEqual(violationsOfText('src/bootstrap/launch.js', text), [], text);
+  for (const [text, name] of refused) {
+    for (const file of [A_TEST, A_TOOL]) {
+      assert.deepEqual(violationsOfText(file, text), [notImportable(name)], `${text} in ${file}`);
+    }
+    assert.ok(violationsOfText(LAUNCHER, text)[0]?.startsWith('may not import '), text);
   }
 });
 
-test('node:module is taken by name: whole, it is refused even where createRequire is not spelled', () => {
-  const whole = [
-    "import * as node from 'node:module';",
-    "import node from 'module';",
-    "const node = await import('node:module');",
-    "export * from 'node:module';",
-  ];
-  for (const text of whole) {
-    const violations = violationsOfText('src/bootstrap/launch.js', text);
-    assert.deepEqual(violations, ['takes node:module whole: import what it needs by name'], text);
-  }
-  const byName = "import { createRequire, isBuiltin } from 'node:module';";
-  assert.deepEqual(violationsOfText('src/bootstrap/launch.js', byName), []);
+test('production takes createRequire from node:module; tests and tools the other listed names too', () => {
+  const others = "import { builtinModules, isBuiltin, register, syncBuiltinESMExports } from 'node:module';";
+  assert.deepEqual(violationsOfText(LAUNCHER, MADE), []);
+  assert.deepEqual(violationsOfText(A_TEST, others), []);
+  assert.deepEqual(violationsOfText(LAUNCHER, others), [
+    notImportable('builtinModules, isBuiltin, register, syncBuiltinESMExports'),
+  ]);
 });
 
 test('an audited constant is bound only when no other binding of its name exists in the file', () => {
