@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import { Flags } from '@oclif/core';
 
-import type { UploadClientOptions } from '../files/upload/client.js';
+import type { UploadClientOptions } from '../files/upload/client-http.js';
 import { UsageError } from './describe-error.js';
 
 export const assetFlags = {

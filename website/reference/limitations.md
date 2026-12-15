@@ -142,12 +142,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   cancel or removal of an old copy is waited out by time: no move goes onto that storage until its last deletes
   can no longer arrive (a 30 s deadline plus 30 s), but an S3 provider that applies an accepted delete even later
   could still remove a file of a new copy there ([#74](https://github.com/foliwake/foliwake/issues/74) will fence
-  by storage generation or on the server); each file is copied whole in memory, whatever its size (one
-  request, no multipart upload: at most 1,000,000,000 bytes on this server's disk, 5 GiB on S3 or R2; so a file of 2 GB
-  takes 2 GB of memory and cannot move to this server's disk); every file is read back to check it (on AWS S3 that
-  traffic is billed); a version name saved in History at the moment the move switches the site over is refused and
-  must be saved again; and a Cloudflare Worker that reads the old bucket keeps reading it until its settings are
-  changed.
+  by storage generation or on the server); each file is copied whole in memory, so a
+  site with a file over 256 MiB cannot move ([below](#storage-move-large-files)); every file is read back to check
+  it (on AWS S3 that traffic is billed); a version name saved in History at the moment the move switches the site over
+  is refused and must be saved again; and a Cloudflare Worker that reads the old bucket keeps reading it until its
+  settings are changed.
 
 ## Content
 
@@ -312,12 +311,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     range from a local folder store (`file://`) reads the whole object and checks it. `foliwake dev` checks a data file
     by what its format reads (the first bytes of an MP3, a GeoJSON or text file whole) and hashes the whole file in
     chunks for its ETag, again when it changes or when 64 other files were checked since; its image variants are sent
-    whole, without ranges. Ranges follow the kinds registry: an MP3 (and a companion archive) answers one range;
+    whole, without ranges. Ranges follow the kinds registry: an MP3 (and a companion archive) answers one range; an
+    indexed file too, and one over 8 MiB answers [nothing else](#indexed-files-in-parts);
     GeoJSON and text files ignore `Range` and are sent whole, except behind Varnish, which answers ranges from its
     copy of any cached file.
   - Behind the Varnish of `foliwake server` or `cache:up`, the first range of a file fetches the whole file into
     the cache, and later ranges come from that copy. A player that seeks near the end of a large file waits until
-    Varnish has it. Ranges of a file over the Worker's 100 MiB ceiling are not answered by a Worker (bounded
+    Varnish has it. An indexed file is never in that cache: its ranges go to the server. Ranges of a file over the Worker's 100 MiB ceiling are not answered by a Worker (bounded
     ranges, planned).
   - No asset metadata (credit, licence, alt by file), no takedown list and no cleanup of unused files.
   - The history viewer and `foliwake dev --remote` show images only, not data files.
@@ -332,26 +332,75 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - <a id="indexed-files"></a>A site links a `.fwix` file as a data file of the kind `indexed` (opt-in,
     `"files": {"allow": ["indexed"]}`, since 2026-12-15). There is no browser reader yet (planned in
     `@foliwake/client`): page code reads the file through `@foliwake/indexed-file`, which is not on npm yet.
-  - **No indexed file over 64 MiB is accepted yet**, whatever `files.limits.indexed` says (100 MB by default, at most
-    2 GB): `CONTENT_DATA_TOO_LARGE`. Foliwake accepts such a file only after it read every block, and the request or
-    the page render waits for that check; a file of gigabytes needs a check that runs on its own, reports progress
-    and leaves a receipt. The site status shows the kind's limit, not this bound. Split the data until then, for
-    example a file per month.
-  - Files of gigabytes will also need other steps that do not exist yet: a storage move reads each object whole into
-    memory, so one of 2 GB needs that much memory, and a move to this server's disk refuses an object over
-    1,000,000,000 bytes; a move also leaves validation receipts behind, so every file behind a pointer is checked again.
-  - The whole check stops at 1 GiB of unpacked records (`CONTENT_DATA_TOO_LARGE`). Files that compress more than
-    16 times can reach this bound below 64 MiB.
-  - The whole check takes from a second to a minute of processor time for a 64 MiB file, measured on a laptop. It runs
+  - **An indexed file over 64 MiB** is accepted only by `foliwake asset add` (or `asset push`, or a push from a folder)
+    and a pointer, up to the site's limit (100 MB unless it sets `files.limits.indexed`; the installation's ceiling is
+    2 GB unless it sets another). The server stores it first and then checks all of it, which takes minutes for
+    gigabytes; until that passed it is in no release and cannot be downloaded (`FILE_NOT_VERIFIED`).
+    - It needs a store with multipart uploads that never replace a file: an S3-compatible one. A local folder store
+      refuses it (`FILE_STORE_NO_MULTIPART`).
+    - **For trusted uploaders only.** A file that fails the check stays in the store, and nothing bounds such bytes yet:
+      there is no `maxSiteBytes` and no cleanup. Watch the storage of a site that uses this.
+    - One server process checks one such file at a time, beside up to two small ones: plan for three busy threads. It
+      gives the check 3 minutes and 1 minute more for each 100 MiB. These numbers have no setting.
+    - What a file of 2.1 GB (159 million records) cost, measured twice, with the server, the command and SeaweedFS on
+      one laptop that was busy with other work (load average 50 to 250, the whole run at low priority). A quiet
+      machine is faster: the check alone took 80 seconds of one core there. A real server, AWS S3 and R2 were not
+      measured.
+
+      | Cost | Measured |
+      |---|---|
+      | Check and hash on your computer, before the upload | 415 to 417 s |
+      | The same command again, when the server has accepted the file | 4 s (it hashes the file and sends nothing) |
+      | Upload in parts of 16 MiB | 108 to 123 s |
+      | Whole check on the server | 271 to 347 s |
+      | Memory of the server during it | 174 to 205 MB more |
+      | Reads from the store for the check | 2.1 GB; 4.2 GB when it was found in the store and is hashed first |
+      | Storage | 2.1 GB for every version you add, kept after it is replaced or refused |
+
+    - An upload that is stopped and never finished leaves its parts in the store. Foliwake ends such an upload only when
+      somebody adds the same file again; set a rule on the bucket that removes incomplete multipart uploads after
+      8 days or more (an upload can be continued for 7).
+    - The server remembers why a check failed for ten minutes and only in the process that ran it. After a restart, or
+      behind several processes, the command may end with `FILE_CHECK_WAIT_TIMEOUT`: run it again, nothing is sent
+      twice.
+    - `page check` reads a copy beside its pointer whole on every run, to compare its SHA-256, and checks only its
+      first 64 KiB; it says so (`CONTENT_DATA_PARTLY_CHECKED`). `foliwake index verify` checks the whole file.
+      `foliwake dev` does not serve such a copy yet: the page shows, the file answers 404.
+  - <a id="storage-move-large-files"></a>A storage move copies no file over 256 MiB, of any kind, because it reads each
+    one whole into memory (`STORAGE_MOVE_OBJECT_TOO_LARGE`). A site that holds one when the move starts is refused
+    before anything is copied; when one appears during the move, the next pass stops and the new storage keeps what was
+    copied before. Nothing is switched in either case: keep the present storage and cancel the unfinished move
+    (`sites.cancelStorageMove`). Such a site can move once a move streams large files, which is not built yet.
+  - After the switch, a file of that size that still reached the old storage stays there with a warning
+    (`STORAGE_MOVE_LATE_LARGE_FILE`); add it again. A move also leaves validation receipts behind, so every file behind
+    a pointer is checked again.
+  - The whole check stops at 1 GiB of unpacked records, or 8 times the file if that is more
+    (`CONTENT_DATA_TOO_LARGE`). Files that compress more than 16 times can reach this bound below 64 MiB.
+  - The whole check of a file up to 64 MiB takes up to a minute of processor time, measured on a laptop. It runs
     on its own thread, so the server answers other requests meanwhile, and it is stopped after 180 seconds
     (`CONTENT_DATA_UNCHECKED` on a page, `FILE_CHECK_TIMEOUT` for an upload): a slow or very busy server can reach that
     with a good file that compresses well; try again or split it. One server process runs two checks at once and at
     most one for uploads; others wait, and an upload is asked to come back when eight wait. These numbers have no
     setting yet. A preview or a publish cannot be cancelled during a check.
-  - The completion of an upload waits for the check. A proxy that gives up on the request earlier (often after 60 or
-    100 seconds) ends the check too, so for large files its timeout must be longer than the check takes.
-  - The check runs again in `page check`, `foliwake dev` (once per version of the file), a sync, every preview and every
-    publish of a page that links the file; a file behind a pointer is checked once and has a receipt after that.
+  - For a file up to 64 MiB the completion of an upload waits for the check. A proxy that gives up on the request
+    earlier (often after 60 or 100 seconds) ends the check too, so its timeout must be longer than the check takes. A
+    larger file is checked after the request was answered, so no proxy ends its check.
+  - The whole check of a file up to 64 MiB runs again in `page check`, `foliwake dev` (once per version of the file), a
+    sync, every preview and every publish of a page that links the file; a file behind a pointer is checked once and has
+    a receipt after that.
+  - <a id="indexed-files-in-parts"></a>**An indexed file over 8 MiB is sent in parts only**, since 2026-12-15: one
+    range with both ends, at most 2 MiB; other forms of `GET` are refused with `403` (a range past the end is `416`,
+    a matching `If-None-Match` on an allowed request `304`), on the site, its previews and `foliwake dev`
+    ([guide](/guide/writing-content#large-indexed-files)). This stops a download in one go and nothing more: **a
+    visitor can still copy the file piece by piece** and put it together. Foliwake does not limit how many requests an
+    address makes; that limit belongs to the gateway, the proxy or CDN in front of it. The sizes have no setting, and
+    there is no switch that makes a large indexed file downloadable: publish an export as a file of its own.
+  - Browsers do not keep parts of such a file, so a visitor's next page load reads them again. Behind Varnish every
+    request for an indexed file, small ones included, reaches the server, so such files stop working when it does.
+    A whole copy that a browser or a CDN kept from an earlier version stays there until it expires.
+  - The history viewer and the Drupal review pages do not open an indexed file over 8 MiB (`403`).
+  - On a Cloudflare Worker the same rule holds in the code, but it has not been tried on a deployed Worker; parts of a
+    file over `MAX_ASSET_BYTES` (100 MiB by default) are refused there.
   - Ranges of an indexed file are read from the store for every request and are not cached on a Worker. A range from
     an S3-compatible store is not hashed: a reader checks each block itself (CRC-32, which finds accidents, not
     attackers).
@@ -567,7 +616,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   ([CI key expiry and rotation](/guide/docker-installation#ci-key-expiry-and-rotation)). There is no single rotate
   command: make the new key, update the CI secret, then revoke the old key.
 
-- A site has one preview. While new code waits there, an author's preview of a few pages is refused.
+- A site has one preview. While new code waits there, a preview of a few pages is built on that new code and keeps it
+  waiting ([while new code waits](/guide/code-rollout#while-new-code-waits)): those pages cannot be previewed on the
+  code that is live, and publishing them before the code is released builds them on the live code, not as previewed.
 - Branch previews show branch code over the shared preview content; their pages are not rebuilt against the branch code.
 - There is no page-level rollback. `release rollback` restores a whole earlier site release, code and pages.
 - Refresh work kept while no cache is configured stays pending; there is no command to retire it.

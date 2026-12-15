@@ -322,7 +322,9 @@ A reader of a range source checks, in this order, and refuses with `DAMAGED` unl
 
 A read that returns fewer or more bytes than asked is refused. The HTTP rules of a browser reader (status 206,
 `Content-Range`, no `Content-Encoding`, streamed bodies with a byte cap) belong to that reader, not to this
-format.
+format. A Foliwake site sends a file over 8 MiB only by ranges with both ends, of at most 2 MiB each
+(releases-delivery.md §8.6.8). Every single read above fits: the largest is one compressed block (§10). A reader that
+joins neighbouring blocks into one read keeps it within 2 MiB.
 
 ### 8.2 The whole check
 

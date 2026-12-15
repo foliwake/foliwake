@@ -11,29 +11,46 @@ import { type ByteSource, handleSource, SourceCut } from './byte-source.js';
 import { type CheckPool, type PoolCheck, checkPool } from './check-pool/pool.js';
 import { CheckUnfinished } from './check-pool/unfinished.js';
 import type { DataSettings, FileCheck, FileFormat, FileKind, FileProblem } from './kinds.js';
-import { WHOLE_VALIDATION_MAX } from './limits.js';
+import { WHOLE_VALIDATION_MAX, largeCheckDeadlineMs } from './limits.js';
 import { limitOf, sizeText, tooLargeProblem } from './size-limits.js';
 
-/** Why a file of this size cannot be checked whole, so it is not accepted at any setting; null when it can. */
+/**
+ * Whether a file is too large for its whole check to run inside a request: a `stream` format over `over` bytes. Such an
+ * object is relied on only with a validation receipt; nothing that asks about it checks it (upload/stored.ts).
+ */
+export const isLargeStream = (format: FileFormat, size: number, over: number = WHOLE_VALIDATION_MAX): boolean =>
+  format.validate === 'stream' && size > over;
+
+/**
+ * Why a file of this size is not accepted as a plain file of the content; null when it is. A large `stream` file comes
+ * in only by an upload and a pointer: its whole check takes minutes, which no page, sync or publish waits for.
+ */
 export function uncheckableProblem(format: FileFormat, label: string, size: number): FileProblem | null {
-  if (format.validate !== 'stream' || size <= WHOLE_VALIDATION_MAX) return null;
+  if (!isLargeStream(format, size)) return null;
   const bound = sizeText(WHOLE_VALIDATION_MAX);
-  const rule = `a ${format.ext} file is accepted only after a check of the whole file, today at most ${bound}`;
   return {
     code: 'CONTENT_DATA_TOO_LARGE',
-    message: `${label} is ${sizeText(size)}; ${rule}.`,
-    fix: 'Split the data into several files under that size. Raising the size limit of the site does not change it.',
+    message: `${label} is ${sizeText(size)}; a ${format.ext} file over ${bound} is linked only through a pointer.`,
+    fix: 'Run `foliwake asset add <file>`: it uploads the file and writes the pointer to commit in its place.',
   };
 }
 
-/** Why a file's size refuses it on a site: no whole check can cover it, or it is over its kind's limit; or null. */
+/** Why the size of a file of the content refuses it on a site: it needs a pointer, or is over its kind's limit. */
 export function sizeProblem(
   file: { kind: FileKind; format: FileFormat; label: string },
   settings: Pick<DataSettings, 'limits' | 'settingName'>,
   size: number,
 ): FileProblem | null {
   const uncheckable = uncheckableProblem(file.format, file.label, size);
-  if (uncheckable !== null) return uncheckable;
+  return uncheckable ?? limitProblem(file, settings, size);
+}
+
+/** Why a size is over the limit of its kind on a site; null when it is not. */
+export function limitProblem(
+  file: { kind: FileKind; label: string },
+  settings: Pick<DataSettings, 'limits' | 'settingName'>,
+  size: number,
+): FileProblem | null {
   if (size <= limitOf(file.kind, settings).maxBytes) return null;
   return tooLargeProblem(file.kind, settings, file.label, size);
 }
@@ -46,6 +63,10 @@ export interface CheckRun {
   whenBusy?: PoolCheck['whenBusy'];
   /** The pool of the process, unless a test brings its own. */
   pool?: Pick<CheckPool, 'check'>;
+  /** A stored `stream` object over this size needs its receipt (isLargeStream); tests lower it to use small files. */
+  largeOver?: number;
+  /** A command that waits as long as it takes may check a large `stream` file itself (`asset add`). */
+  anySize?: boolean;
 }
 
 /**
@@ -60,7 +81,7 @@ export async function checkFormat(
   run: CheckRun = {},
 ): Promise<FileCheck> {
   const { format, label } = file;
-  const uncheckable = uncheckableProblem(format, label, reader.size);
+  const uncheckable = run.anySize ? null : uncheckableProblem(format, label, reader.size);
   if (uncheckable !== null) return { ok: false, ...uncheckable };
   const first = format.check(reader, label);
   if (!first.ok || format.validate !== 'stream') return first;
@@ -76,7 +97,8 @@ export function checkWhole(
   before?: PoolCheck['before'],
 ): Promise<FileCheck> {
   const { signal, whenBusy = 'wait', pool = checkPool() } = run;
-  return pool.check({ ext: format.ext, label, source, signal, whenBusy, before });
+  const deadlineMs = isLargeStream(format, source.size) ? largeCheckDeadlineMs(source.size) : undefined;
+  return pool.check({ ext: format.ext, label, source, signal, whenBusy, before, deadlineMs });
 }
 
 // What changes when the open file is written to. Not its ctime: a preview that pins the folder with hard links changes
@@ -112,6 +134,17 @@ export async function checkFile(realPath: string, file: FileToCheck, run: CheckR
   const handle = await open(realPath, 'r');
   try {
     return await checkHandle(handle, file, run);
+  } finally {
+    await handle.close();
+  }
+}
+
+/** The check of a file's first bytes alone: it may refuse the file and never accepts a `stream` format. */
+export async function checkHead(realPath: string, { size, format, label }: FileToCheck): Promise<FileCheck> {
+  const handle = await open(realPath, 'r');
+  try {
+    const reader = await readerOfHandle(handle, size, format);
+    return reader === null ? changed(label) : format.check(reader, label);
   } finally {
     await handle.close();
   }

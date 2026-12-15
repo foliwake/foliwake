@@ -8,6 +8,10 @@
 // and answers `present`. The receipt is written after the object; the session is marked complete last, so a
 // completion that died half-way is asked again, on any server process: a session with every part whose object
 // exists completes without its parts.
+//
+// A large indexed file (context.ts isLarge) is stored before its whole check: its completion checks the digest, joins
+// the parts, writes no receipt and starts the check (large-checks.ts), so it answers `verifying`, or `unverified` when
+// the check cannot start now, never `present`. A completion asked again starts nothing: it says how the file stands.
 import { createHash } from 'node:crypto';
 
 import {
@@ -22,8 +26,9 @@ import { type ByteSource, streamedSource } from '../byte-source.js';
 import { type CheckRun, checkFormat } from '../check-format.js';
 import { WHOLE_VALIDATION_MAX } from '../limits.js';
 import { abortStoreUpload, endGoneUpload, isEndedBySight } from './claims.js';
-import type { UploadContext } from './context.js';
+import { type UploadContext, isLarge } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
+import { type Unaccepted, startCheck, stateOf } from './large-state.js';
 import { UploadProblem, sessionConflict } from './problems.js';
 import { writeReceipt } from './receipts.js';
 import { endedProblem, fileOfSession, openSessionOf, sessionOf } from './session-state.js';
@@ -32,11 +37,11 @@ import { type SpoolReaders, SpoolRemoved, holdSpooled, removeSpool, spoolReaders
 import type { Stored } from './store-json.js';
 import { storedState } from './stored.js';
 
+/** How a stored file stands: accepted (`present`), or a large one without a receipt of its whole check. */
+export type StoredAs = { status: 'present' } | Unaccepted;
+
 /** A completed upload: the file is stored; `created` when this upload wrote it. */
-export interface Completed {
-  status: 'present';
-  created: boolean;
-}
+export type Completed = StoredAs & { created: boolean };
 
 const HASH_MISMATCH: Refusal = {
   code: 'UPLOAD_HASH_MISMATCH',
@@ -44,7 +49,7 @@ const HASH_MISMATCH: Refusal = {
 };
 
 // The format's check over what it reads of the file: its first bytes, or all of them. `source` is the whole file where
-// it is at hand: null on the multipart path, which takes no format that is checked whole (context.ts modeOf).
+// it is at hand: null on the multipart path, whose formats are checked by their head (context.ts modeOf).
 async function formatProblem(
   file: DeclaredFile,
   loaded: Uint8Array,
@@ -122,25 +127,38 @@ async function refuseSession(context: UploadContext, current: Stored<UploadSessi
 // the parts that were judged, also over a rollback, or over an end by a request that saw the file stored or the store
 // upload gone, that came meanwhile), or as an abort or takeover that came first left it (that request's own answer
 // already told its caller). Its spooled parts are no longer needed either way.
-async function markComplete(context: UploadContext, current: Stored<UploadSessionRecord>, created: boolean) {
+async function markComplete(
+  context: UploadContext,
+  current: Stored<UploadSessionRecord>,
+  completed: Completed,
+): Promise<Completed> {
   const complete = { ...judgedParts(current.value), state: 'complete' as const, outcome: undefined };
   await settleSession(context, current, complete, { fenced: false, over: isEndedBySight });
   await removeSpool(context.site, current.value.id);
-  return { status: 'present', created } as Completed;
+  return completed;
 }
 
 // An object already under the key (an earlier completion of this session, or another upload of the file).
 // Another object under the key that is not this file (other bytes, or not of its format) is final for this session:
 // it is refused, and its store upload and spooled parts are dropped. A store failure stays an error to ask again.
+// Null: there is no object. It only looks: no check is started.
+async function findStored(context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) {
+  const found = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
+  if (found.status === 'missing') return null;
+  if (found.status !== 'refused') return found;
+  const refused = await refuseSession(context, current, found.refusal);
+  throw new UploadProblem(409, refused.code, refused.message);
+}
+
+// The same, and the answer of the completion that relies on it: the check of a large file without a receipt starts
+// here, so a completion asks this once.
 async function alreadyStored(
   context: UploadContext,
   file: DeclaredFile,
   current: Stored<UploadSessionRecord>,
-): Promise<boolean> {
-  const found = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
-  if (found.status !== 'refused') return found.status === 'present';
-  const refused = await refuseSession(context, current, found.refusal);
-  throw new UploadProblem(409, refused.code, refused.message);
+): Promise<StoredAs | null> {
+  const found = await findStored(context, file, current);
+  return found?.status === 'unverified' ? startCheck(context, file, 'unknown') : found;
 }
 
 // The store's completion, or, when it failed, what it may have done: a concurrent completion of this session
@@ -157,33 +175,43 @@ async function completeAtStore(
   try {
     return await store.completeMultipartCreateOnly(session.key, session.storeUploadId, parts);
   } catch (error) {
-    if (await alreadyStored(context, file, current)) return { status: 'exists' } as const;
+    if (await findStored(context, file, current)) return { status: 'exists' } as const;
     if (error instanceof MultipartUploadGone) throw await endGoneUpload(context, current);
     throw error;
   }
 }
 
+// What refuses a multipart upload before its parts are joined: another digest, or a head its format refuses. A large
+// indexed file is checked whole after it is stored, so only its digest counts here.
+async function multipartProblem(context: UploadContext, file: DeclaredFile, session: UploadSessionRecord) {
+  if (session.digest !== file.sha256) return HASH_MISMATCH;
+  if (isLarge(file, context.run)) return null;
+  const head = Buffer.from(session.head ?? '', 'base64');
+  return formatProblem(file, head.subarray(0, bytesToCheck(file.format, file.bytes)), null);
+}
+
+// The object this completion wrote: its receipt follows, except for a large file, which nobody has checked yet.
+async function acceptCreated(context: UploadContext, file: DeclaredFile): Promise<Completed> {
+  if (isLarge(file, context.run)) return { ...startCheck(context, file, 'written-now'), created: true };
+  await writeReceipt(context.site.store, file);
+  return { status: 'present', created: true };
+}
+
 async function completeMultipart(context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) {
   const session = current.value;
-  const head = Buffer.from(session.head ?? '', 'base64');
-  const problem =
-    session.digest !== file.sha256
-      ? HASH_MISMATCH
-      : await formatProblem(file, head.subarray(0, bytesToCheck(file.format, file.bytes)), null);
+  const problem = await multipartProblem(context, file, session);
   if (problem) throw await refuseSession(context, current, problem);
   const parts = session.parts.map(({ n, storePart, token }) => ({
     partNumber: storePart ?? n,
     token: token as string,
   }));
   const done = await completeAtStore(context, file, current, parts);
-  if (done.status === 'created') {
-    await writeReceipt(context.site.store, file);
-    return markComplete(context, current, true);
-  }
+  if (done.status === 'created') return markComplete(context, current, await acceptCreated(context, file));
   // Another upload of the file came first: its object is checked like any existing one before it is relied on.
   await abortStoreUpload(context, session);
-  if (!(await alreadyStored(context, file, current))) throw new Error(`upload ${session.id}: "exists", no object`);
-  return markComplete(context, current, false);
+  const stored = await alreadyStored(context, file, current);
+  if (stored === null) throw new Error(`upload ${session.id}: "exists", no object`);
+  return markComplete(context, current, { ...stored, created: false });
 }
 
 // The spooled file hashed, and what its format's check reads of it kept.
@@ -212,7 +240,8 @@ async function completeSpooled(context: UploadContext, file: DeclaredFile, curre
   } catch (error) {
     // A concurrent completion of this session stored the file and removed the spooled parts first.
     if (error instanceof UploadProblem) throw error;
-    if (await alreadyStored(context, file, current)) return markComplete(context, current, false);
+    const stored = await alreadyStored(context, file, current);
+    if (stored !== null) return markComplete(context, current, { ...stored, created: false });
     throw error instanceof SpoolRemoved ? sessionConflict() : error;
   } finally {
     await readers.closeAll();
@@ -236,7 +265,7 @@ async function spoolToStore(
   const store = context.site.store;
   const written = await putImmutableStream(store, file.key, () => readers.stream(), options);
   await writeReceipt(store, file);
-  return markComplete(context, current, written.created);
+  return markComplete(context, current, { status: 'present', created: written.created });
 }
 
 /**
@@ -259,9 +288,10 @@ async function fileOrRefuse(context: UploadContext, current: Stored<UploadSessio
 async function completedBefore(context: UploadContext, found: Stored<UploadSessionRecord>) {
   if (found.value.parts.length !== partCountOf(found.value)) return null;
   const file = await fileOrRefuse(context, found);
-  if (!(await alreadyStored(context, file, found))) return null;
+  const stored = await alreadyStored(context, file, found);
+  if (stored === null) return null;
   await abortStoreUpload(context, found.value);
-  return markComplete(context, found, false);
+  return markComplete(context, found, { ...stored, created: false });
 }
 
 const OBJECT_GONE = new UploadProblem(
@@ -270,13 +300,13 @@ const OBJECT_GONE = new UploadProblem(
   'The upload was completed, but its file is not in the store; upload it again (report it to the operator).',
 );
 
-// A session completed earlier: present again only when its object is (checked like any stored object).
+// A session completed earlier: stored again only when its object is (checked like any stored object).
 async function completedEarlier(context: UploadContext, found: Stored<UploadSessionRecord>): Promise<Completed> {
   const file = fileOfSession(context, found.value);
-  const stored = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
-  if (stored.status === 'refused') throw new UploadProblem(409, stored.refusal.code, stored.refusal.message);
-  if (stored.status !== 'present') throw OBJECT_GONE;
-  return { status: 'present', created: false };
+  const state = await stateOf(context, file);
+  if (state.status === 'refused') throw new UploadProblem(409, state.refusal.code, state.refusal.message);
+  if (state.status === 'missing') throw OBJECT_GONE;
+  return { ...state, created: false };
 }
 
 /** The session read again: open as this server holds it, or completed by another request meanwhile. */

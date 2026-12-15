@@ -25,7 +25,7 @@ export const imageKind: FileKind = {
   ceilingBytes: IMAGE_MAX_BYTES,
   availability: 'always',
   // The variants keep the image route's headers (packages/origin/src/assets.ts); this is the kind's policy.
-  delivery: Object.freeze({ range: false, disposition: 'inline', sandbox: false }),
+  delivery: Object.freeze({ range: false, rangesOnlyAbove: null, disposition: 'inline', sandbox: false }),
   variants: 'image',
   noun: 'an image',
   tooLargeFix: 'Export the image at a smaller size.',
