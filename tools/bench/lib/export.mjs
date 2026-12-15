@@ -1,10 +1,12 @@
 // `export`: copies a run's results to a folder of the caller's choice (the private results repository, once
 // it exists): the manifest, the results, the report and the raw series. Never the data snapshots, the project
 // folder, the compose environment or the token. Explicit only; nothing uploads by itself.
-import { copyFile, mkdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { runDirOf } from './context.mjs';
+import { withRunLock } from './run-lock.mjs';
+import { mismatched } from './summary-set.mjs';
 
 const EXPORTED = [
   'run.json',
@@ -17,20 +19,38 @@ const EXPORTED = [
   'progress.log',
 ];
 
-/** Copies the exported files of run `id` into `<to>/<id>/`; returns the list of copied files. */
-export async function exportRun(id, to) {
-  const from = runDirOf(id);
+/** The bytes of every exported file the run has: name → bytes. */
+async function readExported(dir) {
+  const set = {};
+  for (const name of EXPORTED) {
+    const bytes = await readFile(path.join(dir, name)).catch((error) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (bytes) set[name] = bytes;
+  }
+  return set;
+}
+
+async function exportLocked(id, to) {
+  const set = await readExported(runDirOf(id));
+  const other = mismatched(set);
+  if (other.length) {
+    const files = other.join(', ');
+    throw new Error(`refusing export: ${files} missing or of another measurement than measure.json; run \`report\``);
+  }
   const target = path.join(path.resolve(to), id);
   await mkdir(target, { recursive: true });
-  const copied = [];
-  for (const name of EXPORTED) {
-    const exists = await stat(path.join(from, name)).then(
-      () => true,
-      () => false,
-    );
-    if (!exists) continue;
-    await copyFile(path.join(from, name), path.join(target, name));
-    copied.push(path.join(target, name));
-  }
-  return copied.join('\n');
+  for (const [name, bytes] of Object.entries(set)) await writeFile(path.join(target, name), bytes);
+  return Object.keys(set)
+    .map((name) => path.join(target, name))
+    .join('\n');
+}
+
+/**
+ * Copies the exported files of run `id` into `<to>/<id>/`; returns the list of copied files. Refuses, before
+ * it copies anything, a set whose summaries describe another measurement than its raw samples.
+ */
+export function exportRun(id, to) {
+  return withRunLock(runDirOf(id), 'export', () => exportLocked(id, to));
 }

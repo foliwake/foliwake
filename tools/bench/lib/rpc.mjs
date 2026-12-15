@@ -49,7 +49,7 @@ function wireRequest(procedure, input, token) {
 
 /**
  * A client of one server: `call(procedure, input)` resolves to the procedure's data. `guard.check()` runs before
- * every request: the token goes only to the verified endpoint.
+ * every request; what it promises (and its one-second window) is in ownership.mjs, endpointGuard.
  */
 export function rpcClient({ origin, port, token, timeoutMs = 120_000, guard }) {
   async function call(procedure, input) {

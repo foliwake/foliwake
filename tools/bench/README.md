@@ -17,8 +17,11 @@ histories built through the engine's real write paths, timed as they are built, 
 - Every container and volume carries `dev.foliwake.bench.run=<run id>`, and the run folder holds a marker.
   Every step that changes them (start, stop, snapshot, restore, teardown) first checks the marker, every
   label and that the service container mounts the run's data volume. `down` removes nothing else.
-- The token is sent only after the run's own running container is verified to publish the origin's port. A
-  run that was torn down is refused.
+- Before the token is first sent, and after each start, the run's own running container is verified to publish
+  the origin's port. It is inspected again before every operation, outside its measured time, and otherwise at
+  most once a second: a replaced container is noticed by the first request after that second, and requests
+  inside it can still reach the new listener. The token is a throwaway one of a disposable loopback
+  installation. A run that was torn down is refused.
 - The run folder is readable by its owner only; snapshots hold the installation's secrets and are 0600.
 - One command at a time per run (build, measure, up, down): an operating-system lock on `run.lock`, released
   when the command ends, whatever the cause. It names no process or host.
@@ -30,8 +33,8 @@ export PATH=$HOME/.nvm/versions/node/v22.23.4/bin:$PATH   # Node 22
 node tools/bench/bench.mjs image                          # foliwake-bench:<commit> from this checkout
 node tools/bench/bench.mjs up --profile small --image foliwake-bench:<commit> --seed <seed>
 node tools/bench/bench.mjs build <run id>                 # resumable; --max-minutes, --pilot <ops>
-node tools/bench/bench.mjs measure <run id>
-node tools/bench/bench.mjs report <run id>                # results.json and report.md
+node tools/bench/bench.mjs measure <run id>               # scenarios, then results.json and report.md
+node tools/bench/bench.mjs report <run id>                # the summaries again, from the run's files
 node tools/bench/bench.mjs export <run id> --to <folder>  # copy results (never data or secrets)
 node tools/bench/bench.mjs down <run id>
 ```
@@ -57,7 +60,8 @@ and prints the estimate of the rest (time; disk item by item).
 - `secrets/token`, `compose.env`: the bench owner's CLI token and the project's variables (mode 0600).
 
 Results go to a private results repository later: `export` copies the manifest, plan, series, results and
-report there. Nothing uploads by itself.
+report there. Nothing uploads by itself. `run.json`, `results.json` and `report.md` name the measurement they
+describe (the SHA-256 of `measure.json`); `export` refuses a set that does not agree, and `report` repairs it.
 
 ## The build
 
@@ -89,9 +93,9 @@ report there. Nothing uploads by itself.
   run lock: after any other stop (including a missing or malformed state file) the last checkpoint is restored
   and the restored volume walked against its manifest before the service starts or any request carries the
   token; an interrupted `measure` is recovered the same way (it marks the installation dirty from its first
-  restore until its verified final restore). The series is truncated to the checkpoint's offsets (a shorter one is refused), the estimate is
-  checked again, and the build continues from its index. The endpoint is verified again before every
-  operation.
+  restore until its verified final restore). The series is truncated to the checkpoint's offsets (a shorter
+  one is refused), the estimate is checked again, and the build continues from its index. A build killed after
+  its final checkpoint but before `run.json` was completed is completed from that checkpoint by `measure`.
 
 ## Scenarios
 
@@ -110,7 +114,7 @@ report there. Nothing uploads by itself.
 
 Every answer is checked against its key's history (an image must hash to the SHA-256 its `/media/` address
 names; every reserved key must exist); a failed request, warm-up included, counts as wrong. Any wrong answer fails
-`measure` after `measure.json` (the evidence) is written.
+`measure` after `measure.json` (the evidence) and its `results.json` and `report.md` are written.
 
 ## Profiles and their limits
 

@@ -93,28 +93,36 @@ export async function assertOwned(run, what, { complete = true } = {}) {
   return resources;
 }
 
+/** How long one inspection of the endpoint is trusted. */
+export const ENDPOINT_TTL_MS = 1000;
+
 /**
- * A guard of authenticated traffic: `pin(identity)` records the container verified to serve the endpoint (after
- * the bench's own start), `check()` refuses once the serving container is another one or none (a replaced
- * listener). `inspectIdentity()` gives { id, startedAt } of the run's verified endpoint, or null. A check is
- * at most `ttlMs` old.
+ * A guard of authenticated traffic: `pin(identity, at)` records the container verified to serve the endpoint
+ * (after the bench's own start), `check()` runs before every authenticated request and refuses once another
+ * container, or none, serves it. `inspectIdentity()` gives { id, startedAt } of the endpoint, or null.
+ *
+ * It does not bind the credential to a connection. An inspection is trusted for ENDPOINT_TTL_MS from its
+ * start: a replacement is noticed by the first check after that, and requests inside the window can still
+ * reach the new listener. That is accepted for a throwaway token of a disposable loopback installation.
+ * `check({ fresh: true })` ignores the window; it runs before each operation, outside its measured time.
  */
-export function endpointGuard({ inspectIdentity, ttlMs = 1000 }) {
+export function endpointGuard({ inspectIdentity, clock = () => performance.now() }) {
   let pinned = null;
   let checkedAt = -Infinity;
   return {
-    pin(identity) {
+    pin(identity, at = clock()) {
       pinned = identity;
-      checkedAt = Date.now();
+      checkedAt = at;
     },
-    async check() {
-      if (Date.now() - checkedAt < ttlMs) return;
+    async check({ fresh = false } = {}) {
+      const at = clock();
+      if (!fresh && at - checkedAt < ENDPOINT_TTL_MS) return;
       const now = await inspectIdentity();
       if (!now) throw new Error('refusing authenticated traffic: the service is not running on its endpoint');
       if (!pinned || now.id !== pinned.id || now.startedAt !== pinned.startedAt) {
         throw new Error('refusing authenticated traffic: the endpoint was replaced since it was verified');
       }
-      checkedAt = Date.now();
+      checkedAt = at;
     },
   };
 }
@@ -137,9 +145,10 @@ export function guardOf(run) {
 /** Refuses authenticated requests unless the run's own running container serves the origin's port; pins it. */
 export async function assertEndpoint(run) {
   refuse('to send the token', markerProblems(run, await readMarker(run.dir)));
+  const at = performance.now();
   const service = await inspect('container', serviceContainerOf(run));
   refuse('to send the token', endpointProblems(run, service));
-  guardOf(run).pin({ id: service.Id, startedAt: service.State.StartedAt });
+  guardOf(run).pin({ id: service.Id, startedAt: service.State.StartedAt }, at);
 }
 
 /** Refuses `up` when anything of the project already exists (it would not be the new run's). */

@@ -1,7 +1,7 @@
 // The load-test bench, review round 3 (tools/bench): measurement marks the installation dirty before its first
 // destructive step and clean only after a verified final restore; failures stay visible in results and the
 // report; the head publish is the last live advance; every stored writer is found by the walker's own query;
-// replaced endpoints are refused; phase growth is watched for every content step.
+// every authenticated request asks the endpoint guard (the guard and phase growth: load-bench-publish.test.js).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -34,6 +34,7 @@ test('measurement is dirty from its first destructive step until the verified fi
   const step = (name) => async () => calls.push(name);
   const steps = {
     recover: step('recover'),
+    complete: step('complete'),
     open: step('open'),
     markDirty: step('dirty'),
     destructive: step('A+E'),
@@ -42,7 +43,7 @@ test('measurement is dirty from its first destructive step until the verified fi
     readOnly: step('C+D'),
   };
   await measureSteps(steps);
-  assert.deepEqual(calls, ['recover', 'open', 'dirty', 'A+E', 'restore', 'clean', 'C+D']);
+  assert.deepEqual(calls, ['recover', 'complete', 'open', 'dirty', 'A+E', 'restore', 'clean', 'C+D']);
   calls.length = 0;
   const killed = {
     ...steps,
@@ -52,7 +53,7 @@ test('measurement is dirty from its first destructive step until the verified fi
     },
   };
   await assert.rejects(measureSteps(killed), /killed/);
-  assert.deepEqual(calls, ['recover', 'open', 'dirty', 'A+E'], 'never marked clean');
+  assert.deepEqual(calls, ['recover', 'complete', 'open', 'dirty', 'A+E'], 'never marked clean');
   calls.length = 0;
   const failedRestore = {
     ...steps,
@@ -147,8 +148,9 @@ test('the walker finds an old pending operation behind more than 100 newer finis
 });
 
 test('authenticated traffic stops when the verified container is replaced', async () => {
+  let now = 0;
   let identity = { id: 'c1', startedAt: 't1' };
-  const guard = endpointGuard({ inspectIdentity: async () => identity, ttlMs: 0 });
+  const guard = endpointGuard({ inspectIdentity: async () => identity, clock: () => (now += 2000) });
   guard.pin({ id: 'c1', startedAt: 't1' });
   await guard.check();
   identity = { id: 'c2', startedAt: 't2' };

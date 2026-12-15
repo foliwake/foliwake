@@ -3,6 +3,7 @@
 // build restores the last checkpoint first.
 import { mkdir } from 'node:fs/promises';
 
+import { completeManifest } from './achieved.mjs';
 import { anomalyTracker } from './anomalies.mjs';
 import {
   checkpointAt,
@@ -16,7 +17,6 @@ import {
 import { checkpoints, restoreCheckpoint } from './checkpoint.mjs';
 import { openContext, runDirOf } from './context.mjs';
 import { withRunLock } from './run-lock.mjs';
-import { updateManifest } from './manifest.mjs';
 import { folderAfter } from './plan-model.mjs';
 import { progressLog } from './progress.mjs';
 import { readLines } from './series.mjs';
@@ -49,30 +49,6 @@ function stopReason(options, started, signal) {
   if (signal.stop) return `signal ${signal.stop}`;
   if (options.maxMinutes && Date.now() - started > options.maxMinutes * 60_000) return 'time limit';
   return null;
-}
-
-/** The achieved workload, from the final checkpoint's walk and the series. */
-async function recordAchieved(ctx, manifest) {
-  const records = (await readLines(ctx.files.series)).filter((record) => record.type === 'op');
-  const kinds = {};
-  for (const record of records) kinds[record.kind] = (kinds[record.kind] ?? 0) + 1;
-  const walk = manifest.walk;
-  const achieved = {
-    depth: walk.live.depth,
-    releasesByKind: walk.live.kinds,
-    operationsByKind: kinds,
-    noOps: records.filter((record) => record.movedLive && record.depthAfter === record.depthBefore).length,
-    pagesInHead: walk.live.head.pages,
-    mediaEver: walk.live.mediaEver,
-    storeObjects: walk.store.objects,
-    storeBytes: walk.store.bytes,
-    databases: walk.databases,
-  };
-  await updateManifest(ctx.run.dir, (m) => {
-    m.achieved = achieved;
-    m.snapshot = { checkpoint: manifest.index, ...manifest.files };
-  });
-  return achieved;
 }
 
 /**
@@ -125,7 +101,7 @@ async function buildFrom(ctx, log, options, signal, resumed) {
     adjacentLeft = ADJACENT;
   }
   await writeState(ctx.files.state, { running: false, cleanStopAt: last.index, done: true });
-  const achieved = await recordAchieved(ctx, last);
+  const achieved = await completeManifest(ctx, last);
   log.write(`build done: ${JSON.stringify(achieved)}`);
   return { done: true, achieved };
 }

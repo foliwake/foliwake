@@ -44,6 +44,7 @@ export function filesOf(dir) {
     diagnostics: path.join(dir, 'diagnostics.jsonl'),
     marker: path.join(dir, 'owner.json'),
     evidence: path.join(dir, 'evidence'),
+    measure: path.join(dir, 'measure.json'),
     results: path.join(dir, 'results.json'),
     report: path.join(dir, 'report.md'),
   };

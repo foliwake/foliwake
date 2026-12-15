@@ -333,7 +333,7 @@ test('export copies results only: never snapshots, the project, the token or the
     'secrets/token',
     'checkpoints/cp-000000/data.tar',
   ]) {
-    await writeFile(path.join(dir, name), 'x');
+    await writeFile(path.join(dir, name), '{}');
   }
   const to = await tempDir();
   await exportRun(id, to);

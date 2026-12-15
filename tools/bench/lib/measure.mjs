@@ -1,20 +1,20 @@
 // `measure`: the scenarios of B1 on a built run: A (publish against depth), C (cold delivery), D (warm
 // delivery, concurrency, open loop, bursts) and E (Docker's walk cost against depth). Raw samples go to
 // measure.json; the manifest records the cache state each scenario started from. Every answer is checked: a
-// wrong answer or a failed request fails its scenario, and the command, after the evidence is written.
+// wrong answer or a failed request fails its scenario, and the command, after the evidence and the summaries
+// (results.json, report.md) of this measurement are written.
 // The run ends restored to its final state. Holds the run's lock; from its first destructive step until the
 // verified final restore the installation is marked dirty, so an interrupted measurement is recovered first.
-import { writeFile } from 'node:fs/promises';
-import path from 'node:path';
-
+import { completeManifest } from './achieved.mjs';
+import { writeTextAtomic } from './atomic.mjs';
 import { recoverOffline, writeState } from './build.mjs';
 import { checkpoints, restoreCheckpoint } from './checkpoint.mjs';
 import { openContext, runDirOf } from './context.mjs';
 import { markerOf } from './content.mjs';
 import { burst, closedLoop, coldKeys, openLoop, walkAtDepth, warmKeys, warmUp } from './delivery.mjs';
 import { reservedKeys } from './keys.mjs';
-import { updateManifest } from './manifest.mjs';
 import { publishAtDepth } from './probe.mjs';
+import { publishSummaries } from './report.mjs';
 import { withRunLock } from './run-lock.mjs';
 
 const CACHE_STATES = {
@@ -96,12 +96,14 @@ export function measureStates(final) {
 }
 
 /**
- * The order of a measurement: recover offline, open the online context, mark dirty, the destructive scenarios
- * (A, E), the verified final restore, mark clean, the read-only scenarios (C, D). Any failure before `markClean`
- * leaves the installation dirty, so the next build or measure restores it first.
+ * The order of a measurement: recover offline, complete run.json from the final checkpoint, open the online
+ * context, mark dirty, the destructive scenarios (A, E), the verified final restore, mark clean, the read-only
+ * scenarios (C, D). Any failure between `markDirty` and `markClean` leaves the installation dirty, so the next
+ * build or measure restores it first.
  */
 export async function measureSteps(steps) {
   await steps.recover();
+  await steps.complete();
   await steps.open();
   await steps.markDirty();
   await steps.destructive();
@@ -117,20 +119,33 @@ async function recover(id) {
   await recoverOffline(offline);
 }
 
-async function writeResults(ctx, measured) {
+/** Completes run.json from the final checkpoint (a build killed right after it left the fields empty). */
+async function complete(id) {
+  const offline = await openContext(id, { online: false });
+  await completeManifest(offline, (await depthCheckpoints(offline)).final);
+}
+
+/**
+ * Records a completed measurement: its raw samples, then the summaries of exactly these samples, and only
+ * then fails when an answer was wrong, so a failed measurement never leaves an earlier report in place.
+ */
+export async function recordMeasurement(ctx, measured) {
   const failures = failuresOf(measured);
-  const file = path.join(ctx.run.dir, 'measure.json');
-  await writeFile(file, JSON.stringify({ ...measured, failures, finished: new Date().toISOString() }));
-  const depths = measured.depthsMeasured;
-  await updateManifest(ctx.run.dir, (m) => (m.scenarios = { cacheState: CACHE_STATES, depths, failures }));
-  if (Object.keys(failures).length) throw new Error(`wrong answers ${JSON.stringify(failures)}; evidence in ${file}`);
-  return { file };
+  const finished = new Date().toISOString();
+  const samples = { ...measured, cacheState: CACHE_STATES, failures, finished };
+  await writeTextAtomic(ctx.files.measure, JSON.stringify(samples));
+  const report = await publishSummaries(ctx);
+  if (Object.keys(failures).length) {
+    throw new Error(`wrong answers ${JSON.stringify(failures)}; evidence in ${ctx.files.measure}, report ${report}`);
+  }
+  return { file: ctx.files.measure, report };
 }
 
 async function measureLocked(id) {
   const state = {};
   return measureSteps({
     recover: () => recover(id),
+    complete: () => complete(id),
     open: async () => {
       state.ctx = await openContext(id);
       Object.assign(state, await depthCheckpoints(state.ctx));
@@ -152,7 +167,7 @@ async function measureLocked(id) {
       const { C, D } = await deliveryScenarios(state.ctx, state.keys, state.ctx.plan.measure);
       const depthsMeasured = state.depths.map((checkpoint) => checkpoint.depth);
       const { started, keys, A, E } = state;
-      return writeResults(state.ctx, { started, keys, depthsMeasured, A, C, D, E });
+      return recordMeasurement(state.ctx, { started, keys, depthsMeasured, A, C, D, E });
     },
   });
 }

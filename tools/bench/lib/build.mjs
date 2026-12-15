@@ -10,7 +10,6 @@ import { phaseGrowthFlags } from './anomalies.mjs';
 import { checkOp, liveRecord, previewRecord } from './checks.mjs';
 import { checkpoints, restoreCheckpoint, rotateCheckpoints, takeCheckpoint } from './checkpoint.mjs';
 import { executeOp } from './ops.mjs';
-import { assertEndpoint } from './ownership.mjs';
 import { ensureRunning } from './service.mjs';
 import { estimate, estimateLine, freeBytes } from './progress.mjs';
 import { appendLine, lengthOf, readLines, truncateTo } from './series.mjs';
@@ -123,10 +122,10 @@ function scheduleTraces(ctx, record) {
 
 /**
  * Runs one operation: executes, checks, records. Throws (after keeping evidence) on a failure. The endpoint is
- * verified again first: the token and the preview credential go only to the run's own running container.
+ * inspected again first, outside the operation's time, whatever the guard's one-second window says.
  */
 export async function runOne(ctx, op, adjacent) {
-  await assertEndpoint(ctx.run);
+  await ctx.guard.check({ fresh: true });
   const status = () => ctx.core.call('sites.status', { site: ctx.site });
   const before = await status();
   const started = performance.now();
@@ -158,13 +157,17 @@ function depthsOf(records) {
   return (index) => depths.get(index) ?? null;
 }
 
+/** Superlinear phases of every watched step, from the series and the phase reports. */
+export function phaseFlags(series, phases) {
+  const depthOf = depthsOf(series);
+  return PHASE_STEPS.flatMap((step) => phaseGrowthFlags(phases, depthOf, step));
+}
+
 /** Superlinear flags (kinds; sync, preview, publish phases) go to the series before the checkpoint offsets. */
 async function flagsBefore(ctx, next, log) {
   await ctx.traces.drain();
-  const depthOf = depthsOf(await readLines(ctx.files.series));
-  const phases = await readLines(ctx.files.phases);
-  const phaseFlags = PHASE_STEPS.flatMap((step) => phaseGrowthFlags(phases, depthOf, step));
-  for (const flag of [...ctx.anomalies.atCheckpoint(), ...phaseFlags]) {
+  const growth = phaseFlags(await readLines(ctx.files.series), await readLines(ctx.files.phases));
+  for (const flag of [...ctx.anomalies.atCheckpoint(), ...growth]) {
     appendLine(ctx.files.series, { type: 'flag', index: next, ...flag });
     log.write(`FLAG ${JSON.stringify(flag)}`);
   }

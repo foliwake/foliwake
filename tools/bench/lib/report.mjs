@@ -1,11 +1,14 @@
 // `report`: results.json (analysis.mjs) and a short report.md for people.
-import { readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 
 import { analyse } from './analysis.mjs';
+import { writeJsonAtomic, writeTextAtomic } from './atomic.mjs';
 import { checkpoints } from './checkpoint.mjs';
-import { openContext, readPlan } from './context.mjs';
+import { openContext, readPlan, runDirOf } from './context.mjs';
+import { updateManifest } from './manifest.mjs';
+import { withRunLock } from './run-lock.mjs';
 import { readLines } from './series.mjs';
+import { measurementId, measurementLine } from './summary-set.mjs';
 
 const ms = (value) => (value === null || value === undefined ? '–' : `${Math.round(value)}`);
 const mib = (bytes) => `${((bytes ?? 0) / 2 ** 20).toFixed(1)} MiB`;
@@ -35,6 +38,8 @@ function headerSection(results, manifest) {
     `host ${manifest.host.cpu.model} x${manifest.host.cpu.count}.`,
     '',
     ...achievedLines(results.achieved),
+    '',
+    measurementLine(results.measurement),
   ].join('\n');
 }
 
@@ -207,18 +212,6 @@ function limitsSection(limits) {
   return section('Limits of this baseline', limits.map((limit) => `- ${limit}`).join('\n'));
 }
 
-async function resultsOf(ctx) {
-  const measured = await readFile(path.join(ctx.run.dir, 'measure.json'), 'utf8').then(JSON.parse, () => null);
-  return analyse({
-    manifest: ctx.manifest,
-    plan: await readPlan(ctx),
-    measured,
-    checkpoints: await checkpoints(ctx.run),
-    series: await readLines(ctx.files.series),
-    phases: await readLines(ctx.files.phases),
-  });
-}
-
 function statusSection(s) {
   const failures = s.failures ?? {};
   const cells = Object.entries(failures).map(([cell, count]) => `- ${cell}: ${count} wrong answer(s)`);
@@ -236,11 +229,49 @@ export function renderReport(results, manifest) {
   return `${sections.join('\n\n')}\n`;
 }
 
-/** Writes results.json and report.md; returns the report's path. */
-export async function writeReport(id) {
-  const ctx = await openContext(id, { online: false });
-  const results = await resultsOf(ctx);
-  await writeFile(ctx.files.results, `${JSON.stringify(results, null, 2)}\n`);
-  await writeFile(ctx.files.report, renderReport(results, ctx.manifest));
+/** The raw samples of the last completed measurement and its ID, or nulls when nothing was measured. */
+async function lastMeasurement(files) {
+  const bytes = await readFile(files.measure).catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  return bytes ? { id: measurementId(bytes), samples: JSON.parse(bytes) } : { id: null, samples: null };
+}
+
+/** run.json's part of a measurement: its ID, the cache state of each scenario, the depths, the failures. */
+async function recordScenarios(ctx, { id, samples }) {
+  if (!samples) return ctx.manifest;
+  const { cacheState, depthsMeasured: depths, failures } = samples;
+  return updateManifest(ctx.run.dir, (manifest) => {
+    manifest.scenarios = { ...manifest.scenarios, measurement: id, cacheState, depths, failures };
+  });
+}
+
+/**
+ * Publishes the summaries of the last completed measurement, passed or failed: run.json, results.json and
+ * report.md, each naming the measurement (summary-set.mjs), so a kill between the writes leaves a set that
+ * `export` refuses and `report` repairs. The caller holds the run's lock. Returns the report's path.
+ */
+export async function publishSummaries(ctx) {
+  const measurement = await lastMeasurement(ctx.files);
+  const manifest = await recordScenarios(ctx, measurement);
+  const results = analyse({
+    manifest,
+    plan: await readPlan(ctx),
+    measured: measurement.samples,
+    measurement: measurement.id,
+    checkpoints: await checkpoints(ctx.run),
+    series: await readLines(ctx.files.series),
+    phases: await readLines(ctx.files.phases),
+  });
+  await writeJsonAtomic(ctx.files.results, results);
+  await writeTextAtomic(ctx.files.report, renderReport(results, manifest));
   return ctx.files.report;
+}
+
+/** `report`: generates the summaries again from the files of the run; returns the report's path. */
+export function writeReport(id) {
+  return withRunLock(runDirOf(id), 'report', async () => {
+    return publishSummaries(await openContext(id, { online: false }));
+  });
 }

@@ -1,8 +1,8 @@
 // The bench installation: the standard Docker package (deploy/docker/compose.yaml with its observability
 // overlay), unchanged, under a Compose project of its own (`foliwake-bench-<run id>`), with its own volumes,
 // loopback ports and environment file. The bench's override only adds labels, environment variables the package
-// leaves unset, and `restart: "no"`. Compose sees no inherited variable (docker.mjs); the resolved configuration
-// is checked before anything starts; teardown removes only what carries this run's label.
+// leaves unset, `restart: "no"` and a memory limit for Jaeger. Compose sees no inherited variable (docker.mjs);
+// the resolved configuration is checked before anything starts; teardown removes only what carries this run's label.
 import { chmod, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

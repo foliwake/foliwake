@@ -259,6 +259,7 @@ export function analyse(inputs) {
     profile: manifest.profile.name,
     image: manifest.image,
     achieved: manifest.achieved,
+    measurement: inputs.measurement ?? null,
     build: buildResults(inputs),
     scenarios: scenarios(measured),
     limits: manifest.limits,

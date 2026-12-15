@@ -7,7 +7,6 @@ import { markerOf } from './content.mjs';
 import { PROBE_PAGES, PROBE_REV } from './generate.mjs';
 import { request, textOf } from './http.mjs';
 import { executeOp } from './ops.mjs';
-import { assertEndpoint } from './ownership.mjs';
 import { folderAfter } from './plan-model.mjs';
 import { phaseReport } from './traces.mjs';
 
@@ -34,7 +33,7 @@ async function probeProblems(ctx, before, main) {
 
 /** The probe on the installation as `checkpoint` left it (already restored). */
 async function runProbe(ctx, checkpoint) {
-  await assertEndpoint(ctx.run);
+  await ctx.guard.check({ fresh: true });
   ctx.folder = folderAfter(ctx.plan.pages, ctx.plan.ops.slice(0, checkpoint.index));
   const before = await ctx.core.call('sites.status', { site: ctx.site });
   const started = performance.now();

@@ -6,8 +6,8 @@
 //   node tools/bench/bench.mjs image                     build foliwake-bench:<commit> from this checkout
 //   node tools/bench/bench.mjs up --profile small --image <ref> [--seed <s>] [--port 18610]
 //   node tools/bench/bench.mjs build <run> [--max-minutes <m>] [--pilot <ops>]
-//   node tools/bench/bench.mjs measure <run>             scenarios A, C, D, E on the built run
-//   node tools/bench/bench.mjs report <run>              results.json and report.md
+//   node tools/bench/bench.mjs measure <run>             scenarios A, C, D, E; writes the report too
+//   node tools/bench/bench.mjs report <run>              results.json and report.md again
 //   node tools/bench/bench.mjs export <run> --to <dir>   copy the results (never data or secrets) to <dir>
 //   node tools/bench/bench.mjs down <run>                remove the run's containers and volumes
 //   node tools/bench/bench.mjs run --profile small --image <ref> [--down]   all of the above in order
@@ -58,8 +58,7 @@ async function runAll(values) {
   console.log(`run ${id}`);
   const built = await build(id, buildOptions(values));
   if (!built.done) return console.log(JSON.stringify(built));
-  await measure(id);
-  console.log(await writeReport(id));
+  console.log((await measure(id)).report);
   if (values.down) await down(id);
 }
 
