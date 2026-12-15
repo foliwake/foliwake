@@ -114,8 +114,9 @@ export interface PointerStatus {
   path: string;
   sha256: string;
   bytes: number;
-  /** What the site's store has: present, missing, or refused with the server's code. */
-  store: 'present' | 'missing' | 'refused';
+  /** What the site's store has: present, missing, unverified (stored, its whole check not passed), or refused. */
+  store: 'present' | 'missing' | 'unverified' | 'refused';
+  /** The server's code of a refusal. */
   code?: string;
   /** The user's cache holds the bytes. */
   cached: boolean;

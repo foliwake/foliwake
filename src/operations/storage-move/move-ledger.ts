@@ -185,7 +185,7 @@ function markCopied(
 }
 
 const SIZE_FACTS_SQL = `SELECT COALESCE(MAX(size), 0) AS largest, COALESCE(SUM(size > ?), 0) AS over
-  FROM storage_move_objects WHERE move_id = ?`;
+  FROM storage_move_objects WHERE move_id = ? AND state = 'listed'`;
 
 function sizeFacts(db: DatabaseSync, id: string, limit: number): { largest: number; overLimit: number } {
   const row = db.prepare(SIZE_FACTS_SQL).get(limit, id) as Row;

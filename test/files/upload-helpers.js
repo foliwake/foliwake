@@ -27,13 +27,13 @@ export function mp3Bytes(size) {
 }
 
 /** A listener over `site()`, the site the test sets, with parts of `partBytes`; keys of the owner and an author. */
-export async function startUploadApi({ partBytes = MiB, now, checkPool } = {}) {
+export async function startUploadApi({ partBytes = MiB, now, checkPool, largeOver } = {}) {
   const state = { site: null, now: now ?? Date.now };
   const setup = (accounts) => {
     const author = accounts.store.createAccount({ email: AUTHOR });
     accounts.store.setMembership('default', author.id, { role: 'author' });
   };
-  const files = { fileSiteOf: async () => state.site, partBytes, checkPool, now: () => state.now() };
+  const files = { fileSiteOf: async () => state.site, partBytes, checkPool, largeOver, now: () => state.now() };
   const api = await startTestApi({ setup, files });
   const scratch = await mkdtemp(path.join(os.tmpdir(), 'foliwake-upload-scratch-'));
   const ownerKey = await keyFor(api);
@@ -70,8 +70,8 @@ export function request(t, route, { token = t.ownerKey, method = 'GET', headers 
 }
 
 /** POST …/batch with these objects; the parsed answer and the status. */
-export async function batch(t, objects, token = t.ownerKey) {
-  const body = JSON.stringify({ operation: 'upload', objects });
+export async function batch(t, objects, token = t.ownerKey, operation = 'upload') {
+  const body = JSON.stringify({ operation, objects });
   const response = await request(t, 'batch', {
     token,
     method: 'POST',

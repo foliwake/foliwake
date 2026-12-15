@@ -12,7 +12,7 @@ import { fileBucketRoot, isFileEndpoint } from '../../sites/storage-config.js';
 import { ensureBucket, openStore } from '../../store/index.js';
 import { copyPass } from './copy.js';
 import { recordStorageCheck, recordStorageUsage } from './ledger.js';
-import { checkObjectLimits, listSource, listTargetOnce } from './listing.js';
+import { listSource, listTargetOnce } from './listing.js';
 import { addWarning, finishRun, markRun, setCreatedTarget, setRunState } from './move-runs.js';
 import { type MoveContext, type MoveTotals, type RunOutcome, moveTestHooks, phaseReached } from './run-types.js';
 import type { MoveCounts } from './records.js';
@@ -65,7 +65,6 @@ async function copyStep(context: MoveContext): Promise<boolean> {
   // A move back writes its refs over the old copy's own: they are kept, so a cancel can put them back.
   if (run.ontoPrevious) await saveTargetRefs(store.db, run.id, to);
   await listSource(store.ledger, run.id, from.admin);
-  await checkObjectLimits(store.ledger, run.id, to.admin);
   const copied = await copyPass(store.ledger, run.id, from, to, { ...passFor(context, 'copy'), mutable: 'skip' });
   if (!copied.stopped) await phaseReached('copied');
   return copied.stopped;

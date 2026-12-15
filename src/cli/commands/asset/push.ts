@@ -36,7 +36,7 @@ export default class AssetPush extends DirectCommand {
     const options = { cache, ...(flags['assets-over'] ? { thresholdBytes: flags['assets-over'] } : {}) };
     const pushed = await pushAssets(client, args.folder, options).finally(() => cache.save());
     for (const outcome of pushed.outcomes) {
-      if (outcome.state === 'missing' || outcome.state === 'refused') this.logToStderr(outcomeLine(outcome));
+      if (outcome.state !== 'present' && outcome.state !== 'uploaded') this.logToStderr(outcomeLine(outcome));
     }
     for (const problem of pushed.problems) this.logToStderr(problem);
     for (const written of pushed.written) this.log(`wrote ${written}`);

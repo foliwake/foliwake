@@ -9,7 +9,8 @@ import { after, before, test } from 'node:test';
 
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
 
-import { storeBlobs } from '../../dist/files/pointed.js';
+import { fileKindById } from '../../dist/files/kinds.js';
+import { declaredBlobOf, storeBlobs } from '../../dist/files/pointed.js';
 import { pointerBytes } from '../../dist/files/pointer.js';
 import { storedState } from '../../dist/files/upload/stored.js';
 import { HostLedger } from '../../dist/sources/acquisition/ledger.js';
@@ -26,6 +27,9 @@ const PAGE = '---\nid: games\npath: /games\ntitle: Games\n---\n# Games\n\n[Games
 const EXTENSIONS = ['.fwix', '.geojson', '.mp3'];
 const PROJECT = 'acme/games';
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const kind = fileKindById('indexed');
+const blobOf = (bytes) =>
+  declaredBlobOf({ sha256: sha(bytes), bytes: bytes.length, type: FWIX_TYPE }, kind, kind.formats[0]);
 const pointerOf = (bytes) => pointerBytes({ sha256: sha(bytes), bytes: bytes.length, type: FWIX_TYPE });
 
 let good;
@@ -115,6 +119,26 @@ test('behind a pointer: a broken object of the store fails the sync, again when 
   }
   assert.equal((await store.head(`file-facts/v1/${sha(broken)}.json`)).status, 'missing');
 });
+
+test(
+  'behind a pointer: a large object without its receipt fails the sync, and nothing checks it there',
+  T,
+  async () => {
+    const store = createMemoryStore();
+    await store.putCreateOnly(`media/${sha(good)}.fwix`, good, FWIX_TYPE);
+    const { site } = await folderSite({ 'data/games.fwix.ptr': pointerOf(good) });
+    const pointerBlobs = storeBlobs(store, false, { largeOver: good.length - 1 });
+    for (let round = 0; round < 2; round += 1) {
+      const refused = await syncFolder(site, { pointerBlobs });
+      assert.notEqual(refused.status, 'selected');
+      assert.ok(codesOf(refused).includes('FILE_NOT_VERIFIED'), codesOf(refused).join());
+    }
+    assert.equal((await store.head(`file-facts/v1/${sha(good)}.json`)).status, 'missing');
+    assert.deepEqual(await storeBlobs(store, false).find(blobOf(good)), { status: 'present' }); // checked: a receipt
+    const accepted = await syncFolder(site, { pointerBlobs });
+    assert.equal(accepted.status, 'selected', JSON.stringify(accepted.diagnostics));
+  },
+);
 
 test('a cancelled sync stops the check of a file and selects nothing', T, async () => {
   const store = createMemoryStore();

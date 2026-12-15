@@ -279,7 +279,7 @@ function isSessionAction(upload: Record<string, unknown>, file: Declared): boole
 /** Whether the batch answer is one of the upload API's, about this file (its SHA-256), in a shape that fits it. */
 function fitsFile(answer: ObjectAnswer, file: Declared): boolean {
   if (answer === null || typeof answer !== 'object' || answer.sha256 !== file.sha256) return false;
-  if (answer.status === 'present') return true;
+  if (answer.status === 'present' || answer.status === 'unverified') return true;
   if (answer.status === 'refused') return typeof answer.code === 'string';
   if (answer.status === 'uploading') return Number.isFinite(answer.retryAfter) && answer.retryAfter >= 0;
   if (answer.status !== 'missing' || answer.upload === null || typeof answer.upload !== 'object') return false;
@@ -312,6 +312,9 @@ async function sendMissing(
   }
 }
 
+const notVerified = () =>
+  new UploadClientError(409, 'FILE_NOT_VERIFIED', 'The file is stored, but no check of the whole file has passed.');
+
 // A session that ended under the upload (410), or that another client of the same caller completed meanwhile (the
 // batch check asked again answers present when its file is stored).
 const isSessionOver = (error: unknown): boolean =>
@@ -326,6 +329,7 @@ export async function uploadFile(options: UploadClientOptions, file: LocalFile):
     if (answer === undefined) throw unexpectedAnswer(200, 'without an answer');
     if (answer.status === 'present') return { status: 'present', sent: tally.sent };
     if (answer.status === 'refused') throw new UploadClientError(422, answer.code, answer.message);
+    if (answer.status === 'unverified') throw notVerified();
     if (answer.status === 'missing') {
       const sent = await sendMissing(options, file, answer.upload, { tally, again: newSessions-- > 0 });
       if (sent) return { status: 'present', sent: tally.sent };

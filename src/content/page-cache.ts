@@ -173,6 +173,7 @@ async function storeEntry(cache: PageCache, key: string, input: CachedPageInput,
 
 function dependsOnFileSystem(diagnostic: { code: string }): boolean {
   const { code } = diagnostic;
+  if (code === 'FILE_NOT_VERIFIED') return true; // a pointer whose file is checked later, with no change of the page
   return FILE_SYSTEM_CODES.has(code) || code.startsWith('CONTENT_DATA_') || code.startsWith('CONTENT_POINTER_');
 }
 
@@ -224,7 +225,10 @@ export async function cachedValue<T>(stateDir: string, parts: unknown[], compute
   const context = pageCacheContext('value', {});
   if (context === null) return compute();
   const file = path.join(pageCacheDir(stateDir), 'values', `${sha256Hex(JSON.stringify([context, ...parts]))}.json`);
-  const stored = await readFile(file, 'utf8').then((text) => JSON.parse(text) as { value: T }, () => null);
+  const stored = await readFile(file, 'utf8').then(
+    (text) => JSON.parse(text) as { value: T },
+    () => null,
+  );
   if (stored) return stored.value;
   const value = compute();
   await writeAtomically(file, JSON.stringify({ value }));
@@ -239,7 +243,10 @@ export function pageCacheDir(stateDir: string): string {
 /** Removes entries not written or refreshed for ENTRY_TTL_MS; at most once a day per folder. */
 export async function sweepPageCache(dir: string, now = Date.now()): Promise<number> {
   const marker = path.join(dir, '.swept');
-  const last = await stat(marker).then((s) => s.mtimeMs, () => null);
+  const last = await stat(marker).then(
+    (s) => s.mtimeMs,
+    () => null,
+  );
   if (last !== null && now - last < DAY_MS) return 0;
   let removed = 0;
   for (const shard of await readdir(dir).catch(() => [] as string[])) {

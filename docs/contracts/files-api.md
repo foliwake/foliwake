@@ -66,9 +66,10 @@ GET /api/sites/<site>/files/<sha256>.<ext>          (files.read)
 
 The stored object `media/<sha256>.<ext>`, whole, `Content-Type` from the registry, `Content-Disposition:
 attachment`, `Cache-Control: no-store` (slice 4d, `foliwake asset fetch`). Only a kind the site takes
-(`FILES_NOT_ENABLED`, `FILE_KIND_NOT_ALLOWED`, `422`); `404 FILE_NOT_STORED` when the store does not hold it. The
-caller checks the SHA-256 of what it received before it keeps it. No ranges yet. This is the one way to get a large
-indexed file whole: a site's own address sends it in parts only (releases-delivery.md §8.6.8). Its scope is every stored file of
+(`FILES_NOT_ENABLED`, `FILE_KIND_NOT_ALLOWED`, `422`); `404 FILE_NOT_STORED` when the store does not hold it; `409
+FILE_NOT_VERIFIED` for an indexed file over 64 MiB without its validation receipt. The caller checks the SHA-256 of
+what it received before it keeps it. No ranges yet. This is the one way to get a large indexed file whole: a site's
+own address sends it in parts only (releases-delivery.md §8.6.8). Its scope is every stored file of
 an allowed kind, published or not (an author may read what was uploaded for a preview); publicly a file is served only
 once a live release lists it.
 
@@ -101,6 +102,23 @@ be sent again: it goes on with those sessions and finds those receipts, so their
 
 A client that closes its connection ends the check it waits for. A proxy that gives up on a request does the same.
 
+## Indexed files over 64 MiB: prepared, not accepted yet
+
+**Today** the batch check refuses a `.fwix` file over 64 MiB with `CONTENT_DATA_TOO_LARGE` before any byte, and so does
+a pointer to one. Only the download rule above can be met already: an object of that size that is in the store without
+its receipt is not sent.
+
+**Prepared** in the engine, and not reachable until such uploads are accepted:
+
+- `unverified`, an answer of both batch operations and of `complete`: the object is stored with the declared size and
+  has no validation receipt. Nothing is claimed about it, since a check of that size is never made while a request
+  waits: it is not `present`, and a pointer to it is refused with `FILE_NOT_VERIFIED`. Its receipt is trusted with
+  `FOLIWAKE_VERIFY_EXISTING=1` too.
+- Its parts go to the store's multipart upload, never to the server's disk. `complete` compares the digest, joins the
+  parts and writes no receipt.
+- `FILE_STORE_NO_MULTIPART` refuses it, before any byte, on a store without create-only multipart uploads (a local
+  folder).
+
 ## Upload session
 
 ```http
@@ -118,7 +136,8 @@ DELETE <href>                       → the session's state (aborted)
   format's check; otherwise `422` (`UPLOAD_HASH_MISMATCH`, `CONTENT_DATA_INVALID`), the session is `refused` and
   nothing is stored. A format checked whole in pieces (`.fwix`) is never accepted by its first bytes, and over 64 MiB
   the batch check refuses it (`CONTENT_DATA_TOO_LARGE`) before any byte. An object that is already there (another upload
-  of the file won) answers `present` with `created: false`. `409 UPLOAD_INCOMPLETE` names the missing `nextPart`.
+  of the file won) answers `present` with `created: false`. `409 UPLOAD_INCOMPLETE` names the missing
+  `nextPart`.
 - A session lives 7 days (`410 UPLOAD_EXPIRED` after); one that used up its store part numbers ends
   (`410 UPLOAD_TOO_MANY_ATTEMPTS`), and the next batch check begins a new one; so does one whose store upload is
   gone (`410 UPLOAD_GONE`: the store answered `404 NoSuchUpload`, e.g. a bucket lifecycle rule removed it). The

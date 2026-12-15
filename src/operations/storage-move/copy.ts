@@ -4,6 +4,10 @@
 //
 // Mutable objects (refs) are left for the final pass under the site's locks (`mutable: 'skip'`), unless the
 // caller holds those locks for the whole move (`mutable: 'copy'`).
+//
+// Every pass first refuses the move when a listed object is larger than a move copies (listing.ts): an object that
+// appeared since the last pass is refused too, before this pass copies anything.
+import { checkObjectLimits } from './listing.js';
 import { type Lease, runBounded } from './pool.js';
 import {
   COPY_CONCURRENCY,
@@ -15,8 +19,8 @@ import {
   type ObjectState,
   type Place,
   MOVE_UNKNOWN,
+  OBJECT_LIMIT,
   SOURCE_OBJECT_MISSING,
-  objectLimitOf,
 } from './records.js';
 import { SOURCE_MISSING, type TransferOptions, bytesHeldBy, transferObject } from './transfer.js';
 
@@ -72,8 +76,9 @@ export function progressReporter(ledger: MoveLedger, moveId: string, options: Pa
 /** Copies every listed object of the move to the target. */
 export async function copyPass(ledger: MoveLedger, moveId: string, from: Place, to: Place, options: CopyOptions) {
   await requireTargetListed(ledger, moveId);
+  await checkObjectLimits(ledger, moveId);
   const outcome: CopyOutcome = { copied: 0, wrote: 0, leftMutable: 0, forgotten: 0, stopped: false, peakBytes: 0 };
-  const transfer: TransferOptions = { ...options, limit: objectLimitOf(to.admin) };
+  const transfer: TransferOptions = { ...options, limit: OBJECT_LIMIT };
   const report = progressReporter(ledger, moveId, options);
   const copyOne = async (object: LedgerObject, lease: Lease): Promise<void> => {
     const result = await transferObject(from, to, object, transfer, lease);
