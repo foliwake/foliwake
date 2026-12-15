@@ -56,40 +56,115 @@ export class CoreFailure extends TRPCError {
   }
 }
 
-/** A refusal of core itself. Fixed texts only: what the caller asked for is not checked yet. A `busy` one may be tried again. */
+/**
+ * A refusal of core itself. Fixed texts only: what the caller asked for is not checked yet. A `busy` one may be
+ * tried again.
+ */
 export function refusal(code: string, category: CoreError['category'], message: string): CoreFailure {
   return new CoreFailure({ code, category, message, retryable: category === 'busy' });
 }
 
 // Fixed texts: an engine message can name the bucket, the endpoint or a directory.
 const STORE_ERRORS: Record<StoreErrorKind, Pick<CoreError, 'code' | 'category' | 'retryable' | 'message'>> = {
-  unavailable: { code: 'STORE_UNAVAILABLE', category: 'unavailable', retryable: true, message: 'The storage of this site cannot be reached.' },
-  ambiguous: { code: 'STORE_AMBIGUOUS', category: 'unavailable', retryable: true, message: 'The storage of this site did not answer clearly.' },
-  unsupported: { code: 'STORE_UNSUPPORTED', category: 'unavailable', retryable: false, message: 'The storage of this site does not support safe publication.' },
-  integrity: { code: 'STORE_INTEGRITY', category: 'internal', retryable: false, message: 'The storage of this site holds a missing or unexpected record.' },
-  missing_bucket: { code: 'STORE_MISSING', category: 'unavailable', retryable: false, message: 'The storage of this site does not exist yet; initialise the site first.' },
+  unavailable: {
+    code: 'STORE_UNAVAILABLE',
+    category: 'unavailable',
+    retryable: true,
+    message: 'The storage of this site cannot be reached.',
+  },
+  ambiguous: {
+    code: 'STORE_AMBIGUOUS',
+    category: 'unavailable',
+    retryable: true,
+    message: 'The storage of this site did not answer clearly.',
+  },
+  unsupported: {
+    code: 'STORE_UNSUPPORTED',
+    category: 'unavailable',
+    retryable: false,
+    message: 'The storage of this site does not support safe publication.',
+  },
+  integrity: {
+    code: 'STORE_INTEGRITY',
+    category: 'internal',
+    retryable: false,
+    message: 'The storage of this site holds a missing or unexpected record.',
+  },
+  missing_bucket: {
+    code: 'STORE_MISSING',
+    category: 'unavailable',
+    retryable: false,
+    message: 'The storage of this site does not exist yet; initialise the site first.',
+  },
 };
 
 // Fixed texts: an engine message can quote a source's settings. Its stable code stays in `code`.
 const SOURCE_ERROR_TEXTS: Readonly<Record<string, string>> = {
   SOURCE_NOT_SYNCED: 'A content source of this site has no selected snapshot; sync it first.',
-  SOURCE_CONTENT_OVERRIDE_REFUSED: 'A content folder cannot replace the sources of this site: they need the page ledger. Configure the folder as a source instead.',
+  SOURCE_CONTENT_OVERRIDE_REFUSED:
+    'A content folder cannot replace the sources of this site: they need the page ledger. Configure the folder ' +
+    'as a source instead.',
   SOURCE_UNKNOWN: 'This site has no such content source.',
 };
 
 // Fixed texts: the engine's detail names paths, the bucket and the other sites.
 const PROVISIONING_ERRORS: Record<ProvisioningErrorCode, Pick<CoreError, 'category' | 'retryable' | 'message'>> = {
-  SITES_CREATE_UNAVAILABLE: { category: 'refused', retryable: false, message: 'This server does not create sites (it has no provisioning template).' },
+  SITES_CREATE_UNAVAILABLE: {
+    category: 'refused',
+    retryable: false,
+    message: 'This server does not create sites (it has no provisioning template).',
+  },
   SITE_EXISTS: { category: 'conflict', retryable: false, message: 'A site with this id exists already.' },
-  SITE_STATE_EXISTS: { category: 'conflict', retryable: false, message: 'The server already holds state for a site with this id; the operator has to remove it first.' },
-  SITE_CONFIG_REFUSED: { category: 'invalid', retryable: false, message: "The new site does not fit the server's configuration (for example, one of its addresses belongs to another site)." },
-  SITE_CONFIG_CONFLICT: { category: 'busy', retryable: true, message: "The server's configuration changed while the site was being added; try again." },
-  STORAGE_BUCKET_MISSING: { category: 'refused', retryable: false, message: "The storage for this site does not exist and this server does not create it; the operator creates it first." },
-  STORAGE_BUCKET_OCCUPIED: { category: 'conflict', retryable: false, message: 'The storage for this site already holds a Foliwake site.' },
-  CODE_BUNDLE_REFUSED: { category: 'refused', retryable: false, message: 'The code sent with this request is refused: a symbolic link points out of its folder, or it holds too many or too large files.' },
-  SITE_ORG_UNKNOWN: { category: 'refused', retryable: false, message: 'The organisation of this site does not exist on this server.' },
-  SITE_CREATION_BUSY: { category: 'busy', retryable: true, message: 'An earlier creation of this site has not finished; wait for it, or run operation recovery on the server.' },
-  CODE_BUNDLE_INVALID: { category: 'invalid', retryable: false, message: 'The code sent with this request is not a Git bundle of the named commit.' },
+  SITE_STATE_EXISTS: {
+    category: 'conflict',
+    retryable: false,
+    message: 'The server already holds state for a site with this id; the operator has to remove it first.',
+  },
+  SITE_CONFIG_REFUSED: {
+    category: 'invalid',
+    retryable: false,
+    message:
+      "The new site does not fit the server's configuration (for example, one of its addresses belongs to " +
+      'another site).',
+  },
+  SITE_CONFIG_CONFLICT: {
+    category: 'busy',
+    retryable: true,
+    message: "The server's configuration changed while the site was being added; try again.",
+  },
+  STORAGE_BUCKET_MISSING: {
+    category: 'refused',
+    retryable: false,
+    message:
+      'The storage for this site does not exist and this server does not create it; the operator creates it first.',
+  },
+  STORAGE_BUCKET_OCCUPIED: {
+    category: 'conflict',
+    retryable: false,
+    message: 'The storage for this site already holds a Foliwake site.',
+  },
+  CODE_BUNDLE_REFUSED: {
+    category: 'refused',
+    retryable: false,
+    message:
+      'The code sent with this request is refused: a symbolic link points out of its folder, or it holds too ' +
+      'many or too large files.',
+  },
+  SITE_ORG_UNKNOWN: {
+    category: 'refused',
+    retryable: false,
+    message: 'The organisation of this site does not exist on this server.',
+  },
+  SITE_CREATION_BUSY: {
+    category: 'busy',
+    retryable: true,
+    message: 'An earlier creation of this site has not finished; wait for it, or run operation recovery on the server.',
+  },
+  CODE_BUNDLE_INVALID: {
+    category: 'invalid',
+    retryable: false,
+    message: 'The code sent with this request is not a Git bundle of the named commit.',
+  },
 };
 
 // Fixed texts: the engine's detail names the checkout's path and its remote.
@@ -97,14 +172,34 @@ const REPOSITORY_ERROR_TEXTS: Record<RepositoryErrorCode, string> = {
   CODE_ROOT_NOT_GIT: "The site's code folder is not a Git checkout.",
   CODE_ROOT_NOT_REPOSITORY_ROOT: "The site's code folder is not the root of its Git checkout.",
   CODE_REPOSITORY_INVALID: "The site's code repository setting is not a repository address.",
-  CODE_REPOSITORY_MISMATCH: "The site's code checkout does not point at the repository the site is bound to; nothing was uploaded.",
+  CODE_REPOSITORY_MISMATCH:
+    "The site's code checkout does not point at the repository the site is bound to; nothing was uploaded.",
 };
 
 // Fixed texts: the engine's detail names the bucket, its binding and the state folder.
 const STORAGE_RESET_ERRORS: Record<StorageResetErrorCode, Pick<CoreError, 'category' | 'retryable' | 'message'>> = {
-  RESET_STORAGE_FOREIGN: { category: 'conflict', retryable: false, message: "The storage of this site is bound to another site, or holds a published site that is not bound to it; a reset deletes only storage bound to this very site. Check the site's storage settings; nothing was archived or deleted." },
-  RESET_STORAGE_NOT_EMPTY: { category: 'conflict', retryable: true, message: 'Objects were written to the storage of this site while the reset emptied it. Stop what writes to it, then run the reset again: it goes on from this step.' },
-  RESET_STORAGE_MARKER_INVALID: { category: 'internal', retryable: false, message: "The progress record of an earlier storage reset of this site cannot be used (unreadable, or written for other storage); the operator has to inspect the site's state folder." },
+  RESET_STORAGE_FOREIGN: {
+    category: 'conflict',
+    retryable: false,
+    message:
+      'The storage of this site is bound to another site, or holds a published site that is not bound to it; a ' +
+      "reset deletes only storage bound to this very site. Check the site's storage settings; nothing was " +
+      'archived or deleted.',
+  },
+  RESET_STORAGE_NOT_EMPTY: {
+    category: 'conflict',
+    retryable: true,
+    message:
+      'Objects were written to the storage of this site while the reset emptied it. Stop what writes to it, then ' +
+      'run the reset again: it goes on from this step.',
+  },
+  RESET_STORAGE_MARKER_INVALID: {
+    category: 'internal',
+    retryable: false,
+    message:
+      'The progress record of an earlier storage reset of this site cannot be used (unreadable, or written for ' +
+      "other storage); the operator has to inspect the site's state folder.",
+  },
 };
 
 const withCause = (failure: CoreFailure, cause: unknown): CoreFailure => new CoreFailure(failure.coreError, cause);
@@ -127,8 +222,20 @@ const INPUT_ISSUE_MESSAGES: Readonly<Record<string, string>> = {
 };
 
 function invalidInput(cause: ZodError): CoreFailure {
-  const fields = cause.issues.map((issue) => ({ path: issue.path.join('.'), message: INPUT_ISSUE_MESSAGES[issue.code] ?? 'is not valid' }));
-  return new CoreFailure({ code: 'INVALID_INPUT', category: 'invalid', retryable: false, message: 'The input of this operation is not valid.', fields }, cause);
+  const fields = cause.issues.map((issue) => ({
+    path: issue.path.join('.'),
+    message: INPUT_ISSUE_MESSAGES[issue.code] ?? 'is not valid',
+  }));
+  return new CoreFailure(
+    {
+      code: 'INVALID_INPUT',
+      category: 'invalid',
+      retryable: false,
+      message: 'The input of this operation is not valid.',
+      fields,
+    },
+    cause,
+  );
 }
 
 /**
@@ -138,26 +245,76 @@ function invalidInput(cause: ZodError): CoreFailure {
 export function toCoreFailure(error: unknown): CoreFailure {
   if (error instanceof CoreFailure) return error;
   const cause = error instanceof TRPCError ? error.cause : error;
-  if (error instanceof TRPCError && error.code === 'BAD_REQUEST' && cause instanceof ZodError) return invalidInput(cause);
-  if (cause instanceof ProvisioningError) return new CoreFailure({ code: cause.code, ...PROVISIONING_ERRORS[cause.code] }, cause);
-  if (cause instanceof StorageResetError) return new CoreFailure({ code: cause.code, ...STORAGE_RESET_ERRORS[cause.code] }, cause);
+  if (error instanceof TRPCError && error.code === 'BAD_REQUEST' && cause instanceof ZodError)
+    return invalidInput(cause);
+  if (cause instanceof ProvisioningError)
+    return new CoreFailure({ code: cause.code, ...PROVISIONING_ERRORS[cause.code] }, cause);
+  if (cause instanceof StorageResetError)
+    return new CoreFailure({ code: cause.code, ...STORAGE_RESET_ERRORS[cause.code] }, cause);
   // A storage move's own errors and the publishing it holds: the fixed texts of the storage table.
   if (cause instanceof MoveError && isStorageErrorCode(cause.code)) return withCause(storageRefusal(cause.code), cause);
   if (cause instanceof PublishingHeldError) return withCause(storageRefusal('STORAGE_MOVE_IN_PROGRESS'), cause);
-  if (cause instanceof ConfigSelectionError) return new CoreFailure({ code: cause.code, category: 'invalid', retryable: false, message: cause.message }, cause);
+  if (cause instanceof ConfigSelectionError)
+    return new CoreFailure({ code: cause.code, category: 'invalid', retryable: false, message: cause.message }, cause);
   // A local project entry (no storage) asked for work on a bucket: its text names only the site id.
-  if (cause instanceof SiteHasNoStorageError) return new CoreFailure({ code: 'SITE_HAS_NO_STORAGE', category: 'refused', retryable: false, message: cause.message }, cause);
-  // Its problems can quote the file, the endpoint and the bucket, and it is read before any grant is checked against a site.
-  if (cause instanceof ConfigError) return new CoreFailure({ code: 'SITE_CONFIG_INVALID', category: 'invalid', retryable: false, message: 'The project configuration has problems.' }, cause);
+  if (cause instanceof SiteHasNoStorageError)
+    return new CoreFailure(
+      { code: 'SITE_HAS_NO_STORAGE', category: 'refused', retryable: false, message: cause.message },
+      cause,
+    );
+  // Its problems can quote the file, the endpoint and the bucket, and it is read before any grant is checked
+  // against a site.
+  if (cause instanceof ConfigError)
+    return new CoreFailure(
+      {
+        code: 'SITE_CONFIG_INVALID',
+        category: 'invalid',
+        retryable: false,
+        message: 'The project configuration has problems.',
+      },
+      cause,
+    );
   const storeError = storeErrorOf(cause);
   if (storeError) return new CoreFailure(STORE_ERRORS[storeError.kind], cause);
-  if (cause instanceof RepositoryError) return new CoreFailure({ code: cause.code, category: 'refused', retryable: false, message: REPOSITORY_ERROR_TEXTS[cause.code] }, cause);
-  if (cause instanceof SiteBindingError) return new CoreFailure({ code: cause.code, category: 'conflict', retryable: false, message: 'The storage of this site is bound to another site or state.' }, cause);
-  if (cause instanceof SourceError) return new CoreFailure({ code: cause.code, category: 'refused', retryable: false, message: cause.shown ?? SOURCE_ERROR_TEXTS[cause.code] ?? 'The content sources of this site refused this operation.' }, cause);
+  if (cause instanceof RepositoryError)
+    return new CoreFailure(
+      { code: cause.code, category: 'refused', retryable: false, message: REPOSITORY_ERROR_TEXTS[cause.code] },
+      cause,
+    );
+  if (cause instanceof SiteBindingError)
+    return new CoreFailure(
+      {
+        code: cause.code,
+        category: 'conflict',
+        retryable: false,
+        message: 'The storage of this site is bound to another site or state.',
+      },
+      cause,
+    );
+  if (cause instanceof SourceError)
+    return new CoreFailure(
+      {
+        code: cause.code,
+        category: 'refused',
+        retryable: false,
+        message:
+          cause.shown ?? SOURCE_ERROR_TEXTS[cause.code] ?? 'The content sources of this site refused this operation.',
+      },
+      cause,
+    );
   // Its text names the holder (pid, host name, command), which the operator needs for `--break-lock`; no path.
-  if (cause instanceof StateLockedError) return new CoreFailure({ code: 'STATE_LOCKED', category: 'busy', retryable: true, message: cause.message }, cause);
+  if (cause instanceof StateLockedError)
+    return new CoreFailure({ code: 'STATE_LOCKED', category: 'busy', retryable: true, message: cause.message }, cause);
   // Its text can quote the request and the site's files; its stable code says what failed.
-  if (cause instanceof PublishError) return new CoreFailure(engineError(cause.code, 'The publisher refused this operation.'), cause);
-  if (isBusyError(cause)) return new CoreFailure({ code: 'BUSY', category: 'busy', retryable: true, message: 'The state of this site is busy; try again.' }, cause);
-  return new CoreFailure({ code: 'INTERNAL', category: 'internal', retryable: false, message: 'The operation failed unexpectedly.' }, cause ?? error);
+  if (cause instanceof PublishError)
+    return new CoreFailure(engineError(cause.code, 'The publisher refused this operation.'), cause);
+  if (isBusyError(cause))
+    return new CoreFailure(
+      { code: 'BUSY', category: 'busy', retryable: true, message: 'The state of this site is busy; try again.' },
+      cause,
+    );
+  return new CoreFailure(
+    { code: 'INTERNAL', category: 'internal', retryable: false, message: 'The operation failed unexpectedly.' },
+    cause ?? error,
+  );
 }

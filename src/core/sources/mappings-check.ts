@@ -12,7 +12,14 @@ import { createPublishMediaProvider } from '../../media/index.js';
 import { type SourceConfig, ownsPath } from '../../sources/config.js';
 import { type MappingRule, pageMapperOf, parseMappings } from '../../sources/mappings.js';
 import { documentPageIds } from '../../sources/snapshot-manifest.js';
-import { findSource, isWorkingFolder, markdownFiles, readManifest, readSelection, snapshotFilesDir } from '../../sources/snapshots.js';
+import {
+  findSource,
+  isWorkingFolder,
+  markdownFiles,
+  readManifest,
+  readSelection,
+  snapshotFilesDir,
+} from '../../sources/snapshots.js';
 import { openWorkingFolder } from '../../sources/working-folder.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { refusal } from '../errors.js';
@@ -61,7 +68,12 @@ type Row = z.infer<typeof documentRow>;
 
 // Page path of every document of `root` with `rules` (front matter applied), and the build's diagnostics.
 // `pageIds`: a snapshot's engine-assigned page IDs (its documents may leave `id` out).
-async function pathsWith(root: string, source: SourceConfig, rules: readonly MappingRule[], pageIds?: ReadonlyMap<string, string>) {
+async function pathsWith(
+  root: string,
+  source: SourceConfig,
+  rules: readonly MappingRule[],
+  pageIds?: ReadonlyMap<string, string>,
+) {
   const mapper = pageMapperOf([{ prefix: '', source: source.id, rules, ...(pageIds ? { pageIds } : {}) }]);
   const media = createPublishMediaProvider({ contentRoot: root });
   const built = await buildSite({ cwd: root, contentRoot: root, media, renderPages: () => false, mapper });
@@ -74,7 +86,11 @@ function outcomeOf(mapping: PageMapping | null): Row['outcome'] {
   return mapping.code === 'SOURCE_PATH_UNMAPPED' ? 'unmapped' : 'invalid';
 }
 
-async function checkSource(config: Awaited<ReturnType<typeof credentialedSite>>, source: SourceConfig, replacement: unknown) {
+async function checkSource(
+  config: Awaited<ReturnType<typeof credentialedSite>>,
+  source: SourceConfig,
+  replacement: unknown,
+) {
   const mode = isWorkingFolder(source) ? ('working-folder' as const) : ('snapshot' as const);
   const empty = {
     source: source.id,
@@ -118,14 +134,36 @@ async function checkSource(config: Awaited<ReturnType<typeof credentialedSite>>,
     const mapping = after.mapper?.(document) ?? null;
     const path = after.paths.get(document) ?? null;
     const rule = mapping?.kind === 'page' || mapping?.kind === 'ignore' ? mapping.rule : null;
-    documents.push({ document, before: before.paths.get(document) ?? null, after: path, outcome: outcomeOf(mapping), rule });
+    documents.push({
+      document,
+      before: before.paths.get(document) ?? null,
+      after: path,
+      outcome: outcomeOf(mapping),
+      rule,
+    });
     if (path !== null && !ownsPath(source.ownership, path)) {
       const message = `Page path ${path} is not owned by source "${source.id}" (owns ${source.owns.join(', ')}).`;
-      diagnostics.push(makeDiagnostic({ code: 'SOURCE_PATH_NOT_OWNED', file: document, field: 'path', message, fix: 'Change the rule\'s "path", or the ownership of the source.' }));
+      diagnostics.push(
+        makeDiagnostic({
+          code: 'SOURCE_PATH_NOT_OWNED',
+          file: document,
+          field: 'path',
+          message,
+          fix: 'Change the rule\'s "path", or the ownership of the source.',
+        }),
+      );
     }
   }
   const errors = diagnostics.filter((d) => d.severity === 'error').length;
-  return { ...empty, snapshot, documents, rules: coverage.rows, diagnostics, errors, warnings: diagnostics.length - errors };
+  return {
+    ...empty,
+    snapshot,
+    documents,
+    rules: coverage.rows,
+    diagnostics,
+    errors,
+    warnings: diagnostics.length - errors,
+  };
 }
 
 export async function checkMappings(runtime: CoreRuntime, site: CoreSite, input: z.infer<typeof mappingsCheckInput>) {
@@ -134,12 +172,20 @@ export async function checkMappings(runtime: CoreRuntime, site: CoreSite, input:
     const message = 'Name the source the rules are for (--source) when checking rules from a file.';
     throw refusal('SOURCE_MAPPINGS_SOURCE_REQUIRED', 'refused', message);
   }
-  const sources = input.source !== undefined ? [findSource(config, input.source)] : config.sources.filter((source) => source.mappings);
+  const sources =
+    input.source !== undefined
+      ? [findSource(config, input.source)]
+      : config.sources.filter((source) => source.mappings);
   const scrub = scrubberFor(site.privateValues);
   const checked = [];
   for (const source of sources) {
     const result = await checkSource(config, source, input.mappings);
-    const diagnostics = result.diagnostics.map((d) => ({ ...d, file: scrub(d.file), message: scrub(d.message), fix: d.fix && scrub(d.fix) }));
+    const diagnostics = result.diagnostics.map((d) => ({
+      ...d,
+      file: scrub(d.file),
+      message: scrub(d.message),
+      fix: d.fix && scrub(d.fix),
+    }));
     checked.push({ ...result, ruleProblems: result.ruleProblems.map(scrub), diagnostics });
   }
   return { site: site.id, sources: checked };
