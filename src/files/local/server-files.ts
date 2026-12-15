@@ -16,7 +16,7 @@ export interface BlobId {
 const filesUrl = (options: UploadClientOptions): string =>
   `${options.origin}/api/sites/${encodeURIComponent(options.site)}/files`;
 
-const STATUSES = new Set(['present', 'missing', 'refused']);
+const STATUSES = new Set(['present', 'missing', 'unverified', 'refused']);
 
 const fitsBlob = (answer: CheckAnswer, blob: BlobId): boolean =>
   answer !== null &&
@@ -38,7 +38,7 @@ async function checkGroup(options: UploadClientOptions, blobs: readonly BlobId[]
   return answers as CheckAnswer[];
 }
 
-/** What the site's store has of each blob, in order: `present`, `missing` or `refused`. Nothing is begun. */
+/** What the site's store has of each blob, in order (see CheckAnswer). Nothing is begun. */
 export async function checkBlobs(options: UploadClientOptions, blobs: readonly BlobId[]): Promise<CheckAnswer[]> {
   const answers: CheckAnswer[] = [];
   for (let at = 0; at < blobs.length; at += MAX_BATCH_OBJECTS) {

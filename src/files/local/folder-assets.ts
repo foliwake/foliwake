@@ -41,10 +41,13 @@ export interface AssetBlob extends BlobId {
   pointed: boolean;
 }
 
-/** Where a blob ended: stored before, uploaded now, missing with no local copy, or refused by the server. */
+/**
+ * Where a blob ended: stored before, uploaded now, missing with no local copy, stored without a passed whole check
+ * and with no local copy to add again, or refused by the server.
+ */
 export interface AssetOutcome {
   blob: AssetBlob;
-  state: 'present' | 'uploaded' | 'missing' | 'refused';
+  state: 'present' | 'uploaded' | 'missing' | 'unverified' | 'refused';
   code?: string;
   message?: string;
 }
@@ -152,7 +155,7 @@ export async function ensureBlobs(client: UploadClientOptions, blobs: readonly A
     } else if (answer.status === 'present') {
       outcomes.push({ blob, state: 'present' });
     } else if (blob.local === null) {
-      outcomes.push({ blob, state: 'missing' });
+      outcomes.push({ blob, state: answer.status });
     } else {
       const uploaded = await uploadFile(client, {
         path: blob.local,
@@ -173,6 +176,7 @@ const isStored = (outcome: AssetOutcome): boolean => outcome.state === 'present'
 export function outcomeLine(outcome: AssetOutcome): string {
   const { blob } = outcome;
   if (outcome.state === 'missing') return `${blob.path}: not stored, and no local copy to upload`;
+  if (outcome.state === 'unverified') return `${blob.path}: stored, but no check of the whole file has passed`;
   return `${blob.path}: refused (${outcome.code}): ${outcome.message}`;
 }
 

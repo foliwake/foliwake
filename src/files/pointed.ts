@@ -2,9 +2,10 @@
 // pointer is read and checked (its fields, its type against the format of `P`, its size against the kind's limit on
 // the site), then the blob it names is looked for:
 //   - with a store (a sync, preview, publish: BlobLookup): the object `media/<sha256>.<ext>` must be there with the
-//     size and a validation receipt (an object without one is checked once, then accepted), else
-//     CONTENT_POINTER_BLOB_MISSING, CONTENT_POINTER_INVALID, or CONTENT_POINTER_UNVERIFIED when the store cannot be
-//     asked (a sync without one: NO_STORE_AT_SYNC; pages a sync's page cache gives back: src/sources/pointer-check.ts);
+//     size and a validation receipt (an object without one is checked once, then accepted; a large indexed file
+//     without one is FILE_NOT_VERIFIED, never checked here), else CONTENT_POINTER_BLOB_MISSING,
+//     CONTENT_POINTER_INVALID, or CONTENT_POINTER_UNVERIFIED when the store cannot be asked (a sync without one:
+//     NO_STORE_AT_SYNC; pages a sync's page cache gives back: src/sources/pointer-check.ts);
 //   - without one (`page check`, `foliwake dev`): a real `P` beside the pointer is used only when its size and
 //     SHA-256 match, else CONTENT_POINTER_MISMATCH; with no real `P` the pointer alone is accepted.
 // A real `P` beside a pointer is never what a release records: sources hand over the pointer, not the file.
@@ -32,8 +33,8 @@ export const NO_STORE_AT_SYNC: BlobLookup = {
 };
 
 /** The site's store as a BlobLookup: a stored object with its receipt, or checked once (upload/stored.ts). */
-export function storeBlobs(store: Store, verifyExisting: boolean): BlobLookup {
-  return { find: (file, signal) => storedState(store, file, verifyExisting, { signal }) };
+export function storeBlobs(store: Store, verifyExisting: boolean, run: CheckRun = {}): BlobLookup {
+  return { find: (file, signal) => storedState(store, file, verifyExisting, { ...run, signal }) };
 }
 
 /** A pointed file's problem, in the shape the data provider reports. */
@@ -57,6 +58,8 @@ export interface PointedRequest {
 
 const BLOB_MISSING_FIX = 'Upload it with `foliwake asset push` (or `foliwake asset add <file>`), then try again.';
 const UNVERIFIED_FIX = "Make sure the site's storage is reachable and configured, then sync or preview again.";
+const NOT_VERIFIED_FIX =
+  'Run `foliwake asset add <file>` (or `foliwake asset push`) and let it finish: the server checks the whole file.';
 const STORED_DIFFERENT_FIX = 'Report it to the operator of the server; then add the file again.';
 const MISMATCH_FIX = 'Run `foliwake asset add <file>` to point at the file as it is now, or restore the file.';
 
@@ -100,6 +103,10 @@ export function blobStateProblem(found: BlobState, label: string, pointer: Point
   }
   if (found.status === 'missing') {
     return problem('CONTENT_POINTER_BLOB_MISSING', `The file ${shown} is not in the site's store.`, BLOB_MISSING_FIX);
+  }
+  if (found.status === 'unverified') {
+    const message = `The file ${shown} is in the site's store, but no check of the whole file has passed.`;
+    return problem('FILE_NOT_VERIFIED', message, NOT_VERIFIED_FIX);
   }
   const { code, message } = found.refusal;
   // The object is the pointer's, but no whole check can cover it: the advice is about the data, as for a local file.

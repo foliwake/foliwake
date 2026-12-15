@@ -173,6 +173,7 @@ async function storeEntry(cache: PageCache, key: string, input: CachedPageInput,
 
 function dependsOnFileSystem(diagnostic: { code: string }): boolean {
   const { code } = diagnostic;
+  if (code === 'FILE_NOT_VERIFIED') return true; // a pointer whose file is checked later, with no change of the page
   return FILE_SYSTEM_CODES.has(code) || code.startsWith('CONTENT_DATA_') || code.startsWith('CONTENT_POINTER_');
 }
 

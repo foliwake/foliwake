@@ -14,9 +14,16 @@ import type { DataSettings, FileCheck, FileFormat, FileKind, FileProblem } from 
 import { WHOLE_VALIDATION_MAX } from './limits.js';
 import { limitOf, sizeText, tooLargeProblem } from './size-limits.js';
 
+/**
+ * Whether a file is too large for its whole check to run inside a request: a `stream` format over `over` bytes. Such an
+ * object is relied on only with a validation receipt; nothing that asks about it checks it (upload/stored.ts).
+ */
+export const isLargeStream = (format: FileFormat, size: number, over: number = WHOLE_VALIDATION_MAX): boolean =>
+  format.validate === 'stream' && size > over;
+
 /** Why a file of this size cannot be checked whole, so it is not accepted at any setting; null when it can. */
 export function uncheckableProblem(format: FileFormat, label: string, size: number): FileProblem | null {
-  if (format.validate !== 'stream' || size <= WHOLE_VALIDATION_MAX) return null;
+  if (!isLargeStream(format, size)) return null;
   const bound = sizeText(WHOLE_VALIDATION_MAX);
   const rule = `a ${format.ext} file is accepted only after a check of the whole file, today at most ${bound}`;
   return {
@@ -46,6 +53,8 @@ export interface CheckRun {
   whenBusy?: PoolCheck['whenBusy'];
   /** The pool of the process, unless a test brings its own. */
   pool?: Pick<CheckPool, 'check'>;
+  /** A stored `stream` object over this size needs its receipt (isLargeStream); tests lower it to use small files. */
+  largeOver?: number;
 }
 
 /**

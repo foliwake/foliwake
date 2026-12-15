@@ -5,13 +5,17 @@
 // `stream` one), and only then is the receipt written: a receipt never certifies bytes nobody hashed, nor a `stream`
 // format by its head alone. A `stream` object is read only while its check runs (check-pool/), hashing included, so the
 // pool bounds these reads too, and its signal ends them. With FOLIWAKE_VERIFY_EXISTING=1 a receipt is not trusted.
+//
+// A large `stream` object (check-format.ts isLargeStream) is never checked here: its check takes minutes. Without its
+// receipt it is `unverified`, and nobody may report it as stored and checked, send it out or bring it into a release.
+// Its receipt is trusted with FOLIWAKE_VERIFY_EXISTING=1 too.
 import { checkStoredStream, piecesOf } from '@foliwake/versioned-repository/store';
 
 import { StoreError } from '../../store/errors.js';
 import type { Store } from '../../store/types.js';
 import { type ByteReader, bytesReader, bytesToCheck } from '../byte-reader.js';
 import { type ByteSource, memorySource, streamedSource } from '../byte-source.js';
-import { type CheckRun, checkFormat, checkWhole, uncheckableProblem } from '../check-format.js';
+import { type CheckRun, checkFormat, checkWhole, isLargeStream, uncheckableProblem } from '../check-format.js';
 import type { FileCheck } from '../kinds.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { hasReceipt, writeReceipt } from './receipts.js';
@@ -20,6 +24,8 @@ import { hasReceipt, writeReceipt } from './receipts.js';
 export type StoredState =
   | { status: 'present' }
   | { status: 'missing' }
+  /** A large object with the declared size and no receipt: nothing says its bytes passed the whole check. */
+  | { status: 'unverified' }
   /** `fix`: what to do about it, where the file's own check says so. */
   | { status: 'refused'; refusal: Refusal; fix?: string | undefined };
 
@@ -137,7 +143,7 @@ export async function checkStored(store: Store, file: DeclaredFile, run: CheckRu
   }
 }
 
-/** What the store has of `file`; a stored object checked now gets its receipt. */
+/** What the store has of `file`; a stored object checked now gets its receipt. A large one only has it or not. */
 export async function storedState(
   store: Store,
   file: DeclaredFile,
@@ -147,7 +153,9 @@ export async function storedState(
   const size = await storedSize(store, file.key);
   if (size === null) return { status: 'missing' };
   if (size !== file.bytes) return { status: 'refused', refusal: DIFFERENT };
-  if (!verifyExisting && (await hasReceipt(store, file))) return { status: 'present' };
+  const isLarge = isLargeStream(file.format, file.bytes, run?.largeOver);
+  if ((isLarge || !verifyExisting) && (await hasReceipt(store, file))) return { status: 'present' };
+  if (isLarge) return { status: 'unverified' };
   const problem = await checkStored(store, file, run);
   if (problem) {
     const { code, message, fix } = problem;

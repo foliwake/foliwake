@@ -1,8 +1,10 @@
 // The sweep after the commit: the old storage is listed once more. A write-once object a writer outside the
 // site's locks still put there is copied and checked (the pages it belongs to are served from the new
-// storage). A ref that appeared, changed or went there after the final pass cannot be carried over safely
-// (the new storage has its own refs by now): it is a warning and a log line. The ledger keeps the refs as
-// the final pass copied them (the sweep lists write-once keys only), so a resumed sweep compares the same.
+// storage). One larger than a move copies stays behind with a warning: the site is switched already, and no page
+// names it, since every writer of a release held the locks. A ref that appeared, changed or went there after the
+// final pass cannot be carried over safely (the new storage has its own refs by now): it is a warning and a log line.
+// The ledger keeps the refs as the final pass copied them (the sweep lists write-once keys only), so a resumed sweep
+// compares the same.
 // Then the run waits until the site's settings, read again, name the new storage.
 import type { DatabaseSync } from 'node:sqlite';
 
@@ -11,7 +13,7 @@ import { isMutableKey } from '@foliwake/versioned-repository/foliwake-records';
 import type { BucketObject } from '../../store/bucket-admin.js';
 import { copyPass } from './copy.js';
 import { type Row } from './move-ledger-rows.js';
-import { isMovedKey } from './records.js';
+import { OBJECT_LIMIT, isMovedKey } from './records.js';
 import { refKeysOf } from './target-refs.js';
 import { addWarning } from './move-runs.js';
 import type { MoveContext } from './run-types.js';
@@ -38,11 +40,27 @@ async function changedRefs(context: MoveContext, copied: Map<string, string>): P
   return changed;
 }
 
-async function* writeOnceOnly(pages: AsyncIterable<BucketObject[]>): AsyncGenerator<BucketObject[]> {
+const isSwept = (item: BucketObject): boolean => isMovedKey(item.key) && !isMutableKey(item.key);
+
+// Pages of the write-once objects a move can copy; the keys of larger ones go to `left`.
+async function* writeOnceOnly(
+  pages: AsyncIterable<BucketObject[]>,
+  limit: number,
+  left: string[],
+): AsyncGenerator<BucketObject[]> {
   for await (const page of pages) {
-    const kept = page.filter((item) => isMovedKey(item.key) && !isMutableKey(item.key));
+    const swept = page.filter(isSwept);
+    left.push(...swept.filter((item) => item.size > limit).map((item) => item.key));
+    const kept = swept.filter((item) => item.size <= limit);
     if (kept.length > 0) yield kept;
   }
+}
+
+function warnOfLargeFiles({ store, run, ports }: MoveContext, left: readonly string[]): void {
+  if (left.length === 0) return;
+  ports.log(`storage move ${run.id}: too large to copy, left in the old storage: ${left.join(', ')}`);
+  const message = 'A large file reached the old storage after the switch and was not copied; add it again.';
+  addWarning(store.db, run.id, { code: 'STORAGE_MOVE_LATE_LARGE_FILE', message });
 }
 
 /** Copies what reached the old storage after the switch; warns about refs that changed there. */
@@ -50,14 +68,17 @@ export async function sweep(context: MoveContext): Promise<void> {
   const { store, run, from, to, ports } = context;
   ports.progress('switch', 'switch: checking the old storage for late changes');
   const refs = copiedRefs(store.db, run.id);
-  const delta = await store.ledger.recordListing(run.id, writeOnceOnly(from.admin.list()));
+  const left: string[] = [];
+  const late = writeOnceOnly(from.admin.list(), OBJECT_LIMIT, left);
+  const delta = await store.ledger.recordListing(run.id, late);
+  warnOfLargeFiles(context, left);
   const all = { ...context.pass, shouldStop: undefined };
   await copyPass(store.ledger, run.id, from, to, { ...all, mutable: 'skip' });
   await verifyPass(store.ledger, run.id, from, to, all);
   if (delta.added > 0) ports.log(`storage move ${run.id}: ${delta.added} late file(s) copied after the switch`);
-  const late = await changedRefs(context, refs);
-  if (late.length > 0) {
-    ports.log(`storage move ${run.id}: refs changed in the old storage after the switch: ${late.join(', ')}`);
+  const changed = await changedRefs(context, refs);
+  if (changed.length > 0) {
+    ports.log(`storage move ${run.id}: refs changed in the old storage after the switch: ${changed.join(', ')}`);
     const message = 'Something was written to the old storage after the switch; check live and preview now.';
     addWarning(store.db, run.id, { code: 'STORAGE_MOVE_LATE_WRITE', message });
   }

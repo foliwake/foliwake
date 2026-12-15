@@ -29,7 +29,7 @@ export interface Transferred {
 export const SOURCE_MISSING = 'source-missing';
 
 export interface TransferOptions {
-  /** The largest object the target takes. */
+  /** The largest object a move copies (records.ts OBJECT_LIMIT). */
   limit: number;
   /**
    * The target is this site's own old copy (a move back): its refs may be brought up to date. Otherwise a ref
@@ -78,12 +78,12 @@ export async function objectSize(place: Place, key: string): Promise<number | nu
 
 /**
  * Reads an object within what the lease leaves beside `alsoHeld` bytes: a larger object is not loaded, and
- * NeedsBytes asks for a share that holds it (the read is then made again). Only a body that fits is held.
+ * NeedsBytes asks for a share that holds it (the read is then made again). Only a body that fits is held, and never
+ * one over `limit`.
  */
 export async function readWithin(store: BoundedStore, key: string, lease: Lease, alsoHeld = 0, limit = Infinity) {
-  const room = lease.reserved - alsoHeld;
+  const room = Math.min(lease.reserved - alsoHeld, limit);
   const got = Number.isFinite(room) ? await store.readWithin(key, Math.max(room, 0)) : await store.get(key);
-  if (got.status === 'ok' && got.body.length > limit) throw tooLarge(limit);
   if (got.status !== 'larger') return got;
   if (got.size > limit) throw tooLarge(limit);
   throw new NeedsBytes(alsoHeld + got.size);
@@ -167,7 +167,7 @@ export function targetConflict(): MoveError {
 }
 
 function tooLarge(limit: number): MoveError {
-  return new MoveError(OBJECT_TOO_LARGE, `An object is larger than the new storage takes (${limit} bytes).`);
+  return new MoveError(OBJECT_TOO_LARGE, `An object is larger than a storage move copies (${limit} bytes).`);
 }
 
 function isTransient(error: unknown): boolean {

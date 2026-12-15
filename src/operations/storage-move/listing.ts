@@ -1,14 +1,14 @@
 // The listings of a move: each pass over the source records its objects in the ledger and answers what
 // changed since the pass before (the delta a catch-up copies); the target is listed once, before the move
-// writes anything, to learn what it already held; the preflight refuses objects the target cannot take.
+// writes anything, to learn what it already held; checkObjectLimits refuses objects a move cannot copy.
 import type { BucketAdmin, BucketObject } from '../../store/bucket-admin.js';
 import {
   type ListingDelta,
   type MoveLedger,
   MoveError,
+  OBJECT_LIMIT,
   OBJECT_TOO_LARGE,
   isMovedKey,
-  objectLimitOf,
 } from './records.js';
 
 async function* movedObjects(pages: AsyncIterable<BucketObject[]>): AsyncGenerator<BucketObject[]> {
@@ -32,12 +32,11 @@ export function listTargetOnce(ledger: MoveLedger, moveId: string, target: Bucke
   return ledger.recordTargetKeys(moveId, movedObjects(target.list()));
 }
 
-/** Refuses the move when an object of the source is larger than the target takes. */
-export async function checkObjectLimits(ledger: MoveLedger, moveId: string, target: BucketAdmin): Promise<void> {
-  const limit = objectLimitOf(target);
-  const { largest, overLimit } = await ledger.sizeFacts(moveId, limit);
+/** Refuses the move when an object of the source is larger than a move copies. */
+export async function checkObjectLimits(ledger: MoveLedger, moveId: string): Promise<void> {
+  const { largest, overLimit } = await ledger.sizeFacts(moveId, OBJECT_LIMIT);
   if (overLimit === 0) return;
   const what = overLimit === 1 ? 'One file is' : `${overLimit} files are`;
-  const message = `${what} larger than the new storage takes (${limit} bytes; the largest has ${largest}).`;
+  const message = `${what} larger than a storage move copies (${OBJECT_LIMIT} bytes; the largest has ${largest}).`;
   throw new MoveError(OBJECT_TOO_LARGE, message);
 }

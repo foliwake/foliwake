@@ -123,7 +123,7 @@ const ERRORS = [
   {
     code: 'STORAGE_MOVE_OBJECT_TOO_LARGE',
     category: 'refused',
-    message: 'A file of the site is larger than the new storage takes in one piece. Nothing was switched.',
+    message: 'A file of the site is larger than a storage move copies (256 MiB). Nothing was switched.',
   },
   {
     code: 'STORAGE_MOVE_VERIFY_FAILED',

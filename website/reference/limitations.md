@@ -142,10 +142,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   cancel or removal of an old copy is waited out by time: no move goes onto that storage until its last deletes
   can no longer arrive (a 30 s deadline plus 30 s), but an S3 provider that applies an accepted delete even later
   could still remove a file of a new copy there ([#74](https://github.com/foliwake/foliwake/issues/74) will fence
-  by storage generation or on the server); each file is copied whole in memory, whatever its size (one
-  request, no multipart upload: at most 1,000,000,000 bytes on this server's disk, 5 GiB on S3 or R2; so a file of 2 GB
-  takes 2 GB of memory and cannot move to this server's disk); every file is read back to check it (on AWS S3 that
-  traffic is billed); a version name saved in History at the moment the move switches the site over is refused and
+  by storage generation or on the server); each file is copied whole in memory, so a
+  site with a file over 256 MiB cannot move (nothing is copied then); every file is read back to check it (on AWS S3
+  that traffic is billed); a version name saved in History at the moment the move switches the site over is refused and
   must be saved again; and a Cloudflare Worker that reads the old bucket keeps reading it until its settings are
   changed.
 
@@ -330,9 +329,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     the page render waits for that check; a file of gigabytes needs a check that runs on its own, reports progress
     and leaves a receipt. The site status shows the kind's limit, not this bound. Split the data until then, for
     example a file per month.
-  - Files of gigabytes will also need other steps that do not exist yet: a storage move reads each object whole into
-    memory, so one of 2 GB needs that much memory, and a move to this server's disk refuses an object over
-    1,000,000,000 bytes; a move also leaves validation receipts behind, so every file behind a pointer is checked again.
+  - A storage move copies no object over 256 MiB, because it reads each one whole into memory: it stops before it
+    copies anything (`STORAGE_MOVE_OBJECT_TOO_LARGE`), also when such a file appears during the move. This holds for
+    files of every kind. A move also leaves validation receipts behind, so every file behind a pointer is checked again.
   - The whole check stops at 1 GiB of unpacked records (`CONTENT_DATA_TOO_LARGE`). Files that compress more than
     16 times can reach this bound below 64 MiB.
   - The whole check takes from a second to a minute of processor time for a 64 MiB file, measured on a laptop. It runs

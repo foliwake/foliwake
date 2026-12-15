@@ -764,6 +764,10 @@ already wait. A check that ends without a verdict (out of time, a crashed thread
 problem `CONTENT_DATA_UNCHECKED` and is not cached, a pointer `CONTENT_POINTER_UNVERIFIED`, an upload a `503`
 (files-api.md). The other kinds are small enough to be checked in memory on the main thread.
 
+An object of the store over 64 MiB is never checked by a request, a sync, a preview or a publish that asks about it.
+It is accepted by its receipt alone, with `FOLIWAKE_VERIFY_EXISTING=1` too; without one a pointer to it is refused with
+`FILE_NOT_VERIFIED`.
+
 **Pointer files amendment (2026-12-14, file-layer slice 4d).** A data link's path `P` may be stood for by a pointer
 file `P.ptr` beside the place of `P`: canonical JSON, at most 1 KiB, exactly `{"schema": "foliwake-pointer/1",
 "sha256", "bytes", "type"}`, one trailing newline (`src/files/pointer.ts`). Resolution: `P.ptr` exists → the file is

@@ -460,7 +460,10 @@ Everything above applies per site.
   its state lease, right before it writes, so a writer opened with the old settings is refused once the fence is
   written. Recovery and a resumed move read where the switch got from the binding and the site entry, not only
   from the move's own checkpoints. After the commit a sweep copies write-once objects a writer outside any lease
-  still put into the old bucket; a ref changed there is reported (`STORAGE_MOVE_LATE_WRITE`), not copied. A site
+  still put into the old bucket; a ref changed there is reported (`STORAGE_MOVE_LATE_WRITE`), not copied. A move
+  holds each object whole in memory, so every pass refuses an object over 256 MiB before it copies anything
+  (`STORAGE_MOVE_OBJECT_TOO_LARGE`); after the commit the sweep leaves such an object in the old bucket and reports it
+  (`STORAGE_MOVE_LATE_LARGE_FILE`): no release names it, since every writer of one held the locks. A site
   keeps at most one old copy: a new move is refused while one is kept (`STORAGE_PREVIOUS_KEPT`).
 - **Provenance.** Code operations, code-provenance records and new init/promotion/code-rollback site releases record `source_repository: { mode: 'remote' | 'local', identity }` next to `source_revision`. Code IDs remain content-derived.
 - **Routing.** One live and one preview listener serve all sites. The normalized Host selects the site: exact `liveHosts` on live; `previewBaseHost` (default branch) or `<branch-label>.<previewBaseHost>` on preview. Unknown or malformed hosts get `404`/`400` with `no-store`; there is no default-site fallback, and forwarded-host or client site headers are ignored. Each site's preview token protects only that site. Record, body and eligibility caches are per site, and §2.1 eligibility is checked only within the routed site's committed history.

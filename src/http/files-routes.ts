@@ -46,6 +46,8 @@ export interface FilesRoutesOptions {
   partBytes?: number;
   /** The pool that checks whole files; default: the process's (tests bring one of their own). */
   checkPool?: CheckRun['pool'];
+  /** A `stream` file over this size is large (check-format.ts isLargeStream); tests lower it to use small files. */
+  largeOver?: number;
   now?(): number;
 }
 
@@ -117,7 +119,12 @@ async function contextFor(
   const fileSite = await (options.fileSiteOf ?? ((each) => defaultFileSiteOf(options.runtime, each)))(site);
   const partBytes = options.partBytes ?? DEFAULT_PART_BYTES;
   const settings = { partBytes, verifyExisting: verifyExistingOf(undefined), now: options.now ?? Date.now };
-  const run: CheckRun = { signal, whenBusy: 'refuse', ...(options.checkPool ? { pool: options.checkPool } : {}) };
+  const run: CheckRun = {
+    signal,
+    whenBusy: 'refuse',
+    ...(options.checkPool ? { pool: options.checkPool } : {}),
+    ...(options.largeOver === undefined ? {} : { largeOver: options.largeOver }),
+  };
   return { site: fileSite, settings, principal: grant.principal, run } satisfies UploadContext;
 }
 
@@ -136,11 +143,14 @@ const STORAGE_MOVED = new UploadProblem(
   "The site's storage changed while the file was stored; ask the batch check again and upload it again.",
 );
 
-// Whether an answer says some file is stored: a whole-file PUT or a completion, or a batch with a `present` object.
+/** The statuses that say a file is stored, accepted or not. */
+const STORED: readonly unknown[] = ['present', 'unverified'];
+
+// Whether an answer says some file is stored: a whole-file PUT or a completion, or a batch with a stored object.
 function saysStored(answer: unknown): boolean {
   const { status, objects } = (answer ?? {}) as { status?: unknown; objects?: unknown };
-  if (status === 'present') return true;
-  return Array.isArray(objects) && objects.some((object) => (object as { status?: unknown })?.status === 'present');
+  if (STORED.includes(status)) return true;
+  return Array.isArray(objects) && objects.some((object) => STORED.includes((object as { status?: unknown })?.status));
 }
 
 /** An answer that a file is stored counts only while the store is still the site's (FileSite stillCurrent). */
