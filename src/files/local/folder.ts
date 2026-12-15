@@ -39,9 +39,11 @@ const isInside = (place: string, project: string): boolean => {
   return !path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..';
 };
 
-// Where `resolved` really is. Links above it are followed; one at its end keeps its name, so that the command that
-// reads it sees a link and refuses it.
-async function placeOf(resolved: string): Promise<string> {
+// Where `resolved` is, `real` with every link followed. A link at its end keeps its name, whatever it points to, so
+// that the command that reads it sees a link and refuses it.
+async function placeOf(resolved: string, real: string): Promise<string> {
+  const isLink = (await lstat(resolved)).isSymbolicLink();
+  if (!isLink) return real;
   return path.join(await realpath(path.dirname(resolved)), path.basename(resolved));
 }
 
@@ -56,8 +58,7 @@ export async function pathInProject(target: string, project: string): Promise<st
   const resolved = path.resolve(root, target);
   const real = await realpath(resolved).catch(() => null);
   if (real === null) throw new FolderError(`${target} does not exist.`);
-  if (real === root) return root;
-  const place = await placeOf(resolved);
+  const place = await placeOf(resolved, real);
   if (isInside(real, root) && isInside(place, root)) return place;
   throw new FolderError(`${target} is outside this folder; run the command in the project it belongs to.`);
 }

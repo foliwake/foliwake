@@ -72,13 +72,16 @@ const CHECK_IGNORE = ['-c', 'core.fsmonitor=false', 'check-ignore', '--quiet', '
 
 /**
  * Whether a rule git knows covers the file already: a `.gitignore` here or above, `info/exclude`, or the user's own
- * excludes. False as well when git cannot tell (not installed, not a repository it can read, no answer in time).
+ * excludes. Null when git cannot tell (not installed, not a repository it can read, no answer in time).
  */
-function isIgnoredByGit(dir: string, name: string): Promise<boolean> {
+function isIgnoredByGit(dir: string, name: string): Promise<boolean | null> {
   const options = { cwd: dir, timeout: GIT_TIMEOUT_MS };
   return new Promise((resolve) => {
     // After `./` a name that starts with `:` or `-` is a name, not an instruction to git.
-    execFile('git', [...CHECK_IGNORE, '--', `./${name}`], options, (error) => resolve(error === null));
+    execFile('git', [...CHECK_IGNORE, '--', `./${name}`], options, (error) => {
+      if (error === null) resolve(true);
+      else resolve(error.code === 1 ? false : null);
+    });
   });
 }
 
@@ -91,11 +94,14 @@ export async function ignoreInGit(file: string): Promise<boolean> {
   if (hasLineBreak(file)) throw new Error(`${file}: a file name with a line break cannot be ignored`);
   const dir = path.dirname(path.resolve(file));
   if (!(await inGitTree(dir))) return false;
-  if (await isIgnoredByGit(dir, path.basename(file))) return false;
+  const isIgnored = await isIgnoredByGit(dir, path.basename(file));
+  if (isIgnored) return false;
   const ignore = path.join(dir, '.gitignore');
   const line = ignoreLineOf(file);
   const text = await ignoreFileText(ignore);
-  if (text.split(/\r?\n/).includes(line)) return false;
+  // Git's answer counts: its own line may be there and taken back by a later rule. Then it is added again, at the end.
+  const hasLine = text.split(/\r?\n/).includes(line);
+  if (isIgnored === null && hasLine) return false;
   const separator = text === '' || text.endsWith('\n') ? '' : '\n';
   await appendNoFollow(ignore, `${separator}${line}\n`);
   return true;

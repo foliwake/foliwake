@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -146,6 +147,51 @@ describe('the folder of a command', () => {
     await assert.rejects(folderFiles(await pathInProject('content/', project)), /symbolic link/);
     const linked = await pathInProject('content/b.mp3', project);
     await assert.rejects(addAsset(t.client(), linked), /not a regular file/);
+  });
+
+  test('a link to the project itself is refused as a link, inside the project and beside it', async () => {
+    const audio = mp3Bytes(20 * KB);
+    const project = await folderWith({ 'a.mp3': audio, 'b.mp3.ptr': pointerBytes(pointerOf(audio)) });
+    await symlink('.', path.join(project, 'self'));
+    const before = await readdir(project);
+    assert.equal(await pathInProject('self', project), path.join(project, 'self'));
+    for (const command of [['push'], ['status'], ['fetch', '--beside']]) {
+      for (const spelling of ['self', './self/', path.join(project, 'self')]) {
+        const { code, stderr } = await signedIn(project, [command[0], spelling, ...command.slice(1)]);
+        assert.equal(code, 1, `${command[0]} ${spelling}: ${stderr}`);
+        assert.match(stderr, /symbolic link/);
+      }
+    }
+    assert.deepEqual(await readdir(project), before);
+    const beside = `${project}-link`;
+    await symlink(project, beside);
+    await assert.rejects(pathInProject(beside, project), /outside/);
+  });
+
+  test('fetch --file without a pointer exits 2 before any request', async () => {
+    const audio = mp3Bytes(2 * KB);
+    const project = await folderWith({ 'content/a.mp3.ptr': pointerBytes(pointerOf(audio)), 'content/b.mp3': audio });
+    const asked = [];
+    const server = http.createServer((req, res) => {
+      asked.push(req.url);
+      res.writeHead(500).end();
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const origin = `http://127.0.0.1:${server.address().port}`;
+      const environment = { FOLIWAKE_SERVER: origin, FOLIWAKE_TOKEN: 'test-key' };
+      const fetchFile = (file) => run(project, ['fetch', '--site', 'acme', '--file', file], environment);
+      for (const file of ['content/b.mp3', 'content/none.mp3']) {
+        const { code, stderr } = await fetchFile(file);
+        assert.equal(code, 2, stderr);
+        assert.match(stderr, new RegExp(`${file}\\.ptr does not exist`));
+      }
+      assert.deepEqual(asked, []);
+      assert.equal((await fetchFile('content/a.mp3')).code, 1);
+      assert.equal(asked.length, 1, 'with a pointer the same command line does ask this server');
+    } finally {
+      server.close();
+    }
   });
 
   // `sub/away/../a.mp3` is sub/a.mp3 to a program that shortens the text, and x/a.mp3 to the file system.
@@ -335,6 +381,15 @@ describe('the ignore rule of a stored file', () => {
     }
   });
 
+  test('its own line, taken back by a later rule, is written again at the end', async () => {
+    const root = await repositoryWith({ '.gitignore': '/a.fwix\n!*.fwix\n', 'a.fwix': 'x' });
+    assert.equal(await ignoreInGit(path.join(root, 'a.fwix')), true);
+    assert.equal(await ruleOf(root), '/a.fwix\n!*.fwix\n/a.fwix\n');
+    const { stdout } = await git(root, 'status', '--porcelain', '--untracked-files=all');
+    assert.equal(stdout, '?? .gitignore\n');
+    assert.equal(await ignoreInGit(path.join(root, 'a.fwix')), false);
+  });
+
   test('a tracked file that a pattern covers changes no .gitignore either', async () => {
     const root = await repositoryWith({ '.gitignore': '*.fwix\n', 'a.fwix': 'x' });
     await git(root, 'add', '--force', 'a.fwix');
@@ -354,6 +409,8 @@ describe('the ignore rule of a stored file', () => {
   test('without a usable git, or outside a working tree, it is as before', async () => {
     const broken = await folderWith({ '.git/HEAD': 'x', '.gitignore': '*.fwix\n', 'a.fwix': 'x' });
     assert.equal(await ignoreInGit(path.join(broken, 'a.fwix')), true);
+    assert.equal(await ruleOf(broken), '*.fwix\n/a.fwix\n');
+    assert.equal(await ignoreInGit(path.join(broken, 'a.fwix')), false, 'its line is there');
     assert.equal(await ruleOf(broken), '*.fwix\n/a.fwix\n');
     const repository = await repositoryWith({ 'a.fwix': 'x' });
     const { PATH } = process.env;
