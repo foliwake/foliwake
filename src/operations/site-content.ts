@@ -47,7 +47,17 @@ export interface ContentRoot {
   dispose(): Promise<void>;
 }
 
-export const fixedRoot = (root: string): ContentRoot => ({ root, sourceRoots: null, stale: [], notReread: [], identity: { bindings: [], ledger: [] }, provisional: false, pages: null, mapper: null, dispose: async () => {} });
+export const fixedRoot = (root: string): ContentRoot => ({
+  root,
+  sourceRoots: null,
+  stale: [],
+  notReread: [],
+  identity: { bindings: [], ledger: [] },
+  provisional: false,
+  pages: null,
+  mapper: null,
+  dispose: async () => {},
+});
 
 // The site's published releases from its bucket (src/sources/provenance.ts storePagesReader).
 // `records` (W2): the operation's shared immutable records (the publisher reuses what this read verified).
@@ -57,7 +67,9 @@ export function publishedPagesReader(config: Site, records: OperationRecords | n
     if (!hasUsableStorage(config)) return null;
     const { openStore } = await import('../store/index.js');
     const { storePagesReader } = await import('../sources/provenance.js');
-    return phase('store.published-pages', () => storePagesReader(openStore(config.store), config.id, { records })(stopAt));
+    return phase('store.published-pages', () =>
+      storePagesReader(openStore(config.store), config.id, { records })(stopAt),
+    );
   };
 }
 
@@ -90,7 +102,12 @@ export async function readLiveSiteBlocks(store: Pick<Store, 'get'>): Promise<Liv
       return object.status === 'ok' ? (JSON.parse(object.body.toString('utf8')) as unknown) : null;
     };
     const ref = await json(LIVE_KEY);
-    if (ref === null) return { pack: null, problem: 'The site has no live code release yet, so its site blocks are not defined: run `foliwake code prepare` (it makes release 1), then promote the site code.' };
+    if (ref === null)
+      return {
+        pack: null,
+        problem:
+          'The site has no live code release yet, so its site blocks are not defined: run `foliwake code prepare` (it makes release 1), then promote the site code.',
+      };
     const release = trustRecord('site-release', await json(siteReleaseKey(trustRecord('site-ref', ref).site_release)));
     const pack = await phase('code.blocks', () => readCodeBlocks(store, release.code_release));
     const { authoring: authoringDefault, externalLinks } = await readCodeSiteConfig(store, release.code_release);
@@ -98,9 +115,18 @@ export async function readLiveSiteBlocks(store: Pick<Store, 'get'>): Promise<Liv
     const dialect = authoringDefault === null ? { externalLinks } : { authoringDefault, externalLinks };
     const references = await liveReferences(store, release.code_release, json);
     const authoring = { ...dialect, ...references, codeRelease: release.code_release };
-    return pack ? { pack, ...authoring } : { pack: null, problem: `The live code release ${release.code_release} defines no site blocks (components/<name>/<name>.json): promote site code that defines them.`, ...authoring };
+    return pack
+      ? { pack, ...authoring }
+      : {
+          pack: null,
+          problem: `The live code release ${release.code_release} defines no site blocks (components/<name>/<name>.json): promote site code that defines them.`,
+          ...authoring,
+        };
   } catch (error) {
-    return { pack: null, problem: `The site blocks of the live code release could not be read: ${error instanceof Error ? error.message : String(error)}` };
+    return {
+      pack: null,
+      problem: `The site blocks of the live code release could not be read: ${error instanceof Error ? error.message : String(error)}`,
+    };
   }
 }
 
@@ -128,7 +154,12 @@ async function liveReferences(
  */
 export function liveSiteBlocksReader(config: CredentialedSite): () => Promise<LiveSiteCode & { soft: true }> {
   return async () => {
-    if (config.missingCredentials.length) return { pack: null, problem: 'The site blocks of the live code release cannot be read: the store credentials are missing.', soft: true };
+    if (config.missingCredentials.length)
+      return {
+        pack: null,
+        problem: 'The site blocks of the live code release cannot be read: the store credentials are missing.',
+        soft: true,
+      };
     const { openStore } = await import('../store/index.js');
     return { ...(await readLiveSiteBlocks(openStore(config.store))), soft: true };
   };
@@ -150,15 +181,23 @@ export function liveSyncInputs(config: CredentialedSite) {
  * Unlike the live reader, an unusable release stops the sync (it throws a PublishError): a
  * migration's snapshot checked against anything else would prove nothing.
  */
-export async function readMigrationSiteBlocks(store: Pick<Store, 'get'>, codeRelease: string, sourcePlugins: readonly string[]): Promise<LiveSiteCode & { soft: true }> {
+export async function readMigrationSiteBlocks(
+  store: Pick<Store, 'get'>,
+  codeRelease: string,
+  sourcePlugins: readonly string[],
+): Promise<LiveSiteCode & { soft: true }> {
   const { isCodeReleaseId, verifyCodeArtifact } = await import('../publish/code.js');
   const { PublishError } = await import('../publish/errors.js');
   const { HTML_CONTRACT } = await import('../publish/records.js');
   const { sectionsSourceProblem } = await import('../content/site-code.js');
-  if (!isCodeReleaseId(codeRelease)) throw new PublishError('PUBLISH_BAD_REQUEST', '`--code` must be a code release ID (cd_<64 hex>).');
+  if (!isCodeReleaseId(codeRelease))
+    throw new PublishError('PUBLISH_BAD_REQUEST', '`--code` must be a code release ID (cd_<64 hex>).');
   const artifact = await verifyCodeArtifact(store, codeRelease);
   if (artifact.record.html_contract !== HTML_CONTRACT) {
-    throw new PublishError('INCOMPATIBLE_HTML_CONTRACT', `Code release ${codeRelease} supports html_contract ${artifact.record.html_contract}; this engine compiles pages for ${HTML_CONTRACT}.`);
+    throw new PublishError(
+      'INCOMPATIBLE_HTML_CONTRACT',
+      `Code release ${codeRelease} supports html_contract ${artifact.record.html_contract}; this engine compiles pages for ${HTML_CONTRACT}.`,
+    );
   }
   const problem = sectionsSourceProblem(artifact.authoring, sourcePlugins);
   if (problem !== null) throw new PublishError('CODE_RELEASE_INVALID', problem);
@@ -171,22 +210,43 @@ export async function readMigrationSiteBlocks(store: Pick<Store, 'get'>, codeRel
   const authoring = { ...dialect, references, codeRelease };
   // The code artifact is checked strictly above; the pages against it softly, as every sync.
   if (artifact.blocks) return { pack: artifact.blocks, ...authoring, soft: true };
-  return { pack: null, problem: `Code release ${codeRelease} defines no site blocks (components/<name>/<name>.json).`, ...authoring, soft: true };
+  return {
+    pack: null,
+    problem: `Code release ${codeRelease} defines no site blocks (components/<name>/<name>.json).`,
+    ...authoring,
+    soft: true,
+  };
 }
 
 // A configured site's content root (one local Markdown source is
 // its folder, exactly as before; several sources are combined into a private
 // directory; a remote source needs a selected snapshot, else SOURCE_NOT_SYNCED).
 // `persistIdentity` (preview, publish) records page IDs allocated for new identities.
-export async function openSiteContentRoot(config: Site, { persistIdentity = false, store = persistIdentity, records = null }: { persistIdentity?: boolean; store?: boolean; records?: OperationRecords | null } = {}): Promise<ContentRoot> {
+export async function openSiteContentRoot(
+  config: Site,
+  {
+    persistIdentity = false,
+    store = persistIdentity,
+    records = null,
+  }: { persistIdentity?: boolean; store?: boolean; records?: OperationRecords | null } = {},
+): Promise<ContentRoot> {
   // Plugins are loaded only when a remote source decides the layout.
-  const registry = config.sources.length === 1 && config.sources[0].plugin !== 'local-markdown' ? await loadRegistry() : null;
-  return resolveContentRoot(config, { registry, persistIdentity, ...(store ? { publishedPages: publishedPagesReader(config, records) } : {}) });
+  const registry =
+    config.sources.length === 1 && config.sources[0].plugin !== 'local-markdown' ? await loadRegistry() : null;
+  return resolveContentRoot(config, {
+    registry,
+    persistIdentity,
+    ...(store ? { publishedPages: publishedPagesReader(config, records) } : {}),
+  });
 }
 
 /** A folder in place of the site's sources, unless their identity needs the ledger: no second path around its checks. */
 export function contentFolderRoot(config: Site, folder: string): ContentRoot {
-  if (needsLedger(config.sources)) throw new SourceError('SOURCE_CONTENT_OVERRIDE_REFUSED', `--content cannot be used with site "${config.id}": its sources need the page ledger (reservation, ownership, published-path and stale-source checks). Configure the folder as a source instead.`);
+  if (needsLedger(config.sources))
+    throw new SourceError(
+      'SOURCE_CONTENT_OVERRIDE_REFUSED',
+      `--content cannot be used with site "${config.id}": its sources need the page ledger (reservation, ownership, published-path and stale-source checks). Configure the folder as a source instead.`,
+    );
   return fixedRoot(folder);
 }
 
@@ -199,7 +259,10 @@ export interface OpenedPublisher {
   ctx?: SiteContext;
 }
 
-export async function openSiteContext(config: CredentialedSite, { create = false }: { create?: boolean } = {}): Promise<SiteContext> {
+export async function openSiteContext(
+  config: CredentialedSite,
+  { create = false }: { create?: boolean } = {},
+): Promise<SiteContext> {
   const { createSiteContext } = await import('../sites/context.js');
   const purger = await cachePurger(config);
   return createSiteContext(config, { purger, create });
@@ -222,7 +285,17 @@ export interface OpenSitePublisherOptions {
 // A configured site: binding checks before any write; the store
 // capability probe (which writes _probe/ objects) runs only after they pass.
 // `intent`: the binding check; null for read-only use.
-export async function openSitePublisher({ config, contentRoot, sourceRoots, pinWithLinks = null, mapper = null, onProgress, intent, records = null, linkIntent = null }: OpenSitePublisherOptions): Promise<OpenedPublisher> {
+export async function openSitePublisher({
+  config,
+  contentRoot,
+  sourceRoots,
+  pinWithLinks = null,
+  mapper = null,
+  onProgress,
+  intent,
+  records = null,
+  linkIntent = null,
+}: OpenSitePublisherOptions): Promise<OpenedPublisher> {
   const ctx = await openSiteContext({ ...config, contentRoot }, { create: intent === 'init' });
   try {
     let binding: BindingReport | null = null;
@@ -233,11 +306,21 @@ export async function openSitePublisher({ config, contentRoot, sourceRoots, pinW
       const { ensurePersistedCapabilities } = await import('../store/persisted-capabilities.js');
       const probed = { stateDir: config.stateDir, config: config.store };
       const capabilities = await phase('store.capabilities', () => ensurePersistedCapabilities(ctx.store, probed));
-      if (!capabilities.ok) throw new StoreError('unsupported', `${config.storageTarget}: ${capabilities.failures.join('; ')}`);
+      if (!capabilities.ok)
+        throw new StoreError('unsupported', `${config.storageTarget}: ${capabilities.failures.join('; ')}`);
     }
     // W2: this context's own check above is the operation's binding validation (SiteContext accepts
     // only a report it produced itself, for intent "use", moments ago; anything else is checked again).
-    const publisher = await ctx.openPublisher({ onProgress, requireBinding: Boolean(intent), ...(binding ? { checkedBinding: binding } : {}), ...(sourceRoots ? { sourceRoots } : {}), ...(pinWithLinks ? { pinWithLinks } : {}), ...(mapper ? { mapper } : {}), ...(records ? { records } : {}), ...(linkIntent ? { linkIntent } : {}) });
+    const publisher = await ctx.openPublisher({
+      onProgress,
+      requireBinding: Boolean(intent),
+      ...(binding ? { checkedBinding: binding } : {}),
+      ...(sourceRoots ? { sourceRoots } : {}),
+      ...(pinWithLinks ? { pinWithLinks } : {}),
+      ...(mapper ? { mapper } : {}),
+      ...(records ? { records } : {}),
+      ...(linkIntent ? { linkIntent } : {}),
+    });
     const close = publisher.close.bind(publisher);
     publisher.close = () => {
       close();
