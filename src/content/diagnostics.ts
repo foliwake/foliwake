@@ -5,7 +5,6 @@ import { SEVERITY, type Diagnostic, type Severity } from '@foliwake/release-form
 export { SEVERITY };
 export type { Diagnostic, Severity };
 
-
 export interface DiagnosticInput {
   code: string;
   file: string;
