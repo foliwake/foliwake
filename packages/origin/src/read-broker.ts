@@ -1,7 +1,7 @@
 // The read broker: holds the store credential so the delivery code does not. Delivery asks for one
 // object and says which route it is serving; the broker decides for itself from the live release.
 //
-//   public objects     the live pointer, release records of any age, code files, media, eligibility index pieces
+//   public objects     the live pointer, release records of any age, code files, media, index pieces
 //   route objects      a page body, an index, a sitemap: must belong to the route in the live release,
 //                      and a closed route needs a service token the broker verifies itself
 //   everything else    refused: preview, drafts, anything unknown
@@ -11,16 +11,15 @@
 // for a preview, is therefore readable here by its hash. Public delivery still serves only files a committed
 // live release lists (delivery's eligibility check, contract §2.1).
 //
-// Eligibility index pieces (a root or a shard) are `eligibility/sha256/<sha256>` by shape alone, read whole and
-// never as assets. Roots and shards share the shape, so the broker refuses a piece over the root's ceiling by the
-// size the store reports, before any byte; the tighter shard ceiling is the reader's, per read.
+// Eligibility index pieces are public by their shape alone and read whole, never as assets. Their key class and
+// ceiling come from eligibility-broker.ts: the broker refuses a piece over that ceiling by the size the store
+// reports, before any byte.
 //
 // What this guarantees: new reads from the store are limited as above, also when delivery has a bug or
 // is compromised. It does not cover what delivery already holds or has cached, and a compromised
 // delivery can replay a token it sees until it expires. Release records list closed pages' titles and
 // body digests, not bodies. A read that overlaps a publication can be refused: the page answers 503 once.
 import { ACCESS_FILE, type AccessConfig } from '@foliwake/release-formats/access';
-import { ELIGIBILITY_LIMITS } from '@foliwake/release-formats/eligibility';
 import { digestBytes } from '@foliwake/versioned-repository/canonical';
 import {
   type GetResult,
@@ -31,6 +30,7 @@ import {
   readBounded,
 } from '@foliwake/versioned-repository/store';
 import { BoundedMap } from './bounded-map.js';
+import { INDEX_PIECES } from './eligibility-broker.js';
 import { HEAP_BYTES_PER_RECORD_BYTE, type ReadLimits, createBoundedStore, wholeObjectOf } from './read-limits.js';
 import { checkAccessFile, plainPagePath, routeIsOpen, sitemapTargetOf } from './route-access.js';
 import type { ServiceTokenVerifier } from './service-token.js';
@@ -80,9 +80,6 @@ type StoreObject =
 
 const RELEASE_ID = '[0-9a-f]{32,64}';
 
-/** An eligibility index piece, a root or a shard: public by its shape, and never larger than a root may be. */
-const ELIGIBILITY_PIECE_KEY = /^eligibility\/sha256\/[0-9a-f]{64}$/;
-
 const PUBLIC_KEYS: readonly RegExp[] = [
   /^refs\/live\.json$/,
   new RegExp(`^site-releases/sr_${RELEASE_ID}\\.json$`),
@@ -90,7 +87,7 @@ const PUBLIC_KEYS: readonly RegExp[] = [
   new RegExp(`^code-releases/cd_${RELEASE_ID}\\.json$`),
   new RegExp(`^code/cd_${RELEASE_ID}/[^?#]+$`),
   /^media\/[0-9a-f]{64}\.[a-z0-9]+$/,
-  ELIGIBILITY_PIECE_KEY,
+  INDEX_PIECES.pattern,
 ];
 
 const ROUTE_KEYS = [
@@ -119,9 +116,9 @@ function classifyKey(key: string): StoreObject {
   return { kind: 'unknown' };
 }
 
-/** The most bytes an object at this key may have, when its shape sets a limit: an eligibility piece's. */
+/** The most bytes an object at this key may have, when its shape sets a limit: an index piece's. */
 function ceilingOfKey(key: string): number | null {
-  return ELIGIBILITY_PIECE_KEY.test(key) ? ELIGIBILITY_LIMITS.rootMaxBytes : null;
+  return INDEX_PIECES.pattern.test(key) ? INDEX_PIECES.maxBytes : null;
 }
 
 function overCeiling(key: string, size: number, ceiling: number): ReadRefused {

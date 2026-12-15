@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { ReadRefused, createReadBroker } from '@foliwake/origin/read-broker';
 import { WORKER_READ_LIMITS } from '@foliwake/origin/server';
-import { ELIGIBILITY_LIMITS } from '@foliwake/release-formats/eligibility';
+import { ELIGIBILITY_LIMITS } from '@foliwake/eligibility';
 import { StoreError, createMemoryStore, readBounded } from '@foliwake/versioned-repository/store';
 import { createS3Store } from '@foliwake/versioned-repository/store/s3';
 import { createBrokerStore } from '../../packages/worker-origin/src/broker-store.js';

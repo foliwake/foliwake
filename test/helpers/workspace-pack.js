@@ -24,6 +24,7 @@ export const SHIPPED_PACKAGES = ['@foliwake/drupal', '@foliwake/git-markdown', '
 export const LIBRARY_PACKAGES = {
   '@foliwake/plugin-api': 'packages/plugin-api',
   '@foliwake/versioned-repository': 'packages/versioned-repository',
+  '@foliwake/eligibility': 'packages/eligibility',
   '@foliwake/release-formats': 'packages/release-formats',
   '@foliwake/origin': 'packages/origin',
 };

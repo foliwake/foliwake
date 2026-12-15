@@ -14,7 +14,7 @@ import {
   shardByteLength,
   shardNumber,
   shardObject,
-} from '@foliwake/release-formats/eligibility';
+} from '@foliwake/eligibility';
 import { canonicalBytes } from '@foliwake/versioned-repository/canonical';
 
 import { codeIds, mediaMembers, seeded } from './helpers.js';

@@ -103,6 +103,7 @@
     "@foliwake/cli": "0.14.1",
     "@foliwake/blocks-contract": "0.11.0",
     "@foliwake/drupal": "workspace:*",
+    "@foliwake/eligibility": "workspace:*",
     "@foliwake/git-markdown": "workspace:*",
     "@foliwake/google-docs": "workspace:*",
     "@foliwake/google-drive-markdown": "workspace:*",

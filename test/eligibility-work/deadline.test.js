@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createPieceWork, createWorkGate } from '../../packages/origin/dist/eligibility-work.js';
+import { createPieceWork, createWorkGate } from '@foliwake/eligibility/reader';
 
 import { keyOf, laggingClock, settle, setup, track } from './helpers.js';
 
