@@ -354,27 +354,71 @@ test('without limits, a release outside the committed chain proves nothing', asy
   assert.equal((await get(port, `/${mediaKeyOf(4)}`)).statusCode, 200);
 });
 
-test('an older release within the bound is eligible; beyond it the asset is 404, said in the log', async () => {
+test('beyond the bound a walk answers 503, never 404, and the next request goes on below it', async () => {
   const { store, reads } = storeWithHistory(50);
   const { port, logged } = await originOver(store, { readLimits: limits });
-  assert.equal((await get(port, `/${mediaKeyOf(9)}`)).statusCode, 200);
+  const first = await get(port, `/${mediaKeyOf(15)}`);
+  assert.equal(first.statusCode, 503);
+  assert.equal(first.headers['cache-control'], 'no-store');
+  assert.ok(logged.some((line) => line.includes('read 10 releases, its limit, before its end')), logged.join());
+  assert.ok(logged.some((line) => line.includes('unproved, so not 404')));
+  assert.equal(countOf(reads, 'content-releases/'), 10);
   reads.length = 0;
-  const old = await get(port, `/${mediaKeyOf(10)}`);
-  assert.equal(old.statusCode, 404);
-  assert.equal(old.headers['cache-control'], 'no-store');
-  assert.ok(logged.some((line) => line.includes('stopped at 10 releases')));
+  assert.equal((await get(port, `/${mediaKeyOf(15)}`)).statusCode, 200, 'the next request goes on below');
+  assert.equal(countOf(reads, 'site-releases/'), 6, 'releases 10 to 15: none of those learned before');
+  assert.equal(countOf(reads, 'content-releases/'), 6);
+  reads.length = 0;
+  assert.equal((await get(port, `/${mediaKeyOf(9)}`)).statusCode, 200, 'within the bound');
+  assert.equal(countOf(reads, 'content-releases/'), 0, 'learned by the first request');
 });
 
-test('a walk reads at most the bound, and a request for nothing does not repeat it', async () => {
+test('a request for nothing: 503 in bounded batches until every release is checked, then a 404 kept', async () => {
   const { store, reads } = storeWithHistory(50);
   const { port } = await originOver(store, { readLimits: limits });
   const nothing = `/media/${'f'.repeat(64)}.png`;
-  assert.equal((await get(port, nothing)).statusCode, 404);
+  for (let batch = 0; batch < 4; batch++) {
+    reads.length = 0;
+    const answer = await get(port, nothing);
+    assert.equal(answer.statusCode, 503, `batch ${batch}`);
+    assert.equal(countOf(reads, 'content-releases/'), 10, `batch ${batch} reads its bound`);
+  }
+  reads.length = 0;
+  const absent = await get(port, nothing);
+  assert.equal(absent.statusCode, 404, 'every release of the chain was checked');
+  assert.equal(absent.headers['cache-control'], 'no-store');
   assert.equal(countOf(reads, 'content-releases/'), 10);
   reads.length = 0;
   assert.equal((await get(port, nothing)).statusCode, 404);
   assert.equal(countOf(reads, 'content-releases/'), 0, 'kept as read, within the record budget');
   assert.ok(reads.length <= 3, reads.join());
+});
+
+test('a history within the bound answers a key never published 404 on the first request', async () => {
+  const { store } = storeWithHistory(10);
+  const { port } = await originOver(store, { readLimits: limits });
+  assert.equal((await get(port, `/media/${'f'.repeat(64)}.png`)).statusCode, 404);
+});
+
+test('with limits, an unreadable older release is a 503, never a 404, and is proved once readable', async () => {
+  const missing = [`site-releases/${idOf('sr', 4)}.json`];
+  const { store, restore } = storeWithHistory(8, { missing });
+  const { port, logged } = await originOver(store, { readLimits: limits });
+  assert.equal((await get(port, `/${mediaKeyOf(6)}`)).statusCode, 503);
+  assert.equal((await get(port, `/media/${'f'.repeat(64)}.png`)).statusCode, 503, 'no absence past an unread release');
+  assert.ok(logged.some((line) => line.includes(missing[0])));
+  restore();
+  assert.equal((await get(port, `/${mediaKeyOf(6)}`)).statusCode, 200);
+  assert.equal((await get(port, `/media/${'f'.repeat(64)}.png`)).statusCode, 404);
+});
+
+test('with the Worker limits, a key only release 120 of 150 lists is served, never 404', async () => {
+  const { store } = storeWithHistory(150);
+  const { port } = await originOver(store, { readLimits: { ...WORKER_READ_LIMITS } });
+  const statuses = [];
+  for (let attempt = 0; attempt < 3 && statuses.at(-1) !== 200; attempt++) {
+    statuses.push((await get(port, `/${mediaKeyOf(120)}`)).statusCode);
+  }
+  assert.deepEqual(statuses, [503, 200], 'the first request reads its 100 releases, the next goes on to 120');
 });
 
 test('a code file reads no content release at all', async () => {
@@ -475,6 +519,17 @@ test('walking code history keeps file names to the budget: nothing over it outli
   assert.equal((await head(port, codeUrl(3))).statusCode, 200, 'and it can be proved again');
 });
 
+test('a code release beyond the bound answers 503, never 404, then is served', async () => {
+  const { store } = storeWithCodeHistory(25, 1);
+  const { port, logged } = await originOver(store, { readLimits: limits, assetStreams: HEAD_ONLY_STREAMS });
+  assert.equal((await head(port, codeUrl(14))).statusCode, 503);
+  assert.ok(logged.some((line) => line.includes('its limit, before its end')));
+  assert.equal((await head(port, codeUrl(14))).statusCode, 200);
+  const outside = `/code/${idOf('cd', 99)}/r99/file-0.css`;
+  assert.equal((await head(port, outside)).statusCode, 503, 'releases 15 to 24 are not checked yet');
+  assert.equal((await head(port, outside)).statusCode, 404, 'now the whole chain is');
+});
+
 test('with a hundred large code releases, an older file costs one code release', async () => {
   const { store, reads } = storeWithCodeHistory(100, 200);
   const readLimits = { ...WORKER_READ_LIMITS };
@@ -512,15 +567,83 @@ test('a burst of misses reads a record once, with limits', async () => {
   assert.equal(reads.filter((key) => key === contentKey).length, 1);
 });
 
-test('evidence over its budget is dropped: the current release stays served, an older asset can be 404', async () => {
+test('evidence over its budget is dropped, but no release goes unchecked: no false 404', async () => {
   const { store } = storeWithHistory(4);
   const readLimits = { ...limits, evidenceBytes: 180 };
   const { port, logged } = await originOver(store, { readLimits });
-  assert.equal((await get(port, `/${mediaKeyOf(0)}`)).statusCode, 200);
-  assert.equal((await get(port, `/${mediaKeyOf(1)}`)).statusCode, 200);
-  assert.equal((await get(port, `/${mediaKeyOf(2)}`)).statusCode, 404);
+  for (const index of [0, 1, 2, 3, 2]) {
+    assert.equal((await get(port, `/${mediaKeyOf(index)}`)).statusCode, 200, `release ${index}`);
+  }
   assert.ok(logged.some((line) => line.includes('over its budget')));
+  assert.equal((await get(port, `/media/${'f'.repeat(64)}.png`)).statusCode, 404, 'checked to the end, kept or not');
   assert.equal((await get(port, `/${mediaKeyOf(0)}`)).statusCode, 200);
+});
+
+test('over its budget, a walk keeps nothing as known: a later walk checks the releases again', async () => {
+  const { store, reads } = storeWithHistory(4);
+  // No record is kept either, so every release a walk checks is a read.
+  const readLimits = { ...limits, evidenceBytes: 180, recordCacheBytes: 1 };
+  const { port } = await originOver(store, { readLimits });
+  const nothing = `/media/${'f'.repeat(64)}.png`;
+  assert.equal((await get(port, nothing)).statusCode, 404);
+  reads.length = 0;
+  assert.equal((await get(port, nothing)).statusCode, 404);
+  assert.equal(countOf(reads, 'content-releases/'), 4, reads.join());
+});
+
+test('evidence dropped between two releases of a walk: the walk records nothing as known', async () => {
+  // Held: the second site release, so that the drop falls between the walk's two visits.
+  const heldKey = `site-releases/${idOf('sr', 1)}.json`;
+  const { store, underWay, release } = storeWithHistory(2, { isHeld: (key) => key === heldKey });
+  // Within budget: the first release of a walk (3 keys). Over it: that and a code proof beside it (5 keys).
+  const readLimits = { ...limits, evidenceBytes: 4 * 180 };
+  const { port, logged } = await originOver(store, { readLimits, assetStreams: HEAD_ONLY_STREAMS });
+  const nothing = get(port, `/media/${'f'.repeat(64)}.png`);
+  try {
+    await until(() => underWay.get('site-releases/') === 1);
+    assert.equal((await head(port, `/code/${idOf('cd', 0)}/a.css`)).statusCode, 200);
+    assert.ok(logged.some((line) => line.includes('over its budget')), 'the code request dropped the evidence');
+  } finally {
+    release();
+  }
+  assert.equal((await nothing).statusCode, 404, 'both releases were read by the walk itself');
+  assert.equal((await head(port, `/${mediaKeyOf(0)}`)).statusCode, 200, 'its first release is not known unkept');
+});
+
+test('a walk that passed kept evidence dropped under it answers 503, then the next walk decides', async () => {
+  const heldKey = `site-releases/${idOf('sr', 1)}.json`;
+  let isHolding = false;
+  const { store, underWay, release } = storeWithHistory(2, { isHeld: (key) => isHolding && key === heldKey });
+  // One release per walk; the budget holds one learned release (3 keys) but not a code proof beside it (5).
+  const readLimits = { ...limits, maxHistoryReleases: 1, evidenceBytes: 4 * 180 };
+  const { port } = await originOver(store, { readLimits, assetStreams: HEAD_ONLY_STREAMS });
+  const nothing = `/media/${'f'.repeat(64)}.png`;
+  assert.equal((await get(port, nothing)).statusCode, 503, 'release 0 read and kept, the bound reached');
+  isHolding = true;
+  const second = get(port, nothing);
+  try {
+    await until(() => underWay.get('site-releases/') === 1);
+    assert.equal((await head(port, `/code/${idOf('cd', 0)}/a.css`)).statusCode, 200, 'and it drops the evidence');
+  } finally {
+    release();
+  }
+  const answer = await second;
+  assert.equal(answer.statusCode, 503, 'it passed release 0 by evidence that is gone');
+  assert.equal(answer.headers['cache-control'], 'no-store');
+  assert.equal(answer.headers['retry-after'], '30');
+  assert.equal((await get(port, nothing)).statusCode, 404, 'release 0 read again, release 1 kept: all checked');
+});
+
+test('progress lost to the budget between batches answers 503 on every request, never 404', async () => {
+  const { store } = storeWithHistory(30);
+  // A release costs 3 evidence keys (its media key, its id and its parent): about 15 releases fit.
+  const readLimits = { ...limits, evidenceBytes: 15 * 3 * 180 };
+  const { port, logged } = await originOver(store, { readLimits });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    assert.equal((await get(port, `/${mediaKeyOf(25)}`)).statusCode, 503, `attempt ${attempt}`);
+  }
+  assert.ok(logged.some((line) => line.includes('over its budget')));
+  assert.equal((await get(port, `/${mediaKeyOf(5)}`)).statusCode, 200, 'within the first batch');
 });
 
 test('a bounded store refuses an object over the limit before reading any of it', async () => {

@@ -24,6 +24,66 @@ export type PutCreateOnlyResult = { status: 'created'; token: StoreToken } | { s
 
 export type PutIfMatchResult = { status: 'ok'; token: StoreToken } | { status: 'precondition_failed' } | { status: 'missing' };
 
+/**
+ * What a streamed create-only write declares of its body (file-layer §6.2, streaming put contract): its exact
+ * size, the SHA-256 the caller computed of it (lowercase hex), and the content type to store.
+ */
+export interface StreamPutOptions {
+  bytes: number;
+  sha256: string;
+  contentType?: string;
+}
+
+/** One stored part of a multipart upload: its number (from 1) and the token (ETag) the store answered for it. */
+export interface StoredPart {
+  partNumber: number;
+  token: StoreToken;
+}
+
+/**
+ * Multipart writes (file-layer §6.2, slice 4c), all four or none. A part is written from a stream held to its
+ * declared size and SHA-256 (as putStreamCreateOnly holds a body); writing a part number again replaces it. Nothing
+ * is visible under `key` until completeMultipartCreateOnly, which joins exactly the named parts in order and only
+ * when the key is absent: an existing key answers `exists` and the caller aborts the upload. The completion never joins
+ * bytes other than those the named tokens name: a part replaced since its token was taken fails it (StoreError
+ * 'unavailable', nothing stored; S3, memory) or is joined as the token names it (SeaweedFS 4.48 keeps both). Abort
+ * drops the parts; an upload already completed or aborted is no error.
+ */
+export interface MultipartStore {
+  createMultipart(key: string, options?: { contentType?: string }): Promise<{ uploadId: string }>;
+  putPart(
+    key: string,
+    uploadId: string,
+    partNumber: number,
+    body: ReadableStream<Uint8Array>,
+    options: StreamPutOptions,
+  ): Promise<{ token: StoreToken }>;
+  completeMultipartCreateOnly(
+    key: string,
+    uploadId: string,
+    parts: readonly StoredPart[],
+  ): Promise<PutCreateOnlyResult>;
+  abortMultipart(key: string, uploadId: string): Promise<void>;
+  /**
+   * Whether completeMultipartCreateOnly really is create-only on this store (a store that ignores the condition
+   * replaces an existing key): decided once per store, by a probe where needed. A caller that gets false does not
+   * use multipart writes.
+   */
+  multipartCreateOnly(): Promise<boolean>;
+}
+
+/** Whether a store has the multipart members (all four). */
+export function hasMultipart(store: Store): store is Store & MultipartStore {
+  const parts = store as Partial<MultipartStore>;
+  return (
+    typeof parts.createMultipart === 'function' &&
+    typeof parts.putPart === 'function' &&
+    typeof parts.completeMultipartCreateOnly === 'function' &&
+    typeof parts.abortMultipart === 'function' &&
+    typeof parts.multipartCreateOnly === 'function'
+  );
+}
+
 /** A conditional read's answer: what get() answers, or `not_modified` (the stored ETag is the one asked about; no bytes were sent). */
 export type ConditionalGetResult = GetResult | { status: 'not_modified' };
 
@@ -49,6 +109,26 @@ export interface Store {
   getStream?(key: string, options?: { range?: string }): Promise<StreamResult>;
   /** Writes only when the key is absent (If-None-Match: *). */
   putCreateOnly(key: string, bytes: Uint8Array, contentType?: string): Promise<PutCreateOnlyResult>;
+  /**
+   * Optional: writes one object from a stream, only when the key is absent (streaming put contract, file-layer
+   * §6.2). The store reads `body` with backpressure and never holds the whole of it; a body shorter or longer than
+   * `bytes`, or whose SHA-256 is not `sha256`, fails the call (StoreError 'unavailable', nothing stored); the key
+   * becomes visible only after the whole body is stored, and a refused, failed or cancelled body leaves none (an
+   * 'ambiguous' failure may have stored it: writing again with a new stream answers `exists`); an existing
+   * key answers `exists` and `body` is cancelled. Any other outcome throws, and the caller may call again with a
+   * new stream. A caller treats a store without it as "no streaming": it writes the bytes with putCreateOnly.
+   */
+  putStreamCreateOnly?(
+    key: string,
+    body: ReadableStream<Uint8Array>,
+    options: StreamPutOptions,
+  ): Promise<PutCreateOnlyResult>;
+  /**
+   * Optional: how long a caller waits before it sends a throttled streamed write (StoreError status 429, not
+   * applied) again with a new stream, by attempt (0 first); null: not again. The store's own throttling policy, which
+   * it applies itself to writes of bytes. A store without it is not throttled.
+   */
+  throttleDelay?(attempt: number): number | null;
   /** Replaces the object only when its token is still `token` (If-Match). */
   putIfMatch(key: string, bytes: Uint8Array, token: StoreToken, contentType?: string): Promise<PutIfMatchResult>;
 }

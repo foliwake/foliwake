@@ -1,8 +1,10 @@
-// The publish data provider (src/files/publish-provider.ts) reads each stored file once and shares equal bytes:
-// a companion that many data files name, or two files with the same bytes, are held in memory once.
+// The publish data provider (src/files/publish-provider.ts) hashes each stored file once and shares equal bytes:
+// a companion that many data files name, or two files with the same bytes, are uploaded from one pinned file. It
+// holds no file's bytes: only their path, size and SHA-256.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 
@@ -12,7 +14,7 @@ import { siteWith } from '../content/data-helpers.js';
 const GEO = { type: 'FeatureCollection', features: [] };
 const record = (file) => ({ schema: 'data-companions/1', companions: [{ file, kind: 'shapefile-zip' }] });
 
-test('a companion two data files name, and equal bytes under two names, share one buffer', async () => {
+test('a companion two data files name, and equal bytes under two names, share one pinned file', async () => {
   const dir = await siteWith({
     'data/a.geojson': GEO,
     'data/b.geojson': { ...GEO, name: 'b' },
@@ -28,9 +30,19 @@ test('a companion two data files name, and equal bytes under two names, share on
     const a = provider.stored('data/a.geojson');
     const b = provider.stored('data/b.geojson');
     const shared = 'data/shared.shp.zip';
-    assert.equal(a.companions.get(shared).bytes, b.companions.get(shared).bytes, 'one companion buffer');
-    assert.equal(provider.stored('data/copy.geojson').file.bytes, a.file.bytes, 'equal bytes, one buffer');
-    assert.notEqual(b.file.bytes, a.file.bytes);
+    assert.equal(a.companions.get(shared).path, b.companions.get(shared).path, 'one companion file');
+    assert.equal(provider.stored('data/copy.geojson').file.path, a.file.path, 'equal bytes, one file');
+    assert.equal(provider.stored('data/copy.geojson').file.sha256, a.file.sha256);
+    assert.notEqual(b.file.path, a.file.path);
+    const geo = Buffer.from(JSON.stringify(GEO));
+    assert.deepEqual(Object.keys(a.file).sort(), ['ext', 'path', 'sha256', 'size'], 'no bytes are held');
+    assert.equal(a.file.size, geo.byteLength);
+    assert.equal(
+      a.file.sha256,
+      createHash('sha256')
+        .update(await readFile(a.file.path))
+        .digest('hex'),
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

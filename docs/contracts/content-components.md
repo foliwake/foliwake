@@ -733,6 +733,23 @@ companion record `<file>.companions.json`, when present, names prepared files ne
   helpers `dataMaxBytesOf`, `dataLimitOf`, and the job's media limit), and the engine holds what was acquired, and its
   sync render, to the site's limits (sync option `dataLimits`, engine-side only).
 
+
+**Pointer files amendment (2026-12-14, file-layer slice 4d).** A data link's path `P` may be stood for by a pointer
+file `P.ptr` beside the place of `P`: canonical JSON, at most 1 KiB, exactly `{"schema": "foliwake-pointer/1",
+"sha256", "bytes", "type"}`, one trailing newline (`src/files/pointer.ts`). Resolution: `P.ptr` exists → the file is
+the blob it names (a real `P` beside it is never handed over by a source; locally it is used only when its size and
+SHA-256 match, else `CONTENT_POINTER_MISMATCH`); else `P` (as before). The pointer's `type` must be the media type of
+the format of `P`'s extension and its `bytes` within the kind's limit on the site (`CONTENT_POINTER_INVALID`,
+`CONTENT_DATA_TOO_LARGE`). A preview or publish asks the site's store for `media/<sha256>.<ext>`: present with that
+size and a validation receipt (an object without one is checked once) → accepted, nothing uploaded; another size →
+`CONTENT_POINTER_INVALID`; absent → `CONTENT_POINTER_BLOB_MISSING`. A sync asks the store the same way before its
+snapshot can be selected (a store it cannot ask: `CONTENT_POINTER_UNVERIFIED`, nothing selected). `page check` and
+`foliwake dev` do not ask it; dev serves a file beside a pointer, whole or by range, only while it is the pointer's
+blob (404 otherwise). A pointer must be exactly the canonical bytes the writer makes. A source offers `P.ptr` as the data link's media (plugin helpers `dataMediaFiles`; `.ptr` is
+JSON, at most 1 KiB) and the engine accepts it as a sixth media class. The page's input is the pointer file, not the
+blob: a new pointer is a change of the page, an edit of a real file beside it is not. Pages without pointers are
+unchanged.
+
 ## 6. HTML safety summary
 
 - Author text from Markdown text nodes and from YAML strings becomes hast **text** or attribute values only. The serializer escapes it. No author string is ever parsed as HTML.

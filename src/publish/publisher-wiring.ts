@@ -16,6 +16,7 @@ import { liveStateSteps } from './live-state.js';
 import { commitMigrationOp, migrationReview, migrationTarget, prepareMigrationOp } from './migration-op.js';
 import { migrationPreviewBuild, migrationPreviewCommit, pendingStep, unpreviewStep } from './migration-preview.js';
 import { dataLimit } from './data-limit.js';
+import { storeBlobs } from '../files/pointed.js';
 import { pinPrepare } from './pin-prepare.js';
 import { previewChecks, previewCopies } from './preview-compose.js';
 import { previewComposition } from './preview-composition.js';
@@ -106,7 +107,8 @@ type Code = ReturnType<typeof codeOperations>;
 export function contentOperations(core: PublisherCore, code: Code, settings: PublisherSettings) {
   const { cwd, root, sourceRoots, pinWithLinks, mapper, dbPath, imageResize, imageLoading, data } = settings;
   const pinImages = { imageResize, imageLoading };
-  const pinSettings = { cwd, contentRoot: root, sourceRoots, pinWithLinks, mapper, dbPath, ...pinImages, data };
+  const blobs = storeBlobs(core.store, settings.verifyExisting ?? false);
+  const pinSettings = { cwd, contentRoot: root, sourceRoots, pinWithLinks, mapper, dbPath, ...pinImages, data, blobs };
   const reviewed = reviewedPreviews(core);
   const migration = migrationReview(code);
   const steps = {

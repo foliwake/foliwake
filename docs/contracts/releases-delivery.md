@@ -163,6 +163,12 @@ Stored as `content-releases/cr_example_01.json`.
   committed (the immutable uploads of an earlier attempt stay in the store, in no release). A full rollback and an
   unpublish are not checked: they restore or remove what was live. The engine's release
   view (`src/publish/release-data-files.ts`) reads this record as one row per data file and companion.
+- **Pointer amendment (2026-12-14, file-layer slice 4d).** A data file whose bytes came through a pointer file
+  (content-components.md §5.3) is recorded with `pointer: true` in `metadata.files`, set by the engine from its own
+  resolution (nothing a client sends sets it); its companions follow their own path. `files.maxReleaseBytes` counts
+  only the files without it (each sha256 once, companions always); a pointer-backed file is held to its kind's limit.
+  A pointer-backed file is not uploaded by the preview or publish that lists it: the engine found it in the store.
+  Delivery, rollback and pull treat both alike. Entries without pointer-backed files are unchanged.
 - `metadata.fields` holds the page fields of a page (open front matter keys, content-components.md §2.2): name → text or list of texts. Only on entries of pages that have some, so others keep their digests.
 - `source_digest` is the digest of the pinned Markdown snapshot the body was generated from. It supports conflict detection and audit; it does not appear in HTTP output.
 - No timestamps or operation data are stored here, so identical content yields an identical record.
@@ -951,11 +957,35 @@ A Worker isolate has 128 MiB, shared by all its requests, and going over ends th
 | Bodies kept | 8 MiB | As above |
 | Indexes and sitemaps kept | 8 MiB of heap | As above |
 | Cache copies held until proved | 16 MiB, at most 4 | Not copied: another store read on the next request. Over 16 MiB, never cached |
-| Eligibility evidence | 4 MiB of heap, held to it at the end of each request | Dropped and proved again; an asset only an older release lists can answer 404 meanwhile |
-| Releases read by one history walk | 100 | An asset only an older release lists answers `404 no-store`; logged |
+| Eligibility evidence | 4 MiB of heap, held to it at the end of each request | Dropped and proved again. Over it a walk still checks every release it reads, and keeps nothing of them (amended 2026-12-13) |
+| Releases read by one history walk | 100 | `503 no-store`, never `404`, when the walk has not reached the end of the chain; logged. The next request goes on below what was kept (amended 2026-12-13) |
 | Largest code or media file delivered (`maxAssetBytes`) | 100 MiB, set by `MAX_ASSET_BYTES` in the Worker's configuration | `503 no-store`, before any of it is read; logged with its key and size |
 
 Eligibility looks in the current release first, so the usual asset request walks no history. A walk stops at the release that proves the asset. A code file's proof reads no content release, and of all the code releases it passes it reads only the one asked for: the walk keeps their ids, not their file names. A negative answer is never kept. A burst of misses reads a record or body once per isolate. A history that loops answers 503, in every mode.
+
+**Three outcomes of a walk (amended 2026-12-13).** With limits, a walk for a media key or a live code release ends
+in one of three ways, and only one of them answers `404`:
+
+- **Proved**: a release on the chain lists the key or names the code release. Served after the remaining checks.
+- **Absent**: every release from the current reference to the end of the chain was checked, by this walk or by
+  evidence kept from an earlier one that no request dropped meanwhile. `404 no-store`, as §2.1 says.
+- **Incomplete**: anything else — the walk read its 100 releases before the end, evidence it relied on was dropped
+  while it walked, or (as before) a record could not be read or the history loops. `503 no-store` with
+  `Retry-After`, logged with its reason. Never cached, and never recorded as a negative.
+
+A walk keeps what it learned within the evidence budget: each release it read and passed, with its parent (the
+release that proves the key keeps its evidence, not its parent, and a later walk reads it again). The next walk
+passes those releases without reading them and goes on below, so a history longer than 100 releases is checked in
+batches of 100, one per request, and a key that only an older release lists is served after a `503` or more,
+never answered `404`. A release whose evidence is not kept (over the budget) is still checked for the key asked
+for; it is only checked again by the next walk. Only a walk that kept every release on its path records the path
+as fully known. Evidence over the budget is still dropped at the end of a request, progress with it, and the
+next walk starts again from the reference. A proof stops the walk at the release that lists the key; an absence
+needs the whole chain checked. So a key in batch *n* (or an absence) is reached only while the evidence of the
+*n − 1* completed batches before it is kept together, in the same isolate, with no drop in between; the batch
+that holds the key need not fit, since over the budget a release is still checked. When those preceding batches
+do not fit 4 MiB, the key answers `503` on every request. A new isolate starts from nothing. Delivery by Docker sets no limits: its walk
+reads the whole chain, and has no such outcome.
 
 **CPU time and the asset ceiling.** Delivery by a Worker requires Workers Paid. Its CPU allowance, `limits.cpu_ms`, is set in the Worker's configuration. By [Cloudflare's limits](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) a request has 10 ms of CPU on Workers Free, and on Paid 30 seconds by default and up to 5 minutes. Hashing is what costs: about 18 ms of CPU per MiB read, which is **one measurement**, of one 4.7 MiB trial on the test Worker, not a rate to rely on. At that rate a file of 100 MiB costs about 1.8 s, and one small enough to cache costs twice its share on its first miss.
 
@@ -1064,6 +1094,39 @@ If C1–C5 do not pass, the adapter reports the store as unsupported for publica
 stored size equals the bytes' size (§2). A store without `head` gets no such shortcut: it uploads create-only and
 reads back, as before. The shared conformance suite (`test/store/conformance.js`) checks `head` on every store it
 runs against.
+
+**`putStreamCreateOnly` (streaming put amendment, 2026-12-13, file-layer slice 4b).** An optional member of the
+store port: `putStreamCreateOnly(key, body, { bytes, sha256, contentType })` writes one object from a
+`ReadableStream`, create-only. Every built-in store has it (memory, filesystem, a local bucket, a prefixed view, S3).
+
+| Point | Rule |
+|---|---|
+| Memory | the store reads `body` with backpressure and never holds the whole of it (the memory store excepted: it is the storage) |
+| Size and hash | a body shorter or longer than `bytes`, or whose SHA-256 is not `sha256`, fails the call (`unavailable`), nothing stored |
+| Visibility | the key becomes visible only after the whole body is stored; a refused, failed or cancelled body leaves no object; an `ambiguous` failure (the answer lost after the whole body was sent, or a failed COMMIT) may have stored it: the caller writes again with a new stream, which answers `exists` |
+| Create-only | an existing key answers `exists` and the body is cancelled (an S3 store answers after it received the body, so the body may be read to its end); nothing is overwritten |
+| Result | `created` or `exists`; anything else throws, and the caller may call again with a new stream |
+| Missing member | the publisher reads the file whole into memory, up to 100 MiB, as before; a larger file is refused (`PUBLISH_DATA_LIMIT`) |
+
+How each store holds to it: the body passes through one guard (`stream-body.ts`) that counts and hashes it and holds
+back its last piece until the caller's stream has ended with the declared size and SHA-256, so no store ever receives
+a complete body other than the declared one. The filesystem store keeps a body of up to 4 MiB in its row (as
+`putCreateOnly` does) and a larger one as checked 4 MiB chunks written before the object's row (`filesystem-chunks.ts`);
+the first such body adds two tables to its database (schema 2), and an older engine refuses to open it. The S3 adapter
+sends one `PutObject` with `Content-Length`, `If-None-Match: *` and the SHA-256 as signed payload hash (the headers
+`putCreateOnly` sends, which the capability probe C1 checks), plus `x-amz-checksum-sha256` where the store checks
+that header: decided once per store configuration and process by one probe `PUT` under `_probe/` whose checksum names
+other bytes (refused with `BadDigest` or a checksum-mismatch code: the store checks; stored: it does not, and the probe
+object is deleted again; anything else: the header is not sent). Only the body is streamed, over `node:http(s)`
+(Node's `fetch` read a streamed request body ahead of the socket); a 200 counts only once the whole body was written,
+and a 200 before that is a broken store (`unsupported`, the next operation probes again), never `created`. Its
+timeout restarts while body bytes flow; a 429 is sent again, with a new stream, by the caller (`putImmutableStream`)
+as the store's own throttling settings allow. SeaweedFS 4.48 checks the checksum header and not the payload hash
+(`test/store/s3-stream-put.test.js`); AWS S3, R2 and MinIO are **[unconfirmed]** (the R2 suite runs the same
+contract tests, `test/store/stream-put-conformance.js`; it needs credentials). The guard holds every store to the
+declared bytes either way.
+Preview and publish stream every data file from the pinned copy through it (`src/publish/upload-files.ts`);
+the multipart path of large uploads is slice 4c.
 
 **Probe policy (amended 2026-10-24, speed work package W1 — proposed, pending review; previously: a full probe before every preview and publication).** The fast probe of C1–C5 (`src/store/capabilities.ts`, 19 requests) runs before a preview or publication unless the same process already holds a **successful** probe of the **exact same effective store configuration** that is still valid (`src/store/capability-cache.ts`, `ensureStoreCapabilities()`; used by `openSitePublisher` and the legacy single-site `openStore`). The 10-minute default below is **proposed, pending review**. **Deploy sessions (2026-11-12):** within one `code deploy` (`withCapabilitySession()`, `capability-session.ts`), the first successful probe of a configuration is granted to the rest of that deploy for at most 30 minutes from its start, whatever the TTL; an invalidation revokes it, and nothing outside that deploy (a later manual release, an independent recovery) uses it.
 

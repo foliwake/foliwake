@@ -12,7 +12,10 @@ export interface ReadLimits {
   indexCacheBytes: number;
   /** Proofs that a media key or code file is committed. */
   evidenceBytes: number;
-  /** How many releases one history walk reads. An asset only an older release lists answers 404. */
+  /**
+   * How many releases one history walk reads. A walk that reaches it before the end of the chain answers 503,
+   * never 404; the next walk goes on below what this one kept (chain-walks.ts).
+   */
   maxHistoryReleases: number;
   /**
    * The largest code or media file delivered. Delivery spends CPU on every byte it hashes, so a larger

@@ -156,7 +156,8 @@ test('publish --expect accepts a freshly rendered preview of a data page', async
     const mark = store.log.length;
     const published = await publisher.publish({ pages: ['map'], requestedBy: 'test', expect });
     assert.equal(published.state, 'committed', JSON.stringify(published));
-    const sent = store.log.slice(mark).filter(([op, key]) => op === 'putCreateOnly' && key.startsWith('media/'));
+    const created = (op) => op === 'putCreateOnly' || op === 'putStreamCreateOnly';
+    const sent = store.log.slice(mark).filter(([op, key]) => created(op) && key.startsWith('media/'));
     assert.deepEqual(sent, [], 'publish sends no file the preview stored');
     const liveEntry = (await live(store)).cr.entries['/map'];
     assert.deepEqual(liveEntry.metadata.files, cr.entries['/map'].metadata.files, 'the same record in both channels');

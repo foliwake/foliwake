@@ -27,6 +27,7 @@ import { itemCacheScope, sessionContext } from './session-context.js';
 import { JobFailure, isMissingFolder } from './job-errors.js';
 import { pluginFailure } from './plugin-failure.js';
 import type { Checked } from './validate.js';
+import type { BlobLookup } from '../files/pointed.js';
 import type { KindLimit } from '../files/size-limits.js';
 import type { Limits, SyncOptions } from './coordinator.js';
 
@@ -42,6 +43,11 @@ export interface SiteHostsOption {
   dataExtensions?: readonly string[];
   /** Each data kind's limit on the site (engine-side only, never sent to a plugin); absent: the defaults. */
   dataLimits?: Readonly<Record<string, KindLimit>>;
+  /**
+   * Where a pointer's blob is looked for before a snapshot can be selected (file-layer §4; engine-side only): the
+   * site's store. Absent: a page with a pointer fails the sync (CONTENT_POINTER_UNVERIFIED).
+   */
+  pointerBlobs?: BlobLookup;
 }
 
 export interface JobContext {

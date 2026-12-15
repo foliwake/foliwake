@@ -33,7 +33,7 @@ import {
 } from './records.js';
 import type { PreparedEntry } from './snapshot.js';
 import type { PublisherSteps } from './step-types.js';
-import { uniqueByKey } from './upload-session.js';
+import { putUpload, uniqueByKey } from './upload-session.js';
 import * as timings from '../observability/timings.js';
 
 export type PreviewContentSteps = Pick<
@@ -73,7 +73,7 @@ export function previewContent({ store }: PublisherCore, steps: PreviewContentSt
     await timings.phase('upload.content', () =>
       forEachBounded(
         prepared.flatMap((p) => p.uploads),
-        (item) => session.put(item.key, item.bytes, item.contentType),
+        (item) => putUpload(session, item),
       ),
     );
     await timings.phase('verify.kept', () => verifyKept(composition.kept, session, base));

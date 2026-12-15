@@ -34,50 +34,18 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { StoreError, type StoreErrorKind } from './errors.js';
+import { chunkTables } from './filesystem-chunks.js';
 import { type ReadOp, createReads, sqliteMessage } from './filesystem-reads.js';
+import { FilesystemStoreError, initialise } from './filesystem-schema.js';
+import { type StreamPutContext, streamPut } from './filesystem-stream-put.js';
 import type { HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
+import type { StreamPutOptions } from './types.js';
+
+export { FilesystemStoreError, type FilesystemStoreProblem } from './filesystem-schema.js';
 
 export const DATABASE_FILE = 'foliwake-store.sqlite';
 const SIDECARS = ['-wal', '-shm', '-journal'];
-const SCHEMA = 1;
-// The exact schema. An existing database must match it entry for entry (sqlite_master keeps the
-// statement text), so a same-named table with another definition (e.g. COLLATE NOCASE keys, other
-// constraints, a non-STRICT table) and any extra index, trigger or view are refused.
-const OBJECTS_DDL =
-  'CREATE TABLE objects (key TEXT PRIMARY KEY COLLATE BINARY, token TEXT NOT NULL, content_type TEXT, bytes BLOB NOT NULL, sha256 TEXT NOT NULL, written_at INTEGER) STRICT';
-const META_DDL = 'CREATE TABLE meta (root_id TEXT NOT NULL, root_path TEXT NOT NULL, schema INTEGER NOT NULL) STRICT';
-const SQLITE_STAT_TABLES = new Set(['sqlite_stat1', 'sqlite_stat2', 'sqlite_stat3', 'sqlite_stat4']);
-const EXPECTED_SCHEMA = [
-  { type: 'index', name: 'sqlite_autoindex_objects_1', tbl_name: 'objects', sql: null },
-  { type: 'table', name: 'meta', tbl_name: 'meta', sql: META_DDL },
-  { type: 'table', name: 'objects', tbl_name: 'objects', sql: OBJECTS_DDL },
-];
-
-/** Why a root or its database was refused. */
-export type FilesystemStoreProblem =
-  | 'root_not_directory'
-  | 'root_not_private'
-  | 'foreign_owner'
-  | 'not_regular_file'
-  | 'file_not_private'
-  | 'hard_linked'
-  | 'identity_changed'
-  | 'root_mismatch'
-  | 'not_a_store'
-  | 'unknown_schema';
-
-/** The root or its database cannot be used safely; nothing was written. */
-export class FilesystemStoreError extends Error {
-  readonly problem: FilesystemStoreProblem;
-
-  constructor(problem: FilesystemStoreProblem, message: string, { cause }: { cause?: unknown } = {}) {
-    super(message, { cause });
-    this.name = 'FilesystemStoreError';
-    this.problem = problem;
-  }
-}
-
-type Op = 'get' | 'head' | 'getStream' | 'putCreateOnly' | 'putIfMatch';
+type Op = 'get' | 'head' | 'getStream' | 'putCreateOnly' | 'putStreamCreateOnly' | 'putIfMatch';
 
 /**
  * An injected failure (tests): 'before' fails the call before it is applied, 'commit' fails the
@@ -109,6 +77,11 @@ export interface FilesystemStoreOptions {
 export interface FilesystemStore extends Store {
   head(key: string): Promise<HeadResult>;
   getStream(key: string, options?: { range?: string }): Promise<StreamResult>;
+  putStreamCreateOnly(
+    key: string,
+    body: ReadableStream<Uint8Array>,
+    options: StreamPutOptions,
+  ): Promise<PutCreateOnlyResult>;
   /** The resolved root (realpath). */
   readonly root: string;
   /** Random identity of this store, created with its schema. */
@@ -185,6 +158,28 @@ function privateDatabase(database: string): Stats {
 
 const sameFile = (a: Stats, b: Stats): boolean => a.dev === b.dev && a.ino === b.ino;
 
+const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+
+/** Takes one matching injected fault (tests): each takes one, until its `times` are used. */
+function takeFaultOf(faults: FilesystemFault[], op: Op, key: string, when: FilesystemFault['when']) {
+  const matchesKey = (f: FilesystemFault) =>
+    f.key === undefined || (f.key instanceof RegExp ? f.key.test(key) : f.key === key);
+  const index = faults.findIndex((f) => (f.op === op || f.op === '*') && f.when === when && matchesKey(f));
+  if (index === -1) return null;
+  const fault = faults[index] as FilesystemFault; // index found above
+  fault.times = (fault.times ?? 1) - 1;
+  if (fault.times <= 0) faults.splice(index, 1);
+  return fault;
+}
+
+function rollbackQuietly(db: DatabaseSync): void {
+  try {
+    db.exec('ROLLBACK');
+  } catch {
+    // No transaction was open (SQLite already rolled it back): nothing to undo.
+  }
+}
+
 // A read's injected failure (tests), before it is applied.
 function throwIfInjected(fault: FilesystemFault | null, op: ReadOp, key: string): void {
   const kind = fault?.kind ?? 'unavailable';
@@ -234,28 +229,13 @@ export function createFilesystemStore({ root, faults: initialFaults = [], busyTi
   }
 
   const faults: FilesystemFault[] = initialFaults.map((f) => ({ ...f }));
+  const chunks = chunkTables(db);
   const selectToken = db.prepare('SELECT token FROM objects WHERE key = ?');
   const insert = db.prepare('INSERT INTO objects (key, token, content_type, bytes, sha256, written_at) VALUES (?, ?, ?, ?, ?, ?)');
   const update = db.prepare('UPDATE objects SET token = ?, content_type = ?, bytes = ?, sha256 = ?, written_at = ? WHERE key = ?');
 
-  function takeFault(op: Op, key: string, when: FilesystemFault['when']): FilesystemFault | null {
-    const index = faults.findIndex(
-      (f) => (f.op === op || f.op === '*') && f.when === when && (f.key === undefined || (f.key instanceof RegExp ? f.key.test(key) : f.key === key)),
-    );
-    if (index === -1) return null;
-    const fault = faults[index] as FilesystemFault; // index found above
-    fault.times = (fault.times ?? 1) - 1;
-    if (fault.times <= 0) faults.splice(index, 1);
-    return fault;
-  }
-
-  function rollback(): void {
-    try {
-      db.exec('ROLLBACK');
-    } catch {
-      // No transaction was open (SQLite already rolled it back): nothing to undo.
-    }
-  }
+  const takeFault = (op: Op, key: string, when: FilesystemFault['when']) => takeFaultOf(faults, op, key, when);
+  const rollback = () => rollbackQuietly(db);
 
   /**
    * One conditional write: BEGIN IMMEDIATE, `decide` reads and (maybe) writes, COMMIT. `decide`
@@ -295,27 +275,37 @@ export function createFilesystemStore({ root, faults: initialFaults = [], busyTi
     return outcome.result;
   }
 
-  function writeRow(key: string, bytes: Uint8Array, contentType: string, existing: boolean): string {
+  // `sha256`: of the object, given for a streamed object, whose row keeps no bytes (filesystem-chunks.ts).
+  function writeRow(key: string, bytes: Uint8Array, contentType: string, existing: boolean, sha256 = sha256Of(bytes)) {
     const body = Buffer.from(bytes);
     const token = `"fs-${randomBytes(16).toString('hex')}"`;
-    const sha256 = createHash('sha256').update(body).digest('hex');
+    if (existing) chunks.forget(key); // a streamed object replaced by bytes in its row
     if (existing) update.run(token, contentType, body, sha256, Date.now(), key);
     else insert.run(key, token, contentType, body, sha256, Date.now());
     return token;
   }
+
+  const streamContext: StreamPutContext = {
+    db,
+    chunks,
+    exists: (key) => selectToken.get(key) !== undefined,
+    createOnly: (key, decide) => transaction<PutCreateOnlyResult>('putStreamCreateOnly', key, decide),
+    writeRow: (key, bytes, contentType, sha256) => writeRow(key, bytes, contentType, false, sha256),
+  };
 
   return {
     kind: 'filesystem',
     root: resolved,
     rootId,
     createdSchema,
-    ...createReads(db, (op, key) => throwIfInjected(takeFault(op, key, 'before'), op, key)),
+    ...createReads(db, chunks, (op, key) => throwIfInjected(takeFault(op, key, 'before'), op, key)),
     async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
       return transaction<PutCreateOnlyResult>('putCreateOnly', key, () => {
         if (selectToken.get(key)) return { result: { status: 'exists' }, wrote: false };
         return { result: { status: 'created', token: writeRow(key, bytes, contentType, false) }, wrote: true };
       });
     },
+    putStreamCreateOnly: (key, body, options) => streamPut(streamContext, key, body, options),
     async putIfMatch(key, bytes, token, contentType = 'application/json'): Promise<PutIfMatchResult> {
       return transaction<PutIfMatchResult>('putIfMatch', key, () => {
         const current = selectToken.get(key) as { token: string } | undefined;
@@ -334,72 +324,4 @@ export function createFilesystemStore({ root, faults: initialFaults = [], busyTi
       db.close();
     },
   };
-}
-
-/**
- * Checks an existing store, or creates the schema of a new one. Nothing persistent changes before
- * the check: an existing database is only read until it is known to be this store (exact schema,
- * one meta row, the same root), so a refused foreign database keeps its bytes and journal mode.
- * "No schema at all" is the only state treated as uninitialised (a crash during initialisation
- * rolls back to it); it is then switched to WAL and created in one exclusive transaction, which
- * re-checks under the lock. Later opens take no write lock.
- */
-function initialise(db: DatabaseSync, database: string, resolved: string, hooks: FilesystemHooks): { rootId: string; createdSchema: boolean } {
-  // Every schema object counts, except the statistics tables SQLite itself creates for ANALYZE
-  // (exact names, tables only; a user object named like them is not hidden).
-  const entries = (): Array<{ type: string; name: string; tbl_name: string; sql: string | null }> =>
-    (db.prepare('SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name').all() as Array<{ type: string; name: string; tbl_name: string; sql: string | null }>).filter(
-      (e) => !(e.type === 'table' && SQLITE_STAT_TABLES.has(e.name)),
-    );
-  try {
-    let createdSchema = false;
-    if (entries().length === 0) {
-      db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
-      try {
-        db.exec('BEGIN EXCLUSIVE');
-      } catch (error) {
-        throw new StoreError('unavailable', `${database}: could not lock the new store to initialise it (${sqliteMessage(error)})`, { cause: error });
-      }
-      try {
-        // Another process may have initialised it while this one waited for the lock.
-        if (entries().length === 0) {
-          db.exec(`${OBJECTS_DDL}; ${META_DDL};`);
-          hooks.duringInit?.();
-          db.prepare('INSERT INTO meta (root_id, root_path, schema) VALUES (?, ?, ?)').run(randomBytes(16).toString('hex'), resolved, SCHEMA);
-          createdSchema = true;
-        }
-        db.exec('COMMIT');
-      } catch (error) {
-        try {
-          db.exec('ROLLBACK');
-        } catch {
-          // No transaction left to roll back.
-        }
-        throw error;
-      }
-    }
-    const found = entries();
-    if (JSON.stringify(found) !== JSON.stringify(EXPECTED_SCHEMA)) {
-      throw new FilesystemStoreError(
-        'unknown_schema',
-        `${database} is an SQLite database with an unknown schema (${found.map((e) => `${e.type} ${e.name}`).join(', ') || 'empty'}); only an exact Foliwake filesystem store is opened`,
-      );
-    }
-    const meta = db.prepare('SELECT root_id, root_path, schema FROM meta').all() as Array<{ root_id: string; root_path: string; schema: number }>;
-    const row = meta[0];
-    if (meta.length !== 1 || !row || row.schema !== SCHEMA) throw new FilesystemStoreError('unknown_schema', `${database} has an unknown store schema`);
-    if (row.root_path !== resolved) {
-      throw new FilesystemStoreError(
-        'root_mismatch',
-        `${database} belongs to the store at ${row.root_path}, not ${resolved}: a store linked or copied from another root is refused, and moving a store is not supported`,
-      );
-    }
-    // This is our store: WAL (already set when it was created) and full synchronous commits.
-    db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
-    return { rootId: row.root_id, createdSchema };
-  } catch (error) {
-    if (error instanceof FilesystemStoreError || error instanceof StoreError) throw error;
-    if ((error as { errcode?: number }).errcode === 26) throw new FilesystemStoreError('not_a_store', `${database} is not an SQLite database`, { cause: error });
-    throw error;
-  }
 }
