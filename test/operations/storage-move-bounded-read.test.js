@@ -1,7 +1,8 @@
 // The bounded read of a storage move on S3 (src/operations/storage-move/bounded-read.ts), against the local
 // SeaweedFS of docker-compose.yml (test keys only), with fetch intercepted: every path reads no more than it
 // was allowed, also when the object grows between two requests of one read; a body that breaks while it
-// arrives is a passing failure that the transfer tries again, and one that stalls fails at the read's deadline.
+// arrives is a passing failure that the transfer tries again. A made-up answer whose body stalls fails the read
+// at its deadline.
 // On a local bucket, a streamed object (its row empty, its body in chunks) is read whole, not as its empty row.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
@@ -63,21 +64,38 @@ async function breaking(response) {
   return new Response(body, { status: response.status, headers: response.headers });
 }
 
-/** A response that sends its first 100 bytes and then nothing more, counting its cancellations. */
-async function stalling(response, meter) {
-  const first = new Uint8Array(await response.arrayBuffer()).subarray(0, 100);
+/** A made-up 200 of `size` bytes that sends its first 100 bytes and then nothing more, counting cancellations. */
+function stalling(size, meter) {
   let sent = false;
   const pull = (controller) => {
     if (sent) return new Promise(() => {});
     sent = true;
-    controller.enqueue(first);
+    controller.enqueue(new Uint8Array(100));
   };
   const cancel = () => {
     meter.cancels += 1;
   };
   const body = new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
-  return new Response(body, { status: response.status, headers: response.headers });
+  return new Response(body, { status: 200, headers: { 'content-length': String(size), etag: '"stalls"' } });
 }
+
+describe('the deadline of a move read (a made-up store answer)', () => {
+  test('a body that stalls after its headers fails the read at its deadline, and is cancelled', async () => {
+    const meter = { cancels: 0 };
+    const config = {
+      endpoint: 'http://127.0.0.1:9',
+      bucket: 'made-up',
+      region: 'us-east-1',
+      accessKeyId: 'k',
+      secretAccessKey: 's',
+      timeoutMs: 50,
+      fetch: async () => stalling(4096, meter),
+    };
+    const reading = placeOf(config).store.readWithin('reads/stalls', 4096);
+    await assert.rejects(reading, { name: 'StoreError', kind: 'unavailable', message: /deadline/ });
+    assert.equal(meter.cancels, 1, 'the stalled body was cancelled');
+  });
+});
 
 describe('bounded reads on S3 (local SeaweedFS)', { skip: env.skip }, () => {
   const cleanups = [];
@@ -136,19 +154,6 @@ describe('bounded reads on S3 (local SeaweedFS)', { skip: env.skip }, () => {
     }
     const got = await withFetch(intercept, () => placeOf(config).store.readWithin(key, 11));
     assert.deepEqual([got.status, got.body.toString(), typeof got.token, gets], ['ok', 'hello world', 'string', 2]);
-  });
-
-  test('a body that stalls after its headers fails the read at its deadline, and is cancelled', async () => {
-    const key = 'reads/stalls';
-    const { config } = await bucketWith(key, Buffer.alloc(4096, 1));
-    const meter = { cancels: 0 };
-    async function intercept(request, real) {
-      if (!isGetOf(request, key)) return real(request);
-      return stalling(await real(request), meter);
-    }
-    const reading = withFetch(intercept, () => placeOf({ ...config, timeoutMs: 300 }).store.readWithin(key, 4096));
-    await assert.rejects(reading, { name: 'StoreError', kind: 'unavailable', message: /deadline/ });
-    assert.equal(meter.cancels, 1, 'the stalled body was cancelled');
   });
 
   test('a body that breaks while it arrives is tried again, and the copy succeeds', async () => {

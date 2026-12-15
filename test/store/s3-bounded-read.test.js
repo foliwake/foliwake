@@ -142,10 +142,14 @@ function madeUpStore(answer) {
   return { store: createS3Store({ ...config, fetch: fetchAnswer, throttleRetries: 0 }), requests };
 }
 
-/** A body that gives `first` and then nothing; `cancel` runs when it is cancelled, `stalled` when it stalls. */
-function stallingBody(first, cancel, stalled = () => {}) {
+/**
+ * A body that gives `first` and then nothing; `cancel` runs when it is cancelled, `stalled` when it stalls. With
+ * `ends`, it ends after `first` instead of stalling.
+ */
+function stallingBody(first, cancel, stalled = () => {}, ends = false) {
   let given = false;
   const pull = (controller) => {
+    if (given && ends) return controller.close();
     if (given) {
       stalled();
       return new Promise(() => {});
@@ -157,6 +161,19 @@ function stallingBody(first, cancel, stalled = () => {}) {
 }
 
 const never = () => new Promise(() => {});
+
+/** An answer that never comes, but fails as fetch does when the request's signal aborts. */
+function pendingUntilAborted(request) {
+  return new Promise((resolve, reject) => {
+    request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true });
+  });
+}
+
+/** Waits, a turn at a time, until `holds()` (at most 1,000 turns). */
+async function until(holds) {
+  for (let turn = 0; turn < 1000 && !holds(); turn += 1) await nextTurn();
+  assert.ok(holds(), 'the condition came to hold');
+}
 const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('S3 bounded reads: deadlines, cancellations, contradictions (made-up answers)', () => {
@@ -216,4 +233,42 @@ describe('S3 bounded reads: deadlines, cancellations, contradictions (made-up an
     const got = await readBounded(full.store, 'k', 4);
     assert.deepEqual([got.status, got.body.toString()], ['ok', 'abcd']);
   });
+
+  test('a 200 naming 9 bytes in its Content-Range, without Content-Length, that sends 4: never 4 bytes', async () => {
+    const answer = (request) => {
+      if (request.method === 'HEAD') return new Response(null, { headers: { 'content-length': '4' } });
+      const headers = { 'content-range': 'bytes 0-8/9', etag: '"t"' };
+      return new Response(
+        stallingBody(Buffer.from('abcd'), () => {}, undefined, true),
+        { headers },
+      );
+    };
+    const { store } = madeUpStore(answer);
+    await assert.rejects(readBounded(store, 'k', 64), { name: 'StoreError', kind: 'integrity' });
+  });
+
+  for (const [what, status, headers] of [
+    ['a chunked 200', 200, { etag: '"t"' }],
+    ['a 416 without a total', 416, {}],
+  ]) {
+    test(`${what}: the deadline aborts the HEAD it waits for`, async () => {
+      const heads = [];
+      const answer = (request) => {
+        if (request.method !== 'HEAD')
+          return new Response(
+            stallingBody(Buffer.alloc(0), () => {}),
+            { status, headers },
+          );
+        heads.push(request);
+        return pendingUntilAborted(request);
+      };
+      const { store } = madeUpStore(answer);
+      const deadline = new AbortController();
+      const reading = readBounded(store, 'k', 64, { signal: deadline.signal });
+      await until(() => heads.length === 1);
+      deadline.abort();
+      await assert.rejects(reading, { name: 'StoreError', kind: 'unavailable' });
+      assert.equal(heads[0].signal.aborted, true, 'the HEAD request was aborted');
+    });
+  }
 });

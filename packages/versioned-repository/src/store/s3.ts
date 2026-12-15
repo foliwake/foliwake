@@ -13,9 +13,7 @@ import { count, countAccess, storeRequest } from '../instrumentation.js';
 import { configIdentity, fetchIdentity, invalidateStoreCapabilities, setStoreIdentity } from './capability-cache.js';
 import { StoreError } from './errors.js';
 import { type RequestParts, encodeKey, signS3Request } from './s3-signing.js';
-import { answerOfStreamedGet, headSizeOf } from './s3-streams.js';
-import { boundedErrorBody, isMissingKey } from './s3-error-body.js';
-import { headerReads } from './s3-header-reads.js';
+import { objectReads } from './s3-object-reads.js';
 import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes, s3ErrorCode } from './s3-errors.js';
 import { tokenOfAnswer, unexpectedAnswer } from './s3-errors.js';
 import { checksumChecked } from './s3-checksum.js';
@@ -24,7 +22,7 @@ import { probeRequests } from './s3-multipart-probe.js';
 import { streamedPut, throttleDelayOf } from './s3-stream-put.js';
 import { fetchTransport, nodeTransport } from './s3-stream-transport.js';
 import { type StoreMetrics, recordBackoff, recordLogical, recordPhysical } from './metrics.js';
-import type { ConditionalGetResult, GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
+import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
 import type { MultipartStore, StreamPutOptions } from './types.js';
 
 const SIGNING = Symbol('s3.internals');
@@ -233,8 +231,9 @@ export function createS3Store({
   const streaming = { timeoutMs, metrics, objectUrl, transport, countsSent: isOwnFetch };
   const completionProbe = { identity, remove: probes.remove, store: () => store };
 
-  const headerContext = { timeoutMs, throttleRetries, throttleDelayMs, metrics, objectUrl, fetch: fetchImpl };
-  const readHeaders = headerReads({ ...headerContext, sign: signedRequest });
+  const readContext = { timeoutMs, throttleRetries, throttleDelayMs, metrics, objectUrl, fetch: fetchImpl };
+  const answers = { unexpected, tokenOf, request: sendThrottled, get: (key: string) => store.get(key) };
+  const reads = objectReads({ ...readContext, ...answers, sign: signedRequest });
 
   const store: S3Store = {
     kind: 's3',
@@ -260,46 +259,9 @@ export function createS3Store({
       throw unexpected('get', key, res, false);
     },
 
-    // A 304 counts only when the answer states exactly the strong tag asked about: RFC 9110 compares
-    // If-None-Match weakly, and a weak validator (W/"…") does not promise identical bytes
-    // (§8.8.1, §13.1.2); a 304 without an ETag cannot show which comparison matched. Any other
-    // 304 is "unknown": the object is read with get() and its SHA-256 compared by the caller.
-    async getIfNoneMatch(key, etag): Promise<ConditionalGetResult> {
-      if (typeof etag !== 'string' || !/^"[^"]+"$/.test(etag)) throw new TypeError(`getIfNoneMatch ${key}: etag must be a strong entity tag ("…")`);
-      const res = await sendThrottled('get', key, objectUrl(key), { method: 'GET', headers: { 'If-None-Match': etag }, write: false });
-      if (res.status === 304) {
-        const stated = res.headers.get('etag');
-        if (stated === etag) {
-          count('store.not-modified');
-          return { status: 'not_modified' };
-        }
-        return store.get(key);
-      }
-      if (res.status === 200) return { status: 'ok', body: res.body, token: tokenOf(res, 'get', key), contentType: res.headers.get('content-type') };
-      if (res.status === 404) {
-        // A missing bucket is a misconfiguration, never "the key is absent".
-        if (s3ErrorCode(res.body.toString('utf8')) === 'NoSuchBucket') throw unexpected('get', key, res, false);
-        return { status: 'missing' };
-      }
-      throw unexpected('get', key, res, false);
-    },
-
-    async head(key): Promise<HeadResult> {
-      const response = await readHeaders({ op: 'head', key, method: 'HEAD', headers: {} });
-      if (response.status === 404) return { status: 'missing' };
-      if (response.status !== 200) throw unexpected('head', key, await boundedErrorBody(response), false);
-      return { status: 'ok', size: headSizeOf(response, key), contentType: response.headers.get('content-type') };
-    },
-
-    async getStream(key, { range, signal } = {}): Promise<StreamResult> {
-      const headers: Record<string, string> = range ? { Range: range } : {};
-      const response = await readHeaders({ op: 'get', key, method: 'GET', headers, signal });
-      const isAnswered = response.status === 200 || response.status === 206 || response.status === 416;
-      if (isAnswered) return answerOfStreamedGet({ key, range, head: () => store.head(key) }, response);
-      const error = await boundedErrorBody(response, signal);
-      if (isMissingKey(error)) return { status: 'missing' };
-      throw unexpected('get', key, error, false);
-    },
+    getIfNoneMatch: (key, etag) => reads.getIfNoneMatch(key, etag),
+    head: (key) => reads.head(key),
+    getStream: (key, options) => reads.getStream(key, options),
 
     async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
       const res = await sendThrottled('putCreateOnly', key, objectUrl(key), {

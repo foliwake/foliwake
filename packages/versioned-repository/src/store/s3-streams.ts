@@ -70,21 +70,27 @@ function partLength({ key, range }: StreamedGet, response: Response): number {
 /**
  * A 200 is the whole object. A Content-Range beside it must name the whole object, of the stated length: one
  * that names a part (or that cannot be read) contradicts the 200, and the answer is refused, never taken whole.
+ * Answers the total it names, or null when there is none.
  */
-function checkWholeRange(key: string, response: Response, stated: number | null): void {
+function wholeRangeTotal(key: string, response: Response, stated: number | null): number | null {
   const contentRange = response.headers.get('content-range');
-  if (contentRange === null) return;
+  if (contentRange === null) return null;
   const part = partOf(contentRange);
   const isWhole = part !== null && part.start === 0 && part.end === part.total - 1;
   const agrees = isWhole && (stated === null || stated === part.total);
   if (!agrees) throw refused(key, `a 200 whose Content-Range ${contentRange} is not the whole object`);
+  return part.total;
 }
 
-/** The bytes a 200 carries: its `Content-Length`, or else the object's size by a HEAD. */
+/**
+ * The bytes a 200 carries: its `Content-Length`, else the total its Content-Range names, else the object's
+ * size by a HEAD. The body is then held to that size by its reader.
+ */
 async function wholeLength({ key, head }: StreamedGet, response: Response): Promise<number> {
   const stated = statedLength(response, `get ${key}`);
-  checkWholeRange(key, response, stated);
+  const ranged = wholeRangeTotal(key, response, stated);
   if (stated !== null) return stated;
+  if (ranged !== null) return ranged;
   const facts = await head();
   if (facts.status !== 'ok') throw refused(key, 'the object went missing between GET and HEAD');
   return facts.size;
