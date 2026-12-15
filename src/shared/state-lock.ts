@@ -53,14 +53,25 @@ const HELD = new Set<string>();
 type InsideLeases = ReadonlyMap<object, string>;
 const INSIDE = new AsyncLocalStorage<InsideLeases>();
 
-/** True when the current call runs inside a call that holds `lock`'s lease. */
+/**
+ * True when the current call runs inside a call that still holds `lock`'s lease.
+ * A callback left behind by a finished call inherits that call's lease, already released:
+ * it takes its own. Every lease has a new owner, so another call's lease is never mistaken for it.
+ */
 function insideLease(lock: object): boolean {
-  return INSIDE.getStore()?.has(lock) ?? false;
+  const owner = INSIDE.getStore()?.get(lock);
+  return owner !== undefined && HELD.has(owner);
 }
 
-/** Runs `fn` with `lock`'s lease added to the leases of the current context. */
+/** The inherited leases still held; released ones would pile up in a chain of detached callbacks. */
+function heldLeases(): Map<object, string> {
+  const inherited = INSIDE.getStore() ?? new Map<object, string>();
+  return new Map([...inherited].filter(([, owner]) => HELD.has(owner)));
+}
+
+/** Runs `fn` with `lock`'s lease added to the held leases of the current context. */
 function runWithLease<T>(lock: object, owner: string, fn: () => Promise<T>): Promise<T> {
-  const leases = new Map(INSIDE.getStore());
+  const leases = heldLeases();
   leases.set(lock, owner);
   return INSIDE.run(leases, fn);
 }
