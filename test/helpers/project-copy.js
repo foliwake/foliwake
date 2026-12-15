@@ -24,6 +24,7 @@ const LIBRARY_PACKAGE_DIRS = {
   'release-formats': 'packages/release-formats',
   origin: 'packages/origin',
   'indexed-file': 'packages/indexed-file',
+  'tabular-core': 'packages/tabular-core',
 };
 
 // node_modules of `original` relinked into `copy`: every entry links to the original, except the

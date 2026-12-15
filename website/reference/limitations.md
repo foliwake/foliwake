@@ -315,6 +315,40 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - The history viewer and `foliwake dev --remote` show images only, not data files.
   - `data` is accepted as the older name of `files` (its `allow` lists extensions such as `".csv"`); it will be
     removed once nothing uses it.
+- Indexed files (`.fwix`, format 2, draft; `foliwake index build` and `index verify`, first version,
+  2026-12-14):
+  - An indexed file answers lookups and scans by its key only: no filters over other columns, no sorting by
+    another column, no text search, no joins. Each access path is a file of its own.
+  - The format is a draft ([spec](https://github.com/foliwake/foliwake/blob/main/docs/contracts/indexed-file.md)):
+    files written today may need a rebuild before it is frozen.
+  - A site cannot link a `.fwix` yet (an `indexed` file kind is planned), and there is no browser reader yet
+    (planned in `@foliwake/client`).
+  - `foliwake index inspect`, `index diff` and building a view from a primary file (`--from`) are not there yet.
+  - An indexed file is public data once it is published: anyone with its address can read it whole, block by
+    block (the index lists first keys, every block its keys). Rebuilding or rolling back does not take an
+    earlier published file off the internet while a release in the history names it.
+  - `index build` reads CSV and JSONL, plain or `.gz`; no Parquet. Payloads are rows (`row-json/1`,
+    `row-json-group/1`); opaque `bytes` payloads come only from an application's own builder through
+    `@foliwake/indexed-file`. Pages from rows (`pages`, `datasetPage`) wait for the planned `tabular` source plugin.
+  - The policy refuses column names that look personal unless they are acknowledged. It is a warning against
+    accidents: it cannot detect personal data in values.
+  - The secret check compares rows with the credential values that the site configuration names (`--config`,
+    `FOLIWAKE_CONFIG` or `./foliwake.config.json`, with the sites of a site store; a named configuration other
+    than the folder's stops the build): with the engine's secret set, a value of 3 characters or more anywhere in
+    a cell, a shorter one as a whole cell. Outside a site configuration the build has no secret check and says so;
+    it never knows credentials that the configuration does not name.
+  - One thread compresses: no parallel workers yet (2.3 million rows: about 55 s on a laptop). `--memory` bounds
+    what the sort buffer allocates (row bytes and 28 bytes of numbers a row); a growing buffer and the sort hold a
+    short-lived copy. Merging adds, per run (at most 64), a 64 KiB read buffer, the bytes of one unfinished entry
+    and one parsed entry; the writer holds one block and one leaf page. JavaScript's heap may grow past these
+    until it collects (`--max-old-space-size` caps it).
+  - The parsers hold one input record (at most 16 MiB) and may use many times its size in memory while they read
+    it; `--memory` does not bound them.
+  - Normalized values are checked for credentials after their text has been checked (which serializes them once,
+    bounded by the field size), and before the row's payload is made.
+  - The new file is staged in a private folder next to `--out` and moved there only after the whole check; an
+    interrupted build (Ctrl-C, SIGTERM) removes its scratch, a killed one (SIGKILL) may leave private
+    `.<name>.staging-*` and work folders, which no build reads again.
 - Git text with Drive images (`git-markdown` with `driveImages`, not accepted yet; see
   [connect a Git repository](/guide/connect-git#images-from-a-google-drive-folder)):
   - A change in the Drive art folder alone starts no sync (no Git push, no Drive notification is watched): run
