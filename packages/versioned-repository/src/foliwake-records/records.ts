@@ -7,7 +7,10 @@ import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
 import type { ContentEntryMetadata } from './entry-metadata.js';
 
+import type { IndexManifestEntry, SiteReleaseEligibility, SitemapManifestEntry } from './release-fields.js';
+
 export type { ContentEntryMetadata, EntryDataFile, EntryStoredFile } from './entry-metadata.js';
+export type { IndexManifestEntry, SiteReleaseEligibility, SitemapManifestEntry } from './release-fields.js';
 
 // ---------------------------------------------------------------- IDs
 // Serialized strings are unchanged; the prefixes keep the kinds apart at
@@ -69,30 +72,6 @@ export interface SourceRepository {
 /** Operation kinds recorded on site releases (`preview` for the preview channel). */
 export type SiteReleaseOperationKind = 'content_publish' | 'unpublish' | 'code_release' | 'rollback_full' | 'rollback_code' | 'preview' | 'site_migration';
 
-/**
- * One query index of a site release (docs/contracts/releases-delivery.md): the
- * digest of the immutable object `<prefix>indexes/sha256/<hex>`, its row count
- * and its columns (`path` first, then the declared properties).
- */
-export interface IndexManifestEntry {
-  digest: Digest;
-  rows: number;
-  columns: string[];
-}
-
-/**
- * The sitemap of a site release (query-index.md §3): the digest of the
- * immutable object `<prefix>sitemaps/sha256/<hex>`, the canonical origin its
- * URLs were built with (pinned at preparation), the number of URLs, and the path it is served at when
- * query.yaml names one other than `/sitemap.xml` (absent: `/sitemap.xml`).
- */
-export interface SitemapManifestEntry {
-  digest: Digest;
-  origin: string;
-  urls: number;
-  target?: string;
-}
-
 /** site-releases/<sr>.json and preview/site-releases/<sr>.json (contract §3.3). Optional fields are absent, not null. */
 export interface SiteReleaseRecord {
   schema: 'site-release/1';
@@ -140,6 +119,8 @@ export interface SiteReleaseRecord {
   indexes?: Record<string, IndexManifestEntry>;
   /** The sitemap (query-index.md §3); absent: none was built (no sitemap configured, no origin, or an older release). */
   sitemap?: SitemapManifestEntry;
+  /** The eligibility index of the release's committed chain (release-fields.ts). Absent: none was settled. */
+  eligibility?: SiteReleaseEligibility;
   created_at: string;
 }
 

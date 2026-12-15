@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ELIGIBILITY_LIMITS, buildEligibilityIndex, layoutBits } from '@foliwake/release-formats/eligibility';
+import { ELIGIBILITY_LIMITS, buildEligibilityIndex, layoutBits } from '@foliwake/eligibility';
 
 import { SITE, buildLive, codeIds, mediaMembers, piecesOf, randomHex, readAll, seeded, shuffled } from './helpers.js';
 

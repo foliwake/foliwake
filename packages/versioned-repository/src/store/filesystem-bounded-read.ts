@@ -12,6 +12,9 @@
 //   the recorded size gives it (SQL again), so a damaged size or chunk never brings more than the ceiling;
 //   each is checked against its own SHA-256 and the whole against the object's.
 //
+// A caller's admission (`admit(size)`, types.ts) needs the size before any byte: the read then runs in one read
+// transaction, the size selected first without the BLOB, and the bytes of that same version only once admitted.
+//
 // Counters (instrumentation.ts) say what a read did: `store.filesystem.bounded.selects` (bounded statements
 // run), `store.filesystem.bounded.inline-bytes` and `store.filesystem.bounded.chunk-bytes` (BLOB bytes
 // SQLite returned, counted as they are selected, before any check), `store.filesystem.bounded.refused`
@@ -20,7 +23,8 @@ import { createHash } from 'node:crypto';
 import type { StatementSync } from 'node:sqlite';
 
 import { count } from '../instrumentation.js';
-import { type BoundedReadResult, tooLarge } from './bounded-read.js';
+import { deadlinePassed } from './bounded-body.js';
+import { type BoundedReadOptions, type BoundedReadResult, admitted, tooLarge } from './bounded-read.js';
 import { StoreError } from './errors.js';
 import { CHUNK_BYTES, type ChunkTables, type StreamedBody, isStreamedRow } from './filesystem-chunks.js';
 import { type Row, checkedBytes, factsOfRow, sqliteMessage, streamedBodyOf } from './filesystem-rows.js';
@@ -30,9 +34,11 @@ export const BOUNDED_SQL =
   'SELECT token, content_type, sha256, length(bytes) AS size, ' +
   'CASE WHEN length(bytes) <= ? THEN bytes END AS bytes FROM objects WHERE key = ?';
 
+/** One bounded statement; any BLOB it returns is counted here, as selected, whatever the read does with it. */
 function selectWithin(select: StatementSync, key: string, maxBytes: number): Row | undefined {
   const row = runSelect(select, key, maxBytes);
   count('store.filesystem.bounded.selects');
+  if (row && row.bytes !== null) count('store.filesystem.bounded.inline-bytes', (row.bytes as Uint8Array).byteLength);
   return row;
 }
 
@@ -53,7 +59,6 @@ function refused(size: number): BoundedReadResult {
 /** An inline row: refused by its length, or its BLOB (counted as selected) checked against its SHA-256. */
 function inlineAnswer(row: Row, key: string): BoundedReadResult {
   if (row.bytes === null) return refused(Number(row.size));
-  count('store.filesystem.bounded.inline-bytes', (row.bytes as Uint8Array).byteLength);
   return { status: 'ok', body: checkedBytes(row, key), ...factsOfRow(row) };
 }
 
@@ -96,18 +101,51 @@ function streamedWithin(select: StatementSync, key: string, maxBytes: number, ch
   if (!row) return { status: 'missing' } satisfies BoundedReadResult;
   if (!isStreamedRow(row)) return inlineAnswer(row, key); // replaced by an inline row meanwhile
   const stored = streamedBodyOf(chunks, key);
-  if (stored.size > maxBytes) return refused(stored.size);
+  if (checkedSize(key, stored.size) > maxBytes) return refused(stored.size);
   const body = chunksWithin(chunks, key, stored, row.sha256 as string);
   return { status: 'ok', body, ...factsOfRow(row) } satisfies BoundedReadResult;
 }
 
-/** readBounded(): the object of `key` within `maxBytes`, by its shape. */
+/** A recorded size, only when it is one: a damaged row's negative or fractional size never reaches admission. */
+function checkedSize(key: string, size: number): number {
+  if (Number.isSafeInteger(size) && size >= 0) return size;
+  throw new StoreError('integrity', `${key}: the recorded size ${size} is not a size`);
+}
+
+/** A ceiling no length is within: the statement answers the row's length and never its BLOB. */
+const SIZE_ONLY = -1;
+
+/**
+ * Inside one read transaction: the object's size without any of its bytes (an inline row's length, a streamed
+ * body's recorded size), the caller's admission, and only then the bytes of that same version.
+ */
+function admittedWithin(
+  select: StatementSync,
+  key: string,
+  maxBytes: number,
+  chunks: ChunkTables,
+  options: BoundedReadOptions,
+) {
+  const sized = selectWithin(select, key, SIZE_ONLY);
+  if (!sized) return { status: 'missing' } satisfies BoundedReadResult;
+  const stored = isStreamedRow(sized) ? streamedBodyOf(chunks, key) : null;
+  const size = checkedSize(key, stored ? stored.size : Number(sized.size));
+  if (size > maxBytes || !admitted(key, options, size)) return refused(size);
+  if (stored === null) return inlineAnswer(selectWithin(select, key, maxBytes) as Row, key);
+  const body = chunksWithin(chunks, key, stored, sized.sha256 as string);
+  return { status: 'ok', body, ...factsOfRow(sized) } satisfies BoundedReadResult;
+}
+
+/** readBounded(): the object of `key` within `maxBytes`, by its shape; admitted by its size when the caller asks. */
 export function readObjectWithin(
   select: StatementSync,
   key: string,
   maxBytes: number,
   chunks: ChunkTables,
+  options: BoundedReadOptions = {},
 ): BoundedReadResult {
+  if (options.signal?.aborted) throw deadlinePassed(key);
+  if (options.admit) return chunks.snapshot(() => admittedWithin(select, key, maxBytes, chunks, options));
   const row = selectWithin(select, key, maxBytes);
   if (!row) return { status: 'missing' };
   if (!isStreamedRow(row)) return inlineAnswer(row, key);

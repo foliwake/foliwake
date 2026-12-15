@@ -20,6 +20,9 @@ importers:
       '@foliwake/drupal':
         specifier: workspace:*
         version: link:plugins/drupal
+      '@foliwake/eligibility':
+        specifier: workspace:*
+        version: link:packages/eligibility
       '@foliwake/git-markdown':
         specifier: workspace:*
         version: link:plugins/git-markdown
@@ -29,6 +32,9 @@ importers:
       '@foliwake/google-drive-markdown':
         specifier: workspace:*
         version: link:plugins/google-drive-markdown
+      '@foliwake/indexed-file':
+        specifier: workspace:*
+        version: link:packages/indexed-file
       '@foliwake/origin':
         specifier: workspace:*
         version: link:packages/origin
@@ -41,6 +47,9 @@ importers:
       '@foliwake/server':
         specifier: 0.11.0
         version: 0.11.0
+      '@foliwake/tabular-core':
+        specifier: workspace:*
+        version: link:packages/tabular-core
       '@foliwake/versioned-repository':
         specifier: workspace:*
         version: link:packages/versioned-repository
@@ -239,8 +248,23 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  packages/indexed-file:
+    dependencies:
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+
+  packages/eligibility:
+    dependencies:
+      '@foliwake/versioned-repository':
+        specifier: workspace:*
+        version: link:../versioned-repository
+
   packages/origin:
     dependencies:
+      '@foliwake/eligibility':
+        specifier: workspace:*
+        version: link:../eligibility
       '@foliwake/release-formats':
         specifier: workspace:*
         version: link:../release-formats
@@ -261,6 +285,12 @@ importers:
       yaml:
         specifier: 2.9.1
         version: 2.9.1
+
+  packages/tabular-core:
+    dependencies:
+      '@foliwake/indexed-file':
+        specifier: workspace:*
+        version: link:../indexed-file
 
   packages/versioned-repository:
     dependencies:

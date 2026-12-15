@@ -48,6 +48,7 @@
       "drive": {
         "description": "Google Drive lessons on this computer: check one, move Markdown to Docs, remove or hide IDs"
       },
+      "index": { "description": "Indexed files (.fwix): build one from rows under a dataset policy, check one whole" },
       "integration": { "description": "Editor integrations (server process)" }
     }
   },
@@ -103,13 +104,16 @@
     "@foliwake/cli": "0.14.1",
     "@foliwake/blocks-contract": "0.11.0",
     "@foliwake/drupal": "workspace:*",
+    "@foliwake/eligibility": "workspace:*",
     "@foliwake/git-markdown": "workspace:*",
     "@foliwake/google-docs": "workspace:*",
     "@foliwake/google-drive-markdown": "workspace:*",
+    "@foliwake/indexed-file": "workspace:*",
     "@foliwake/origin": "workspace:*",
     "@foliwake/plugin-api": "workspace:*",
     "@foliwake/release-formats": "workspace:*",
     "@foliwake/server": "0.11.0",
+    "@foliwake/tabular-core": "workspace:*",
     "@foliwake/versioned-repository": "workspace:*",
     "@logtape/logtape": "2.4.2",
     "@logtape/redaction": "2.4.2",

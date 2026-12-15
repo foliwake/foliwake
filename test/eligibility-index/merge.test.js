@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { eligibilityWarnings, mergeEligibilityIndex, parseRoot } from '@foliwake/release-formats/eligibility';
+import { eligibilityWarnings, mergeEligibilityIndex, parseRoot } from '@foliwake/eligibility';
 import { canonicalBytes, digestBytes } from '@foliwake/versioned-repository/canonical';
 
 import {

@@ -12,6 +12,7 @@ import {
   isOperationRow,
   isTextOrNull,
 } from './db-rows.js';
+import { PREVIEW_TARGET_RELEASE } from './db-schema.js';
 
 /**
  * The stored intent JSON. Written only by this module from a PublishIntent;
@@ -117,6 +118,30 @@ export function intentWrites(
       });
       if (state) intent.state = state;
       if (message !== null) intent.message = message;
+    },
+  };
+}
+
+const COMMITTED_MARKS = [...COMMITTED].map(() => '?').join(', ');
+
+// The newest committed preview operation that targets a site release, through the preview index.
+const COMMITTED_PREVIEW = `SELECT * FROM operations
+  WHERE kind = 'preview' AND ${PREVIEW_TARGET_RELEASE} = ? AND state IN (${COMMITTED_MARKS})
+  ORDER BY created_at DESC, rowid DESC LIMIT 1`;
+
+// Whether one exists, without reading its body.
+const HAS_COMMITTED_PREVIEW = `SELECT 1 AS found FROM operations
+  WHERE kind = 'preview' AND ${PREVIEW_TARGET_RELEASE} = ? AND state IN (${COMMITTED_MARKS}) LIMIT 1`;
+
+/** The committed preview operation of a site release, found by the preview index. */
+export function previewReads({ q }: Statements): Pick<PublisherDatabase, 'committedPreview' | 'hasCommittedPreview'> {
+  return {
+    committedPreview(siteRelease) {
+      const row = checkedOne(q(COMMITTED_PREVIEW).get(siteRelease, ...COMMITTED), isOperationRow, 'operations');
+      return row ? rowToIntent(row) : null;
+    },
+    hasCommittedPreview(siteRelease) {
+      return q(HAS_COMMITTED_PREVIEW).get(siteRelease, ...COMMITTED) !== undefined;
     },
   };
 }

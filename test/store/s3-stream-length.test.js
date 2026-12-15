@@ -26,7 +26,9 @@ function bucketWithoutLength({ headLength = String(BYTES.length), records = {}, 
     if (key in records) return new Response(records[key], { status: 200, headers: { etag: '"r"' } });
     if (request.method === 'HEAD') {
       heads.push(key);
-      return new Response(null, { status: 200, headers: headLength === null ? {} : { 'content-length': headLength } });
+      const length = headLength === null ? {} : { 'content-length': headLength };
+      // The HEAD describes the same version as the GET: the same ETag (s3-streams.ts).
+      return new Response(null, { status: 200, headers: { ...length, etag: '"t"' } });
     }
     const range = request.headers.get('range');
     if (range === 'bytes=1-2') {

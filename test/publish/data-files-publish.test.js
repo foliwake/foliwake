@@ -12,6 +12,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { releaseDataFiles } from '../../dist/publish/release-data-files.js';
+import { dataLinkTag } from '../content/data-helpers.js';
 import { cleanupAll, live, readJson, setup } from './helpers.js';
 
 after(cleanupAll);
@@ -103,10 +104,8 @@ test('publish stores the data file and its companion; the record names no key; a
     assert.equal((await store.get(`media/${geo}.geojson`)).body.toString('utf8'), JSON.stringify(TROOPS));
     assert.equal((await store.get(`media/${zip}.zip`)).body.toString('utf8'), 'PK-zip-bytes');
     const body = await bodyOf(store, entry);
-    assert.match(
-      body,
-      new RegExp(`<a href="/media/${geo}\\.geojson" type="application/geo\\+json" data-file="geojson">`),
-    );
+    const link = dataLinkTag({ href: `/media/${geo}.geojson`, name: 'troops.geojson' });
+    assert.ok(body.includes(`${link}Army</a>`), body);
     assert.doesNotMatch(body, /shp\.zip|\.zip"/, 'a companion never appears in the HTML');
     const again = await publisher.publish({ pages: ['map'], requestedBy: 'test' });
     assert.equal(again.state, 'noop', JSON.stringify(again));

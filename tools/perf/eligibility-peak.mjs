@@ -20,21 +20,22 @@
 //   --mode both|held|natural   --requests 50  --roots 1  --shards 50  --pieces 4  --bytes-mib 4
 //   --wait-ms 2000  --latency-ms 20  --cache-mib 52  --record-mib 12  --copies 4  --copy-mib 4
 //   --sample-ms 2  --hold-timeout-ms 60000
-//   --store <module>     a module exporting createStore (tools/perf/eligibility-peak/plugins.mjs)
+//   --store <module>     a module exporting createStore (the interface: packages/eligibility/src/bench/plugins.ts)
 //   --decoder <module>   a module exporting decodeRecord (the same file describes the interface)
 //   --json               print the result as JSON
 //
 // For the gate before indexed delivery is switched on, the run is repeated with the real release-record
 // decoder (--decoder) and the real read path (--store: the broker over an S3 store, read through the
 // Worker's streaming adapter), and then inside the Worker runtime itself under its enforced memory limit,
-// where common.mjs, held.mjs and natural.mjs run unchanged with that runtime's memory probe. The cap and the
-// wait are fixed from those runs.
+// where the benchmark internals (`@foliwake/eligibility/bench`) run unchanged with that runtime's memory probe.
+// The cap and the wait are fixed from those runs.
+//
+// This launcher parses the options, loads the modules a run names, passes their functions in and prints.
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { MEBIBYTE, prepare } from './eligibility-peak/common.mjs';
-import { runHeld } from './eligibility-peak/held.mjs';
-import { runNatural } from './eligibility-peak/natural.mjs';
-import { loadPlugin } from './eligibility-peak/plugins.mjs';
+import { MEBIBYTE, createStore, decodeRecord, runPeak } from '@foliwake/eligibility/bench';
 
 const NUMBER_OPTIONS = {
   requests: 50,
@@ -90,6 +91,16 @@ function scenarioOptions(number) {
   };
 }
 
+const DEFAULT_PLUGINS = { createStore, decodeRecord };
+
+/** The exports of a plugin module given on the command line, or the benchmark's default. */
+async function loadPlugin(modulePath, name) {
+  if (!modulePath) return DEFAULT_PLUGINS[name];
+  const loaded = await import(pathToFileURL(path.resolve(modulePath)).href);
+  if (typeof loaded[name] !== 'function') throw new Error(`${modulePath} does not export ${name}()`);
+  return loaded[name];
+}
+
 const mib = (bytes) => (bytes / MEBIBYTE).toFixed(1);
 const outcomesText = (outcomes) =>
   Object.entries(outcomes)
@@ -131,14 +142,12 @@ async function main() {
   };
   if (!globalThis.gc) throw new Error('run with node --expose-gc: live figures need a collection');
   const options = scenarioOptions(number);
-  const prepared = prepare(options, plugins);
-  const held = values.mode === 'natural' ? null : await runHeld(options, plugins, prepared);
-  const natural = values.mode === 'held' ? null : await runNatural(options, plugins, prepared);
+  const { cachesBytes, held, natural } = await runPeak(options, plugins, values.mode);
   if (values.json) {
-    console.log(JSON.stringify({ estimate: 'node', cachesBytes: prepared.cachesBytes, held, natural }, null, 2));
+    console.log(JSON.stringify({ estimate: 'node', cachesBytes, held, natural }, null, 2));
     return;
   }
-  if (held) printHeld(held, prepared.cachesBytes);
+  if (held) printHeld(held, cachesBytes);
   if (natural) printNatural(natural);
 }
 

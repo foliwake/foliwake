@@ -116,6 +116,7 @@ test('resolveMediaFile serves only confined, exact-case, regular image files', a
     './images/road.jpg': 'CONTENT_IMAGE_PATH',
     'images\\road.jpg': 'CONTENT_IMAGE_PATH',
     'images/road.jpg\u0000': 'CONTENT_IMAGE_PATH',
+    'images/ro\u0085ad.jpg': 'CONTENT_IMAGE_PATH',
     '.hidden/road.jpg': 'CONTENT_IMAGE_PATH',
     'images/.road.jpg': 'CONTENT_IMAGE_PATH',
     'images/link.jpg': 'CONTENT_IMAGE_OUTSIDE_ROOT',

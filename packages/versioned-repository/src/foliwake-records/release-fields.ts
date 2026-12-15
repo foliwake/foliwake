@@ -1,0 +1,35 @@
+// Fields of a site release record that are objects of their own (contract §3.3), beside records.ts.
+import type { Digest } from '../canonical.js';
+
+/**
+ * One query index of a site release (docs/contracts/releases-delivery.md): the
+ * digest of the immutable object `<prefix>indexes/sha256/<hex>`, its row count
+ * and its columns (`path` first, then the declared properties).
+ */
+export interface IndexManifestEntry {
+  digest: Digest;
+  rows: number;
+  columns: string[];
+}
+
+/**
+ * The sitemap of a site release (query-index.md §3): the digest of the
+ * immutable object `<prefix>sitemaps/sha256/<hex>`, the canonical origin its
+ * URLs were built with (pinned at preparation), the number of URLs, and the path it is served at when
+ * query.yaml names one other than `/sitemap.xml` (absent: `/sitemap.xml`).
+ */
+export interface SitemapManifestEntry {
+  digest: Digest;
+  origin: string;
+  urls: number;
+  target?: string;
+}
+
+/**
+ * The eligibility field of a site release: exactly one of its two forms, a root or the reason there is none.
+ * Declared here by shape, because this package cannot import `@foliwake/eligibility`, which depends on it.
+ * That package's `EligibilityField` must equal it exactly; a type test there holds them together.
+ */
+export type SiteReleaseEligibility =
+  | { epoch: number; root: Digest; unindexed?: never }
+  | { epoch: number; unindexed: 'overflow' | 'damaged_base'; root?: never };

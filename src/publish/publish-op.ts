@@ -268,7 +268,7 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       const { prepared } = await timings.phase('content.prepare', () =>
         pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation: live.sr.code_release }),
       );
-      if (expect && reviewed) comparePreviewed(prepared, reviewed.cr, expect, reviewed.pendingCode);
+      if (expect && reviewed) comparePreviewed(prepared, reviewed, expect);
 
       recordSelection(intent, live, prepared);
       db.saveIntent(intent, ts());

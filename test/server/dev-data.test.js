@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { createDevServer } from '../../dist/server/server.js';
-import { DATA, TROOPS, pageText, siteWith } from '../content/data-helpers.js';
+import { DATA, TROOPS, TROOPS_LINK, pageText, siteWith } from '../content/data-helpers.js';
 
 let dir;
 const servers = [];
@@ -38,10 +38,7 @@ async function start(data) {
 test('the page links /media/data/troops.geojson, which is served as application/geo+json', async () => {
   const get = await start(DATA);
   const page = await (await get('/p')).text();
-  assert.match(
-    page,
-    /<a href="\/media\/data\/troops\.geojson" type="application\/geo\+json" data-file="geojson">Army<\/a>/,
-  );
+  assert.ok(page.includes(`${TROOPS_LINK}Army</a>`), page);
   const response = await get('/media/data/troops.geojson');
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'application/geo+json');

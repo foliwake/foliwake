@@ -24,8 +24,11 @@ export const SHIPPED_PACKAGES = ['@foliwake/drupal', '@foliwake/git-markdown', '
 export const LIBRARY_PACKAGES = {
   '@foliwake/plugin-api': 'packages/plugin-api',
   '@foliwake/versioned-repository': 'packages/versioned-repository',
+  '@foliwake/eligibility': 'packages/eligibility',
   '@foliwake/release-formats': 'packages/release-formats',
   '@foliwake/origin': 'packages/origin',
+  '@foliwake/indexed-file': 'packages/indexed-file',
+  '@foliwake/tabular-core': 'packages/tabular-core',
 };
 
 // `pnpm pack` of one workspace package into its own directory (prepack builds the engine).

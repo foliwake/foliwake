@@ -2,12 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import {
-  INDEX_BYTES_AT_ONCE,
-  INDEX_READS_AT_ONCE,
-  INDEX_WAIT_MS,
-  createWorkGate,
-} from '../../packages/origin/dist/eligibility-work.js';
+import { INDEX_BYTES_AT_ONCE, INDEX_READS_AT_ONCE, INDEX_WAIT_MS, createWorkGate } from '@foliwake/eligibility/reader';
 
 import { ROOT, SHARD, keyOf, settle, setup, track } from './helpers.js';
 

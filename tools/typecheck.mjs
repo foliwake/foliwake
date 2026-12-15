@@ -13,10 +13,14 @@ const TSC = createRequire(import.meta.url).resolve('typescript/bin/tsc');
 // [tsconfig, extra tsc arguments]: projects that emit are checked with --noEmit.
 const PROJECTS = [
   ['packages/versioned-repository/tsconfig.json', ['--noEmit']],
+  ['packages/eligibility/tsconfig.json', ['--noEmit']],
+  ['packages/eligibility/test/tsconfig.json', []],
   ['packages/release-formats/tsconfig.json', ['--noEmit']],
   ['packages/origin/tsconfig.json', ['--noEmit']],
   ['packages/plugin-api/tsconfig.json', ['--noEmit']],
   ['packages/plugin-api/tsconfig.examples.json', []],
+  ['packages/indexed-file/tsconfig.json', ['--noEmit']],
+  ['packages/tabular-core/tsconfig.json', ['--noEmit']],
   ['tsconfig.json', ['--noEmit']],
   ['tsconfig.types.json', []],
   ['admin-ui/tsconfig.json', []],

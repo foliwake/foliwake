@@ -1,0 +1,95 @@
+{
+  "writer": "fwix-writer/1",
+  "vectors": [
+    {
+      "name": "string-row",
+      "file": "string-row.fwix",
+      "bytes": 871,
+      "sha256": "6130dc666df588b0c9b1aab190d3868f3884774f06cd8c8185a2cb146752bad8",
+      "levels": 1,
+      "records": 5,
+      "recordsDigest": "1833b00d2aae48d36de6f9a3216b25fd5b95e3b14f29dab3e84b6da6a44a6840"
+    },
+    {
+      "name": "hash64-bytes",
+      "file": "hash64-bytes.fwix",
+      "bytes": 8702,
+      "sha256": "9b4fc50ed5f29d73f072129edac4f60cb154498c10b7928b3684c62939bcb314",
+      "levels": 1,
+      "records": 300,
+      "recordsDigest": "f0c2ec9893585e884bc05a496d43ca2ee38e8c679c87fa4b33ad6c7e82c0c7b2"
+    },
+    {
+      "name": "stored-fallback",
+      "file": "stored-fallback.fwix",
+      "bytes": 70317,
+      "sha256": "73da8ede82401a6de9cd011fcf63f0c52f73bce434cf1c222b868afff3bc03fb",
+      "levels": 1,
+      "records": 2,
+      "recordsDigest": "9889161a44b0e3a31e25eaf3d81858e6c1a15d350524275eecd73794eee927fc"
+    },
+    {
+      "name": "composite-timetable",
+      "file": "composite-timetable.fwix",
+      "bytes": 715,
+      "sha256": "423a86d0b4fc1f0284baf587557cebaea850d2bb5d2011f892d309c15feaaaef",
+      "levels": 1,
+      "records": 6,
+      "recordsDigest": "7baa9430299face757f0f2b0e93ca9ff3aba268cafa5d34f4dee7bebfe733978"
+    },
+    {
+      "name": "u64-fixed",
+      "file": "u64-fixed.fwix",
+      "bytes": 450,
+      "sha256": "d70f8ceabc8ea4733eae1eb52295ebb6a7787b2bb722e86ccf41fa56ee061402",
+      "levels": 1,
+      "records": 7,
+      "recordsDigest": "e667a419b56c7b1080c810fa2a308b6499529abf2aab32dac26c286e48e5c446"
+    },
+    {
+      "name": "bytes-key",
+      "file": "bytes-key.fwix",
+      "bytes": 288,
+      "sha256": "dd0109148134082a2472080ee22880c739dfc64bd91ff6410e024939cc1de6af",
+      "levels": 1,
+      "records": 3,
+      "recordsDigest": "f9657d4fd8b93f7fbcde7291111ba1cb5a39c626e9058d995f369ca62e626e5e"
+    },
+    {
+      "name": "geo-stores",
+      "file": "geo-stores.fwix",
+      "bytes": 707,
+      "sha256": "281942115bcc575968215c18dc67d8581248145b8f85790f43c7dfdcad60e7bf",
+      "levels": 1,
+      "records": 8,
+      "recordsDigest": "1cfecc007e14641eba4075e5e35c61f54d415e9b36caa8e5d75a106c4d1b3985"
+    },
+    {
+      "name": "group",
+      "file": "group.fwix",
+      "bytes": 523,
+      "sha256": "c394888da073a9d5d2ce809a48758839c8e9a31928c56550d0f186390137be39",
+      "levels": 1,
+      "records": 3,
+      "recordsDigest": "d429544cfc6f6fc94b3533b764d10834ef8044b6cd721ac79d99006722a60128"
+    },
+    {
+      "name": "empty",
+      "file": "empty.fwix",
+      "bytes": 286,
+      "sha256": "18fb3667341e5d18b0487e714419698f147bb84650642ba39c0f2e3d32232bff",
+      "levels": 1,
+      "records": 0,
+      "recordsDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "two-levels",
+      "file": "two-levels.fwix",
+      "bytes": 30881,
+      "sha256": "2df4942a902424ca1a5654c550f34b911299f523d1480982d4e8c31af9345e0c",
+      "levels": 2,
+      "records": 600,
+      "recordsDigest": "e8cbddcf58f17ac41766486cc8fc83d4af23373717198e735a9e15109d0de8a9"
+    }
+  ]
+}

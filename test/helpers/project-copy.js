@@ -21,8 +21,11 @@ const LIBRARY_PACKAGE_DIRS = {
   drupal: 'plugins/drupal',
   'google-drive-markdown': 'plugins/google-drive-markdown',
   'versioned-repository': 'packages/versioned-repository',
+  eligibility: 'packages/eligibility',
   'release-formats': 'packages/release-formats',
   origin: 'packages/origin',
+  'indexed-file': 'packages/indexed-file',
+  'tabular-core': 'packages/tabular-core',
 };
 
 // node_modules of `original` relinked into `copy`: every entry links to the original, except the

@@ -157,7 +157,12 @@ test('a package source change: typecheck (package-only build, no emit) and full 
   const stale = new Set(['@foliwake/versioned-repository']);
   for (const library of LIBRARY_PACKAGES) if (library.dependsOn.some((name) => stale.has(name))) stale.add(library.name);
   const expected = [...stale].sort();
-  assert.deepEqual(expected, ['@foliwake/origin', '@foliwake/release-formats', '@foliwake/versioned-repository']);
+  assert.deepEqual(expected, [
+    '@foliwake/eligibility',
+    '@foliwake/origin',
+    '@foliwake/release-formats',
+    '@foliwake/versioned-repository',
+  ]);
   assert.deepEqual(compiled.sort(), expected);
   await assertCurrentEngineRuns();
 });

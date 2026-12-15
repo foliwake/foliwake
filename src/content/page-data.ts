@@ -1,12 +1,14 @@
 // The data links of one page (page.ts, only on a site with the `data` setting): every link to a data file is checked
 // (path rules, then the file and its companions, src/files/provider.ts), marked for its HTML and listed in
 // `PageResult.data`. It runs before blocks are read, so a data link in a block field renders like one in the body.
+import path from 'node:path';
+
 import type { Definition, Link, LinkReference, Root } from 'mdast';
 import { visitParents } from 'unist-util-visit-parents';
 
 import type { DataSettings, FileKindId } from '../files/kinds.js';
 import type { DataProvider, DescribedData } from '../files/provider.js';
-import { markDataLink } from './data-link-html.js';
+import { type DataLinkMark, markDataLink } from './data-link-html.js';
 import { checkDataReference, isDataLink } from './data-reference.js';
 import { type Report, retype, startOf } from './page-walk.js';
 import { chapterAt, narrationProblem } from './narration.js';
@@ -64,11 +66,16 @@ export async function prepareDataLinks(tree: Root, layout: SectionLayout | null,
   const described = new Map<string, DescribedData>();
   for (const link of dataLinksOf(tree, facts.settings)) {
     const file = await checkDataLink(link, facts, described);
-    markDataLink(link, file && { type: file.contentType, kind: file.kind });
+    markDataLink(link, file && markOf(file));
     if (file?.kind === 'audio') await checkNarration(link, file, { tree, layout, facts });
     if (file) link.url = file.url;
   }
   if (described.size > 0) facts.result.data = pageDataOf(described);
+}
+
+// The name comes from the path the link resolved to: for a file behind a pointer that is the file, not its `.ptr`.
+function markOf(file: DescribedData): DataLinkMark {
+  return { type: file.contentType, kind: file.kind, name: path.posix.basename(file.source) };
 }
 
 // The data links of the tree, reference links resolved in place (as page-walk.ts resolves them).
