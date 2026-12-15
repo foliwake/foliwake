@@ -95,13 +95,14 @@ The current `refs/live.json` and the site-release `parent` chain rooted there ar
   to whoever knows its hash. For a format that takes ranges (registry v2 amendment below), one byte range is answered
   `206` where the origin streams assets; the store-read origin sends the whole file.
 - **Kinds registry v2 amendment (2026-12-13).** Each row of `DATA_FILE_FORMATS` (`@foliwake/release-formats/data-files`)
-  carries the type and the delivery of one stored format: `range`, `disposition` (`inline` or `attachment`) and
+  carries the type and the delivery of one stored format: `range`, `rangesOnlyAbove` (the size above which a file is
+  sent in parts only, §8.6.8; null for every format but `.fwix`), `disposition` (`inline` or `attachment`) and
   `sandbox` (`Content-Security-Policy: default-src 'none'; sandbox`). The engine's kinds registry takes its data
   formats' types and deliveries from that table and refuses to start when they disagree. A format without `range`
   (`.geojson`, `.csv`, `.json`, `.txt`) ignores `Range` on every origin and in `foliwake dev`: the whole file, `200`,
   no `Accept-Ranges` (Varnish still answers ranges from its own copy, §8.6.2). Asset cache keys moved to format `v10`
   with this amendment, so no asset cached with the earlier headers is served again. `.mp3`, `.fwix` (an indexed file,
-  added 2026-12-15) and the `.zip` companion answer one range as before; no current format is sandboxed. A stored key
+  added 2026-12-15; over 8 MiB by §8.6.8) and the `.zip` companion answer one range as before; no current format is sandboxed. A stored key
   keeps its format's own extension; only true aliases of one format are folded, and no data format has one yet. An
   origin deployed before a row was added serves that format without its type: deploy the origins (a Worker, the Docker
   server) before a site allows a new kind.
@@ -834,7 +835,7 @@ Guarantee: after commit, the origin is immediately correct. CDN copies converge 
 - Plain bodies (§3.4.4) follow the HTML rules above, including the `stale-if-error` grace.
 - **Rolling out plain URLs and plain/2 on an existing cache:** [plain-html-urls.md](plain-html-urls.md) §2.
 
-### 8.6 Delivery by a Cloudflare Worker (amended 2026-11-07; §8.6.7 2026-11-16)
+### 8.6 Delivery by a Cloudflare Worker (amended 2026-11-07; §8.6.7 2026-11-16; §8.6.8 2026-12-15)
 
 `packages/worker-origin` runs the same origin in a Cloudflare Worker, reading the store through a read broker Worker. Status at this amendment: built and run on a test Worker with a test bucket only. No production site is delivered this way. Nothing here changes a Docker origin or a site that does not name it in configuration.
 One exception since 2026-12-13: §8.6.2 applies to the Docker origin's live and preview listeners too.
@@ -852,7 +853,8 @@ A Worker's cache lookup and access checks run in the Worker, so no cache outside
 
 #### 8.6.2 HEAD, Range and streaming
 
-Eligible code and media are streamed from the store and never held whole in memory:
+Eligible code and media are streamed from the store and never held whole in memory. An indexed file over 8 MiB has its
+own rule, §8.6.8, in place of what this section says of GET, HEAD, Range, `If-None-Match` and caching:
 
 - **GET.** Bytes pass through as they arrive, counted and hashed. `Content-Length` is the object's size, and the ETag names the hash. A store that sends other bytes or another number of them fails the response.
 - **What a failed check can do.** The status, the headers and all but the last chunk have already gone, and **bytes already sent cannot be recalled**. The newest chunk is held back until the next one arrives and the last until the whole file is proved, so the response never completes: the reader sees a failed transfer, not a finished file. A browser reports the load as failed and does not keep it, but a partly drawn image, or a player or application that used the bytes as they arrived, has used them. If the check fails before anything went, as it can for a file of one chunk, the runtime answers a bare `500`, `no-store`, in place of the 200. The failure is logged with the key. The same request fails again until the object is repaired.
@@ -889,12 +891,12 @@ differences:
   against its SHA-256 (SQLite reads a value only whole); an S3-compatible store reads only the range.
 - Behind Varnish (`foliwake server` with its cache, `cache:up`), Varnish drops `Range` from a cacheable fetch, fetches
   the whole file, which the origin checks as above, and answers ranges and `If-Range` from its copy. A request that
-  Varnish passes (credentials, cookies, an unknown host) reaches the origin with its `Range`, and the origin's `206` is
-  not stored.
+  Varnish passes (credentials, cookies, an unknown host, every `.fwix` address) reaches the origin with its `Range`, and
+  the origin's `206` is not stored. A passed `Range` that is not one range is answered as the origin decides.
 
 `foliwake dev` answers one range of a data file whose format takes ranges (registry v2 amendment, §2.1) the same way,
 with `Cache-Control: no-store` and the SHA-256 of the file as its ETag, and a matching `If-None-Match` with `304`.
-Its image variants ignore `Range`.
+Its image variants ignore `Range`. An indexed file over 8 MiB is sent in parts only (§8.6.8).
 
 #### 8.6.3 Freshness: the 5-minute bound, and no outage grace
 
@@ -1002,6 +1004,52 @@ A closed path (§8.6.1) opens with `Authorization: Bearer <JWT>` from an applica
 - **`path` is the exact request path**, as sent on the wire: dot segments resolved and characters percent-encoded as a URL does, without the query. A token for `/lessons/a` does not open `/lessons/a.plain.html`; one for `/lessons/query-index.json` opens it with any `?offset`/`limit`. HEAD and GET of a path share a token's meaning.
 - **Checking.** Delivery and broker check the same way (`@foliwake/origin/service-token`): ES256 only, a listed `kid`, `iss` = `TOKEN_ISSUER`, `aud` = `site:<SITE>`, `iat`, `exp` and `path` present, `exp - iat` ≤ 120 s, `iat` not in the future, 5 s of clock skew. Anything else is the 401 of §8.6.1.
 - **Keys.** `TOKEN_PUBLIC_JWK` holds a JWK Set `{"keys": [...]}`, 1–10 ES256 public keys, each with its own `kid`; one JWK, the form before this amendment, is still read as a set of one. A private key, a duplicate `kid` or another curve is refused when the Worker loads. Rotation: add the new key to both Workers, switch the signer, remove the old key.
+
+#### 8.6.8 Files sent in parts only (added 2026-12-15)
+
+**The rule.** An indexed file (`.fwix`) of more than 8 MiB (8,388,608 bytes) is delivered by ranges only: a GET gets
+one range with both ends given, of at most 2 MiB (2,097,152 bytes), and never the whole file. The limit of the format
+is `rangesOnlyAbove` in `DATA_FILE_FORMATS`, the longest range is `LONGEST_RANGE_BYTES`
+(`@foliwake/release-formats/data-files`). Both are fixed: no setting changes them, and no other format has the rule.
+
+| Request for such a file | Answer |
+|---|---|
+| `Range: bytes=a-b`, at most 2 MiB | `206` with exactly those bytes, cut at the end of the file |
+| no `Range`; an open end (`a-`), a suffix (`-n`), several ranges, any other form, or a longer range | `403`, one line of text |
+| `If-Range` with any value but this file's ETag | `403`, never the whole file |
+| a range of an allowed form and length that starts at or past the end | `416`, `Content-Range: bytes */<size>` |
+| `HEAD`, whatever its `Range` | `200` with the size in `Content-Length`, no body |
+| `If-None-Match` that matches, on a `HEAD` or a range that would be a `206` | `304`; a refusal or a `416` stands |
+| a range for which the store sends the whole file, another part or another length | `503`; the store's answer is cancelled before any header is sent |
+
+- **Every answer is `Cache-Control: no-store`**, the `206` too (`no-store, private` on preview): a cache may join
+  parts that share an ETag and then send the whole file itself. A visitor's browser therefore keeps nothing of the
+  file between page loads.
+- **One decision.** `decideRangesOnly` (`@foliwake/origin/server`) takes the request, the ETag and the size, and
+  decides for live, preview, branch previews, files of older previews and `foliwake dev`. Both ends and the length
+  are judged as they were sent, before the end of the file cuts them.
+- **Order.** Emergency denies, then eligibility (a file that no release lists is the same `404`, which says nothing of
+  its size), then the size, then the decision; only then at most one read, of the span that is answered. No response
+  cache is asked or filled for such a file, so a whole copy that was cached earlier answers nobody. An origin asks the
+  store for the size once for each file and keeps it: the key names the bytes.
+- **Smaller files.** An indexed file of at most 8 MiB is delivered as §8.6.2 says, whole, by any range and immutable.
+  Only its size is asked first, so a cached copy is used after the eligibility proof and not before it.
+- **An origin whose store cannot stream** answers a part with `503` and refuses the rest as above. One that cannot even
+  tell a size sends no indexed file (`503`).
+- **Varnish.** Both templates pass every `.fwix` address to the origin before the hash, with an asset prefix or a query
+  string too, so the origin sees the range as it was sent and nothing is looked up or stored. This holds for small
+  indexed files as well: Varnish cannot tell the size.
+- **A Worker** uses the same origin code, and its own asset cache leaves every `.fwix` to it, so a whole large file is
+  not sent there either. Its ceiling (§8.6.6) still comes first: every part of a file over `MAX_ASSET_BYTES` is a
+  `503`. This is tested with the Worker's limits and cache module in Node, not yet on a deployed Worker.
+- **Views that hold a whole file in memory**, the history viewer and the review route of the integration server, answer
+  `403` for such a file. The history's availability check hashes it as it streams.
+- **Not site delivery:** the signed-in download of the files API (`files-api.md`, `foliwake asset fetch`) sends the
+  whole file to whoever has `files.read`.
+
+**What it does not do.** It stops a download in one go, by accident or out of habit. It does not protect the data:
+anyone who may read the page can read every range and put the file together. How many requests one address may make is
+the gateway's to limit (the proxy or CDN in front of Foliwake); the engine counts none.
 
 ### 8.7 App subscribers (amended 2026-11-18)
 

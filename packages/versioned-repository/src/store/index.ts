@@ -20,7 +20,13 @@ export {
 } from './capability-cache.js';
 export { DEFAULT_SESSION_LIFETIME_MS, MAX_SESSION_LIFETIME_MS, withCapabilitySession } from './capability-session.js';
 export { readBounded, type BoundedReadOptions, type BoundedReads } from './bounded-read.js';
-export { contentRangeOf, normalizedByteRange, resolveByteRange, type ByteRangeAnswer } from './byte-ranges.js';
+export {
+  closedByteRange,
+  contentRangeOf,
+  normalizedByteRange,
+  resolveByteRange,
+  type ByteRangeAnswer,
+} from './byte-ranges.js';
 export { MultipartUploadGone, StoreError, type StoreErrorKind } from './errors.js';
 export { putImmutable, putImmutableStream, type StreamSource } from './immutable.js';
 export { onStoreIntegrityFailure, reportStoreIntegrityFailure } from './integrity-events.js';

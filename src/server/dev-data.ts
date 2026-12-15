@@ -14,7 +14,7 @@ import { type FileHandle, open } from 'node:fs/promises';
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
 import path from 'node:path';
 
-import { dataFileHeaders } from '@foliwake/release-formats/data-files';
+import { dataFileHeaders, isRangesOnly } from '@foliwake/release-formats/data-files';
 
 import { findExactFile } from '../content/local-path.js';
 import { checkHandle } from '../files/check-format.js';
@@ -73,7 +73,8 @@ export async function serveDevData(res: ServerResponse, request: DevDataRequest)
     });
   const isUnchanged = async () => identityOf(await handle.stat()) === identity;
   const headers = { ...dataFileHeaders(extension), 'Content-Type': contentType };
-  const file = { handle, size, sha256, headers, ranges: kind.delivery.range, isUnchanged };
+  const rangesOnly = isRangesOnly(extension, size);
+  const file = { handle, size, sha256, headers, ranges: kind.delivery.range, rangesOnly, isUnchanged };
   await answerDevFile(res, { method: request.method, headers: request.headers ?? {} }, file);
 }
 
