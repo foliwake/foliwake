@@ -131,6 +131,12 @@ async function cutUpload({ servers, timed, declared }) {
   await timed(`upload ${KILL_AFTER_PART} parts`, () => assert.rejects(cut));
 }
 
+/** The observations made while the check ran; without them the run proves nothing about that time. */
+function requireObserved(observed) {
+  assert.ok(observed instanceof Promise, 'nobody asked while the check ran');
+  return observed;
+}
+
 /** `asset add` on another server: the rest of the parts, and the whole check with everybody asking meanwhile. */
 async function resumedAdd(run, local, { checking, other }) {
   const { servers, found, declared, publisher, pointer } = run;
@@ -148,7 +154,9 @@ async function resumedAdd(run, local, { checking, other }) {
   };
   const added = await addAsset(servers.clientOf(checking, { onStage, onPart }), local);
   const ended = performance.now();
-  assert.equal(await observed, undefined);
+  const seen = Object.keys(at);
+  assert.deepEqual(seen, ['begun', 'hashing', 'checking-here', 'uploading', 'checking'], 'every stage was seen');
+  assert.equal(await requireObserved(observed), undefined);
   const seconds = (from, to) => Math.round((to - from) / 1000);
   found['hash, then check on this computer'] = seconds(at.begun, at.uploading);
   found['upload of the rest'] = seconds(at.uploading, at.checking);

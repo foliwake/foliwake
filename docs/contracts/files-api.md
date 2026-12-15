@@ -46,8 +46,9 @@ Content-Type: application/json
   caller's own open session of the same file is answered again (resume); declared again with another size, that
   session ends (`UPLOAD_REDECLARED`) and a new one begins.
 - `uploading`: another caller's session is sending the same file now (active within 10 minutes). Ask again after
-  `retryAfter` seconds; when it completes the answer is `present`. A session idle for 10 minutes, expired or ended
-  without the object is taken over by the next caller (its parts then fail with `UPLOAD_TAKEN_OVER`).
+  `retryAfter` seconds; when it completes the answer is `present`, or `verifying` or `unverified` for an indexed file
+  over 64 MiB that is not accepted yet. A session idle for 10 minutes, expired or ended without the object is taken over
+  by the next caller (its parts then fail with `UPLOAD_TAKEN_OVER`).
 - `refused`, before any byte: `FILES_NOT_ENABLED` (no `files` setting), `FILE_KIND_NOT_ALLOWED`,
   `CONTENT_DATA_TOO_LARGE` (over the kind's limit on the site), `FILE_DECLARATION_INVALID`, `FILE_TOO_MANY_PARTS`
   (more than 5000 parts: S3 numbers 10,000, retries take numbers too), `FILE_STORE_FALLBACK_LIMIT` (over 100 MiB on
@@ -139,12 +140,13 @@ into a release. The kind's limit on the site still holds before any byte.
   folder).
 - **The client** (`client.ts`, `client-check.ts`) sends the parts, then asks `operation: "check"` every `retryAfter`
   seconds. It calls the file stored only on `present`. A refusal and `CHECK_UNFINISHED` end its wait; `unverified`
-  without a code does not, since another process may have answered. Its time for the check begins after the last part
-  (the check's own limit and 5 minutes) and ends requests, answers and pauses alike: an answer that comes later does not
-  count, and a server that stops answering holds nobody. Then the client fails with `FILE_CHECK_WAIT_TIMEOUT`, and the
-  same command again goes on without sending a byte. When the answer to a request of the session is lost (the connection
+  without a code does not, since another process may have answered. Its time for the check (the check's own limit and 5
+  minutes) begins when the server took the last part, covers the completion and its recovery, and starts anew only when
+  parts have to be sent again. It ends requests, answers and pauses alike: an answer that comes later does not count,
+  and a server that stops answering holds nobody. Then the client fails with `FILE_CHECK_WAIT_TIMEOUT`, and the same
+  command again goes on without sending a byte. When the answer to a request of the session is lost (the connection
   failed before or within it), or is a server error, it asks the batch check again, twice at most: a completion that did
-  its work is found that way.
+  its work is found that way. A completion that answers `CHECK_UNFINISHED` ends the wait like a question does.
 - **Bytes that are refused stay in the store.** Nothing bounds them yet (`maxSiteBytes` and the collector are not
   there), so give `files.write` only to people you trust with the storage.
 
@@ -161,19 +163,22 @@ DELETE <href>                       → the session's state (aborted)
   PART_OUT_OF_ORDER` with `nextPart`; a part whose bytes do not have its `X-Part-Sha256` answers `422 PART_REJECTED`
   and is sent again; a part already received with the same SHA-256 answers `200` (repeat). Two requests that change
   one session at once: one answers `409 UPLOAD_CONFLICT`; ask `GET <href>` and go on from `nextPart`.
-- `complete` makes the object visible only when the whole file has the declared size and SHA-256 and passed its
-  format's check; otherwise `422` (`UPLOAD_HASH_MISMATCH`, `CONTENT_DATA_INVALID`), the session is `refused` and
-  nothing is stored. A format checked whole in pieces (`.fwix`) is never accepted by its first bytes; over 64 MiB
-  it is stored and not accepted yet (above). An object that is already there (another upload
-  of the file won) answers `present` with `created: false`. `409 UPLOAD_INCOMPLETE` names the missing
-  `nextPart`.
+- `complete` makes the object visible only when the whole file has the declared size and SHA-256 and passed its format's
+  check; otherwise `422` (`UPLOAD_HASH_MISMATCH`, `CONTENT_DATA_INVALID`), the session is `refused` and nothing is
+  stored. A format checked whole in pieces (`.fwix`) is never accepted by its first bytes; over 64 MiB it is stored and
+  not accepted yet (above). An object that is already there (another upload of the file won) answers `present` with
+  `created: false` when it has its receipt, or passes its check now. An indexed file over 64 MiB without a receipt is
+  not checked in the request and answers `verifying` or `unverified` instead, with `created: false`, and this completion
+  starts its check. `409 UPLOAD_INCOMPLETE` names the missing `nextPart`.
 - A session lives 7 days (`410 UPLOAD_EXPIRED` after); one that used up its store part numbers ends
   (`410 UPLOAD_TOO_MANY_ATTEMPTS`), and the next batch check begins a new one; so does one whose store upload is
   gone (`410 UPLOAD_GONE`: the store answered `404 NoSuchUpload`, e.g. a bucket lifecycle rule removed it). The
   client begins a new session after a `410` twice at most, and counts every byte the server took in all of them.
-  A completed session answers `present` again only while its object is stored (`409 UPLOAD_OBJECT_MISSING`
-  otherwise). An ended session answers its outcome (`410`), a completed one `409 UPLOAD_COMPLETE` to a part and
-  `present` to `complete`.
+  An ended session answers its outcome (`410`).
+- A completed session answers `409 UPLOAD_COMPLETE` to a part. To `complete` it answers how its object stands now, and
+  starts no check: `present` when it is accepted; for an indexed file over 64 MiB that is not, `verifying`, `unverified`
+  (with `CHECK_UNFINISHED` when its check ended without a verdict here), or `409` with the code of the check that
+  refused it; `409 UPLOAD_OBJECT_MISSING` when the object is gone.
 
 ## How a session travels
 

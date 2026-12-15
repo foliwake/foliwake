@@ -16,8 +16,8 @@ export interface CheckWait {
   until: number;
 }
 
-/** Begins the wait for the check of a file of `bytes` bytes: its own time, whatever the upload took. */
-export const checkWaitOf = (options: UploadClientOptions, bytes: number): CheckWait => ({
+/** A wait for the check of a file of `bytes` bytes that begins now: its own time, whatever the upload took. */
+const checkWaitOf = (options: UploadClientOptions, bytes: number): CheckWait => ({
   until: Date.now() + (options.maxCheckMs ?? largeCheckDeadlineMs(bytes) + EXTRA_WAIT_MS),
 });
 
@@ -25,14 +25,15 @@ const waitOver = () =>
   new UploadClientError(
     409,
     'FILE_CHECK_WAIT_TIMEOUT',
-    'The file is stored, but the server has not accepted it yet. Run the same command again: nothing is sent twice.',
+    'The server has not accepted the file in time. Run the same command again: it goes on where the server is, and ' +
+      'nothing the server has is sent twice.',
   );
 
 /**
  * Runs requests within the wait. When its time is over, the requests are aborted and the wait ends, also when the
  * server has stopped answering; an answer that comes later does not count, whatever it says.
  */
-export async function within<T>(wait: CheckWait, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function within<T>(wait: CheckWait, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const over = new AbortController();
   let timer: NodeJS.Timeout | undefined;
   const ended = new Promise<never>((_resolve, reject) => {
@@ -52,7 +53,7 @@ export async function within<T>(wait: CheckWait, work: (signal: AbortSignal) => 
 }
 
 /** Waits before the next question; throws when the time for the check would be over by then. */
-export async function pauseForCheck(options: UploadClientOptions, wait: CheckWait, retryAfter = POLL_S) {
+async function pauseForCheck(options: UploadClientOptions, wait: CheckWait, retryAfter = POLL_S) {
   const pause = options.pollMs ?? retryAfter * 1000;
   if (Date.now() + pause >= wait.until) throw waitOver();
   await sleep(pause);
@@ -91,8 +92,14 @@ async function ask(options: UploadClientOptions, file: Declared, wait: CheckWait
   }
 }
 
+/** Throws when the server says that its check ended without a verdict: waiting longer would not bring one. */
+export function requireNoEnd({ code, message }: { code?: string; message?: string }): void {
+  if (code === 'CHECK_UNFINISHED')
+    throw new UploadClientError(503, code, message ?? 'The check did not finish; try again.');
+}
+
 /** Waits until the server accepted the stored file; throws its refusal, an unfinished check or the end of the wait. */
-export async function awaitCheck(options: UploadClientOptions, file: Declared, wait: CheckWait): Promise<void> {
+async function awaitCheck(options: UploadClientOptions, file: Declared, wait: CheckWait): Promise<void> {
   for (;;) {
     const answer = await ask(options, file, wait);
     if (answer.status === 'present') return;
@@ -100,9 +107,54 @@ export async function awaitCheck(options: UploadClientOptions, file: Declared, w
     if (answer.status === 'missing') {
       throw new UploadClientError(404, 'FILE_NOT_STORED', "The site's store does not hold the file any more.");
     }
-    if (answer.status === 'unverified' && answer.code === 'CHECK_UNFINISHED') {
-      throw new UploadClientError(503, answer.code, answer.message ?? 'The check did not finish; try again.');
-    }
+    if (answer.status === 'unverified') requireNoEnd(answer);
     await pauseForCheck(options, wait, 'retryAfter' in answer ? answer.retryAfter : undefined);
+  }
+}
+
+/** What a request is held to: the moment it must be over by, and the signal that ends it then. */
+export interface RequestLimit {
+  until?: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * The time of the server's check in one upload. It begins when the last part of a large file was taken, so it covers
+ * the completion, its recovery and every question after it, and ends only when parts have to be sent again.
+ */
+export class CheckClock {
+  private wait: CheckWait | null = null;
+
+  constructor(
+    private readonly options: UploadClientOptions,
+    private readonly file: Declared,
+  ) {}
+
+  /** Begins the time, unless it runs already. */
+  begin(): CheckWait {
+    this.wait ??= checkWaitOf(this.options, this.file.bytes);
+    return this.wait;
+  }
+
+  /** Parts have to be sent: the transfer takes nothing from the time of the check. */
+  reset(): void {
+    this.wait = null;
+  }
+
+  /** Runs requests within the time, or without a limit while it has not begun. */
+  run<T>(work: (limit: RequestLimit) => Promise<T>): Promise<T> {
+    const { wait } = this;
+    return wait === null ? work({}) : within(wait, (signal) => work({ ...wait, signal }));
+  }
+
+  /** Waits `seconds` (or the client's own `pollMs`) within the time. */
+  async pause(seconds?: number): Promise<void> {
+    if (this.wait !== null) return pauseForCheck(this.options, this.wait, seconds);
+    await sleep(this.options.pollMs ?? (seconds ?? POLL_S) * 1000);
+  }
+
+  /** Asks until the server accepted the file (awaitCheck). */
+  accepted(): Promise<void> {
+    return awaitCheck(this.options, this.file, this.begin());
   }
 }

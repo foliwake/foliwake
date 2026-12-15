@@ -51,7 +51,7 @@ describe('the clients of a large file', { timeout: 180_000 }, () => {
   });
   after(closeAll);
 
-  const clientOf = (t, extra = {}) => t.client(t.ownerKey, { pollMs: 20, ...extra });
+  const clientOf = (t, extra = {}) => t.client(t.ownerKey, { pollMs: 20, largeOver: LARGE_OVER, ...extra });
   const fileOf = (t, bytes) => localFile(t.scratch, `${sha256Of(bytes).slice(0, 8)}.fwix`, bytes);
   const stored = (bytes) => store.putCreateOnly(keyOf(bytes), bytes, FWIX_TYPE);
   const receipt = async (bytes) => (await store.head(receiptOf(bytes))).status;
@@ -161,6 +161,142 @@ describe('the clients of a large file', { timeout: 180_000 }, () => {
     const from = Date.now();
     assert.equal((await uploadFile(client, await fileOf(t, good))).status, 'present');
     assert.ok(Date.now() - from > 5000, 'the transfer alone took longer than the check may');
+  });
+
+  /** A fetch that hands each completion, after the server answered it, to `change(answer, number)`. */
+  const completing = (change) => {
+    let completions = 0;
+    return through(async (url, send) => {
+      const answer = await send();
+      if (!url.endsWith('/complete')) return answer;
+      completions += 1;
+      return change(answer, completions);
+    });
+  };
+  const jsonOf = (body, status = 200) => new Response(JSON.stringify(body), { status });
+
+  test('a completion whose answer stalls, before or within its body, ends with the time of the check', async () => {
+    const slow = await server({ pool: NEVER });
+    const file = await fileOf(slow, good);
+    const silent = () => new Promise(() => {});
+    const bodiless = () => new Response(new ReadableStream({}), { status: 200 });
+    for (const stalled of [silent, bodiless]) {
+      store = createMemoryStore();
+      slow.use(store, INDEXED_DATA);
+      const from = Date.now();
+      const client = clientOf(slow, { fetch: completing(stalled), maxCheckMs: 500 });
+      await assert.rejects(uploadFile(client, file), WAIT_OVER);
+      assert.ok(Date.now() - from < 20_000, `${Date.now() - from} ms`);
+    }
+  });
+
+  test('a completion that says `present` after the time of the check does not count', async () => {
+    const t = await server();
+    const late = completing(() => {
+      const until = performance.now() + 600; // the process stands still over the deadline: no timer fires in time
+      while (performance.now() < until);
+      return jsonOf({ status: 'present', created: true });
+    });
+    const client = clientOf(t, { fetch: late, maxCheckMs: 500 });
+    await assert.rejects(uploadFile(client, await fileOf(t, good)), WAIT_OVER);
+  });
+
+  test('a lost completion and then silence: the recovery is bounded too', async () => {
+    const t = await server();
+    let lost = false;
+    const silentAfterLoss = async (url, init) => {
+      if (lost) return new Promise(() => {});
+      const answer = await fetch(url, init);
+      if (!String(url).endsWith('/complete')) return answer;
+      lost = true;
+      throw new TypeError('fetch failed');
+    };
+    const client = clientOf(t, { fetch: silentAfterLoss, maxCheckMs: 500 });
+    await assert.rejects(uploadFile(client, await fileOf(t, good)), WAIT_OVER);
+    assert.equal(lost, true);
+  });
+
+  test('a completion asked again gets no new time', async () => {
+    const t = await server();
+    let begun = 0;
+    const twice = through(async (url, send) => {
+      if (!url.endsWith('/complete')) return send();
+      if (begun > 0) return new Promise(() => {});
+      begun = Date.now();
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      return new Response('', { status: 502 });
+    });
+    const client = clientOf(t, { fetch: twice, maxCheckMs: 4000 });
+    await assert.rejects(uploadFile(client, await fileOf(t, good)), WAIT_OVER);
+    const took = Date.now() - begun;
+    assert.ok(took < 6500, `${took} ms: a second clock would end after 7000`);
+  });
+
+  test('parts that have to be sent again begin a new time for the check', async () => {
+    const t = await server();
+    const parts = Math.ceil(good.length / PART);
+    let refused = 0;
+    const forgetful = through((url, send) => {
+      if (!url.endsWith('/complete') || refused > 0) return send();
+      refused += 1;
+      const error = { code: 'UPLOAD_INCOMPLETE', message: 'Send the last part first.', nextPart: parts };
+      return Promise.resolve(jsonOf({ error }, 409));
+    });
+    const onPart = () => refused > 0 && new Promise((resolve) => setTimeout(resolve, 6000));
+    const client = clientOf(t, { fetch: forgetful, onPart, maxCheckMs: 5000 });
+    assert.equal((await uploadFile(client, await fileOf(t, good))).status, 'present');
+    assert.equal(refused, 1);
+  });
+
+  test('a completion that knows nothing of the check is not called a busy server', async () => {
+    const t = await server();
+    const unknowing = completing(() => jsonOf({ status: 'unverified', created: false }));
+    const stages = [];
+    const onStage = (stage) => stages.push(stage);
+    const client = clientOf(t, { fetch: unknowing, onStage });
+    assert.equal((await uploadFile(client, await fileOf(t, good))).status, 'present');
+    assert.deepEqual(stages, ['uploading', 'checking']);
+  });
+
+  test('a completion whose check ended without a verdict: its code and message, and no new check', async () => {
+    const t = await server();
+    let after = 0;
+    let completed = false;
+    const unfinished = { status: 'unverified', code: 'CHECK_UNFINISHED', message: 'out of time here', created: false };
+    const ending = async (url, init) => {
+      if (completed) after += 1;
+      const answer = await fetch(url, init);
+      if (!String(url).endsWith('/complete')) return answer;
+      completed = true;
+      return jsonOf(unfinished);
+    };
+    const stages = [];
+    const onStage = (stage) => stages.push(stage);
+    const client = clientOf(t, { fetch: ending, onStage });
+    const error = { status: 503, code: 'CHECK_UNFINISHED', message: /out of time here/ };
+    await assert.rejects(uploadFile(client, await fileOf(t, good)), error);
+    assert.deepEqual([after, stages], [0, ['uploading']]);
+  });
+
+  test('a busy server: the client comes back when the completion says', async () => {
+    const t = await server();
+    const busy = { status: 'unverified', code: 'FILE_CHECK_BUSY', message: 'busy', retryAfter: 1, created: true };
+    const at = {};
+    const told = async (url, init) => {
+      if (at.completed) at.asked ??= Date.now();
+      const answer = await fetch(url, init);
+      if (!String(url).endsWith('/complete')) return answer;
+      at.completed = Date.now();
+      return jsonOf(busy);
+    };
+    const stages = [];
+    const onStage = (stage) => stages.push(stage);
+    const client = clientOf(t, { fetch: told, onStage, pollMs: undefined });
+    assert.equal((await uploadFile(client, await fileOf(t, good))).status, 'present');
+    // The real completion started the check, which may be over before the client comes back.
+    assert.deepEqual(stages.slice(0, 2), ['uploading', 'waiting']);
+    const paused = at.asked - at.completed;
+    assert.ok(paused >= 990 && paused < 4500, `${paused} ms, not the 5 s of a server that says nothing`);
   });
 
   test('a connection lost within the answer: the completion and a question are recovered', async () => {

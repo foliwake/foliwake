@@ -6,8 +6,10 @@
 import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 
+import { isLargeStream } from '../check-format.js';
+import { formatOf, kindForAny } from '../kinds.js';
 import type { ObjectAnswer, UploadAction } from './batch.js';
-import { type CheckWait, awaitCheck, checkWaitOf, pauseForCheck, within } from './client-check.js';
+import { CheckClock, type RequestLimit, requireNoEnd } from './client-check.js';
 import { type UploadClientOptions, type UploadStage, UploadClientError } from './client-http.js';
 import { call, isLost, sleep, unexpectedAnswer, waitOf } from './client-http.js';
 
@@ -25,22 +27,44 @@ export interface Uploaded {
   sent: number;
 }
 
-/** How the server took a file: accepted, its check running, or stored and neither (the batch check is asked again). */
-type Taken = 'present' | 'verifying' | 'unverified';
-const TAKEN: readonly unknown[] = ['present', 'verifying', 'unverified'] satisfies Taken[];
+/**
+ * How the server took a file: accepted, its check running, or stored and neither. What it says of the last one (why,
+ * and when to ask again) is kept.
+ */
+interface Taken {
+  status: 'present' | 'verifying' | 'unverified';
+  code?: string;
+  message?: string;
+  retryAfter?: number;
+}
+const TAKEN: readonly unknown[] = ['present', 'verifying', 'unverified'] satisfies Taken['status'][];
+
+function takenOf({ status, code, message, retryAfter }: Record<string, unknown>): Taken {
+  return {
+    status: status as Taken['status'],
+    ...(typeof code === 'string' ? { code } : {}),
+    ...(typeof message === 'string' ? { message } : {}),
+    ...(Number.isFinite(retryAfter) && (retryAfter as number) >= 0 ? { retryAfter: retryAfter as number } : {}),
+  };
+}
 
 /** A call whose answer must say the file is stored (a whole-file PUT, a completion). */
-async function callStored(options: UploadClientOptions, url: string, init: RequestInit): Promise<Taken> {
-  const answer = await call(options, url, init);
+async function callStored(
+  options: UploadClientOptions,
+  url: string,
+  init: RequestInit,
+  limit: RequestLimit = {},
+): Promise<Taken> {
+  const answer = await call(options, url, { ...init, signal: limit.signal ?? null }, limit.until);
   if (!TAKEN.includes(answer.status)) throw unexpectedAnswer(200, 'without saying the file is stored');
-  return answer.status as Taken;
+  return takenOf(answer);
 }
 
 /** The batch check of these files (at most 1000); `limit` ends it when a wait is over. */
 export async function batchCheck(
   options: UploadClientOptions,
   files: readonly Omit<LocalFile, 'path'>[],
-  limit: { until?: number; signal?: AbortSignal } = {},
+  limit: RequestLimit = {},
 ) {
   const url = `${options.origin}/api/sites/${encodeURIComponent(options.site)}/files/batch`;
   const objects = files.map(({ sha256, bytes, ext }) => ({ sha256, bytes, ext }));
@@ -77,7 +101,7 @@ async function putWhole(options: UploadClientOptions, file: FileOnDisk, href: st
   const body = await readRange(file.path, 0, file.bytes);
   if (sha256Of(body) !== file.sha256) throw new Error(`${file.path} changed since it was hashed`);
   const taken = await callStored(options, href, { method: 'PUT', body });
-  if (taken !== 'present') throw unexpectedAnswer(200, 'without saying the file is accepted');
+  if (taken.status !== 'present') throw unexpectedAnswer(200, 'without saying the file is accepted');
   return file.bytes;
 }
 
@@ -130,6 +154,12 @@ interface Tally {
   sent: number;
 }
 
+/** What an upload keeps over all its sessions: the bytes sent, and the time of the server's check. */
+interface Progress {
+  tally: Tally;
+  clock: CheckClock;
+}
+
 /** One upload session as the client walks it: where, the part to send next, the bytes sent, requests left. */
 interface Walk {
   href: string;
@@ -159,9 +189,10 @@ async function sendParts(options: UploadClientOptions, file: FileOnDisk, walk: W
 }
 
 // The completion; null when the server lost parts meanwhile (another process without them): walk.n says which.
-async function complete(options: UploadClientOptions, walk: Walk): Promise<Taken | null> {
+async function complete(options: UploadClientOptions, walk: Walk, clock: CheckClock): Promise<Taken | null> {
   try {
-    return await callStored(options, `${walk.href}/complete`, { method: 'POST' });
+    const url = `${walk.href}/complete`;
+    return await clock.run((limit) => callStored(options, url, { method: 'POST' }, limit));
   } catch (error) {
     const isIncomplete = error instanceof UploadClientError && error.code === 'UPLOAD_INCOMPLETE';
     if (!isIncomplete || error.nextPart === undefined) throw error;
@@ -170,19 +201,30 @@ async function complete(options: UploadClientOptions, walk: Walk): Promise<Taken
   }
 }
 
+/** Whether the server checks this file only after it is stored, so that its completion belongs to the check's time. */
+function isCheckedLater(options: UploadClientOptions, { ext, bytes }: Declared): boolean {
+  const extension = `.${ext}`;
+  const kind = kindForAny(extension);
+  const format = kind && formatOf(kind, extension);
+  return format !== null && isLargeStream(format, bytes, options.largeOver);
+}
+
 async function putParts(
   options: UploadClientOptions,
   file: FileOnDisk,
   upload: Extract<UploadAction, { partBytes: number }>,
-  tally: Tally,
+  { tally, clock }: Progress,
 ): Promise<Taken> {
   const { href, partBytes, parts } = upload;
-  const n = nextPartIn(await call(options, href)); // resume where the server is
+  const status = await clock.run(({ signal, until }) => call(options, href, { signal: signal ?? null }, until));
+  const n = nextPartIn(status); // resume where the server is
   const walk: Walk = { href, partBytes, parts, n, tally, left: requestBudgetOf(parts) };
   for (;;) {
+    if (walk.n <= parts) clock.reset();
     await sendParts(options, file, walk);
     if (walk.left-- <= 0) throw outOfBudget(walk);
-    const taken = await complete(options, walk);
+    if (isCheckedLater(options, file)) clock.begin();
+    const taken = await complete(options, walk, clock);
     if (taken !== null) return taken;
   }
 }
@@ -217,8 +259,8 @@ const isWholeAction = (upload: UploadAction): upload is Extract<UploadAction, { 
 
 /** How many times an upload whose session ended or whose request was lost asks the batch check again. */
 const ASK_AGAIN = 2;
-/** How long it waits after a lost request, so that a server or a proxy can come back. */
-const LOST_PAUSE_MS = 3000;
+/** How many seconds it waits after a lost request, so that a server or a proxy can come back. */
+const LOST_PAUSE_S = 3;
 
 // A session that ended under the upload (410), or that another client of the same caller completed meanwhile (the
 // batch check asked again answers present when its file is stored).
@@ -231,17 +273,18 @@ async function sendMissing(
   options: UploadClientOptions,
   file: FileOnDisk,
   upload: UploadAction,
-  { tally, again }: { tally: Tally; again: boolean },
+  progress: Progress,
+  again: boolean,
 ): Promise<Taken | null> {
   if (isWholeAction(upload)) {
-    tally.sent += await putWhole(options, file, upload.href);
-    return 'present';
+    progress.tally.sent += await putWhole(options, file, upload.href);
+    return { status: 'present' };
   }
   try {
-    return await putParts(options, file, upload, tally);
+    return await putParts(options, file, upload, progress);
   } catch (error) {
     if (!again || !(isSessionOver(error) || isLost(error))) throw error;
-    if (isLost(error)) await sleep(options.pollMs ?? LOST_PAUSE_MS);
+    if (isLost(error)) await progress.clock.pause(LOST_PAUSE_S);
     return null;
   }
 }
@@ -249,10 +292,8 @@ async function sendMissing(
 /** One upload from the first question to the accepted file. */
 class Upload {
   private readonly waitUntil: number;
-  private readonly tally: Tally = { sent: 0 };
+  private readonly progress: Progress;
   private again = ASK_AGAIN;
-  /** The time for the server's check: it begins when the file is stored, and no part is sent within it. */
-  private check: CheckWait | null = null;
   private stage: UploadStage | null = null;
 
   constructor(
@@ -260,11 +301,12 @@ class Upload {
     private readonly file: LocalFile,
   ) {
     this.waitUntil = Date.now() + waitOf(options);
+    this.progress = { tally: { sent: 0 }, clock: new CheckClock(options, file) };
   }
 
   async run(): Promise<Uploaded> {
     while (!(await this.step()));
-    return { status: 'present', sent: this.tally.sent };
+    return { status: 'present', sent: this.progress.tally.sent };
   }
 
   /** One question to the batch check and what follows from it; true once the file is accepted. */
@@ -282,7 +324,7 @@ class Upload {
         await this.waitForOther(answer.retryAfter);
         return false;
       default:
-        return this.follow(answer.status);
+        return this.follow(takenOf({ ...answer }));
     }
   }
 
@@ -293,31 +335,34 @@ class Upload {
 
   // The batch check, held to the time of the server's check once that began. It checks the answer against the file.
   private async ask(): Promise<ObjectAnswer | undefined> {
-    const { check, options, file } = this;
-    if (check === null) return (await batchCheck(options, [file]))[0];
-    return within(check, async (signal) => (await batchCheck(options, [file], { ...check, signal }))[0]);
+    const { options, file, progress } = this;
+    const answers = await progress.clock.run((limit) => batchCheck(options, [file], limit));
+    return answers[0];
   }
 
   private async send(upload: UploadAction): Promise<Taken | null> {
     const { path } = this.file;
     if (path === null) throw new UploadClientError(404, 'FILE_NOT_STORED', 'The store does not hold this file.');
     const again = this.again-- > 0;
-    this.check = null;
     if (!isWholeAction(upload)) this.enter('uploading');
-    return sendMissing(this.options, { ...this.file, path }, upload, { tally: this.tally, again });
+    return sendMissing(this.options, { ...this.file, path }, upload, this.progress, again);
   }
 
-  // What a stored file still needs: nothing, the end of its check, or a new question that starts the check.
+  // What a stored file still needs: nothing, the end of its check, or a new question that starts the check. Only a
+  // server that says so is busy: without a code it knows nothing of a check, as another process does.
   private async follow(taken: Taken | null): Promise<boolean> {
     if (taken === null) return false;
-    if (taken === 'present') return true;
-    this.check ??= checkWaitOf(this.options, this.file.bytes);
-    this.enter(taken === 'unverified' ? 'waiting' : 'checking');
-    if (taken === 'unverified') {
-      await pauseForCheck(this.options, this.check);
+    if (taken.status === 'present') return true;
+    const { clock } = this.progress;
+    clock.begin();
+    if (taken.status === 'unverified') {
+      requireNoEnd(taken);
+      if (taken.code === 'FILE_CHECK_BUSY') this.enter('waiting');
+      await clock.pause(taken.retryAfter);
       return false;
     }
-    await awaitCheck(this.options, this.file, this.check);
+    this.enter('checking');
+    await clock.accepted();
     return true;
   }
 

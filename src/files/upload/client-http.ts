@@ -15,6 +15,8 @@ export interface UploadClientOptions {
   pollMs?: number;
   /** How long to wait for the server's check of a stored large file; default by its size (client-check.ts). */
   maxCheckMs?: number;
+  /** A `stream` file over this size is large (check-format.ts isLargeStream); tests lower it to use small files. */
+  largeOver?: number;
   /** Called after each part the server took (tests stop a client here). */
   onPart?(n: number, parts: number): void | Promise<void>;
   /** Called when a large file reaches its next stage, so that a command can say what takes so long. */
