@@ -11,7 +11,14 @@ import { test } from 'node:test';
 import { ROOT, lineCount } from './code-shape.js';
 import { pathToFileURL } from 'node:url';
 
-import { edgesOfText, reachableFrom, resolveEdge, resolvedEdgesOf, sourceFiles } from './import-graph.js';
+import {
+  edgesOfText,
+  reachableFrom,
+  resolveEdge,
+  resolveEdgeOf,
+  resolvedEdgesOf,
+  sourceFiles,
+} from './import-graph.js';
 import { COMPUTED_IMPORT_EXCEPTIONS, checkExceptionTarget } from './eligibility-loaders.js';
 
 const PACKAGE = '@foliwake/eligibility';
@@ -109,6 +116,7 @@ const landsInPackage = (edge) => edge.to.kind === 'file' && edge.to.file.startsW
 function productionEdgeViolation(file, edge) {
   if (edge.to === null) return null;
   if (edge.to.kind === 'url') return 'imports a URL that is not a file';
+  if (edge.to.kind === 'unknown-base') return 'loads through a require whose base cannot be told';
   if (edge.to.kind === 'file' && isTestFile(edge.to.file)) return 'production code imports a test file';
   if (file.startsWith(PACKAGE_SRC)) return packageEdgeViolation(file, edge);
   return landsInPackage(edge) ? entryViolation(file, edge, ADAPTERS[file] ?? []) : null;
@@ -209,6 +217,21 @@ test('a require made by createRequire, or called with more arguments, is an edge
     assert.ok(loaded, text);
     const to = resolveEdge('src/bootstrap/launch.js', loaded.specifier);
     assert.notEqual(edgeViolation('src/bootstrap/launch.js', { ...loaded, to }), null, text);
+  }
+});
+
+test("a relative load through a made require resolves against that require's base, or is refused", () => {
+  const made = "import { createRequire } from 'node:module';\n";
+  const loaders = [
+    `${made}const load = createRequire(new URL('../../package.json', import.meta.url));
+load('./packages/eligibility/dist/bench/index.js');`,
+    `${made}createRequire(new URL('../../', import.meta.url))('./packages/eligibility/dist/index.js');`,
+    `${made}const base = process.cwd();\ncreateRequire(base)('./packages/eligibility/dist/index.js');`,
+  ];
+  for (const text of loaders) {
+    const [edge] = edgesOfText('src/bootstrap/launch.js', text).filter((found) => found.kind === 'require');
+    const to = resolveEdgeOf('src/bootstrap/launch.js', edge);
+    assert.notEqual(edgeViolation('src/bootstrap/launch.js', { ...edge, to }), null, `${text} -> ${to.file}`);
   }
 });
 
