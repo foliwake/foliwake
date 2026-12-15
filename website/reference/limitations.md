@@ -194,8 +194,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     any data file on a site without `files`) gets no diagnostic. `page check` finds no error and no warning, the
     preview is built and the page can be published, and the link in it leads nowhere: the file is not published.
     Before you link such files, turn the kind on: GeoJSON and MP3 need only the setting itself (`"files": {}`), the
-    opt-in kinds must be named in it (`"files": {"allow": ["text", "indexed"]}`; `allow` takes no other kinds). Planned: a problem that names the page, the link and
-    the missing setting. (A pointer file or an upload of such a kind is refused: `FILE_KIND_NOT_ALLOWED`.)
+    opt-in kinds must be named in it (`"files": {"allow": ["text", "indexed"]}`; `allow` takes no other kinds).
+    Planned: a problem that names the page, the link and the missing setting. (A pointer file or an upload of such a
+    kind is refused: `FILE_KIND_NOT_ALLOWED`.)
   - `image` is a policy entry of the registry: images keep their own pipeline (default 20 MB, which a site may lower
     and an installation may raise), and image variants keep answering byte ranges although the entry's delivery says
     no ranges.
