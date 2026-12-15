@@ -289,7 +289,7 @@ wrangler deploy --config wrangler.broker.jsonc
 wrangler deploy --config wrangler.delivery.jsonc
 ```
 
-The two Workers share a **broker contract**: the form in which a read's answer crosses from one to the other. It is a version of that form, not of the build, so most updates do not change it and the Workers keep working together between the two deploys. When an update does change it, every read of a record, a page or an index through the broker fails until both Workers are deployed, whichever goes first: a request that needs one gets an uncacheable `503`, never a misread answer. The delivery Worker's log has the reason, after `[origin] 503 for <path>: read broker:`:
+The two Workers share a **broker contract**: the form in which a read's answer crosses from one to the other. It is a version of that form, not of the build, so most updates do not change it and the Workers keep working together between the two deploys. When an update does change it, every read of a record, a page or an index through the broker fails until both Workers are deployed, whichever goes first: a request that needs one gets an uncacheable `503`, never a misread answer. The delivery Worker's log has the reason, after `[origin] 503 for <path>: store read failed for <key>: read broker:`:
 
 | Workers | Reason in the log |
 |---|---|
