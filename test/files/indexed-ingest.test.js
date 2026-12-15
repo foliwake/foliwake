@@ -158,12 +158,15 @@ describe('indexed uploads', { timeout: 180_000 }, () => {
   test('over 64 MiB a file goes in parts; over the limit of the site it is refused before any byte', async () => {
     const limits = { indexed: { maxBytes: 2048 * MiB } };
     t.use(store, resolveDataSettings({ files: { allow: ['indexed'], limits } }));
-    const asked = async (bytes) => (await batch(t, [{ sha256: 'a'.repeat(64), bytes, ext: 'fwix' }])).body.objects[0];
+    const asked = async (bytes) =>
+      (await batch(t, [{ sha256: sha256Of(String(bytes)), bytes, ext: 'fwix' }])).body.objects[0];
     assert.equal((await asked(2048 * MiB + 1)).code, 'CONTENT_DATA_TOO_LARGE');
-    const answer = await asked(64 * MiB + 1);
-    assert.deepEqual([answer.status, answer.upload.parts], ['missing', 513]);
-    const session = JSON.parse((await store.get(`uploads/${answer.upload.href.split('/').pop()}.json`)).body);
-    assert.equal(session.mode, 'multipart');
+    const modeOf = async ({ upload }) =>
+      JSON.parse((await store.get(`uploads/${upload.href.split('/').pop()}.json`)).body).mode;
+    const over = await asked(64 * MiB + 1);
+    assert.deepEqual([over.status, over.upload.parts, await modeOf(over)], ['missing', 513, 'multipart']);
+    const at = await asked(64 * MiB);
+    assert.deepEqual([at.status, at.upload.parts, await modeOf(at)], ['missing', 512, 'spool'], 'exactly 64 MiB');
   });
 
   test('asset add checks the whole file before it sends a byte, and writes no pointer for a broken one', async () => {

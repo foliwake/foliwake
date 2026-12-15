@@ -11,7 +11,7 @@ import { formatOf, kindForAny } from '../kinds.js';
 import type { ObjectAnswer, UploadAction } from './batch.js';
 import { CheckClock, type RequestLimit, requireNoEnd } from './client-check.js';
 import { type UploadClientOptions, type UploadStage, UploadClientError } from './client-http.js';
-import { call, isLost, sleep, unexpectedAnswer, waitOf } from './client-http.js';
+import { call, isLost, unexpectedAnswer, waitOf } from './client-http.js';
 
 /** A file as the batch check declares it; `path`: where it is on disk, null when only the store may have it. */
 export interface LocalFile {
@@ -369,7 +369,7 @@ class Upload {
   private async waitForOther(retryAfter: number): Promise<void> {
     if (Date.now() >= this.waitUntil)
       throw new UploadClientError(409, 'UPLOAD_WAIT_TIMEOUT', 'Another upload is still running.');
-    await sleep(this.options.pollMs ?? retryAfter * 1000);
+    await this.progress.clock.pause(retryAfter);
   }
 }
 

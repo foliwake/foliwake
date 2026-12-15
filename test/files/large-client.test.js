@@ -216,6 +216,28 @@ describe('the clients of a large file', { timeout: 180_000 }, () => {
     assert.equal(lost, true);
   });
 
+  test('a lost completion, then another client uploads: the pause ends with the time of the check', async () => {
+    const t = await server();
+    let lostAt = 0;
+    let told = 0;
+    const uploading = { sha256: sha256Of(good), status: 'uploading', retryAfter: 30 };
+    const taken = async (url, init) => {
+      if (lostAt > 0) {
+        told += 1;
+        return jsonOf({ objects: [uploading] });
+      }
+      const answer = await fetch(url, init);
+      if (!String(url).endsWith('/complete')) return answer;
+      lostAt = Date.now();
+      throw new TypeError('fetch failed');
+    };
+    const client = clientOf(t, { fetch: taken, maxCheckMs: 8000, pollMs: undefined });
+    await assert.rejects(uploadFile(client, await fileOf(t, good)), WAIT_OVER);
+    const took = Date.now() - lostAt;
+    assert.equal(told, 1);
+    assert.ok(took < 20_000, `${took} ms: not the 30 s that the server named`);
+  });
+
   test('a completion asked again gets no new time', async () => {
     const t = await server();
     let begun = 0;
@@ -255,7 +277,8 @@ describe('the clients of a large file', { timeout: 180_000 }, () => {
     const onStage = (stage) => stages.push(stage);
     const client = clientOf(t, { fetch: unknowing, onStage });
     assert.equal((await uploadFile(client, await fileOf(t, good))).status, 'present');
-    assert.deepEqual(stages, ['uploading', 'checking']);
+    // The real completion started the check, which may be over before the client asks again.
+    assert.equal(stages.includes('waiting'), false, stages.join());
   });
 
   test('a completion whose check ended without a verdict: its code and message, and no new check', async () => {
