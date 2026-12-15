@@ -32,11 +32,14 @@ export function listTargetOnce(ledger: MoveLedger, moveId: string, target: Bucke
   return ledger.recordTargetKeys(moveId, movedObjects(target.list()));
 }
 
-/** Refuses the move when an object of the source is larger than a move copies. */
+const TOO_LARGE_ADVICE =
+  'The site stays on its present storage: cancel this move. Such a site can move once a move streams large files.';
+
+/** Refuses the move when an object still to copy is larger than a move copies (one copied before counts no more). */
 export async function checkObjectLimits(ledger: MoveLedger, moveId: string): Promise<void> {
   const { largest, overLimit } = await ledger.sizeFacts(moveId, OBJECT_LIMIT);
   if (overLimit === 0) return;
   const what = overLimit === 1 ? 'One file is' : `${overLimit} files are`;
-  const message = `${what} larger than a storage move copies (${OBJECT_LIMIT} bytes; the largest has ${largest}).`;
-  throw new MoveError(OBJECT_TOO_LARGE, message);
+  const sizes = `${what} larger than a storage move copies (${OBJECT_LIMIT} bytes; the largest has ${largest}).`;
+  throw new MoveError(OBJECT_TOO_LARGE, `${sizes} ${TOO_LARGE_ADVICE}`);
 }

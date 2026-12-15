@@ -136,7 +136,7 @@ test(
     assert.equal((await store.head(`file-facts/v1/${sha(good)}.json`)).status, 'missing');
     assert.deepEqual(await storeBlobs(store, false).find(blobOf(good)), { status: 'present' }); // checked: a receipt
     const accepted = await syncFolder(site, { pointerBlobs });
-  assert.equal(accepted.status, 'selected', JSON.stringify(accepted.diagnostics));
+    assert.equal(accepted.status, 'selected', JSON.stringify(accepted.diagnostics));
   },
 );
 

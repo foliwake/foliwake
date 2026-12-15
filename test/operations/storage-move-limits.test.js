@@ -25,6 +25,7 @@ after(() => {
 
 const LARGE = 'media/large.fwix';
 const SMALL = ['blobs/a', 'blobs/b'];
+const QUIET = { progress: () => {}, log: () => {}, settingsFollow: async () => true };
 const PASS = { mutable: 'skip', retryDelayMs: 1 };
 let placeNo = 0;
 
@@ -118,12 +119,31 @@ describe('objects over the limit of a storage move', () => {
     assert.deepEqual([asked, to.counts.put], [[10], 0]);
   });
 
+  test('after the switch: an object of that size copied before this limit does not hold up the sweep', async () => {
+    const from = await placeWith([{ key: LARGE, size: OBJECT_LIMIT + 1 }]);
+    const to = await placeWith();
+    await fill(from.real.store, SMALL);
+    await moveWith(async (store, move) => {
+      await listSource(store.ledger, move.id, from.place.admin);
+      await listTargetOnce(store.ledger, move.id, to.place.admin);
+      await store.ledger.markCopied(move.id, LARGE, { size: OBJECT_LIMIT + 1, sha256: 'a'.repeat(64), wrote: true });
+      await store.ledger.markVerified(move.id, LARGE);
+      await sweep({ store, run: move, ports: QUIET, from: from.place, to: to.place, pass: { retryDelayMs: 1 } });
+      assert.deepEqual(readRun(store.db, move.id).warnings, []);
+      const verified = await store.ledger.objectsIn(move.id, 'verified', '', 10);
+      assert.deepEqual(
+        verified.map(({ key }) => key),
+        [...SMALL, LARGE],
+      );
+    });
+  });
+
   test('after the switch: a late large object stays behind with a warning, a small one is copied', async () => {
     const from = await placeWith([{ key: LARGE, size: OBJECT_LIMIT + 1 }]);
     const to = await placeWith();
     await fill(from.real.store, SMALL);
     const logged = [];
-    const ports = { progress: () => {}, log: (line) => logged.push(line), settingsFollow: async () => true };
+    const ports = { ...QUIET, log: (line) => logged.push(line) };
     await moveWith(async (store, move) => {
       await listTargetOnce(store.ledger, move.id, to.place.admin);
       await sweep({ store, run: move, ports, from: from.place, to: to.place, pass: { retryDelayMs: 1 } });

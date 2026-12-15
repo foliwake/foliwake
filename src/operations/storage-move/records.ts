@@ -126,7 +126,7 @@ export interface MoveLedger {
   markVerified(id: string, key: string): Promise<void>;
   /** Forgets an object the source no longer has (a mutable key that was removed). */
   forget(id: string, key: string): Promise<void>;
-  /** The largest object of the move and how many are over `limit` bytes. */
+  /** Of the objects still to copy: the largest, and how many are over `limit` bytes. */
   sizeFacts(id: string, limit: number): Promise<{ largest: number; overLimit: number }>;
   /** Recomputes the move row's counters from the ledger rows and answers them. */
   refreshCounts(id: string): Promise<MoveCounts>;

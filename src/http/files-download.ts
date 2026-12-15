@@ -32,27 +32,32 @@ function askedFile(context: UploadContext, request: { sha256: string; ext: strin
   return { sha256: request.sha256, kind, format, key: mediaKeyOf(request.sha256, format) };
 }
 
-// The object as a stream: the store's own, or its bytes read whole on a store without streaming reads.
-async function storedStream(context: UploadContext, key: string) {
+/** A stored object before anybody reads it: its size, how to let it go, and its bytes for the answer. */
+interface Opened {
+  size: number;
+  cancel(): void;
+  body(): Readable;
+}
+
+// The object opened: the store's own stream, or its bytes read whole on a store without streaming reads. The stream
+// becomes a Node stream only when it is sent: a Node stream that fails while nobody listens ends the process.
+async function openStored(context: UploadContext, key: string): Promise<Opened | null> {
   const { store } = context.site;
   if (store.getStream) {
     const found = await store.getStream(key);
-    return found.status === 'ok' ? { stream: Readable.fromWeb(found.stream as never), size: found.size } : null;
+    if (found.status !== 'ok') return null;
+    const { stream, size } = found;
+    return { size, cancel: () => void stream.cancel().catch(() => {}), body: () => Readable.fromWeb(stream as never) };
   }
   const found = await store.get(key);
-  return found.status === 'ok' ? { stream: Readable.from([found.body]), size: found.body.byteLength } : null;
+  if (found.status !== 'ok') return null;
+  return { size: found.body.byteLength, cancel: () => {}, body: () => Readable.from([found.body]) };
 }
 
-// Refuses a large file without its receipt and lets its stream go; any other file is sent as it is stored.
-async function requireVerified(context: UploadContext, file: DeclaredFile, stream: Readable): Promise<void> {
+// Refuses a large file without its receipt; any other file is sent as it is stored.
+async function requireVerified(context: UploadContext, file: DeclaredFile): Promise<void> {
   if (!isLarge(file, context.run)) return;
-  let isVerified = false;
-  try {
-    isVerified = await hasReceipt(context.site.store, file);
-  } finally {
-    if (!isVerified) stream.destroy();
-  }
-  if (!isVerified) throw NOT_VERIFIED();
+  if (!(await hasReceipt(context.site.store, file))) throw NOT_VERIFIED();
 }
 
 /** Sends the stored file; a refusal before any byte throws UploadProblem. */
@@ -62,14 +67,19 @@ export async function sendDownload(
   request: { sha256: string; ext: string },
 ): Promise<void> {
   const asked = askedFile(context, request);
-  const found = await storedStream(context, asked.key);
+  const found = await openStored(context, asked.key);
   if (found === null) throw NOT_STORED();
-  await requireVerified(context, { ...asked, bytes: found.size }, found.stream);
+  try {
+    await requireVerified(context, { ...asked, bytes: found.size });
+  } catch (error) {
+    found.cancel();
+    throw error;
+  }
   res.writeHead(200, {
     ...SECURITY_HEADERS,
     'content-type': asked.format.contentType,
     'content-length': String(found.size),
     'content-disposition': 'attachment',
   });
-  await pipeline(found.stream, res);
+  await pipeline(found.body(), res);
 }
