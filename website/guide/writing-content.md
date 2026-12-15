@@ -25,6 +25,8 @@ items:
 
 Local raster images can be referenced with a relative path such as `./images/road.jpg`. Foliwake generates sized variants and strips metadata. Remote image URLs and SVG images are not supported in current content. A source may also name pictures by an art key, `![alt](art:watering/can-near-bed)`, resolved in the folder `_art/` by the page's country (see [art keys](/guide/connect-git#art-keys-stable-picture-names)). Images after the first section load lazily, when the reader scrolls near them (site setting `media.loading`, see [configuration and storage](/guide/configuration-storage)).
 
+Describe what each picture shows between the brackets: `![A road through a forest](./images/road.jpg)`. A picture that only decorates the page, or repeats the words next to it, such as a thumbnail beside the name of its link, needs no description. Say so with a space between the brackets, `![ ](./images/road.jpg)`: screen readers then skip it. Empty brackets, `![](./images/road.jpg)`, look the same on the page but give the warning `CONTENT_IMAGE_ALT_MISSING`, because the description may have been forgotten.
+
 ### Data files {#data-files}
 
 On a site with data files (`"files": {}` in the site entry, see

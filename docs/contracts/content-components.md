@@ -656,7 +656,10 @@ Image references appear in the hero `image.src` field and in Markdown `![alt](pa
 3. The resolved real path (symlinks followed) MUST be inside the real path of the content root → otherwise `CONTENT_IMAGE_OUTSIDE_ROOT`.
 4. It MUST be an existing regular file whose on-disk name matches the reference case exactly, even on case-insensitive filesystems → otherwise `CONTENT_IMAGE_NOT_FOUND`.
 5. Allowed extensions (case-insensitive): `.jpg .jpeg .png .gif .webp .avif` → otherwise `CONTENT_IMAGE_TYPE`. SVG is excluded in version 1 because direct navigation to an SVG can run script.
-6. Markdown `![](x.jpg)` with empty alt → `CONTENT_IMAGE_ALT_MISSING` warning, rendered with `alt=""`. In the hero, `alt` is a required key, and `""` is an explicit decorative choice.
+6. Markdown `![](x.jpg)` with empty alt → `CONTENT_IMAGE_ALT_MISSING` warning, rendered with `alt=""`. One or more
+   spaces between the brackets, `![ ](x.jpg)`, are the explicit decorative choice (2026-12-15): no warning, and the
+   HTML has `alt=""`, without the spaces. The same holds for images in blocks and in their text. In the hero's YAML,
+   `alt` is a required key, and `""` is an explicit decorative choice.
 
 **Published URL mapping is separate.** Content generation receives `mediaUrl(sourceRelativeToContentRoot) → string`.
 

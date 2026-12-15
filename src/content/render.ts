@@ -9,12 +9,13 @@ import { toHtml } from 'hast-util-to-html';
 import { CODE_LANG_PATTERN, ALLOWED_LINK_SCHEMES } from '@foliwake/release-formats/constants';
 import { COMPONENT_NAMES, OPTION_ID_PATTERN, QUESTION_VERSIONS, SOURCE_ID_PATTERN, type ComponentPayload, type LessonOptionPayload, type LessonQuestionPayload, type QuestionFencePayload } from './schemas.js';
 import { checkLinkUrl } from './urls.js';
-import { IMAGE_SIZES, type DescribedImage } from '../media/index.js';
+import type { DescribedImage } from '../media/index.js';
 import type { ImageLoading } from '../media/resize.js';
 import type { QuestionPayload } from './blocks.js';
 import type { PageSectionNode } from './sections.js';
 import { tableHast } from './tables.js';
 import { referenceHast, withReferenceAllowances } from './reference-html.js';
+import { imageProperties } from './image-html.js';
 import { applyImageLoading } from './image-loading.js';
 import { dataLinkProperties, withDataAllowances } from './data-link-html.js';
 import type { ReferenceNode } from './reference-resolve.js';
@@ -106,23 +107,6 @@ function block(children: readonly ElementContent[]): ElementContent[] {
 
 function blockRootFor(name: string, children: readonly ElementContent[]): Element {
   return element(BLOCK_ROOT_TAG, { dataComponent: name, className: [name] }, block(children));
-}
-
-/**
- * Image properties in the fixed attribute order (decisions §2):
- * [data-field] src srcset sizes width height alt. `src` is the largest
- * variant; width/height are the oriented original dimensions.
- */
-export function imageProperties(description: DescribedImage, alt: string, dataField?: string): Properties {
-  const properties: Properties = {};
-  if (dataField !== undefined) properties.dataField = dataField;
-  properties.src = description.src;
-  properties.srcSet = description.srcset.map((variant) => `${variant.url} ${variant.width}w`).join(', ');
-  properties.sizes = IMAGE_SIZES;
-  properties.width = description.width;
-  properties.height = description.height;
-  properties.alt = alt;
-  return properties;
 }
 
 // Fixed text the generator adds to a lesson question for readers without
