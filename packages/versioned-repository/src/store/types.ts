@@ -84,6 +84,15 @@ export function hasMultipart(store: Store): store is Store & MultipartStore {
   );
 }
 
+/**
+ * A bounded read's answer (bounded-read.ts): the bytes, `missing`, or `too_large` with the object's size when it
+ * has more bytes than the read allowed (none of them were materialized).
+ */
+export type BoundedReadResult =
+  | { status: 'ok'; body: Buffer; token: StoreToken | null; contentType: string | null }
+  | { status: 'missing' }
+  | { status: 'too_large'; size: number };
+
 /** A conditional read's answer: what get() answers, or `not_modified` (the stored ETag is the one asked about; no bytes were sent). */
 export type ConditionalGetResult = GetResult | { status: 'not_modified' };
 
@@ -107,6 +116,13 @@ export interface Store {
    * a store without it as "no shortcut" and reads with get().
    */
   getStream?(key: string, options?: { range?: string }): Promise<StreamResult>;
+  /**
+   * Optional: the object only when it has at most `maxBytes`, refused by its size before its bytes are
+   * materialized (a store whose other reads load an object whole before they know its size has it). Callers use
+   * readBounded(store, …) of bounded-read.ts, which reads any other store through getStream. A store that wraps
+   * another passes it on.
+   */
+  readBounded?(key: string, maxBytes: number): Promise<BoundedReadResult>;
   /** Writes only when the key is absent (If-None-Match: *). */
   putCreateOnly(key: string, bytes: Uint8Array, contentType?: string): Promise<PutCreateOnlyResult>;
   /**

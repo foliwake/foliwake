@@ -19,6 +19,7 @@ export {
   type StoreConfigFields,
 } from './capability-cache.js';
 export { DEFAULT_SESSION_LIFETIME_MS, MAX_SESSION_LIFETIME_MS, withCapabilitySession } from './capability-session.js';
+export { readBounded, type BoundedReads } from './bounded-read.js';
 export { contentRangeOf, normalizedByteRange, resolveByteRange, type ByteRangeAnswer } from './byte-ranges.js';
 export { MultipartUploadGone, StoreError, type StoreErrorKind } from './errors.js';
 export { putImmutable, putImmutableStream, type StreamSource } from './immutable.js';
@@ -54,6 +55,7 @@ export { createMemoryStore, type Fault, type MemoryStore } from './memory.js';
 export { createPrefixedStore, type PrefixedStore } from './prefixed.js';
 export { hasMultipart } from './types.js';
 export type {
+  BoundedReadResult,
   ConditionalGetResult,
   MultipartStore,
   StoredPart,

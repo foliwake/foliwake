@@ -1,9 +1,11 @@
 // The bounded read of a storage move on S3 (src/operations/storage-move/bounded-read.ts), against the local
 // SeaweedFS of docker-compose.yml (test keys only), with fetch intercepted: every path reads no more than it
 // was allowed, also when the object grows between two requests of one read, and a body that breaks while it
-// arrives is a passing failure that the transfer tries again.
+// arrives is a passing failure that the transfer tries again. On a local bucket, a streamed object (its row
+// empty, its body in chunks) is read whole, not as its empty row.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +15,7 @@ import { closeLocalStores } from '../../dist/store/index.js';
 import { placeOf } from '../../dist/operations/storage-move/bounded-read.js';
 import { transferObject } from '../../dist/operations/storage-move/transfer.js';
 import { createTestBucket, s3Environment } from '../store/helpers.js';
+import { streamOf } from '../store/stream-put-conformance.js';
 import { localPlace } from './storage-move-helpers.js';
 
 const env = await s3Environment();
@@ -137,5 +140,18 @@ describe('bounded reads on S3 (local SeaweedFS)', { skip: env.skip }, () => {
     assert.equal(copied.size, 23);
     assert.equal(gets, 2, 'read once more after the broken body');
     assert.equal((await to.store.get(key)).body.toString(), 'a body that breaks once');
+  });
+});
+
+describe('bounded reads on a local bucket', () => {
+  test('a streamed object (kept as chunks) is read whole within its bound, and refused above it', async () => {
+    const { place } = await localPlace(dir, 'streamed-reads');
+    const body = randomBytes(5 * 1024 * 1024);
+    const sha256 = createHash('sha256').update(body).digest('hex');
+    await place.store.putStreamCreateOnly('blobs/streamed', streamOf(body).stream, { bytes: body.length, sha256 });
+    const got = await place.store.readWithin('blobs/streamed', body.length);
+    assert.deepEqual([got.status, got.body.equals(body), typeof got.token], ['ok', true, 'string']);
+    const refused = await place.store.readWithin('blobs/streamed', body.length - 1);
+    assert.deepEqual(refused, { status: 'larger', size: body.length });
   });
 });

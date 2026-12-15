@@ -20,7 +20,7 @@ Private workspace package (not published). Apache-2.0. It was extracted from the
 
 | Layer | Subpath | Contents |
 |---|---|---|
-| Object store port | `./store` | `Store`, `GetResult`, `StoreToken` and `StoreError`.<br>The memory store and the prefixed store.<br>`putImmutable`: create-only upload with read-back verification.<br>Store capability checks (`checkStoreCapabilities`) with their process-level cache.<br>The store metrics collector (`createStoreMetrics`). |
+| Object store port | `./store` | `Store`, `GetResult`, `StoreToken` and `StoreError`.<br>The memory store and the prefixed store.<br>`putImmutable`: create-only upload with read-back verification.<br>`readBounded`: one object only within a byte ceiling the caller gives per read.<br>Store capability checks (`checkStoreCapabilities`) with their process-level cache.<br>The store metrics collector (`createStoreMetrics`). |
 | S3 adapter | `./store/s3` | `createS3Store`, `ensureBucket`, probe-object cleanup. Loads `aws4fetch`. |
 | Filesystem adapter | `./store/filesystem` | `createFilesystemStore`, `FilesystemStoreError`. Loads `node:sqlite`. A local testing backend. |
 | Foliwake record format | `./foliwake-records` | The record format Foliwake writes:<br>• record shapes and IDs (`cr_`/`cd_`/`sr_`/`op_`);<br>• storage keys (`refs/live.json`, `site-releases/…`, `blobs/sha256/…`);<br>• record builders and digests;<br>• the immutable-record reader (`createRecordReader`, `createOperationRecords`);<br>• the raw reader (`createRawReader`): one GET per call, no cache, records as missing / ok / invalid-json, objects unchanged. |
@@ -58,6 +58,7 @@ There is no root export. Each adapter has its own subpath, so importing `./store
 The `Store` port is deliberately small.
 
 - **Missing operations.** It has no listing, no deletion (apart from the S3 adapter's probe-object cleanup), no range reads and no streaming. Objects are read and written whole, in memory.
+- **Bounded reads.** `readBounded(store, key, maxBytes)` answers the bytes, `missing`, or `too_large` with the object's size, and never materializes an object over the ceiling. The filesystem store bounds it in SQL (the row's BLOB is selected only within the ceiling; a streamed object's recorded size is checked before any chunk is read). Every other store is read through `getStream`, as a range of at most the ceiling, with its declared size checked before the body is read and the bytes counted as they arrive: more or fewer than declared is `StoreError('integrity')`. A store with neither cannot bound a read (`StoreError('unsupported')`). A wrapper around a store must pass `readBounded` on, as the prefixed store does.
 - **No garbage collection.** Nothing removes objects that no reference reaches any more.
 - **Providers.** Not every S3 provider honours conditional writes. `checkStoreCapabilities` verifies create-only, If-Match, the missing-pointer case and read-after-write (C1–C5) before a provider is used.
 - **The filesystem store is local and synchronous.** It uses `node:sqlite` from the calling thread, so a write that waits for another process's lock blocks the event loop until the busy timeout (default 5 s). It suits tests, demos and single-host tools, not a server under load. Objects are limited by SQLite's maximum blob size (1 GB by default) and by memory.
