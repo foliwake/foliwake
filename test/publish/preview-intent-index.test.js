@@ -10,7 +10,18 @@ import { after, test } from 'node:test';
 
 import { openDatabase } from '../../dist/publish/db.js';
 import { reviewedPreviews } from '../../dist/publish/expected-version.js';
-import { cleanupAll, dbIn, helpPage, makeWorkspace, questionsPage, setup, writeContent } from './helpers.js';
+import {
+  cleanupAll,
+  dbIn,
+  editFile,
+  helpPage,
+  live,
+  makeWorkspace,
+  open,
+  questionsPage,
+  setup,
+  writeContent,
+} from './helpers.js';
 
 after(cleanupAll);
 
@@ -141,37 +152,6 @@ const indexNames = (db) =>
     .all()
     .map((r) => r.name);
 
-test('forward-only migration: an older database gains the preview index; reopening is a no-op', async () => {
-  const ws = await makeWorkspace();
-  const dbPath = dbIn(ws, 'old.sqlite');
-  await mkdir(path.dirname(dbPath), { recursive: true });
-  oldSchemaDatabase(dbPath);
-
-  const db = openDatabase(dbPath);
-  assert.ok(indexNames(db).includes(INDEX));
-  assertSameAsScan(db, ['sr_old', 'sr_live', 'sr_unknown']);
-  assert.deepEqual(db.committedPreview('sr_old').pages, ['old two']);
-  const plan = db.raw
-    .prepare(
-      `EXPLAIN QUERY PLAN SELECT 1 FROM operations INDEXED BY ${INDEX}
-        WHERE kind = 'preview' AND json_extract(intent, '$.target.site_release') = 'sr_old'`,
-    )
-    .all();
-  assert.ok(
-    plan.some((step) => step.detail.includes(`USING INDEX ${INDEX}`)),
-    JSON.stringify(plan),
-  );
-  db.close();
-
-  const again = openDatabase(dbPath);
-  assert.deepEqual(
-    indexNames(again).filter((name) => name === INDEX),
-    [INDEX],
-  );
-  assert.deepEqual(again.committedPreview('sr_old').pages, ['old two']);
-  again.close();
-});
-
 // Counts JSON.parse calls and statement reads while `fn` runs.
 function instrumented(fn) {
   const parse = JSON.parse;
@@ -197,6 +177,48 @@ function instrumented(fn) {
   }
 }
 
+// The plan of a query the lookup really ran: a search by the index key. `SCAN ... USING INDEX` would
+// still evaluate the key of every preview, so the whole step is compared, not just the index name.
+function assertIndexedSearch(db, sql, siteRelease) {
+  const plan = db.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(siteRelease, ...COMMITTED);
+  const tableReads = plan.map((step) => step.detail).filter((detail) => detail.includes('operations'));
+  assert.deepEqual(tableReads, [`SEARCH operations USING INDEX ${INDEX} (<expr>=?)`], sql);
+}
+
+// Both lookups, run through the production code: what they returned, parsed and asked SQLite.
+function runLookups(db, siteRelease) {
+  const lookup = reviewedPreviews({ db });
+  const found = instrumented(() => lookup.previewIntentOf(siteRelease));
+  const recorded = instrumented(() => lookup.previewRecorded(siteRelease));
+  for (const { statements } of [found, recorded]) {
+    assert.equal(statements.length, 1, 'one query');
+    assertIndexedSearch(db, statements[0], siteRelease);
+  }
+  return { found, recorded };
+}
+
+test('forward-only migration: an older database gains the preview index; reopening is a no-op', async () => {
+  const ws = await makeWorkspace();
+  const dbPath = dbIn(ws, 'old.sqlite');
+  await mkdir(path.dirname(dbPath), { recursive: true });
+  oldSchemaDatabase(dbPath);
+
+  const db = openDatabase(dbPath);
+  assert.ok(indexNames(db).includes(INDEX));
+  assertSameAsScan(db, ['sr_old', 'sr_live', 'sr_unknown']);
+  assert.deepEqual(db.committedPreview('sr_old').pages, ['old two']);
+  runLookups(db, 'sr_old'); // SQLite picks the new index by itself for the production queries
+  db.close();
+
+  const again = openDatabase(dbPath);
+  assert.deepEqual(
+    indexNames(again).filter((name) => name === INDEX),
+    [INDEX],
+  );
+  assert.deepEqual(again.committedPreview('sr_old').pages, ['old two']);
+  again.close();
+});
+
 const PAGES = Array.from({ length: 200 }, (_, i) => `page-${i}`);
 
 test('scaling guard: with many committed previews one lookup runs one indexed query and parses one intent', () => {
@@ -210,22 +232,13 @@ test('scaling guard: with many committed previews one lookup runs one indexed qu
       `2026-12-01T10:00:${String(i).padStart(2, '0')}.000Z`,
     );
   }
-  const lookup = reviewedPreviews({ db });
 
-  const found = instrumented(() => lookup.previewIntentOf('sr_30'));
+  const { found, recorded } = runLookups(db, 'sr_30');
   assert.equal(found.result.target.site_release, 'sr_30');
   assert.equal(found.parses, 1, 'one intent body parsed');
-  assert.equal(found.statements.length, 1, 'one query');
-  const plan = db.raw.prepare(`EXPLAIN QUERY PLAN ${found.statements[0]}`).all('sr_30', ...COMMITTED);
-  assert.ok(
-    plan.some((step) => step.detail.includes(`USING INDEX ${INDEX}`)),
-    JSON.stringify(plan),
-  );
-
-  const recorded = instrumented(() => lookup.previewRecorded('sr_30'));
   assert.equal(recorded.result, true);
-  assert.equal(recorded.parses, 0, 'an existence check reads no body');
-  assert.equal(recorded.statements.length, 1);
+  assert.equal(recorded.parses, 0, 'an existence check parses no body');
+  assert.match(recorded.statements[0], /^SELECT 1 AS found FROM operations\s/, 'it selects a constant, not a body');
   db.close();
 });
 
@@ -259,4 +272,63 @@ test('a publication of a reviewed preview looks its preview operation up once, n
   assert.equal(result.state, 'committed', JSON.stringify(result));
   assert.equal(lookups.length, 1, 'one reviewed-preview lookup per publication');
   publisher.close();
+});
+
+// A preview of `questions` whose publisher stopped right after the CAS: the preview ref names it, its
+// operation is still `commit_pending`. `home` is in that preview only as live had it, and changes after it.
+async function previewStoppedAfterCas() {
+  const { ws, store, publisher } = await setup();
+  await publisher.publish({ pages: ['home', 'questions'] });
+  publisher.close();
+  await writeContent(ws, 'questions.md', questionsPage('Reviewed answer.'));
+  const stopped = {};
+  const afterCas = (intent) => {
+    stopped.operationId = intent.operation_id;
+    stopped.siteRelease = intent.target.site_release;
+    throw new Error('stopped after the CAS');
+  };
+  const crashing = await open(ws, store, { hooks: { afterCas } });
+  await assert.rejects(crashing.preview({ pages: ['questions'] }), /stopped after the CAS/);
+  crashing.close();
+  await editFile(ws, 'content/index.md', (text) => `${text}\nChanged after the preview.\n`);
+  return { ws, store, ...stopped };
+}
+
+function commitStopped(ws, operationId) {
+  const db = openDatabase(dbIn(ws));
+  const stopped = db.loadIntent(operationId);
+  assert.equal(stopped.state, 'commit_pending');
+  db.saveIntent(stopped, '2026-12-01T12:00:00.000Z', 'committed');
+  db.close();
+}
+
+async function publishHome({ ws, store, siteRelease }, hooks = {}) {
+  const publisher = await open(ws, store, { hooks });
+  const result = await publisher.publish({ pages: ['home'], expect: { preview: siteRelease } });
+  publisher.close();
+  return result;
+}
+
+test('a preview committed before the check: a page it did not prepare is refused as not previewed', async () => {
+  const stopped = await previewStoppedAfterCas();
+  commitStopped(stopped.ws, stopped.operationId);
+  const result = await publishHome(stopped);
+  assert.equal(result.state, 'failed');
+  assert.equal(result.code, 'PUBLISH_NOT_PREVIEWED');
+});
+
+test('a preview committed between the check and the comparison is refused as changed (one read)', async () => {
+  const stopped = await previewStoppedAfterCas();
+  const before = await live(stopped.store);
+  let committed = 0;
+  // afterSnapshot runs after expect.check and before the comparison.
+  const afterSnapshot = () => {
+    commitStopped(stopped.ws, stopped.operationId);
+    committed++;
+  };
+  const result = await publishHome(stopped, { afterSnapshot });
+  assert.equal(committed, 1);
+  assert.equal(result.state, 'failed');
+  assert.equal(result.code, 'PUBLISH_PREVIEW_CHANGED');
+  assert.deepEqual(await live(stopped.store), before, 'live is unchanged');
 });
