@@ -200,7 +200,11 @@ describe('state lease in callbacks that outlive their call', { timeout: 30_000 }
       result = gate.promise.then(() => lock.run('detached', async () => lock.holder()));
       return lock.holder().owner;
     });
-    return { owner, resume: () => (gate.resolve(), result) };
+    const resume = () => {
+      gate.resolve();
+      return result;
+    };
+    return { owner, resume };
   }
 
   test('a chain of detached callbacks carries only its own lease', async () => {
