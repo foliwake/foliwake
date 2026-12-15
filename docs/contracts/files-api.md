@@ -117,13 +117,15 @@ its receipt is not sent.
     checks another large file; ask the batch with `operation: "upload"` again after `retryAfter`) or `CHECK_UNFINISHED`
     (the check ended here without a verdict: out of time, a failed read, a thread that ended). Neither says anything
     about the file.
-- **The whole check** runs apart from every request. `complete` starts it, and so does a batch with `operation:
-  "upload"` that finds the object without a receipt, which then asks for no upload. `operation: "check"` and a
-  completion asked again start none. The check goes on when its client leaves. One process checks one such file at a
-  time, on a thread of its own, so small files are checked meanwhile.
+- **The whole check** runs apart from every request. An upload starts it: `complete` when it stores the file, or when
+  it finishes an open session whose object was stored before an interruption, and a batch with `operation: "upload"`
+  that finds the object without a receipt, which then asks for no upload. `operation: "check"` and a repeated `complete`
+  of a session that is already complete start none. The check goes on when its client leaves. One process checks one
+  such file at a time, on a thread of its own, so small files are checked meanwhile.
 - It hashes the object first, except when this completion itself wrote it, then reads every page, block and payload by
-  ranges. It may take 3 minutes and 1 minute more for each 100 MB (23 minutes for 2000 MB), and unpack 1 GiB of records
-  or 8 times the file, whichever is more.
+  ranges. It may take 3 minutes and 1 minute more for each 100 MiB (23 minutes for 2000 MiB), and unpack 1 GiB of
+  records or 8 times the file, whichever is more. An object that went away or was cut short while it was read is no
+  refusal: the check ends without a verdict.
 - **Its only lasting result is the receipt**, read back before any answer says `present`. No progress and no refusal is
   stored. The process that ran the check remembers the last 100 that ended without a receipt, for 10 minutes: it answers
   `refused` with the code and message, or `CHECK_UNFINISHED`. Another process, or the same one after a restart, answers

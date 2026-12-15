@@ -1,10 +1,10 @@
-// The batch check (file-layer §6.1): for each declared file, `present` (stored, checked, nothing to send),
-// `missing` (with where to upload it), `uploading` (another caller's session is sending it now, by its upload claim:
-// ask again later), `verifying` or `unverified` (a large indexed file that is stored without a receipt: its whole check
-// runs here, or not; large-state.ts) or `refused` (before any byte). The shape follows the Git LFS batch API. No claim of the collector is written yet
-// (slice 10a-1, file-layer §11.5): nothing is deleted before then, so the `claim` field is absent.
-// `operation: "check"` (slice 4d, `foliwake asset status`) begins no upload session, ends none, claims nothing and starts
-// no check of a large file, so asking about a file never makes another uploader wait.
+// The batch check (file-layer §6.1): for each declared file, `present` (stored, checked, nothing to send), `missing`
+// (with where to upload it), `uploading` (another caller's session is sending it now, by its upload claim: ask again
+// later), `verifying` or `unverified` (a large indexed file that is stored without a receipt: its whole check runs
+// here, or not; large-state.ts) or `refused` (before any byte). The shape follows the Git LFS batch API. No claim of
+// the collector is written yet (slice 10a-1, file-layer §11.5): nothing is deleted before then, so the `claim` field is
+// absent. `operation: "check"` (slice 4d, `foliwake asset status`) begins no upload session, ends none, claims nothing
+// and starts no check of a large file, so asking about a file never makes another uploader wait.
 import { mapBounded } from '../../shared/bounded.js';
 import { claimUpload, dropUnneeded, endOwnRedeclared, endUnfinished } from './claims.js';
 import { type UploadContext, isLarge, modeOf, overFallbackLimit } from './context.js';

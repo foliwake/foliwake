@@ -1,7 +1,8 @@
 // A large indexed file is stored before anybody checked it whole (docs/contracts/files-api.md). Its completion checks
-// the digest, joins the parts and writes no receipt. No check runs in these tests (large-checks.test.js has them). Until a receipt exists no answer says `present`, the download is
-// refused and no pointer resolves to it: by a client that asks again, after a completion that died, beside another
-// upload of the same file, and with FOLIWAKE_VERIFY_EXISTING=1. Held on the memory store and on SeaweedFS.
+// the digest, joins the parts and writes no receipt. No check runs in these tests (large-checks.test.js has them).
+// Until a receipt exists no answer says `present`, the download is refused and no pointer resolves to it: by a client
+// that asks again, after a completion that died, beside another upload of the same file, and with
+// FOLIWAKE_VERIFY_EXISTING=1. Held on the memory store and on SeaweedFS.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -18,7 +19,7 @@ import { FWIX_TYPE, INDEXED_DATA, withBrokenTail } from './indexed-helpers.js';
 import * as large from './large-helpers.js';
 import { MiB, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
-const { LARGE_OVER, asked, completed, downloaded, keyOf, receiptOf } = large;
+const { LARGE_OVER, NOT_CHECKED, asked, completed, downloaded, keyOf, receiptOf } = large;
 const kind = fileKindById('indexed');
 const blobOf = (bytes) => declaredBlobOf(large.pointerOf(bytes), kind, kind.formats[0]);
 
@@ -49,8 +50,7 @@ async function assertAccepted(t, store, bytes) {
 /** Stored, unverified for every reader, then accepted by its receipt alone. */
 async function storedThenAccepted(t, store, bytes) {
   const href = await large.sendParts(t, bytes);
-  const first = await completed(t, href);
-  assert.deepEqual([first.status, first.body.status, first.body.created], [200, 'unverified', true]);
+  assert.deepEqual(await completed(t, href), { status: 200, body: { ...NOT_CHECKED, created: true } });
   assert.equal(sha256Of((await store.get(keyOf(bytes))).body), sha256Of(bytes));
   await assertNotAccepted(t, store, bytes);
   assert.deepEqual((await completed(t, href)).body, { status: 'unverified', created: false }, 'asked again');
@@ -113,8 +113,7 @@ describe('a large indexed file without its receipt', { timeout: 120_000 }, () =>
       throw new Error('the answer was lost');
     });
     t.use(lost, INDEXED_DATA);
-    const { body } = await completed(t, href);
-    assert.deepEqual([body.status, body.created], ['unverified', false]);
+    assert.deepEqual(await completed(t, href), { status: 200, body: { ...NOT_CHECKED, created: false } });
     t.use(store, INDEXED_DATA);
     await assertNotAccepted(t, store, good);
   });
@@ -122,14 +121,13 @@ describe('a large indexed file without its receipt', { timeout: 120_000 }, () =>
   test('a session with every part whose object exists, completed by a process that died', async () => {
     const href = await large.sendParts(t, good);
     await store.putCreateOnly(keyOf(good), good, FWIX_TYPE);
-    const { body } = await completed(t, href);
-    assert.deepEqual([body.status, body.created], ['unverified', false]);
+    assert.deepEqual(await completed(t, href), { status: 200, body: { ...NOT_CHECKED, created: false } });
     await assertNotAccepted(t, store, good);
   });
 
   test('an upload batch that finds the object begins no session and says unverified', async () => {
     await store.putCreateOnly(keyOf(good), good, FWIX_TYPE);
-    assert.equal((await asked(t, good, 'upload')).status, 'unverified');
+    assert.deepEqual(await asked(t, good, 'upload'), { sha256: sha256Of(good), ...NOT_CHECKED });
     assert.deepEqual(
       store.keys().filter((key) => key.startsWith('uploads/')),
       [],
@@ -143,7 +141,7 @@ describe('a large indexed file without its receipt', { timeout: 120_000 }, () =>
       return head(key);
     });
     t.use(appears, INDEXED_DATA);
-    assert.equal((await asked(t, good, 'upload')).status, 'unverified');
+    assert.deepEqual(await asked(t, good, 'upload'), { sha256: sha256Of(good), ...NOT_CHECKED });
     assert.ok(looks >= 2);
   });
 

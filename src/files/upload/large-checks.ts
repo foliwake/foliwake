@@ -1,8 +1,8 @@
 // The whole checks of large indexed files in this process (context.ts isLarge). Such a check takes minutes, so no
 // request waits for it: an upload starts it, it reads the object from the store and runs to its end whether or not
 // anybody asks again, and its only lasting result is the validation receipt. Nothing else is stored: no progress, no
-// lease and no refusal. So after a restart nothing runs and nothing is known, the next upload request of the file starts
-// the check again, and a second process may repeat a check with the same result.
+// lease and no refusal. So after a restart nothing runs and nothing is known, the next upload request of the file
+// starts the check again, and a second process may repeat a check with the same result.
 //
 // One check per file (storage, hash, size, format), and one at a time: it has a thread of its own, apart from the pool
 // of the small files (check-pool/pool.ts). What ended without a receipt is remembered here for a while, so that a
@@ -70,6 +70,8 @@ export class LargeChecks implements LargeChecking {
   readonly #onUnfinished: (error: unknown) => void;
   /** The key of the check that runs. */
   #running: string | null = null;
+  /** Aborted when the server stops: ends the check that runs or waits, and no other one starts. */
+  readonly #stop = new AbortController();
   /** Ended checks without a receipt, the oldest first. */
   readonly #ended = new Map<string, Ended>();
 
@@ -82,7 +84,7 @@ export class LargeChecks implements LargeChecking {
   start(site: CheckedSite, file: DeclaredFile, bytes: KnownBytes): 'verifying' | 'busy' {
     const key = keyOf(site, file);
     if (this.#running === key) return 'verifying';
-    if (this.#running !== null) return 'busy';
+    if (this.#running !== null || this.#stop.signal.aborted) return 'busy';
     this.#running = key;
     this.#ended.delete(key);
     void this.#run(key, site, file, bytes);
@@ -96,15 +98,17 @@ export class LargeChecks implements LargeChecking {
     return this.#ended.get(key)?.result ?? null;
   }
 
-  /** Ends the check that runs, without a verdict, and its thread: the server stops. */
+  /** The server stops: ends the check that runs or waits, without a verdict, and its thread. No check starts after. */
   async close(): Promise<void> {
+    this.#stop.abort(new CheckUnfinished('FILE_CHECK_FAILED', 'the server stopped'));
     await this.#pool.close();
   }
 
   // `wait`: one check is started at a time, so it waits at most until the thread of an ended one is gone.
   async #run(key: string, site: CheckedSite, file: DeclaredFile, bytes: KnownBytes): Promise<void> {
+    const run: CheckRun = { pool: this.#pool, whenBusy: 'wait', signal: this.#stop.signal };
     try {
-      const problem = await verify(site, file, { pool: this.#pool, whenBusy: 'wait' }, bytes);
+      const problem = await verify(site, file, run, bytes);
       if (problem)
         this.#remember(key, { status: 'refused', refusal: { code: problem.code, message: problem.message } });
     } catch (error) {

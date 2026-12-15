@@ -19,7 +19,7 @@ import { LargeChecks } from '../../dist/files/upload/large-checks.js';
 import { writeReceipt } from '../../dist/files/upload/receipts.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { createTestBucket, s3Environment } from '../store/helpers.js';
-import { FWIX_TYPE, INDEXED_DATA, indexedFile, withBrokenTail } from './indexed-helpers.js';
+import { FWIX_TYPE, INDEXED_DATA, indexedFile, indexedFileOfSize, withBrokenTail } from './indexed-helpers.js';
 import * as large from './large-helpers.js';
 import { MiB, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
@@ -212,7 +212,7 @@ describe('the check of a stored large file', { timeout: 240_000 }, () => {
     }
   });
 
-  test('the process dies during the check: the next one knows nothing, and an upload starts it and sends nothing', async () => {
+  test('the process dies during the check: an upload to the next one starts it and sends nothing', async () => {
     const dead = await server({ pool: gatedPool() });
     await upload(dead, good);
     const next = await server();
@@ -297,6 +297,108 @@ describe('the check of a stored large file', { timeout: 240_000 }, () => {
     const limits = { indexed: { maxBytes: good.length - 1 } };
     t.use(store, resolveDataSettings({ files: { allow: ['indexed'], limits } }));
     assert.equal((await asked(t, good)).code, 'CONTENT_DATA_TOO_LARGE');
+  });
+
+  // Another valid file under the key of an uploaded one, as each recovery finds it: only a hash tells them apart.
+  const RECOVERIES = {
+    'a completion whose answer was lost': (key, other) =>
+      large.withMethod(store, 'completeMultipartCreateOnly', async () => {
+        await store.putCreateOnly(key, other, FWIX_TYPE);
+        throw new Error('the answer was lost');
+      }),
+    'a completion that another one came before': (key, other) =>
+      large.withMethod(store, 'completeMultipartCreateOnly', async () => {
+        await store.putCreateOnly(key, other, FWIX_TYPE);
+        return { status: 'exists' };
+      }),
+    'a session whose completion was interrupted': async (key, other) => {
+      await store.putCreateOnly(key, other, FWIX_TYPE);
+      return store;
+    },
+  };
+  for (const [name, recover] of Object.entries(RECOVERIES)) {
+    test(`${name}: the object is hashed, whatever it holds`, async () => {
+      const t = await server();
+      const [mine, other] = [indexedFileOfSize(3 * MiB), indexedFileOfSize(3 * MiB)];
+      const href = await large.sendParts(t, mine);
+      t.use(await recover(keyOf(mine), other), INDEXED_DATA);
+      const answer = await completed(t, href);
+      assert.deepEqual(answer, { status: 200, body: { status: 'verifying', retryAfter: 5, created: false } });
+      t.use(store, INDEXED_DATA);
+      assert.equal((await settled(t, mine)).code, 'FILE_STORED_DIFFERENT');
+      assert.equal(await statusOf(store, receiptOf(mine)), 'missing');
+    });
+  }
+
+  test('a read that ends without all the bytes is no refusal: CHECK_UNFINISHED', async () => {
+    const t = await server();
+    await stored(good);
+    const cutTo = (length) => new Blob([good.subarray(0, length)]).stream();
+    const isWhole = (options) => options?.range === undefined;
+    const isHead = (options) => options?.range === `bytes=0-${64 * large.KiB - 1}`;
+    const faults = {
+      'gone before the hash': (options) => isWhole(options) && { status: 'missing' },
+      'cut short while it is hashed': (options) =>
+        isWhole(options) && { status: 'ok', size: good.length, stream: cutTo(1000) },
+      'gone before the head': (options) => isHead(options) && { status: 'missing' },
+      'a head cut short': (options) => isHead(options) && { status: 'ok', size: 1000, stream: cutTo(1000) },
+    };
+    for (const [name, fault] of Object.entries(faults)) {
+      let hits = 0;
+      const faulty = large.withMethod(store, 'getStream', async (getStream, [key, options]) => {
+        const answer = key === keyOf(good) && fault(options);
+        if (!answer) return getStream(key, options);
+        hits += 1;
+        return answer;
+      });
+      t.use(faulty, INDEXED_DATA);
+      assert.equal((await asked(t, good, 'upload')).status, 'verifying');
+      assert.equal((await settled(t, good)).code, 'CHECK_UNFINISHED', name);
+      assert.equal(hits, 1, name);
+    }
+    t.use(store, INDEXED_DATA);
+    await asked(t, good, 'upload');
+    assert.equal((await settled(t, good)).status, 'present', 'the same file passes once it is readable');
+  });
+
+  test('a server that stops while one check drains and the next one waits: neither goes on, none starts', async () => {
+    const pool = new CheckPool({ threads: 1, deadlineMs: 200 });
+    const checks = new LargeChecks({ pool });
+    const site = { storage: 'a' };
+    const next = await large.largeFile();
+    await stored(next);
+    let drained = false;
+    const stalls = async () => ({
+      status: 'ok',
+      size: good.length,
+      stream: new ReadableStream({ cancel: () => sleep(500).then(() => (drained = true)) }),
+    });
+    checks.start({ ...site, store: { ...store, getStream: stalls } }, blobOf(good), 'unknown');
+    while (checks.known(site, blobOf(good)).status === 'verifying') await sleep(10);
+    assert.equal(checks.start({ ...site, store }, blobOf(next), 'unknown'), 'verifying');
+    assert.equal(drained, false, 'the read of the first check is still being ended');
+    await checks.close();
+    await sleep(800);
+    assert.equal(drained, true);
+    assert.equal(checks.known(site, blobOf(next)).code, 'CHECK_UNFINISHED');
+    assert.equal(wholeReads(next), 0, 'the waiting check read nothing');
+    assert.equal(checks.start({ ...site, store }, blobOf(next), 'unknown'), 'busy', 'closed for good');
+  });
+
+  test('a stop reaches the check by its own signal', async () => {
+    const signals = [];
+    const checks = new LargeChecks({
+      pool: {
+        check: ({ signal }) => signals.push(signal) && new Promise(() => {}),
+        close: async () => {},
+      },
+    });
+    checks.start({ store, storage: 'a' }, blobOf(good), 'unknown');
+    await checks.close();
+    assert.deepEqual(
+      signals.map(({ aborted }) => aborted),
+      [true],
+    );
   });
 
   test('a server that stops ends the check that runs', async () => {
