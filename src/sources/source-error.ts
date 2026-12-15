@@ -55,6 +55,13 @@ export class SourceError extends Error {
   }
 }
 
-/** The text of an error for someone who does not sit at this computer: without the folders `message` may name. */
-export const messageForOthers = (error: Error): string =>
-  error instanceof SourceError && error.shown !== null ? error.shown : error.message;
+/**
+ * The text of an error for someone who does not sit at this computer: without the folders `message` may name. An
+ * error of the file system names the path it was about, so only its code is told.
+ */
+export function messageForOthers(error: Error): string {
+  if (error instanceof SourceError) return error.shown ?? error.message;
+  const { syscall, code } = error as NodeJS.ErrnoException;
+  if (syscall === undefined) return error.message;
+  return `A file or folder of the server could not be read or written (${code ?? syscall}); its log says which.`;
+}

@@ -1,7 +1,6 @@
 // Pieces of the content root (snapshots.ts resolveContentRoot): its result, folder pins and path checks.
-import { readdir, readFile, realpath } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 
-import { copyTree } from '../shared/copy-tree.js';
 import path from 'node:path';
 
 import type { PageMapper } from '../content/page-mapping.js';
@@ -23,7 +22,7 @@ import type { PluginRegistry } from './registry.js';
 import { type SourceSite, compare } from './snapshot-records.js';
 import type { StaleSource } from './snapshot-status.js';
 import type { NotReread } from './scoped.js';
-import { openWorkingFolder } from './working-folder.js';
+import { copyWorkingFolder } from './working-folder.js';
 
 /** The content root a command reads, with how image paths map to source roots. */
 export interface ResolvedContentRoot {
@@ -135,7 +134,7 @@ export async function pinWorkingFolder(
   target: string,
 ): Promise<Array<{ absolute: string; bytes: Buffer; nativeId: string }>> {
   const own = pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [] }]);
-  await copyTree(await realpath(await openWorkingFolder(source)), target);
+  await copyWorkingFolder(source, target);
   const files: Array<{ absolute: string; bytes: Buffer; nativeId: string }> = [];
   for (const file of await markdownFiles(target)) {
     if (own?.(file)?.kind === 'ignore') continue; // not a page: no identity

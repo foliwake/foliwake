@@ -5,7 +5,7 @@
 //   PUBLISH_BAD_REQUEST           malformed request (no pages, unknown rollback id format)
 //   PUBLISH_PAGE_NOT_FOUND        a selected page_id has no source in the pinned snapshot
 //   PUBLISH_CONTENT_INVALID       a selected page has error diagnostics
-//   PUBLISH_CONTENT_MISSING       the content folder is gone or cannot be read when its pages are pinned
+//   PUBLISH_CONTENT_MISSING       the content folder, or a part of it, is gone or cannot be read when pinned
 //   PUBLISH_PATH_TAKEN            a selected page's path is owned by a different live page_id
 //   PUBLISH_NOT_LIVE              unpublish of a page that is not live
 //   PUBLISH_CONFLICT              a selected page changed since the request (contract §6.4), or

@@ -5,7 +5,7 @@
 // linkTree reflinks or hard-links instead (F2, src/sources/objects.ts): only for trees nobody writes in place,
 // a selected snapshot or a private pin; a working folder an author edits is always copied.
 import { type Dirent, constants } from 'node:fs';
-import { copyFile, link, mkdir, readdir } from 'node:fs/promises';
+import { access, copyFile, link, mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 const BATCH = 16;
@@ -24,22 +24,55 @@ export async function linkOrCopy(from: string, to: string): Promise<'link' | 'co
   }
 }
 
+/**
+ * A file or folder of the copied tree is gone or cannot be read. The message names no path (it may leave this
+ * computer); `cause` is the file system's own error. What goes wrong on the side of the copy is never this.
+ */
+export class UnreadableTree extends Error {
+  constructor(
+    readonly code: string,
+    cause: unknown,
+  ) {
+    super(`a file or folder could not be read while its tree was copied (${code})`, { cause });
+    this.name = 'UnreadableTree';
+  }
+}
+
+const codeOf = (error: unknown): string => (error as NodeJS.ErrnoException | null)?.code ?? 'error';
+
+function unreadable(error: unknown): never {
+  throw new UnreadableTree(codeOf(error), error);
+}
+
 type Place = (from: string, to: string) => Promise<unknown>;
 const cloneFile: Place = (from, to) => copyFile(from, to, constants.COPYFILE_FICLONE);
+
+/** Places one file. A failed copy names both files, so the source is asked whether it was at fault. */
+async function placeFile(from: string, to: string, place: Place): Promise<void> {
+  try {
+    await place(from, to);
+  } catch (error) {
+    await access(from, constants.R_OK).catch(unreadable);
+    throw error;
+  }
+}
 
 async function copyEntry(from: string, to: string, entry: Dirent, place: Place): Promise<void> {
   const source = path.join(from, entry.name);
   const target = path.join(to, entry.name);
   if (entry.isDirectory()) await walkTree(source, target, place);
-  else if (entry.isFile()) await place(source, target);
+  else if (entry.isFile()) await placeFile(source, target, place);
 }
 
 async function walkTree(from: string, to: string, place: Place): Promise<void> {
   await mkdir(to, { recursive: true });
-  const entries = (await readdir(from, { withFileTypes: true })).filter((entry) => !entry.name.startsWith('.'));
+  const entries = (await readdir(from, { withFileTypes: true }).catch(unreadable)).filter(
+    (entry) => !entry.name.startsWith('.'),
+  );
   const files = entries.filter((entry) => !entry.isDirectory());
-  for (let i = 0; i < files.length; i += BATCH)
+  for (let i = 0; i < files.length; i += BATCH) {
     await Promise.all(files.slice(i, i + BATCH).map((entry) => copyEntry(from, to, entry, place)));
+  }
   // Folders one after another: the bound holds however deep the tree is.
   for (const entry of entries.filter((e) => e.isDirectory())) await copyEntry(from, to, entry, place);
 }
