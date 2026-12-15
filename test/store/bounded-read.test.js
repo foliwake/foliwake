@@ -1,34 +1,31 @@
-// The one bounded read (packages/versioned-repository/src/store/bounded-read.ts) on the stores without a read of
-// their own: the memory store, stores that declare a size their stream does not keep, and S3 against the local
-// SeaweedFS of docker-compose.yml (test keys only), its bytes counted as they arrive. The filesystem store has its
-// own test (filesystem-bounded-read.test.js).
+// The one bounded read (packages/versioned-repository/src/store/bounded-read.ts): the memory store's own read
+// (its length checked before anything is copied), and what any streaming store must keep: exactly the declared
+// bytes, an oversize stream cancelled unread, and a deadline over the whole read that cancels a stalled stream.
+// S3 has its own test (s3-bounded-read.test.js), the filesystem store too (filesystem-bounded-read.test.js).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { after, describe, test } from 'node:test';
+import { describe, test } from 'node:test';
 
 import { createMemoryStore, readBounded } from '@foliwake/versioned-repository/store';
-import { createS3Store } from '@foliwake/versioned-repository/store/s3';
 
-import { createTestBucket, s3Environment } from './helpers.js';
+import { CEILING, assertsBounds } from './bounded-read-cases.js';
 
-const CEILING = 64 * 1024;
-
-/** The common cases, on any store that `fill(key, bytes)` writes to. */
-async function assertsBounds(store, fill) {
-  const body = randomBytes(CEILING);
-  await fill('at-ceiling', body);
-  await fill('over', randomBytes(CEILING + 1));
-  await fill('empty', Buffer.alloc(0));
-  const at = await readBounded(store, 'at-ceiling', CEILING);
-  assert.deepEqual([at.status, at.body.equals(body), typeof at.token], ['ok', true, 'string']);
-  assert.deepEqual(await readBounded(store, 'over', CEILING), { status: 'too_large', size: CEILING + 1 });
-  assert.deepEqual(await readBounded(store, 'none', CEILING), { status: 'missing' });
-  assert.equal((await readBounded(store, 'empty', CEILING)).body.byteLength, 0);
-  assert.equal((await readBounded(store, 'empty', 0)).body.byteLength, 0);
-  assert.deepEqual(await readBounded(store, 'at-ceiling', 0), { status: 'too_large', size: CEILING });
-  const small = await readBounded(store, 'at-ceiling', CEILING * 4);
-  assert.ok(small.body.equals(body), 'a ceiling far above the object reads it whole');
+/** Runs `read` while every Buffer.from records the length it copies; answers the lengths. */
+async function copiesDuring(read) {
+  const lengths = [];
+  const from = Buffer.from;
+  Buffer.from = function recorded(value, ...rest) {
+    const copy = from.call(Buffer, value, ...rest);
+    lengths.push(copy.byteLength);
+    return copy;
+  };
+  try {
+    await read();
+  } finally {
+    Buffer.from = from;
+  }
+  return lengths;
 }
 
 describe('the memory store', () => {
@@ -37,14 +34,26 @@ describe('the memory store', () => {
     await assertsBounds(store, (key, bytes) => store.putCreateOnly(key, bytes));
   });
 
-  test('the store is asked for a range of at most the ceiling', async () => {
+  test('an oversize object is refused by its length: nothing of it is copied, nor streamed', async () => {
     const store = createMemoryStore();
-    await store.putCreateOnly('over', randomBytes(CEILING + 1));
-    const asked = [];
-    const getStream = store.getStream.bind(store);
-    store.getStream = (key, options) => (asked.push(options.range), getStream(key, options));
-    await readBounded(store, 'over', CEILING);
-    assert.deepEqual(asked, [`bytes=0-${CEILING - 1}`]);
+    await store.putCreateOnly('over', randomBytes(5 * CEILING));
+    store.getStream = () => assert.fail('the memory store bounds its own reads');
+    let got;
+    const copies = await copiesDuring(async () => {
+      got = await readBounded(store, 'over', CEILING);
+    });
+    assert.deepEqual(got, { status: 'too_large', size: 5 * CEILING });
+    assert.ok(
+      copies.every((length) => length <= CEILING),
+      `copies of ${copies.join(', ')} bytes`,
+    );
+  });
+
+  test('an object within the ceiling is copied once', async () => {
+    const store = createMemoryStore();
+    await store.putCreateOnly('fits', randomBytes(CEILING));
+    const copies = await copiesDuring(() => readBounded(store, 'fits', CEILING));
+    assert.deepEqual(copies, [CEILING]);
   });
 });
 
@@ -104,50 +113,50 @@ describe('what any streaming store must keep', () => {
   });
 });
 
-const env = await s3Environment();
-
-/** A fetch that counts the body bytes the reader consumed, and the Range header of each GET. */
-function meteredFetch() {
-  const seen = { consumed: 0, ranges: [] };
-  async function fetchCounted(input, init) {
-    const request = new Request(input, init);
-    if (request.method === 'GET') seen.ranges.push(request.headers.get('range'));
-    const response = await fetch(request);
-    if (!response.body) return response;
-    const count = new TransformStream({
-      transform(chunk, controller) {
-        seen.consumed += chunk.byteLength;
-        controller.enqueue(chunk);
-      },
-    });
-    return new Response(response.body.pipeThrough(count), { status: response.status, headers: response.headers });
-  }
-  return { fetchCounted, seen };
+/** A stream that gives `first` bytes and then stalls, counting its cancellations. */
+function stalledStore({ declared, first }) {
+  const cancelled = { count: 0 };
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(first));
+    },
+    cancel: () => void (cancelled.count += 1),
+  });
+  const opened = { status: 'ok', stream, size: declared, token: '"t"', contentRange: null, contentType: null };
+  return { opened, cancelled };
 }
 
-describe('S3 (local SeaweedFS)', { skip: env.skip }, () => {
-  const cleanups = [];
-  after(async () => Promise.all(cleanups.map((cleanup) => cleanup())));
-
-  async function bucket() {
-    const created = await createTestBucket(env);
-    cleanups.push(created.cleanup);
-    return { store: created.makeStore(), config: created.config };
-  }
-
-  test('bytes, missing, too large, empty, a ceiling of 0', async () => {
-    const { store } = await bucket();
-    await assertsBounds(store, (key, bytes) => store.putCreateOnly(key, bytes));
+describe('a deadline over the whole read', () => {
+  test('a body that stalls after its headers: the read fails as unavailable, its stream cancelled', async () => {
+    const { opened, cancelled } = stalledStore({ declared: 100, first: 10 });
+    const store = { getStream: async () => opened };
+    const deadline = new AbortController();
+    const reading = readBounded(store, 'k', CEILING, { signal: deadline.signal });
+    await new Promise((resolve) => setImmediate(resolve));
+    deadline.abort();
+    await assert.rejects(reading, { name: 'StoreError', kind: 'unavailable', message: /deadline/ });
+    assert.equal(cancelled.count, 1);
   });
 
-  test('an oversize object: one ranged GET, none of its bytes consumed', async () => {
-    const { store: writer, config } = await bucket();
-    await writer.putCreateOnly('eligibility/pieces/live/big', randomBytes(CEILING * 4));
-    const { fetchCounted, seen } = meteredFetch();
-    const store = createS3Store({ ...config, fetch: fetchCounted });
-    const got = await readBounded(store, 'eligibility/pieces/live/big', CEILING);
-    assert.deepEqual(got, { status: 'too_large', size: CEILING * 4 });
-    assert.deepEqual(seen.ranges, [`bytes=0-${CEILING - 1}`]);
-    assert.ok(seen.consumed <= CEILING, `${seen.consumed} bytes consumed`);
+  test('headers that come after the deadline: the read fails at once, the late stream is cancelled', async () => {
+    const { opened, cancelled } = stalledStore({ declared: 100, first: 0 });
+    let open;
+    const opening = new Promise((resolve) => {
+      open = () => resolve(opened);
+    });
+    const store = { getStream: () => opening };
+    const deadline = new AbortController();
+    const reading = readBounded(store, 'k', CEILING, { signal: deadline.signal });
+    deadline.abort();
+    await assert.rejects(reading, { name: 'StoreError', kind: 'unavailable', message: /deadline/ });
+    open();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(cancelled.count, 1);
+  });
+
+  test('a deadline already passed: no read is made', async () => {
+    const store = { getStream: () => assert.fail('no read after the deadline') };
+    const signal = AbortSignal.abort();
+    await assert.rejects(readBounded(store, 'k', CEILING, { signal }), { name: 'StoreError', kind: 'unavailable' });
   });
 });

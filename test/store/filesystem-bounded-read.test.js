@@ -1,6 +1,8 @@
 // The filesystem store's bounded read (filesystem-bounded-read.ts): an object over the ceiling is refused before
 // its bytes are materialized, inline in its row or streamed as chunks. What a read did is asserted on the store's
-// counters (instrumentation.ts), never on timing: the bounded statements it ran and the bytes it materialized.
+// counters (instrumentation.ts), never on timing: the bounded statements it ran and the BLOB bytes SQLite
+// returned, counted as they were selected (integrity failures included). A damaged size or chunk never brings
+// more than the ceiling.
 // Rows are replaced between a size read and the read, and inside the read, by another connection.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
@@ -65,10 +67,13 @@ afterEach(() => resetInstrumentation());
 
 const counter = (name) => counters[`store.filesystem.bounded.${name}`] ?? 0;
 
-/** Asserts that the read materialized no bytes at all. */
+/** Every BLOB byte SQLite returned to the read, counted as it was selected (before any check). */
+const selectedBytes = () => counter('inline-bytes') + counter('chunk-bytes');
+
+/** Asserts that SQLite returned no BLOB bytes to the read. */
 function assertNothingMaterialized() {
-  assert.equal(counter('inline-bytes'), 0, 'no inline BLOB was materialized');
-  assert.equal(counter('chunk-bytes'), 0, 'no chunk was read');
+  assert.equal(counter('inline-bytes'), 0, 'no inline BLOB was selected');
+  assert.equal(counter('chunk-bytes'), 0, 'no chunk was selected');
 }
 
 describe('inline rows', () => {
@@ -98,11 +103,12 @@ describe('inline rows', () => {
     assert.deepEqual(await readBounded(store, 'one', 0), { status: 'too_large', size: 1 });
   });
 
-  test('a row whose bytes do not match their SHA-256 is an integrity failure', async () => {
+  test('a row whose bytes do not match their SHA-256 is an integrity failure, its bytes counted', async () => {
     const { root, store } = freshStore();
     await store.putCreateOnly(KEY, Buffer.from('the right bytes'));
     otherConnection(root).prepare('UPDATE objects SET bytes = ? WHERE key = ?').run(Buffer.from('other bytes'), KEY);
     await assert.rejects(readBounded(store, KEY, CEILING), { name: 'StoreError', kind: 'integrity' });
+    assert.equal(counter('inline-bytes'), 'other bytes'.length, 'counted as selected, before the check');
   });
 
   test('a row replaced by an oversize one between its size read and the read is refused', async () => {
@@ -151,6 +157,29 @@ describe('streamed objects (an empty row standing for chunks)', () => {
     assertNothingMaterialized();
     db.prepare('UPDATE streamed SET size = ? WHERE key = ?').run(CEILING, KEY);
     await assert.rejects(readBounded(store, KEY, CEILING), { name: 'StoreError', kind: 'integrity' });
+    assert.ok(selectedBytes() <= CEILING, `${selectedBytes()} bytes selected under a ${CEILING}-byte ceiling`);
+    assert.equal(counter('chunk-bytes'), 0, 'the 4 MiB first chunk was not selected for a 256 KiB body');
+  });
+
+  test('a chunk replaced by a larger one is refused by its length, never selected', async () => {
+    const { root, store } = freshStore();
+    const body = randomBytes(BODY);
+    await streamed(store, KEY, body);
+    const db = otherConnection(root);
+    const { blob } = db.prepare('SELECT blob FROM streamed WHERE key = ?').get(KEY);
+    db.prepare('UPDATE chunks SET bytes = ? WHERE blob = ? AND n = 1').run(randomBytes(8 * MiB), blob);
+    await assert.rejects(readBounded(store, KEY, BODY), { name: 'StoreError', kind: 'integrity', message: /chunk 1/ });
+    assert.equal(counter('chunk-bytes'), 4 * MiB, 'only the first, sound chunk was selected');
+  });
+
+  test('a chunk whose bytes do not match its SHA-256 is an integrity failure, its bytes counted', async () => {
+    const { root, store } = freshStore();
+    await streamed(store, KEY, randomBytes(BODY));
+    const db = otherConnection(root);
+    const { blob } = db.prepare('SELECT blob FROM streamed WHERE key = ?').get(KEY);
+    db.prepare('UPDATE chunks SET bytes = ? WHERE blob = ? AND n = 0').run(randomBytes(4 * MiB), blob);
+    await assert.rejects(readBounded(store, KEY, BODY), { name: 'StoreError', kind: 'integrity', message: /chunk 0/ });
+    assert.equal(counter('chunk-bytes'), 4 * MiB, 'counted as selected, before the check');
   });
 
   test('a streamed row without its body record is an integrity failure', async () => {

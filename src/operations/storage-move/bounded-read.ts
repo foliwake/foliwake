@@ -4,7 +4,9 @@
 //
 // The bound is the store package's one bounded read (readBounded): on S3 and R2 a ranged GET of the first
 // `maxBytes` bytes whose declared size is checked before its body is read; on a local bucket one SQL
-// selection that returns the bytes only within the bound. A move also needs each body's version token, to
+// selection that returns the bytes only within the bound. Each read has a deadline over the whole request,
+// its body included: a store that sends headers and then stalls fails the read (StoreError 'unavailable', which
+// the transfer tries again) and releases what it held. A move also needs each body's version token, to
 // replace a ref only at the version it compared: an answer without one is refused.
 import { type BoundedReadResult, readBounded } from '@foliwake/versioned-repository/store';
 
@@ -28,8 +30,27 @@ export interface BoundedStore extends Store {
 /** The place a site's store configuration names: bounded reads, the store port, the bucket admin. */
 export function placeOf(config: S3StoreOptions): Place {
   const store = openStore(config);
-  const readWithin = async (key: string, maxBytes: number) => asMoveRead(key, await readBounded(store, key, maxBytes));
+  const deadlineMs = config.timeoutMs ?? READ_DEADLINE_MS;
+  const readWithin = (key: string, maxBytes: number) =>
+    withDeadline(deadlineMs, async (signal) => asMoveRead(key, await readBounded(store, key, maxBytes, { signal })));
   return { store: { ...store, readWithin }, admin: bucketAdmin(config) };
+}
+
+/** How long one bounded read may take, its body included, unless the store's configuration names a timeout. */
+const READ_DEADLINE_MS = 30_000;
+
+/**
+ * Runs `read` with a signal that aborts after `ms`. The timer keeps the process alive while the read waits (a
+ * stalled body may hold nothing else that does), and is cleared when the read ends.
+ */
+async function withDeadline<T>(ms: number, read: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), ms);
+  try {
+    return await read(deadline.signal);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The store package's answer in a move's terms: `larger` for too large, and a token always. */

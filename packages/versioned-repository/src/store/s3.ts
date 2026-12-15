@@ -14,6 +14,7 @@ import { configIdentity, fetchIdentity, invalidateStoreCapabilities, setStoreIde
 import { StoreError } from './errors.js';
 import { type RequestParts, encodeKey, signS3Request } from './s3-signing.js';
 import { answerOfStreamedGet, headSizeOf } from './s3-streams.js';
+import { boundedErrorBody, isMissingKey } from './s3-error-body.js';
 import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes, s3ErrorCode } from './s3-errors.js';
 import { tokenOfAnswer, unexpectedAnswer } from './s3-errors.js';
 import { checksumChecked } from './s3-checksum.js';
@@ -99,11 +100,6 @@ const STORE_OPS: ReadonlySet<string> = new Set([
   'completeMultipart',
   'abortMultipart',
 ]);
-
-// An error's body is small, and says whether the bucket is missing.
-async function bufferedForError(response: Response): Promise<RawResponse> {
-  return { status: response.status, headers: response.headers, body: Buffer.from(await response.arrayBuffer()) };
-}
 
 export function createS3Store({
   endpoint,
@@ -326,7 +322,7 @@ export function createS3Store({
     async head(key): Promise<HeadResult> {
       const response = await sendForHeaders('head', key, 'HEAD', {});
       if (response.status === 404) return { status: 'missing' };
-      if (response.status !== 200) throw unexpected('head', key, await bufferedForError(response), false);
+      if (response.status !== 200) throw unexpected('head', key, await boundedErrorBody(response), false);
       return { status: 'ok', size: headSizeOf(response, key), contentType: response.headers.get('content-type') };
     },
 
@@ -334,9 +330,8 @@ export function createS3Store({
       const response = await sendForHeaders('get', key, 'GET', range ? { Range: range } : {});
       const isAnswered = response.status === 200 || response.status === 206 || response.status === 416;
       if (isAnswered) return answerOfStreamedGet({ key, range, head: () => store.head(key) }, response);
-      const error = await bufferedForError(response);
-      const isMissingKey = response.status === 404 && s3ErrorCode(error.body.toString('utf8')) !== 'NoSuchBucket';
-      if (isMissingKey) return { status: 'missing' };
+      const error = await boundedErrorBody(response);
+      if (isMissingKey(error)) return { status: 'missing' };
       throw unexpected('get', key, error, false);
     },
 

@@ -1,8 +1,8 @@
 // The bounded read of a storage move on S3 (src/operations/storage-move/bounded-read.ts), against the local
 // SeaweedFS of docker-compose.yml (test keys only), with fetch intercepted: every path reads no more than it
-// was allowed, also when the object grows between two requests of one read, and a body that breaks while it
-// arrives is a passing failure that the transfer tries again. On a local bucket, a streamed object (its row
-// empty, its body in chunks) is read whole, not as its empty row.
+// was allowed, also when the object grows between two requests of one read; a body that breaks while it
+// arrives is a passing failure that the transfer tries again, and one that stalls fails at the read's deadline.
+// On a local bucket, a streamed object (its row empty, its body in chunks) is read whole, not as its empty row.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
@@ -63,6 +63,22 @@ async function breaking(response) {
   return new Response(body, { status: response.status, headers: response.headers });
 }
 
+/** A response that sends its first 100 bytes and then nothing more, counting its cancellations. */
+async function stalling(response, meter) {
+  const first = new Uint8Array(await response.arrayBuffer()).subarray(0, 100);
+  let sent = false;
+  const pull = (controller) => {
+    if (sent) return new Promise(() => {});
+    sent = true;
+    controller.enqueue(first);
+  };
+  const cancel = () => {
+    meter.cancels += 1;
+  };
+  const body = new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
+  return new Response(body, { status: response.status, headers: response.headers });
+}
+
 describe('bounded reads on S3 (local SeaweedFS)', { skip: env.skip }, () => {
   const cleanups = [];
   after(async () => Promise.all(cleanups.map((cleanup) => cleanup())));
@@ -120,6 +136,19 @@ describe('bounded reads on S3 (local SeaweedFS)', { skip: env.skip }, () => {
     }
     const got = await withFetch(intercept, () => placeOf(config).store.readWithin(key, 11));
     assert.deepEqual([got.status, got.body.toString(), typeof got.token, gets], ['ok', 'hello world', 'string', 2]);
+  });
+
+  test('a body that stalls after its headers fails the read at its deadline, and is cancelled', async () => {
+    const key = 'reads/stalls';
+    const { config } = await bucketWith(key, Buffer.alloc(4096, 1));
+    const meter = { cancels: 0 };
+    async function intercept(request, real) {
+      if (!isGetOf(request, key)) return real(request);
+      return stalling(await real(request), meter);
+    }
+    const reading = withFetch(intercept, () => placeOf({ ...config, timeoutMs: 300 }).store.readWithin(key, 4096));
+    await assert.rejects(reading, { name: 'StoreError', kind: 'unavailable', message: /deadline/ });
+    assert.equal(meter.cancels, 1, 'the stalled body was cancelled');
   });
 
   test('a body that breaks while it arrives is tried again, and the copy succeeds', async () => {
