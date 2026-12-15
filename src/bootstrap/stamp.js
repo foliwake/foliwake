@@ -41,7 +41,11 @@ export const MANIFEST_FILE = '.build-manifest.json';
  */
 export const LIBRARY_PACKAGES = Object.freeze([
   Object.freeze({ name: '@foliwake/versioned-repository', label: 'storage package', dependsOn: Object.freeze([]) }),
-  Object.freeze({ name: '@foliwake/eligibility', label: 'eligibility package', dependsOn: Object.freeze(['@foliwake/versioned-repository']) }),
+  Object.freeze({
+    name: '@foliwake/eligibility',
+    label: 'eligibility package',
+    dependsOn: Object.freeze(['@foliwake/versioned-repository']),
+  }),
   Object.freeze({ name: '@foliwake/release-formats', label: 'formats package', dependsOn: Object.freeze(['@foliwake/versioned-repository']) }),
   Object.freeze({
     name: '@foliwake/origin',
