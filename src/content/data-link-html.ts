@@ -1,6 +1,7 @@
-// The HTML of a data link (page-data.ts): `<a href="…" type="application/geo+json" data-file="geojson">`, and the
-// site sanitizer's allowances for it, only on pages that link data. A data link is marked on its mdast node; the
-// mark travels with the node into block fields (site-block-inline.ts), which render their links themselves.
+// The HTML of a data link (page-data.ts):
+// `<a href="…" type="application/geo+json" data-file="geojson" data-file-name="troops.geojson">`, and the site
+// sanitizer's allowances for it, only on pages that link data. A data link is marked on its mdast node; the mark
+// travels with the node into block fields (site-block-inline.ts), which render their links themselves.
 import type { Properties } from 'hast';
 import type { Link, Node } from 'mdast';
 import type { Options as SanitizeSchema } from 'rehype-sanitize';
@@ -11,6 +12,8 @@ import { DATA_KINDS } from '../files/kinds.js';
 export interface DataLinkMark {
   type: string;
   kind: string;
+  /** The source file's base name: the same in dev and in a release, where the address is a hash. */
+  name: string;
 }
 
 /** The pseudo node type block fields allow for data links (site-block-inline.ts INLINE_WITH_IMAGES). */
@@ -36,16 +39,23 @@ export function isDataLinkNode(node: Node): boolean {
 export function dataLinkProperties(node: Link): Properties {
   const mark = dataLinkMark(node);
   if (!mark) return {};
-  return { type: mark.type, dataFile: mark.kind };
+  return { type: mark.type, dataFile: mark.kind, dataFileName: mark.name };
 }
 
 type AttributeRules = NonNullable<SanitizeSchema['attributes']>;
 
 const TYPES = DATA_KINDS.flatMap((kind) => kind.formats.map((format) => format.contentType));
 const KINDS = DATA_KINDS.map((kind) => kind.id);
+/** A base name, never a path. */
+const FILE_NAME = /^[^/\\]+$/;
 
-/** The schema's attributes plus a data link's `type` and `data-file`; nothing is added without data links. */
+/** The schema's attributes plus those of a data link (dataLinkProperties); nothing is added without data links. */
 export function withDataAllowances(attributes: AttributeRules, dataLinks: boolean): AttributeRules {
   if (!dataLinks) return attributes;
-  return { ...attributes, a: [...(attributes.a ?? []), ['type', ...TYPES], ['dataFile', ...KINDS]] };
+  const dataLink: AttributeRules[string] = [
+    ['type', ...TYPES],
+    ['dataFile', ...KINDS],
+    ['dataFileName', FILE_NAME],
+  ];
+  return { ...attributes, a: [...(attributes.a ?? []), ...dataLink] };
 }

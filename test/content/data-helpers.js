@@ -63,5 +63,14 @@ export async function buildPage(files, { data = DATA } = {}) {
   }
 }
 
+/** The opening tag of a data link as the engine writes it (plain names only: nothing is escaped here). */
+export function dataLinkTag({ href, title = null, type = 'application/geo+json', kind = 'geojson', name }) {
+  const titled = title === null ? '' : ` title="${title}"`;
+  return `<a href="${href}"${titled} type="${type}" data-file="${kind}" data-file-name="${name}">`;
+}
+
+/** The tag of a link to `data/troops.geojson` in dev. */
+export const TROOPS_LINK = dataLinkTag({ href: '/media/data/troops.geojson', name: 'troops.geojson' });
+
 export const errors = (p) => p.diagnostics.filter((d) => d.severity === 'error');
 export const warnings = (p) => p.diagnostics.filter((d) => d.severity === 'warning');

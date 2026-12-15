@@ -717,8 +717,15 @@ companion record `<file>.companions.json`, when present, names prepared files ne
 
 - Local mode: `href="/media/<encoded path>"`. Publication mode: `href="/media/<sha256 of the bytes>.<ext>"`; the
   file and its companions are stored as they are (releases-delivery.md §3.1 `metadata.files`).
-- The link gets `type="<media type>"` and `data-file="<kind>"`, allowed by the sanitizer only on pages that have
-  data links.
+- The link gets `type="<media type>"`, `data-file="<kind>"` and `data-file-name="<base name>"`, allowed by the
+  sanitizer only on pages that have data links.
+- **File name amendment (2026-12-15).** `data-file-name` is the last segment of the file's path in the content: never
+  a folder or a path, percent-escapes of the link decoded, letter case and Unicode form as on disk, escaped like any
+  attribute value. It is the same in local and publication mode, where the `href`s differ. For a file behind a pointer
+  it is the name the page links (`talk.mp3`), not the pointer's (`talk.mp3.ptr`). Only the engine writes it. It is no
+  key: two files in different folders may share a name. The page's source digest covers it (the Markdown bytes and the
+  paths of the data inputs), so a rename with the same bytes is a change of the page. A release made by an earlier
+  engine has no such attribute until its pages are published again.
 - A page depends on each data file it links, its record and its companions: an edit of any of them is a change of
   the page (its source digest, `page changes`, a sync's item digest, the page cache). The page cache also depends
   on the absence of a record and on an MP3's narration sidecar (`<file>.mp3.source.json`), and keeps the setting in
