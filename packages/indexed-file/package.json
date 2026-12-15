@@ -1,0 +1,27 @@
+{
+  "name": "@foliwake/indexed-file",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Foliwake indexed file, format 2 (.fwix): strict parser, deterministic writer, range reader core.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "fflate": "0.8.3"
+  },
+  "files": [
+    "dist/",
+    "!dist/**/*.map",
+    "LICENSE",
+    "README.md"
+  ]
+}
