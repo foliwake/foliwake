@@ -67,7 +67,8 @@ GET /api/sites/<site>/files/<sha256>.<ext>          (files.read)
 The stored object `media/<sha256>.<ext>`, whole, `Content-Type` from the registry, `Content-Disposition:
 attachment`, `Cache-Control: no-store` (slice 4d, `foliwake asset fetch`). Only a kind the site takes
 (`FILES_NOT_ENABLED`, `FILE_KIND_NOT_ALLOWED`, `422`); `404 FILE_NOT_STORED` when the store does not hold it. The
-caller checks the SHA-256 of what it received before it keeps it. No ranges yet. Its scope is every stored file of
+caller checks the SHA-256 of what it received before it keeps it. No ranges yet. This is the one way to get a large
+indexed file whole: a site's own address sends it in parts only (releases-delivery.md §8.6.8). Its scope is every stored file of
 an allowed kind, published or not (an author may read what was uploaded for a preview); publicly a file is served only
 once a live release lists it.
 

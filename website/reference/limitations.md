@@ -305,12 +305,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     range from a local folder store (`file://`) reads the whole object and checks it. `foliwake dev` checks a data file
     by what its format reads (the first bytes of an MP3, a GeoJSON or text file whole) and hashes the whole file in
     chunks for its ETag, again when it changes or when 64 other files were checked since; its image variants are sent
-    whole, without ranges. Ranges follow the kinds registry: an MP3 (and a companion archive) answers one range;
+    whole, without ranges. Ranges follow the kinds registry: an MP3 (and a companion archive) answers one range; an
+    indexed file too, and one over 8 MiB answers [nothing else](#indexed-files-in-parts);
     GeoJSON and text files ignore `Range` and are sent whole, except behind Varnish, which answers ranges from its
     copy of any cached file.
   - Behind the Varnish of `foliwake server` or `cache:up`, the first range of a file fetches the whole file into
     the cache, and later ranges come from that copy. A player that seeks near the end of a large file waits until
-    Varnish has it. Ranges of a file over the Worker's 100 MiB ceiling are not answered by a Worker (bounded
+    Varnish has it. An indexed file is never in that cache: its ranges go to the server. Ranges of a file over the Worker's 100 MiB ceiling are not answered by a Worker (bounded
     ranges, planned).
   - No asset metadata (credit, licence, alt by file), no takedown list and no cleanup of unused files.
   - The history viewer and `foliwake dev --remote` show images only, not data files.
@@ -345,6 +346,19 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     100 seconds) ends the check too, so for large files its timeout must be longer than the check takes.
   - The check runs again in `page check`, `foliwake dev` (once per version of the file), a sync, every preview and every
     publish of a page that links the file; a file behind a pointer is checked once and has a receipt after that.
+  - <a id="indexed-files-in-parts"></a>**An indexed file over 8 MiB is sent in parts only**, since 2026-12-15: one
+    range with both ends, at most 2 MiB; other forms of `GET` are refused with `403` (a range past the end is `416`,
+    a matching `If-None-Match` on an allowed request `304`), on the site, its previews and `foliwake dev`
+    ([guide](/guide/writing-content#large-indexed-files)). This stops a download in one go and nothing more: **a
+    visitor can still copy the file piece by piece** and put it together. Foliwake does not limit how many requests an
+    address makes; that limit belongs to the gateway, the proxy or CDN in front of it. The sizes have no setting, and
+    there is no switch that makes a large indexed file downloadable: publish an export as a file of its own.
+  - Browsers do not keep parts of such a file, so a visitor's next page load reads them again. Behind Varnish every
+    request for an indexed file, small ones included, reaches the server, so such files stop working when it does.
+    A whole copy that a browser or a CDN kept from an earlier version stays there until it expires.
+  - The history viewer and the Drupal review pages do not open an indexed file over 8 MiB (`403`).
+  - On a Cloudflare Worker the same rule holds in the code, but it has not been tried on a deployed Worker; parts of a
+    file over `MAX_ASSET_BYTES` (100 MiB by default) are refused there.
   - Ranges of an indexed file are read from the store for every request and are not cached on a Worker. A range from
     an S3-compatible store is not hashed: a reader checks each block itself (CRC-32, which finds accidents, not
     attackers).
@@ -560,7 +574,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   ([CI key expiry and rotation](/guide/docker-installation#ci-key-expiry-and-rotation)). There is no single rotate
   command: make the new key, update the CI secret, then revoke the old key.
 
-- A site has one preview. While new code waits there, an author's preview of a few pages is refused.
+- A site has one preview. While new code waits there, a preview of a few pages is built on that new code and keeps it
+  waiting ([while new code waits](/guide/code-rollout#while-new-code-waits)): those pages cannot be previewed on the
+  code that is live, and publishing them before the code is released builds them on the live code, not as previewed.
 - Branch previews show branch code over the shared preview content; their pages are not rebuilt against the branch code.
 - There is no page-level rollback. `release rollback` restores a whole earlier site release, code and pages.
 - Refresh work kept while no cache is configured stays pending; there is no command to retire it.

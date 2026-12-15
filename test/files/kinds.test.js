@@ -72,8 +72,10 @@ test('a data format has the type and delivery of the shared table that origins r
   assert.equal(fileKindById('audio').delivery.range, true);
   assert.equal(fileKindById('geojson').delivery.range, false);
   assert.equal(fileKindById('text').delivery.range, false);
-  const ranged = { range: true, disposition: 'inline', sandbox: false };
-  assert.deepEqual(fileKindById('indexed').delivery, ranged);
+  const inParts = { range: true, rangesOnlyAbove: 8 * 1_048_576, disposition: 'inline', sandbox: false };
+  assert.deepEqual(fileKindById('indexed').delivery, inParts);
+  const alsoWhole = FILE_KINDS.filter((kind) => kind.id !== 'indexed');
+  for (const kind of alsoWhole) assert.equal(kind.delivery.rangesOnlyAbove, null, kind.id);
 });
 
 test('the rules catch a broken entry: two formats of one extension, a never-kind, a whole check over the bound', () => {

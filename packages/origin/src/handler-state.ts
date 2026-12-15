@@ -9,7 +9,7 @@ import {
   type SiteReleaseId,
   createRawReader,
 } from '@foliwake/versioned-repository/foliwake-records';
-import type { GetResult, Store } from '@foliwake/versioned-repository/store';
+import type { GetResult, HeadResult, Store } from '@foliwake/versioned-repository/store';
 import type { AccessConfig } from '@foliwake/release-formats/access';
 import type { SiteConfig } from '@foliwake/release-formats/site-config';
 import {
@@ -35,9 +35,10 @@ import type { ResponseCache } from './response-cache.js';
 
 const RECORD_CACHE_ENTRIES = 2000;
 const BODY_CACHE_BYTES = 32 * 1024 * 1024;
+const ASSET_SIZE_ENTRIES = 2000;
 
 export interface SiteHandlerOptions {
-  store: Pick<Store, 'get'>;
+  store: Pick<Store, 'get' | 'head'>;
   site?: string;
   channel?: Channel;
   authToken?: string | null;
@@ -115,6 +116,10 @@ export interface HandlerState extends IndexReadState {
   accessConfigs: Map<string, AccessConfig | null>;
   /** Code release ID -> its site settings (immutable); the defaults when it has no site.yaml. */
   siteConfigs: Map<string, SiteConfig>;
+  /** The size of a stored object without its bytes; null when neither the streams nor the store can tell it. */
+  objectHead: ((key: string) => Promise<HeadResult>) | null;
+  /** Media key -> the size of the file, for the formats whose delivery depends on it (ranges-only-assets.ts). */
+  assetSizes: BoundedMap<number>;
   /** Asset key -> the read in progress. */
   assetReads: Map<string, Promise<GetResult>>;
 }
@@ -138,6 +143,11 @@ function assertLiveOnlyOptions(
   if (liveUrl != null && channel !== 'live') {
     throw new TypeError('liveUrl is only supported for the live channel');
   }
+}
+
+function objectHeadOf({ store, assetStreams }: SiteHandlerOptions): HandlerState['objectHead'] {
+  if (assetStreams) return (key) => assetStreams.head(key);
+  return store.head ? (key) => store.head!(key) : null;
 }
 
 export function createHandlerState(options: SiteHandlerOptions): HandlerState {
@@ -206,6 +216,8 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     closedResponses: new WeakSet(),
     accessConfigs: new Map(),
     siteConfigs: new Map(),
+    objectHead: objectHeadOf(options),
+    assetSizes: new BoundedMap<number>(ASSET_SIZE_ENTRIES, () => 1),
     assetReads: new Map(),
   };
 }

@@ -74,7 +74,11 @@ function verifiedStream(body: ReadableStream<Uint8Array>, asset: StreamedAsset, 
 // A range is held to its length, not hashed: more bytes than promised, or fewer, fail the response. As in
 // verifiedStream, the newest chunk waits for the next, and the last for the end of the store's stream, so a
 // reader never gets all the bytes its Content-Length promised from a store that then sends more.
-function countedStream(body: ReadableStream<Uint8Array>, key: string, size: number): ReadableStream<Uint8Array> {
+export function countedStream(
+  body: ReadableStream<Uint8Array>,
+  key: string,
+  size: number,
+): ReadableStream<Uint8Array> {
   let received = 0;
   let held: Uint8Array | null = null;
   const counting = new TransformStream<Uint8Array, Uint8Array>({
@@ -123,7 +127,7 @@ function fullHeaders(asset: StreamedAsset, size: number): OutgoingHttpHeaders {
 }
 
 /** Refusals are 503, like the object too large to read whole, and answerFailure logs the key and size. */
-function refuseOverCeiling(state: HandlerState, { key }: StreamedAsset, size: number): void {
+export function refuseOverCeiling(state: HandlerState, key: string, size: number): void {
   const ceiling = state.limits?.maxAssetBytes;
   if (ceiling === undefined || size <= ceiling) return;
   throw new Unavailable(`asset ${key} is ${size} bytes, over the ${ceiling} this runtime delivers`);
@@ -135,7 +139,11 @@ async function headOrFail(streams: AssetStreams, key: string): Promise<Extract<H
   return facts;
 }
 
-async function openOrFail(streams: AssetStreams, key: string, range?: string): Promise<Exclude<StreamResult, { status: 'missing' }>> {
+export async function openOrFail(
+  streams: AssetStreams,
+  key: string,
+  range?: string,
+): Promise<Exclude<StreamResult, { status: 'missing' }>> {
   const opened = await translated(key, () => streams.open(key, range));
   if (opened.status === 'missing') throw new Unavailable(`eligible asset ${key} is missing from the store`);
   return opened;
@@ -149,7 +157,7 @@ function answerUnsatisfiable(state: HandlerState, exchange: Exchange, totalSize:
 
 async function answerHead(state: HandlerState, exchange: Exchange, streams: AssetStreams, asset: StreamedAsset): Promise<void> {
   const facts = await headOrFail(streams, asset.key);
-  refuseOverCeiling(state, asset, facts.size);
+  refuseOverCeiling(state, asset.key, facts.size);
   // No bytes to store: a HEAD must not leave an empty entry behind.
   state.cacheTargets.delete(exchange.res);
   send(state, exchange, 200, fullHeaders(asset, facts.size), '');
@@ -167,7 +175,7 @@ async function wholeSizeOfRange(streams: AssetStreams, key: string, opened: Extr
 async function refuseRangeOverCeiling(state: HandlerState, streams: AssetStreams, asset: StreamedAsset, opened: Extract<StreamResult, { status: 'ok' }>): Promise<void> {
   if (state.limits?.maxAssetBytes === undefined) return;
   try {
-    refuseOverCeiling(state, asset, await wholeSizeOfRange(streams, asset.key, opened));
+    refuseOverCeiling(state, asset.key, await wholeSizeOfRange(streams, asset.key, opened));
   } catch (refusal) {
     await opened.stream.cancel();
     throw refusal;
@@ -177,7 +185,7 @@ async function refuseRangeOverCeiling(state: HandlerState, streams: AssetStreams
 async function answerRange(state: HandlerState, exchange: Exchange, streams: AssetStreams, asset: StreamedAsset, range: string): Promise<void> {
   const opened = await openOrFail(streams, asset.key, range);
   if (opened.status === 'unsatisfiable') {
-    if (opened.totalSize !== null) refuseOverCeiling(state, asset, opened.totalSize);
+    if (opened.totalSize !== null) refuseOverCeiling(state, asset.key, opened.totalSize);
     return answerUnsatisfiable(state, exchange, opened.totalSize);
   }
   await refuseRangeOverCeiling(state, streams, asset, opened);
@@ -220,7 +228,7 @@ function storeCopyInBackground(state: HandlerState, exchange: Exchange, streams:
 async function refuseWholeOverCeiling(state: HandlerState, streams: AssetStreams, asset: StreamedAsset): Promise<void> {
   if (state.limits?.maxAssetBytes === undefined) return;
   const facts = await headOrFail(streams, asset.key);
-  refuseOverCeiling(state, asset, facts.size);
+  refuseOverCeiling(state, asset.key, facts.size);
 }
 
 async function answerWhole(state: HandlerState, exchange: Exchange, streams: AssetStreams, asset: StreamedAsset): Promise<void> {

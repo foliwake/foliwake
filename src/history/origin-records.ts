@@ -15,9 +15,11 @@ import type {
 } from '../publish/records.js';
 import type { ShellRecord } from '../publish/code.js';
 import { TEMPLATES_FILE, parseTemplateRegistry } from '@foliwake/release-formats/templates';
+import { isSentInPartsOnly } from '../files/side-view.js';
 import { StoreError } from '../store/errors.js';
 import { openablePath } from './access.js';
 import { type HistoryEntry, HistoryUnavailable } from './chain.js';
+import { largeMediaProblem } from './large-media.js';
 import {
   type Availability,
   type HistoryPages,
@@ -29,16 +31,25 @@ import {
   mediaMatches,
 } from './origin-types.js';
 
-export async function readObject(state: SiteState, key: string): Promise<Buffer | null> {
-  let got;
+// One store read of this origin: a store failure is its 503.
+async function fromStore<T>(key: string, read: () => Promise<T>): Promise<T> {
   try {
-    got = await state.reader.readObjectRaw(key);
+    return await read();
   } catch (error) {
     if (error instanceof StoreError)
       throw new HistoryProblem(503, 'store-unreachable', `The storage did not answer for ${key}: ${error.message}`);
     throw error;
   }
+}
+
+export async function readObject(state: SiteState, key: string): Promise<Buffer | null> {
+  const got = await fromStore(key, () => state.reader.readObjectRaw(key));
   return got.status === 'ok' ? got.body : null;
+}
+
+/** Whether a retained media file is too large for this origin, which holds what it sends whole (side-view.ts). */
+export function isTooLargeToShow(state: SiteState, key: string): Promise<boolean> {
+  return fromStore(key, () => isSentInPartsOnly(state.config.store, key));
 }
 
 // A retained release record through the raw reader, with this origin's policy: cached by key once
@@ -205,6 +216,19 @@ export async function listPages(
   };
 }
 
+type ObjectProblem = Availability['problems'][number]['problem'];
+
+async function objectProblem(
+  state: SiteState,
+  key: string,
+  verify: (bytes: Buffer) => boolean,
+): Promise<ObjectProblem | null> {
+  if (await isTooLargeToShow(state, key)) return fromStore(key, () => largeMediaProblem(state.config.store, key));
+  const bytes = await readObject(state, key);
+  if (!bytes) return 'missing';
+  return verify(bytes) ? null : 'corrupt';
+}
+
 export async function checkAvailability(state: SiteState, release: string): Promise<Availability | null> {
   const checkedAt = new Date().toISOString();
   let view: ReleaseView | null;
@@ -232,9 +256,8 @@ export async function checkAvailability(state: SiteState, release: string): Prom
     objects.push([`code/${view.sr.code_release}/${file}`, (b) => digestBytes(b) === digest]);
   const unique = new Map(objects);
   for (const [key, verify] of unique) {
-    const bytes = await readObject(state, key);
-    if (!bytes) problems.push({ object: key, problem: 'missing' });
-    else if (!verify(bytes)) problems.push({ object: key, problem: 'corrupt' });
+    const problem = await objectProblem(state, key, verify);
+    if (problem) problems.push({ object: key, problem });
   }
   try {
     await readShell(state, view);
