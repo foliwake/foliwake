@@ -109,6 +109,12 @@ function packageEdgeViolation(file, edge) {
 const isTestFile = (file) => file.startsWith('test/') || /^(packages|plugins)\/[^/]+\/test\//.test(file);
 const landsInPackage = (edge) => edge.to.kind === 'file' && edge.to.file.startsWith(PACKAGE_DIR);
 
+/** Whether an edge takes node:module itself, through which createRequire can be reached under any spelling. */
+function takesAllOfNodeModule(edge) {
+  if (!['node:module', 'module'].includes(edge.specifier) || edge.kind === 'type') return false;
+  return edge.names === null || edge.names.includes('default');
+}
+
 /**
  * Why an edge of a file production code runs is not allowed, wherever that file is: no URL that is not a file,
  * no test file, the package's own rules inside it, and outside it only an adapter's entries.
@@ -116,6 +122,8 @@ const landsInPackage = (edge) => edge.to.kind === 'file' && edge.to.file.startsW
 function productionEdgeViolation(file, edge) {
   if (edge.to === null) return null;
   if (edge.to.kind === 'url') return 'imports a URL that is not a file';
+  if (edge.to.kind === 'refused-loader') return `uses a loader the guard does not follow: ${edge.to.why}`;
+  if (takesAllOfNodeModule(edge)) return 'takes node:module whole: import what it needs by name';
   if (edge.to.kind === 'unknown-base') return 'loads through a require whose base cannot be told';
   if (edge.to.kind === 'file' && isTestFile(edge.to.file)) return 'production code imports a test file';
   if (file.startsWith(PACKAGE_SRC)) return packageEdgeViolation(file, edge);
@@ -202,6 +210,12 @@ test('a file the production graph reaches is held to production rules, whatever 
   }
 });
 
+/** Every violation `text` would have as the source of `file`. */
+function violationsOfText(file, text) {
+  const edges = edgesOfText(file, text).map((edge) => ({ ...edge, to: resolveEdgeOf(file, edge) }));
+  return edges.map((edge) => edgeViolation(file, edge)).filter((violation) => violation !== null);
+}
+
 test('a require made by createRequire, or called with more arguments, is an edge like any other', () => {
   const made = "import { createRequire } from 'node:module';\n";
   const loaders = [
@@ -212,11 +226,7 @@ test('a require made by createRequire, or called with more arguments, is an edge
     `${made}const require = createRequire(import.meta.url);\nrequire('@foliwake/eligibility/bench', {});`,
   ];
   for (const text of loaders) {
-    const edges = edgesOfText('src/bootstrap/launch.js', text);
-    const loaded = edges.find((edge) => edge.specifier === '@foliwake/eligibility/bench');
-    assert.ok(loaded, text);
-    const to = resolveEdge('src/bootstrap/launch.js', loaded.specifier);
-    assert.notEqual(edgeViolation('src/bootstrap/launch.js', { ...loaded, to }), null, text);
+    assert.notDeepEqual(violationsOfText('src/bootstrap/launch.js', text), [], text);
   }
 });
 
@@ -237,11 +247,23 @@ function other() {
 }`,
   ];
   for (const text of loaders) {
-    const edges = edgesOfText('src/bootstrap/launch.js', text).filter((found) => found.kind === 'require');
-    const edge = edges.at(-1);
-    const to = resolveEdgeOf('src/bootstrap/launch.js', edge);
-    assert.notEqual(edgeViolation('src/bootstrap/launch.js', { ...edge, to }), null, `${text} -> ${to.file}`);
+    assert.notDeepEqual(violationsOfText('src/bootstrap/launch.js', text), [], text);
   }
+});
+
+test('node:module is taken by name: whole, it is refused even where createRequire is not spelled', () => {
+  const whole = [
+    "import * as node from 'node:module';",
+    "import node from 'module';",
+    "const node = await import('node:module');",
+    "export * from 'node:module';",
+  ];
+  for (const text of whole) {
+    const violations = violationsOfText('src/bootstrap/launch.js', text);
+    assert.deepEqual(violations, ['takes node:module whole: import what it needs by name'], text);
+  }
+  const byName = "import { createRequire, isBuiltin } from 'node:module';";
+  assert.deepEqual(violationsOfText('src/bootstrap/launch.js', byName), []);
 });
 
 test('an audited constant is bound only when no other binding of its name exists in the file', () => {
