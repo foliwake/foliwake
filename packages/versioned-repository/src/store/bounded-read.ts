@@ -46,17 +46,15 @@ export async function readBounded(
   if (options.signal?.aborted) throw deadlinePassed(key);
   if (store.readBounded) return store.readBounded(key, maxBytes, options);
   if (!store.getStream) throw new StoreError('unsupported', `read ${key}: this store cannot bound a read`);
-  const { signal, admit } = options;
-  return readStreamWithin({ store, key, maxBytes, signal, admit }, maxBytes >= 1);
+  return readStreamWithin({ store, key, maxBytes, options }, maxBytes >= 1);
 }
 
-/** One bounded read through a stream. */
+/** One bounded read through a stream, with the caller's own options object (its `admit` may use `this`). */
 interface StreamRead {
   store: BoundedReads;
   key: string;
   maxBytes: number;
-  signal: AbortSignal | undefined;
-  admit: BoundedReadOptions['admit'];
+  options: BoundedReadOptions;
 }
 
 /**
@@ -78,7 +76,7 @@ function failIfAborted(key: string, signal: AbortSignal | undefined): void {
 /** admitted(), for an opened stream: a read that ends there cancels its stream unread. */
 function streamAdmitted(read: StreamRead, opened: OpenedStream, size: number): boolean {
   try {
-    return admitted(read.key, read, size);
+    return admitted(read.key, read.options, size);
   } catch (error) {
     dropStream(opened);
     throw error;
@@ -102,20 +100,28 @@ const rangeWithin = (maxBytes: number): string | undefined =>
  * answer again. The answer that is used is admitted by its size before its body is read.
  */
 async function readStreamWithin(read: StreamRead, ranged: boolean): Promise<BoundedReadResult> {
-  const { store, key, maxBytes, signal } = read;
+  const { store, key, maxBytes } = read;
+  const { signal } = read.options;
   const getStream = store.getStream as NonNullable<Store['getStream']>;
-  const options = ranged ? { range: rangeWithin(maxBytes), signal } : { signal };
-  const opening = getStream.call(store, key, options);
-  const opened = await openedBefore(key, opening, signal);
+  const request = ranged ? { range: rangeWithin(maxBytes), signal } : { signal };
+  const opened = await openedBefore(key, getStream.call(store, key, request), signal);
   if (opened.status === 'missing') return MISSING;
   if (opened.status === 'unsatisfiable') return unranged(read, ranged);
-  const size = wholeSizeOf(key, opened);
+  const size = declaredSize(key, opened, wholeSizeOf(key, opened));
   if (size > maxBytes) return refuse(opened, size);
   if (size !== opened.size) refuseDamaged(key, opened, `a part of an object of ${size} bytes`);
   if (isTokenlessPart(opened, ranged)) return readWholeAgain(read, opened);
   if (!streamAdmitted(read, opened, size)) return refuse(opened, size);
   const body = await bodyOf(key, opened, signal);
   return { status: 'ok', body, token: opened.token, contentType: opened.contentType };
+}
+
+const isSize = (value: number) => Number.isSafeInteger(value) && value >= 0;
+
+/** The whole size and the stream's own, only when both are sizes: else the answer is damaged, cancelled unread. */
+function declaredSize(key: string, opened: OpenedStream, size: number): number {
+  if (isSize(size) && isSize(opened.size)) return size;
+  refuseDamaged(key, opened, `a size that is not one (${size}, ${opened.size})`);
 }
 
 /** A part answered without a token: cancelled unread, and the object read whole once more, for the token. */

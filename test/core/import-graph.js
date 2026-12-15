@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import ts from 'typescript';
 
@@ -94,30 +95,48 @@ function callKind(node) {
   return isRequire && node.arguments.length === 1 ? 'require' : null;
 }
 
-/** A `const` of `name` holding a string literal, among the statements of `scope`; else undefined. */
-function constantIn(scope, name) {
-  for (const statement of scope.statements ?? []) {
-    if (!ts.isVariableStatement(statement)) continue;
-    if (!(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
-    for (const declaration of statement.declarationList.declarations) {
-      const isName = ts.isIdentifier(declaration.name) && declaration.name.text === name;
-      if (isName)
-        return declaration.initializer && ts.isStringLiteralLike(declaration.initializer)
-          ? declaration.initializer.text
-          : null;
-    }
-  }
-  return undefined;
+/** The identifier a declaration binds, when it binds one by name (parameters and patterns included). */
+function boundName(node) {
+  const isDeclaration =
+    ts.isVariableDeclaration(node) ||
+    ts.isParameter(node) ||
+    ts.isBindingElement(node) ||
+    ts.isFunctionDeclaration(node) ||
+    ts.isClassDeclaration(node) ||
+    ts.isImportClause(node) ||
+    ts.isImportSpecifier(node) ||
+    ts.isNamespaceImport(node) ||
+    ts.isImportEqualsDeclaration(node);
+  return isDeclaration && node.name && ts.isIdentifier(node.name) ? node.name.text : null;
 }
 
-/** The string a computed specifier's identifier holds: its nearest `const` with a literal; null if none. */
-function constantOf(argument) {
+/** Every declaration in the file that binds `name`, in any scope. */
+function bindingsOf(source, name) {
+  const found = [];
+  const visit = (node) => {
+    if (boundName(node) === name) found.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+const isConstLiteral = (node) =>
+  ts.isVariableDeclaration(node) &&
+  ts.isVariableDeclarationList(node.parent) &&
+  (node.parent.flags & ts.NodeFlags.Const) !== 0 &&
+  node.initializer !== undefined &&
+  ts.isStringLiteralLike(node.initializer);
+
+/**
+ * The string a computed specifier's identifier holds: only when the file has exactly one binding of that name
+ * and it is a `const` with a string literal. Any other binding (a parameter, a `let`, a loop variable, an inner
+ * `const`) could shadow it, so the constant is then unknown (null): conservative, without scope analysis.
+ */
+function constantOf(argument, source) {
   if (!argument || !ts.isIdentifier(argument)) return null;
-  for (let scope = argument.parent; scope; scope = scope.parent) {
-    const value = constantIn(scope, argument.text);
-    if (value !== undefined) return value;
-  }
-  return null;
+  const bindings = bindingsOf(source, argument.text);
+  return bindings.length === 1 && isConstLiteral(bindings[0]) ? bindings[0].initializer.text : null;
 }
 
 /**
@@ -132,13 +151,17 @@ function callEdge(node, source) {
   const isLiteral = argument !== undefined && ts.isStringLiteralLike(argument);
   const specifier = isLiteral ? argument.text : null;
   const expression = argument ? argument.getText(source) : '';
-  const constant = isLiteral ? null : constantOf(argument);
+  const constant = isLiteral ? null : constantOf(argument, source);
   return { kind, specifier, names: null, line: lineOf(source, node), expression, constant };
 }
 
 /** Every edge of a file, in source order. */
 export function edgesOf(file) {
-  const text = readFileSync(path.join(ROOT, file), 'utf8');
+  return edgesOfText(file, readFileSync(path.join(ROOT, file), 'utf8'));
+}
+
+/** Every edge of `text` read as the source of `file`. */
+export function edgesOfText(file, text) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKindOf(file));
   const edges = [];
   const visit = (node) => {
@@ -274,15 +297,31 @@ function resolveAlias(from, specifier) {
   return { kind: 'file', file: fileAt(path.join(alias.target, specifier.slice(alias.prefix.length))) };
 }
 
+const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+/** Modules of a runtime: Node's, and the Workers runtime's (`cloudflare:workers`). */
+const RUNTIME_SCHEMES = ['node:', 'cloudflare:'];
+const isRuntimeModule = (specifier) =>
+  RUNTIME_SCHEMES.some((scheme) => specifier.startsWith(scheme)) || BUILTINS.has(specifier.split('/')[0]);
+
+/**
+ * A relative, absolute or `file:` specifier read as Node reads it: a URL, so percent escapes are decoded and a
+ * query or fragment is dropped. Any other scheme (`data:`, `https:`) is a `url` edge: no file of the repository.
+ */
+function resolveUrl(specifier, from = null) {
+  const base = from === null ? undefined : pathToFileURL(path.join(ROOT, from));
+  const url = new URL(specifier, base);
+  if (url.protocol !== 'file:') return { kind: 'url', specifier };
+  return { kind: 'file', file: fileAt(fileURLToPath(url)) };
+}
+
 /**
  * Where an edge of `from` lands: `{ kind: 'file', file, package?, subpath?, viaExports? }` for a file of this
  * repository, `builtin` for a Node module, `external` for a dependency outside the workspace.
  */
 export function resolveEdge(from, specifier) {
-  if (specifier.startsWith('.'))
-    return { kind: 'file', file: fileAt(path.resolve(ROOT, path.dirname(from), specifier)) };
-  if (specifier.startsWith('/')) return { kind: 'file', file: fileAt(specifier) };
-  if (specifier.startsWith('node:') || BUILTINS.has(specifier.split('/')[0])) return { kind: 'builtin', specifier };
+  if (isRuntimeModule(specifier)) return { kind: 'builtin', specifier };
+  if (URL_SCHEME.test(specifier)) return resolveUrl(specifier);
+  if (specifier.startsWith('.') || specifier.startsWith('/')) return resolveUrl(specifier, from);
   const aliased = resolveAlias(from, specifier);
   if (aliased) return aliased;
   const { name, subpath } = splitBare(specifier);
