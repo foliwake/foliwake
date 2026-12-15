@@ -14,7 +14,11 @@
 // - the lease is re-entrant for calls nested inside a holding call (an
 //   operation that runs its own immediate invalidations; tracked with
 //   AsyncLocalStorage, so concurrent calls on one instance still exclude each
-//   other) and released in `finally`, and on process exit.
+//   other) and released in `finally`, and on process exit. One storage serves
+//   every lock of the process: each enabled AsyncLocalStorage instance stays
+//   registered for the life of the process and adds work to every promise and
+//   fs call, so a storage per lock made a long-running server slower with every
+//   operation it had opened.
 //
 // A holder counts as dead when its pid is not running, when the pid is this
 // process's own but no lease of this process carries that owner (PID reuse,
@@ -44,6 +48,23 @@ CREATE TABLE IF NOT EXISTS state_lock (
 
 // Leases held by this process, across all lock instances and databases.
 const HELD = new Set<string>();
+// The leases of the calls the current async context runs inside, by lock.
+// Module-level on purpose: one instance per process, never one per lock.
+type InsideLeases = ReadonlyMap<object, string>;
+const INSIDE = new AsyncLocalStorage<InsideLeases>();
+
+/** True when the current call runs inside a call that holds `lock`'s lease. */
+function insideLease(lock: object): boolean {
+  return INSIDE.getStore()?.has(lock) ?? false;
+}
+
+/** Runs `fn` with `lock`'s lease added to the leases of the current context. */
+function runWithLease<T>(lock: object, owner: string, fn: () => Promise<T>): Promise<T> {
+  const leases = new Map(INSIDE.getStore());
+  leases.set(lock, owner);
+  return INSIDE.run(leases, fn);
+}
+
 // Start time of this process (ms since the epoch, second resolution).
 const OWN_START = Math.round((Date.now() - process.uptime() * 1000) / 1000) * 1000;
 
@@ -62,7 +83,8 @@ export interface LeaseHolder {
 function toHolder(row: unknown): LeaseHolder | null {
   if (row === undefined || row === null || typeof row !== 'object') return null;
   const r = row as Record<string, unknown>;
-  const integer = (value: unknown): number | null => (typeof value === 'number' ? value : typeof value === 'bigint' ? Number(value) : null);
+  const integer = (value: unknown): number | null =>
+    typeof value === 'number' ? value : typeof value === 'bigint' ? Number(value) : null;
   const pid = integer(r.pid);
   if (typeof r.owner !== 'string' || pid === null || typeof r.host !== 'string' || typeof r.acquired_at !== 'string') {
     throw new Error('state_lock row is malformed');
@@ -82,7 +104,12 @@ export function processStart(pid: number): number | null {
   if (pid === process.pid) return OWN_START;
   if (process.platform === 'win32') return null;
   try {
-    const text = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' }, stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).trim();
+    const text = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+      encoding: 'utf8',
+      env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 2000,
+    }).trim();
     const ms = Date.parse(`${text} UTC`);
     return Number.isFinite(ms) ? ms : null;
   } catch {
@@ -94,7 +121,10 @@ export function processStart(pid: number): number | null {
 // (older lease) is judged by its pid alone.
 export function holderDead(
   holder: LeaseHolder,
-  { alive = processAlive, startOf = processStart }: { alive?: (pid: number) => boolean; startOf?: (pid: number) => number | null } = {},
+  {
+    alive = processAlive,
+    startOf = processStart,
+  }: { alive?: (pid: number) => boolean; startOf?: (pid: number) => number | null } = {},
 ): boolean {
   if (holder.pid === process.pid) return !HELD.has(holder.owner);
   if (!alive(holder.pid)) return true;
@@ -147,19 +177,39 @@ export interface StateLock {
   dispose(): void;
 }
 
+/** Creates the lease table, or adds the start-time column to an older one. */
+function ensureSchema(db: DatabaseSync): void {
+  db.exec(SCHEMA);
+  const columns = db
+    .prepare('PRAGMA table_info(state_lock)')
+    .all()
+    .map((c) => c.name);
+  if (!columns.includes('proc_start')) db.exec('ALTER TABLE state_lock ADD COLUMN proc_start INTEGER');
+}
+
+function readHolder(db: DatabaseSync): LeaseHolder | null {
+  const row = db.prepare('SELECT owner, pid, host, command, acquired_at, proc_start FROM state_lock WHERE id = 1');
+  return toHolder(row.get());
+}
+
 /** `db` is the state database (publisher or branch manager). */
 export function createStateLock(
   db: DatabaseSync,
-  { waitMs = 60000, pollMs = 50, label = null, now = () => new Date(), alive = processAlive, startOf = processStart }: StateLockOptions = {},
+  {
+    waitMs = 60000,
+    pollMs = 50,
+    label = null,
+    now = () => new Date(),
+    alive = processAlive,
+    startOf = processStart,
+  }: StateLockOptions = {},
 ): StateLock {
-  db.exec(SCHEMA);
-  const columns = db.prepare('PRAGMA table_info(state_lock)').all().map((c) => c.name);
-  if (!columns.includes('proc_start')) db.exec('ALTER TABLE state_lock ADD COLUMN proc_start INTEGER');
+  ensureSchema(db);
   const host = os.hostname();
-  const inside = new AsyncLocalStorage<string>();
+  const identity = {}; // this lock's key in INSIDE
   const held = new Set<string>(); // owners of leases this instance holds right now
 
-  const read = (): LeaseHolder | null => toHolder(db.prepare('SELECT owner, pid, host, command, acquired_at, proc_start FROM state_lock WHERE id = 1').get());
+  const read = (): LeaseHolder | null => readHolder(db);
 
   // One atomic attempt: null when the lease is `owner`'s now, otherwise its holder.
   function attempt(owner: string, command: string | null): LeaseHolder | null {
@@ -168,14 +218,9 @@ export function createStateLock(
       const holder = read();
       const free = !holder || (holder.host === host && holderDead(holder, { alive, startOf }));
       if (free) {
-        db.prepare('INSERT OR REPLACE INTO state_lock (id, owner, pid, host, command, acquired_at, proc_start) VALUES (1, ?, ?, ?, ?, ?, ?)').run(
-          owner,
-          process.pid,
-          host,
-          command ?? label,
-          now().toISOString(),
-          OWN_START,
-        );
+        db.prepare(
+          'INSERT OR REPLACE INTO state_lock (id, owner, pid, host, command, acquired_at, proc_start) VALUES (1, ?, ?, ?, ?, ?, ?)',
+        ).run(owner, process.pid, host, command ?? label, now().toISOString(), OWN_START);
       }
       db.exec('COMMIT');
       return free ? null : holder;
@@ -222,10 +267,10 @@ export function createStateLock(
   return {
     /** Runs `fn` while holding the lease (nested calls reuse the caller's). */
     async run<T>(command: string, fn: () => Promise<T>): Promise<T> {
-      if (inside.getStore()) return fn();
+      if (insideLease(identity)) return fn();
       const owner = await acquire(command);
       try {
-        return await inside.run(owner, fn);
+        return await runWithLease(identity, owner, fn);
       } finally {
         release(owner);
       }
@@ -244,7 +289,9 @@ export function createStateLock(
  */
 export function breakStateLock(db: DatabaseSync): LeaseHolder | null {
   db.exec(SCHEMA);
-  const holder = toHolder(db.prepare('SELECT owner, pid, host, command, acquired_at FROM state_lock WHERE id = 1').get());
+  const holder = toHolder(
+    db.prepare('SELECT owner, pid, host, command, acquired_at FROM state_lock WHERE id = 1').get(),
+  );
   if (holder) db.prepare('DELETE FROM state_lock WHERE id = 1 AND owner = ?').run(holder.owner);
   return holder;
 }
