@@ -16,6 +16,11 @@ async function askBroker(read) {
   }
 }
 
+/**
+ * Whole objects through the broker, each refused by the size its stream reports before any byte is consumed.
+ * get() reads within `maxObjectBytes`; readBounded(key, maxBytes) within the caller's own, lower ceiling (an
+ * index shard's), and answers a larger object as `too_large`. The broker's stream is never ranged.
+ */
 export function createBrokerStore(broker, maxObjectBytes) {
   const getStream = (key) => askBroker(() => broker.read(key, readGrants.getStore() ?? null));
   return createBoundedStore({ getStream }, maxObjectBytes);

@@ -1,7 +1,7 @@
 // The read broker: holds the store credential so the delivery code does not. Delivery asks for one
 // object and says which route it is serving; the broker decides for itself from the live release.
 //
-//   public objects     the live pointer, release records of any age, code files, media
+//   public objects     the live pointer, release records of any age, code files, media, eligibility index pieces
 //   route objects      a page body, an index, a sitemap: must belong to the route in the live release,
 //                      and a closed route needs a service token the broker verifies itself
 //   everything else    refused: preview, drafts, anything unknown
@@ -11,15 +11,27 @@
 // for a preview, is therefore readable here by its hash. Public delivery still serves only files a committed
 // live release lists (delivery's eligibility check, contract §2.1).
 //
+// Eligibility index pieces (a root or a shard) are `eligibility/sha256/<sha256>` by shape alone, read whole and
+// never as assets. Roots and shards share the shape, so the broker refuses a piece over the root's ceiling by the
+// size the store reports, before any byte; the tighter shard ceiling is the reader's, per read.
+//
 // What this guarantees: new reads from the store are limited as above, also when delivery has a bug or
 // is compromised. It does not cover what delivery already holds or has cached, and a compromised
 // delivery can replay a token it sees until it expires. Release records list closed pages' titles and
 // body digests, not bodies. A read that overlaps a publication can be refused: the page answers 503 once.
 import { ACCESS_FILE, type AccessConfig } from '@foliwake/release-formats/access';
+import { ELIGIBILITY_LIMITS } from '@foliwake/release-formats/eligibility';
 import { digestBytes } from '@foliwake/versioned-repository/canonical';
-import type { GetResult, HeadResult, Store, StreamResult } from '@foliwake/versioned-repository/store';
+import {
+  type GetResult,
+  type HeadResult,
+  type Store,
+  type StreamResult,
+  cancelQuietly,
+  readBounded,
+} from '@foliwake/versioned-repository/store';
 import { BoundedMap } from './bounded-map.js';
-import { HEAP_BYTES_PER_RECORD_BYTE, type ReadLimits, createBoundedStore } from './read-limits.js';
+import { HEAP_BYTES_PER_RECORD_BYTE, type ReadLimits, createBoundedStore, wholeObjectOf } from './read-limits.js';
 import { checkAccessFile, plainPagePath, routeIsOpen, sitemapTargetOf } from './route-access.js';
 import type { ServiceTokenVerifier } from './service-token.js';
 import { type BrokerPages, hashOf, isChromeBodyOf } from './broker-chrome.js';
@@ -49,6 +61,7 @@ export interface ReadBroker {
 type BrokerStore = Pick<Store, 'get'> & {
   head?(key: string): Promise<HeadResult>;
   getStream?(key: string, options?: { range?: string }): Promise<StreamResult>;
+  readBounded?: Store['readBounded'];
 };
 
 interface SiteRelease {
@@ -67,6 +80,9 @@ type StoreObject =
 
 const RELEASE_ID = '[0-9a-f]{32,64}';
 
+/** An eligibility index piece, a root or a shard: public by its shape, and never larger than a root may be. */
+const ELIGIBILITY_PIECE_KEY = /^eligibility\/sha256\/[0-9a-f]{64}$/;
+
 const PUBLIC_KEYS: readonly RegExp[] = [
   /^refs\/live\.json$/,
   new RegExp(`^site-releases/sr_${RELEASE_ID}\\.json$`),
@@ -74,6 +90,7 @@ const PUBLIC_KEYS: readonly RegExp[] = [
   new RegExp(`^code-releases/cd_${RELEASE_ID}\\.json$`),
   new RegExp(`^code/cd_${RELEASE_ID}/[^?#]+$`),
   /^media\/[0-9a-f]{64}\.[a-z0-9]+$/,
+  ELIGIBILITY_PIECE_KEY,
 ];
 
 const ROUTE_KEYS = [
@@ -100,6 +117,31 @@ function classifyKey(key: string): StoreObject {
     if (match) return { kind, hash: match[1] };
   }
   return { kind: 'unknown' };
+}
+
+/** The most bytes an object at this key may have, when its shape sets a limit: an eligibility piece's. */
+function ceilingOfKey(key: string): number | null {
+  return ELIGIBILITY_PIECE_KEY.test(key) ? ELIGIBILITY_LIMITS.rootMaxBytes : null;
+}
+
+function overCeiling(key: string, size: number, ceiling: number): ReadRefused {
+  return new ReadRefused(`read of ${key} refused: ${size} bytes, over the ${ceiling} an object of its kind may have`);
+}
+
+/** The stream, when its key sets no limit or the size the store reports is within it; else cancelled unread. */
+function streamWithinCeiling(key: string, opened: StreamResult): StreamResult {
+  const ceiling = ceilingOfKey(key);
+  if (ceiling === null || opened.status !== 'ok' || opened.size <= ceiling) return opened;
+  void cancelQuietly(opened.stream); // not awaited: a cancellation that never ends must not hold the refusal
+  throw overCeiling(key, opened.size, ceiling);
+}
+
+/** The whole object; under its key's limit, refused by its size before any of its bytes are read. */
+async function readWithinCeiling(store: BrokerStore, key: string): Promise<GetResult> {
+  const ceiling = ceilingOfKey(key);
+  if (ceiling === null) return store.get(key);
+  const read = await readBounded(store, key, ceiling);
+  return wholeObjectOf(read, (size) => overCeiling(key, size, ceiling));
 }
 
 /**
@@ -132,10 +174,9 @@ export function createReadBroker({
   limits = null,
 }: { store: BrokerStore; site: string; verifyToken: ServiceTokenVerifier; limits?: ReadLimits | null }): ReadBroker {
   // Everything the broker itself must look at is bounded by the limits. Only a store that streams can
-  // tell an object's size before reading it.
-  const readsToInspect: Pick<Store, 'get'> = limits && store.getStream
-    ? createBoundedStore({ getStream: store.getStream }, limits.maxObjectBytes)
-    : store;
+  // tell an object's size before reading it (a store with its own bounded read answers that read itself).
+  const readsToInspect: Pick<Store, 'get'> =
+    limits && store.getStream ? createBoundedStore(store, limits.maxObjectBytes) : store;
   // Release records never change, so they can be kept; eviction only costs another read.
   const immutableRecords = new BoundedMap<unknown>(limits?.recordCacheBytes ?? 500, () => 1);
   const recordsInProgress = new Map<string, Promise<unknown>>();
@@ -269,13 +310,13 @@ export function createReadBroker({
 
     async read(key, grant) {
       await refuseUnlessAllowed(key, grant);
-      return store.get(key);
+      return readWithinCeiling(store, key);
     },
 
     async readStream(key, grant) {
       await refuseUnlessAllowed(key, grant);
       if (!store.getStream) throw new ReadRefused('this store cannot stream');
-      return store.getStream(key);
+      return streamWithinCeiling(key, await store.getStream(key));
     },
   };
 }
