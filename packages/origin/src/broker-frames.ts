@@ -55,6 +55,15 @@ async function pumpBody(controller: ReadableByteStreamController, body: Readable
   else controller.enqueue(new Uint8Array(value));
 }
 
+/** Errors the frame: the broker's read ended. A frame already cancelled by delivery has nothing to end. */
+function endFrame(controller: ReadableByteStreamController): void {
+  try {
+    controller.error(new Error('the broker ended the read: its gate failed or stopped'));
+  } catch {
+    // already cancelled or closed
+  }
+}
+
 /**
  * The broker's side: the framed answer of `read`. The read starts with the stream, before anyone reads it;
  * its body is read only after delivery's go on `gate`. Cancelling the stream, or the gate's end, aborts the
@@ -71,11 +80,15 @@ export function answerStream(
     const answer = Promise.resolve().then(() => read(reading.signal));
     answered = startAnswer(controller, answer, reading.signal);
   };
+  // A read ended on the broker's side (the gate failed or stopped, the stream was cancelled) ends the frame too,
+  // so that delivery never waits for an answer that will not come.
   const pull = async (controller: ReadableByteStreamController) => {
     const body = await answered;
-    if (reading.signal.aborted) return;
+    if (reading.signal.aborted) return endFrame(controller);
     if (body === null) return controller.close();
-    if ((await go) && !reading.signal.aborted) await pumpBody(controller, body);
+    const went = await go;
+    if (!went || reading.signal.aborted) return endFrame(controller);
+    await pumpBody(controller, body);
   };
   const cancel = async (reason: unknown) => {
     reading.abort(reason);
@@ -108,6 +121,16 @@ async function receiveAtLeast(received: Received, count: number): Promise<void> 
   }
 }
 
+/** The next chunk of the frame; a failure ends the gate, so the broker stops reading, and is passed on. */
+async function readOrStop(received: Received, gate: BodyGate) {
+  try {
+    return await received.reader.read();
+  } catch (error) {
+    gate.stop();
+    throw error;
+  }
+}
+
 /** The rest of a framed answer as the object's body: what arrived after the header, then the stream. */
 function bodyAfter(received: Received, offset: number, gate: BodyGate): ReadableStream<Uint8Array> {
   let rest: Uint8Array | null = received.bytes.subarray(offset);
@@ -115,7 +138,7 @@ function bodyAfter(received: Received, offset: number, gate: BodyGate): Readable
     gate.go();
     if (rest !== null && rest.byteLength > 0) controller.enqueue(rest);
     rest = null;
-    const { done, value } = await received.reader.read();
+    const { done, value } = await readOrStop(received, gate);
     if (!done) return controller.enqueue(value);
     gate.stop();
     controller.close();

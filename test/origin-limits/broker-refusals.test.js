@@ -271,3 +271,63 @@ test('a binding that cancels the gate and then fails is still an outage, StoreEr
     return true;
   });
 });
+
+/** A binding whose gate passes through a transport: `transport(gate)` is what the broker receives. */
+const gatedBy = (broker, transport) => {
+  const binding = bindingOf(broker);
+  return { read: (key, grant, gate) => binding.read(key, grant, transport(gate)) };
+};
+
+const failingOnGo = (gate) =>
+  gate.pipeThrough(
+    new TransformStream({
+      transform() {
+        throw new Error('the gate transport failed');
+      },
+    }),
+  );
+
+const failingAtOnce = (gate) => {
+  void gate.cancel();
+  return new ReadableStream({ start: (controller) => controller.error(new Error('the gate transport failed')) });
+};
+
+const isOutage = (error) => error instanceof StoreError && error.kind === 'unavailable';
+
+test('a gate that fails when delivery says go: the read settles as an outage, no body byte read', async () => {
+  const { fake, broker } = brokerOverS3({ [PIECE]: { size: 4096 } });
+  const store = workerStoreOver(gatedBy(broker, failingOnGo));
+  await assert.rejects(store.readBounded(PIECE, ROOT_MAX, { admit: () => true }), isOutage);
+  await assert.rejects(store.get(PIECE), isOutage);
+  assert.equal(fake.counters.bytesGenerated, 0);
+});
+
+test('a gate that fails before the answer: the read settles as an outage', async () => {
+  const { broker } = brokerOverS3({ [PIECE]: { size: 4096 } });
+  const store = workerStoreOver(gatedBy(broker, failingAtOnce));
+  await assert.rejects(store.readBounded(PIECE, ROOT_MAX), isOutage);
+  await assert.rejects(store.get(PIECE), isOutage);
+});
+
+/** A frame transport that passes `chunks` chunks and then fails. */
+const failingAfter = (chunks) => (framed) => {
+  const reader = framed.getReader();
+  let passed = 0;
+  const pull = async (controller) => {
+    if (passed === chunks) throw new Error('the frame transport failed');
+    passed += 1;
+    const { done, value } = await reader.read();
+    if (done) controller.close();
+    else controller.enqueue(value);
+  };
+  return new ReadableStream({ pull }, { highWaterMark: 0 });
+};
+
+test('a body that fails on the way: an outage, and the gate ends so the broker stops reading', async () => {
+  const { broker, requests } = brokerOverS3({ [PIECE]: { size: 1024 * 1024 } });
+  const store = workerStoreOver(bindingOf(broker, failingAfter(2)));
+  await assert.rejects(store.readBounded(PIECE, ROOT_MAX), isOutage);
+  const request = requests.find((sent) => sent.url.endsWith(PIECE));
+  for (let turn = 0; turn < 20 && !request.signal.aborted; turn += 1) await nextTurn();
+  assert.equal(request.signal.aborted, true, "the broker's read was aborted");
+});
