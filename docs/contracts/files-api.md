@@ -89,7 +89,8 @@ completion, or a batch that finds an object without a receipt is answered. When 
 answer of the whole request is `503`. For **that object** nothing is stored, refused or receipted, and its session
 stays open with its parts. A batch looks its objects up independently, so for **other objects** of the same batch
 receipts may have been written and upload sessions begun, although the answer names none of them. The same request may
-be sent again: it finds those receipts (their objects are not read again) and goes on with those sessions.
+be sent again: it goes on with those sessions and finds those receipts, so their objects are not read again (with
+`FOLIWAKE_VERIFY_EXISTING=1` no receipt is trusted, and every stored object is read and checked again).
 
 | Code | Why |
 |---|---|

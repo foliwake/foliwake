@@ -42,7 +42,8 @@ test('a linked file is listed with its kind, type and size, and marked in the HT
   assert.deepEqual(codesOf(page), []);
   const { kind, type, bytes } = page.data['data/games.fwix'];
   assert.deepEqual({ kind, type, bytes }, { kind: 'indexed', type: FWIX_TYPE, bytes: good.length });
-  assert.match(page.body, /<a href="[^"]+games\.fwix" type="application\/vnd\.foliwake\.fwix" data-file="indexed">/);
+  const marks = 'type="application/vnd.foliwake.fwix" data-file="indexed" data-file-name="games.fwix"';
+  assert.ok(page.body.includes(`<a href="/media/data/games.fwix" ${marks}>Games</a>`), page.body);
 });
 
 test('a site that does not name the kind has no such data link', T, async () => {

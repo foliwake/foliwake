@@ -28,8 +28,14 @@ before(async () => {
 /** The reads of one check, in order: the object hashed whole, its head, its first window. */
 const READS = { hash: 1, head: 2, window: 3 };
 
-/** A store with the file, whose stream number `stalls` of each check gives one byte and then nothing more. */
-async function stallingStore(stalls) {
+/** How long the store takes to end a cancelled read: the read counts as open until then. */
+const CLEAN_UP_MS = 300;
+
+/**
+ * A store with the file, whose stream number `stalls` of each check gives one byte and then nothing more. A cancelled
+ * stream ends its read after CLEAN_UP_MS, and then fails its cancellation when `failing`.
+ */
+async function stallingStore(stalls, { failing = false } = {}) {
   const store = createMemoryStore();
   await store.putCreateOnly(file.key, good, FWIX_TYPE);
   const seen = { open: 0, most: 0, stalled: 0, withoutSignal: 0 };
@@ -46,7 +52,11 @@ async function stallingStore(stalls) {
     seen.most = Math.max(seen.most, seen.open);
     const stream = new ReadableStream({
       start: (controller) => controller.enqueue(new Uint8Array(1)),
-      cancel: () => void (seen.open -= 1),
+      async cancel() {
+        await sleep(CLEAN_UP_MS);
+        seen.open -= 1;
+        if (failing) throw new Error('the cancellation failed');
+      },
     });
     return { ...answer, stream };
   }
@@ -90,12 +100,33 @@ for (const [name, stalls] of Object.entries(READS)) {
         await until(() => seen.stalled === round);
         controller.abort(gone);
         await check;
+        assert.equal(seen.open, 1, 'the caller is told before the read has ended');
         await until(() => seen.open === 0);
       }
     });
     assert.equal(seen.most, 1);
   });
 }
+
+test('a cancellation that fails keeps neither the slot nor an unhandled error', T, async () => {
+  const unhandled = [];
+  const note = (error) => unhandled.push(error);
+  process.on('unhandledRejection', note);
+  try {
+    const { store, seen } = await stallingStore(READS.window, { failing: true });
+    await withPool({ threads: 1, deadlineMs: 600 }, async (pool) => {
+      for (let round = 1; round <= 2; round += 1) {
+        await assert.rejects(storedState(store, file, false, { pool }), { code: 'FILE_CHECK_TIMEOUT' });
+      }
+      await until(() => seen.open === 0);
+    });
+    assert.deepEqual([seen.most, seen.stalled], [1, 2]);
+    await sleep(50);
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', note);
+  }
+});
 
 test('a slot is not free while a read that ignores the signal goes on', T, async () => {
   let finish;
