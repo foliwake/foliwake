@@ -5,15 +5,12 @@ import { canonicalBytes, sha256Hex } from '@foliwake/versioned-repository/canoni
 import {
   CHANNEL_SETS,
   ELIGIBILITY_LIMITS,
-  HEAD_SCHEMA,
   ROOT_SCHEMA,
   SHARD_SCHEMA,
-  SITE_RELEASE_PATTERN,
   UNINDEXED_REASONS,
   type Channel,
   type Digest,
   type EligibilityField,
-  type EligibilityHeadRecord,
   type EligibilityRoot,
   type EligibilitySetEntry,
   type EligibilityShard,
@@ -33,7 +30,7 @@ export type ParseFailureCode =
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; code: ParseFailureCode; message: string };
 
-const KNOWN_SCHEMAS: readonly unknown[] = [ROOT_SCHEMA, SHARD_SCHEMA, HEAD_SCHEMA];
+const KNOWN_SCHEMAS: readonly unknown[] = [ROOT_SCHEMA, SHARD_SCHEMA];
 const SET_NAMES: readonly unknown[] = ['code', 'media', 'preview/media'];
 
 const isSetName = (value: unknown): value is SetName => SET_NAMES.includes(value);
@@ -71,11 +68,11 @@ function snapshotBytes(bytes: Uint8Array): Buffer {
  * decoded), the digest asked for, JSON, canonical bytes (which also refuses duplicate keys, spacing and
  * non-integer numbers), a plain object, then a schema this build knows and the one expected.
  */
-function decodeStandalone(bytes: Uint8Array, maxBytes: number, schema: string, digest: string | null) {
+function decodeStandalone(bytes: Uint8Array, maxBytes: number, schema: string, digest: string) {
   const size = byteLengthOf(bytes);
   if (size > maxBytes) return fail('oversize', `${size} bytes, ceiling ${maxBytes}`);
   const view = snapshotBytes(bytes);
-  if (digest !== null && `sha256:${sha256Hex(view)}` !== digest) return fail('digest_mismatch', digest);
+  if (`sha256:${sha256Hex(view)}` !== digest) return fail('digest_mismatch', digest);
   let value: unknown;
   try {
     value = JSON.parse(view.toString('utf8'));
@@ -200,40 +197,6 @@ export function parseShard(bytes: Uint8Array, asked: ShardContext): Parsed<Eligi
   if (!membersBelong(members, context)) return fail('malformed', 'members not sorted, unique, of shape and place');
   const parsed = { schema: SHARD_SCHEMA, set: context.set, bits: context.bits, shard: context.shard, members };
   return { ok: true, value: parsed as EligibilityShard };
-}
-
-/** What a reader expects of a head record: its own site and channel, and the release id of the key. */
-export interface HeadContext {
-  site: string;
-  channel: Channel;
-  siteRelease: string;
-}
-
-/**
- * Parses a head record read by release id. There is no digest to check: it is trusted like a site release
- * (create-only under an id-bound key); the root it names is verified by digest when read.
- */
-export function parseHeadRecord(bytes: Uint8Array, asked: HeadContext): Parsed<EligibilityHeadRecord> {
-  const context = Object.freeze({ site: asked.site, channel: asked.channel, siteRelease: asked.siteRelease });
-  const decoded = decodeStandalone(bytes, ELIGIBILITY_LIMITS.headMaxBytes, HEAD_SCHEMA, null);
-  if (!decoded.ok) return decoded;
-  const value = decoded.value;
-  const keys = ['schema', 'site', 'channel', 'site_release', 'root', 'epoch'];
-  if (!hasExactKeys(value, keys)) return fail('malformed', 'head record fields');
-  const { site, channel, site_release: siteRelease, root, epoch } = value;
-  if (typeof siteRelease !== 'string' || !SITE_RELEASE_PATTERN.test(siteRelease)) {
-    return fail('malformed', 'site_release');
-  }
-  if (!isDigest(root)) return fail('malformed', 'root');
-  if (!isValidEpoch(epoch)) return fail('malformed', 'epoch');
-  if (site !== context.site || channel !== context.channel || siteRelease !== context.siteRelease) {
-    return fail('wrong_context', 'head record of another site, channel or release');
-  }
-  const { site: ownSite, channel: ownChannel } = context;
-  return {
-    ok: true,
-    value: { schema: HEAD_SCHEMA, site: ownSite, channel: ownChannel, site_release: siteRelease, root, epoch },
-  };
 }
 
 /**

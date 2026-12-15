@@ -48,9 +48,10 @@ export function mediaMembers(random, count, prefix = '', extension = undefined) 
   return [...members];
 }
 
-export function codeIds(random, count, digits = 64) {
+/** Random code release ids, `cd_<64 hex>`. */
+export function codeIds(random, count) {
   const ids = new Set();
-  while (ids.size < count) ids.add(`cd_${randomHex(random, digits)}`);
+  while (ids.size < count) ids.add(`cd_${randomHex(random, 64)}`);
   return [...ids];
 }
 

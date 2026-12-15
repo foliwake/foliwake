@@ -1,13 +1,11 @@
-// The canonical build of an eligibility index from whole sets, and the head record.
+// The canonical build of an eligibility index from whole sets.
 // Never partial: a set that does not fit gives an overflow result with no root and no shard.
 import { canonicalBytes, digestBytes } from '@foliwake/versioned-repository/canonical';
 
 import {
   CHANNEL_SETS,
   ELIGIBILITY_LIMITS,
-  HEAD_SCHEMA,
   ROOT_SCHEMA,
-  SITE_RELEASE_PATTERN,
   type Channel,
   type Digest,
   type EligibilityRoot,
@@ -15,9 +13,7 @@ import {
   type SetName,
   type StoredPiece,
   isChannel,
-  isDigest,
   isMemberOf,
-  isValidEpoch,
   sortedUnique,
 } from './format.js';
 import { buildSet, chooseBits, largestShardAtMaxBits } from './layout.js';
@@ -53,7 +49,7 @@ export function canonicalMembers(set: SetName, members: Iterable<string>): strin
   return sorted;
 }
 
-/** The site and channel of a root and a head record (a shard carries neither: its root binds it). */
+/** The site and channel of a root (a shard carries neither: its root binds it). */
 export function checkSiteAndChannel(site: unknown, channel: unknown): asserts channel is Channel {
   if (typeof site !== 'string' || site === '') throw new TypeError('eligibility: site must be a non-empty string');
   if (!isChannel(channel)) throw new TypeError(`eligibility: unknown channel ${JSON.stringify(channel)}`);
@@ -156,24 +152,4 @@ export function eligibilityWarnings(sets: EligibilitySetsInput): EligibilityDiag
 /** The layout width of a set by the layout rule, after sorting and removing duplicates; `null`: overflow. */
 export function layoutBits(set: SetName, members: Iterable<string>): number | null {
   return chooseBits(set, canonicalMembers(set, members));
-}
-
-/** The bytes of a head record. Its key is `eligibility/heads/<site release>.json`. */
-export function buildHeadRecord(input: {
-  site: string;
-  channel: Channel;
-  siteRelease: string;
-  root: Digest;
-  epoch: number;
-}): Uint8Array {
-  const { site, channel, siteRelease, root, epoch } = input;
-  checkSiteAndChannel(site, channel);
-  if (typeof siteRelease !== 'string' || !SITE_RELEASE_PATTERN.test(siteRelease))
-    throw new TypeError('eligibility: not a site release id');
-  if (!isDigest(root)) throw new TypeError('eligibility: root must be sha256:<64 hex>');
-  if (!isValidEpoch(epoch)) throw new TypeError('eligibility: epoch must be a non-negative safe integer');
-  const record = { schema: HEAD_SCHEMA, site, channel, site_release: siteRelease, root, epoch };
-  const bytes = canonicalBytes(record);
-  if (bytes.length > ELIGIBILITY_LIMITS.headMaxBytes) throw new RangeError('eligibility: head record over 4 KiB');
-  return bytes;
 }

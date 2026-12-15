@@ -2,13 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import {
-  ELIGIBILITY_LIMITS,
-  buildEligibilityIndex,
-  buildHeadRecord,
-  layoutBits,
-  parseHeadRecord,
-} from '@foliwake/release-formats/eligibility';
+import { ELIGIBILITY_LIMITS, buildEligibilityIndex, layoutBits } from '@foliwake/release-formats/eligibility';
 
 import { SITE, buildLive, codeIds, mediaMembers, piecesOf, randomHex, readAll, seeded, shuffled } from './helpers.js';
 
@@ -68,7 +62,9 @@ test('every set of the channel must be given, and no other; members must have th
   assert.throws(() => buildEligibilityIndex({ site: '', channel: 'live', sets: { code: [], media: [] } }));
   assert.throws(() => buildEligibilityIndex({ site: SITE, channel: 'branch', sets: { code: [], media: [] } }));
   assert.throws(() => buildLive([`${'a'.repeat(64)}.PNG`]), /not a member of set media/);
-  assert.throws(() => buildLive([], [`cd_${'a'.repeat(31)}`]), /not a member of set code/);
+  for (const digits of [31, 32, 63, 65]) {
+    assert.throws(() => buildLive([], [`cd_${'a'.repeat(digits)}`]), /not a member of set code/, `${digits}`);
+  }
   const preview = buildEligibilityIndex({
     site: SITE,
     channel: 'preview',
@@ -211,28 +207,4 @@ test('large code histories are sharded: 5,000 and 200,000 ids, every object with
     assert.equal(root.sets.code.bits, bits, `${count}`);
     assert.ok(maxShardBytes(built) <= shardMaxBytes);
   }
-});
-
-test('a head record is canonical and reads back', () => {
-  const root = `sha256:${'c'.repeat(64)}`;
-  const siteRelease = `sr_${'1'.repeat(32)}`;
-  const bytes = buildHeadRecord({ site: SITE, channel: 'live', siteRelease, root, epoch: 2 });
-  assert.equal(
-    Buffer.from(bytes).toString('utf8'),
-    `{"channel":"live","epoch":2,"root":"${root}","schema":"eligibility-head/1","site":"example",` +
-      `"site_release":"${siteRelease}"}`,
-  );
-  const parsed = parseHeadRecord(bytes, { site: SITE, channel: 'live', siteRelease });
-  assert.deepEqual(parsed, {
-    ok: true,
-    value: { schema: 'eligibility-head/1', site: SITE, channel: 'live', site_release: siteRelease, root, epoch: 2 },
-  });
-  assert.throws(() => buildHeadRecord({ site: SITE, channel: 'live', siteRelease: 'sr_1', root, epoch: 0 }));
-  const asArray = [siteRelease];
-  assert.throws(
-    () => buildHeadRecord({ site: SITE, channel: 'live', siteRelease: asArray, root, epoch: 0 }),
-    TypeError,
-  );
-  assert.throws(() => buildHeadRecord({ site: SITE, channel: 'live', siteRelease, root: 'x', epoch: 0 }));
-  assert.throws(() => buildHeadRecord({ site: SITE, channel: 'live', siteRelease, root, epoch: -1 }));
 });

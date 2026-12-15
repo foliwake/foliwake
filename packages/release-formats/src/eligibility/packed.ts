@@ -1,11 +1,12 @@
 // The packed in-memory forms of a parsed shard. Lossless: unpacking gives back every member,
 // byte for byte and in the same order. A lookup compares the whole member: hash and exact extension for media,
-// digits and digit count for code ids.
-import { CODE_MEMBER_PATTERN, MEDIA_MEMBER_PATTERN } from './format.js';
+// all 32 bytes for code ids.
+import { CODE_MEMBER_PATTERN, MEDIA_MEMBER_PATTERN, RELEASE_ID_HEX_DIGITS } from './format.js';
 
-const HASH_BYTES = 32;
-/** A code row: up to 64 digits packed left-aligned into 32 bytes (unused nibbles zero), then the digit count. */
-export const CODE_ROW_BYTES = 33;
+const HASH_HEX_DIGITS = 64;
+const HASH_BYTES = HASH_HEX_DIGITS / 2;
+/** A code row: the 64 hex digits of a code release id, as 32 bytes. */
+export const CODE_ROW_BYTES = RELEASE_ID_HEX_DIGITS / 2;
 
 /** A media shard: sorted 32-byte hashes, one extension index per row and the shard's distinct extensions. */
 export interface PackedMediaShard {
@@ -14,7 +15,7 @@ export interface PackedMediaShard {
   readonly extensions: readonly string[];
 }
 
-/** A code shard: one 33-byte row per id, in the order of the JSON strings. */
+/** A code shard: one 32-byte row per id, in the order of the JSON strings. */
 export interface PackedCodeShard {
   readonly rows: Uint8Array;
 }
@@ -27,16 +28,16 @@ export function packedByteLength(shard: PackedMediaShard | PackedCodeShard): num
 }
 
 /**
- * Hex digits into nibbles, left-aligned; an odd count leaves the last low nibble zero. Callers check the
- * member's pattern first: `Buffer.from(…, 'hex')` would stop silently at a character that is not hex.
+ * 64 hex digits into 32 bytes. Callers check the member's pattern first:
+ * `Buffer.from(…, 'hex')` would stop silently at a character that is not hex.
  */
 function packHex(hex: string, into: Uint8Array, offset: number): void {
-  into.set(Buffer.from(hex.length % 2 === 0 ? hex : `${hex}0`, 'hex'), offset);
+  into.set(Buffer.from(hex, 'hex'), offset);
 }
 
-function unpackHex(from: Uint8Array, offset: number, digits: number): string {
-  const bytes = Buffer.from(from.buffer, from.byteOffset + offset, Math.ceil(digits / 2));
-  return bytes.toString('hex').slice(0, digits);
+/** The 64 hex digits of the 32 bytes at `offset`. */
+function unpackHex(from: Uint8Array, offset: number): string {
+  return Buffer.from(from.buffer, from.byteOffset + offset, HASH_BYTES).toString('hex');
 }
 
 /** The searches below rely on the format's order: members strictly increasing, as `parseShard` returns them. */
@@ -55,8 +56,8 @@ export function packMediaMembers(members: readonly string[]): PackedMediaShard {
   const indexOf = new Map<string, number>();
   members.forEach((member, row) => {
     if (!MEDIA_MEMBER_PATTERN.test(member)) throw new TypeError(`eligibility: not a media member: ${member}`);
-    packHex(member.slice(0, 64), hashes, row * HASH_BYTES);
-    const extension = member.slice(65);
+    packHex(member.slice(0, HASH_HEX_DIGITS), hashes, row * HASH_BYTES);
+    const extension = member.slice(HASH_HEX_DIGITS + 1);
     if (!indexOf.has(extension)) indexOf.set(extension, extensions.push(extension) - 1);
     extensionIndex[row] = indexOf.get(extension)!;
   });
@@ -66,11 +67,11 @@ export function packMediaMembers(members: readonly string[]): PackedMediaShard {
 
 export function unpackMediaMembers(shard: PackedMediaShard): string[] {
   return Array.from(shard.extensionIndex, (index, row) => {
-    return `${unpackHex(shard.hashes, row * HASH_BYTES, 64)}.${shard.extensions[index]}`;
+    return `${unpackHex(shard.hashes, row * HASH_BYTES)}.${shard.extensions[index]}`;
   });
 }
 
-/** Compares the first `width` bytes of two rows (for a code row, the 33rd byte is its digit count). */
+/** Compares the first `width` bytes of two rows. */
 function compareRows(a: Uint8Array, aOffset: number, b: Uint8Array, bOffset: number, width: number): number {
   for (let i = 0; i < width; i += 1) {
     const diff = a[aOffset + i]! - b[bOffset + i]!;
@@ -95,8 +96,8 @@ function lowerBound(rows: Uint8Array, count: number, stride: number, key: Uint8A
 export function packedMediaHas(shard: PackedMediaShard, fileName: string): boolean {
   if (!MEDIA_MEMBER_PATTERN.test(fileName)) return false;
   const key = new Uint8Array(HASH_BYTES);
-  packHex(fileName.slice(0, 64), key, 0);
-  const extension = fileName.slice(65);
+  packHex(fileName.slice(0, HASH_HEX_DIGITS), key, 0);
+  const extension = fileName.slice(HASH_HEX_DIGITS + 1);
   const count = shard.extensionIndex.length;
   let row = lowerBound(shard.hashes, count, HASH_BYTES, key, HASH_BYTES);
   for (; row < count && compareRows(shard.hashes, row * HASH_BYTES, key, 0, HASH_BYTES) === 0; row += 1) {
@@ -105,24 +106,21 @@ export function packedMediaHas(shard: PackedMediaShard, fileName: string): boole
   return false;
 }
 
-/** One code id as its 33-byte row. Two ids are equal only if bytes and digit count are equal. */
+/** One code id as its 32-byte row. */
 export function packCodeId(id: string): Uint8Array {
   if (!CODE_MEMBER_PATTERN.test(id)) throw new TypeError(`eligibility: not a code release id: ${id}`);
-  const digits = id.slice('cd_'.length);
   const row = new Uint8Array(CODE_ROW_BYTES);
-  packHex(digits, row, 0);
-  row[HASH_BYTES] = digits.length;
+  packHex(id.slice('cd_'.length), row, 0);
   return row;
 }
 
 export function unpackCodeId(row: Uint8Array, offset = 0): string {
-  return `cd_${unpackHex(row, offset, row[offset + HASH_BYTES]!)}`;
+  return `cd_${unpackHex(row, offset)}`;
 }
 
 /**
- * Packs code members (sorted, of the code shape). Row order equals string order: digits compare as nibbles,
- * and a shorter id that is a prefix of a longer one sorts first both as a string and by (zero-padded bytes,
- * digit count), so a binary search over rows agrees with the JSON order.
+ * Packs code members (sorted, of the code shape). Row order equals string order: every id has 64 lowercase
+ * hex digits, which compare as nibbles, so a binary search over rows agrees with the JSON order.
  */
 export function packCodeMembers(members: readonly string[]): PackedCodeShard {
   checkSorted(members);
@@ -136,7 +134,7 @@ export function unpackCodeMembers(shard: PackedCodeShard): string[] {
   return Array.from({ length: count }, (_, row) => unpackCodeId(shard.rows, row * CODE_ROW_BYTES));
 }
 
-/** True when the shard holds exactly this code release id (digits and digit count). */
+/** True when the shard holds exactly this code release id. */
 export function packedCodeHas(shard: PackedCodeShard, id: string): boolean {
   if (!CODE_MEMBER_PATTERN.test(id)) return false;
   const key = packCodeId(id);

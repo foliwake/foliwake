@@ -1,5 +1,5 @@
-// Lossless members: code ids of every accepted length and media names with their exact extension, in JSON, in
-// the packed forms and through a lookup. One id or extension never answers for another.
+// Lossless members: 64-digit code ids and media names with their exact extension, in JSON, in the packed forms
+// and through a lookup. One id or extension never answers for another.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -24,29 +24,30 @@ import {
 
 import { SITE, buildLive, codeIds, mediaMembers, piecesOf, seeded } from './helpers.js';
 
-const base = 'ab'.repeat(16); // 32 digits
+const base = 'ab'.repeat(32); // 64 digits
 const CODE_PAIRS = [
-  [`cd_${base}`, `cd_${base}0`], // a trailing 0 digit: 32 against 33 digits
-  [`cd_${base}0`, `cd_${base}00`],
   [`cd_0${base.slice(1)}`, `cd_00${base.slice(2)}`], // leading zeroes
-  [`cd_${'0'.repeat(32)}`, `cd_${'0'.repeat(33)}`],
-  [`cd_${'f'.repeat(63)}`, `cd_${'f'.repeat(63)}0`], // 63 against 64
-  [`cd_${'f'.repeat(63)}e`, `cd_${'f'.repeat(64)}`], // the last nibble
-  [`cd_${'1'.repeat(64)}`, `cd_${'1'.repeat(63)}`],
+  [`cd_${'0'.repeat(64)}`, `cd_${'0'.repeat(63)}1`], // the last nibble, from zero
+  [`cd_${'f'.repeat(63)}e`, `cd_${'f'.repeat(64)}`], // the last nibble, to f
+  [`cd_${base}`, `cd_${base.slice(0, 62)}ba`], // the two nibbles of the last byte
+  [`cd_${'1'.repeat(64)}`, `cd_${'1'.repeat(63)}0`], // a trailing 0 digit in place of another
 ];
 const ALL_CODE = [...new Set(CODE_PAIRS.flat())].sort();
 
-test('a code id packs into 33 bytes and back, for 32, 33, 63 and 64 digits', () => {
+test('a code id packs into its 32 bytes and back', () => {
+  assert.equal(CODE_ROW_BYTES, 32);
   for (const id of ALL_CODE) {
     const row = packCodeId(id);
     assert.equal(row.length, CODE_ROW_BYTES);
-    assert.equal(row[32], id.length - 3);
+    assert.deepEqual(Buffer.from(row), Buffer.from(id.slice(3), 'hex'));
     assert.equal(unpackCodeId(row), id);
   }
-  assert.throws(() => packCodeId(`cd_${'1'.repeat(31)}`), TypeError);
+  for (const digits of [31, 32, 33, 63, 65]) {
+    assert.throws(() => packCodeId(`cd_${'1'.repeat(digits)}`), TypeError, `${digits} digits`);
+  }
 });
 
-test('ids that differ only by a trailing 0, leading zeroes or the last nibble stay two members', () => {
+test('ids that differ only by leading zeroes or the last nibbles stay two members', () => {
   const packed = packCodeMembers(ALL_CODE);
   assert.deepEqual(unpackCodeMembers(packed), ALL_CODE);
   for (const [a, b] of CODE_PAIRS) {
@@ -57,7 +58,8 @@ test('ids that differ only by a trailing 0, leading zeroes or the last nibble st
     assert.equal(packedCodeHas(onlyB, a), false, `${a} must not match ${b}`);
     assert.ok(packedCodeHas(packed, a) && packedCodeHas(packed, b));
   }
-  assert.equal(packedCodeHas(packed, `cd_${'2'.repeat(40)}`), false);
+  assert.equal(packedCodeHas(packed, `cd_${'2'.repeat(64)}`), false);
+  assert.equal(packedCodeHas(packed, `cd_${base.slice(0, 32)}`), false);
   assert.equal(packedCodeHas(packed, 'cd_1'), false);
   assert.throws(() => packCodeMembers([ALL_CODE[1], ALL_CODE[0]]), TypeError);
   assert.throws(() => packMediaMembers([`${'b'.repeat(64)}.png`, `${'a'.repeat(64)}.png`]), TypeError);
@@ -73,19 +75,19 @@ test('the same ids through the JSON shards of a build and a lookup', () => {
     assert.equal(first.kind, 'needs_shard');
     assert.equal(lookupMember(root, 'code', id, pieces.get(first.place.digest)).kind, 'member', id);
   }
-  const absent = `cd_${base}000`;
+  const absent = `cd_${base.slice(0, 63)}0`;
   const place = lookupMember(root, 'code', absent);
   assert.equal(lookupMember(root, 'code', absent, pieces.get(place.place.digest)).kind, 'not_member');
 });
 
-test('packed code rows search in the JSON order of random ids of mixed lengths', () => {
+test('packed code rows search in the JSON order of random ids', () => {
   const random = seeded(40);
-  const ids = [32, 33, 47, 63, 64].flatMap((digits) => codeIds(random, 300, digits)).sort();
+  const ids = codeIds(random, 1500).sort();
   const packed = packCodeMembers(ids);
   assert.deepEqual(unpackCodeMembers(packed), ids);
   for (const id of ids) assert.ok(packedCodeHas(packed, id), id);
-  for (const id of codeIds(random, 300, 40)) assert.equal(packedCodeHas(packed, id), ids.includes(id));
-  assert.equal(packedByteLength(packed), ids.length * 33);
+  for (const id of codeIds(random, 300)) assert.equal(packedCodeHas(packed, id), ids.includes(id));
+  assert.equal(packedByteLength(packed), ids.length * 32);
 });
 
 test('media: one hash under two extensions is two members; another extension is a miss', () => {
@@ -161,10 +163,10 @@ test('a held shard answers only for the digest and place it was parsed for', () 
 });
 
 test('a held shard is bound to the bytes of its digest: another shard of its place is refused', () => {
-  const short = `cd_${'ab'.repeat(16)}`;
-  const long = `${short}0`;
-  const a = buildLive([], [short]).shards[0];
-  const b = buildLive([], [long]).shards[0];
+  const first = `cd_${'ab'.repeat(32)}`;
+  const second = `cd_${'ab'.repeat(31)}ac`;
+  const a = buildLive([], [first]).shards[0];
+  const b = buildLive([], [second]).shards[0];
   const place = { set: 'code', bits: 0, shard: 0 };
   const mixed = holdShard(a.bytes, { ...place, digest: b.digest });
   assert.equal(mixed.ok, false);
@@ -180,10 +182,10 @@ test('a held shard is bound to the bytes of its digest: another shard of its pla
   const once = holdShard(a.bytes, shifting);
   assert.equal(reads, 1, 'the context is read once');
   assert.equal(once.value.place.digest, a.digest);
-  assert.equal(heldLookup(once.value, { ...place, digest: b.digest }, short), 'other_place');
+  assert.equal(heldLookup(once.value, { ...place, digest: b.digest }, first), 'other_place');
   const held = holdShard(b.bytes, { ...place, digest: b.digest }).value;
-  assert.equal(heldLookup(held, { ...place, digest: b.digest }, short), 'not_member');
-  assert.equal(heldLookup(held, { ...place, digest: b.digest }, long), 'member');
+  assert.equal(heldLookup(held, { ...place, digest: b.digest }, first), 'not_member');
+  assert.equal(heldLookup(held, { ...place, digest: b.digest }, second), 'member');
 });
 
 test("a held lookup dispatches on the held place, not on a second read of the caller's place", () => {

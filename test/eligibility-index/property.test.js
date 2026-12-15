@@ -16,7 +16,7 @@ import { SITE, codeIds, mediaMember, mediaMembers, mergeFromStore, piecesOf, rea
 function randomSets(random) {
   const prefix = random() < 0.3 ? ['a', 'ab', 'abc', 'abcd'][Math.floor(random() * 4)] : '';
   const media = mediaMembers(random, Math.floor(random() * 4000), prefix);
-  const code = [32, 33, 64].flatMap((digits) => codeIds(random, Math.floor(random() * 60), digits));
+  const code = codeIds(random, Math.floor(random() * 180));
   const legacy = mediaMembers(random, Math.floor(random() * 200));
   return { code, media, legacy };
 }
@@ -44,7 +44,7 @@ function checkMembership(random, root, pieces, set, members) {
   const inSet = new Set(members);
   members.forEach((member, i) => assert.equal(answer(root, pieces, cache, set, member, i % 40 === 0), 'member'));
   for (let i = 0; i < 200; i += 1) {
-    const stranger = set === 'code' ? codeIds(random, 1, 32 + (i % 33))[0] : mediaMember(random);
+    const stranger = set === 'code' ? codeIds(random, 1)[0] : mediaMember(random);
     const expected = inSet.has(stranger) ? 'member' : 'not_member';
     assert.equal(answer(root, pieces, cache, set, stranger, i % 10 === 0), expected, stranger);
   }

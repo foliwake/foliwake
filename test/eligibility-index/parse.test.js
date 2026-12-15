@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { buildHeadRecord, parseHeadRecord, parseRoot, parseShard } from '@foliwake/release-formats/eligibility';
+import { parseRoot, parseShard } from '@foliwake/release-formats/eligibility';
 import { canonicalBytes, digestBytes } from '@foliwake/versioned-repository/canonical';
 
 import { SITE, buildLive, mediaMembers, seeded } from './helpers.js';
@@ -14,12 +14,6 @@ const ROOT = JSON.parse(Buffer.from(built.root.bytes).toString('utf8'));
 const PLACE = { set: 'media', bits: ROOT.sets.media.bits, shard: 1 };
 const SHARD_DIGEST = ROOT.sets.media.shards[1];
 const SHARD = JSON.parse(Buffer.from(built.shards.find((s) => s.digest === SHARD_DIGEST).bytes).toString('utf8'));
-const SR = `sr_${'2'.repeat(32)}`;
-const HEAD = JSON.parse(
-  Buffer.from(
-    buildHeadRecord({ site: SITE, channel: 'live', siteRelease: SR, root: built.root.digest, epoch: 1 }),
-  ).toString('utf8'),
-);
 
 const encode = (value) => {
   const bytes = canonicalBytes(value);
@@ -35,8 +29,6 @@ const shardOf = (value, context = {}) => {
   const { bytes, digest } = encode(value);
   return parseShard(bytes, { digest, ...PLACE, ...context });
 };
-const headOf = (value, context = {}) =>
-  parseHeadRecord(canonicalBytes(value), { site: SITE, channel: 'live', siteRelease: SR, ...context });
 
 function refused(parsed, code, label) {
   assert.equal(parsed.ok, false, label);
@@ -46,15 +38,12 @@ function refused(parsed, code, label) {
 test('the valid pieces parse', () => {
   assert.ok(rootOf(ROOT).ok);
   assert.ok(shardOf(SHARD).ok);
-  assert.ok(headOf(HEAD).ok);
 });
 
 test('every standalone object: bytes over its ceiling are refused before anything else', () => {
   const big = new Uint8Array(2 * 1024 * 1024 + 1);
   refused(parseRoot(big, { digest: ANY_DIGEST, site: SITE, channel: 'live' }), 'oversize', 'root');
   refused(parseShard(new Uint8Array(256 * 1024 + 1), { digest: ANY_DIGEST, ...PLACE }), 'oversize', 'shard');
-  const longHead = { ...HEAD, site: 's'.repeat(4096) };
-  refused(headOf(longHead, { site: longHead.site }), 'oversize', 'head');
 });
 
 test('root and shard: the bytes must hash to the digest asked for', () => {
@@ -76,6 +65,7 @@ test('every standalone object: only canonical JSON (spacing, duplicate keys, flo
     text.replace('"bits":0', '"bits":0.0'),
     text.slice(0, -1),
     '﻿' + text,
+    `${text}\n`,
   ];
   for (const variant of variants) {
     const bytes = Buffer.from(variant, 'utf8');
@@ -85,23 +75,25 @@ test('every standalone object: only canonical JSON (spacing, duplicate keys, flo
       variant.slice(0, 30),
     );
   }
-  const badUtf8 = Buffer.from(canonicalBytes({ ...HEAD, site: 'ab' }));
+  const badUtf8 = Buffer.from(canonicalBytes({ ...ROOT, site: 'ab' }));
   badUtf8[badUtf8.indexOf('"ab"') + 1] = 0xff; // decodes to U+FFFD; the canonical text of that is other bytes
-  const site = `\uFFFDb`;
-  refused(parseHeadRecord(badUtf8, { site, channel: 'live', siteRelease: SR }), 'not_canonical', 'invalid UTF-8');
-  const head = Buffer.from(`${Buffer.from(canonicalBytes(HEAD)).toString('utf8')}\n`);
-  refused(parseHeadRecord(head, { site: SITE, channel: 'live', siteRelease: SR }), 'not_canonical', 'head newline');
+  const badContext = { digest: digestBytes(badUtf8), site: `\uFFFDb`, channel: 'live' };
+  refused(parseRoot(badUtf8, badContext), 'not_canonical', 'invalid UTF-8');
+  const unsafe = Buffer.from(text.replace(/"count":\d+/, `"count":${2 ** 53}`), 'utf8');
+  const unsafeContext = { digest: digestBytes(unsafe), site: SITE, channel: 'live' };
+  refused(parseRoot(unsafe, unsafeContext), 'not_canonical', 'count past safe integers');
 });
 
 test('every standalone object: an unknown schema is an unknown format; another kind is malformed', () => {
   refused(rootOf({ ...ROOT, schema: 'eligibility-root/2' }), 'unknown_format', 'root v2');
   refused(shardOf({ ...SHARD, schema: 'eligibility-shard/2' }), 'unknown_format', 'shard v2');
-  refused(headOf({ ...HEAD, schema: 'eligibility-head/2' }), 'unknown_format', 'head v2');
+  // Head records do not exist in format 1: their schema is a schema this build does not know.
+  refused(rootOf({ ...ROOT, schema: 'eligibility-head/1' }), 'unknown_format', 'head schema as a root');
+  refused(shardOf({ ...SHARD, schema: 'eligibility-head/1' }), 'unknown_format', 'head schema as a shard');
   const { schema: _schema, ...noSchema } = ROOT;
   refused(rootOf(noSchema), 'unknown_format', 'no schema');
   refused(rootOf({ ...SHARD }), 'malformed', 'a shard asked for as a root');
   refused(shardOf({ ...ROOT }), 'malformed', 'a root asked for as a shard');
-  refused(headOf({ ...SHARD, members: SHARD.members.slice(0, 1) }), 'malformed', 'a shard asked for as a head record');
   refused(rootOf([ROOT]), 'malformed', 'array');
 });
 
@@ -186,36 +178,14 @@ test('shard: fields, its place, and members', () => {
   assert.throws(() => parseShard(built.shards[0].bytes, { digest: SHARD_DIGEST, ...PLACE, shard: 99 }), RangeError);
 });
 
-test('code shard: every accepted id length, nothing outside 32..64 digits', () => {
+test('code shard: ids of exactly 64 digits, no other length', () => {
   const place = { set: 'code', bits: 0, shard: 0 };
   const code = (members) => shardOf({ schema: 'eligibility-shard/1', ...place, members }, place);
-  for (let digits = 32; digits <= 64; digits += 1) {
-    assert.ok(code([`cd_${'0'.repeat(digits)}`, `cd_${'f'.repeat(digits)}`]).ok, `${digits} digits`);
+  assert.ok(code([`cd_${'0'.repeat(64)}`, `cd_${'f'.repeat(64)}`]).ok, '64 digits');
+  for (const digits of [31, 32, 33, 63, 65]) {
+    refused(code([`cd_${'0'.repeat(digits)}`]), 'malformed', `${digits} digits`);
   }
-  refused(code([`cd_${'0'.repeat(31)}`]), 'malformed', '31 digits');
-  refused(code([`cd_${'0'.repeat(65)}`]), 'malformed', '65 digits');
   refused(code([`cr_${'0'.repeat(64)}`]), 'malformed', 'a content release id');
-});
-
-test('head record: fields, release id, root, epoch and context; no digest to check', () => {
-  refused(headOf({ ...HEAD, extra: 1 }), 'malformed', 'extra field');
-  const { epoch: _epoch, ...noEpoch } = HEAD;
-  refused(headOf(noEpoch), 'malformed', 'missing epoch');
-  refused(headOf({ ...HEAD, site_release: 'sr_1' }), 'malformed', 'short release id');
-  refused(headOf({ ...HEAD, site_release: `cd_${'2'.repeat(32)}` }), 'malformed', 'another kind of id');
-  refused(headOf({ ...HEAD, root: 'sha256:x' }), 'malformed', 'root');
-  refused(headOf({ ...HEAD, root: null }), 'malformed', 'null root');
-  for (const epoch of [-1, '1', null]) refused(headOf({ ...HEAD, epoch }), 'malformed', `epoch ${epoch}`);
-  const unsafe = Buffer.from(canonicalBytes(HEAD))
-    .toString('utf8')
-    .replace('"epoch":1', `"epoch":${2 ** 53}`);
-  const context = { site: SITE, channel: 'live', siteRelease: SR };
-  refused(parseHeadRecord(Buffer.from(unsafe), context), 'not_canonical', 'epoch past safe integers');
-  refused(headOf(HEAD, { site: 'other' }), 'wrong_context', 'another site');
-  refused(headOf({ ...HEAD, site: { toString: null } }), 'wrong_context', 'site as an object');
-  refused(headOf({ ...HEAD, channel: { toString: null } }), 'wrong_context', 'channel as an object');
-  refused(headOf(HEAD, { channel: 'preview' }), 'wrong_context', 'another channel');
-  refused(headOf(HEAD, { siteRelease: `sr_${'3'.repeat(32)}` }), 'wrong_context', 'another release key');
 });
 
 /** A context whose property `name` answers `first` on its first read and `later` after it. */
@@ -236,10 +206,6 @@ test('every parser reads its context once: a changing context cannot split the c
   const shard = parseShard(Buffer.from(canonicalBytes(SHARD)), shardContext);
   assert.ok(shard.ok);
   assert.equal(shard.value.shard, 1);
-  const headContext = shifting({ site: SITE, channel: 'live' }, 'siteRelease', SR, `sr_${'9'.repeat(32)}`);
-  const head = parseHeadRecord(canonicalBytes(HEAD), headContext);
-  assert.ok(head.ok);
-  assert.equal(head.value.site_release, SR);
 });
 
 test('the digest is checked on the bytes that are decoded: shadowed buffer or length properties change nothing', () => {

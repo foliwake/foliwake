@@ -27,7 +27,7 @@ function parsedRoot(built) {
 test('publishes in random batches give the bytes of one build of the union, step by step', () => {
   const random = seeded(20);
   const media = mediaMembers(random, 6000);
-  const code = codeIds(random, 30, 33);
+  const code = codeIds(random, 30);
   const pieces = new Map();
   let head = buildLive([], []);
   piecesOf(head, pieces);
@@ -131,6 +131,8 @@ test('additions of a set the channel does not have, or of the wrong shape, are r
   const root = parsedRoot(buildLive([], []));
   assert.throws(() => mergeEligibilityIndex({ base: root, additions: { 'preview/media': [] } }), TypeError);
   assert.throws(() => mergeEligibilityIndex({ base: root, additions: { code: ['cd_1'] } }), TypeError);
+  const short = `cd_${'1'.repeat(32)}`;
+  assert.throws(() => mergeEligibilityIndex({ base: root, additions: { code: [short] } }), TypeError);
 });
 
 test('additions must be arrays: a retry after needs_shards reads them again', () => {

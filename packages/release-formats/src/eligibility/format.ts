@@ -4,7 +4,6 @@ import { canonicalBytes } from '@foliwake/versioned-repository/canonical';
 
 export const ROOT_SCHEMA = 'eligibility-root/1';
 export const SHARD_SCHEMA = 'eligibility-shard/1';
-export const HEAD_SCHEMA = 'eligibility-head/1';
 
 /** The constants of format 1. They are part of the format: changing one needs a format compatibility decision. */
 export const ELIGIBILITY_LIMITS = Object.freeze({
@@ -16,8 +15,6 @@ export const ELIGIBILITY_LIMITS = Object.freeze({
   shardMaxBytes: 256 * 1024,
   /** Serialized size of one root, in bytes. */
   rootMaxBytes: 2 * 1024 * 1024,
-  /** Serialized size of one head record, in bytes. */
-  headMaxBytes: 4 * 1024,
 });
 
 export type Channel = 'live' | 'preview';
@@ -36,10 +33,20 @@ export type UnindexedReason = (typeof UNINDEXED_REASONS)[number];
 
 /** A media member: the stored file name `<64 hex>.<ext>`, the origin's `MEDIA_FILE_NAME`, extension kept whole. */
 export const MEDIA_MEMBER_PATTERN = /^[0-9a-f]{64}\.[a-z0-9]+$/;
-/** A code member: a code release id, `cd_` and 32 to 64 hex digits, odd counts included. */
-export const CODE_MEMBER_PATTERN = /^cd_[0-9a-f]{32,64}$/;
 export const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
-export const SITE_RELEASE_PATTERN = /^sr_[0-9a-f]{32,64}$/;
+
+/** Hex digits of every release id: the SHA-256 of its record. No other length exists. */
+export const RELEASE_ID_HEX_DIGITS = 64;
+
+/** The one validator of release ids: the kind's prefix and exactly 64 lowercase hex digits. */
+function releaseIdPattern(prefix: 'sr_' | 'cd_'): RegExp {
+  return new RegExp(`^${prefix}[0-9a-f]{${RELEASE_ID_HEX_DIGITS}}$`);
+}
+
+/** A site release id, `sr_<64 hex>`. */
+export const SITE_RELEASE_PATTERN = releaseIdPattern('sr_');
+/** A code member: a code release id, `cd_<64 hex>`. */
+export const CODE_MEMBER_PATTERN = releaseIdPattern('cd_');
 
 /** One set of a root: member count, layout width and one place per shard number (`null`: empty shard). */
 export interface EligibilitySetEntry {
@@ -63,16 +70,6 @@ export interface EligibilityShard {
   bits: number;
   shard: number;
   members: string[];
-}
-
-/** A parsed or built `eligibility-head/1` (backfill only). */
-export interface EligibilityHeadRecord {
-  schema: typeof HEAD_SCHEMA;
-  site: string;
-  channel: Channel;
-  site_release: string;
-  root: Digest;
-  epoch: number;
 }
 
 /** The site release field: exactly one of the two forms. */
@@ -109,7 +106,7 @@ export function memberHex(set: SetName, member: string): string {
 }
 
 /**
- * The shard number of a member: the first `bits` bits of its hex. Every member has at least 128 bits of hex,
+ * The shard number of a member: the first `bits` bits of its hex. Every member has 256 bits of hex,
  * and `bits` is at most 13, so the first four digits always suffice.
  */
 export function shardNumber(set: SetName, member: string, bits: number): number {
