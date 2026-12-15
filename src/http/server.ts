@@ -41,7 +41,10 @@ export interface ApiServerOptions {
   /** Operator warnings, such as an untrusted proxy in front (default: stderr). */
   warn?: (message: string) => void;
   deviceFlow?: Partial<DeviceFlowOptions>;
-  /** The upload routes' site resolver, part size, clock and checks (tests); absent: the defaults. */
+  /**
+   * The upload routes' site resolver, part size, clock and checks (tests); absent: the defaults. The listener ends the
+   * checks it opened itself when it closes; whoever passes `largeChecks` closes them.
+   */
   files?: Partial<Omit<FilesRoutesOptions, 'runtime' | 'publicOrigin' | 'grantOf' | 'mayCall'>>;
 }
 

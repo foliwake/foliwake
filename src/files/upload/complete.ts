@@ -141,18 +141,24 @@ async function markComplete(
 // An object already under the key (an earlier completion of this session, or another upload of the file).
 // Another object under the key that is not this file (other bytes, or not of its format) is final for this session:
 // it is refused, and its store upload and spooled parts are dropped. A store failure stays an error to ask again.
-// Null: there is no object.
+// Null: there is no object. It only looks: no check is started.
+async function findStored(context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) {
+  const found = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
+  if (found.status === 'missing') return null;
+  if (found.status !== 'refused') return found;
+  const refused = await refuseSession(context, current, found.refusal);
+  throw new UploadProblem(409, refused.code, refused.message);
+}
+
+// The same, and the answer of the completion that relies on it: the check of a large file without a receipt starts
+// here, so a completion asks this once.
 async function alreadyStored(
   context: UploadContext,
   file: DeclaredFile,
   current: Stored<UploadSessionRecord>,
 ): Promise<StoredAs | null> {
-  const found = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
-  if (found.status === 'missing') return null;
-  if (found.status === 'unverified') return startCheck(context, file, 'unknown');
-  if (found.status === 'present') return found;
-  const refused = await refuseSession(context, current, found.refusal);
-  throw new UploadProblem(409, refused.code, refused.message);
+  const found = await findStored(context, file, current);
+  return found?.status === 'unverified' ? startCheck(context, file, 'unknown') : found;
 }
 
 // The store's completion, or, when it failed, what it may have done: a concurrent completion of this session
@@ -169,7 +175,7 @@ async function completeAtStore(
   try {
     return await store.completeMultipartCreateOnly(session.key, session.storeUploadId, parts);
   } catch (error) {
-    if (await alreadyStored(context, file, current)) return { status: 'exists' } as const;
+    if (await findStored(context, file, current)) return { status: 'exists' } as const;
     if (error instanceof MultipartUploadGone) throw await endGoneUpload(context, current);
     throw error;
   }
