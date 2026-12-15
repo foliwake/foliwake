@@ -94,3 +94,29 @@ test('every request gets the same shared value and applies its own context to it
   assert.equal(b.outcome.value, bytes);
   assert.equal(reader.reads.length, 1, 'one read and one parse for both places');
 });
+
+test('a replacement read overlaps the abandoned one; the old one settling never touches the new', async () => {
+  const { gate, work, reader } = setup({ ignoresAbort: true });
+  const controller = new AbortController();
+  const abandoned = work.get(keyOf(6), 'shard', { signal: controller.signal });
+  await settle();
+  controller.abort();
+  assert.deepEqual(await abandoned, { status: 'incomplete', reason: 'aborted' });
+  const first = track(work.get(keyOf(6), 'shard'));
+  await settle();
+  assert.equal(reader.reads.length, 2, 'a fresh read, beside the old one still running');
+  assert.equal(gate.usage().pieces, 2);
+  const [old, replacement] = reader.reads;
+  old.resolve('old');
+  await settle();
+  assert.equal(first.isSettled, false, 'the old read answers nobody');
+  assert.equal(work.inFlight(), 1, 'the replacement is still the flight of its key');
+  const joined = track(work.get(keyOf(6), 'shard'));
+  await settle();
+  assert.equal(reader.reads.length, 2, 'a later request joins the replacement');
+  replacement.resolve('new');
+  await settle();
+  assert.deepEqual(first.value, { status: 'read', value: 'new' });
+  assert.deepEqual(joined.value, { status: 'read', value: 'new' });
+  assert.deepEqual(gate.usage(), { pieces: 0, bytes: 0, queued: 0 });
+});

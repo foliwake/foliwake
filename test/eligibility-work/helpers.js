@@ -47,8 +47,26 @@ export function handlerOn(gate, clock, options = {}) {
   return { share, work, reader };
 }
 
+/**
+ * A manual clock whose timers can be delivered late: `lag` moves the time without firing any timer, as a
+ * long synchronous parse does to a real event loop; `advance` then fires what fell due.
+ */
+export function laggingClock() {
+  const base = createManualClock();
+  let offset = 0;
+  return {
+    now: () => base.now() + offset,
+    setTimer: (ms, fire) => base.setTimer(ms, fire),
+    advance: (ms) => base.advance(ms),
+    lag: (ms) => {
+      offset += ms;
+    },
+    pendingTimers: () => base.pendingTimers(),
+  };
+}
+
 export function setup(options = {}) {
-  const clock = createManualClock();
+  const clock = options.clock ?? createManualClock();
   const gate = createWorkGate(options.processLimits);
   return { clock, gate, ...handlerOn(gate, clock, options) };
 }

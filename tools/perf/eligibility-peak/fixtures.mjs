@@ -55,13 +55,26 @@ export function rootsAtCeiling(count) {
   });
 }
 
-/** A record shaped like a content release: many entries of a path and a digest, about `mebibytes` in all. */
-export function recordOfSize(mebibytes) {
-  const target = Math.round(mebibytes * MEBIBYTE);
-  const entry = (n) => [`pages/section-${n % 97}/page-${n}.html`, { digest: `sha256:${sha256Hex(`page-${n}`)}` }];
-  const perEntry = JSON.stringify(Object.fromEntries([entry(0)])).length;
-  const entries = Object.fromEntries(Array.from({ length: Math.ceil(target / perEntry) }, (_, n) => entry(n)));
-  const bytes = canonicalBytes({ schema: 'bench-record/1', entries });
+const recordEntry = (n) => [`pages/section-${n % 97}/page-${n}.html`, { digest: `sha256:${sha256Hex(`page-${n}`)}` }];
+
+/** Bytes one entry adds to the serialized record: its key, a colon, its value, and a comma before it. */
+const entryBytes = ([key, value], isFirst) => JSON.stringify(key).length + 1 + JSON.stringify(value).length + !isFirst;
+
+/**
+ * The largest record shaped like a content release (entries of a path and a digest) whose serialized size is
+ * within `maxBytes`. Entry sizes grow with their numbers, so each is counted, not extrapolated from the first.
+ */
+export function largestRecordWithin(maxBytes) {
+  const frame = canonicalBytes({ schema: 'bench-record/1', entries: {} }).length;
+  const entries = [];
+  for (let size = frame, n = 0; ; n += 1) {
+    const entry = recordEntry(n);
+    size += entryBytes(entry, n === 0);
+    if (size > maxBytes) break;
+    entries.push(entry);
+  }
+  const bytes = canonicalBytes({ schema: 'bench-record/1', entries: Object.fromEntries(entries) });
+  if (bytes.length > maxBytes) throw new Error(`bench record is ${bytes.length} bytes, over ${maxBytes}`);
   return { digest: digestBytes(bytes), bytes };
 }
 

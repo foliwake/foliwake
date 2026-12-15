@@ -61,6 +61,8 @@ export interface PieceWorkOptions<T> {
 }
 
 interface Waiter<T> {
+  /** When its wait for room ends, by the injected clock. Checked again at admission. */
+  deadline: number;
   settle(outcome: PieceOutcome<T>): void;
   fail(error: unknown): void;
   stopWaiting: CancelTimer;
@@ -162,6 +164,7 @@ class Pieces<T> implements PieceWork<T> {
     return new Promise((resolve, reject) => {
       const onAbort = () => this.leave(flight, waiter, 'aborted');
       const waiter: Waiter<T> = {
+        deadline: this.clock.now() + this.waitMs,
         settle: resolve,
         fail: reject,
         stopWaiting: () => {},
@@ -187,12 +190,30 @@ class Pieces<T> implements PieceWork<T> {
     if (!flight.withdraw()) flight.controller.abort();
   }
 
-  // Admitted: the wait for room is over for every request of the flight. The read starts in a later job,
-  // so that a reader's own synchronous work never runs inside the gate's call.
+  // Admitted: the wait for room is over. A timer can be delivered late (a long synchronous parse holds the
+  // event loop), so every deadline is checked again here: a request past its deadline is incomplete even
+  // though room came. When none is left, the room goes back at once. The read starts in a later job, so that
+  // a reader's own synchronous work never runs inside the gate's call.
   private admitted(flight: Flight<T>, reservation: Reservation): void {
+    this.expireOverdue(flight);
+    if (flight.waiters.size === 0) {
+      this.forget(flight);
+      reservation.release();
+      return;
+    }
     flight.isRunning = true;
     for (const waiter of flight.waiters) waiter.stopWaiting();
     queueMicrotask(() => void this.run(flight, reservation));
+  }
+
+  private expireOverdue(flight: Flight<T>): void {
+    const now = this.clock.now();
+    for (const waiter of flight.waiters) {
+      if (now < waiter.deadline) continue;
+      flight.waiters.delete(waiter);
+      waiter.detach();
+      waiter.settle(incomplete('busy'));
+    }
   }
 
   private async run(flight: Flight<T>, reservation: Reservation): Promise<void> {
