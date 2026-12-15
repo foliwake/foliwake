@@ -92,6 +92,8 @@ test('the sanitizer allows the attribute on links only, only with data links, an
   assert.deepEqual(sanitized('a', 'troops.geojson'), { dataFileName: 'troops.geojson' });
   assert.deepEqual(sanitized('a', 'data/troops.geojson'), {});
   assert.deepEqual(sanitized('a', 'data\\troops.geojson'), {});
+  assert.deepEqual(sanitized('a', 'a\rb.geojson'), {});
+  assert.deepEqual(sanitized('a', 'a\u0085b.geojson'), {});
   assert.deepEqual(sanitized('p', 'troops.geojson'), {});
   assert.deepEqual(sanitized('a', 'troops.geojson', false), {});
 });

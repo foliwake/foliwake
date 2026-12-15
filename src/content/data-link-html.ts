@@ -46,8 +46,9 @@ type AttributeRules = NonNullable<SanitizeSchema['attributes']>;
 
 const TYPES = DATA_KINDS.flatMap((kind) => kind.formats.map((format) => format.contentType));
 const KINDS = DATA_KINDS.map((kind) => kind.id);
-/** A base name, never a path. */
-const FILE_NAME = /^[^/\\]+$/;
+/** A base name, never a path; no control characters, like the path rules (local-path.ts CONTROL). */
+// eslint-disable-next-line no-control-regex
+const FILE_NAME = /^[^/\\\u0000-\u001f\u007f-\u009f]+$/;
 
 /** The schema's attributes plus those of a data link (dataLinkProperties); nothing is added without data links. */
 export function withDataAllowances(attributes: AttributeRules, dataLinks: boolean): AttributeRules {

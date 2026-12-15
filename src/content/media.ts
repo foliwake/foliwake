@@ -7,6 +7,7 @@ import { IMAGE_CONTENT_TYPES, IMAGE_EXTENSIONS, isImageExtension } from '@foliwa
 import { isArtReference, resolveArtReference } from './art-keys.js';
 import {
   CONTROL,
+  CONTROL_FIX,
   type FileProblem,
   type LexicalProblem,
   SCHEME,
@@ -147,13 +148,7 @@ export async function checkImageReference(input: ImageReferenceInput): Promise<I
       'Write a path relative to this file, e.g. `./images/road.jpg`.',
     );
   }
-  if (CONTROL.test(reference)) {
-    return fail(
-      'CONTENT_IMAGE_PATH',
-      `Image path ${shown} contains control characters.`,
-      'Remove tabs, line breaks and control characters from the path.',
-    );
-  }
+  if (CONTROL.test(reference)) return controlFailure(shown);
   if (isArtReference(reference)) {
     const art = { contentRoot, artRoot: input.artRoot ?? contentRoot, reference, country: input.country ?? null };
     return resolveArtReference(art, (segments, label) => checkSegments(contentRoot, segments, label));
@@ -163,9 +158,15 @@ export async function checkImageReference(input: ImageReferenceInput): Promise<I
   return checkSegments(contentRoot, lexical.segments, shown);
 }
 
-// The words for a reference that is not a usable relative path (empty and control characters: checked above).
+function controlFailure(shown: string): ImageReferenceFailure {
+  return fail('CONTENT_IMAGE_PATH', `Image path ${shown} contains control characters.`, CONTROL_FIX);
+}
+
+// The words for a reference that is not a usable relative path (empty: checked above).
 function lexicalFailure(lexical: LexicalProblem, shown: string): ImageReferenceFailure {
   switch (lexical.problem) {
+    case 'control':
+      return controlFailure(shown);
     case 'url':
       return fail(
         'CONTENT_IMAGE_PATH',

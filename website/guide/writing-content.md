@@ -27,7 +27,12 @@ Local raster images can be referenced with a relative path such as `./images/roa
 
 ### Data files {#data-files}
 
-On a site with data files (`"files": {}` in the site entry, see [configuration and storage](/guide/configuration-storage#data-files)), a page can link a file next to it with a relative path, such as `[The army's route](./data/troops.geojson)` or `[Listen](./audio/chapter-1.mp3)`. Foliwake checks the file, stores it as it is under the hash of its bytes and links it with its type and its file name (`type="application/geo+json" data-file="geojson" data-file-name="troops.geojson"`); site code can then load it ([data files in a block](/guide/write-a-block#data-files)).
+On a site with data files (`"files": {}` in the site entry, see
+[configuration and storage](/guide/configuration-storage#data-files)), a page can link a file next to it with a
+relative path, such as `[The army's route](./data/troops.geojson)` or `[Listen](./audio/chapter-1.mp3)`. Foliwake
+checks the file, stores it as it is under the hash of its bytes and links it with its type and its file name
+(`type="application/geo+json" data-file="geojson" data-file-name="troops.geojson"`); site code can then load it
+([data files in a block](/guide/write-a-block#data-files)).
 
 | Kind | Files | Limit (default / default ceiling) | Checked | Byte ranges |
 | --- | --- | --- | --- | --- |

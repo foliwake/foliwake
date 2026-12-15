@@ -44,7 +44,12 @@ export default function init(root) {
   link's `title`.
 - For a [large file behind a pointer](/guide/writing-content#data-files) the name is the file's
   (`chapter-1.mp3`), not the pointer's.
-- Pages published before the engine wrote `data-file-name` get it when they are published again.
+- A path with a control character (a tab or a line break, also escaped as `%0D`) is refused, so a name never has one.
+
+**After an engine upgrade, publish the pages with data links again.** Pages published by an engine without
+`data-file-name` do not get it by themselves. `foliwake page changes` compares sources, not the engine, so it shows
+these pages as `unchanged`, and `foliwake page changes --changed` omits them. Publish them by page ID even when that
+list is empty, before you release a block that needs the attribute.
 
 ## With the Foliwake CLI
 

@@ -6,8 +6,13 @@ import { readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 export const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+/** C0 and C1 control characters and DEL: never in a file path (HTML parsing turns a CR in a name into a LF). */
 // eslint-disable-next-line no-control-regex
-export const CONTROL = /[\u0000-\u001f\u007f]/;
+export const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+/** The fix for a path with one, written as it is or as a percent escape. */
+export const CONTROL_FIX =
+  'Remove tabs, line breaks and other control characters from the path, also escaped ones such as `%0D`; ' +
+  'rename the file if its name has one.';
 
 /** Why a reference is not a usable relative path; `suggestion` is set for a root path. */
 export type LexicalProblem =
@@ -33,7 +38,8 @@ export function relativeSegments(contentRoot: string, sourceFile: string, refere
   if (reference.includes('\\')) return { ok: false, problem: 'backslash' };
   const decoded = decodePath(reference);
   if (decoded === null) return { ok: false, problem: 'encoding' };
-  if (decoded.includes('\0') || decoded.includes('\\')) return { ok: false, problem: 'forbidden' };
+  if (CONTROL.test(decoded)) return { ok: false, problem: 'control' };
+  if (decoded.includes('\\')) return { ok: false, problem: 'forbidden' };
   const lexical = path.resolve(path.dirname(sourceFile), decoded);
   if (!isInside(contentRoot, lexical)) return { ok: false, problem: 'outside' };
   const relative = path.relative(contentRoot, lexical);

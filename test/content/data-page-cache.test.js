@@ -112,7 +112,7 @@ test('a missing data file is never cached; the repaired file is seen at once', a
   assert.deepEqual(Object.keys(repaired.data), ['data/troops.geojson']);
 });
 
-test('a link moved to a copy of the file with the same bytes compiles the page again: its file name differs', async () => {
+test('a link moved to a copy with the same bytes compiles the page again: the file name differs', async () => {
   const files = { 'data/old.geojson': TROOPS, 'data/new.geojson': TROOPS };
   const cwd = await site({ 'p.md': pageText('[Army](./data/old.geojson)'), ...files });
   const stateDir = await site({});
