@@ -4,6 +4,7 @@
 import path from 'node:path';
 
 import { type DataSettings, type FileKind, dataExtensionsOf, kindFor } from '../files/kinds.js';
+import { pointerPathOf } from '../files/pointer.js';
 import { type FileProblem, type LexicalProblem, SCHEME, findExactFile, relativeSegments } from './local-path.js';
 
 export interface DataReferenceInput {
@@ -65,7 +66,10 @@ function fail(code: DataReferenceFailure['code'], message: string, fix: string):
   return { ok: false, code, message, fix };
 }
 
-/** Checks a data link of a page: the path rules, then a regular file inside the content folder, exact case. */
+/**
+ * Checks a data link of a page: the path rules, then a regular file inside the content folder, exact case: its
+ * pointer file `<path>.ptr` (file-layer §4, rule 1; then `absolutePath` and `size` are the pointer's), else the file.
+ */
 export async function checkDataReference(input: DataReferenceInput): Promise<DataReferenceCheck> {
   const { contentRoot, sourceFile, reference, settings } = input;
   const shown = JSON.stringify(reference);
@@ -79,10 +83,12 @@ export async function checkDataReference(input: DataReferenceInput): Promise<Dat
     const fix = 'Move the file out of hidden folders (names starting with `.`).';
     return fail('CONTENT_DATA_PATH', `Data file path ${shown} contains a hidden file or folder.`, fix);
   }
-  const found = await findExactFile(contentRoot, segments);
-  if (!found.ok) return fileFailure(found, shown);
   const source = segments.join('/');
   const extension = linkExtension(source);
+  const pointer = await findExactFile(contentRoot, pointerPathOf(source).split('/'));
+  if (pointer.ok) return { ok: true, source, absolutePath: pointer.realPath, size: pointer.size, extension, kind };
+  const found = await findExactFile(contentRoot, segments);
+  if (!found.ok) return fileFailure(found, shown);
   return { ok: true, source, absolutePath: found.realPath, size: found.size, extension, kind };
 }
 

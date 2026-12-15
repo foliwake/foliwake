@@ -14,6 +14,7 @@ import type { BindingIntent, BindingReport } from '../sites/binding.js';
 import type { CredentialedSite, Site } from '../sites/config.js';
 import { hasUsableStorage } from '../sites/local-project.js';
 import { siteHostsOf } from '../sites/site-hosts.js';
+import { siteBlobLookup } from '../files/site-blobs.js';
 import { dataSyncOptions } from '../sites/file-settings.js';
 import type { SiteContext } from '../sites/context.js';
 import { StoreError } from '../store/errors.js';
@@ -140,6 +141,7 @@ export function liveSyncInputs(config: CredentialedSite) {
     siteBlocks: liveSiteBlocksReader(config),
     siteHosts: siteHostsOf(config),
     ...dataSyncOptions(config.data),
+    ...(config.data ? { pointerBlobs: siteBlobLookup(config) } : {}),
   };
 }
 

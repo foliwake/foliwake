@@ -14,10 +14,25 @@ export class StoreError extends Error {
   readonly kind: StoreErrorKind;
   readonly status: number | null;
 
-  constructor(kind: StoreErrorKind, message: string, { cause, status }: { cause?: unknown; status?: number | null | undefined } = {}) {
+  constructor(
+    kind: StoreErrorKind,
+    message: string,
+    { cause, status }: { cause?: unknown; status?: number | null | undefined } = {},
+  ) {
     super(message, { cause });
     this.name = 'StoreError';
     this.kind = kind;
     this.status = status ?? null;
+  }
+}
+
+/**
+ * A multipart upload the store no longer has (completed or aborted already, or removed by a bucket lifecycle rule):
+ * nothing of this request was applied, and none of its parts will be.
+ */
+export class MultipartUploadGone extends StoreError {
+  constructor(message: string, { status }: { status?: number | null } = {}) {
+    super('unavailable', message, { status });
+    this.name = 'MultipartUploadGone';
   }
 }

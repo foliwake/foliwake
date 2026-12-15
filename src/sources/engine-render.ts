@@ -7,6 +7,9 @@ import { buildSite } from '../content/site.js';
 import { type PageCache, pageCacheIn } from '../content/page-cache.js';
 import { createLocalMediaProvider } from '../media/index.js';
 import { type DataSettings, dataCacheContext, dataSettingsOfExtensions } from '../files/kinds.js';
+import { type BlobLookup, NO_STORE_AT_SYNC } from '../files/pointed.js';
+import { createLocalDataProvider } from '../files/provider.js';
+import { checkPagePointers, oncePerBlob } from './pointer-check.js';
 import { type KindLimit, imageLimitsOf } from '../files/size-limits.js';
 
 /** What pages are compiled with in a sync: the live code's block definitions, default dialect and reference tables. */
@@ -35,18 +38,21 @@ export interface MaterializedRender {
   dataExtensions?: readonly string[] | undefined;
   /** Each data kind's limit on the site (sync option `dataLimits`); absent: the defaults. */
   dataLimits?: Readonly<Record<string, KindLimit>> | undefined;
+  /** The site's store, asked about each pointer's blob (sync option `pointerBlobs`); absent: pointers fail. */
+  pointerBlobs?: BlobLookup | undefined;
 }
 
-type RenderData = Pick<MaterializedRender, 'dataExtensions' | 'dataLimits'>;
+type RenderData = Pick<MaterializedRender, 'dataExtensions' | 'dataLimits' | 'pointerBlobs'>;
 
 /** The data options of a sync's render, from the job's sync options; none without data files. */
 export function renderDataOf(job: { options: RenderData }): RenderData {
-  const { dataExtensions, dataLimits } = job.options;
+  const { dataExtensions, dataLimits, pointerBlobs } = job.options;
   if (!dataExtensions) return {};
-  return { dataExtensions, ...(dataLimits ? { dataLimits } : {}) };
+  const blobs = pointerBlobs ? { pointerBlobs: oncePerBlob(pointerBlobs) } : {}; // once per blob in this sync
+  return { dataExtensions, ...(dataLimits ? { dataLimits } : {}), ...blobs };
 }
 
-export function renderMaterialized(render: MaterializedRender) {
+export async function renderMaterialized(render: MaterializedRender) {
   const { filesDir, tmp, siteBlocks, authoringDefault, mapper } = render;
   // Images are read, inspected and decoded (the codes preview/publish report), never encoded into variants: the
   // HTML is discarded here. describe() never writes, so the cache folder stays unused. An encoding failure is
@@ -56,11 +62,15 @@ export function renderMaterialized(render: MaterializedRender) {
   const media = createLocalMediaProvider({ contentRoot: filesDir, cacheDir, limits });
   const references = siteBlocks?.references;
   const externalLinks = siteBlocks?.externalLinks;
-  return buildSite({
+  const built = await buildSite({
     cwd: filesDir, contentRoot: filesDir, media, siteBlocks, authoringDefault, mapper, references, externalLinks,
     pageCache: syncPageCache(render),
     ...dataOption(render),
   });
+  // Pages the page cache gave back did not ask the store: every pointer is checked again here (pointer-check.ts).
+  const blobs = render.pointerBlobs ?? NO_STORE_AT_SYNC;
+  if (syncDataSettings(render)) await checkPagePointers(built.pages, filesDir, blobs);
+  return built;
 }
 
 // The data setting a sync renders with: the extensions and the site's limits; none without data files.
@@ -69,9 +79,13 @@ function syncDataSettings({ dataExtensions, dataLimits }: RenderData): DataSetti
   return { ...dataSettingsOfExtensions(dataExtensions), ...(dataLimits ? { limits: dataLimits } : {}) };
 }
 
-function dataOption(render: RenderData): { data?: DataSettings } {
+// A sync selects nothing whose pointer names a blob the store does not hold (file-layer §4): its data provider asks
+// the store, or, without one, refuses every pointer.
+function dataOption(render: RenderData & { filesDir: string }) {
   const data = syncDataSettings(render);
-  return data ? { data } : {};
+  if (!data) return {};
+  const blobs = render.pointerBlobs ?? NO_STORE_AT_SYNC;
+  return { data, dataProvider: createLocalDataProvider({ contentRoot: render.filesDir, settings: data, blobs }) };
 }
 
 // Unchanged pages (their bytes, mapping and images) compiled with the same code are not compiled again.

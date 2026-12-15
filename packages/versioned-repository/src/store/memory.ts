@@ -5,9 +5,32 @@ import { createHash } from 'node:crypto';
 
 import { streamFromBytes } from './byte-ranges.js';
 import { StoreError, type StoreErrorKind } from './errors.js';
-import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
+import { memoryMultipart } from './memory-multipart.js';
+import { cancelQuietly, guardedBody, readGuarded } from './stream-body.js';
+import type {
+  BoundedReadResult,
+  MultipartStore,
+  GetResult,
+  HeadResult,
+  PutCreateOnlyResult,
+  PutIfMatchResult,
+  Store,
+  StreamPutOptions,
+  StreamResult,
+} from './types.js';
 
-type Op = 'get' | 'head' | 'getStream' | 'putCreateOnly' | 'putIfMatch';
+type Op =
+  | 'get'
+  | 'head'
+  | 'getStream'
+  | 'readBounded'
+  | 'putCreateOnly'
+  | 'putStreamCreateOnly'
+  | 'putIfMatch'
+  | 'createMultipart'
+  | 'putPart'
+  | 'completeMultipart'
+  | 'abortMultipart';
 
 /** An injected failure: before the call is applied, or after it applied (lost response). */
 export interface Fault {
@@ -18,12 +41,19 @@ export interface Fault {
   times?: number;
 }
 
-export interface MemoryStore extends Store {
+export interface MemoryStore extends Store, MultipartStore {
   head(key: string): Promise<HeadResult>;
   getStream(key: string, options?: { range?: string }): Promise<StreamResult>;
+  putStreamCreateOnly(
+    key: string,
+    body: ReadableStream<Uint8Array>,
+    options: StreamPutOptions,
+  ): Promise<PutCreateOnlyResult>;
   injectFault(fault: Fault): void;
   clearFaults(): void;
   keys(): string[];
+  /** How many multipart uploads are open (neither completed nor aborted). */
+  openUploads(): number;
   readonly log: Array<[Op, string]>;
 }
 
@@ -70,8 +100,70 @@ function createFaults() {
   };
 }
 
+/** What a streamed write needs of a memory store. */
+interface StreamedWriteTarget {
+  has(key: string): boolean;
+  write(key: string, bytes: Uint8Array, contentType: string): string;
+  maybeFail(op: Op, key: string, when: Fault['when']): void;
+}
+
+// A memory store holds every object whole: the body is read whole, held to its size and SHA-256, then stored.
+async function putStreamed(
+  target: StreamedWriteTarget,
+  key: string,
+  body: ReadableStream<Uint8Array>,
+  options: StreamPutOptions,
+): Promise<PutCreateOnlyResult> {
+  try {
+    target.maybeFail('putStreamCreateOnly', key, 'before');
+  } catch (error) {
+    await cancelQuietly(body, error);
+    throw error;
+  }
+  if (target.has(key)) {
+    await cancelQuietly(body);
+    return { status: 'exists' };
+  }
+  const guarded = guardedBody(body, options, `putStreamCreateOnly ${key}`);
+  const bytes = await readGuarded(guarded);
+  if (target.has(key)) return { status: 'exists' };
+  const token = target.write(key, bytes, guarded.declared.contentType ?? 'application/octet-stream');
+  target.maybeFail('putStreamCreateOnly', key, 'after');
+  return { status: 'created', token };
+}
+
+/** An object as the memory store holds it. */
+interface Held {
+  body: Buffer;
+  token: string;
+  contentType: string;
+}
+
+/** readBounded(): the held object's length is checked before it is copied; a larger one is never copied. */
+function heldWithin(object: Held | undefined, maxBytes: number): BoundedReadResult {
+  if (!object) return { status: 'missing' };
+  if (object.body.byteLength > maxBytes) return { status: 'too_large', size: object.body.byteLength };
+  return { status: 'ok', body: Buffer.from(object.body), token: object.token, contentType: object.contentType };
+}
+
+/** What the memory store's bounded read uses of it. */
+interface BoundedReadsOf {
+  objects: Map<string, Held>;
+  log: Array<[Op, string]>;
+  maybeFail(op: Op, key: string, when: Fault['when']): void;
+}
+
+/** The store's readBounded, logged; a bounded read is a get for injected faults. */
+function boundedReads({ objects, log, maybeFail }: BoundedReadsOf) {
+  return async (key: string, maxBytes: number): Promise<BoundedReadResult> => {
+    log.push(['readBounded', key]);
+    maybeFail('get', key, 'before');
+    return heldWithin(objects.get(key), maxBytes);
+  };
+}
+
 export function createMemoryStore(): MemoryStore {
-  const objects = new Map<string, { body: Buffer; token: string; contentType: string }>();
+  const objects = new Map<string, Held>();
   let counter = 0;
   const faults = createFaults();
   const maybeFail = faults.maybeFail;
@@ -107,6 +199,7 @@ export function createMemoryStore(): MemoryStore {
       const facts = { token: object.token, contentType: object.contentType };
       return streamFromBytes(Buffer.from(object.body), facts, range);
     },
+    readBounded: boundedReads({ objects, log, maybeFail }),
     async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
       log.push(['putCreateOnly', key]);
       maybeFail('putCreateOnly', key, 'before');
@@ -114,6 +207,10 @@ export function createMemoryStore(): MemoryStore {
       const token = write(key, bytes, contentType);
       maybeFail('putCreateOnly', key, 'after');
       return { status: 'created', token };
+    },
+    putStreamCreateOnly(key, body, options): Promise<PutCreateOnlyResult> {
+      log.push(['putStreamCreateOnly', key]);
+      return putStreamed({ has: (k) => objects.has(k), write, maybeFail }, key, body, options);
     },
     async putIfMatch(key, bytes, token, contentType = 'application/json'): Promise<PutIfMatchResult> {
       log.push(['putIfMatch', key]);
@@ -125,6 +222,10 @@ export function createMemoryStore(): MemoryStore {
       maybeFail('putIfMatch', key, 'after');
       return { status: 'ok', token: newToken };
     },
+    ...loggedMultipart(
+      memoryMultipart({ has: (k) => objects.has(k), write, tokenFor: (b) => tokenFor(b, ++counter) }),
+      log,
+    ),
     // Test controls (not part of the store interface).
     injectFault(fault: Fault) {
       faults.inject(fault);
@@ -136,5 +237,28 @@ export function createMemoryStore(): MemoryStore {
       return [...objects.keys()].sort();
     },
     log,
+  };
+}
+
+// The multipart members, each call logged with its key.
+function loggedMultipart<T extends MultipartStore>(members: T, log: Array<[Op, string]>): T {
+  return {
+    ...members,
+    createMultipart: (key, options) => {
+      log.push(['createMultipart', key]);
+      return members.createMultipart(key, options);
+    },
+    putPart: (key, id, n, body, options) => {
+      log.push(['putPart', key]);
+      return members.putPart(key, id, n, body, options);
+    },
+    completeMultipartCreateOnly: (key, id, parts) => {
+      log.push(['completeMultipart', key]);
+      return members.completeMultipartCreateOnly(key, id, parts);
+    },
+    abortMultipart: (key, id) => {
+      log.push(['abortMultipart', key]);
+      return members.abortMultipart(key, id);
+    },
   };
 }

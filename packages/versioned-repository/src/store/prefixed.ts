@@ -1,6 +1,6 @@
 // A view of a store under a key prefix (e.g. one run inside a shared test
 // bucket). Tokens, outcomes and errors pass through unchanged.
-import type { Store } from './types.js';
+import { type MultipartStore, type Store, type StreamPutOptions, hasMultipart } from './types.js';
 
 type StreamOptions = { range?: string };
 
@@ -12,6 +12,23 @@ function streamUnder(prefix: string, store: Store, getStream: NonNullable<Store[
   return (key: string, options?: StreamOptions) => getStream.call(store, prefix + key, options);
 }
 
+function streamedPutUnder(prefix: string, store: Store, putStream: NonNullable<Store['putStreamCreateOnly']>) {
+  return (key: string, body: ReadableStream<Uint8Array>, options: StreamPutOptions) =>
+    putStream.call(store, prefix + key, body, options);
+}
+
+// The multipart members of `store`, under the prefix; none when it has none.
+function multipartUnder(prefix: string, store: Store): Partial<MultipartStore> {
+  if (!hasMultipart(store)) return {};
+  return {
+    createMultipart: (key, options) => store.createMultipart(prefix + key, options),
+    putPart: (key, id, n, body, options) => store.putPart(prefix + key, id, n, body, options),
+    completeMultipartCreateOnly: (key, id, parts) => store.completeMultipartCreateOnly(prefix + key, id, parts),
+    abortMultipart: (key, id) => store.abortMultipart(prefix + key, id),
+    multipartCreateOnly: () => store.multipartCreateOnly(),
+  };
+}
+
 export function createPrefixedStore(store: Store, prefix: string): PrefixedStore {
   if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*\/$/.test(prefix)) {
     throw new TypeError(`Invalid store prefix ${JSON.stringify(prefix)}; use segments like "runs/abc/"`);
@@ -19,14 +36,23 @@ export function createPrefixedStore(store: Store, prefix: string): PrefixedStore
   const conditional = store.getIfNoneMatch;
   const head = store.head;
   const getStream = store.getStream;
+  const bounded = store.readBounded;
+  const putStream = store.putStreamCreateOnly;
+  const throttleDelay = store.throttleDelay;
   return {
     kind: store.kind,
     prefix,
     get: (key) => store.get(prefix + key),
-    ...(conditional ? { getIfNoneMatch: (key: string, etag: string) => conditional.call(store, prefix + key, etag) } : {}),
+    ...(conditional
+      ? { getIfNoneMatch: (key: string, etag: string) => conditional.call(store, prefix + key, etag) }
+      : {}),
     ...(head ? { head: (key: string) => head.call(store, prefix + key) } : {}),
     ...(getStream ? { getStream: streamUnder(prefix, store, getStream) } : {}),
+    ...(bounded ? { readBounded: (key: string, max: number) => bounded.call(store, prefix + key, max) } : {}),
     putCreateOnly: (key, bytes, contentType) => store.putCreateOnly(prefix + key, bytes, contentType),
+    ...(putStream ? { putStreamCreateOnly: streamedPutUnder(prefix, store, putStream) } : {}),
+    ...(throttleDelay ? { throttleDelay: (attempt: number) => throttleDelay.call(store, attempt) } : {}),
     putIfMatch: (key, bytes, token, contentType) => store.putIfMatch(prefix + key, bytes, token, contentType),
+    ...multipartUnder(prefix, store),
   };
 }

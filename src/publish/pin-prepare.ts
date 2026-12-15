@@ -6,6 +6,7 @@ import type { PageResult } from '../content/page.js';
 import type { SkippedPage } from './db.js';
 import type { PublishIntent } from './db.js';
 import { dialectBasisOf } from './dialects.js';
+import { deferToOperationEnd } from './operation-scope.js';
 import { PublishError } from './errors.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { CodeReleaseId, KeyPrefix } from './records.js';
@@ -23,7 +24,7 @@ import * as timings from '../observability/timings.js';
 /** Where the content root is and how its pages are pinned: fixed for one publisher. */
 export type PinSettings = Pick<
   PinSnapshotOptions,
-  'cwd' | 'contentRoot' | 'sourceRoots' | 'pinWithLinks' | 'mapper' | 'imageResize' | 'imageLoading' | 'data'
+  'cwd' | 'contentRoot' | 'sourceRoots' | 'pinWithLinks' | 'mapper' | 'imageResize' | 'imageLoading' | 'data' | 'blobs'
 > & {
   /** The state database: its directory holds the media variant cache. */
   dbPath: string;
@@ -85,6 +86,17 @@ function chooseRequested(pages: readonly PageResult[], pageIds: readonly string[
 export type PinPrepareSteps = Pick<PublisherSteps, 'progress' | 'hook' | 'observeSnapshot'> &
   Pick<PublisherSteps, 'blocksOf' | 'templatesOf' | 'authoringOf' | 'externalLinksOf' | 'referencesOf'>;
 
+/**
+ * Whether the pinned copy stays until the operation ends: only when a prepared upload streams a data file from it
+ * (src/publish/upload-files.ts) and the operation's scope is open. Without a scope such an upload has nothing to
+ * read: refused here rather than failing later.
+ */
+function keepForUploads(intent: PublishIntent, snapshot: PinnedSnapshot, prepared: readonly PreparedEntry[]): boolean {
+  if (!prepared.some((entry) => entry.uploads.some((upload) => upload.file !== undefined))) return false;
+  if (deferToOperationEnd(intent.operation_id, () => snapshot.dispose())) return true;
+  throw new Error(`operation ${intent.operation_id}: data files were prepared outside an operation scope`);
+}
+
 /** pinAndPrepare: the pinned content root's pages prepared against a code release. */
 export function pinPrepare({ db }: PublisherCore, settings: PinSettings, steps: PinPrepareSteps) {
   const { progress, hook, observeSnapshot } = steps;
@@ -108,8 +120,10 @@ export function pinPrepare({ db }: PublisherCore, settings: PinSettings, steps: 
 
   // Pins the working directory, validates the chosen pages and prepares their
   // entries (bodies + image variants, all from the pinned copy). `pageIds`
-  // null = every page without errors (preview default). The snapshot is
-  // disposed before returning; prepared uploads hold their bytes in memory.
+  // null = every page without errors (preview default). Prepared uploads hold
+  // bodies and image variants in memory; data files stay in the pinned copy,
+  // which is disposed when the operation ends (operation-scope.ts), or at once
+  // when this fails or runs outside an operation.
   async function pinAndPrepare(
     intent: PublishIntent,
     { pageIds, keyPrefix, compilation }: { pageIds: string[] | null; keyPrefix: KeyPrefix; compilation: CodeReleaseId },
@@ -131,6 +145,7 @@ export function pinPrepare({ db }: PublisherCore, settings: PinSettings, steps: 
       mediaCacheDir: mediaCacheDirOf(dbPath),
       pageCacheStateDir: pageCacheStateDirOf(dbPath),
     });
+    let kept = false;
     try {
       // Observation hook (tests): which pages were rendered and which media read.
       await observeSnapshot({
@@ -143,9 +158,10 @@ export function pinPrepare({ db }: PublisherCore, settings: PinSettings, steps: 
       intent.dialect_basis = dialectBasisOf(snapshot.site.pages, authoring);
       // Every page ID of the pinned content root (preview-preserve: a kept preview entry whose page is gone is not retained).
       const sourcePages = [...new Set(pages.map((p) => p.id).filter((id): id is string => id !== null))].sort();
+      kept = keepForUploads(intent, snapshot, prepared);
       return { prepared, skipped: choice.skipped, skippedProblems: choice.skippedProblems, sourcePages };
     } finally {
-      await snapshot.dispose();
+      if (!kept) await snapshot.dispose();
     }
   }
 

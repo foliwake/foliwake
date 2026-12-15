@@ -9,7 +9,18 @@ import { after, test } from 'node:test';
 import { canonicalBytes, digestBytes } from '../../dist/shared/canonical.js';
 import { codeReleaseId } from '../../dist/publish/records.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
-import { cleanupAll, commitCode, editFile, live, makeWorkspace, open, questionsPage, readJson, writeContent } from './helpers.js';
+import {
+  cleanupAll,
+  commitCode,
+  editFile,
+  isStoreWrite,
+  live,
+  makeWorkspace,
+  open,
+  questionsPage,
+  readJson,
+  writeContent,
+} from './helpers.js';
 
 after(cleanupAll);
 
@@ -19,7 +30,7 @@ const liveCas = (store, from = 0) => store.log.slice(from).filter(([op, key]) =>
 const writesSince = (store, from) =>
   store.log
     .slice(from)
-    .filter(([op]) => op === 'putCreateOnly' || op === 'putIfMatch')
+    .filter(([op]) => isStoreWrite(op))
     .map(([, key]) => key);
 
 /** Commits a CSS-only change in `ws` and prepares it. */

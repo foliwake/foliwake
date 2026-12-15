@@ -188,6 +188,92 @@ foliwake art pull --source lessons
 foliwake art pull --source lessons --root ../site-lessons --country ge
 ```
 
+### `foliwake asset add`
+
+Upload files to the site and put a pointer (&lt;file&gt;.ptr) beside each
+
+A pointer stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server said the file is stored.
+
+```text
+foliwake asset add [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, the last login) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+
+```bash
+foliwake asset add content/maps/basemap.mp3
+```
+
+### `foliwake asset fetch`
+
+Download the files a folder's pointers stand for into the local cache
+
+```text
+foliwake asset fetch [FOLDER] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--beside` | also write each file beside its pointer (never over an existing file) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--file <value>` | only the pointer of this file (the path without .ptr) |
+| `--json` | Format output as json. |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, the last login) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+
+```bash
+foliwake asset fetch
+foliwake asset fetch --file content/a.mp3 --beside
+```
+
+### `foliwake asset push`
+
+Upload the large files and the missing pointed files of a folder; write their pointers
+
+Data files larger than --assets-over (256 KiB by default) go by pointer. A file whose size, timestamps and inode are unchanged since it was hashed is not hashed again; --verify hashes every file. A pointer file is written only from bytes read again at that moment, and an upload reads what it sends: both are counted apart.
+
+```text
+foliwake asset push [FOLDER] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--assets-over <value>` | files larger than this many bytes go by pointer |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, the last login) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+| `--verify` | read and hash every file; trust no cached hash |
+
+```bash
+foliwake asset push
+foliwake asset push content --verify
+```
+
+### `foliwake asset status`
+
+The pointers of a folder: stored, missing or refused; cached locally; unused
+
+```text
+foliwake asset status [FOLDER] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, the last login) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+
+```bash
+foliwake asset status
+```
+
 ### `foliwake blocks new`
 
 Create a block: components/&lt;name&gt;/ with its definition, stylesheet and optionally JavaScript and examples

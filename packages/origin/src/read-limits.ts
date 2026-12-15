@@ -1,6 +1,13 @@
 // What an origin in a small runtime may hold and do. A Worker has 128 MiB per isolate, shared by every
 // request it is serving; going over ends them all, so these limits fail one request instead.
-import { type GetResult, type Store, StoreError, type StreamResult } from '@foliwake/versioned-repository/store';
+import {
+  type BoundedReadResult,
+  type BoundedReads,
+  type GetResult,
+  type Store,
+  StoreError,
+  readBounded,
+} from '@foliwake/versioned-repository/store';
 
 export interface ReadLimits {
   /** The largest object read whole. A larger one fails its request, before any of its bytes are read. */
@@ -48,24 +55,28 @@ export const WORKER_READ_LIMITS: ReadLimits = {
   maxAssetBytes: 100 * MEBIBYTE,
 };
 
-type StreamingReads = { getStream(key: string): Promise<StreamResult> };
-
 function tooLarge(key: string, size: number, maxBytes: number): StoreError {
   return new StoreError('unavailable', `${key} is ${size} bytes, over the ${maxBytes} this runtime reads whole`);
 }
 
-/** A store whose reads refuse an object over `maxBytes`, knowing its size before reading it. */
-export function createBoundedStore(streaming: StreamingReads, maxBytes: number): Pick<Store, 'get'> {
+/** A bounded read as get() answers it: an object over the ceiling is the error `refuse` makes of its size. */
+export function wholeObjectOf(read: BoundedReadResult, refuse: (size: number) => Error): GetResult {
+  if (read.status === 'missing') return read;
+  if (read.status === 'too_large') throw refuse(read.size);
+  return { status: 'ok', body: read.body, token: read.token ?? '', contentType: read.contentType };
+}
+
+/**
+ * A store whose reads refuse an object over `maxBytes`, knowing its size before reading it (readBounded of the
+ * store package). get() throws on a larger object. readBounded() takes the caller's own ceiling, never above
+ * `maxBytes`, and answers a larger object as `too_large`: an index shard is read with the shard's ceiling.
+ */
+export function createBoundedStore(reads: BoundedReads, maxBytes: number): Pick<Store, 'get' | 'readBounded'> {
   return {
     async get(key): Promise<GetResult> {
-      const opened = await streaming.getStream(key);
-      if (opened.status !== 'ok') return { status: 'missing' };
-      if (opened.size > maxBytes) {
-        await opened.stream.cancel();
-        throw tooLarge(key, opened.size, maxBytes);
-      }
-      const body = Buffer.from(await new Response(opened.stream).arrayBuffer());
-      return { status: 'ok', body, token: opened.token ?? '', contentType: opened.contentType };
+      const read = await readBounded(reads, key, maxBytes);
+      return wholeObjectOf(read, (size) => tooLarge(key, size, maxBytes));
     },
+    readBounded: (key, ceiling) => readBounded(reads, key, Math.min(ceiling, maxBytes)),
   };
 }

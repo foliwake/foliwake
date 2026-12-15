@@ -110,8 +110,11 @@ export async function writeContent(ws, relative, text) {
   await writeFile(path.join(ws, 'content', relative), text);
 }
 
+/** Store calls that write: create-only (bytes, or a streamed body) and CAS. */
+export const isStoreWrite = (op) => op === 'putCreateOnly' || op === 'putStreamCreateOnly' || op === 'putIfMatch';
+
 export function writes(store, from = 0) {
-  return store.log.slice(from).filter(([op]) => op === 'putCreateOnly' || op === 'putIfMatch');
+  return store.log.slice(from).filter(([op]) => isStoreWrite(op));
 }
 
 export function questionsPage(answer) {

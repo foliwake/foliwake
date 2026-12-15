@@ -53,11 +53,13 @@ Only on a site with the `files` setting. The engine tells `create()` the site's 
 (`SessionContext.dataExtensions`) and every `readPage` the same list (`ReadPageRequest.dataExtensions`).
 
 - **Download filter:** the plugin adds `dataDownloadExtensions(dataExtensions)` from `foliwake/plugin-helpers` to its
-  `include` list: the data extensions, `.json` (companion records, narration sidecars) and the last extension of each
-  companion kind (`.zip` of `.shp.zip`). Without the setting the request is exactly the images-only list.
+  `include` list: the data extensions, `.json` (companion records, narration sidecars), `.ptr` (pointer files) and
+  the last extension of each companion kind (`.zip` of `.shp.zip`). Without the setting the request is exactly the
+  images-only list.
 - **What a page offers:** `dataMediaFiles` from the plugin helpers, the same function local-markdown uses: each data
-  link, an MP3's narration sidecar and the companion record when the commit has them, then the companion files the
-  record names. A data link to a missing file is still offered; `readMedia` reports `CONTENT_DATA_NOT_FOUND`.
+  link (its committed pointer `<file>.ptr` in its place when there is one, never the real file beside it), an MP3's
+  narration sidecar and the companion record when the commit has them, then the companion files the record names. A
+  data link to a missing file is still offered; `readMedia` reports `CONTENT_DATA_NOT_FOUND`.
 - **Types and limits:** `dataMediaTypeOf` and `dataLimitOf`, before a file is read: a data file is held to its
   kind's default ceiling (50 MB for GeoJSON and text, 200 MB for an MP3), a companion to 5 MB, a record to 64 KB,
   a sidecar to 4 KB (`CONTENT_DATA_TOO_LARGE`); a class limit at or above the job's media limit (20 MiB by default)

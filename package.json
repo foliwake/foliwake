@@ -39,6 +39,7 @@
     "topics": {
       "account": { "description": "Accounts of this server" },
       "art": { "description": "The Drive art folder of a git-markdown source: a local copy for dev and editors" },
+      "asset": { "description": "Large files behind pointers: add, push, status, fetch" },
       "api": { "description": "Core over HTTP" },
       "blocks": { "description": "Site blocks: scaffolding, definition schema, examples, rendered fragments and story files" },
       "config": { "description": "Project configurations on this computer" },
