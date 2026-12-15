@@ -4,6 +4,8 @@
 |---|---|---|
 | `@foliwake/versioned-repository`, `@foliwake/release-formats`, `@foliwake/origin`, `@foliwake/worker-origin` | no | engine libraries |
 | `@foliwake/plugin-api` | no | the plugin interface, types only ([guide][plugin-guide]) |
+| `@foliwake/indexed-file` | no | the indexed file `.fwix`, format 2: writer, strict reader, whole check ([spec](../docs/contracts/indexed-file.md)) |
+| `@foliwake/tabular-core` | no | the dataset document and public-projection policy of tabular data ([README](tabular-core/README.md)) |
 
 ## The app packages come from npm
 

@@ -53,6 +53,12 @@ export const LIBRARY_PACKAGES = Object.freeze([
     dependsOn: Object.freeze(['@foliwake/eligibility', '@foliwake/versioned-repository', '@foliwake/release-formats']),
   }),
   Object.freeze({ name: '@foliwake/plugin-api', label: 'plugin API package', dependsOn: Object.freeze([]) }),
+  Object.freeze({ name: '@foliwake/indexed-file', label: 'indexed file package', dependsOn: Object.freeze([]) }),
+  Object.freeze({
+    name: '@foliwake/tabular-core',
+    label: 'tabular package',
+    dependsOn: Object.freeze(['@foliwake/indexed-file']),
+  }),
 ]);
 
 /**
