@@ -466,7 +466,7 @@ test('verifyExisting: an untrusted base kept entry is read back, a warmed ETag c
     for (const item of items) await fn(item);
   };
   const checks = (verifyExisting) =>
-    previewChecks({ store }, { forEachBounded, previewIntentOf: () => null, verifyExisting });
+    previewChecks({ store }, { forEachBounded, previewRecorded: () => false, verifyExisting });
   await assert.rejects(checks(true).verifyKept(kept, createUploadSession(store)), /not the bytes its address names/);
   // Without verify mode the ETag shortcut stands, as for every content-addressed check (stored-bytes.ts).
   await checks(false).verifyKept(kept, createUploadSession(store));
@@ -494,7 +494,7 @@ test('verifyExisting: shared media a trusted base kept is read back; its preview
   const store = await lyingStoreWith(key, file);
   const kept = [{ path: '/walk', entry: { page_id: 'walk', body: bodyDigest, media: [key] } }];
   const checks = (verifyExisting) =>
-    previewChecks({ store }, { forEachBounded: inOrder, previewIntentOf: () => ({}), verifyExisting });
+    previewChecks({ store }, { forEachBounded: inOrder, previewRecorded: () => true, verifyExisting });
   // The body under preview/ is not in the store: only the shared media key is checked in verify mode.
   await assert.rejects(checks(true).verifyKept(kept, createUploadSession(store), 'sr1'), /not the bytes/);
   await checks(false).verifyKept(kept, createUploadSession(store), 'sr1');

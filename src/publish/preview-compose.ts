@@ -194,8 +194,8 @@ async function keptObjectStatus(
  */
 export function previewChecks(
   { store }: PublisherCore,
-  { forEachBounded, previewIntentOf, verifyExisting }: Pick<PublisherSteps, 'forEachBounded' | 'verifyExisting'> &
-    Pick<ReturnType<typeof reviewedPreviews>, 'previewIntentOf'>,
+  { forEachBounded, previewRecorded, verifyExisting }: Pick<PublisherSteps, 'forEachBounded' | 'verifyExisting'> &
+    Pick<ReturnType<typeof reviewedPreviews>, 'previewRecorded'>,
 ) {
   // The preview/ Markdown object an inherited entry names must hold the bytes its address names.
   // Verified through the operation's upload session (one read + SHA-256 per key per operation,
@@ -228,7 +228,7 @@ export function previewChecks(
     session: UploadSession,
     base: SiteReleaseId | null = null,
   ): Promise<void> {
-    const trustedBase = base !== null && kept.length > 0 && previewIntentOf(base) !== null;
+    const trustedBase = base !== null && kept.length > 0 && previewRecorded(base);
     if (trustedBase && !verifyExisting) {
       timings.count('preview.kept.trusted', kept.length);
       return;
@@ -257,7 +257,7 @@ export function previewChecks(
   // verifyExisting: shared media keys are left out, since the base may have trusted them by their size only.
   function trustedBaseObjects(base: SiteReleaseId | null, references: ReadonlySet<string>): ReadonlySet<string> {
     if (base === null || references.size === 0) return new Set();
-    if (previewIntentOf(base) === null) return new Set();
+    if (!previewRecorded(base)) return new Set();
     return verifyExisting ? new Set([...references].filter((key) => !isSharedMediaKey(key))) : references;
   }
 
