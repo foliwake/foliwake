@@ -31,7 +31,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `foliwake docker configure`, which cannot do that yet.
 - `foliwake create --template <demo>` (with the release of `create-foliwake` and `@foliwake/cli` that brings the
   showroom templates, after 0.15.0) does not check that the engine image is new enough for the demo. If `foliwake dev`
-  refuses its configuration, run `docker pull ghcr.io/foliwake/foliwake:main`.
+  refuses its configuration, run `docker pull ghcr.io/foliwake/foliwake:main`, then
+  `foliwake dev --image ghcr.io/foliwake/foliwake:main`. Without `--image`, `dev` uses the image of the Docker instance
+  that the folder is linked to, or of the only instance on the computer, which the pull does not change.
 - With the engine's `foliwake`, `FOLIWAKE_CONFIG` still comes before `FOLIWAKE_SERVER` until the engine pins the next
   `@foliwake/cli` release: inside the Docker image (which sets `FOLIWAKE_CONFIG` for its own commands) a command
   meant for a server needs `--server`. The image keeps `FOLIWAKE_CONFIG`: `docker exec … foliwake account link` and
@@ -191,7 +193,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - A page that links a data file of a kind the site does not take (an opt-in kind that `files.allow` does not name, or
     any data file on a site without `files`) gets no diagnostic. `page check` finds no error and no warning, the
     preview is built and the page can be published, and the link in it leads nowhere: the file is not published.
-    Name the kind in `files.allow` before you link its files. Planned: a problem that names the page, the link and
+    Before you link such files, turn the kind on: GeoJSON and MP3 need only the setting itself (`"files": {}`), the
+    opt-in kinds must be named in it (`"files": {"allow": ["text", "indexed"]}`; `allow` takes no other kinds). Planned: a problem that names the page, the link and
     the missing setting. (A pointer file or an upload of such a kind is refused: `FILE_KIND_NOT_ALLOWED`.)
   - `image` is a policy entry of the registry: images keep their own pipeline (default 20 MB, which a site may lower
     and an installation may raise), and image variants keep answering byte ranges although the entry's delivery says
