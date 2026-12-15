@@ -4,9 +4,11 @@
 // signal that the stream's cancellation aborts: a read still waiting for the store's headers ends too.
 //
 // The stream: a 4-byte big-endian length, a UTF-8 JSON header (the answer without its body: a store answer's
-// facts, a refusal, or `error` when the broker failed), then the object's bytes for an `ok` answer.
+// facts, a refusal, or `error` when the broker failed), then the object's bytes for an `ok` answer. The body
+// is read from the store only after delivery's go on the gate (broker-gate.ts), whatever the transport reads.
 import type { StreamResult } from '@foliwake/versioned-repository/store';
 import type { BrokerStreamResult } from './broker-answers.js';
+import { type BodyGate, awaitGo } from './broker-gate.js';
 
 type Header = Exclude<BrokerStreamResult, { status: 'ok' }> | Omit<OpenedStream, 'stream'> | BrokerFailure;
 type OpenedStream = Extract<StreamResult, { status: 'ok' }>;
@@ -55,23 +57,25 @@ async function pumpBody(controller: ReadableByteStreamController, body: Readable
 
 /**
  * The broker's side: the framed answer of `read`. The read starts with the stream, before anyone reads it;
- * cancelling the stream aborts the read's signal, and cancels the store's body when there is one.
+ * its body is read only after delivery's go on `gate`. Cancelling the stream, or the gate's end, aborts the
+ * read's signal; cancelling the stream also cancels the store's body when there is one.
  */
-export function answerStream(read: (signal: AbortSignal) => Promise<BrokerStreamResult>): ReadableStream {
+export function answerStream(
+  read: (signal: AbortSignal) => Promise<BrokerStreamResult>,
+  gate: ReadableStream<Uint8Array>,
+): ReadableStream {
   const reading = new AbortController();
+  const go = awaitGo(gate, () => reading.abort());
   let answered: Promise<ReadableStreamDefaultReader<Uint8Array> | null> = Promise.resolve(null);
   const start = (controller: ReadableByteStreamController) => {
     const answer = Promise.resolve().then(() => read(reading.signal));
     answered = startAnswer(controller, answer, reading.signal);
   };
-  let headerSent = false;
-  // The first pull only waits for the header: no byte of the body is read before delivery asks for one.
   const pull = async (controller: ReadableByteStreamController) => {
     const body = await answered;
     if (reading.signal.aborted) return;
     if (body === null) return controller.close();
-    if (headerSent) return pumpBody(controller, body);
-    headerSent = true;
+    if ((await go) && !reading.signal.aborted) await pumpBody(controller, body);
   };
   const cancel = async (reason: unknown) => {
     reading.abort(reason);
@@ -105,16 +109,21 @@ async function receiveAtLeast(received: Received, count: number): Promise<void> 
 }
 
 /** The rest of a framed answer as the object's body: what arrived after the header, then the stream. */
-function bodyAfter(received: Received, offset: number): ReadableStream<Uint8Array> {
+function bodyAfter(received: Received, offset: number, gate: BodyGate): ReadableStream<Uint8Array> {
   let rest: Uint8Array | null = received.bytes.subarray(offset);
   const pull = async (controller: ReadableStreamDefaultController<Uint8Array>) => {
+    gate.go();
     if (rest !== null && rest.byteLength > 0) controller.enqueue(rest);
     rest = null;
     const { done, value } = await received.reader.read();
-    if (done) controller.close();
-    else controller.enqueue(value);
+    if (!done) return controller.enqueue(value);
+    gate.stop();
+    controller.close();
   };
-  const cancel = (reason: unknown) => received.reader.cancel(reason);
+  const cancel = (reason: unknown) => {
+    gate.stop();
+    return received.reader.cancel(reason);
+  };
   return new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
 }
 
@@ -130,18 +139,21 @@ async function receiveHeader(received: Received): Promise<{ header: Header; end:
 }
 
 /**
- * Delivery's side: the answer a framed stream carries, its body a stream of the rest. Throws when the broker
- * failed or the frame is broken. `signal` cancels the stream until the header has arrived, which ends the
- * broker's read; after that the body's own cancellation does.
+ * Delivery's side: the answer a framed stream carries, its body a stream of the rest that says go on `gate`
+ * when first read. Throws when the broker failed or the frame is broken. `signal` cancels the stream until
+ * the header has arrived, which ends the broker's read; after that the body's own cancellation does.
  */
-export async function decodeAnswer(stream: ReadableStream<Uint8Array>, signal?: AbortSignal) {
+export async function decodeAnswer(stream: ReadableStream<Uint8Array>, gate: BodyGate, signal?: AbortSignal) {
   const received: Received = { reader: stream.getReader(), bytes: new Uint8Array(0) };
-  const cancel = () => void received.reader.cancel(signal?.reason).catch(() => {});
+  const cancel = () => {
+    gate.stop();
+    void received.reader.cancel(signal?.reason).catch(() => {});
+  };
   if (signal?.aborted) cancel();
   signal?.addEventListener('abort', cancel, { once: true });
   try {
     const { header, end } = await receiveHeader(received);
-    if (header.status === 'ok') return { ...header, stream: bodyAfter(received, end) } as BrokerStreamResult;
+    if (header.status === 'ok') return { ...header, stream: bodyAfter(received, end, gate) } as BrokerStreamResult;
     cancel();
     return header as BrokerStreamResult;
   } catch (error) {

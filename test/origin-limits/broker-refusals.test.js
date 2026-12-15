@@ -10,7 +10,7 @@ import { test } from 'node:test';
 
 import { ELIGIBILITY_LIMITS, eligibilityKey } from '@foliwake/eligibility';
 import { answerStream, createReadBroker } from '@foliwake/origin/read-broker';
-import { WORKER_READ_LIMITS } from '@foliwake/origin/server';
+import { WORKER_READ_LIMITS, readGrants } from '@foliwake/origin/server';
 import { StoreError } from '@foliwake/versioned-repository/store';
 import { createS3Store } from '@foliwake/versioned-repository/store/s3';
 import { createBrokerStore } from '../../packages/worker-origin/src/broker-store.js';
@@ -40,7 +40,8 @@ function brokerOverS3(objects, fetchOf = (fetchImpl) => fetchImpl) {
 
 /** As the broker Worker answers delivery's read call (broker.js); `transport` stands for the RPC between. */
 const bindingOf = (broker, transport = (stream) => stream) => ({
-  read: async (key, grant) => transport(answerStream((signal) => broker.readStream(key, grant, { signal }))),
+  read: async (key, grant, gate) =>
+    transport(answerStream((signal) => broker.readStream(key, grant, { signal }), gate)),
 });
 
 const workerStoreOver = (binding) => createBrokerStore(binding, WORKER_READ_LIMITS.maxObjectBytes);
@@ -140,7 +141,9 @@ test('a read aborted before the broker answers at all: aborted, and the late ans
   const { fake, broker } = brokerOverS3({ [PIECE]: { size: 1024 } });
   let answer;
   const binding = bindingOf(broker);
-  const late = { read: (key, grant) => new Promise((resolve) => (answer = () => resolve(binding.read(key, grant)))) };
+  const late = {
+    read: (key, grant, gate) => new Promise((resolve) => (answer = () => resolve(binding.read(key, grant, gate)))),
+  };
   const reading = new AbortController();
   const read = workerStoreOver(late).readBounded(PIECE, ROOT_MAX, { signal: reading.signal });
   reading.abort();
@@ -167,4 +170,68 @@ test('an admission through the Worker adapter: asked once with the real size, ac
   assert.deepEqual([no, asked], [{ status: 'too_large', size }, [size, size]]);
   await nextTurn();
   assert.deepEqual([refused.fake.counters.bytesGenerated, refused.fake.counters.cancelled], [0, 1]);
+});
+
+/** An RPC transport that reads ahead: it pumps the whole framed stream into its own buffer as fast as it can. */
+const readingAhead = (framed) => framed.pipeThrough(new TransformStream(), { preventCancel: false });
+
+test('a transport that reads ahead still reads no byte of a body its admission refuses', async () => {
+  const size = 40 * 1024;
+  const { fake, broker } = brokerOverS3({ [PIECE]: { size } });
+  const store = workerStoreOver(bindingOf(broker, readingAhead));
+  const asked = [];
+  const no = await store.readBounded(PIECE, ROOT_MAX, { admit: (bytes) => asked.push(bytes) < 0 });
+  assert.deepEqual([no, asked], [{ status: 'too_large', size }, [size]]);
+  for (let turn = 0; turn < 20; turn += 1) await nextTurn();
+  assert.equal(fake.counters.bytesGenerated, 0, 'no body byte was read before admission');
+});
+
+test('a transport that reads ahead carries an admitted body whole', async () => {
+  const size = 40 * 1024;
+  const { broker } = brokerOverS3({ [PIECE]: { size } });
+  const got = await workerStoreOver(bindingOf(broker, readingAhead)).readBounded(PIECE, ROOT_MAX);
+  assert.deepEqual([got.status, got.body.length], ['ok', size]);
+});
+
+test('a read aborted while the broker authorizes it: its pending store request is aborted', async () => {
+  const started = signalled();
+  const { broker, requests } = brokerOverS3(
+    { [PAGE_BODY]: { size: 10 } },
+    stalledBeforeHeaders('refs/live.json', started.fire),
+  );
+  const reading = new AbortController();
+  const store = workerStoreOver(bindingOf(broker));
+  const grant = { path: '/', token: null };
+  const read = readGrants.run(grant, () => store.readBounded(PAGE_BODY, ROOT_MAX, { signal: reading.signal }));
+  await started.fired;
+  reading.abort();
+  assert.deepEqual(await read, { status: 'aborted' });
+  const pointer = requests.find((request) => request.url.endsWith('refs/live.json'));
+  for (let turn = 0; turn < 20 && !pointer.signal.aborted; turn += 1) await nextTurn();
+  assert.equal(pointer.signal.aborted, true, "the broker's authorization read was aborted");
+});
+
+test('a release record two reads share is aborted only when both have left', async () => {
+  const release = `site-releases/sr_${'ab'.repeat(32)}.json`;
+  const pointer = Buffer.from(JSON.stringify({ site_release: `sr_${'ab'.repeat(32)}` }));
+  const started = signalled();
+  const objects = { 'refs/live.json': { bytes: pointer }, [PAGE_BODY]: { size: 10 } };
+  const { broker, requests } = brokerOverS3(objects, stalledBeforeHeaders(release, started.fire));
+  const store = workerStoreOver(bindingOf(broker));
+  const grant = { path: '/', token: null };
+  const [first, second] = [new AbortController(), new AbortController()];
+  const readFor = (reading) => store.readBounded(PAGE_BODY, ROOT_MAX, { signal: reading.signal });
+  const reads = [first, second].map((reading) => readGrants.run(grant, () => readFor(reading)));
+  await started.fired;
+  for (let turn = 0; turn < 20; turn += 1) await nextTurn();
+  const shared = requests.filter((request) => request.url.endsWith(release));
+  assert.equal(shared.length, 1, 'one read of the record for both');
+  first.abort();
+  assert.deepEqual(await reads[0], { status: 'aborted' });
+  for (let turn = 0; turn < 20; turn += 1) await nextTurn();
+  assert.equal(shared[0].signal.aborted, false, 'the other read still waits for it');
+  second.abort();
+  assert.deepEqual(await reads[1], { status: 'aborted' });
+  for (let turn = 0; turn < 20 && !shared[0].signal.aborted; turn += 1) await nextTurn();
+  assert.equal(shared[0].signal.aborted, true, 'aborted once nobody waits');
 });

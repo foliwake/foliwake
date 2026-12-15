@@ -64,7 +64,9 @@ function brokerOverS3(objects, maxObjectBytes = WORKER_READ_LIMITS.maxObjectByte
   });
   const broker = brokerOver(s3);
   // As the broker Worker answers delivery's one read call (packages/worker-origin/src/broker.js).
-  const binding = { read: (key, grant) => answerStream((signal) => broker.readStream(key, grant, { signal })) };
+  const binding = {
+    read: (key, grant, gate) => answerStream((signal) => broker.readStream(key, grant, { signal }), gate),
+  };
   return { fake, broker, workerStore: createBrokerStore(binding, maxObjectBytes) };
 }
 
@@ -193,11 +195,11 @@ test("the Worker adapter: a caller's ceiling never lifts the general object limi
 /** A broker binding that answers every read whole and without a token, counting its calls. */
 function tokenlessBinding(bytes) {
   const calls = [];
-  const read = async (key) => {
+  const read = async (key, grant, gate) => {
     calls.push(key);
     const stream = new Response(bytes).body;
     const opened = { status: 'ok', stream, size: bytes.length, token: null, contentRange: null, contentType: null };
-    return answerStream(async () => opened);
+    return answerStream(async () => opened, gate);
   };
   return { calls, binding: { read } };
 }

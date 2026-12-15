@@ -1,6 +1,7 @@
 // What an origin in a small runtime may hold and do. A Worker has 128 MiB per isolate, shared by every
 // request it is serving; going over ends them all, so these limits fail one request instead.
 import {
+  type BoundedReadOptions,
   type BoundedReadResult,
   type BoundedReads,
   type GetResult,
@@ -67,7 +68,9 @@ export function wholeObjectOf(read: BoundedReadResult, refuse: (size: number) =>
 }
 
 /** A store's whole read and its bounded read, both present. */
-export type BoundedStore = Pick<Store, 'get'> & Required<Pick<Store, 'readBounded'>>;
+export type BoundedStore = Required<Pick<Store, 'readBounded'>> & {
+  get(key: string, options?: BoundedReadOptions): Promise<GetResult>;
+};
 
 /**
  * A store whose reads refuse an object over `maxBytes`, knowing its size before reading it (readBounded of the
@@ -77,8 +80,8 @@ export type BoundedStore = Pick<Store, 'get'> & Required<Pick<Store, 'readBounde
  */
 export function createBoundedStore(reads: BoundedReads, maxBytes: number): BoundedStore {
   return {
-    async get(key): Promise<GetResult> {
-      const read = await readBounded(reads, key, maxBytes);
+    async get(key, options): Promise<GetResult> {
+      const read = await readBounded(reads, key, maxBytes, options);
       return wholeObjectOf(read, (size) => tooLarge(key, size, maxBytes));
     },
     readBounded: (key, ceiling, options) => readBounded(reads, key, Math.min(ceiling, maxBytes), options),

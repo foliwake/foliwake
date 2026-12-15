@@ -32,6 +32,7 @@ import {
 import { BoundedMap } from './bounded-map.js';
 import type { BrokerRefusal, BrokerStreamResult } from './broker-answers.js';
 import { INDEX_PIECES } from './eligibility-broker.js';
+import { createSharedReads, signalledGet, withReadSignal } from './broker-signals.js';
 import { HEAP_BYTES_PER_RECORD_BYTE, type ReadLimits, createBoundedStore, wholeObjectOf } from './read-limits.js';
 import { checkAccessFile, plainPagePath, routeIsOpen, sitemapTargetOf } from './route-access.js';
 import type { ServiceTokenVerifier } from './service-token.js';
@@ -204,11 +205,13 @@ export function createReadBroker({
 }: { store: BrokerStore; site: string; verifyToken: ServiceTokenVerifier; limits?: ReadLimits | null }): ReadBroker {
   // Everything the broker itself must look at is bounded by the limits. Only a store that streams can
   // tell an object's size before reading it (a store with its own bounded read answers that read itself).
-  const readsToInspect: Pick<Store, 'get'> =
-    limits && store.getStream ? createBoundedStore(store, limits.maxObjectBytes) : store;
+  // Each read made for a request carries that request's signal (broker-signals.ts).
+  const readsToInspect: Pick<Store, 'get'> = signalledGet(
+    limits && store.getStream ? createBoundedStore(store, limits.maxObjectBytes) : store,
+  );
   // Release records never change, so they can be kept; eviction only costs another read.
   const immutableRecords = new BoundedMap<unknown>(limits?.recordCacheBytes ?? 500, () => 1);
-  const recordsInProgress = new Map<string, Promise<unknown>>();
+  const sharedRecord = createSharedReads<unknown>();
 
   async function readAndKeepRecord(key: string): Promise<unknown> {
     const object = await readsToInspect.get(key);
@@ -221,12 +224,7 @@ export function createReadBroker({
   // One read at a time per record: a burst of misses would otherwise hold one copy each.
   async function readImmutable<T>(key: string): Promise<T> {
     if (immutableRecords.has(key)) return immutableRecords.get(key) as T;
-    let reading = recordsInProgress.get(key);
-    if (!reading) {
-      reading = readAndKeepRecord(key).finally(() => recordsInProgress.delete(key));
-      recordsInProgress.set(key, reading);
-    }
-    return (await reading) as T;
+    return (await sharedRecord(key, () => readAndKeepRecord(key))) as T;
   }
 
   async function readPointer(): Promise<{ site_release: string }> {
@@ -343,7 +341,8 @@ export function createReadBroker({
     },
 
     async readStream(key, grant, options = {}) {
-      return streamUnlessRefused(store, key, await refusalOf(key, grant), options.signal);
+      const refused = await withReadSignal(options.signal, () => refusalOf(key, grant));
+      return streamUnlessRefused(store, key, refused, options.signal);
     },
   };
 }

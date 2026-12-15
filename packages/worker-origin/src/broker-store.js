@@ -25,7 +25,7 @@ async function askBroker(read) {
  * stream (broker.js); see createBrokeredStore in @foliwake/origin.
  */
 export function createBrokerStore(broker, maxObjectBytes) {
-  const ask = (key) => askBroker(() => broker.read(key, readGrants.getStore() ?? null));
+  const ask = (key, gate) => askBroker(() => broker.read(key, readGrants.getStore() ?? null, gate));
   return createBrokeredStore(ask, maxObjectBytes);
 }
 

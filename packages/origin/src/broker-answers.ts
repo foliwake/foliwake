@@ -13,6 +13,7 @@ import {
   StoreError,
 } from '@foliwake/versioned-repository/store';
 import { decodeAnswer } from './broker-frames.js';
+import { createBodyGate } from './broker-gate.js';
 import { createBoundedStore } from './read-limits.js';
 
 export type RefusalReason = 'key' | 'class';
@@ -26,7 +27,7 @@ export type BrokerStreamResult = StreamResult | BrokerRefusal;
 export type BrokeredReadResult = BoundedReadResult | { status: 'refused'; why: RefusalReason };
 
 /** Asks the broker for one key: its framed answer (broker-frames.ts). Throws only when the broker did not answer. */
-export type AskBroker = (key: string) => Promise<ReadableStream<Uint8Array>>;
+export type AskBroker = (key: string, gate: ReadableStream<Uint8Array>) => Promise<ReadableStream<Uint8Array>>;
 
 /** A bounded read the caller cancelled: not an outage and not a refusal. Nothing of it is kept. */
 export type AbortedRead = { status: 'aborted' };
@@ -67,7 +68,12 @@ function refusalAsOutage(error: unknown): never {
 
 /** The broker's answer to one read, its frame cancelled by `signal` until the answer is there. */
 async function openAnswer(ask: AskBroker, key: string, signal: AbortSignal | undefined): Promise<StreamResult> {
-  const answer = await decodeAnswer(await ask(key), signal).catch((error: unknown) => {
+  const gate = createBodyGate();
+  const framed = await ask(key, gate.stream).catch((error: unknown) => {
+    gate.stop();
+    throw error;
+  });
+  const answer = await decodeAnswer(framed, gate, signal).catch((error: unknown) => {
     throw error instanceof StoreError ? error : new StoreError('unavailable', `read broker: ${messageOf(error)}`);
   });
   if (isRefusal(answer)) throw new Refused(key, answer);

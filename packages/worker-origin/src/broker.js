@@ -34,8 +34,10 @@ export default class ReadBrokerWorker extends WorkerEntrypoint {
   // The answer and its bytes as one stream (broker-frames.ts in @foliwake/origin): a value returned over RPC is
   // limited to 32 MiB, the broker holds none of the bytes, and delivery cancelling the stream aborts the read,
   // also one still waiting for the store. An AbortSignal cannot cross RPC; a stream's cancellation can.
-  read(key, grant) {
-    return answerStream((signal) => brokerOf(this.env).readStream(key, grant, { signal }));
+  // `gate`: delivery's stream that says when it has admitted the body (broker-gate.ts): no body byte is read
+  // from the store before then, however far RPC reads ahead.
+  read(key, grant, gate) {
+    return answerStream((signal) => brokerOf(this.env).readStream(key, grant, { signal }), gate);
   }
 
   headAsset(key) {
