@@ -86,7 +86,7 @@ describe('asset add, when the file changes while it is uploaded', () => {
 });
 
 describe('the folder of a command', () => {
-  test('a link at its root is refused by every command, with a slash after it too, and nothing is written', async () => {
+  test('a link at its root is refused by every command, also with a slash after it; nothing is written', async () => {
     const audio = mp3Bytes(20 * KB);
     const outside = await folderWith({ '.git/HEAD': 'x', 'a.mp3': audio, 'b.mp3.ptr': pointerBytes(pointerOf(audio)) });
     const before = await readdir(outside);
