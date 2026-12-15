@@ -77,6 +77,12 @@ sub vcl_recv {
   if (req.method != "GET" && req.method != "HEAD") {
     return (pass);
   }
+  # Indexed files go to the origin, which sends a large one in parts only (one range with both ends, no-store).
+  # Passed before the hash: a cacheable miss would drop Range and fetch the whole file, and a whole copy would then
+  # answer anyone. By extension, on any path, so asset prefixes and query strings are covered.
+  if (req.url ~ "(?i)^[^?#]*\.fwix([?#]|$)") {
+    return (pass);
+  }
   # Credentials or cookies are never served from or stored in the shared cache.
   if (req.http.Authorization || req.http.Cookie) {
     return (pass);
@@ -97,6 +103,11 @@ sub vcl_hash {
 }
 
 sub vcl_backend_response {
+  # A passed request keeps its Range. When that is not one range (several, reversed), Varnish would turn every
+  # answer of the origin into a 503 "Invalid range header"; the origin has decided, so only a 206 or 416 is held to it.
+  if (beresp.status != 206 && beresp.status != 416) {
+    unset bereq.http.Range;
+  }
   # The origin ignores query strings when it looks up a page, so every query
   # variant of a path is the same page: record the bare path for path BANs.
   set beresp.http.X-Cache-Path = regsub(bereq.url, "[?#].*$", "");

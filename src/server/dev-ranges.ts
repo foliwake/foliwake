@@ -2,13 +2,14 @@
 // streamed asset (contract §8.6.2): `Accept-Ranges: bytes`; a matching `If-None-Match` is `304`; one range is
 // `206` with `Content-Range`; a range past the end is `416` with `Content-Range: bytes */<size>`; any other form
 // is ignored and the whole file sent; `If-Range` with any value but the ETag sends the whole file; HEAD ignores
-// Range. The handle is closed before an answer without a body, and when the transfer of one with a body ends.
+// Range. A large file of a kind delivered by ranges only gets the origins' own decision (contract §8.6.8) and is never
+// sent whole. The handle is closed before an answer without a body, and when the transfer of one with a body ends.
 import { createHash } from 'node:crypto';
 import type { FileHandle } from 'node:fs/promises';
 import type { IncomingHttpHeaders, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { Transform, type TransformCallback, pipeline } from 'node:stream';
 
-import { ifNoneMatchHits } from '@foliwake/origin/server';
+import { decideRangesOnly, ifNoneMatchHits, rangesOnlyAnswer } from '@foliwake/origin/server';
 import { contentRangeOf, resolveByteRange } from '@foliwake/versioned-repository/store';
 
 import { BASE_HEADERS } from './local-code.js';
@@ -22,6 +23,8 @@ export interface DevRangedFile {
   headers: OutgoingHttpHeaders;
   /** False for a kind delivered without ranges (its registry entry): `Range` is ignored. Default: true. */
   ranges?: boolean;
+  /** True for a file too large to be sent whole (data-files.ts isRangesOnly). Default: false. */
+  rangesOnly?: boolean;
   /** Whether the open file is still the one that was checked (not written to since). */
   isUnchanged(): Promise<boolean>;
 }
@@ -38,6 +41,8 @@ interface DevAnswer {
   status: number;
   headers: OutgoingHttpHeaders;
   bytes: ByteSpan | null;
+  /** The text of a refusal. */
+  text?: string;
 }
 
 const etagOf = (file: DevRangedFile): string => `"${file.sha256}"`;
@@ -54,7 +59,13 @@ function wholeAnswer(request: DevRangeRequest, headers: OutgoingHttpHeaders, siz
   return { status: 200, headers: { ...headers, 'Content-Length': size }, bytes };
 }
 
+function partsOnlyAnswer(request: DevRangeRequest, file: DevRangedFile): DevAnswer {
+  const facts = { etag: etagOf(file), size: file.size };
+  return rangesOnlyAnswer(decideRangesOnly(request, facts), facts, file.headers);
+}
+
 function answerOf(request: DevRangeRequest, file: DevRangedFile): DevAnswer {
+  if (file.rangesOnly) return partsOnlyAnswer(request, file);
   const { size, headers: fileHeaders } = file;
   const etag = etagOf(file);
   const ranges = file.ranges !== false;
@@ -114,13 +125,13 @@ function streamBytes(res: ServerResponse, file: DevRangedFile, span: ByteSpan): 
   });
 }
 
-/** Answers `request` from `file`: 304, 200 whole, 206 one range, or 416. */
+/** Answers `request` from `file`: 304, 200 whole, 206 one range, 416, or 403 for a file sent in parts only. */
 export async function answerDevFile(res: ServerResponse, request: DevRangeRequest, file: DevRangedFile): Promise<void> {
   const answer = answerOf(request, file);
   if (answer.bytes === null) {
     await file.handle.close();
     res.writeHead(answer.status, answer.headers);
-    res.end();
+    res.end(answer.text);
     return;
   }
   try {

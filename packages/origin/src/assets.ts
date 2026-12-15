@@ -4,7 +4,13 @@ import path from 'node:path';
 import { type Digest, hexOf, sha256Hex } from '@foliwake/versioned-repository/canonical';
 import type { GetResult } from '@foliwake/versioned-repository/store';
 import { CODE_ASSET_TYPES, codeFileHeaders } from '@foliwake/release-formats/code-files';
-import { DATA_FILE_TYPES, dataFileAcceptsRanges, dataFileHeaders } from '@foliwake/release-formats/data-files';
+import {
+  DATA_FILE_TYPES,
+  dataFileAcceptsRanges,
+  dataFileHeaders,
+  isRangesOnly,
+  rangesOnlyAbove,
+} from '@foliwake/release-formats/data-files';
 import { MEDIA_FILE_NAME, UNSERVED_CODE_FILES } from './asset-urls.js';
 import { type RequestBranch, answeredUnknownBranchOfAsset } from './branch-hosts.js';
 import { hasRangeRequest, serveStreamedAsset } from './asset-streams.js';
@@ -12,6 +18,7 @@ import { answerAssetFromCache } from './cached-responses.js';
 import { eligibleMediaKey, isLiveCodeEligible, isPreviewCodeEligible } from './eligibility.js';
 import { NotFound, Unavailable } from './errors.js';
 import type { HandlerState } from './handler-state.js';
+import { assetSize, serveRangesOnlyAsset } from './ranges-only-assets.js';
 import { RELEASE_ID_PATTERN, readCodeRelease, readObject } from './release-reads.js';
 import { assetCacheKey } from './response-cache.js';
 import { type Exchange, IMMUTABLE_CACHE_CONTROL, NO_STORE_TEXT_HEADERS, send } from './responses.js';
@@ -138,6 +145,31 @@ function mediaKeysOf(state: HandlerState, fileName: string): [string, ...string[
   return state.layout.prefix === '' ? [shared] : [shared, `${state.layout.prefix}media/${fileName}`];
 }
 
+/**
+ * Answers a file that is delivered by ranges only (ranges-only.ts); false when the request is for any other file.
+ * It comes before the cache: eligibility, then the size, then the decision, and no cache entry is read or made.
+ * A file that no release lists is the same 404 as ever, whatever its size.
+ */
+async function answeredByRangesOnly(
+  state: HandlerState,
+  exchange: Exchange,
+  keys: readonly string[],
+  hash: string,
+): Promise<boolean> {
+  const extension = path.extname(keys[0]).toLowerCase();
+  if (rangesOnlyAbove(extension) === null) return false;
+  const listed = await eligibleMediaKey(state, keys);
+  if (listed === null) {
+    send(state, exchange, 404, NO_STORE_TEXT_HEADERS, 'Not found\n');
+    return true;
+  }
+  const size = await assetSize(state, listed);
+  if (!isRangesOnly(extension, size)) return false;
+  const asset = { key: listed, hash, headers: assetHeaders(extension, false) };
+  await serveRangesOnlyAsset(state, exchange, asset, size);
+  return true;
+}
+
 /** GET/HEAD /media/<hash>.<ext>. */
 export async function serveMediaFile(
   state: HandlerState,
@@ -148,9 +180,10 @@ export async function serveMediaFile(
   if (!MEDIA_FILE_NAME.test(fileName)) throw new NotFound();
   const keys = mediaKeysOf(state, fileName);
   if (await answeredUnknownBranchOfAsset(state, exchange, branch)) return;
+  const hash = fileName.slice(0, fileName.indexOf('.'));
+  if (await answeredByRangesOnly(state, exchange, keys, hash)) return;
   const ranges = acceptsRanges(path.extname(fileName).toLowerCase(), false);
   if (await answerAssetUnlessRange(state, exchange, assetCacheKey(state.site, keys[0]), ranges)) return;
-  const hashOf = async (): Promise<string> => fileName.slice(0, fileName.indexOf('.'));
   const listed = await eligibleMediaKey(state, keys);
-  await serveAsset(state, exchange, listed ?? keys[0], hashOf, async () => listed !== null);
+  await serveAsset(state, exchange, listed ?? keys[0], async () => hash, async () => listed !== null);
 }
