@@ -3,7 +3,7 @@
 // on: through relative paths, the workspace's package names and their `exports` maps, tsconfig path aliases,
 // and built `dist/` paths, which are mapped back to their sources. An edge is judged by where it lands, so a
 // re-export through a third file, an alias or a `dist/` path cannot hide it.
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
 
@@ -17,8 +17,19 @@ const CANDIDATE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.js', '.mjs', '.cjs'];
 const CONDITIONS = ['import', 'node', 'default', 'require', 'types'];
 const BUILTINS = new Set(builtinModules);
 
+const REAL_ROOT = realpathSync(ROOT);
 const toPosix = (file) => file.split(path.sep).join('/');
 const relativeOf = (absolute) => toPosix(path.relative(ROOT, absolute));
+/**
+ * A path with every link followed (a workspace link under node_modules is its package directory). A path that
+ * does not exist (an unbuilt `dist/` file) is resolved through its deepest existing directory.
+ */
+function canonicalOf(absolute) {
+  let existing = absolute;
+  while (!existsSync(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
+  const real = path.join(realpathSync(existing), path.relative(existing, absolute));
+  return toPosix(path.relative(REAL_ROOT, real));
+}
 const isFile = (absolute) => existsSync(absolute) && statSync(absolute).isFile();
 
 /** Every source file under `dir` (repository-relative), declarations, dependencies and build output aside. */
@@ -83,7 +94,36 @@ function callKind(node) {
   return isRequire && node.arguments.length === 1 ? 'require' : null;
 }
 
-/** A call edge: `import(x)` or `require(x)`. A specifier that is not a string literal is `null`: computed. */
+/** A `const` of `name` holding a string literal, among the statements of `scope`; else undefined. */
+function constantIn(scope, name) {
+  for (const statement of scope.statements ?? []) {
+    if (!ts.isVariableStatement(statement)) continue;
+    if (!(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      const isName = ts.isIdentifier(declaration.name) && declaration.name.text === name;
+      if (isName)
+        return declaration.initializer && ts.isStringLiteralLike(declaration.initializer)
+          ? declaration.initializer.text
+          : null;
+    }
+  }
+  return undefined;
+}
+
+/** The string a computed specifier's identifier holds: its nearest `const` with a literal; null if none. */
+function constantOf(argument) {
+  if (!argument || !ts.isIdentifier(argument)) return null;
+  for (let scope = argument.parent; scope; scope = scope.parent) {
+    const value = constantIn(scope, argument.text);
+    if (value !== undefined) return value;
+  }
+  return null;
+}
+
+/**
+ * A call edge: `import(x)` or `require(x)`. A specifier that is not a string literal is `null`: computed. A
+ * computed one that is an identifier bound to a `const` string literal carries that string as `constant`.
+ */
 function callEdge(node, source) {
   if (!ts.isCallExpression(node)) return null;
   const kind = callKind(node);
@@ -92,7 +132,8 @@ function callEdge(node, source) {
   const isLiteral = argument !== undefined && ts.isStringLiteralLike(argument);
   const specifier = isLiteral ? argument.text : null;
   const expression = argument ? argument.getText(source) : '';
-  return { kind, specifier, names: null, line: lineOf(source, node), expression };
+  const constant = isLiteral ? null : constantOf(argument);
+  return { kind, specifier, names: null, line: lineOf(source, node), expression, constant };
 }
 
 /** Every edge of a file, in source order. */
@@ -184,7 +225,7 @@ function fileAt(absolute) {
   const candidates = [absolute, ...CANDIDATE_EXTENSIONS.map((extension) => `${bare}${extension}`)];
   candidates.push(...CANDIDATE_EXTENSIONS.map((extension) => path.join(absolute, `index${extension}`)));
   const found = candidates.find(isFile);
-  return sourceOfBuilt(relativeOf(found ?? absolute));
+  return sourceOfBuilt(canonicalOf(found ?? absolute));
 }
 
 function conditionalTarget(value) {

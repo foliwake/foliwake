@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { ROOT, lineCount } from './code-shape.js';
-import { reachableFrom, resolvedEdgesOf, sourceFiles } from './import-graph.js';
+import { reachableFrom, resolveEdge, resolvedEdgesOf, sourceFiles } from './import-graph.js';
 import { COMPUTED_IMPORT_EXCEPTIONS, checkExceptionTarget } from './eligibility-loaders.js';
 
 const PACKAGE = '@foliwake/eligibility';
@@ -37,16 +37,23 @@ const LAUNCHERS = {
 };
 const TEST_ENTRIES = ['.', './writer', './reader', './verify'];
 const ADAPTER_MAX_LINES = 200;
-/** Index logic outside the package, in production code: the piece key prefix and the format's functions. */
-const BANNED = [
-  /eligibility\\?\/sha256\\?\//,
-  /\b(parseRoot|parseShard|mergeEligibilityIndex|buildEligibilityIndex|holdShard)\b/,
-];
+/** Functions of `.` whose names other modules use for their own, unrelated checks: not index logic. */
+const GENERIC_NAMES = ['isChannel', 'isDigest'];
+/** Index logic outside the package, in production code: the piece key prefix and every function of `.`. */
+const BANNED = [/eligibility\\?\/sha256\\?\//, new RegExp(`\\b(${(await formatFunctions()).join('|')})\\b`)];
 
 const PRODUCTION_DIRS = ['src', 'admin-ui/src', ...sourceDirsUnder('packages'), ...sourceDirsUnder('plugins')];
 const PRODUCTION = PRODUCTION_DIRS.flatMap(sourceFiles);
 const ROOTS = PRODUCTION.filter((file) => !file.startsWith(BENCH_SRC));
 const edgeCache = new Map();
+
+/** The functions the package's main entry exports, generic names aside. */
+async function formatFunctions() {
+  const entry = await import(PACKAGE);
+  const names = Object.keys(entry).filter((name) => typeof entry[name] === 'function');
+  assert.ok(names.includes('parseRoot') && names.includes('holdShard'), 'the main entry exports the format');
+  return names.filter((name) => !GENERIC_NAMES.includes(name)).sort();
+}
 
 /** The `src` directories of the workspace packages under `parent`. */
 function sourceDirsUnder(parent) {
@@ -60,17 +67,16 @@ function edgesOf(file) {
 }
 
 const isProduction = (file) => PRODUCTION.includes(file);
-const landsInPackage = (edge) => edge.to?.kind === 'file' && edge.to.file.startsWith(PACKAGE_DIR);
 const where = (file, edge) => `${file}:${edge.line} (${edge.specifier ?? edge.expression})`;
 
-/** An edge from outside the package into it: only by the package name, an exported entry, from an allowed file. */
-function checkEntryEdge(file, edge, allowed) {
+/** Why an edge from outside the package into it is not allowed; null when it is. */
+function entryViolation(file, edge, allowed) {
   const isEntry = edge.to.package === PACKAGE && edge.to.viaExports && SUBPATHS.includes(edge.to.subpath);
-  assert.ok(isEntry, `${where(file, edge)}: lands inside the package by another route than its entries`);
-  assert.ok(allowed.includes(edge.to.subpath), `${where(file, edge)}: may import only ${allowed.join(', ')}`);
-  if (file !== BROKER_ADAPTER) return;
-  const names = edge.names === null ? null : [...edge.names].sort();
-  assert.deepEqual(names, BROKER_SYMBOLS, `${where(file, edge)}: the broker takes exactly ${BROKER_SYMBOLS}`);
+  if (!isEntry) return 'lands inside the package by another route than its entries';
+  if (!allowed.includes(edge.to.subpath)) return `may import only ${allowed.join(', ') || 'nothing of the package'}`;
+  if (file !== BROKER_ADAPTER) return null;
+  const names = edge.names === null ? null : [...edge.names].sort().join();
+  return names === BROKER_SYMBOLS.join() ? null : `the broker takes exactly ${BROKER_SYMBOLS}`;
 }
 
 function entriesAllowedTo(file) {
@@ -80,25 +86,29 @@ function entriesAllowedTo(file) {
   return isTest ? TEST_ENTRIES : [];
 }
 
-/** An edge of the package's own code: its own files (never `./bench` from production), canonical, nothing else. */
-function checkPackageEdge(file, edge) {
+/** Why an edge of the package's own code is not allowed: own files (never ./bench from production), canonical. */
+function packageEdgeViolation(file, edge) {
   const isBench = file.startsWith(BENCH_SRC);
-  if (edge.to.kind === 'builtin') {
-    assert.ok(isBench, `${where(file, edge)}: no Node module in the package's production code`);
-    return;
-  }
-  assert.equal(edge.to.kind, 'file', `${where(file, edge)}: the package depends on nothing outside the workspace`);
+  if (edge.to.kind === 'builtin') return isBench ? null : "no Node module in the package's production code";
+  if (edge.to.kind !== 'file') return 'the package depends on nothing outside the workspace';
   const target = edge.to.file;
   const isOwn = target.startsWith(PACKAGE_SRC) && !edge.to.package;
-  assert.ok(isOwn || target === CANONICAL, `${where(file, edge)}: the package may import only canonical`);
-  assert.ok(isBench || !target.startsWith(BENCH_SRC), `${where(file, edge)}: production code reaches ./bench`);
+  if (!isOwn && target !== CANONICAL) return 'the package may import only canonical';
+  return isBench || !target.startsWith(BENCH_SRC) ? null : 'production code reaches ./bench';
+}
+
+/** Why one resolved edge of `file` is not allowed; null when it is. Computed edges are judged elsewhere. */
+export function edgeViolation(file, edge) {
+  if (edge.to === null) return null;
+  if (file.startsWith(PACKAGE_SRC)) return packageEdgeViolation(file, edge);
+  const landsInPackage = edge.to.kind === 'file' && edge.to.file.startsWith(PACKAGE_DIR);
+  return landsInPackage ? entryViolation(file, edge, entriesAllowedTo(file)) : null;
 }
 
 function checkFileEdges(file) {
   for (const edge of edgesOf(file)) {
-    if (edge.to === null) continue;
-    if (file.startsWith(PACKAGE_SRC)) checkPackageEdge(file, edge);
-    else if (landsInPackage(edge)) checkEntryEdge(file, edge, entriesAllowedTo(file));
+    const violation = edgeViolation(file, edge);
+    assert.equal(violation, null, `${where(file, edge)}: ${violation}`);
   }
 }
 
@@ -113,18 +123,35 @@ test('every edge of production code, tools and tests into or out of the package 
   for (const file of files) checkFileEdges(file);
 });
 
+/** Routes into the package through the workspace link under node_modules, relative or into its dist/. */
+const LINKED_ROUTES = [
+  ['src/bootstrap/launch.js', '../../node_modules/@foliwake/eligibility/dist/bench/index.js'],
+  ['src/bootstrap/launch.js', '../../node_modules/@foliwake/eligibility/dist/index.js'],
+  ['packages/origin/src/eligibility-broker.ts', '../node_modules/@foliwake/eligibility/dist/index.js'],
+  ['packages/origin/src/eligibility-broker.ts', '../../eligibility/src/index.js'],
+  ['packages/eligibility/src/format/format.ts', '../../../../node_modules/@foliwake/eligibility/dist/bench/index.js'],
+];
+
+test('a route through the workspace link lands on the package itself, and is refused there', () => {
+  for (const [file, specifier] of LINKED_ROUTES) {
+    const to = resolveEdge(file, specifier);
+    assert.ok(to.file.startsWith(PACKAGE_SRC), `${specifier} from ${file} resolves to ${to.file}`);
+    assert.notEqual(edgeViolation(file, { to, names: null }), null, `${specifier} from ${file} is refused`);
+  }
+});
+
 test('the production graph, from every host, never reaches ./bench', () => {
   const reached = reachableFrom(ROOTS, edgesOf);
   const bench = [...reached].filter((file) => file.startsWith(BENCH_SRC));
   assert.deepEqual(bench, [], 'production code reaches the benchmark internals');
 });
 
-/** Every computed import of the files the graph reaches, as `file` and the specifier expression. */
-function computedImports(reached) {
+/** Every computed import of `files`, with its file, line, expression and the constant it is bound to. */
+function computedImports(files) {
   const found = [];
-  for (const file of reached) {
+  for (const file of files) {
     for (const edge of edgesOf(file)) {
-      if (edge.specifier === null) found.push({ file, line: edge.line, expression: edge.expression });
+      if (edge.specifier === null) found.push({ file, ...edge });
     }
   }
   return found;
@@ -132,16 +159,22 @@ function computedImports(reached) {
 
 const sameLoader = (found, exception) => found.file === exception.file && found.expression === exception.expression;
 
-test('a dynamic import or require is a string literal, apart from the audited loaders, each matched', () => {
-  const found = computedImports(reachableFrom(ROOTS, edgesOf));
+/** The files whose computed imports are judged: all the production graph reaches, and every file of the package. */
+function judgedFiles() {
+  return new Set([...reachableFrom(ROOTS, edgesOf), ...sourceFiles(PACKAGE_SRC.slice(0, -1))]);
+}
+
+test('a dynamic import or require is a string literal, apart from the audited loaders, each matched', async () => {
+  const found = computedImports(judgedFiles());
   for (const entry of found) {
     const isAudited = COMPUTED_IMPORT_EXCEPTIONS.some((exception) => sameLoader(entry, exception));
     assert.ok(isAudited, `${entry.file}:${entry.line} imports a computed specifier (${entry.expression})`);
   }
   for (const exception of COMPUTED_IMPORT_EXCEPTIONS) {
-    const matched = found.some((entry) => sameLoader(entry, exception));
-    assert.ok(matched, `the exception for ${exception.file} (${exception.expression}) matches nothing: remove it`);
-    checkExceptionTarget(exception);
+    const matched = found.filter((entry) => sameLoader(entry, exception));
+    const where = `${exception.file} (${exception.expression})`;
+    assert.equal(matched.length, 1, `the exception for ${where} must match exactly one call`);
+    await checkExceptionTarget(exception, matched[0]);
   }
 });
 

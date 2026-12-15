@@ -1,6 +1,6 @@
 // Loading plugin packages (registry.ts): module checks, the bundled plugins, node_modules lookup and package entries.
 import { readFileSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -119,6 +119,33 @@ function entryOf(manifest: Record<string, unknown>): string | null {
   return typeof manifest.main === 'string' ? manifest.main : 'index.js';
 }
 
+/** Engine libraries that are never plugins: none of them is imported by the plugin loader. */
+const ENGINE_LIBRARIES = new Set(['@foliwake/eligibility']);
+
+/** Whether `file`'s real path (links followed) is inside `dir`'s real path. */
+async function isInside(dir: string, file: string): Promise<boolean> {
+  try {
+    const [realDir, realFile] = await Promise.all([realpath(dir), realpath(file)]);
+    return realFile === realDir || realFile.startsWith(`${realDir}${path.sep}`);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The entry to import, or why there is none: checked before anything is imported. An engine library is refused
+ * by name, and the entry, links followed, must lie inside the package's own directory.
+ */
+async function pluginEntryOf(packageDir: string, manifest: Record<string, unknown>, name: string) {
+  if (ENGINE_LIBRARIES.has(name)) return { problem: 'is an engine library, not a plugin' };
+  const entryFile = entryOf(manifest);
+  const resolved = entryFile ? path.resolve(packageDir, entryFile) : null;
+  if (!resolved || !(await isInside(packageDir, resolved))) {
+    return { problem: `has no ESM entry inside the package (supported: ${SUPPORTED_EXPORTS})` };
+  }
+  return { entry: resolved };
+}
+
 /** One plugin package directory loaded as the registry loads it (also the conformance kit's loader). */
 export async function loadPackageDir(
   packageDir: string,
@@ -141,13 +168,11 @@ export async function loadPackageDir(
   }
   if (!isRecord(manifest) || typeof manifest.version !== 'string') return fail('package.json has no version');
   const name = typeof manifest.name === 'string' ? manifest.name : path.basename(packageDir);
-  const entryFile = entryOf(manifest);
-  const resolved = entryFile ? path.resolve(packageDir, entryFile) : null;
-  if (!resolved || (resolved !== packageDir && !resolved.startsWith(`${packageDir}${path.sep}`)))
-    return fail(`has no ESM entry inside the package (supported: ${SUPPORTED_EXPORTS})`);
+  const target = await pluginEntryOf(packageDir, manifest, name);
+  if (target.entry === undefined) return fail(target.problem);
   let exports: unknown;
   try {
-    exports = await import(pathToFileURL(resolved).href);
+    exports = await import(pathToFileURL(target.entry).href);
   } catch (error) {
     return fail(`cannot be imported (${error instanceof Error ? error.message : String(error)})`);
   }
