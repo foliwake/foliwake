@@ -36,7 +36,7 @@ test('admission after a late timer with every request overdue: no read, the room
   work.get(keyOf(1), 'shard');
   const overdue = track(work.get(keyOf(2), 'shard'));
   const next = track(work.get(keyOf(3), 'shard'));
-  clock.lag(2_000);
+  clock.lag(2_001);
   await settle();
   reader.reads[0].resolve('first');
   await settle();
@@ -66,4 +66,56 @@ test('system clock: a synchronous reader outlasting the wait does not let the ne
   const second = work.get(keyOf(2), 'shard');
   assert.deepEqual(await first, { status: 'read', value: keyOf(1) });
   assert.deepEqual(await second, { status: 'incomplete', reason: 'busy' });
+});
+
+test('thousands of overdue flights expire in one pass: no deep recursion, nothing leaked, room usable', async () => {
+  const clock = laggingClock();
+  const { gate, work, reader } = setup({ clock, processLimits: ONE_PIECE, waitMs: 2_000 });
+  work.get(keyOf(0), 'shard');
+  const overdue = Array.from({ length: 5_000 }, (_, n) => track(work.get(keyOf(n + 1), 'shard')));
+  await settle();
+  clock.lag(2_001);
+  reader.reads[0].resolve('first');
+  await settle();
+  assert.ok(
+    overdue.every((entry) => entry.value?.reason === 'busy'),
+    'every overdue request is busy',
+  );
+  assert.deepEqual(gate.usage(), { pieces: 0, bytes: 0, queued: 0 });
+  assert.equal(work.inFlight(), 0);
+  assert.equal(clock.pendingTimers(), 0);
+  const fresh = track(work.get(keyOf(9_999), 'shard'));
+  await settle();
+  reader.reads.at(-1).resolve('fresh');
+  await settle();
+  assert.deepEqual(fresh.value, { status: 'read', value: 'fresh' });
+  assert.equal(reader.reads.length, 2);
+});
+
+test('a zero wait admits what has room now and refuses only what would queue', async () => {
+  const { gate, work, reader } = setup({ processLimits: ONE_PIECE, waitMs: 0 });
+  const admitted = track(work.get(keyOf(1), 'shard'));
+  const joined = track(work.get(keyOf(1), 'shard'));
+  const refused = track(work.get(keyOf(2), 'shard'));
+  await settle();
+  assert.deepEqual(refused.value, { status: 'incomplete', reason: 'busy' }, 'it would have queued');
+  assert.deepEqual(gate.usage().queued, 0);
+  reader.reads[0].resolve('value');
+  await settle();
+  assert.deepEqual(admitted.value, { status: 'read', value: 'value' });
+  assert.deepEqual(joined.value, { status: 'read', value: 'value' }, 'joining a running read is not a wait');
+  assert.equal(reader.reads.length, 1);
+});
+
+test('a zero wait keeps the lone-piece exception on an idle gate', async () => {
+  const { gate, work, reader } = setup({ processLimits: { piecesAtOnce: 4, bytesAtOnce: 1_000 }, waitMs: 0 });
+  const alone = track(work.get(keyOf(1), 'root'));
+  const second = track(work.get(keyOf(2), 'shard'));
+  await settle();
+  assert.equal(reader.reads.length, 1, 'over the byte cap, admitted alone');
+  assert.deepEqual(second.value, { status: 'incomplete', reason: 'busy' });
+  reader.reads[0].resolve('root');
+  await settle();
+  assert.deepEqual(alone.value, { status: 'read', value: 'root' });
+  assert.deepEqual(gate.usage(), { pieces: 0, bytes: 0, queued: 0 });
 });

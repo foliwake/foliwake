@@ -5,9 +5,13 @@ import { assetCopy, indexWork, liveBytes, pieceKeys, pieceOutcome, pieceReader, 
 
 const POLL_MS = 1;
 
-/** Parties wait at `hold` until `open` is called; later parties pass at once. */
+/**
+ * Parties wait at `hold` until `open` is called; later parties pass at once. Each held party counts with the
+ * bytes it actually received, so the report says what was held, not what the fixtures hold.
+ */
 function createBarrier() {
   const held = { record: 0, asset: 0, piece: 0 };
+  const bytes = { record: 0, asset: 0, piece: 0 };
   let opened = false;
   let openAll;
   const gate = new Promise((resolve) => {
@@ -15,9 +19,11 @@ function createBarrier() {
   });
   return {
     held,
-    hold(party) {
+    bytes,
+    hold(party, size) {
       if (opened) return Promise.resolve();
       held[party] += 1;
+      bytes[party] += size;
       return gate;
     },
     open() {
@@ -42,15 +48,17 @@ async function untilAllHeld(barrier, gate, options) {
   }
 }
 
+// The record must decode to a value: a decoder that returns nothing measured nothing.
 async function heldRecord(prepared, decodeRecord, barrier) {
   const { bytes, value } = await recordRead(prepared, decodeRecord);
-  await barrier.hold('record');
-  return { size: bytes.length, isDecoded: value !== undefined };
+  if (value === undefined || value === null) throw new Error('the decoder returned no record');
+  await barrier.hold('record', bytes.length);
+  return { size: bytes.length, value };
 }
 
 async function heldCopy(prepared, asset, barrier) {
   const bytes = await assetCopy(prepared, asset);
-  await barrier.hold('asset');
+  await barrier.hold('asset', bytes.length);
   return bytes.length;
 }
 
@@ -59,7 +67,7 @@ export async function runHeld(options, plugins, prepared) {
   plugins.collectGarbage?.();
   const barrier = createBarrier();
   // The closure keeps the bytes and the parsed piece alive until the barrier opens.
-  const holdPiece = (bytes, parsed) => barrier.hold('piece').then(() => [bytes.length, parsed.ok]);
+  const holdPiece = (bytes, parsed) => barrier.hold('piece', bytes.length).then(() => [bytes.length, parsed.ok]);
   const read = pieceReader(prepared, holdPiece);
   const { gate, work } = indexWork(options, read);
   const pieces = pieceKeys(prepared, options.requests).map(({ key, kind }) => work.get(key, kind));
@@ -69,15 +77,17 @@ export async function runHeld(options, plugins, prepared) {
   ];
   await untilAllHeld(barrier, gate, options);
   const occupancy = liveBytes(plugins) - prepared.withCaches;
-  const heldPieces = { ...gate.usage() };
+  const usage = gate.usage();
+  const received = { ...barrier.bytes };
   barrier.open();
   const [outcomes] = await Promise.all([Promise.all(pieces), Promise.all(background)]);
   return {
     heldBytes: occupancy,
-    heldPieces: heldPieces.pieces,
-    heldPieceDeclaredBytes: heldPieces.bytes,
-    heldAssetBytes: prepared.assets.reduce((sum, asset) => sum + asset.bytes.length, 0),
-    recordBytes: prepared.record.bytes.length,
+    heldPieces: usage.pieces,
+    heldPieceDeclaredBytes: usage.bytes,
+    heldPieceBytes: received.piece,
+    heldAssetBytes: received.asset,
+    recordBytes: received.record,
     outcomes: tally(outcomes.map(pieceOutcome)),
   };
 }

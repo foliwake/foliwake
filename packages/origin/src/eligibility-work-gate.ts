@@ -35,7 +35,8 @@ export interface WorkShare {
   readonly limits: Readonly<WorkLimits>;
   /**
    * Asks for `bytes` of room. `admitted` is called once when room is found: during this call when there is
-   * room now, or later from the release or declaration that made room.
+   * room now, or later from the release or declaration that made room. A request made from inside an
+   * `admitted` call is considered in the pass that follows it, before the outer call returns.
    */
   request(bytes: number, admitted: (reservation: Reservation) => void): Admission;
   usage(): WorkUsage;
@@ -123,10 +124,25 @@ class HeldRoom implements Reservation {
   }
 }
 
+// Tells every admitted request, even when one of the calls throws: each holds a reservation that only its
+// own request can release. The first error is thrown after all were told.
+function tellAll(calls: (() => void)[]): void {
+  let failure: { error: unknown } | null = null;
+  for (const call of calls) {
+    try {
+      call();
+    } catch (error) {
+      failure ??= { error };
+    }
+  }
+  if (failure) throw failure.error;
+}
+
 class Gate implements WorkGate {
   private readonly process: Account;
   private readonly queue: Waiting[] = [];
   private isPumping = false;
+  private needsPass = false;
 
   constructor(limits: WorkLimits) {
     this.process = { limits: checkedLimits(limits), pieces: 0, bytes: 0, queued: 0 };
@@ -170,18 +186,22 @@ class Gate implements WorkGate {
     this.process.queued += change;
   }
 
-  // The admitted are told after the pass, so that what they do (a release, a declared size) starts a pass
-  // of its own and never changes the queue under this one.
+  // Passes run one after another, never nested. Whatever changes the room or the queue while a pass or its
+  // calls run (a release, a declared size, a withdrawal) only asks for one more pass, so a chain of
+  // admissions that release at once cannot grow the stack. The admitted are told after their pass, so that
+  // what they do never changes the queue under it.
   private pump(): void {
+    this.needsPass = true;
     if (this.isPumping) return;
     this.isPumping = true;
-    let calls: (() => void)[];
     try {
-      calls = this.admitWhatFits();
+      while (this.needsPass) {
+        this.needsPass = false;
+        tellAll(this.admitWhatFits());
+      }
     } finally {
       this.isPumping = false;
     }
-    for (const call of calls) call();
   }
 
   // One pass over the queue, by the rules at the top of this file. Returns the calls that tell the admitted.

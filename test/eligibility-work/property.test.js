@@ -13,6 +13,8 @@ import { seeded } from '../eligibility-index/helpers.js';
 import { ROOT, SHARD, handlerOn, keyOf, laggingClock, settle, track } from './helpers.js';
 
 const WAIT_MS = 1_000;
+/** One world in ten has a zero wait: only what has room at once is admitted. */
+const ZERO_WAIT_SHARE = 0.1;
 const pick = (random, items) => (items.length ? items[Math.floor(random() * items.length)] : undefined);
 
 function world(random) {
@@ -24,8 +26,9 @@ function world(random) {
   ]);
   const gate = createWorkGate(processLimits);
   const shareLimits = [undefined, { piecesAtOnce: 2, bytesAtOnce: Math.min(ROOT, processLimits.bytesAtOnce) }];
-  const handlers = [0, 1, 2].map((n) => handlerOn(gate, clock, { waitMs: WAIT_MS, limits: shareLimits[n % 2] }));
-  return { clock, gate, handlers, requests: [], model: new Map(), resolved: new Set(), rejected: new Set() };
+  const waitMs = random() < ZERO_WAIT_SHARE ? 0 : WAIT_MS;
+  const handlers = [0, 1, 2].map((n) => handlerOn(gate, clock, { waitMs, limits: shareLimits[n % 2] }));
+  return { clock, gate, handlers, waitMs, requests: [], model: new Map(), resolved: new Set(), rejected: new Set() };
 }
 
 const runningReads = (state) => state.handlers.flatMap((handler) => handler.reader.running());
@@ -138,7 +141,7 @@ function assertOutcome(state, entry) {
     assert.ok(entry.abortedWhilePending, 'aborted only when its own signal aborted while it waited');
   } else {
     assert.equal(value.reason, 'busy', 'no other outcome exists');
-    assert.ok(settledAt - startedAt >= WAIT_MS, 'busy only after the wait');
+    assert.ok(settledAt - startedAt >= state.waitMs, 'busy only after the wait');
   }
 }
 

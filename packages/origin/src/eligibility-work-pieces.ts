@@ -69,6 +69,11 @@ interface Waiter<T> {
   detach: () => void;
 }
 
+interface Joined<T> {
+  outcome: Promise<PieceOutcome<T>>;
+  waiter: Waiter<T>;
+}
+
 interface Flight<T> {
   slot: string;
   key: string;
@@ -130,8 +135,10 @@ class Pieces<T> implements PieceWork<T> {
     if (request.signal?.aborted) return Promise.resolve(incomplete('aborted'));
     const existing = this.flights.get(slotOf(key, kind));
     const flight = existing ?? this.open(key, kind);
-    const outcome = this.join(flight, request.signal);
+    const { outcome, waiter } = this.join(flight, request.signal);
     if (!existing) this.requestRoom(flight);
+    // A zero wait admits only what has room now: a request that would queue is incomplete at once.
+    if (this.waitMs === 0 && !flight.isRunning) this.leave(flight, waiter, 'busy');
     return outcome;
   }
 
@@ -160,10 +167,11 @@ class Pieces<T> implements PieceWork<T> {
     flight.withdraw = () => admission.withdraw();
   }
 
-  private join(flight: Flight<T>, signal: AbortSignal | undefined): Promise<PieceOutcome<T>> {
-    return new Promise((resolve, reject) => {
-      const onAbort = () => this.leave(flight, waiter, 'aborted');
-      const waiter: Waiter<T> = {
+  private join(flight: Flight<T>, signal: AbortSignal | undefined): Joined<T> {
+    const onAbort = () => this.leave(flight, waiter, 'aborted');
+    let waiter!: Waiter<T>;
+    const outcome = new Promise<PieceOutcome<T>>((resolve, reject) => {
+      waiter = {
         deadline: this.clock.now() + this.waitMs,
         settle: resolve,
         fail: reject,
@@ -173,11 +181,13 @@ class Pieces<T> implements PieceWork<T> {
           signal?.removeEventListener('abort', onAbort);
         },
       };
-      flight.waiters.add(waiter);
-      signal?.addEventListener('abort', onAbort, { once: true });
-      if (flight.isRunning) return;
-      waiter.stopWaiting = this.clock.setTimer(this.waitMs, () => this.leave(flight, waiter, 'busy'));
     });
+    flight.waiters.add(waiter);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (!flight.isRunning && this.waitMs > 0) {
+      waiter.stopWaiting = this.clock.setTimer(this.waitMs, () => this.leave(flight, waiter, 'busy'));
+    }
+    return { outcome, waiter };
   }
 
   // A request leaves: on its own abort, or when its wait for room ran out.
@@ -209,7 +219,7 @@ class Pieces<T> implements PieceWork<T> {
   private expireOverdue(flight: Flight<T>): void {
     const now = this.clock.now();
     for (const waiter of flight.waiters) {
-      if (now < waiter.deadline) continue;
+      if (now <= waiter.deadline) continue;
       flight.waiters.delete(waiter);
       waiter.detach();
       waiter.settle(incomplete('busy'));

@@ -102,9 +102,10 @@ function printHeld(result, cachesBytes) {
     'caches, MiB': mib(cachesBytes),
     'held above caches, MiB': mib(result.heldBytes),
     'caches + held, MiB': mib(cachesBytes + result.heldBytes),
-    'record (serialized), bytes': result.recordBytes,
-    'asset copies held, MiB': mib(result.heldAssetBytes),
-    'index pieces held / declared MiB': `${result.heldPieces} / ${mib(result.heldPieceDeclaredBytes)}`,
+    'record read, bytes': result.recordBytes,
+    'asset copies read, MiB': mib(result.heldAssetBytes),
+    'index pieces held': result.heldPieces,
+    'index piece bytes read / declared, MiB': `${mib(result.heldPieceBytes)} / ${mib(result.heldPieceDeclaredBytes)}`,
     'piece outcomes': outcomesText(result.outcomes),
   });
 }
