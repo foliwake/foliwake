@@ -10,10 +10,13 @@ import { type SourceConfig, SourceError } from './config.js';
 const localRoot = (source: SourceConfig): string | null =>
   typeof source.settings.root === 'string' && path.isAbsolute(source.settings.root) ? source.settings.root : null;
 
-function problemOf(code: unknown): string {
-  if (code === 'ENOENT') return 'does not exist';
-  if (code === 'ENOTDIR') return 'is not a folder';
-  return `cannot be read (${String(code)})`;
+const POINT_AT_A_FOLDER = 'Create the folder, or correct "settings.root" of the source.';
+const LET_IT_BE_READ = 'Let the account that runs this command read the folder, or correct "settings.root".';
+
+function problemOf(code: unknown): { problem: string; fix: string } {
+  if (code === 'ENOENT') return { problem: 'does not exist', fix: POINT_AT_A_FOLDER };
+  if (code === 'ENOTDIR') return { problem: 'is not a folder', fix: POINT_AT_A_FOLDER };
+  return { problem: `cannot be read (${String(code)})`, fix: LET_IT_BE_READ };
 }
 
 /** The absolute folder of a working-folder source, or the error that names the source and the folder. */
@@ -24,8 +27,7 @@ export async function openWorkingFolder(source: SourceConfig): Promise<string> {
     await readdir(folder);
     return folder;
   } catch (error) {
-    const problem = problemOf((error as NodeJS.ErrnoException).code); // fs/promises rejects with a system error
-    const fix = 'Create the folder, or correct "settings.root" of the source.';
+    const { problem, fix } = problemOf((error as NodeJS.ErrnoException).code); // fs/promises: a system error
     const message = `source "${source.id}": the content folder ${folder} ${problem}. ${fix}`;
     const shown = `The content folder of source "${source.id}" ${problem}. ${fix}`;
     throw new SourceError('SOURCE_FOLDER_MISSING', message, shown);

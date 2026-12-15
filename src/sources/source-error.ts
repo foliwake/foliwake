@@ -36,7 +36,10 @@ export type EngineSourceCode =
    * (nothing was changed).
    */
   | 'SOURCE_PAGE_NOT_REREAD'
-  /** `--content` on a site whose sources need the page ledger (reservation, ownership, published-path and stale-source checks). */
+  /**
+   * `--content` on a site whose sources need the page ledger (reservation, ownership, published-path and
+   * stale-source checks).
+   */
   | 'SOURCE_CONTENT_OVERRIDE_REFUSED';
 
 /** `message` may name folders of this computer; `shown` is the text for answers that leave it (src/core/errors.ts). */
@@ -51,3 +54,7 @@ export class SourceError extends Error {
     this.shown = shown;
   }
 }
+
+/** The text of an error for someone who does not sit at this computer: without the folders `message` may name. */
+export const messageForOthers = (error: Error): string =>
+  error instanceof SourceError && error.shown !== null ? error.shown : error.message;

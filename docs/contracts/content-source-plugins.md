@@ -303,6 +303,14 @@ A path that is not a valid document path decides nothing (the item is read as wi
 
 *Null binding of local Markdown:* the bundled local-markdown plugin reports `binding: null` — a fixed exception. Moving its folder (changing `settings.root`) or replacing its contents is a change of the **same** source; a different content set needs a **new** source. Its ownership persists through the stable source ID and the Markdown front-matter IDs.
 
+*Missing working folders:* a local Markdown source is read from its folder (`settings.root`) when the content root is
+put together, by `dev`, `page check`, `page changes`, preview and publish. A folder that does not exist, is not a
+folder or cannot be read refuses the whole operation with `SOURCE_FOLDER_MISSING`, before anything is bound or
+written; it is never read as an empty one. The error names the source; the folder is named only on the computer that
+runs the command, never in an answer of a server or a dashboard job. An empty folder is a valid source without pages.
+A folder that is gone when its pages are pinned fails the operation with `PUBLISH_CONTENT_MISSING`. A sync of the
+source reports `SOURCE_UNAVAILABLE`, as for any source that cannot be reached.
+
 *Stale sources:* a preview/publish that would use a stale source's older snapshot is refused with three ways out: sync the failing source, name pages of healthy sources explicitly, or `--use-selected <source>`. A truncated failure list (more than 1000 failed items) counts as a whole-source failure. Pages of a stale source that did not fail themselves are published from its older snapshot with a warning.
 
 *Identity, paths and provenance:*

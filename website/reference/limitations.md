@@ -152,6 +152,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 ## Content
 
 - Local images must be raster images. SVG and remote image URLs are refused.
+- <a id="missing-source-folders"></a>`foliwake dev` checks that the folders of `local-markdown` sources exist only when
+  it starts. With one source, its pages answer 404 while the folder is gone and come back with it. With several
+  sources, `dev` serves the copy it made at the start until it is started again.
+- `foliwake dev` of the npm package runs in a container that sees the project folder only. A source whose folder is
+  outside the project is missing there (`SOURCE_FOLDER_MISSING`), although the engine's own command can read it.
 - A disabled source (`"enabled": false`) has no `foliwake source disable|enable` command yet: use
   `foliwake site set … sources.<n>.enabled`, the dashboard or core `sources.disable` / `sources.enable`. A local
   Markdown folder cannot be disabled. A Drupal editor integration bound to a disabled source fails its «Update

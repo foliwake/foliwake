@@ -28,6 +28,7 @@ import { imageLimitsOf } from '../files/size-limits.js';
 import type { ImageLoading, ImageResize } from '../media/resize.js';
 import { phase } from '../observability/timings.js';
 import { copyTree, linkTree } from '../shared/copy-tree.js';
+import { PublishError } from './errors.js';
 import { type ContentEntry, type KeyPrefix, PREVIEW_PREFIX } from './records.js';
 import { type SnapshotContext, prepareEntry } from './snapshot-entry.js';
 
@@ -162,6 +163,10 @@ async function pinDirectory(pinWithLinks: string | null): Promise<string> {
   return mkdtemp(path.join(pinWithLinks, 'content-snapshot-'));
 }
 
+const CONTENT_MISSING =
+  'The content folder is gone or cannot be read, so its pages could not be taken. Put it back, then try again. ' +
+  'Nothing was changed.';
+
 // The content root copied (or linked) into the pin directory; returns the pinned root.
 async function pinContentRoot(dir: string, options: PinSnapshotOptions): Promise<string> {
   const { cwd, contentRoot, pinWithLinks = null } = options;
@@ -169,8 +174,9 @@ async function pinContentRoot(dir: string, options: PinSnapshotOptions): Promise
   if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) relative = 'content';
   const snapshotRoot = path.join(dir, relative);
   const pinnedRoot = await realpath(contentRoot).catch(() => null);
-  if (pinnedRoot) await phase('content.copy', () => (pinWithLinks ? linkTree : copyTree)(pinnedRoot, snapshotRoot));
-  else await mkdir(snapshotRoot, { recursive: true });
+  // Never an empty copy in its place: the pages of the folder would leave the preview.
+  if (pinnedRoot === null) throw new PublishError('PUBLISH_CONTENT_MISSING', CONTENT_MISSING);
+  await phase('content.copy', () => (pinWithLinks ? linkTree : copyTree)(pinnedRoot, snapshotRoot));
   return snapshotRoot;
 }
 

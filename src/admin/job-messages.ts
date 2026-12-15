@@ -8,7 +8,7 @@ import { type Problem, problemOf } from '../shared/problems.js';
 import { StateLockedError } from '../shared/state-lock.js';
 import { withoutPaths } from '../shared/without-paths.js';
 import type { Site } from '../sites/config.js';
-import { SourceError } from '../sources/config.js';
+import { SourceError, messageForOthers } from '../sources/source-error.js';
 import { ApiError } from './errors.js';
 import type { Job } from './jobs.js';
 
@@ -65,13 +65,10 @@ export function describeError(
   { committed = false }: { committed?: boolean } = {},
 ): { code: string; message: string } {
   // After a commit the step did change something: an engine message's "nothing was changed" no longer holds.
-  if (isEngineError(error))
-    return {
-      code: error.code,
-      message: committed
-        ? withoutPaths(error.message, site).replace(NOTHING_CHANGED, '')
-        : withoutPaths(error.message, site),
-    };
+  if (isEngineError(error)) {
+    const message = withoutPaths(messageForOthers(error), site);
+    return { code: error.code, message: committed ? message.replace(NOTHING_CHANGED, '') : message };
+  }
   adminLog.error`[admin] ${job.kind} job ${job.id} of site ${job.site} failed: ${error}`;
   return {
     code: 'OPERATION_FAILED',

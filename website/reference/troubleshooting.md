@@ -2,7 +2,19 @@
 
 **A page fails validation.** Run `pnpm foliwake page check`. The diagnostic names a file, line, column and fix. Check front matter, component field names and local image paths. In local development, inspect `http://127.0.0.1:3000/_dev/diagnostics`.
 
-**The content folder of a source is missing (`SOURCE_FOLDER_MISSING`).** Every command that reads the pages (`dev`, `page check`, `page changes`, `source mappings check`, `preview`, `publish`) stops when the folder of a `local-markdown` source does not exist or cannot be read; nothing is changed. Create the folder, or correct `settings.root` of the named source: a relative path starts at the folder of the configuration file. An empty folder is fine. `foliwake dev` of the npm package runs in a container that sees the project folder only, so a source outside the project is missing there.
+**The content folder of a source is missing (`SOURCE_FOLDER_MISSING`).** The folder of the named `local-markdown`
+source does not exist, is a file, or cannot be read. `foliwake dev`, `page check`, `page changes`, `preview` and
+`publish` stop before they read any page, and the earlier preview stays. Create the folder, correct `settings.root`
+of the source (a relative path starts at the folder of the configuration file), or let the account that runs the
+command read it. An empty folder is fine: it is a source without pages yet.
+
+- `source mappings check` without `--source` looks only at the sources that have `mappings`.
+- With `--content`, where a command accepts it, that folder is read in place of the sources, and theirs are not
+  checked.
+- `dev` checks when it starts. What it does when a folder goes later is in the
+  [limitations](/reference/limitations#missing-source-folders).
+- When the folder goes while a preview or a publication starts, the operation fails with `PUBLISH_CONTENT_MISSING`,
+  and nothing is changed.
 
 **The store cannot be reached.** Start local storage with `pnpm store:up`, or check the configured `storage.endpoint` and credentials. Only release 1 (the first `code prepare` of a site) creates a missing bucket. Run `pnpm foliwake site list` to inspect the configured binding without publishing.
 
