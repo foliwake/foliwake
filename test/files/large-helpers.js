@@ -12,10 +12,21 @@ export const LARGE_OVER = 512 * KiB;
 /** A valid indexed file larger than LARGE_OVER: about `megabytes` MB of random payloads. */
 export const largeFile = (megabytes = 1) => indexedFile({ records: Math.ceil(megabytes * 110), payloadBytes: 10_000 });
 
+/** Checks of large files that never start: what a server says of a file that nobody checks. */
+export const NO_CHECKS = { start: () => 'busy', known: () => null };
+
 export const declaredOf = (bytes) => ({ sha256: sha256Of(bytes), bytes: bytes.length, ext: 'fwix' });
 export const keyOf = (bytes) => `media/${sha256Of(bytes)}.fwix`;
 export const receiptOf = (bytes) => `file-facts/v1/${sha256Of(bytes)}.json`;
 export const pointerOf = (bytes) => ({ sha256: sha256Of(bytes), bytes: bytes.length, type: FWIX_TYPE });
+
+/** What NO_CHECKS makes of a stored file that was asked to be checked. */
+export const NOT_CHECKED = {
+  status: 'unverified',
+  code: 'FILE_CHECK_BUSY',
+  message: 'The file is stored; another large file is being checked first. Ask again later.',
+  retryAfter: 5,
+};
 
 /** The answer of a batch about one file. */
 export async function asked(t, bytes, operation = 'check') {

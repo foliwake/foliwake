@@ -8,6 +8,7 @@ import { isCheckedWhole } from '../byte-reader.js';
 import { type CheckRun, isLargeStream } from '../check-format.js';
 import type { DataSettings } from '../kinds.js';
 import type { DeclaredFile } from './declared.js';
+import type { LargeChecking } from './large-checks.js';
 import type { UploadMode } from './sessions.js';
 
 /** Parts of 16 MiB (file-layer §6.2): above S3's 5 MiB minimum, and 10,000 of them hold 160 GiB. */
@@ -17,6 +18,8 @@ export const DEFAULT_PART_BYTES = 16 * 1024 * 1024;
 export interface FileSite {
   id: string;
   store: Store;
+  /** Which storage `store` is, the same for every request of the site: checks of one file are joined by it. */
+  storage: string;
   /** The site's `files` setting; null: the site takes no data files. */
   settings: DataSettings | null;
   /** This server process's own scratch folder for the site's spooled uploads, shared with no other (spool.ts). */
@@ -43,6 +46,8 @@ export interface UploadContext {
   principal: string;
   /** How the whole check of a file is run: refused when the pool is full, stopped when the client goes away. */
   run?: CheckRun;
+  /** The checks of large files in this process (large-checks.ts). */
+  largeChecks: LargeChecking;
 }
 
 /** Throws unless `partBytes` is a usable part size. */

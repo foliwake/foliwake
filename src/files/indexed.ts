@@ -12,10 +12,14 @@ import type { ByteReader } from './byte-reader.js';
 import type { ByteSource } from './byte-source.js';
 import { dataFormat, deliveryOf } from './formats.js';
 import type { FileCheck, FileKind } from './kinds.js';
-import { INDEXED_CEILING_BYTES, INDEXED_MAX_BYTES, INDEXED_UNPACKED_MAX, megabytes } from './limits.js';
+import { INDEXED_CEILING_BYTES, INDEXED_MAX_BYTES, megabytes, unpackedMaxOf } from './limits.js';
 
 /** The records of a file unpack to more than a check reads. */
-class UnpacksTooLarge extends Error {}
+class UnpacksTooLarge extends Error {
+  constructor(readonly maxUnpacked: number) {
+    super(`more than ${maxUnpacked} bytes of records`);
+  }
+}
 
 const REBUILD_FIX = 'Build the file again with `foliwake index build`; `foliwake index verify <file>` checks it.';
 const UNPACKED_FIX = 'Split the data into several files, or leave out columns that the page does not read.';
@@ -27,7 +31,7 @@ function refusal(error: unknown, label: string): FileCheck {
     return { ok: false, code: 'CONTENT_DATA_INVALID', message, fix: REBUILD_FIX };
   }
   if (error instanceof UnpacksTooLarge) {
-    const message = `${label} unpacks to more than ${megabytes(INDEXED_UNPACKED_MAX)} of records.`;
+    const message = `${label} unpacks to more than ${megabytes(error.maxUnpacked)} of records.`;
     return { ok: false, code: 'CONTENT_DATA_TOO_LARGE', message, fix: UNPACKED_FIX };
   }
   throw error; // a read that failed, not the file
@@ -46,7 +50,7 @@ function checkHead(read: ByteReader, label: string): FileCheck {
 export async function checkIndexedFile(
   source: ByteSource,
   label: string,
-  maxUnpacked: number = INDEXED_UNPACKED_MAX,
+  maxUnpacked: number = unpackedMaxOf(source.size),
 ): Promise<FileCheck> {
   const read = async (offset: number, length: number) => {
     const bytes = new Uint8Array(length);
@@ -54,7 +58,7 @@ export async function checkIndexedFile(
     return bytes;
   };
   const onProgress = (_blocks: number, recordBytes: number) => {
-    if (recordBytes > maxUnpacked) throw new UnpacksTooLarge();
+    if (recordBytes > maxUnpacked) throw new UnpacksTooLarge(maxUnpacked);
   };
   try {
     await verifyIndexedFile({ size: source.size, read }, { onProgress });

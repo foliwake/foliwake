@@ -766,7 +766,9 @@ problem `CONTENT_DATA_UNCHECKED` and is not cached, a pointer `CONTENT_POINTER_U
 
 Prepared for larger files, and not reachable while a pointer over 64 MiB is `CONTENT_DATA_TOO_LARGE`: a stored `.fwix`
 object of that size is accepted by its receipt alone, with `FOLIWAKE_VERIFY_EXISTING=1` too, and is never checked by the
-sync, preview or publish that asks about it; without a receipt its pointer is refused with `FILE_NOT_VERIFIED`.
+sync, preview or publish that asks about it; without a receipt its pointer is refused with `FILE_NOT_VERIFIED`. Its
+whole check runs after the upload, apart from every request, on a third thread with its own time and one file at a time
+(`src/files/upload/large-checks.ts`, files-api.md).
 
 **Pointer files amendment (2026-12-14, file-layer slice 4d).** A data link's path `P` may be stood for by a pointer
 file `P.ptr` beside the place of `P`: canonical JSON, at most 1 KiB, exactly `{"schema": "foliwake-pointer/1",

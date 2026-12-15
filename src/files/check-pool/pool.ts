@@ -10,6 +10,9 @@
 // thread is replaced, and the next check waits until the old one is gone and its read is cancelled, so reads that stall
 // never pile up.
 //
+// A large file of the store has a pool of its own with one thread (upload/large-checks.ts): its check takes minutes and
+// must hold up neither the small uploads nor a sync here.
+//
 // Memory per running check: two windows of 4 MiB in the thread and one on its way to it (byte-source.ts), plus what
 // one block of the file takes as objects, in a heap of at most 256 MiB (thread.ts).
 import type { FileCheck } from '../kinds.js';
@@ -29,6 +32,8 @@ export interface PoolCheck extends ThreadCheck {
   whenBusy: 'refuse' | 'wait';
   /** Ends the check, waiting or running, with the signal's reason. */
   signal?: AbortSignal | undefined;
+  /** The time of this check; default: the pool's. */
+  deadlineMs?: number | undefined;
 }
 
 export interface PoolOptions {
@@ -99,9 +104,13 @@ export class CheckPool {
     });
   }
 
-  /** Ends every thread; a check that runs fails. The pool starts new ones when it is asked again. */
+  /** Ends every thread; a check that runs or waits fails. The pool starts new threads when it is asked again. */
   async close(): Promise<void> {
     clearTimeout(this.#idle);
+    for (const job of this.#queue.splice(0)) {
+      job.check.signal?.removeEventListener('abort', job.leave);
+      job.reject(closed());
+    }
     for (const limit of this.#running.values()) limit.stop(closed());
     await Promise.all(this.#all.map((thread) => thread.stop()));
   }
@@ -124,7 +133,7 @@ export class CheckPool {
   // The caller hears of a stop at once; the thread is free again only when nothing of the check is left (thread.ts).
   async #run(thread: CheckThread, job: Job): Promise<void> {
     clearTimeout(this.#idle);
-    const limit = new CheckLimit(this.#deadlineMs, job.check.signal);
+    const limit = new CheckLimit(job.check.deadlineMs ?? this.#deadlineMs, job.check.signal);
     this.#running.set(job, limit);
     const work = thread.run(job.check, limit);
     await Promise.race([work, stopped(limit)]).then(job.resolve, job.reject);

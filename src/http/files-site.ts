@@ -44,5 +44,12 @@ export async function fileSiteOf(runtime: CoreRuntime, site: CoreSite): Promise<
   await requireCapabilities(store, config);
   const scratchDir = processScratchDir(path.join(config.stateDir, 'uploads'));
   const stillCurrent = () => stillTheSitesStore(runtime, store, config);
-  return { id: site.id, store, settings: config.data ?? null, scratchDir, stillCurrent };
+  return {
+    id: site.id,
+    store,
+    storage: config.storageTarget,
+    settings: config.data ?? null,
+    scratchDir,
+    stillCurrent,
+  };
 }
