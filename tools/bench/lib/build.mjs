@@ -2,13 +2,16 @@
 // and appended to the series at once; checkpoints with their flags and estimates; and the resume point:
 // after any unclean stop the last verified checkpoint is restored unconditionally and the series truncated
 // to that checkpoint's offsets. The build state is published atomically; a malformed one counts as unclean.
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { readJsonOr, writeJsonAtomic } from './atomic.mjs';
+import { phaseGrowthFlags } from './anomalies.mjs';
 import { checkOp, liveRecord, previewRecord } from './checks.mjs';
 import { checkpoints, restoreCheckpoint, rotateCheckpoints, takeCheckpoint } from './checkpoint.mjs';
 import { executeOp } from './ops.mjs';
+import { assertEndpoint } from './ownership.mjs';
+import { ensureRunning } from './service.mjs';
 import { estimate, estimateLine, freeBytes } from './progress.mjs';
 import { appendLine, lengthOf, readLines, truncateTo } from './series.mjs';
 
@@ -29,20 +32,32 @@ export async function checkOffsets(files, offsets) {
   }
 }
 
-/** Restores the last checkpoint unless the previous build stopped cleanly on exactly that checkpoint. */
-export async function resumePoint(ctx, log) {
-  const last = (await checkpoints(ctx.run)).at(-1);
+const RECOVERY = { checkpoints, readState, checkOffsets, restore: restoreCheckpoint, ensureRunning };
+
+/**
+ * The recovery point, decided offline under the run lock, before anything authenticates: after an unclean
+ * stop the last checkpoint is restored (and verified) before the service starts; after a clean stop on it the
+ * stopped service is only started. Returns that checkpoint. `deps` replaces the steps in tests.
+ */
+export async function recoverOffline(ctx, deps = RECOVERY, log = { write() {} }) {
+  const last = (await deps.checkpoints(ctx.run)).at(-1);
   if (!last) throw new Error('no checkpoint: run `up` first');
-  await checkOffsets(ctx.files, last.offsets);
-  if (!cleanAt(await readState(ctx.files.state), last)) {
-    log.write(`restore checkpoint ${last.index} (previous stop was not clean at it)`);
-    const times = await restoreCheckpoint(ctx.run, last, ctx.site);
-    log.write(`restored in ${JSON.stringify(times)}`);
-    ctx.lastRestoreMs = Object.values(times).reduce((total, ms) => total + ms, 0);
+  await deps.checkOffsets(ctx.files, last.offsets);
+  if (cleanAt(await deps.readState(ctx.files.state), last)) {
+    await deps.ensureRunning(ctx.run);
+    return last;
   }
-  await truncateTo(ctx.files.series, last.offsets.series);
-  await truncateTo(ctx.files.phases, last.offsets.phases);
+  log.write(`restore checkpoint ${last.index} (previous stop was not clean at it)`);
+  const times = await deps.restore(ctx.run, last, ctx.site);
+  log.write(`restored in ${JSON.stringify(times)}`);
+  ctx.lastRestoreMs = Object.values(times ?? {}).reduce((total, ms) => total + ms, 0);
   return last;
+}
+
+/** Truncates the series and phases to the checkpoint's offsets. */
+export async function truncateToCheckpoint(files, last) {
+  await truncateTo(files.series, last.offsets.series);
+  await truncateTo(files.phases, last.offsets.phases);
 }
 
 /** Live releases by plan index, from the series (rollbacks name their targets by plan index). */
@@ -106,8 +121,12 @@ function scheduleTraces(ctx, record) {
   }
 }
 
-/** Runs one operation: executes, checks, records. Throws (after keeping evidence) on a failure. */
+/**
+ * Runs one operation: executes, checks, records. Throws (after keeping evidence) on a failure. The endpoint is
+ * verified again first: the token and the preview credential go only to the run's own running container.
+ */
 export async function runOne(ctx, op, adjacent) {
+  await assertEndpoint(ctx.run);
   const status = () => ctx.core.call('sites.status', { site: ctx.site });
   const before = await status();
   const started = performance.now();
@@ -127,9 +146,21 @@ export async function runOne(ctx, op, adjacent) {
   return record;
 }
 
-/** Superlinear flags go to the series BEFORE the checkpoint, so its offsets keep them. */
-function flagsBefore(ctx, next, log) {
-  for (const flag of ctx.anomalies.atCheckpoint()) {
+/** Operation depths by plan index, from the series; checkpoint-adjacent operations map to null. */
+function depthsOf(records) {
+  const depths = new Map();
+  for (const record of records) {
+    if (record.type === 'op') depths.set(record.index, record.adjacent ? null : record.depthBefore);
+  }
+  return (index) => depths.get(index) ?? null;
+}
+
+/** Superlinear flags (kinds and publish phases) go to the series BEFORE the checkpoint, so its offsets keep them. */
+async function flagsBefore(ctx, next, log) {
+  await ctx.traces.drain();
+  const depthOf = depthsOf(await readLines(ctx.files.series));
+  const phaseFlags = phaseGrowthFlags(await readLines(ctx.files.phases), depthOf);
+  for (const flag of [...ctx.anomalies.atCheckpoint(), ...phaseFlags]) {
     appendLine(ctx.files.series, { type: 'flag', index: next, ...flag });
     log.write(`FLAG ${JSON.stringify(flag)}`);
   }
@@ -145,7 +176,7 @@ async function diskBefore(ctx, last) {
 export async function checkpointAt(ctx, next, keep, log, last) {
   const op = ctx.plan.ops[next - 1];
   const expected = { depth: op.expect.depthAfter, livePages: op.expect.livePages, preview: true };
-  flagsBefore(ctx, next, log);
+  await flagsBefore(ctx, next, log);
   await diskBefore(ctx, last);
   const manifest = await takeCheckpoint(ctx, next, expected, { keep });
   ctx.depthsTaken.add(expected.depth);
@@ -155,12 +186,21 @@ export async function checkpointAt(ctx, next, keep, log, last) {
   return manifest;
 }
 
+/** The bytes of the files in `dir` (kept traces), 0 when it does not exist. */
+async function folderBytes(dir) {
+  const names = await readdir(dir).catch(() => []);
+  let total = 0;
+  for (const name of names) total += (await stat(path.join(dir, name)).catch(() => ({ size: 0 }))).size;
+  return total;
+}
+
 /** The estimate of the rest (to the diagnostics file and the log); refuses to go on without enough disk. */
 export async function estimateAt(ctx, next, manifest, log) {
   const policy = ctx.plan.checkpointPolicy;
   const left = ctx.plan.ops.length - next;
   const keptLeft = policy.depths.filter((depth) => !ctx.depthsTaken.has(depth)).length + 1;
-  const fileBytes = (await lengthOf(ctx.files.series)) + (await lengthOf(ctx.files.phases));
+  const traceBytes = await folderBytes(ctx.files.traces);
+  const fileBytes = (await lengthOf(ctx.files.series)) + (await lengthOf(ctx.files.phases)) + traceBytes;
   const value = await estimate({
     records: await readLines(ctx.files.series),
     plan: ctx.plan,
@@ -174,7 +214,8 @@ export async function estimateAt(ctx, next, manifest, log) {
     dir: ctx.run.dir,
   });
   log.write(estimateLine(value));
-  appendLine(ctx.files.diagnostics, { type: 'estimate', index: next, ...value });
+  const memory = { jaegerMemoryLimit: ctx.run.jaegerMemory };
+  appendLine(ctx.files.diagnostics, { type: 'estimate', index: next, ...value, memory });
   if (!value.enoughDisk) throw new Error(`stopping: not enough free disk for the rest (${estimateLine(value)})`);
   return value;
 }

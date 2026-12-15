@@ -11,6 +11,7 @@ export const RUN_LABEL = 'dev.foliwake.bench.run';
 export const projectOf = (runId) => `foliwake-bench-${runId}`;
 export const dataVolumeOf = (run) => `${projectOf(run.id)}_data`;
 export const serviceContainerOf = (run) => `${projectOf(run.id)}-foliwake-1`;
+export const jaegerVolumeOf = (run) => `${projectOf(run.id)}_jaeger-data`;
 export const markerFile = (dir) => path.join(dir, 'owner.json');
 
 const labelsOf = (inspected) => inspected?.Config?.Labels ?? inspected?.Labels ?? {};
@@ -24,10 +25,19 @@ export function markerProblems(run, marker) {
   return problems;
 }
 
-/** Problems with the inspected containers and volumes of the run's project. */
-export function resourceProblems(run, { containers, volumes, service, dataVolume }, { complete = true } = {}) {
+/**
+ * Problems with the inspected resources of the run's project: those found by the Compose project label and
+ * those inspected by their expected names (the service, the data and Jaeger volumes) must all carry the run's
+ * label; a recreated volume under an expected name is not the run's.
+ */
+export function resourceProblems(run, resources, { complete = true } = {}) {
+  const { containers, volumes, service, dataVolume, jaegerVolume } = resources;
   const problems = [];
-  for (const item of [...containers, ...volumes]) {
+  const byName = [service, dataVolume, jaegerVolume].filter(Boolean);
+  const seen = new Set();
+  for (const item of [...containers, ...volumes, ...byName]) {
+    if (seen.has(item.Name)) continue;
+    seen.add(item.Name);
     const name = item.Name?.replace(/^\//, '') ?? '?';
     if (labelsOf(item)[RUN_LABEL] !== run.id) problems.push(`${name} does not carry ${RUN_LABEL}=${run.id}`);
   }
@@ -63,7 +73,9 @@ async function inspectedResources(run) {
   const volumes = await Promise.all((await listByFilter('volume', filter)).map((n) => inspect('volume', n)));
   const service = await inspect('container', serviceContainerOf(run));
   const dataVolume = await inspect('volume', dataVolumeOf(run));
-  return { containers: containers.filter(Boolean), volumes: volumes.filter(Boolean), service, dataVolume };
+  const jaegerVolume = await inspect('volume', jaegerVolumeOf(run));
+  const found = { containers: containers.filter(Boolean), volumes: volumes.filter(Boolean) };
+  return { ...found, service, dataVolume, jaegerVolume };
 }
 
 function refuse(what, problems) {
@@ -89,7 +101,7 @@ export async function assertEndpoint(run) {
 
 /** Refuses `up` when anything of the project already exists (it would not be the new run's). */
 export async function assertNothingExists(run) {
-  const { containers, volumes, service, dataVolume } = await inspectedResources(run);
-  const existing = [...containers, ...volumes, service, dataVolume].filter(Boolean);
+  const { containers, volumes, service, dataVolume, jaegerVolume } = await inspectedResources(run);
+  const existing = [...containers, ...volumes, service, dataVolume, jaegerVolume].filter(Boolean);
   refuse('up', existing.length ? [`${existing.length} resource(s) of ${projectOf(run.id)} already exist`] : []);
 }

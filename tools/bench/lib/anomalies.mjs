@@ -38,3 +38,39 @@ export function anomalyTracker() {
     },
   };
 }
+
+/** Median of each phase of the `step` steps in `reports`, per report list. */
+function phaseMedians(reports) {
+  const times = {};
+  for (const report of reports) {
+    for (const [name, phase] of Object.entries(report.phases)) (times[name] ??= []).push(phase.totalMs);
+  }
+  return Object.fromEntries(Object.entries(times).map(([name, list]) => [name, median(list)]));
+}
+
+/**
+ * Phases whose time grows faster than depth (design 3.3): for the main step `step`, each phase's median in the
+ * first and the last window of complete phase reports (checkpoint-adjacent operations left out), against the
+ * depth growth between those windows. `depthOf(index)` gives an operation's depth, or null when adjacent.
+ */
+export function phaseGrowthFlags(phases, depthOf, step = 'publish') {
+  const reports = phases.filter(
+    (report) => report.step === step && report.rootName && !report.incomplete && depthOf(report.index) !== null,
+  );
+  if (reports.length < 2 * MIN_SAMPLES) return [];
+  const size = Math.min(WINDOW, Math.floor(reports.length / 2));
+  const first = reports.slice(0, size);
+  const last = reports.slice(-size);
+  const depthGrowth =
+    median(last.map((r) => depthOf(r.index))) / Math.max(1, median(first.map((r) => depthOf(r.index))));
+  if (depthGrowth < 2) return [];
+  const before = phaseMedians(first);
+  const after = phaseMedians(last);
+  const flags = [];
+  for (const [name, now] of Object.entries(after)) {
+    const timeGrowth = now / before[name];
+    if (before[name] > 1 && timeGrowth > depthGrowth)
+      flags.push({ flag: 'superlinear-phase', step, phase: name, timeGrowth, depthGrowth });
+  }
+  return flags;
+}

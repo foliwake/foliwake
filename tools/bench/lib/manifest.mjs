@@ -89,7 +89,7 @@ export async function newManifest({
     host: hostFacts(),
     docker: await dockerHost(),
     store: { variant: 'sqlite', proxy: null },
-    tracing: { serverEnv, jaegerMaxTraces, storeSpans: false },
+    tracing: { serverEnv, jaegerMaxTraces, jaegerMemory: '1g', storeSpans: false },
     ports,
     origin,
     achieved: null,

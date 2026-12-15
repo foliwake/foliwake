@@ -60,6 +60,8 @@ function checkReleases(ctx, op, before, after, problems) {
   if (op.kind === 'code') {
     if (after.live.code_release === before.live.code_release) problems.push('code release: live code unchanged');
     if (after.live.content_release !== before.live.content_release) problems.push('code release: content changed');
+    if (after.live.code_release !== ctx.codeRelease?.codeRelease) problems.push('code release: not the prepared code');
+    if (after.live.source_revision !== ctx.codeRelease?.sourceRevision) problems.push('code release: other revision');
   }
 }
 
@@ -76,6 +78,7 @@ async function checkPages(ctx, op, problems) {
       continue;
     }
     const sources = [...body.matchAll(MEDIA_SRC)].map((match) => match[1]);
+    if (ctx.imagePages.has(id) && sources.length === 0) problems.push(`${id}: its image is not on the page`);
     if (sources.length) media[`${id}@${rev}`] = sources;
   }
   return media;

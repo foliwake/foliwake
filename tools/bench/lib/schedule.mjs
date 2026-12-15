@@ -52,6 +52,17 @@ function freePosition(sequence, from) {
   return at;
 }
 
+/**
+ * The sequence with every rollback after the head publish moved before it (kept in order), so the head-only
+ * page stays head-only and every rollback still has live operations to return to. Counts are unchanged.
+ */
+function rollbacksBeforeHead(sequence, head) {
+  const late = sequence.slice(head + 1).filter((op) => op.kind === 'rollback');
+  const rest = sequence.filter((op, index) => !(index > head && op.kind === 'rollback'));
+  const at = rest.indexOf(sequence[head]);
+  return [...rest.slice(0, at), ...late, ...rest.slice(at)];
+}
+
 /** The kinds in order, `initial` first, reserved events placed, the last publish adding the head-only page. */
 export function placeEvents(profile, random) {
   const sequence = random.shuffle(kindsOf(profile));
@@ -59,7 +70,7 @@ export function placeEvents(profile, random) {
     const position = place(sequence, freePosition(sequence, Math.round(at * (sequence.length - 1))), kind);
     sequence[position].event = event;
   }
-  const last = sequence.findLastIndex((op) => op.kind === 'publish' && !op.event);
-  sequence[last].event = 'head';
-  return [{ kind: 'initial', event: null }, ...sequence];
+  const head = sequence.findLastIndex((op) => op.kind === 'publish' && !op.event);
+  sequence[head].event = 'head';
+  return [{ kind: 'initial', event: null }, ...rollbacksBeforeHead(sequence, head)];
 }

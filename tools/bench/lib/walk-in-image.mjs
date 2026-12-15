@@ -2,7 +2,8 @@
 // stopped: `node /app/bench-walk.mjs <site>`. It walks the live chain from refs/live.json back to its first
 // release with the image's own store and record readers, and prints one JSON object: achieved depth,
 // releases per operation kind, pages in the head, distinct media keys ever listed on the chain, the preview
-// reference, and the sizes of the store and of every database under /data. Read-only by intent: it only
+// reference, every unfinished writer stored in its databases, and the sizes of the store and of every
+// database under /data. Read-only by intent: it only
 // reads records (opening the SQLite store may create its WAL files, as any reader does).
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -38,6 +39,50 @@ function storeSize(root) {
   } finally {
     db.close();
   }
+}
+
+const PUBLISHER_TERMINAL = "('done', 'failed', 'conflict', 'superseded', 'noop')";
+const WRITER_QUERIES = {
+  coreUnfinished: {
+    table: 'core_operations',
+    sql: "SELECT count(*) AS n FROM core_operations WHERE state IN ('queued', 'running', 'unknown')",
+  },
+  coreDeliveryPending: {
+    table: 'core_operations',
+    sql: "SELECT count(*) AS n FROM core_operations WHERE json_extract(delivery, '$.state') = 'pending'",
+  },
+  publisherUnfinished: {
+    table: 'operations',
+    sql: `SELECT count(*) AS n FROM operations WHERE state NOT IN ${PUBLISHER_TERMINAL}`,
+  },
+  invalidationsPending: {
+    table: 'invalidations',
+    sql: "SELECT count(*) AS n FROM invalidations WHERE state = 'pending'",
+  },
+};
+
+function hasTable(db, table) {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
+}
+
+/**
+ * Unfinished writers stored anywhere in the installation, over EVERY row (not a page of recent ones): core
+ * operations queued, running or unknown, or with delivery pending; publisher operations not in a terminal
+ * state; pending invalidations.
+ */
+function writers() {
+  const totals = Object.fromEntries(Object.keys(WRITER_QUERIES).map((name) => [name, 0]));
+  for (const { file } of databases(DATA).filter((entry) => /\.(sqlite|db)$/.test(entry.file))) {
+    const db = new DatabaseSync(path.join(DATA, file), { readOnly: true });
+    try {
+      for (const [name, { table, sql }] of Object.entries(WRITER_QUERIES)) {
+        if (hasTable(db, table)) totals[name] += db.prepare(sql).get().n;
+      }
+    } finally {
+      db.close();
+    }
+  }
+  return totals;
 }
 
 async function record(read) {
@@ -78,7 +123,7 @@ async function main() {
   const preview = previewRef.status === 'ok' ? previewRef.value : null;
   store.close?.();
   const facts = { store: { root: path.relative(DATA, roots[0]), ...storeSize(roots[0]) }, live, preview };
-  console.log(JSON.stringify({ ...facts, databases: databases(DATA) }));
+  console.log(JSON.stringify({ ...facts, writers: writers(), databases: databases(DATA) }));
 }
 
 await main();

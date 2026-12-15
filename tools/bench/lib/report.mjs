@@ -100,25 +100,46 @@ function curveSection(build) {
   return section('Time against depth (exploratory: the mixed build)', curveTable, 'Publish phases, median ms:', phases);
 }
 
-function sectionA(A) {
-  const rows = Object.entries(A.mainServerMs).map(([depth, v]) => [
+function probeRow(A, depth) {
+  const checks = A.checks[depth];
+  const main = A.mainServerMs[depth] ?? {};
+  return [
     depth,
-    v.n,
-    ms(v.p50),
-    ms(v.max),
+    checks.n,
+    ms(main.p50),
+    ms(main.max),
+    ms(A.mainClientMs[depth]?.p50),
+    ms(A.acceptToTraceStartMs[depth]?.p50),
     ms(A.steps.sync[depth]?.p50),
     ms(A.steps.preview[depth]?.p50),
     ms(A.totalMs[depth]?.p50),
-    v.wrong,
-  ]);
-  const header = ['depth', 'n', 'publish p50 ms', 'publish max ms', 'sync p50 ms', 'preview p50 ms', 'whole p50 ms'];
-  header.push('wrong');
-  return section('A. The same 10-page publish against depth (restored checkpoints, interleaved)', table(header, rows));
+    checks.wrong,
+    checks.unverified,
+  ];
+}
+
+function probePhaseTable(phases) {
+  const depths = Object.keys(phases);
+  const last = phases[depths.at(-1)] ?? {};
+  const names = Object.keys(last)
+    .sort((a, b) => last[b] - last[a])
+    .slice(0, 8);
+  const rows = names.map((name) => [name, ...depths.map((depth) => ms(phases[depth][name]))]);
+  return table(['publish phase (median ms)', ...depths.map((depth) => `depth ${depth}`)], rows);
+}
+
+function sectionA(A) {
+  const header = ['depth', 'probes', 'publish p50 ms', 'publish max ms', 'client p50 ms', 'accept to trace p50 ms'];
+  header.push('sync p50 ms', 'preview p50 ms', 'whole p50 ms', 'wrong', 'unverified');
+  const rows = Object.keys(A.checks).map((depth) => probeRow(A, depth));
+  const note = 'Latency from probes checked right only. Unverified: probes recorded before checks existed.';
+  const title = 'A. The same 10-page publish against depth (restored checkpoints, interleaved)';
+  return section(title, note, table(header, rows), probePhaseTable(A.phases));
 }
 
 function sectionC(C) {
-  const rows = Object.entries(C).map(([key, v]) => [key, v.n, ms(v.p50), ms(v.max), v.wrong]);
-  const header = ['key', 'n', 'ttfb p50 ms', 'ttfb max ms', 'wrong answers'];
+  const rows = Object.entries(C).map(([key, v]) => [key, v.n, ms(v.p50), ms(v.max), v.wrong, v.unverified]);
+  const header = ['key', 'n', 'ttfb p50 ms', 'ttfb max ms', 'wrong answers', 'unverified'];
   return section('C. Delivery, cold (a process restart before each request)', table(header, rows));
 }
 

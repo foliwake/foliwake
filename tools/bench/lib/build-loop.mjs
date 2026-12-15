@@ -4,23 +4,28 @@
 import { mkdir } from 'node:fs/promises';
 
 import { anomalyTracker } from './anomalies.mjs';
-import { checkpointAt, estimateAt, liveReleases, resumePoint, runOne, writeState } from './build.mjs';
+import {
+  checkpointAt,
+  estimateAt,
+  liveReleases,
+  recoverOffline,
+  runOne,
+  truncateToCheckpoint,
+  writeState,
+} from './build.mjs';
 import { checkpoints, restoreCheckpoint } from './checkpoint.mjs';
 import { openContext, runDirOf } from './context.mjs';
 import { withRunLock } from './run-lock.mjs';
 import { updateManifest } from './manifest.mjs';
 import { folderAfter } from './plan-model.mjs';
 import { progressLog } from './progress.mjs';
-import { ensureRunning } from './service.mjs';
 import { readLines } from './series.mjs';
 import { traceCollector } from './traces.mjs';
 
 const ADJACENT = 5;
 
+/** The online context, once the installation is recovered and running. */
 async function buildContext(id) {
-  const offline = await openContext(id, { online: false });
-  if (offline.manifest.downAt) throw new Error(`run ${id} was torn down`);
-  await ensureRunning(offline.run);
   const ctx = await openContext(id);
   await mkdir(ctx.files.traces, { recursive: true, mode: 0o700 });
   ctx.anomalies = anomalyTracker();
@@ -79,28 +84,34 @@ export function build(id, options = {}) {
 }
 
 async function buildLocked(id, options) {
+  const offline = await openContext(id, { online: false });
+  if (offline.manifest.downAt) throw new Error(`run ${id} was torn down`);
+  const log = progressLog(offline.files.progress, null);
+  const resumed = await recoverOffline(offline, undefined, log);
   const ctx = await buildContext(id);
-  const log = progressLog(ctx.files.progress, ctx.plan.ops.length);
+  ctx.lastRestoreMs = offline.lastRestoreMs;
+  log.total = ctx.plan.ops.length;
   const signal = {};
   const onSignal = (name) => () => (signal.stop = name);
   const handlers = { SIGINT: onSignal('SIGINT'), SIGTERM: onSignal('SIGTERM') };
   for (const [name, handler] of Object.entries(handlers)) process.on(name, handler);
   try {
-    return await buildFrom(ctx, log, options, signal);
+    return await buildFrom(ctx, log, options, signal, resumed);
   } finally {
     for (const [name, handler] of Object.entries(handlers)) process.off(name, handler);
     await ctx.traces.drain();
   }
 }
 
-async function buildFrom(ctx, log, options, signal) {
-  const resumed = await resumePoint(ctx, log);
+async function buildFrom(ctx, log, options, signal, resumed) {
+  await truncateToCheckpoint(ctx.files, resumed);
   await writeState(ctx.files.state, { running: true, since: resumed.index });
   await rebuildState(ctx, resumed.index);
   const started = Date.now();
   let adjacentLeft = ADJACENT;
   let last = resumed;
   log.write(`build from ${resumed.index} of ${ctx.plan.ops.length}`);
+  if (resumed.index > 0) await estimateAt(ctx, resumed.index, resumed, log);
   for (let index = resumed.index; index < ctx.plan.ops.length; index++) {
     const reason = stopReason(options, started, signal) ?? (options.pilot && index >= options.pilot ? 'pilot' : null);
     if (reason) return stopCleanly(ctx, log, index, last, reason);

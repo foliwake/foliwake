@@ -41,14 +41,15 @@ export async function coldKeys(ctx, keys, reps) {
   return samples;
 }
 
-/** Every key once (unmeasured): the warm state the warm scenarios start from. */
+/** Every key once (not timed): the warm state the warm scenarios start from. Its answers are checked too. */
 export async function warmUp(ctx, keys) {
-  for (const key of keys) await fetchKey(ctx, key);
+  const samples = [];
+  for (const key of keys) samples.push(await fetchKey(ctx, key));
+  return samples;
 }
 
-/** D (warm): each key `count` times in a row on a warm process. */
+/** D (warm): each key `count` times in a row on a warm process (warmUp first). */
 export async function warmKeys(ctx, keys, count) {
-  await warmUp(ctx, keys);
   const out = {};
   for (const key of keys) {
     const samples = [];

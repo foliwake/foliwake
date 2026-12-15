@@ -199,6 +199,7 @@ test('a snapshot or a restore is refused unless the walk matches the plan and th
   const walk = {
     live: { depth: 5, ref: { generation: 5, site_release: 'sr_a' }, head: { pages: 10 } },
     preview: { site_release: 'sr_p' },
+    writers: { coreUnfinished: 0, coreDeliveryPending: 0, publisherUnfinished: 0, invalidationsPending: 0 },
   };
   assert.deepEqual(walkProblems(walk, { depth: 5, livePages: 10, preview: true }), []);
   assert.equal(walkProblems(walk, { depth: 6, livePages: 10 }).length, 2);
@@ -282,7 +283,14 @@ test('expected effects: live advance, parent, kind, preview identity and page re
     ['b', '/b'],
   ]);
   const steps = [{ name: 'preview', result: { siteRelease: 'sr_p2' } }];
-  const ctx = { port, liveBase: 'http://bench.live.localhost', pathOf, steps, liveOf: new Map() };
+  const ctx = {
+    port,
+    liveBase: 'http://bench.live.localhost',
+    pathOf,
+    steps,
+    liveOf: new Map(),
+    imagePages: new Set(),
+  };
   const live = (generation, release, parent) => ({
     generation,
     site_release: release,

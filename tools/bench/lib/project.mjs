@@ -10,9 +10,14 @@ const require = createRequire(import.meta.url);
 const GIT_TIMEOUT_MS = 60_000;
 const STYLES = 'styles/styles.css';
 
-/** Git for the project only: a fixed identity, no global or system configuration (hooks, signing). */
+/**
+ * Git for the project only: a controlled environment (no inherited GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE or
+ * configuration variables), a fixed identity, no global or system configuration (hooks, signing).
+ */
 const GIT_ENV = {
-  ...process.env,
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+  LANG: process.env.LANG ?? 'C',
   GIT_AUTHOR_NAME: 'bench',
   GIT_AUTHOR_EMAIL: 'bench@example.com',
   GIT_COMMITTER_NAME: 'bench',

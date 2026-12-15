@@ -28,6 +28,7 @@ export function runOf(dir, manifest) {
     image: manifest.image,
     serverEnv: manifest.tracing.serverEnv,
     jaegerMaxTraces: manifest.tracing.jaegerMaxTraces,
+    jaegerMemory: manifest.tracing.jaegerMemory ?? '1g',
   };
 }
 
@@ -46,6 +47,11 @@ export function filesOf(dir) {
     results: path.join(dir, 'results.json'),
     report: path.join(dir, 'report.md'),
   };
+}
+
+/** Pages that carry an image (the plan's pages and the pages it adds, which all have one). */
+function imagePagesOf(plan) {
+  return new Set([...plan.pages.filter((page) => page.image).map((page) => page.id), ...Object.values(NEW_PAGES)]);
 }
 
 function pathsOf(plan) {
@@ -89,6 +95,7 @@ export async function openContext(id, { online = true } = {}) {
     liveBase: `http://${SITE}.live.localhost:${run.port}`,
     previewBase: `http://${SITE}.preview.localhost:${run.port}`,
     pathOf: pathsOf(plan),
+    imagePages: imagePagesOf(plan),
     project: path.join(dir, 'project'),
   };
 }

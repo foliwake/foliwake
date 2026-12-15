@@ -19,6 +19,8 @@ function mapValues(object, change) {
 const values = (list, field) => list.map((item) => item[field]).filter((value) => Number.isFinite(value));
 const wrongCount = (list) => list.filter((item) => item.correct === false).length;
 const errorCount = (list) => list.filter((item) => item.error).length;
+/** Samples recorded before answers were checked (no `correct` field): neither right nor wrong. */
+const unverifiedCount = (list) => list.filter((item) => item.correct === undefined).length;
 
 /** Whether a phase report holds its operation's root span (a trace fetched early may not). */
 const hasRoot = (report) => Boolean(report?.rootName?.startsWith('foliwake.operation.'));
@@ -108,20 +110,44 @@ function publishPhases(steps, depth) {
 /** Summaries of `field` per value of `by`, with the count of wrong answers. */
 export function summarizeBy(samples, by, field = 'ttfbMs') {
   const groups = groupBy(samples, (sample) => sample[by]);
-  return mapValues(groups, (list) => ({ ...summary(values(list, field)), wrong: wrongCount(list) }));
+  const counts = (list) => ({ wrong: wrongCount(list), unverified: unverifiedCount(list) });
+  return mapValues(groups, (list) => ({ ...summary(values(list, field)), ...counts(list) }));
 }
 
+/** The probe's publish phases: median ms of each phase per depth (complete reports only). */
+function probePhases(samples) {
+  const byDepth = groupBy(samples, (sample) => sample.depth);
+  return mapValues(byDepth, (list) => {
+    const reports = list
+      .flatMap((sample) => sample.steps ?? [])
+      .filter((step) => step.name === 'publish' && hasRoot(step.report) && !step.report.incomplete)
+      .map((step) => step.report);
+    const times = {};
+    for (const report of reports) {
+      for (const [name, phase] of Object.entries(report.phases)) (times[name] ??= []).push(phase.totalMs);
+    }
+    return mapValues(times, (values) => summary(values).p50);
+  });
+}
+
+/** Scenario A: latency from probes whose result was checked right only; failed probes are counted apart. */
 function scenarioA(samples) {
+  const good = samples.filter((sample) => sample.correct === true);
   const stepsNamed = (name) =>
-    samples.flatMap((sample) =>
+    good.flatMap((sample) =>
       (sample.steps ?? []).filter((step) => step.name === name).map((step) => ({ ...step, depth: sample.depth })),
     );
+  const publishSteps = stepsNamed('publish').map((step) => ({ ...step, queueMs: queueOf(step, step.report) }));
   return {
-    mainServerMs: summarizeBy(samples, 'depth', 'mainServerMs'),
-    totalMs: summarizeBy(samples, 'depth', 'totalMs'),
+    checks: summarizeBy(samples, 'depth', 'totalMs'),
+    mainServerMs: summarizeBy(good, 'depth', 'mainServerMs'),
+    mainClientMs: summarizeBy(good, 'depth', 'mainClientMs'),
+    totalMs: summarizeBy(good, 'depth', 'totalMs'),
+    acceptToTraceStartMs: summarizeBy(publishSteps, 'depth', 'queueMs'),
     steps: mapValues({ sync: 0, preview: 0, publish: 0 }, (_, name) =>
       summarizeBy(stepsNamed(name), 'depth', 'serverMs'),
     ),
+    phases: probePhases(good),
   };
 }
 

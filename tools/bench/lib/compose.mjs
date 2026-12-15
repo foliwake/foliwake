@@ -31,6 +31,7 @@ function overrideYaml(run) {
     environment,
     '  jaeger:',
     `    labels: ${label}`,
+    `    mem_limit: '${run.jaegerMemory}'`,
     "    restart: 'no'",
     'volumes:',
     `  data: { labels: ${label} }`,

@@ -78,15 +78,18 @@ report there. Nothing uploads by itself.
   time grows faster than depth is flagged. The first five operations after a checkpoint or a restore are
   marked checkpoint-adjacent and left out of medians.
 - Checkpoints: before the first operation, every `checkpoint.every` operations, at the profile's depths and
-  at the end. Writers fenced on both layers (every publisher operation in a terminal state, every core
-  operation finished, no delivery or invalidation pending), service stopped, the data volume and the project
-  folder archived, the archive itself unpacked into a temporary volume and walked with the image's own readers
-  (depth, head size, both references), then the manifest published by rename. Depth checkpoints and the last
-  are kept; the others rotate. There must be room for the snapshot first.
-- Restart: a clean stop (time limit, signal, pilot) ends on a checkpoint. After any other stop (including a
-  missing or malformed state file) the next `build` restores the last checkpoint, walks the restored volume
-  against its manifest before starting the service, truncates the series to its offsets (a series shorter
-  than them is refused) and continues from its index.
+  at the end. Writers fenced (online: publisher operations terminal, recent core operations finished, nothing
+  pending), service stopped, the data volume and the project folder archived, and the archive itself unpacked
+  into a temporary volume and walked with the image's own readers: depth, head size, both references, and no
+  stored unfinished writer in any database (all rows: core operations, delivery, publisher operations,
+  invalidations). Then the manifest is published by rename. Depth checkpoints and the last are kept; the
+  others rotate. There must be room for the snapshot first.
+- Restart: a clean stop (time limit, signal, pilot) ends on a checkpoint. Recovery is decided offline under the
+  run lock: after any other stop (including a missing or malformed state file) the last checkpoint is restored
+  and the restored volume walked against its manifest before the service starts or any request carries the
+  token. The series is truncated to the checkpoint's offsets (a shorter one is refused), the estimate is
+  checked again, and the build continues from its index. The endpoint is verified again before every
+  operation.
 
 ## Scenarios
 
@@ -103,7 +106,8 @@ report there. Nothing uploads by itself.
   Docker's walk has no release limit, so the metric is its cost. Memory is the container's (`docker stats`),
   not the process's resident size.
 
-Every answer is checked against its key's history; a failed request counts as wrong. Any wrong answer fails
+Every answer is checked against its key's history (an image must hash to the SHA-256 its `/media/` address
+names; every reserved key must exist); a failed request, warm-up included, counts as wrong. Any wrong answer fails
 `measure` after `measure.json` (the evidence) is written.
 
 ## Profiles and their limits

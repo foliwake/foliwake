@@ -35,6 +35,10 @@ export function walkProblems(walk, expected) {
   if (walk.live.head.pages !== expected.livePages) {
     problems.push(`${walk.live.head.pages} pages in the head, expected ${expected.livePages}`);
   }
+  if (!walk.writers) problems.push('the walk did not check stored writers');
+  for (const [name, count] of Object.entries(walk.writers ?? {})) {
+    if (count > 0) problems.push(`${count} stored writer(s): ${name}`);
+  }
   if (expected.liveRelease && walk.live.ref.site_release !== expected.liveRelease) problems.push('live differs');
   if (expected.previewRelease && walk.preview?.site_release !== expected.previewRelease) {
     problems.push('preview differs');

@@ -39,20 +39,21 @@ function pageMix(ctx, count) {
 }
 
 async function loadCells(ctx, mix, settings) {
-  await warmUp(ctx, mix);
+  const warmed = await warmUp(ctx, mix);
   const concurrency = [];
   for (const clients of settings.concurrency) {
     concurrency.push(await closedLoop(ctx, mix, clients, settings.warmRequests));
   }
   const open = await openLoop(ctx, mix, settings.openLoopRate, settings.warmRequests);
-  return { concurrency, openLoop: open };
+  return { warmed, concurrency, openLoop: open };
 }
 
 async function deliveryScenarios(ctx, keys, settings) {
   const C = await coldKeys(ctx, keys, settings.walkReps);
+  const warmedKeys = await warmUp(ctx, keys);
   const warm = await warmKeys(ctx, keys, settings.warmRequests);
   const mix = pageMix(ctx, settings.burst);
-  const cells = await loadCells(ctx, mix, settings);
+  const { warmed, ...cells } = await loadCells(ctx, mix, settings);
   const head = keys.find((key) => key.name === 'head-only-page');
   const bursts = {
     oneKey: await burst(
@@ -61,7 +62,7 @@ async function deliveryScenarios(ctx, keys, settings) {
     ),
     distinctKeys: await burst(ctx, mix),
   };
-  return { C, D: { warm, ...cells, bursts } };
+  return { C, D: { warmUp: [...warmedKeys, ...warmed], warm, ...cells, bursts } };
 }
 
 /** Wrong answers (incorrect or failed requests, failed probes) per scenario; empty when all are right. */
@@ -70,6 +71,7 @@ export function failuresOf({ A, C, D, E }) {
   const counts = {
     A: wrong(A),
     C: wrong(C),
+    'D.warmUp': wrong(D.warmUp ?? []),
     'D.warm': wrong(Object.values(D.warm).flat()),
     'D.concurrency': wrong(D.concurrency.flatMap((cell) => cell.samples)),
     'D.openLoop': wrong(D.openLoop.samples),

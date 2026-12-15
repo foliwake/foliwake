@@ -149,12 +149,27 @@ function planOne(context, op) {
   return op;
 }
 
-/** Turns a rollback that has no valid target into a publish, swapping kinds with the next plain publish. */
+/**
+ * A rollback without a valid target swaps kinds with the next plain publish before the head publish (counts
+ * unchanged). When there is none, the plan cannot be made for this seed: it is refused, never changed.
+ */
 function fixRollback(context, sequence, index) {
   if (sequence[index].kind !== 'rollback' || rollbackTargets(context).length > 0) return;
-  const later = sequence.findIndex((op, j) => j > index && op.kind === 'publish' && !op.event);
-  if (later >= 0) sequence[later].kind = 'rollback';
+  const head = sequence.findIndex((op) => op.event === 'head');
+  const later = sequence.findIndex((op, j) => j > index && j < head && op.kind === 'publish' && !op.event);
+  if (later < 0) throw new Error(`plan ${context.profile.name}: rollback ${index} has no target; try another seed`);
+  sequence[later].kind = 'rollback';
   sequence[index].kind = 'publish';
+}
+
+/** Refuses a plan whose operation counts differ from the profile's mix. */
+export function checkMix(profile, ops) {
+  const counts = {};
+  for (const op of ops) counts[op.kind] = (counts[op.kind] ?? 0) + 1;
+  for (const [kind, wanted] of Object.entries(profile.mix)) {
+    if ((counts[kind] ?? 0) !== wanted)
+      throw new Error(`plan ${profile.name}: ${counts[kind] ?? 0} ${kind}, ${wanted} asked`);
+  }
 }
 
 /** The plan: { seed, profile, pages, ops }. */
@@ -169,6 +184,7 @@ export function generatePlan(profile, seed) {
     fixRollback(context, sequence, index);
     ops.push(planOne(context, { index, ...sequence[index] }));
   }
+  checkMix(profile, ops);
   const policy = { checkpointPolicy: profile.checkpoint, measure: profile.measure };
   const finalLive = Object.fromEntries(state.live);
   return {

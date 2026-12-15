@@ -70,6 +70,7 @@ async function codeOp(ctx, op) {
   const after = await status(ctx);
   const prepared = after.previewVersion?.prepared_for_code;
   if (!prepared) throw new Error('the code preview prepared no code release');
+  ctx.codeRelease = { codeRelease: prepared, sourceRevision: `git:${code.commit}` };
   const input = {
     site: ctx.site,
     code: prepared,

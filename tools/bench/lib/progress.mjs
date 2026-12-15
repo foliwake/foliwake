@@ -22,7 +22,9 @@ export function progressLog(file, totalOps) {
   const started = Date.now();
   let done = 0;
   const write = (line) => appendText(file, `${new Date().toISOString()} ${line}`);
-  return {
+  const log = {
+    /** Operations in the plan (set later when the plan is read after recovery). */
+    total: totalOps,
     write,
     /** One operation finished. */
     async op(record, totalMs, startIndex) {
@@ -33,12 +35,13 @@ export function progressLog(file, totalOps) {
       if (Date.now() - lastSummary < MINUTE_MS) return;
       lastSummary = Date.now();
       const rate = done / ((Date.now() - started) / MINUTE_MS);
-      const remaining = totalOps - record.index - 1;
+      const remaining = log.total - record.index - 1;
       const end = new Date(Date.now() + (remaining / Math.max(rate, 1e-9)) * MINUTE_MS).toISOString();
       const free = await freeBytes(file.replace(/[^/]+$/, ''));
-      write(`summary done=${record.index + 1}/${totalOps} rate=${rate.toFixed(1)}/min end≈${end} free=${gib(free)}`);
+      write(`summary done=${record.index + 1}/${log.total} rate=${rate.toFixed(1)}/min end≈${end} free=${gib(free)}`);
     },
   };
+  return log;
 }
 
 /** Milliseconds per operation of each kind, from the series records (checkpoint-adjacent ones excluded). */
