@@ -9,7 +9,7 @@ import { completeManifest } from './achieved.mjs';
 import { writeTextAtomic } from './atomic.mjs';
 import { recoverOffline, writeState } from './build.mjs';
 import { checkpoints, restoreCheckpoint } from './checkpoint.mjs';
-import { openContext, runDirOf } from './context.mjs';
+import { openContext, readPlan, runDirOf } from './context.mjs';
 import { markerOf } from './content.mjs';
 import { burst, closedLoop, coldKeys, openLoop, walkAtDepth, warmKeys, warmUp } from './delivery.mjs';
 import { reservedKeys } from './keys.mjs';
@@ -120,9 +120,10 @@ async function recover(id) {
 }
 
 /** Completes run.json from the final checkpoint (a build killed right after it left the fields empty). */
-async function complete(id) {
+export async function completeFromFinal(id) {
   const offline = await openContext(id, { online: false });
-  await completeManifest(offline, (await depthCheckpoints(offline)).final);
+  const plan = await readPlan(offline);
+  await completeManifest(offline, (await depthCheckpoints({ ...offline, plan })).final);
 }
 
 /**
@@ -145,7 +146,7 @@ async function measureLocked(id) {
   const state = {};
   return measureSteps({
     recover: () => recover(id),
-    complete: () => complete(id),
+    complete: () => completeFromFinal(id),
     open: async () => {
       state.ctx = await openContext(id);
       Object.assign(state, await depthCheckpoints(state.ctx));

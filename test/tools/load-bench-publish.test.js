@@ -14,7 +14,7 @@ import { achievedFrom, completeManifest } from '../../tools/bench/lib/achieved.m
 import { phaseFlags } from '../../tools/bench/lib/build.mjs';
 import { OUT, openContext } from '../../tools/bench/lib/context.mjs';
 import { exportRun } from '../../tools/bench/lib/export.mjs';
-import { measureSteps, recordMeasurement } from '../../tools/bench/lib/measure.mjs';
+import { completeFromFinal, measureSteps, recordMeasurement } from '../../tools/bench/lib/measure.mjs';
 import { ENDPOINT_TTL_MS, endpointGuard } from '../../tools/bench/lib/ownership.mjs';
 import { writeReport } from '../../tools/bench/lib/report.mjs';
 
@@ -148,6 +148,21 @@ test('a build killed after its final checkpoint gets its achieved workload and s
   assert.equal(manifest.achieved.pagesInHead, 9);
   assert.deepEqual(manifest.achieved.operationsByKind, { initial: 1, publish: 1 });
   assert.deepEqual(manifest.snapshot, { checkpoint: 2, ...FINAL.files });
+});
+
+test('measure finds the final checkpoint and completes the manifest from the run folder alone', async () => {
+  const { id, dir } = await fakeRun();
+  await writeFile(path.join(dir, 'plan.json'), JSON.stringify({ depth: 3, ops: [{}, {}], finalLive: {} }));
+  const ops = [0, 1].map((index) => JSON.stringify({ type: 'op', index, kind: 'publish' }));
+  await writeFile(path.join(dir, 'series.jsonl'), `${ops.join('\n')}\n`);
+  await assert.rejects(completeFromFinal(id), /the build has not finished/);
+  const folder = path.join(dir, 'checkpoints', 'cp-000002');
+  await mkdir(folder, { recursive: true });
+  await writeFile(path.join(folder, 'manifest.json'), JSON.stringify({ ...FINAL, keep: true, depth: 3 }));
+  await completeFromFinal(id);
+  const manifest = JSON.parse(await readFile(path.join(dir, 'run.json'), 'utf8'));
+  assert.equal(manifest.achieved.depth, 3);
+  assert.equal(manifest.snapshot.checkpoint, 2);
 });
 
 test('a final checkpoint with operations missing from the series is refused', () => {
