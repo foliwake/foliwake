@@ -1,0 +1,76 @@
+// Runs INSIDE the pinned image, in a throwaway container on the bench's data volume, with the service
+// stopped: `node /app/bench-walk.mjs <site>`. It walks the live chain from refs/live.json back to its first
+// release with the image's own store and record readers, and prints one JSON object: achieved depth,
+// releases per operation kind, pages in the head, distinct media keys ever listed on the chain, the preview
+// reference, every unfinished writer stored in its databases, and the sizes of the store and of every
+// database under /data (the writer check is stored-writers.mjs, mounted beside it as bench-writers.mjs).
+// Read-only by intent: it only
+// reads records (opening the SQLite store may create its WAL files, as any reader does).
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+import { createRawReader } from '@foliwake/versioned-repository/foliwake-records';
+import { createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
+
+import { databases, storedWriters } from './bench-writers.mjs';
+
+const DATA = '/data';
+const STORE_FILE = 'foliwake-store.sqlite';
+
+function storeRoots() {
+  return databases(DATA)
+    .filter((entry) => path.basename(entry.file) === STORE_FILE)
+    .map((entry) => path.join(DATA, path.dirname(entry.file)));
+}
+
+function storeSize(root) {
+  const db = new DatabaseSync(path.join(root, STORE_FILE), { readOnly: true });
+  try {
+    return db.prepare('SELECT count(*) AS objects, coalesce(sum(length(bytes)), 0) AS bytes FROM objects').get();
+  } finally {
+    db.close();
+  }
+}
+
+async function record(read) {
+  const answer = await read();
+  if (answer.status !== 'ok') throw new Error(`${answer.key}: ${answer.status}`);
+  return answer.value;
+}
+
+/** The chain from `ref` back to its first release, newest first, with each content release's media. */
+async function walkChain(reader, channel) {
+  const ref = await reader.readRefRecord(channel);
+  if (ref.status === 'missing') return null;
+  const kinds = {};
+  const media = new Set();
+  const seen = new Set();
+  let head = null;
+  let id = ref.value.site_release;
+  while (id) {
+    if (seen.has(id)) throw new Error(`cycle at ${id}`);
+    seen.add(id);
+    const release = await record(() => reader.readSiteReleaseRecord(channel, id));
+    kinds[release.operation.kind] = (kinds[release.operation.kind] ?? 0) + 1;
+    const content = await record(() => reader.readContentReleaseRecord(channel, release.content_release));
+    for (const entry of Object.values(content.entries)) for (const key of entry.media) media.add(key);
+    head ??= { siteRelease: id, contentRelease: release.content_release, pages: Object.keys(content.entries).length };
+    id = release.parent;
+  }
+  return { ref: ref.value, depth: seen.size, kinds, head, mediaEver: media.size };
+}
+
+async function main() {
+  const roots = storeRoots();
+  if (roots.length !== 1) throw new Error(`expected one site store under ${DATA}, found ${roots.length}`);
+  const store = createFilesystemStore({ root: roots[0] });
+  const reader = createRawReader(store);
+  const live = await walkChain(reader, 'live');
+  const previewRef = await reader.readRefRecord('preview');
+  const preview = previewRef.status === 'ok' ? previewRef.value : null;
+  store.close?.();
+  const facts = { store: { root: path.relative(DATA, roots[0]), ...storeSize(roots[0]) }, live, preview };
+  console.log(JSON.stringify({ ...facts, writers: storedWriters(DATA), databases: databases(DATA) }));
+}
+
+await main();

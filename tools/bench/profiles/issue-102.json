@@ -1,0 +1,29 @@
+{
+  "name": "issue-102",
+  "description": "Issue-102 depth and head size: 150 releases, 700 pages (its media count is not matched).",
+  "depth": 150,
+  "pages": 700,
+  "pagesPerFolder": 50,
+  "imagePages": 300,
+  "maxParagraphs": 3,
+  "maxPagesPerPublish": 20,
+  "mix": {
+    "code": 5,
+    "rollback": 3,
+    "unpublish": 5,
+    "preview": 8
+  },
+  "checkpoint": {
+    "every": 50,
+    "depths": [10, 100, 150],
+    "keep": 2
+  },
+  "measure": {
+    "probeReps": 10,
+    "walkReps": 3,
+    "warmRequests": 1000,
+    "concurrency": [1, 8, 64, 256],
+    "burst": 100,
+    "openLoopRate": 500
+  }
+}

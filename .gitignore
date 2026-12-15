@@ -15,3 +15,6 @@ dist.old-*
 /website/.vitepress/cache/
 /website/.vitepress/dist/
 /test/packages/.readme-examples-*/
+
+# Load-test bench runs (results, snapshots, secrets): never committed
+/tools/bench/out/
