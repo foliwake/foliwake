@@ -96,7 +96,7 @@ export async function assertWithoutBytes(get, file) {
   }
 }
 
-/** Every row of the contract's table. */
+/** The request rows of the contract's table. The store-failure rows are tested on the origin: ranges-only.test.js. */
 export async function assertPartsOnly(get, file) {
   await assertRefusals(get, file);
   await assertParts(get, file);

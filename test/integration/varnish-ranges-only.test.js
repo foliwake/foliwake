@@ -108,7 +108,7 @@ for (const [name, render] of Object.entries(TEMPLATES)) {
         assert.deepEqual(seenOf(pathname).slice(before), [passed, passed, { ...passed, range: null }]);
       });
 
-      test(`${where}: every row of the contract`, T, () => {
+      test(`${where}: every request row of the contract`, T, () => {
         return assertPartsOnly((options) => ask(pathname, options), large);
       });
 
