@@ -47,7 +47,7 @@ export interface AssetBlob extends BlobId {
  */
 export interface AssetOutcome {
   blob: AssetBlob;
-  state: 'present' | 'uploaded' | 'missing' | 'unverified' | 'refused';
+  state: 'present' | 'uploaded' | 'missing' | 'verifying' | 'unverified' | 'refused';
   code?: string;
   message?: string;
 }
@@ -176,6 +176,7 @@ const isStored = (outcome: AssetOutcome): boolean => outcome.state === 'present'
 export function outcomeLine(outcome: AssetOutcome): string {
   const { blob } = outcome;
   if (outcome.state === 'missing') return `${blob.path}: not stored, and no local copy to upload`;
+  if (outcome.state === 'verifying') return `${blob.path}: stored, its whole check still runs; try again later`;
   if (outcome.state === 'unverified') return `${blob.path}: stored, but no check of the whole file has passed`;
   return `${blob.path}: refused (${outcome.code}): ${outcome.message}`;
 }

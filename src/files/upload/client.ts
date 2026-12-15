@@ -279,7 +279,7 @@ function isSessionAction(upload: Record<string, unknown>, file: Declared): boole
 /** Whether the batch answer is one of the upload API's, about this file (its SHA-256), in a shape that fits it. */
 function fitsFile(answer: ObjectAnswer, file: Declared): boolean {
   if (answer === null || typeof answer !== 'object' || answer.sha256 !== file.sha256) return false;
-  if (answer.status === 'present' || answer.status === 'unverified') return true;
+  if (['present', 'verifying', 'unverified'].includes(answer.status)) return true;
   if (answer.status === 'refused') return typeof answer.code === 'string';
   if (answer.status === 'uploading') return Number.isFinite(answer.retryAfter) && answer.retryAfter >= 0;
   if (answer.status !== 'missing' || answer.upload === null || typeof answer.upload !== 'object') return false;
@@ -329,7 +329,7 @@ export async function uploadFile(options: UploadClientOptions, file: LocalFile):
     if (answer === undefined) throw unexpectedAnswer(200, 'without an answer');
     if (answer.status === 'present') return { status: 'present', sent: tally.sent };
     if (answer.status === 'refused') throw new UploadClientError(422, answer.code, answer.message);
-    if (answer.status === 'unverified') throw notVerified();
+    if (answer.status === 'verifying' || answer.status === 'unverified') throw notVerified();
     if (answer.status === 'missing') {
       const sent = await sendMissing(options, file, answer.upload, { tally, again: newSessions-- > 0 });
       if (sent) return { status: 'present', sent: tally.sent };

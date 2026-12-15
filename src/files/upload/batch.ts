@@ -1,16 +1,16 @@
 // The batch check (file-layer §6.1): for each declared file, `present` (stored, checked, nothing to send),
 // `missing` (with where to upload it), `uploading` (another caller's session is sending it now, by its upload claim:
-// ask again later), `unverified` (a large indexed file that is stored, without a receipt of its whole check) or
-// `refused` (before any byte). The shape follows the Git LFS batch API. No claim of the collector is written yet
+// ask again later), `verifying` or `unverified` (a large indexed file that is stored without a receipt: its whole check
+// runs here, or not; large-state.ts) or `refused` (before any byte). The shape follows the Git LFS batch API. No claim of the collector is written yet
 // (slice 10a-1, file-layer §11.5): nothing is deleted before then, so the `claim` field is absent.
-// `operation: "check"` (slice 4d, `foliwake asset status`) answers only `present`, `missing`, `unverified` or
-// `refused`: it begins no upload session, ends none and claims nothing, so asking about a file never makes another
-// uploader wait.
+// `operation: "check"` (slice 4d, `foliwake asset status`) begins no upload session, ends none, claims nothing and starts
+// no check of a large file, so asking about a file never makes another uploader wait.
 import { mapBounded } from '../../shared/bounded.js';
 import { claimUpload, dropUnneeded, endOwnRedeclared, endUnfinished } from './claims.js';
 import { type UploadContext, isLarge, modeOf, overFallbackLimit } from './context.js';
 import { type DeclaredFile, type Refusal, declare } from './declared.js';
 import { type UploadSessionRecord, nextPartOf, partCountOf } from './sessions.js';
+import { type Unaccepted, startCheck, stateOf } from './large-state.js';
 import { sweepScratchNow } from './scratch-sweep.js';
 import { storedState } from './stored.js';
 
@@ -31,14 +31,16 @@ export type BatchOperation = 'upload' | 'check';
 
 export type ObjectAnswer =
   | { sha256: string; status: 'present' }
-  | { sha256: string; status: 'unverified' }
+  | ({ sha256: string } & Unaccepted)
   | { sha256: string; status: 'missing'; upload: UploadAction }
   | { sha256: string; status: 'uploading'; retryAfter: number; progress: { received: number; parts: number } }
   | ({ sha256: string; status: 'refused' } & Refusal);
 
 /** One object's answer in a `check` batch: what the store has; nothing begun. */
 export type CheckAnswer =
-  { sha256: string; status: 'present' | 'missing' | 'unverified' } | ({ sha256: string; status: 'refused' } & Refusal);
+  | { sha256: string; status: 'present' | 'missing' }
+  | ({ sha256: string } & Unaccepted)
+  | ({ sha256: string; status: 'refused' } & Refusal);
 
 /** How the routes name upload addresses (files-routes.ts). */
 export interface UploadLinks {
@@ -117,6 +119,12 @@ async function storeRefusal(context: UploadContext, file: DeclaredFile): Promise
   return (await overFallbackLimit(store, file)) ? OVER_FALLBACK : null;
 }
 
+// A file that is stored: accepted, or a large one whose check this upload starts.
+function storedAnswer(context: UploadContext, file: DeclaredFile, status: 'present' | 'unverified'): ObjectAnswer {
+  const { sha256 } = file;
+  return status === 'present' ? { sha256, status } : { sha256, ...startCheck(context, file, 'unknown') };
+}
+
 // Where a missing file goes: one PUT up to a part's size; else a session (or wait for another caller's).
 async function missingAnswer(context: UploadContext, links: UploadLinks, file: DeclaredFile): Promise<ObjectAnswer> {
   const { sha256 } = file;
@@ -129,7 +137,7 @@ async function missingAnswer(context: UploadContext, links: UploadLinks, file: D
   const claimed = await claimUpload(context, file);
   if ('use' in claimed) {
     const status = await storedMeanwhile(context, file, claimed);
-    if (status !== null) return { sha256, status };
+    if (status !== null) return storedAnswer(context, file, status);
     return { sha256, status: 'missing', upload: sessionAction(links, claimed.use) };
   }
   const progress = { received: claimed.wait.parts.length, parts: partCountOf(claimed.wait) };
@@ -141,9 +149,9 @@ async function checkAnswerFor(context: UploadContext, input: Record<string, unkn
   const declared = declare(context.site.settings, { sha256: input.sha256, bytes: input.bytes, ext: input.ext });
   if (!declared.ok) return { sha256: declaredSha(input.sha256), status: 'refused', ...declared.refusal };
   const { file } = declared;
-  const stored = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
-  if (stored.status === 'refused') return { sha256: file.sha256, status: 'refused', ...stored.refusal };
-  return { sha256: file.sha256, status: stored.status };
+  const state = await stateOf(context, file);
+  if (state.status === 'refused') return { sha256: file.sha256, status: 'refused', ...state.refusal };
+  return { sha256: file.sha256, ...state };
 }
 
 /** The answer for one declared object. */
@@ -159,7 +167,7 @@ async function answerFor(
   if (stored.status === 'refused') return refusedAnswer(file.sha256, stored.refusal);
   if (stored.status === 'missing') return missingAnswer(context, links, file);
   await endUnfinished(context, file);
-  return { sha256: file.sha256, status: stored.status };
+  return storedAnswer(context, file, stored.status);
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>

@@ -11,7 +11,7 @@ import { type ByteSource, handleSource, SourceCut } from './byte-source.js';
 import { type CheckPool, type PoolCheck, checkPool } from './check-pool/pool.js';
 import { CheckUnfinished } from './check-pool/unfinished.js';
 import type { DataSettings, FileCheck, FileFormat, FileKind, FileProblem } from './kinds.js';
-import { WHOLE_VALIDATION_MAX } from './limits.js';
+import { WHOLE_VALIDATION_MAX, largeCheckDeadlineMs } from './limits.js';
 import { limitOf, sizeText, tooLargeProblem } from './size-limits.js';
 
 /**
@@ -85,7 +85,8 @@ export function checkWhole(
   before?: PoolCheck['before'],
 ): Promise<FileCheck> {
   const { signal, whenBusy = 'wait', pool = checkPool() } = run;
-  return pool.check({ ext: format.ext, label, source, signal, whenBusy, before });
+  const deadlineMs = isLargeStream(format, source.size) ? largeCheckDeadlineMs(source.size) : undefined;
+  return pool.check({ ext: format.ext, label, source, signal, whenBusy, before, deadlineMs });
 }
 
 // What changes when the open file is written to. Not its ctime: a preview that pins the folder with hard links changes

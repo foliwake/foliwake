@@ -22,6 +22,7 @@ import { ClientGone, goneSignal } from '../shared/gone-signal.js';
 import { RateLimit } from '../shared/rate-limit.js';
 import type { CheckRun } from '../files/check-format.js';
 import { DEFAULT_PART_BYTES, type FileSite, type UploadContext, checkPartBytes } from '../files/upload/context.js';
+import type { LargeChecking } from '../files/upload/large-checks.js';
 import { UploadProblem } from '../files/upload/problems.js';
 import { sendDownload } from './files-download.js';
 import { fileSiteOf as defaultFileSiteOf } from './files-site.js';
@@ -44,6 +45,8 @@ export interface FilesRoutesOptions {
   /** The site as uploads need it; default: its store and `files` setting, this process's scratch (files-site.ts). */
   fileSiteOf?(site: CoreSite): Promise<FileSite>;
   partBytes?: number;
+  /** The checks of large files; the listener owns them and ends them when it closes (server.ts). */
+  largeChecks: LargeChecking;
   /** The pool that checks whole files; default: the process's (tests bring one of their own). */
   checkPool?: CheckRun['pool'];
   /** A `stream` file over this size is large (check-format.ts isLargeStream); tests lower it to use small files. */
@@ -125,7 +128,8 @@ async function contextFor(
     ...(options.checkPool ? { pool: options.checkPool } : {}),
     ...(options.largeOver === undefined ? {} : { largeOver: options.largeOver }),
   };
-  return { site: fileSite, settings, principal: grant.principal, run } satisfies UploadContext;
+  const { largeChecks } = options;
+  return { site: fileSite, settings, principal: grant.principal, run, largeChecks } satisfies UploadContext;
 }
 
 /** The rate limits per key, by budget: per server process (src/shared/rate-limit.ts). */
@@ -144,7 +148,7 @@ const STORAGE_MOVED = new UploadProblem(
 );
 
 /** The statuses that say a file is stored, accepted or not. */
-const STORED: readonly unknown[] = ['present', 'unverified'];
+const STORED: readonly unknown[] = ['present', 'verifying', 'unverified'];
 
 // Whether an answer says some file is stored: a whole-file PUT or a completion, or a batch with a stored object.
 function saysStored(answer: unknown): boolean {

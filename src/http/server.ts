@@ -15,6 +15,7 @@ import { authRoutes } from './auth-routes.js';
 import { AuthStore } from './auth-store.js';
 import { DEFAULT_DEVICE_FLOW, DeviceFlow, type DeviceFlowOptions } from './device-flow.js';
 import { BodyTooLarge, sendResponse, toRequest } from '../auth/node-bridge.js';
+import { LargeChecks } from '../files/upload/large-checks.js';
 import { type FilesRoutesOptions, filesRoutes } from './files-routes.js';
 import { rpcRoute } from './rpc.js';
 import { versionRoute } from './version.js';
@@ -40,8 +41,8 @@ export interface ApiServerOptions {
   /** Operator warnings, such as an untrusted proxy in front (default: stderr). */
   warn?: (message: string) => void;
   deviceFlow?: Partial<DeviceFlowOptions>;
-  /** The upload routes' site resolver, part size and clock (tests); absent: the defaults. */
-  files?: Pick<FilesRoutesOptions, 'fileSiteOf' | 'partBytes' | 'now'>;
+  /** The upload routes' site resolver, part size, clock and checks (tests); absent: the defaults. */
+  files?: Partial<Omit<FilesRoutesOptions, 'runtime' | 'publicOrigin' | 'grantOf' | 'mayCall'>>;
 }
 
 export interface ApiServer {
@@ -97,7 +98,7 @@ function apiRoutes(
   auth: ServerAuth,
   publicOrigin: string,
   clientKey: (req: IncomingMessage) => string,
-  files: ApiServerOptions['files'],
+  files: ApiServerOptions['files'] & Pick<FilesRoutesOptions, 'largeChecks'>,
 ): Route[] {
   const grantOf = (key: string) => flow.grantOf(key);
   const mayCall = (key: string, procedure: string) => flow.mayCall(key, procedure);
@@ -178,7 +179,11 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
   const ciKeys = new CiKeyStore(auth.accountsFile);
   const flowOptions = { ...DEFAULT_DEVICE_FLOW, ...options.deviceFlow };
   const flow = new DeviceFlow(store, auth.accounts, flowOptions, Date.now, ciKeys);
-  routes = apiRoutes(options.runtime, flow, auth, publicOrigin, clientKey, options.files);
+  const largeChecks = new LargeChecks({
+    onUnfinished: (error) => options.runtime.logDetail(`check of a large file not finished: ${String(error)}`),
+  });
+  const files = { largeChecks, ...options.files };
+  routes = apiRoutes(options.runtime, flow, auth, publicOrigin, clientKey, files);
 
   return {
     server,
@@ -190,6 +195,7 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
         server.close(() => resolve());
         server.closeAllConnections();
       });
+      await largeChecks.close();
       // Takes no new core work and waits for what runs (the executor of this runtime).
       await closeCore(options.runtime);
       store?.close();

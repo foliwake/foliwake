@@ -16,7 +16,7 @@ export interface BlobId {
 const filesUrl = (options: UploadClientOptions): string =>
   `${options.origin}/api/sites/${encodeURIComponent(options.site)}/files`;
 
-const STATUSES = new Set(['present', 'missing', 'unverified', 'refused']);
+const STATUSES = new Set(['present', 'missing', 'verifying', 'unverified', 'refused']);
 
 const fitsBlob = (answer: CheckAnswer, blob: BlobId): boolean =>
   answer !== null &&
