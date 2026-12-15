@@ -59,8 +59,17 @@ export interface ApiServer {
 /** The origin a public origin option names, or a refusal: no path, query or credentials. */
 export function originOf(value: string): string {
   const url = new URL(value);
-  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw new TypeError(`The public origin must be an http(s) origin without a path, such as https://foliwake.example; got ${value}.`);
+  if (
+    (url.protocol !== 'https:' && url.protocol !== 'http:') ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash
+  ) {
+    throw new TypeError(
+      `The public origin must be an http(s) origin without a path, such as https://foliwake.example; got ${value}.`,
+    );
   }
   return url.origin;
 }
@@ -113,7 +122,10 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
   let store: AuthStore | null = null;
 
   const hostAllowed = (host: string | undefined) =>
-    host === new URL(publicOrigin).host || host === `127.0.0.1:${port}` || host === `localhost:${port}` || host === `[::1]:${port}`;
+    host === new URL(publicOrigin).host ||
+    host === `127.0.0.1:${port}` ||
+    host === `localhost:${port}` ||
+    host === `[::1]:${port}`;
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://api.invalid');
@@ -126,7 +138,8 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
     route(req, res).catch((error: unknown) => {
       if (res.headersSent) return void res.destroy();
-      if (error instanceof HttpRefusal) return sendJson(res, error.status, { error: { code: error.code, message: error.message } });
+      if (error instanceof HttpRefusal)
+        return sendJson(res, error.status, { error: { code: error.code, message: error.message } });
       options.runtime.logDetail(`api ${req.method} failed: ${error instanceof Error ? error.stack : String(error)}`);
       sendJson(res, 500, { error: { code: 'INTERNAL', message: 'Unexpected server error.' } });
     });
@@ -153,7 +166,14 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
     throw error;
   }
   // Members, invitations and CLI keys for core's `org.*` and `account.*`.
-  const people = options.runtime.people ? null : openPeople({ accounts: auth.accounts, accountsFile: auth.accountsFile, mail: auth.mail === noMail ? null : auth.mail, signIn: `${publicOrigin}${auth.adapter.signInUrl('/device')}` });
+  const people = options.runtime.people
+    ? null
+    : openPeople({
+        accounts: auth.accounts,
+        accountsFile: auth.accountsFile,
+        mail: auth.mail === noMail ? null : auth.mail,
+        signIn: `${publicOrigin}${auth.adapter.signInUrl('/device')}`,
+      });
   if (people) options.runtime.people = people;
   const ciKeys = new CiKeyStore(auth.accountsFile);
   const flowOptions = { ...DEFAULT_DEVICE_FLOW, ...options.deviceFlow };
