@@ -195,12 +195,13 @@ test('a file the production graph reaches is held to production rules, whatever 
 });
 
 test('a require made by createRequire, or called with more arguments, is an edge like any other', () => {
+  const made = "import { createRequire } from 'node:module';\n";
   const loaders = [
-    "import { createRequire } from 'node:module';\ncreateRequire(import.meta.url)('@foliwake/eligibility/bench');",
+    `${made}createRequire(import.meta.url)('@foliwake/eligibility/bench');`,
     "import { createRequire as made } from 'node:module';\nmade(import.meta.url)('@foliwake/eligibility/bench');",
     "import * as node from 'node:module';\nnode.createRequire(import.meta.url)('@foliwake/eligibility/bench');",
-    "import { createRequire } from 'node:module';\nconst load = createRequire(import.meta.url);\nload('@foliwake/eligibility/bench');",
-    "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);\nrequire('@foliwake/eligibility/bench', {});",
+    `${made}const load = createRequire(import.meta.url);\nload('@foliwake/eligibility/bench');`,
+    `${made}const require = createRequire(import.meta.url);\nrequire('@foliwake/eligibility/bench', {});`,
   ];
   for (const text of loaders) {
     const edges = edgesOfText('src/bootstrap/launch.js', text);
