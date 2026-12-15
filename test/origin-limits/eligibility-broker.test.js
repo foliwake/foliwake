@@ -191,3 +191,28 @@ test("the Worker adapter: a caller's ceiling never lifts the general object limi
   await assert.rejects(workerStore.get(PIECE), /is 65537 bytes, over the 65536 this runtime reads whole/);
   assert.equal(fake.counters.bytesGenerated, 0);
 });
+
+/** A broker binding that answers every read whole and without a token, counting its calls. */
+function tokenlessBinding(bytes) {
+  const calls = [];
+  const read = async (key) => {
+    calls.push(key);
+    const stream = new Response(bytes).body;
+    return { status: 'ok', stream, size: bytes.length, token: null, contentRange: null, contentType: null };
+  };
+  return { calls, binding: { read } };
+}
+
+test('the Worker adapter takes a whole answer without a token as it is: one broker call per read', async () => {
+  const bytes = Buffer.from('{"site_release":"x"}');
+  const { calls, binding } = tokenlessBinding(bytes);
+  const workerStore = createBrokerStore(binding, WORKER_READ_LIMITS.maxObjectBytes);
+
+  const got = await workerStore.get('refs/live.json');
+  assert.deepEqual([got.status, got.body.toString(), got.token], ['ok', bytes.toString(), '']);
+  assert.deepEqual(calls, ['refs/live.json']);
+
+  const bounded = await readBounded(workerStore, PIECE, SHARD_MAX);
+  assert.deepEqual([bounded.status, bounded.body.toString(), bounded.token], ['ok', bytes.toString(), null]);
+  assert.deepEqual(calls, ['refs/live.json', PIECE]);
+});
