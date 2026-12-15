@@ -13,7 +13,7 @@ import { createS3Store } from '@foliwake/versioned-repository/store/s3';
 
 import { assertsBudgetStops, assertsNotAsked, assertsUnevenBatch, sharedBudget } from './bounded-admission-cases.js';
 import { createTestBucket, s3Environment } from './helpers.js';
-import { answeringWith, demandBody, madeUpStore, nextTurn, onDemand, stallingBody } from './s3-answers.js';
+import { answeringWith, demandBody, madeUpStore, nextTurn, onDemand, stallingOnDemand } from './s3-answers.js';
 
 const KiB = 1024;
 const CEILING = 4 * 1024 * KiB;
@@ -57,19 +57,16 @@ describe('S3 bounded reads with an admission (local SeaweedFS)', { skip: env.ski
     ]);
   });
 
-  test('a read cancelled while its body streams: the request is aborted and the body cancelled', async () => {
+  test('a read cancelled while its body streams: the request is aborted and its own body cancelled', async () => {
     const [large] = unevenObjects();
     const { config } = await bucketWith([large]);
-    const meter = { cancels: 0, pulled: null };
-    const pulled = new Promise((resolve) => {
-      meter.pulled = resolve;
+    const meter = { given: 0, cancels: 0 };
+    let stalled;
+    const isStalled = new Promise((resolve) => {
+      stalled = resolve;
     });
     const requests = [];
-    const stalling = answeringWith(async (response) => {
-      await response.body?.cancel();
-      const cancel = () => void (meter.cancels += 1);
-      return { stream: stallingBody(large[1].subarray(0, KiB), cancel, meter.pulled) };
-    });
+    const stalling = answeringWith(async (response) => stallingOnDemand(response, meter, () => stalled()));
     const fetchSeen = (input, init) => {
       requests.push(new Request(input, init));
       return stalling.fetchReplaced(input, init);
@@ -77,12 +74,50 @@ describe('S3 bounded reads with an admission (local SeaweedFS)', { skip: env.ski
     const store = createS3Store({ ...config, fetch: fetchSeen });
     const reading = new AbortController();
     const read = readBounded(store, 'large', CEILING, { signal: reading.signal, admit: () => true });
-    await pulled;
+    await isStalled;
     reading.abort();
     await assert.rejects(read, { name: 'StoreError', kind: 'unavailable' });
     await nextTurn();
     assert.equal(requests.at(-1).signal.aborted, true, 'the request itself was aborted');
-    assert.equal(meter.cancels, 1, 'the stalled body was cancelled');
+    assert.equal(meter.cancels, 1, 'the network body was cancelled');
+    assert.ok(meter.given < large[1].byteLength, 'the body was not read to its end');
+  });
+});
+
+/** A whole answer without Content-Length (chunked), whose size only a HEAD gives, with the ETags given. */
+function chunkedWithHead(getEtag, headEtag, size) {
+  const meters = { body: null };
+  const answer = (request) => {
+    if (request.method === 'HEAD') {
+      return new Response(null, { headers: { 'content-length': `${size}`, etag: headEtag } });
+    }
+    const body = demandBody(Buffer.alloc(size, 3));
+    meters.body = body.meter;
+    return new Response(body.stream, { headers: getEtag === null ? {} : { etag: getEtag } });
+  };
+  return { ...madeUpStore(answer), meters };
+}
+
+describe('S3 bounded reads: a chunked answer is admitted only with the size of its own version', () => {
+  test('the HEAD of the same ETag gives the size: admitted once with it', async () => {
+    const { store } = chunkedWithHead('"a"', '"a"', 3 * KiB);
+    const budget = sharedBudget(64 * KiB);
+    const got = await readBounded(store, 'k', 64 * KiB, { admit: budget.admit });
+    assert.deepEqual([got.status, got.body.byteLength, budget.asked], ['ok', 3 * KiB, [3 * KiB]]);
+  });
+
+  test('an object replaced between the GET and the HEAD: refused before admission, the body unread', async () => {
+    for (const [getEtag, headEtag] of [
+      ['"a"', '"b"'],
+      [null, '"a"'],
+    ]) {
+      const { store, meters } = chunkedWithHead(getEtag, headEtag, 3 * KiB);
+      const budget = sharedBudget(64 * KiB);
+      const read = readBounded(store, 'k', 64 * KiB, { admit: budget.admit });
+      await assert.rejects(read, { name: 'StoreError', kind: 'unavailable', message: /not of the version/ });
+      await nextTurn();
+      assert.deepEqual([budget.asked, meters.body.given, meters.body.cancels], [[], 0, 1]);
+    }
   });
 });
 

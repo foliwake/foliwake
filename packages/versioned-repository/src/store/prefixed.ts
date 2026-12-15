@@ -23,12 +23,12 @@ function streamedPutUnder(prefix: string, store: Store, putStream: NonNullable<S
     putStream.call(store, prefix + key, body, options);
 }
 
-// The multipart members of `store`, under the prefix; none when it has none.
 function boundedUnder(prefix: string, store: Store, bounded: NonNullable<Store['readBounded']>) {
   return (key: string, maxBytes: number, options?: BoundedReadOptions) =>
     bounded.call(store, prefix + key, maxBytes, options);
 }
 
+// The multipart members of `store`, under the prefix; none when it has none.
 function multipartUnder(prefix: string, store: Store): Partial<MultipartStore> {
   if (!hasMultipart(store)) return {};
   return {

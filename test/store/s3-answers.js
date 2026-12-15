@@ -40,12 +40,47 @@ export function answeringWith(body) {
   return { fetchReplaced, seen };
 }
 
-/** The real answer's body, given on demand. */
-export async function onDemand(response, meters) {
-  const real = Buffer.from(await response.arrayBuffer());
-  const { stream, meter } = demandBody(real);
+/**
+ * The real answer's own body, given only when the reader pulls: each pull takes one chunk from the network
+ * body, counting its bytes, and a cancellation cancels the network body itself.
+ */
+export function onDemand(response, meters) {
+  const reader = response.body.getReader();
+  const meter = { pulls: 0, given: 0, cancels: 0 };
   meters.push(meter);
-  return { stream };
+  const pull = async (controller) => {
+    meter.pulls += 1;
+    const { done, value } = await reader.read();
+    if (done) return controller.close();
+    meter.given += value.byteLength;
+    controller.enqueue(value);
+  };
+  const cancel = (reason) => {
+    meter.cancels += 1;
+    return reader.cancel(reason);
+  };
+  return { stream: new ReadableStream({ pull, cancel }, { highWaterMark: 0 }) };
+}
+
+/**
+ * The real answer's own body, passing its first chunk and then stalling until it is cancelled, which cancels
+ * the network body. `onStalled` runs when the reader waits on the stall.
+ */
+export function stallingOnDemand(response, meter, onStalled) {
+  const reader = response.body.getReader();
+  let passed = false;
+  const pull = async (controller) => {
+    if (passed) return new Promise(() => onStalled());
+    passed = true;
+    const { value } = await reader.read();
+    meter.given += value.byteLength;
+    controller.enqueue(value);
+  };
+  const cancel = (reason) => {
+    meter.cancels += 1;
+    return reader.cancel(reason);
+  };
+  return { stream: new ReadableStream({ pull, cancel }, { highWaterMark: 0 }) };
 }
 
 /** A store whose every request is answered by `answer(request)`, recording the requests. */
