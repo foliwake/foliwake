@@ -119,3 +119,33 @@ test('a zero wait keeps the lone-piece exception on an idle gate', async () => {
   assert.deepEqual(alone.value, { status: 'read', value: 'root' });
   assert.deepEqual(gate.usage(), { pieces: 0, bytes: 0, queued: 0 });
 });
+
+/** A clock that moves one millisecond every time it is read, as a busy system clock can between calls. */
+function tickingClock() {
+  const base = laggingClock();
+  return { ...base, now: () => (base.lag(1), base.now()) };
+}
+
+test('a zero wait admits on an idle gate even when the clock moves during the call', async () => {
+  const { work, reader } = setup({ clock: tickingClock(), processLimits: ONE_PIECE, waitMs: 0 });
+  const first = track(work.get(keyOf(1), 'shard'));
+  const refused = track(work.get(keyOf(2), 'shard'));
+  await settle();
+  assert.equal(reader.reads.length, 1);
+  assert.deepEqual(refused.value, { status: 'incomplete', reason: 'busy' });
+  reader.reads[0].resolve('value');
+  await settle();
+  assert.deepEqual(first.value, { status: 'read', value: 'value' });
+});
+
+test('a zero wait keeps the lone-piece exception when the clock moves during the call', async () => {
+  const limits = { piecesAtOnce: 4, bytesAtOnce: 1_000 };
+  const { gate, work, reader } = setup({ clock: tickingClock(), processLimits: limits, waitMs: 0 });
+  const alone = track(work.get(keyOf(1), 'root'));
+  await settle();
+  assert.equal(reader.reads.length, 1, 'over the byte cap, admitted alone');
+  reader.reads[0].resolve('root');
+  await settle();
+  assert.deepEqual(alone.value, { status: 'read', value: 'root' });
+  assert.deepEqual(gate.usage(), { pieces: 0, bytes: 0, queued: 0 });
+});

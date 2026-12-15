@@ -216,7 +216,10 @@ class Pieces<T> implements PieceWork<T> {
     queueMicrotask(() => void this.run(flight, reservation));
   }
 
+  // With a zero wait nothing ever waits: a request that would queue was refused when it came, so whatever is
+  // admitted was admitted in its own call, whatever the clock read meanwhile.
   private expireOverdue(flight: Flight<T>): void {
+    if (this.waitMs === 0) return;
     const now = this.clock.now();
     for (const waiter of flight.waiters) {
       if (now <= waiter.deadline) continue;
