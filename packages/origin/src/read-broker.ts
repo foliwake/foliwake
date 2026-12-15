@@ -47,6 +47,7 @@ export interface ReadGrant {
 
 export { WORKER_READ_LIMITS } from './read-limits.js';
 export { answerStream } from './broker-frames.js';
+export { BROKER_CONTRACT, brokerEntrypoint } from './broker-entrypoint.js';
 
 export class ReadRefused extends Error {}
 

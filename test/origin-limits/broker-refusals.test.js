@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { ELIGIBILITY_LIMITS, eligibilityKey } from '@foliwake/eligibility';
-import { answerStream, createReadBroker } from '@foliwake/origin/read-broker';
+import { BROKER_CONTRACT, brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
 import { WORKER_READ_LIMITS, readGrants } from '@foliwake/origin/server';
 import { StoreError } from '@foliwake/versioned-repository/store';
 import { createS3Store } from '@foliwake/versioned-repository/store/s3';
@@ -39,10 +39,10 @@ function brokerOverS3(objects, fetchOf = (fetchImpl) => fetchImpl) {
 }
 
 /** As the broker Worker answers delivery's read call (broker.js); `transport` stands for the RPC between. */
-const bindingOf = (broker, transport = (stream) => stream) => ({
-  read: async (key, grant, gate) =>
-    transport(answerStream((signal) => broker.readStream(key, grant, { signal }), gate)),
-});
+const bindingOf = (broker, transport = (stream) => stream) => {
+  const entry = brokerEntrypoint(() => broker);
+  return { readAnswer: async (...call) => transport(await entry.readAnswer(...call)) };
+};
 
 const workerStoreOver = (binding) => createBrokerStore(binding, WORKER_READ_LIMITS.maxObjectBytes);
 const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
@@ -69,7 +69,7 @@ test('read whole, a refusal still fails the read as before: unavailable, never a
 });
 
 test('a broker that does not answer is an outage: StoreError unavailable, not a refusal', async () => {
-  const silent = { read: async () => Promise.reject(new Error('the service binding failed')) };
+  const silent = { readAnswer: async () => Promise.reject(new Error('the service binding failed')) };
   await assert.rejects(workerStoreOver(silent).readBounded(PIECE, ROOT_MAX), (error) => {
     assert.ok(error instanceof StoreError);
     assert.equal(error.kind, 'unavailable');
@@ -142,7 +142,7 @@ test('a read aborted before the broker answers at all: aborted, and the late ans
   let answer;
   const binding = bindingOf(broker);
   const late = {
-    read: (key, grant, gate) => new Promise((resolve) => (answer = () => resolve(binding.read(key, grant, gate)))),
+    readAnswer: (...call) => new Promise((resolve) => (answer = () => resolve(binding.readAnswer(...call)))),
   };
   const reading = new AbortController();
   const read = workerStoreOver(late).readBounded(PIECE, ROOT_MAX, { signal: reading.signal });
@@ -242,8 +242,8 @@ test('a read aborted while its frame is still on the way: the broker, already re
   const binding = bindingOf(broker);
   let release;
   const withheld = {
-    read: async (key, grant, gate) => {
-      const framed = await binding.read(key, grant, gate);
+    readAnswer: async (...call) => {
+      const framed = await binding.readAnswer(...call);
       return new Promise((resolve) => (release = () => resolve(framed)));
     },
   };
@@ -260,7 +260,7 @@ test('a read aborted while its frame is still on the way: the broker, already re
 
 test('a binding that cancels the gate and then fails is still an outage, StoreError unavailable', async () => {
   const failing = {
-    read: async (key, grant, gate) => {
+    readAnswer: async (contract, key, grant, gate) => {
       await gate.cancel();
       throw new Error('the service binding failed');
     },
@@ -275,7 +275,9 @@ test('a binding that cancels the gate and then fails is still an outage, StoreEr
 /** A binding whose gate passes through a transport: `transport(gate)` is what the broker receives. */
 const gatedBy = (broker, transport) => {
   const binding = bindingOf(broker);
-  return { read: (key, grant, gate) => binding.read(key, grant, transport(gate)) };
+  return {
+    readAnswer: (contract, key, grant, gate) => binding.readAnswer(contract, key, grant, transport(gate)),
+  };
 };
 
 const failingOnGo = (gate) =>
@@ -330,4 +332,19 @@ test('a body that fails on the way: an outage, and the gate ends so the broker s
   const request = requests.find((sent) => sent.url.endsWith(PIECE));
   for (let turn = 0; turn < 20 && !request.signal.aborted; turn += 1) await nextTurn();
   assert.equal(request.signal.aborted, true, "the broker's read was aborted");
+});
+
+test('Workers of different contracts fail closed with a clear message, never a misread answer', async () => {
+  const { fake, broker } = brokerOverS3({ [PIECE]: { size: 1024 } });
+  const entry = brokerEntrypoint(() => broker);
+  assert.equal(entry.read, undefined, 'the old read method is gone: an old delivery Worker gets no answer to misread');
+  const older = { readAnswer: (contract, ...rest) => entry.readAnswer(`${contract}-older`, ...rest) };
+  await assert.rejects(workerStoreOver(older).readBounded(PIECE, ROOT_MAX), (error) => {
+    assert.ok(error instanceof StoreError && error.kind === 'unavailable', String(error));
+    assert.match(error.message, new RegExp(`broker contract .*${BROKER_CONTRACT}.*deploy both Workers`));
+    return true;
+  });
+  const oldBroker = { read: async () => ({ status: 'ok' }) };
+  await assert.rejects(workerStoreOver(oldBroker).get(PIECE), { name: 'StoreError', kind: 'unavailable' });
+  assert.equal(fake.counters.bytesGenerated, 0);
 });

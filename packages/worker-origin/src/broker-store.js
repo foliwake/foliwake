@@ -1,6 +1,6 @@
 // The store delivery reads from. It holds no credential: every read goes through the read broker, which
 // decides for itself, told which route this request is serving.
-import { createBrokeredStore, readGrants } from '@foliwake/origin/server';
+import { BROKER_CONTRACT, createBrokeredStore, readGrants } from '@foliwake/origin/server';
 import { StoreError } from '@foliwake/versioned-repository/store';
 
 /** The broker did not answer: an outage, answered as an uncacheable 503. */
@@ -22,10 +22,11 @@ async function askBroker(read) {
  * ceiling (an index shard's), and answers a larger object as `too_large`. The broker's refusals arrive as
  * values: readBounded answers them as `too_large` or `refused`, and a read its caller cancelled as `aborted`;
  * get() fails as before. Only a broker that did not answer is an outage. The broker answers with one framed
- * stream (broker.js); see createBrokeredStore in @foliwake/origin.
+ * stream (broker.js), under the broker contract both Workers share; see createBrokeredStore in @foliwake/origin.
  */
 export function createBrokerStore(broker, maxObjectBytes) {
-  const ask = (key, gate) => askBroker(() => broker.read(key, readGrants.getStore() ?? null, gate));
+  const ask = (key, gate) =>
+    askBroker(() => broker.readAnswer(BROKER_CONTRACT, key, readGrants.getStore() ?? null, gate));
   return createBrokeredStore(ask, maxObjectBytes);
 }
 

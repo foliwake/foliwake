@@ -4,7 +4,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ReadRefused, answerStream, createReadBroker } from '@foliwake/origin/read-broker';
+import { ReadRefused, answerStream, brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
 import { WORKER_READ_LIMITS } from '@foliwake/origin/server';
 import { ELIGIBILITY_LIMITS } from '@foliwake/eligibility';
 import { StoreError, createMemoryStore, readBounded } from '@foliwake/versioned-repository/store';
@@ -64,9 +64,7 @@ function brokerOverS3(objects, maxObjectBytes = WORKER_READ_LIMITS.maxObjectByte
   });
   const broker = brokerOver(s3);
   // As the broker Worker answers delivery's one read call (packages/worker-origin/src/broker.js).
-  const binding = {
-    read: (key, grant, gate) => answerStream((signal) => broker.readStream(key, grant, { signal }), gate),
-  };
+  const binding = brokerEntrypoint(() => broker);
   return { fake, broker, workerStore: createBrokerStore(binding, maxObjectBytes) };
 }
 
@@ -195,13 +193,13 @@ test("the Worker adapter: a caller's ceiling never lifts the general object limi
 /** A broker binding that answers every read whole and without a token, counting its calls. */
 function tokenlessBinding(bytes) {
   const calls = [];
-  const read = async (key, grant, gate) => {
+  const readAnswer = async (contract, key, grant, gate) => {
     calls.push(key);
     const stream = new Response(bytes).body;
     const opened = { status: 'ok', stream, size: bytes.length, token: null, contentRange: null, contentType: null };
     return answerStream(async () => opened, gate);
   };
-  return { calls, binding: { read } };
+  return { calls, binding: { readAnswer } };
 }
 
 test('the Worker adapter takes a whole answer without a token as it is: one broker call per read', async () => {

@@ -278,7 +278,11 @@ A reserve that misses purges serves stale pages exactly when you need it, so wat
 
 **Content and code releases need no deploy.** Each cache miss reads the live pointer, so a publication or a code release (including a change to `access.yaml`) reaches the Worker by its purge, or within 5 minutes.
 
-**Engine updates need a rebuild and redeploy.** The Workers bundle the engine's packages (`@foliwake/origin`, `@foliwake/release-formats`, `@foliwake/versioned-repository`) at build time. When you update the Foliwake server, rebuild the Workers from the **same commit** and redeploy, broker first:
+**Engine updates need a rebuild and redeploy.** The Workers bundle the engine's packages (`@foliwake/origin`, `@foliwake/release-formats`, `@foliwake/versioned-repository`) at build time. When you update the Foliwake server, rebuild the Workers from the **same commit** and redeploy both, one right
+after the other. The two Workers share a broker contract, the shape in which a read's answer crosses between them:
+a delivery Worker of another build is refused with a log line naming both contracts, never served a misread
+answer. Between the two deploys, reads the edge cache does not hold answer `503` (uncacheable) whichever Worker
+goes first, so deploy them together:
 
 ```sh
 git checkout <the commit your Foliwake server runs>
@@ -289,7 +293,7 @@ wrangler deploy --config wrangler.broker.jsonc
 wrangler deploy --config wrangler.delivery.jsonc
 ```
 
-Record the commit next to each deploy. Wrangler keeps the Workers' versions: `wrangler deployments list --config <file>` shows them, and `wrangler rollback --config <file>` returns to the previous one if a new build misbehaves. Keep the Wrangler version the build script pins unless you have a reason to change it.
+Record the commit next to each deploy. Wrangler keeps the Workers' versions: `wrangler deployments list --config <file>` shows them, and `wrangler rollback --config <file>` returns to the previous one if a new build misbehaves. Roll back **both** Workers to the same commit: a delivery Worker rolled back alone is refused by the newer broker. Keep the Wrangler version the build script pins unless you have a reason to change it.
 
 Configuration changes (`EMERGENCY_DENY`, `MAX_ASSET_BYTES`, `TOKEN_PUBLIC_JWK`) are a redeploy of the Worker that holds them; secrets change with `wrangler secret put`, which deploys the new value by itself.
 
