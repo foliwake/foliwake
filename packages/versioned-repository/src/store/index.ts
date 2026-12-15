@@ -68,3 +68,4 @@ export type {
   StreamPutOptions,
   StreamResult,
 } from './types.js';
+export { piecesOf } from './stream-pieces.js';

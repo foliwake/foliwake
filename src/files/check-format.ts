@@ -65,8 +65,18 @@ export async function checkFormat(
   const first = format.check(reader, label);
   if (!first.ok || format.validate !== 'stream') return first;
   if (source === null) throw new Error(`${format.ext}: the whole file must be checked`);
+  return checkWhole(file, source, run);
+}
+
+/** The whole check of a `stream` format on a thread of the pool; `before`: its first reads, within the same limits. */
+export function checkWhole(
+  { format, label }: { format: FileFormat; label: string },
+  source: ByteSource,
+  run: CheckRun = {},
+  before?: PoolCheck['before'],
+): Promise<FileCheck> {
   const { signal, whenBusy = 'wait', pool = checkPool() } = run;
-  return pool.check({ ext: format.ext, label, source, signal, whenBusy });
+  return pool.check({ ext: format.ext, label, source, signal, whenBusy, before });
 }
 
 // What changes when the open file is written to. Not its ctime: a preview that pins the folder with hard links changes

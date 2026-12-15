@@ -7,8 +7,11 @@ import type { FileHandle } from 'node:fs/promises';
 /** Random access to the bytes of one file of `size` bytes. */
 export interface ByteSource {
   readonly size: number;
-  /** Fills `target` with the bytes at `offset`; when it cannot, that is an error of the source, not of the file. */
-  readInto(offset: number, target: Uint8Array): Promise<void>;
+  /**
+   * Fills `target` with the bytes at `offset`; when it cannot, that is an error of the source, not of the file. When
+   * `signal` aborts, the read settles: what it waits for (a store's answer) is cancelled.
+   */
+  readInto(offset: number, target: Uint8Array, signal?: AbortSignal): Promise<void>;
 }
 
 /** A source that holds fewer bytes than its size: the file was cut while it was read. */
@@ -53,14 +56,15 @@ export function handleSource(handle: FileHandle, size: number): ByteSource {
 /** A source over pieces that arrive in order for a range: the parts of an upload, a store's stream. */
 export function streamedSource(
   size: number,
-  open: (offset: number, length: number) => AsyncIterable<Uint8Array>,
+  open: (offset: number, length: number, signal?: AbortSignal) => AsyncIterable<Uint8Array>,
 ): ByteSource {
   return {
     size,
-    async readInto(offset, target) {
+    async readInto(offset, target, signal) {
       checkRange(size, offset, target.byteLength);
       let filled = 0;
-      for await (const piece of open(offset, target.byteLength)) {
+      for await (const piece of open(offset, target.byteLength, signal)) {
+        signal?.throwIfAborted();
         if (filled + piece.byteLength > target.byteLength) throw new Error(`more bytes than asked for at ${offset}`);
         target.set(piece, filled);
         filled += piece.byteLength;

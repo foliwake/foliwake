@@ -747,12 +747,12 @@ A damaged file is `CONTENT_DATA_INVALID` with the rule it breaks, never a key or
 
 The whole check runs on a thread of its own (`src/files/check-pool/`), two at most in one engine process. A check may
 spend seconds in one call, so it never runs where requests are answered, and ending its thread is how it is stopped:
-180 seconds after it started, when the client that waits for it goes away, or when its sync is cancelled. A preview or a
-publish cannot be cancelled while it checks; the 180 seconds end it. A sync, a preview and a publish wait for a free
-thread; an upload never takes the last one and is refused when eight already wait. A check that ends without a verdict
-(out of time, a crashed thread) is never a pass: a page gets the problem `CONTENT_DATA_UNCHECKED` and is not cached, a
-pointer `CONTENT_POINTER_UNVERIFIED`, an upload a `503` (files-api.md). The other kinds are small enough to be checked
-in memory on the main thread.
+180 seconds after it started (reading an object of the store is part of it), when the client that waits for it goes
+away, or when its sync is cancelled. A preview or a publish cannot be cancelled while it checks; the 180 seconds end it.
+A sync, a preview and a publish wait for a free thread; an upload never takes the last one and is refused when eight
+already wait. A check that ends without a verdict (out of time, a crashed thread) is never a pass: a page gets the
+problem `CONTENT_DATA_UNCHECKED` and is not cached, a pointer `CONTENT_POINTER_UNVERIFIED`, an upload a `503`
+(files-api.md). The other kinds are small enough to be checked in memory on the main thread.
 
 **Pointer files amendment (2026-12-14, file-layer slice 4d).** A data link's path `P` may be stood for by a pointer
 file `P.ptr` beside the place of `P`: canonical JSON, at most 1 KiB, exactly `{"schema": "foliwake-pointer/1",

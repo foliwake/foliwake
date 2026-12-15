@@ -3,14 +3,16 @@
 // check. An object without one is read now, streamed and hashed whole, its format checked on what the check reads
 // (its head, or the whole file, at most WHOLE_VALIDATION_MAX: in memory for a `whole` format, in ranged windows for a
 // `stream` one), and only then is the receipt written: a receipt never certifies bytes nobody hashed, nor a `stream`
-// format by its head alone. With FOLIWAKE_VERIFY_EXISTING=1 a receipt is not trusted.
-import { checkStoredStream } from '@foliwake/versioned-repository/store';
+// format by its head alone. A `stream` object is read only while its check runs (check-pool/), hashing included, so the
+// pool bounds these reads too, and its signal ends them. With FOLIWAKE_VERIFY_EXISTING=1 a receipt is not trusted.
+import { checkStoredStream, piecesOf } from '@foliwake/versioned-repository/store';
 
 import { StoreError } from '../../store/errors.js';
 import type { Store } from '../../store/types.js';
-import { bytesReader, bytesToCheck } from '../byte-reader.js';
+import { type ByteReader, bytesReader, bytesToCheck } from '../byte-reader.js';
 import { type ByteSource, memorySource, streamedSource } from '../byte-source.js';
-import { type CheckRun, checkFormat, uncheckableProblem } from '../check-format.js';
+import { type CheckRun, checkFormat, checkWhole, uncheckableProblem } from '../check-format.js';
+import type { FileCheck } from '../kinds.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { hasReceipt, writeReceipt } from './receipts.js';
 
@@ -40,68 +42,99 @@ async function storedSize(store: Store, key: string): Promise<number | null> {
 }
 
 // Collects the first `length` bytes of a stream, then stops reading it.
-async function leadingOf(stream: ReadableStream<Uint8Array>, length: number): Promise<Buffer> {
-  const reader = stream.getReader();
+async function leadingOf(stream: ReadableStream<Uint8Array>, length: number, signal?: AbortSignal): Promise<Buffer> {
   const pieces: Uint8Array[] = [];
   let have = 0;
-  try {
-    while (have < length) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      pieces.push(value);
-      have += value.byteLength;
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
+  for await (const piece of piecesOf(stream, signal)) {
+    pieces.push(piece);
+    have += piece.byteLength;
+    if (have >= length) break;
   }
   return Buffer.concat(pieces).subarray(0, length);
 }
 
 /** The first `length` bytes of a stored object (a range where the store honours one). */
-export async function readLeading(store: Store, key: string, length: number): Promise<Buffer> {
+async function readLeading(store: Store, key: string, length: number, signal?: AbortSignal): Promise<Buffer> {
   if (length === 0) return Buffer.alloc(0);
   if (!store.getStream) {
     const found = await store.get(key);
     return found.status === 'ok' ? found.body.subarray(0, length) : Buffer.alloc(0);
   }
-  const found = await store.getStream(key, { range: `bytes=0-${length - 1}` });
-  return found.status === 'ok' ? leadingOf(found.stream, length) : Buffer.alloc(0);
+  const found = await store.getStream(key, { range: `bytes=0-${length - 1}`, ...signalOf(signal) });
+  return found.status === 'ok' ? leadingOf(found.stream, length, signal) : Buffer.alloc(0);
 }
 
+const signalOf = (signal: AbortSignal | undefined) => (signal ? { signal } : {});
+
 // One range of a stored object; a store that sends anything but that range is an error, never a fault of the file.
-async function* rangeOf(store: Store, key: string, offset: number, length: number): AsyncIterable<Uint8Array> {
-  const found = await store.getStream?.(key, { range: `bytes=${offset}-${offset + length - 1}` });
+async function* rangeOf(
+  store: Store,
+  key: string,
+  { offset, length, signal }: { offset: number; length: number; signal: AbortSignal | undefined },
+): AsyncIterable<Uint8Array> {
+  const found = await store.getStream?.(key, { range: `bytes=${offset}-${offset + length - 1}`, ...signalOf(signal) });
   if (found?.status !== 'ok') throw new StoreError('unavailable', `read ${key}: no bytes at ${offset}`);
   if (!found.contentRange?.startsWith(`bytes ${offset}-${offset + length - 1}/`)) {
     await found.stream.cancel().catch(() => {});
     throw new StoreError('unsupported', `read ${key}: this store does not answer byte ranges`);
   }
-  yield* found.stream as unknown as AsyncIterable<Uint8Array>;
+  yield* piecesOf(found.stream, signal);
 }
 
 /** The stored object as a source: one ranged read per window, or, on a store without streams, the object read whole. */
-async function storedSource(store: Store, file: DeclaredFile): Promise<ByteSource> {
+function storedSource(store: Store, file: DeclaredFile): ByteSource {
   if (store.getStream) {
-    return streamedSource(file.bytes, (offset, length) => rangeOf(store, file.key, offset, length));
+    return streamedSource(file.bytes, (offset, length, signal) => rangeOf(store, file.key, { offset, length, signal }));
   }
-  const found = await store.get(file.key);
-  if (found.status !== 'ok') throw new StoreError('unavailable', `read ${file.key}: it is gone`);
-  return memorySource(found.body);
+  let whole: Promise<ByteSource> | undefined;
+  const readWhole = async (): Promise<ByteSource> => {
+    const found = await store.get(file.key);
+    if (found.status !== 'ok') throw new StoreError('unavailable', `read ${file.key}: it is gone`);
+    return memorySource(found.body);
+  };
+  return {
+    size: file.bytes,
+    readInto: async (offset, target) => (await (whole ??= readWhole())).readInto(offset, target),
+  };
+}
+
+/** The object does not hold the bytes its key names. */
+class StoredDifferent extends Error {}
+
+// The object hashed whole, then what its format's check holds in memory, read; throws StoredDifferent.
+async function readStored(store: Store, file: DeclaredFile, signal?: AbortSignal): Promise<ByteReader> {
+  const read = await checkStoredStream(store, file.key, `sha256:${file.sha256}`, null, { signal }); // never an ETag
+  if (read.status !== 'same') throw new StoredDifferent();
+  const needed = bytesToCheck(file.format, file.bytes);
+  const loaded = await readLeading(store, file.key, needed, signal);
+  if (loaded.length !== needed) throw new StoredDifferent();
+  return bytesReader(loaded, file.bytes);
+}
+
+// The check of a stored object, all its reads included: on the check pool for a `stream` format.
+async function checkObject(store: Store, file: DeclaredFile, run: CheckRun): Promise<FileCheck> {
+  const named = { format: file.format, label: 'The stored file' };
+  if (file.format.validate !== 'stream') {
+    return checkFormat(named, await readStored(store, file, run.signal), null, run);
+  }
+  const before = async (signal: AbortSignal): Promise<FileCheck | null> => {
+    const head = file.format.check(await readStored(store, file, signal), named.label);
+    return head.ok ? null : head;
+  };
+  return checkWhole(named, storedSource(store, file), run, before);
 }
 
 /** The stored object hashed whole, then the format's check over what it reads: null when both pass. */
-export async function checkStored(store: Store, file: DeclaredFile, run?: CheckRun): Promise<StoredProblem | null> {
+export async function checkStored(store: Store, file: DeclaredFile, run: CheckRun = {}): Promise<StoredProblem | null> {
   const uncheckable = uncheckableProblem(file.format, 'The stored file', file.bytes);
   if (uncheckable) return uncheckable; // before the object is read
-  const read = await checkStoredStream(store, file.key, `sha256:${file.sha256}`, null); // read, never an ETag
-  if (read.status !== 'same') return DIFFERENT;
-  const needed = bytesToCheck(file.format, file.bytes);
-  const loaded = await readLeading(store, file.key, needed);
-  if (loaded.length !== needed) return DIFFERENT;
-  const source = file.format.validate === 'stream' ? await storedSource(store, file) : null;
-  const named = { format: file.format, label: 'The stored file' };
-  const checked = await checkFormat(named, bytesReader(loaded, file.bytes), source, run);
-  return checked.ok ? null : { code: checked.code, message: checked.message, fix: checked.fix };
+  try {
+    const checked = await checkObject(store, file, run);
+    return checked.ok ? null : { code: checked.code, message: checked.message, fix: checked.fix };
+  } catch (error) {
+    if (error instanceof StoredDifferent) return DIFFERENT;
+    throw error;
+  }
 }
 
 /** What the store has of `file`; a stored object checked now gets its receipt. */

@@ -85,9 +85,11 @@ create-only (an existing object must hold the same bytes) and its receipt writte
 ## A whole check without a verdict
 
 A `.fwix` file is checked whole on a thread of the server (content-components.md §5.3) before a whole-file PUT, a
-completion, or a batch that finds an object without a receipt is answered. When there is no verdict, the answer is
-`503`; nothing is stored, refused or receipted, and a session stays open with its parts, so the same request may be sent
-again:
+completion, or a batch that finds an object without a receipt is answered. When there is no verdict on an object, the
+answer of the whole request is `503`. For **that object** nothing is stored, refused or receipted, and its session
+stays open with its parts. A batch looks its objects up independently, so for **other objects** of the same batch
+receipts may have been written and upload sessions begun, although the answer names none of them. The same request may
+be sent again: it finds those receipts (their objects are not read again) and goes on with those sessions.
 
 | Code | Why |
 |---|---|

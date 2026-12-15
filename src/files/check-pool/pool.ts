@@ -5,12 +5,15 @@
 //   - an upload waits only while fewer than QUEUED_UPLOADS wait (it may hold its body), else FILE_CHECK_BUSY, which
 //     the client asks again after; a sync, a preview, a publish and a command wait their turn and hold no bytes;
 //   - CHECK_DEADLINE_MS from the moment a check starts, and the caller's signal, waiting or running.
+// Everything a check reads from a store is read while it runs, under one signal for its time and its caller (limit.ts).
 // A check without a verdict is an error (CheckUnfinished, the signal's reason, or the failed read), never a pass; its
-// thread is replaced, and the next check waits until the old one is gone.
+// thread is replaced, and the next check waits until the old one is gone and its read is cancelled, so reads that stall
+// never pile up.
 //
 // Memory per running check: two windows of 4 MiB in the thread and one on its way to it (byte-source.ts), plus what
 // one block of the file takes as objects, in a heap of at most 256 MiB (thread.ts).
 import type { FileCheck } from '../kinds.js';
+import { CheckLimit } from './limit.js';
 import { CheckThread, type ThreadCheck } from './thread.js';
 import { CheckUnfinished } from './unfinished.js';
 
@@ -24,6 +27,8 @@ const IDLE_MS = 30_000;
 /** One file to check, and what happens when the pool is full: `refuse` (an upload) or `wait`. */
 export interface PoolCheck extends ThreadCheck {
   whenBusy: 'refuse' | 'wait';
+  /** Ends the check, waiting or running, with the signal's reason. */
+  signal?: AbortSignal | undefined;
 }
 
 export interface PoolOptions {
@@ -38,7 +43,7 @@ interface Job {
   check: PoolCheck;
   resolve(checked: FileCheck): void;
   reject(error: unknown): void;
-  /** Leaves the queue when its signal aborts; not heard any more once it runs (the thread hears the signal then). */
+  /** Leaves the queue when its signal aborts; not heard any more once it runs (its limit hears the signal then). */
   leave(): void;
 }
 
@@ -47,13 +52,23 @@ const uploadsIn = (jobs: Iterable<Job>): number => [...jobs].filter(isUpload).le
 
 const busy = () => new CheckUnfinished('FILE_CHECK_BUSY', 'Other files are being checked; ask again in a few seconds.');
 
+const closed = () => new CheckUnfinished('FILE_CHECK_FAILED', 'the checks were stopped');
+
+/** Rejects with the reason of the limit's signal once it is aborted; never settles otherwise. */
+function stopped({ signal }: CheckLimit): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+}
+
 export class CheckPool {
   readonly #threads: number;
   readonly #queuedUploads: number;
   readonly #deadlineMs: number;
   readonly #all: readonly CheckThread[];
   readonly #free: CheckThread[];
-  readonly #running = new Set<Job>();
+  readonly #running = new Map<Job, CheckLimit>();
   #queue: Job[] = [];
   #idle: NodeJS.Timeout | undefined;
 
@@ -87,12 +102,13 @@ export class CheckPool {
   /** Ends every thread; a check that runs fails. The pool starts new ones when it is asked again. */
   async close(): Promise<void> {
     clearTimeout(this.#idle);
+    for (const limit of this.#running.values()) limit.stop(closed());
     await Promise.all(this.#all.map((thread) => thread.stop()));
   }
 
   #mayStart(job: Job): boolean {
     if (this.#free.length === 0) return false;
-    return !isUpload(job) || uploadsIn(this.#running) < Math.max(1, this.#threads - 1);
+    return !isUpload(job) || uploadsIn(this.#running.keys()) < Math.max(1, this.#threads - 1);
   }
 
   #startNext(): void {
@@ -105,16 +121,15 @@ export class CheckPool {
     }
   }
 
-  // The caller hears at once; the thread is free again only when it has a verdict or is gone.
+  // The caller hears of a stop at once; the thread is free again only when nothing of the check is left (thread.ts).
   async #run(thread: CheckThread, job: Job): Promise<void> {
     clearTimeout(this.#idle);
-    this.#running.add(job);
-    try {
-      job.resolve(await thread.run(job.check, this.#deadlineMs));
-    } catch (error) {
-      job.reject(error);
-      await thread.stop().catch(() => {});
-    }
+    const limit = new CheckLimit(this.#deadlineMs, job.check.signal);
+    this.#running.set(job, limit);
+    const work = thread.run(job.check, limit);
+    await Promise.race([work, stopped(limit)]).then(job.resolve, job.reject);
+    await work.catch(() => {});
+    limit.release();
     this.#running.delete(job);
     this.#free.push(thread);
     this.#startNext();

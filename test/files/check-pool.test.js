@@ -56,6 +56,19 @@ test('a check that never ends is stopped at the deadline, and its thread is repl
   });
 });
 
+test('a verdict that arrives after the deadline is none, also when the timer is late', T, async () => {
+  await withPool({ threads: 1, deadlineMs: 400 }, async (check) => {
+    assert.deepEqual(await check('pass'), { ok: true }, 'the thread runs');
+    const late = assert.rejects(check('wait:500'), { code: 'FILE_CHECK_TIMEOUT' });
+    await sleep(200);
+    // The event loop stands still over the deadline and the verdict: the verdict is then handled before the timer.
+    const until = performance.now() + 1000;
+    while (performance.now() < until);
+    await late;
+    assert.deepEqual(await check('pass'), { ok: true });
+  });
+});
+
 test('an abort ends a running check and takes a waiting one out of the queue', T, async () => {
   await withPool({ threads: 1 }, async (check) => {
     const [running, waiting] = [new AbortController(), new AbortController()];

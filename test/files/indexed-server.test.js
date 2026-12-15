@@ -10,8 +10,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
 
 import { CheckPool } from '../../dist/files/check-pool/pool.js';
+import { CheckUnfinished } from '../../dist/files/check-pool/unfinished.js';
 import { uploadFile } from '../../dist/files/upload/client.js';
-import { INDEXED_DATA, indexedFile, indexedFileOfSize } from './indexed-helpers.js';
+import { FWIX_TYPE, INDEXED_DATA, indexedFile, indexedFileOfSize } from './indexed-helpers.js';
 import { MiB, batch, localFile, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
 const FAKE = new URL('./check-thread-fake.mjs', import.meta.url);
@@ -101,6 +102,46 @@ describe('the upload server while it checks files', { timeout: 240_000 }, () => 
     const other = await localFile(t.scratch, 'other.fwix', await indexedFile({ records: 12 }));
     await assert.rejects(uploadFile(impatient, other), { code: 'FILE_CHECK_BUSY' });
     await slow;
+  });
+
+  test('a batch that ends in 503 keeps what its other objects got, and the same batch again completes', async () => {
+    const [stored, other] = [good, await indexedFile({ records: 13 })];
+    for (const bytes of [stored, other]) await store.putCreateOnly(keyOf(bytes), bytes, FWIX_TYPE);
+    const large = await indexedFile({ records: 1200 });
+    const declared = [stored, other, large].map((bytes) => ({
+      sha256: sha256Of(bytes),
+      bytes: bytes.length,
+      ext: 'fwix',
+    }));
+    const receiptOf = async (bytes) => (await store.head(`file-facts/v1/${sha256Of(bytes)}.json`)).status;
+    const sessions = () => store.keys().filter((key) => /^uploads\/up_/.test(key));
+    const real = pool;
+    let asked = 0;
+    const busyFor = (size) => ({
+      check(each) {
+        asked += 1;
+        const busy = new CheckUnfinished('FILE_CHECK_BUSY', 'busy');
+        return each.source.size === size ? Promise.reject(busy) : real.check(each);
+      },
+    });
+    pool = busyFor(other.length);
+    const first = await batch(t, declared);
+    assert.deepEqual([first.status, first.body.error.code], [503, 'FILE_CHECK_BUSY']);
+    assert.deepEqual([await receiptOf(stored), await receiptOf(other)], ['ok', 'missing'], 'a receipt per object');
+    const begun = sessions();
+    assert.equal(begun.length, 1, 'the session of the missing object is begun');
+
+    asked = 0;
+    pool = busyFor(-1);
+    const again = await batch(t, declared);
+    assert.equal(again.status, 200);
+    assert.deepEqual(
+      again.body.objects.map(({ status }) => status),
+      ['present', 'present', 'missing'],
+    );
+    assert.equal(asked, 1, 'the object with a receipt is not checked again');
+    assert.deepEqual(sessions(), begun, 'the same session goes on');
+    assert.ok(again.body.objects[2].upload.href.includes(begun[0].slice('uploads/'.length, -'.json'.length)));
   });
 
   test('a check that takes too long or crashes: 503, nothing stored, and the session completes later', async () => {
