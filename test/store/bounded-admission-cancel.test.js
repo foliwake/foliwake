@@ -145,3 +145,64 @@ function putStreamed(store, key, bytes) {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   return store.putStreamCreateOnly(key, streamOf(bytes).stream, { bytes: bytes.byteLength, sha256 });
 }
+
+/** An admission kept on its options object, as a caller's budget may be: `this` is the options. */
+function methodBudget(left) {
+  return {
+    left,
+    admit(size) {
+      if (size > this.left) return false;
+      this.left -= size;
+      return true;
+    },
+  };
+}
+
+describe('an admission that is a method of its options', () => {
+  const stores = [
+    ['the memory store', async (bytes) => withObject(createMemoryStore(), bytes)],
+    ['SQLite', async (bytes) => withObject(freshFilesystem().store, bytes)],
+    ['a streaming store', async (bytes) => streamingStore(bytes.byteLength).store],
+  ];
+  for (const [name, storeWith] of stores) {
+    test(`${name}: called on its options, so one budget is shared by every read`, async () => {
+      const store = await storeWith(Buffer.alloc(4, 1));
+      const options = methodBudget(4);
+      assert.equal((await readBounded(store, 'k', CEILING, options)).status, 'ok');
+      assert.deepEqual(await readBounded(store, 'k', CEILING, options), { status: 'too_large', size: 4 });
+      assert.equal(options.left, 0);
+    });
+  }
+});
+
+async function withObject(store, bytes) {
+  await store.putCreateOnly('k', bytes);
+  return store;
+}
+
+describe('a declared size that is not a size', () => {
+  test('a streaming store declaring a negative size: integrity, never admitted, the stream cancelled', async () => {
+    const { store, meter } = streamingStore(4);
+    const getStream = store.getStream;
+    store.getStream = async () => ({ ...(await getStream()), size: -123 });
+    const asked = [];
+    const read = readBounded(store, 'k', CEILING, { admit: (size) => asked.push(size) > 0 });
+    await assert.rejects(read, { name: 'StoreError', kind: 'integrity' });
+    await nextTurn();
+    assert.deepEqual([asked, meter], [[], { given: 0, cancels: 1 }]);
+  });
+
+  test('SQLite: a streamed size outside the safe integers is an integrity failure, never admitted', async () => {
+    const { root, store } = freshFilesystem();
+    await putStreamed(store, 'k', randomBytes(5 * MiB));
+    const db = new DatabaseSync(path.join(root, DATABASE_FILE));
+    opened.push({ close: () => db.close() });
+    for (const damaged of [-(2n ** 53n), 2n ** 53n]) {
+      db.prepare('UPDATE streamed SET size = ? WHERE key = ?').run(damaged, 'k');
+      const asked = [];
+      const read = readBounded(store, 'k', CEILING, { admit: (bytes) => asked.push(bytes) > 0 });
+      await assert.rejects(read, { name: 'StoreError', kind: 'integrity' });
+      assert.deepEqual(asked, []);
+    }
+  });
+});
