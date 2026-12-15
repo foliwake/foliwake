@@ -71,6 +71,13 @@ export type {
 export { PLAIN_VERSION } from './plain-pages.js';
 export { readGrants } from './read-context.js';
 export { type ReadLimits, WORKER_READ_LIMITS, createBoundedStore } from './read-limits.js';
+export {
+  type BrokerRefusal,
+  type BrokerStreamResult,
+  type BrokeredReadResult,
+  type BrokeredStore,
+  createBrokeredStore,
+} from './broker-answers.js';
 export { STREAM_LENGTH_HEADER, ifNoneMatchHits } from './responses.js';
 export { plainPagePath } from './route-access.js';
 export { normalizeHost } from './site-routes.js';

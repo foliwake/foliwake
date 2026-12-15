@@ -66,17 +66,21 @@ export function wholeObjectOf(read: BoundedReadResult, refuse: (size: number) =>
   return { status: 'ok', body: read.body, token: read.token ?? '', contentType: read.contentType };
 }
 
+/** A store's whole read and its bounded read, both present. */
+export type BoundedStore = Pick<Store, 'get'> & Required<Pick<Store, 'readBounded'>>;
+
 /**
  * A store whose reads refuse an object over `maxBytes`, knowing its size before reading it (readBounded of the
  * store package). get() throws on a larger object. readBounded() takes the caller's own ceiling, never above
- * `maxBytes`, and answers a larger object as `too_large`: an index shard is read with the shard's ceiling.
+ * `maxBytes`, and answers a larger object as `too_large`: an index shard is read with the shard's ceiling. Its
+ * options (the caller's signal and admission) reach the read below.
  */
-export function createBoundedStore(reads: BoundedReads, maxBytes: number): Pick<Store, 'get' | 'readBounded'> {
+export function createBoundedStore(reads: BoundedReads, maxBytes: number): BoundedStore {
   return {
     async get(key): Promise<GetResult> {
       const read = await readBounded(reads, key, maxBytes);
       return wholeObjectOf(read, (size) => tooLarge(key, size, maxBytes));
     },
-    readBounded: (key, ceiling) => readBounded(reads, key, Math.min(ceiling, maxBytes)),
+    readBounded: (key, ceiling, options) => readBounded(reads, key, Math.min(ceiling, maxBytes), options),
   };
 }

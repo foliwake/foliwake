@@ -93,7 +93,8 @@ test('near misses of the key shape are refused, preview and head keys too, thoug
   for (const key of NEAR_MISSES) {
     for (const grant of [null, ROUTE]) {
       await assert.rejects(broker.read(key, grant), ReadRefused, JSON.stringify(key));
-      await assert.rejects(broker.readStream(key, grant), ReadRefused, JSON.stringify(key));
+      const refused = await broker.readStream(key, grant);
+      assert.deepEqual(refused, { status: 'refused', why: 'class' }, JSON.stringify(key));
     }
   }
 });
@@ -112,11 +113,7 @@ test('readStream: a piece of exactly the root ceiling is streamed; one byte more
   assert.equal(await drained(opened), ROOT_MAX);
 
   const over = brokerOverS3({ [PIECE]: { size: ROOT_MAX + 1 } });
-  await assert.rejects(over.broker.readStream(PIECE, null), (error) => {
-    assert.ok(error instanceof ReadRefused);
-    assert.match(error.message, new RegExp(`${ROOT_MAX + 1} bytes, over the ${ROOT_MAX}`));
-    return true;
-  });
+  assert.deepEqual(await over.broker.readStream(PIECE, null), { status: 'too_large', size: ROOT_MAX + 1 });
   assert.equal(over.fake.counters.bytesGenerated, 0);
   assert.equal(over.fake.counters.cancelled, 1);
 });
@@ -173,9 +170,10 @@ test('a 1 MiB object asked for as a shard passes the broker and is refused by th
   assert.deepEqual(fake.counters.gets, [PIECE], 'one read, not repeated');
 });
 
-test('the Worker adapter: a piece over the root ceiling is refused by the broker, an unavailable read', async () => {
+test('the Worker adapter: a piece over the root ceiling is too large at the broker; whole, unavailable', async () => {
   const { fake, workerStore } = brokerOverS3({ [PIECE]: { size: ROOT_MAX + 1 } });
-  await assert.rejects(readBounded(workerStore, PIECE, ROOT_MAX), (error) => {
+  assert.deepEqual(await workerStore.readBounded(PIECE, ROOT_MAX), { status: 'too_large', size: ROOT_MAX + 1 });
+  await assert.rejects(workerStore.get(PIECE), (error) => {
     assert.ok(error instanceof StoreError);
     assert.equal(error.kind, 'unavailable');
     assert.match(error.message, /^read broker: read of eligibility\/sha256\/[0-9a-f]{64} refused/);
