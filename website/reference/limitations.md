@@ -142,8 +142,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   cancel or removal of an old copy is waited out by time: no move goes onto that storage until its last deletes
   can no longer arrive (a 30 s deadline plus 30 s), but an S3 provider that applies an accepted delete even later
   could still remove a file of a new copy there ([#74](https://github.com/foliwake/foliwake/issues/74) will fence
-  by storage generation or on the server); each file is copied whole in memory (one request, no multipart upload:
-  at most 1 GB on this server's disk, 5 GiB on S3 or R2); every file is read back to check it (on AWS S3 that
+  by storage generation or on the server); each file is copied whole in memory, whatever its size (one
+  request, no multipart upload: at most 1,000,000,000 bytes on this server's disk, 5 GiB on S3 or R2; so a file of 2 GB
+  takes 2 GB of memory and cannot move to this server's disk); every file is read back to check it (on AWS S3 that
   traffic is billed); a version name saved in History at the moment the move switches the site over is refused and
   must be saved again; and a Cloudflare Worker that reads the old bucket keeps reading it until its settings are
   changed.
@@ -275,10 +276,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - Changing a kind's effective limit (`files.limits`, or an installation ceiling below it) changes the site's source
     digests, so the next sync reads the sources again (as changing `files.allow` does); `maxReleaseBytes` does not.
   - An image refused by the image pipeline names the site's effective limit, not the installation's ceiling.
-  - A file over 100 MiB (possible once a site's MP3 limit is raised above it) is not delivered by a Worker host
-    (`503`) until bounded ranges come; the Docker origin delivers it. `site status --json` marks such a limit
-    (`files.limits.<kind>.overWorkerCeiling`, `files.workerMaxBytes`, the default Worker ceiling: a Worker with
-    its own `MAX_ASSET_BYTES` is not known there).
+  - A file over the ceiling of a Worker host, 100 MiB by default (possible once a site's MP3 limit is raised above it),
+    is not delivered by it (`503`) until bounded ranges come; the Docker origin delivers it. `site status --json` marks
+    such a limit (`files.limits.<kind>.overWorkerCeiling`, `files.workerMaxBytes`, the default Worker ceiling: a Worker
+    with its own `MAX_ASSET_BYTES` is not known there).
   - `site status --json` shows each kind's limits, the release ceiling and the Worker ceiling under `files`; the human
     output of `foliwake site status` does not show them yet (the CLI lives in foliwake-js), and `site show` shows only
     what the site set, not the effective limit.
@@ -326,17 +327,25 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     `"files": {"allow": ["indexed"]}`, since 2026-12-15). There is no browser reader yet (planned in
     `@foliwake/client`): page code reads the file through `@foliwake/indexed-file`, which is not on npm yet.
   - **No indexed file over 64 MiB is accepted yet**, whatever `files.limits.indexed` says (100 MB by default, at most
-    2 GB): `CONTENT_DATA_TOO_LARGE`. Foliwake accepts such a file only after it read every block, and that check runs
-    inside the request or the page render; a file of gigabytes needs a check that runs on its own, reports progress
+    2 GB): `CONTENT_DATA_TOO_LARGE`. Foliwake accepts such a file only after it read every block, and the request or
+    the page render waits for that check; a file of gigabytes needs a check that runs on its own, reports progress
     and leaves a receipt. The site status shows the kind's limit, not this bound. Split the data until then, for
     example a file per month.
-  - The whole check stops at 1 GiB of unpacked records (`CONTENT_DATA_TOO_LARGE`), so a small file cannot keep a
-    server busy for long. Files that compress more than 16 times can reach this bound below 64 MiB.
-  - The whole check runs on the server's main thread, between its other work: 15 to 60 seconds of processor time for
-    a 64 MiB file, measured on a laptop. The completion of an upload waits for it: a proxy that gives up earlier ends
-    the command with an error while the server goes on, and the same command again finds the file stored. It runs again
-    in `page check`, `foliwake dev` (once per version of the file), a sync, every preview and every publish of a page
-    that links the file; a file behind a pointer is checked once and has a receipt after that.
+  - Files of gigabytes will also need other steps that do not exist yet: a storage move reads each object whole into
+    memory, so one of 2 GB needs that much memory, and a move to this server's disk refuses an object over
+    1,000,000,000 bytes; a move also leaves validation receipts behind, so every file behind a pointer is checked again.
+  - The whole check stops at 1 GiB of unpacked records (`CONTENT_DATA_TOO_LARGE`). Files that compress more than
+    16 times can reach this bound below 64 MiB.
+  - The whole check takes from a second to a minute of processor time for a 64 MiB file, measured on a laptop. It runs
+    on its own thread, so the server answers other requests meanwhile, and it is stopped after 180 seconds
+    (`CONTENT_DATA_UNCHECKED` on a page, `FILE_CHECK_TIMEOUT` for an upload): a slow or very busy server can reach that
+    with a good file that compresses well; try again or split it. One server process runs two checks at once and at
+    most one for uploads; others wait, and an upload is asked to come back when eight wait. These numbers have no
+    setting yet. A preview or a publish cannot be cancelled during a check.
+  - The completion of an upload waits for the check. A proxy that gives up on the request earlier (often after 60 or
+    100 seconds) ends the check too, so for large files its timeout must be longer than the check takes.
+  - The check runs again in `page check`, `foliwake dev` (once per version of the file), a sync, every preview and every
+    publish of a page that links the file; a file behind a pointer is checked once and has a receipt after that.
   - Ranges of an indexed file are read from the store for every request and are not cached on a Worker. A range from
     an S3-compatible store is not hashed: a reader checks each block itself (CRC-32, which finds accidents, not
     attackers).

@@ -14,8 +14,8 @@ const READ_PIECE_BYTES = 1024 * 1024;
 export interface SpoolReaders {
   /** The spooled parts in order, as one stream read in pieces; as often as asked (a store write tried again). */
   stream(): ReadableStream<Uint8Array>;
-  /** `length` bytes at `offset` of the whole file, which may cross parts; fewer when the parts hold fewer. */
-  read(offset: number, length: number): Promise<Buffer>;
+  /** `length` bytes at `offset` of the whole file, which may cross parts, in pieces. */
+  range(offset: number, length: number): AsyncIterable<Uint8Array>;
   /** Stops opening files and answers once every file opened is closed; only then may the parts' pins go. */
   closeAll(): Promise<void>;
 }
@@ -57,13 +57,11 @@ export function spoolReaders(site: FileSite, session: UploadSessionRecord): Spoo
   }
   return {
     stream: () => Readable.toWeb(Readable.from(pieces())) as ReadableStream<Uint8Array>,
-    async read(offset, length) {
-      const read: Buffer[] = [];
+    async *range(offset, length) {
       for (const { file, start, end } of slicesOf(parts, offset, length)) {
-        if (stopped) break;
-        for await (const piece of openPart(file, { start, end })) read.push(piece as Buffer);
+        if (stopped) return;
+        yield* openPart(file, { start, end }) as AsyncIterable<Uint8Array>;
       }
-      return Buffer.concat(read);
     },
     async closeAll() {
       stopped = true;

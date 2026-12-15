@@ -8,10 +8,12 @@ import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { bytesReader, bytesToCheck } from '../../dist/files/byte-reader.js';
 import { memorySource, windowedSource } from '../../dist/files/byte-source.js';
-import { checkFile, checkFormat, checkHandle, sizeProblem } from '../../dist/files/check-format.js';
+import { CheckUnfinished } from '../../dist/files/check-pool/unfinished.js';
+import { checkFile, checkFormat, checkHandle, checkPageFile, sizeProblem } from '../../dist/files/check-format.js';
 import { checkIndexedFile } from '../../dist/files/indexed.js';
 import { fileKindById, kindFor } from '../../dist/files/kinds.js';
 import { WHOLE_VALIDATION_MAX } from '../../dist/files/limits.js';
@@ -22,6 +24,7 @@ const T = { timeout: 60_000 };
 const MB = 1024 * 1024;
 const kind = fileKindById('indexed');
 const [fwix] = kind.formats;
+const FILE = { format: fwix, label: '"a.fwix"' };
 
 let dir;
 let good;
@@ -34,7 +37,7 @@ before(async () => {
 after(() => rm(dir, { recursive: true, force: true }));
 
 const headOf = (bytes) => bytesReader(bytes.subarray(0, bytesToCheck(fwix, bytes.length)), bytes.length);
-const check = (bytes, source = memorySource(bytes)) => checkFormat(fwix, headOf(bytes), source, '"a.fwix"');
+const check = (bytes, source = memorySource(bytes)) => checkFormat(FILE, headOf(bytes), source);
 
 test('a site names the kind in files.allow; without it .fwix is no data file', T, () => {
   assert.equal(kindFor('.fwix', resolveDataSettings({ files: {} })), null);
@@ -53,7 +56,7 @@ test('the head check passes a file with a broken tail; only the whole check refu
 });
 
 test('a broken head is refused before the rest is read', T, async () => {
-  const unread = { size: good.length, read: async () => assert.fail('the whole file was read') };
+  const unread = { size: good.length, readInto: async () => assert.fail('the whole file was read') };
   for (const bytes of [withBrokenHead(good), Buffer.concat([Buffer.from('PK'), good]), Buffer.from('short')]) {
     const refused = await check(bytes, unread);
     assert.equal(refused.code, 'CONTENT_DATA_INVALID');
@@ -67,7 +70,7 @@ test('bytes after the last block, and a cut file, are refused by the size in the
 });
 
 test('without a source of the whole file the check throws: a head alone never accepts', T, async () => {
-  await assert.rejects(checkFormat(fwix, headOf(good), null, '"a.fwix"'), /the whole file must be checked/);
+  await assert.rejects(checkFormat(FILE, headOf(good), null), /the whole file must be checked/);
 });
 
 test('over the bound of a whole check a file is refused at any site limit, before its bytes are read', T, async () => {
@@ -80,7 +83,7 @@ test('over the bound of a whole check a file is refused at any site limit, befor
     assert.match(problem.message, /accepted only after a check of the whole file, today at most 64 MB/);
   }
   const reader = bytesReader(good.subarray(0, 65_536), WHOLE_VALIDATION_MAX + 1);
-  const refused = await checkFormat(fwix, reader, null, '"a.fwix"');
+  const refused = await checkFormat(FILE, reader, null);
   assert.equal(refused.code, 'CONTENT_DATA_TOO_LARGE');
 });
 
@@ -95,31 +98,43 @@ test('a small file that unpacks to more than the bound is refused while it is re
   assert.ok(bomb.length < MB / 4, `${bomb.length} bytes hold 12 MB`);
   assert.deepEqual(await checkIndexedFile(memorySource(bomb), '"a.fwix"', 12 * MB), { ok: true });
   let reads = 0;
-  const read = async (offset, length) => {
+  const whole = memorySource(bomb);
+  const readInto = (offset, target) => {
     reads += 1;
-    return bomb.subarray(offset, offset + length);
+    return whole.readInto(offset, target);
   };
-  const refused = await checkIndexedFile({ size: bomb.length, read }, '"a.fwix"', 3 * MB);
+  const refused = await checkIndexedFile({ size: bomb.length, readInto }, '"a.fwix"', 3 * MB);
   assert.equal(refused.code, 'CONTENT_DATA_TOO_LARGE');
   assert.match(refused.message, /unpacks to more than/);
   assert.equal(reads, 1 + 4, 'the head, then the blocks up to the one past the bound');
 });
 
 test('a read that fails is an error, never a refusal of the file', T, async () => {
-  const failing = { size: good.length, read: async () => Promise.reject(new Error('disk gone')) };
+  const failing = { size: good.length, readInto: async () => Promise.reject(new Error('disk gone')) };
   await assert.rejects(check(good, failing), /disk gone/);
 });
 
-test('the whole check lets other work of the process run between its reads', T, async () => {
+test('a hostile file is checked while the process does other work', T, async () => {
+  const bomb = await indexedFile({ records: 60, payload: new Uint8Array(MB - 100) });
+  let checked = false;
   let turns = 0;
-  const timer = setInterval(() => (turns += 1), 0);
-  try {
-    await check(good);
-  } finally {
-    clearInterval(timer);
+  const verdict = check(bomb).then((each) => {
+    checked = true;
+    return each;
+  });
+  while (!checked) {
+    await sleep(5);
+    turns += 1;
   }
-  assert.ok(turns > 0, 'no other work ran during the check');
+  assert.deepEqual(await verdict, { ok: true });
+  assert.ok(turns >= 10, `only ${turns} turns while 60 MB were unpacked`);
 });
+
+async function bytesOf(source, offset, length) {
+  const target = Buffer.alloc(length);
+  await source.readInto(offset, target);
+  return target;
+}
 
 test('a windowed source gives exact bytes across windows and holds two of them', T, async () => {
   const bytes = good.subarray(0, 10_000);
@@ -132,19 +147,19 @@ test('a windowed source gives exact bytes across windows and holds two of them',
     },
     4096,
   );
-  assert.deepEqual(Buffer.from(await source.read(4000, 5000)), bytes.subarray(4000, 9000));
+  assert.deepEqual(await bytesOf(source, 4000, 5000), bytes.subarray(4000, 9000));
   assert.deepEqual(reads, [
     [0, 4096],
     [4096, 4096],
     [8192, 1808],
   ]);
-  await source.read(4096, 10);
+  await bytesOf(source, 4096, 10);
   assert.equal(reads.length, 3, 'the window before the last is still held');
-  await source.read(0, 1);
+  await bytesOf(source, 0, 1);
   assert.equal(reads.length, 4, 'the oldest was let go');
-  await assert.rejects(source.read(9999, 2), RangeError);
+  await assert.rejects(bytesOf(source, 9999, 2), RangeError);
   const short = windowedSource(100, async () => bytes.subarray(0, 99));
-  await assert.rejects(short.read(0, 1), /99 of 100 bytes/);
+  await assert.rejects(bytesOf(short, 0, 1), /99 of 100 bytes/);
 });
 
 test(
@@ -153,19 +168,31 @@ test(
   async () => {
     const file = path.join(dir, 'a.fwix');
     await writeFile(file, good);
-    assert.deepEqual(await checkFile(file, good.length, fwix, '"a.fwix"'), { ok: true });
-    assert.equal(await checkFile(file, good.length + 1, fwix, '"a.fwix"'), null);
+    assert.deepEqual(await checkFile(file, { ...FILE, size: good.length }), { ok: true });
+    assert.equal(await checkFile(file, { ...FILE, size: good.length + 1 }), null);
     const handle = await open(file, 'r');
-    const changing = { ...fwix };
-    changing.checkWhole = async (source, label) => {
-      const checked = await fwix.checkWhole(source, label);
-      await writeFile(file, broken); // the same size, other bytes
-      return checked;
+    const pool = {
+      async check() {
+        await writeFile(file, broken); // the same size, other bytes
+        return { ok: true };
+      },
     };
     try {
-      assert.equal(await checkHandle(handle, good.length, changing, '"a.fwix"'), null);
+      assert.equal(await checkHandle(handle, { ...FILE, size: good.length }, { pool }), null);
     } finally {
       await handle.close();
     }
   },
 );
+
+test('a check without a verdict is a page problem that says so, and an abort stays an abort', T, async () => {
+  const file = path.join(dir, 'unchecked.fwix');
+  await writeFile(file, good);
+  const failing = (error) => ({ pool: { check: async () => Promise.reject(error) } });
+  const late = new CheckUnfinished('FILE_CHECK_TIMEOUT', 'the check did not end within 180 s');
+  const problem = await checkPageFile(file, { ...FILE, size: good.length }, failing(late));
+  assert.equal(problem.code, 'CONTENT_DATA_UNCHECKED');
+  assert.match(problem.message, /"a\.fwix" is not checked: the check did not end within 180 s/);
+  const cancelled = new Error('cancelled');
+  await assert.rejects(checkPageFile(file, { ...FILE, size: good.length }, failing(cancelled)), cancelled);
+});

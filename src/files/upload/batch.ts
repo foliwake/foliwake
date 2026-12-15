@@ -77,7 +77,7 @@ async function storedMeanwhile(
   claimed: { use: UploadSessionRecord; fresh: boolean },
 ) {
   if (!claimed.fresh) return false;
-  const stored = await storedState(context.site.store, file, context.settings.verifyExisting);
+  const stored = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
   if (stored.status !== 'present') return false;
   await dropUnneeded(context, claimed.use);
   return true;
@@ -118,7 +118,7 @@ async function checkAnswerFor(context: UploadContext, input: Record<string, unkn
   const declared = declare(context.site.settings, { sha256: input.sha256, bytes: input.bytes, ext: input.ext });
   if (!declared.ok) return { sha256: declaredSha(input.sha256), status: 'refused', ...declared.refusal };
   const { file } = declared;
-  const stored = await storedState(context.site.store, file, context.settings.verifyExisting);
+  const stored = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
   if (stored.status === 'refused') return { sha256: file.sha256, status: 'refused', ...stored.refusal };
   return { sha256: file.sha256, status: stored.status };
 }
@@ -128,7 +128,7 @@ async function answerFor(context: UploadContext, links: UploadLinks, input: Reco
   const declared = declare(context.site.settings, { sha256: input.sha256, bytes: input.bytes, ext: input.ext });
   if (!declared.ok) return refusedAnswer(input.sha256, declared.refusal);
   const { file } = declared;
-  const stored = await storedState(context.site.store, file, context.settings.verifyExisting);
+  const stored = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
   if (stored.status === 'present') await endUnfinished(context, file);
   if (stored.status === 'present') return { sha256: file.sha256, status: 'present' } as ObjectAnswer;
   if (stored.status === 'refused') return refusedAnswer(file.sha256, stored.refusal);

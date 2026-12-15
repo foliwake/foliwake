@@ -11,7 +11,7 @@ export const AUDIO_CEILING_BYTES = 200 * MB;
 /** The default limit of a file of the `text` kind (a CSV, JSON or text file). */
 export const TEXT_MAX_BYTES = 5 * MB;
 export const TEXT_CEILING_BYTES = 50 * MB;
-/** The default limit of an indexed file (`.fwix`); above WHOLE_VALIDATION_MAX none is accepted yet (check-format.ts). */
+/** The default limit of an indexed file (`.fwix`); none above WHOLE_VALIDATION_MAX is accepted yet. */
 export const INDEXED_MAX_BYTES = 100 * MB;
 export const INDEXED_CEILING_BYTES = 2048 * MB;
 /** The most record bytes the whole check of an indexed file unpacks: a small file may compress a thousand times. */

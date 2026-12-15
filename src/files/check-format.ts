@@ -1,12 +1,15 @@
 // One way to check a file's bytes against its format, for every path a file comes in by: a page's data file, a
 // pointer's local copy, `foliwake dev`, an upload and an object of the store. A `whole` format is checked over the
 // bytes held in memory, a `head` format over its first bytes, and a `stream` format over its first bytes and then
-// whole, in pieces and in bounded memory. No path may accept a `stream` format by its head alone: without a source of
-// the whole file the check throws, and a file too large for the whole check is refused.
+// whole, in pieces and in bounded memory, on a thread of its own (check-pool/). No path may accept a `stream` format by
+// its head alone: without a source of the whole file the check throws, and a file too large for the whole check is
+// refused.
 import { type FileHandle, open } from 'node:fs/promises';
 
 import { type ByteReader, readerOfHandle } from './byte-reader.js';
 import { type ByteSource, handleSource, SourceCut } from './byte-source.js';
+import { type CheckPool, type PoolCheck, checkPool } from './check-pool/pool.js';
+import { CheckUnfinished } from './check-pool/unfinished.js';
 import type { DataSettings, FileCheck, FileFormat, FileKind, FileProblem } from './kinds.js';
 import { WHOLE_VALIDATION_MAX } from './limits.js';
 import { limitOf, sizeText, tooLargeProblem } from './size-limits.js';
@@ -35,22 +38,35 @@ export function sizeProblem(
   return tooLargeProblem(file.kind, settings, file.label, size);
 }
 
+/** How a check of a whole file is run: whether it may be refused when the pool is full, and what stops it. */
+export interface CheckRun {
+  /** Aborted when nobody waits for the verdict any more: a client that went away, a cancelled sync. */
+  signal?: AbortSignal | undefined;
+  /** `refuse`: an upload, whose client asks again; by default the check waits its turn. */
+  whenBusy?: PoolCheck['whenBusy'];
+  /** The pool of the process, unless a test brings its own. */
+  pool?: Pick<CheckPool, 'check'>;
+}
+
 /**
  * The format's check: over `reader` (what `bytesToCheck` says), then, for a `stream` format, over the whole file from
- * `source`. `source` is null where only the first bytes are at hand; a `stream` format is a programming error there.
+ * `source`, on a thread of the check pool. `source` is null where only the first bytes are at hand; a `stream` format
+ * is a programming error there. Without a verdict it throws (check-pool/unfinished.ts): that is never a pass.
  */
 export async function checkFormat(
-  format: FileFormat,
+  file: { format: FileFormat; label: string },
   reader: ByteReader,
   source: ByteSource | null,
-  label: string,
+  run: CheckRun = {},
 ): Promise<FileCheck> {
+  const { format, label } = file;
   const uncheckable = uncheckableProblem(format, label, reader.size);
   if (uncheckable !== null) return { ok: false, ...uncheckable };
   const first = format.check(reader, label);
   if (!first.ok || format.validate !== 'stream') return first;
-  if (source === null || !format.checkWhole) throw new Error(`${format.ext}: the whole file must be checked`);
-  return format.checkWhole(source, label);
+  if (source === null) throw new Error(`${format.ext}: the whole file must be checked`);
+  const { signal, whenBusy = 'wait', pool = checkPool() } = run;
+  return pool.check({ ext: format.ext, label, source, signal, whenBusy });
 }
 
 // What changes when the open file is written to. Not its ctime: a preview that pins the folder with hard links changes
@@ -60,16 +76,20 @@ async function stateOf(handle: FileHandle): Promise<string> {
   return `${size}:${mtimeNs}`;
 }
 
-/**
- * The format's check of an open file of `size` bytes (its size when it was found); null when the file changed
- * meanwhile, so what was checked may not be what it holds now.
- */
-export async function checkHandle(handle: FileHandle, size: number, format: FileFormat, label: string) {
+/** A file on disk to check: its size when it was found, its format, and how a message names it. */
+export interface FileToCheck {
+  size: number;
+  format: FileFormat;
+  label: string;
+}
+
+/** The format's check of an open file; null when the file changed meanwhile: the verdict may not be about it now. */
+export async function checkHandle(handle: FileHandle, file: FileToCheck, run: CheckRun = {}) {
   const before = await stateOf(handle);
-  const reader = await readerOfHandle(handle, size, format);
+  const reader = await readerOfHandle(handle, file.size, file.format);
   if (reader === null) return null;
   try {
-    const checked = await checkFormat(format, reader, handleSource(handle, size), label);
+    const checked = await checkFormat(file, reader, handleSource(handle, file.size), run);
     return (await stateOf(handle)) === before ? checked : null;
   } catch (error) {
     if (error instanceof SourceCut) return null;
@@ -77,12 +97,32 @@ export async function checkHandle(handle: FileHandle, size: number, format: File
   }
 }
 
-/** The format's check of the file at `realPath` of `size` bytes; null when it changed while it was read. */
-export async function checkFile(realPath: string, size: number, format: FileFormat, label: string) {
+/** The format's check of the file at `realPath`; null when it changed while it was read. */
+export async function checkFile(realPath: string, file: FileToCheck, run: CheckRun = {}) {
   const handle = await open(realPath, 'r');
   try {
-    return await checkHandle(handle, size, format, label);
+    return await checkHandle(handle, file, run);
   } finally {
     await handle.close();
   }
+}
+
+/** The check of a page's file, where a file that changed or a check without a verdict is a problem of the page. */
+export async function checkPageFile(realPath: string, file: FileToCheck, run: CheckRun = {}): Promise<FileCheck> {
+  try {
+    return (await checkFile(realPath, file, run)) ?? changed(file.label);
+  } catch (error) {
+    if (error instanceof CheckUnfinished) return unchecked(file.label, error);
+    throw error;
+  }
+}
+
+function changed(label: string): FileCheck {
+  const fix = 'Save the file again and repeat; it changed while it was read.';
+  return { ok: false, code: 'CONTENT_DATA_INVALID', message: `${label} changed while it was read.`, fix };
+}
+
+function unchecked(label: string, error: CheckUnfinished): FileCheck {
+  const fix = 'Try again when the computer is less busy. If it happens again, split the data into smaller files.';
+  return { ok: false, code: 'CONTENT_DATA_UNCHECKED', message: `${label} is not checked: ${error.message}.`, fix };
 }

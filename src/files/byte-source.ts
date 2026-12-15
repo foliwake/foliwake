@@ -1,13 +1,14 @@
 // What a check of a whole file in pieces reads (a `stream` format, check-format.ts): the bytes of one file at any
 // offset, in bounded memory. The file may be on disk, in memory, in the parts of an upload or in the site's store.
-// A source gives exactly the bytes asked for or throws: a short read is never passed on as the end of a file.
+// A source fills the caller's buffer or throws: a short read is never passed on as the end of a file, and the caller
+// owns the bytes, so it can hand the buffer to a check thread without a copy (check-pool/).
 import type { FileHandle } from 'node:fs/promises';
 
 /** Random access to the bytes of one file of `size` bytes. */
 export interface ByteSource {
   readonly size: number;
-  /** Exactly `length` bytes at `offset`; anything else is an error of the source, not a fault of the file. */
-  read(offset: number, length: number): Promise<Uint8Array>;
+  /** Fills `target` with the bytes at `offset`; when it cannot, that is an error of the source, not of the file. */
+  readInto(offset: number, target: Uint8Array): Promise<void>;
 }
 
 /** A source that holds fewer bytes than its size: the file was cut while it was read. */
@@ -26,9 +27,9 @@ function checkRange(size: number, offset: number, length: number): void {
 export function memorySource(bytes: Uint8Array): ByteSource {
   return {
     size: bytes.byteLength,
-    async read(offset, length) {
-      checkRange(bytes.byteLength, offset, length);
-      return bytes.subarray(offset, offset + length);
+    async readInto(offset, target) {
+      checkRange(bytes.byteLength, offset, target.byteLength);
+      target.set(bytes.subarray(offset, offset + target.byteLength));
     },
   };
 }
@@ -37,15 +38,34 @@ export function memorySource(bytes: Uint8Array): ByteSource {
 export function handleSource(handle: FileHandle, size: number): ByteSource {
   return {
     size,
-    async read(offset, length) {
-      checkRange(size, offset, length);
-      const bytes = new Uint8Array(length);
-      for (let filled = 0; filled < length;) {
-        const { bytesRead } = await handle.read(bytes, filled, length - filled, offset + filled);
+    async readInto(offset, target) {
+      checkRange(size, offset, target.byteLength);
+      let filled = 0;
+      while (filled < target.byteLength) {
+        const { bytesRead } = await handle.read(target, filled, target.byteLength - filled, offset + filled);
         if (bytesRead === 0) throw new SourceCut(`the file ends at byte ${offset + filled} of ${size}`);
         filled += bytesRead;
       }
-      return bytes;
+    },
+  };
+}
+
+/** A source over pieces that arrive in order for a range: the parts of an upload, a store's stream. */
+export function streamedSource(
+  size: number,
+  open: (offset: number, length: number) => AsyncIterable<Uint8Array>,
+): ByteSource {
+  return {
+    size,
+    async readInto(offset, target) {
+      checkRange(size, offset, target.byteLength);
+      let filled = 0;
+      for await (const piece of open(offset, target.byteLength)) {
+        if (filled + piece.byteLength > target.byteLength) throw new Error(`more bytes than asked for at ${offset}`);
+        target.set(piece, filled);
+        filled += piece.byteLength;
+      }
+      if (filled !== target.byteLength) throw new SourceCut(`${filled} of ${target.byteLength} bytes at ${offset}`);
     },
   };
 }
@@ -56,8 +76,8 @@ interface Window {
 }
 
 /**
- * A source over reads that are slow to begin (a request to a store, a part file to open): it reads windows of
- * `windowBytes` and keeps the last two, so the many small reads of a check in file order cost few of them.
+ * A source over windows that another thread reads (check-pool/worker.ts): it asks for `windowBytes` at a time and keeps
+ * the last two, so the many small reads of a check in file order cost few requests.
  */
 export function windowedSource(
   size: number,
@@ -85,17 +105,16 @@ export function windowedSource(
 
   return {
     size,
-    async read(offset, length) {
-      checkRange(size, offset, length);
-      const bytes = new Uint8Array(length);
-      for (let filled = 0; filled < length;) {
+    async readInto(offset, target) {
+      checkRange(size, offset, target.byteLength);
+      let filled = 0;
+      while (filled < target.byteLength) {
         const window = await windowAt(offset + filled);
         const from = offset + filled - window.start;
-        const piece = window.bytes.subarray(from, from + length - filled);
-        bytes.set(piece, filled);
+        const piece = window.bytes.subarray(from, from + target.byteLength - filled);
+        target.set(piece, filled);
         filled += piece.byteLength;
       }
-      return bytes;
     },
   };
 }

@@ -333,8 +333,8 @@ longest key equal the header's. Memory is bounded by one leaf page and one block
 The head check (steps 1 to 4 of §8.1 alone) says nothing about the leaf pages and the blocks: a file with a good
 head and a damaged block passes it. It may refuse a file early; it never accepts one. The engine accepts a `.fwix`
 file only after the whole check ([content-components.md](content-components.md) §5.3). Time is bounded by the caller:
-a block of a kilobyte can inflate to 1 MiB, so a checker that takes files from others stops at a total of unpacked
-bytes.
+a block of a kilobyte can inflate to 1 MiB, and one block can take seconds in a single call, so a checker that takes
+files from others stops at a total of unpacked bytes, runs apart from what must stay responsive, and has a deadline.
 
 ### 8.3 What the checks do not give
 

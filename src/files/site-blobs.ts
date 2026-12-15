@@ -25,10 +25,10 @@ export function siteBlobLookup(config: CredentialedSite): BlobLookup {
   let opened: Promise<Store> | null = null;
   const verifyExisting = verifyExistingOf(undefined);
   return {
-    async find(file) {
+    async find(file, signal) {
       if (config.missingCredentials.length > 0) return { status: 'unavailable', reason: missingCredentials(config) };
       opened ??= boundStore(config);
-      return storedState(await opened, file, verifyExisting);
+      return storedState(await opened, file, verifyExisting, { signal });
     },
   };
 }

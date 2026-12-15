@@ -25,6 +25,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { indexedFile, withBrokenTail } from '../files/indexed-helpers.js';
 import { installDeployment, packWorkspace } from '../helpers/workspace-pack.js';
 import { EXPECTED_OUTPUT, assertOutput, runExample } from '../helpers/package-examples.js';
 
@@ -72,6 +73,8 @@ test('npm pack contains the compiled engine, its launchers, exports and runtime 
   assert.deepEqual(missing(relativeImports('src/bootstrap/launch.js')), []);
   // Entry points the launchers load (loadEngine('cli/main.js'), loadEngine('cdn/cache-setup.js')).
   assert.deepEqual(missing(['dist/cli/main.js', 'dist/cdn/cache-setup.js']), []);
+  // The thread that checks whole files is started by its file name (src/files/check-pool/pool.ts): no import names it.
+  assert.deepEqual(missing(['dist/files/check-pool/worker.js']), []);
   // The dashboard bundle and the Varnish templates the engine reads at run time.
   assert.ok(
     [...files].some((f) => f.startsWith('dist/admin-ui/') && f.endsWith('index.html')),
@@ -179,6 +182,33 @@ async function typecheckInstalledPluginApi(project) {
   await run(process.execPath, [tsc, '-p', dir], { cwd: dir });
 }
 
+// `page check` of a page that links a good indexed file, then the same file with a damaged last block.
+async function checksIndexedFiles(bin, dir, env) {
+  const source = { id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: './content' } };
+  const storage = { endpoint: 'http://127.0.0.1:8333', bucket: 'foliwake-test-unused' };
+  const hosts = { liveHosts: ['indexed.localhost'], previewBaseHost: 'preview.indexed.localhost' };
+  const code = { root: '.', repository: null };
+  const site = { id: 'indexed', code, sources: [source], storage, stateDir: './.foliwake', ...hosts };
+  const config = { version: 1, sites: [{ ...site, files: { allow: ['indexed'] } }] };
+  const page = '---\nid: games\npath: /\ntitle: Games\n---\n\n# Games\n\n[Games](./games.fwix)\n';
+  const good = await indexedFile();
+  await mkdir(path.join(dir, 'content'), { recursive: true });
+  await writeFile(path.join(dir, 'foliwake.config.json'), JSON.stringify(config));
+  await writeFile(path.join(dir, 'content', 'index.md'), page);
+  await writeFile(path.join(dir, 'content', 'games.fwix'), good);
+  await run(bin, ['config', 'trust'], { cwd: dir, env });
+  // The folder has no components, which is an error of its own: only the file's problem is looked at.
+  const check = async () => {
+    const done = await run(bin, ['page', 'check'], { cwd: dir, env, timeout: 25_000 }).catch((error) => error);
+    assert.ok(!done.killed, 'the command did not end after the check');
+    assert.match(done.stdout, /1 page\(s\) checked/);
+    return done.stdout;
+  };
+  assert.doesNotMatch(await check(), /CONTENT_DATA/);
+  await writeFile(path.join(dir, 'content', 'games.fwix'), withBrokenTail(good));
+  assert.match(await check(), /CONTENT_DATA_INVALID/);
+}
+
 const optIn = process.env.FOLIWAKE_PACK_TEST === '1';
 test(
   'packed engine installed outside the repository runs its bin (offline install)',
@@ -269,6 +299,9 @@ test(
       const check = await run(bin, ['page', 'check'], { cwd: path.join(work, folder), env });
       assert.match(check.stdout, /page\(s\) checked: 0 error\(s\), 0 warning\(s\)\./);
     }
+
+    // The thread that checks an indexed file starts from the installed package, and the command ends after it.
+    await checksIndexedFiles(bin, path.join(work, 'indexed'), env);
 
     // R3 P4: the library's examples run from the installed package (its own name resolves to itself).
     for (const name of Object.keys(EXPECTED_OUTPUT))

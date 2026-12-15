@@ -44,7 +44,7 @@ async function regularSize(file: string): Promise<number> {
 // server checks what it receives again: this check only saves the upload.
 async function checkBeforeUpload(file: string, size: number, format: FileFormat): Promise<void> {
   if (format.validate !== 'stream') return;
-  const checked = await checkFile(file, size, format, file);
+  const checked = await checkFile(file, { size, format, label: file });
   if (checked === null) throw new AssetError(`${file} changed while it was read; run \`asset add\` again.`);
   if (!checked.ok) throw new AssetError(`${checked.code}: ${checked.message} ${checked.fix}`);
 }

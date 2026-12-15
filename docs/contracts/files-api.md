@@ -49,7 +49,8 @@ Content-Type: application/json
   `CONTENT_DATA_TOO_LARGE` (over the kind's limit on the site), `FILE_DECLARATION_INVALID`, `FILE_TOO_MANY_PARTS`
   (more than 5000 parts: S3 numbers 10,000, retries take numbers too), `FILE_STORE_FALLBACK_LIMIT` (over 100 MiB on
   a store whose multipart completion is not create-only, which therefore spools); and for a stored object
-  that fails: `FILE_STORED_DIFFERENT`, `CONTENT_DATA_INVALID`. The type comes from the registry, never the client.
+  that fails: `FILE_STORED_DIFFERENT`, `CONTENT_DATA_INVALID`, `CONTENT_DATA_TOO_LARGE` (it unpacks too far). The type
+  comes from the registry, never the client.
 - `operation: "check"` (slice 4d, `foliwake asset status` and a push from a folder): the same objects, answered
   `present`, `missing` (no `upload`) or `refused` only. It begins no upload session, ends none and claims nothing, so
   asking about a file never makes another uploader wait. It is not free of writes: a stored object without a receipt
@@ -80,6 +81,21 @@ Content-Length: <bytes>            (required; at most partBytes, else 413 UPLOAD
 The body is held in memory, its size and SHA-256 compared with the path, its format checked, then written
 create-only (an existing object must hold the same bytes) and its receipt written. `200 {"status": "present",
 "created": true|false}`; `422` `UPLOAD_SIZE_MISMATCH`, `UPLOAD_HASH_MISMATCH` or the format's code; nothing stored.
+
+## A whole check without a verdict
+
+A `.fwix` file is checked whole on a thread of the server (content-components.md §5.3) before a whole-file PUT, a
+completion, or a batch that finds an object without a receipt is answered. When there is no verdict, the answer is
+`503`; nothing is stored, refused or receipted, and a session stays open with its parts, so the same request may be sent
+again:
+
+| Code | Why |
+|---|---|
+| `FILE_CHECK_BUSY` | eight uploads wait for a thread already; ask again after `retryAfter` seconds (the client does) |
+| `FILE_CHECK_TIMEOUT` | the check did not end within 180 seconds |
+| `FILE_CHECK_FAILED` | its thread ended before the check did |
+
+A client that closes its connection ends the check it waits for. A proxy that gives up on a request does the same.
 
 ## Upload session
 
@@ -123,15 +139,15 @@ DELETE <href>                       → the session's state (aborted)
   (`<site state folder>/uploads/process-<random>/<session>/<n>.<sha256>.part`, made when the process starts and
   shared with no other process; kept only when the part has its declared size and SHA-256, so an attempt the record
   did not keep replaces nothing); `complete` hashes and checks the whole file (a `whole` format in memory, at most 64
-  MiB; a `stream` format, `.fwix`, read again in windows of 4 MiB, every block of it), then streams it to the store
-  create-only. A request that reaches a server process without those parts rolls the session back to the first missing
-  part. A completion that died after the object was written completes on any process: a session with every part whose
-  object exists needs no parts. The client (`src/files/upload/client.ts`) bounds its part requests and fails with
-  `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts; a deployment with several server processes needs
-  sticky routing per upload session to avoid such rollbacks. A session's scratch space in one process is at most the
-  file and two parts, counted from an in-memory ledger of its folder, not from listing it: every byte the process may
-  still hold there is charged, from a reservation the count admitted (`409 SPOOL_FULL` when others in the process hold
-  the space) until its file is unlinked and nothing holds it open. Within the process, reserving, putting a part in
+  MiB; a `stream` format, `.fwix`, read again in windows of 4 MiB by a check thread, every block of it), then streams it
+  to the store create-only. A request that reaches a server process without those parts rolls the session back to the
+  first missing part. A completion that died after the object was written completes on any process: a session with every
+  part whose object exists needs no parts. The client (`src/files/upload/client.ts`) bounds its part requests and fails
+  with `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts; a deployment with several server processes
+  needs sticky routing per upload session to avoid such rollbacks. A session's scratch space in one process is at most
+  the file and two parts, counted from an in-memory ledger of its folder, not from listing it: every byte the process
+  may still hold there is charged, from a reservation the count admitted (`409 SPOOL_FULL` when others in the process
+  hold the space) until its file is unlinked and nothing holds it open. Within the process, reserving, putting a part in
   place, pinning, pruning and removing take turns per session. A part an attempt has not recorded yet, or a completion
   is reading, is pinned (only in its turn, once found still there) and never unlinked: pruning skips it, and ending the
   session dooms it, so the last one to let go unlinks it. A part is never renamed over. A part this folder still holds

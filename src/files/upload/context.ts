@@ -5,6 +5,7 @@ import { hasMultipart } from '@foliwake/versioned-repository/store';
 
 import type { Store } from '../../store/types.js';
 import { isCheckedWhole } from '../byte-reader.js';
+import type { CheckRun } from '../check-format.js';
 import type { DataSettings } from '../kinds.js';
 import type { DeclaredFile } from './declared.js';
 import type { UploadMode } from './sessions.js';
@@ -40,6 +41,8 @@ export interface UploadContext {
   site: FileSite;
   settings: UploadSettings;
   principal: string;
+  /** How the whole check of a file is run: refused when the pool is full, stopped when the client goes away. */
+  run?: CheckRun;
 }
 
 /** Throws unless `partBytes` is a usable part size. */

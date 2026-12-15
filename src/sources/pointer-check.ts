@@ -17,9 +17,9 @@ import type { DeclaredFile } from '../files/upload/declared.js';
 export function oncePerBlob(blobs: BlobLookup): BlobLookup {
   const asked = new Map<string, Promise<BlobState>>();
   return {
-    find(file: DeclaredFile) {
+    find(file: DeclaredFile, signal?: AbortSignal) {
       const declaration = `${file.key} ${file.bytes}`;
-      const known = asked.get(declaration) ?? findBlob(blobs, file);
+      const known = asked.get(declaration) ?? findBlob(blobs, file, signal);
       asked.set(declaration, known);
       return known;
     },
@@ -27,21 +27,26 @@ export function oncePerBlob(blobs: BlobLookup): BlobLookup {
 }
 
 // The problem of one pointer-backed data file of a page, or null when its pointer and blob hold.
-async function pointerProblem(filesDir: string, source: string, blobs: BlobLookup) {
+async function pointerProblem(filesDir: string, source: string, blobs: BlobLookup, signal?: AbortSignal) {
   const label = JSON.stringify(source);
   const pointerFile = path.join(filesDir, ...pointerPathOf(source).split('/'));
   const read = await readPointerFor(pointerFile, source, `${label}.ptr`);
   if (!read.ok) return read;
-  const found = await blobs.find(declaredBlobOf(read.pointer, read.kind, read.format));
+  const found = await blobs.find(declaredBlobOf(read.pointer, read.kind, read.format), signal);
   return blobStateProblem(found, label, read.pointer);
 }
 
 /** Adds an error to every page whose pointer-backed data file fails its pointer or store check. */
-export async function checkPagePointers(pages: PageResult[], filesDir: string, blobs: BlobLookup): Promise<void> {
+export async function checkPagePointers(
+  pages: PageResult[],
+  filesDir: string,
+  blobs: BlobLookup,
+  signal?: AbortSignal,
+): Promise<void> {
   for (const page of pages) {
     for (const [source, file] of Object.entries(page.data ?? {})) {
       if (!file.pointer) continue;
-      const problem = await pointerProblem(filesDir, source, blobs);
+      const problem = await pointerProblem(filesDir, source, blobs, signal);
       if (problem === null) continue;
       const { code, message, fix } = problem;
       page.diagnostics.push(makeDiagnostic({ code, file: page.source, message, fix }));

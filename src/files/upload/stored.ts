@@ -9,13 +9,20 @@ import { checkStoredStream } from '@foliwake/versioned-repository/store';
 import { StoreError } from '../../store/errors.js';
 import type { Store } from '../../store/types.js';
 import { bytesReader, bytesToCheck } from '../byte-reader.js';
-import { type ByteSource, memorySource, windowedSource } from '../byte-source.js';
-import { checkFormat, uncheckableProblem } from '../check-format.js';
+import { type ByteSource, memorySource, streamedSource } from '../byte-source.js';
+import { type CheckRun, checkFormat, uncheckableProblem } from '../check-format.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { hasReceipt, writeReceipt } from './receipts.js';
 
 /** What the store has of a declared file. */
-export type StoredState = { status: 'present' } | { status: 'missing' } | { status: 'refused'; refusal: Refusal };
+export type StoredState =
+  | { status: 'present' }
+  | { status: 'missing' }
+  /** `fix`: what to do about it, where the file's own check says so. */
+  | { status: 'refused'; refusal: Refusal; fix?: string | undefined };
+
+/** Why a stored object is refused, with its check's advice. */
+type StoredProblem = Refusal & { fix?: string };
 
 const DIFFERENT: Refusal = {
   code: 'FILE_STORED_DIFFERENT',
@@ -62,18 +69,20 @@ export async function readLeading(store: Store, key: string, length: number): Pr
 }
 
 // One range of a stored object; a store that sends anything but that range is an error, never a fault of the file.
-async function readRange(store: Store, key: string, offset: number, length: number): Promise<Buffer> {
+async function* rangeOf(store: Store, key: string, offset: number, length: number): AsyncIterable<Uint8Array> {
   const found = await store.getStream?.(key, { range: `bytes=${offset}-${offset + length - 1}` });
   if (found?.status !== 'ok') throw new StoreError('unavailable', `read ${key}: no bytes at ${offset}`);
-  if (found.contentRange?.startsWith(`bytes ${offset}-${offset + length - 1}/`)) return leadingOf(found.stream, length);
-  await found.stream.cancel().catch(() => {});
-  throw new StoreError('unsupported', `read ${key}: this store does not answer byte ranges`);
+  if (!found.contentRange?.startsWith(`bytes ${offset}-${offset + length - 1}/`)) {
+    await found.stream.cancel().catch(() => {});
+    throw new StoreError('unsupported', `read ${key}: this store does not answer byte ranges`);
+  }
+  yield* found.stream as unknown as AsyncIterable<Uint8Array>;
 }
 
-/** The stored object as a source: ranged windows, or, on a store without streams, the object read whole. */
+/** The stored object as a source: one ranged read per window, or, on a store without streams, the object read whole. */
 async function storedSource(store: Store, file: DeclaredFile): Promise<ByteSource> {
   if (store.getStream) {
-    return windowedSource(file.bytes, (offset, length) => readRange(store, file.key, offset, length));
+    return streamedSource(file.bytes, (offset, length) => rangeOf(store, file.key, offset, length));
   }
   const found = await store.get(file.key);
   if (found.status !== 'ok') throw new StoreError('unavailable', `read ${file.key}: it is gone`);
@@ -81,27 +90,36 @@ async function storedSource(store: Store, file: DeclaredFile): Promise<ByteSourc
 }
 
 /** The stored object hashed whole, then the format's check over what it reads: null when both pass. */
-export async function checkStored(store: Store, file: DeclaredFile): Promise<Refusal | null> {
+export async function checkStored(store: Store, file: DeclaredFile, run?: CheckRun): Promise<StoredProblem | null> {
   const uncheckable = uncheckableProblem(file.format, 'The stored file', file.bytes);
-  if (uncheckable) return { code: uncheckable.code, message: uncheckable.message }; // before the object is read
+  if (uncheckable) return uncheckable; // before the object is read
   const read = await checkStoredStream(store, file.key, `sha256:${file.sha256}`, null); // read, never an ETag
   if (read.status !== 'same') return DIFFERENT;
   const needed = bytesToCheck(file.format, file.bytes);
   const loaded = await readLeading(store, file.key, needed);
   if (loaded.length !== needed) return DIFFERENT;
   const source = file.format.validate === 'stream' ? await storedSource(store, file) : null;
-  const checked = await checkFormat(file.format, bytesReader(loaded, file.bytes), source, 'The stored file');
-  return checked.ok ? null : { code: checked.code, message: checked.message };
+  const named = { format: file.format, label: 'The stored file' };
+  const checked = await checkFormat(named, bytesReader(loaded, file.bytes), source, run);
+  return checked.ok ? null : { code: checked.code, message: checked.message, fix: checked.fix };
 }
 
 /** What the store has of `file`; a stored object checked now gets its receipt. */
-export async function storedState(store: Store, file: DeclaredFile, verifyExisting: boolean): Promise<StoredState> {
+export async function storedState(
+  store: Store,
+  file: DeclaredFile,
+  verifyExisting: boolean,
+  run?: CheckRun,
+): Promise<StoredState> {
   const size = await storedSize(store, file.key);
   if (size === null) return { status: 'missing' };
   if (size !== file.bytes) return { status: 'refused', refusal: DIFFERENT };
   if (!verifyExisting && (await hasReceipt(store, file))) return { status: 'present' };
-  const problem = await checkStored(store, file);
-  if (problem) return { status: 'refused', refusal: problem };
+  const problem = await checkStored(store, file, run);
+  if (problem) {
+    const { code, message, fix } = problem;
+    return { status: 'refused', refusal: { code, message }, fix };
+  }
   await writeReceipt(store, file);
   return { status: 'present' };
 }

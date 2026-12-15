@@ -4,9 +4,8 @@
 //
 // The head check reads the first 64 KiB: the header, the meta and the whole root index. It says nothing about the
 // leaf pages and the blocks behind them, so it only refuses early. The whole check reads every page, block and
-// payload, in pieces, and a file is accepted only after it (check-format.ts).
-import { setImmediate as nextTurn } from 'node:timers/promises';
-
+// payload, in pieces, and a file is accepted only after it (check-format.ts). It is synchronous work between two reads,
+// up to seconds for a hostile block, so it runs on a check thread (check-pool/), never where requests are answered.
 import { checkIndexedHead, IndexedFileError, OPEN_WINDOW, verifyIndexedFile } from '@foliwake/indexed-file';
 
 import type { ByteReader } from './byte-reader.js';
@@ -49,10 +48,10 @@ export async function checkIndexedFile(
   label: string,
   maxUnpacked: number = INDEXED_UNPACKED_MAX,
 ): Promise<FileCheck> {
-  // Parsing is synchronous: other requests of the process get their turn between two reads.
   const read = async (offset: number, length: number) => {
-    await nextTurn();
-    return source.read(offset, length);
+    const bytes = new Uint8Array(length);
+    await source.readInto(offset, bytes);
+    return bytes;
   };
   const onProgress = (_blocks: number, recordBytes: number) => {
     if (recordBytes > maxUnpacked) throw new UnpacksTooLarge();

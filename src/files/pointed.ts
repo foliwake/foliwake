@@ -10,7 +10,7 @@
 // A real `P` beside a pointer is never what a release records: sources hand over the pointer, not the file.
 import { findExactFile } from '../content/local-path.js';
 import { fileDigest } from '../shared/file-digest.js';
-import { checkFile, sizeProblem } from './check-format.js';
+import { type CheckRun, checkPageFile, sizeProblem } from './check-format.js';
 import type { DataSettings, FileFormat, FileKind } from './kinds.js';
 import { POINTER_SUFFIX, type Pointer, type PointerProblem, readPointerFor, pointerPathOf } from './pointer.js';
 import { type DeclaredFile, mediaKeyOf } from './upload/declared.js';
@@ -22,7 +22,8 @@ export type BlobState = StoredState | { status: 'unavailable'; reason: string };
 
 /** How the blob of a pointer is looked for in the site's store (sync, preview, publish). */
 export interface BlobLookup {
-  find(file: DeclaredFile): Promise<BlobState>;
+  /** `signal`: aborted when the operation that asks is cancelled; the check of an object then stops. */
+  find(file: DeclaredFile, signal?: AbortSignal): Promise<BlobState>;
 }
 
 /** A sync without the site's store cannot prove a pointer's blob: every pointer fails it, nothing is selected. */
@@ -32,7 +33,7 @@ export const NO_STORE_AT_SYNC: BlobLookup = {
 
 /** The site's store as a BlobLookup: a stored object with its receipt, or checked once (upload/stored.ts). */
 export function storeBlobs(store: Store, verifyExisting: boolean): BlobLookup {
-  return { find: (file) => storedState(store, file, verifyExisting) };
+  return { find: (file, signal) => storedState(store, file, verifyExisting, { signal }) };
 }
 
 /** A pointed file's problem, in the shape the data provider reports. */
@@ -51,12 +52,12 @@ export interface PointedRequest {
   format: FileFormat;
   /** The site's store (sync, preview, publish); null: resolved without it (`page check`, `foliwake dev`). */
   blobs: BlobLookup | null;
+  run: CheckRun;
 }
 
 const BLOB_MISSING_FIX = 'Upload it with `foliwake asset push` (or `foliwake asset add <file>`), then try again.';
 const UNVERIFIED_FIX = "Make sure the site's storage is reachable and configured, then sync or preview again.";
 const STORED_DIFFERENT_FIX = 'Report it to the operator of the server; then add the file again.';
-const CHANGED_FIX = 'Save the file again and repeat; it changed while it was read.';
 const MISMATCH_FIX = 'Run `foliwake asset add <file>` to point at the file as it is now, or restore the file.';
 
 const problem = (code: string, message: string, fix: string): PointedProblem => ({ ok: false, code, message, fix });
@@ -79,11 +80,12 @@ export function declaredBlobOf(pointer: Pointer, kind: FileKind, format: FileFor
   return { sha256, bytes, kind, format, key: mediaKeyOf(sha256, format) };
 }
 
-/** The lookup's answer; a store that fails is `unavailable`, never a pass. */
-export async function findBlob(blobs: BlobLookup, file: DeclaredFile): Promise<BlobState> {
+/** The lookup's answer; a store that fails is `unavailable`, never a pass. An aborted lookup stays an abort. */
+export async function findBlob(blobs: BlobLookup, file: DeclaredFile, signal?: AbortSignal): Promise<BlobState> {
   try {
-    return await blobs.find(file);
+    return await blobs.find(file, signal);
   } catch (error) {
+    signal?.throwIfAborted();
     return { status: 'unavailable', reason: error instanceof Error ? error.message : String(error) };
   }
 }
@@ -100,6 +102,8 @@ export function blobStateProblem(found: BlobState, label: string, pointer: Point
     return problem('CONTENT_POINTER_BLOB_MISSING', `The file ${shown} is not in the site's store.`, BLOB_MISSING_FIX);
   }
   const { code, message } = found.refusal;
+  // The object is the pointer's, but no whole check can cover it: the advice is about the data, as for a local file.
+  if (code === 'CONTENT_DATA_TOO_LARGE') return problem(code, `${shown}: ${message}`, found.fix ?? MISMATCH_FIX);
   if (code === 'CONTENT_DATA_INVALID') return problem(code, `${shown}: ${message}`, MISMATCH_FIX);
   const differs = `The stored file of ${shown} does not match its pointer: ${message}`;
   return problem('CONTENT_POINTER_INVALID', differs, STORED_DIFFERENT_FIX);
@@ -107,7 +111,7 @@ export function blobStateProblem(found: BlobState, label: string, pointer: Point
 
 // The store's answer about the blob (no tombstones exist before slice 10a-2).
 async function blobInStore(request: PointedRequest, blobs: BlobLookup, pointer: Pointer): Promise<PointedFile> {
-  const found = await findBlob(blobs, declaredBlobOf(pointer, request.kind, request.format));
+  const found = await findBlob(blobs, declaredBlobOf(pointer, request.kind, request.format), request.run.signal);
   return blobStateProblem(found, request.label, pointer) ?? { ok: true, pointer };
 }
 
@@ -120,9 +124,8 @@ async function localCopy(request: PointedRequest, pointer: Pointer, real: { real
   );
   if (real.size !== pointer.bytes) return mismatch;
   if ((await fileDigest(real.realPath)).sha256 !== pointer.sha256) return mismatch;
-  const checked = await checkFile(real.realPath, real.size, request.format, request.label);
-  if (checked === null)
-    return problem('CONTENT_DATA_INVALID', `${request.label} changed while it was read.`, CHANGED_FIX);
+  const { format, label, run } = request;
+  const checked = await checkPageFile(real.realPath, { size: real.size, format, label }, run);
   if (!checked.ok) return problem(checked.code, checked.message, checked.fix);
   const features = checked.features === undefined ? {} : { features: checked.features };
   return { ok: true as const, pointer, ...features };

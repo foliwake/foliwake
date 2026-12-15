@@ -23,7 +23,7 @@ export type FileKindId = 'geojson' | 'audio' | 'text' | 'indexed' | 'image';
 
 /** Why a data file's bytes are refused: a stable code, a plain message and how to fix it. */
 export interface FileProblem {
-  code: 'CONTENT_DATA_INVALID' | 'CONTENT_DATA_TOO_LARGE';
+  code: 'CONTENT_DATA_INVALID' | 'CONTENT_DATA_TOO_LARGE' | 'CONTENT_DATA_UNCHECKED';
   message: string;
   fix: string;
 }
@@ -41,7 +41,7 @@ export interface FileFormat extends CheckedFormat {
   readonly contentType: string;
   /** Pure: reads only what `validate` says. `label` names the file in a message (the link as written). */
   check(read: ByteReader, label: string): FileCheck;
-  /** Only a `stream` format: the check of the whole file, in pieces and bounded memory (check-format.ts runs it). */
+  /** Only a `stream` format: the check of the whole file, in pieces; a thread runs it (check-pool/). */
   checkWhole?(source: ByteSource, label: string): Promise<FileCheck>;
 }
 

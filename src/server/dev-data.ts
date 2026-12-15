@@ -21,6 +21,7 @@ import { checkHandle } from '../files/check-format.js';
 import { type DataSettings, type FileKind, fileContentType, formatOf, kindFor, storedExtOf } from '../files/kinds.js';
 import { type Pointer, pointerPathOf, readPointerFor } from '../files/pointer.js';
 import { limitOf } from '../files/size-limits.js';
+import { ClientGone, goneSignal } from '../shared/gone-signal.js';
 import { answerDevFile } from './dev-ranges.js';
 import { NotFound } from './local-code.js';
 
@@ -55,12 +56,20 @@ export async function serveDevData(res: ServerResponse, request: DevDataRequest)
   const { realPath, kind, contentType, extension } = await findDataFile(request);
   const pointer = await pointerOf(request); // before the file is opened: a refused pointer leaves nothing open
   const handle = await open(realPath, 'r');
-  const checking = { handle, realPath, kind, extension, data: request.data, rest: request.rest };
+  const checking = {
+    handle,
+    realPath,
+    kind,
+    extension,
+    data: request.data,
+    rest: request.rest,
+    signal: goneSignal(res),
+  };
   const { size, sha256, identity } = await checkedFacts(checking)
     .then((facts) => matchingPointer(facts, pointer))
     .catch(async (error: unknown) => {
       await handle.close();
-      throw error;
+      throw error instanceof ClientGone ? new NotFound() : error; // nobody reads the answer
     });
   const isUnchanged = async () => identityOf(await handle.stat()) === identity;
   const headers = { ...dataFileHeaders(extension), 'Content-Type': contentType };
@@ -129,12 +138,14 @@ interface Checking {
   extension: string;
   data: DataSettings;
   rest: readonly string[];
+  signal: AbortSignal;
 }
 
 // The format's check over what it reads of the file (its head, or all of it); false when it is refused.
-async function passesCheck({ handle, kind, extension, rest }: Checking, size: number): Promise<boolean> {
+async function passesCheck({ handle, kind, extension, rest, signal }: Checking, size: number): Promise<boolean> {
   const format = formatOf(kind, extension);
-  const checked = format && (await checkHandle(handle, size, format, JSON.stringify(rest.join('/'))));
+  const checked =
+    format && (await checkHandle(handle, { size, format, label: JSON.stringify(rest.join('/')) }, { signal }));
   return checked?.ok === true;
 }
 

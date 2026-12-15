@@ -7,7 +7,7 @@ import path from 'node:path';
 import { findExactFile } from '../content/local-path.js';
 import { localMediaUrl } from '../content/media.js';
 import { type Companion, companionsRecordOf, parseCompanions } from './companions.js';
-import { checkFile, sizeProblem } from './check-format.js';
+import { type CheckRun, checkPageFile, sizeProblem } from './check-format.js';
 import {
   type DataSettings,
   type FileFormat,
@@ -57,11 +57,14 @@ export function createLocalDataProvider(options: {
   contentRoot: string;
   settings: DataSettings;
   blobs?: BlobLookup | undefined;
+  /** Stops the checks of the files when it aborts (a cancelled sync). */
+  signal?: AbortSignal | undefined;
 }): DataProvider {
   const { contentRoot, settings, blobs = null } = options;
+  const run: CheckRun = { signal: options.signal };
   return {
     describe: (relativePath, label = JSON.stringify(relativePath)) =>
-      describeData({ contentRoot, settings, relativePath, label, blobs }, localMediaUrl(relativePath)),
+      describeData({ contentRoot, settings, relativePath, label, blobs, run }, localMediaUrl(relativePath)),
   };
 }
 
@@ -72,6 +75,8 @@ interface DataFile {
   label: string;
   /** Where a pointer's blob is looked for (a sync, preview, publish); absent: no store (`page check`, dev). */
   blobs?: BlobLookup | null;
+  /** How the whole check of a file is run and stopped. */
+  run?: CheckRun;
 }
 
 /** What a data file's bytes are, before its companions: from the file itself or from its pointer. */
@@ -117,7 +122,8 @@ async function describeBytes(file: DataFile, kind: FileKind, format: FileFormat)
   const { contentRoot, settings, relativePath, label } = file;
   const pointerFile = await findPointerFile(contentRoot, relativePath);
   if (pointerFile !== null) {
-    const request = { contentRoot, settings, relativePath, label, kind, format, blobs: file.blobs ?? null };
+    const { blobs = null, run = {} } = file;
+    const request = { contentRoot, settings, relativePath, label, kind, format, blobs, run };
     const pointed = await resolvePointed(request, pointerFile);
     if (!pointed.ok) return pointed;
     const features = pointed.features === undefined ? {} : { features: pointed.features };
@@ -132,14 +138,9 @@ async function describeRealFile(file: DataFile, kind: FileKind, format: FileForm
   if (!found.ok) return missing(label);
   const tooLarge = sizeProblem({ kind, format, label }, settings, found.size);
   if (tooLarge !== null) return { ok: false, ...tooLarge };
-  const checked = (await checkFile(found.realPath, found.size, format, label)) ?? changed(label);
+  const checked = await checkPageFile(found.realPath, { size: found.size, format, label }, file.run);
   if (!checked.ok) return { ok: false, code: checked.code, message: checked.message, fix: checked.fix };
   return { ok: true, bytes: found.size, ...(checked.features === undefined ? {} : { features: checked.features }) };
-}
-
-function changed(label: string): DataFailure {
-  const fix = 'Save the file again and repeat; it changed while it was read.';
-  return { ok: false, code: 'CONTENT_DATA_INVALID', message: `${label} changed while it was read.`, fix };
 }
 
 function missing(label: string): DataFailure {

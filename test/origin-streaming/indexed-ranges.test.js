@@ -1,7 +1,8 @@
 // Indexed files delivered (releases-delivery.md §2.1, §8.6.2): the Docker origin answers one byte range of a `.fwix`
 // file on preview and live, as stored and without a content encoding, 416 past the end, and 404 on live while only a
 // preview lists it; `foliwake dev` answers the same ranges. A reader opens the file over those ranges and finds a
-// record. A file with a broken tail is neither previewed, published nor served by dev, for a range of its good head too.
+// record. A file with a broken tail is neither previewed, published nor served by dev, not even a range of its good
+// head.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -88,6 +89,7 @@ async function answersRanges(port, pathname) {
   assert.equal(ranged.headers['content-range'], `bytes 0-65535/${good.length}`);
   assert.equal(ranged.headers['content-type'], FWIX_TYPE);
   assert.equal(ranged.headers['accept-ranges'], 'bytes');
+  assert.equal(ranged.headers['x-content-type-options'], 'nosniff');
   assert.equal(ranged.headers['content-encoding'], undefined);
   assert.equal(ranged.headers['content-disposition'], undefined);
   assert.deepEqual(ranged.body, good.subarray(0, 65_536));

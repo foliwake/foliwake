@@ -11,6 +11,7 @@ import { createMemoryStore } from '@foliwake/versioned-repository/store';
 
 import { storeBlobs } from '../../dist/files/pointed.js';
 import { pointerBytes } from '../../dist/files/pointer.js';
+import { storedState } from '../../dist/files/upload/stored.js';
 import { HostLedger } from '../../dist/sources/acquisition/ledger.js';
 import { syncSource } from '../../dist/sources/coordinator.js';
 import { loadRegistry } from '../../dist/sources/registry.js';
@@ -113,4 +114,23 @@ test('behind a pointer: a broken object of the store fails the sync, again when 
     assert.ok(codesOf(refused).includes('CONTENT_DATA_INVALID'), codesOf(refused).join());
   }
   assert.equal((await store.head(`file-facts/v1/${sha(broken)}.json`)).status, 'missing');
+});
+
+test('a cancelled sync stops the check of a file and selects nothing', T, async () => {
+  const store = createMemoryStore();
+  await store.putCreateOnly(`media/${sha(good)}.fwix`, good, FWIX_TYPE);
+  const { site } = await folderSite({ 'data/games.fwix.ptr': pointerOf(good) });
+  const controller = new AbortController();
+  let outcome;
+  const pointerBlobs = {
+    async find(file, signal) {
+      controller.abort(); // as the check begins
+      outcome = await storedState(store, file, false, { signal }).catch((error) => error);
+      throw outcome;
+    },
+  };
+  const cancelled = await syncFolder(site, { pointerBlobs, signal: controller.signal });
+  assert.equal(outcome?.name, 'AbortError', String(outcome));
+  assert.notEqual(cancelled.status, 'selected');
+  assert.equal((await store.head(`file-facts/v1/${sha(good)}.json`)).status, 'missing');
 });
