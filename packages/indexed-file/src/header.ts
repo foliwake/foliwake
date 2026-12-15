@@ -166,7 +166,7 @@ export function decodeHeader(bytes: Uint8Array): Header {
   return header;
 }
 
-function require(condition: boolean, rule: string): void {
+function mustHold(condition: boolean, rule: string): void {
   if (!condition) throw damaged(`header: ${rule}`);
 }
 
@@ -175,35 +175,35 @@ function isPowerOfTwo(n: number): boolean {
 }
 
 function checkSizes(h: Header): void {
-  require(h.keyWidth <= MAX_KEY_WIDTH, `key width is at most ${MAX_KEY_WIDTH}`);
-  require(isPowerOfTwo(h.blockSize) && h.blockSize >= MIN_BLOCK_SIZE && h.blockSize <= MAX_BLOCK_SIZE, 'block size');
-  require(h.metaBytes >= MIN_META_BYTES && h.metaBytes <= MAX_META_BYTES, 'meta bytes from 2 to 8 192');
-  require(h.rootBytes >= MIN_MEMBER_BYTES, 'root bytes at least 20');
-  require(HEADER_BYTES + h.metaBytes + h.rootBytes <= OPEN_WINDOW, 'header, meta and root fit 65 536 bytes');
-  require(h.longestKey <= MAX_KEY_BYTES, `longest key at most ${MAX_KEY_BYTES}`);
-  require(h.keyWidth === 0 || h.longestKey === 0 || h.longestKey === h.keyWidth, 'longest key equals the key width');
+  mustHold(h.keyWidth <= MAX_KEY_WIDTH, `key width is at most ${MAX_KEY_WIDTH}`);
+  mustHold(isPowerOfTwo(h.blockSize) && h.blockSize >= MIN_BLOCK_SIZE && h.blockSize <= MAX_BLOCK_SIZE, 'block size');
+  mustHold(h.metaBytes >= MIN_META_BYTES && h.metaBytes <= MAX_META_BYTES, 'meta bytes from 2 to 8 192');
+  mustHold(h.rootBytes >= MIN_MEMBER_BYTES, 'root bytes at least 20');
+  mustHold(HEADER_BYTES + h.metaBytes + h.rootBytes <= OPEN_WINDOW, 'header, meta and root fit 65 536 bytes');
+  mustHold(h.longestKey <= MAX_KEY_BYTES, `longest key at most ${MAX_KEY_BYTES}`);
+  mustHold(h.keyWidth === 0 || h.longestKey === 0 || h.longestKey === h.keyWidth, 'longest key equals the key width');
   const sum = HEADER_BYTES + h.metaBytes + h.rootBytes + h.leafBytes + h.dataBytes;
-  require(Number.isSafeInteger(sum) && sum === h.fileSize, 'file size is the sum of its sections');
+  mustHold(Number.isSafeInteger(sum) && sum === h.fileSize, 'file size is the sum of its sections');
 }
 
 function checkCounts(h: Header): void {
-  require(20 * h.blockCount <= h.dataBytes, 'data bytes hold at least 20 per block');
-  require(h.dataBytes <= h.blockCount * MAX_BLOCK_MEMBER, 'data bytes at most the bound per block');
-  require(h.blockCount <= h.recordCount, 'block count at most the record count');
-  require(h.recordCount <= h.blockCount * (MAX_BLOCK_INFLATED / 2), 'record count fits the blocks');
-  require(20 * h.leafCount <= h.leafBytes, 'leaf bytes hold at least 20 per leaf');
-  require(h.leafBytes <= h.leafCount * gzipBound(h.blockSize), 'leaf bytes at most the bound per leaf');
-  require(h.leafCount <= h.blockCount, 'leaf count at most the block count');
+  mustHold(20 * h.blockCount <= h.dataBytes, 'data bytes hold at least 20 per block');
+  mustHold(h.dataBytes <= h.blockCount * MAX_BLOCK_MEMBER, 'data bytes at most the bound per block');
+  mustHold(h.blockCount <= h.recordCount, 'block count at most the record count');
+  mustHold(h.recordCount <= h.blockCount * (MAX_BLOCK_INFLATED / 2), 'record count fits the blocks');
+  mustHold(20 * h.leafCount <= h.leafBytes, 'leaf bytes hold at least 20 per leaf');
+  mustHold(h.leafBytes <= h.leafCount * gzipBound(h.blockSize), 'leaf bytes at most the bound per leaf');
+  mustHold(h.leafCount <= h.blockCount, 'leaf count at most the block count');
 }
 
 function checkShape(h: Header): void {
-  if (h.levels === 1) require(h.leafBytes === 0 && h.leafCount === 0, 'one level has no leaf pages');
-  else require(h.leafCount >= 1, 'two levels have leaf pages');
+  if (h.levels === 1) mustHold(h.leafBytes === 0 && h.leafCount === 0, 'one level has no leaf pages');
+  else mustHold(h.leafCount >= 1, 'two levels have leaf pages');
   if (h.recordCount === 0) {
     const empty = h.blockCount === 0 && h.dataBytes === 0 && h.longestKey === 0 && h.levels === 1;
-    require(empty, 'an empty file has zero blocks, data bytes and longest key, and one level');
+    mustHold(empty, 'an empty file has zero blocks, data bytes and longest key, and one level');
   } else {
-    require(h.blockCount > 0 && h.dataBytes > 0 && h.longestKey > 0, 'a file with records has blocks and keys');
+    mustHold(h.blockCount > 0 && h.dataBytes > 0 && h.longestKey > 0, 'a file with records has blocks and keys');
   }
 }
 
