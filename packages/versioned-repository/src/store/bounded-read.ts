@@ -11,22 +11,21 @@
 //   read, and an oversize body is cancelled unread; the caller's deadline goes with the request;
 // - a store with neither cannot bound a read: StoreError('unsupported').
 //
+// The caller's `admit(size)` (types.ts) is called once, for the answer that is used, after its size is known and
+// before any of its body is read; a native bounded read calls it the same way. A part answered without a token
+// is cancelled unread and read again whole: only that second answer is admitted, with its own size.
+//
 // The bytes that arrive are counted (bounded-body.ts). A stream that holds more or fewer bytes than its store
 // declared is StoreError('integrity'). A failure while the body arrives (a reset connection), or a read past
 // the deadline its caller gave, is StoreError('unavailable').
 import { type OpenedStream, bodyOf, deadlinePassed, dropStream, openedBefore } from './bounded-body.js';
 import { StoreError } from './errors.js';
-import type { BoundedReadResult, Store } from './types.js';
+import type { BoundedReadOptions, BoundedReadResult, Store } from './types.js';
 
-export type { BoundedReadResult } from './types.js';
+export type { BoundedReadOptions, BoundedReadResult } from './types.js';
 
 /** What a bounded read needs of a store: its own bounded read, or else a stream. */
 export type BoundedReads = Pick<Store, 'getStream' | 'readBounded'>;
-
-export interface BoundedReadOptions {
-  /** Ends the read, its body included, when it aborts: StoreError('unavailable'), the stream cancelled. */
-  signal?: AbortSignal;
-}
 
 const MISSING: BoundedReadResult = { status: 'missing' };
 
@@ -41,13 +40,14 @@ export async function readBounded(
   store: BoundedReads,
   key: string,
   maxBytes: number,
-  { signal }: BoundedReadOptions = {},
+  options: BoundedReadOptions = {},
 ): Promise<BoundedReadResult> {
   checkCeiling(key, maxBytes);
-  if (signal?.aborted) throw deadlinePassed(key);
-  if (store.readBounded) return store.readBounded(key, maxBytes);
+  if (options.signal?.aborted) throw deadlinePassed(key);
+  if (store.readBounded) return store.readBounded(key, maxBytes, options);
   if (!store.getStream) throw new StoreError('unsupported', `read ${key}: this store cannot bound a read`);
-  return readStreamWithin({ store, key, maxBytes, signal }, maxBytes >= 1);
+  const { signal, admit } = options;
+  return readStreamWithin({ store, key, maxBytes, signal, admit }, maxBytes >= 1);
 }
 
 /** One bounded read through a stream. */
@@ -56,6 +56,12 @@ interface StreamRead {
   key: string;
   maxBytes: number;
   signal: AbortSignal | undefined;
+  admit: BoundedReadOptions['admit'];
+}
+
+/** Whether the caller takes an object of this size; asked once, before any of its body is read. */
+export function admitted(options: BoundedReadOptions, size: number): boolean {
+  return options.admit === undefined || options.admit(size);
 }
 
 function checkCeiling(key: string, maxBytes: number): void {
@@ -70,8 +76,9 @@ const rangeWithin = (maxBytes: number): string | undefined =>
 /**
  * Through `getStream`, ranged while the ceiling allows a byte. An empty object answers a range as
  * unsatisfiable, and a part may come without a token: both are read again without the range, under the same
- * bound and deadline. A whole answer (no Content-Range) is kept as it is, token or not: a store that never
- * ranges (the Worker's broker adapter) would only send the same answer again.
+ * bound and deadline; the part is cancelled before any of it is read. A whole answer (no Content-Range) is kept
+ * as it is, token or not: a store that never ranges (the Worker's broker adapter) would only send the same
+ * answer again. The answer that is used is admitted by its size before its body is read.
  */
 async function readStreamWithin(read: StreamRead, ranged: boolean): Promise<BoundedReadResult> {
   const { store, key, maxBytes, signal } = read;
@@ -84,9 +91,16 @@ async function readStreamWithin(read: StreamRead, ranged: boolean): Promise<Boun
   const size = wholeSizeOf(key, opened);
   if (size > maxBytes) return refuse(opened, size);
   if (size !== opened.size) refuseDamaged(key, opened, `a part of an object of ${size} bytes`);
+  if (isTokenlessPart(opened, ranged)) return readWholeAgain(read, opened);
+  if (!admitted(read, size)) return refuse(opened, size);
   const body = await bodyOf(key, opened, signal);
-  if (isTokenlessPart(opened, ranged)) return readStreamWithin(read, false);
   return { status: 'ok', body, token: opened.token, contentType: opened.contentType };
+}
+
+/** A part answered without a token: cancelled unread, and the object read whole once more, for the token. */
+function readWholeAgain(read: StreamRead, opened: OpenedStream): Promise<BoundedReadResult> {
+  dropStream(opened);
+  return readStreamWithin(read, false);
 }
 
 /** A part answered without a token: read whole once more, for the token. */

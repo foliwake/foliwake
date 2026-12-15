@@ -93,6 +93,17 @@ export type BoundedReadResult =
   | { status: 'missing' }
   | { status: 'too_large'; size: number };
 
+/**
+ * What a bounded read takes beside its key and ceiling. `signal` ends the read, its body included, when it
+ * aborts: StoreError('unavailable'). `admit(size)` is called once, synchronously, when the object's declared size
+ * is known and within the ceiling, before any byte of its body is materialized; false ends the read as
+ * `too_large` with that size and nothing read. A missing or oversize object is answered without it.
+ */
+export interface BoundedReadOptions {
+  signal?: AbortSignal;
+  admit?(size: number): boolean;
+}
+
 /** A conditional read's answer: what get() answers, or `not_modified` (the stored ETag is the one asked about; no bytes were sent). */
 export type ConditionalGetResult = GetResult | { status: 'not_modified' };
 
@@ -121,9 +132,9 @@ export interface Store {
    * Optional: the object only when it has at most `maxBytes`, refused by its size before its bytes are
    * materialized (a store whose other reads load an object whole before they know its size has it). Callers use
    * readBounded(store, …) of bounded-read.ts, which reads any other store through getStream. A store that wraps
-   * another passes it on.
+   * another passes it on, its options included.
    */
-  readBounded?(key: string, maxBytes: number): Promise<BoundedReadResult>;
+  readBounded?(key: string, maxBytes: number, options?: BoundedReadOptions): Promise<BoundedReadResult>;
   /** Writes only when the key is absent (If-None-Match: *). */
   putCreateOnly(key: string, bytes: Uint8Array, contentType?: string): Promise<PutCreateOnlyResult>;
   /**

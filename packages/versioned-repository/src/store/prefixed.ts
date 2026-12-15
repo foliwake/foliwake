@@ -1,6 +1,12 @@
 // A view of a store under a key prefix (e.g. one run inside a shared test
 // bucket). Tokens, outcomes and errors pass through unchanged.
-import { type MultipartStore, type Store, type StreamPutOptions, hasMultipart } from './types.js';
+import {
+  type BoundedReadOptions,
+  type MultipartStore,
+  type Store,
+  type StreamPutOptions,
+  hasMultipart,
+} from './types.js';
 
 type StreamOptions = { range?: string };
 
@@ -18,6 +24,11 @@ function streamedPutUnder(prefix: string, store: Store, putStream: NonNullable<S
 }
 
 // The multipart members of `store`, under the prefix; none when it has none.
+function boundedUnder(prefix: string, store: Store, bounded: NonNullable<Store['readBounded']>) {
+  return (key: string, maxBytes: number, options?: BoundedReadOptions) =>
+    bounded.call(store, prefix + key, maxBytes, options);
+}
+
 function multipartUnder(prefix: string, store: Store): Partial<MultipartStore> {
   if (!hasMultipart(store)) return {};
   return {
@@ -48,7 +59,7 @@ export function createPrefixedStore(store: Store, prefix: string): PrefixedStore
       : {}),
     ...(head ? { head: (key: string) => head.call(store, prefix + key) } : {}),
     ...(getStream ? { getStream: streamUnder(prefix, store, getStream) } : {}),
-    ...(bounded ? { readBounded: (key: string, max: number) => bounded.call(store, prefix + key, max) } : {}),
+    ...(bounded ? { readBounded: boundedUnder(prefix, store, bounded) } : {}),
     putCreateOnly: (key, bytes, contentType) => store.putCreateOnly(prefix + key, bytes, contentType),
     ...(putStream ? { putStreamCreateOnly: streamedPutUnder(prefix, store, putStream) } : {}),
     ...(throttleDelay ? { throttleDelay: (attempt: number) => throttleDelay.call(store, attempt) } : {}),

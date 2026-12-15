@@ -3,11 +3,14 @@
 // lost response after the write applied, or a failure before it was sent.
 import { createHash } from 'node:crypto';
 
+import { deadlinePassed } from './bounded-body.js';
+import { admitted } from './bounded-read.js';
 import { streamFromBytes } from './byte-ranges.js';
 import { StoreError, type StoreErrorKind } from './errors.js';
 import { memoryMultipart } from './memory-multipart.js';
 import { cancelQuietly, guardedBody, readGuarded } from './stream-body.js';
 import type {
+  BoundedReadOptions,
   BoundedReadResult,
   MultipartStore,
   GetResult,
@@ -139,10 +142,14 @@ interface Held {
   contentType: string;
 }
 
-/** readBounded(): the held object's length is checked before it is copied; a larger one is never copied. */
-function heldWithin(object: Held | undefined, maxBytes: number): BoundedReadResult {
+/**
+ * readBounded(): the held object's length is checked, and admitted by the caller, before it is copied; a larger
+ * or refused one is never copied.
+ */
+function heldWithin(object: Held | undefined, maxBytes: number, options: BoundedReadOptions): BoundedReadResult {
   if (!object) return { status: 'missing' };
-  if (object.body.byteLength > maxBytes) return { status: 'too_large', size: object.body.byteLength };
+  const size = object.body.byteLength;
+  if (size > maxBytes || !admitted(options, size)) return { status: 'too_large', size };
   return { status: 'ok', body: Buffer.from(object.body), token: object.token, contentType: object.contentType };
 }
 
@@ -155,10 +162,11 @@ interface BoundedReadsOf {
 
 /** The store's readBounded, logged; a bounded read is a get for injected faults. */
 function boundedReads({ objects, log, maybeFail }: BoundedReadsOf) {
-  return async (key: string, maxBytes: number): Promise<BoundedReadResult> => {
+  return async (key: string, maxBytes: number, options: BoundedReadOptions = {}): Promise<BoundedReadResult> => {
     log.push(['readBounded', key]);
+    if (options.signal?.aborted) throw deadlinePassed(key);
     maybeFail('get', key, 'before');
-    return heldWithin(objects.get(key), maxBytes);
+    return heldWithin(objects.get(key), maxBytes, options);
   };
 }
 
