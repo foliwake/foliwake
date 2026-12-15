@@ -330,6 +330,35 @@ describe('the check of a stored large file', { timeout: 240_000 }, () => {
     });
   }
 
+  test('a completion whose answer was lost starts one check, also when its check ends before the abort', async () => {
+    const checks = new LargeChecks({ pool: fakePool('exit') });
+    let started = 0;
+    const counted = {
+      known: (...args) => checks.known(...args),
+      start(...args) {
+        started += 1;
+        return checks.start(...args);
+      },
+      close: () => checks.close(),
+    };
+    const t = await startUploadApi({ partBytes: 256 * large.KiB, largeOver: LARGE_OVER, largeChecks: counted });
+    open.push(() => counted.close().then(() => t.close()));
+    t.use(store, INDEXED_DATA);
+    const href = await large.sendParts(t, good);
+    const lost = large.withMethod(store, 'completeMultipartCreateOnly', async (complete, args) => {
+      await complete(...args);
+      throw new Error('the answer was lost');
+    });
+    const slow = large.withMethod(lost, 'abortMultipart', async (abort, args) => {
+      await sleep(1500); // a check that had started already would be over by now
+      return abort(...args);
+    });
+    t.use(slow, INDEXED_DATA);
+    assert.equal((await completed(t, href)).body.status, 'verifying');
+    assert.equal((await settled(t, good)).code, 'CHECK_UNFINISHED');
+    assert.equal(started, 1);
+  });
+
   test('a read that ends without all the bytes is no refusal: CHECK_UNFINISHED', async () => {
     const t = await server();
     await stored(good);
