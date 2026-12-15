@@ -336,7 +336,7 @@ foliwake.example.com, *.preview.example.com, *.history.example.com, review.examp
 }
 ```
 
-Hosts Varnish does not know (the dashboard, previews, a site created a moment ago) are passed to the server uncached, never cached for another site. `foliwake docker status` shows the cache address; `docker update` drops every site's cached HTML after an engine update.
+Hosts Varnish does not know (the dashboard, previews, a site created a moment ago) are passed to the server uncached, never cached for another site. So is every indexed file (`.fwix`): the server sends a large one [in parts only](/guide/writing-content#large-indexed-files). Varnish sets no request-rate limit; if you need one, set it in your proxy. `foliwake docker status` shows the cache address; `docker update` drops every site's cached HTML after an engine update.
 
 ### Behind a proxy with its own sign-in
 
