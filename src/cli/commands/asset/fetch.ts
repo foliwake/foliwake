@@ -5,6 +5,12 @@ import { Args, Flags } from '@oclif/core';
 import { DirectCommand } from '../../DirectCommand.js';
 import { assetFlags } from '../../asset-target.js';
 
+// The file itself may not be there yet, so its place is that of its pointer.
+async function pointedFile(file: string, placeOf: (target: string) => Promise<string>): Promise<string> {
+  const { pointedPathOf, pointerPathOf } = await import('../../../files/pointer.js');
+  return pointedPathOf(await placeOf(pointerPathOf(file)));
+}
+
 export default class AssetFetch extends DirectCommand {
   static summary = "Download the files a folder's pointers stand for into the local cache";
 
@@ -25,7 +31,8 @@ export default class AssetFetch extends DirectCommand {
     const { assetClientOf, assetPathOf } = await import('../../asset-target.js');
     const folder = await assetPathOf(args.folder);
     const { fetchAssets } = await import('../../../files/local/assets.js');
-    const options = { beside: flags.beside ?? false, ...(flags.file ? { only: flags.file } : {}) };
+    const only = flags.file === undefined ? {} : { only: await pointedFile(flags.file, assetPathOf) };
+    const options = { beside: flags.beside ?? false, ...only };
     const report = await fetchAssets(await assetClientOf(flags), folder, options);
     for (const one of report.fetched) {
       const how = one.downloaded ? 'downloaded' : 'already cached';

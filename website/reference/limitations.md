@@ -221,6 +221,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     hours before a publish from a folder exists in the cache but nothing uses it yet (a publish from a project folder
     is the open CLI's). `asset status` calls a pointer unused when no page of the same folder links it; its "cached
     locally" compares the size only (`asset fetch` checks the SHA-256).
+  - <a id="asset-commands-races"></a>The `asset` commands do not lock the folder they work in. `asset add` and `asset
+    push` read a file again after its upload and write no pointer when it changed, but a change between that read and
+    the pointer goes unnoticed: the pointer then names the bytes that were uploaded, not the ones in the file
+    (`page check`, preview and the next `asset push` report the mismatch). The check that a path stays inside the
+    current folder comes first, too: a folder that another program replaces with a symbolic link after it is followed.
+  - The `asset` commands ask `git` whether it ignores a file before they add it to `.gitignore`. A rule of the user's
+    own (`core.excludesFile`, `.git/info/exclude`) counts, so another clone may need the line.
   - Upload sessions, claims and receipts are records in the site's store that are never deleted (small JSON). A
     session expires after 7 days; its store multipart upload is aborted when a later request finds it expired or
     takes it over, otherwise it stays at the store (set the bucket's lifecycle rule for incomplete multipart

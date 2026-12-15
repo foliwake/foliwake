@@ -1,8 +1,9 @@
 // Writing a pointer file beside a real file (file-layer §4, §6.3), only after the server said its blob is `present`:
 // the pointer is written whole under a temporary name in the same folder and renamed into place, so an interrupted
 // command leaves either the old pointer or the new one, never a part of one and never one before its blob is stored.
-// In a git working tree the real file's name is added to the `.gitignore` of its folder: the pointer is committed,
-// the bytes are not.
+// In a git working tree the real file's name is added to the `.gitignore` of its folder, unless git ignores it already:
+// the pointer is committed, the bytes are not.
+import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { lstat, open, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -65,15 +66,32 @@ async function appendNoFollow(ignore: string, text: string): Promise<void> {
   }
 }
 
+const GIT_TIMEOUT_MS = 10_000;
+// The index is left alone, and no program that the repository names runs.
+const CHECK_IGNORE = ['-c', 'core.fsmonitor=false', 'check-ignore', '--quiet', '--no-index'];
+
 /**
- * In a git working tree: ignores the real file in its folder's `.gitignore`; true when a line was added. The
- * `.gitignore` is never followed through a link, and a file name with a line break is refused (it would write two
- * rules).
+ * Whether a rule git knows covers the file already: a `.gitignore` here or above, `info/exclude`, or the user's own
+ * excludes. False as well when git cannot tell (not installed, not a repository it can read, no answer in time).
+ */
+function isIgnoredByGit(dir: string, name: string): Promise<boolean> {
+  const options = { cwd: dir, timeout: GIT_TIMEOUT_MS };
+  return new Promise((resolve) => {
+    // After `./` a name that starts with `:` or `-` is a name, not an instruction to git.
+    execFile('git', [...CHECK_IGNORE, '--', `./${name}`], options, (error) => resolve(error === null));
+  });
+}
+
+/**
+ * In a git working tree: ignores the real file in its folder's `.gitignore`, unless git ignores it already; true when
+ * a line was added. The `.gitignore` is never followed through a link, and a file name with a line break is refused
+ * (it would write two rules).
  */
 export async function ignoreInGit(file: string): Promise<boolean> {
   if (hasLineBreak(file)) throw new Error(`${file}: a file name with a line break cannot be ignored`);
   const dir = path.dirname(path.resolve(file));
   if (!(await inGitTree(dir))) return false;
+  if (await isIgnoredByGit(dir, path.basename(file))) return false;
   const ignore = path.join(dir, '.gitignore');
   const line = ignoreLineOf(file);
   const text = await ignoreFileText(ignore);

@@ -34,18 +34,32 @@ async function refuseLink(root: string): Promise<void> {
   if (info.isSymbolicLink()) throw new FolderError(`${root} is a symbolic link; name the folder itself.`);
 }
 
+const isInside = (place: string, project: string): boolean => {
+  const relative = path.relative(project, place);
+  return !path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..';
+};
+
+// Where `resolved` really is. Links above it are followed; one at its end keeps its name, so that the command that
+// reads it sees a link and refuses it.
+async function placeOf(resolved: string): Promise<string> {
+  return path.join(await realpath(path.dirname(resolved)), path.basename(resolved));
+}
+
 /**
- * `target` as it was given, once its real place, every link on the way followed, is `project` or inside it. A command
- * that reads, uploads or writes files goes nowhere else.
+ * The one absolute path of `target`, read from `project`, for a command to use instead of `target`: no `..` and no
+ * link above its last name is left in it, so whoever opens it or takes its folder gets the same file. `..` removes the
+ * name before it, also when that is a link. Throws FolderError when the path, or what a link at its end points to, is
+ * not in `project`.
  */
 export async function pathInProject(target: string, project: string): Promise<string> {
-  const real = await realpath(path.resolve(project, target)).catch(() => null);
+  const root = await realpath(project);
+  const resolved = path.resolve(root, target);
+  const real = await realpath(resolved).catch(() => null);
   if (real === null) throw new FolderError(`${target} does not exist.`);
-  const relative = path.relative(await realpath(project), real);
-  const isOutside = path.isAbsolute(relative) || relative.split(path.sep)[0] === '..';
-  if (isOutside)
-    throw new FolderError(`${target} is outside this folder; run the command in the project it belongs to.`);
-  return target;
+  if (real === root) return root;
+  const place = await placeOf(resolved);
+  if (isInside(real, root) && isInside(place, root)) return place;
+  throw new FolderError(`${target} is outside this folder; run the command in the project it belongs to.`);
 }
 
 /**

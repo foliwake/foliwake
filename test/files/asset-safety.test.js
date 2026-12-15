@@ -1,5 +1,6 @@
 // What the `foliwake asset` commands must not do to a user's files: write a pointer for a file that changed while it
-// was uploaded, leave the project through a symbolic link or `..`, or remove a file that another process made.
+// was uploaded, leave the project through a symbolic link or `..`, remove a file that another process made, or change a
+// `.gitignore` that needs no change.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -8,6 +9,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
 
@@ -17,7 +19,7 @@ import { pushAssets } from '../../dist/files/local/folder-assets.js';
 import { folderFiles, pathInProject } from '../../dist/files/local/folder.js';
 import { openHashCache } from '../../dist/files/local/hash-cache.js';
 import { writeIndex } from '../../dist/files/local/hash-index.js';
-import { writePointerFile } from '../../dist/files/local/pointer-files.js';
+import { ignoreInGit, writePointerFile } from '../../dist/files/local/pointer-files.js';
 import { pointerBytes } from '../../dist/files/pointer.js';
 import { mp3Bytes, sha256Of, startUploadApi } from './upload-helpers.js';
 
@@ -110,28 +112,79 @@ describe('the folder of a command', () => {
     await assert.rejects(readFile(path.join(root, 'a.mp3.ptr')), { code: 'ENOENT' });
   });
 
-  test('a path inside the project is taken as it was written; one that leads outside is refused', async () => {
+  test('a path inside the project comes back as its one real place; one that leads outside is refused', async () => {
     const outside = await folderWith({ 'content/a.mp3': 'x' });
     const project = await folderWith({ 'content/a.mp3': 'x', '..data/a.mp3': 'x' });
     const sibling = `${project}-2`;
     await mkdir(sibling);
     await symlink(outside, path.join(project, 'away'));
-    await symlink(project, path.join(work, `alias-${path.basename(project)}`));
-    const alias = path.join(work, `alias-${path.basename(project)}`, 'content');
-    for (const inside of [
-      'content',
-      '.',
-      './content/',
-      'content/a.mp3',
-      '..data',
-      path.join(project, 'content'),
-      alias,
-    ]) {
-      assert.equal(await pathInProject(inside, project), inside);
+    const alias = path.join(work, `alias-${path.basename(project)}`);
+    await symlink(project, alias);
+    const content = path.join(project, 'content');
+    const places = {
+      content: ['content', './content/', 'nothing/../content', content, path.join(alias, 'content')],
+      'content/a.mp3': ['content/a.mp3', 'content//./a.mp3'],
+      '..data': ['..data'],
+      '': ['.', '', project],
+    };
+    for (const [place, spellings] of Object.entries(places)) {
+      for (const each of spellings) assert.equal(await pathInProject(each, project), path.join(project, place), each);
     }
+    assert.equal(await pathInProject('content', alias), content, 'a project reached through a link');
+    assert.equal(await pathInProject('.', alias), project);
     const beyond = ['..', '../', sibling, outside, 'away', 'away/content', 'away/content/a.mp3', 'content/../..', '/'];
     for (const each of beyond) await assert.rejects(pathInProject(each, project), /outside/, each);
     await assert.rejects(pathInProject('nothing', project), /nothing does not exist/);
+  });
+
+  test('a link inside the project keeps its name at the end of a path, so that it is refused as a link', async () => {
+    const project = await folderWith({ 'real/a.mp3': mp3Bytes(2 * KB) });
+    await symlink('real', path.join(project, 'content'));
+    await symlink('a.mp3', path.join(project, 'real', 'b.mp3'));
+    assert.equal(await pathInProject('content', project), path.join(project, 'content'));
+    assert.equal(await pathInProject('content/a.mp3', project), path.join(project, 'real/a.mp3'));
+    await assert.rejects(folderFiles(await pathInProject('content/', project)), /symbolic link/);
+    const linked = await pathInProject('content/b.mp3', project);
+    await assert.rejects(addAsset(t.client(), linked), /not a regular file/);
+  });
+
+  // `sub/away/../a.mp3` is sub/a.mp3 to a program that shortens the text, and x/a.mp3 to the file system.
+  async function ambiguousProject() {
+    const [meant, other] = [mp3Bytes(20 * KB), mp3Bytes(20 * KB)];
+    const files = { '.git/HEAD': 'x', 'sub/a.mp3': meant, 'x/a.mp3': other, 'x/deep/keep.txt': 'x' };
+    const project = await folderWith(files);
+    await symlink('../x/deep', path.join(project, 'sub', 'away'));
+    return { project, meant, other };
+  }
+
+  test('add with `..` after a link: one file is checked, uploaded, pointed to and ignored', async () => {
+    const { project, meant } = await ambiguousProject();
+    const store = createMemoryStore();
+    t.use(store);
+    const { code, stdout, stderr } = await signedIn(project, ['add', 'sub/away/../a.mp3']);
+    assert.equal(code, 0, stderr);
+    assert.match(stdout, /^sub\/a\.mp3\.ptr: /);
+    assert.deepEqual(await readFile(path.join(project, 'sub/a.mp3.ptr')), pointerBytes(pointerOf(meant)));
+    assert.equal(await readFile(path.join(project, 'sub/.gitignore'), 'utf8'), '/a.mp3\n');
+    assert.deepEqual((await readdir(path.join(project, 'x'))).sort(), ['a.mp3', 'deep']);
+    const stored = store.keys().filter((key) => key.startsWith('media/'));
+    assert.deepEqual(stored, [`media/${sha256Of(meant)}.mp3`]);
+  });
+
+  test('push, status and fetch with `..` after a link work in the one folder that was checked', async () => {
+    const { project, meant, other } = await ambiguousProject();
+    const folder = 'sub/away/..';
+    const pushed = await signedIn(project, ['push', folder, '--assets-over', '1024']);
+    assert.equal(pushed.code, 0, pushed.stderr);
+    assert.match(pushed.stdout, /^wrote sub\/a\.mp3\.ptr$/m);
+    assert.deepEqual((await readdir(path.join(project, 'x'))).sort(), ['a.mp3', 'deep']);
+    const status = await signedIn(project, ['status', folder]);
+    assert.match(status.stdout, /^a\.mp3: present/);
+    await writeFile(path.join(project, 'x/a.mp3.ptr'), pointerBytes(pointerOf(other)));
+    await rm(path.join(project, 'sub/a.mp3'));
+    const fetched = await signedIn(project, ['fetch', folder, '--file', 'sub/away/../a.mp3', '--beside']);
+    assert.equal(fetched.code, 0, fetched.stderr);
+    assert.deepEqual(await readFile(path.join(project, 'sub/a.mp3')), meant);
   });
 
   test('each command refuses a path outside the folder it runs in, before it asks for a server', async () => {
@@ -154,9 +207,14 @@ describe('the folder of a command', () => {
     assert.deepEqual(await readdir(outside), ['a.mp3']);
   });
 
-  function run(cwd, args) {
+  /** A command against the test's server. */
+  const signedIn = (cwd, args) =>
+    run(cwd, [...args, '--site', 'acme'], { FOLIWAKE_SERVER: t.api.base, FOLIWAKE_TOKEN: t.ownerKey });
+
+  function run(cwd, args, server = {}) {
     const env = { ...process.env, HOME: work, FOLIWAKE_CONFIG_DIR: path.join(work, 'config') };
     for (const name of ['FOLIWAKE_SERVER', 'FOLIWAKE_TOKEN']) delete env[name];
+    Object.assign(env, server);
     return new Promise((resolve) => {
       const options = { cwd, env, timeout: 60_000 };
       execFile(process.execPath, [CLI, 'asset', ...args], options, (error, stdout, stderr) => {
@@ -222,13 +280,91 @@ describe('temporary files', () => {
     assert.deepEqual((await readdir(root)).sort(), ['a.mp3.ptr', 'sha256']);
   });
 
-  test('a pointer and an installed file have the usual mode, the hash index only its owner', async () => {
-    const root = await folderWith({ plain: 'x' });
-    const usual = (await stat(path.join(root, 'plain'))).mode;
+  test('a pointer and a file that fetch installs have the usual mode, the hash index only its owner', async () => {
+    const audio = mp3Bytes(20 * KB);
+    const root = await folderWith({ plain: 'x', 'a.mp3': audio });
     const modeOf = async (name) => (await stat(path.join(root, name))).mode;
-    await writePointerFile(path.join(root, 'a.mp3'), pointerOf(Buffer.from('x')));
+    const usual = await modeOf('plain');
+    await addAsset(t.client(), path.join(root, 'a.mp3'));
     assert.equal(await modeOf('a.mp3.ptr'), usual);
+    await rm(path.join(root, 'a.mp3'));
+    const { fetched } = await fetchAssets(t.client(), root, { beside: true });
+    assert.equal(fetched[0].beside, true, 'installed now');
+    assert.equal(await modeOf('a.mp3'), usual);
     await writeIndex(path.join(root, 'index.json'), Buffer.from('key'), new Map());
     assert.equal((await modeOf('index.json')) & 0o777, 0o600);
+  });
+});
+
+describe('the ignore rule of a stored file', () => {
+  const git = (cwd, ...args) => promisify(execFile)('git', args, { cwd, timeout: 20_000 });
+
+  async function repositoryWith(files) {
+    const root = await folderWith(files);
+    await git(root, 'init', '-q');
+    return root;
+  }
+
+  const ruleOf = (root, file = '.gitignore') => readFile(path.join(root, file), 'utf8').catch(() => null);
+
+  test('a file that git already ignores changes no .gitignore: a pattern here, above, or in info/exclude', async () => {
+    const bytes = 'x';
+    const here = await repositoryWith({ '.gitignore': '*.fwix\n', 'a.fwix': bytes });
+    assert.equal(await ignoreInGit(path.join(here, 'a.fwix')), false);
+    assert.equal(await ruleOf(here), '*.fwix\n');
+    const above = await repositoryWith({ '.gitignore': '/content/data/\n', 'content/data/a.fwix': bytes });
+    assert.equal(await ignoreInGit(path.join(above, 'content/data/a.fwix')), false);
+    assert.equal(await ruleOf(above, 'content/data/.gitignore'), null);
+    const excluded = await repositoryWith({ 'a.fwix': bytes });
+    await writeFile(path.join(excluded, '.git/info/exclude'), 'a.fwix\n');
+    assert.equal(await ignoreInGit(path.join(excluded, 'a.fwix')), false);
+    assert.equal(await ruleOf(excluded), null);
+  });
+
+  test('a file that git does not ignore gets its line, once, also when a later rule takes it back', async () => {
+    const cases = { 'a.fwix': '*.mp3\n', 'b.fwix': '*.fwix\n!b.fwix\n', ':(top)c.fwix': '', '[d]*.fwix': '', '-q': '' };
+    for (const [name, rules] of Object.entries(cases)) {
+      const root = await repositoryWith({ '.gitignore': rules, [name]: 'x' });
+      assert.equal(await ignoreInGit(path.join(root, name)), true, name);
+      const written = await ruleOf(root);
+      assert.ok(written.startsWith(rules) && written.length > rules.length, name);
+      const { stdout } = await git(root, 'status', '--porcelain', '--untracked-files=all');
+      assert.equal(stdout, '?? .gitignore\n', `${name} is ignored now`);
+      assert.equal(await ignoreInGit(path.join(root, name)), false, name);
+      assert.equal(await ruleOf(root), written, name);
+    }
+  });
+
+  test('a tracked file that a pattern covers changes no .gitignore either', async () => {
+    const root = await repositoryWith({ '.gitignore': '*.fwix\n', 'a.fwix': 'x' });
+    await git(root, 'add', '--force', 'a.fwix');
+    assert.equal(await ignoreInGit(path.join(root, 'a.fwix')), false);
+    assert.equal(await ruleOf(root), '*.fwix\n');
+  });
+
+  test('asset add in such a repository leaves the checkout as it was, but for the pointer', async () => {
+    const root = await repositoryWith({ '.gitignore': '*.mp3\n', 'a.mp3': mp3Bytes(2 * KB) });
+    const added = await addAsset(t.client(), path.join(root, 'a.mp3'));
+    assert.equal(added.ignored, false);
+    const { stdout } = await git(root, 'status', '--porcelain');
+    assert.equal(stdout, '?? .gitignore\n?? a.mp3.ptr\n');
+    assert.equal(await ruleOf(root), '*.mp3\n');
+  });
+
+  test('without a usable git, or outside a working tree, it is as before', async () => {
+    const broken = await folderWith({ '.git/HEAD': 'x', '.gitignore': '*.fwix\n', 'a.fwix': 'x' });
+    assert.equal(await ignoreInGit(path.join(broken, 'a.fwix')), true);
+    assert.equal(await ruleOf(broken), '*.fwix\n/a.fwix\n');
+    const repository = await repositoryWith({ 'a.fwix': 'x' });
+    const { PATH } = process.env;
+    try {
+      process.env.PATH = path.join(work, 'no-programs');
+      assert.equal(await ignoreInGit(path.join(repository, 'a.fwix')), true);
+    } finally {
+      process.env.PATH = PATH;
+    }
+    const plain = await folderWith({ 'a.fwix': 'x' });
+    assert.equal(await ignoreInGit(path.join(plain, 'a.fwix')), false);
+    assert.equal(await ruleOf(plain), null);
   });
 });

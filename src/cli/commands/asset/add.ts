@@ -25,11 +25,11 @@ export default class AssetAdd extends DirectCommand {
     const { UsageError } = await import('../../describe-error.js');
     if (files.length === 0) throw new UsageError('Name the files to add: `asset add <file>…`.');
     const { assetClientOf, assetPathOf } = await import('../../asset-target.js');
-    for (const file of files) await assetPathOf(file);
+    const places = await Promise.all(files.map((file) => assetPathOf(file)));
     const { addAsset } = await import('../../../files/local/assets.js');
     const client = await assetClientOf(flags);
     const added = [];
-    for (const file of files) {
+    for (const file of places) {
       const one = await addAsset(client, file);
       added.push(one);
       const sent = one.sent === 0 ? 'already stored' : `${one.sent} bytes sent`;
