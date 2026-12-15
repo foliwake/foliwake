@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { audioKind } from '../../dist/files/audio.js';
 import { bytesReader } from '../../dist/files/byte-reader.js';
 import { extensionsOf, fileContentType } from '../../dist/files/kinds.js';
-import { buildPage, errors, pageText, warnings } from '../content/data-helpers.js';
+import { buildPage, dataLinkTag, errors, pageText, warnings } from '../content/data-helpers.js';
 
 const MP3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]);
 const sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
@@ -43,7 +43,8 @@ test('the audio kind: .mp3, 20 MB, audio/mpeg, an MP3 signature', () => {
 test('an audio link renders like a data link; without a sidecar there is nothing to warn about', async () => {
   const p = await buildPage({ 'p.md': pageText('[Listen](./audio/neman.mp3)'), 'audio/neman.mp3': MP3 });
   assert.deepEqual(p.diagnostics, []);
-  assert.match(p.body, /<a href="\/media\/audio\/neman\.mp3" type="audio\/mpeg" data-file="audio">Listen<\/a>/);
+  const link = dataLinkTag({ href: '/media/audio/neman.mp3', type: 'audio/mpeg', kind: 'audio', name: 'neman.mp3' });
+  assert.ok(p.body.includes(`${link}Listen</a>`), p.body);
   assert.equal(p.data['audio/neman.mp3'].kind, 'audio');
 });
 

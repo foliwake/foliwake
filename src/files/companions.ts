@@ -4,6 +4,7 @@
 //   { "schema": "data-companions/1", "companions": [{ "file": "troops.shp.zip", "kind": "shapefile-zip" }] }
 import path from 'node:path';
 
+import { CONTROL } from '../content/local-path.js';
 import { preparedKind, preparedKindNames } from './prepared.js';
 
 export const COMPANIONS_SCHEMA = 'data-companions/1';
@@ -22,8 +23,6 @@ export type CompanionsCheck =
 const EXAMPLE_ENTRY = '{"file": "troops.shp.zip", "kind": "shapefile-zip"}';
 const EXAMPLE = `{"schema": "${COMPANIONS_SCHEMA}", "companions": [${EXAMPLE_ENTRY}]}`;
 const SHAPE_FIX = `Write the record as ${EXAMPLE}.`;
-// eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f]/;
 
 /** The record of a data file (content-root-relative paths). */
 export function companionsRecordOf(dataFile: string): string {
