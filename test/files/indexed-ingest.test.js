@@ -1,9 +1,9 @@
 // Indexed files on the upload paths (docs/contracts/files-api.md): the engine reads every block before it accepts one.
 // A file with a good head and a broken tail is refused by the single PUT, at the completion of an upload in parts (on
 // a store with multipart writes and on a local folder store), and when it lies in the store without a receipt; nothing
-// of it becomes visible and no receipt names it. A file over the bound of the whole check is refused before any byte.
+// of it becomes visible and no receipt names it. A file over 64 MiB goes another way (large-client.test.js).
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, stat, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
@@ -15,7 +15,7 @@ import { addAsset } from '../../dist/files/local/assets.js';
 import { uploadFile } from '../../dist/files/upload/client.js';
 import { closeLocalStores, ensureBucket, openStore } from '../../dist/store/index.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
-import { FWIX_TYPE, INDEXED_DATA, indexedFile, withBrokenTail } from './indexed-helpers.js';
+import { FWIX_TYPE, INDEXED_DATA, indexedFile, indexedFileOfSize, withBrokenTail } from './indexed-helpers.js';
 import { MiB, batch, localFile, request, sha256Of, startUploadApi, writesOf } from './upload-helpers.js';
 
 const PART = 128 * 1024;
@@ -155,18 +155,15 @@ describe('indexed uploads', { timeout: 180_000 }, () => {
     assert.equal((await store.head(receiptOf(good))).status, 'missing');
   });
 
-  test('over the bound of the whole check: refused before any byte, at a raised limit too', async () => {
+  test('over 64 MiB a file is asked for in parts; over the limit of the site it is refused before any byte', async () => {
     const limits = { indexed: { maxBytes: 2048 * MiB } };
     t.use(store, resolveDataSettings({ files: { allow: ['indexed'], limits } }));
-    const sha256 = 'a'.repeat(64);
-    const { body } = await batch(t, [
-      { sha256, bytes: 64 * MiB + 1, ext: 'fwix' },
-      { sha256, bytes: 64 * MiB, ext: 'fwix' },
-    ]);
-    const [over, at] = body.objects;
-    assert.equal(over.code, 'CONTENT_DATA_TOO_LARGE');
-    assert.match(over.message, /check of the whole file, today at most 64 MB/);
-    assert.equal(at.status, 'missing', 'a file of exactly the bound is taken');
+    const asked = async (bytes) => (await batch(t, [{ sha256: 'a'.repeat(64), bytes, ext: 'fwix' }])).body.objects[0];
+    assert.equal((await asked(2048 * MiB + 1)).code, 'CONTENT_DATA_TOO_LARGE');
+    const answer = await asked(64 * MiB + 1);
+    assert.deepEqual([answer.status, answer.upload.parts], ['missing', 513]);
+    const session = JSON.parse((await store.get(`uploads/${answer.upload.href.split('/').pop()}.json`)).body);
+    assert.equal(session.mode, 'multipart');
   });
 
   test('asset add checks the whole file before it sends a byte, and writes no pointer for a broken one', async () => {
@@ -177,8 +174,8 @@ describe('indexed uploads', { timeout: 180_000 }, () => {
       await writeFile(file, broken);
       const offline = t.client(t.ownerKey, { fetch: async () => assert.fail('a request was made') });
       await assert.rejects(addAsset(offline, file), /CONTENT_DATA_INVALID: .*not a valid indexed file/);
-      await truncate(file, 64 * MiB + 1);
-      await assert.rejects(addAsset(offline, file), /CONTENT_DATA_TOO_LARGE: /);
+      await writeFile(file, withBrokenTail(indexedFileOfSize(64 * MiB + 1)));
+      await assert.rejects(addAsset(offline, file), /CONTENT_DATA_INVALID: .*not a valid indexed file/);
       await assert.rejects(stat(`${file}.ptr`), { code: 'ENOENT' });
       await writeFile(file, good);
       assert.equal((await addAsset(t.client(), file)).sent, good.length);

@@ -19,7 +19,14 @@ import { createLocalDataProvider } from '../../dist/files/provider.js';
 import { storedState } from '../../dist/files/upload/stored.js';
 import { pointerBytes } from '../../dist/files/pointer.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
-import { FWIX_TYPE, INDEXED_DATA, indexedFile, withBrokenTail } from '../files/indexed-helpers.js';
+import {
+  FWIX_TYPE,
+  INDEXED_DATA,
+  indexedFile,
+  indexedFileOfSize,
+  withBrokenHead,
+  withBrokenTail,
+} from '../files/indexed-helpers.js';
 import { buildPage, errors, pageText, siteWith } from './data-helpers.js';
 
 const T = { timeout: 60_000 };
@@ -63,12 +70,28 @@ test('a local copy beside its pointer is checked whole too', T, async () => {
   assert.deepEqual(codesOf(await pointed(broken)), ['CONTENT_DATA_INVALID']);
 });
 
-test('a pointer to a file over the bound of the whole check is refused at any limit', T, async () => {
+test('a pointer to a large file is accepted up to the limit of the site; the file itself never is', T, async () => {
   const raised = resolveDataSettings({ files: { allow: ['indexed'], limits: { indexed: { maxBytes: 2048 * MB } } } });
   const pointer = pointerBytes({ sha256: 'a'.repeat(64), bytes: 64 * MB + 1, type: FWIX_TYPE });
   const page = await build({ 'data/games.fwix.ptr': pointer }, raised);
-  assert.deepEqual(codesOf(page), ['CONTENT_DATA_TOO_LARGE']);
-  assert.match(errors(page)[0].message, /check of the whole file/);
+  assert.deepEqual(codesOf(page), []);
+  const over = pointerBytes({ sha256: 'a'.repeat(64), bytes: 2048 * MB + 1, type: FWIX_TYPE });
+  assert.deepEqual(codesOf(await build({ 'data/games.fwix.ptr': over }, raised)), ['CONTENT_DATA_TOO_LARGE']);
+  const plain = await build({ 'data/games.fwix': indexedFileOfSize(64 * MB + 1) }, raised);
+  assert.deepEqual(codesOf(plain), ['CONTENT_DATA_TOO_LARGE']);
+  assert.match(errors(plain)[0].message, /linked only through a pointer/);
+  assert.match(errors(plain)[0].fix, /foliwake asset add/);
+});
+
+test('a large local copy beside its pointer: its SHA-256 and its head count, not its whole check', T, async () => {
+  const raised = resolveDataSettings({ files: { allow: ['indexed'], limits: { indexed: { maxBytes: 2048 * MB } } } });
+  const whole = indexedFileOfSize(64 * MB + 1);
+  const pointed = (bytes, pointer = bytes) =>
+    build({ 'data/games.fwix': bytes, 'data/games.fwix.ptr': pointerOf(pointer) }, raised);
+  assert.deepEqual(codesOf(await pointed(whole)), []);
+  assert.deepEqual(codesOf(await pointed(withBrokenTail(whole))), []);
+  assert.deepEqual(codesOf(await pointed(withBrokenHead(whole))), ['CONTENT_DATA_INVALID']);
+  assert.deepEqual(codesOf(await pointed(withBrokenTail(whole), whole)), ['CONTENT_POINTER_MISMATCH']);
 });
 
 test('a pointer to a stored object that unpacks too far keeps the size code and its advice', T, async () => {
