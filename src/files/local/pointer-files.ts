@@ -4,22 +4,20 @@
 // In a git working tree the real file's name is added to the `.gitignore` of its folder: the pointer is committed,
 // the bytes are not.
 import { constants } from 'node:fs';
-import { lstat, open, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, open, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { type Pointer, pointerBytes, pointerPathOf } from '../pointer.js';
+import { withTemporary } from './folder.js';
 
 /** Writes `<file>.ptr` for the blob; returns its path. */
 export async function writePointerFile(file: string, pointer: Pointer): Promise<string> {
   const target = pointerPathOf(file);
-  const temp = path.join(path.dirname(file), `.${path.basename(target)}.${process.pid}.${Date.now()}.tmp`);
-  try {
-    await writeFile(temp, pointerBytes(pointer), { flag: 'wx' });
-    await rename(temp, target);
+  return withTemporary(target, async (temporary) => {
+    await writeFile(temporary, pointerBytes(pointer), { flag: 'wx' });
+    await rename(temporary, target);
     return target;
-  } finally {
-    await rm(temp, { force: true });
-  }
+  });
 }
 
 const exists = (file: string): Promise<boolean> =>

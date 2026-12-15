@@ -28,6 +28,14 @@ async function linkedSite(cwd: string): Promise<string | null> {
   return typeof parsed.site === 'string' && parsed.site !== '' ? parsed.site : null;
 }
 
+/** A file or folder named on the command line; refused when it is outside the folder the command runs in. */
+export async function assetPathOf(target: string, cwd: string = process.cwd()): Promise<string> {
+  const { FolderError, pathInProject } = await import('../files/local/folder.js');
+  return pathInProject(target, cwd).catch((error: unknown) => {
+    throw error instanceof FolderError ? new UsageError(error.message) : error;
+  });
+}
+
 /** The files API client options of this command line. */
 export async function assetClientOf(
   flags: { server?: string | undefined; site?: string | undefined },

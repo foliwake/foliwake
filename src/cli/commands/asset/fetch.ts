@@ -22,10 +22,11 @@ export default class AssetFetch extends DirectCommand {
 
   async run(): Promise<unknown> {
     const { args, flags } = await this.parse(AssetFetch);
-    const { assetClientOf } = await import('../../asset-target.js');
+    const { assetClientOf, assetPathOf } = await import('../../asset-target.js');
+    const folder = await assetPathOf(args.folder);
     const { fetchAssets } = await import('../../../files/local/assets.js');
     const options = { beside: flags.beside ?? false, ...(flags.file ? { only: flags.file } : {}) };
-    const report = await fetchAssets(await assetClientOf(flags), args.folder, options);
+    const report = await fetchAssets(await assetClientOf(flags), folder, options);
     for (const one of report.fetched) {
       const how = one.downloaded ? 'downloaded' : 'already cached';
       this.log(`${one.path}: ${how}${one.beside ? ', written beside its pointer' : ''}`);
