@@ -12,6 +12,7 @@ import ts from 'typescript';
 
 import { ROOT } from './code-shape.js';
 import { callKind, constantOf, requireBase } from './import-loaders.js';
+import { madeRequiresOf } from './made-requires.js';
 
 const SOURCE = /\.(ts|tsx|mts|js|mjs|cjs)$/;
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', '.git']);
@@ -107,7 +108,15 @@ function callEdge(node, source) {
   return { kind, specifier, names: null, line: lineOf(source, node), expression, constant, base };
 }
 
-/** Every edge of a file, in source order. */
+/** The uses of `createRequire` the guard does not follow, each an edge that lands nowhere, with why. */
+function refusedLoaders(source) {
+  return madeRequiresOf(source).refused.map(({ node, why }) => {
+    const expression = node.getText(source);
+    return { kind: 'refused-loader', specifier: expression, names: null, line: lineOf(source, node), expression, why };
+  });
+}
+
+/** Every edge of a file, in source order, then its refused loaders. */
 export function edgesOf(file) {
   return edgesOfText(file, readFileSync(path.join(ROOT, file), 'utf8'));
 }
@@ -122,7 +131,7 @@ export function edgesOfText(file, text) {
     ts.forEachChild(node, visit);
   };
   visit(source);
-  return edges;
+  return [...edges, ...refusedLoaders(source)];
 }
 
 // ---------------------------------------------------------------- the workspace
@@ -281,14 +290,15 @@ export function resolveEdge(from, specifier) {
   return { kind: 'external', specifier };
 }
 
-/** The resolved edges of a file: each edge with where it lands (`to`), computed ones with `to: null`. */
-/** Where one edge of `file` lands. */
+/** Where one edge of `file` lands; null for a computed one. */
 export function resolveEdgeOf(file, edge) {
   if (edge.specifier === null) return null;
+  if (edge.kind === 'refused-loader') return { kind: 'refused-loader', why: edge.why };
   if (edge.base === 'unknown') return { kind: 'unknown-base', specifier: edge.specifier };
   return resolveEdge(edge.base ?? file, edge.specifier);
 }
 
+/** The resolved edges of a file: each edge with where it lands (`to`), computed ones with `to: null`. */
 export function resolvedEdgesOf(file) {
   return edgesOf(file).map((edge) => ({
     ...edge,
