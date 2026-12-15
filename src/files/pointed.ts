@@ -7,11 +7,12 @@
 //     CONTENT_POINTER_INVALID, or CONTENT_POINTER_UNVERIFIED when the store cannot be asked (a sync without one:
 //     NO_STORE_AT_SYNC; pages a sync's page cache gives back: src/sources/pointer-check.ts);
 //   - without one (`page check`, `foliwake dev`): a real `P` beside the pointer is used only when its size and
-//     SHA-256 match, else CONTENT_POINTER_MISMATCH; with no real `P` the pointer alone is accepted.
+//     SHA-256 match and its format's check passes (of a large indexed file only the head: its whole check belongs to
+//     the upload, so this is a convenience, no proof), else CONTENT_POINTER_MISMATCH; with no real `P` the pointer alone is accepted.
 // A real `P` beside a pointer is never what a release records: sources hand over the pointer, not the file.
 import { findExactFile } from '../content/local-path.js';
 import { fileDigest } from '../shared/file-digest.js';
-import { type CheckRun, checkPageFile, sizeProblem } from './check-format.js';
+import { type CheckRun, checkHead, checkPageFile, isLargeStream, limitProblem } from './check-format.js';
 import type { DataSettings, FileFormat, FileKind } from './kinds.js';
 import { POINTER_SUFFIX, type Pointer, type PointerProblem, readPointerFor, pointerPathOf } from './pointer.js';
 import { type DeclaredFile, mediaKeyOf } from './upload/declared.js';
@@ -132,7 +133,10 @@ async function localCopy(request: PointedRequest, pointer: Pointer, real: { real
   if (real.size !== pointer.bytes) return mismatch;
   if ((await fileDigest(real.realPath)).sha256 !== pointer.sha256) return mismatch;
   const { format, label, run } = request;
-  const checked = await checkPageFile(real.realPath, { size: real.size, format, label }, run);
+  const file = { size: real.size, format, label };
+  // A large one is the pointed file by its SHA-256; its whole check belongs to the upload, so only its head is read.
+  const isLarge = isLargeStream(format, real.size, run.largeOver);
+  const checked = isLarge ? await checkHead(real.realPath, file) : await checkPageFile(real.realPath, file, run);
   if (!checked.ok) return problem(checked.code, checked.message, checked.fix);
   const features = checked.features === undefined ? {} : { features: checked.features };
   return { ok: true as const, pointer, ...features };
@@ -152,7 +156,7 @@ export async function resolvePointed(
   const read = await readPointer(request, pointerFile);
   if (!read.ok) return fromPointerProblem(read);
   const { pointer } = read;
-  const tooLarge = sizeProblem(request, request.settings, pointer.bytes);
+  const tooLarge = limitProblem(request, request.settings, pointer.bytes);
   if (tooLarge !== null) return { ok: false, ...tooLarge };
   if (request.blobs) return blobInStore(request, request.blobs, pointer);
   return withoutStore(request, pointer);

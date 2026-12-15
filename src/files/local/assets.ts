@@ -1,6 +1,6 @@
 // `foliwake asset add`, `status` and `fetch` (file-layer §6.3); `asset push` is folder-assets.ts.
 //   add     reads and hashes each file (never the hash cache: the pointer is durable truth), uploads it unless the
-//           store has it, and only after the server said `present` writes `<file>.ptr` (and ignores the file in git);
+//           store has it, waits for the server's check of a large one, and only after the server said `present` writes `<file>.ptr` (and ignores the file in git);
 //   status  what the store has of each pointer of a folder, whether the user's cache holds it, and whether a page
 //           of the folder links it;
 //   fetch   pointers → bytes into the user's cache (checked by SHA-256), optionally also beside the pointer.
@@ -13,7 +13,8 @@ import { fileDigest } from '../../shared/file-digest.js';
 import { checkFile } from '../check-format.js';
 import type { FileFormat } from '../kinds.js';
 import { type Pointer, isPointerPath, pointedFormatOf, pointedPathOf, readPointerFor } from '../pointer.js';
-import { type UploadClientOptions, uploadFile } from '../upload/client.js';
+import type { UploadClientOptions } from '../upload/client-http.js';
+import { uploadFile } from '../upload/client.js';
 import { openBlobCache, writeHashed } from './blob-cache.js';
 import { ALL_DATA_EXTENSIONS } from './folder-assets.js';
 import { folderFiles } from './folder.js';
@@ -41,10 +42,10 @@ async function regularSize(file: string): Promise<number> {
 }
 
 // A format checked whole in pieces is checked here first, so a damaged file is refused before its bytes are sent. The
-// server checks what it receives again: this check only saves the upload.
+// server checks what it receives again: this check only saves the upload. A large one takes minutes.
 async function checkBeforeUpload(file: string, size: number, format: FileFormat): Promise<void> {
   if (format.validate !== 'stream') return;
-  const checked = await checkFile(file, { size, format, label: file });
+  const checked = await checkFile(file, { size, format, label: file }, { anySize: true });
   if (checked === null) throw new AssetError(`${file} changed while it was read; run \`asset add\` again.`);
   if (!checked.ok) throw new AssetError(`${checked.code}: ${checked.message} ${checked.fix}`);
 }
@@ -116,7 +117,7 @@ export interface PointerStatus {
   bytes: number;
   /** What the site's store has: present, missing, refused, or stored with its whole check still running or not passed. */
   store: 'present' | 'missing' | 'verifying' | 'unverified' | 'refused';
-  /** The server's code of a refusal. */
+  /** The server's code: why a file is refused, or why its check ended without a verdict. */
   code?: string;
   /** The user's cache holds the bytes. */
   cached: boolean;
@@ -133,7 +134,7 @@ export async function assetStatus(client: UploadClientOptions, root: string) {
   const states: PointerStatus[] = [];
   for (const [index, each] of pointers.entries()) {
     const answer = answers[index]!;
-    const code = answer.status === 'refused' ? { code: answer.code } : {};
+    const code = 'code' in answer && answer.code !== undefined ? { code: answer.code } : {};
     const cached = await cache.has(each.pointer.sha256, each.pointer.bytes);
     const { sha256, bytes } = each.pointer;
     states.push({

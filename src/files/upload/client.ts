@@ -1,30 +1,18 @@
 // The client side of the upload routes (docs/contracts/files-api.md), for `foliwake asset add` (slice 4d) and the
 // tests: one batch check, then the whole file in one PUT or its parts in order, resumed from the part the server
 // expects, then the completion. It holds at most one part in memory. A file another caller is uploading now is
-// waited for and asked about again; a file already stored sends nothing.
+// waited for and asked about again; a file already stored sends nothing. A large indexed file is accepted only after the
+// server checked it whole, so the client waits for that too (client-check.ts).
 import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 
 import type { ObjectAnswer, UploadAction } from './batch.js';
+import { type CheckWait, awaitCheck, checkWaitOf, pauseForCheck } from './client-check.js';
+import { type UploadClientOptions, UploadClientError, call, sleep, unexpectedAnswer, waitOf } from './client-http.js';
 
-export interface UploadClientOptions {
-  /** The server's public origin, `https://foliwake.example`. */
-  origin: string;
-  site: string;
-  /** A sign-in key (Bearer). */
-  token: string;
-  fetch?: typeof globalThis.fetch;
-  /** How long to wait for another caller's upload of the same file; default 30 minutes. */
-  maxWaitMs?: number;
-  /** How long to wait before asking again about such a file; default what the server says (`retryAfter`). */
-  pollMs?: number;
-  /** Called after each part the server took (tests stop a client here). */
-  onPart?(n: number, parts: number): void | Promise<void>;
-}
-
-/** A file on disk, as the batch check declares it. */
+/** A file as the batch check declares it; `path`: where it is on disk, null when only the store may have it. */
 export interface LocalFile {
-  path: string;
+  path: string | null;
   sha256: string;
   bytes: number;
   ext: string;
@@ -36,89 +24,15 @@ export interface Uploaded {
   sent: number;
 }
 
-/** A refusal of the server: its status, code and message, and the part to send next where it says one. */
-export class UploadClientError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    readonly nextPart?: number,
-    /** How many seconds to wait before the same request is sent again. */
-    readonly retryAfter?: number,
-  ) {
-    super(`${code}: ${message}`);
-  }
-}
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** How long a client waits in all for a busy server or another caller's upload. */
-const waitOf = (options: UploadClientOptions): number => options.maxWaitMs ?? 30 * 60 * 1000;
-
-export const unexpectedAnswer = (status: number, what: string) =>
-  new UploadClientError(status, 'UPLOAD_UNEXPECTED_ANSWER', `The server answered ${what}, not the upload API.`);
-
-/**
- * The key goes only to the server it belongs to: an address the server names (an upload `href`) on another origin
- * is refused, as is anything but https or http.
- */
-export function ownUrl(options: UploadClientOptions, url: string): string {
-  const parsed = new URL(url);
-  if (parsed.origin === new URL(options.origin).origin) return parsed.href;
-  throw new UploadClientError(0, 'UPLOAD_FOREIGN_ADDRESS', 'The server named an upload address on another origin.');
-}
-
-// The answer's JSON object: a 200 must be one (a proxy's HTML page is no answer of the upload API).
-async function answerOf(response: Response): Promise<Record<string, unknown>> {
-  const body: unknown = await response.json().catch(() => null);
-  const isObject = body !== null && typeof body === 'object' && !Array.isArray(body);
-  if (!isObject && response.ok) throw unexpectedAnswer(response.status, 'with something other than JSON');
-  return isObject ? (body as Record<string, unknown>) : {};
-}
-
-/** The server checks other files and took nothing of this request (FILE_CHECK_BUSY): how long to wait, in ms. */
-function busyFor(options: UploadClientOptions, error: unknown): number | null {
-  if (!(error instanceof UploadClientError) || error.code !== 'FILE_CHECK_BUSY') return null;
-  return options.pollMs ?? (error.retryAfter ?? 5) * 1000;
-}
-
-/** One request of the files API with the key, sent again while the server is busy checking other files. */
-export async function call(
-  options: UploadClientOptions,
-  url: string,
-  init: RequestInit = {},
-): Promise<Record<string, unknown>> {
-  const waitUntil = Date.now() + waitOf(options);
-  for (;;) {
-    try {
-      return await callOnce(options, url, init);
-    } catch (error) {
-      const wait = busyFor(options, error);
-      if (wait === null || Date.now() + wait >= waitUntil) throw error;
-      await sleep(wait);
-    }
-  }
-}
-
-/** One request of the files API with the key; a refusal throws UploadClientError. */
-async function callOnce(
-  options: UploadClientOptions,
-  url: string,
-  init: RequestInit = {},
-): Promise<Record<string, unknown>> {
-  const headers = { authorization: `Bearer ${options.token}`, ...(init.headers as Record<string, string>) };
-  const response = await (options.fetch ?? globalThis.fetch)(ownUrl(options, url), { ...init, headers });
-  const body = await answerOf(response);
-  if (response.ok) return body;
-  const error = (body.error ?? {}) as { code?: string; message?: string; nextPart?: number; retryAfter?: number };
-  const { code = 'HTTP_ERROR', message = '', nextPart, retryAfter } = error;
-  throw new UploadClientError(response.status, code, message, nextPart, retryAfter);
-}
+/** How the server took a file: accepted, its check running, or stored and neither (the batch check is asked again). */
+type Taken = 'present' | 'verifying' | 'unverified';
+const TAKEN: readonly unknown[] = ['present', 'verifying', 'unverified'] satisfies Taken[];
 
 /** A call whose answer must say the file is stored (a whole-file PUT, a completion). */
-async function callStored(options: UploadClientOptions, url: string, init: RequestInit): Promise<void> {
+async function callStored(options: UploadClientOptions, url: string, init: RequestInit): Promise<Taken> {
   const answer = await call(options, url, init);
-  if (answer.status !== 'present') throw unexpectedAnswer(200, 'without saying the file is stored');
+  if (!TAKEN.includes(answer.status)) throw unexpectedAnswer(200, 'without saying the file is stored');
+  return answer.status as Taken;
 }
 
 /** The batch check of these files (at most 1000). */
@@ -147,19 +61,23 @@ async function readRange(path: string, offset: number, length: number): Promise<
   }
 }
 
+/** A file this client can read. */
+type FileOnDisk = LocalFile & { path: string };
+
 const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
-async function putWhole(options: UploadClientOptions, file: LocalFile, href: string): Promise<number> {
+async function putWhole(options: UploadClientOptions, file: FileOnDisk, href: string): Promise<number> {
   const body = await readRange(file.path, 0, file.bytes);
   if (sha256Of(body) !== file.sha256) throw new Error(`${file.path} changed since it was hashed`);
-  await callStored(options, href, { method: 'PUT', body });
+  const taken = await callStored(options, href, { method: 'PUT', body });
+  if (taken !== 'present') throw unexpectedAnswer(200, 'without saying the file is accepted');
   return file.bytes;
 }
 
 /** Sends one part; true when the server took it (a rejected part is read and sent again by the caller). */
 async function putPart(
   options: UploadClientOptions,
-  file: LocalFile,
+  file: FileOnDisk,
   href: string,
   part: { n: number; size: number; partBytes: number },
 ) {
@@ -179,7 +97,7 @@ function nextPartIn(answer: Record<string, unknown>): number {
 // rejected part is sent again.
 async function sendPart(
   options: UploadClientOptions,
-  file: LocalFile,
+  file: FileOnDisk,
   href: string,
   part: Parameters<typeof putPart>[3],
 ) {
@@ -219,7 +137,7 @@ const outOfBudget = (walk: Walk) =>
   new UploadClientError(409, 'UPLOAD_NO_PROGRESS', `The upload made no progress after part ${walk.n - 1}; try again.`);
 
 // Sends parts from walk.n to the last, following the part the server expects.
-async function sendParts(options: UploadClientOptions, file: LocalFile, walk: Walk): Promise<void> {
+async function sendParts(options: UploadClientOptions, file: FileOnDisk, walk: Walk): Promise<void> {
   while (walk.n <= walk.parts) {
     if (walk.left-- <= 0) throw outOfBudget(walk);
     const { n, partBytes, parts } = walk;
@@ -233,36 +151,35 @@ async function sendParts(options: UploadClientOptions, file: LocalFile, walk: Wa
   }
 }
 
-// The completion; false when the server lost parts meanwhile (another process without them): walk.n says which.
-async function complete(options: UploadClientOptions, walk: Walk): Promise<boolean> {
+// The completion; null when the server lost parts meanwhile (another process without them): walk.n says which.
+async function complete(options: UploadClientOptions, walk: Walk): Promise<Taken | null> {
   try {
-    await callStored(options, `${walk.href}/complete`, { method: 'POST' });
-    return true;
+    return await callStored(options, `${walk.href}/complete`, { method: 'POST' });
   } catch (error) {
     const isIncomplete = error instanceof UploadClientError && error.code === 'UPLOAD_INCOMPLETE';
     if (!isIncomplete || error.nextPart === undefined) throw error;
     walk.n = error.nextPart;
-    return false;
+    return null;
   }
 }
 
 async function putParts(
   options: UploadClientOptions,
-  file: LocalFile,
+  file: FileOnDisk,
   upload: Extract<UploadAction, { partBytes: number }>,
   tally: Tally,
-): Promise<void> {
+): Promise<Taken> {
   const { href, partBytes, parts } = upload;
   const n = nextPartIn(await call(options, href)); // resume where the server is
   const walk: Walk = { href, partBytes, parts, n, tally, left: requestBudgetOf(parts) };
   for (;;) {
     await sendParts(options, file, walk);
     if (walk.left-- <= 0) throw outOfBudget(walk);
-    if (await complete(options, walk)) return;
+    const taken = await complete(options, walk);
+    if (taken !== null) return taken;
   }
 }
 
-/** Uploads one file unless the server has it: batch check, then the whole body or its parts, then completion. */
 const isWhole = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1;
 
 /** A file as the batch check declares it. */
@@ -279,7 +196,7 @@ function isSessionAction(upload: Record<string, unknown>, file: Declared): boole
 /** Whether the batch answer is one of the upload API's, about this file (its SHA-256), in a shape that fits it. */
 function fitsFile(answer: ObjectAnswer, file: Declared): boolean {
   if (answer === null || typeof answer !== 'object' || answer.sha256 !== file.sha256) return false;
-  if (['present', 'verifying', 'unverified'].includes(answer.status)) return true;
+  if (TAKEN.includes(answer.status)) return true;
   if (answer.status === 'refused') return typeof answer.code === 'string';
   if (answer.status === 'uploading') return Number.isFinite(answer.retryAfter) && answer.retryAfter >= 0;
   if (answer.status !== 'missing' || answer.upload === null || typeof answer.upload !== 'object') return false;
@@ -291,52 +208,114 @@ function fitsFile(answer: ObjectAnswer, file: Declared): boolean {
 const isWholeAction = (upload: UploadAction): upload is Extract<UploadAction, { method: 'PUT' }> =>
   (upload as { method?: unknown }).method === 'PUT';
 
-/** How many times an upload whose session ended (410: gone, taken over, expired; or completed) asks again. */
-const NEW_SESSIONS = 2;
-
-// Sends a missing file, counting what the server took; false when its session ended under it (or was completed by
-// another client) and the batch check is asked again.
-async function sendMissing(
-  options: UploadClientOptions,
-  file: LocalFile,
-  upload: UploadAction,
-  { tally, again }: { tally: Tally; again: boolean },
-) {
-  try {
-    if (isWholeAction(upload)) tally.sent += await putWhole(options, file, upload.href);
-    else await putParts(options, file, upload, tally);
-    return true;
-  } catch (error) {
-    if (again && isSessionOver(error)) return false;
-    throw error;
-  }
-}
-
-const notVerified = () =>
-  new UploadClientError(409, 'FILE_NOT_VERIFIED', 'The file is stored, but no check of the whole file has passed.');
+/** How many times an upload whose session ended or whose request was lost asks the batch check again. */
+const ASK_AGAIN = 2;
+/** How long it waits after a lost request, so that a server or a proxy can come back. */
+const LOST_PAUSE_MS = 3000;
 
 // A session that ended under the upload (410), or that another client of the same caller completed meanwhile (the
 // batch check asked again answers present when its file is stored).
 const isSessionOver = (error: unknown): boolean =>
   error instanceof UploadClientError && (error.status === 410 || error.code === 'UPLOAD_COMPLETE');
 
-export async function uploadFile(options: UploadClientOptions, file: LocalFile): Promise<Uploaded> {
-  const waitUntil = Date.now() + waitOf(options);
-  let newSessions = NEW_SESSIONS;
-  const tally: Tally = { sent: 0 };
-  for (;;) {
-    const [answer] = await batchCheck(options, [file]); // checked there against the file
-    if (answer === undefined) throw unexpectedAnswer(200, 'without an answer');
-    if (answer.status === 'present') return { status: 'present', sent: tally.sent };
-    if (answer.status === 'refused') throw new UploadClientError(422, answer.code, answer.message);
-    if (answer.status === 'verifying' || answer.status === 'unverified') throw notVerified();
-    if (answer.status === 'missing') {
-      const sent = await sendMissing(options, file, answer.upload, { tally, again: newSessions-- > 0 });
-      if (sent) return { status: 'present', sent: tally.sent };
-      continue; // its session ended: ask the batch check again
-    }
-    if (Date.now() >= waitUntil)
-      throw new UploadClientError(409, 'UPLOAD_WAIT_TIMEOUT', 'Another upload is still running.');
-    await sleep(options.pollMs ?? answer.retryAfter * 1000);
+// A request of a session whose answer never came, or came from something that failed: the server may have done it. A
+// check without a verdict (FILE_CHECK_*) is an answer.
+function isLost(error: unknown): boolean {
+  if (error instanceof TypeError) return true; // what fetch throws when the connection fails
+  return error instanceof UploadClientError && error.status >= 500 && !error.code.startsWith('FILE_CHECK_');
+}
+
+// Sends a missing file, counting what the server took; null when the batch check is to be asked again: its session
+// ended under it (or was completed by another client), or an answer was lost, a completion's too.
+async function sendMissing(
+  options: UploadClientOptions,
+  file: FileOnDisk,
+  upload: UploadAction,
+  { tally, again }: { tally: Tally; again: boolean },
+): Promise<Taken | null> {
+  if (isWholeAction(upload)) {
+    tally.sent += await putWhole(options, file, upload.href);
+    return 'present';
   }
+  try {
+    return await putParts(options, file, upload, tally);
+  } catch (error) {
+    if (!again || !(isSessionOver(error) || isLost(error))) throw error;
+    if (isLost(error)) await sleep(options.pollMs ?? LOST_PAUSE_MS);
+    return null;
+  }
+}
+
+/** One upload from the first question to the accepted file. */
+class Upload {
+  private readonly waitUntil: number;
+  private readonly tally: Tally = { sent: 0 };
+  private again = ASK_AGAIN;
+  /** The time for the server's check: it begins when the file is stored. */
+  private check: CheckWait | null = null;
+
+  constructor(
+    private readonly options: UploadClientOptions,
+    private readonly file: LocalFile,
+  ) {
+    this.waitUntil = Date.now() + waitOf(options);
+  }
+
+  async run(): Promise<Uploaded> {
+    while (!(await this.step()));
+    return { status: 'present', sent: this.tally.sent };
+  }
+
+  /** One question to the batch check and what follows from it; true once the file is accepted. */
+  private async step(): Promise<boolean> {
+    const [answer] = await batchCheck(this.options, [this.file]); // checked there against the file
+    if (answer === undefined) throw unexpectedAnswer(200, 'without an answer');
+    switch (answer.status) {
+      case 'present':
+        return true;
+      case 'refused':
+        throw new UploadClientError(422, answer.code, answer.message);
+      case 'missing':
+        return this.follow(await this.send(answer.upload));
+      case 'uploading':
+        await this.waitForOther(answer.retryAfter);
+        return false;
+      default:
+        return this.follow(answer.status);
+    }
+  }
+
+  private async send(upload: UploadAction): Promise<Taken | null> {
+    const { path } = this.file;
+    if (path === null) throw new UploadClientError(404, 'FILE_NOT_STORED', 'The store does not hold this file.');
+    const again = this.again-- > 0;
+    return sendMissing(this.options, { ...this.file, path }, upload, { tally: this.tally, again });
+  }
+
+  // What a stored file still needs: nothing, the end of its check, or a new question that starts the check.
+  private async follow(taken: Taken | null): Promise<boolean> {
+    if (taken === null) return false;
+    if (taken === 'present') return true;
+    this.check ??= checkWaitOf(this.options, this.file.bytes);
+    if (taken === 'unverified') {
+      await pauseForCheck(this.options, this.check);
+      return false;
+    }
+    await awaitCheck(this.options, this.file, this.check);
+    return true;
+  }
+
+  private async waitForOther(retryAfter: number): Promise<void> {
+    if (Date.now() >= this.waitUntil)
+      throw new UploadClientError(409, 'UPLOAD_WAIT_TIMEOUT', 'Another upload is still running.');
+    await sleep(this.options.pollMs ?? retryAfter * 1000);
+  }
+}
+
+/**
+ * Uploads one file unless the server has it: batch check, then the whole body or its parts, then completion. A large
+ * indexed file is then checked by the server; the upload ends when that accepted it.
+ */
+export function uploadFile(options: UploadClientOptions, file: LocalFile): Promise<Uploaded> {
+  return new Upload(options, file).run();
 }

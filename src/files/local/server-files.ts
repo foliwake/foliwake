@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 
 import type { CheckAnswer } from '../upload/batch.js';
 import { MAX_BATCH_OBJECTS } from '../upload/batch.js';
-import { type UploadClientOptions, UploadClientError, call, ownUrl, unexpectedAnswer } from '../upload/client.js';
+import { type UploadClientOptions, UploadClientError, call, ownUrl, unexpectedAnswer } from '../upload/client-http.js';
 
 /** A stored file as the CLI names it: its SHA-256, size and extension (without the dot). */
 export interface BlobId {

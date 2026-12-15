@@ -1,5 +1,5 @@
 // `foliwake asset status [folder]` (file-layer §6.3): every pointer of the folder: what the site's store has
-// (present, missing, refused), whether the user's cache holds it, and whether a page of the folder links it. Asks the
+// (present, missing, refused; a large file also: being checked, or stored and not accepted), whether the user's cache holds it, and whether a page of the folder links it. Asks the
 // server with a `check` batch, which begins no upload.
 import { Args } from '@oclif/core';
 
@@ -7,7 +7,7 @@ import { DirectCommand } from '../../DirectCommand.js';
 import { assetFlags } from '../../asset-target.js';
 
 export default class AssetStatus extends DirectCommand {
-  static summary = 'The pointers of a folder: stored, missing or refused; cached locally; unused';
+  static summary = 'The pointers of a folder: stored, missing, refused or not accepted yet; cached locally; unused';
 
   static examples = ['<%= config.bin %> asset status'];
 
