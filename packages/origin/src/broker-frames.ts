@@ -1,0 +1,153 @@
+// The broker's answer to a streamed read as one byte stream, so that the delivery Worker can cancel a read the
+// broker has already started. An AbortSignal cannot cross Workers RPC; a ReadableStream can, and cancelling it
+// reaches the other side. So the broker returns the stream at once and only then reads its store, under a
+// signal that the stream's cancellation aborts: a read still waiting for the store's headers ends too.
+//
+// The stream: a 4-byte big-endian length, a UTF-8 JSON header (the answer without its body: a store answer's
+// facts, a refusal, or `error` when the broker failed), then the object's bytes for an `ok` answer.
+import type { StreamResult } from '@foliwake/versioned-repository/store';
+import type { BrokerStreamResult } from './broker-answers.js';
+
+type Header = Exclude<BrokerStreamResult, { status: 'ok' }> | Omit<OpenedStream, 'stream'> | BrokerFailure;
+type OpenedStream = Extract<StreamResult, { status: 'ok' }>;
+/** The broker did not answer the read: an outage, never a refusal. */
+export type BrokerFailure = { status: 'error'; message: string };
+
+const LENGTH_BYTES = 4;
+
+function headerBytes(header: Header): Uint8Array {
+  const json = new TextEncoder().encode(JSON.stringify(header));
+  const bytes = new Uint8Array(LENGTH_BYTES + json.byteLength);
+  new DataView(bytes.buffer).setUint32(0, json.byteLength);
+  bytes.set(json, LENGTH_BYTES);
+  return bytes;
+}
+
+function headerOf(answer: BrokerStreamResult): Header {
+  if (answer.status !== 'ok') return answer;
+  const { stream: _body, ...facts } = answer;
+  return facts;
+}
+
+/** The store's answer as its header, enqueued unless the stream was cancelled meanwhile; its body's reader. */
+async function startAnswer(controller: ReadableByteStreamController, read: Promise<unknown>, signal: AbortSignal) {
+  const answer = await read.then(
+    (value) => value as BrokerStreamResult,
+    (error: unknown): BrokerFailure => ({ status: 'error', message: messageOf(error) }),
+  );
+  const body = answer.status === 'ok' ? answer.stream : null;
+  if (signal.aborted) {
+    void body?.cancel().catch(() => {});
+    return null;
+  }
+  controller.enqueue(headerBytes(answer.status === 'error' ? answer : headerOf(answer)));
+  return body?.getReader() ?? null;
+}
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+// A copy of each chunk: a byte stream takes ownership of what it is given, and a store may reuse its buffers.
+async function pumpBody(controller: ReadableByteStreamController, body: ReadableStreamDefaultReader<Uint8Array>) {
+  const { done, value } = await body.read();
+  if (done) controller.close();
+  else controller.enqueue(new Uint8Array(value));
+}
+
+/**
+ * The broker's side: the framed answer of `read`. The read starts with the stream, before anyone reads it;
+ * cancelling the stream aborts the read's signal, and cancels the store's body when there is one.
+ */
+export function answerStream(read: (signal: AbortSignal) => Promise<BrokerStreamResult>): ReadableStream {
+  const reading = new AbortController();
+  let answered: Promise<ReadableStreamDefaultReader<Uint8Array> | null> = Promise.resolve(null);
+  const start = (controller: ReadableByteStreamController) => {
+    const answer = Promise.resolve().then(() => read(reading.signal));
+    answered = startAnswer(controller, answer, reading.signal);
+  };
+  let headerSent = false;
+  // The first pull only waits for the header: no byte of the body is read before delivery asks for one.
+  const pull = async (controller: ReadableByteStreamController) => {
+    const body = await answered;
+    if (reading.signal.aborted) return;
+    if (body === null) return controller.close();
+    if (headerSent) return pumpBody(controller, body);
+    headerSent = true;
+  };
+  const cancel = async (reason: unknown) => {
+    reading.abort(reason);
+    await (await answered)?.cancel(reason);
+  };
+  return new ReadableStream({ type: 'bytes', start, pull, cancel });
+}
+
+// ---------------------------------------------------------------- delivery's side
+
+/** Bytes read so far from a framed answer, and its reader. */
+interface Received {
+  reader: ReadableStreamDefaultReader<Uint8Array>;
+  bytes: Uint8Array;
+}
+
+function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const joined = new Uint8Array(a.byteLength + b.byteLength);
+  joined.set(a);
+  joined.set(b, a.byteLength);
+  return joined;
+}
+
+/** Reads until `count` bytes have arrived; the broker ending before that is a failure of the broker. */
+async function receiveAtLeast(received: Received, count: number): Promise<void> {
+  while (received.bytes.byteLength < count) {
+    const { done, value } = await received.reader.read();
+    if (done) throw new Error('the broker ended its answer early');
+    received.bytes = concat(received.bytes, value);
+  }
+}
+
+/** The rest of a framed answer as the object's body: what arrived after the header, then the stream. */
+function bodyAfter(received: Received, offset: number): ReadableStream<Uint8Array> {
+  let rest: Uint8Array | null = received.bytes.subarray(offset);
+  const pull = async (controller: ReadableStreamDefaultController<Uint8Array>) => {
+    if (rest !== null && rest.byteLength > 0) controller.enqueue(rest);
+    rest = null;
+    const { done, value } = await received.reader.read();
+    if (done) controller.close();
+    else controller.enqueue(value);
+  };
+  const cancel = (reason: unknown) => received.reader.cancel(reason);
+  return new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
+}
+
+/** The header of a framed answer, parsed; a broker failure is thrown as its message. */
+async function receiveHeader(received: Received): Promise<{ header: Header; end: number }> {
+  await receiveAtLeast(received, LENGTH_BYTES);
+  const length = new DataView(received.bytes.buffer, received.bytes.byteOffset).getUint32(0);
+  const end = LENGTH_BYTES + length;
+  await receiveAtLeast(received, end);
+  const header = JSON.parse(new TextDecoder().decode(received.bytes.subarray(LENGTH_BYTES, end))) as Header;
+  if (header.status === 'error') throw new Error(header.message);
+  return { header, end };
+}
+
+/**
+ * Delivery's side: the answer a framed stream carries, its body a stream of the rest. Throws when the broker
+ * failed or the frame is broken. `signal` cancels the stream until the header has arrived, which ends the
+ * broker's read; after that the body's own cancellation does.
+ */
+export async function decodeAnswer(stream: ReadableStream<Uint8Array>, signal?: AbortSignal) {
+  const received: Received = { reader: stream.getReader(), bytes: new Uint8Array(0) };
+  const cancel = () => void received.reader.cancel(signal?.reason).catch(() => {});
+  if (signal?.aborted) cancel();
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    const { header, end } = await receiveHeader(received);
+    if (header.status === 'ok') return { ...header, stream: bodyAfter(received, end) } as BrokerStreamResult;
+    cancel();
+    return header as BrokerStreamResult;
+  } catch (error) {
+    cancel();
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+  }
+}

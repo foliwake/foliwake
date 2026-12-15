@@ -1,14 +1,15 @@
 // The broker's answers through the Worker's real store adapter (packages/worker-origin/src/broker-store.js),
-// over the real broker and an S3 store: a refusal crosses the broker as a value and arrives as `too_large` or
-// `refused`; only a broker that does not answer is an outage (StoreError 'unavailable', the reader's
-// `incomplete`). A caller's signal reaches the read: an abort while the body streams ends the broker's own
-// read of its store, and an abort before the answer cancels the stream when it comes.
+// over the real broker and an S3 store, carried as the broker Worker carries them: one framed stream per read
+// (broker-frames.ts). A refusal crosses as a value and arrives as `too_large` or `refused`; only a broker that
+// does not answer is an outage (StoreError 'unavailable', the reader's `incomplete`). A caller's signal ends
+// the read wherever it is, the broker's own store request included, also one still waiting for its headers,
+// and the read settles as `aborted`. A caller's admission is asked once, with the object's real size.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { ELIGIBILITY_LIMITS, eligibilityKey } from '@foliwake/eligibility';
-import { createReadBroker } from '@foliwake/origin/read-broker';
+import { answerStream, createReadBroker } from '@foliwake/origin/read-broker';
 import { WORKER_READ_LIMITS } from '@foliwake/origin/server';
 import { StoreError } from '@foliwake/versioned-repository/store';
 import { createS3Store } from '@foliwake/versioned-repository/store/s3';
@@ -21,21 +22,29 @@ const PIECE = eligibilityKey('live', DIGEST);
 const PREVIEW_PIECE = eligibilityKey('preview', DIGEST);
 const PAGE_BODY = `blobs/sha256/${'ef'.repeat(32)}`;
 
-function brokerOverS3(objects) {
+/** The broker over an S3 store whose requests go through `fetchOf(fake.fetchImpl)`, all of them recorded. */
+function brokerOverS3(objects, fetchOf = (fetchImpl) => fetchImpl) {
   const fake = fakeS3({ objects });
+  const requests = [];
+  const fetchImpl = fetchOf(fake.fetchImpl);
+  const fetchSeen = (request) => {
+    requests.push(request);
+    return fetchImpl(request);
+  };
   const config = { endpoint: 'http://s3.test', bucket: 'test', region: 'auto', accessKeyId: 'k', secretAccessKey: 's' };
-  const store = createS3Store({ ...config, fetch: fake.fetchImpl });
+  const store = createS3Store({ ...config, fetch: fetchSeen });
   const verifyToken = async () => true;
   const broker = createReadBroker({ store, site: 'x', verifyToken, limits: WORKER_READ_LIMITS });
-  return { fake, broker };
+  return { fake, broker, requests };
 }
 
-/** As the broker Worker answers delivery's read call (broker.js): no signal crosses RPC, only the stream. */
-const bindingOf = (broker, transport = (answer) => answer) => ({
-  read: async (key, grant) => transport(await broker.readStream(key, grant)),
+/** As the broker Worker answers delivery's read call (broker.js); `transport` stands for the RPC between. */
+const bindingOf = (broker, transport = (stream) => stream) => ({
+  read: async (key, grant) => transport(answerStream((signal) => broker.readStream(key, grant, { signal }))),
 });
 
 const workerStoreOver = (binding) => createBrokerStore(binding, WORKER_READ_LIMITS.maxObjectBytes);
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
 
 test('an oversize root crosses the broker as too large, with its size, and nothing of it is read', async () => {
   const { fake, broker } = brokerOverS3({ [PIECE]: { size: ROOT_MAX + 1 } });
@@ -68,60 +77,94 @@ test('a broker that does not answer is an outage: StoreError unavailable, not a 
 });
 
 /**
- * The transport of a stream across RPC, as a test can hold it: the first chunk passes, then the stream stalls
- * until it is cancelled, and a cancellation is passed back to the broker's stream.
+ * The RPC transport as a test can hold it: `chunks` chunks of the framed stream pass (the header, then the
+ * body), then it stalls until cancelled, and a cancellation passes back to the broker's stream.
  */
-function stallingTransport(onStalled) {
-  return (answer) => {
-    if (answer.status !== 'ok') return answer;
-    const reader = answer.stream.getReader();
-    let passed = false;
+function stallingTransport(chunks, onStalled) {
+  return (framed) => {
+    const reader = framed.getReader();
+    let passed = 0;
     const pull = async (controller) => {
-      if (passed) return new Promise(() => onStalled());
-      passed = true;
-      const { value } = await reader.read();
-      controller.enqueue(value);
+      if (passed === chunks) return new Promise(() => onStalled());
+      passed += 1;
+      const { done, value } = await reader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
     };
-    const stream = new ReadableStream({ pull, cancel: () => reader.cancel() }, { highWaterMark: 0 });
-    return { ...answer, stream };
+    return new ReadableStream({ pull, cancel: (reason) => reader.cancel(reason) }, { highWaterMark: 0 });
   };
 }
 
-test('a read aborted while its body streams: unavailable at once, and the broker stops reading its store', async () => {
-  const { fake, broker } = brokerOverS3({ [PIECE]: { size: 1024 * 1024 } });
-  let stalled;
-  const isStalled = new Promise((resolve) => {
-    stalled = resolve;
+function signalled() {
+  let fire;
+  const fired = new Promise((resolve) => {
+    fire = resolve;
   });
-  const store = workerStoreOver(
-    bindingOf(
-      broker,
-      stallingTransport(() => stalled()),
-    ),
-  );
+  return { fired, fire };
+}
+
+test('a read aborted while its body streams: aborted, and the broker stops reading its store', async () => {
+  const { fake, broker } = brokerOverS3({ [PIECE]: { size: 1024 * 1024 } });
+  const stall = signalled();
+  const store = workerStoreOver(bindingOf(broker, stallingTransport(2, stall.fire)));
   const reading = new AbortController();
   const read = store.readBounded(PIECE, ROOT_MAX, { signal: reading.signal });
-  await isStalled;
+  await stall.fired;
   reading.abort();
-  await assert.rejects(read, { name: 'StoreError', kind: 'unavailable', message: /deadline/ });
-  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(await read, { status: 'aborted' });
+  await nextTurn();
   assert.equal(fake.counters.cancelled, 1, "the broker's read of its store was cancelled");
   assert.ok(fake.counters.bytesGenerated < 1024 * 1024, 'the store was not read to the end');
 });
 
-test('a read aborted before the broker answers: unavailable at once, the late stream cancelled unread', async () => {
+/** A fetch whose GETs of `key` never answer until their request is aborted. */
+const stalledBeforeHeaders = (key, started) => (fetchImpl) => (request) => {
+  if (request.method !== 'GET' || !request.url.endsWith(key)) return fetchImpl(request);
+  started();
+  return new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(request.signal.reason)));
+};
+
+test("a read aborted while the broker's store request waits for headers: that request is aborted", async () => {
+  const started = signalled();
+  const { broker, requests } = brokerOverS3({ [PIECE]: { size: 1024 } }, stalledBeforeHeaders(PIECE, started.fire));
+  const reading = new AbortController();
+  const read = workerStoreOver(bindingOf(broker)).readBounded(PIECE, ROOT_MAX, { signal: reading.signal });
+  await started.fired;
+  reading.abort();
+  assert.deepEqual(await read, { status: 'aborted' });
+  for (let turn = 0; turn < 20 && !requests.at(-1).signal.aborted; turn += 1) await nextTurn();
+  assert.equal(requests.at(-1).signal.aborted, true, "the broker's S3 request was aborted");
+});
+
+test('a read aborted before the broker answers at all: aborted, and the late answer ends unread', async () => {
   const { fake, broker } = brokerOverS3({ [PIECE]: { size: 1024 } });
   let answer;
-  const late = {
-    read: (key, grant) => new Promise((resolve) => (answer = () => resolve(broker.readStream(key, grant)))),
-  };
+  const binding = bindingOf(broker);
+  const late = { read: (key, grant) => new Promise((resolve) => (answer = () => resolve(binding.read(key, grant)))) };
   const reading = new AbortController();
   const read = workerStoreOver(late).readBounded(PIECE, ROOT_MAX, { signal: reading.signal });
   reading.abort();
-  await assert.rejects(read, { name: 'StoreError', kind: 'unavailable' });
+  assert.deepEqual(await read, { status: 'aborted' });
   answer();
-  for (let turn = 0; turn < 20 && fake.counters.cancelled === 0; turn += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-  assert.deepEqual([fake.counters.cancelled, fake.counters.bytesGenerated], [1, 0]);
+  for (let turn = 0; turn < 20; turn += 1) await nextTurn();
+  assert.equal(fake.counters.bytesGenerated, 0);
+});
+
+test('an admission through the Worker adapter: asked once with the real size, accepted and refused', async () => {
+  const size = 40 * 1024;
+  const accepted = brokerOverS3({ [PIECE]: { size } });
+  const asked = [];
+  const yes = await workerStoreOver(bindingOf(accepted.broker)).readBounded(PIECE, ROOT_MAX, {
+    admit: (bytes) => asked.push(bytes) > 0,
+  });
+  assert.deepEqual([yes.status, yes.body.length, asked], ['ok', size, [size]]);
+  assert.equal(accepted.fake.counters.bytesGenerated, size);
+
+  const refused = brokerOverS3({ [PIECE]: { size } });
+  const no = await workerStoreOver(bindingOf(refused.broker)).readBounded(PIECE, ROOT_MAX, {
+    admit: (bytes) => asked.push(bytes) < 0,
+  });
+  assert.deepEqual([no, asked], [{ status: 'too_large', size }, [size, size]]);
+  await nextTurn();
+  assert.deepEqual([refused.fake.counters.bytesGenerated, refused.fake.counters.cancelled], [0, 1]);
 });

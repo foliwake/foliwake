@@ -4,7 +4,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ReadRefused, createReadBroker } from '@foliwake/origin/read-broker';
+import { ReadRefused, answerStream, createReadBroker } from '@foliwake/origin/read-broker';
 import { WORKER_READ_LIMITS } from '@foliwake/origin/server';
 import { ELIGIBILITY_LIMITS } from '@foliwake/eligibility';
 import { StoreError, createMemoryStore, readBounded } from '@foliwake/versioned-repository/store';
@@ -64,7 +64,7 @@ function brokerOverS3(objects, maxObjectBytes = WORKER_READ_LIMITS.maxObjectByte
   });
   const broker = brokerOver(s3);
   // As the broker Worker answers delivery's one read call (packages/worker-origin/src/broker.js).
-  const binding = { read: (key, grant) => broker.readStream(key, grant) };
+  const binding = { read: (key, grant) => answerStream((signal) => broker.readStream(key, grant, { signal })) };
   return { fake, broker, workerStore: createBrokerStore(binding, maxObjectBytes) };
 }
 
@@ -196,7 +196,8 @@ function tokenlessBinding(bytes) {
   const read = async (key) => {
     calls.push(key);
     const stream = new Response(bytes).body;
-    return { status: 'ok', stream, size: bytes.length, token: null, contentRange: null, contentType: null };
+    const opened = { status: 'ok', stream, size: bytes.length, token: null, contentRange: null, contentType: null };
+    return answerStream(async () => opened);
   };
   return { calls, binding: { read } };
 }

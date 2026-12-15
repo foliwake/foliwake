@@ -20,8 +20,9 @@ async function askBroker(read) {
  * Whole objects through the broker, each refused by the size its stream reports before any byte is consumed.
  * get() reads within `maxObjectBytes`; readBounded(key, maxBytes, options) within the caller's own, lower
  * ceiling (an index shard's), and answers a larger object as `too_large`. The broker's refusals arrive as
- * values: readBounded answers them as `too_large` or `refused`, get() fails as before. Only a broker that did
- * not answer is an outage. See createBrokeredStore in @foliwake/origin.
+ * values: readBounded answers them as `too_large` or `refused`, and a read its caller cancelled as `aborted`;
+ * get() fails as before. Only a broker that did not answer is an outage. The broker answers with one framed
+ * stream (broker.js); see createBrokeredStore in @foliwake/origin.
  */
 export function createBrokerStore(broker, maxObjectBytes) {
   const ask = (key) => askBroker(() => broker.read(key, readGrants.getStore() ?? null));
