@@ -45,20 +45,16 @@ Content-Type: application/json
 - `uploading`: another caller's session is sending the same file now (active within 10 minutes). Ask again after
   `retryAfter` seconds; when it completes the answer is `present`. A session idle for 10 minutes, expired or ended
   without the object is taken over by the next caller (its parts then fail with `UPLOAD_TAKEN_OVER`).
-- `unverified`: the object exists with the declared size, is an indexed file over 64 MiB and has no validation receipt.
-  Nothing is claimed about it: a check of that size is never made while a request waits, so it is not `present`, its
-  download is refused and no pointer to it resolves. Its receipt is trusted with `FOLIWAKE_VERIFY_EXISTING=1` too.
 - `refused`, before any byte: `FILES_NOT_ENABLED` (no `files` setting), `FILE_KIND_NOT_ALLOWED`,
   `CONTENT_DATA_TOO_LARGE` (over the kind's limit on the site), `FILE_DECLARATION_INVALID`, `FILE_TOO_MANY_PARTS`
   (more than 5000 parts: S3 numbers 10,000, retries take numbers too), `FILE_STORE_FALLBACK_LIMIT` (over 100 MiB on
-  a store whose multipart completion is not create-only, which therefore spools), `FILE_STORE_NO_MULTIPART` (an indexed
-  file over 64 MiB on a store without create-only multipart uploads, such as a local folder); and for a stored object
+  a store whose multipart completion is not create-only, which therefore spools); and for a stored object
   that fails: `FILE_STORED_DIFFERENT`, `CONTENT_DATA_INVALID`, `CONTENT_DATA_TOO_LARGE` (it unpacks too far). The type
   comes from the registry, never the client.
 - `operation: "check"` (slice 4d, `foliwake asset status` and a push from a folder): the same objects, answered
-  `present`, `missing` (no `upload`), `unverified` or `refused` only. It begins no upload session, ends none and
-  claims nothing, so asking about a file never makes another uploader wait. It is not free of writes: a stored object
-  without a receipt is read, checked and gets one, as above.
+  `present`, `missing` (no `upload`) or `refused` only. It begins no upload session, ends none and claims nothing, so
+  asking about a file never makes another uploader wait. It is not free of writes: a stored object without a receipt
+  is read, checked and gets one, as above.
 - Not yet: `operation: "download"` (with pulled pointers and the dev cache), the collector's `claim` (slice 10a-1),
   `maxSiteBytes` (10a-1), takedown refusals (10b), `header` in an upload action (the caller uses its own key).
 
@@ -105,6 +101,23 @@ be sent again: it goes on with those sessions and finds those receipts, so their
 
 A client that closes its connection ends the check it waits for. A proxy that gives up on a request does the same.
 
+## Indexed files over 64 MiB: prepared, not accepted yet
+
+**Today** the batch check refuses a `.fwix` file over 64 MiB with `CONTENT_DATA_TOO_LARGE` before any byte, and so does
+a pointer to one. Only the download rule above can be met already: an object of that size that is in the store without
+its receipt is not sent.
+
+**Prepared** in the engine, and not reachable until such uploads are accepted:
+
+- `unverified`, an answer of both batch operations and of `complete`: the object is stored with the declared size and
+  has no validation receipt. Nothing is claimed about it, since a check of that size is never made while a request
+  waits: it is not `present`, and a pointer to it is refused with `FILE_NOT_VERIFIED`. Its receipt is trusted with
+  `FOLIWAKE_VERIFY_EXISTING=1` too.
+- Its parts go to the store's multipart upload, never to the server's disk. `complete` compares the digest, joins the
+  parts and writes no receipt.
+- `FILE_STORE_NO_MULTIPART` refuses it, before any byte, on a store without create-only multipart uploads (a local
+  folder).
+
 ## Upload session
 
 ```http
@@ -122,8 +135,7 @@ DELETE <href>                       → the session's state (aborted)
   format's check; otherwise `422` (`UPLOAD_HASH_MISMATCH`, `CONTENT_DATA_INVALID`), the session is `refused` and
   nothing is stored. A format checked whole in pieces (`.fwix`) is never accepted by its first bytes, and over 64 MiB
   the batch check refuses it (`CONTENT_DATA_TOO_LARGE`) before any byte. An object that is already there (another upload
-  of the file won) answers `present` with `created: false`. An indexed file over 64 MiB is stored once its digest
-  matches and answers `unverified`: no receipt is written for it there. `409 UPLOAD_INCOMPLETE` names the missing
+  of the file won) answers `present` with `created: false`. `409 UPLOAD_INCOMPLETE` names the missing
   `nextPart`.
 - A session lives 7 days (`410 UPLOAD_EXPIRED` after); one that used up its store part numbers ends
   (`410 UPLOAD_TOO_MANY_ATTEMPTS`), and the next batch check begins a new one; so does one whose store upload is
@@ -139,7 +151,6 @@ DELETE <href>                       → the session's state (aborted)
 |---|---|---|
 | `head`, `none` | parts → the store's multipart upload, running SHA-256 in the session record (spooled when a probe finds its completion not create-only) | spooled |
 | `whole`, `stream` | spooled | spooled |
-| `stream` over 64 MiB (not accepted by the batch check yet) | parts → the store's multipart upload | refused |
 
 - **Multipart**: each part streams to the store held to its size and SHA-256 (no part with other bytes is ever
   complete there) and feeds a running SHA-256 whose state is saved in the session record after each part, with the

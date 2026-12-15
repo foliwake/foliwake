@@ -11,7 +11,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { isMutableKey } from '@foliwake/versioned-repository/foliwake-records';
 
 import type { BucketObject } from '../../store/bucket-admin.js';
-import { copyPass } from './copy.js';
+import { copyPass, forEachChunk } from './copy.js';
 import { type Row } from './move-ledger-rows.js';
 import { OBJECT_LIMIT, isMovedKey } from './records.js';
 import { refKeysOf } from './target-refs.js';
@@ -40,27 +40,28 @@ async function changedRefs(context: MoveContext, copied: Map<string, string>): P
   return changed;
 }
 
-const isSwept = (item: BucketObject): boolean => isMovedKey(item.key) && !isMutableKey(item.key);
-
-// Pages of the write-once objects a move can copy; the keys of larger ones go to `left`.
-async function* writeOnceOnly(
-  pages: AsyncIterable<BucketObject[]>,
-  limit: number,
-  left: string[],
-): AsyncGenerator<BucketObject[]> {
+async function* writeOnceOnly(pages: AsyncIterable<BucketObject[]>): AsyncGenerator<BucketObject[]> {
   for await (const page of pages) {
-    const swept = page.filter(isSwept);
-    left.push(...swept.filter((item) => item.size > limit).map((item) => item.key));
-    const kept = swept.filter((item) => item.size <= limit);
+    const kept = page.filter((item) => isMovedKey(item.key) && !isMutableKey(item.key));
     if (kept.length > 0) yield kept;
   }
 }
 
-function warnOfLargeFiles({ store, run, ports }: MoveContext, left: readonly string[]): void {
-  if (left.length === 0) return;
+/** Takes the objects too large to copy off the ledger's work, warns about them and answers how many they are. */
+async function leaveLargeObjects({ store, run, ports }: MoveContext): Promise<number> {
+  const left: string[] = [];
+  await forEachChunk(store.ledger, run.id, 'listed', async (rows) => {
+    for (const { key } of rows.filter((row) => row.size > OBJECT_LIMIT)) {
+      await store.ledger.forget(run.id, key);
+      left.push(key);
+    }
+    return false;
+  });
+  if (left.length === 0) return 0;
   ports.log(`storage move ${run.id}: too large to copy, left in the old storage: ${left.join(', ')}`);
   const message = 'A large file reached the old storage after the switch and was not copied; add it again.';
   addWarning(store.db, run.id, { code: 'STORAGE_MOVE_LATE_LARGE_FILE', message });
+  return left.length;
 }
 
 /** Copies what reached the old storage after the switch; warns about refs that changed there. */
@@ -68,14 +69,12 @@ export async function sweep(context: MoveContext): Promise<void> {
   const { store, run, from, to, ports } = context;
   ports.progress('switch', 'switch: checking the old storage for late changes');
   const refs = copiedRefs(store.db, run.id);
-  const left: string[] = [];
-  const late = writeOnceOnly(from.admin.list(), OBJECT_LIMIT, left);
-  const delta = await store.ledger.recordListing(run.id, late);
-  warnOfLargeFiles(context, left);
+  const delta = await store.ledger.recordListing(run.id, writeOnceOnly(from.admin.list()));
+  const late = delta.added - (await leaveLargeObjects(context));
   const all = { ...context.pass, shouldStop: undefined };
   await copyPass(store.ledger, run.id, from, to, { ...all, mutable: 'skip' });
   await verifyPass(store.ledger, run.id, from, to, all);
-  if (delta.added > 0) ports.log(`storage move ${run.id}: ${delta.added} late file(s) copied after the switch`);
+  if (late > 0) ports.log(`storage move ${run.id}: ${late} late file(s) copied after the switch`);
   const changed = await changedRefs(context, refs);
   if (changed.length > 0) {
     ports.log(`storage move ${run.id}: refs changed in the old storage after the switch: ${changed.join(', ')}`);

@@ -143,10 +143,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   can no longer arrive (a 30 s deadline plus 30 s), but an S3 provider that applies an accepted delete even later
   could still remove a file of a new copy there ([#74](https://github.com/foliwake/foliwake/issues/74) will fence
   by storage generation or on the server); each file is copied whole in memory, so a
-  site with a file over 256 MiB cannot move (nothing is copied then); every file is read back to check it (on AWS S3
-  that traffic is billed); a version name saved in History at the moment the move switches the site over is refused and
-  must be saved again; and a Cloudflare Worker that reads the old bucket keeps reading it until its settings are
-  changed.
+  site with a file over 256 MiB cannot move ([below](#storage-move-large-files)); every file is read back to check
+  it (on AWS S3 that traffic is billed); a version name saved in History at the moment the move switches the site over
+  is refused and must be saved again; and a Cloudflare Worker that reads the old bucket keeps reading it until its
+  settings are changed.
 
 ## Content
 
@@ -329,9 +329,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     the page render waits for that check; a file of gigabytes needs a check that runs on its own, reports progress
     and leaves a receipt. The site status shows the kind's limit, not this bound. Split the data until then, for
     example a file per month.
-  - A storage move copies no object over 256 MiB, because it reads each one whole into memory: it stops before it
-    copies anything (`STORAGE_MOVE_OBJECT_TOO_LARGE`), also when such a file appears during the move. This holds for
-    files of every kind. A move also leaves validation receipts behind, so every file behind a pointer is checked again.
+  - <a id="storage-move-large-files"></a>A storage move copies no file over 256 MiB, of any kind, because it reads each
+    one whole into memory (`STORAGE_MOVE_OBJECT_TOO_LARGE`). A site that holds one when the move starts is refused
+    before anything is copied; when one appears during the move, the next pass stops and the new storage keeps what was
+    copied before. Nothing is switched in either case: keep the present storage and cancel the unfinished move
+    (`sites.cancelStorageMove`). Such a site can move once a move streams large files, which is not built yet.
+  - After the switch, a file of that size that still reached the old storage stays there with a warning
+    (`STORAGE_MOVE_LATE_LARGE_FILE`); add it again. A move also leaves validation receipts behind, so every file behind
+    a pointer is checked again.
   - The whole check stops at 1 GiB of unpacked records (`CONTENT_DATA_TOO_LARGE`). Files that compress more than
     16 times can reach this bound below 64 MiB.
   - The whole check takes from a second to a minute of processor time for a 64 MiB file, measured on a laptop. It runs

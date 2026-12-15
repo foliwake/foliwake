@@ -4,6 +4,7 @@
 // upload of the same file, and with FOLIWAKE_VERIFY_EXISTING=1. Held on the memory store and on SeaweedFS.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
 
@@ -170,6 +171,33 @@ describe('a large indexed file without its receipt', { timeout: 120_000 }, () =>
       assert.equal((await asked(t, good)).status, 'unverified');
       assert.equal((await downloaded(t, good)).code, 'FILE_NOT_VERIFIED');
     }
+  });
+
+  test('a download whose stream fails while its receipt is looked up is refused, and the server goes on', async () => {
+    await store.putCreateOnly(keyOf(good), good, FWIX_TYPE);
+    let failed = false;
+    let cancelled = 0;
+    const getStream = async () => {
+      const stream = new ReadableStream({
+        start: (controller) => setTimeout(() => ((failed = true), controller.error(new Error('store gone'))), 20),
+        cancel: () => void (cancelled += 1),
+      });
+      return { status: 'ok', size: good.length, stream, token: 't' };
+    };
+    const slow = large.withMethod(store, 'get', async (get, [key]) => {
+      if (key === receiptOf(good)) await sleep(100);
+      return get(key);
+    });
+    t.use({ ...slow, getStream }, INDEXED_DATA);
+    assert.deepEqual(await downloaded(t, good), { status: 409, code: 'FILE_NOT_VERIFIED' });
+    assert.equal(failed, true, 'the stream failed during the lookup');
+    const open = async () => {
+      const stream = new ReadableStream({ cancel: () => void (cancelled += 1) });
+      return { status: 'ok', size: good.length, stream, token: 't' };
+    };
+    t.use({ ...slow, getStream: open }, INDEXED_DATA);
+    assert.equal((await downloaded(t, good)).code, 'FILE_NOT_VERIFIED');
+    assert.equal(cancelled, 1, 'a refused download lets the store go');
   });
 
   test('a store without multipart uploads that never replace a file refuses it before any byte', async () => {
