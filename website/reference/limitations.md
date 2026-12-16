@@ -158,6 +158,16 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 ## Content
 
 - Local images must be raster images. SVG and remote image URLs are refused.
+- <a id="missing-source-folders"></a>`foliwake dev` checks that the folders of `local-markdown` sources exist only when
+  it starts. With one source, its pages answer 404 while the folder is gone and come back with it. With several
+  sources, `dev` serves the copy it made at the start until it is started again.
+- `foliwake dev` of the npm package runs in a container that sees the project folder only. A source whose folder is
+  outside the project is missing there (`SOURCE_FOLDER_MISSING`), although the engine's own command can read it.
+- A picture can be marked as decorative in Markdown (`![ ](picture.jpg)`) and in component YAML (`alt: ""`) only.
+  Google Docs and Drupal do not pass on whether a missing description was left out on purpose: a picture without one
+  gives the warning `CONTENT_IMAGE_ALT_MISSING`. The exception is a picture in a component table of a Google Doc,
+  such as the image of a hero: without a description it becomes `alt: ""`, so it counts as decorative and a forgotten
+  description is not reported.
 - A disabled source (`"enabled": false`) has no `foliwake source disable|enable` command yet: use
   `foliwake site set … sources.<n>.enabled`, the dashboard or core `sources.disable` / `sources.enable`. A local
   Markdown folder cannot be disabled. A Drupal editor integration bound to a disabled source fails its «Update
@@ -630,6 +640,22 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `CODE_RELEASE_INVALID` until the key is removed and the pages name their dialect in their front matter.
   `create-foliwake` 0.8.0 wrote that default; 0.9.0 and later do not (their pages name `authoring: blocks-v3`).
   `foliwake preview` and `operation get` now give the reason (`The pushed code could not be prepared: …`).
+- A site created without code (`site create --no-code`) gets release 1 from its first `foliwake preview` in the linked
+  folder, or from the first `code prepare`; the help of `--no-code` names only the second.
+  - When the server stops after release 1 and before the preview, the code is live and the preview is not built:
+    `operation recover` says so (`PREVIEW_INTERRUPTED`), and the next preview goes on from release 1.
+  - A new site is bound to its storage when its first code is prepared, also when that code is refused. Until then
+    there is nothing to recover from: when the server stops during a push or a first preview of such a site,
+    `operation recover` ends with `SITE_NOT_ADOPTED`. After a stopped push, new pushes are refused (`PUSH_BUSY`) as
+    well, until `code prepare` on the server has bound the site and recovery has run. Without code on the server, make
+    a new site. Once the site is bound, recovery runs, also without a release. A first preview without code that the
+    server stopped before the site was bound is then told as `NOT_STARTED`, not as `SITE_NO_RELEASE`: nothing was
+    recorded of why it was refused. Preview again.
+  - Until release 1 no reference kind is known: a link such as `[text](go:home)` is a warning in the first push, and
+    the preview checks it with the code. Kinds named `data` or `file` do not pass that push.
+- A preview that brings code and `code prepare` take turns with the server's checkout of a site. `code deploy` and
+  branch previews (`branch update`) do not yet: one that runs while a preview replaces the checkout can fail. Run
+  it again; it names its commit, so it never takes the code of the preview instead.
 - In a folder linked to a site, `foliwake page check` checks the site's pages on the server; with `--content <dir>` it
   checks local files. A local check shows page paths in its messages; a check over HTTP still shows `<path>`.
   `foliwake dev` serves `<path>.plain.html` like preview and live (no headers of a release: it has none).

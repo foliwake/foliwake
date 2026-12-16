@@ -5,6 +5,7 @@ import { withoutAbsolutePaths } from '../../shared/without-paths.js';
 import { summarizeSources } from '../../sources/snapshots.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { scrubberFor } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { credentialedSite } from '../sites/settings.js';
 
 // A registry problem quotes whatever a plugin or the registry file failed with, which can hold a
@@ -35,7 +36,7 @@ export async function listSources(runtime: CoreRuntime, site: CoreSite) {
     sources: summary.sources.map((source) => ({
       ...source,
       displayName: scrub(source.displayName),
-      problem: failedPlugins.get(source.plugin) ?? (source.problem && scrub(source.problem)),
+      problem: failedPlugins.get(source.plugin) ?? (source.problem && messageScrub(scrub)(source.problem)),
       selected: source.selected && { ...source.selected, revision: source.selected.revision && scrub(source.selected.revision) },
     })),
     // The page ledger at a glance: reserved IDs by state and the verified store heads.

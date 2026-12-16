@@ -31,7 +31,7 @@ const CLIENT_CODES = {
 const CODE_PATTERNS = [
   /refusal\(\s*'([A-Z][A-Z0-9_]+)',\s*'([a-z_]+)'/g,
   /code: '([A-Z][A-Z0-9_]+)',\s*category: '([a-z_]+)'/g,
-  /^\s+([A-Z][A-Z0-9_]+): \{ (?:code: '[A-Z0-9_]+', )?category: '([a-z_]+)'/gm,
+  /^\s+([A-Z][A-Z0-9_]+): \{\s*(?:code: '[A-Z0-9_]+',\s*)?category: '([a-z_]+)'/gm,
 ];
 
 /** The engine errors core passes on (src/core/operations/engine-errors.ts): sets by category. */

@@ -18,6 +18,7 @@ import type { Handler, WorkContext } from '../operations/executor.js';
 import type { Step } from '../operations/schemas.js';
 import type { Outcome } from '../operations/table.js';
 import { type Scrub, scrubberFor } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import type { Problem } from '../../shared/problems.js';
 import { syncProblems } from '../../sources/sync-problems.js';
 import { type SyncResultCore, syncInput, syncResultSchema } from './sync-schema.js';
@@ -27,19 +28,32 @@ import { scopedItems } from './sync-scope.js';
 const PROGRESS_EVERY_MS = 500;
 
 // A problem's file and page are source-relative names the author sees, kept; its texts are scrubbed.
-const safeProblem = (problem: Problem, scrub: Scrub): Problem => ({ ...problem, message: scrub(problem.message), hint: problem.hint === null ? null : scrub(problem.hint), details: problem.details === null ? null : scrub(problem.details) });
+const safeProblem = (problem: Problem, scrubMessage: Scrub): Problem => ({
+  ...problem,
+  message: scrubMessage(problem.message),
+  hint: problem.hint === null ? null : scrubMessage(problem.hint),
+  details: problem.details === null ? null : scrubMessage(problem.details),
+});
 
 function safeResult(result: SyncResult, scrub: Scrub, source: SourceConfig | undefined): unknown {
+  const scrubMessage = messageScrub(scrub);
   const text = (value: string | null): string | null => (value === null ? null : scrub(value));
+  const notes = (result.acquisition?.notes ?? []).map((note) => ({ ...note, message: scrubMessage(note.message) }));
   return {
     ...result,
-    message: scrub(result.message),
+    message: scrubMessage(result.message),
     revision: text(result.revision),
     binding: text(result.binding),
     items: result.items.map((item) => ({ ...item, revision: text(item.revision) })),
-    diagnostics: result.diagnostics.map((diagnostic) => ({ ...diagnostic, message: scrub(diagnostic.message), fix: text(diagnostic.fix) })),
-    problems: syncProblems(result.diagnostics, source ?? { id: result.source }).map((problem) => safeProblem(problem, scrub)),
-    ...(result.acquisition ? { acquisition: { ...result.acquisition, notes: result.acquisition.notes.map((note) => ({ ...note, message: scrub(note.message) })) } } : {}),
+    diagnostics: result.diagnostics.map((diagnostic) => ({
+      ...diagnostic,
+      message: scrubMessage(diagnostic.message),
+      fix: diagnostic.fix === null ? null : scrubMessage(diagnostic.fix),
+    })),
+    problems: syncProblems(result.diagnostics, source ?? { id: result.source }).map((problem) =>
+      safeProblem(problem, scrubMessage),
+    ),
+    ...(result.acquisition ? { acquisition: { ...result.acquisition, notes } } : {}),
   };
 }
 
