@@ -69,7 +69,7 @@ export function nestedLinkIssue(inner: string): { code: 'CONTENT_LINK_NESTED'; m
   return {
     code: 'CONTENT_LINK_NESTED',
     message: `The link ${JSON.stringify(preview(inner))} is inside the text of another link; HTML does not allow a link inside a link.`,
-    fix: 'Move the inner link out of the outer link\'s text (for example after it), or remove one of the two links.',
+    fix: "Move the inner link out of the outer link's text (for example after it), or remove one of the two links.",
   };
 }
 
@@ -77,7 +77,8 @@ function preview(value: string): string {
   return value.length > 60 ? `${value.slice(0, 60)}…` : value;
 }
 
-const FIX = 'Lesson text supports paragraphs, *emphasis*, **strong**, lists, [links](https://…) and line breaks. Put a picture in the step `image` field.';
+const FIX =
+  'Lesson text supports paragraphs, *emphasis*, **strong**, lists, [links](https://…) and line breaks. Put a picture in the step `image` field.';
 
 /**
  * Parses and checks one Markdown field value.
