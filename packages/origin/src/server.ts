@@ -93,4 +93,13 @@ export { STREAM_LENGTH_HEADER, ifNoneMatchHits } from './responses.js';
 export { plainPagePath } from './route-access.js';
 export { normalizeHost } from './site-routes.js';
 export { storeAssetStreams } from './store-asset-streams.js';
+export {
+  type ByteSpan,
+  type SliceAnswer,
+  type SliceSize,
+  SLICES_HEADER,
+  SLICE_BYTES,
+  sliceAnswer,
+  sliceSpan,
+} from './slices.js';
 export { createSitesOrigin, startSitesOrigin } from './sites-listener.js';

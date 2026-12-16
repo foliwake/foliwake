@@ -42,6 +42,7 @@ function createRouteEntry(draft: RouteDraft, channel: Channel, log: Log): RouteE
     access: site.access ?? null,
     responseCache: site.responseCache ?? null,
     assetStreams: site.assetStreams ?? null,
+    slices: channel === 'live' ? (site.slices ?? null) : null,
     liveUrl: channel === 'live' ? (site.liveUrl ?? null) : null,
     discovery: site.discovery ?? null,
     log: (text) => log(`[site ${site.id}] ${text}`),
@@ -102,6 +103,7 @@ function sameSite(a: OriginSite, b: OriginSite): boolean {
     'access',
     'responseCache',
     'assetStreams',
+    'slices',
     'liveUrl',
   ] as const;
   const sameDiscovery = JSON.stringify(a.discovery ?? null) === JSON.stringify(b.discovery ?? null);

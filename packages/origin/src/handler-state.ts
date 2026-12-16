@@ -21,6 +21,7 @@ import { type AccessControl, type AssetStreams, type Log, type SiteDiscoveryFact
 import type { ReadLimits } from './read-limits.js';
 import { CHANNELS } from './release-reads.js';
 import type { ResponseCache } from './response-cache.js';
+import type { SliceSize } from './slices.js';
 
 const RECORD_CACHE_ENTRIES = 2000;
 const BODY_CACHE_BYTES = 32 * 1024 * 1024;
@@ -39,6 +40,8 @@ export interface SiteHandlerOptions {
   /** The runtime drops Content-Length from a streamed body (the Worker): restate it (responses.ts). */
   streamLengthHeader?: boolean;
   readLimits?: ReadLimits | null;
+  /** Live only: large indexed files are also offered in slices of this size (slices.ts). */
+  slices?: SliceSize | null;
   /** Live only: the site's public address; pages name their canonical address under it. */
   liveUrl?: string | null;
   /** Both channels: the public addresses of the discovery document. */
@@ -54,6 +57,12 @@ export interface CacheTarget {
   siteRef?: SiteRefRecord;
 }
 
+/** A stored file's size, and whether an answer to a range has stated it in this process (ranges-only-assets.ts). */
+export interface AssetSize {
+  bytes: number;
+  isConfirmed: boolean;
+}
+
 export interface HandlerState extends IndexReadState {
   site: string;
   channel: Channel;
@@ -65,6 +74,7 @@ export interface HandlerState extends IndexReadState {
   responseCache: ResponseCache | null;
   assetStreams: AssetStreams | null;
   streamLengthHeader: boolean;
+  slices: SliceSize | null;
   /** The origin of the site's public live address; null: pages name no canonical address. */
   liveUrl: string | null;
   /** The public addresses `/.well-known/foliwake.json` names (origins only). */
@@ -108,13 +118,13 @@ export interface HandlerState extends IndexReadState {
   /** The size of a stored object without its bytes; null when neither the streams nor the store can tell it. */
   objectHead: ((key: string) => Promise<HeadResult>) | null;
   /** Media key -> the size of the file, for the formats whose delivery depends on it (ranges-only-assets.ts). */
-  assetSizes: BoundedMap<number>;
+  assetSizes: BoundedMap<AssetSize>;
   /** Asset key -> the read in progress. */
   assetReads: Map<string, Promise<GetResult>>;
 }
 
 function assertLiveOnlyOptions(
-  { authToken, access, responseCache, readLimits, liveUrl }: SiteHandlerOptions,
+  { authToken, access, responseCache, readLimits, slices, liveUrl }: SiteHandlerOptions,
   channel: Channel,
 ): void {
   if (authToken != null && channel !== 'preview') {
@@ -128,6 +138,9 @@ function assertLiveOnlyOptions(
   }
   if (readLimits != null && channel !== 'live') {
     throw new TypeError('readLimits is only supported for the live channel');
+  }
+  if (slices != null && channel !== 'live') {
+    throw new TypeError('slices is only supported for the live channel');
   }
   if (liveUrl != null && channel !== 'live') {
     throw new TypeError('liveUrl is only supported for the live channel');
@@ -152,6 +165,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     assetStreams = null,
     streamLengthHeader = false,
     readLimits = null,
+    slices = null,
     liveUrl = null,
     discovery = null,
     log = logToStderr,
@@ -178,6 +192,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     responseCache,
     assetStreams,
     streamLengthHeader,
+    slices,
     liveUrl: liveUrlOrigin(liveUrl),
     discovery: discoveryFactsOf(discovery, liveUrl),
     limits: readLimits,
@@ -206,7 +221,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     accessConfigs: new Map(),
     siteConfigs: new Map(),
     objectHead: objectHeadOf(options),
-    assetSizes: new BoundedMap<number>(ASSET_SIZE_ENTRIES, () => 1),
+    assetSizes: new BoundedMap<AssetSize>(ASSET_SIZE_ENTRIES, () => 1),
     assetReads: new Map(),
   };
 }

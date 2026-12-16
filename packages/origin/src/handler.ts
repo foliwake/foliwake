@@ -14,6 +14,7 @@ import {
   emergencyRestriction,
   previewCredentialsAccepted,
 } from './access.js';
+import { indexedFileAbove } from './asset-urls.js';
 import { serveCodeFile, serveMediaFile } from './assets.js';
 import { BLOCK_CATALOG_PATH, serveBlockCatalog } from './block-catalog.js';
 import { NO_BRANCH_HOST, type RequestBranch, resolveRequestBranch } from './branch-hosts.js';
@@ -44,6 +45,7 @@ import {
 } from './responses.js';
 import { isSitemapShaped, plainPagePath } from './route-access.js';
 import { isAssetRoute, isIndexPath, requestPathname } from './route-shapes.js';
+import { serveSlice } from './slice-assets.js';
 
 export interface SiteHandler {
   site: string;
@@ -97,6 +99,12 @@ async function answerRoute(
   // decision and the response. Committed code and media are public and have their own eligibility proof below.
   const restriction = emergencyRestriction(state, pathname);
   if (restriction === 'forbidden') return answerForbidden(state, exchange);
+  const slicedFile = state.slices === null ? null : indexedFileAbove(pathname);
+  if (slicedFile !== null) {
+    // A restriction on a file holds for its slices too.
+    if (emergencyRestriction(state, slicedFile) === 'forbidden') return answerForbidden(state, exchange);
+    return serveSlice(state, exchange);
+  }
   // Public site facts, no release read: not behind the release's access rules (live) or a branch.
   if (pathname === DISCOVERY_PATH) return serveDiscovery(state, exchange, pathname);
 
