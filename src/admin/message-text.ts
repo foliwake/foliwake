@@ -5,6 +5,9 @@ import { toldMessage } from '../observability/hidden-errors.js';
 import { withoutPaths } from '../shared/without-paths.js';
 import type { Site } from '../sites/config.js';
 
-export function messageText(text: string, site?: Pick<Site, 'codeRoot' | 'stateDir'> | null): string {
-  return toldMessage(text, (one) => withoutPaths(one, site));
+type Places = Pick<Site, 'codeRoot' | 'stateDir'> | null;
+
+/** `about`: the work the message belongs to, for the log only. */
+export function messageText(text: string, site?: Places, about?: string): string {
+  return toldMessage(text, (one) => withoutPaths(one, site), about);
 }

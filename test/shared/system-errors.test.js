@@ -117,5 +117,23 @@ test('a job of the dashboard shows the code and the call, and the log has the wo
     configureLogging();
   }
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /Rejected: EACCES: permission denied, open '/);
+  assert.match(lines[0], /publish job j1 of site s1: Rejected: EACCES: permission denied, open '/);
+});
+
+test('two jobs with the same error have a line of the log each', () => {
+  const lines = [];
+  configureLogging({ format: 'text', write: (line) => lines.push(line) });
+  const result = { code: 'PUBLISH_PRECOMMIT_REJECTED', state: 'failed', message: `${SHOWN} '/work/site/two jobs.md'` };
+  const jobs = [
+    { id: 'j2', site: 's1', kind: 'publish' },
+    { id: 'j3', site: 's2', kind: 'preview' },
+  ];
+  try {
+    for (const job of jobs) assert.equal(resultMessage(result, job, values), SHOWN);
+  } finally {
+    configureLogging();
+  }
+  assert.equal(lines.length, 2, lines.join(''));
+  assert.match(lines[0], /publish job j2 of site s1: EACCES/);
+  assert.match(lines[1], /preview job j3 of site s2: EACCES/);
 });

@@ -59,6 +59,9 @@ export function contentProblems(diagnostics: readonly Diagnostic[], site: Site):
   });
 }
 
+/** A job as the log names it. */
+const jobName = (job: Pick<Job, 'id' | 'site' | 'kind'>): string => `${job.kind} job ${job.id} of site ${job.site}`;
+
 /** The job code and a message safe to show for a thrown error; anything not engine-coded is logged on the server. */
 export function describeError(
   error: unknown,
@@ -68,10 +71,10 @@ export function describeError(
 ): { code: string; message: string } {
   // After a commit the step did change something: an engine message's "nothing was changed" no longer holds.
   if (isEngineError(error)) {
-    const message = messageText(messageForOthers(error), site);
+    const message = messageText(messageForOthers(error), site, jobName(job));
     return { code: error.code, message: committed ? message.replace(NOTHING_CHANGED, '') : message };
   }
-  adminLog.error`[admin] ${job.kind} job ${job.id} of site ${job.site} failed: ${error}`;
+  adminLog.error`[admin] ${jobName(job)} failed: ${error}`;
   return {
     code: 'OPERATION_FAILED',
     message: committed
@@ -88,10 +91,10 @@ export function resultMessage(
 ): string {
   const code = result.code ?? null;
   if (code && RAW_RESULT_CODES.has(code)) {
-    adminLog.error`[admin] ${job.kind} job ${job.id} of site ${job.site}: ${code}: ${result.message ?? ''}`;
+    adminLog.error`[admin] ${jobName(job)}: ${code}: ${result.message ?? ''}`;
     return SAFE_RESULT_MESSAGES[code];
   }
-  return messageText(result.message ?? result.state, site);
+  return messageText(result.message ?? result.state, site, jobName(job));
 }
 
 /** What a job says when the cache refresh after its commit is not finished; null: nothing is pending. */

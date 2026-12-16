@@ -16,10 +16,13 @@ function logHiddenError(text: string): void {
   log('errors').warn`a file system error is told without its files; it says: ${text}`;
 }
 
-/** A message for others; `scrub`: the site's private values out of what is told and of the line of the log. */
-export function toldMessage(text: string, scrub: (text: string) => string = (same) => same): string {
+/**
+ * A message for others; `scrub`: the site's private values out of what is told and of the line of the log. `about`: the
+ * work it belongs to, for the log only, so that the same error of two jobs is two lines.
+ */
+export function toldMessage(text: string, scrub: (text: string) => string = (same) => same, about?: string): string {
   const told = withoutSystemErrors(text);
-  if (told !== text) logHiddenError(scrub(text));
+  if (told !== text) logHiddenError(about === undefined ? scrub(text) : `${about}: ${scrub(text)}`);
   return scrub(told);
 }
 
