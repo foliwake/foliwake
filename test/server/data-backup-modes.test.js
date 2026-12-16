@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -31,6 +32,7 @@ const T = { timeout: 60_000 };
 const STORE = 'storage/foliwake-default-mytest';
 const DATABASE = `${STORE}/${DATABASE_FILE}`;
 const SNAPSHOTS = '.backup-snapshots';
+const IS_WINDOWS = process.platform === 'win32';
 // The modes below do not depend on who runs the tests (this file has a process of its own).
 process.umask(0o022);
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'foliwake-backup-modes-'));
@@ -192,11 +194,24 @@ describe('file modes after a backup and a restore', () => {
     assert.equal(existsSync(path.join(into, DATABASE)), false);
   });
 
+  test('a database with a backslash in its name, outside Windows', { ...T, skip: IS_WINDOWS }, async () => {
+    const data = await dataFolder();
+    const name = 'storage/a\\b.sqlite';
+    copyFileSync(path.join(data, DATABASE), path.join(data, name));
+    const archive = path.join(tmp, 'backslash.tar.gz');
+    await backupDataDir(data, archive);
+    const into = mkdtempSync(path.join(tmp, 'into-'));
+    await restoreDataDir(into, archive);
+    assert.equal(modeOf(path.join(into, name)), '600');
+  });
+
   test('a manifest that names a database twice, or the folder of the copies, is damaged', T, async () => {
     const data = await dataFolder();
     const archive = path.join(tmp, 'names.tar.gz');
     await backupDataDir(data, archive);
-    for (const databases of [[DATABASE, DATABASE], [`${SNAPSHOTS}/x`], ['storage/./x'], ['a\0b'], ['..\\x.sqlite']]) {
+    const damaged = [[DATABASE, DATABASE], [`${SNAPSHOTS}/x`], ['storage/./x'], ['a\0b']];
+    if (IS_WINDOWS) damaged.push(['..\\x.sqlite']);
+    for (const databases of damaged) {
       const manifest = JSON.stringify({ version: 1, databases });
       const bad = changed(archive, (folder) => {
         writeFileSync(path.join(folder, SNAPSHOTS, 'foliwake-backup.json'), manifest);

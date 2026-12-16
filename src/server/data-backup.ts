@@ -168,14 +168,18 @@ export async function backupDataDir(dataDir: string, outFile: string): Promise<B
   }
 }
 
-/** The databases a manifest names: relative paths inside the folder only, with `/` (on Windows `\` separates too). */
+// Windows separates folders with a backslash too; elsewhere it is a character of a name like any other.
+const FOREIGN_SEPARATOR = path.sep === '\\' ? '\\' : null;
+
+/** The databases a manifest names: relative paths inside the folder only. */
 function manifestDatabases(text: string): string[] {
   const databases = (JSON.parse(text) as { databases?: unknown }).databases;
   const inside = (rel: unknown) =>
     typeof rel === 'string' &&
     rel !== '' &&
     !rel.startsWith('/') &&
-    !/[\0\\]/.test(rel) &&
+    !rel.includes('\0') &&
+    !(FOREIGN_SEPARATOR !== null && rel.includes(FOREIGN_SEPARATOR)) &&
     !rel.split('/').some((p) => p === '..' || p === '.' || p === '') &&
     rel.split('/')[0] !== SNAPSHOTS;
   if (!Array.isArray(databases) || !databases.every(inside) || new Set(databases).size !== databases.length)
