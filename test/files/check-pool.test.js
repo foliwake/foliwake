@@ -114,6 +114,17 @@ test('uploads never take the last thread, and one too many is refused; other che
   });
 });
 
+test('closing the pool refuses the checks that wait, too; it can be used again', T, async () => {
+  await withPool({ threads: 1 }, async (check, pool) => {
+    const running = assert.rejects(check('hang'), { code: 'FILE_CHECK_FAILED' });
+    const waiting = assert.rejects(check('pass'), { code: 'FILE_CHECK_FAILED', message: /stopped/ });
+    await sleep(100);
+    await pool.close();
+    await Promise.all([running, waiting]);
+    assert.deepEqual(await check('pass'), { ok: true });
+  });
+});
+
 test('no more checks run at once than there are threads', T, async () => {
   let reading = 0;
   let most = 0;

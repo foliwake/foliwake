@@ -15,7 +15,6 @@
 // The listener binds 127.0.0.1 unless the connections file names another host.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
-import path from 'node:path';
 
 import { tokenMatches } from '../admin/auth.js';
 import { composeReleasePage, insertAfterBodyStart } from '@foliwake/origin/server';
@@ -29,7 +28,7 @@ import { reviewMediaKey } from './release.js';
 import { type Actor, type CommandRow, IdempotencyConflict, type PageRef, type ReviewRecord, type ReviewTarget, newId } from './store.js';
 import { type ConnectionRuntime, type Worker } from './worker.js';
 import { publishReviewedView } from './worker-publish.js';
-import { CODE_ASSET_TYPES, codeFileHeaders } from '@foliwake/release-formats/code-files';
+import { sendStored, sendText } from './stored-file.js';
 
 const MAX_BODY = 256 * 1024;
 const MAX_PAGES = 100;
@@ -41,20 +40,6 @@ const RECORD_ID = /^rr_[0-9a-f]{32}$/;
 const COMMAND_ID = /^cmd_[0-9a-f]{32}$/;
 
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
-const CONTENT_TYPES: Readonly<Record<string, string>> = {
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.avif': 'image/avif',
-  '.woff2': 'font/woff2',
-  ...CODE_ASSET_TYPES, // every font and image type a code release may hold (shared/code-files.ts)
-};
 
 export class ApiFailure extends Error {
   constructor(
@@ -422,27 +407,8 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
     return null;
   }
 
-  function sendText(res: ServerResponse, status: number, text: string, method: string, extra: Record<string, string> = {}): void {
-    res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex', ...extra });
-    res.end(method === 'HEAD' ? undefined : text);
-  }
-
   function challenge(res: ServerResponse, method: string): void {
     sendText(res, 401, 'Authentication required\n', method, { 'WWW-Authenticate': 'Basic realm="Foliwake review", charset="UTF-8"' });
-  }
-
-  async function sendStored(res: ServerResponse, method: string, store: ServerRuntime['engine']['store'], key: string): Promise<void> {
-    const object = await store.get(key);
-    if (object.status !== 'ok') return sendText(res, 404, 'Not found\n', method);
-    res.writeHead(200, {
-      ...codeFileHeaders(path.extname(key).toLowerCase()),
-      'Content-Type': CONTENT_TYPES[path.extname(key).toLowerCase()] ?? 'application/octet-stream',
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'X-Robots-Tag': 'noindex',
-      'Content-Length': object.body.length,
-    });
-    res.end(method === 'HEAD' ? undefined : object.body);
   }
 
   // §10 toolbar: outside <main>, so the reviewed body bytes inside <main> are unchanged.

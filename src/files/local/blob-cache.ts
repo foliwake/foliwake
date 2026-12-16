@@ -11,6 +11,7 @@ import { pipeline } from 'node:stream/promises';
 
 import { fileDigest } from '../../shared/file-digest.js';
 import { userCacheDir } from './cache-dir.js';
+import { withTemporary } from './folder.js';
 
 export interface BlobCache {
   /** Where the file of this SHA-256 is (or would be). */
@@ -42,17 +43,14 @@ export function openBlobCache(root: string = path.join(userCacheDir(), 'files'))
   async function put(sha256: string, bytes: number, body: Readable): Promise<string> {
     const target = pathOf(sha256);
     await mkdir(path.dirname(target), { recursive: true });
-    const temp = `${target}.${process.pid}.${Date.now()}.tmp`;
-    try {
-      const counted = await writeHashed(body, temp);
+    return withTemporary(target, async (temporary) => {
+      const counted = await writeHashed(body, temporary);
       if (counted.sha256 !== sha256 || counted.size !== bytes) {
         throw new Error(`the downloaded file is not ${sha256} of ${bytes} bytes; nothing was kept`);
       }
-      await rename(temp, target);
+      await rename(temporary, target);
       return target;
-    } finally {
-      await rm(temp, { force: true });
-    }
+    });
   }
 
   return { pathOf, has, verified, put };

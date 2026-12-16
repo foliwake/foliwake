@@ -1,22 +1,24 @@
 // `foliwake asset add`, `status` and `fetch` (file-layer §6.3); `asset push` is folder-assets.ts.
-//   add     reads and hashes each file (never the hash cache: the pointer is durable truth), uploads it unless the
-//           store has it, and only after the server said `present` writes `<file>.ptr` (and ignores the file in git);
+//   add     reads and hashes each file (never the hash cache: the pointer is durable truth), checks an indexed one
+//           whole, uploads it unless the store has it, waits for the server's check of a large one, and only after
+//           the server said `present` writes `<file>.ptr` (and ignores the file in git);
 //   status  what the store has of each pointer of a folder, whether the user's cache holds it, and whether a page
 //           of the folder links it;
 //   fetch   pointers → bytes into the user's cache (checked by SHA-256), optionally also beside the pointer.
 import { createReadStream } from 'node:fs';
-import { link, lstat, readFile, rm, stat } from 'node:fs/promises';
+import { link, lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { dataReferences } from '../../sources/data-helpers.js';
 import { fileDigest } from '../../shared/file-digest.js';
-import { checkFile } from '../check-format.js';
+import { checkFile, isLargeStream } from '../check-format.js';
 import type { FileFormat } from '../kinds.js';
 import { type Pointer, isPointerPath, pointedFormatOf, pointedPathOf, readPointerFor } from '../pointer.js';
-import { type UploadClientOptions, uploadFile } from '../upload/client.js';
+import type { UploadClientOptions } from '../upload/client-http.js';
+import { uploadFile } from '../upload/client.js';
 import { openBlobCache, writeHashed } from './blob-cache.js';
 import { ALL_DATA_EXTENSIONS } from './folder-assets.js';
-import { folderFiles } from './folder.js';
+import { folderFiles, withTemporary } from './folder.js';
 import { hasLineBreak, ignoreInGit, writePointerFile } from './pointer-files.js';
 import { type BlobId, checkBlobs, downloadBlob } from './server-files.js';
 
@@ -35,7 +37,7 @@ export interface AddedAsset {
 export class AssetError extends Error {}
 
 async function regularSize(file: string): Promise<number> {
-  const found = await stat(file).catch(() => null);
+  const found = await lstat(file).catch(() => null); // a link is not followed: its pointer would stand for another file
   if (found === null || !found.isFile()) throw new AssetError(`${file} is not a regular file.`);
   return found.size;
 }
@@ -44,21 +46,55 @@ async function regularSize(file: string): Promise<number> {
 // server checks what it receives again: this check only saves the upload.
 async function checkBeforeUpload(file: string, size: number, format: FileFormat): Promise<void> {
   if (format.validate !== 'stream') return;
-  const checked = await checkFile(file, { size, format, label: file });
+  const checked = await checkFile(file, { size, format, label: file }, { anySize: true });
   if (checked === null) throw new AssetError(`${file} changed while it was read; run \`asset add\` again.`);
   if (!checked.ok) throw new AssetError(`${checked.code}: ${checked.message} ${checked.fix}`);
 }
 
-/** Adds one file: hash, upload unless stored, then the pointer. Nothing is written when the upload fails. */
+// A large file, whose whole check takes minutes, is hashed first: when the store has it, its check here would save
+// nothing, since only the server's counts.
+async function digestLarge(client: UploadClientOptions, file: string, size: number, format: FileFormat) {
+  client.onStage?.('hashing');
+  const digest = await fileDigest(file);
+  if (digest.size !== size) throw new AssetError(`${file} changed while it was read; run \`asset add\` again.`);
+  const blob = { sha256: digest.sha256, bytes: size, ext: format.ext.slice(1) };
+  const [answer] = await checkBlobs(client, [blob]);
+  if (answer?.status !== 'missing') return digest;
+  client.onStage?.('checking-here');
+  await checkBeforeUpload(file, size, format);
+  return digest;
+}
+
+async function digestSmall(file: string, size: number, format: FileFormat) {
+  await checkBeforeUpload(file, size, format);
+  return fileDigest(file);
+}
+
+// The pointer names the bytes that were hashed before the upload: they must still be the file's.
+async function refuseChanged(file: string, sha256: string, size: number): Promise<void> {
+  const now = await fileDigest(file);
+  if (now.sha256 === sha256 && now.size === size) return;
+  throw new AssetError(`${file} changed while it was uploaded; no pointer written, run \`asset add\` again.`);
+}
+
+/**
+ * Adds one file: hash, upload unless stored, then the pointer. Nothing is written when the upload fails, or when the
+ * file changed meanwhile.
+ */
 export async function addAsset(client: UploadClientOptions, file: string): Promise<AddedAsset> {
   const pointed = pointedFormatOf(file);
   if (pointed === null) throw new AssetError(`${file} is not a data file of a kind Foliwake knows.`);
   if (hasLineBreak(file)) throw new AssetError(`${JSON.stringify(file)}: rename the file; its name has a line break.`);
-  await checkBeforeUpload(file, await regularSize(file), pointed.format);
-  const { sha256, size } = await fileDigest(file);
-  const ext = pointed.format.ext.slice(1);
+  const { format } = pointed;
+  const found = await regularSize(file);
+  const isLarge = isLargeStream(format, found);
+  const { sha256, size } = await (isLarge
+    ? digestLarge(client, file, found, format)
+    : digestSmall(file, found, format));
+  const ext = format.ext.slice(1);
   const uploaded = await uploadFile(client, { path: file, sha256, bytes: size, ext });
-  const pointer: Pointer = { sha256, bytes: size, type: pointed.format.contentType };
+  await refuseChanged(file, sha256, size);
+  const pointer: Pointer = { sha256, bytes: size, type: format.contentType };
   const ignored = await ignoreInGit(file); // before the pointer: a refused .gitignore leaves no pointer
   const written = await writePointerFile(file, pointer);
   return { file, pointer: written, sha256, bytes: size, sent: uploaded.sent, ignored };
@@ -114,8 +150,9 @@ export interface PointerStatus {
   path: string;
   sha256: string;
   bytes: number;
-  /** What the site's store has: present, missing, or refused with the server's code. */
-  store: 'present' | 'missing' | 'refused';
+  /** What the site's store has: present, missing, refused, or stored with its whole check running or not passed. */
+  store: 'present' | 'missing' | 'verifying' | 'unverified' | 'refused';
+  /** The server's code: why a file is refused, or why its check ended without a verdict. */
   code?: string;
   /** The user's cache holds the bytes. */
   cached: boolean;
@@ -132,7 +169,7 @@ export async function assetStatus(client: UploadClientOptions, root: string) {
   const states: PointerStatus[] = [];
   for (const [index, each] of pointers.entries()) {
     const answer = answers[index]!;
-    const code = answer.status === 'refused' ? { code: answer.code } : {};
+    const code = 'code' in answer && answer.code !== undefined ? { code: answer.code } : {};
     const cached = await cache.has(each.pointer.sha256, each.pointer.bytes);
     const { sha256, bytes } = each.pointer;
     states.push({
@@ -163,14 +200,11 @@ const BESIDE_DIFFERS = 'a different file is already there; it was left as it is'
 // it into place: a destination that appeared meanwhile is never overwritten (link fails), and a damaged or partial
 // copy is never installed.
 async function installBeside(cached: string, each: FolderPointer): Promise<void> {
-  const temp = path.join(path.dirname(each.absolute), `.${path.basename(each.absolute)}.${process.pid}.tmp`);
-  try {
-    const written = await writeHashed(createReadStream(cached), temp);
+  await withTemporary(each.absolute, async (temporary) => {
+    const written = await writeHashed(createReadStream(cached), temporary);
     if (written.sha256 !== each.pointer.sha256) throw new AssetError(`${each.path}: the cached copy is damaged`);
-    await link(temp, each.absolute);
-  } finally {
-    await rm(temp, { force: true });
-  }
+    await link(temporary, each.absolute);
+  });
 }
 
 // The real file beside the pointer: installed when none is there; an existing one is only compared.

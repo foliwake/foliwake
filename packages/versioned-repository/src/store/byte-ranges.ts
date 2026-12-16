@@ -44,6 +44,13 @@ export function normalizedByteRange(value: string | null | undefined): string | 
   return `bytes=${asked.first}-${asked.last ?? ''}`;
 }
 
+/** Both ends of a `bytes=a-b` range as it was sent, before an object's size cuts it; null for every other form. */
+export function closedByteRange(value: string | null | undefined): { first: bigint; last: bigint } | null {
+  const asked = parseOneRange(value);
+  if (asked?.kind !== 'from' || asked.last === null) return null;
+  return { first: asked.first, last: asked.last };
+}
+
 function fromStart(first: bigint, last: bigint | null, size: number): ByteRangeAnswer {
   const total = BigInt(size);
   if (first >= total) return UNSATISFIABLE;

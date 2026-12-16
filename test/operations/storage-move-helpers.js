@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { StoreError, ensureBucket, openStore } from '../../dist/store/index.js';
 import { openDatabase } from '../../dist/publish/db.js';
 import { sqliteMoveLedger } from '../../dist/operations/storage-move/move-ledger.js';
-import { checkObjectLimits, listSource, listTargetOnce } from '../../dist/operations/storage-move/listing.js';
+import { listSource, listTargetOnce } from '../../dist/operations/storage-move/listing.js';
 import { copyPass } from '../../dist/operations/storage-move/copy.js';
 import { verifyPass } from '../../dist/operations/storage-move/verify.js';
 import { placeOf } from '../../dist/operations/storage-move/bounded-read.js';
@@ -77,11 +77,10 @@ export async function newMove(ledger, { site = 'demo', ontoPrevious = false } = 
   });
 }
 
-/** List, learn the target, check limits, copy (refs too unless `mutable: 'skip'`), check. */
+/** List, learn the target, copy (refs too unless `mutable: 'skip'`), check. */
 export async function moveAll(ledger, moveId, from, to, options = {}) {
   const delta = await listSource(ledger, moveId, from.admin);
   await listTargetOnce(ledger, moveId, to.admin);
-  await checkObjectLimits(ledger, moveId, to.admin);
   const copy = await copyPass(ledger, moveId, from, to, { mutable: 'copy', retryDelayMs: 1, ...options });
   const verify = await verifyPass(ledger, moveId, from, to, { retryDelayMs: 1, ...options });
   return { delta, copy, verify };

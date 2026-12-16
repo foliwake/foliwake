@@ -101,7 +101,7 @@ async function claimedSession(
 async function claimNew(context: UploadContext, file: DeclaredFile, previous: Stored<UploadClaim> | null) {
   const { store } = context.site;
   const { partBytes, now } = context.settings;
-  const mode = await modeOf(store, file);
+  const mode = await modeOf(store, file, context.run);
   const created = await createSession(store, { file, mode, partBytes, principal: context.principal, now: now() });
   if (await writeClaim(store, file, created.value.id, previous)) return created.value;
   const unused = { code: 'UPLOAD_CLAIMED', message: 'Another upload claimed the same file first.' };
