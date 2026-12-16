@@ -59,6 +59,15 @@ async function assertTrue(ask, asked, n, name) {
   assert.ok(response.body.equals(bytesOfSlice(asked, n)), name);
 }
 
+/** A promise and what settles it. */
+function gate() {
+  let open;
+  const opened = new Promise((resolve) => {
+    open = resolve;
+  });
+  return { open, opened };
+}
+
 const withSize = (change) => (facts) => ({ ...facts, size: facts.size + change });
 
 describe('a size from metadata that is wrong', () => {
@@ -206,6 +215,29 @@ describe('an object that is cut short for a while', () => {
         for (const asked of [0, past - 1, past]) await assertTrue(ask, file, asked, `slice ${asked} after the repair`);
       });
     }
+  }
+
+  for (const n of [0, past - 1, past]) {
+    test(`repaired while slice ${n} is being proved: a request for the file meanwhile is refused`, T, async () => {
+      const { ask, lies } = await origin();
+      const cut = cutShort(1024 * 1024);
+      const [asking, release] = [gate(), gate()];
+      lies.head = cut.head;
+      lies.open = async (honest, asked) => {
+        const opened = await cut.open(honest, asked);
+        asking.open();
+        await release.opened;
+        return opened;
+      };
+      const slice = ask(sliceAddress(file, n));
+      await asking.opened;
+
+      Object.assign(lies, { head: undefined, open: undefined });
+      assert.equal((await ask(file.path)).status, 403, 'never the whole file');
+      release.open();
+      assertAnswer(await slice, NOT_FOUND, 'what the store held when it was asked');
+      await assertTrue(ask, file, n, 'after the repair');
+    });
   }
 
   test('a true 404 does not change how the file is sent', T, async () => {
@@ -368,15 +400,6 @@ describe('an S3 bucket', () => {
 });
 
 describe('requests that meet on one size', () => {
-  /** A promise and what settles it. */
-  function gate() {
-    let open;
-    const opened = new Promise((resolve) => {
-      open = resolve;
-    });
-    return { open, opened };
-  }
-
   const microtasks = async (count) => {
     for (let turn = 0; turn < count; turn += 1) await null;
   };

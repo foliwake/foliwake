@@ -50,19 +50,25 @@ export function isByteCount(size: unknown): size is number {
 }
 
 /**
- * The size of an eligible media file, without its bytes. The key names the bytes, so a size once read stays true. An
- * origin that cannot ask for a size cannot tell a small file from a large one, and sends neither.
+ * The size that the store's metadata states now for an eligible media file; nothing is remembered. An origin that
+ * cannot ask for a size cannot tell a small file from a large one, and sends neither.
  */
-export async function assetSize(state: HandlerState, key: string): Promise<number> {
-  const known = state.assetSizes.get(key);
-  if (known !== undefined) return known;
+export async function sizeByMetadata(state: HandlerState, key: string): Promise<number> {
   const { objectHead } = state;
   if (!objectHead) throw new Unavailable(`the size of ${key} cannot be told without reading it`);
   const facts = await orUnavailable(key, () => objectHead(key));
   if (facts.status === 'missing') throw new Unavailable(`eligible asset ${key} is missing from the store`);
   if (!isByteCount(facts.size)) throw new Unavailable(`asset ${key}: the store states ${facts.size} as its size`);
-  state.assetSizes.set(key, facts.size);
   return facts.size;
+}
+
+/** The size of an eligible media file, asked for once: the key names the bytes, so a size once read stays true. */
+export async function assetSize(state: HandlerState, key: string): Promise<number> {
+  const known = state.assetSizes.get(key);
+  if (known !== undefined) return known;
+  const size = await sizeByMetadata(state, key);
+  state.assetSizes.set(key, size);
+  return size;
 }
 
 export function dropPart(opened: OpenedPart): void {
