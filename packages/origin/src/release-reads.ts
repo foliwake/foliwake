@@ -16,7 +16,7 @@ import {
   type createRawReader,
   trustRecord,
 } from '@foliwake/versioned-repository/foliwake-records';
-import type { GetResult } from '@foliwake/versioned-repository/store';
+import { type GetResult, StoreError } from '@foliwake/versioned-repository/store';
 import { type BranchLabel, type BranchSelectionRecord, selectionKey } from '@foliwake/release-formats/branches';
 import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
 import type { ShellRecord } from '@foliwake/release-formats/shell';
@@ -63,14 +63,15 @@ export interface ReadState {
 
 type RecordRead = () => Promise<RawRecordResult>;
 
-// `read` is one operation of the store and nothing else. Whatever it fails with, the store cannot be read now:
-// Unavailable (503), with the failure as its cause.
+// A StoreError becomes Unavailable (503) with the store error as its cause; anything else as is.
 export async function translated<T>(key: string, read: () => Promise<T>): Promise<T> {
   try {
     return await read();
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Unavailable(`store read failed for ${key}: ${reason}`, { cause: error });
+    if (error instanceof StoreError) {
+      throw new Unavailable(`store read failed for ${key}: ${error.message}`, { cause: error });
+    }
+    throw error;
   }
 }
 

@@ -18,7 +18,7 @@ export const ODD_SIZE = EXACT_SIZE + 5000;
 export const SLICE_POLICY = 'public, max-age=31536000, immutable, no-transform';
 
 /** The whole answers of the slice route, headers included. */
-const TEXT = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' };
+export const TEXT = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' };
 export const NOT_FOUND = { status: 404, headers: { ...TEXT, 'x-content-type-options': 'nosniff' } };
 export const FORBIDDEN = { status: 403, headers: TEXT };
 export const FAILED_CONDITION = { status: 412, headers: TEXT };

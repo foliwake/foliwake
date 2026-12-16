@@ -15,6 +15,7 @@ import {
   NOT_MODIFIED,
   ODD_SIZE,
   SLICE,
+  TEXT,
   UNAVAILABLE,
   assertAnswer,
   bytesOfSlice,
@@ -490,5 +491,44 @@ describe('a store operation that rejects, with any error, is a 503', () => {
     assertAnswer(await ask(sliceAddress(file, 0)), UNAVAILABLE);
     down.isDown = false;
     await assertTrue(ask, file, 0, 'repaired');
+  });
+});
+
+describe('the other routes keep their answer to an error that is no store error: a 500', () => {
+  const INTERNAL_ERROR = { status: 500, headers: TEXT };
+  const image = { key: `media/${'b'.repeat(64)}.png`, path: `/media/${'b'.repeat(64)}.png`, bytes: Buffer.from('png') };
+
+  async function siteFailing({ get, open }) {
+    const listed = await storeOf([file, image]);
+    const reading = { get: (key) => (get?.(key) ? fail() : listed.get(key)), head: listed.head };
+    const started = await origin({ store: reading });
+    started.lies.open = open ? fail : undefined;
+    return started.ask;
+  }
+  const fail = async () => {
+    throw new Error('socket hang up');
+  };
+
+  test('a page, conditional or not, and an index', T, async () => {
+    const ask = await siteFailing({ get: () => true });
+    for (const pathname of ['/', '/lessons/query-index.json', '/sitemap.xml']) {
+      for (const headers of [{}, { 'If-None-Match': '"h1-x"' }]) {
+        assertAnswer(await ask(pathname, { headers }), INTERNAL_ERROR, pathname);
+      }
+    }
+  });
+
+  test('the proof that a file is published, at its own address', T, async () => {
+    const ask = await siteFailing({ get: () => true });
+    for (const pathname of [image.path, file.path]) {
+      assertAnswer(await ask(pathname, { headers: { Range: 'bytes=0-9' } }), INTERNAL_ERROR, pathname);
+    }
+    assertAnswer(await ask(sliceAddress(file, 0)), UNAVAILABLE, 'a slice');
+  });
+
+  test('the bytes of a file that is sent whole', T, async () => {
+    const ask = await siteFailing({ open: true });
+    assertAnswer(await ask(image.path), INTERNAL_ERROR);
+    assertAnswer(await ask(file.path, { headers: { Range: 'bytes=0-9' } }), UNAVAILABLE, 'a part of a large file');
   });
 });
