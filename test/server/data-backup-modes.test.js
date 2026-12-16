@@ -160,7 +160,7 @@ describe('file modes after a backup and a restore', () => {
       chmodSync(path.join(outside, DATABASE_FILE), 0o644);
       const before = { folder: modeOf(outside), files: modesBelow(outside) };
       const bad = changed(archive, (folder) => manipulate(folder, outside));
-      const expected = modesBelow(unpack(bad));
+      const held = { folder: modeOf(data), files: modesBelow(data) };
 
       await assert.rejects(restoreDataDir(data, bad, { replace: true }), (error) => {
         assert.ok(error instanceof DataBackupError, String(error));
@@ -171,11 +171,12 @@ describe('file modes after a backup and a restore', () => {
         return true;
       });
       assert.deepEqual({ folder: modeOf(outside), files: modesBelow(outside) }, before);
-      assert.deepEqual(modesBelow(data), expected, 'what was unpacked is as the archive holds it');
+      assert.deepEqual({ folder: modeOf(data), files: modesBelow(data) }, held, 'the old data is as it was');
+      await assertStoreReads(data);
     });
   }
 
-  test('a good database before a damaged one stays where it is, with its mode', T, async () => {
+  test('a good database before a damaged one is not restored on its own', T, async () => {
     const data = await dataFolder();
     const archive = path.join(tmp, 'two.tar.gz');
     await backupDataDir(data, archive);
@@ -188,8 +189,7 @@ describe('file modes after a backup and a restore', () => {
     });
     const into = mkdtempSync(path.join(tmp, 'into-'));
     await assert.rejects(restoreDataDir(into, bad), /"storage\/second.sqlite" is not a database/);
-    assert.equal(modeOf(path.join(into, SNAPSHOTS, DATABASE)), '644');
-    assert.equal(existsSync(path.join(into, DATABASE)), false);
+    assert.deepEqual(readdirSync(into), []);
   });
 
   test('a manifest that names a database twice, or the folder of the copies, is damaged', T, async () => {

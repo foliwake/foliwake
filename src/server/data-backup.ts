@@ -6,12 +6,14 @@
 //   - without what is rebuilt on use: media variant caches (`cache/media/`), source acquisition caches
 //     (`sources/<id>/acquisition/`) and the start lock.
 // The archive holds the server's secrets (foliwake.env, the sign-in secret, stored credentials): it is
-// written 0600; keep it as private as the volume. Restore puts it into an empty folder only.
+// written 0600; keep it as private as the volume. Restore unpacks and checks it beside the old data, then exchanges them.
 import { execFile } from 'node:child_process';
 import {
   type Dirent,
+  type Stats,
   chmodSync,
   closeSync,
+  createReadStream,
   existsSync,
   lchownSync,
   lstatSync,
@@ -21,6 +23,7 @@ import {
   readFileSync,
   readSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -28,6 +31,11 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { createGunzip } from 'node:zlib';
+
+import { WORK_FOLDER, beginExchange, completeExchange, entriesOf, settleExchange } from './folder-exchange.js';
 
 const SNAPSHOTS = '.backup-snapshots';
 const MANIFEST = 'foliwake-backup.json';
@@ -75,7 +83,7 @@ function filesOf(root: string): string[] {
   for (let relative = pending.pop(); relative !== undefined; relative = pending.pop()) {
     for (const entry of readdirSync(path.join(root, relative), { withFileTypes: true })) {
       const rel = relative ? `${relative}/${entry.name}` : entry.name;
-      if (rel === SNAPSHOTS || isRebuiltCache(`${rel}/`)) continue;
+      if (rel === SNAPSHOTS || rel === WORK_FOLDER || isRebuiltCache(`${rel}/`)) continue;
       if (entry.isDirectory()) pending.push(rel);
       else if (isArchivedFile(entry)) out.push(rel);
     }
@@ -94,13 +102,12 @@ function foldersOf(files: readonly string[]): string[] {
 }
 
 /**
- * Run as root (the restore helper of `docker restore`), what it extracted belongs to the data folder's own
- * owner (the image's user), so the server can use it.
+ * Run as root (the restore helper of `docker restore`), what was unpacked into `root` belongs to the data folder's
+ * own owner (the image's user), so the server can use it.
  */
-function chownToFolderOwner(dataDir: string): void {
+function chownContents(root: string, { uid, gid }: Stats): void {
   if (typeof process.getuid !== 'function' || process.getuid() !== 0) return;
-  const { uid, gid } = statSync(dataDir);
-  const pending = [dataDir];
+  const pending = [root];
   for (let dir = pending.pop(); dir !== undefined; dir = pending.pop()) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
@@ -126,10 +133,16 @@ function snapshot(source: string, target: string): void {
   }
 }
 
+/** What `tar` said, in one line; GNU tar names a full disk only after its first complaint. */
+function tarProblem(said: string): string {
+  const first = said.split('\n')[0];
+  return /No space left on device|Wrote only/.test(said) ? `The disk is full (${first})` : `tar failed: ${first}`;
+}
+
 function tar(args: readonly string[], cwd: string): Promise<void> {
   return new Promise((resolve, reject) => {
     execFile('tar', [...args], { cwd, maxBuffer: 16 * 1024 * 1024 }, (error, _out, stderr) => {
-      if (error) reject(new DataBackupError(`tar failed: ${String(stderr).trim().split('\n')[0] || error.message}`));
+      if (error) reject(new DataBackupError(tarProblem(String(stderr).trim() || error.message)));
       else resolve();
     });
   });
@@ -168,9 +181,18 @@ export async function backupDataDir(dataDir: string, outFile: string): Promise<B
   }
 }
 
+/** The manifest; undefined when it is not JSON. */
+function manifestOf(text: string): { databases?: unknown } | null | undefined {
+  try {
+    return JSON.parse(text) as { databases?: unknown } | null;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The databases a manifest names: relative paths inside the folder only, with `/` (on Windows `\` separates too). */
 function manifestDatabases(text: string): string[] {
-  const databases = (JSON.parse(text) as { databases?: unknown }).databases;
+  const databases = manifestOf(text)?.databases;
   const inside = (rel: unknown) =>
     typeof rel === 'string' &&
     rel !== '' &&
@@ -218,16 +240,50 @@ function checkSnapshots(dataDir: string, databases: readonly string[]): void {
   }
 }
 
-/** Deletes what the folder holds (the folder itself stays: it may be a volume's mount point). */
-function emptyFolder(dir: string, keep: string): void {
-  for (const name of readdirSync(dir)) {
-    if (path.join(dir, name) !== keep) rmSync(path.join(dir, name), { recursive: true, force: true });
+/** Reads the whole archive once and compares its checksum, which not every `tar` does. */
+async function checkGzip(file: string): Promise<void> {
+  const nowhere = new Writable({ write: (_chunk, _encoding, done) => done() });
+  await pipeline(createReadStream(file), createGunzip(), nowhere).catch((error: Error) => {
+    throw new DataBackupError(`${file} is damaged or not complete (${error.message}).`);
+  });
+}
+
+/** Puts the copy of every database in its place and removes the manifest; the databases. */
+function placeSnapshots(root: string, fromFile: string): string[] {
+  const staging = path.join(root, SNAPSHOTS);
+  const manifest = path.join(staging, MANIFEST);
+  if (!existsSync(manifest)) throw new DataBackupError(`${fromFile} is not a Foliwake data backup (no ${MANIFEST}).`);
+  const databases = manifestDatabases(readFileSync(manifest, 'utf8'));
+  checkSnapshots(root, databases);
+  for (const rel of databases) {
+    mkdirSync(path.dirname(path.join(root, rel)), { recursive: true, mode: 0o700 });
+    // Archives of earlier versions hold databases that everyone may read.
+    chmodSync(path.join(staging, rel), PRIVATE_FILE);
+    renameSync(path.join(staging, rel), path.join(root, rel));
   }
+  rmSync(staging, { recursive: true, force: true });
+  return databases;
+}
+
+/** Unpacks, checks and finishes the archive in `root`, beside the data it will replace. */
+async function unpackInto(root: string, fromFile: string, owner: Stats): Promise<BackupSummary> {
+  await checkGzip(fromFile);
+  await tar(['-xzf', fromFile], root);
+  const databases = placeSnapshots(root, fromFile);
+  chownContents(root, owner);
+  return { files: filesOf(root).length - databases.length, databases: databases.length };
+}
+
+function isInside(file: string, folder: string): boolean {
+  const relative = path.relative(realpathSync(folder), realpathSync(file));
+  return !path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..';
 }
 
 /**
- * Restores a backup into `dataDir`, which must be empty (or absent); `replace` deletes what it holds first.
- * `fromFile` may lie inside it only when it is not replaced.
+ * Restores a backup into `dataDir`, which must be empty (or absent) unless `replace`. The archive is unpacked and
+ * checked beside the old data, on the same file system, and the old data is deleted only when the new data has taken
+ * its place: whatever fails before, a full disk too, changes nothing. This needs the space for both for a while.
+ * It first undoes a restore that was stopped half way (folder-exchange.ts).
  */
 export async function restoreDataDir(
   dataDir: string,
@@ -236,26 +292,26 @@ export async function restoreDataDir(
 ): Promise<BackupSummary> {
   if (!existsSync(fromFile)) throw new DataBackupError(`${fromFile} does not exist.`);
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  if (replace) emptyFolder(dataDir, path.resolve(fromFile));
-  if (readdirSync(dataDir).length > 0) {
+  settleExchange(dataDir);
+  if (!replace && entriesOf(dataDir).length > 0) {
     throw new DataBackupError(
       `${dataDir} is not empty: restore into an empty data folder, or replace its data (--replace).`,
     );
   }
-  await tar(['-xzf', fromFile], dataDir);
-  const staging = path.join(dataDir, SNAPSHOTS);
-  const manifest = path.join(staging, MANIFEST);
-  if (!existsSync(manifest)) throw new DataBackupError(`${fromFile} is not a Foliwake data backup (no ${MANIFEST}).`);
-  const databases = manifestDatabases(readFileSync(manifest, 'utf8'));
-  checkSnapshots(dataDir, databases);
-  for (const rel of databases) {
-    mkdirSync(path.dirname(path.join(dataDir, rel)), { recursive: true, mode: 0o700 });
-    // Archives of earlier versions hold databases that everyone may read.
-    chmodSync(path.join(staging, rel), PRIVATE_FILE);
-    renameSync(path.join(staging, rel), path.join(dataDir, rel));
+  if (isInside(fromFile, dataDir)) {
+    throw new DataBackupError(`${fromFile} lies in the data it would replace: move it out of the folder first.`);
   }
-  rmSync(staging, { recursive: true, force: true });
-  chmodSync(dataDir, 0o700);
-  chownToFolderOwner(dataDir);
-  return { files: filesOf(dataDir).length - databases.length, databases: databases.length };
+  const summary = await exchangeFor(dataDir, fromFile).catch((error: unknown) => {
+    settleExchange(dataDir);
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new DataBackupError(`${reason.replace(/\.$/, '')}. Nothing in ${dataDir} was changed.`, { cause: error });
+  });
+  settleExchange(dataDir); // the new data is in its place: the old data goes
+  return summary;
+}
+
+async function exchangeFor(dataDir: string, fromFile: string): Promise<BackupSummary> {
+  const summary = await unpackInto(beginExchange(dataDir), fromFile, statSync(dataDir));
+  completeExchange(dataDir);
+  return summary;
 }

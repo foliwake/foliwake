@@ -262,7 +262,13 @@ foliwake docker start
 
 `backup` runs while the server runs: every database in the volume is copied consistently (SQLite `VACUUM INTO`), the other files as they are; caches the server rebuilds (media variants, source download caches) are left out. Each database is consistent in itself; a publication that runs during the backup may be in one database and not yet in another, so take backups between publications when you can. The archive holds the server's secrets (`foliwake.env`, the sign-in secret, stored credentials): it is written private (0600); keep it so. A bucket on S3 or R2 is not in it: back that up with your provider.
 
-`restore` refuses while the instance runs. An empty volume takes the archive as it is; a volume with data needs `--replace`, which deletes that data first. To move to another computer, `install` an instance there, then stop it and restore with `--replace`. Without the CLI: `docker run --rm -v foliwake_data:/data -v "$PWD":/backup ghcr.io/foliwake/foliwake:main data backup --out /backup/foliwake.tar.gz` (and `data restore --from … --replace` with the server stopped).
+`restore` refuses while the instance runs. An empty volume takes the archive as it is; a volume with data needs `--replace`. To move to another computer, `install` an instance there, then stop it and restore with `--replace`. Without the CLI: `docker run --rm -v foliwake_data:/data -v "$PWD":/backup ghcr.io/foliwake/foliwake:main data backup --out /backup/foliwake.tar.gz` (and `data restore --from … --replace` with the server stopped).
+
+With `--replace` the old data is deleted last. The archive is read whole, unpacked and checked beside the old data
+first; then the two change places. When the archive is damaged, cut off or not a Foliwake backup, or when the disk is
+full, the restore stops with `Nothing in /data was changed` and the volume holds what it held before. For this the
+volume needs free space for the unpacked backup beside the old data. If there is not enough, give Docker more disk
+space, or restore into a new instance: its volume is nearly empty.
 
 ## Settings
 

@@ -823,6 +823,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - `foliwake docker backup` copies the data volume only, not an S3 or R2 bucket. Its databases are each consistent,
   not consistent with one another; there are no scheduled backups or retention (old archives stay until you delete
   them), and a restore on another computer needs an installed instance there first.
+- `foliwake docker restore --replace` (`foliwake data restore --replace`) needs free space for the unpacked backup beside
+  the old data until it is done; without it the restore stops and changes nothing. The restore checks the archive's
+  checksum and that every database it names is an SQLite file, not the records inside a database. When the process is
+  killed or the computer stops, unpacked or old data can stay in `.foliwake-restore` in the data folder. In the moment
+  in which old and new data change places, part of the old data can be only there: do not start the server, run the
+  restore again. It puts the old data back before it does anything else.
 - Back up the bucket and the state directory together. A state upgrade can be undone only by restoring the backup taken before it.
 - The blocks entry of an embedding app is declared in `components/components.json` (`"blocks"`) or, for a site
   whose descriptor the engine generates from its block folders, in `site.yaml` (`blocks: {entry, contract,

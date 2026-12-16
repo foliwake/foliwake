@@ -756,7 +756,7 @@ foliwake data restore [flags]
 | `--data <value>` | the data folder, empty (default: $FOLIWAKE_DATA_DIR, else /data) |
 | `--from <value>` | the archive `data backup` wrote |
 | `--json` | Format output as json. |
-| `--replace` | delete what the data folder holds first (cannot be undone) |
+| `--replace` | replace what the data folder holds; the old data is deleted once the new data is in its place |
 
 ```bash
 foliwake data restore --data /data --from /backup/foliwake.tar.gz
