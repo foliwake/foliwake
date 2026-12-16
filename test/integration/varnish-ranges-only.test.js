@@ -131,10 +131,12 @@ for (const [name, render] of Object.entries(TEMPLATES)) {
     });
 
     test('other files keep their cached copy, also when only the query names an indexed file', T, async () => {
-      for (const pathname of [audio.path, `${audio.path}?from=a.fwix`]) {
+      const withQuery = `${audio.path}?from=a.fwix`;
+      for (const pathname of [audio.path, withQuery]) {
         for (let time = 1; time <= 2; time += 1) assert.equal((await ask(pathname)).body.length, audio.size);
-        assert.equal(seenOf(pathname).length, 1, pathname);
       }
+      assert.equal(seenOf(audio.path).length, 1);
+      assert.equal(seenOf(withQuery).length, 0, 'the same stored copy');
     });
   });
 }

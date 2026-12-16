@@ -58,7 +58,11 @@ applications that embed pages keep reading the URLs they know.
 
 The delivery service answers both forms, with or without any prefix, so the setting needs no other
 configuration: route `<prefix>/*` to the delivery service at your CDN, and the old system keeps
-`/code/` and `/media/` if it uses them.
+`/code/` and `/media/` if it uses them. Route only your own prefix: a CDN that keys by address would
+store a copy of a file for every other one.
+
+A query string on a code or media address is ignored. The browser keeps such an answer, but a shared
+cache does not (`Cache-Control: private`), so name files without one where you can.
 
 ### `delivery.csp`
 

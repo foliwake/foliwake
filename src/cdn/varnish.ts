@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { PurgeRequest, Purger } from '../publish/index.js';
+import { ASSET_ADDRESS_VCL } from './varnish-assets.js';
 
 const CONFIG_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../config/varnish');
 const TEMPLATE = path.join(CONFIG_DIR, 'default.vcl.template');
@@ -57,7 +58,8 @@ export async function renderVcl({ backendHost = 'host.docker.internal', backendP
   return template
     .replaceAll('@BACKEND_HOST@', backendHost)
     .replaceAll('@BACKEND_PORT@', String(backendPort))
-    .replaceAll('@PURGE_TOKEN@', purgeToken);
+    .replaceAll('@PURGE_TOKEN@', purgeToken)
+    .replace('@ASSET_ADDRESS@', () => ASSET_ADDRESS_VCL);
 }
 
 /**
@@ -121,6 +123,7 @@ backend site_${index} {
     .replace('@SITE_BACKENDS@', backends)
     .replace('@BAN_TOKENS@', banTokens)
     .replace('@HOST_MAP@', hostMap)
+    .replace('@ASSET_ADDRESS@', () => ASSET_ADDRESS_VCL)
     .replaceAll('@BACKEND_HOST@', backendHost)
     .replaceAll('@BACKEND_PORT@', String(backendPort));
 }

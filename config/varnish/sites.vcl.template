@@ -7,7 +7,8 @@ vcl 4.1;
 #   the site. Unknown hosts are passed to the origin (which answers 404
 #   no-store) and are never cached; they cannot fill a site's cache.
 # - The cache key is (site, URL): every live host alias of a site shares one
-#   entry per URL; two sites never share one.
+#   entry per URL; two sites never share one. An immutable asset has one URL
+#   here, without its asset prefix and query string.
 # - Each site has its own backend (same origin address) whose probe asks the
 #   reserved /__cache-probe route on that site's first live host: 404 means
 #   the origin and that site's store answered, 503/refused means sick. Stale
@@ -27,10 +28,14 @@ backend unrouted {
   .first_byte_timeout = 10s;
 }
 
+# One address for each immutable asset (src/cdn/varnish-assets.ts).
+@ASSET_ADDRESS@
+
 sub vcl_recv {
   # Site identity is derived here only; client-supplied values are discarded.
   unset req.http.X-Site;
   unset req.http.X-Ban-Site;
+  unset req.http.X-Asset-Query; # set by asset_address only
   set req.http.X-Site-Host = std.tolower(regsub(regsub(req.http.Host, ":[0-9]*$", ""), "\.$", ""));
   set req.backend_hint = unrouted;
 
@@ -55,6 +60,7 @@ sub vcl_recv {
       if (req.http.X-Ban-Path !~ {"^/[^\s"?#]*$"}) {
         return (synth(400, "Invalid X-Ban-Path"));
       }
+      call asset_ban_path;
       ban("obj.http.X-Cache-Site == " + req.http.X-Ban-Site + " && obj.http.X-Cache-Path == " + req.http.X-Ban-Path);
       if (req.http.X-Ban-Path == "/") {
         # `/index.plain.html` is the root page's body too (recorded as /index). Ban
@@ -87,6 +93,8 @@ sub vcl_recv {
   if (req.http.Authorization || req.http.Cookie) {
     return (pass);
   }
+  # An asset has one stored copy, whatever prefix or query string it was asked with.
+  call asset_address;
   # Stale objects are used only while this site's origin probe is unhealthy
   # (stale-if-error); a healthy site is always asked once an object's TTL expired.
   if (std.healthy(req.backend_hint)) {
@@ -151,6 +159,7 @@ sub vcl_backend_response {
 }
 
 sub vcl_deliver {
+  call asset_cache_control;
   if (obj.hits > 0) {
     set resp.http.X-Cache = "HIT";
   } else {

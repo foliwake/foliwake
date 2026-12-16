@@ -21,6 +21,12 @@ command read it. An empty folder is fine: it is a source without pages yet.
 
 **A code release is refused because inputs are dirty.** Commit changes in the site's frontend Git repository, then run `pnpm foliwake code prepare` again. This check is separate from editing Markdown drafts.
 
+**A new site has no release yet (`SITE_NO_RELEASE`).** A site created without its code (`site create --no-code`, or a
+project whose Git history was too large to send) has nothing to show pages with. Run `foliwake preview` in the project
+folder linked to the site: it sends the code of the last commit, the server makes release 1 from it (the code and no
+pages, so nothing is published), and the pages go to the preview. Where the server itself has the code, `foliwake code
+prepare` makes release 1 as well.
+
 **Preview is unavailable from another machine.** Beyond loopback, preview requires HTTPS and a preview token. Keep both draft pages and draft media behind that protection. See [configuration and storage](/guide/configuration-storage).
 
 **An operation was interrupted.** With the same site configuration, run `pnpm foliwake operation recover --wait`, then inspect `pnpm foliwake site status`. If the state directory was lost or restored from an older backup, see [cache work after a state restore](#cache-work-after-a-state-restore). Keep current backups of both state and bucket.

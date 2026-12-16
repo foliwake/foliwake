@@ -625,6 +625,22 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `CODE_RELEASE_INVALID` until the key is removed and the pages name their dialect in their front matter.
   `create-foliwake` 0.8.0 wrote that default; 0.9.0 and later do not (their pages name `authoring: blocks-v3`).
   `foliwake preview` and `operation get` now give the reason (`The pushed code could not be prepared: …`).
+- A site created without code (`site create --no-code`) gets release 1 from its first `foliwake preview` in the linked
+  folder, or from the first `code prepare`; the help of `--no-code` names only the second.
+  - When the server stops after release 1 and before the preview, the code is live and the preview is not built:
+    `operation recover` says so (`PREVIEW_INTERRUPTED`), and the next preview goes on from release 1.
+  - A new site is bound to its storage when its first code is prepared, also when that code is refused. Until then
+    there is nothing to recover from: when the server stops during a push or a first preview of such a site,
+    `operation recover` ends with `SITE_NOT_ADOPTED`. After a stopped push, new pushes are refused (`PUSH_BUSY`) as
+    well, until `code prepare` on the server has bound the site and recovery has run. Without code on the server, make
+    a new site. Once the site is bound, recovery runs, also without a release. A first preview without code that the
+    server stopped before the site was bound is then told as `NOT_STARTED`, not as `SITE_NO_RELEASE`: nothing was
+    recorded of why it was refused. Preview again.
+  - Until release 1 no reference kind is known: a link such as `[text](go:home)` is a warning in the first push, and
+    the preview checks it with the code. Kinds named `data` or `file` do not pass that push.
+- A preview that brings code and `code prepare` take turns with the server's checkout of a site. `code deploy` and
+  branch previews (`branch update`) do not yet: one that runs while a preview replaces the checkout can fail. Run
+  it again; it names its commit, so it never takes the code of the preview instead.
 - In a folder linked to a site, `foliwake page check` checks the site's pages on the server; with `--content <dir>` it
   checks local files. A local check shows page paths in its messages; a check over HTTP still shows `<path>`.
   `foliwake dev` serves `<path>.plain.html` like preview and live (no headers of a release: it has none).
@@ -777,6 +793,15 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - The host of resized images is set per site (`media.cdnBase`) and again in an application's `foliwake.remote.json`
   (`app.media.base`); there is no installation-wide media host, and an application does not read it from delivery.
 - Varnish is the cache tested end to end. Cloudflare purge by tag and the Worker origin are available but are configured and operated by you ([deploy the Worker origin](/guide/deploy-cloudflare-worker)). Other CDN adapters do not exist yet.
+- A CDN that keys its cache by the whole address, in front of a Docker origin, its Varnish or the Worker, keeps one
+  copy of a code or media file for each asset prefix it is asked with, invented ones included (`/any/_thing/media/…`):
+  the delivery service answers every well-formed prefix. Let the CDN pass on or cache only the prefix your site uses
+  ([`delivery.assetPrefix`](/reference/site-settings#delivery-assetprefix)). Varnish and the Worker's own cache keep
+  one copy. Query strings on these files make no copies in a CDN that respects `Cache-Control: private`.
+- Page addresses are cached with their query string, as sent: `/a?x=1` and `/a?x=2` are two copies of the page in
+  Varnish. A copy answers for 5 minutes and stays in memory for a day, in case the origin goes down; the answer for
+  an address with no page stays for 1 minute. A purge of the page removes all its copies. Limit floods of invented
+  addresses in your proxy or CDN.
 - Operators provide and secure their own storage, backups, HTTPS and access protection. A preview exposed beyond loopback needs HTTPS and a preview token.
 - Wrong preview tokens (HTTP Basic `preview:<token>`) are not rate-limited per client. A guess has no realistic
   chance: `foliwake server` accepts only tokens of at least 32 characters, and the derived ones carry 256 bits.
