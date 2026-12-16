@@ -30,6 +30,7 @@ backend unrouted {
 
 # One address for each immutable asset (src/cdn/varnish-assets.ts).
 @ASSET_ADDRESS@
+@SLICE_RULES@
 
 sub vcl_recv {
   # Site identity is derived here only; client-supplied values are discarded.
@@ -55,6 +56,7 @@ sub vcl_recv {
       ban("obj.http.X-Cache-Site == " + req.http.X-Ban-Site + " && obj.http.X-Cache-Html == 1");
       return (synth(200, "Banned all HTML of site " + req.http.X-Ban-Site));
     }
+@SLICE_BAN@
     if (req.http.X-Ban-Path) {
       # A bare path: no whitespace or quotes, so it cannot add ban clauses.
       if (req.http.X-Ban-Path !~ {"^/[^\s"?#]*$"}) {
@@ -95,6 +97,7 @@ sub vcl_recv {
   }
   # An asset has one stored copy, whatever prefix or query string it was asked with.
   call asset_address;
+@SLICE_ADDRESS@
   # Stale objects are used only while this site's origin probe is unhealthy
   # (stale-if-error); a healthy site is always asked once an object's TTL expired.
   if (std.healthy(req.backend_hint)) {
@@ -116,6 +119,7 @@ sub vcl_backend_response {
   if (beresp.status != 206 && beresp.status != 416) {
     unset bereq.http.Range;
   }
+@SLICE_STORAGE@
   # The origin ignores query strings when it looks up a page, so every query
   # variant of a path is the same page: record the bare path for path BANs.
   set beresp.http.X-Cache-Path = regsub(bereq.url, "[?#].*$", "");
@@ -160,6 +164,7 @@ sub vcl_backend_response {
 
 sub vcl_deliver {
   call asset_cache_control;
+@SLICE_MARK@
   if (obj.hits > 0) {
     set resp.http.X-Cache = "HIT";
   } else {

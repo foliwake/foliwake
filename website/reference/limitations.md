@@ -426,14 +426,20 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     of `foliwake server` and are **off by default** (`FOLIWAKE_SLICES`,
     [settings](/guide/docker-installation#settings)). So far this is the server's part only:
     - Foliwake's own reader for web pages does not use slices yet, so turning them on makes no page faster today.
-    - They cannot be turned on together with the server's own Varnish (`foliwake docker install --cache varnish`),
-      which would keep them in the same memory as pages: the server refuses to start. No CDN in front was tried.
+    - Behind the server's own Varnish they need a storage of their own (`FOLIWAKE_CACHE_SLICE_STORAGE`), else the server
+      refuses to start. `foliwake docker install --cache varnish` cannot start Varnish with that storage yet, so for now
+      this works only with a Varnish that you start yourself. No CDN in front was tried.
+    - A Varnish with that storage must be started new with the rules that name it. One that ran other rules before has
+      pages among the slices, and slices can push those pages out; nothing detects this.
+    - All sites of a server share that storage, so one busy file can push out the slices of another. A site whose pages
+      set cookies gets no slices from Varnish.
     - The setting holds for every site of the server. `foliwake serve`, previews, the website history, `foliwake dev`
       and the Cloudflare Worker have no slices.
     - A slice is not hashed. If the storage once returns wrong bytes of the right length, browsers and caches may keep
       them, also after the storage was repaired. A year is only how long a copy normally counts as fresh: a cache may
-      renew it or go on serving it after that, so there is no deadline by which a wrong copy is gone, and no command
-      removes it from browsers or from caches that Foliwake does not run.
+      renew it or go on serving it after that, so there is no deadline by which a wrong copy is gone. The slices of one
+      file can be removed from the server's Varnish by a `BAN` request with the header `X-Ban-File`; there is no command
+      for it, and a fetch that was under way may store old bytes again. Browsers and other caches are not reached.
     - A whole file can be copied slice by slice, as it can by ranges, and the server does not see copies that a cache
       answers.
   - The history viewer and the Drupal review pages do not open an indexed file over 8 MiB (`403`).

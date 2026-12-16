@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { PurgeRequest, Purger } from '../publish/index.js';
 import { ASSET_ADDRESS_VCL } from './varnish-assets.js';
+import { withSliceRules } from './varnish-slices.js';
 
 const CONFIG_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../config/varnish');
 const TEMPLATE = path.join(CONFIG_DIR, 'default.vcl.template');
@@ -30,6 +31,8 @@ export interface VclOptions {
   backendHost?: string;
   backendPort: number;
   purgeToken: string;
+  /** The name of a storage of Varnish for slices alone (varnish-slices.ts); absent: no rules for slices. */
+  sliceStorage?: string | null;
 }
 
 /** One site of the multi-site VCL: its live host names and its own purge token. */
@@ -46,16 +49,23 @@ export interface SitesVclOptions {
   sites: VclSite[];
   /** A server with no site yet (`foliwake server`): every host is passed until one is created. */
   allowNoSites?: boolean;
+  /** The name of a storage of Varnish for slices alone (varnish-slices.ts); absent: no rules for slices. */
+  sliceStorage?: string | null;
 }
 
-export async function renderVcl({ backendHost = 'host.docker.internal', backendPort, purgeToken }: VclOptions): Promise<string> {
+export async function renderVcl({
+  backendHost = 'host.docker.internal',
+  backendPort,
+  purgeToken,
+  sliceStorage = null,
+}: VclOptions): Promise<string> {
   if (!Number.isInteger(backendPort)) throw new TypeError('backendPort must be an integer');
   if (!TOKEN_PATTERN.test(purgeToken ?? '')) {
     throw new TypeError('purgeToken must be at least 16 URL-safe characters');
   }
   if (!/^[A-Za-z0-9.-]+$/.test(backendHost)) throw new TypeError('invalid backendHost');
   const template = await readFile(TEMPLATE, 'utf8');
-  return template
+  return withSliceRules(template, sliceStorage)
     .replaceAll('@BACKEND_HOST@', backendHost)
     .replaceAll('@BACKEND_PORT@', String(backendPort))
     .replaceAll('@PURGE_TOKEN@', purgeToken)
@@ -68,7 +78,13 @@ export async function renderVcl({ backendHost = 'host.docker.internal', backendP
  * Each site's backend probe requests CACHE_PROBE_PATH with Host = its first host.
  */
 export async function renderSitesVcl(options: SitesVclOptions): Promise<string> {
-  const { backendHost = 'host.docker.internal', backendPort, sites, allowNoSites = false } = options;
+  const {
+    backendHost = 'host.docker.internal',
+    backendPort,
+    sites,
+    allowNoSites = false,
+    sliceStorage = null,
+  } = options;
   if (!Number.isInteger(backendPort)) throw new TypeError('backendPort must be an integer');
   if (!/^[A-Za-z0-9.-]+$/.test(backendHost)) throw new TypeError('invalid backendHost');
   const empty = !Array.isArray(sites) || (sites.length === 0 && !allowNoSites);
@@ -80,18 +96,23 @@ export async function renderSitesVcl(options: SitesVclOptions): Promise<string> 
     if (!SITE_ID_PATTERN.test(site?.id ?? '')) throw new TypeError(`invalid site id ${JSON.stringify(site?.id)}`);
     if (ids.has(site.id)) throw new TypeError(`duplicate site id ${site.id}`);
     ids.add(site.id);
-    if (!Array.isArray(site.hosts) || site.hosts.length === 0) throw new TypeError(`site ${site.id} needs at least one host`);
+    if (!Array.isArray(site.hosts) || site.hosts.length === 0)
+      throw new TypeError(`site ${site.id} needs at least one host`);
     for (const host of site.hosts) {
-      if (typeof host !== 'string' || !HOST_PATTERN.test(host)) throw new TypeError(`site ${site.id}: invalid host ${JSON.stringify(host)} (lowercase, no port)`);
+      if (typeof host !== 'string' || !HOST_PATTERN.test(host))
+        throw new TypeError(`site ${site.id}: invalid host ${JSON.stringify(host)} (lowercase, no port)`);
       if (hosts.has(host)) throw new TypeError(`host ${host} is assigned to both ${hosts.get(host)} and ${site.id}`);
       hosts.set(host, site.id);
     }
-    if (!TOKEN_PATTERN.test(site.purgeToken ?? '')) throw new TypeError(`site ${site.id}: purgeToken must be at least 16 URL-safe characters`);
-    if (tokens.has(site.purgeToken)) throw new TypeError(`sites ${tokens.get(site.purgeToken)} and ${site.id} share a purge token`);
+    if (!TOKEN_PATTERN.test(site.purgeToken ?? ''))
+      throw new TypeError(`site ${site.id}: purgeToken must be at least 16 URL-safe characters`);
+    if (tokens.has(site.purgeToken))
+      throw new TypeError(`sites ${tokens.get(site.purgeToken)} and ${site.id} share a purge token`);
     tokens.set(site.purgeToken, site.id);
   }
   const backends = sites
-    .map((site, index) => `probe site_${index}_probe {
+    .map(
+      (site, index) => `probe site_${index}_probe {
   # Site "${site.id}": the reserved probe route on its first live host.
   .request = "GET ${CACHE_PROBE_PATH} HTTP/1.1" "Host: ${site.hosts[0]}" "Connection: close";
   .expected_response = 404;
@@ -107,10 +128,14 @@ backend site_${index} {
   .probe = site_${index}_probe;
   .connect_timeout = 2s;
   .first_byte_timeout = 10s;
-}`)
+}`,
+    )
     .join('\n\n');
   const banTokens = sites
-    .map((site, index) => `    ${index === 0 ? 'if' : 'elsif'} (req.http.X-Purge-Token == "${site.purgeToken}") {\n      set req.http.X-Ban-Site = "${site.id}";\n    }`)
+    .map((site, index) => {
+      const test = `${index === 0 ? 'if' : 'elsif'} (req.http.X-Purge-Token == "${site.purgeToken}")`;
+      return `    ${test} {\n      set req.http.X-Ban-Site = "${site.id}";\n    }`;
+    })
     .join('\n');
   const hostMap = sites
     .map((site, index) => {
@@ -119,7 +144,8 @@ backend site_${index} {
     })
     .join('\n');
   const template = await readFile(SITES_TEMPLATE, 'utf8');
-  return template
+  const ofSite = 'obj.http.X-Cache-Site == " + req.http.X-Ban-Site + " && ';
+  return withSliceRules(template, sliceStorage, ofSite)
     .replace('@SITE_BACKENDS@', backends)
     .replace('@BAN_TOKENS@', banTokens)
     .replace('@HOST_MAP@', hostMap)
@@ -144,7 +170,12 @@ export interface VarnishPurger extends Purger {
   purge(request: Partial<Pick<PurgeRequest, 'urls' | 'allHtml' | 'allMutable'>>): Promise<void>;
 }
 
-export function createVarnishPurger({ endpoint, token, fetch: fetchImpl = fetch, timeoutMs = 5000 }: VarnishPurgerOptions): VarnishPurger {
+export function createVarnishPurger({
+  endpoint,
+  token,
+  fetch: fetchImpl = fetch,
+  timeoutMs = 5000,
+}: VarnishPurgerOptions): VarnishPurger {
   const base = endpoint.replace(/\/+$/, '');
 
   async function ban(headers: Record<string, string>): Promise<void> {

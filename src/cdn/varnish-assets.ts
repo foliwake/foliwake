@@ -12,7 +12,11 @@ const NOT_RESERVED = `(?!(?:${RESERVED_PREFIXES.join('|')})/)`;
 // can give back what the next part needs, and Varnish then has no way back to remember: with a long address it would
 // run out of regular expression stack and answer 503.
 const WITHOUT_WAY_BACK = PREFIXED_ASSET_PATTERN.replace(/[+*]/g, '$&+');
-const PREFIXED_ASSET = WITHOUT_WAY_BACK.replace('^', `^${NOT_RESERVED}`);
+/** An asset under a prefix, as Varnish matches it: `\\1` is the prefix, `\\2` the address without it. */
+export const PREFIXED_ASSET = WITHOUT_WAY_BACK.replace('^', `^${NOT_RESERVED}`);
+
+/** The condition under which an address may lose its prefix: the prefix is no longer than the origin takes. */
+export const PREFIX_IS_TAKEN = `regsub(req.url, "${PREFIXED_ASSET}", "\\1") !~ "^.{${ASSET_PREFIX_MAX_LENGTH + 1}}"`;
 
 // The shapes the origin serves as immutable. Any other address keeps its query string.
 const ASSET_WITH_QUERY = '^/(?:code/cd_[0-9a-f]+/[^?#]+|media/[0-9a-f]{64}\\.[a-z0-9]+)[?#]';
@@ -23,7 +27,7 @@ const ASSET_WITH_QUERY = '^/(?:code/cd_[0-9a-f]+/[^?#]+|media/[0-9a-f]{64}\\.[a-
  */
 export const ASSET_ADDRESS_VCL = `sub asset_address {
   # \`/news/_fw/media/…\` is \`/media/…\`. A prefix longer than the origin takes is left as it is, for its 404.
-  if (regsub(req.url, "${PREFIXED_ASSET}", "\\1") !~ "^.{${ASSET_PREFIX_MAX_LENGTH + 1}}") {
+  if (${PREFIX_IS_TAKEN}) {
     set req.url = regsub(req.url, "${PREFIXED_ASSET}", "\\2");
   }
   # The query string of an asset is ignored by the origin. It is remembered for the answer.
