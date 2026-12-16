@@ -52,7 +52,7 @@ const LOCAL_PATH = {
  */
 const FOLIWAKE_HOST = /\b(?:[a-z0-9-]+\.)*foliwake\.(?:dev|org)\b/gi;
 const PUBLIC_HOSTS = new Set(
-  ['', 'www.', 'docs.', 'sdk.', 'demo.', 'sidekick.', 'cloud.'].map((sub) => `${sub}foliwake.org`),
+  ['', 'www.', 'docs.', 'sdk.', 'showroom.', 'demo.', 'sidekick.', 'cloud.'].map((sub) => `${sub}foliwake.org`),
 );
 
 /**
