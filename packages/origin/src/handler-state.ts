@@ -59,8 +59,8 @@ export interface CacheTarget {
 
 /** A stored file's size, and whether an answer to a range has stated it in this process (ranges-only-assets.ts). */
 export interface AssetSize {
-  bytes: number;
-  isConfirmed: boolean;
+  readonly bytes: number;
+  readonly isConfirmed: boolean;
 }
 
 export interface HandlerState extends IndexReadState {

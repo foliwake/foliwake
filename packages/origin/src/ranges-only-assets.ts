@@ -5,7 +5,7 @@ import type { OutgoingHttpHeaders } from 'node:http';
 import { type StreamResult, contentRangeOf } from '@foliwake/versioned-repository/store';
 import { countedStream, openOrFail, refuseOverCeiling } from './asset-streams.js';
 import { Unavailable } from './errors.js';
-import type { HandlerState } from './handler-state.js';
+import type { AssetSize, HandlerState } from './handler-state.js';
 import { type RangesOnlyAnswer, decideRangesOnly, rangesOnlyAnswer } from './ranges-only.js';
 import { translated } from './release-reads.js';
 import { type Exchange, send, sendStream } from './responses.js';
@@ -21,24 +21,34 @@ export interface RangesOnlyAsset {
 /** A part of a file as the store opened it. */
 export type OpenedPart = Extract<StreamResult, { status: 'ok' }>;
 
+/** Whether a store's statement of a size is one: whole bytes, none or more. Anything else is neither used nor kept. */
+export function isByteCount(size: unknown): size is number {
+  return Number.isSafeInteger(size) && (size as number) >= 0;
+}
+
 /**
- * The size of an eligible media file, without its bytes. The key names the bytes, so a size once read stays true. An
+ * The size of an eligible media file, without its bytes, and whether it is proved: one record, because another
+ * request may replace the remembered one at any time. The key names the bytes, so a size once read stays true. An
  * origin that cannot ask for a size cannot tell a small file from a large one, and sends neither.
  */
-export async function assetSize(state: HandlerState, key: string): Promise<number> {
+export async function assetSize(state: HandlerState, key: string): Promise<AssetSize> {
   const known = state.assetSizes.get(key);
-  if (known !== undefined) return known.bytes;
+  if (known !== undefined) return known;
   const { objectHead } = state;
   if (!objectHead) throw new Unavailable(`the size of ${key} cannot be told without reading it`);
   const facts = await translated(key, () => objectHead(key));
   if (facts.status === 'missing') throw new Unavailable(`eligible asset ${key} is missing from the store`);
-  state.assetSizes.set(key, { bytes: facts.size, isConfirmed: false });
-  return facts.size;
+  if (!isByteCount(facts.size)) throw new Unavailable(`asset ${key}: the store states ${facts.size} as its size`);
+  const size = { bytes: facts.size, isConfirmed: false };
+  state.assetSizes.set(key, size);
+  return size;
 }
 
 /** Keeps a size that the store stated with an answer to a range, not with metadata alone. */
-export function confirmAssetSize(state: HandlerState, key: string, bytes: number): void {
-  state.assetSizes.set(key, { bytes, isConfirmed: true });
+export function confirmAssetSize(state: HandlerState, key: string, bytes: number): AssetSize {
+  const size = { bytes, isConfirmed: true };
+  state.assetSizes.set(key, size);
+  return size;
 }
 
 export function dropPart(opened: OpenedPart): void {

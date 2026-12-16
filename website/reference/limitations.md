@@ -421,7 +421,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - The setting holds for every site of the server. `foliwake serve`, previews, the website history, `foliwake dev`
       and the Cloudflare Worker have no slices.
     - A slice is not hashed. If the storage once returns wrong bytes of the right length, browsers and caches may keep
-      them for up to a year, also after the storage was repaired, and there is no command that removes them.
+      them, also after the storage was repaired. A year is only how long a copy normally counts as fresh: a cache may
+      renew it or go on serving it after that, so there is no deadline by which a wrong copy is gone, and no command
+      removes it from browsers or from caches that Foliwake does not run.
     - A whole file can be copied slice by slice, as it can by ranges, and the server does not see copies that a cache
       answers.
   - The history viewer and the Drupal review pages do not open an indexed file over 8 MiB (`403`).

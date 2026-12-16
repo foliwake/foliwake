@@ -1107,7 +1107,7 @@ file and may be shorter. The expression is `SLICE_ADDRESS_PATTERN` (`@foliwake/o
 | `<n>` past the end; a file of at most 8 MiB, which is sent whole; a file no release lists | `404` |
 | any other address below `/media/<name>.fwix/`: another spelling, another size, a query string | `404` |
 | an emergency restriction on the slice's path or on the file's | `403` |
-| the store fails, or its answer does not prove what is needed (below) | `503`, `Retry-After: 30` |
+| the store fails in any way, or its answer does not prove what is needed (below) | `503`, `Retry-After: 30` |
 
 - **Headers of a `200`:** `Content-Type: application/octet-stream`, `Content-Length`, `X-Content-Type-Options: nosniff`
   and `Cache-Control: public, max-age=31536000, immutable, no-transform`. Every `403`, `404`, `405`, `412` and `503` is
@@ -1122,12 +1122,12 @@ file and may be shorter. The expression is `SLICE_ADDRESS_PATTERN` (`@foliwake/o
   name that range, the same size of the file and the length, and the body must end with exactly that many bytes
   before any header is sent.
 - **What proves a size.** The size an origin asks for once comes from the object's metadata and may be wrong. It is
-  enough to try a read, which then confirms or contradicts it. It is not enough for a `404`: that needs a size which
-  an answer to a range has stated in this process. Where there is none, the origin asks for one byte at the start of
-  the slice. A `206` states the total, and the request is decided again with it; a refusal proves the total that it
-  names itself. A total that the S3 adapter had to ask for by a `HEAD` after a `416` without one proves nothing
-  (`totalFrom` of the store's answer tells the two apart), and the answer is `503`. After every `503` the size is
-  forgotten and asked for again.
+  enough to try a read, which then confirms or contradicts it. It is not enough for a `404`: that needs a size which an
+  answer to a range has stated in this process, as a whole number of bytes, none or more. Where there is none, the
+  origin asks for one byte at the start of the slice. A `206` states the total, and the request is decided again with
+  it; a refusal proves the total that it names itself. A total that the S3 adapter had to ask for by a `HEAD` after a
+  `416` without one proves nothing (`totalFrom` of the store's answer tells the two apart), and the answer is `503`.
+  After every `503` the size is forgotten and asked for again.
 - **Order.** The emergency restrictions, the form of the address, eligibility (§2.1), the size, the read, the
   conditions. No response cache of the origin is asked or filled.
 - **Cost.** After the first request for a file, which asks for its size, a slice is one ranged `GET` of the bucket. A
@@ -1135,8 +1135,10 @@ file and may be shorter. The expression is `SLICE_ADDRESS_PATTERN` (`@foliwake/o
   it was stored in one piece.
 
 **Wrong bytes.** What §8.6.2 says of a range holds for a slice: its bytes are counted, not hashed. The difference is
-that caches keep it. If a store once returns wrong bytes of the right length, the copy stays in a cache until it is
-evicted or expires, also after the object was repaired.
+that caches keep it. If a store once returns wrong bytes of the right length, a copy of them may outlive the repair of
+the object. A year is the normal freshness of a copy and no deadline: a cache may drop it earlier, freshen it by a
+`HEAD` ([RFC 9111 §4.3.5](https://www.rfc-editor.org/rfc/rfc9111#section-4.3.5)) or serve it stale. An ordinary `GET`
+of an expired copy fetches the bytes again.
 
 **Varnish.** The configurations of this version have no rules for slices. They would keep them for a year in the same
 storage as pages, so that reading through a large file could push pages out. `foliwake server` therefore refuses to

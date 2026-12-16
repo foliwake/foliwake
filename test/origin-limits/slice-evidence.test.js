@@ -316,3 +316,179 @@ describe('an S3 bucket', () => {
     assertAnswer(await ask(sliceAddress(file, 9999)), NOT_FOUND);
   });
 });
+
+describe('requests that meet on one size', () => {
+  /** A promise and what settles it. */
+  function gate() {
+    let open;
+    const opened = new Promise((resolve) => {
+      open = resolve;
+    });
+    return { open, opened };
+  }
+
+  const microtasks = async (count) => {
+    for (let turn = 0; turn < count; turn += 1) await null;
+  };
+
+  // Two requests for the last slice of a file whose metadata says one slice too few. The first already asks for the
+  // byte that proves the size, the second still waits for the metadata. `order` lets the two answers arrive with
+  // `turns` steps of the runtime between them, so that each place where a request can stop is met once.
+  async function meeting(order, turns) {
+    const { ask, lies, reads } = await origin();
+    const [metadata, proof] = [gate(), gate()];
+    const last = lastSlice(file);
+    let heads = 0;
+    const bothAsked = gate();
+    lies.head = async (facts) => {
+      heads += 1;
+      if (heads === 2) {
+        bothAsked.open();
+        await metadata.opened;
+      } else {
+        await bothAsked.opened;
+      }
+      return withSize(-SLICE)(facts);
+    };
+    const asking = gate();
+    lies.open = async (honest, range) => {
+      if (range !== `bytes=${last * SLICE}-${last * SLICE}`) return honest();
+      const opened = await honest();
+      asking.open();
+      await proof.opened;
+      return opened;
+    };
+    const answers = [0, 1].map(() => ask(sliceAddress(file, last)));
+    await asking.opened;
+    const gates = { metadata, proof };
+    gates[order[0]].open();
+    await microtasks(turns);
+    gates[order[1]].open();
+    for (const response of await Promise.all(answers)) {
+      assertAnswer(response, sliceOk(bytesOfSlice(file, last).length), `${order} after ${turns}`);
+      assert.ok(response.body.equals(bytesOfSlice(file, last)));
+    }
+    assert.ok(reads.length >= 4);
+  }
+
+  for (const order of [
+    ['metadata', 'proof'],
+    ['proof', 'metadata'],
+  ]) {
+    test(`a proof by one is not taken for the size of the other: ${order.join(', then ')}`, T, async () => {
+      for (let turns = 0; turns < 24; turns += 1) await meeting(order, turns);
+    });
+  }
+});
+
+describe('a total that is no number of bytes', () => {
+  const past = lastSlice(file) + 1;
+  const start = past * SLICE;
+  const totals = { negative: -1, 'a fraction': 100.5, 'not a number': NaN, infinite: -Infinity, text: '100' };
+  const range = { Range: 'bytes=0-9' };
+
+  /** The file's own address after such an answer: still a part of the true size, and never the whole file. */
+  async function assertOwnAddress(ask, name) {
+    assert.equal((await ask(file.path)).status, 403, name);
+    const part = await ask(file.path, { headers: range });
+    assert.equal(part.status, 206, name);
+    assert.equal(part.headers['content-range'], `bytes 0-9/${file.size}`, name);
+  }
+
+  for (const [name, totalSize] of Object.entries(totals)) {
+    test(`${name}: proves nothing in a refusal, and in metadata it is no size`, T, async () => {
+      const { ask, lies, reads } = await origin();
+      lies.open = () => ({ status: 'unsatisfiable', totalSize, totalFrom: 'refusal' });
+      assertAnswer(await ask(sliceAddress(file, past)), UNAVAILABLE);
+      lies.open = undefined;
+      await assertTrue(ask, file, 0, 'the first slice after the repair');
+      assert.equal(reads.filter((read) => read === 'head').length, 2, 'the size was forgotten');
+      await assertOwnAddress(ask, name);
+
+      const other = await origin();
+      other.lies.head = (facts) => ({ ...facts, size: totalSize });
+      for (const address of [sliceAddress(file, 0), file.path]) {
+        assertAnswer(await other.ask(address, { headers: range }), UNAVAILABLE, address);
+      }
+      assertAnswer(await other.ask(file.path), UNAVAILABLE, 'never the whole file');
+      other.lies.head = undefined;
+      await assertTrue(other.ask, file, 0, 'repaired');
+      await assertOwnAddress(other.ask, name);
+    });
+  }
+
+  for (const total of ['9007199254740992', '9007199254740993', `${start}.5`, '-1', '1e9', '0x10', '']) {
+    test(`"${total}" in a Content-Range`, T, async () => {
+      const { ask, lies } = await origin();
+      lies.open = async (honest) => ({
+        ...(await honest('bytes=0-0')),
+        contentRange: `bytes ${start}-${start}/${total}`,
+      });
+      assertAnswer(await ask(sliceAddress(file, past)), UNAVAILABLE);
+      lies.open = undefined;
+      assertAnswer(await ask(sliceAddress(file, past)), NOT_FOUND);
+      await assertOwnAddress(ask, total);
+    });
+  }
+
+  test('a fraction that metadata and the part agree on is no size either', T, async () => {
+    const { ask, lies } = await origin();
+    const size = file.size + 0.5;
+    lies.head = (facts) => ({ ...facts, size });
+    lies.open = async (honest, asked) => {
+      return { ...(await honest()), contentRange: `${asked.replace('=', ' ')}/${size}` };
+    };
+    assertAnswer(await ask(sliceAddress(file, 0)), UNAVAILABLE);
+    assertAnswer(await ask(file.path, { headers: range }), UNAVAILABLE);
+  });
+});
+
+describe('a store operation that rejects, with any error, is a 503', () => {
+  const failures = {
+    'an ordinary error': () => new Error('socket hang up'),
+    'a type error': () => new TypeError('fetch failed'),
+    'no error object': () => 'down',
+  };
+  const past = lastSlice(file) + 1;
+  for (const [name, failure] of Object.entries(failures)) {
+    const reject = async () => {
+      throw failure();
+    };
+    const throwAtOnce = () => {
+      throw failure();
+    };
+    for (const [how, fail] of Object.entries({ rejected: reject, thrown: throwAtOnce })) {
+      test(`${name}, ${how}: by head() and by open(), for a slice and for the file's own address`, T, async () => {
+        for (const operation of ['head', 'open']) {
+          const { ask, lies } = await origin();
+          lies[operation] = fail;
+          const requests = [
+            [sliceAddress(file, 0), {}],
+            [sliceAddress(file, 0), { method: 'HEAD' }],
+            [sliceAddress(file, 0), { headers: { 'If-None-Match': '*' } }],
+            [sliceAddress(file, past), {}],
+            [file.path, { headers: { Range: 'bytes=0-9' } }],
+          ];
+          for (const [address, options] of requests) {
+            assertAnswer(await ask(address, options), UNAVAILABLE, `${operation} ${address}`);
+          }
+          lies[operation] = undefined;
+          await assertTrue(ask, file, 0, 'repaired');
+          await assertTrue(ask, file, past, 'repaired, past the end');
+        }
+      });
+    }
+  }
+
+  test('by the read that proves the file is published', T, async () => {
+    const down = { isDown: true };
+    const get = async (key) => {
+      if (down.isDown) throw new Error('socket hang up');
+      return store.get(key);
+    };
+    const { ask } = await origin({ store: { get, head: store.head } });
+    assertAnswer(await ask(sliceAddress(file, 0)), UNAVAILABLE);
+    down.isDown = false;
+    await assertTrue(ask, file, 0, 'repaired');
+  });
+});

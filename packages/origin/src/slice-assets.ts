@@ -11,8 +11,15 @@ import { countedStream, openOrFail, refuseOverCeiling } from './asset-streams.js
 import { type SliceAddress, sliceAddressOf } from './asset-urls.js';
 import { eligibleMediaKey } from './eligibility.js';
 import { NotFound, Unavailable } from './errors.js';
-import type { HandlerState } from './handler-state.js';
-import { type OpenedPart, assetSize, confirmAssetSize, dropPart, openExactPart } from './ranges-only-assets.js';
+import type { AssetSize, HandlerState } from './handler-state.js';
+import {
+  type OpenedPart,
+  assetSize,
+  confirmAssetSize,
+  dropPart,
+  isByteCount,
+  openExactPart,
+} from './ranges-only-assets.js';
 import { type Exchange, send } from './responses.js';
 import { type ByteSpan, SLICE_BYTES, sliceAnswer, sliceSpan } from './slices.js';
 
@@ -22,17 +29,17 @@ const ONE_BYTE_PART = /^bytes (\d+)-(\d+)\/(\d+)$/;
 function statedSize(opened: Awaited<ReturnType<typeof openOrFail>>, start: number): number | null {
   if (opened.status === 'unsatisfiable') {
     const { totalFrom, totalSize } = opened;
-    const isProved = totalFrom === 'refusal' && totalSize !== null && totalSize <= start;
+    const isProved = totalFrom === 'refusal' && isByteCount(totalSize) && totalSize <= start;
     return isProved ? totalSize : null;
   }
   const [, first, last, total] = ONE_BYTE_PART.exec(opened.contentRange ?? '') ?? [];
   const isAskedByte = first === String(start) && last === first && opened.size === 1;
   const size = Number(total);
-  return isAskedByte && Number.isSafeInteger(size) && size > start ? size : null;
+  return isAskedByte && isByteCount(size) && size > start ? size : null;
 }
 
 /** Asks the store for one byte where the slice would start: its answer says how long the file is. */
-async function confirmedSize(state: HandlerState, { key, n }: SliceAddress): Promise<number> {
+async function confirmedSize(state: HandlerState, { key, n }: SliceAddress): Promise<AssetSize> {
   const { assetStreams } = state;
   if (!assetStreams) throw new Unavailable(`asset ${key}: this origin cannot read a part of a file`);
   const start = n * SLICE_BYTES;
@@ -40,19 +47,18 @@ async function confirmedSize(state: HandlerState, { key, n }: SliceAddress): Pro
   if (opened.status === 'ok') dropPart(opened);
   const size = statedSize(opened, start);
   if (size === null) throw new Unavailable(`asset ${key}: the store does not prove its size at byte ${start}`);
-  confirmAssetSize(state, key, size);
-  return size;
+  return confirmAssetSize(state, key, size);
 }
 
 /** The span of a slice and the size it was decided by. No slice by an unproved size: the size is proved first. */
 async function spanOf(state: HandlerState, address: SliceAddress): Promise<{ span: ByteSpan; size: number } | null> {
   const size = await assetSize(state, address.key);
-  const span = sliceSpan(address.n, size);
-  if (span !== null) return { span, size };
-  if (state.assetSizes.get(address.key)?.isConfirmed) return null;
+  const span = sliceSpan(address.n, size.bytes);
+  if (span !== null) return { span, size: size.bytes };
+  if (size.isConfirmed) return null;
   const proved = await confirmedSize(state, address);
-  const provedSpan = sliceSpan(address.n, proved);
-  return provedSpan === null ? null : { span: provedSpan, size: proved };
+  const provedSpan = sliceSpan(address.n, proved.bytes);
+  return provedSpan === null ? null : { span: provedSpan, size: proved.bytes };
 }
 
 /** The bytes of an opened part, whole: they are held to their number before any header is sent. */
