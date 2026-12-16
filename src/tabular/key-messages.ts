@@ -49,7 +49,8 @@ export const secretInHeader = (file: string, position: number): TableProblem =>
 
 /** A list that names columns, and one column whose own name is that list. */
 export function twoMeanings(flag: string, list: string, names: readonly string[]): TableProblem {
-  const what = `${flag} ${list} can mean the columns ${quoted(names)}, or the one column "${list}".`;
+  const noun = names.length === 1 ? 'column' : 'columns';
+  const what = `${flag} ${list} can mean the ${noun} ${quoted(names)}, or the one column "${list}".`;
   return new TableProblem(`${what}\nGive that column a name without a comma in the first line of the table.`);
 }
 

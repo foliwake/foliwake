@@ -4,7 +4,7 @@
 // every sorted row counted into the file; the whole check on the new file; then the rename into place. Output for
 // people holds names and counts only.
 import { mkdtempSync } from 'node:fs';
-import { chmod, lstat, open, rename, rm, type FileHandle } from 'node:fs/promises';
+import { open, rename, rm, type FileHandle } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -24,6 +24,7 @@ import { compareWithExisting } from './existing-file.js';
 import { ExternalSorter, type SortEntry } from './external-sort.js';
 import { fileRangeSource } from './file-source.js';
 import { type InputFormat, inputRows, inputSpec } from './input-rows.js';
+import { keepPermissions } from './permissions.js';
 import { groupedRecords, type RecordOut } from './records-of-entries.js';
 import { onInterrupt } from './scratch.js';
 import { siteSecrets } from './site-secrets.js';
@@ -192,15 +193,6 @@ async function assemble(parts: Awaited<ReturnType<typeof writeParts>>, target: s
   } finally {
     await out.close();
   }
-}
-
-/** A file that is replaced keeps who may read it: the new one gets its permissions. */
-async function keepPermissions(file: string, replaced: string): Promise<void> {
-  const before = await lstat(replaced).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
-  if (before?.isFile()) await chmod(file, before.mode & 0o777);
 }
 
 async function verifyPath(file: string): Promise<VerifyReport> {

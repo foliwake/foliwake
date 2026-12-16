@@ -27,6 +27,13 @@ afterEach(() => rmSync(folder, { recursive: true, force: true }));
 const write = (name, text) => writeFileSync(path.join(folder, name), text);
 const read = (name) => readFileSync(path.join(folder, name));
 
+/** No file of the result, and no staging folder of one. */
+const assertNoFile = () =>
+  assert.deepEqual(
+    readdirSync(folder).filter((name) => name.includes('.fwix')),
+    [],
+  );
+
 function build(args, env = {}) {
   const options = { cwd: folder, env: { ...process.env, ...env }, timeout: 60_000, killSignal: 'SIGKILL' };
   return new Promise((resolve) => {
@@ -122,7 +129,7 @@ describe('a refusal in plain words leaves no file', T, () => {
     write('t.csv', csv);
     const run = await build(['t.csv', ...args, '--out', 'x.fwix'], env);
     assert.equal(run.code, 1);
-    assert.ok(!readdirSync(folder).some((name) => name.includes('.fwix')));
+    assertNoFile();
     return run;
   }
 
@@ -193,6 +200,16 @@ describe('a refusal in plain words leaves no file', T, () => {
         /id,name can mean the columns "id", "name", or the one column "id,name"\.\nGive that column/,
       );
     }
+    const repeated = 'id,name,"name,name","name,"\n1,SECRET,a,b\n';
+    for (const list of ['name,name', 'name,']) {
+      for (const args of [
+        ['--key', 'id', '--columns', list],
+        ['--key', list],
+      ]) {
+        const { stderr } = await refused(repeated, args);
+        assert.ok(stderr.includes(`${list} can mean the column "name", or the one column "${list}".\n`), stderr);
+      }
+    }
     write('t.csv', 'id,"Town, country"\n1,Batumi\n');
     const one = await build(['t.csv', '--key', 'id', '--columns', 'Town, country', '--out', 'x.fwix']);
     assert.match(one.stdout, /^These 2 columns become public: id, Town, country\n/);
@@ -240,8 +257,11 @@ describe('the credentials of the site', T, () => {
   test('in a row: its place, and the count of what was compared when there is none', async () => {
     write('t.csv', `id,name\na,${SECRET}\n`);
     const args = ['t.csv', '--key', 'id', ...CONFIG, '--out', 'x.fwix'];
-    const { stderr } = await build(args, ENV);
+    const { code, stderr } = await build(args, ENV);
+    assert.equal(code, 1);
     assert.match(stderr, /t\.csv, row 2: the column "name" holds a password or key of this site\./);
+    assert.ok(!stderr.includes(SECRET));
+    assertNoFile();
     const clean = await build(args, { DEMO_TOKEN: 'another' });
     assert.match(clean.stdout, /\nsecret check: 1 credential value\(s\) of .*site\.json\.\n$/);
   });
@@ -287,6 +307,7 @@ describe('the credentials of the site', T, () => {
       const retry = await build(words, ENV);
       assert.equal(retry.code, 1);
       assert.match(retry.stderr, /c\.csv, row 2: the column "note" holds a password or key/);
+      assertNoFile();
     }
   });
 });

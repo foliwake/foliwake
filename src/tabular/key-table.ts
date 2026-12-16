@@ -61,8 +61,10 @@ const DELIMITERS: readonly CsvDelimiter[] = [',', ';', '\t'];
 function namesIn(flag: string, list: string, header: readonly string[]): string[] {
   const parts = list.split(',').map((name) => (header.includes(name) ? name : name.trim()));
   const names = [...new Set(parts.filter((name) => name !== ''))];
-  if (names.length < 2 || !header.includes(list)) return names;
-  if (names.every((name) => header.includes(name))) throw twoMeanings(flag, list, names);
+  // Whatever is left of the list, "name,name" and "name," too: the text that was typed may be one name.
+  const isOneName = list.includes(',') && header.includes(list);
+  if (!isOneName) return names;
+  if (names.length > 0 && names.every((name) => header.includes(name))) throw twoMeanings(flag, list, names);
   return [list];
 }
 
