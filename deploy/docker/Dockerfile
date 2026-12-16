@@ -85,8 +85,10 @@ COPY site-kit site-kit
 # Apache-2.0 text (each plugins/<p> carries its own copy).
 COPY foliwake.plugins.json LICENSE ./
 COPY deploy/docker/bin/ /usr/local/bin/
+# /data: a command run as another user (docker run --user) may see that there is no configuration in an empty one.
+# `foliwake server` makes it 0700 at every start, before it writes anything.
 RUN chmod 0755 /usr/local/bin/foliwake \
- && mkdir -p /data && chown node:node /data && chmod 0700 /data \
+ && mkdir -p /data && chown node:node /data && chmod 0711 /data \
  && mkdir -p /varnish && chown node:node /varnish && chmod 0700 /varnish \
  && foliwake source plugins --json > /tmp/plugins.json \
  && node -e 'const r=JSON.parse(require("fs").readFileSync("/tmp/plugins.json","utf8"));const ids=(r.plugins||[]).map(p=>p.id);if((r.problems||[]).length){console.error("plugin registry problems:",JSON.stringify(r.problems));process.exit(1)}for(const id of ["drupal","git-markdown","google-docs","google-drive-markdown","local-markdown"]) if(!ids.includes(id)){console.error("plugin missing:",id);process.exit(1)}' \
@@ -98,9 +100,10 @@ RUN chmod 0755 /usr/local/bin/foliwake \
 # engine reads it; the list comes from dist/blocks/site-kit.js. The script is mounted, not copied.
 RUN --mount=type=bind,source=deploy/docker/check-engine-files.mjs,target=/tmp/check-engine-files.mjs \
     node /tmp/check-engine-files.mjs /app/dist/blocks/site-kit.js
+# The default configuration of the commands that run in the container; FOLIWAKE_CONFIG stays free for the user.
 ENV NODE_ENV=production NODE_NO_WARNINGS=1 \
     FOLIWAKE_DATA_DIR=/data \
-    FOLIWAKE_CONFIG=/data/foliwake.config.json \
+    FOLIWAKE_DEFAULT_CONFIG=/data/foliwake.config.json \
     FOLIWAKE_LISTEN_HOST=0.0.0.0 \
     FOLIWAKE_PORT=8080 \
     FOLIWAKE_PUBLIC_ORIGIN=http://localhost:8080

@@ -175,6 +175,14 @@ test('Dockerfile: one command, one port, one volume; no setup wizard', async () 
   assert.doesNotMatch(dockerfile, /foliwake-setup|\/secrets|\/site(?![\w-])|starter/);
 });
 
+test("Dockerfile: the server's configuration is a default; an empty /data can be looked into", async () => {
+  const dockerfile = await read('deploy/docker/Dockerfile');
+  assert.match(dockerfile, /^ +FOLIWAKE_DEFAULT_CONFIG=\/data\/foliwake\.config\.json \\$/m);
+  assert.doesNotMatch(dockerfile, /FOLIWAKE_CONFIG=/, 'FOLIWAKE_CONFIG is for the person who runs the container');
+  // Any user id can tell that there is no configuration; the server makes the folder 0700 at its start.
+  assert.match(dockerfile, /chmod 0711 \/data/);
+});
+
 test('compose: a thin optional example around the same image, loopback by default', async () => {
   const compose = YAML.parse(await read('deploy/docker/compose.yaml'), { merge: true });
   // The server, and Jaeger only in the optional `observability` profile (next test).

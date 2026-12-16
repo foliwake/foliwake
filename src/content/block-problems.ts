@@ -21,6 +21,11 @@ export function blockIssueDiagnostic(issue: SiteBlockIssue, file: string, soft: 
   return soft && isCodeIssue(issue.code) ? { ...diagnostic, severity: 'warning' } : diagnostic;
 }
 
+// One problem in the box: its code, what is wrong and, when the problem has one, the fix.
+function problemText({ code, message, fix }: SiteBlockIssue): string {
+  return fix ? `${code}: ${message} ${fix}` : `${code}: ${message}`;
+}
+
 /** What a soft-mode page shows instead of a block the code cannot build. */
 export function problemBox(name: string, issues: readonly SiteBlockIssue[]): Element {
   const first = issues[0];
@@ -31,7 +36,10 @@ export function problemBox(name: string, issues: readonly SiteBlockIssue[]): Ele
     properties: { dataFoliwakeProblem: first?.code ?? 'BLOCKS_UNKNOWN' },
     children: [
       { type: 'element', tagName: 'p', properties: {}, children: [{ type: 'element', tagName: 'strong', properties: {}, children: [text(`Block :::${name} cannot be shown with this code.`)] }] },
-      ...issues.map((issue) => ({ type: 'element' as const, tagName: 'p', properties: {}, children: [text(`${issue.code}: ${issue.message}`)] })),
+      ...issues.map((issue) => {
+        const children = [text(problemText(issue))];
+        return { type: 'element' as const, tagName: 'p', properties: {}, children };
+      }),
     ],
   };
 }

@@ -1,6 +1,7 @@
-// The data links of one page (page.ts, only on a site with the `data` setting): every link to a data file is checked
+// The data links of one page (page.ts): on a site with the `files` setting every link to a data file is checked
 // (path rules, then the file and its companions, src/files/provider.ts), marked for its HTML and listed in
 // `PageResult.data`. It runs before blocks are read, so a data link in a block field renders like one in the body.
+// On every site, a link to a data file of a kind the site does not take is marked as such (data-not-allowed.ts).
 import path from 'node:path';
 
 import type { Definition, Link, LinkReference, Root } from 'mdast';
@@ -9,7 +10,8 @@ import { visitParents } from 'unist-util-visit-parents';
 import type { DataSettings, FileKindId } from '../files/kinds.js';
 import type { DataProvider, DescribedData } from '../files/provider.js';
 import { type DataLinkMark, markDataLink } from './data-link-html.js';
-import { checkDataReference, isDataLink } from './data-reference.js';
+import { markIfNotAllowed } from './data-not-allowed.js';
+import { checkDataReference, isDataLink, kindNotAllowed } from './data-reference.js';
 import { type Report, retype, startOf } from './page-walk.js';
 import { chapterAt, narrationProblem } from './narration.js';
 import type { SectionLayout } from './sections.js';
@@ -45,15 +47,17 @@ export interface PageDataFacts extends PageDataOptions {
   result: PageResult;
 }
 
-/** The data step readPageBlocks runs before blocks read their fields; undefined without the setting. */
+/** The data step readPageBlocks runs before blocks read their fields. */
 export function dataStep(
   tree: Root,
   data: PageDataOptions | undefined,
   page: Omit<PageDataFacts, keyof PageDataOptions>,
 ) {
-  if (!data) return undefined;
-  const facts: PageDataFacts = { ...data, ...page };
-  return (layout: SectionLayout | null) => prepareDataLinks(tree, layout, facts);
+  return async (layout: SectionLayout | null): Promise<void> => {
+    const settings = data?.settings ?? null;
+    for (const link of linksOf(tree, (url) => kindNotAllowed(url, settings) !== null)) markIfNotAllowed(link, settings);
+    if (data) await prepareDataLinks(tree, layout, { ...data, ...page });
+  };
 }
 
 /** The render option of a page that links data: its sanitizer allows the data link attributes. */
@@ -64,7 +68,7 @@ export function dataLinksOption(result: PageResult): { dataLinks?: true } {
 /** Checks and marks every data link of the tree, in document order; reports each problem at its link. */
 export async function prepareDataLinks(tree: Root, layout: SectionLayout | null, facts: PageDataFacts): Promise<void> {
   const described = new Map<string, DescribedData>();
-  for (const link of dataLinksOf(tree, facts.settings)) {
+  for (const link of linksOf(tree, (url) => isDataLink(url, facts.settings))) {
     const file = await checkDataLink(link, facts, described);
     markDataLink(link, file && markOf(file));
     if (file?.kind === 'audio') await checkNarration(link, file, { tree, layout, facts });
@@ -78,8 +82,8 @@ function markOf(file: DescribedData): DataLinkMark {
   return { type: file.contentType, kind: file.kind, name: path.posix.basename(file.source) };
 }
 
-// The data links of the tree, reference links resolved in place (as page-walk.ts resolves them).
-function dataLinksOf(tree: Root, settings: DataSettings): Link[] {
+// The links of the tree whose address is wanted, reference links resolved in place (as page-walk.ts resolves them).
+function linksOf(tree: Root, isWanted: (url: string) => boolean): Link[] {
   const definitions = new Map<string, Definition>();
   visitParents(tree, 'definition', (node) => {
     if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
@@ -87,18 +91,16 @@ function dataLinksOf(tree: Root, settings: DataSettings): Link[] {
   const links: Link[] = [];
   visitParents(tree, (node) => {
     if (node.type === 'linkReference') {
-      const link = resolvedLink(node, definitions);
-      if (link && isDataLink(link.url, settings)) links.push(link);
-    } else if (node.type === 'link' && isDataLink(node.url, settings)) {
+      const definition = definitions.get(node.identifier);
+      if (definition && isWanted(definition.url)) links.push(resolvedLink(node, definition));
+    } else if (node.type === 'link' && isWanted(node.url)) {
       links.push(node);
     }
   });
   return links;
 }
 
-function resolvedLink(node: LinkReference, definitions: Map<string, Definition>): Link | null {
-  const definition = definitions.get(node.identifier);
-  if (!definition) return null;
+function resolvedLink(node: LinkReference, definition: Definition): Link {
   return retype(node, { type: 'link', url: definition.url, title: definition.title ?? null }) as unknown as Link;
 }
 

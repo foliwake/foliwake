@@ -2,7 +2,7 @@
 import '../isolate-ledger.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TROOPS, TROOPS_LINK, buildPage, dataLinkTag, pageText } from './data-helpers.js';
+import { TROOPS, TROOPS_LINK, buildPage, dataLinkTag, errors, pageText, warnings } from './data-helpers.js';
 
 const files = (body) => ({ 'p.md': pageText(body), 'data/troops.geojson': TROOPS });
 
@@ -21,5 +21,7 @@ test('without the data setting the same page renders exactly as before: an ordin
   const p = await buildPage(files('See [the army](./data/troops.geojson "Minard") here.'), { data: null });
   assert.equal(p.body, '<h1>P</h1>\n<p>See <a href="./data/troops.geojson" title="Minard">the army</a> here.</p>');
   assert.equal('data' in p, false);
-  assert.deepEqual(p.diagnostics, []);
+  assert.deepEqual(errors(p), []);
+  const codes = warnings(p).map(({ code }) => code);
+  assert.deepEqual(codes, ['CONTENT_DATA_NOT_ALLOWED'], 'the author is told that the file is not published');
 });

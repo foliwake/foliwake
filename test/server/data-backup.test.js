@@ -104,6 +104,18 @@ describe('data backup and restore', () => {
     assert.deepEqual(JSON.parse(ran.stdout), { files: 20_000, databases: 0 });
   });
 
+  test('an open folder is closed before the archive is unpacked: a failed restore leaves it private', async () => {
+    const source = mkdtempSync(path.join(tmp, 'other-'));
+    put(source, 'foliwake.env', 'FOLIWAKE_PREVIEW_SECRET=test-value\n');
+    const archive = path.join(tmp, 'no-manifest.tar.gz');
+    assert.equal(spawnSync('tar', ['-czf', archive, 'foliwake.env'], { cwd: source }).status, 0);
+    const target = mkdtempSync(path.join(tmp, 'open-'));
+    chmodSync(target, 0o711); // an empty /data of the image
+    await assert.rejects(restoreDataDir(target, archive), /not a Foliwake data backup/);
+    assert.ok(existsSync(path.join(target, 'foliwake.env')), 'the archive was unpacked');
+    assert.equal(statSync(target).mode & 0o777, 0o700);
+  });
+
   test('restore refuses a folder with data unless it replaces it; a damaged manifest is refused', async () => {
     const { data, db } = dataFolder();
     db.close();

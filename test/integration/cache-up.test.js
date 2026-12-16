@@ -38,3 +38,39 @@ test('pnpm cache:up -- --config renders the multi-site VCL and starts only the c
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('the launcher takes the default configuration; FOLIWAKE_CONFIG, also empty, comes first', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-cache-default-'));
+  const site = (id) => ({
+    id,
+    code: { root: `./${id}`, repository: null },
+    sources: [{ id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: `./${id}-content` } }],
+    storage: { endpoint: 'http://127.0.0.1:8333', bucket: `foliwake-demo-${id}` },
+    stateDir: `./state/${id}`,
+    liveHosts: [`${id}.localhost`],
+    previewBaseHost: `preview.${id}.localhost`,
+  });
+  const config = async (id) => {
+    const file = path.join(dir, `${id}.json`);
+    await writeFile(file, JSON.stringify({ version: 1, sites: [site(id)] }));
+    return file;
+  };
+  const render = async (named) => {
+    const env = { ...process.env, FOLIWAKE_CACHE_VCL_OUTPUT: path.join(dir, 'out.vcl'), ...named };
+    if (named.FOLIWAKE_CONFIG === undefined) delete env.FOLIWAKE_CONFIG;
+    const options = { cwd: dir, env, timeout: 60_000, killSignal: 'SIGKILL' };
+    const launcher = path.join(PROJECT_ROOT, 'src/cdn/setup.js');
+    return promisify(execFile)(process.execPath, [launcher], options).catch((error) => error);
+  };
+  try {
+    const FOLIWAKE_DEFAULT_CONFIG = await config('offered');
+    assert.match((await render({ FOLIWAKE_DEFAULT_CONFIG })).stdout, /\(offered\)/);
+    const named = await render({ FOLIWAKE_DEFAULT_CONFIG, FOLIWAKE_CONFIG: await config('chosen') });
+    assert.match(named.stdout, /\(chosen\)/);
+    const none = await render({ FOLIWAKE_DEFAULT_CONFIG, FOLIWAKE_CONFIG: '' });
+    assert.equal(none.code, 2);
+    assert.match(none.stderr, /needs a project configuration/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

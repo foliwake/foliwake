@@ -120,6 +120,7 @@ export const SITE_CREDENTIAL_DEFAULTS: ReadonlySet<string> = new Set([
 export const ENGINE_VARIABLES: ReadonlySet<string> = new Set([
   'CREDENTIALS_DIR', // the folder of stored credentials (src/credentials/file-backend.ts)
   'CACHE_DIR', // the user's cache folder of the CLI's file commands (src/files/local/cache-dir.ts)
+  'DEFAULT_CONFIG', // the configuration an installation offers when nobody names one (src/cli/default-config.ts)
   'HASH_CACHE', // on/off for the CLI's hash cache (src/files/local/hash-cache.ts)
   'PUBLIC_SITE_PORT', // the one public port of live and preview links (src/sites/config-resolve.ts)
   'GOOGLE_OAUTH_CLIENT_ID',

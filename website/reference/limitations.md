@@ -6,8 +6,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 
 - The full `foliwake` command runs from a checkout of the open repository (`git clone`, `pnpm build`, `npm link`;
   [quickstart](/guide/quickstart#install-the-cli)). The `foliwake` package on npm (0.11 and later) installs and
-  runs the server with `docker …` and runs `dev` in a container of the image; the commands that need the engine
-  itself run in the server's container (`foliwake docker exec -- <command>`). The image `ghcr.io/foliwake/foliwake`
+  runs the server with `docker …` and runs `dev` in a container of the image. Since 0.16.0 it has the `asset`
+  commands too. The commands that need the engine itself (`index build` and `index verify` among them) run in the
+  server's container (`foliwake docker exec -- <command>`) or in
+  [a container of their own](/guide/writing-content#index-build-in-docker). The image `ghcr.io/foliwake/foliwake`
   (amd64 and arm64) is public. The site-code packages (`create-foliwake`, `@foliwake/site-check`, the SDK) are on npm.
 - The engine's `foliwake` is the open `@foliwake/cli` (npm) with the engine's own commands: the commands both have
   (sign-in, `site`, `page`, `source`, `code`, `branch`, `release`, `operation`, `create`, `dev`, `docker` …) are the
@@ -29,15 +31,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   start, which `foliwake docker install` writes into the instance's managed `.env` block. To change it later, edit
   these lines inside the block by hand. A line outside the block is refused with the advice to set it with
   `foliwake docker configure`, which cannot do that yet.
-- `foliwake create --template <demo>` (with the release of `create-foliwake` and `@foliwake/cli` that brings the
-  showroom templates, after 0.15.0) does not check that the engine image is new enough for the demo. If `foliwake dev`
-  refuses its configuration, run `docker pull ghcr.io/foliwake/foliwake:main`, then
-  `foliwake dev --image ghcr.io/foliwake/foliwake:main`. Without `--image`, `dev` uses the image of the Docker instance
-  that the folder is linked to, or of the only instance on the computer, which the pull does not change.
-- With the engine's `foliwake`, `FOLIWAKE_CONFIG` still comes before `FOLIWAKE_SERVER` until the engine pins the next
-  `@foliwake/cli` release: inside the Docker image (which sets `FOLIWAKE_CONFIG` for its own commands) a command
-  meant for a server needs `--server`. The image keeps `FOLIWAKE_CONFIG`: `docker exec … foliwake account link` and
-  the other in-container commands find the server's configuration with it.
+- `foliwake create --template <demo>` (`create-foliwake` and `@foliwake/cli` 0.16.0 and later) does not check that the
+  engine image is new enough for the demo. If `foliwake dev` refuses its configuration, run
+  `docker pull ghcr.io/foliwake/foliwake:main`, then `foliwake dev --image ghcr.io/foliwake/foliwake:main`. Without
+  `--image`, `dev` uses the image of the Docker instance that the folder is linked to, or of the only instance on the
+  computer, which the pull does not change.
 - On `foliwake server`, links to live and preview (dashboard, history banner, branch previews) name the public port
   only for `localhost` site domains. A site domain of its own on a port other than 80/443 (for example
   `FOLIWAKE_PUBLIC_ORIGIN=http://foliwake.lan:8080`) gets links without the port: set the site's public addresses in
@@ -185,12 +183,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - Data files ([writing content](/guide/writing-content#data-files), first version, 2026-12-12; each item below is a
   planned step of the file layer):
   - They come only from `local-markdown` (also a created site's project pages) and `git-markdown`.
-    `google-drive-markdown`, `google-docs` and `drupal` do not offer them yet: on a site with `files`, a page of
-    theirs that links a data file fails its sync with `SOURCE_MEDIA_INCOMPLETE`. Planned: Drive files and Docs links
-    to Drive files; Drupal later. A server source filled by pushes (`cli-push`) takes data files and pointer files
-    since slice 4d. The open CLI sends them from a project folder since `@foliwake/cli` 0.15.0: `foliwake preview`
-    pushes data files and pointer files, runs the batch check first and uploads large or missing files through the
-    files API, so the push carries pointers in their place. An older CLI sends Markdown and images only.
+    `google-drive-markdown`, `google-docs` and `drupal` do not offer them yet: on a site with `files`, a page of theirs
+    that links a data file fails its sync with `SOURCE_MEDIA_INCOMPLETE`. Planned: Drive files and Docs links to Drive
+    files; Drupal later. A server source filled by pushes (`cli-push`) takes data files and pointer files since slice
+    4d. The open CLI sends them from a project folder since `@foliwake/cli` 0.15.0, and indexed files (`.fwix`) since
+    0.16.0: `foliwake preview` pushes data files and pointer files, runs the batch check first and uploads large or
+    missing files through the files API, so the push carries pointers in their place. An older CLI sends Markdown and
+    images only.
   - `git-markdown`: Git LFS is not supported (an LFS data file is refused; commit it directly, within the limits),
     and a data file inside the Drive art folder of `driveImages` is refused (data files come from the commit only).
   - Four data kinds only: GeoJSON (5 MB by default), MP3 (20 MB), text (CSV, JSON, text, 5 MB, opt-in) and indexed
@@ -199,13 +198,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     Video, when it comes (slice V1), has a default of 100 MiB per file and an installation ceiling of 2 GiB by default;
     the default ceiling becomes 20 GB only after a 20 GB end-to-end test passes (after bounded ranges and streaming
     upload). An operator may set a higher ceiling before that, at their own risk.
-  - A page that links a data file of a kind the site does not take (an opt-in kind that `files.allow` does not name, or
-    any data file on a site without `files`) gets no diagnostic. `page check` finds no error and no warning, the
-    preview is built and the page can be published, and the link in it leads nowhere: the file is not published.
-    Before you link such files, turn the kind on: GeoJSON and MP3 need only the setting itself (`"files": {}`), the
-    opt-in kinds must be named in it (`"files": {"allow": ["text", "indexed"]}`; `allow` takes no other kinds).
-    Planned: a problem that names the page, the link and the missing setting. (A pointer file or an upload of such a
-    kind is refused: `FILE_KIND_NOT_ALLOWED`.)
+  - A link to a data file of a kind the site does not take (an opt-in kind that `files.allow` does not name, or any
+    data file on a site without `files`) is told apart by its file name alone. In running text it is the warning
+    `CONTENT_DATA_NOT_ALLOWED`: the page can be published, and the link leads nowhere. In a block field it is an error.
+    The warning also appears when the site's own code happens to serve a file at that address. For a page of a source
+    that offers no data files yet (Drive, Docs, Drupal) the advice to turn the kind on does not help. A link in a
+    `lesson` component or in a `blocks-v1` block is not looked at. `page check`, `foliwake dev` and `source sync` show
+    the warning; `foliwake preview` from a project folder does not print the warnings of pages it could build.
   - `image` is a policy entry of the registry: images keep their own pipeline (default 20 MB, which a site may lower
     and an installation may raise), and image variants keep answering byte ranges although the entry's delivery says
     no ranges.
@@ -354,8 +353,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - The format is a draft ([spec](https://github.com/foliwake/foliwake/blob/main/docs/contracts/indexed-file.md)):
     files written today may need a rebuild before it is frozen.
   - <a id="indexed-files"></a>A site links a `.fwix` file as a data file of the kind `indexed` (opt-in,
-    `"files": {"allow": ["indexed"]}`, since 2026-12-15). There is no browser reader yet (planned in
-    `@foliwake/client`): page code reads the file through `@foliwake/indexed-file`, which is not on npm yet.
+    `"files": {"allow": ["indexed"]}`, since 2026-12-15). Page code reads it with `@foliwake/client/indexed-file` (npm,
+    0.16.0 and later; [guide](/guide/writing-content#read-indexed-files)). The writer, `@foliwake/indexed-file`, is not
+    on npm yet.
   - **An indexed file over 64 MiB** is accepted only by `foliwake asset add` (or `asset push`, or a push from a folder)
     and a pointer, up to the site's limit (100 MB unless it sets `files.limits.indexed`; the installation's ceiling is
     2 GB unless it sets another). The server stores it first and then checks all of it, which takes minutes for
@@ -387,9 +387,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - The server remembers why a check failed for ten minutes and only in the process that ran it. After a restart, or
       behind several processes, the command may end with `FILE_CHECK_WAIT_TIMEOUT`: run it again, nothing is sent
       twice.
-    - `page check` reads a copy beside its pointer whole on every run, to compare its SHA-256, and checks only its
-      first 64 KiB; it says so (`CONTENT_DATA_PARTLY_CHECKED`). `foliwake index verify` checks the whole file.
-      `foliwake dev` does not serve such a copy yet: the page shows, the file answers 404.
+    - `page check` and `foliwake dev` read a copy beside its pointer whole, to compare its SHA-256, and check only its
+      first 64 KiB; the page says so (`CONTENT_DATA_PARTLY_CHECKED`). `foliwake index verify` checks the whole file.
+      `foliwake dev` hashes the file once more at the first request after a change, so that request waits.
   - <a id="storage-move-large-files"></a>A storage move copies no file over 256 MiB, of any kind, because it reads each
     one whole into memory (`STORAGE_MOVE_OBJECT_TOO_LARGE`). A site that holds one when the move starts is refused
     before anything is copied; when one appears during the move, the next pass stops and the new storage keeps what was

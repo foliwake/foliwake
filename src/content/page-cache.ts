@@ -20,6 +20,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { digestBytes, sha256Hex } from '../shared/canonical.js';
 import { engineIdentity } from '../shared/engine-identity.js';
+import { DATA_NOT_ALLOWED } from './data-not-allowed.js';
 import { pageDataDependencies } from './page-data-inputs.js';
 import type { PageMapping } from './page-mapping.js';
 import type { ProcessedPage, RenderPagesFilter } from './page.js';
@@ -173,6 +174,7 @@ async function storeEntry(cache: PageCache, key: string, input: CachedPageInput,
 
 function dependsOnFileSystem(diagnostic: { code: string }): boolean {
   const { code } = diagnostic;
+  if (code === DATA_NOT_ALLOWED) return false; // told from the link and the site's settings, which the context has
   if (code === 'FILE_NOT_VERIFIED') return true; // a pointer whose file is checked later, with no change of the page
   return FILE_SYSTEM_CODES.has(code) || code.startsWith('CONTENT_DATA_') || code.startsWith('CONTENT_POINTER_');
 }

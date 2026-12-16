@@ -19,6 +19,7 @@ import { isLinkNode, nestedLinkIssue } from './markdown-field.js';
 import { checkLinkUrl } from './urls.js';
 import { reportUnnamedLinks } from './link-name.js';
 import { isDataLinkNode } from './data-link-html.js';
+import { DATA_NOT_ALLOWED, notAllowedProblem } from './data-not-allowed.js';
 import { tableIssues } from './tables.js';
 import type { HeadingMark } from './page-headings.js';
 import type { PageComponentName, PageIndex, PageResult } from './page.js';
@@ -64,8 +65,8 @@ export interface PageBlocksStep {
   file: string;
   report: Report;
   diagnostics: Diagnostic[];
-  /** The page's data links (page-data.ts), checked before any block reads its fields; absent: none. */
-  prepareData?: ((layout: SectionLayout | null) => Promise<void>) | undefined;
+  /** The page's data links (page-data.ts), checked before any block reads its fields. */
+  prepareData: (layout: SectionLayout | null) => Promise<void>;
 }
 
 /** What the blocks of a page give the rest of processPage. */
@@ -80,9 +81,8 @@ export interface PageBlocks {
 
 /** The blocks of the page's dialect; null when strict site blocks have no definitions (reported: the page stops). */
 export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks | null> {
-  const { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report, diagnostics } =
-    step;
-  const prepareData = step.prepareData ?? (async () => undefined);
+  const { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report } = step;
+  const { diagnostics, prepareData } = step;
   // Markdown blocks (`authoring: blocks-v1` only): markers and owned children
   // become componentBlock nodes before the generic walk, which never sees
   // the owned children. Pages without the opt-in are not touched.
@@ -250,6 +250,8 @@ function visitLink({ index, report, definitions }: WalkFacts, node: Link | LinkR
     const nested = nestedLinkIssue(url);
     report(nested.code, startOf(node), nested.message, nested.fix);
   }
+  const notAllowed = notAllowedProblem(node);
+  if (notAllowed) report(DATA_NOT_ALLOWED, startOf(node), notAllowed.message, notAllowed.fix);
   const checked = checkLinkUrl(url);
   if (!checked.ok) {
     report('CONTENT_URL_SCHEME', startOf(node), checked.message, checked.fix);

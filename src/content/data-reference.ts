@@ -3,7 +3,7 @@
 // file. Its path follows the image rules (src/content/local-path.ts); its own words and codes are CONTENT_DATA_*.
 import path from 'node:path';
 
-import { type DataSettings, type FileKind, dataExtensionsOf, kindFor } from '../files/kinds.js';
+import { type DataSettings, type FileKind, dataExtensionsOf, kindFor, kindForAny } from '../files/kinds.js';
 import { pointerPathOf } from '../files/pointer.js';
 import {
   CONTROL_FIX,
@@ -52,10 +52,20 @@ function linkExtension(url: string): string {
 
 /** Whether a link names a data file: a relative path (no scheme, not a root path) with a handled extension. */
 export function isDataLink(url: string, settings: DataSettings | null): boolean {
-  if (settings === null) return false;
+  return kindFor(relativeExtension(url), settings) !== null;
+}
+
+/** The kind of a data file a link names when this site does not take that kind; null for any other link. */
+export function kindNotAllowed(url: string, settings: DataSettings | null): FileKind | null {
+  const extension = relativeExtension(url);
+  return kindFor(extension, settings) === null ? kindForAny(extension) : null;
+}
+
+// The extension of a link that is a relative path; '' for any other link, which no kind takes.
+function relativeExtension(url: string): string {
   const trimmed = url.trim();
-  if (trimmed === '' || SCHEME.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('\\')) return false;
-  return kindFor(linkExtension(trimmed), settings) !== null;
+  const isRelative = trimmed !== '' && !SCHEME.test(trimmed) && !/^[/\\]/.test(trimmed);
+  return isRelative ? linkExtension(trimmed) : '';
 }
 
 /**

@@ -44,6 +44,8 @@ const WARNING_CODES = new Set([
   'BLOCKS_VARIANT_IDS_MISMATCH',
   // Narration audio made from an older text of its chapter (narration.ts): the page still renders.
   'CONTENT_DATA_NARRATION_STALE',
+  // A link to a file of a kind the site does not take (data-not-allowed.ts): the page renders, the link is dead.
+  'CONTENT_DATA_NOT_ALLOWED',
   // A large indexed file beside its pointer: compared with the pointer, its whole check left to the server.
   'CONTENT_DATA_PARTLY_CHECKED',
 ]);

@@ -15,7 +15,7 @@ import { type BlockPack, type PackBlock, type PackField, START, type TokenClass,
 import { BLOCK_ROOT_TAG } from './render.js';
 import { type RenderedAnswers, warnVariantAnswers, wordOk } from './block-variants.js';
 import { INLINE, INLINE_WITH_IMAGES, isBlank, phrasingWithImages } from './site-block-inline.js';
-import { findForeign, foreignMessage } from './site-block-inline.js';
+import { findForeign, foreignProblem } from './site-block-inline.js';
 import { OPTION_ID_PATTERN } from './schemas.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 
@@ -234,8 +234,8 @@ function renderField(block: PackBlock, field: PackField, node: RootContent, word
     const allowed = heading ? INLINE : INLINE_WITH_IMAGES;
     const foreign = findForeign(paragraph.children, allowed);
     if (foreign) {
-      const message = foreignMessage(foreign, heading ? 'heading fields' : 'block fields', allowed);
-      fail('BLOCKS_INLINE_UNSUPPORTED', foreign, block.name, at, message, null);
+      const { message, fix } = foreignProblem(foreign, heading ? 'heading fields' : 'block fields', allowed);
+      fail('BLOCKS_INLINE_UNSUPPORTED', foreign, block.name, at, message, fix);
       return null;
     }
     if (isBlank(paragraph.children)) {
@@ -407,8 +407,8 @@ function renderChoices(block: PackBlock, field: PackField, list: List, choices: 
     }
     const foreign = findForeign(rest, INLINE_WITH_IMAGES);
     if (foreign) {
-      const message = foreignMessage(foreign, 'answers', INLINE_WITH_IMAGES);
-      fail('BLOCKS_INLINE_UNSUPPORTED', foreign, block.name, at, message, null);
+      const { message, fix } = foreignProblem(foreign, 'answers', INLINE_WITH_IMAGES);
+      fail('BLOCKS_INLINE_UNSUPPORTED', foreign, block.name, at, message, fix);
       return;
     }
     const content = phrasingWithImages(rest, { component: block.name, field: at }, images);

@@ -140,14 +140,19 @@ export async function checkFile(realPath: string, file: FileToCheck, run: CheckR
 }
 
 /** The check of a file's first bytes alone: it may refuse the file and never accepts a `stream` format. */
-export async function checkHead(realPath: string, { size, format, label }: FileToCheck): Promise<FileCheck> {
+export async function checkHead(realPath: string, file: FileToCheck): Promise<FileCheck> {
   const handle = await open(realPath, 'r');
   try {
-    const reader = await readerOfHandle(handle, size, format);
-    return reader === null ? changed(label) : format.check(reader, label);
+    return await checkHeadOfHandle(handle, file);
   } finally {
     await handle.close();
   }
+}
+
+/** The same of an open file. */
+export async function checkHeadOfHandle(handle: FileHandle, file: FileToCheck): Promise<FileCheck> {
+  const reader = await readerOfHandle(handle, file.size, file.format);
+  return reader === null ? changed(file.label) : file.format.check(reader, file.label);
 }
 
 /** The check of a page's file, where a file that changed or a check without a verdict is a problem of the page. */
