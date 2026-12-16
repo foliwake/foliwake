@@ -38,7 +38,7 @@ const LARGE_FILES = {
   'packages/versioned-repository/src/foliwake-records/records.ts': 404,
   'packages/versioned-repository/src/store/filesystem.ts': 327,
   'packages/versioned-repository/src/store/s3.ts': 382,
-  'src/admin/operations.ts': 483,
+  'src/admin/operations.ts': 480,
   'src/admin/server.ts': 416,
   'src/admin/sources.ts': 428,
   'src/admin/writes.ts': 444,
@@ -56,13 +56,12 @@ const LARGE_FILES = {
   'src/sources/acquisition/ledger.ts': 374,
   'src/sources/acquisition/tar.ts': 442,
   'src/sources/approved-fetch.ts': 494,
-  'src/sources/config.ts': 414,
   'src/sources/conformance.ts': 266,
   'src/sources/coordinator.ts': 452,
   'src/sources/identity.ts': 346,
   'src/sources/provenance.ts': 402,
   'src/sources/registry.ts': 307,
-  'src/sources/snapshots.ts': 249,
+  'src/sources/snapshots.ts': 248,
 };
 
 // Files whose longest function is above MAX_FUNCTION_LINES: that function's exact length. Only down.

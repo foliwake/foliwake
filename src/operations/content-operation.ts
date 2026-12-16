@@ -18,6 +18,7 @@ import { phase, startPhase, timingLabel } from '../observability/timings.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { refusePublishedPathClashes, refuseStalePages } from '../sources/snapshots.js';
 import { retryBusy } from './busy.js';
+import { toldError } from '../observability/hidden-errors.js';
 import { openSiteContentRoot, openSitePublisher } from './site-content.js';
 import { type SourceInputs, pinWithInputs } from './source-inputs.js';
 import { type PublishResync, openResynced } from './publish-resync.js';
@@ -103,8 +104,7 @@ export async function settleCommitted(publisher: Pick<Publisher, 'settleInvalida
     if (settled.pending === 0) return { result: { ...result, state: settled.state === 'done' ? 'done' : result.state }, refresh: { state: 'done', reason: null } };
     return { result, refresh: { state: 'pending', reason: settled.reason } };
   } catch (error) {
-    const message = error !== null && typeof error === 'object' && 'message' in error ? String(error.message) : String(error);
-    return { result, refresh: { state: 'pending', reason: `the cache refresh could not run: ${message}` } };
+    return { result, refresh: { state: 'pending', reason: `the cache refresh could not run: ${toldError(error)}` } };
   }
 }
 

@@ -11,7 +11,40 @@ const POSIX_PATH = /(^|[\s"'`(=,;[{<])(\/(?!\/)[^\s"'`()<>]+)/g;
 const WINDOWS_PATH = /(^|[\s"'`(=,;[{<])([A-Za-z]:[\\/][^\s"'`()<>]*)/g;
 const maskUserinfo = userinfoMasker(`[^\\s/@"'\`()<>]`, '***@');
 const FILE_URL = /\bfile:\/\/[^\s"'`()<>]*/gi;
-const FILESYSTEM_ROOTS = new Set(['Users', 'home', 'private', 'tmp', 'var', 'root', 'Volumes', 'opt', 'srv', 'mnt', 'etc', 'workspace', 'app', 'data', 'usr', 'run', 'bin', 'sbin', 'lib', 'lib64', 'dev', 'proc', 'sys', 'boot', 'media', 'nix', 'snap', 'Library', 'System', 'Applications', 'cores', 'Windows']);
+const FILESYSTEM_ROOTS = new Set([
+  'Users',
+  'home',
+  'private',
+  'tmp',
+  'var',
+  'root',
+  'Volumes',
+  'opt',
+  'srv',
+  'mnt',
+  'etc',
+  'workspace',
+  'app',
+  'data',
+  'usr',
+  'run',
+  'bin',
+  'sbin',
+  'lib',
+  'lib64',
+  'dev',
+  'proc',
+  'sys',
+  'boot',
+  'media',
+  'nix',
+  'snap',
+  'Library',
+  'System',
+  'Applications',
+  'cores',
+  'Windows',
+]);
 // A word after which a page path is kept: `path /docs/a`, `paths /a`, `owns /docs/, /guides/`.
 const PAGE_PATH_WORD = /\b(?:paths?|owns)/gi;
 const BLANK = /\s/;
@@ -26,7 +59,7 @@ function blanksEnd(text: string, at: number): number | null {
 
 /** The positions after `owns` and after each `/path,` of its list where a listed page path may start. */
 function listStarts(text: string, from: number, starts: Set<number>, walked: Set<number>): void {
-  for (let at = blanksEnd(text, from); at !== null && !walked.has(at); ) {
+  for (let at = blanksEnd(text, from); at !== null && !walked.has(at);) {
     walked.add(at);
     starts.add(at);
     if (text[at] !== '/') return;
@@ -57,7 +90,10 @@ function pagePathStarts(text: string): Set<number> {
 const scrubbed = (full: string): string => `<path>/${full.split(/[\\/]/).filter(Boolean).at(-1) ?? ''}`;
 
 /** Removes local filesystem paths (site, state, home and temp directories, any other absolute path) from a message. */
-export function withoutPaths(message: string, site?: { codeRoot?: string | undefined; stateDir?: string | undefined } | null): string {
+export function withoutPaths(
+  message: string,
+  site?: { codeRoot?: string | undefined; stateDir?: string | undefined } | null,
+): string {
   let out = message;
   const known: Array<[string | undefined, string]> = [
     [site?.stateDir, '<state>'],
@@ -94,7 +130,8 @@ function maskedUrl(url: string): string {
 // spaces is best effort: only its part before the first space is recognised.
 function textWithoutPaths(text: string, dirs: ReadonlyArray<string | undefined>): string {
   let out = text;
-  for (const dir of [...dirs, os.tmpdir(), os.homedir()]) if (dir && dir.length > 1) out = out.split(dir).join(PATH_LABEL);
+  for (const dir of [...dirs, os.tmpdir(), os.homedir()])
+    if (dir && dir.length > 1) out = out.split(dir).join(PATH_LABEL);
   out = out.replace(UNC_PATH, PATH_LABEL).replace(ANY_WINDOWS_PATH, PATH_LABEL).replace(ANY_POSIX_PATH, PATH_LABEL);
   return out.replace(/(?:<path>)+/g, PATH_LABEL);
 }
@@ -107,5 +144,27 @@ function textWithoutPaths(text: string, dirs: ReadonlyArray<string | undefined>)
  */
 export function withoutAbsolutePaths(message: string, dirs: ReadonlyArray<string | undefined> = []): string {
   // split() with a capture group: odd positions are the URLs.
-  return splitAtUrls(message).map((part, i) => (i % 2 === 1 ? maskedUrl(part) : textWithoutPaths(part, dirs))).join('');
+  return splitAtUrls(message)
+    .map((part, i) => (i % 2 === 1 ? maskedUrl(part) : textWithoutPaths(part, dirs)))
+    .join('');
+}
+
+/** What follows a hidden folder: the rest of the path in it. */
+const REST_OF_PATH = /(?:<path>)+(?:[\\/][^\s"'`()<>]*)?/g;
+
+/**
+ * For texts that name pages by their path (`/articles/a`) and leave the installation: the known folders and paths that
+ * start at a well-known filesystem root become `<path>`. Any other path stays, because it may be a page.
+ */
+export function withoutServerPaths(message: string, dirs: ReadonlyArray<string | undefined>): string {
+  const known = [...dirs, os.tmpdir(), os.homedir()].filter(
+    (dir): dir is string => dir !== undefined && dir.length > 1,
+  );
+  let out = message;
+  for (const dir of known.sort((a, b) => b.length - a.length)) out = out.split(dir).join(PATH_LABEL);
+  out = out.replace(FILE_URL, PATH_LABEL).replace(WINDOWS_PATH, (_match, lead: string) => `${lead}${PATH_LABEL}`);
+  out = out.replace(POSIX_PATH, (match: string, lead: string, full: string) =>
+    FILESYSTEM_ROOTS.has(full.split('/')[1] ?? '') ? `${lead}${PATH_LABEL}` : match,
+  );
+  return out.replace(REST_OF_PATH, PATH_LABEL);
 }

@@ -40,10 +40,8 @@ import { randomBytes } from 'node:crypto';
 
 import { type ContentOperationOutcome, runContentOperation } from '../operations/content-operation.js';
 import { committedFact, settledFact } from '../operations/delivery.js';
-import { refreshPendingMessage } from '../operations/refresh-message.js';
 import type { ExpectedVersion } from '../publish/db.js';
 import type { PublishProgress } from '../publish/index.js';
-import { withoutPaths } from '../shared/without-paths.js';
 import type { Env } from '@foliwake/release-formats/brand';
 import type { Digest } from '../shared/canonical.js';
 import type { CredentialedSite, Site } from '../sites/config.js';
@@ -56,7 +54,8 @@ import { JobWaiters } from './job-waiters.js';
 import { pluginState } from './sources.js';
 import type { Job, JobKind, JobState, JobStep, ProgressStepId } from './jobs.js';
 import { runSyncStep } from './sync-step.js';
-import { contentProblems, describeError, resultMessage } from './job-messages.js';
+import { contentProblems, describeError, pendingRefreshText, resultMessage } from './job-messages.js';
+import { messageText } from './message-text.js';
 import { type ComparedOutcome, previewResultChanges, runComparedPreview } from './preview-result.js';
 import { adminLog, adminTimingsDir, observeJob } from '../observability/admin.js';
 
@@ -344,9 +343,7 @@ export class Operations {
   #record(job: Job, kind: 'preview' | 'publish', outcome: ComparedOutcome, site: Site): void {
     this.#committed.delete(job.id);
     const { result, inputs, warnings } = outcome;
-    const pendingRefresh = outcome.refresh?.state === 'pending'
-      ? refreshPendingMessage(kind, { generation: result.generation ?? null, siteRelease: result.siteRelease ?? null, reason: withoutPaths(outcome.refresh.reason ?? 'not finished', site) })
-      : null;
+    const pendingRefresh = pendingRefreshText(kind, outcome, site);
     const ok = result.state === 'committed' || result.state === 'done' || result.state === 'noop';
     const message = resultMessage(result, job, site);
     const synced = job.steps.filter((s) => s.kind === 'sync' && s.changes);
@@ -360,7 +357,7 @@ export class Operations {
         job.delivery.state = 'complete';
         job.delivery.completedAt = new Date().toISOString();
       } else if (outcome.refresh?.state === 'pending') {
-        job.delivery.reason = withoutPaths(outcome.refresh.reason ?? 'not finished', site);
+        job.delivery.reason = messageText(outcome.refresh.reason ?? 'not finished', site);
       } else if (fact === 'not_required') job.delivery.state = 'not_required';
     }
     this.#endSteps(job, ok);

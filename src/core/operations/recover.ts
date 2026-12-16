@@ -155,7 +155,8 @@ export async function recoverSite(runtime: CoreRuntime, site: CoreSite, { waitMs
         const loadIntent = (id: string) => engineDb.loadIntent(id);
         const decided = interruptedOutcome(row, engineDb.raw);
         const steps = row.operation.steps;
-        const input = { links, db: engineDb.raw, loadIntent, settings, scrub, steps, resolveBranch };
+        const { kind } = row.operation;
+        const input = { kind, links, db: engineDb.raw, loadIntent, settings, scrub, steps, resolveBranch };
         const outcome = decided ?? (await verdict(input));
         if (table.finish(row.operation.id, generation, outcome, now())) changed.add(row.operation.id);
       }

@@ -10,6 +10,8 @@ import { engineError } from '../operations/engine-errors.js';
 import type { Delivery } from '../operations/schemas.js';
 import type { Outcome } from '../operations/table.js';
 import { type Scrub, scrubberFor } from '../scrub.js';
+import { toldMessage } from '../../observability/hidden-errors.js';
+import { messageScrub } from '../message-scrub.js';
 
 const STAGES: ReadonlySet<string> = new Set(['validating', 'preparing-images', 'uploading', 'committing', 'purging']);
 
@@ -21,7 +23,9 @@ const COMMIT_UNKNOWN = { code: 'COMMIT_UNKNOWN', category: 'unavailable', retrya
  * `live: false` (a code release prepared, nothing went live): done is success and owes no delivery.
  */
 export function outcomeOf(engine: PublishResult, scrub: Scrub, extra: Partial<OperationResult> = {}, live = true): Outcome {
-  const result = { ...operationResult(engine, { scrub, live }), ...extra };
+  // Scrubbed by the caller; they are messages, as the engine's own.
+  const warnings = extra.warnings ? { warnings: extra.warnings.map((text) => toldMessage(text)) } : {};
+  const result = { ...operationResult(engine, { scrub, live }), ...extra, ...warnings };
   if (!live) return engine.state === 'done' || engine.state === 'noop' ? { state: 'succeeded', result } : { state: 'failed', result, error: engineError(engine.code ?? 'PUBLISH_FAILED', result.message ?? 'The publisher did not finish this operation.') };
   switch (committedFact(engine)) {
     case 'commit_unknown':
@@ -45,7 +49,8 @@ export function outcomeOf(engine: PublishResult, scrub: Scrub, extra: Partial<Op
  */
 async function deliverOf(publisher: Publisher, result: PublishResult, timeoutMs: number, scrub: Scrub, signal: AbortSignal): Promise<Delivery> {
   const { refresh } = await settleCommitted(publisher, result, timeoutMs, signal);
-  return refresh.state === 'done' ? { state: 'done' } : { state: 'pending', reason: scrub(refresh.reason ?? 'not finished') };
+  if (refresh.state === 'done') return { state: 'done' };
+  return { state: 'pending', reason: messageScrub(scrub)(refresh.reason ?? 'not finished') };
 }
 
 /**
