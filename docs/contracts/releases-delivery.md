@@ -1171,6 +1171,11 @@ it new, with an empty cache. Under other rules Varnish uses both storages in tur
 reload of the right rules moves nothing: those pages stay there and can be pushed out by slices. The promise that a
 slice pushes no page out therefore holds for a Varnish that was started by this rule, and for no other.
 
+`foliwake docker configure --cache-slices <size>`, then `--offer-slices`, do this for the Varnish of an instance. To learn
+whether an image knows the storage, the package starts it once with `FOLIWAKE_SLICES=16k`, an output file, no storage for
+slices and a `FOLIWAKE_STORAGE_ENDPOINT` that is no address. So the server must check `FOLIWAKE_SLICES` before the storage
+of sites, and its refusal must name `FOLIWAKE_CACHE_SLICE_STORAGE`.
+
 For an operator who runs Varnish by hand:
 
 1. Leave `FOLIWAKE_SLICES` unset. Set `FOLIWAKE_CACHE_SLICE_STORAGE=slices`, set `FOLIWAKE_CACHE_VCL_OUTPUT` to a file

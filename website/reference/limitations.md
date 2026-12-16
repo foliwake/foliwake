@@ -25,10 +25,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - A project's `foliwake.config.json` may leave out `storage`, `stateDir`, the hosts and `id` (a local project:
   `dev` and `page check` only); `create-foliwake` 0.9.0 and later write such a project. The dashboard
   (`foliwake admin`) shows such an entry as a problem: its sites name their storage.
-- `foliwake docker configure` has no storage flags: the storage of new sites follows `FOLIWAKE_STORAGE_*` at each
-  start, which `foliwake docker install` writes into the instance's managed `.env` block. To change it later, edit
-  these lines inside the block by hand. A line outside the block is refused with the advice to set it with
-  `foliwake docker configure`, which cannot do that yet.
+- `foliwake docker configure` sets S3 storage for new sites, but has no way back to the data volume: the server keeps
+  the last storage in its configuration. Existing sites are not moved. Sites created with the storage of
+  the instance share its key, so a new key must open their buckets too.
 - `foliwake create --template <demo>` (with the release of `create-foliwake` and `@foliwake/cli` that brings the
   showroom templates, after 0.15.0) does not check that the engine image is new enough for the demo. If `foliwake dev`
   refuses its configuration, run `docker pull ghcr.io/foliwake/foliwake:main`, then
@@ -427,10 +426,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     [settings](/guide/docker-installation#settings)). So far this is the server's part only:
     - Foliwake's own reader for web pages does not use slices yet, so turning them on makes no page faster today.
     - Behind the server's own Varnish they need a storage of their own (`FOLIWAKE_CACHE_SLICE_STORAGE`), else the server
-      refuses to start. `foliwake docker install --cache varnish` cannot start Varnish with that storage yet, so for now
-      this works only with a Varnish that you start yourself. No CDN in front was tried.
+      refuses to start. `foliwake docker configure --cache-slices` gives it to the Varnish of an instance
+      ([how](/guide/docker-installation#slices-of-large-files-in-varnish)). No CDN in front was tried.
     - A Varnish with that storage must be started new with the rules that name it. One that ran other rules before has
-      pages among the slices, and slices can push those pages out; nothing detects this.
+      pages among the slices, and slices can push those pages out; nothing detects this. `foliwake docker` always starts
+      it that way; a Varnish of your own is yours to start.
     - All sites of a server share that storage, so one busy file can push out the slices of another. A site whose pages
       set cookies gets no slices from Varnish.
     - The setting holds for every site of the server. `foliwake serve`, previews, the website history, `foliwake dev`
