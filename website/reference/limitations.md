@@ -442,6 +442,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     32 characters at most, and `table` when nothing is left (a name in Georgian or Cyrillic letters). The command prints
     it. When a column is renamed, removed or changes its meaning, choose a name that gives another tag, or an old page
     reads the new file wrongly without a message.
+  - A file that is replaced passes on its owner, its group and its permission bits; when the owner or the group cannot
+    be given to the new file, `index build` stops and replaces nothing. Access lists are not copied.
   - `index build` under a dataset document counts a column that the CSV header lacks as empty. With
     `"public": {"when": …}` a misspelt column or a wrong delimiter therefore gives a file without records and no error.
   - `index build` reads CSV and JSONL, plain or `.gz`; no Parquet. Payloads are rows (`row-json/1`,

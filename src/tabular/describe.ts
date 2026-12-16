@@ -5,7 +5,7 @@ import { TabularError } from '@foliwake/tabular-core';
 
 import { ConfigError } from '../sites/config-types.js';
 
-const FILE_CODES = new Set(['ENOENT', 'EEXIST', 'EACCES', 'EISDIR', 'ENOTDIR']);
+const FILE_CODES = new Set(['ENOENT', 'EEXIST', 'EACCES', 'EISDIR', 'ENOTDIR', 'OUTPUT_NOT_REPLACED']);
 
 export function describeIndexError(error: unknown): string | null {
   if (error instanceof TabularError || error instanceof IndexedFileError) return `${error.code}: ${error.message}`;

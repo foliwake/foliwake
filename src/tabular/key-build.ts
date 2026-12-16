@@ -35,7 +35,8 @@ function plainError(error: unknown, starts: readonly InputStart[], key: readonly
     if (!error.message.endsWith('not UTF-8 text')) return new TableProblem(error.message);
     return new TableProblem(`${error.message}. ${UTF8_FIX}`);
   }
-  const { code, path: file } = error as NodeJS.ErrnoException;
+  const { code, message, path: file } = error as NodeJS.ErrnoException;
+  if (code === 'OUTPUT_NOT_REPLACED') return new TableProblem(message);
   return code === 'ENOENT' && file !== undefined ? new TableProblem(`There is no file ${file}.`) : error;
 }
 
