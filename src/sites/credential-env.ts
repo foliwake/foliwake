@@ -176,6 +176,7 @@ export const ENGINE_VARIABLES: ReadonlySet<string> = new Set([
   'S3_REGION',
   'S3_TIMEOUT_MS',
   'SERVER',
+  'SLICES',
   'SITES_RECONCILE_MS',
   'SETTLE_DELAY_MS',
   'SOURCE_MIN_FREE_BYTES',
