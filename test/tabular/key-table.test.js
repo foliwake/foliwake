@@ -173,6 +173,14 @@ describe('a refusal in plain words leaves no file', T, () => {
     assert.match((await build(['no.csv', '--key', 'id', '--out', 'x.fwix'])).stderr, /^There is no file no\.csv\.\n$/);
   });
 
+  test('JSONL is no table: refused by its name, and nothing of it is shown', async () => {
+    write('rows.jsonl', '{"id":"SECRET"}\n');
+    const run = await build(['rows.jsonl', '--key', 'id', '--out', 'x.fwix']);
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /^rows\.jsonl: --key takes a CSV table\. JSONL needs a dataset document/);
+    assert.ok(!run.stderr.includes('SECRET'));
+  });
+
   test('a list that can be read in two ways; one column with a comma in its name', async () => {
     const both = 'id,name,"id,name"\n1,Alice,SECRET\n';
     for (const args of [

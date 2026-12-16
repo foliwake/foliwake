@@ -204,6 +204,11 @@ function checkPaths({ inputs, out }: TableOptions): void {
   if (inputs.includes('-')) {
     throw new TableProblem('With --key the table must be a file: its header line is read before the rows.');
   }
+  // Read as CSV, its first object would be taken for names of columns and shown.
+  const jsonl = inputs.find((input) => /\.(jsonl|ndjson)(\.gz)?$/i.test(input));
+  if (jsonl !== undefined) {
+    throw new TableProblem(`${jsonl}: --key takes a CSV table. JSONL needs a dataset document: --dataset and --file.`);
+  }
   if (!out.endsWith('.fwix')) throw new TableProblem(`--out ${out}: the name of the new file must end in .fwix.`);
 }
 
