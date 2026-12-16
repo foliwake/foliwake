@@ -7,7 +7,6 @@ import { countedStream, openOrFail, refuseOverCeiling } from './asset-streams.js
 import { Unavailable } from './errors.js';
 import type { AssetSize, HandlerState } from './handler-state.js';
 import { type RangesOnlyAnswer, decideRangesOnly, rangesOnlyAnswer } from './ranges-only.js';
-import { translated } from './release-reads.js';
 import { type Exchange, send, sendStream } from './responses.js';
 import { type ByteSpan, SLICES_HEADER } from './slices.js';
 
@@ -18,8 +17,32 @@ export interface RangesOnlyAsset {
   headers: OutgoingHttpHeaders;
 }
 
+/** What the store answered to a range of a file that exists. */
+export type OpenedSpan = Exclude<StreamResult, { status: 'missing' }>;
+
 /** A part of a file as the store opened it. */
 export type OpenedPart = Extract<StreamResult, { status: 'ok' }>;
+
+/**
+ * Reads the store for a file that is sent in parts. Whatever the read fails with, a StoreError or not, the answer is
+ * a 503: a reader of parts asks again. Other routes answer an error that is no StoreError with a 500.
+ */
+export async function orUnavailable<T>(key: string, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof Unavailable) throw error;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Unavailable(`store read failed for ${key}: ${reason}`, { cause: error });
+  }
+}
+
+/** Opens one span of a file, both ends included; whether the answer is that span is for the caller to check. */
+export async function openSpan(state: HandlerState, key: string, { start, end }: ByteSpan): Promise<OpenedSpan> {
+  const { assetStreams } = state;
+  if (!assetStreams) throw new Unavailable(`asset ${key}: this origin cannot read a part of a file`);
+  return orUnavailable(key, () => openOrFail(assetStreams, key, `bytes=${start}-${end}`));
+}
 
 /** Whether a store's statement of a size is one: whole bytes, none or more. Anything else is neither used nor kept. */
 export function isByteCount(size: unknown): size is number {
@@ -36,7 +59,7 @@ export async function assetSize(state: HandlerState, key: string): Promise<Asset
   if (known !== undefined) return known;
   const { objectHead } = state;
   if (!objectHead) throw new Unavailable(`the size of ${key} cannot be told without reading it`);
-  const facts = await translated(key, () => objectHead(key));
+  const facts = await orUnavailable(key, () => objectHead(key));
   if (facts.status === 'missing') throw new Unavailable(`eligible asset ${key} is missing from the store`);
   if (!isByteCount(facts.size)) throw new Unavailable(`asset ${key}: the store states ${facts.size} as its size`);
   const size = { bytes: facts.size, isConfirmed: false };
@@ -75,9 +98,7 @@ export async function openExactPart(
   span: ByteSpan,
   size: number,
 ): Promise<OpenedPart> {
-  const { assetStreams } = state;
-  if (!assetStreams) throw new Unavailable(`asset ${key}: this origin cannot read a part of a file`);
-  const opened = await openOrFail(assetStreams, key, `bytes=${span.start}-${span.end}`);
+  const opened = await openSpan(state, key, span);
   const problem = partProblem(opened, span, size);
   if (problem === null) {
     confirmAssetSize(state, key, size);
