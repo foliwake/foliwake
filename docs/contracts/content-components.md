@@ -747,8 +747,8 @@ companion record `<file>.companions.json`, when present, names prepared files ne
 
 
 **Kinds the site does not take (2026-12-16).** A relative link whose extension belongs to a data kind that the site does
-not take (an `allow` kind missing in `files.allow`, or any data kind without `files`) stays an ordinary link with the HTML
-it had. In running text it gets the warning `CONTENT_DATA_NOT_ALLOWED`; in a `text`, `list` or `choices` field of a site
+not take (an `allow` kind missing in `files.allow`, or any data kind without `files`) stays an ordinary link with the
+HTML it had. In running text it gets the warning `CONTENT_DATA_NOT_ALLOWED`; in a `text`, `list` or `choices` field of a site
 block it is `BLOCKS_INLINE_UNSUPPORTED` with the same message and fix, which name the file, the kind and the setting. The
 file itself is not looked for: a sync does not have it.
 
@@ -790,7 +790,8 @@ size and a validation receipt (an object without one is checked once) → accept
 `CONTENT_POINTER_INVALID`; absent → `CONTENT_POINTER_BLOB_MISSING`. A sync asks the store the same way before its
 snapshot can be selected (a store it cannot ask: `CONTENT_POINTER_UNVERIFIED`, nothing selected). `page check` and
 `foliwake dev` do not ask it; dev serves a file beside a pointer, whole or by range, only while it is the pointer's
-blob (404 otherwise); of a `.fwix` over 64 MiB it checks the first bytes only, as `page check` does. A pointer must be exactly the canonical bytes the writer makes. A source offers `P.ptr` as the data link's media (plugin helpers `dataMediaFiles`; `.ptr` is
+blob (404 otherwise); of a `.fwix` over 64 MiB it checks the first bytes only, as `page check` does.
+A pointer must be exactly the canonical bytes the writer makes. A source offers `P.ptr` as the data link's media (plugin helpers `dataMediaFiles`; `.ptr` is
 JSON, at most 1 KiB) and the engine accepts it as a sixth media class. The page's input is the pointer file, not the
 blob: a new pointer is a change of the page, an edit of a real file beside it is not. Pages without pointers are
 unchanged.

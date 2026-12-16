@@ -36,7 +36,10 @@ export function problemBox(name: string, issues: readonly SiteBlockIssue[]): Ele
     properties: { dataFoliwakeProblem: first?.code ?? 'BLOCKS_UNKNOWN' },
     children: [
       { type: 'element', tagName: 'p', properties: {}, children: [{ type: 'element', tagName: 'strong', properties: {}, children: [text(`Block :::${name} cannot be shown with this code.`)] }] },
-      ...issues.map((issue) => ({ type: 'element' as const, tagName: 'p', properties: {}, children: [text(problemText(issue))] })),
+      ...issues.map((issue) => {
+        const children = [text(problemText(issue))];
+        return { type: 'element' as const, tagName: 'p', properties: {}, children };
+      }),
     ],
   };
 }

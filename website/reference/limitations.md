@@ -34,8 +34,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - `foliwake create --template <demo>` (`create-foliwake` and `@foliwake/cli` 0.16.0 and later) does not check that the
   engine image is new enough for the demo. If `foliwake dev` refuses its configuration, run
   `docker pull ghcr.io/foliwake/foliwake:main`, then `foliwake dev --image ghcr.io/foliwake/foliwake:main`. Without
-  `--image`, `dev` uses the image of the Docker instance that the folder is linked to, or of the only instance on the computer, which
-  the pull does not change.
+  `--image`, `dev` uses the image of the Docker instance that the folder is linked to, or of the only instance on the
+  computer, which the pull does not change.
 - With the engine's `foliwake`, `FOLIWAKE_CONFIG` still comes before `FOLIWAKE_SERVER` until the engine pins the next
   `@foliwake/cli` release: inside the Docker image (which sets `FOLIWAKE_CONFIG` for its own commands) a command
   meant for a server needs `--server`. The image keeps `FOLIWAKE_CONFIG`: `docker exec … foliwake account link` and
