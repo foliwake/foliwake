@@ -64,7 +64,17 @@ const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(',')}]` :
 /** W5: Update preview runs scoped (the fixture connector is admitted through the TEST-ONLY seam) unless FOLIWAKE_TEST_SCOPED=0. */
 export const SCOPED_DEFAULT = process.env.FOLIWAKE_TEST_SCOPED !== '0';
 
-export async function createHarness({ extraSources = [], endpoint, settleDelayMs = 20, cache = null, scoped = SCOPED_DEFAULT, evidence = true, productionLog = false } = {}) {
+/** `localSource`: a further `local-markdown` source entry of the site (its folder: `settings.root`). */
+export async function createHarness({
+  extraSources = [],
+  localSource = null,
+  endpoint,
+  settleDelayMs = 20,
+  cache = null,
+  scoped = SCOPED_DEFAULT,
+  evidence = true,
+  productionLog = false,
+} = {}) {
   // `productionLog`: the service logs through its production default (the integration log category) instead of nowhere.
   // `evidence: false`: the worker's media evidence is withheld from the engine, so every media reference is downloaded
   // (tests of what the binding does with bytes the sync actually read). `h.syncs` records each engine sync request.
@@ -233,7 +243,16 @@ export async function createHarness({ extraSources = [], endpoint, settleDelayMs
     const raw = JSON.parse(await readFile(project.file, 'utf8'));
     const extras = extraSources.map((e) => ({ id: e.id, plugin: 'fixture-pages', owns: e.owns, settings: { file: `./upstream-${e.id}/pages.json` }, credentials: { token: 'FLOW_EXTRA_TOKEN' } }));
     if (cache) raw.cache = { url: cache.url };
-    raw.sites = raw.sites.map(({ contentRoot: _c, ...s }) => ({ ...s, ...(cache ? { cache: { purgeTokenEnv: cache.tokenEnv } } : {}), sources: [{ id: 'drupal', plugin: 'drupal-like', owns: ['/articles'], settings: { file: './upstream/state.json' }, credentials: { token: 'FLOW_FIXTURE_TOKEN' } }, ...extras] }));
+    const connector = {
+      id: 'drupal',
+      plugin: 'drupal-like',
+      owns: ['/articles'],
+      settings: { file: './upstream/state.json' },
+      credentials: { token: 'FLOW_FIXTURE_TOKEN' },
+    };
+    const sources = [connector, ...extras, ...(localSource ? [localSource] : [])];
+    const purge = cache ? { cache: { purgeTokenEnv: cache.tokenEnv } } : {};
+    raw.sites = raw.sites.map(({ contentRoot: _c, ...s }) => ({ ...s, ...purge, sources }));
     await writeFile(project.file, JSON.stringify(raw, null, 2));
     const loaded = await loadProjectConfig({ file: project.file, env: { ...process.env, FOLIWAKE_SETTLE_DELAY_MS: String(settleDelayMs) } });
     h.site = loaded.sites.get('a');

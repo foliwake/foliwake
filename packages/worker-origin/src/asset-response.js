@@ -1,6 +1,6 @@
 // Serves a cached public asset as a stream, never held in memory, however many requests want it at once.
 // Only assets the origin already proved committed are in this cache; anything else goes on to the origin.
-import { assetKeyOf } from '@foliwake/origin/asset-urls';
+import { assetKeyOf, cacheControlForUrl } from '@foliwake/origin/asset-urls';
 import { assetCacheKey } from '@foliwake/origin/response-cache';
 import { rangesOnlyAbove } from '@foliwake/release-formats/data-files';
 
@@ -9,9 +9,11 @@ const isDecidedByOrigin = (assetKey) => rangesOnlyAbove(/\.[a-z0-9]+$/.exec(asse
 
 const isReadMethod = (method) => method === 'GET' || method === 'HEAD';
 
-function responseHeadersOf(entry) {
+function responseHeadersOf(entry, url) {
   const headers = new Headers();
   for (const [name, value] of Object.entries(entry.headers)) headers.set(name, String(value));
+  const cacheControl = headers.get('Cache-Control');
+  if (cacheControl !== null) headers.set('Cache-Control', cacheControlForUrl(cacheControl, url));
   headers.set('X-Cache', 'HIT');
   return headers;
 }
@@ -36,7 +38,7 @@ export async function assetFromCache(request, pathname, { site, edgeCache, isEme
       return null;
     }
 
-    const headers = responseHeadersOf(entry);
+    const headers = responseHeadersOf(entry, request.url);
     if (request.headers.get('If-None-Match') === entry.headers.ETag) {
       headers.delete('Content-Length');
       return new Response(null, { status: 304, headers });

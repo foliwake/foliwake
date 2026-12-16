@@ -150,8 +150,13 @@ export const engineRuntime: LocalRuntime = {
   open: lazyCore,
   failure: async (error) => {
     const { toCoreFailure } = await import('../core/index.js');
-    const failure = toCoreFailure(error);
-    return { coreError: failure.coreError, cause: failure.cause };
+    const { SourceError } = await import('../sources/config.js');
+    const { coreError, cause } = toCoreFailure(error);
+    // Printed to the person who runs this command, on the computer that holds the sources: with the folders.
+    if (cause instanceof SourceError && cause.shown !== null) {
+      return { coreError: { ...coreError, message: cause.message }, cause };
+    }
+    return { coreError, cause };
   },
   timed: async (name, options, fn) => {
     const { timedCommand } = await import('../observability/cli-timings.js');

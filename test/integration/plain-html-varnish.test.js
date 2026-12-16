@@ -13,6 +13,7 @@ import { after, before, describe, test } from 'node:test';
 import { promisify } from 'node:util';
 
 import { createVarnishPurger, renderSitesVcl, renderVcl } from '../../dist/cdn/varnish.js';
+import { ASSET_ADDRESS_VCL } from '../../dist/cdn/varnish-assets.js';
 import { startOrigin, startSitesOrigin } from '@foliwake/origin/server';
 import { createPublisher } from '../../dist/publish/index.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
@@ -344,7 +345,12 @@ describe('plain HTML URLs: rollout on an existing cache (old VCL → new VCL)', 
     // from before plain URLs).
     const oldTemplate = await readFile(path.join(PROJECT_ROOT, 'test/fixtures/varnish/default-before-plain-urls.vcl.template'), 'utf8');
     assert.doesNotMatch(oldTemplate, /plain/, 'the fixture predates plain URLs');
-    const substitute = (template) => template.replaceAll('@BACKEND_HOST@', 'host.docker.internal').replaceAll('@BACKEND_PORT@', String(proxy.port)).replaceAll('@PURGE_TOKEN@', TOKEN);
+    const substitute = (template) =>
+      template
+        .replaceAll('@BACKEND_HOST@', 'host.docker.internal')
+        .replaceAll('@BACKEND_PORT@', String(proxy.port))
+        .replaceAll('@PURGE_TOKEN@', TOKEN)
+        .replace('@ASSET_ADDRESS@', () => ASSET_ADDRESS_VCL);
     newVcl = await renderVcl({ backendPort: proxy.port, purgeToken: TOKEN });
     assert.equal(substitute(await readFile(path.join(PROJECT_ROOT, 'config/varnish/default.vcl.template'), 'utf8')), newVcl);
     varnish = await startReloadableVarnish(substitute(oldTemplate));

@@ -19,7 +19,10 @@ import type { PluginRegistry, RegisteredPlugin } from './registry.js';
 import { validateSettings } from './schema.js';
 import { PLUGIN_ID, validateConfigValidation } from './validate.js';
 import { sourceCredentialProblem } from '../sites/credential-env.js';
+import { type EngineSourceCode, SourceError } from './source-error.js';
 import { type MappingRule, parseMappings } from './mappings.js';
+
+export { type EngineSourceCode, SourceError } from './source-error.js';
 
 export const SOURCE_ID = /^[a-z][a-z0-9-]{0,39}$/;
 /** The `sources` entry with this id is the primary source (bare page IDs). */
@@ -30,50 +33,6 @@ const MAX_HTTPS_PORTS = 4;
 const HOST_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 const MAX_ALLOWED_HOSTS = 50;
 const MAX_OWNS = 50;
-
-/** Engine-side source codes (§9) next to the plugin codes of @foliwake/plugin-api. */
-export type EngineSourceCode =
-  | 'SOURCE_CONFIG_INVALID'
-  | 'SOURCE_PLUGIN_UNAVAILABLE'
-  | 'SOURCE_API_INCOMPATIBLE'
-  | 'SOURCE_UNKNOWN'
-  | 'SOURCE_NOT_SYNCED'
-  | 'SOURCE_PATH_NOT_OWNED'
-  | 'SOURCE_PATH_CONFLICT'
-  | 'SOURCE_OWNERSHIP_OVERLAP'
-  | 'SOURCE_SYNC_FAILED'
-  | 'SOURCE_SYNC_REJECTED'
-  | 'SOURCE_ID_CONFLICT'
-  | 'SOURCE_IDENTITY_UNVERIFIED'
-  | 'SOURCE_BOUND_ID_REMOVED'
-  | 'SOURCE_BOUND_PLUGIN_CHANGED'
-  | 'SOURCE_BINDING_CHANGED'
-  | 'SOURCE_MEDIA_INCOMPLETE'
-  | 'SOURCE_OWNERSHIP_UNACCEPTED'
-  | 'SOURCE_PUBLISHED_PATH_CONFLICT'
-  | 'SOURCE_STATE_MISSING'
-  | 'SOURCE_STATE_STALE'
-  | 'SOURCE_FOREIGN_STATE'
-  | 'SOURCE_IDENTITY_MISMATCH'
-  | 'SOURCE_PROVENANCE_MISSING'
-  | 'SOURCE_PROVENANCE_INVALID'
-  | 'SOURCE_HISTORY_LIMIT'
-  /** The selected snapshots kept changing while a preview/publication pinned its content (nothing was changed). */
-  | 'SOURCE_SELECTION_CHANGED'
-  /** W5: a page selected for live publication was kept from the base snapshot by a scoped update, not read again (nothing was changed). */
-  | 'SOURCE_PAGE_NOT_REREAD'
-  /** `--content` on a site whose sources need the page ledger (reservation, ownership, published-path and stale-source checks). */
-  | 'SOURCE_CONTENT_OVERRIDE_REFUSED';
-
-export class SourceError extends Error {
-  readonly code: EngineSourceCode;
-
-  constructor(code: EngineSourceCode, message: string) {
-    super(message);
-    this.name = 'SourceError';
-    this.code = code;
-  }
-}
 
 /** One normalized `owns` entry: a prefix (and its descendants) or an exact path. */
 export interface Ownership {

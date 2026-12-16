@@ -13,6 +13,7 @@ import { listSourceItems } from '../../sources/list-items.js';
 import type { PluginRegistry } from '../../sources/registry.js';
 import type { SourceSite } from '../../sources/snapshots.js';
 import type { Scrub } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import type { ProbeAnswer } from './probe-schema.js';
 
 export interface ProbeJob {
@@ -43,11 +44,12 @@ export async function probeConnection(job: ProbeJob): Promise<NonNullable<ProbeA
   const { scrub } = job;
   await mkdir(scratchDir(), { recursive: true, mode: 0o700 });
   const result = await checkSourceConnection(job.site, job.source.id, optionsOf(job));
+  const scrubMessage = messageScrub(scrub);
   const problems = result.diagnostics.map((d) => ({
     code: d.code,
     severity: d.severity,
-    message: scrub(d.message),
-    fix: d.fix === null ? null : scrub(d.fix),
+    message: scrubMessage(d.message),
+    fix: d.fix === null ? null : scrubMessage(d.fix),
   }));
   const binding = result.binding === null ? null : scrub(result.binding);
   return { ok: result.ok, target: scrub(result.target), binding, problems };
@@ -64,7 +66,7 @@ export async function probeListing(job: ProbeJob, max: number): Promise<NonNulla
   const { scrub, scrubField } = job;
   const listed = await listSourceItems(withoutRules(job), job.source.id, optionsOf(job));
   if (!listed.ok) {
-    const problem = { code: listed.code, message: scrub(listed.message), fix: null };
+    const problem = { code: listed.code, message: messageScrub(scrub)(listed.message), fix: null };
     return { ok: false, problem, total: 0, truncated: false, items: [] };
   }
   const items = listed.items.slice(0, max).map((item) => ({

@@ -3,6 +3,7 @@
 // App subscribers (contract §8.7, `after: 'caches'`) run only after the caches' final purges of their
 // operation, and their runnable rows of one app are sent as one hook (max generation, merged paths).
 import * as timings from '../observability/timings.js';
+import { toldError } from '../observability/hidden-errors.js';
 import type { InvalidationRow, PublisherDatabase } from './db.js';
 import { parseUrlList } from './db.js';
 import { retryAfterMsOf } from './facts.js';
@@ -177,10 +178,9 @@ export function rowAcks({ db, site, nowMs, ts }: RowRunnerOptions) {
   }
 
   function retry(rows: readonly InvalidationRow[], error: unknown): void {
-    const detail = error !== null && typeof error === 'object' && 'message' in error ? error.message : undefined;
     for (const row of rows) {
       const backoff = Math.max(Math.min(60000, 1000 * 2 ** row.attempts), retryAfterMsOf(error));
-      db.retryInvalidation(row.id, nowMs() + backoff, String(detail ?? error));
+      db.retryInvalidation(row.id, nowMs() + backoff, toldError(error));
     }
   }
 

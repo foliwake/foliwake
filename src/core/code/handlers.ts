@@ -1,12 +1,17 @@
 // The work of `code.prepare`, `code.release` and `code.rollback`: the publisher's own operations.
 import { isFreshSite } from '../../operations/site-creation.js';
 import { publisherWork } from '../channels/publisher-work.js';
-import type { Handler } from '../operations/executor.js';
+import type { Handler, Work, WorkContext } from '../operations/executor.js';
 import { credentialedSite } from '../sites/settings.js';
+import { withCheckout } from './checkout.js';
 import { ensureRevision } from './fetch-revision.js';
 import { codePrepareInput, codeReleaseInput, codeRollbackInput } from './schemas.js';
 
-export const codePrepareHandler: Handler = async (work) => {
+/** Alone with the checkout: a preview that brings code replaces it, and makes release 1 as this does. */
+export const codePrepareHandler: Handler = (work) =>
+  withCheckout(work.settings.stateDir, () => prepareOrInitialize(work));
+
+async function prepareOrInitialize(work: WorkContext): Promise<Work> {
   const input = codePrepareInput.parse(work.input);
   // A named commit must be on the deploy branch; fetched from the site's repository (./fetch-revision.ts).
   const named = input.rev;
@@ -24,7 +29,7 @@ export const codePrepareHandler: Handler = async (work) => {
     },
     { live: false },
   );
-};
+}
 
 export const codeReleaseHandler: Handler = (work) => {
   const { code, sourceRevision, sequence, expect } = codeReleaseInput.parse(work.input);

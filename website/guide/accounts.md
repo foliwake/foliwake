@@ -24,6 +24,10 @@ In detail:
 | Roll back the whole site (`release rollback`) | yes | with live | no |
 | Site settings, sources, members and invitations | yes | no | no |
 
+**Release 1 is an exception.** The first code of a new site makes its release 1, and that is live at once: the code and
+no pages, so visitors see no content. It needs the right to prepare code, not live access: a developer without live
+access can make it, with `code prepare` or with the first `foliwake preview` of a site created without code.
+
 **CI keys** belong to no person: an organisation's admin makes one for named sites (`foliwake account keys create --site …`). Its role, `ci`, reads those sites, prepares and releases their code and updates their branch previews, and nothing else: no pages, no rollback, no people, no keys. A CI key expires after 365 days unless made with another time (at most 730); see [CI key expiry and rotation](/guide/docker-installation#ci-key-expiry-and-rotation). See [release code from CI](/guide/docker-installation#release-code-from-ci).
 
 **Live access** is a flag on a developer's membership: `account invite --live`. A membership can also be limited to some sites of the organisation (`--site`, repeat for several). Without `--site`, it covers every site of the organisation.
