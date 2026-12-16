@@ -12,26 +12,16 @@ import {
 import type { GetResult, HeadResult, Store } from '@foliwake/versioned-repository/store';
 import type { AccessConfig } from '@foliwake/release-formats/access';
 import type { SiteConfig } from '@foliwake/release-formats/site-config';
-import {
-  type BranchLabel,
-  DEFAULT_BRANCH,
-  branchLabel,
-  branchNameProblem,
-} from '@foliwake/release-formats/branches';
+import { type BranchLabel, DEFAULT_BRANCH, branchLabel, branchNameProblem } from '@foliwake/release-formats/branches';
 import { BoundedMap } from './bounded-map.js';
 import { liveUrlOrigin } from './live-delivery.js';
 import type { IndexReadState } from './index-reads.js';
 import { type DiscoveryFacts, discoveryFactsOf } from './discovery.js';
-import {
-  type AccessControl,
-  type AssetStreams,
-  type Log,
-  type SiteDiscoveryFacts,
-  logToStderr,
-} from './options.js';
+import { type AccessControl, type AssetStreams, type Log, type SiteDiscoveryFacts, logToStderr } from './options.js';
 import type { ReadLimits } from './read-limits.js';
 import { CHANNELS } from './release-reads.js';
 import type { ResponseCache } from './response-cache.js';
+import type { SliceSize } from './slices.js';
 
 const RECORD_CACHE_ENTRIES = 2000;
 const BODY_CACHE_BYTES = 32 * 1024 * 1024;
@@ -50,6 +40,8 @@ export interface SiteHandlerOptions {
   /** The runtime drops Content-Length from a streamed body (the Worker): restate it (responses.ts). */
   streamLengthHeader?: boolean;
   readLimits?: ReadLimits | null;
+  /** Live only: large indexed files are also offered in slices of this size (slices.ts). */
+  slices?: SliceSize | null;
   /** Live only: the site's public address; pages name their canonical address under it. */
   liveUrl?: string | null;
   /** Both channels: the public addresses of the discovery document. */
@@ -76,6 +68,7 @@ export interface HandlerState extends IndexReadState {
   responseCache: ResponseCache | null;
   assetStreams: AssetStreams | null;
   streamLengthHeader: boolean;
+  slices: SliceSize | null;
   /** The origin of the site's public live address; null: pages name no canonical address. */
   liveUrl: string | null;
   /** The public addresses `/.well-known/foliwake.json` names (origins only). */
@@ -125,7 +118,7 @@ export interface HandlerState extends IndexReadState {
 }
 
 function assertLiveOnlyOptions(
-  { authToken, access, responseCache, readLimits, liveUrl }: SiteHandlerOptions,
+  { authToken, access, responseCache, readLimits, slices, liveUrl }: SiteHandlerOptions,
   channel: Channel,
 ): void {
   if (authToken != null && channel !== 'preview') {
@@ -139,6 +132,9 @@ function assertLiveOnlyOptions(
   }
   if (readLimits != null && channel !== 'live') {
     throw new TypeError('readLimits is only supported for the live channel');
+  }
+  if (slices != null && channel !== 'live') {
+    throw new TypeError('slices is only supported for the live channel');
   }
   if (liveUrl != null && channel !== 'live') {
     throw new TypeError('liveUrl is only supported for the live channel');
@@ -163,6 +159,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     assetStreams = null,
     streamLengthHeader = false,
     readLimits = null,
+    slices = null,
     liveUrl = null,
     discovery = null,
     log = logToStderr,
@@ -189,6 +186,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     responseCache,
     assetStreams,
     streamLengthHeader,
+    slices,
     liveUrl: liveUrlOrigin(liveUrl),
     discovery: discoveryFactsOf(discovery, liveUrl),
     limits: readLimits,

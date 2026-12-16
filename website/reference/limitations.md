@@ -419,9 +419,23 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     visitor can still copy the file piece by piece** and put it together. Foliwake does not limit how many requests an
     address makes; that limit belongs to the gateway, the proxy or CDN in front of it. The sizes have no setting, and
     there is no switch that makes a large indexed file downloadable: publish an export as a file of its own.
-  - Browsers do not keep parts of such a file, so a visitor's next page load reads them again. Behind Varnish every
+  - Browsers do not keep ranges of such a file, so a visitor's next page load reads them again. Behind Varnish every
     request for an indexed file, small ones included, reaches the server, so such files stop working when it does.
     A whole copy that a browser or a CDN kept from an earlier version stays there until it expires.
+  - <a id="indexed-file-slices"></a>**Slices of such a file that browsers and caches may keep** exist on the live sites
+    of `foliwake server` and are **off by default** (`FOLIWAKE_SLICES`,
+    [settings](/guide/docker-installation#settings)). So far this is the server's part only:
+    - Foliwake's own reader for web pages does not use slices yet, so turning them on makes no page faster today.
+    - They cannot be turned on together with the server's own Varnish (`foliwake docker install --cache varnish`),
+      which would keep them in the same memory as pages: the server refuses to start. No CDN in front was tried.
+    - The setting holds for every site of the server. `foliwake serve`, previews, the website history, `foliwake dev`
+      and the Cloudflare Worker have no slices.
+    - A slice is not hashed. If the storage once returns wrong bytes of the right length, browsers and caches may keep
+      them, also after the storage was repaired. A year is only how long a copy normally counts as fresh: a cache may
+      renew it or go on serving it after that, so there is no deadline by which a wrong copy is gone, and no command
+      removes it from browsers or from caches that Foliwake does not run.
+    - A whole file can be copied slice by slice, as it can by ranges, and the server does not see copies that a cache
+      answers.
   - The history viewer and the Drupal review pages do not open an indexed file over 8 MiB (`403`).
   - On a Cloudflare Worker the same rule holds in the code, but it has not been tried on a deployed Worker; parts of a
     file over `MAX_ASSET_BYTES` (100 MiB by default) are refused there.

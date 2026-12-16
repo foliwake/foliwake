@@ -2,8 +2,9 @@
 // range that was asked for, as its Content-Range names it, with a numeric total, and Content-Length must agree. A
 // whole object without Content-Length (a chunked answer) takes its size from a HEAD of the same version (the
 // same ETag; an object replaced between them, or no ETag to tell, is refused); a 200 whose Content-Range
-// names only a part is refused. A 416 names the total, or a HEAD does. An answer that cannot be told or does not
-// agree is refused, and its body cancelled (not waited for: a cancellation that never ends must not hold a read).
+// names only a part is refused. A 416 names the total, or a HEAD does, and the result says which (`totalFrom`). An
+// answer that cannot be told or does not agree is refused, and its body cancelled (not waited for: a cancellation
+// that never ends must not hold a read).
 import { resolveByteRange } from './byte-ranges.js';
 import { StoreError } from './errors.js';
 import type { HeadResult, StreamResult } from './types.js';
@@ -140,7 +141,7 @@ async function unsatisfiable({ key, range, head }: StreamedGet, response: Respon
   if (facts?.status === 'missing') return { status: 'missing' };
   const total = named ?? (facts?.status === 'ok' ? facts.size : 0);
   if (resolveByteRange(range, total).kind !== 'unsatisfiable') throw refused(key, `416 for ${range} of ${total} bytes`);
-  return { status: 'unsatisfiable', totalSize: total };
+  return { status: 'unsatisfiable', totalSize: total, totalFrom: named === null ? 'metadata' : 'refusal' };
 }
 
 /** getStream's result for a 200, 206 or 416 answer. */

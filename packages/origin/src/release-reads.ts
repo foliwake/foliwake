@@ -4,11 +4,7 @@
 // Release records, refs and code files the origin reads are trusted, as before (see TrustedRecords in
 // src/publish/records.ts): JSON-parsed here, never re-validated field by field. IDs are not validated
 // here either: whatever a ref or record holds becomes the key.
-import {
-  type Digest,
-  digestBytes,
-  hexOf,
-} from '@foliwake/versioned-repository/canonical';
+import { type Digest, digestBytes, hexOf } from '@foliwake/versioned-repository/canonical';
 import {
   type Channel,
   type CodeReleaseId,
@@ -21,11 +17,7 @@ import {
   trustRecord,
 } from '@foliwake/versioned-repository/foliwake-records';
 import { type GetResult, StoreError } from '@foliwake/versioned-repository/store';
-import {
-  type BranchLabel,
-  type BranchSelectionRecord,
-  selectionKey,
-} from '@foliwake/release-formats/branches';
+import { type BranchLabel, type BranchSelectionRecord, selectionKey } from '@foliwake/release-formats/branches';
 import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
 import type { ShellRecord } from '@foliwake/release-formats/shell';
 import { TEMPLATES_FILE, type TemplateRegistry } from '@foliwake/release-formats/templates';
@@ -146,11 +138,7 @@ export async function readCodeRelease(state: ReadState, id: string) {
 }
 
 // code/<cd>/shell.json of a code release (trusted, as above).
-export async function readShell(
-  state: ReadState,
-  codeReleaseId: string,
-  shellPath: string,
-): Promise<ShellRecord> {
+export async function readShell(state: ReadState, codeReleaseId: string, shellPath: string): Promise<ShellRecord> {
   return (await readRecord(state, `code/${codeReleaseId}/${shellPath}`)) as ShellRecord;
 }
 
@@ -203,11 +191,7 @@ export async function readTemplates(
 }
 
 // A branch selection record (trusted, as readSelection() in src/branches/names.ts does).
-export async function readSelection(
-  state: ReadState,
-  label: BranchLabel,
-  id: string,
-): Promise<BranchSelectionRecord> {
+export async function readSelection(state: ReadState, label: BranchLabel, id: string): Promise<BranchSelectionRecord> {
   return (await readRecord(state, selectionKey(label, id))) as BranchSelectionRecord;
 }
 

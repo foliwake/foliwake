@@ -3,6 +3,8 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { SLICE_SIZE_WORD } from '@foliwake/origin/asset-urls';
+import type { SliceSize } from '@foliwake/origin/server';
 import { type Env, setting } from '@foliwake/release-formats/brand';
 
 export interface ServerSettings {
@@ -28,6 +30,8 @@ export interface ServerSettings {
   /** Required at the first start only (first-start.ts). */
   ownerEmail: string | null;
   trustProxy: boolean;
+  /** FOLIWAKE_SLICES: the live sites also offer large indexed files in slices that caches keep; null: off. */
+  slices: SliceSize | null;
   /** The storage of sites created on this server (the provisioning template of #118). */
   storage: StorageTemplate;
   /**
@@ -61,7 +65,8 @@ const DOMAIN = /^(?=.{1,200}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]
 function portOf(value: string | undefined, fallback: number): number {
   if (value === undefined || value === '') return fallback;
   const port = Number(value);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new SettingsError(`FOLIWAKE_PORT must be a port number; got ${JSON.stringify(value)}.`);
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw new SettingsError(`FOLIWAKE_PORT must be a port number; got ${JSON.stringify(value)}.`);
   return port;
 }
 
@@ -70,10 +75,21 @@ function originOf(value: string): URL {
   try {
     url = new URL(value);
   } catch {
-    throw new SettingsError(`FOLIWAKE_PUBLIC_ORIGIN must be an origin such as https://foliwake.example.com; got ${JSON.stringify(value)}.`);
+    throw new SettingsError(
+      `FOLIWAKE_PUBLIC_ORIGIN must be an origin such as https://foliwake.example.com; got ${JSON.stringify(value)}.`,
+    );
   }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw new SettingsError(`FOLIWAKE_PUBLIC_ORIGIN must be an http(s) origin without a path; got ${JSON.stringify(value)}.`);
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash
+  ) {
+    throw new SettingsError(
+      `FOLIWAKE_PUBLIC_ORIGIN must be an http(s) origin without a path; got ${JSON.stringify(value)}.`,
+    );
   }
   return url;
 }
@@ -88,12 +104,23 @@ function storageOf(env: Env, dataDir: string): StorageTemplate {
   const bucket = get('STORAGE_BUCKET', env) || 'foliwake-{org}-{site}';
   const createBucket = (get('STORAGE_CREATE_BUCKETS', env) ?? '1') !== '0';
   if (/^file:/i.test(endpoint)) return { endpoint, bucket, createBucket: true };
-  if (!/^https?:\/\//i.test(endpoint)) throw new SettingsError(`FOLIWAKE_STORAGE_ENDPOINT must be an http(s) S3 endpoint or a file:/// folder; got ${JSON.stringify(endpoint)}.`);
+  if (!/^https?:\/\//i.test(endpoint))
+    throw new SettingsError(
+      `FOLIWAKE_STORAGE_ENDPOINT must be an http(s) S3 endpoint or a file:/// folder; got ${JSON.stringify(endpoint)}.`,
+    );
   for (const name of ['STORAGE_ACCESS_KEY_ID', 'STORAGE_SECRET_ACCESS_KEY']) {
-    if (!setting(name, env)) throw new SettingsError(`FOLIWAKE_${name} is required with an S3 FOLIWAKE_STORAGE_ENDPOINT.`);
+    if (!setting(name, env))
+      throw new SettingsError(`FOLIWAKE_${name} is required with an S3 FOLIWAKE_STORAGE_ENDPOINT.`);
   }
   const region = get('STORAGE_REGION', env);
-  return { endpoint, bucket, ...(region ? { region } : {}), accessKeyEnv: 'FOLIWAKE_STORAGE_ACCESS_KEY_ID', secretKeyEnv: 'FOLIWAKE_STORAGE_SECRET_ACCESS_KEY', createBucket };
+  return {
+    endpoint,
+    bucket,
+    ...(region ? { region } : {}),
+    accessKeyEnv: 'FOLIWAKE_STORAGE_ACCESS_KEY_ID',
+    secretKeyEnv: 'FOLIWAKE_STORAGE_SECRET_ACCESS_KEY',
+    createBucket,
+  };
 }
 
 const under = (host: string, domain: string): boolean => host === domain || host.endsWith(`.${domain}`);
@@ -132,6 +159,26 @@ function reviewHostOf(env: Env, domain: string, taken: { adminHost: string; doma
   return host;
 }
 
+/**
+ * FOLIWAKE_SLICES. The Varnish configuration this server writes has no place of its own for slices yet: they would
+ * push pages out of the one storage, so the two settings together are refused.
+ */
+function slicesOf(env: Env): SliceSize | null {
+  const value = get('SLICES', env);
+  if (value === undefined) return null;
+  if (value !== SLICE_SIZE_WORD) {
+    const got = JSON.stringify(value);
+    throw new SettingsError(`FOLIWAKE_SLICES must be ${SLICE_SIZE_WORD}, or unset to turn slices off; got ${got}.`);
+  }
+  if (get('CACHE_VCL_OUTPUT', env) !== undefined) {
+    throw new SettingsError(
+      'FOLIWAKE_SLICES cannot be set together with FOLIWAKE_CACHE_VCL_OUTPUT: ' +
+        'the Varnish of this server would keep slices in the same storage as pages. Unset FOLIWAKE_SLICES.',
+    );
+  }
+  return value;
+}
+
 /** The browsers' port of the public origin (its scheme's default when it names none). */
 export function publicPortOf(publicOrigin: string): number {
   const url = new URL(publicOrigin);
@@ -140,14 +187,23 @@ export function publicPortOf(publicOrigin: string): number {
 }
 
 /** The server's settings; `dataDir` from --data, else FOLIWAKE_DATA_DIR, else /data. */
-export function serverSettings(env: Env = process.env, overrides: { dataDir?: string; port?: number } = {}): ServerSettings {
+export function serverSettings(
+  env: Env = process.env,
+  overrides: { dataDir?: string; port?: number } = {},
+): ServerSettings {
   const dataDir = path.resolve(overrides.dataDir ?? get('DATA_DIR', env) ?? '/data');
   const port = overrides.port ?? portOf(get('PORT', env), 8080);
   const origin = originOf(get('PUBLIC_ORIGIN', env) ?? `http://localhost:${port}`);
   const domain = (get('DOMAIN', env) ?? origin.hostname).toLowerCase();
-  if (!DOMAIN.test(domain)) throw new SettingsError(`FOLIWAKE_DOMAIN must be a host name such as example.com (sites get <site>.live.<domain>); got ${JSON.stringify(domain)}.`);
+  if (!DOMAIN.test(domain)) {
+    throw new SettingsError(
+      'FOLIWAKE_DOMAIN must be a host name such as example.com (sites get <site>.live.<domain>); ' +
+        `got ${JSON.stringify(domain)}.`,
+    );
+  }
   const ownerEmail = get('OWNER_EMAIL', env) ?? null;
-  if (ownerEmail !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) throw new SettingsError(`FOLIWAKE_OWNER_EMAIL must be an e-mail address; got ${JSON.stringify(ownerEmail)}.`);
+  if (ownerEmail !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail))
+    throw new SettingsError(`FOLIWAKE_OWNER_EMAIL must be an e-mail address; got ${JSON.stringify(ownerEmail)}.`);
   const historyDomain = historyDomainOf(env, domain, origin.hostname);
   const siteDomains = [`live.${domain}`, `preview.${domain}`, historyDomain];
   return {
@@ -163,6 +219,7 @@ export function serverSettings(env: Env = process.env, overrides: { dataDir?: st
     scheme: origin.protocol === 'https:' ? 'https' : 'http',
     ownerEmail,
     trustProxy: get('TRUST_PROXY', env) === '1',
+    slices: slicesOf(env),
     storage: storageOf(env, dataDir),
     storageSet: STORAGE_SETTINGS.some((name) => get(name, env) !== undefined),
   };

@@ -8,6 +8,7 @@ import type { CompiledGlob } from '@foliwake/release-formats/query';
 import type { DiscoverySite } from '@foliwake/release-formats/discovery';
 import type { ReadLimits } from './read-limits.js';
 import type { ResponseCache } from './response-cache.js';
+import type { SliceSize } from './slices.js';
 
 /** PEM certificate and key: serve HTTPS. */
 export interface TlsOptions {
@@ -70,6 +71,11 @@ export interface OriginOptions {
   streamLengthHeader?: boolean;
   /** Live only. Without it nothing here is bounded by bytes, as it always has been. */
   readLimits?: ReadLimits | null;
+  /**
+   * Live only: an indexed file that is sent in parts only is also offered in slices of this size, which every cache
+   * may keep (releases-delivery.md §8.6.9). Null or absent: no slice route and no offer.
+   */
+  slices?: SliceSize | null;
   /** Live only: the site's public address (`https://www.example.com`); pages link their canonical address. */
   liveUrl?: string | null;
   /** The public addresses `/.well-known/foliwake.json` names (discovery.ts); absent: only the live address. */
@@ -117,6 +123,8 @@ export interface OriginSite {
   responseCache?: ResponseCache | null;
   /** Both listeners: code and media streamed, one byte range honoured (AssetStreams). */
   assetStreams?: AssetStreams | null;
+  /** Live listener only: large indexed files are also offered in slices of this size (OriginOptions). */
+  slices?: SliceSize | null;
   /** Live listener only: the site's public address; pages link their canonical address under it. */
   liveUrl?: string | null;
   /** Both listeners: the public addresses of the site's discovery document. */

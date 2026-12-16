@@ -21,11 +21,7 @@ export function createHttpServer(tls: TlsOptions | null, listener: RequestListen
   return tls ? https.createServer({ cert: tls.cert, key: tls.key }, listener) : http.createServer(listener);
 }
 
-export function listen<Server extends OriginServer>(
-  server: Server,
-  port: number,
-  host: string,
-): Promise<Server> {
+export function listen<Server extends OriginServer>(server: Server, port: number, host: string): Promise<Server> {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => {
@@ -47,13 +43,26 @@ export function createOrigin({
   assetStreams = null,
   streamLengthHeader = false,
   readLimits = null,
+  slices = null,
   liveUrl = null,
   discovery = null,
   log = logToStderr,
 }: OriginOptions): OriginServer {
   const handlerOptions = {
-    store, site, channel, authToken, defaultBranch, access, responseCache, assetStreams, streamLengthHeader,
-    readLimits, liveUrl, discovery, log,
+    store,
+    site,
+    channel,
+    authToken,
+    defaultBranch,
+    access,
+    responseCache,
+    assetStreams,
+    streamLengthHeader,
+    readLimits,
+    slices,
+    liveUrl,
+    discovery,
+    log,
   };
   const handler = createSiteHandler(handlerOptions);
   const isPreview = channel === 'preview';

@@ -36,6 +36,41 @@ export function cacheControlForUrl<T>(cacheControl: T, url: string): T | string 
 /** The default form of an asset URL under an asset prefix (`/news/_fw/media/…` → `/media/…`). */
 export const assetPathOf = unprefixedAssetPath;
 
+// A slice's number: decimal, without leading zeros. Twelve digits are enough for the largest file of the format.
+const SLICE_NUMBER = '0|[1-9][0-9]{0,11}';
+
+/** The one word of a slice address that says how its file is cut: slices of 16,384 bytes (slices.ts). */
+export const SLICE_SIZE_WORD = '16k';
+
+/**
+ * The address of one slice of an indexed file, in its only spelling. Text, because a cache in front of the origin
+ * is configured from the same expression.
+ */
+export const SLICE_ADDRESS_PATTERN = `^/(media/[0-9a-f]{64}\\.fwix)/slice/${SLICE_SIZE_WORD}/(${SLICE_NUMBER})\\.bin$`;
+
+const SLICE_ADDRESS = new RegExp(SLICE_ADDRESS_PATTERN);
+const BELOW_INDEXED_FILE = /^(\/media\/[^/]+\.fwix)\//i;
+
+/** Slice `n` (from 0) of the file stored at `key`. */
+export interface SliceAddress {
+  key: string;
+  n: number;
+}
+
+/** The slice a request URL names, as it was sent: with a query string it names none. Under an asset prefix too. */
+export function sliceAddressOf(url: string): SliceAddress | null {
+  const match = SLICE_ADDRESS.exec(assetPathOf(url));
+  return match ? { key: match[1]!, n: Number(match[2]) } : null;
+}
+
+/**
+ * The path of the indexed file that `pathname` lies below, or null. Any spelling, so that every address that only
+ * resembles a slice gets the slice route's answer and not that of a page.
+ */
+export function indexedFileAbove(pathname: string): string | null {
+  return BELOW_INDEXED_FILE.exec(pathname)?.[1] ?? null;
+}
+
 /**
  * The store key of a public asset URL (`code/cd_…/<file>` or `media/<hash>.<ext>`), or null for anything
  * else, an unserved root file of a code release included; under an asset prefix too. Only a shape:

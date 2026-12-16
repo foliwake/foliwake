@@ -164,18 +164,19 @@ test('a part with a mixed-case unit is read', async () => {
   assert.deepEqual(await bytesOf(opened.stream), BYTES.subarray(0, 2));
 });
 
-test('a 416 names the size; else a HEAD does; an object gone by then is missing; junk is not a size', async () => {
+test('a 416 names the size, or a HEAD does, and the result says which; a gone object is missing', async () => {
   const unsatisfied = (headers) => () => ({ status: 416, headers, bytes: new Uint8Array(0) });
   const headOf = (status, length) => () => new Response(null, { status, headers: { 'content-length': length } });
+  const fromHead = { status: 'unsatisfiable', totalSize: 3, totalFrom: 'metadata' };
   const cases = [
     [
       'named',
       unsatisfied({ 'content-range': 'bytes */3' }),
       headOf(404, '0'),
-      { status: 'unsatisfiable', totalSize: 3 },
+      { status: 'unsatisfiable', totalSize: 3, totalFrom: 'refusal' },
     ],
-    ['not named', unsatisfied({}), headOf(200, '3'), { status: 'unsatisfiable', totalSize: 3 }],
-    ['junk', unsatisfied({ 'content-range': 'junk/99' }), headOf(200, '3'), { status: 'unsatisfiable', totalSize: 3 }],
+    ['not named', unsatisfied({}), headOf(200, '3'), fromHead],
+    ['junk', unsatisfied({ 'content-range': 'junk/99' }), headOf(200, '3'), fromHead],
     ['gone', unsatisfied({}), headOf(404, '0'), { status: 'missing' }],
   ];
   for (const [what, get, head, expected] of cases) {

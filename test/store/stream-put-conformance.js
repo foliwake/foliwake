@@ -188,6 +188,7 @@ function defineLargeBodies(ctx, { key, large, ranges, types, readsBeforeExists }
     assert.deepEqual(await store.getStream(k, { range: `bytes=${large}-` }), {
       status: 'unsatisfiable',
       totalSize: large,
+      totalFrom: 'refusal',
     });
   });
 

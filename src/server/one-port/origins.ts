@@ -4,7 +4,7 @@
 // Each site gets its own derived preview token when it names one in its namespace (preview-tokens.ts).
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { type SitesOrigin, createSitesOrigin } from '@foliwake/origin/server';
+import { type SitesOrigin, type SliceSize, createSitesOrigin } from '@foliwake/origin/server';
 
 import type { Channel } from '../../publish/records.js';
 import { type ProjectConfig, assertCredentials, loadProjectConfig } from '../../sites/config.js';
@@ -34,7 +34,12 @@ export interface OriginSet {
 }
 
 const previewSitesOf = (project: ProjectConfig): Map<string, ConfiguredPreviewSite> =>
-  new Map([...project.sites.values()].map((s) => [s.id, { id: s.id, org: s.org ?? DEFAULT_ORG, previewToken: s.previewToken }]));
+  new Map(
+    [...project.sites.values()].map((s) => [
+      s.id,
+      { id: s.id, org: s.org ?? DEFAULT_ORG, previewToken: s.previewToken },
+    ]),
+  );
 
 /** The site a preview Host header is routed to, by the preview listener's own rules (branch hosts included). */
 export function routedPreviewSite(
@@ -54,26 +59,40 @@ async function withPreviewTokens(project: ProjectConfig): Promise<ProjectConfig>
   return loaded;
 }
 
+const openPreviewWarning = (siteId: string): string =>
+  `Sites: the preview of ${siteId} needs no credential (it names no preview token); ` +
+  'anyone who can reach it can read it.';
+
 /** The origins for the configuration file; in server mode they follow its site store. */
-export async function startOriginSet({ configFile, log, onProject = () => {} }: {
+export async function startOriginSet({
+  configFile,
+  log,
+  onProject = () => {},
+  slices = null,
+}: {
   configFile: string;
   log: (line: string) => void;
   /** The configuration served, at start and after every change of the sites (./varnish-vcl.ts). */
   onProject?: (project: ProjectConfig) => void;
+  /** The server's FOLIWAKE_SLICES (./settings.ts). */
+  slices?: SliceSize | null;
 }): Promise<OriginSet> {
   const project = await withPreviewTokens(await loadProjectConfig({ file: configFile }));
   const storeOf = storeCache(openStore);
   const served: ServedSite[] = [];
   for (const site of project.sites.values()) {
     assertCredentials(project, site);
-    served.push(servedSite(site, storeOf(site)));
+    served.push(servedSite(site, storeOf(site), slices));
   }
   const allowNoSites = project.siteStore !== null;
   const quiet = (line: string) => log(line.trimEnd());
-  const servers: Array<{ channel: Channel; server: SitesOrigin }> = (['live', 'preview'] as const).map((channel) => ({ channel, server: createSitesOrigin({ channel, sites: forChannel(served, channel), allowNoSites, log: quiet }) }));
+  const servers: Array<{ channel: Channel; server: SitesOrigin }> = (['live', 'preview'] as const).map((channel) => ({
+    channel,
+    server: createSitesOrigin({ channel, sites: forChannel(served, channel), allowNoSites, log: quiet }),
+  }));
   for (const { server } of servers) await server.verifyBindings();
   const warnOpen = (next: ProjectConfig) => {
-    for (const site of next.sites.values()) if (!site.previewToken) log(`Sites: the preview of ${site.id} needs no credential (it names no preview token); anyone who can reach it can read it.`);
+    for (const site of next.sites.values()) if (!site.previewToken) log(openPreviewWarning(site.id));
     return previewSitesOf(next);
   };
   let sites = warnOpen(project);
@@ -82,7 +101,8 @@ export async function startOriginSet({ configFile, log, onProject = () => {} }: 
     sites = warnOpen(next);
     onProject(next);
   };
-  const follow = { project, servers, storeOf, log: { info: log, error: log }, prepare: withPreviewTokens, onServed };
+  const logs = { info: log, error: log };
+  const follow = { project, servers, storeOf, log: logs, slices, prepare: withPreviewTokens, onServed };
   const stop = project.siteStore ? await followStoredSites(follow) : () => {};
   const [live, preview] = servers.map(({ server }) => server);
   return {

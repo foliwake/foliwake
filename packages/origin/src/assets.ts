@@ -124,9 +124,10 @@ export async function serveCodeFile(
   if (await answeredUnknownBranchOfAsset(state, exchange, branch)) return;
   const filePath = fileSegments.join('/');
   const key = `code/${codeReleaseId}/${filePath}`;
-  const proveEligible = state.channel === 'preview'
-    ? () => isPreviewCodeEligible(state, branch.label, codeReleaseId, filePath)
-    : () => isLiveCodeEligible(state, codeReleaseId, filePath);
+  const proveEligible =
+    state.channel === 'preview'
+      ? () => isPreviewCodeEligible(state, branch.label, codeReleaseId, filePath)
+      : () => isLiveCodeEligible(state, codeReleaseId, filePath);
   if (await answerAssetUnlessRange(state, exchange, assetCacheKey(state.site, key))) return;
   const hashOf = async (): Promise<string> => {
     const { files } = await readCodeRelease(state, codeReleaseId);
@@ -185,5 +186,11 @@ export async function serveMediaFile(
   const ranges = acceptsRanges(path.extname(fileName).toLowerCase(), false);
   if (await answerAssetUnlessRange(state, exchange, assetCacheKey(state.site, keys[0]), ranges)) return;
   const listed = await eligibleMediaKey(state, keys);
-  await serveAsset(state, exchange, listed ?? keys[0], async () => hash, async () => listed !== null);
+  await serveAsset(
+    state,
+    exchange,
+    listed ?? keys[0],
+    async () => hash,
+    async () => listed !== null,
+  );
 }

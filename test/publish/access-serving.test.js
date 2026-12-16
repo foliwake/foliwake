@@ -309,6 +309,31 @@ test('an index under an emergency deny is checked, authorized and answered with 
   }
 });
 
+test('an index whose rows cannot be read for an unknown reason is a 500, not a 401 or a 403', async (t) => {
+  const { port, reads, store } = await site(t);
+  assert.equal((await get(port, '/open.json')).status, 200, 'anyone may read the index');
+  const indexKey = reads.find((key) => key.includes('index'));
+  assert.ok(indexKey, reads.join(' '));
+
+  for (const emergencyDeny of [[], ['/not-listed'].map(compileGlob)]) {
+    let isDown = true;
+    const failing = {
+      async get(key, ...rest) {
+        if (isDown && key === indexKey) throw new Error('socket hang up');
+        return store.get(key, ...rest);
+      },
+    };
+    const access = { verifyToken: async () => false, emergencyDeny };
+    const server = await startOrigin({ port: 0, store: failing, log() {}, access });
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+    const down = await get(server.address().port, '/open.json');
+    assert.equal(down.status, 500);
+    assert.equal(down.headers['cache-control'], 'no-store');
+    isDown = false;
+    assert.equal((await get(server.address().port, '/open.json')).status, 200, 'repaired');
+  }
+});
+
 test('an index under an emergency deny on a site with nothing published says so after one pointer read', async (t) => {
   const reads = [];
   const store = createMemoryStore();
