@@ -7,8 +7,9 @@
 //                   for by this very request
 //   503             whatever else the store does
 //
-// After a 404 and after a 503 no size is remembered: the same memory decides whether a file is sent whole (assets.ts),
-// and an object that is cut short for a while must not decide that for the time after its repair.
+// The memory of sizes also decides whether a file is sent whole (assets.ts), and an object that is cut short for a
+// while must not decide that for the time after its repair. So a size enters it from here only with an exact read of a
+// slice, which proves a large file, and leaves it after a failed read and after a 404 for a slice past the end.
 //
 // Nothing here is offered to the origin's response cache.
 import { countedStream, refuseOverCeiling } from './asset-streams.js';
@@ -19,12 +20,12 @@ import type { HandlerState } from './handler-state.js';
 import {
   type OpenedPart,
   type OpenedSpan,
-  assetSize,
   dropPart,
   isByteCount,
   openExactPart,
   openSpan,
   orUnavailable,
+  sizeByMetadata,
 } from './ranges-only-assets.js';
 import { type Exchange, send } from './responses.js';
 import { type ByteSpan, SLICE_BYTES, sliceAnswer, sliceSpan } from './slices.js';
@@ -56,7 +57,7 @@ async function provedSize(state: HandlerState, { key, n }: SliceAddress): Promis
 
 /** The span of a slice and the size it was decided by. "No such slice" is said only by a size proved here. */
 async function spanOf(state: HandlerState, address: SliceAddress): Promise<{ span: ByteSpan; size: number } | null> {
-  const size = await assetSize(state, address.key);
+  const size = state.assetSizes.get(address.key) ?? (await sizeByMetadata(state, address.key));
   const span = sliceSpan(address.n, size);
   if (span !== null) return { span, size };
   const proved = await provedSize(state, address);
