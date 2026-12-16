@@ -5,7 +5,7 @@
 // linkTree reflinks or hard-links instead (F2, src/sources/objects.ts): only for trees nobody writes in place,
 // a selected snapshot or a private pin; a working folder an author edits is always copied.
 import { type Dirent, constants } from 'node:fs';
-import { access, copyFile, link, mkdir, readdir } from 'node:fs/promises';
+import { copyFile, link, mkdir, open, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 const BATCH = 16;
@@ -44,15 +44,47 @@ function unreadable(error: unknown): never {
   throw new UnreadableTree(codeOf(error), error);
 }
 
+/** No room, a disk that takes no writes, no file handles left: nothing a source file can answer for. */
+const NOT_THE_SOURCE = new Set(['ENOSPC', 'EDQUOT', 'EROFS', 'EFBIG', 'EMFILE', 'ENFILE']);
+const READ_BYTES = 1024 * 1024;
+
+class NoLongerAFile extends Error {
+  constructor(readonly code: string) {
+    super('it was a file when its folder was listed');
+  }
+}
+
+/** Reads a source file to its end and keeps nothing: it fails where the file itself cannot be read. */
+async function readThrough(from: string): Promise<void> {
+  // Before it is opened: a file that became a folder has no bytes, and a pipe would wait for a writer.
+  const info = await stat(from);
+  if (!info.isFile()) throw new NoLongerAFile(info.isDirectory() ? 'EISDIR' : 'EINVAL');
+  const file = await open(from, 'r');
+  try {
+    const buffer = Buffer.allocUnsafe(READ_BYTES);
+    while ((await file.read(buffer, 0, READ_BYTES)).bytesRead > 0);
+  } finally {
+    await file.close();
+  }
+}
+
+/** Whether a failed copy is the source's fault: its error names both files, and only the source can tell. */
+async function askSource(from: string, failure: unknown): Promise<void> {
+  if (NOT_THE_SOURCE.has(codeOf(failure))) return;
+  await readThrough(from).catch((error: unknown) => {
+    if (!NOT_THE_SOURCE.has(codeOf(error))) unreadable(error);
+  });
+}
+
 type Place = (from: string, to: string) => Promise<unknown>;
 const cloneFile: Place = (from, to) => copyFile(from, to, constants.COPYFILE_FICLONE);
 
-/** Places one file. A failed copy names both files, so the source is asked whether it was at fault. */
+/** Places one file; a failure is the source's (UnreadableTree) or, as it is, the one of the copy. */
 async function placeFile(from: string, to: string, place: Place): Promise<void> {
   try {
     await place(from, to);
   } catch (error) {
-    await access(from, constants.R_OK).catch(unreadable);
+    await askSource(from, error);
     throw error;
   }
 }

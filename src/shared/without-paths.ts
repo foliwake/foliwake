@@ -87,6 +87,24 @@ function pagePathStarts(text: string): Set<number> {
   return starts;
 }
 
+const PATH_LABEL = '<path>';
+
+// A file system error names its paths in quotes at its end: `ENOENT: …, open '/a b'`, `ENOSPC: …, copyfile '/a b' ->
+// '/c d'`. They may hold blanks and brackets, where the patterns for free text stop. Bounded, so that a long message
+// is read in linear time.
+const ERROR_PATHS =
+  /\b(E[A-Z0-9]{2,20}: [^'\n]{1,120}?, \w{1,20} )'([^\n]{0,4096}?)'(?: -> '([^\n]{0,4096}?)')?(?=[\s.,;:)\]]|$)/g;
+const ABSOLUTE = /^(?:~?\/|[A-Za-z]:[\\/]|\\\\)/;
+const CUT_SHORT = /[\s"'`()<>]/;
+
+/** The absolute paths in file system errors, whole; `only`: which of them (default all). */
+function hideErrorPaths(text: string, only: (path: string) => boolean = () => true): string {
+  const quoted = (name: string): string => `'${ABSOLUTE.test(name) && only(name) ? PATH_LABEL : name}'`;
+  return text.replace(ERROR_PATHS, (_match, error: string, from: string, to: string | undefined) =>
+    to === undefined ? `${error}${quoted(from)}` : `${error}${quoted(from)} -> ${quoted(to)}`,
+  );
+}
+
 const scrubbed = (full: string): string => `<path>/${full.split(/[\\/]/).filter(Boolean).at(-1) ?? ''}`;
 
 /** Removes local filesystem paths (site, state, home and temp directories, any other absolute path) from a message. */
@@ -102,7 +120,7 @@ export function withoutPaths(
     [os.homedir(), '~'],
   ];
   for (const [dir, label] of known) if (dir && dir.length > 1) out = out.split(dir).join(label);
-  out = maskUserinfo(out);
+  out = maskUserinfo(hideErrorPaths(out, (name) => CUT_SHORT.test(name)));
   out = out.replace(FILE_URL, (url) => `file://${scrubbed(url.slice('file://'.length))}`);
   out = out.replace(WINDOWS_PATH, (_m, lead: string, full: string) => `${lead}${scrubbed(full)}`);
   const pagePaths = pagePathStarts(out);
@@ -120,16 +138,16 @@ export function withoutPaths(
 const ANY_POSIX_PATH = /(?<![\p{L}\p{N}\p{M}_.\-/~])~?\/(?!\/)[^\s"'`()<>]*[^\s"'`()<>,.;:!?]/gu;
 const ANY_WINDOWS_PATH = /(?<![\p{L}\p{N}\p{M}])[A-Za-z]:(?:\\|\/(?!\/))(?:[^\s"'`()<>]*[^\s"'`()<>,.;:!?])?/gu;
 const UNC_PATH = /\\\\[^\s"'`()<>]*[^\s"'`()<>,.;:!?]/g;
-const PATH_LABEL = '<path>';
 
 function maskedUrl(url: string): string {
   return /^file:/i.test(url) ? PATH_LABEL : maskUserinfo(url);
 }
 
 // Known directories go first, because they may hold spaces. Another path with
-// spaces is best effort: only its part before the first space is recognised.
+// spaces is best effort: only its part before the first space is recognised,
+// except in a file system error, which quotes it.
 function textWithoutPaths(text: string, dirs: ReadonlyArray<string | undefined>): string {
-  let out = text;
+  let out = hideErrorPaths(text);
   for (const dir of [...dirs, os.tmpdir(), os.homedir()])
     if (dir && dir.length > 1) out = out.split(dir).join(PATH_LABEL);
   out = out.replace(UNC_PATH, PATH_LABEL).replace(ANY_WINDOWS_PATH, PATH_LABEL).replace(ANY_POSIX_PATH, PATH_LABEL);
@@ -147,4 +165,25 @@ export function withoutAbsolutePaths(message: string, dirs: ReadonlyArray<string
   return splitAtUrls(message)
     .map((part, i) => (i % 2 === 1 ? maskedUrl(part) : textWithoutPaths(part, dirs)))
     .join('');
+}
+
+/** What follows a hidden folder: the rest of the path in it. */
+const REST_OF_PATH = /(?:<path>)+(?:[\\/][^\s"'`()<>]*)?/g;
+
+/**
+ * For texts that name pages by their path (`/articles/a`) and leave the installation: the known folders, the paths of
+ * file system errors, and paths that start at a well-known filesystem root become `<path>`. Any other path stays,
+ * because it may be a page.
+ */
+export function withoutServerPaths(message: string, dirs: ReadonlyArray<string | undefined>): string {
+  const known = [...dirs, os.tmpdir(), os.homedir()].filter(
+    (dir): dir is string => dir !== undefined && dir.length > 1,
+  );
+  let out = hideErrorPaths(message);
+  for (const dir of known.sort((a, b) => b.length - a.length)) out = out.split(dir).join(PATH_LABEL);
+  out = out.replace(FILE_URL, PATH_LABEL).replace(WINDOWS_PATH, (_match, lead: string) => `${lead}${PATH_LABEL}`);
+  out = out.replace(POSIX_PATH, (match: string, lead: string, full: string) =>
+    FILESYSTEM_ROOTS.has(full.split('/')[1] ?? '') ? `${lead}${PATH_LABEL}` : match,
+  );
+  return out.replace(REST_OF_PATH, PATH_LABEL);
 }

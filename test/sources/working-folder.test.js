@@ -2,10 +2,12 @@
 // in an answer for another computer.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import fs, { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
-import { after, before, describe, test } from 'node:test';
+import { after, before, describe, mock, test } from 'node:test';
 
+import { linkTree } from '../../dist/shared/copy-tree.js';
 import { toCoreFailure } from '../../dist/core/index.js';
 import { messageForOthers } from '../../dist/sources/source-error.js';
 import { copyWorkingFolder, openWorkingFolder } from '../../dist/sources/working-folder.js';
@@ -90,5 +92,64 @@ describe('the folder of a local Markdown source', () => {
         await chmod(unreadable, 0o700);
       }
     }
+  });
+
+  /** A source with one page, and a copy of it during which `fs[name]` is `replacement(page, the real one)`. */
+  async function copiedWhile(replacements, copy = copyWorkingFolder) {
+    const root = await mkdtemp(path.join(dir, 'swapped '));
+    const page = path.join(root, 'page.md');
+    await writeFile(page, 'x');
+    for (const [name, replacement] of Object.entries(replacements)) {
+      mock.method(fs, name, replacement(page, fs[name]));
+    }
+    syncBuiltinESMExports();
+    try {
+      const source = { id: 'other', settings: { root } };
+      return await copy(source, path.join(await mkdtemp(path.join(dir, 'copy-')), 'tree')).catch((error) => error);
+    } finally {
+      mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+  }
+
+  const failure = (code, syscall) => Object.assign(new Error(`${code}: ${syscall} '/a place'`), { code, syscall });
+  const intoFolder = (page, copyFile) => async (from, to, mode) => {
+    await rm(page, { recursive: true, force: true });
+    await mkdir(page);
+    return copyFile(from, to, mode);
+  };
+  const refusing = (code) => () => async () => {
+    throw failure(code, 'copyfile');
+  };
+  /** Opens every file; reading one fails. */
+  const unreadableFiles = () => async () => ({
+    stat: async () => ({ isFile: () => true }),
+    read: async () => {
+      throw failure('EIO', 'read');
+    },
+    close: async () => {},
+  });
+
+  test('a file replaced by a folder while it is copied is trouble of the source', async () => {
+    const error = await copiedWhile({ copyFile: intoFolder });
+    assert.equal(error.code, 'SOURCE_FOLDER_MISSING', String(error));
+    assert.match(error.shown, /source "other": a file or folder in it could not be read \(EISDIR\)/);
+    const linked = await copiedWhile({ copyFile: intoFolder }, ({ settings }, to) => linkTree(settings.root, to));
+    assert.equal(linked.name, 'UnreadableTree', String(linked));
+  });
+
+  test('a file that may be read and cannot be is trouble of the source', async () => {
+    const error = await copiedWhile({ copyFile: refusing('EIO'), open: unreadableFiles });
+    assert.equal(error.code, 'SOURCE_FOLDER_MISSING', String(error));
+    assert.match(error.shown, /could not be read \(EIO\)/);
+  });
+
+  test('a full disk, or a failed write of a file that reads well, is trouble of the copy', async () => {
+    for (const code of ['ENOSPC', 'EIO']) {
+      const error = await copiedWhile({ copyFile: refusing(code) });
+      assert.deepEqual([error.code, error.syscall], [code, 'copyfile']);
+    }
+    const full = await copiedWhile({ copyFile: refusing('ENOSPC'), open: unreadableFiles });
+    assert.equal(full.code, 'ENOSPC', 'a full disk is never asked twice');
   });
 });

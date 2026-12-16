@@ -10,6 +10,7 @@ import { type IntegrationConfig, IntegrationConfigError, connectionSecrets } fro
 import { type SiteEngine, createSiteEngine, integrationDbPath } from './engine.js';
 import { type FreshnessReader, createFreshnessReader } from './freshness.js';
 import { type ServerRuntime, startIntegrationServer } from './server.js';
+import { withShownTexts } from './shown-texts.js';
 import { openIntegrationStore } from './store.js';
 import { type Worker, type WorkerOptions, createWorker } from './worker.js';
 
@@ -39,6 +40,14 @@ export interface IntegrationService {
   origin: string;
   reviewBase: string;
   close(): Promise<void>;
+}
+
+/** Where a listening server answers. */
+function originOf(server: Server): string {
+  const address = server.address();
+  if (address === null || typeof address !== 'object') return '';
+  const host = address.family === 'IPv6' ? `[${address.address}]` : address.address;
+  return `http://${host}:${address.port}`;
 }
 
 export async function startIntegration({
@@ -73,7 +82,10 @@ export async function startIntegration({
           `connection "${connection.id}": source "${connection.sourceId}" is a working folder; the editor integration needs a snapshot source (e.g. drupal)`,
         );
       const secrets = connectionSecrets(connection, env);
-      const engine = engineFor ? await engineFor(site, connection.id) : await createSiteEngine(site);
+      const engine = withShownTexts(
+        engineFor ? await engineFor(site, connection.id) : await createSiteEngine(site),
+        log,
+      );
       opened.push(engine);
       const store = openIntegrationStore(integrationDbPath(site));
       opened.push(store);
@@ -100,17 +112,12 @@ export async function startIntegration({
       resolve();
     });
   });
-  const address = server.address();
-  const origin =
-    address && typeof address === 'object'
-      ? `http://${address.family === 'IPv6' ? `[${address.address}]` : address.address}:${address.port}`
-      : '';
   worker.start();
   return {
     server,
     worker,
     runtimes,
-    origin,
+    origin: originOf(server),
     reviewBase: server.reviewBase(),
     async close() {
       worker.stop();

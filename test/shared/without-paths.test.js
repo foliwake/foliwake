@@ -3,7 +3,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { withoutAbsolutePaths, withoutPaths } from '../../dist/shared/without-paths.js';
+import { withoutAbsolutePaths, withoutPaths, withoutServerPaths } from '../../dist/shared/without-paths.js';
 
 test('free text: absolute paths go, wherever they stand', () => {
   for (const text of [
@@ -60,4 +60,26 @@ test('free text: a known directory with spaces goes; any other path with spaces 
 test('the dashboard keeps its own rule', () => {
   assert.equal(withoutPaths('path /docs/a'), 'path /docs/a');
   assert.equal(withoutPaths('local:/srv/old-checkout'), 'local:/srv/old-checkout');
+});
+
+test('the quoted paths of a file system error go whole, with the blanks and brackets in them', () => {
+  const copy = "ENOSPC: no space left on device, copyfile '/mnt/Client Acme (old)/a b.md' -> '/work/It's Acme/a b.md'";
+  const hidden = "ENOSPC: no space left on device, copyfile '<path>' -> '<path>'";
+  for (const rule of [withoutPaths, withoutAbsolutePaths, (text) => withoutServerPaths(text, [])]) {
+    assert.equal(rule(`Failed (${copy}). Try again, it's safe.`), `Failed (${hidden}). Try again, it's safe.`);
+    assert.equal(rule("ENOENT: no such file, open 'a b/c.md'"), "ENOENT: no such file, open 'a b/c.md'", 'relative');
+  }
+  const inSite = "ENOENT: no such file or directory, open '/opt/site/content/x.md'";
+  const told = "ENOENT: no such file or directory, open '<site>/content/x.md'";
+  assert.equal(withoutPaths(inSite, { codeRoot: '/opt/site' }), told, 'the dashboard says where in the site it is');
+});
+
+test('texts for an editor: pages stay, the folders of the server go', () => {
+  const hide = (text) => withoutServerPaths(text, ['/work/Acme state', undefined]);
+  assert.equal(
+    hide('Page /articles/a: look at https://example.com/home/a'),
+    'Page /articles/a: look at https://example.com/home/a',
+  );
+  assert.equal(hide('in /work/Acme state/tmp/x, again'), 'in <path> again');
+  assert.equal(hide('in /srv/x and C:\\Users\\x and file:///x/y'), 'in <path> and <path> and <path>');
 });
