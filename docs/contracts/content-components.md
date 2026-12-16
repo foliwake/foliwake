@@ -662,7 +662,16 @@ Image references appear in the hero `image.src` field and in Markdown `![alt](pa
 3. The resolved real path (symlinks followed) MUST be inside the real path of the content root → otherwise `CONTENT_IMAGE_OUTSIDE_ROOT`.
 4. It MUST be an existing regular file whose on-disk name matches the reference case exactly, even on case-insensitive filesystems → otherwise `CONTENT_IMAGE_NOT_FOUND`.
 5. Allowed extensions (case-insensitive): `.jpg .jpeg .png .gif .webp .avif` → otherwise `CONTENT_IMAGE_TYPE`. SVG is excluded in version 1 because direct navigation to an SVG can run script.
-6. Markdown `![](x.jpg)` with empty alt → `CONTENT_IMAGE_ALT_MISSING` warning, rendered with `alt=""`. In the hero, `alt` is a required key, and `""` is an explicit decorative choice.
+6. Markdown `![](x.jpg)` with empty alt → `CONTENT_IMAGE_ALT_MISSING` warning, rendered with `alt=""`. One or more
+   ordinary spaces (U+0020) and nothing else between the brackets, `![ ](x.jpg)`, are the explicit decorative choice
+   (2026-12-15): no warning, and the HTML has `alt=""`, without the spaces. Other blanks (a tab, a line break, a
+   non-breaking space) say nothing: the warning, and `alt=""`. The same holds for images in blocks and in their text.
+   Component YAML does not follow this rule: `alt` is a required key there, `""` is the explicit decorative choice,
+   and any other value is rendered as written.
+7. A link with no text whose pictures are all decorative (`[![ ](x.jpg)](/page)`, also `[](/page)`) has no name for a
+   screen reader → `CONTENT_LINK_UNNAMED` warning (2026-12-15); the HTML is unchanged. The same holds for links to
+   data files, also in the text of a site block, for links in the Markdown fields of a `lesson`, and for a reference
+   to a term that is rendered as a link (§3.7), `[](kind:value)`. A term without `href` is no link and needs no name.
 
 **Published URL mapping is separate.** Content generation receives `mediaUrl(sourceRelativeToContentRoot) → string`.
 
@@ -874,6 +883,7 @@ content/questions.md:12:5 error COMPONENT_FIELD_UNKNOWN accordion items[0].titel
 | `CONTENT_LINK_NESTED` | error | 5.1: a link inside the text of another link (2026-10-21) |
 | `CONTENT_IMAGE_PATH` / `_OUTSIDE_ROOT` / `_NOT_FOUND` / `_TYPE` | error | 5.2 |
 | `CONTENT_IMAGE_ALT_MISSING` | warning | 5.2 |
+| `CONTENT_LINK_UNNAMED` | warning | 5.2: a link without text whose pictures are all decorative |
 | `CONTENT_IMAGE_TOO_LARGE` / `CONTENT_IMAGE_DECODE` | error | 5.2 rule 8: over the image limit (20 MiB by default) / 40 MP, or not decodable as its declared format |
 | `COMPONENT_FENCE_INFO` / `COMPONENT_FENCE_NESTED` | error | 3.3 |
 | `COMPONENT_FENCE_CASE` | warning | 3.3 |

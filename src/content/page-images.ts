@@ -8,6 +8,7 @@ import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import { nodeOffset, type ParsedYaml, type SourcePosition } from '@foliwake/release-formats/yaml';
 import { type Diagnostic, makeDiagnostic } from './diagnostics.js';
 import { IMAGE_FIXES, checkImageReference } from './media.js';
+import { ALT_MISSING, markdownAlt } from './image-alt.js';
 import { componentHast, imageProperties, questionHast, questionLanguage } from './render.js';
 import type { ComponentValidation } from './schemas.js';
 import type { SiteBlockImage } from './site-blocks.js';
@@ -104,15 +105,12 @@ export async function prepareBlockTask(
         });
       } else {
         blockImages.set(image.field, description);
-        if (!block.value.image?.alt) {
-          report(
-            'CONTENT_IMAGE_ALT_MISSING',
-            image.position,
-            'The image has no alt text; it is rendered with alt="".',
-            'Describe the image: `![what the image shows](…)`. Leave it empty only for decorative images.',
-            { component: block.name, field: 'image.alt' },
-          );
+        const alt = markdownAlt(block.value.image?.alt);
+        if (alt.missing) {
+          const extra = { component: block.name, field: 'image.alt' };
+          report('CONTENT_IMAGE_ALT_MISSING', image.position, ALT_MISSING.message, ALT_MISSING.fix, extra);
         }
+        if (block.value.image) block.value.image.alt = alt.text;
       }
     }
   }
@@ -144,14 +142,9 @@ export async function prepareImageTask(
     report(description.code, startOf(node), description.message, IMAGE_FIXES[description.code] ?? null);
     return;
   }
-  if (!node.alt) {
-    report(
-      'CONTENT_IMAGE_ALT_MISSING',
-      startOf(node),
-      'The image has no alt text; it is rendered with alt="".',
-      'Describe the image: `![what the image shows](…)`. Leave it empty only for decorative images.',
-    );
-  }
+  const alt = markdownAlt(node.alt);
+  if (alt.missing) report('CONTENT_IMAGE_ALT_MISSING', startOf(node), ALT_MISSING.message, ALT_MISSING.fix);
+  node.alt = alt.text;
   const data: ImageData & { imageDescription: DescribedImage } = {
     ...(node.data ?? {}),
     imageDescription: description,
@@ -259,16 +252,11 @@ export async function placeSiteImages(facts: PageImageFacts, siteImages: SiteBlo
       report(description.code, startOf(image), description.message, IMAGE_FIXES[description.code] ?? null, extra);
       continue;
     }
-    if (!image.alt) {
-      report(
-        'CONTENT_IMAGE_ALT_MISSING',
-        startOf(image),
-        'The image has no alt text; it is rendered with alt="".',
-        'Describe the image: `![what the image shows](…)`. Leave it empty only for decorative images.',
-        extra,
-      );
+    const alt = markdownAlt(image.alt);
+    if (alt.missing) {
+      report('CONTENT_IMAGE_ALT_MISSING', startOf(image), ALT_MISSING.message, ALT_MISSING.fix, extra);
     }
-    fillSiteImage(siteImage, imageProperties(description, image.alt ?? ''));
+    fillSiteImage(siteImage, imageProperties(description, alt.text));
   }
 }
 
