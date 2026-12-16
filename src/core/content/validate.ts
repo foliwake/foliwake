@@ -10,6 +10,7 @@ import { localReferences } from '../../content/reference-resolve.js';
 import { SITE_FILE } from '@foliwake/release-formats/site-config';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { localScrubberFor, scrubberFor } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { workspaceSite } from '../sites/settings.js';
 import { pageFileNames } from './page-files.js';
 import { openWorkspaceContent } from './workspace.js';
@@ -54,8 +55,10 @@ export async function validateWorkspace(runtime: CoreRuntime, site: CoreSite) {
   const examples = [...exampleDiagnostics(rendered), ...presetDiagnostics(rendered, siteCode.pack)];
   const diagnostics = [...built.diagnostics, ...descriptor, ...used, ...examples].sort(compareDiagnostics);
   const errors = diagnostics.filter((diagnostic) => diagnostic.severity === 'error').length;
-  const scrub = runtime.answersStayLocal ? localScrubberFor(site.privateValues) : scrubberFor(site.privateValues);
-  const names = pageFileNames({ cwd: filesFrom, contentRoot: content.root, scrub });
+  const local = runtime.answersStayLocal;
+  const scrub = local ? localScrubberFor(site.privateValues) : scrubberFor(site.privateValues);
+  const scrubMessage = local ? scrub : messageScrub(scrub);
+  const names = pageFileNames({ cwd: filesFrom, contentRoot: content.root, scrub, scrubMessage });
   return {
     pages: built.pages.length,
     errors,

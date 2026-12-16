@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { openSiteContext } from '../../operations/site-content.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { scrubberFor } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { credentialedSite } from './settings.js';
 
 export const siteAdoptInput = z.strictObject({ site: z.string().min(1) });
@@ -31,7 +32,14 @@ export async function adoptSite(runtime: CoreRuntime, site: CoreSite, principal:
     const result = await ctx.adopt({ requestedBy: principal });
     const scrub = scrubberFor(site.privateValues);
     const chainOf = (head: { generation: number; siteRelease: string; chainLength: number } | null | undefined) => (head ? { generation: head.generation, siteRelease: head.siteRelease, chainLength: head.chainLength } : null);
-    return { site: result.site, state: result.state, message: result.message === undefined ? null : scrub(result.message), live: chainOf(result.live), preview: chainOf(result.preview), missingProvenance: result.missingProvenance ?? null };
+    return {
+      site: result.site,
+      state: result.state,
+      message: result.message === undefined ? null : messageScrub(scrub)(result.message),
+      live: chainOf(result.live),
+      preview: chainOf(result.preview),
+      missingProvenance: result.missingProvenance ?? null,
+    };
   } finally {
     ctx.close();
   }

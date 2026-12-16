@@ -8,6 +8,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import { visitParents } from 'unist-util-visit-parents';
 import { isNode, type Scalar } from 'yaml';
+import { LESSON_LINK_UNNAMED, isLinkUnnamed } from './link-name.js';
 import { checkLinkUrl } from './urls.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 
@@ -28,7 +29,10 @@ export interface MarkdownFieldLink {
 
 export interface MarkdownFieldCheck {
   root: Root;
+  /** What stops the component from being rendered. */
   issues: MarkdownFieldIssue[];
+  /** What is only reported: the component is rendered. */
+  warnings: MarkdownFieldIssue[];
   links: MarkdownFieldLink[];
 }
 
@@ -65,7 +69,7 @@ export function nestedLinkIssue(inner: string): { code: 'CONTENT_LINK_NESTED'; m
   return {
     code: 'CONTENT_LINK_NESTED',
     message: `The link ${JSON.stringify(preview(inner))} is inside the text of another link; HTML does not allow a link inside a link.`,
-    fix: 'Move the inner link out of the outer link\'s text (for example after it), or remove one of the two links.',
+    fix: "Move the inner link out of the outer link's text (for example after it), or remove one of the two links.",
   };
 }
 
@@ -73,7 +77,8 @@ function preview(value: string): string {
   return value.length > 60 ? `${value.slice(0, 60)}…` : value;
 }
 
-const FIX = 'Lesson text supports paragraphs, *emphasis*, **strong**, lists, [links](https://…) and line breaks. Put a picture in the step `image` field.';
+const FIX =
+  'Lesson text supports paragraphs, *emphasis*, **strong**, lists, [links](https://…) and line breaks. Put a picture in the step `image` field.';
 
 /**
  * Parses and checks one Markdown field value.
@@ -83,6 +88,7 @@ const FIX = 'Lesson text supports paragraphs, *emphasis*, **strong**, lists, [li
 export function checkMarkdownField(value: string): MarkdownFieldCheck {
   const root = parser.parse(value);
   const issues: MarkdownFieldIssue[] = [];
+  const warnings: MarkdownFieldIssue[] = [];
   const links: MarkdownFieldLink[] = [];
   const at = (node: Nodes): SourcePosition => {
     if (!node.position) throw new TypeError('checkMarkdownField: the parser gave a node without a position');
@@ -108,6 +114,7 @@ export function checkMarkdownField(value: string): MarkdownFieldCheck {
       return 'skip';
     }
     if (node.type === 'link') {
+      if (isLinkUnnamed(node)) warnings.push({ ...LESSON_LINK_UNNAMED, position: at(node) });
       if (ancestors.some(isLinkNode)) issues.push({ ...nestedLinkIssue(node.url), position: at(node) });
       const checked = checkLinkUrl(node.url);
       if (!checked.ok) {
@@ -118,7 +125,7 @@ export function checkMarkdownField(value: string): MarkdownFieldCheck {
     }
     return undefined;
   });
-  return { root, issues, links };
+  return { root, issues, warnings, links };
 }
 
 /**

@@ -8,11 +8,13 @@ import { attemptSelected } from '../../sources/selection-evidence.js';
 import { readSelection } from '../../sources/snapshots.js';
 import type { Site } from '../../sites/config.js';
 import type { Scrub } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { type ResolveBranch, branchVerdict, isBranchWork } from './branch-verdict.js';
 import { engineError } from './engine-errors.js';
 import { storageError } from '../sites/storage/errors.js';
 import type { OperationResult } from '../operation-result.js';
-import type { Delivery, Step } from './schemas.js';
+import { previewOutcome } from './release-one.js';
+import type { Delivery, OperationKind, Step } from './schemas.js';
 import type { LinkKind, Outcome } from './table.js';
 
 const INCOMPLETE = { code: 'SYNC_INCOMPLETE', category: 'internal', retryable: true, message: 'The sync stopped before some of its sources started; they were not synced, and recovery does not start them.' } as const;
@@ -74,7 +76,7 @@ export function intentOutcome(intent: PublishIntent, scrub: Scrub): Outcome {
     operationId: intent.operation_id,
     state: intent.state,
     code: intent.error_code ?? null,
-    message: intent.message == null ? null : scrub(intent.message),
+    message: intent.message == null ? null : messageScrub(scrub)(intent.message),
     siteRelease: intent.target?.site_release ?? null,
     generation: intent.target?.generation ?? null,
     // A preparation has no target: what it prepared is on the intent itself.
@@ -95,7 +97,11 @@ export function intentOutcome(intent: PublishIntent, scrub: Scrub): Outcome {
     case 'failed':
     case 'conflict':
     case 'superseded':
-      return { state: 'failed', result, error: engineError(intent.error_code ?? 'PUBLISH_FAILED', scrub(intent.message ?? intent.state)) };
+      return {
+        state: 'failed',
+        result,
+        error: engineError(intent.error_code ?? 'PUBLISH_FAILED', result.message ?? intent.state),
+      };
     default:
       // The publisher's recovery could not decide (its store did not answer): ask again later.
       return { state: 'unknown', result, error: { code: 'COMMIT_UNKNOWN', category: 'unavailable', retryable: true, message: 'Whether this operation committed is not known yet; run recovery again.' } };
@@ -130,6 +136,8 @@ async function attemptOutcome(db: DatabaseSync, settings: Site, ref: string): Pr
 }
 
 export interface VerdictInput {
+  /** The kind of the operation. */
+  kind: OperationKind;
   links: ReadonlyArray<{ kind: LinkKind; ref: string }>;
   /** The engine's state database (intents, source attempts). */
   db: DatabaseSync;
@@ -142,13 +150,16 @@ export interface VerdictInput {
   resolveBranch: ResolveBranch;
 }
 
-export async function verdict({ links, db, loadIntent, settings, scrub, steps, resolveBranch }: VerdictInput): Promise<Outcome> {
+export async function verdict(input: VerdictInput): Promise<Outcome> {
+  const { kind, links, db, loadIntent, settings, scrub, steps, resolveBranch } = input;
   if (links.length === 0) return NOT_STARTED;
   if (isBranchWork(links) || steps?.some((step) => step.name === 'prepare')) return branchVerdict({ links, db, loadIntent, scrub, steps, resolveBranch });
   const intents = links.filter((link) => link.kind === 'intent').map((link) => loadIntent(link.ref));
   if (intents.length > 0) {
     // The last intent decides: an operation makes one, a retry inside it a newer one.
     const last = intents.at(-1);
+    const ofPreview = kind === 'preview' ? previewOutcome(intents, (intent) => intentOutcome(intent, scrub)) : null;
+    if (ofPreview) return ofPreview;
     return last ? intentOutcome(last, scrub) : NOT_STARTED;
   }
   const attempts = await Promise.all(links.filter((link) => link.kind === 'attempt').map((link) => attemptOutcome(db, settings, link.ref)));

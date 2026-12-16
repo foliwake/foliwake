@@ -25,6 +25,7 @@ import { credentialsOfRuntime } from '../credentials/uses.js';
 import { refusal } from '../errors.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { scrubberFor } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import type { Site } from '../../sites/config.js';
 import { credentialedSite } from '../sites/settings.js';
 
@@ -48,7 +49,7 @@ function fetchRefusal(error: unknown, site: CoreSite): never {
   if (!(error instanceof PublishError)) throw error;
   const scrub = scrubberFor(site.privateValues);
   const category = error.code === 'CODE_FETCH_UNAVAILABLE' ? 'refused' : 'unavailable';
-  throw refusal(error.code, category, scrub(error.message));
+  throw refusal(error.code, category, messageScrub(scrub)(error.message));
 }
 
 /** What the commit is for: a deploy of the site's code, or a branch preview of that branch. */

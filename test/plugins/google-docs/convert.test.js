@@ -241,3 +241,21 @@ test('the converted page respects maxPageBytes', async (t) => {
   const { page } = await readCase(t, doc(DOC, 'Case', [title, long]), { limits: { maxItems: 100, maxPageBytes: 500, maxMediaBytes: 1 << 20, maxRequests: 100 } });
   assert.equal(errorOf(page).code, 'SOURCE_LIMIT_EXCEEDED');
 });
+
+test('a picture without a description: reported in the text, decorative in a component table', async (t) => {
+  const objects = { inlineObjects: { 'kix.i': imageObject(IMG) } };
+  const images = { [IMG]: { bytes: PNG, type: 'image/png' } };
+  const hero = table([
+    [cell('component'), cell('hero')],
+    [cell('title'), cell('T')],
+    [cell('image'), cell([image('kix.i'), run('\n')])],
+  ]);
+  const inTable = await readCase(t, doc(DOC, 'Case', [title, hero], objects), { images });
+  assert.match(text(inTable.page), /alt: ""/);
+  assert.deepEqual(inTable.engine, [], 'the engine reads it as a choice (limitations)');
+  const inText = await readCase(t, doc(DOC, 'Case', [title, para([image('kix.i'), '\n'])], objects), { images });
+  assert.deepEqual(
+    inText.engine.map((diagnostic) => diagnostic.code),
+    ['CONTENT_IMAGE_ALT_MISSING'],
+  );
+});

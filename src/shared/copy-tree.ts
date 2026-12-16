@@ -5,7 +5,7 @@
 // linkTree reflinks or hard-links instead (F2, src/sources/objects.ts): only for trees nobody writes in place,
 // a selected snapshot or a private pin; a working folder an author edits is always copied.
 import { type Dirent, constants } from 'node:fs';
-import { copyFile, link, mkdir, readdir } from 'node:fs/promises';
+import { type FileHandle, copyFile, link, mkdir, open, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 const BATCH = 16;
@@ -24,21 +24,111 @@ export async function linkOrCopy(from: string, to: string): Promise<'link' | 'co
   }
 }
 
+/**
+ * A file or folder of the copied tree is gone or cannot be read. The message names no path (it may leave this
+ * computer); `cause` is the file system's own error. What goes wrong on the side of the copy is never this.
+ */
+export class UnreadableTree extends Error {
+  constructor(
+    readonly code: string,
+    cause: unknown,
+  ) {
+    super(`a file or folder could not be read while its tree was copied (${code})`, { cause });
+    this.name = 'UnreadableTree';
+  }
+}
+
+const codeOf = (error: unknown): string => (error as NodeJS.ErrnoException | null)?.code ?? 'error';
+
+function unreadable(error: unknown): never {
+  throw new UnreadableTree(codeOf(error), error);
+}
+
+const NO_HANDLES = new Set(['EMFILE', 'ENFILE']);
+const CHUNK_BYTES = 1024 * 1024;
+
+class NoLongerAFile extends Error {
+  constructor(readonly code: string) {
+    super('it was a file when its folder was listed');
+  }
+}
+
+/** Opens a source file. Asked what it is first: a folder has no bytes, and a pipe would wait for a writer. */
+async function openSource(from: string): Promise<FileHandle> {
+  const info = await stat(from);
+  if (!info.isFile()) throw new NoLongerAFile(info.isDirectory() ? 'EISDIR' : 'EINVAL');
+  return open(from, 'r');
+}
+
+/** The process or the system has no file handles left: no file and no folder is at fault, wherever it shows. */
+export const isOutOfHandles = (error: unknown): boolean => NO_HANDLES.has(codeOf(error));
+
+/** A failure on the side of the source. */
+function sourceFailure(error: unknown): never {
+  if (isOutOfHandles(error)) throw error;
+  return unreadable(error);
+}
+
+async function copyBytes(source: FileHandle, target: FileHandle): Promise<void> {
+  const chunk = Buffer.allocUnsafe(CHUNK_BYTES);
+  for (;;) {
+    const { bytesRead } = await source.read(chunk, 0, CHUNK_BYTES).catch(sourceFailure);
+    if (bytesRead === 0) return;
+    for (let written = 0; written < bytesRead;) {
+      written += (await target.write(chunk, written, bytesRead - written)).bytesWritten;
+    }
+  }
+}
+
+/**
+ * The second try at a file whose copy failed: the error of the first named both files and not which was at fault. Read
+ * and written as two steps, each failure has its side; when both work, the file is copied after all.
+ */
+async function copyInSteps(from: string, to: string): Promise<void> {
+  const source = await openSource(from).catch(sourceFailure);
+  try {
+    await rm(to, { force: true }); // what the first try may have left
+    const target = await open(to, 'wx');
+    try {
+      await copyBytes(source, target);
+    } finally {
+      await target.close();
+    }
+  } finally {
+    await source.close();
+  }
+}
+
 type Place = (from: string, to: string) => Promise<unknown>;
 const cloneFile: Place = (from, to) => copyFile(from, to, constants.COPYFILE_FICLONE);
+
+/** Places one file. A failure is the source's (UnreadableTree) or, as it is, the one of the copy. */
+async function placeFile(from: string, to: string, place: Place): Promise<void> {
+  try {
+    await place(from, to);
+  } catch (error) {
+    const isTaken = codeOf(error) === 'EEXIST'; // a place that is never overwritten
+    if (isTaken || isOutOfHandles(error)) throw error;
+    await copyInSteps(from, to);
+  }
+}
 
 async function copyEntry(from: string, to: string, entry: Dirent, place: Place): Promise<void> {
   const source = path.join(from, entry.name);
   const target = path.join(to, entry.name);
   if (entry.isDirectory()) await walkTree(source, target, place);
-  else if (entry.isFile()) await place(source, target);
+  else if (entry.isFile()) await placeFile(source, target, place);
 }
 
 async function walkTree(from: string, to: string, place: Place): Promise<void> {
   await mkdir(to, { recursive: true });
-  const entries = (await readdir(from, { withFileTypes: true })).filter((entry) => !entry.name.startsWith('.'));
+  const entries = (await readdir(from, { withFileTypes: true }).catch(sourceFailure)).filter(
+    (entry) => !entry.name.startsWith('.'),
+  );
   const files = entries.filter((entry) => !entry.isDirectory());
-  for (let i = 0; i < files.length; i += BATCH) await Promise.all(files.slice(i, i + BATCH).map((entry) => copyEntry(from, to, entry, place)));
+  for (let i = 0; i < files.length; i += BATCH) {
+    await Promise.all(files.slice(i, i + BATCH).map((entry) => copyEntry(from, to, entry, place)));
+  }
   // Folders one after another: the bound holds however deep the tree is.
   for (const entry of entries.filter((e) => e.isDirectory())) await copyEntry(from, to, entry, place);
 }

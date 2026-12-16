@@ -46,6 +46,7 @@ export default function init(root) {
   (`chapter-1.mp3`), not the pointer's.
 - A path with a control character (a tab or a line break, also escaped as `%0D`) is refused, so a name never has one.
 
+<a id="after-an-upgrade"></a>
 **After an engine upgrade, publish the pages with data links again.** Pages published by an engine without
 `data-file-name` do not get it by themselves. `foliwake page changes` compares sources, not the engine, so it shows
 these pages as `unchanged`, and `foliwake page changes --changed` omits them. Publish them by page ID even when that

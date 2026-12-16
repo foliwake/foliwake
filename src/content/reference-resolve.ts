@@ -5,12 +5,13 @@
 
 import type { Definition, InlineCode, Link, LinkReference, Nodes, PhrasingContent, Root } from 'mdast';
 import { visitParents } from 'unist-util-visit-parents';
-import { SHELL_LANG } from '@foliwake/release-formats/constants';
+import { ALLOWED_LINK_SCHEMES, SHELL_LANG } from '@foliwake/release-formats/constants';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 import { suggestName } from './diagnostics.js';
 import { PAGE_PROBLEMS, type ProblemText } from './reference-messages.js';
 import {
   DEFAULT_SET,
+  REFERENCE_KIND_PATTERN,
   REFERENCE_LIMITS,
   type ReferenceEntry,
   type ReferenceTable,
@@ -37,7 +38,16 @@ export const LOCAL_REFERENCE_ASSETS: ReferenceAssets = Object.freeze({
 export interface PageReferences {
   tables: ReferenceTables | null;
   assets: ReferenceAssets;
+  /** The code that declares the kinds does not exist yet: a link to `kind:value` is a warning, not a bad scheme. */
+  undeclared?: true;
 }
+
+/** A sync before the site's first code release (src/operations/site-content.ts): no kind is known yet. */
+export const UNDECLARED_REFERENCES: PageReferences = Object.freeze({
+  tables: null,
+  assets: LOCAL_REFERENCE_ASSETS,
+  undeclared: true,
+});
 
 /** Local compilation with the working folder's tables (`page check`, `dev`, `create`). */
 export function localReferences(tables: ReferenceTables | null): PageReferences {
@@ -140,6 +150,7 @@ export function resolveReferences(
   report: Report,
 ): { use: PageReferenceUse | null; kinds: string[] } {
   const tables = references?.tables;
+  if (references?.undeclared) return { use: null, kinds: markUndeclared(tree, report) };
   if (!references || !tables || tables.size === 0) return { use: null, kinds: [] };
   const state: Resolution = {
     tables,
@@ -190,6 +201,31 @@ function writtenReference(
   const match = url === undefined ? null : LINK_REFERENCE.exec(url);
   if (!match || !tables.has(match[1])) return null;
   return { node, kind: match[1], value: match[2], form: 'link', insideLink: false };
+}
+
+/** Schemes a page must never link to: an error also before any kind is known (content-components.md §5.1). */
+const PROHIBITED_SCHEMES: readonly string[] = ['javascript', 'data', 'vbscript', 'file'];
+
+/** Whether `kind` could be a reference kind of code that does not exist yet. */
+const mayBeDeclared = (kind: string): boolean =>
+  REFERENCE_KIND_PATTERN.test(kind) && !ALLOWED_LINK_SCHEMES.includes(kind) && !PROHIBITED_SCHEMES.includes(kind);
+
+/** Links to `kind:value` while no kind is declared yet: shown as unknown references and reported. Their kinds. */
+function markUndeclared(tree: Root, report: Report): string[] {
+  const definitions = linkDefinitions(tree);
+  const kinds = new Set<string>();
+  visitParents(tree, (node) => {
+    if (node.type !== 'link' && node.type !== 'linkReference') return;
+    const url = node.type === 'link' ? node.url : definitions.get(node.identifier)?.url;
+    const match = url === undefined ? null : LINK_REFERENCE.exec(url);
+    if (!match || !mayBeDeclared(match[1])) return;
+    const { message, fix } = PAGE_PROBLEMS.kindUndeclared(match[0]);
+    report('REFERENCE_UNKNOWN', positionOf(node), message, fix);
+    kinds.add(match[1]);
+    const data: ReferenceData = { render: 'unknown', kind: match[1], ref: null, form: 'link' };
+    Object.assign(node, { type: 'reference', value: match[0], children: node.children, data });
+  });
+  return [...kinds].sort();
 }
 
 // A value of an undeclared kind stays as written; every other one becomes a `reference` node or is reported.

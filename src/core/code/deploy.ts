@@ -23,6 +23,7 @@ import { commitMigration, prepareMigration } from '../migration/run.js';
 import type { OperationResult } from '../operation-result.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { type Scrub, scrubberFor } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { credentialedSite } from '../sites/settings.js';
 import { type Fence, asDeployOperation, deployLockOf } from './deploy-operation.js';
 import { writeDeployRecord } from './deploy-record.js';
@@ -67,7 +68,14 @@ export function deployGates(input: { rev: string; codeRelease: string; previewRe
       detail: review.notBuilt.length > 0 ? `Live pages not built against the new code: ${list(review.notBuilt)}.` : review.added.length > 0 ? `Pages not on live would join it: ${list(review.added)}.` : `Every page was built (${review.pages}).`,
     },
     { gate: 'problems', ok: review.problems.length === 0, detail: review.problems.length === 0 ? 'No page shows a problem.' : `Pages with blocks this code cannot build: ${list(review.problems.map((p) => `${p.page} (${p.problems.join(', ')})`))}.` },
-    { gate: 'contract', ok: review.contract === null, detail: review.contract === null ? 'The code declares every block, component and template the pages use.' : scrub(review.contract) },
+    {
+      gate: 'contract',
+      ok: review.contract === null,
+      detail:
+        review.contract === null
+          ? 'The code declares every block, component and template the pages use.'
+          : messageScrub(scrub)(review.contract),
+    },
     { gate: 'live', ok: review.preparedOn === review.liveSiteRelease, detail: review.preparedOn === review.liveSiteRelease ? `Live is still ${review.liveSiteRelease}, as when the pages were rebuilt.` : `Live changed since the rebuild (now ${review.liveSiteRelease}).` },
   ];
 }
@@ -129,7 +137,13 @@ async function prepareCode(runtime: CoreRuntime, site: CoreSite, grant: Grant, r
   const publisher = await runtime.openPublisher(site.id, {});
   try {
     const prepared = await publisher.prepareCode({ rev: sha, requestedBy: grant.principal });
-    return { state: prepared.state, code: prepared.code ?? null, message: prepared.message == null ? null : scrub(prepared.message), codeRelease: prepared.codeRelease ?? null, sourceRevision: prepared.sourceRevision ?? null };
+    return {
+      state: prepared.state,
+      code: prepared.code ?? null,
+      message: prepared.message == null ? null : messageScrub(scrub)(prepared.message),
+      codeRelease: prepared.codeRelease ?? null,
+      sourceRevision: prepared.sourceRevision ?? null,
+    };
   } finally {
     publisher.close();
   }

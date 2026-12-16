@@ -17,6 +17,7 @@ import { readPageSiteBlocks, reportPackMissing } from './site-block-step.js';
 import { type Diagnostic, type DiagnosticInput, makeDiagnostic } from './diagnostics.js';
 import { isLinkNode, nestedLinkIssue } from './markdown-field.js';
 import { checkLinkUrl } from './urls.js';
+import { reportUnnamedLinks } from './link-name.js';
 import { isDataLinkNode } from './data-link-html.js';
 import { DATA_NOT_ALLOWED, notAllowedProblem } from './data-not-allowed.js';
 import { tableIssues } from './tables.js';
@@ -96,6 +97,8 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
     const resolved = resolveReferences(tree, result, references, report);
     referenceKinds = resolved.kinds;
     if (resolved.use) result.references = resolved.use;
+    // References are resolved, so a term is known to lead somewhere; the blocks still have theirs in the tree.
+    reportUnnamedLinks(tree, report);
   };
   if (dialect === 'blocks-v2' || dialect === 'blocks-v3') {
     // Heading anchors `## Title {#id}` (from blocks-v2): before the blocks are read, so
