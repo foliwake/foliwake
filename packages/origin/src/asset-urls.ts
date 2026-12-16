@@ -43,8 +43,7 @@ export const SLICE_SIZE_WORD = '16k';
  * The address of one slice of an indexed file, in its only spelling. Text, because a cache in front of the origin
  * is configured from the same expression. Twelve digits are enough for the largest file the format allows.
  */
-export const SLICE_ADDRESS_PATTERN =
-  `^/(media/[0-9a-f]{64}\\.fwix)/slice/${SLICE_SIZE_WORD}/(0|[1-9][0-9]{0,11})\\.bin$`;
+export const SLICE_ADDRESS_PATTERN = `^/(media/[0-9a-f]{64}\\.fwix)/slice/${SLICE_SIZE_WORD}/(0|[1-9][0-9]{0,11})\\.bin$`;
 
 const SLICE_ADDRESS = new RegExp(SLICE_ADDRESS_PATTERN);
 const BELOW_INDEXED_FILE = /^(\/media\/[^/]+\.fwix)\//i;
