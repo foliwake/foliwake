@@ -48,7 +48,11 @@ export interface SitesVclOptions {
   allowNoSites?: boolean;
 }
 
-export async function renderVcl({ backendHost = 'host.docker.internal', backendPort, purgeToken }: VclOptions): Promise<string> {
+export async function renderVcl({
+  backendHost = 'host.docker.internal',
+  backendPort,
+  purgeToken,
+}: VclOptions): Promise<string> {
   if (!Number.isInteger(backendPort)) throw new TypeError('backendPort must be an integer');
   if (!TOKEN_PATTERN.test(purgeToken ?? '')) {
     throw new TypeError('purgeToken must be at least 16 URL-safe characters');
@@ -80,18 +84,23 @@ export async function renderSitesVcl(options: SitesVclOptions): Promise<string> 
     if (!SITE_ID_PATTERN.test(site?.id ?? '')) throw new TypeError(`invalid site id ${JSON.stringify(site?.id)}`);
     if (ids.has(site.id)) throw new TypeError(`duplicate site id ${site.id}`);
     ids.add(site.id);
-    if (!Array.isArray(site.hosts) || site.hosts.length === 0) throw new TypeError(`site ${site.id} needs at least one host`);
+    if (!Array.isArray(site.hosts) || site.hosts.length === 0)
+      throw new TypeError(`site ${site.id} needs at least one host`);
     for (const host of site.hosts) {
-      if (typeof host !== 'string' || !HOST_PATTERN.test(host)) throw new TypeError(`site ${site.id}: invalid host ${JSON.stringify(host)} (lowercase, no port)`);
+      if (typeof host !== 'string' || !HOST_PATTERN.test(host))
+        throw new TypeError(`site ${site.id}: invalid host ${JSON.stringify(host)} (lowercase, no port)`);
       if (hosts.has(host)) throw new TypeError(`host ${host} is assigned to both ${hosts.get(host)} and ${site.id}`);
       hosts.set(host, site.id);
     }
-    if (!TOKEN_PATTERN.test(site.purgeToken ?? '')) throw new TypeError(`site ${site.id}: purgeToken must be at least 16 URL-safe characters`);
-    if (tokens.has(site.purgeToken)) throw new TypeError(`sites ${tokens.get(site.purgeToken)} and ${site.id} share a purge token`);
+    if (!TOKEN_PATTERN.test(site.purgeToken ?? ''))
+      throw new TypeError(`site ${site.id}: purgeToken must be at least 16 URL-safe characters`);
+    if (tokens.has(site.purgeToken))
+      throw new TypeError(`sites ${tokens.get(site.purgeToken)} and ${site.id} share a purge token`);
     tokens.set(site.purgeToken, site.id);
   }
   const backends = sites
-    .map((site, index) => `probe site_${index}_probe {
+    .map(
+      (site, index) => `probe site_${index}_probe {
   # Site "${site.id}": the reserved probe route on its first live host.
   .request = "GET ${CACHE_PROBE_PATH} HTTP/1.1" "Host: ${site.hosts[0]}" "Connection: close";
   .expected_response = 404;
@@ -107,10 +116,14 @@ backend site_${index} {
   .probe = site_${index}_probe;
   .connect_timeout = 2s;
   .first_byte_timeout = 10s;
-}`)
+}`,
+    )
     .join('\n\n');
   const banTokens = sites
-    .map((site, index) => `    ${index === 0 ? 'if' : 'elsif'} (req.http.X-Purge-Token == "${site.purgeToken}") {\n      set req.http.X-Ban-Site = "${site.id}";\n    }`)
+    .map((site, index) => {
+      const condition = `req.http.X-Purge-Token == "${site.purgeToken}"`;
+      return `    ${index === 0 ? 'if' : 'elsif'} (${condition}) {\n      set req.http.X-Ban-Site = "${site.id}";\n    }`;
+    })
     .join('\n');
   const hostMap = sites
     .map((site, index) => {
@@ -144,7 +157,12 @@ export interface VarnishPurger extends Purger {
   purge(request: Partial<Pick<PurgeRequest, 'urls' | 'allHtml' | 'allMutable'>>): Promise<void>;
 }
 
-export function createVarnishPurger({ endpoint, token, fetch: fetchImpl = fetch, timeoutMs = 5000 }: VarnishPurgerOptions): VarnishPurger {
+export function createVarnishPurger({
+  endpoint,
+  token,
+  fetch: fetchImpl = fetch,
+  timeoutMs = 5000,
+}: VarnishPurgerOptions): VarnishPurger {
   const base = endpoint.replace(/\/+$/, '');
 
   async function ban(headers: Record<string, string>): Promise<void> {
