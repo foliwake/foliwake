@@ -39,7 +39,7 @@ test('pnpm cache:up -- --config renders the multi-site VCL and starts only the c
   }
 });
 
-test('the launcher takes the default configuration of an installation; FOLIWAKE_CONFIG, also empty, comes first', async () => {
+test('the launcher takes the default configuration; FOLIWAKE_CONFIG, also empty, comes first', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-cache-default-'));
   const site = (id) => ({
     id,

@@ -104,7 +104,7 @@ describe('data backup and restore', () => {
     assert.deepEqual(JSON.parse(ran.stdout), { files: 20_000, databases: 0 });
   });
 
-  test('an open folder is closed before the archive is unpacked, so a restore that fails leaves it private', async () => {
+  test('an open folder is closed before the archive is unpacked: a failed restore leaves it private', async () => {
     const source = mkdtempSync(path.join(tmp, 'other-'));
     put(source, 'foliwake.env', 'FOLIWAKE_PREVIEW_SECRET=test-value\n');
     const archive = path.join(tmp, 'no-manifest.tar.gz');
