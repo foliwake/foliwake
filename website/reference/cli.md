@@ -192,7 +192,7 @@ foliwake art pull --source lessons --root ../site-lessons --country ge
 
 Upload files to the site and put a pointer (&lt;file&gt;.ptr) beside each
 
-A pointer stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server said the file is stored.
+A pointer stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server accepted the file. An indexed file (.fwix) over 64 MB is checked whole by the server after the upload, which can take minutes: the command waits, and when it is stopped the same command goes on without sending anything again.
 
 ```text
 foliwake asset add [flags]
@@ -257,7 +257,7 @@ foliwake asset push content --verify
 
 ### `foliwake asset status`
 
-The pointers of a folder: stored, missing or refused; cached locally; unused
+The pointers of a folder: stored, missing, refused or not accepted yet; cached locally; unused
 
 ```text
 foliwake asset status [FOLDER] [flags]

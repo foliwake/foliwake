@@ -28,15 +28,18 @@ export default class AssetPush extends DirectCommand {
 
   async run(): Promise<unknown> {
     const { args, flags } = await this.parse(AssetPush);
-    const { assetClientOf } = await import('../../asset-target.js');
+    const { assetClientOf, assetPathOf } = await import('../../asset-target.js');
+    const folder = await assetPathOf(args.folder);
     const { pushAssets, outcomeLine } = await import('../../../files/local/folder-assets.js');
     const { hashCacheTrusted, openHashCache } = await import('../../../files/local/hash-cache.js');
-    const client = await assetClientOf(flags);
+    const { printedStages } = await import('../../asset-stages.js');
+    const onStage = printedStages((line) => this.logToStderr(line));
+    const client = { ...(await assetClientOf(flags)), onStage };
     const cache = await openHashCache({ trust: hashCacheTrusted(process.env, flags.verify ?? false) });
     const options = { cache, ...(flags['assets-over'] ? { thresholdBytes: flags['assets-over'] } : {}) };
-    const pushed = await pushAssets(client, args.folder, options).finally(() => cache.save());
+    const pushed = await pushAssets(client, folder, options).finally(() => cache.save());
     for (const outcome of pushed.outcomes) {
-      if (outcome.state === 'missing' || outcome.state === 'refused') this.logToStderr(outcomeLine(outcome));
+      if (outcome.state !== 'present' && outcome.state !== 'uploaded') this.logToStderr(outcomeLine(outcome));
     }
     for (const problem of pushed.problems) this.logToStderr(problem);
     for (const written of pushed.written) this.log(`wrote ${written}`);

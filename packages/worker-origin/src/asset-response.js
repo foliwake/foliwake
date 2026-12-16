@@ -2,6 +2,10 @@
 // Only assets the origin already proved committed are in this cache; anything else goes on to the origin.
 import { assetKeyOf } from '@foliwake/origin/asset-urls';
 import { assetCacheKey } from '@foliwake/origin/response-cache';
+import { rangesOnlyAbove } from '@foliwake/release-formats/data-files';
+
+// A format whose large files are sent in parts only: the origin tells them by size, before it asks any cache.
+const isDecidedByOrigin = (assetKey) => rangesOnlyAbove(/\.[a-z0-9]+$/.exec(assetKey)?.[0] ?? '') !== null;
 
 const isReadMethod = (method) => method === 'GET' || method === 'HEAD';
 
@@ -17,6 +21,7 @@ export async function assetFromCache(request, pathname, { site, edgeCache, isEme
   const assetKey = assetKeyOf(pathname);
   if (!assetKey || !isReadMethod(request.method)) return null;
   if (request.headers.has('Range')) return null; // answered by the origin from the store, never from the cache
+  if (isDecidedByOrigin(assetKey)) return null;
   if (isEmergencyDenied(pathname)) return null; // the origin answers 403
 
   try {

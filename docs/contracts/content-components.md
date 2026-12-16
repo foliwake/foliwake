@@ -706,7 +706,7 @@ link. The kinds:
 | `geojson` | `.geojson` | `application/geo+json` | 5 MB / 50 MB | whole: UTF-8 RFC 7946 shape, WGS84 ranges, no `crs`; counts features | always |
 | `audio` | `.mp3` | `audio/mpeg` | 20 MB / 200 MB | head (3 bytes): MP3 signature (ID3 tag or frame sync) | always |
 | `text` | `.csv` `.json` `.txt` | `text/csv`, `application/json`, `text/plain` | 5 MB / 50 MB | whole: UTF-8 | only with `files.allow: ["text"]` |
-| `indexed` | `.fwix` | `application/vnd.foliwake.fwix` | 100 MB / 2 GB, and at most 64 MiB until larger files can be checked | stream: the first 64 KiB, then every page, block and payload ([indexed-file.md](indexed-file.md) §8.2) | only with `files.allow: ["indexed"]` |
+| `indexed` | `.fwix` | `application/vnd.foliwake.fwix` | 100 MB / 2 GB; over 64 MiB only by upload and pointer | stream: the first 64 KiB, then every page, block and payload ([indexed-file.md](indexed-file.md) §8.2) | only with `files.allow: ["indexed"]` |
 
 **Registry v2 amendment (2026-12-13).** A kind is policy: its default limit and default ceiling, whether a site must
 allow it, its delivery (releases-delivery.md §2.1) and, for `image`, that its files are re-encoded into variants.
@@ -757,8 +757,9 @@ refuse a file early and never accept one: the header, the meta and the root inde
 them is damaged. So the engine reads the whole file on every path: the page checks (`page check`, `foliwake dev`, a
 sync, preview, publish), the local copy beside a pointer, an upload, and an object of the store without a receipt. A
 receipt for `.fwix` means the whole check passed.
-A `.fwix` file over 64 MiB is `CONTENT_DATA_TOO_LARGE` on all these paths whatever the limits say, because the request
-or the page render waits for the whole check; the check also stops, with the same code, at 1 GiB of unpacked records.
+A `.fwix` file over 64 MiB that lies in the content itself is `CONTENT_DATA_TOO_LARGE` whatever the limits say, because
+the page render would wait minutes for the whole check; it is uploaded and linked through a pointer. The check also
+stops, with the same code, at 1 GiB of unpacked records, or 8 times the file if that is more.
 A damaged file is `CONTENT_DATA_INVALID` with the rule it breaks, never a key or a value.
 
 The whole check runs on a thread of its own (`src/files/check-pool/`), two at most in one engine process. A check may
@@ -769,6 +770,13 @@ A sync, a preview and a publish wait for a free thread; an upload never takes th
 already wait. A check that ends without a verdict (out of time, a crashed thread) is never a pass: a page gets the
 problem `CONTENT_DATA_UNCHECKED` and is not cached, a pointer `CONTENT_POINTER_UNVERIFIED`, an upload a `503`
 (files-api.md). The other kinds are small enough to be checked in memory on the main thread.
+
+A stored `.fwix` object over 64 MiB is accepted by its receipt alone, with `FOLIWAKE_VERIFY_EXISTING=1` too: a forced
+check of it could not be told from the receipt that is already there. The sync, preview or publish that asks about it
+never checks it; without a receipt its pointer is refused with `FILE_NOT_VERIFIED`. Its whole check runs after the
+upload, apart from every request, on a third thread with its own time and one file at a time
+(`src/files/upload/large-checks.ts`, files-api.md). `page check` holds a copy of it beside its pointer to the pointer's
+size and SHA-256 and check its first 64 KiB only: a convenience, no proof.
 
 **Pointer files amendment (2026-12-14, file-layer slice 4d).** A data link's path `P` may be stood for by a pointer
 file `P.ptr` beside the place of `P`: canonical JSON, at most 1 KiB, exactly `{"schema": "foliwake-pointer/1",

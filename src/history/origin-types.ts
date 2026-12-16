@@ -31,7 +31,7 @@ export interface HistorySiteConfig {
   id: string;
   /** Identity of the configuration (e.g. the storage target): a change rebuilds the site's caches. */
   key?: string | null;
-  store: Pick<Store, 'get'>;
+  store: Pick<Store, 'get' | 'head' | 'getStream'>;
   /** The site's own live host names: absolute links to them stay in history. */
   liveHosts: readonly string[];
   /** "Open current website" target (an origin URL), or null when none is configured. */

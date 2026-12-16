@@ -22,6 +22,7 @@ import { ClientGone, goneSignal } from '../shared/gone-signal.js';
 import { RateLimit } from '../shared/rate-limit.js';
 import type { CheckRun } from '../files/check-format.js';
 import { DEFAULT_PART_BYTES, type FileSite, type UploadContext, checkPartBytes } from '../files/upload/context.js';
+import type { LargeChecking } from '../files/upload/large-checks.js';
 import { UploadProblem } from '../files/upload/problems.js';
 import { sendDownload } from './files-download.js';
 import { fileSiteOf as defaultFileSiteOf } from './files-site.js';
@@ -44,8 +45,12 @@ export interface FilesRoutesOptions {
   /** The site as uploads need it; default: its store and `files` setting, this process's scratch (files-site.ts). */
   fileSiteOf?(site: CoreSite): Promise<FileSite>;
   partBytes?: number;
+  /** The checks of large files; the listener owns them and ends them when it closes (server.ts). */
+  largeChecks: LargeChecking;
   /** The pool that checks whole files; default: the process's (tests bring one of their own). */
   checkPool?: CheckRun['pool'];
+  /** A `stream` file over this size is large (check-format.ts isLargeStream); tests lower it to use small files. */
+  largeOver?: number;
   now?(): number;
 }
 
@@ -117,8 +122,14 @@ async function contextFor(
   const fileSite = await (options.fileSiteOf ?? ((each) => defaultFileSiteOf(options.runtime, each)))(site);
   const partBytes = options.partBytes ?? DEFAULT_PART_BYTES;
   const settings = { partBytes, verifyExisting: verifyExistingOf(undefined), now: options.now ?? Date.now };
-  const run: CheckRun = { signal, whenBusy: 'refuse', ...(options.checkPool ? { pool: options.checkPool } : {}) };
-  return { site: fileSite, settings, principal: grant.principal, run } satisfies UploadContext;
+  const run: CheckRun = {
+    signal,
+    whenBusy: 'refuse',
+    ...(options.checkPool ? { pool: options.checkPool } : {}),
+    ...(options.largeOver === undefined ? {} : { largeOver: options.largeOver }),
+  };
+  const { largeChecks } = options;
+  return { site: fileSite, settings, principal: grant.principal, run, largeChecks } satisfies UploadContext;
 }
 
 /** The rate limits per key, by budget: per server process (src/shared/rate-limit.ts). */
@@ -136,16 +147,28 @@ const STORAGE_MOVED = new UploadProblem(
   "The site's storage changed while the file was stored; ask the batch check again and upload it again.",
 );
 
-// Whether an answer says some file is stored: a whole-file PUT or a completion, or a batch with a `present` object.
+const FILES_CHANGED = new UploadProblem(
+  503,
+  'FILES_SETTINGS_CHANGED',
+  "The site's file settings changed while the request ran; ask the batch check again.",
+);
+
+/** The statuses that say a file is stored, accepted or not. */
+const STORED: readonly unknown[] = ['present', 'verifying', 'unverified'];
+
+// Whether an answer says some file is stored: a whole-file PUT or a completion, or a batch with a stored object.
 function saysStored(answer: unknown): boolean {
   const { status, objects } = (answer ?? {}) as { status?: unknown; objects?: unknown };
-  if (status === 'present') return true;
-  return Array.isArray(objects) && objects.some((object) => (object as { status?: unknown })?.status === 'present');
+  if (STORED.includes(status)) return true;
+  return Array.isArray(objects) && objects.some((object) => STORED.includes((object as { status?: unknown })?.status));
 }
 
-/** An answer that a file is stored counts only while the store is still the site's (FileSite stillCurrent). */
-async function requireSameStorage(context: UploadContext, answer: unknown): Promise<void> {
-  if (saysStored(answer) && context.site.stillCurrent && !(await context.site.stillCurrent())) throw STORAGE_MOVED;
+/** An answer that a file is stored counts only while the site's store, kinds and limits are the ones it used. */
+async function requireSameSite(context: UploadContext, answer: unknown): Promise<void> {
+  if (!saysStored(answer)) return;
+  const changed = await context.site.changed?.();
+  if (changed === 'storage') throw STORAGE_MOVED;
+  if (changed === 'files') throw FILES_CHANGED;
 }
 
 // A download answers the bytes, not JSON (files-download.ts).
@@ -165,7 +188,7 @@ export function filesRoutes(options: FilesRoutesOptions) {
       const context = await contextFor(req, request, options, { limits, signal });
       if (request.kind === 'download') return await downloaded(res, context, request);
       const answer = await handleFiles(req, request, context, options.publicOrigin);
-      await requireSameStorage(context, answer);
+      await requireSameSite(context, answer);
       sendJson(res, 200, answer);
     } catch (error) {
       sendFailure(req, res, error, options.runtime);

@@ -5,9 +5,12 @@
 // previews, then publishes the reviewed preview of, one page linking an MP3 of that size, on a local folder store
 // (the Docker default) or on the SeaweedFS of docker-compose.yml. Then a publisher that reads stored files back
 // (FOLIWAKE_VERIFY_EXISTING=1) previews that page again, and publishes directly (no preview) a second page linking
-// another MP3 of that size. Memory is sampled every few milliseconds and at every piece of a file the store reads.
-// Prints, as JSON: the outcomes, the media bytes each operation sent (streamed or not), and the peak growth of
-// JavaScript heap plus buffers and of the resident set during each operation.
+// another MP3 of that size. Memory is read every few milliseconds, at every piece of a file the store is given, and at
+// every piece read back from it: a local store's pieces arrive without a pause in which a timer could run. A collection
+// is forced more rarely, and whenever memory grew suddenly, to tell what is held from garbage.
+// Prints, as JSON: the outcomes, the media bytes each operation sent (streamed or not), and the peak growth during each
+// operation of what is held (approximately: heap and buffers right after collections), of heap and buffers with their
+// garbage, and of the resident set.
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -27,16 +30,48 @@ const DATA = resolveDataSettings({ files: { limits: { audio: { maxBytes: 200 * M
 const pageOf = (id, file) =>
   `---\nid: ${id}\npath: /${id}\ntitle: ${id}\n---\n\n# ${id}\n\n[Listen](./audio/${file})\n`;
 
-const memory = { heap: 0, rss: 0 };
+const RAW_EVERY_MS = 5;
+const HELD_EVERY_MS = 50;
+const HELD_EVERY_BYTES = 4 * MB;
+/** Heap and buffers that grew by this much since the last collection are collected at once: garbage, or held? */
+const SUSPICIOUS_BYTES = 8 * MB;
+
 const inUse = () => {
   const { heapUsed, arrayBuffers, external, rss } = process.memoryUsage();
   return { heap: heapUsed + Math.max(arrayBuffers, external), rss };
 };
-const sample = () => {
+
+// Two collections: after one, buffers that nothing holds can still be counted, up to tens of megabytes of them.
+function collect() {
+  global.gc();
+  global.gc();
+  return inUse().heap;
+}
+
+const peak = { held: 0, heap: 0, rss: 0 };
+const lastCollection = { heap: 0, at: 0 };
+let isMeasuring = false;
+
+/** Approximates what the code still holds: heap and buffers right after forced collections. */
+function sampleHeld() {
+  if (!isMeasuring) return;
+  Object.assign(lastCollection, { heap: collect(), at: performance.now() });
+  peak.held = Math.max(peak.held, lastCollection.heap);
+}
+
+/**
+ * Heap, buffers and resident set as they are, garbage included. It costs no collection, so it runs often. A sudden
+ * growth is looked at once more without its garbage, which also keeps little garbage in the figures that follow.
+ */
+function sampleRaw() {
+  if (!isMeasuring) return;
   const now = inUse();
-  memory.heap = Math.max(memory.heap, now.heap);
-  memory.rss = Math.max(memory.rss, now.rss);
-};
+  peak.heap = Math.max(peak.heap, now.heap);
+  peak.rss = Math.max(peak.rss, now.rss);
+  const isSuspicious = now.heap - lastCollection.heap > SUSPICIOUS_BYTES;
+  const isDue = performance.now() - lastCollection.at > HELD_EVERY_MS;
+  if (isSuspicious || isDue) sampleHeld();
+}
 
 /** Pieces of an MP3: an ID3 signature (all the audio check reads), then filler that differs per piece. */
 async function* mp3Pieces(salt) {
@@ -62,26 +97,44 @@ async function writeMp3(file, salt) {
   return hash.digest('hex');
 }
 
+/** `body`, with memory sampled at every piece, and what is held every few megabytes; `onPiece` gets its length. */
+function sampledBody(body, onPiece = () => {}) {
+  let passed = 0;
+  const sampling = new TransformStream({
+    transform(chunk, controller) {
+      onPiece(chunk.byteLength);
+      sampleRaw();
+      passed += chunk.byteLength;
+      if (passed >= HELD_EVERY_BYTES) {
+        sampleHeld();
+        passed = 0;
+      }
+      controller.enqueue(chunk);
+    },
+  });
+  return body.pipeThrough(sampling);
+}
+
 /**
- * The store under test, wrapped so that every piece it reads of a streamed body samples memory and is counted, and
- * the bytes of every media object written whole are counted too.
+ * The store under test, wrapped so that memory is sampled at every piece it reads or sends of a streamed body. The
+ * media bytes it is given are counted, streamed or whole.
  */
 function watched(store) {
   const sent = { bytes: 0 };
   const putStream = store.putStreamCreateOnly.bind(store);
   const putWhole = store.putCreateOnly.bind(store);
-  const counting = () =>
-    new TransformStream({
-      transform(chunk, controller) {
-        sent.bytes += chunk.byteLength;
-        sample();
-        controller.enqueue(chunk);
-      },
-    });
+  const getStream = store.getStream.bind(store);
+  const count = (bytes) => {
+    sent.bytes += bytes;
+  };
   const wrapper = Object.create(store);
-  wrapper.putStreamCreateOnly = (key, body, options) => putStream(key, body.pipeThrough(counting()), options);
+  wrapper.putStreamCreateOnly = (key, body, options) => putStream(key, sampledBody(body, count), options);
+  wrapper.getStream = async (key, options) => {
+    const opened = await getStream(key, options);
+    return opened.status === 'ok' ? { ...opened, stream: sampledBody(opened.stream) } : opened;
+  };
   wrapper.putCreateOnly = (key, bytes, contentType) => {
-    if (key.startsWith('media/')) sent.bytes += bytes.byteLength;
+    if (key.startsWith('media/')) count(bytes.byteLength);
     return putWhole(key, bytes, contentType);
   };
   return { store: wrapper, sent };
@@ -106,20 +159,25 @@ async function storeOf() {
 
 /** Runs one operation and returns its result with the peak growth of memory during it (MB). */
 async function measured(run) {
-  global.gc?.();
+  collect();
   const baseline = inUse();
-  Object.assign(memory, baseline);
-  const sampler = setInterval(sample, 5);
+  Object.assign(peak, baseline, { held: baseline.heap });
+  Object.assign(lastCollection, { heap: baseline.heap, at: performance.now() });
+  isMeasuring = true;
+  const sampler = setInterval(sampleRaw, RAW_EVERY_MS);
   try {
     const result = await run();
-    sample();
-    const grow = (value, from) => Math.round(((value - from) / MB) * 10) / 10;
-    return {
-      result,
-      heapPeakMegabytes: grow(memory.heap, baseline.heap),
-      rssPeakMegabytes: grow(memory.rss, baseline.rss),
+    sampleRaw();
+    sampleHeld();
+    const grown = (value, from) => Math.round(((value - from) / MB) * 10) / 10;
+    const memory = {
+      held: grown(peak.held, baseline.heap),
+      heap: grown(peak.heap, baseline.heap),
+      rss: grown(peak.rss, baseline.rss),
     };
+    return { result, memory };
   } finally {
+    isMeasuring = false;
     clearInterval(sampler);
   }
 }
@@ -127,9 +185,9 @@ async function measured(run) {
 /** One measured operation and the media bytes it sent. */
 async function step(sent, run) {
   const before = sent.bytes;
-  const { result, heapPeakMegabytes, rssPeakMegabytes } = await measured(run);
+  const { result, memory } = await measured(run);
   const outcome = { state: result.state, code: result.code ?? null, sent: sent.bytes - before };
-  return { result, outcome, memory: { heap: heapPeakMegabytes, rss: rssPeakMegabytes } };
+  return { result, outcome, memory };
 }
 
 async function addPage(ws, id, salt) {

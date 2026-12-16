@@ -126,7 +126,7 @@ export interface MoveLedger {
   markVerified(id: string, key: string): Promise<void>;
   /** Forgets an object the source no longer has (a mutable key that was removed). */
   forget(id: string, key: string): Promise<void>;
-  /** The largest object of the move and how many are over `limit` bytes. */
+  /** Of the objects still to copy: the largest, and how many are over `limit` bytes. */
   sizeFacts(id: string, limit: number): Promise<{ largest: number; overLimit: number }>;
   /** Recomputes the move row's counters from the ledger rows and answers them. */
   refreshCounts(id: string): Promise<MoveCounts>;
@@ -145,17 +145,13 @@ export interface Place {
 export const COPY_CONCURRENCY = 8;
 /** Bytes held in memory by transfers in flight (one object is read whole, as the store does). */
 export const IN_FLIGHT_BYTES = 256 * 1024 * 1024;
-/** The largest object a local bucket takes: SQLite's default limit for one BLOB. */
-export const LOCAL_OBJECT_LIMIT = 1_000_000_000;
-/** The largest object one S3 or R2 PUT takes (no multipart upload). */
-export const S3_OBJECT_LIMIT = 5 * 1024 * 1024 * 1024;
+/**
+ * The largest object a move copies: it reads, hashes and writes each object whole, so an object is never larger than
+ * what a move may hold. Every storage takes one of this size in one write (a local bucket 1 GB, S3 and R2 5 GiB).
+ */
+export const OBJECT_LIMIT = IN_FLIGHT_BYTES;
 /** Tries of one object's transfer when the store is unavailable or a write's outcome is unknown. */
 export const TRANSFER_TRIES = 3;
-
-/** The largest object the target takes. */
-export function objectLimitOf(target: BucketAdmin): number {
-  return target.kind === 'local' ? LOCAL_OBJECT_LIMIT : S3_OBJECT_LIMIT;
-}
 
 /**
  * Keys a move never copies: probe objects, the bucket's own binding (the move writes the target's), and the records of
@@ -169,7 +165,7 @@ export function isMovedKey(key: string): boolean {
 
 // ---------------------------------------------------------------- errors
 
-/** An object is larger than the target takes. */
+/** An object is larger than a move copies. */
 export const OBJECT_TOO_LARGE = 'STORAGE_MOVE_OBJECT_TOO_LARGE';
 /** An object read back from the target differs from what was copied, and the move may not replace it. */
 export const VERIFY_FAILED = 'STORAGE_MOVE_VERIFY_FAILED';

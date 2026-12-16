@@ -21,6 +21,13 @@ export class BoundedMap<V> {
     return entry.value;
   }
 
+  delete(key: string): void {
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    this.entries.delete(key);
+    this.total -= entry.size;
+  }
+
   /** `size`: for a value whose size is known better than sizeOf can tell from it. */
   set(key: string, value: V, size: number = this.sizeOf(value)): void {
     const previous = this.entries.get(key);

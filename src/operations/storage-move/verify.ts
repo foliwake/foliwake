@@ -4,7 +4,7 @@
 // once more and checked again. An object the target held before the move is never deleted or replaced: a
 // write-once one fails the check, a ref is a conflict unless the target is this site's own old copy.
 import { type Lease, runBounded } from './pool.js';
-import { type LedgerObject, type MoveLedger, MoveError, type Place, VERIFY_FAILED, objectLimitOf } from './records.js';
+import { type LedgerObject, type MoveLedger, MoveError, type Place, VERIFY_FAILED, OBJECT_LIMIT } from './records.js';
 import { type PassOptions, boundsOf, forEachChunk, progressReporter } from './copy.js';
 import {
   SOURCE_MISSING,
@@ -89,7 +89,7 @@ async function recopy(check: Check, object: LedgerObject, lease: Lease) {
   const present = await to.admin.exists(object.key);
   if (present && !object.wrote) refuseTargetOwn(object, options);
   if (present && !object.mutable) await to.admin.remove([object.key]);
-  const transfer = { ...options, limit: objectLimitOf(to.admin) };
+  const transfer = { ...options, limit: OBJECT_LIMIT };
   const again = await transferObject(from, to, object, transfer, lease);
   if (again === SOURCE_MISSING && object.mutable) return forget(ledger, moveId, object.key);
   if (again === SOURCE_MISSING) throw verifyFailed();

@@ -3,8 +3,10 @@
 // did not write (edited by hand, damaged, copied from elsewhere) fails its signature and is not trusted. The index is
 // a cache: losing it, or two processes racing on it, costs reads only.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+
+import { withTemporary } from './folder.js';
 
 /** What `stat` says of a file, as the cache compares it. */
 export interface FileStat {
@@ -95,11 +97,8 @@ export async function writeIndex(indexFile: string, secret: Buffer, entries: Map
   });
   const body = { version: INDEX_VERSION, entries: Object.fromEntries(signed) };
   await mkdir(path.dirname(indexFile), { recursive: true });
-  const temp = `${indexFile}.${process.pid}.${Date.now()}.tmp`;
-  try {
-    await writeFile(temp, JSON.stringify(body), { mode: 0o600 });
-    await rename(temp, indexFile);
-  } finally {
-    await rm(temp, { force: true });
-  }
+  await withTemporary(indexFile, async (temporary) => {
+    await writeFile(temporary, JSON.stringify(body), { flag: 'wx', mode: 0o600 });
+    await rename(temporary, indexFile);
+  });
 }

@@ -21,7 +21,8 @@ import {
   pointerPathOf,
   readPointerFor,
 } from '../pointer.js';
-import { type UploadClientOptions, uploadFile } from '../upload/client.js';
+import type { UploadClientOptions } from '../upload/client-http.js';
+import { uploadFile } from '../upload/client.js';
 import { type FolderFile, folderFiles } from './folder.js';
 import type { HashCache } from './hash-cache.js';
 import { hasLineBreak, ignoreInGit, writePointerFile } from './pointer-files.js';
@@ -41,7 +42,7 @@ export interface AssetBlob extends BlobId {
   pointed: boolean;
 }
 
-/** Where a blob ended: stored before, uploaded now, missing with no local copy, or refused by the server. */
+/** Where a blob ended: stored before, stored now, missing with no local copy, or refused by the server. */
 export interface AssetOutcome {
   blob: AssetBlob;
   state: 'present' | 'uploaded' | 'missing' | 'refused';
@@ -140,7 +141,10 @@ export interface EnsuredBlobs {
   sent: number;
 }
 
-/** Asks which blobs are stored and uploads the missing ones that have a local copy. */
+/**
+ * Asks which blobs are stored and uploads the missing ones that have a local copy. A large file that is stored and not
+ * accepted yet needs no copy: the upload client has the server check it and waits.
+ */
 export async function ensureBlobs(client: UploadClientOptions, blobs: readonly AssetBlob[]): Promise<EnsuredBlobs> {
   const answers = await checkBlobs(client, blobs);
   const outcomes: AssetOutcome[] = [];
@@ -151,7 +155,7 @@ export async function ensureBlobs(client: UploadClientOptions, blobs: readonly A
       outcomes.push({ blob, state: 'refused', code: answer.code, message: answer.message });
     } else if (answer.status === 'present') {
       outcomes.push({ blob, state: 'present' });
-    } else if (blob.local === null) {
+    } else if (blob.local === null && answer.status === 'missing') {
       outcomes.push({ blob, state: 'missing' });
     } else {
       const uploaded = await uploadFile(client, {

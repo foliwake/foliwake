@@ -15,6 +15,7 @@ import { authRoutes } from './auth-routes.js';
 import { AuthStore } from './auth-store.js';
 import { DEFAULT_DEVICE_FLOW, DeviceFlow, type DeviceFlowOptions } from './device-flow.js';
 import { BodyTooLarge, sendResponse, toRequest } from '../auth/node-bridge.js';
+import { LargeChecks } from '../files/upload/large-checks.js';
 import { type FilesRoutesOptions, filesRoutes } from './files-routes.js';
 import { rpcRoute } from './rpc.js';
 import { versionRoute } from './version.js';
@@ -40,8 +41,11 @@ export interface ApiServerOptions {
   /** Operator warnings, such as an untrusted proxy in front (default: stderr). */
   warn?: (message: string) => void;
   deviceFlow?: Partial<DeviceFlowOptions>;
-  /** The upload routes' site resolver, part size and clock (tests); absent: the defaults. */
-  files?: Pick<FilesRoutesOptions, 'fileSiteOf' | 'partBytes' | 'now'>;
+  /**
+   * The upload routes' site resolver, part size, clock and checks (tests); absent: the defaults. The listener ends the
+   * checks it opened itself when it closes; whoever passes `largeChecks` closes them.
+   */
+  files?: Partial<Omit<FilesRoutesOptions, 'runtime' | 'publicOrigin' | 'grantOf' | 'mayCall'>>;
 }
 
 export interface ApiServer {
@@ -59,8 +63,17 @@ export interface ApiServer {
 /** The origin a public origin option names, or a refusal: no path, query or credentials. */
 export function originOf(value: string): string {
   const url = new URL(value);
-  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw new TypeError(`The public origin must be an http(s) origin without a path, such as https://foliwake.example; got ${value}.`);
+  if (
+    (url.protocol !== 'https:' && url.protocol !== 'http:') ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash
+  ) {
+    throw new TypeError(
+      `The public origin must be an http(s) origin without a path, such as https://foliwake.example; got ${value}.`,
+    );
   }
   return url.origin;
 }
@@ -88,7 +101,7 @@ function apiRoutes(
   auth: ServerAuth,
   publicOrigin: string,
   clientKey: (req: IncomingMessage) => string,
-  files: ApiServerOptions['files'],
+  files: ApiServerOptions['files'] & Pick<FilesRoutesOptions, 'largeChecks'>,
 ): Route[] {
   const grantOf = (key: string) => flow.grantOf(key);
   const mayCall = (key: string, procedure: string) => flow.mayCall(key, procedure);
@@ -102,6 +115,35 @@ function apiRoutes(
   ];
 }
 
+// Answers a request whose route failed: a refusal as it is, anything else as an internal error that the log explains.
+function sendFailure(runtime: CoreRuntime, req: IncomingMessage, res: ServerResponse, error: unknown): void {
+  if (res.headersSent) return void res.destroy();
+  if (error instanceof HttpRefusal)
+    return sendJson(res, error.status, { error: { code: error.code, message: error.message } });
+  runtime.logDetail(`api ${req.method} failed: ${error instanceof Error ? error.stack : String(error)}`);
+  sendJson(res, 500, { error: { code: 'INTERNAL', message: 'Unexpected server error.' } });
+}
+
+/** The checks of large files of this process; why one ended without a verdict goes to the log. */
+function openLargeChecks(runtime: CoreRuntime): LargeChecks {
+  const onUnfinished = (error: unknown) =>
+    runtime.logDetail(`check of a large file not finished: ${error instanceof Error ? error.stack : String(error)}`);
+  return new LargeChecks({ onUnfinished });
+}
+
+/** Binds the listener to loopback; the port it got. */
+async function listen(server: Server, port: number): Promise<number> {
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+  const address = server.address();
+  return typeof address === 'object' && address ? address.port : 0;
+}
+
 export async function startApiServer(options: ApiServerOptions): Promise<ApiServer> {
   const configuredOrigin = options.publicOrigin === undefined ? null : originOf(options.publicOrigin);
   const trustProxy = options.trustProxy ?? false;
@@ -113,7 +155,10 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
   let store: AuthStore | null = null;
 
   const hostAllowed = (host: string | undefined) =>
-    host === new URL(publicOrigin).host || host === `127.0.0.1:${port}` || host === `localhost:${port}` || host === `[::1]:${port}`;
+    host === new URL(publicOrigin).host ||
+    host === `127.0.0.1:${port}` ||
+    host === `localhost:${port}` ||
+    host === `[::1]:${port}`;
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://api.invalid');
@@ -124,26 +169,13 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
 
   const server = createServer((req, res) => {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
-    route(req, res).catch((error: unknown) => {
-      if (res.headersSent) return void res.destroy();
-      if (error instanceof HttpRefusal) return sendJson(res, error.status, { error: { code: error.code, message: error.message } });
-      options.runtime.logDetail(`api ${req.method} failed: ${error instanceof Error ? error.stack : String(error)}`);
-      sendJson(res, 500, { error: { code: 'INTERNAL', message: 'Unexpected server error.' } });
-    });
+    route(req, res).catch((error: unknown) => sendFailure(options.runtime, req, res, error));
   });
   server.headersTimeout = 20_000;
   server.requestTimeout = 60_000;
 
   try {
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(options.port ?? DEFAULT_API_PORT, '127.0.0.1', () => {
-        server.off('error', reject);
-        resolve();
-      });
-    });
-    const address = server.address();
-    port = typeof address === 'object' && address ? address.port : 0;
+    port = await listen(server, options.port ?? DEFAULT_API_PORT);
     publicOrigin = configuredOrigin ?? `http://127.0.0.1:${port}`;
     auth = await options.openAuth(publicOrigin);
     store = new AuthStore(auth.accountsFile);
@@ -153,12 +185,21 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
     throw error;
   }
   // Members, invitations and CLI keys for core's `org.*` and `account.*`.
-  const people = options.runtime.people ? null : openPeople({ accounts: auth.accounts, accountsFile: auth.accountsFile, mail: auth.mail === noMail ? null : auth.mail, signIn: `${publicOrigin}${auth.adapter.signInUrl('/device')}` });
+  const people = options.runtime.people
+    ? null
+    : openPeople({
+        accounts: auth.accounts,
+        accountsFile: auth.accountsFile,
+        mail: auth.mail === noMail ? null : auth.mail,
+        signIn: `${publicOrigin}${auth.adapter.signInUrl('/device')}`,
+      });
   if (people) options.runtime.people = people;
   const ciKeys = new CiKeyStore(auth.accountsFile);
   const flowOptions = { ...DEFAULT_DEVICE_FLOW, ...options.deviceFlow };
   const flow = new DeviceFlow(store, auth.accounts, flowOptions, Date.now, ciKeys);
-  routes = apiRoutes(options.runtime, flow, auth, publicOrigin, clientKey, options.files);
+  const largeChecks = openLargeChecks(options.runtime);
+  const files = { largeChecks, ...options.files };
+  routes = apiRoutes(options.runtime, flow, auth, publicOrigin, clientKey, files);
 
   return {
     server,
@@ -170,6 +211,7 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
         server.close(() => resolve());
         server.closeAllConnections();
       });
+      await largeChecks.close();
       // Takes no new core work and waits for what runs (the executor of this runtime).
       await closeCore(options.runtime);
       store?.close();
