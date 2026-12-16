@@ -198,6 +198,7 @@ export async function restoreDataDir(
       `${dataDir} is not empty: restore into an empty data folder, or replace its data (--replace).`,
     );
   }
+  chmodSync(dataDir, 0o700); // closed before the first secret is in it: a folder that was there keeps its mode
   await tar(['-xzf', fromFile], dataDir);
   const staging = path.join(dataDir, SNAPSHOTS);
   const manifest = path.join(staging, MANIFEST);

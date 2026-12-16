@@ -71,8 +71,9 @@ test('npm pack contains the compiled engine, its launchers, exports and runtime 
     assert.deepEqual(missing(relativeImports(launcher)), [], `${launcher} imports only packed files`);
   }
   assert.deepEqual(missing(relativeImports('src/bootstrap/launch.js')), []);
-  // Entry points the launchers load (loadEngine('cli/main.js'), loadEngine('cdn/cache-setup.js')).
-  assert.deepEqual(missing(['dist/cli/main.js', 'dist/cdn/cache-setup.js']), []);
+  // Entry points the launchers load (loadEngine('cli/main.js'), loadEngine('cdn/cache-setup.js') after
+  // loadEngine('cli/default-config.js')).
+  assert.deepEqual(missing(['dist/cli/main.js', 'dist/cli/default-config.js', 'dist/cdn/cache-setup.js']), []);
   // The thread that checks whole files is started by its file name (src/files/check-pool/pool.ts): no import names it.
   assert.deepEqual(missing(['dist/files/check-pool/worker.js']), []);
   // The dashboard bundle and the Varnish templates the engine reads at run time.

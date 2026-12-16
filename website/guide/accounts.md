@@ -191,15 +191,15 @@ A link cannot approve a sign-in, even one that carries a code: the page it opens
 
 A command that supports `--server` goes, in this order, to:
 
-1. the server named by `--server`;
-2. the local configuration named by `--config` or `FOLIWAKE_CONFIG`;
+1. the server named by `--server`, or the local configuration named by `--config` (not both);
+2. the local configuration named by `FOLIWAKE_CONFIG`, unless `FOLIWAKE_SERVER` is set too;
 3. the server of the folder's `.foliwake/connection.json` (written by `site create` or `site link`), whose site is also the default for `--site`;
 4. the server named by `FOLIWAKE_SERVER`;
 5. the local project, when the current folder has a trusted `foliwake.config.json`;
 6. the default server: the first one you signed in to, or the one `foliwake servers use` chose (`login --default` makes a new sign-in the default);
 7. otherwise, a local configuration is required.
 
-These commands are those of the open CLI, [`@foliwake/cli`](https://sdk.foliwake.org/reference/packages/cli), which the engine includes as a plugin: `npx @foliwake/cli …` runs the same command against a server without the engine, with steps 2, 5 and 7 left out. `foliwake servers` lists your sign-ins. The built-in name `cloud` is Foliwake Cloud (`https://cloud.foliwake.org`); `login` names no server by default.
+These commands are those of the open CLI, [`@foliwake/cli`](https://sdk.foliwake.org/reference/packages/cli), which the engine includes as a plugin: `npx @foliwake/cli …` runs the same command against a server without the engine, without the local configurations (`--config` and steps 2, 5 and 7). `foliwake servers` lists your sign-ins. The built-in name `cloud` is Foliwake Cloud (`https://cloud.foliwake.org`); `login` names no server by default.
 
 The [CLI reference](/reference/cli) marks these commands with a `--server` flag: the site, page, source, operation, branch, code, migration and release commands, and `whoami`. `operation recover --break-lock` needs the site's local configuration. In a project folder linked to a site (`.foliwake/connection.json`, written by `site create` or `site link`), `preview` and `publish` go to that site's server; `create --server … --create-site` makes the site there. Other commands always run locally: `dev`, `admin`, `serve`, `server`, the `blocks`, `docker` and `account` commands, and `config trust`. Local commands need no sign-in.
 

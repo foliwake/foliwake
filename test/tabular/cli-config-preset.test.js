@@ -115,6 +115,7 @@ test('a server file that is there and cannot be read stops the build; it is not 
     };
     await symlink(path.join(root, 'gone.json'), serverFile());
     await stopped(/a link to a missing file/);
+    if (process.getuid?.() === 0) return; // root may look into every folder
     await rm(serverFile());
     await write(serverFile(), PROJECT);
     await chmod(data, 0o000);
