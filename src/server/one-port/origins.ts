@@ -34,7 +34,12 @@ export interface OriginSet {
 }
 
 const previewSitesOf = (project: ProjectConfig): Map<string, ConfiguredPreviewSite> =>
-  new Map([...project.sites.values()].map((s) => [s.id, { id: s.id, org: s.org ?? DEFAULT_ORG, previewToken: s.previewToken }]));
+  new Map(
+    [...project.sites.values()].map((s) => [
+      s.id,
+      { id: s.id, org: s.org ?? DEFAULT_ORG, previewToken: s.previewToken },
+    ]),
+  );
 
 /** The site a preview Host header is routed to, by the preview listener's own rules (branch hosts included). */
 export function routedPreviewSite(
@@ -55,7 +60,11 @@ async function withPreviewTokens(project: ProjectConfig): Promise<ProjectConfig>
 }
 
 /** The origins for the configuration file; in server mode they follow its site store. */
-export async function startOriginSet({ configFile, log, onProject = () => {} }: {
+export async function startOriginSet({
+  configFile,
+  log,
+  onProject = () => {},
+}: {
   configFile: string;
   log: (line: string) => void;
   /** The configuration served, at start and after every change of the sites (./varnish-vcl.ts). */
@@ -70,10 +79,17 @@ export async function startOriginSet({ configFile, log, onProject = () => {} }: 
   }
   const allowNoSites = project.siteStore !== null;
   const quiet = (line: string) => log(line.trimEnd());
-  const servers: Array<{ channel: Channel; server: SitesOrigin }> = (['live', 'preview'] as const).map((channel) => ({ channel, server: createSitesOrigin({ channel, sites: forChannel(served, channel), allowNoSites, log: quiet }) }));
+  const servers: Array<{ channel: Channel; server: SitesOrigin }> = (['live', 'preview'] as const).map((channel) => ({
+    channel,
+    server: createSitesOrigin({ channel, sites: forChannel(served, channel), allowNoSites, log: quiet }),
+  }));
   for (const { server } of servers) await server.verifyBindings();
   const warnOpen = (next: ProjectConfig) => {
-    for (const site of next.sites.values()) if (!site.previewToken) log(`Sites: the preview of ${site.id} needs no credential (it names no preview token); anyone who can reach it can read it.`);
+    for (const site of next.sites.values())
+      if (!site.previewToken)
+        log(
+          `Sites: the preview of ${site.id} needs no credential (it names no preview token); anyone who can reach it can read it.`,
+        );
     return previewSitesOf(next);
   };
   let sites = warnOpen(project);

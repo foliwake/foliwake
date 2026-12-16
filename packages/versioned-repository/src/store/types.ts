@@ -6,23 +6,28 @@
 export type StoreToken = string;
 
 export type GetResult =
-  | { status: 'ok'; body: Buffer; token: StoreToken; contentType: string | null }
-  | { status: 'missing' };
+  { status: 'ok'; body: Buffer; token: StoreToken; contentType: string | null } | { status: 'missing' };
 
 /** An object's facts, without its bytes. */
-export type HeadResult =
-  | { status: 'ok'; size: number; contentType: string | null }
-  | { status: 'missing' };
+export type HeadResult = { status: 'ok'; size: number; contentType: string | null } | { status: 'missing' };
 
 /** An object's bytes as they arrive. `size`: what the stream holds, which is the range's size for a range. */
 export type StreamResult =
-  | { status: 'ok'; stream: ReadableStream<Uint8Array>; size: number; token: StoreToken | null; contentRange: string | null; contentType: string | null }
+  | {
+      status: 'ok';
+      stream: ReadableStream<Uint8Array>;
+      size: number;
+      token: StoreToken | null;
+      contentRange: string | null;
+      contentType: string | null;
+    }
   | { status: 'missing' }
   | { status: 'unsatisfiable'; totalSize: number | null };
 
 export type PutCreateOnlyResult = { status: 'created'; token: StoreToken } | { status: 'exists' };
 
-export type PutIfMatchResult = { status: 'ok'; token: StoreToken } | { status: 'precondition_failed' } | { status: 'missing' };
+export type PutIfMatchResult =
+  { status: 'ok'; token: StoreToken } | { status: 'precondition_failed' } | { status: 'missing' };
 
 /**
  * What a streamed create-only write declares of its body (file-layer §6.2, streaming put contract): its exact

@@ -38,17 +38,32 @@ export function servedSite(site: CredentialedSite, store: Store): ServedSite {
   // Code and media are streamed from the store, and one byte range is honoured, on live and preview.
   const assetStreams = storeAssetStreams(store);
   return {
-    id: site.id, store, assetStreams, liveHosts: site.liveHosts, previewBaseHost: site.previewBaseHost,
-    previewToken: site.previewToken, defaultBranch: site.defaultBranch, storageTarget: site.storageTarget,
-    ...branchHosts, ...canonical, discovery: discoveryOf(site),
+    id: site.id,
+    store,
+    assetStreams,
+    liveHosts: site.liveHosts,
+    previewBaseHost: site.previewBaseHost,
+    previewToken: site.previewToken,
+    defaultBranch: site.defaultBranch,
+    storageTarget: site.storageTarget,
+    ...branchHosts,
+    ...canonical,
+    discovery: discoveryOf(site),
   };
 }
 
 /** The sites as one channel's listener gets them: the preview credential goes to the preview listener only. */
-export const forChannel = (sites: readonly ServedSite[], channel: Channel): OriginSite[] => sites.map(({ previewToken, ...site }) => ({ ...site, authToken: channel === 'preview' ? (previewToken ?? null) : null }));
+export const forChannel = (sites: readonly ServedSite[], channel: Channel): OriginSite[] =>
+  sites.map(({ previewToken, ...site }) => ({
+    ...site,
+    authToken: channel === 'preview' ? (previewToken ?? null) : null,
+  }));
 
 /** Every listener's rules first, then the swap: a list one of them refuses changes none of them. */
-export function replaceOnEveryListener(servers: ReadonlyArray<{ channel: Channel; server: Pick<SitesOrigin, 'checkSites' | 'replaceSites'> }>, served: readonly ServedSite[]): void {
+export function replaceOnEveryListener(
+  servers: ReadonlyArray<{ channel: Channel; server: Pick<SitesOrigin, 'checkSites' | 'replaceSites'> }>,
+  served: readonly ServedSite[],
+): void {
   for (const { channel, server } of servers) server.checkSites(forChannel(served, channel));
   for (const { channel, server } of servers) server.replaceSites(forChannel(served, channel));
 }
@@ -57,7 +72,14 @@ export function replaceOnEveryListener(servers: ReadonlyArray<{ channel: Channel
  * Each change of the server's site store: the sites whose credentials are set are served; one refused
  * list keeps the last one. `onServed` gets the configuration that is served now. Resolves to stop.
  */
-export async function followStoredSites({ project, servers, storeOf, log, onServed = () => {}, prepare = async (next) => next }: {
+export async function followStoredSites({
+  project,
+  servers,
+  storeOf,
+  log,
+  onServed = () => {},
+  prepare = async (next) => next,
+}: {
   project: ProjectConfig;
   servers: ReadonlyArray<{ channel: Channel; server: SitesOrigin }>;
   storeOf: (site: CredentialedSite) => Store;
@@ -71,26 +93,40 @@ export async function followStoredSites({ project, servers, storeOf, log, onServ
   return watchStoredSites({
     project,
     onChange(loaded) {
-      queue = queue.then(() => prepare(loaded)).then(serve, (error: unknown) => log.error(`Sites: revision ${loaded.sitesRevision} is not served (${error instanceof Error ? error.message : String(error)}); the previous sites stay.`));
+      queue = queue
+        .then(() => prepare(loaded))
+        .then(serve, (error: unknown) =>
+          log.error(
+            `Sites: revision ${loaded.sitesRevision} is not served (${error instanceof Error ? error.message : String(error)}); the previous sites stay.`,
+          ),
+        );
     },
     onError(error) {
-      log.error(`Sites: the database could not be read again (${error instanceof Error ? error.message : String(error)}); the previous sites stay.`);
+      log.error(
+        `Sites: the database could not be read again (${error instanceof Error ? error.message : String(error)}); the previous sites stay.`,
+      );
     },
   });
   function serve(next: ProjectConfig): void {
     const ready = [...next.sites.values()].filter((site): site is CredentialedSite => {
       if (site.store === null) return false; // a local project entry: never on a server's listeners
       if (site.missingCredentials.length === 0) return true;
-      log.error(`Sites: ${site.id} is not served: its storage credential variable(s) ${site.missingCredentials.join(', ')} are not set in this process.`);
+      log.error(
+        `Sites: ${site.id} is not served: its storage credential variable(s) ${site.missingCredentials.join(', ')} are not set in this process.`,
+      );
       return false;
     });
     const served = ready.map((site: Site & CredentialedSite) => servedSite(site, storeOf(site)));
     try {
       replaceOnEveryListener(servers, served);
       onServed(next);
-      log.info(`Sites: now serving revision ${next.sitesRevision}: ${served.map((site) => site.id).join(', ') || 'no sites'}`);
+      log.info(
+        `Sites: now serving revision ${next.sitesRevision}: ${served.map((site) => site.id).join(', ') || 'no sites'}`,
+      );
     } catch (error) {
-      log.error(`Sites: revision ${next.sitesRevision} is not served (${error instanceof Error ? error.message : String(error)}); the previous sites stay.`);
+      log.error(
+        `Sites: revision ${next.sitesRevision} is not served (${error instanceof Error ? error.message : String(error)}); the previous sites stay.`,
+      );
     }
   }
 }

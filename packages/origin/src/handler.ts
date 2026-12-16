@@ -61,12 +61,7 @@ export function createSiteHandler(options: SiteHandlerOptions): SiteHandler {
 }
 
 // Tells a broker-backed store which route this request's reads are for.
-function handle(
-  state: HandlerState,
-  req: IncomingMessage,
-  res: ServerResponse,
-  host: BranchHost,
-): Promise<void> {
+function handle(state: HandlerState, req: IncomingMessage, res: ServerResponse, host: BranchHost): Promise<void> {
   if (!state.access) return handleRequest(state, req, res, host);
   const grant = { path: requestPathname(req), token: bearerTokenOf(req) };
   return readGrants.run(grant, () => handleRequest(state, req, res, host));
@@ -129,11 +124,7 @@ function isTraversalPath(pathname: string): boolean {
   return hasEscapeOrBackslash || hasDotSegment;
 }
 
-async function answeredFromRouteCache(
-  state: HandlerState,
-  exchange: Exchange,
-  pathname: string,
-): Promise<boolean> {
+async function answeredFromRouteCache(state: HandlerState, exchange: Exchange, pathname: string): Promise<boolean> {
   if (!state.responseCache) return false;
   const query = isIndexPath(pathname) ? indexCacheQuery(exchange.req) : '';
   if (query === null) return false;
@@ -177,7 +168,12 @@ function serveForBranch(
   const isPreview = state.channel === 'preview';
   // Branch hosts have no favicon route: their pages link the branch code's icon themselves.
   if (pathname === FAVICON_PATH && !branch.host.explicit) return serveFavicon(state, exchange, pinnedRef);
-  if (isPreview && !branch.host.explicit && (pathname === BLOCK_CATALOG_PATH || pathname.startsWith(`${BLOCK_CATALOG_PATH}/`))) return serveBlockCatalog(state, exchange, pathname, pinnedRef);
+  if (
+    isPreview &&
+    !branch.host.explicit &&
+    (pathname === BLOCK_CATALOG_PATH || pathname.startsWith(`${BLOCK_CATALOG_PATH}/`))
+  )
+    return serveBlockCatalog(state, exchange, pathname, pinnedRef);
   const markdownPath = isPreview ? markdownPagePath(pathname) : null;
   if (markdownPath !== null) return serveMarkdownRoute(state, exchange, markdownPath, branch);
   const plainPath = plainPagePath(pathname);

@@ -49,13 +49,7 @@ function createRouteEntry(draft: RouteDraft, channel: Channel, log: Log): RouteE
   return { ...draft, handler, binding: { state: 'pending', checking: null } };
 }
 
-function reject(
-  channel: Channel,
-  req: IncomingMessage,
-  res: ServerResponse,
-  status: number,
-  text: string,
-): void {
+function reject(channel: Channel, req: IncomingMessage, res: ServerResponse, status: number, text: string): void {
   const headers = withPreviewNoStore(channel, {
     'Content-Type': 'text/plain; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -97,8 +91,18 @@ async function servePreviewHost(
 // Two descriptions of one site that route and serve alike: its handler (caches) and binding gate are kept.
 function sameSite(a: OriginSite, b: OriginSite): boolean {
   const keys = [
-    'id', 'store', 'previewBaseHost', 'authToken', 'defaultBranch', 'storageTarget', 'branchHostDomain', 'org',
-    'access', 'responseCache', 'assetStreams', 'liveUrl',
+    'id',
+    'store',
+    'previewBaseHost',
+    'authToken',
+    'defaultBranch',
+    'storageTarget',
+    'branchHostDomain',
+    'org',
+    'access',
+    'responseCache',
+    'assetStreams',
+    'liveUrl',
   ] as const;
   const sameDiscovery = JSON.stringify(a.discovery ?? null) === JSON.stringify(b.discovery ?? null);
   const sameHosts = (a.liveHosts ?? []).join(' ') === (b.liveHosts ?? []).join(' ');
@@ -113,15 +117,27 @@ interface Routing {
 }
 
 // The route table of `sites`, each site's entry created once, or taken from `previous` when unchanged.
-function routingOf(channel: Channel, sites: readonly OriginSite[], log: Log, allowNoSites: boolean, previous: Routing | null): Routing {
-  const routes = allowNoSites && sites.length === 0 ? { liveHosts: new Map<string, RouteDraft>(), previewBases: [] } : buildRoutes(channel, sites);
+function routingOf(
+  channel: Channel,
+  sites: readonly OriginSite[],
+  log: Log,
+  allowNoSites: boolean,
+  previous: Routing | null,
+): Routing {
+  const routes =
+    allowNoSites && sites.length === 0
+      ? { liveHosts: new Map<string, RouteDraft>(), previewBases: [] }
+      : buildRoutes(channel, sites);
   const kept = new Map([...(previous?.entries ?? [])].map((entry) => [entry.site.id, entry]));
   const served = new Map<RouteDraft, RouteEntry>();
   const entryOf = (draft: RouteDraft): RouteEntry => {
     const known = served.get(draft);
     if (known) return known;
     const old = kept.get(draft.site.id);
-    const entry = old && sameSite(old.site, draft.site) ? Object.assign(old, { ...draft, handler: old.handler, binding: old.binding }) : createRouteEntry(draft, channel, log);
+    const entry =
+      old && sameSite(old.site, draft.site)
+        ? Object.assign(old, { ...draft, handler: old.handler, binding: old.binding })
+        : createRouteEntry(draft, channel, log);
     served.set(draft, entry);
     return entry;
   };

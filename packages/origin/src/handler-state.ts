@@ -12,23 +12,12 @@ import {
 import type { GetResult, HeadResult, Store } from '@foliwake/versioned-repository/store';
 import type { AccessConfig } from '@foliwake/release-formats/access';
 import type { SiteConfig } from '@foliwake/release-formats/site-config';
-import {
-  type BranchLabel,
-  DEFAULT_BRANCH,
-  branchLabel,
-  branchNameProblem,
-} from '@foliwake/release-formats/branches';
+import { type BranchLabel, DEFAULT_BRANCH, branchLabel, branchNameProblem } from '@foliwake/release-formats/branches';
 import { BoundedMap } from './bounded-map.js';
 import { liveUrlOrigin } from './live-delivery.js';
 import type { IndexReadState } from './index-reads.js';
 import { type DiscoveryFacts, discoveryFactsOf } from './discovery.js';
-import {
-  type AccessControl,
-  type AssetStreams,
-  type Log,
-  type SiteDiscoveryFacts,
-  logToStderr,
-} from './options.js';
+import { type AccessControl, type AssetStreams, type Log, type SiteDiscoveryFacts, logToStderr } from './options.js';
 import type { ReadLimits } from './read-limits.js';
 import { CHANNELS } from './release-reads.js';
 import type { ResponseCache } from './response-cache.js';
