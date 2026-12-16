@@ -175,11 +175,28 @@ describe('file modes after a backup and a restore', () => {
     });
   }
 
+  test('a good database before a damaged one stays where it is, with its mode', T, async () => {
+    const data = await dataFolder();
+    const archive = path.join(tmp, 'two.tar.gz');
+    await backupDataDir(data, archive);
+    const second = 'storage/second.sqlite';
+    const bad = changed(archive, (folder) => {
+      chmodSync(path.join(folder, SNAPSHOTS, DATABASE), 0o644);
+      writeFileSync(path.join(folder, SNAPSHOTS, second), 'only text');
+      const manifest = JSON.stringify({ version: 1, databases: [DATABASE, second] });
+      writeFileSync(path.join(folder, SNAPSHOTS, 'foliwake-backup.json'), manifest);
+    });
+    const into = mkdtempSync(path.join(tmp, 'into-'));
+    await assert.rejects(restoreDataDir(into, bad), /"storage\/second.sqlite" is not a database/);
+    assert.equal(modeOf(path.join(into, SNAPSHOTS, DATABASE)), '644');
+    assert.equal(existsSync(path.join(into, DATABASE)), false);
+  });
+
   test('a manifest that names a database twice, or the folder of the copies, is damaged', T, async () => {
     const data = await dataFolder();
     const archive = path.join(tmp, 'names.tar.gz');
     await backupDataDir(data, archive);
-    for (const databases of [[DATABASE, DATABASE], [`${SNAPSHOTS}/x`], ['storage/./x'], ['a\0b']]) {
+    for (const databases of [[DATABASE, DATABASE], [`${SNAPSHOTS}/x`], ['storage/./x'], ['a\0b'], ['..\\x.sqlite']]) {
       const manifest = JSON.stringify({ version: 1, databases });
       const bad = changed(archive, (folder) => {
         writeFileSync(path.join(folder, SNAPSHOTS, 'foliwake-backup.json'), manifest);
