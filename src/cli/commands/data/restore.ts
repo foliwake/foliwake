@@ -14,7 +14,9 @@ export default class DataRestore extends Command {
   static flags = {
     data: Flags.string({ description: 'the data folder, empty (default: $FOLIWAKE_DATA_DIR, else /data)' }),
     from: Flags.string({ description: 'the archive `data backup` wrote', required: true }),
-    replace: Flags.boolean({ description: 'replace what the data folder holds; the old data is deleted once the new data is in its place' }),
+    replace: Flags.boolean({
+      description: 'replace what the data folder holds; the old data is deleted once the new data is in its place',
+    }),
   };
 
   async run(): Promise<unknown> {
