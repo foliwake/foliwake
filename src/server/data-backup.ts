@@ -14,6 +14,7 @@ import {
   closeSync,
   existsSync,
   lchownSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -30,6 +31,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 const SNAPSHOTS = '.backup-snapshots';
 const MANIFEST = 'foliwake-backup.json';
+/** The mode of a database, in the archive and in a restored folder. */
+const PRIVATE_FILE = 0o600;
 const SQLITE_MAGIC = 'SQLite format 3\0';
 /** Skipped by name anywhere in the folder: the start lock and SQLite's live side files. */
 const SKIPPED_NAMES = new Set(['.first-start.lock']);
@@ -107,9 +110,13 @@ function chownToFolderOwner(dataDir: string): void {
   }
 }
 
-/** A consistent copy of one database (its committed state, WAL included). */
+/**
+ * A consistent copy of one database (its committed state, WAL included), private to its owner. SQLite would make the
+ * file with the mode of any new file, and a store refuses a database that others may read; it fills an empty one.
+ */
 function snapshot(source: string, target: string): void {
   mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+  writeFileSync(target, '', { mode: PRIVATE_FILE });
   const db = new DatabaseSync(source);
   try {
     db.exec('PRAGMA busy_timeout = 30000');
@@ -161,6 +168,9 @@ export async function backupDataDir(dataDir: string, outFile: string): Promise<B
   }
 }
 
+// Windows separates folders with a backslash too; elsewhere it is a character of a name like any other.
+const FOREIGN_SEPARATOR = path.sep === '\\' ? '\\' : null;
+
 /** The databases a manifest names: relative paths inside the folder only. */
 function manifestDatabases(text: string): string[] {
   const databases = (JSON.parse(text) as { databases?: unknown }).databases;
@@ -168,10 +178,48 @@ function manifestDatabases(text: string): string[] {
     typeof rel === 'string' &&
     rel !== '' &&
     !rel.startsWith('/') &&
-    !rel.split('/').some((p) => p === '..' || p === '');
-  if (!Array.isArray(databases) || !databases.every(inside))
+    !rel.includes('\0') &&
+    !(FOREIGN_SEPARATOR !== null && rel.includes(FOREIGN_SEPARATOR)) &&
+    !rel.split('/').some((p) => p === '..' || p === '.' || p === '') &&
+    rel.split('/')[0] !== SNAPSHOTS;
+  if (!Array.isArray(databases) || !databases.every(inside) || new Set(databases).size !== databases.length)
     throw new DataBackupError('The backup manifest is damaged.');
   return databases as string[];
+}
+
+/** Whether every folder on the way to `rel` is a folder, not a link to one; `mayBeAbsent`: or is not there yet. */
+function hasRealFolders(root: string, rel: string, { mayBeAbsent }: { mayBeAbsent: boolean }): boolean {
+  let folder = root;
+  for (const part of rel.split('/').slice(0, -1)) {
+    folder = path.join(folder, part);
+    const stats = lstatSync(folder, { throwIfNoEntry: false });
+    if (stats === undefined) return mayBeAbsent;
+    if (!stats.isDirectory()) return false;
+  }
+  return true;
+}
+
+/** Whether `file` is a database of its own: no link to one, no second name of another file. */
+function isOwnDatabase(file: string): boolean {
+  const stats = lstatSync(file, { throwIfNoEntry: false });
+  return stats !== undefined && stats.isFile() && stats.nlink === 1 && isSqlite(file);
+}
+
+/**
+ * Checks every database the manifest names before the first one is touched. An archive is a file from somewhere, the
+ * restore may run as root, and changing a mode or moving a file follows links: none may lead out of the folder or to
+ * another file of it.
+ */
+function checkSnapshots(dataDir: string, databases: readonly string[]): void {
+  for (const rel of databases) {
+    const staged = `${SNAPSHOTS}/${rel}`;
+    const isSafe =
+      hasRealFolders(dataDir, staged, { mayBeAbsent: false }) &&
+      isOwnDatabase(path.join(dataDir, staged)) &&
+      hasRealFolders(dataDir, rel, { mayBeAbsent: true }) &&
+      lstatSync(path.join(dataDir, rel), { throwIfNoEntry: false }) === undefined;
+    if (!isSafe) throw new DataBackupError(`The backup is damaged: ${JSON.stringify(rel)} is not a database of it.`);
+  }
 }
 
 /** Deletes what the folder holds (the folder itself stays: it may be a volume's mount point). */
@@ -204,8 +252,11 @@ export async function restoreDataDir(
   const manifest = path.join(staging, MANIFEST);
   if (!existsSync(manifest)) throw new DataBackupError(`${fromFile} is not a Foliwake data backup (no ${MANIFEST}).`);
   const databases = manifestDatabases(readFileSync(manifest, 'utf8'));
+  checkSnapshots(dataDir, databases);
   for (const rel of databases) {
     mkdirSync(path.dirname(path.join(dataDir, rel)), { recursive: true, mode: 0o700 });
+    // Archives of earlier versions hold databases that everyone may read.
+    chmodSync(path.join(staging, rel), PRIVATE_FILE);
     renameSync(path.join(staging, rel), path.join(dataDir, rel));
   }
   rmSync(staging, { recursive: true, force: true });
