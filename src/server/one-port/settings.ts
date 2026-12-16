@@ -160,8 +160,8 @@ function reviewHostOf(env: Env, domain: string, taken: { adminHost: string; doma
 }
 
 /**
- * FOLIWAKE_SLICES. The Varnish configuration this server writes has no place of its own for slices yet: they would
- * push pages out of the one storage, so the two settings together are refused.
+ * FOLIWAKE_SLICES. A Varnish whose configuration this server writes must have a storage for slices alone: in the one
+ * storage of the pages they would push pages out.
  */
 function slicesOf(env: Env): SliceSize | null {
   const value = get('SLICES', env);
@@ -170,10 +170,12 @@ function slicesOf(env: Env): SliceSize | null {
     const got = JSON.stringify(value);
     throw new SettingsError(`FOLIWAKE_SLICES must be ${SLICE_SIZE_WORD}, or unset to turn slices off; got ${got}.`);
   }
-  if (get('CACHE_VCL_OUTPUT', env) !== undefined) {
+  const isInPageStorage = get('CACHE_VCL_OUTPUT', env) !== undefined && get('CACHE_SLICE_STORAGE', env) === undefined;
+  if (isInPageStorage) {
     throw new SettingsError(
-      'FOLIWAKE_SLICES cannot be set together with FOLIWAKE_CACHE_VCL_OUTPUT: ' +
-        'the Varnish of this server would keep slices in the same storage as pages. Unset FOLIWAKE_SLICES.',
+      'FOLIWAKE_SLICES with FOLIWAKE_CACHE_VCL_OUTPUT needs FOLIWAKE_CACHE_SLICE_STORAGE: ' +
+        'the Varnish of this server would keep slices in the same storage as pages. ' +
+        'Name a storage for slices, or unset FOLIWAKE_SLICES.',
     );
   }
   return value;

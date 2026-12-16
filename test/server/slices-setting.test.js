@@ -28,11 +28,16 @@ test('any other value is refused with what it may be', () => {
   }
 });
 
-test('with a Varnish configuration to write it is refused: slices would fill the storage of the pages', () => {
+test('with a Varnish configuration to write, it needs a storage for slices: they would fill that of the pages', () => {
   const varnish = { FOLIWAKE_CACHE_VCL_OUTPUT: '/varnish/default.vcl' };
-  const isNamed = (error) => error instanceof SettingsError && /FOLIWAKE_CACHE_VCL_OUTPUT/.test(error.message);
-  assert.throws(() => serverSettings({ ...varnish, FOLIWAKE_SLICES: '16k' }), isNamed);
-  assert.equal(serverSettings(varnish).slices, null);
+  const isNamed = (error) => error instanceof SettingsError && /FOLIWAKE_CACHE_SLICE_STORAGE/.test(error.message);
+  for (const storage of [{}, { FOLIWAKE_CACHE_SLICE_STORAGE: '' }]) {
+    assert.throws(() => serverSettings({ ...varnish, ...storage, FOLIWAKE_SLICES: '16k' }), isNamed);
+    assert.equal(serverSettings({ ...varnish, ...storage }).slices, null);
+  }
+  const named = { ...varnish, FOLIWAKE_CACHE_SLICE_STORAGE: 'slices' };
+  assert.equal(serverSettings({ ...named, FOLIWAKE_SLICES: '16k' }).slices, '16k');
+  assert.equal(serverSettings(named).slices, null, 'the storage alone turns nothing on');
 });
 
 const HOST = 'cut.localhost';

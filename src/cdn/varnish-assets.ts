@@ -12,7 +12,8 @@ const NOT_RESERVED = `(?!(?:${RESERVED_PREFIXES.join('|')})/)`;
 // can give back what the next part needs, and Varnish then has no way back to remember: with a long address it would
 // run out of regular expression stack and answer 503.
 const WITHOUT_WAY_BACK = PREFIXED_ASSET_PATTERN.replace(/[+*]/g, '$&+');
-const PREFIXED_ASSET = WITHOUT_WAY_BACK.replace('^', `^${NOT_RESERVED}`);
+/** An asset under a prefix, as Varnish matches it: `\\1` is the prefix, `\\2` the address without it. */
+export const PREFIXED_ASSET = WITHOUT_WAY_BACK.replace('^', `^${NOT_RESERVED}`);
 
 // The shapes the origin serves as immutable. Any other address keeps its query string.
 const ASSET_WITH_QUERY = '^/(?:code/cd_[0-9a-f]+/[^?#]+|media/[0-9a-f]{64}\\.[a-z0-9]+)[?#]';

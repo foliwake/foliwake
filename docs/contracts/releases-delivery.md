@@ -1140,10 +1140,35 @@ the object. A year is the normal freshness of a copy and no deadline: a cache ma
 `HEAD` ([RFC 9111 §4.3.5](https://www.rfc-editor.org/rfc/rfc9111#section-4.3.5)) or serve it stale. An ordinary `GET`
 of an expired copy fetches the bytes again.
 
-**Varnish.** The configurations of this version have no rules for slices. They would keep them for a year in the same
-storage as pages, so that reading through a large file could push pages out. `foliwake server` therefore refuses to
-start with both `FOLIWAKE_SLICES` and `FOLIWAKE_CACHE_VCL_OUTPUT` set. A cache that someone else configured in front of
-the server is not checked.
+**Varnish.** Slices are kept in a storage of their own, so that reading through a large file pushes no page out.
+`FOLIWAKE_CACHE_SLICE_STORAGE=<name>` names it: the name that the Varnish in front was started with, such as `slices`
+in `varnishd … -s slices=malloc,256M`. Unset, the default, the configuration that `foliwake server` writes is to the
+byte what it was before this section. `renderVcl` and `renderSitesVcl` take the same as `sliceStorage`. With it, both
+templates:
+
+- name a storage for every object they keep: slices go to the named one and everything else to `s0`, which is what
+  Varnish calls the first storage without a name (`-s malloc,256M`). Otherwise Varnish would use both in turn. The
+  memory is additional, and the sites of a server share it;
+- keep a `200` at a slice address and nothing else there. An address below an indexed file that is no slice, by its
+  spelling or by a query string, is passed and never looked up. An asset prefix is dropped as for any asset (§8.1);
+- put `X-Cache-Slices: 1` on every answer to a slice address, whatever its status: these rules are the ones that run;
+- take a `BAN` with `X-Ban-File: /media/<sha256>.fwix`, in exactly this form, and the site's purge token. It removes the
+  slices of that file of that site. The engine itself never sends it.
+
+Requests with a cookie or an `Authorization` header are passed, as everywhere, so a site whose pages set cookies gets no
+slice from Varnish. An `If-None-Match: *` is answered with the `200` when Varnish holds the slice.
+
+**Turning slices on behind Varnish takes two steps.** First start Varnish with the storage, set
+`FOLIWAKE_CACHE_SLICE_STORAGE` and restart the server. Then ask for any slice address through Varnish, such as
+`/media/<64 zeros>.fwix/slice/16k/0.bin` at a site's live host, and look for the mark in the `404`. Only when it is
+there, set `FOLIWAKE_SLICES=16k`. A Varnish that could not load the new rules, for example because it has no storage of
+that name, goes on with the old ones and shows no mark. `foliwake server` refuses to start with `FOLIWAKE_SLICES` and
+`FOLIWAKE_CACHE_VCL_OUTPUT` set and no storage named; it cannot check more than that. To go back, unset
+`FOLIWAKE_SLICES` first. A cache that someone else configured in front of the server is not checked.
+
+**After wrong bytes** repair the object, then ban the file. A fetch that began before the repair may still store old
+bytes after the ban, so ban once more a little later; no guarantee is given about such late fetches. Browsers and other
+caches are not reached.
 
 ### 8.7 App subscribers (amended 2026-11-18)
 

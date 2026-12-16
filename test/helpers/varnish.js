@@ -12,13 +12,19 @@ import { renderVcl } from '../../dist/cdn/varnish.js';
 export const VARNISH_IMAGE = 'varnish:9.0.4';
 const run = (...args) => promisify(execFile)('docker', args);
 
-/** `vcl`: a rendered VCL to run instead of the single-site template (its purge token is then not `token`). */
-export async function startVarnish({ backendPort, vcl = null }) {
+/**
+ * `vcl`: a rendered VCL to run instead of the single-site template (its purge token is then not `token`). `memory`: the
+ * size of the one storage the image starts with; `args`: further arguments of varnishd, such as a second storage.
+ */
+export async function startVarnish({ backendPort, vcl = null, memory = null, args = [] }) {
   const token = randomBytes(16).toString('hex');
   const dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-varnish-'));
   await writeFile(path.join(dir, 'default.vcl'), vcl ?? (await renderVcl({ backendPort, purgeToken: token })));
   const name = `foliwake-test-varnish-${randomBytes(4).toString('hex')}`;
-  await run('run', '-d', '--name', name, '-p', '127.0.0.1:0:80', '-v', `${dir}/default.vcl:/etc/varnish/default.vcl:ro`, VARNISH_IMAGE);
+  const size = memory === null ? [] : ['-e', `VARNISH_SIZE=${memory}`];
+  const mount = `${dir}/default.vcl:/etc/varnish/default.vcl:ro`;
+  const options = ['-d', '--name', name, '-p', '127.0.0.1:0:80', '-v', mount, ...size];
+  await run('run', ...options, VARNISH_IMAGE, ...args);
   let port;
   for (let i = 0; i < 80 && !port; i++) {
     try {
@@ -45,6 +51,19 @@ export async function startVarnish({ backendPort, vcl = null }) {
   return {
     endpoint,
     token,
+    /** Counters of varnishstat by name, such as `SMA.s0.g_bytes`. */
+    async counters(pattern) {
+      const { stdout } = await run('exec', name, 'varnishstat', '-j', '-f', pattern);
+      const { counters } = JSON.parse(stdout);
+      return Object.fromEntries(Object.entries(counters).map(([counter, { value }]) => [counter, value]));
+    },
+    /** Loads another VCL into the running Varnish, as its container does when the file changes; rejects if refused. */
+    async reload(text) {
+      const file = path.join(dir, 'next.vcl');
+      await writeFile(file, text, { mode: 0o644 });
+      await run('cp', file, `${name}:/tmp/next.vcl`);
+      await run('exec', name, 'varnishreload', '/tmp/next.vcl');
+    },
     // Probe: 1 s interval, 2 of 3 good samples; wait until the backend is seen healthy or sick.
     waitForProbe: (ms = 4000) => new Promise((resolve) => setTimeout(resolve, ms)),
     remove: async () => {

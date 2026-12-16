@@ -24,7 +24,7 @@ One container, one port, one volume. The user guide is [website/guide/docker-ins
 
 - the Drupal editor integration (src/integration/, started by src/server/one-port/integration.ts) when `/data/foliwake.connections.json` exists: the review host (`FOLIWAKE_REVIEW_HOST`, default `review.<FOLIWAKE_DOMAIN>`) is handed to it whole (Drupal's API, review pages, their media). Read at start; restart after changing the file.
 
-- with `foliwake docker install --cache varnish`, the multi-site VCL of the instance's Varnish (src/server/one-port/varnish-vcl.ts): written to `FOLIWAKE_CACHE_VCL_OUTPUT` (the shared `/varnish` volume; the image creates `/varnish` for its user) at start and when sites change; the Varnish container (`config/docker/compose.varnish.yaml` of `@foliwake/cli`) reloads it.
+- with `foliwake docker install --cache varnish`, the multi-site VCL of the instance's Varnish (src/server/one-port/varnish-vcl.ts): written to `FOLIWAKE_CACHE_VCL_OUTPUT` (the shared `/varnish` volume; the image creates `/varnish` for its user) at start and when sites change; the Varnish container (`config/docker/compose.varnish.yaml` of `@foliwake/cli`) reloads it. `FOLIWAKE_CACHE_SLICE_STORAGE` adds the rules for slices of large indexed files; that compose file starts Varnish without such a storage.
 
 The dashboard, the API and the history also bind a free loopback port each, unused from outside. Each part keeps its own checks (Host, session, CSRF, the preview credential).
 
