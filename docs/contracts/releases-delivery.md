@@ -851,7 +851,7 @@ Guarantee: after commit, the origin is immediately correct. CDN copies converge 
 - Plain bodies (§3.4.4) follow the HTML rules above, including the `stale-if-error` grace.
 - **Rolling out plain URLs and plain/2 on an existing cache:** [plain-html-urls.md](plain-html-urls.md) §2.
 
-### 8.6 Delivery by a Cloudflare Worker (amended 2026-11-07; §8.6.7 2026-11-16; §8.6.8 2026-12-15)
+### 8.6 Delivery by a Cloudflare Worker (amended 2026-11-07; §8.6.7 2026-11-16; §8.6.8 2026-12-15; §8.6.9 2026-12-16)
 
 `packages/worker-origin` runs the same origin in a Cloudflare Worker, reading the store through a read broker Worker. Status at this amendment: built and run on a test Worker with a test bucket only. No production site is delivered this way. Nothing here changes a Docker origin or a site that does not name it in configuration.
 One exception since 2026-12-13: §8.6.2 applies to the Docker origin's live and preview listeners too.
@@ -1071,12 +1071,77 @@ is `rangesOnlyAbove` in `DATA_FILE_FORMATS`, the longest range is `LONGEST_RANGE
   `503`. This is tested with the Worker's limits and cache module in Node, not yet on a deployed Worker.
 - **Views that hold a whole file in memory**, the history viewer and the review route of the integration server, answer
   `403` for such a file. The history's availability check hashes it as it streams.
+- **Slices (§8.6.9)** change nothing of this section: an origin that offers them answers the file's own address as
+  above, with one more header on the `206` and on the `200` of a `HEAD`.
 - **Not site delivery:** the signed-in download of the files API (`files-api.md`, `foliwake asset fetch`) sends the
   whole file to whoever has `files.read`.
 
 **What it does not do.** It stops a download in one go, by accident or out of habit. It does not protect the data:
 anyone who may read the page can read every range and put the file together. How many requests one address may make is
 the gateway's to limit (the proxy or CDN in front of Foliwake); the engine counts none.
+
+#### 8.6.9 Slices of a large indexed file (added 2026-12-16, off by default)
+
+A file that is sent in parts only (§8.6.8) is read from the store again for every visitor, because no cache may keep a
+range of it. With slices on, the live listener of `foliwake server` also serves the same bytes cut into pieces of
+16,384 bytes, each at an address of its own that browsers and caches may keep:
+
+`/media/<sha256>.fwix/slice/16k/<n>.bin`, and the same under an asset prefix (§8.1).
+
+**The setting.** `FOLIWAKE_SLICES=16k` turns slices on for every live site of a `foliwake server`. Unset, the default,
+there is no such route and no offer: the address is that of a page that does not exist, as before this section. Any
+other value stops the start. `foliwake serve` and the Worker do not read the setting. Previews, branch previews, the
+website history and `foliwake dev` never have slices. `startOrigin` and `startSitesOrigin` take the same as the live
+option `slices`.
+
+**The address** has one spelling. `16k` is a literal and the only size. `<n>` is decimal without leading zeros, at
+most twelve digits. Slice `n` is bytes `n × 16384` to `(n + 1) × 16384 − 1` of the file; the last one ends with the
+file and may be shorter. The expression is `SLICE_ADDRESS_PATTERN` (`@foliwake/origin/asset-urls`).
+
+| Request, with slices on | Answer |
+|---|---|
+| `GET` of a slice the file has | `200` with its bytes |
+| `HEAD` of it | the same status and headers, no body |
+| `If-None-Match: *` | `304`, with the `Cache-Control` of the `200` |
+| `If-Match` with anything but `*` | `412` |
+| `<n>` past the end; a file of at most 8 MiB, which is sent whole; a file no release lists | `404` |
+| any other address below `/media/<name>.fwix/`: another spelling, another size, a query string | `404` |
+| an emergency restriction on the slice's path or on the file's | `403` |
+| the store fails, or its answer does not prove what is needed (below) | `503`, `Retry-After: 30` |
+
+- **Headers of a `200`:** `Content-Type: application/octet-stream`, `Content-Length`, `X-Content-Type-Options: nosniff`
+  and `Cache-Control: public, max-age=31536000, immutable, no-transform`. Every `403`, `404`, `405`, `412` and `503` is
+  `no-store`.
+- **No `ETag` and no `Last-Modified`.** A slice is not hashed, so a validator could only renew a wrong copy. The other
+  conditions therefore change nothing: `If-Match: *`, `If-None-Match` with tags and the two dates
+  ([RFC 9110 §13.1](https://www.rfc-editor.org/rfc/rfc9110#section-13.1)). `Range` is ignored.
+- **The offer.** With slices on, the `206` and the `200` of a `HEAD` at the file's own address (§8.6.8) carry
+  `X-Foliwake-Slices: 16k`. They are `no-store`, so the offer always comes from the server that answers now. A reader
+  that does not see it, or does not know its value, uses ranges.
+- **One store read for each `200`, `304` and `412`, for a `HEAD` too.** It asks for exactly the slice. The store must
+  name that range, the same size of the file and the length, and the body must end with exactly that many bytes
+  before any header is sent.
+- **What proves a size.** The size an origin asks for once comes from the object's metadata and may be wrong. It is
+  enough to try a read, which then confirms or contradicts it. It is not enough for a `404`: that needs a size which
+  an answer to a range has stated in this process. Where there is none, the origin asks for one byte at the start of
+  the slice. A `206` states the total, and the request is decided again with it; a refusal proves the total that it
+  names itself. A total that the S3 adapter had to ask for by a `HEAD` after a `416` without one proves nothing
+  (`totalFrom` of the store's answer tells the two apart), and the answer is `503`. After every `503` the size is
+  forgotten and asked for again.
+- **Order.** The emergency restrictions, the form of the address, eligibility (§2.1), the size, the read, the
+  conditions. No response cache of the origin is asked or filled.
+- **Cost.** After the first request for a file, which asks for its size, a slice is one ranged `GET` of the bucket. A
+  local folder store (`file://`) reads and checks the stored chunk of 4 MiB that holds the slice, or the whole file when
+  it was stored in one piece.
+
+**Wrong bytes.** What §8.6.2 says of a range holds for a slice: its bytes are counted, not hashed. The difference is
+that caches keep it. If a store once returns wrong bytes of the right length, the copy stays in a cache until it is
+evicted or expires, also after the object was repaired.
+
+**Varnish.** The configurations of this version have no rules for slices. They would keep them for a year in the same
+storage as pages, so that reading through a large file could push pages out. `foliwake server` therefore refuses to
+start with both `FOLIWAKE_SLICES` and `FOLIWAKE_CACHE_VCL_OUTPUT` set. A cache that someone else configured in front of
+the server is not checked.
 
 ### 8.7 App subscribers (amended 2026-11-18)
 

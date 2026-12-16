@@ -4,7 +4,7 @@
 // Each site gets its own derived preview token when it names one in its namespace (preview-tokens.ts).
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { type SitesOrigin, createSitesOrigin } from '@foliwake/origin/server';
+import { type SitesOrigin, type SliceSize, createSitesOrigin } from '@foliwake/origin/server';
 
 import type { Channel } from '../../publish/records.js';
 import { type ProjectConfig, assertCredentials, loadProjectConfig } from '../../sites/config.js';
@@ -64,18 +64,21 @@ export async function startOriginSet({
   configFile,
   log,
   onProject = () => {},
+  slices = null,
 }: {
   configFile: string;
   log: (line: string) => void;
   /** The configuration served, at start and after every change of the sites (./varnish-vcl.ts). */
   onProject?: (project: ProjectConfig) => void;
+  /** The server's FOLIWAKE_SLICES (./settings.ts). */
+  slices?: SliceSize | null;
 }): Promise<OriginSet> {
   const project = await withPreviewTokens(await loadProjectConfig({ file: configFile }));
   const storeOf = storeCache(openStore);
   const served: ServedSite[] = [];
   for (const site of project.sites.values()) {
     assertCredentials(project, site);
-    served.push(servedSite(site, storeOf(site)));
+    served.push(servedSite(site, storeOf(site), slices));
   }
   const allowNoSites = project.siteStore !== null;
   const quiet = (line: string) => log(line.trimEnd());
@@ -98,7 +101,8 @@ export async function startOriginSet({
     sites = warnOpen(next);
     onProject(next);
   };
-  const follow = { project, servers, storeOf, log: { info: log, error: log }, prepare: withPreviewTokens, onServed };
+  const logs = { info: log, error: log };
+  const follow = { project, servers, storeOf, log: logs, slices, prepare: withPreviewTokens, onServed };
   const stop = project.siteStore ? await followStoredSites(follow) : () => {};
   const [live, preview] = servers.map(({ server }) => server);
   return {

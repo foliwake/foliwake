@@ -30,7 +30,8 @@ function discoveryOf(site: CredentialedSite): NonNullable<OriginSite['discovery'
   return { liveUrl: site.liveUrl, previewUrl: site.previewUrl, mediaCdn };
 }
 
-export function servedSite(site: CredentialedSite, store: Store): ServedSite {
+/** `slices`: the live listener also offers large indexed files in slices (FOLIWAKE_SLICES of `foliwake server`). */
+export function servedSite(site: CredentialedSite, store: Store, slices: OriginSite['slices'] = null): ServedSite {
   const { branchHostDomain } = site;
   const branchHosts = branchHostDomain ? { branchHostDomain, org: orgHostLabelOf(site) } : {};
   // The live listener names each page's canonical address under the site's public live address.
@@ -41,6 +42,7 @@ export function servedSite(site: CredentialedSite, store: Store): ServedSite {
     id: site.id,
     store,
     assetStreams,
+    slices,
     liveHosts: site.liveHosts,
     previewBaseHost: site.previewBaseHost,
     previewToken: site.previewToken,
@@ -77,6 +79,7 @@ export async function followStoredSites({
   servers,
   storeOf,
   log,
+  slices = null,
   onServed = () => {},
   prepare = async (next) => next,
 }: {
@@ -84,6 +87,7 @@ export async function followStoredSites({
   servers: ReadonlyArray<{ channel: Channel; server: SitesOrigin }>;
   storeOf: (site: CredentialedSite) => Store;
   log: { info: (line: string) => void; error: (line: string) => void };
+  slices?: OriginSite['slices'];
   onServed?: (project: ProjectConfig) => void;
   /** Completes a loaded configuration before it is served (the one-port server's derived preview tokens). */
   prepare?: (project: ProjectConfig) => Promise<ProjectConfig>;
@@ -116,7 +120,7 @@ export async function followStoredSites({
       );
       return false;
     });
-    const served = ready.map((site: Site & CredentialedSite) => servedSite(site, storeOf(site)));
+    const served = ready.map((site: Site & CredentialedSite) => servedSite(site, storeOf(site), slices));
     try {
       replaceOnEveryListener(servers, served);
       onServed(next);

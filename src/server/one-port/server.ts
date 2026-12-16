@@ -92,7 +92,7 @@ export async function startOnePortServer({ settings, configFile, runtime, log = 
     parts.push(() => admin.close());
     const api = await startApiServer({ runtime, openAuth: shared, port: 0, publicOrigin, trustProxy });
     parts.push(() => api.close());
-    const origins = await startOriginSet({ configFile, log, onProject: vclWriter(settings, log) });
+    const origins = await startOriginSet({ configFile, log, onProject: vclWriter(settings, log), slices: settings.slices });
     parts.push(async () => origins.close());
     // Last to start, first to close: its worker ends before the parts it publishes through.
     const integration = await startServerIntegration({ settings, configFile, log });

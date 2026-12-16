@@ -3,6 +3,8 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { SLICE_SIZE_WORD } from '@foliwake/origin/asset-urls';
+import type { SliceSize } from '@foliwake/origin/server';
 import { type Env, setting } from '@foliwake/release-formats/brand';
 
 export interface ServerSettings {
@@ -28,6 +30,8 @@ export interface ServerSettings {
   /** Required at the first start only (first-start.ts). */
   ownerEmail: string | null;
   trustProxy: boolean;
+  /** FOLIWAKE_SLICES: the live sites also offer large indexed files in slices that caches keep; null: off. */
+  slices: SliceSize | null;
   /** The storage of sites created on this server (the provisioning template of #118). */
   storage: StorageTemplate;
   /**
@@ -155,6 +159,26 @@ function reviewHostOf(env: Env, domain: string, taken: { adminHost: string; doma
   return host;
 }
 
+/**
+ * FOLIWAKE_SLICES. The Varnish configuration this server writes has no place of its own for slices yet: they would
+ * push pages out of the one storage, so the two settings together are refused.
+ */
+function slicesOf(env: Env): SliceSize | null {
+  const value = get('SLICES', env);
+  if (value === undefined) return null;
+  if (value !== SLICE_SIZE_WORD) {
+    const got = JSON.stringify(value);
+    throw new SettingsError(`FOLIWAKE_SLICES must be ${SLICE_SIZE_WORD}, or unset to turn slices off; got ${got}.`);
+  }
+  if (get('CACHE_VCL_OUTPUT', env) !== undefined) {
+    throw new SettingsError(
+      'FOLIWAKE_SLICES cannot be set together with FOLIWAKE_CACHE_VCL_OUTPUT: ' +
+        'the Varnish of this server would keep slices in the same storage as pages. Unset FOLIWAKE_SLICES.',
+    );
+  }
+  return value;
+}
+
 /** The browsers' port of the public origin (its scheme's default when it names none). */
 export function publicPortOf(publicOrigin: string): number {
   const url = new URL(publicOrigin);
@@ -193,6 +217,7 @@ export function serverSettings(
     scheme: origin.protocol === 'https:' ? 'https' : 'http',
     ownerEmail,
     trustProxy: get('TRUST_PROXY', env) === '1',
+    slices: slicesOf(env),
     storage: storageOf(env, dataDir),
     storageSet: STORAGE_SETTINGS.some((name) => get(name, env) !== undefined),
   };

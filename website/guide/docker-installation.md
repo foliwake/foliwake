@@ -281,6 +281,7 @@ foliwake docker start
 | `FOLIWAKE_STORAGE_BUCKET` | `foliwake-{org}-{site}` | The bucket name of each new site. |
 | `FOLIWAKE_STORAGE_CREATE_BUCKETS` | `1` | `0`: the key may not create buckets; create each site's bucket yourself first. |
 | `FOLIWAKE_TRUST_PROXY` | — | `1` behind a reverse proxy that sets `X-Forwarded-For`. |
+| `FOLIWAKE_SLICES` | — (off) | `16k`: live sites also offer each indexed file over 8 MiB in slices of 16,384 bytes that browsers and caches may keep. No other value is accepted. Not together with `--cache varnish`: the server refuses to start. Foliwake's web reader does not use slices yet ([limitations](/reference/limitations#indexed-file-slices)). |
 | `FOLIWAKE_AUTH_SECRET`, `FOLIWAKE_PREVIEW_SECRET` | generated into `/data` | The sign-in secret and the secret sites' preview tokens are derived from; set them (at least 32 characters each) to manage them yourself. |
 | `<SITE>__PREVIEW_TOKEN` | derived | One site's preview token, for scripts (HTTP Basic `preview:<token>`). Set by hand, it needs at least 32 characters: with a shorter one the server does not start. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | — (no traces) | Send traces of operations to an OTLP/HTTP collector (see [Traces with Compose by hand](#traces-with-compose-by-hand); with `foliwake docker`, [Traces](#traces)). |
