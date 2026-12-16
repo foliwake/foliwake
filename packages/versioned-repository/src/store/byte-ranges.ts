@@ -94,7 +94,9 @@ export function streamFromBytes(
   range: string | undefined,
 ): StreamResult {
   const asked = resolveByteRange(range, body.byteLength);
-  if (asked.kind === 'unsatisfiable') return { status: 'unsatisfiable', totalSize: body.byteLength };
+  if (asked.kind === 'unsatisfiable') {
+    return { status: 'unsatisfiable', totalSize: body.byteLength, totalFrom: 'refusal' };
+  }
   const isRange = asked.kind === 'range';
   const part = isRange ? body.subarray(asked.start, asked.end + 1) : body;
   const contentRange = isRange ? contentRangeOf(asked.start, asked.end, body.byteLength) : null;

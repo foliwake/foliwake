@@ -70,7 +70,7 @@ export function streamChunks(
   range: string | undefined,
 ): StreamResult {
   const asked = resolveByteRange(range, body.size);
-  if (asked.kind === 'unsatisfiable') return { status: 'unsatisfiable', totalSize: body.size };
+  if (asked.kind === 'unsatisfiable') return { status: 'unsatisfiable', totalSize: body.size, totalFrom: 'refusal' };
   const span: Span =
     asked.kind === 'range'
       ? { start: asked.start, end: asked.end, whole: false }

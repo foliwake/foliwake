@@ -52,7 +52,7 @@ export function defineRangedReads(context) {
 
   test('a range that starts past the end is unsatisfiable and names the size', async () => {
     const read = await readRange(context().store, `bytes=${BYTES.length + 10}-`);
-    assert.deepEqual(read, { status: 'unsatisfiable', totalSize: BYTES.length });
+    assert.deepEqual(read, { status: 'unsatisfiable', totalSize: BYTES.length, totalFrom: 'refusal' });
   });
 
   test('a range of a missing object is missing', async () => {

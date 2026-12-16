@@ -22,7 +22,14 @@ export type StreamResult =
       contentType: string | null;
     }
   | { status: 'missing' }
-  | { status: 'unsatisfiable'; totalSize: number | null };
+  | { status: 'unsatisfiable'; totalSize: number | null; totalFrom: TotalSource };
+
+/**
+ * Where the total of an unsatisfiable range comes from: `refusal`, the answer that refused the range named it itself;
+ * `metadata`, the store was asked for it apart (a HEAD after an S3 `416` without a total), so nothing says that the
+ * object's bytes have that size; null, no total is known.
+ */
+export type TotalSource = 'refusal' | 'metadata' | null;
 
 export type PutCreateOnlyResult = { status: 'created'; token: StoreToken } | { status: 'exists' };
 
