@@ -49,12 +49,12 @@ import {
   checkFolderOwnership,
   linkTree,
   stateTemp,
-  localRoot,
   noDispose,
   notSynced,
   pinWorkingFolder,
   readPublishedPages,
 } from './content-root.js';
+import { openWorkingFolder } from './working-folder.js';
 import { type SourceSite, compare, isWorkingFolder, readManifest, readSelection, snapshotDir, snapshotFilesDir } from './snapshot-records.js';
 import { type StaleSource, staleSources } from './snapshot-status.js';
 
@@ -77,7 +77,7 @@ export {
 export type { SourceSummary, StaleSource } from './snapshot-status.js';
 export { refuseStalePages, staleSources, summarizeSources } from './snapshot-status.js';
 export type { ContentRootOptions, ResolvedContentRoot } from './content-root.js';
-export { localRoot, markdownFiles, readPublishedPages, refusePublishedPathClashes, sourceRelativeImage } from './content-root.js';
+export { markdownFiles, readPublishedPages, refusePublishedPathClashes, sourceRelativeImage } from './content-root.js';
 
 /** Opens the state database and runs `fn` under the state lease. */
 export async function withStateLease<T>(site: Pick<SourceSite, 'dbPath' | 'lockWaitMs'>, command: string, now: () => Date, fn: (db: DatabaseSync) => Promise<T>): Promise<T> {
@@ -198,8 +198,7 @@ async function singleSourceRoot(
 ): Promise<ResolvedContentRoot | null> {
   const preserves = isWorkingFolder(source) || registry?.get(source.plugin)?.descriptor.capabilities.preservesLayout === true;
   if (preserves && isWorkingFolder(source)) {
-    const root = localRoot(source);
-    if (!root) throw new SourceError('SOURCE_CONFIG_INVALID', `source "${source.id}" has no content folder`);
+    const root = await openWorkingFolder(source);
     const mapper = pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [] }]);
     if (!source.ownership.some((o) => o.kind === 'prefix' && o.path === '/')) await checkFolderOwnership(source, root, mapper);
     return { root, sourceRoots: null, layout: 'folder', stale, notReread: [], identity: before, provisional: false, pages: null, mapper, dispose: noDispose };

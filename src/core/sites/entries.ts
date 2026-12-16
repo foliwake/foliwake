@@ -15,6 +15,7 @@ import { CoreFailure, refusal } from '../errors.js';
 import type { Grant } from '../grants.js';
 import type { CoreRuntime, CoreSite, SiteEntries } from '../runtime.js';
 import { scrubberFor } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import type { SiteEntry, SiteHistory } from './entry-schema.js';
 import { refuseAddressClaims } from './address-rules.js';
 import { followRepository } from './repository-origin.js';
@@ -93,8 +94,11 @@ function failureOf(error: unknown, site: CoreSite): unknown {
   }
   if (error instanceof ConfigError) {
     // The caller wrote the entry; the problems name its fields. Paths and the bucket stay hidden.
-    const scrub = scrubberFor(site.privateValues);
-    return new CoreFailure({ code: 'SITE_CONFIG_INVALID', category: 'invalid', retryable: false, message: 'The site settings have problems; nothing was saved.', fields: error.problems.map((problem) => ({ path: '', message: scrub(problem) })) }, error);
+    const scrub = messageScrub(scrubberFor(site.privateValues));
+    const fields = error.problems.map((problem) => ({ path: '', message: scrub(problem) }));
+    const message = 'The site settings have problems; nothing was saved.';
+    const problem = { code: 'SITE_CONFIG_INVALID', category: 'invalid', retryable: false, message, fields } as const;
+    return new CoreFailure(problem, error);
   }
   return error;
 }

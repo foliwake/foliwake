@@ -4,6 +4,7 @@
 import type { PublishProgress } from '../publish/index.js';
 import type { SiteEngine } from './engine.js';
 import { FreshnessError, RelatedNotVerifiable } from './freshness.js';
+import { shownError } from './shown-texts.js';
 import type { CommandRow, CommandState, FreshnessProof, IntegrationStore, ListProof } from './store.js';
 import type { ConnectionRuntime } from './worker.js';
 
@@ -64,9 +65,9 @@ export function commandSteps(core: CommandCore) {
     }
     const code =
       typeof (error as { code?: unknown })?.code === 'string' ? String((error as { code: string }).code) : 'INTERNAL';
-    const message = error instanceof Error ? error.message : String(error);
-    log(`[integration] command ${cmd.commandId} failed: ${code}: ${message}`);
-    set(rt, cmd, 'failed', 'failed', { errorCode: code, errorMessage: message });
+    const detail = error instanceof Error ? error.message : String(error);
+    log(`[integration] command ${cmd.commandId} failed: ${code}: ${detail}`);
+    set(rt, cmd, 'failed', 'failed', { errorCode: code, errorMessage: shownError(error, rt.engine.privateValues) });
   }
 
   function deferReconcile(rt: ConnectionRuntime, cmd: CommandRow, message: string): void {

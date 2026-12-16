@@ -21,6 +21,7 @@ import { engineError } from '../operations/engine-errors.js';
 import type { Operation, Step } from '../operations/schemas.js';
 import type { CoreRuntime } from '../runtime.js';
 import { type Scrub, scrubberFor } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { CREATE_STEPS, type SiteCreateInput, type SiteCreateResult, type SiteCreateWork, siteCreateWork } from './create-schema.js';
 import type { CredentialedSite } from '../../sites/config.js';
 import { credentialedSite } from './settings.js';
@@ -155,7 +156,8 @@ async function createWork(work: WorkContext, input: SiteCreateWork, site: Creden
       if (fact === 'not_committed' || fact === 'commit_unknown') {
         if (fact === 'commit_unknown') return { outcome: { state: 'unknown', error: { code: 'COMMIT_UNKNOWN', category: 'unavailable', retryable: true, message: 'Whether release 1 committed is not known yet; run recovery.' } } };
         linked = false; // the publisher says nothing was committed: this attempt's effects can go
-        const error = engineError(engine.code ?? 'PUBLISH_FAILED', scrub(engine.message ?? 'Release 1 was not made.'));
+        const reason = messageScrub(scrub)(engine.message ?? 'Release 1 was not made.');
+        const error = engineError(engine.code ?? 'PUBLISH_FAILED', reason);
         await fail(new CoreFailure(error));
         return { outcome: { state: 'failed', error } };
       }
@@ -169,7 +171,8 @@ async function createWork(work: WorkContext, input: SiteCreateWork, site: Creden
         outcome: { state: 'succeeded', result, delivery: { state: 'pending' } },
         deliver: async (signal) => {
           const { refresh } = await settleCommitted(publisher, engine, refreshTimeoutMs(work.settings), signal);
-          return refresh.state === 'done' ? { state: 'done' } : { state: 'pending', reason: scrub(refresh.reason ?? 'not finished') };
+          if (refresh.state === 'done') return { state: 'done' };
+          return { state: 'pending', reason: messageScrub(scrub)(refresh.reason ?? 'not finished') };
         },
         close: () => publisher.close(),
       };

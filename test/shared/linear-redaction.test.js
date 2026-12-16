@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { htmlToText } from '../../dist/admin/compare.js';
 import { describeError } from '../../dist/admin/job-messages.js';
 import { IMAGE_NAME, problemOf } from '../../dist/shared/problems.js';
-import { withoutAbsolutePaths, withoutPaths } from '../../dist/shared/without-paths.js';
+import { withoutAbsolutePaths, withoutPaths, withoutServerPaths } from '../../dist/shared/without-paths.js';
 import { SourceError } from '../../dist/sources/config.js';
 import { SecretSet, createRedactor } from '../../dist/sources/secrets.js';
 import { LONG, fast, matchOf, randomTexts } from '../helpers/linear-time.js';
@@ -95,12 +95,18 @@ const PATH_ATTACKS = [
   `owns ${'/a, '.repeat(LONG / 4)}x`,
   'owns /a,'.repeat(LONG / 8),
   `${' '.repeat(LONG)}x`,
+  'EIO: '.repeat(LONG / 5),
+  'EIO: i/o error, read. '.repeat(LONG / 22),
+  'EOF: '.repeat(LONG / 5),
+  "EIO: x, open '/a b".repeat(LONG / 18),
+  "EIO: x, copyfile '/a' -> '".repeat(LONG / 26),
 ];
 
 test('the dashboard and core path rules are linear on hostile messages', () => {
   for (const text of [...SCHEME_ATTACKS, ...PATH_ATTACKS]) {
     fast(`withoutPaths ${JSON.stringify(text.slice(0, 12))}`, () => withoutPaths(text));
     fast(`withoutAbsolutePaths ${JSON.stringify(text.slice(0, 12))}`, () => withoutAbsolutePaths(text));
+    fast(`withoutServerPaths ${JSON.stringify(text.slice(0, 12))}`, () => withoutServerPaths(text, []));
   }
 });
 

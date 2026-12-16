@@ -92,6 +92,12 @@ Both apply the same rules: which files a page brings (the data file, its compani
 `<file>.companions.json`, the companion files the record names, an MP3's narration sidecar), their types and their
 size limits.
 
+## The folder of a local source
+
+The folder of a `local-markdown` source must exist before a command reads the site, also when it has no pages yet.
+A missing one stops `foliwake dev`, `page check`, `preview` and `publish` with `SOURCE_FOLDER_MISSING`, which names
+the source ([what to do](/reference/troubleshooting)).
+
 ## Add a source
 
 There are three ways to add a source to a site:

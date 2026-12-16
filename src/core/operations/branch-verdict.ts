@@ -5,6 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { DeletionEvidence } from '../../branches/deletion.js';
 import type { PublishIntent } from '../../publish/db.js';
 import type { Scrub } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { engineError } from './engine-errors.js';
 import type { Step } from './schemas.js';
 import type { LinkKind, Outcome } from './table.js';
@@ -87,7 +88,18 @@ export async function branchVerdict({ links, db, loadIntent, scrub, steps, resol
   const row = link ? branchRow(db, link.ref) : null;
   if (!row) return { state: 'failed', error: engineError(prepared ? 'BRANCH_NOT_SELECTED' : 'NOT_STARTED', prepared ? 'The code was prepared; the branch was not changed. Run the update again.' : 'The operation stopped before it changed anything.'), steps: [...planned, { name: 'select', state: 'failed' }] };
   const target = row.intent.target ?? {};
-  const result = { ...EMPTY, branch: row.intent.branch ?? '', label: row.intent.label ?? null, state: row.state, code: row.code, message: row.message && scrub(row.message), generation: target.generation ?? null, selection: target.selection ?? null, codeRelease: target.code_release ?? null, sourceRevision: target.source_revision ? scrub(target.source_revision) : null };
+  const result = {
+    ...EMPTY,
+    branch: row.intent.branch ?? '',
+    label: row.intent.label ?? null,
+    state: row.state,
+    code: row.code,
+    message: row.message && messageScrub(scrub)(row.message),
+    generation: target.generation ?? null,
+    selection: target.selection ?? null,
+    codeRelease: target.code_release ?? null,
+    sourceRevision: target.source_revision ? scrub(target.source_revision) : null,
+  };
   if (row.state === 'done' || row.state === 'noop') return { state: 'succeeded', result, steps: [...planned, { name: 'select', state: 'succeeded' }] };
   if (row.state === 'failed') return { state: 'failed', result, error: engineError(row.code ?? 'BRANCH_FAILED', result.message ?? 'The branch was not changed.'), steps: [...planned, { name: 'select', state: 'failed' }] };
   return { state: 'unknown', result, error: UNKNOWN, steps: [...planned, { name: 'select', state: 'running' }] };

@@ -27,6 +27,7 @@ import type { Outcome } from '../operations/table.js';
 import type { CoreRuntime } from '../runtime.js';
 import { siteId, siteReleaseId } from '../release-ids.js';
 import { scrubberFor } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { credentialedSite } from '../sites/settings.js';
 import { coordinatorOptions } from '../sources/sync.js';
 import { feedingItems } from './locate-run.js';
@@ -91,7 +92,7 @@ async function syncPage(work: WorkContext, config: CredentialedSite, page: strin
     scope,
   });
   if (result.accepted) return null;
-  const scrub = scrubberFor(work.site.privateValues);
+  const scrub = messageScrub(scrubberFor(work.site.privateValues));
   const why = result.code ?? result.status;
   const message = `The document was not taken in from its source (${why}): ${scrub(result.message)}`;
   return { state: 'failed', error: engineError(result.code ?? 'SOURCE_SYNC_FAILED', message) };
