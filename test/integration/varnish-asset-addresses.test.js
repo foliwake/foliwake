@@ -147,6 +147,15 @@ for (const [name, render] of Object.entries(TEMPLATES)) {
       assert.deepEqual(fetchesNaming(ranged.hash), [ranged.path]);
     });
 
+    test('a client cannot set the mark of a query string itself', T, async () => {
+      const headers = { 'X-Asset-Query': '1' };
+      for (const passed of [{}, { Cookie: 'session=1' }]) {
+        const answer = await ask(image.path, { headers: { ...headers, ...passed } });
+        assert.equal(answer.status, 200);
+        assert.equal(answer.headers['cache-control'], SHARED, JSON.stringify(passed));
+      }
+    });
+
     test('another file has a copy of its own', T, async () => {
       assert.ok((await ask(`/zz/_probe${other.path}?x=1`)).body.equals(other.bytes));
     });

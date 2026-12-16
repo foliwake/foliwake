@@ -35,6 +35,7 @@ sub vcl_recv {
   # Site identity is derived here only; client-supplied values are discarded.
   unset req.http.X-Site;
   unset req.http.X-Ban-Site;
+  unset req.http.X-Asset-Query; # set by asset_address only
   set req.http.X-Site-Host = std.tolower(regsub(regsub(req.http.Host, ":[0-9]*$", ""), "\.$", ""));
   set req.backend_hint = unrouted;
 

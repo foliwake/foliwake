@@ -28,6 +28,8 @@ backend origin {
 @ASSET_ADDRESS@
 
 sub vcl_recv {
+  unset req.http.X-Asset-Query; # set by asset_address only
+
   # Cache invalidation: BAN with a shared token (purger adapter).
   if (req.method == "BAN") {
     if (req.http.X-Purge-Token != "@PURGE_TOKEN@") {
