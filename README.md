@@ -3,6 +3,9 @@
 Foliwake publishes websites from where your authors already write — Drupal, Google Docs, Google Drive or Git — as
 fast, finished pages that keep running without the CMS.
 
+[Website](https://foliwake.org) · [Documentation](https://docs.foliwake.org) ·
+[Showroom](https://showroom.foliwake.org) · [SDK](https://sdk.foliwake.org)
+
 **Why:** every publication is an immutable release: the pages, their images and the site's code, stored as they
 were reviewed. A rollback (`foliwake release rollback`) makes a new release from an earlier one's pages and
 code: nothing is rebuilt, and every release stays in the site's history.
