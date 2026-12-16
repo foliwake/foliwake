@@ -8,6 +8,7 @@ import type { Element, ElementContent } from 'hast';
 import type { Image, PhrasingContent } from 'mdast';
 import { mdastToHast } from './render.js';
 import { DATA_LINK, isDataLinkNode } from './data-link-html.js';
+import { notAllowedProblem } from './data-not-allowed.js';
 import type { SiteBlockImage } from './site-blocks.js';
 
 export const INLINE: ReadonlySet<string> = new Set(['text', 'strong', 'emphasis', 'inlineCode', 'reference']);
@@ -31,11 +32,20 @@ function hasImage(children: readonly PhrasingContent[]): boolean {
   return children.some((c) => c.type === 'image' || ('children' in c && hasImage(c.children as PhrasingContent[])));
 }
 
-/** The message of a node `findForeign` found: `where` it stands, and what is `allowed` there. */
-export function foreignMessage(foreign: PhrasingContent, where: string, allowed: ReadonlySet<string>): string {
-  if (isDataLinkNode(foreign)) return `A data link is not allowed in ${where}; put it in a text or list field.`;
+/** What a node `findForeign` found is told as: `where` it stands, and what is `allowed` there. */
+export function foreignProblem(
+  foreign: PhrasingContent,
+  where: string,
+  allowed: ReadonlySet<string>,
+): { message: string; fix: string | null } {
+  const notAllowed = notAllowedProblem(foreign);
+  // Where the field takes data links, only the site's settings stand in the way.
+  if (notAllowed && allowed.has(DATA_LINK)) return notAllowed;
+  if (notAllowed || isDataLinkNode(foreign)) {
+    return { message: `A data link is not allowed in ${where}; put it in a text or list field.`, fix: null };
+  }
   const supported = allowed.has('image') ? 'text, bold, italic, code, images' : 'text, bold, italic, code';
-  return `"${foreign.type}" is not supported in ${where} yet (supported: ${supported}).`;
+  return { message: `"${foreign.type}" is not supported in ${where} yet (supported: ${supported}).`, fix: null };
 }
 
 export function findForeign(

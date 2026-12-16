@@ -15,13 +15,13 @@ function conflictProblem(named: string, folder: string): Error {
 /**
  * The configuration of the build: --config, FOLIWAKE_CONFIG or the current folder's; undefined when there is none.
  * When one is named and the folder has another, the build stops: a named file must never replace the credentials
- * of the site it runs in.
+ * of the site it runs in. The file the server image presets is not a named one (chooseOptionalConfig).
  */
 async function chosenConfiguration(configFlag: string | undefined): Promise<string | undefined> {
-  const { chooseConfig, folderConfig } = await import('../../config-file.js');
-  const choice = chooseConfig(configFlag, { env: process.env, announce: false });
+  const { chooseOptionalConfig, folderConfig } = await import('../../config-file.js');
+  const choice = chooseOptionalConfig(configFlag);
   if (choice === null) return undefined;
-  if (choice.source === 'folder') return choice.file;
+  if (choice.source === 'folder' || choice.source === 'preset') return choice.file;
   const folder = folderConfig(process.cwd());
   if (folder !== null && path.resolve(folder) !== path.resolve(choice.file)) throw conflictProblem(choice.file, folder);
   return choice.file;

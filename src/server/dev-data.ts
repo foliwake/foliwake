@@ -9,6 +9,8 @@
 // are kept: an older one is read and checked again. The ETag is the SHA-256 of the bytes, the same ETag the
 // file has on a published site. A file with a pointer beside it (`<path>.ptr`, file-layer §4) is served, whole or
 // by range, only when it is the pointer's blob (its size and SHA-256); otherwise, or with an invalid pointer, 404.
+// An indexed file over 64 MiB is served only beside its pointer, checked like the page that links it: its SHA-256 and
+// its first bytes (its whole check belongs to the upload, src/files/pointed.ts).
 // A large file sent in parts only refuses a whole GET and the like by its size, before it is read (contract §8.6.8).
 import { createHash } from 'node:crypto';
 import type { Stats } from 'node:fs';
@@ -20,7 +22,7 @@ import { refusalAnswer, refusalByForm } from '@foliwake/origin/server';
 import { dataFileHeaders, isRangesOnly } from '@foliwake/release-formats/data-files';
 
 import { findExactFile } from '../content/local-path.js';
-import { checkHandle } from '../files/check-format.js';
+import { checkHandle, checkHeadOfHandle, isLargeStream } from '../files/check-format.js';
 import { type DataSettings, type FileKind, fileContentType, formatOf, kindFor, storedExtOf } from '../files/kinds.js';
 import { type Pointer, pointerPathOf, readPointerFor } from '../files/pointer.js';
 import { limitOf } from '../files/size-limits.js';
@@ -68,6 +70,7 @@ export async function serveDevData(res: ServerResponse, request: DevDataRequest)
     extension,
     data: request.data,
     rest: request.rest,
+    isPointed: pointer !== null,
     signal: goneSignal(res),
   };
   const { size, sha256, identity } = await checkedFacts(checking)
@@ -170,15 +173,25 @@ interface Checking {
   extension: string;
   data: DataSettings;
   rest: readonly string[];
+  /** A valid pointer is beside the file; whether the file is the pointer's is compared after its check. */
+  isPointed: boolean;
   signal: AbortSignal;
 }
 
 // The format's check over what it reads of the file (its head, or all of it); false when it is refused.
 async function passesCheck({ handle, kind, extension, rest, signal }: Checking, size: number): Promise<boolean> {
   const format = formatOf(kind, extension);
-  const checked =
-    format && (await checkHandle(handle, { size, format, label: JSON.stringify(rest.join('/')) }, { signal }));
+  if (format === null) return false;
+  const file = { size, format, label: JSON.stringify(rest.join('/')) };
+  const isLarge = isLargeStream(format, size);
+  const checked = isLarge ? await checkHeadOfHandle(handle, file) : await checkHandle(handle, file, { signal });
   return checked?.ok === true;
+}
+
+// A large indexed file that only its pointer vouches for: without one, its page is refused too.
+function needsPointer({ kind, extension }: Checking, size: number): boolean {
+  const format = formatOf(kind, extension);
+  return format !== null && isLargeStream(format, size);
 }
 
 /** The size and SHA-256 of the open file, after its kind's check: from the last check while it is unchanged. */
@@ -186,6 +199,7 @@ async function checkedFacts(checking: Checking) {
   const { handle, realPath, kind, data } = checking;
   const stats = await handle.stat();
   if (!isWithinLimit(stats, kind, data)) throw new NotFound();
+  if (needsPointer(checking, stats.size) && !checking.isPointed) throw new NotFound();
   // Keyed by format too: one file reached under two extensions (a link) passes each format's check on its own.
   const checkedAs = `${storedExtOf(checking.extension)}:${realPath}`;
   const identity = identityOf(stats);
