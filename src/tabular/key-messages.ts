@@ -3,6 +3,8 @@
 // message may hold names of columns, never the value of a cell.
 import type { CsvDelimiter, InputFault } from '@foliwake/tabular-core';
 
+import type { SiteSecrets } from './site-secrets.js';
+
 /** A refusal that is complete as it is: printed without a code. */
 export class TableProblem extends Error {}
 
@@ -29,23 +31,63 @@ export const noHeader = (file: string): TableProblem =>
 export const badHeader = (file: string, rule: string): TableProblem =>
   new TableProblem(`${file}: ${rule}. Correct the first line of the table.`);
 
-export const headersDiffer = (file: string, missing: readonly string[]): TableProblem =>
-  new TableProblem(`${file} has no column ${quoted(missing)}, which the first table has. All tables need the same.`);
+const SAME_COLUMNS = 'All tables need the same columns, in any order, and the same separator.';
+
+export const columnMissing = (file: string, first: string, missing: readonly string[]): TableProblem =>
+  new TableProblem(`${file} has no column ${quoted(missing)}, which ${first} has.\n${SAME_COLUMNS}`);
+
+export function columnOnlyHere(file: string, first: string, extra: readonly string[]): TableProblem {
+  const choice = 'Or name the columns to take from all of them: --columns <name>,<name>';
+  return new TableProblem(`${file} has a column ${quoted(extra)}, which ${first} lacks.\n${SAME_COLUMNS}\n${choice}`);
+}
+
+/** The name is not shown: it is the secret itself. */
+export const secretInHeader = (file: string, position: number): TableProblem =>
+  new TableProblem(
+    `${file}: column ${position} of the header line holds a password or key of this site. Take it out of the table.`,
+  );
+
+/** A list that names columns, and one column whose own name is that list. */
+export function twoMeanings(flag: string, list: string, names: readonly string[]): TableProblem {
+  const what = `${flag} ${list} can mean the columns ${quoted(names)}, or the one column "${list}".`;
+  return new TableProblem(`${what}\nGive that column a name without a comma in the first line of the table.`);
+}
+
+/** How a separator is written on a command line. */
+const DELIMITER_WORDS: Record<CsvDelimiter, string> = { ',': '","', ';': '";"', '\t': 'tab' };
+
+export interface Reading {
+  fields: readonly string[];
+  delimiter: CsvDelimiter;
+}
+
+export function twoReadings(file: string, readings: readonly Reading[]): TableProblem {
+  const lines = readings.map(({ fields, delimiter }) => {
+    return `  --delimiter ${DELIMITER_WORDS[delimiter]} gives the columns: ${listed(fields)}`;
+  });
+  return new TableProblem(
+    [`${file} can be read in more than one way. Add the one that is right:`, ...lines].join('\n'),
+  );
+}
 
 /** An argument as a shell takes it. */
 const shellWord = (text: string): string =>
   /^[\w./:@%+,-]+$/.test(text) ? text : `'${text.replaceAll("'", String.raw`'\''`)}'`;
 
-interface Command {
+/** The command line of the person, for another one to copy. */
+export interface Command {
   inputs: readonly string[];
   out: string;
+  /** How the program was started: `foliwake`, `npx foliwake`. */
   program: string;
-  delimiter?: CsvDelimiter;
+  /** Every other option that was given, as words: a retry must not lose one, least of all the configuration. */
+  given: readonly string[];
 }
 
-function commandWith({ inputs, out, program, delimiter }: Command, key: string[], columns: string[]): string {
-  const separator = delimiter === undefined ? [] : ['--delimiter', delimiter === '\t' ? 'tab' : delimiter];
-  const flags = ['--key', key.join(','), '--columns', columns.join(','), ...separator, '--out', out];
+function commandWith({ inputs, out, program, given }: Command, key: string[], columns: string[]): string {
+  const hasComma = (names: readonly string[]) => names.length > 1 && names.some((name) => name.includes(','));
+  if (hasComma(key) || hasComma(columns)) return '  Give the columns names without a comma first, then list them.';
+  const flags = ['--key', key.join(','), '--columns', columns.join(','), ...given, '--out', out];
   return `  ${program} index build ${[...inputs, ...flags].map(shellWord).join(' ')}`;
 }
 
@@ -118,6 +160,12 @@ export function faultText(fault: InputFault, starts: readonly InputStart[], key:
   }
   const why = 'Rows are looked up by it, so each row needs a value. Fill it in or delete the row.';
   return `${at}: the column "${fault.column}" is empty. ${why}\n${COUNTED}`;
+}
+
+/** What the credentials of the site were compared with. */
+export function secretLine(configFile: string | undefined, { summary }: Pick<SiteSecrets, 'summary'>): string {
+  if (configFile !== undefined) return `${summary}.`;
+  return 'Not compared with passwords and keys (no secret check): there is no site configuration here.';
 }
 
 /** `These 5 columns become public: code, name, city, lat, lng`. */

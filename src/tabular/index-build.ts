@@ -4,7 +4,7 @@
 // every sorted row counted into the file; the whole check on the new file; then the rename into place. Output for
 // people holds names and counts only.
 import { mkdtempSync } from 'node:fs';
-import { chmod, open, rename, rm, type FileHandle } from 'node:fs/promises';
+import { chmod, lstat, open, rename, rm, type FileHandle } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -178,9 +178,12 @@ async function writeParts(plan: AcceptedFilePlan, records: AsyncIterable<RecordO
   }
 }
 
-/** The file itself, private (0600) in the private staging folder; made readable only after the whole check. */
+/**
+ * The file itself, with the permissions that the umask gives a new file. Its staging folder is private, so nobody else
+ * reads it before the whole check.
+ */
 async function assemble(parts: Awaited<ReturnType<typeof writeParts>>, target: string): Promise<void> {
-  const out = await open(target, 'wx', 0o600);
+  const out = await open(target, 'wx');
   try {
     await writeAll(out, parts.result.head);
     if (parts.result.header.levels === 2) await copyInto(out, parts.leafPath);
@@ -189,6 +192,15 @@ async function assemble(parts: Awaited<ReturnType<typeof writeParts>>, target: s
   } finally {
     await out.close();
   }
+}
+
+/** A file that is replaced keeps who may read it: the new one gets its permissions. */
+async function keepPermissions(file: string, replaced: string): Promise<void> {
+  const before = await lstat(replaced).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (before?.isFile()) await chmod(file, before.mode & 0o777);
 }
 
 async function verifyPath(file: string): Promise<VerifyReport> {
@@ -236,7 +248,7 @@ async function build(options: PlannedBuild, plan: AcceptedFilePlan, work: string
   checkCounts(sorter.stats.entries, tally.entries);
   await assemble(parts, partial);
   const report = await verifyPath(partial);
-  await chmod(partial, 0o644);
+  await keepPermissions(partial, path.resolve(options.out));
   await rename(partial, path.resolve(options.out));
   return { counts, report, levels: parts.result.header.levels, secrets, sorter };
 }

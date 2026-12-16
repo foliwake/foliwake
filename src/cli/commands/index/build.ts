@@ -1,5 +1,6 @@
 // `foliwake index build <table.csv> --key <column> --out <file.fwix>` for one table, and
-// `foliwake index build <input…> --dataset <file> --file <name> --out <file.fwix>` under a dataset document (design §9.3).
+// `foliwake index build <input…> --dataset <file> --file <name> --out <file.fwix>` under a dataset document
+// (design §9.3).
 import path from 'node:path';
 
 import { Args, Command, Flags } from '@oclif/core';
@@ -9,6 +10,12 @@ import type { CsvDelimiter } from '@foliwake/tabular-core';
 import type { PlannedBuild } from '../../../tabular/index-build.js';
 
 const MIN_MEMORY = 1_048_576;
+
+/** The configuration of a build; `isNamed`: by --config or FOLIWAKE_CONFIG, so a suggested command names it too. */
+interface ChosenConfiguration {
+  configFile?: string;
+  isNamed: boolean;
+}
 
 function conflictProblem(named: string, folder: string): Error {
   const message =
@@ -22,19 +29,23 @@ function conflictProblem(named: string, folder: string): Error {
  * When one is named and the folder has another, the build stops: a named file must never replace the credentials
  * of the site it runs in.
  */
-async function chosenConfiguration(configFlag: string | undefined): Promise<string | undefined> {
+async function chosenConfiguration(configFlag: string | undefined): Promise<ChosenConfiguration> {
   const { chooseConfig, folderConfig } = await import('../../config-file.js');
   const choice = chooseConfig(configFlag, { env: process.env, announce: false });
-  if (choice === null) return undefined;
-  if (choice.source === 'folder') return choice.file;
+  if (choice === null) return { isNamed: false };
+  if (choice.source === 'folder') return { configFile: choice.file, isNamed: false };
   const folder = folderConfig(process.cwd());
   if (folder !== null && path.resolve(folder) !== path.resolve(choice.file)) throw conflictProblem(choice.file, folder);
-  return choice.file;
+  return { configFile: choice.file, isNamed: true };
 }
+
+/** Options that a suggested command repeats as they were given; --config is added apart. */
+const KEPT_OPTIONS = ['delimiter', 'format', 'block-size', 'memory', 'work'] as const;
 
 interface TableFlags {
   key: string;
   columns: string | undefined;
+  given: string[];
 }
 
 interface DocumentFlags {
@@ -43,7 +54,7 @@ interface DocumentFlags {
   format: 'csv' | 'jsonl' | undefined;
 }
 
-type ModeFlags = { [name in keyof TableFlags | keyof DocumentFlags]: string | undefined };
+type ModeFlags = { [name in 'key' | 'columns' | keyof DocumentFlags]: string | undefined };
 
 const delimiterOf = (flag: string): CsvDelimiter => (flag === 'tab' ? '\t' : (flag as ',' | ';'));
 
@@ -99,7 +110,7 @@ export default class IndexBuild extends Command {
   };
 
   async run(): Promise<unknown> {
-    const { argv, flags } = await this.parse(IndexBuild);
+    const { argv, flags, metadata } = await this.parse(IndexBuild);
     const inputs = argv as string[];
     if (inputs.length === 0) this.error('name at least one input file (or - for standard input)', { exit: 2 });
     const { parseSize } = await import('../../../tabular/sizes.js');
@@ -122,7 +133,10 @@ export default class IndexBuild extends Command {
     const format = flags.format as 'csv' | 'jsonl' | undefined;
     this.checkMode({ key, columns, dataset, file, format });
     if (key === undefined) return this.underDocument(options, { dataset: dataset!, file: file!, format }, config);
-    return this.fromTable(options, { key, columns }, config);
+    const isGiven = (name: string) => metadata.flags[name]?.setFromDefault !== true;
+    const given = KEPT_OPTIONS.filter((name) => flags[name] !== undefined && isGiven(name));
+    const words = given.flatMap((name) => [`--${name}`, flags[name]!]);
+    return this.fromTable(options, { key, columns, given: words }, config);
   }
 
   /** One of the two ways to build, and nothing that belongs to the other. */
@@ -142,7 +156,7 @@ export default class IndexBuild extends Command {
   private async underDocument(options: PlannedBuild, named: DocumentFlags, config: string | undefined) {
     const { buildIndexFile } = await import('../../../tabular/index-build.js');
     try {
-      const configFile = await chosenConfiguration(config);
+      const { configFile } = await chosenConfiguration(config);
       const report = await buildIndexFile({
         ...options,
         datasetFile: named.dataset,
@@ -164,24 +178,28 @@ export default class IndexBuild extends Command {
 
   private async fromTable(options: PlannedBuild, names: TableFlags, config: string | undefined) {
     const { buildTable } = await import('../../../tabular/key-build.js');
-    const { countOf, publicLine, TableProblem } = await import('../../../tabular/key-messages.js');
-    const { columns } = names;
-    const table = {
-      ...options,
-      key: names.key,
-      program: this.program(),
-      ...(columns === undefined ? {} : { columns }),
-    };
+    const { countOf, publicLine, secretLine, TableProblem } = await import('../../../tabular/key-messages.js');
+    const { key, columns } = names;
     try {
-      const configFile = await chosenConfiguration(config);
-      const build = { ...table, ...(configFile === undefined ? {} : { configFile }) };
+      const { configFile, isNamed } = await chosenConfiguration(config);
+      const given = [...names.given, ...(isNamed ? ['--config', config ?? configFile!] : [])];
+      const build = {
+        ...options,
+        key,
+        program: this.program(),
+        given: this.jsonEnabled() ? [...given, '--json'] : given,
+        ...(columns === undefined ? {} : { columns }),
+        ...(configFile === undefined ? {} : { configFile }),
+      };
       const report = await buildTable(build, (what) => {
         this.log(publicLine(what.columns));
         if (what.added.length > 0) this.log(`New since the file that is there now: ${what.added.join(', ')}`);
       });
-      this.log(`Built ${options.out}: ${countOf(report.records, 'row')}, ${report.bytes} bytes, checked.`);
+      this.log(
+        `Built ${options.out}: ${countOf(report.records, 'row')}, ${report.bytes} bytes, checked. Tag: ${report.tag}`,
+      );
       this.log(`Look rows up by ${report.key.join(' and ')}.`);
-      if (configFile !== undefined) this.log(`${report.secretCheck}.`);
+      this.log(secretLine(configFile, { summary: report.secretCheck }));
       this.warnOfScratch(report.scratchLeft);
       return report;
     } catch (error) {

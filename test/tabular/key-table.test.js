@@ -1,9 +1,9 @@
-// `foliwake index build <table.csv> --key <column> --out <file.fwix>`: one table, no dataset document. The file is the one
-// a document gives; the columns are named before the work; a refusal says where a spreadsheet shows the problem.
+// `foliwake index build <table.csv> --key <column> --out <file.fwix>`: one table, no dataset document. The file is the
+// one a document gives; the columns are named before the work; a refusal says where a spreadsheet shows the problem.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
@@ -53,10 +53,11 @@ describe('a table becomes a file', T, () => {
     write('airports.csv', AIRPORTS);
     const run = await build(['airports.csv', '--key', 'code', '--out', OUT]);
     assert.equal(run.code, 0, run.stderr);
-    const [first, second, third] = run.stdout.split('\n');
+    const [first, second, third, secrets] = run.stdout.split('\n');
     assert.equal(first, 'These 3 columns become public: code, name, lat');
-    assert.equal(second, `Built ${OUT}: 3 rows, ${read(OUT).length} bytes, checked.`);
+    assert.equal(second, `Built ${OUT}: 3 rows, ${read(OUT).length} bytes, checked. Tag: airports/1`);
     assert.equal(third, 'Look rows up by code.');
+    assert.match(secrets, /^Not compared with passwords and keys \(no secret check\)/);
     const { rows, meta } = await rowsOf(OUT, ['007', 'AAA', 'none']);
     assert.deepEqual(rows, [
       { code: '007', name: 'Batumi, int', lat: '41.61' },
@@ -157,7 +158,10 @@ describe('a refusal in plain words leaves no file', T, () => {
     const args = ['--key', 'id', '--out', 'x.fwix'];
     const same = await build(['a.csv', 'b.csv', ...args]);
     assert.match(same.stderr, /^Row 3 of a\.csv and row 3 of b\.csv have the same id\./);
-    assert.match((await build(['a.csv', 'c.csv', ...args])).stderr, /^c\.csv has no column "name", which the first/);
+    assert.match(
+      (await build(['a.csv', 'c.csv', ...args])).stderr,
+      /^c\.csv has no column "name", which a\.csv has\.\n/,
+    );
   });
 
   test('not UTF-8, no header, no file, a header without names', async () => {
@@ -169,14 +173,113 @@ describe('a refusal in plain words leaves no file', T, () => {
     assert.match((await build(['no.csv', '--key', 'id', '--out', 'x.fwix'])).stderr, /^There is no file no\.csv\.\n$/);
   });
 
-  test('a value that is a credential of the site', async () => {
+  test('a list that can be read in two ways; one column with a comma in its name', async () => {
+    const both = 'id,name,"id,name"\n1,Alice,SECRET\n';
+    for (const args of [
+      ['--key', 'id', '--columns', 'id,name'],
+      ['--key', 'id,name'],
+    ]) {
+      const { stderr } = await refused(both, args);
+      assert.match(
+        stderr,
+        /id,name can mean the columns "id", "name", or the one column "id,name"\.\nGive that column/,
+      );
+    }
+    write('t.csv', 'id,"Town, country"\n1,Batumi\n');
+    const one = await build(['t.csv', '--key', 'id', '--columns', 'Town, country', '--out', 'x.fwix']);
+    assert.match(one.stdout, /^These 2 columns become public: id, Town, country\n/);
+  });
+
+  test('two separators that both give the key, with other columns: the person decides', async () => {
+    const csv = 'id;label,id,tail\n1;public,private,other\n';
+    const { stderr, stdout } = await refused(csv, ['--key', 'id', '--columns', 'id']);
+    assert.equal(stdout, '');
+    assert.match(stderr, /^t\.csv can be read in more than one way\. Add the one that is right:\n/);
+    assert.match(stderr, /\n {2}--delimiter "," gives the columns: id;label, id, tail\n/);
+    assert.match(stderr, /\n {2}--delimiter ";" gives the columns: id, label,id,tail\n$/);
+    const run = await build(['t.csv', '--key', 'id', '--columns', 'id', '--delimiter', ';', '--out', 'x.fwix']);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual((await rowsOf('x.fwix', ['1', 'private'])).rows, [{ id: '1' }, null]);
+  });
+
+  test('a later table with one more column is refused, unless the columns are named', async () => {
+    write('a.csv', 'id,name\n1,a\n');
+    write('b.csv', 'name,city,id\nb,Tbilisi,2\n');
+    write('c.csv', 'name,id\nc,3\n');
+    const args = ['--key', 'id', '--out', 'x.fwix'];
+    const more = await build(['a.csv', 'b.csv', ...args]);
+    assert.equal(more.code, 1);
+    assert.match(more.stderr, /^b\.csv has a column "city", which a\.csv lacks\.\n.*\nOr name the columns to take/);
+    const named = await build(['a.csv', 'b.csv', ...args, '--columns', 'name']);
+    assert.equal(named.code, 0, named.stderr);
+    const reordered = await build(['a.csv', 'c.csv', ...args]);
+    assert.equal(reordered.code, 0, reordered.stderr);
+    assert.deepEqual((await rowsOf('x.fwix', ['3'])).rows, [{ id: '3', name: 'c' }]);
+  });
+});
+
+describe('the credentials of the site', T, () => {
+  const SECRET = 'not-public-1';
+  const ENV = { DEMO_TOKEN: SECRET };
+  const CONFIG = ['--config', 'site.json'];
+
+  beforeEach(() => {
     const source = { id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: './content' } };
     const site = { id: 'demo', code: { root: '.' }, previewTokenEnv: 'DEMO_TOKEN', sources: [source] };
     write('site.json', JSON.stringify({ version: 1, sites: [site] }));
-    const { stderr } = await refused('id,name\na,not-public-1\n', ['--key', 'id', '--config', 'site.json'], {
-      DEMO_TOKEN: 'not-public-1',
-    });
+  });
+
+  test('in a row: its place, and the count of what was compared when there is none', async () => {
+    write('t.csv', `id,name\na,${SECRET}\n`);
+    const args = ['t.csv', '--key', 'id', ...CONFIG, '--out', 'x.fwix'];
+    const { stderr } = await build(args, ENV);
     assert.match(stderr, /t\.csv, row 2: the column "name" holds a password or key of this site\./);
+    const clean = await build(args, { DEMO_TOKEN: 'another' });
+    assert.match(clean.stdout, /\nsecret check: 1 credential value\(s\) of .*site\.json\.\n$/);
+  });
+
+  test('in the header line: its position, and nothing is printed of any name', async () => {
+    const tables = [
+      [`id,${SECRET}\n1,x\n`, ['--key', 'id'], 2],
+      [`id;x;${SECRET}\n1;x;y\n`, ['--key', 'id'], 3],
+      [`id,${SECRET}\n1,x\n`, ['--key', 'code'], 2],
+      [`id,${SECRET}\n1,x\n`, ['--key', 'id', '--delimiter', ','], 2],
+    ];
+    for (const [csv, args, position] of tables) {
+      write('t.csv', csv);
+      const { code, stdout, stderr } = await build(['t.csv', ...args, ...CONFIG, '--out', 'x.fwix'], ENV);
+      assert.deepEqual([code, stdout], [1, '']);
+      const text = `t.csv: column ${position} of the header line holds a password or key of this site.`;
+      assert.ok(stderr.startsWith(text), stderr);
+      assert.ok(!stderr.includes(SECRET));
+    }
+    write('t.csv', 'id\n1\n');
+    write('u.csv', `id,${SECRET}\n2,x\n`);
+    const second = await build(['t.csv', 'u.csv', '--key', 'id', ...CONFIG, '--out', 'x.fwix'], ENV);
+    assert.match(second.stderr, /^u\.csv: column 2 of the header line/);
+    assert.ok(!second.stderr.includes(SECRET));
+  });
+
+  test('a suggested command keeps every option: run as it is, it still finds the credential', async () => {
+    write('c.csv', `id;email;note\n1;a@example.com;${SECRET}\n`);
+    const given = ['--delimiter', ';', '--block-size', '8k', '--memory', '2m'];
+    const args = ['c.csv', '--key', 'id', ...given, '--out', 'c.fwix'];
+    for (const [more, env] of [
+      [CONFIG, ENV],
+      [[], { ...ENV, FOLIWAKE_CONFIG: 'site.json' }],
+    ]) {
+      const { stderr } = await build([...args, ...more], env);
+      const command = stderr.split('\n').find((line) => line.includes('--columns id,note '));
+      assert.match(command, / --delimiter ';' --block-size 8k --memory 2m --config \S*site\.json --out c\.fwix$/);
+      const words = command
+        .trim()
+        .split(' ')
+        .slice(3)
+        .map((word) => word.replaceAll("'", ''));
+      const retry = await build(words, ENV);
+      assert.equal(retry.code, 1);
+      assert.match(retry.stderr, /c\.csv, row 2: the column "note" holds a password or key/);
+    }
   });
 });
 
@@ -184,7 +287,8 @@ describe('columns that look personal', T, () => {
   const CUSTOMERS = 'id,name,phone number,email\n1,Ann,555,a@example.com\n';
 
   test('the build stops before any row is read, and gives both commands to copy', async () => {
-    write('c.csv', CUSTOMERS);
+    // A row that cannot even be decoded: nobody has looked at it.
+    write('c.csv', Buffer.concat([Buffer.from(CUSTOMERS), Buffer.of(0xe9, 0x0a)]));
     const run = await build(['c.csv', '--key', 'id', '--out', 'c.fwix'], { npm_command: 'exec' });
     assert.equal(run.code, 1);
     assert.match(run.stderr, /^These columns look like personal data: phone number, email\n/);
@@ -202,6 +306,22 @@ describe('columns that look personal', T, () => {
     const key = await build(['c.csv', '--key', 'email', '--columns', 'name', '--out', 'e.fwix']);
     assert.match(key.stderr, /^This column looks like personal data: email\n[^]*choose another column for --key/);
   });
+});
+
+test('a new file follows the umask, and a file that is replaced keeps its permissions', T, async () => {
+  write('t.csv', 'id\n1\n');
+  const args = ['t.csv', '--key', 'id', '--out', 'x.fwix'];
+  const modeOf = () => statSync(path.join(folder, 'x.fwix')).mode & 0o777;
+  const before = process.umask(0o077);
+  try {
+    await build(args);
+  } finally {
+    process.umask(before);
+  }
+  assert.equal(modeOf(), 0o600);
+  chmodSync(path.join(folder, 'x.fwix'), 0o664);
+  assert.equal((await build(args)).code, 0);
+  assert.equal(modeOf(), 0o664);
 });
 
 test('the two ways to build do not mix: exit status 2', T, async () => {

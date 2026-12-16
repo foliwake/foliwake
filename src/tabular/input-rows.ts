@@ -59,13 +59,31 @@ function byteStream(spec: InputSpec): Bytes {
   return { stream: gunzip, done, checkConsumed };
 }
 
-/** The text of an input, decoded as strict UTF-8, chunk by chunk; every byte of it, or a refusal. */
-async function* textChunks(spec: InputSpec): AsyncGenerator<string> {
+const LINE_FEED = 0x0a;
+
+/** The bytes cut after each line feed (no byte of a longer UTF-8 character is one). */
+function* linesOf(bytes: Uint8Array): Generator<Uint8Array> {
+  for (let start = 0; start < bytes.length;) {
+    const end = bytes.indexOf(LINE_FEED, start);
+    const next = end < 0 ? bytes.length : end + 1;
+    yield bytes.subarray(start, next);
+    start = next;
+  }
+}
+
+/**
+ * The text of an input, decoded as strict UTF-8, chunk by chunk; every byte of it, or a refusal. With `byLine` it
+ * comes line by line, so a reader that stops early is not told of bytes after the line it needed.
+ */
+async function* textChunks(spec: InputSpec, byLine = false): AsyncGenerator<string> {
   // For CSV the parser removes the one byte order mark it allows; JSONL lets the decoder drop it.
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: spec.format === 'csv' });
   const { stream, done, checkConsumed } = byteStream(spec);
   try {
-    for await (const chunk of stream) yield decoder.decode(chunk as Uint8Array, { stream: true });
+    for await (const chunk of stream) {
+      const bytes = chunk as Uint8Array;
+      for (const part of byLine ? linesOf(bytes) : [bytes]) yield decoder.decode(part, { stream: true });
+    }
     // The decompressor may stop before the end of its input (data after the last member): that is checked first,
     // as the pipeline then ends with an abort of the unread file.
     const failure = await done;
@@ -108,16 +126,14 @@ function csvHeader(fields: string[], path: string): Map<string, number> {
 }
 
 /**
- * The fields of the header record of a CSV input, or null when it has none. The text is parsed line by line, so nothing
- * after the header is looked at.
+ * The fields of the header record of a CSV input, or null when it has none. The input is decoded and parsed line by
+ * line, so nothing after the header is looked at.
  */
 export async function headerFields(spec: InputSpec): Promise<string[] | null> {
   const parser = new CsvParser(spec.delimiter);
-  for await (const text of textChunks(spec)) {
-    for (const line of text.split(/(?<=\n)/)) {
-      const [header] = parser.push(line);
-      if (header !== undefined) return header;
-    }
+  for await (const line of textChunks(spec, true)) {
+    const [header] = parser.push(line);
+    if (header !== undefined) return header;
   }
   return parser.end()[0] ?? null;
 }

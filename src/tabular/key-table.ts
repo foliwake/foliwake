@@ -13,6 +13,7 @@ import {
   type CsvDelimiter,
   type DatasetDocument,
   type InputFault,
+  type LeaksSecret,
   LIMITS,
   looksPersonal,
   parseDatasetDocument,
@@ -24,23 +25,27 @@ import {
 import { headerFields, inputSpec } from './input-rows.js';
 import {
   badHeader,
+  columnMissing,
+  columnOnlyHere,
+  type Command,
   faultText,
-  headersDiffer,
   noHeader,
   noSuchColumn,
   personalColumns,
+  secretInHeader,
   TableProblem,
+  twoMeanings,
+  twoReadings,
 } from './key-messages.js';
 
-export interface TableOptions {
+export interface TableOptions extends Command {
   inputs: string[];
-  out: string;
   /** The columns of --key and --columns as they were typed: names with commas between them. */
   key: string;
   columns?: string;
   delimiter?: CsvDelimiter;
-  /** How the person starts this program, for commands to copy: `foliwake`, `npx foliwake`. */
-  program: string;
+  /** Whether a text holds a credential of the site; null without a configuration. */
+  leaksSecret: LeaksSecret | null;
 }
 
 export interface TablePlan {
@@ -52,17 +57,37 @@ export interface TablePlan {
 
 const DELIMITERS: readonly CsvDelimiter[] = [',', ';', '\t'];
 
-/** Names with commas between them, or one name that has a comma itself. */
-function namesIn(list: string, header: readonly string[]): string[] {
-  if (header.includes(list)) return [list];
-  const names = list.split(',').map((name) => name.trim());
-  return [...new Set(names.filter((name) => name !== ''))];
+/** Names with commas between them, or one name that has a comma itself; a list that can be both is refused. */
+function namesIn(flag: string, list: string, header: readonly string[]): string[] {
+  const parts = list.split(',').map((name) => (header.includes(name) ? name : name.trim()));
+  const names = [...new Set(parts.filter((name) => name !== ''))];
+  if (names.length < 2 || !header.includes(list)) return names;
+  if (names.every((name) => header.includes(name))) throw twoMeanings(flag, list, names);
+  return [list];
 }
 
 interface Header {
   fields: string[];
   delimiter: CsvDelimiter;
 }
+
+const keyOf = ({ key }: TableOptions, { fields }: Header): string[] => namesIn('--key', key, fields);
+
+const hasKey = (options: TableOptions, header: Header): boolean =>
+  keyOf(options, header).every((name) => header.fields.includes(name));
+
+/**
+ * Stops at a name that is a credential of the site, before any name is printed. The readings of one header line are
+ * looked at together: the one with the most columns says best where it is.
+ */
+function checkSecretNames({ leaksSecret }: TableOptions, file: string, readings: readonly Header[]): void {
+  if (leaksSecret === null) return;
+  const leaking = byColumns(readings).filter(({ fields }) => fields.some(leaksSecret));
+  if (leaking.length > 0) throw secretInHeader(file, leaking[0]!.fields.findIndex(leaksSecret) + 1);
+}
+
+const byColumns = (readings: readonly Header[]): Header[] =>
+  readings.toSorted((a, b) => b.fields.length - a.fields.length);
 
 const faultOf = (error: unknown): InputFault | null => (error instanceof TabularError ? error.fault : null);
 
@@ -79,29 +104,39 @@ async function tryHeader(file: string, delimiter: CsvDelimiter): Promise<Header 
   }
 }
 
-async function readHeader(file: string, delimiter: CsvDelimiter): Promise<Header> {
+async function readHeader(options: TableOptions, file: string, delimiter: CsvDelimiter): Promise<Header> {
   const header = await tryHeader(file, delimiter);
   if ('kind' in header) throw new TableProblem(faultText(header, [{ input: file, rowsBefore: 0 }], []));
+  checkSecretNames(options, file, [header]);
   return header;
+}
+
+/** The header line read with each separator that it can be read with. */
+async function readingsOf(file: string): Promise<Header[]> {
+  const readings: Header[] = [];
+  for (const delimiter of DELIMITERS) {
+    const header = await tryHeader(file, delimiter);
+    if (!('kind' in header)) readings.push(header);
+  }
+  return readings;
 }
 
 /**
  * The header line. Without --delimiter the separator is the one that gives the line the key columns, so a table that a
- * spreadsheet saved with ";" needs no option, and nothing is guessed: the person named the columns.
+ * spreadsheet saved with ";" needs no option. Two separators that both do, with other columns, are for the person to
+ * decide: the wrong one would publish other cells.
  */
-async function findHeader({ inputs, key, delimiter }: TableOptions): Promise<Header> {
-  const [file] = inputs as [string];
-  if (delimiter !== undefined) return readHeader(file, delimiter);
-  const found: Header[] = [];
-  for (const each of DELIMITERS) {
-    const header = await tryHeader(file, each);
-    if ('kind' in header) continue;
-    if (namesIn(key, header.fields).every((name) => header.fields.includes(name))) return header;
-    found.push(header);
-  }
-  // None has them: the separator that splits the line most shows the person the names that exist.
-  const [best] = found.sort((a, b) => b.fields.length - a.fields.length);
-  return best ?? readHeader(file, ',');
+async function findHeader(options: TableOptions): Promise<Header> {
+  const [file] = options.inputs as [string];
+  if (options.delimiter !== undefined) return readHeader(options, file, options.delimiter);
+  const readings = await readingsOf(file);
+  if (readings.length === 0) return readHeader(options, file, ',');
+  checkSecretNames(options, file, readings);
+  const fitting = readings.filter((header) => hasKey(options, header));
+  const layouts = new Set(fitting.map(({ fields }) => JSON.stringify(fields)));
+  if (layouts.size > 1) throw twoReadings(file, fitting);
+  // None has the key: the separator that splits the line most shows the person the names that exist.
+  return fitting[0] ?? byColumns(readings)[0]!;
 }
 
 function checkHeader(file: string, fields: readonly string[]): void {
@@ -111,13 +146,19 @@ function checkHeader(file: string, fields: readonly string[]): void {
   if (twice !== undefined) throw badHeader(file, `Two columns have the name "${twice}"`);
 }
 
-/** Every table must have the columns of the file: a missing one would be empty in each of its rows. */
-async function checkOtherTables({ inputs }: TableOptions, columns: string[], delimiter: CsvDelimiter) {
-  for (const file of inputs.slice(1)) {
-    const { fields } = await readHeader(file, delimiter);
-    checkHeader(file, fields);
+/**
+ * Every table must have the columns of the file: a missing one would be empty in each of its rows. When all columns go
+ * in, a table may have no other ones either: they would be left out without a word.
+ */
+async function checkOtherTables(options: TableOptions, columns: string[], delimiter: CsvDelimiter): Promise<void> {
+  const [first, ...others] = options.inputs as [string, ...string[]];
+  for (const file of others) {
+    const { fields } = await readHeader(options, file, delimiter);
     const missing = columns.filter((name) => !fields.includes(name));
-    if (missing.length > 0) throw headersDiffer(file, missing);
+    if (missing.length > 0) throw columnMissing(file, first, missing);
+    const extra = fields.filter((name) => !columns.includes(name));
+    if (options.columns === undefined && extra.length > 0) throw columnOnlyHere(file, first, extra);
+    checkHeader(file, fields);
   }
 }
 
@@ -125,7 +166,7 @@ async function checkOtherTables({ inputs }: TableOptions, columns: string[], del
 function chooseColumns(options: TableOptions, { fields }: Header, key: string[]): string[] {
   const [file] = options.inputs as [string];
   if (options.columns === undefined) return fields;
-  const listed = namesIn(options.columns, fields);
+  const listed = namesIn('--columns', options.columns, fields);
   const unknown = listed.filter((name) => !fields.includes(name));
   if (unknown.length > 0) throw noSuchColumn('--columns', file, unknown, fields);
   return fields.filter((name) => key.includes(name) || listed.includes(name));
@@ -143,7 +184,7 @@ function checkNames(file: string, columns: readonly string[]): void {
 
 function checkPersonal(options: TableOptions, fields: readonly string[], key: string[], columns: string[]): string[] {
   const personal = columns.filter(looksPersonal);
-  const named = options.columns === undefined ? [] : namesIn(options.columns, fields);
+  const named = options.columns === undefined ? [] : namesIn('--columns', options.columns, fields);
   const unnamed = personal.filter((name) => !named.includes(name));
   if (unnamed.length > 0) throw personalColumns(options, { key, columns, personal: unnamed });
   return personal;
@@ -198,7 +239,7 @@ export async function planTable(options: TableOptions): Promise<TablePlan> {
   const [file] = options.inputs as [string];
   const header = await findHeader(options);
   const { fields, delimiter } = header;
-  const key = namesIn(options.key, fields);
+  const key = keyOf(options, header);
   const unknown = key.filter((name) => !fields.includes(name));
   if (key.length === 0 || unknown.length > 0) throw noSuchColumn('--key', file, unknown, fields);
   checkHeader(file, fields);

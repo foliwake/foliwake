@@ -427,9 +427,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - `index build --key` takes CSV tables only and writes every value as text: a page turns `"41.66"` into a number
     itself, and a range of keys follows the order of text (`"10"` comes before `"9"`). Typed columns, filters, groups
     and several files from one table need a dataset document. It stops at column names that look personal in
-    English; that is a hint, not a check: other languages and the values are not looked at. The same tag
-    (`<name of the file>/1`) is written whatever the columns are: give the file another name when a column is
-    renamed, removed or changes its meaning, or an old page reads it wrongly without a message.
+    English; that is a hint, not a check: other languages and the values are not looked at. The tag
+    comes from the name of the file, not from its columns: lower case, everything but `a` to `z` and digits as one `-`,
+    32 characters at most, and `table` when nothing is left (a name in Georgian or Cyrillic letters). The command prints
+    it. When a column is renamed, removed or changes its meaning, choose a name that gives another tag, or an old page
+    reads the new file wrongly without a message.
   - `index build` under a dataset document counts a column that the CSV header lacks as empty. With
     `"public": {"when": …}` a misspelt column or a wrong delimiter therefore gives a file without records and no error.
   - `index build` reads CSV and JSONL, plain or `.gz`; no Parquet. Payloads are rows (`row-json/1`,
