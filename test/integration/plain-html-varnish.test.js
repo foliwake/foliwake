@@ -350,6 +350,7 @@ describe('plain HTML URLs: rollout on an existing cache (old VCL → new VCL)', 
         .replaceAll('@BACKEND_HOST@', 'host.docker.internal')
         .replaceAll('@BACKEND_PORT@', String(proxy.port))
         .replaceAll('@PURGE_TOKEN@', TOKEN)
+        .replace(/^@SLICE_[A-Z]+@\n/gm, '') // no storage for slices is named here
         .replace('@ASSET_ADDRESS@', () => ASSET_ADDRESS_VCL);
     newVcl = await renderVcl({ backendPort: proxy.port, purgeToken: TOKEN });
     assert.equal(substitute(await readFile(path.join(PROJECT_ROOT, 'config/varnish/default.vcl.template'), 'utf8')), newVcl);
