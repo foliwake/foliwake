@@ -79,6 +79,56 @@ describe('release 1 of a first preview', { timeout: 180_000 }, () => {
     }
   });
 
+  /** A site whose first code could not be prepared: it has its bindings and no release. */
+  async function createWithBadCode(site) {
+    succeeded(await sites.create(site));
+    await sites.workspace.write('site.yaml', 'version: 1\nauthoring: blocks-v9\n');
+    await sites.workspace.commit('An invalid site.yaml');
+    try {
+      const refused = await sites.preview(site, { code: await sites.bundle() });
+      assert.equal(refused.error.code, 'CODE_RELEASE_INVALID');
+    } finally {
+      await sites.workspace.git('reset', '--quiet', '--hard', otherCode.commit);
+    }
+  }
+
+  /** A preview without code whose worker stops after the publisher recorded its failure, and `meanwhile`; recovered. */
+  async function recoveredWithoutCode(site, meanwhile = async () => {}) {
+    const recorded = Promise.withResolvers();
+    const stopped = Promise.withResolvers();
+    const runContent = async (...args) => {
+      const answer = await sites.runtime.runContent(...args);
+      recorded.resolve(answer.result.code);
+      await stopped.promise;
+      return answer;
+    };
+    const caller = sites.as(admin, { ...sites.runtime, runContent });
+    try {
+      const { id } = await caller.channels.preview(request(site, { code: null }));
+      assert.equal(await recorded.promise, 'PUBLISH_NOT_INITIALIZED', 'what the publisher recorded');
+      await meanwhile();
+      return await recover(site, id);
+    } finally {
+      stopped.resolve();
+    }
+  }
+
+  test('stopped after the publisher recorded the missing release: recovery says what the preview says', async () => {
+    await createWithBadCode('unnamed');
+    const { error } = await sites.preview('unnamed');
+    assert.equal(error.code, 'SITE_NO_RELEASE');
+    const recovered = await recoveredWithoutCode('unnamed');
+    assert.equal(recovered.state, 'failed');
+    assert.deepEqual(recovered.error, error);
+  });
+
+  test('recovery says the missing release also when release 1 was made after the preview stopped', async () => {
+    await createWithBadCode('later');
+    const makeReleaseOne = async () => succeeded(await sites.preview('later', { code }));
+    const recovered = await recoveredWithoutCode('later', makeReleaseOne);
+    assert.equal(recovered.error.code, 'SITE_NO_RELEASE');
+  });
+
   /** A runtime whose publisher answers release 1 with `answer`, after the real one ran when `real`. */
   function runtimeAnswering(answer, { real }) {
     const openPublisher = async (site, options) => {
@@ -101,6 +151,10 @@ describe('release 1 of a first preview', { timeout: 180_000 }, () => {
     outcomes.preview = { state: 'succeeded' };
     assert.deepEqual(previewOutcome([releaseOne, preview], outcomeOf), { state: 'succeeded' });
     assert.equal(previewOutcome([preview], outcomeOf), null, 'an ordinary preview is judged as ever');
+    const missing = { kind: 'preview', state: 'failed', error_code: 'PUBLISH_NOT_INITIALIZED', target: null };
+    assert.equal(previewOutcome([missing], outcomeOf).error.code, 'SITE_NO_RELEASE');
+    const built = { ...missing, target: { generation: 2 } };
+    assert.equal(previewOutcome([built], outcomeOf), null, 'it was built on a release: something else is missing');
   });
 
   test('a commit of release 1 that is not known: the operation is unknown until recovery reads the store', async () => {

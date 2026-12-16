@@ -9,9 +9,10 @@ import { inspectBinding } from '../../sites/binding.js';
 import type { CredentialedSite } from '../../sites/config.js';
 import { ensureBucket, openStore } from '../../store/index.js';
 import { withCheckout } from '../code/checkout.js';
-import { CoreFailure, refusal } from '../errors.js';
+import { CoreFailure } from '../errors.js';
 import { engineError } from '../operations/engine-errors.js';
 import type { WorkContext } from '../operations/executor.js';
+import { SITE_NO_RELEASE } from '../operations/release-one.js';
 import type { Outcome } from '../operations/table.js';
 import { scrubberFor } from '../scrub.js';
 import { previewBundle } from './preview-bundles.js';
@@ -26,10 +27,6 @@ interface PushedCode {
 export type PreviewCode = { compilationCode: string | null; releaseOne: boolean } | { refused: Outcome };
 
 const LIVE_CODE = { compilationCode: null, releaseOne: false };
-
-const NO_RELEASE =
-  'This site has no release yet: it was created without code. Run `foliwake preview` in the project folder linked ' +
-  'to the site, which sends its code and makes release 1, or `foliwake code prepare` where the server has the code.';
 
 /** Why the pushed code was not prepared, as `code prepare` says it: the engine's code, category and reason. */
 function notPrepared(work: WorkContext, code: string | null | undefined, message: string | null | undefined) {
@@ -100,5 +97,5 @@ export function pushedCode(work: WorkContext, site: CredentialedSite, code: Push
 
 /** The refusal of a preview without code on a site without live code; null: the site has a live release. */
 export async function missingRelease(site: CredentialedSite): Promise<CoreFailure | null> {
-  return (await hasRelease(site)) ? null : refusal('SITE_NO_RELEASE', 'refused', NO_RELEASE);
+  return (await hasRelease(site)) ? null : new CoreFailure(SITE_NO_RELEASE);
 }
