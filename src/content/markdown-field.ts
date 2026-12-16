@@ -8,7 +8,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import { visitParents } from 'unist-util-visit-parents';
 import { isNode, type Scalar } from 'yaml';
-import { LINK_UNNAMED, isLinkUnnamed } from './link-name.js';
+import { LESSON_LINK_UNNAMED, isLinkUnnamed } from './link-name.js';
 import { checkLinkUrl } from './urls.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 
@@ -113,7 +113,7 @@ export function checkMarkdownField(value: string): MarkdownFieldCheck {
       return 'skip';
     }
     if (node.type === 'link') {
-      if (isLinkUnnamed(node)) warnings.push({ ...LINK_UNNAMED, position: at(node) });
+      if (isLinkUnnamed(node)) warnings.push({ ...LESSON_LINK_UNNAMED, position: at(node) });
       if (ancestors.some(isLinkNode)) issues.push({ ...nestedLinkIssue(node.url), position: at(node) });
       const checked = checkLinkUrl(node.url);
       if (!checked.ok) {

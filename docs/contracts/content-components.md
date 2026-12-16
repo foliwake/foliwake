@@ -664,7 +664,8 @@ Image references appear in the hero `image.src` field and in Markdown `![alt](pa
    and any other value is rendered as written.
 7. A link with no text whose pictures are all decorative (`[![ ](x.jpg)](/page)`, also `[](/page)`) has no name for a
    screen reader → `CONTENT_LINK_UNNAMED` warning (2026-12-15); the HTML is unchanged. The same holds for links to
-   data files, also in the text of a site block, and for links in the Markdown fields of a `lesson`.
+   data files, also in the text of a site block, for links in the Markdown fields of a `lesson`, and for a reference
+   to a term that is rendered as a link (§3.7), `[](kind:value)`. A term without `href` is no link and needs no name.
 
 **Published URL mapping is separate.** Content generation receives `mediaUrl(sourceRelativeToContentRoot) → string`.
 

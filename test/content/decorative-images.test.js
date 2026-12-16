@@ -147,6 +147,9 @@ test('a link in the Markdown of a lesson step needs a name: a warning, and the l
     [['CONTENT_LINK_UNNAMED', 'warning', 'lesson', 'steps[0].body', 16, 11]],
   );
   assert.match(unnamed.body, /data-component="lesson"[\s\S]*See <a href="\/p"><\/a> now\./);
+  const { fix } = unnamed.diagnostics[0];
+  assert.match(fix, /text/);
+  assert.doesNotMatch(fix, /!\[|picture|image/, 'a picture is refused in the text of a lesson');
 });
 
 test('a description keeps its spaces as written', async () => {
