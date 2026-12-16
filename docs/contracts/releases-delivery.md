@@ -1128,9 +1128,10 @@ file and may be shorter. The expression is `SLICE_ADDRESS_PATTERN` (`@foliwake/o
   total that it names itself. A total that the S3 adapter had to ask for by a `HEAD` after a `416` without one proves
   nothing (`totalFrom` of the store's answer tells the two apart), and the answer is `503`.
 - **What is remembered.** The remembered size also decides at the file's own address whether it is sent whole, so an
-  object that was cut short for a while must not leave its size behind. This route remembers a size only after an
-  exact read of a slice. When finding the size or reading the slice fails, or the file has no such slice, a size that
-  was remembered is forgotten, and the next request asks again.
+  object that was cut short for a while must not leave its size behind. This route remembers a size only once
+  the store has opened exactly the slice and named that size, which is then over 8 MiB. When finding the size or
+  reading the slice fails, or the file has no such slice, a size that was remembered is forgotten, and the next
+  request asks again.
 - **Order.** The emergency restrictions, the form of the address, eligibility (§2.1), the size, the read, the
   conditions. No response cache of the origin is asked or filled.
 - **Cost.** After the first request for a file, which asks for its size, a slice is one ranged `GET` of the bucket. A
