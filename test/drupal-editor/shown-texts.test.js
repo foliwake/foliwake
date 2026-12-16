@@ -35,7 +35,7 @@ describe('the texts of the engine in an integration command', () => {
     }
     assert.equal(
       shownText(`The sync failed: ${OPEN}; nothing was accepted`, values),
-      "The sync failed: EACCES: permission denied, open '<path>'; nothing was accepted",
+      'The sync failed: EACCES: permission denied, open',
     );
     const pages = 'Page /articles/a: the live version changed (see https://example.com/home/a). Review again.';
     assert.equal(shownText(pages, values), pages);
@@ -47,7 +47,7 @@ describe('the texts of the engine in an integration command', () => {
     const refused = new PublishError('PUBLISH_CONFLICT', 'Page /articles/a is in conflict.');
     assert.equal(shownError(refused, values), 'Page /articles/a is in conflict.');
     const system = Object.assign(new Error(OPEN), { code: 'EACCES', syscall: 'open' });
-    assert.match(shownError(system, values), /could not be read or written \(EACCES\)/);
+    assert.match(shownError(system, values), /could not be read or written \(EACCES: permission denied, open\)/);
     const store = new StoreError('unavailable', 'No answer from https://storage.example.com/bucket-7');
     for (const error of [system, store, new Error('lost /elsewhere/secret place'), 'a secret string', undefined]) {
       assert.doesNotMatch(shownError(error, values), PRIVATE);
@@ -84,7 +84,7 @@ describe('the texts of the engine in an integration command', () => {
   });
 
   test('every other answer keeps its words without the folders', async () => {
-    const { engine } = engineSaying(`Rejected: ${COPY}`, 'PUBLISH_PRECOMMIT_REJECTED');
+    const { engine, lines } = engineSaying(`Rejected: ${COPY}`, 'PUBLISH_PRECOMMIT_REJECTED');
     const texts = [
       (await engine.sync('x')).message,
       (await engine.preview({})).result.message,
@@ -92,7 +92,9 @@ describe('the texts of the engine in an integration command', () => {
       (await engine.operation('op_1')).message,
       (await engine.settle('op_1', 1)).reason,
     ];
-    assert.deepEqual(texts, Array(5).fill("Rejected: ENOSPC: no space left on device, copyfile '<path>' -> '<path>'"));
+    assert.deepEqual(texts, Array(5).fill('Rejected: ENOSPC: no space left on device, copyfile'));
+    assert.equal(lines.length, 5, 'the log has the words of each');
+    assert.ok(lines.every((line) => line.includes(COPY)));
   });
 
   test('answers without a text stay as they are', async () => {

@@ -2,7 +2,7 @@
 // in an answer for another computer.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import fs, { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import fs, { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { after, before, describe, mock, test } from 'node:test';
@@ -121,14 +121,13 @@ describe('the folder of a local Markdown source', () => {
   const refusing = (code) => () => async () => {
     throw failure(code, 'copyfile');
   };
-  /** Opens every file; reading one fails. */
-  const unreadableFiles = () => async () => ({
-    stat: async () => ({ isFile: () => true }),
-    read: async () => {
-      throw failure('EIO', 'read');
-    },
-    close: async () => {},
-  });
+  /** `open` whose handles fail at `method`, those of the source (`read`) or those of the copy (`write`). */
+  const failing = (method, code) => (_page, open) => async (file, flags) => {
+    const handle = await open(file, flags);
+    const concerned = (flags === 'r') === (method === 'read');
+    if (concerned) mock.method(handle, method, () => Promise.reject(failure(code, method)));
+    return handle;
+  };
 
   test('a file replaced by a folder while it is copied is trouble of the source', async () => {
     const error = await copiedWhile({ copyFile: intoFolder });
@@ -139,17 +138,32 @@ describe('the folder of a local Markdown source', () => {
   });
 
   test('a file that may be read and cannot be is trouble of the source', async () => {
-    const error = await copiedWhile({ copyFile: refusing('EIO'), open: unreadableFiles });
+    const error = await copiedWhile({ copyFile: refusing('EIO'), open: failing('read', 'EIO') });
     assert.equal(error.code, 'SOURCE_FOLDER_MISSING', String(error));
     assert.match(error.shown, /could not be read \(EIO\)/);
   });
 
-  test('a full disk, or a failed write of a file that reads well, is trouble of the copy', async () => {
+  test('a write that fails is trouble of the copy, whatever the first error was', async () => {
     for (const code of ['ENOSPC', 'EIO']) {
-      const error = await copiedWhile({ copyFile: refusing(code) });
-      assert.deepEqual([error.code, error.syscall], [code, 'copyfile']);
+      const error = await copiedWhile({ copyFile: refusing('EIO'), open: failing('write', code) });
+      assert.deepEqual([error.name, error.code, error.syscall], ['Error', code, 'write']);
     }
-    const full = await copiedWhile({ copyFile: refusing('ENOSPC'), open: unreadableFiles });
-    assert.equal(full.code, 'ENOSPC', 'a full disk is never asked twice');
+  });
+
+  test('no file handles left is no trouble of the source', async () => {
+    const error = await copiedWhile({ copyFile: refusing('EMFILE'), open: refusing('EMFILE') });
+    assert.deepEqual([error.name, error.code], ['Error', 'EMFILE']);
+  });
+
+  test('a failure that passes: the second try copies the file whole', async () => {
+    for (const copy of [copyWorkingFolder, ({ settings }, to) => linkTree(settings.root, to)]) {
+      let copied = null;
+      const result = await copiedWhile({ copyFile: refusing('EIO'), link: refusing('EIO') }, async (source, to) => {
+        await copy(source, to);
+        copied = await readFile(path.join(to, 'page.md'), 'utf8');
+      });
+      assert.equal(result, undefined, String(result));
+      assert.equal(copied, 'x');
+    }
   });
 });

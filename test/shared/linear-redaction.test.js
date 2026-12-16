@@ -96,6 +96,8 @@ const PATH_ATTACKS = [
   'owns /a,'.repeat(LONG / 8),
   `${' '.repeat(LONG)}x`,
   'EIO: '.repeat(LONG / 5),
+  'EIO: i/o error, read. '.repeat(LONG / 22),
+  'EOF: '.repeat(LONG / 5),
   "EIO: x, open '/a b".repeat(LONG / 18),
   "EIO: x, copyfile '/a' -> '".repeat(LONG / 26),
 ];

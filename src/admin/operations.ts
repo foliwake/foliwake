@@ -56,7 +56,7 @@ import { JobWaiters } from './job-waiters.js';
 import { pluginState } from './sources.js';
 import type { Job, JobKind, JobState, JobStep, ProgressStepId } from './jobs.js';
 import { runSyncStep } from './sync-step.js';
-import { contentProblems, describeError, resultMessage } from './job-messages.js';
+import { contentProblems, describeError, jobText, resultMessage } from './job-messages.js';
 import { type ComparedOutcome, previewResultChanges, runComparedPreview } from './preview-result.js';
 import { adminLog, adminTimingsDir, observeJob } from '../observability/admin.js';
 
@@ -360,7 +360,7 @@ export class Operations {
         job.delivery.state = 'complete';
         job.delivery.completedAt = new Date().toISOString();
       } else if (outcome.refresh?.state === 'pending') {
-        job.delivery.reason = withoutPaths(outcome.refresh.reason ?? 'not finished', site);
+        job.delivery.reason = jobText(outcome.refresh.reason ?? 'not finished', job, site);
       } else if (fact === 'not_required') job.delivery.state = 'not_required';
     }
     this.#endSteps(job, ok);

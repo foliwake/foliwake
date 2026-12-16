@@ -209,7 +209,8 @@ test('dashboard: a lock/busy error thrown after the commit is reported as publis
 test('withoutPaths scrubs every absolute filesystem path and file:// URL; keeps URLs, page paths and relative text', () => {
   const site = { codeRoot: '/srv/sites/acme', stateDir: '/srv/state/acme' };
   const cases = [
-    ["ENOENT: no such file or directory, open '/srv/sites/acme/content/x.md'", "ENOENT: no such file or directory, open '<site>/content/x.md'"],
+    ["ENOENT: no such file or directory, open '/srv/sites/acme/content/x.md'", 'ENOENT: no such file or directory, open'],
+    ['cannot read /srv/sites/acme/content/x.md', 'cannot read <site>/content/x.md'],
     ['failed at /data/foliwake/state.sqlite', 'failed at <path>/state.sqlite'],
     ['cannot read file:///opt/foliwake/plugins/x.js', 'cannot read file://<path>/x.js'],
     ['path=/usr/local/lib/node_modules/foo/index.js', 'path=<path>/index.js'],

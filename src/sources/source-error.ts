@@ -1,5 +1,7 @@
 // The coded errors of the engine about a site's content sources.
 
+import { systemErrorText } from '../shared/system-errors.js';
+
 /** Engine-side source codes (§9) next to the plugin codes of @foliwake/plugin-api. */
 export type EngineSourceCode =
   | 'SOURCE_CONFIG_INVALID'
@@ -56,12 +58,12 @@ export class SourceError extends Error {
 }
 
 /**
- * The text of an error for someone who does not sit at this computer: without the folders `message` may name. An
- * error of the file system names the path it was about, so only its code is told.
+ * The text of an error for someone who does not sit at this computer: without the folders `message` may name. Of an
+ * error of the file system only its code and call are told.
  */
 export function messageForOthers(error: Error): string {
   if (error instanceof SourceError) return error.shown ?? error.message;
-  const { syscall, code } = error as NodeJS.ErrnoException;
-  if (syscall === undefined) return error.message;
-  return `A file or folder of the server could not be read or written (${code ?? syscall}); its log says which.`;
+  const told = systemErrorText(error);
+  if (told === null) return error.message;
+  return `A file or folder of the server could not be read or written (${told}); its log says which.`;
 }

@@ -1,5 +1,7 @@
 // Keeps a site's private values out of the free text core passes on.
-import { withoutAbsolutePaths } from '../shared/without-paths.js';
+import { logHiddenError } from '../observability/hidden-errors.js';
+import { logScrubberFor } from '../observability/log-scrub.js';
+import { withoutSystemErrors } from '../shared/system-errors.js';
 import type { SitePrivateValues } from './runtime.js';
 
 const HIDDEN = '<hidden>';
@@ -9,15 +11,14 @@ export type Scrub = (text: string) => string;
 /**
  * A scrubber for one site's values and every absolute path, page paths included: in free
  * text the two cannot be told apart, so an answer carries a page's identity in its own fields.
- * The longest go first: an address contains its bucket, a source root can lie in the code root.
+ * An error of the file system is told by its code first, before any other rule; its words go to the log.
  */
-export function scrubberFor({ codeRoot, stateDir, roots = [], words }: SitePrivateValues): Scrub {
-  const hidden = words.filter((word): word is string => Boolean(word)).sort((a, b) => b.length - a.length);
-  const dirs = [stateDir, codeRoot, ...roots].filter((dir): dir is string => Boolean(dir)).sort((a, b) => b.length - a.length);
+export function scrubberFor(values: SitePrivateValues): Scrub {
+  const scrub = logScrubberFor(values);
   return (text) => {
-    let out = text;
-    for (const word of hidden) out = out.split(word).join(HIDDEN);
-    return withoutAbsolutePaths(out, dirs);
+    const told = withoutSystemErrors(text);
+    if (told !== text) logHiddenError(scrub(text));
+    return scrub(told);
   };
 }
 

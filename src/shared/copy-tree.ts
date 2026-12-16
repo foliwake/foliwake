@@ -5,7 +5,7 @@
 // linkTree reflinks or hard-links instead (F2, src/sources/objects.ts): only for trees nobody writes in place,
 // a selected snapshot or a private pin; a working folder an author edits is always copied.
 import { type Dirent, constants } from 'node:fs';
-import { copyFile, link, mkdir, open, readdir, stat } from 'node:fs/promises';
+import { type FileHandle, copyFile, link, mkdir, open, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 const BATCH = 16;
@@ -44,9 +44,9 @@ function unreadable(error: unknown): never {
   throw new UnreadableTree(codeOf(error), error);
 }
 
-/** No room, a disk that takes no writes, no file handles left: nothing a source file can answer for. */
-const NOT_THE_SOURCE = new Set(['ENOSPC', 'EDQUOT', 'EROFS', 'EFBIG', 'EMFILE', 'ENFILE']);
-const READ_BYTES = 1024 * 1024;
+/** No file handles left, or a place that is taken: no second try, and nothing a source file can answer for. */
+const NO_SECOND_TRY = new Set(['EMFILE', 'ENFILE', 'EEXIST']);
+const CHUNK_BYTES = 1024 * 1024;
 
 class NoLongerAFile extends Error {
   constructor(readonly code: string) {
@@ -54,38 +54,59 @@ class NoLongerAFile extends Error {
   }
 }
 
-/** Reads a source file to its end and keeps nothing: it fails where the file itself cannot be read. */
-async function readThrough(from: string): Promise<void> {
-  // Before it is opened: a file that became a folder has no bytes, and a pipe would wait for a writer.
+/** Opens a source file. Asked what it is first: a folder has no bytes, and a pipe would wait for a writer. */
+async function openSource(from: string): Promise<FileHandle> {
   const info = await stat(from);
   if (!info.isFile()) throw new NoLongerAFile(info.isDirectory() ? 'EISDIR' : 'EINVAL');
-  const file = await open(from, 'r');
-  try {
-    const buffer = Buffer.allocUnsafe(READ_BYTES);
-    while ((await file.read(buffer, 0, READ_BYTES)).bytesRead > 0);
-  } finally {
-    await file.close();
+  return open(from, 'r');
+}
+
+/** A failure on the side of the source. Without file handles no side is at fault. */
+function sourceFailure(error: unknown): never {
+  if (NO_SECOND_TRY.has(codeOf(error))) throw error;
+  return unreadable(error);
+}
+
+async function copyBytes(source: FileHandle, target: FileHandle): Promise<void> {
+  const chunk = Buffer.allocUnsafe(CHUNK_BYTES);
+  for (;;) {
+    const { bytesRead } = await source.read(chunk, 0, CHUNK_BYTES).catch(sourceFailure);
+    if (bytesRead === 0) return;
+    for (let written = 0; written < bytesRead;) {
+      written += (await target.write(chunk, written, bytesRead - written)).bytesWritten;
+    }
   }
 }
 
-/** Whether a failed copy is the source's fault: its error names both files, and only the source can tell. */
-async function askSource(from: string, failure: unknown): Promise<void> {
-  if (NOT_THE_SOURCE.has(codeOf(failure))) return;
-  await readThrough(from).catch((error: unknown) => {
-    if (!NOT_THE_SOURCE.has(codeOf(error))) unreadable(error);
-  });
+/**
+ * The second try at a file whose copy failed: the error of the first named both files and not which was at fault. Read
+ * and written as two steps, each failure has its side; when both work, the file is copied after all.
+ */
+async function copyInSteps(from: string, to: string): Promise<void> {
+  const source = await openSource(from).catch(sourceFailure);
+  try {
+    await rm(to, { force: true }); // what the first try may have left
+    const target = await open(to, 'wx');
+    try {
+      await copyBytes(source, target);
+    } finally {
+      await target.close();
+    }
+  } finally {
+    await source.close();
+  }
 }
 
 type Place = (from: string, to: string) => Promise<unknown>;
 const cloneFile: Place = (from, to) => copyFile(from, to, constants.COPYFILE_FICLONE);
 
-/** Places one file; a failure is the source's (UnreadableTree) or, as it is, the one of the copy. */
+/** Places one file. A failure is the source's (UnreadableTree) or, as it is, the one of the copy. */
 async function placeFile(from: string, to: string, place: Place): Promise<void> {
   try {
     await place(from, to);
   } catch (error) {
-    await askSource(from, error);
-    throw error;
+    if (NO_SECOND_TRY.has(codeOf(error))) throw error;
+    await copyInSteps(from, to);
   }
 }
 
