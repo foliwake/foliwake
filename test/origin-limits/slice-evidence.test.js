@@ -93,7 +93,8 @@ describe('a size from metadata that is wrong', () => {
     const start = last * SLICE;
     assert.deepEqual(reads, ['head', `bytes=${start}-${start}`, `bytes=${start}-${file.size - 1}`]);
     await assertTrue(ask, file, last + 1, 'past the end');
-    assert.equal(reads.length, 3, 'the size is proved by now');
+    const past = (last + 1) * SLICE;
+    assert.deepEqual(reads.slice(3), [`bytes=${past}-${past}`], 'a 404 is proved by its own request');
   });
 
   test('too small for slices at all: the same', T, async () => {
@@ -116,25 +117,24 @@ describe('a 404 past the end', () => {
   const past = lastSlice(file) + 1;
   const probe = `bytes=${past * SLICE}-${past * SLICE}`;
 
-  test("is proved once by the store's refusal, then told from memory", T, async () => {
+  test("is proved by the store's refusal, each time, and no size is remembered", T, async () => {
     const { ask, reads } = await origin();
-    for (let time = 0; time < 3; time += 1) assertAnswer(await ask(sliceAddress(file, past)), NOT_FOUND);
-    assertAnswer(await ask(sliceAddress(file, past + 1000)), NOT_FOUND);
-    assert.deepEqual(reads, ['head', probe]);
+    for (let time = 0; time < 2; time += 1) assertAnswer(await ask(sliceAddress(file, past)), NOT_FOUND);
+    assert.deepEqual(reads, ['head', probe, 'head', probe]);
   });
 
-  test("is told without that question after any range of the file, its own address's included", T, async () => {
+  test("is proved by itself after any range of the file too, its own address's included", T, async () => {
     for (const first of [sliceAddress(file, 0), file.path]) {
       const { ask, reads } = await origin();
       await ask(first, { headers: { Range: 'bytes=0-9' } });
       assertAnswer(await ask(sliceAddress(file, past)), NOT_FOUND);
-      assert.equal(reads.length, 2);
+      assert.deepEqual(reads.slice(2), [probe]);
     }
   });
 
-  test('a file of 8 MiB: the same proof, once', T, async () => {
+  test('a file of 8 MiB: the same proof', T, async () => {
     const { ask, reads } = await origin();
-    for (const n of [0, 1, 0]) assertAnswer(await ask(sliceAddress(small, n)), NOT_FOUND);
+    assertAnswer(await ask(sliceAddress(small, 0)), NOT_FOUND);
     assert.deepEqual(reads, ['head', 'bytes=0-0']);
   });
 
@@ -168,6 +168,53 @@ describe('a 404 past the end', () => {
       assertAnswer(await ask(sliceAddress(file, past)), NOT_FOUND);
     });
   }
+});
+
+describe('an object that is cut short for a while', () => {
+  const past = lastSlice(file) + 1;
+  const range = { Range: 'bytes=0-9' };
+
+  /** A store that holds, and consistently states, only the first `size` bytes of the file. */
+  function cutShort(size) {
+    const head = (facts) => ({ ...facts, size });
+    const open = async (honest, asked) => {
+      const [, first, last] = /^bytes=(\d+)-(\d+)$/.exec(asked) ?? [null, '0', String(size - 1)];
+      if (Number(first) >= size) return { status: 'unsatisfiable', totalSize: size, totalFrom: 'refusal' };
+      const end = Math.min(Number(last), size - 1);
+      return { ...(await honest(`bytes=${first}-${end}`)), contentRange: `bytes ${first}-${end}/${size}` };
+    };
+    return { head, open };
+  }
+
+  // Each of these slices begins at or after the end of the cut file, or the file is too small to have any.
+  const cuts = {
+    'to a size that is sent whole': { size: 1024 * 1024, slices: [0, past - 1, past] },
+    'to a smaller large file': { size: WHOLE_LIMIT + SLICE, slices: [past - 1, past] },
+  };
+  for (const [name, { size, slices }] of Object.entries(cuts)) {
+    for (const n of slices) {
+      test(`${name}, slice ${n} asked for meanwhile: the repaired file is never sent whole`, T, async () => {
+        const { ask, lies } = await origin();
+        Object.assign(lies, cutShort(size));
+        assertAnswer(await ask(sliceAddress(file, n)), NOT_FOUND, 'what the store holds');
+
+        Object.assign(lies, { head: undefined, open: undefined });
+        assert.equal((await ask(file.path)).status, 403);
+        const part = await ask(file.path, { headers: range });
+        assert.equal(part.status, 206);
+        assert.equal(part.headers['content-range'], `bytes 0-9/${file.size}`);
+        for (const asked of [0, past - 1, past]) await assertTrue(ask, file, asked, `slice ${asked} after the repair`);
+      });
+    }
+  }
+
+  test('a true 404 does not change how the file is sent', T, async () => {
+    const { ask } = await origin();
+    assertAnswer(await ask(sliceAddress(file, past)), NOT_FOUND);
+    assert.equal((await ask(file.path)).status, 403);
+    assertAnswer(await ask(sliceAddress(small, 0)), NOT_FOUND);
+    assert.equal((await ask(small.path)).status, 200, 'a small file is still sent whole');
+  });
 });
 
 /** A body in pieces that ends, or fails after the last piece. */
@@ -266,11 +313,13 @@ test('a size that was evicted is asked for and proved again', T, async () => {
     heads: s3.counters.heads.filter((key) => key === file.key).length,
     gets: s3.counters.gets.filter((key) => key === file.key).length,
   });
-  for (let time = 0; time < 2; time += 1) assertAnswer(await ask(past), NOT_FOUND);
-  assert.deepEqual(askedFor(), { heads: 1, gets: 1 });
+  const first = sliceAddress(file, 0);
+  for (let time = 0; time < 2; time += 1) await assertTrue(ask, file, 0, 'the size is remembered');
+  assert.deepEqual(askedFor(), { heads: 1, gets: 2 });
   for (const { key } of others) await ask(`/${key}`, { method: 'HEAD' });
-  for (let time = 0; time < 2; time += 1) assertAnswer(await ask(past), NOT_FOUND);
-  assert.deepEqual(askedFor(), { heads: 2, gets: 2 });
+  assert.equal((await ask(first)).status, 200);
+  assertAnswer(await ask(past), NOT_FOUND);
+  assert.deepEqual(askedFor(), { heads: 2, gets: 4 });
 });
 
 function bucketOver(fetch) {
@@ -301,7 +350,7 @@ describe('an S3 bucket', () => {
     for (const n of [0, 1, lastSlice(file)]) await assertTrue(ask, file, n, `slice ${n}`);
     assert.deepEqual(requests(), { heads: 1, gets: 3 });
     await assertTrue(ask, file, lastSlice(file) + 1, 'past the end');
-    assert.deepEqual(requests(), { heads: 1, gets: 3 }, 'the size is proved');
+    assert.deepEqual(requests(), { heads: 1, gets: 4 }, 'one more question proves the 404');
   });
 
   test('whose 416 names the total proves a 404', T, async () => {
@@ -310,11 +359,11 @@ describe('an S3 bucket', () => {
     assert.deepEqual(requests(), { heads: 1, gets: 1 });
   });
 
-  test('whose 416 names none proves nothing until a slice was read', T, async () => {
+  test('whose 416 names none proves nothing, before a slice was read and after it', T, async () => {
     const { ask } = await bucketOrigin(() => new Response(null, { status: 416 }));
     assertAnswer(await ask(sliceAddress(file, 9999)), UNAVAILABLE);
     await assertTrue(ask, file, 0, 'a slice');
-    assertAnswer(await ask(sliceAddress(file, 9999)), NOT_FOUND);
+    assertAnswer(await ask(sliceAddress(file, 9999)), UNAVAILABLE);
   });
 });
 

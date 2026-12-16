@@ -1122,12 +1122,14 @@ file and may be shorter. The expression is `SLICE_ADDRESS_PATTERN` (`@foliwake/o
   name that range, the same size of the file and the length, and the body must end with exactly that many bytes
   before any header is sent.
 - **What proves a size.** The size an origin asks for once comes from the object's metadata and may be wrong. It is
-  enough to try a read, which then confirms or contradicts it. It is not enough for a `404`: that needs a size which an
-  answer to a range has stated in this process, as a whole number of bytes, none or more. Where there is none, the
-  origin asks for one byte at the start of the slice. A `206` states the total, and the request is decided again with
-  it; a refusal proves the total that it names itself. A total that the S3 adapter had to ask for by a `HEAD` after a
-  `416` without one proves nothing (`totalFrom` of the store's answer tells the two apart), and the answer is `503`.
-  After every `503` the size is forgotten and asked for again.
+  enough to try a read, which then confirms or contradicts it. It is not enough for a `404`: before each one the
+  origin asks for one byte at the start of the slice, and the total that the answer states decides, as a whole number
+  of bytes, none or more. A `206` states the total, and the request is decided again with it; a refusal proves the
+  total that it names itself. A total that the S3 adapter had to ask for by a `HEAD` after a `416` without one proves
+  nothing (`totalFrom` of the store's answer tells the two apart), and the answer is `503`.
+- **What is forgotten.** After every `404` and `503` of this route no size is remembered, and the next request for the
+  file asks again. The remembered size also decides at the file's own address whether it is sent whole, so an object
+  that was cut short for a while must not leave its size behind.
 - **Order.** The emergency restrictions, the form of the address, eligibility (§2.1), the size, the read, the
   conditions. No response cache of the origin is asked or filled.
 - **Cost.** After the first request for a file, which asks for its size, a slice is one ranged `GET` of the bucket. A

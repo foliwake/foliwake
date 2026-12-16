@@ -164,7 +164,7 @@ async function answeredByRangesOnly(
     send(state, exchange, 404, NO_STORE_TEXT_HEADERS, 'Not found\n');
     return true;
   }
-  const { bytes: size } = await assetSize(state, listed);
+  const size = await assetSize(state, listed);
   if (!isRangesOnly(extension, size)) return false;
   const asset = { key: listed, hash, headers: assetHeaders(extension, false) };
   await serveRangesOnlyAsset(state, exchange, asset, size);
