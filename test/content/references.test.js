@@ -126,6 +126,25 @@ describe('resolution and HTML', () => {
     assert.match(page.references.tables.sign, /^[0-9a-f]{64}$/);
   });
 
+  test('a term written as a link needs a name where it leads somewhere', async () => {
+    for (const unnamed of ['[](law:article_1)', '[ ](law:article_1)', '[**&nbsp;**](law:article_1)']) {
+      const page = await render(`# T\n\nSee ${unnamed}.`);
+      assert.deepEqual(codes(page), ['CONTENT_LINK_UNNAMED@3:5 warning'], unnamed);
+      assert.match(page.diagnostics[0].fix, /`law:article_1`/, 'the form that shows the name of the entry');
+      assert.match(page.body, /<a class="ref ref-law" data-ref="law:article_1" href="\/law#article-1">/);
+    }
+    const { pack } = parsePack(JSON.stringify({ schema: 'foliwake-blocks/1', blocks: { note: NOTE } }));
+    const inBlock = { front: 'lang: ru\ncountry: ge\nauthoring: blocks-v2\n', siteBlocks: { pack } };
+    const block = await render('# T\n\n:::note\n\n### Title\n\n- See [](law:article_1)\n\n:::', inBlock);
+    assert.deepEqual(
+      block.diagnostics.map((d) => [d.code, d.severity]),
+      [['CONTENT_LINK_UNNAMED', 'warning']],
+    );
+    for (const fine of ['[Article 1](law:article_1)', '`law:article_1`', '[](law:article_29_10)']) {
+      assert.deepEqual(codes(await render(`# T\n\nSee ${fine}.`)), [], fine);
+    }
+  });
+
   const setTest = 'the set follows the page field: the same value in another set is unknown; the name follows `lang`';
   test(setTest, async () => {
     const az = await render('# T\n\n`sign:7.3.1` `sign:2.3`', { front: 'lang: en\ncountry: az\n' });

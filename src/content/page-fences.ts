@@ -93,8 +93,8 @@ function checkFenceMarkdown(
     const checked = checkMarkdownField(item.value);
     const at = (inner: SourcePosition): SourcePosition =>
       parsed.position(scalarOffset(fenceText, item.node, item.keyNode, inner));
-    for (const issue of checked.issues) {
-      markdownOk = false;
+    if (checked.issues.length > 0) markdownOk = false;
+    for (const issue of [...checked.issues, ...checked.warnings]) {
       diagnostics.push(
         makeDiagnostic({
           code: issue.code,

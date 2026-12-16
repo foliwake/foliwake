@@ -47,9 +47,7 @@ export const TABLE_PROBLEMS = {
     ),
   patternNotRegExp: (reason: string) => problem(`"pattern" is not a valid regular expression: ${reason}.`),
   byInvalid: () =>
-    problem(
-      '"by" must name a page field (lowercase letters, digits and "_", starting with a letter), e.g. "country".',
-    ),
+    problem('"by" must name a page field (lowercase letters, digits and "_", starting with a letter), e.g. "country".'),
   setsNotObject: () => problem('"sets" must be an object of sets.'),
   setNotDefault: (setName: string) =>
     problem(
@@ -101,6 +99,11 @@ export const PAGE_PROBLEMS = {
     problem(
       `"${table.by}: ${setName}" matches no set of ${table.file} (sets: ${knownSets.join(', ') || 'none'}).`,
       "Use one of the sets, or add it to the site's references.",
+    ),
+  kindUndeclared: (ref: string) =>
+    problem(
+      `The link to "${ref}" cannot be checked: the site has no code release yet, so no reference kind is known.`,
+      'Preview the site with its code: it makes release 1, and the preview checks the link.',
     ),
   /** `example`: a value of the table to show; `asCode`: how to write the reference as plain code. */
   valueInvalid: (table: ReferenceTable, ref: string, example: string | null, asCode: string) =>

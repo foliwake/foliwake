@@ -2,6 +2,7 @@
 // due refresh rows (each pass under the state lease, never while sleeping), settleInvalidation waits for
 // one operation's own rows after its commit. Rows held for an unconfigured cache are reported, not run.
 import type { InvalidationRow, OperationState } from './db.js';
+import { toldError } from '../observability/hidden-errors.js';
 import { messageOf } from './facts.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { InvalidationRun, InvalidationSettlement } from './publisher-types.js';
@@ -81,7 +82,7 @@ export function invalidationRun({ db, nowMs }: PublisherCore, steps: RunSteps) {
         reason =
           error instanceof StateLockedError
             ? `the state database is in use by another operation (${messageOf(error) ?? 'state locked'})`
-            : `the cache refresh could not run: ${messageOf(error) ?? String(error)}`;
+            : `the cache refresh could not run: ${toldError(error)}`;
       }
       // Rows held for an unconfigured cache cannot finish by waiting: report them at once.
       if (pending !== null && (!wait || pending.length === 0 || held === pending.length)) {
@@ -156,7 +157,7 @@ export function invalidationSettle({ db, nowMs }: PublisherCore, steps: RunSteps
         reason =
           error instanceof StateLockedError
             ? `the state database is in use by another operation (${messageOf(error) ?? 'state locked'})`
-            : `the cache refresh could not run: ${messageOf(error) ?? String(error)}`;
+            : `the cache refresh could not run: ${toldError(error)}`;
       }
       let state: OperationState | null = null;
       try {

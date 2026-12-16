@@ -6,6 +6,7 @@
 // Going elsewhere then needs an explicitly named release.
 import type { PreviewVersion, PublisherStatus } from '../../publish/index.js';
 import type { Scrub } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import type { CodeDeploy } from '../code/schemas.js';
 
 type Operation = PublisherStatus['operations'][number];
@@ -29,7 +30,14 @@ function newest(rows: readonly Operation[]): Operation | null {
 
 function attemptOf(row: Operation | null, scrub: Scrub, safeCode: (code: string | null) => string | null) {
   if (row === null) return null;
-  return { operationId: row.operation_id, state: row.state, message: optional(row.message, scrub), codeRelease: safeCode(row.code_release), sourceRevision: optional(row.source_revision, scrub), at: row.created_at };
+  return {
+    operationId: row.operation_id,
+    state: row.state,
+    message: optional(row.message, messageScrub(scrub)),
+    codeRelease: safeCode(row.code_release),
+    sourceRevision: optional(row.source_revision, scrub),
+    at: row.created_at,
+  };
 }
 
 const ROLLBACKS: ReadonlySet<string> = new Set(['rollback_full', 'rollback_code']);
@@ -38,7 +46,10 @@ const ROLLBACKS: ReadonlySet<string> = new Set(['rollback_full', 'rollback_code'
 function deployOf(record: CodeDeploy | null, scrub: Scrub) {
   if (record === null) return null;
   const { result, mode, revision, codeRelease, previewRelease, siteRelease, code, reason, gates, at } = record;
-  return { result, mode, revision, codeRelease, previewRelease, siteRelease, code, reason: optional(reason, scrub), gates: gates.map((g) => ({ ...g, detail: scrub(g.detail) })), at };
+  const scrubMessage = messageScrub(scrub);
+  const releases = { codeRelease, previewRelease, siteRelease };
+  const shownGates = gates.map((g) => ({ ...g, detail: scrubMessage(g.detail) }));
+  return { result, mode, revision, ...releases, code, reason: optional(reason, scrubMessage), gates: shownGates, at };
 }
 
 export function codeRolloutOf(status: PublisherStatus, version: PreviewVersion | null, scrub: Scrub, safeCode: (code: string | null) => string | null, deploy: { mode: 'auto' | 'manual'; lastDeploy: CodeDeploy | null } = { mode: 'auto', lastDeploy: null }) {

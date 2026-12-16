@@ -3,10 +3,21 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { withoutAbsolutePaths, withoutPaths } from '../../dist/shared/without-paths.js';
+import { withoutAbsolutePaths, withoutPaths, withoutServerPaths } from '../../dist/shared/without-paths.js';
 
 test('free text: absolute paths go, wherever they stand', () => {
-  for (const text of ['local:/srv/old-checkout', 'failed:/srv/private/key', 'path /custom-root/private/file', 'owns /a/b, /c/d', 'file:///srv/x', 'C:\\Users\\me\\x', 'see (/srv/x)', '~/secrets/k', '\\\\server\\share\\x', 'key=/srv/x']) {
+  for (const text of [
+    'local:/srv/old-checkout',
+    'failed:/srv/private/key',
+    'path /custom-root/private/file',
+    'owns /a/b, /c/d',
+    'file:///srv/x',
+    'C:\\Users\\me\\x',
+    'see (/srv/x)',
+    '~/secrets/k',
+    '\\\\server\\share\\x',
+    'key=/srv/x',
+  ]) {
     assert.doesNotMatch(withoutAbsolutePaths(text), /srv|custom-root|private|\/a\/b|\/c\/d|Users|secrets|server/, text);
   }
 });
@@ -16,18 +27,29 @@ test('free text: a page path is redacted too, it cannot be told from a filesyste
 });
 
 test('free text: URLs stay whole', () => {
-  for (const url of ['https://example.com/a/b', 'https://[::1]/docs/a', 'https://example.com/x?next=/docs/a', 'http://127.0.0.1:8090/x']) {
+  for (const url of [
+    'https://example.com/a/b',
+    'https://[::1]/docs/a',
+    'https://example.com/x?next=/docs/a',
+    'http://127.0.0.1:8090/x',
+  ]) {
     assert.equal(withoutAbsolutePaths(`see ${url} now`), `see ${url} now`);
   }
   assert.equal(withoutAbsolutePaths('see https://user:token@example.com/a'), 'see https://***@example.com/a');
 });
 
 test('free text: a known directory is not rewritten inside a URL', () => {
-  assert.equal(withoutAbsolutePaths('https://example.com/opt/state/x and /opt/state/db', ['/opt/state']), 'https://example.com/opt/state/x and <path>');
+  assert.equal(
+    withoutAbsolutePaths('https://example.com/opt/state/x and /opt/state/db', ['/opt/state']),
+    'https://example.com/opt/state/x and <path>',
+  );
 });
 
 test('free text: relative paths and the punctuation after a path stay', () => {
-  assert.equal(withoutAbsolutePaths('src/app.md:3 cannot /write, or /read. Try ./x'), 'src/app.md:3 cannot <path>, or <path>. Try ./x');
+  assert.equal(
+    withoutAbsolutePaths('src/app.md:3 cannot /write, or /read. Try ./x'),
+    'src/app.md:3 cannot <path>, or <path>. Try ./x',
+  );
 });
 
 test('free text: a known directory with spaces goes; any other path with spaces is best effort', () => {
@@ -38,4 +60,14 @@ test('free text: a known directory with spaces goes; any other path with spaces 
 test('the dashboard keeps its own rule', () => {
   assert.equal(withoutPaths('path /docs/a'), 'path /docs/a');
   assert.equal(withoutPaths('local:/srv/old-checkout'), 'local:/srv/old-checkout');
+});
+
+test('texts for an editor: pages stay, the folders of the server go', () => {
+  const hide = (text) => withoutServerPaths(text, ['/work/Acme state', undefined]);
+  assert.equal(
+    hide('Page /articles/a: look at https://example.com/home/a'),
+    'Page /articles/a: look at https://example.com/home/a',
+  );
+  assert.equal(hide('in /work/Acme state/tmp/x, again'), 'in <path> again');
+  assert.equal(hide('in /srv/x and C:\\Users\\x and file:///x/y'), 'in <path> and <path> and <path>');
 });

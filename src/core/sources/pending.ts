@@ -10,6 +10,7 @@ import { loadRegistry } from '../../sources/registry.js';
 import { findSource } from '../../sources/snapshots.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { scrubberFor } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { credentialedSite } from '../sites/settings.js';
 import { credentialsOfRuntime } from '../credentials/uses.js';
 
@@ -57,7 +58,7 @@ export async function pendingEdits(runtime: CoreRuntime, site: CoreSite, input: 
     const one = await sourcePending(config, source.id, { registry, scratchDir, cancelGraceMs: 2_000, credentials });
     checked.push({
       ...one,
-      reason: one.reason === null ? null : scrub(one.reason),
+      reason: one.reason === null ? null : messageScrub(scrub)(one.reason),
       changes: one.changes.map((c) => ({ ...c, path: scrub(c.path), modifiedBy: c.modifiedBy ? { name: scrub(c.modifiedBy.name) } : null })),
     });
   }
