@@ -5,7 +5,7 @@ import type { OutgoingHttpHeaders } from 'node:http';
 import { type StreamResult, contentRangeOf } from '@foliwake/versioned-repository/store';
 import { countedStream, openOrFail, refuseOverCeiling } from './asset-streams.js';
 import { Unavailable } from './errors.js';
-import type { AssetSize, HandlerState } from './handler-state.js';
+import type { HandlerState } from './handler-state.js';
 import { type RangesOnlyAnswer, decideRangesOnly, rangesOnlyAnswer } from './ranges-only.js';
 import { type Exchange, send, sendStream } from './responses.js';
 import { type ByteSpan, SLICES_HEADER } from './slices.js';
@@ -50,11 +50,10 @@ export function isByteCount(size: unknown): size is number {
 }
 
 /**
- * The size of an eligible media file, without its bytes, and whether it is proved: one record, because another
- * request may replace the remembered one at any time. The key names the bytes, so a size once read stays true. An
+ * The size of an eligible media file, without its bytes. The key names the bytes, so a size once read stays true. An
  * origin that cannot ask for a size cannot tell a small file from a large one, and sends neither.
  */
-export async function assetSize(state: HandlerState, key: string): Promise<AssetSize> {
+export async function assetSize(state: HandlerState, key: string): Promise<number> {
   const known = state.assetSizes.get(key);
   if (known !== undefined) return known;
   const { objectHead } = state;
@@ -62,16 +61,8 @@ export async function assetSize(state: HandlerState, key: string): Promise<Asset
   const facts = await orUnavailable(key, () => objectHead(key));
   if (facts.status === 'missing') throw new Unavailable(`eligible asset ${key} is missing from the store`);
   if (!isByteCount(facts.size)) throw new Unavailable(`asset ${key}: the store states ${facts.size} as its size`);
-  const size = { bytes: facts.size, isConfirmed: false };
-  state.assetSizes.set(key, size);
-  return size;
-}
-
-/** Keeps a size that the store stated with an answer to a range, not with metadata alone. */
-export function confirmAssetSize(state: HandlerState, key: string, bytes: number): AssetSize {
-  const size = { bytes, isConfirmed: true };
-  state.assetSizes.set(key, size);
-  return size;
+  state.assetSizes.set(key, facts.size);
+  return facts.size;
 }
 
 export function dropPart(opened: OpenedPart): void {
@@ -101,7 +92,7 @@ export async function openExactPart(
   const opened = await openSpan(state, key, span);
   const problem = partProblem(opened, span, size);
   if (problem === null) {
-    confirmAssetSize(state, key, size);
+    state.assetSizes.set(key, size);
     return opened as OpenedPart;
   }
   if (opened.status === 'ok') dropPart(opened);

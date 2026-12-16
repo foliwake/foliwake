@@ -203,6 +203,32 @@ describe('page shell component stylesheets', () => {
     assert.equal(css.status, 200, 'the linked stylesheet is served on the branch host');
   });
 
+  test('live, a descriptor whose read rejects: a 500 that no cache keeps, never a 304 for the whole page', async () => {
+    const descriptorKey = `code/${liveCd}/components/components.json`;
+    let isDown = true;
+    const get = async (key, ...rest) => {
+      if (isDown && key === descriptorKey) throw new Error('socket hang up');
+      return store.get(key, ...rest);
+    };
+    const { etag } = (await request(live.port, '/help')).headers;
+    const failing = await listen({ get }, { channel: 'live' });
+    try {
+      for (const headers of [{}, { 'If-None-Match': etag }]) {
+        const res = await request(failing.port, '/help', { headers });
+        assert.equal(res.status, 500);
+        assert.equal(res.headers['cache-control'], 'no-store');
+        assert.equal(res.headers.etag, undefined);
+      }
+      isDown = false;
+      const recovered = await request(failing.port, '/help');
+      assert.equal(recovered.status, 200);
+      assert.equal(recovered.headers.etag, etag);
+      assert.deepEqual(headLinks(recovered.text), shellLinks(liveCd, ['hero']));
+    } finally {
+      await failing.close();
+    }
+  });
+
   for (const name of ['missing', 'invalid']) {
     test(`live, descriptor ${name}: the page is served without component links, logged once`, async () => {
       for (let i = 0; i < 2; i += 1) {

@@ -134,7 +134,7 @@ describe('the bytes', () => {
 
 describe('what the store is asked', () => {
   test(
-    'the size once, then one range for each 200, for a HEAD too; nothing for an address that has no slice',
+    'the size once, one range for each 200, for a HEAD too, one byte for a 404; nothing for a wrong address',
     T,
     async () => {
       const { ask, reads } = await origin();
@@ -145,7 +145,9 @@ describe('what the store is asked', () => {
       await ask(sliceAddress(odd, last + 1));
       await ask(`${sliceAddress(odd, 0)}?v=1`);
       const first = `bytes=0-${SLICE - 1}`;
-      assert.deepEqual(reads, ['head', first, first, `bytes=${last * SLICE}-${odd.size - 1}`]);
+      const past = (last + 1) * SLICE;
+      const ofSlices = [first, first, `bytes=${last * SLICE}-${odd.size - 1}`];
+      assert.deepEqual(reads, ['head', ...ofSlices, `bytes=${past}-${past}`]);
     },
   );
 
@@ -174,7 +176,7 @@ describe('what the store is asked', () => {
     }
     assertAnswer(await ask(sliceAddress(odd, 9999)), NOT_FOUND);
     assert.deepEqual(calls, []);
-    assert.equal(reads.length, 5, 'one size and a read for each 200');
+    assert.equal(reads.length, 6, 'one size, a read for each 200 and one for the 404');
   });
 });
 

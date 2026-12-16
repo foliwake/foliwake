@@ -3,20 +3,23 @@
 //
 //   200, 304, 412   after one ranged read in which the store named exactly this span, its length and the file's size,
 //                   and sent exactly that many bytes; for a HEAD too
-//   404             when the file has no such slice, by a size that an answer to a range has stated
-//   503             whatever else the store does; the remembered size is then forgotten
+//   404             when the file has no such slice, by a size that the store stated with an answer to a range, asked
+//                   for by this very request
+//   503             whatever else the store does
+//
+// After a 404 and after a 503 no size is remembered: the same memory decides whether a file is sent whole (assets.ts),
+// and an object that is cut short for a while must not decide that for the time after its repair.
 //
 // Nothing here is offered to the origin's response cache.
 import { countedStream, refuseOverCeiling } from './asset-streams.js';
 import { type SliceAddress, sliceAddressOf } from './asset-urls.js';
 import { eligibleMediaKey } from './eligibility.js';
 import { NotFound, Unavailable } from './errors.js';
-import type { AssetSize, HandlerState } from './handler-state.js';
+import type { HandlerState } from './handler-state.js';
 import {
   type OpenedPart,
   type OpenedSpan,
   assetSize,
-  confirmAssetSize,
   dropPart,
   isByteCount,
   openExactPart,
@@ -42,24 +45,23 @@ function statedSize(opened: OpenedSpan, start: number): number | null {
 }
 
 /** Asks the store for one byte where the slice would start: its answer says how long the file is. */
-async function confirmedSize(state: HandlerState, { key, n }: SliceAddress): Promise<AssetSize> {
+async function provedSize(state: HandlerState, { key, n }: SliceAddress): Promise<number> {
   const start = n * SLICE_BYTES;
   const opened = await openSpan(state, key, { start, end: start });
   if (opened.status === 'ok') dropPart(opened);
   const size = statedSize(opened, start);
   if (size === null) throw new Unavailable(`asset ${key}: the store does not prove its size at byte ${start}`);
-  return confirmAssetSize(state, key, size);
+  return size;
 }
 
-/** The span of a slice and the size it was decided by. No slice by an unproved size: the size is proved first. */
+/** The span of a slice and the size it was decided by. "No such slice" is said only by a size proved here. */
 async function spanOf(state: HandlerState, address: SliceAddress): Promise<{ span: ByteSpan; size: number } | null> {
   const size = await assetSize(state, address.key);
-  const span = sliceSpan(address.n, size.bytes);
-  if (span !== null) return { span, size: size.bytes };
-  if (size.isConfirmed) return null;
-  const proved = await confirmedSize(state, address);
-  const provedSpan = sliceSpan(address.n, proved.bytes);
-  return provedSpan === null ? null : { span: provedSpan, size: proved.bytes };
+  const span = sliceSpan(address.n, size);
+  if (span !== null) return { span, size };
+  const proved = await provedSize(state, address);
+  const provedSpan = sliceSpan(address.n, proved);
+  return provedSpan === null ? null : { span: provedSpan, size: proved };
 }
 
 /** The bytes of an opened part, whole: they are held to their number before any header is sent. */
@@ -77,7 +79,10 @@ async function readSlice(state: HandlerState, address: SliceAddress): Promise<Bu
   const { key } = address;
   try {
     const found = await spanOf(state, address);
-    if (found === null) return null;
+    if (found === null) {
+      state.assetSizes.delete(key);
+      return null;
+    }
     refuseOverCeiling(state, key, found.size);
     const opened = await openExactPart(state, key, found.span, found.size);
     return await orUnavailable(key, () => bytesOfPart(opened, key));

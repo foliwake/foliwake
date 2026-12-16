@@ -57,12 +57,6 @@ export interface CacheTarget {
   siteRef?: SiteRefRecord;
 }
 
-/** A stored file's size, and whether an answer to a range has stated it in this process (ranges-only-assets.ts). */
-export interface AssetSize {
-  readonly bytes: number;
-  readonly isConfirmed: boolean;
-}
-
 export interface HandlerState extends IndexReadState {
   site: string;
   channel: Channel;
@@ -118,7 +112,7 @@ export interface HandlerState extends IndexReadState {
   /** The size of a stored object without its bytes; null when neither the streams nor the store can tell it. */
   objectHead: ((key: string) => Promise<HeadResult>) | null;
   /** Media key -> the size of the file, for the formats whose delivery depends on it (ranges-only-assets.ts). */
-  assetSizes: BoundedMap<AssetSize>;
+  assetSizes: BoundedMap<number>;
   /** Asset key -> the read in progress. */
   assetReads: Map<string, Promise<GetResult>>;
 }
@@ -221,7 +215,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     accessConfigs: new Map(),
     siteConfigs: new Map(),
     objectHead: objectHeadOf(options),
-    assetSizes: new BoundedMap<AssetSize>(ASSET_SIZE_ENTRIES, () => 1),
+    assetSizes: new BoundedMap<number>(ASSET_SIZE_ENTRIES, () => 1),
     assetReads: new Map(),
   };
 }
