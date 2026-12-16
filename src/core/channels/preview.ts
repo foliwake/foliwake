@@ -8,27 +8,28 @@ import path from 'node:path';
 import type { z } from 'zod';
 
 import { readPreviewPin } from '../../operations/content-operation.js';
+import { openDatabase } from '../../publish/db.js';
 import type { CredentialedSite, Site } from '../../sites/config.js';
 import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
 import { refusal, toCoreFailure } from '../errors.js';
 import { type Grant, requireGrant, requireSiteAccess } from '../grants.js';
 import type { Handler, Work, WorkContext } from '../operations/executor.js';
 import { executorOf } from '../operations/executor-of.js';
-import { afterReleaseOne } from '../operations/release-one.js';
+import { SITE_NO_RELEASE, afterReleaseOne, foundNoRelease } from '../operations/release-one.js';
 import type { Operation } from '../operations/schemas.js';
 import { openOperationTable } from '../operations/table.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { scrubberFor } from '../scrub.js';
 import { credentialedSite } from '../sites/settings.js';
 import { bundlesInUse, dropPreviewBundle, keepPreviewBundle, reclaimBundles } from './preview-bundles.js';
-import { missingRelease, pushedCode } from './preview-code.js';
+import { pushedCode, refusedBeforeRecord } from './preview-code.js';
 import { outcomeOf } from './publisher-work.js';
 import { type previewInput, previewWork } from './schemas.js';
 
 type Context = { runtime: CoreRuntime; grant: Grant | null };
 type PreviewInput = z.output<typeof previewInput>;
 type PreviewWork = z.output<typeof previewWork>;
-type Build = (onStarted: () => void) => Promise<Work>;
+type Build = (onStarted: (operationId: string) => void) => Promise<Work>;
 
 const NO_PREVIEWS = 'This server does not build previews through core.';
 const BEING_ACCEPTED = 'Another preview of this site is being accepted; try again.';
@@ -95,7 +96,7 @@ async function buildPreview(
   site: CredentialedSite,
   { pages, expect }: PreviewWork,
   compilationCode: string | null,
-  onStarted: () => void,
+  onStarted: (operationId: string) => void,
 ): Promise<Work> {
   work.stage('validating');
   const { result, refresh, warnings } = await work.runtime.runContent!(site.id, {
@@ -106,7 +107,7 @@ async function buildPreview(
     compilationCode,
     linkIntent: (db, intent) => {
       work.linkIntent(db, intent.operation_id);
-      onStarted();
+      onStarted(intent.operation_id);
     },
     // The expectation holds at the commit itself: right before the preview CAS (and again after a rebase).
     precommit: async () => {
@@ -142,21 +143,30 @@ async function buildOnReleaseOne(work: WorkContext, build: Build): Promise<Work>
   }
 }
 
+/** Whether the publisher's record of this preview says that it found no live release. */
+function recordedNoRelease(site: CredentialedSite, operationId: string): boolean {
+  const db = openDatabase(site.dbPath);
+  try {
+    const intent = db.loadIntent(operationId);
+    return intent !== null && foundNoRelease(intent);
+  } finally {
+    db.close();
+  }
+}
+
 /**
  * A preview on live code. On a site without any, it fails before it starts (no bindings yet) or the publisher
- * answers that there is nothing to build on (a first code that could not be prepared left the bindings): both are
+ * records that there is nothing to build on (a first code that could not be prepared left the bindings): both are
  * told as the missing release. Asked only then, so an ordinary preview makes no request for it.
  */
 async function buildOnLiveCode(site: CredentialedSite, build: Build): Promise<Work> {
-  let started = false;
+  let recorded: string | null = null;
   try {
-    const built = await build(() => (started = true));
-    if (built.outcome.error?.code !== 'PUBLISH_NOT_INITIALIZED') return built;
-    // Its own answer stands when the storage cannot be asked now.
-    const missing = await missingRelease(site).catch(() => null);
-    return missing ? { outcome: { state: 'failed', error: missing.coreError } } : built;
+    const built = await build((operationId) => (recorded = operationId));
+    const missing = recorded !== null && built.outcome.state === 'failed' && recordedNoRelease(site, recorded);
+    return missing ? { outcome: { state: 'failed', error: SITE_NO_RELEASE } } : built;
   } catch (error) {
-    throw started ? error : ((await missingRelease(site)) ?? error);
+    throw recorded === null ? await refusedBeforeRecord(site, error) : error;
   }
 }
 

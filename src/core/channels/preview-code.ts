@@ -5,7 +5,7 @@
 import { refreshTimeoutMs, settleCommitted } from '../../operations/content-operation.js';
 import { checkoutFromBundle } from '../../operations/site-creation.js';
 import { bucketHasLive } from '../../sites/binding-records.js';
-import { inspectBinding } from '../../sites/binding.js';
+import { SiteBindingError, inspectBinding } from '../../sites/binding.js';
 import type { CredentialedSite } from '../../sites/config.js';
 import { ensureBucket, openStore } from '../../store/index.js';
 import { withCheckout } from '../code/checkout.js';
@@ -95,7 +95,13 @@ export function pushedCode(work: WorkContext, site: CredentialedSite, code: Push
   });
 }
 
-/** The refusal of a preview without code on a site without live code; null: the site has a live release. */
-export async function missingRelease(site: CredentialedSite): Promise<CoreFailure | null> {
-  return (await hasRelease(site)) ? null : new CoreFailure(SITE_NO_RELEASE);
+/**
+ * The failure of a preview without code that was refused before the publisher recorded anything. A site without a
+ * release is told as that. So is one that had no bindings then and is ready now: release 1 was made in between.
+ * Storage or a state folder of another site is refused as that.
+ */
+export async function refusedBeforeRecord(site: CredentialedSite, error: unknown): Promise<unknown> {
+  const released = await hasRelease(site);
+  const unbound = error instanceof SiteBindingError && error.code === 'SITE_NOT_ADOPTED';
+  return released && !unbound ? error : new CoreFailure(SITE_NO_RELEASE);
 }

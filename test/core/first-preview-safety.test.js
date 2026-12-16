@@ -92,41 +92,69 @@ describe('release 1 of a first preview', { timeout: 180_000 }, () => {
     }
   }
 
-  /** A preview without code whose worker stops after the publisher recorded its failure, and `meanwhile`; recovered. */
-  async function recoveredWithoutCode(site, meanwhile = async () => {}) {
-    const recorded = Promise.withResolvers();
-    const stopped = Promise.withResolvers();
+  /** A runtime whose previews are held once the engine answered: `answered` is its code, `goOn` lets the worker go. */
+  function heldRuntime() {
+    const answered = Promise.withResolvers();
+    const goOn = Promise.withResolvers();
     const runContent = async (...args) => {
-      const answer = await sites.runtime.runContent(...args);
-      recorded.resolve(answer.result.code);
-      await stopped.promise;
-      return answer;
+      const run = sites.runtime.runContent(...args);
+      run.then(
+        ({ result }) => answered.resolve(result.code),
+        (error) => answered.resolve(error.code),
+      );
+      await Promise.allSettled([run, goOn.promise]);
+      return run;
     };
-    const caller = sites.as(admin, { ...sites.runtime, runContent });
+    return { runtime: { ...sites.runtime, runContent }, answered: answered.promise, goOn: goOn.resolve };
+  }
+
+  /** What became of a preview without code whose worker is held after the engine answered with `code`. */
+  async function previewHeldAt(site, code, finish) {
+    const held = heldRuntime();
     try {
-      const { id } = await caller.channels.preview(request(site, { code: null }));
-      assert.equal(await recorded.promise, 'PUBLISH_NOT_INITIALIZED', 'what the publisher recorded');
-      await meanwhile();
-      return await recover(site, id);
+      const accepted = await sites.as(admin, held.runtime).channels.preview(request(site, { code: null }));
+      assert.equal(await held.answered, code, 'what the engine answered');
+      return await finish(accepted, held);
     } finally {
-      stopped.resolve();
+      held.goOn();
     }
   }
+  const makeReleaseOne = async (site) => succeeded(await sites.preview(site, { code }));
 
   test('stopped after the publisher recorded the missing release: recovery says what the preview says', async () => {
     await createWithBadCode('unnamed');
     const { error } = await sites.preview('unnamed');
     assert.equal(error.code, 'SITE_NO_RELEASE');
-    const recovered = await recoveredWithoutCode('unnamed');
+    const stopped = ({ id }) => recover('unnamed', id);
+    const recovered = await previewHeldAt('unnamed', 'PUBLISH_NOT_INITIALIZED', stopped);
     assert.equal(recovered.state, 'failed');
     assert.deepEqual(recovered.error, error);
   });
 
-  test('recovery says the missing release also when release 1 was made after the preview stopped', async () => {
-    await createWithBadCode('later');
-    const makeReleaseOne = async () => succeeded(await sites.preview('later', { code }));
-    const recovered = await recoveredWithoutCode('later', makeReleaseOne);
-    assert.equal(recovered.error.code, 'SITE_NO_RELEASE');
+  test('release 1 made after the preview found none: recovery and the worker itself still say it', async () => {
+    const recovering = ({ site, id }) => recover(site, id);
+    const resuming = (accepted, held) => {
+      held.goOn();
+      return sites.wait(accepted);
+    };
+    for (const [site, ending] of Object.entries({ 'later-a': recovering, 'later-b': resuming })) {
+      await createWithBadCode(site);
+      const ended = await previewHeldAt(site, 'PUBLISH_NOT_INITIALIZED', async (accepted, held) => {
+        await makeReleaseOne(site);
+        return ending(accepted, held);
+      });
+      assert.deepEqual([ended.state, ended.error.code], ['failed', 'SITE_NO_RELEASE'], site);
+    }
+  });
+
+  test('the same on a site without bindings, where the engine refuses before it records anything', async () => {
+    succeeded(await sites.create('unbound'));
+    const ended = await previewHeldAt('unbound', 'SITE_NOT_ADOPTED', async (accepted, held) => {
+      await makeReleaseOne('unbound');
+      held.goOn();
+      return sites.wait(accepted);
+    });
+    assert.deepEqual([ended.state, ended.error.code], ['failed', 'SITE_NO_RELEASE']);
   });
 
   /** A runtime whose publisher answers release 1 with `answer`, after the real one ran when `real`. */

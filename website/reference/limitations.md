@@ -624,10 +624,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   folder, or from the first `code prepare`; the help of `--no-code` names only the second.
   - When the server stops after release 1 and before the preview, the code is live and the preview is not built:
     `operation recover` says so (`PREVIEW_INTERRUPTED`), and the next preview goes on from release 1.
-  - Before release 1 a site has nothing to recover from: when the server stops during a push or a first preview of
-    such a site, `operation recover` ends with `SITE_NOT_ADOPTED` until release 1 is made. After a stopped push, new
-    pushes are refused (`PUSH_BUSY`) as well, until
-    `code prepare` on the server has made release 1 and recovery has run. Without code on the server, make a new site.
+  - A new site is bound to its storage when its first code is prepared, also when that code is refused. Until then
+    there is nothing to recover from: when the server stops during a push or a first preview of such a site,
+    `operation recover` ends with `SITE_NOT_ADOPTED`. After a stopped push, new pushes are refused (`PUSH_BUSY`) as
+    well, until `code prepare` on the server has bound the site and recovery has run. Without code on the server, make
+    a new site. Once the site is bound, recovery runs, also without a release.
   - Until release 1 no reference kind is known: a link such as `[text](go:home)` is a warning in the first push, and
     the preview checks it with the code. Kinds named `data` or `file` do not pass that push.
 - A preview that brings code and `code prepare` take turns with the server's checkout of a site. `code deploy` and
