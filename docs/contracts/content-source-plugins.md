@@ -307,6 +307,24 @@ A path that is not a valid document path decides nothing (the item is read as wi
 
 *Null binding of local Markdown:* the bundled local-markdown plugin reports `binding: null` — a fixed exception. Moving its folder (changing `settings.root`) or replacing its contents is a change of the **same** source; a different content set needs a **new** source. Its ownership persists through the stable source ID and the Markdown front-matter IDs.
 
+*Missing working folders:* a local Markdown source is read from its folder (`settings.root`) when the content root is
+put together, by `dev`, `page check`, `page changes`, preview and publish. A folder that does not exist, is not a
+folder or cannot be read refuses the operation with `SOURCE_FOLDER_MISSING`; it is never read as an empty one. When
+the process has no file handles left (`EMFILE`, `ENFILE`), that is the error, and not a missing folder. With several
+sources, a file or folder in it that is gone, cannot be read or is no longer a file while the sources are copied
+together refuses it in the same way. A file whose copy fails is copied once more, read and written as two steps: a
+read that fails then is reported as trouble of the source, a write that fails as an error of the copy. Folders are
+checked one source after another, so sources before it may have been read by then, and the page ledger may have been
+brought up to date with the store. Guaranteed is that no preview and no publication is made from what is left: the
+refs of preview and live stay. The error names the source; the folder is named only on the computer that runs the
+command, never in an answer of a server, a dashboard job or an integration command. Of an error of the file system the
+messages in those (errors, reasons, diagnostics) tell only its code and the call that failed (`EACCES: permission
+denied, open`), no file, and nothing of the message after the first name it quotes; the log of the server has its
+words. Titles, names and revisions are content: the rule does not touch them. An empty folder is a valid source
+without pages. Where the pinned copy is made from the folder itself (one source), a folder or a part of it that is
+gone or unreadable then fails the operation with `PUBLISH_CONTENT_MISSING`, with the same guarantee. A sync of the
+source reports `SOURCE_UNAVAILABLE`, as for any source that cannot be reached.
+
 *Stale sources:* a preview/publish that would use a stale source's older snapshot is refused with three ways out: sync the failing source, name pages of healthy sources explicitly, or `--use-selected <source>`. A truncated failure list (more than 1000 failed items) counts as a whole-source failure. Pages of a stale source that did not fail themselves are published from its older snapshot with a warning.
 
 *Identity, paths and provenance:*

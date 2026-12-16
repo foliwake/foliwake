@@ -12,6 +12,7 @@ import type { Operation } from '../operations/schemas.js';
 import type { CoreRuntime } from '../runtime.js';
 import { credentialsOfRuntime } from '../credentials/uses.js';
 import { scrubberFor } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { credentialedSite } from '../sites/settings.js';
 import { outcomeOf } from './publisher-work.js';
 import type { changesInput, publishAnswerSchema, publishInput } from './schemas.js';
@@ -59,8 +60,14 @@ export const publishHandler: Handler = async (work) => {
     linkIntent: (db, intent) => work.linkIntent(db, intent.operation_id),
     resync: { credentials: credentialsOfRuntime(work.runtime) },
   });
-  const settled = outcomeOf(outcome.result, scrub, { warnings: outcome.warnings.map(scrub) });
+  const scrubMessage = messageScrub(scrub);
+  const settled = outcomeOf(outcome.result, scrub, { warnings: outcome.warnings.map(scrubMessage) });
   if (settled.state !== 'succeeded' || !outcome.refresh) return { outcome: settled };
-  const delivery = outcome.refresh.state === 'pending' ? { state: 'pending' as const, reason: scrub(outcome.refresh.reason ?? 'not finished') } : { state: outcome.refresh.state === 'done' ? ('done' as const) : ('not_required' as const) };
+  const { state, reason } = outcome.refresh;
+  if (state === 'pending') {
+    const delivery = { state, reason: scrubMessage(reason ?? 'not finished') } as const;
+    return { outcome: { ...settled, delivery } };
+  }
+  const delivery = { state: state === 'done' ? ('done' as const) : ('not_required' as const) };
   return { outcome: { ...settled, delivery } };
 };

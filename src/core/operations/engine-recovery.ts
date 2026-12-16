@@ -4,6 +4,7 @@
 // awaited until a deadline and those left stay recorded for the next run.
 import type { CoreRuntime } from '../runtime.js';
 import type { Scrub } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 
 export interface CacheRefresh {
   state: 'done' | 'pending';
@@ -28,6 +29,7 @@ export interface EngineRecovery {
 }
 
 export async function recoverEngine(runtime: CoreRuntime, siteId: string, { waitMs, scrub }: { waitMs: number | null; scrub: Scrub }): Promise<EngineRecovery> {
+  const scrubMessage = messageScrub(scrub);
   const publisher = await runtime.openPublisher(siteId, {});
   try {
     const recovered = await publisher.recover();
@@ -47,14 +49,21 @@ export async function recoverEngine(runtime: CoreRuntime, siteId: string, { wait
     return {
       interrupted: recovered.operations.length,
       branches: settledBranches,
-      blockWarnings: recovered.operations.flatMap((operation) => operation.blockWarnings ?? []).map((warning) => ({ code: warning.code, block: scrub(warning.block), pages: warning.pages, message: scrub(warning.message) })),
+      blockWarnings: recovered.operations
+        .flatMap((operation) => operation.blockWarnings ?? [])
+        .map((warning) => ({
+          code: warning.code,
+          block: scrub(warning.block),
+          pages: warning.pages,
+          message: scrubMessage(warning.message),
+        })),
       cacheRefresh: {
         state: unfinished ? 'pending' : 'done',
         processed: recovered.invalidations.processed + (refresh?.processed ?? 0),
         notRequired: (recovered.invalidations.notRequired ?? 0) + (refresh?.notRequired ?? 0),
         pending,
         held: refresh ? (refresh.held ?? 0) : (recovered.invalidations.held ?? 0),
-        reason: reason === null ? null : scrub(reason),
+        reason: reason === null ? null : scrubMessage(reason),
         timeoutMs: waitMs ?? 0,
       },
       live: status.live && { generation: status.live.generation, siteRelease: status.live.site_release },

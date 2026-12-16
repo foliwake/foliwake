@@ -2,6 +2,21 @@
 
 **A page fails validation.** Run `pnpm foliwake page check`. The diagnostic names a file, line, column and fix. Check front matter, component field names and local image paths. In local development, inspect `http://127.0.0.1:3000/_dev/diagnostics`.
 
+**The content folder of a source is missing (`SOURCE_FOLDER_MISSING`).** The folder of the named `local-markdown`
+source, or a part of it, does not exist, is a file, or cannot be read. `foliwake dev`, `page check`, `page changes`,
+`preview` and `publish` stop with this error; no preview or publication is made without the pages of the source, so
+the earlier preview and the live site stay as they were. Create the folder, correct `settings.root`
+of the source (a relative path starts at the folder of the configuration file), or let the account that runs the
+command read it. An empty folder is fine: it is a source without pages yet.
+
+- `source mappings check` without `--source` looks only at the sources that have `mappings`.
+- With `--content`, where a command accepts it, that folder is read in place of the sources, and theirs are not
+  checked.
+- `dev` checks when it starts. What it does when a folder goes later is in the
+  [limitations](/reference/limitations#missing-source-folders).
+- When the folder of a site with one source, or a part of it, goes or cannot be read while a preview or a publication
+  copies it, the operation fails with `PUBLISH_CONTENT_MISSING`. The earlier preview and the live site stay here too.
+
 **The store cannot be reached.** Start local storage with `pnpm store:up`, or check the configured `storage.endpoint` and credentials. Only release 1 (the first `code prepare` of a site) creates a missing bucket. Run `pnpm foliwake site list` to inspect the configured binding without publishing.
 
 **A code release is refused because inputs are dirty.** Commit changes in the site's frontend Git repository, then run `pnpm foliwake code prepare` again. This check is separate from editing Markdown drafts.

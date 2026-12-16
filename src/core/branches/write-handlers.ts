@@ -13,6 +13,7 @@ import type { Handler, WorkContext } from '../operations/executor.js';
 import type { Step } from '../operations/schemas.js';
 import { type Outcome, unsettledDeletions } from '../operations/table.js';
 import { scrubberFor } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { credentialedSite } from '../sites/settings.js';
 import { ensureRevision } from '../code/fetch-revision.js';
 import { type BranchResultCore, branchBootstrapInput, branchRemoveInput, branchUpdateInput } from './write-schemas.js';
@@ -46,6 +47,7 @@ function branchResult(work: WorkContext, answer: BranchResult | BranchDeleteResu
   // The three answers share their field names; each has some of them.
   const fields: Partial<Record<string, unknown>> = { ...answer };
   const text = (value: unknown): string | null => (typeof value === 'string' ? scrub(value) : null);
+  const message = (value: unknown): string | null => (typeof value === 'string' ? messageScrub(scrub)(value) : null);
   const label = answer.label ?? null;
   const host = typeof fields.host === 'string' ? fields.host : null;
   const shown = (answer.state === 'done' || answer.state === 'noop') && !('releasedHost' in answer) && label !== null;
@@ -55,13 +57,13 @@ function branchResult(work: WorkContext, answer: BranchResult | BranchDeleteResu
     label,
     state: answer.state,
     code: text(fields.code),
-    message: text(fields.message),
+    message: message(fields.message),
     generation: typeof fields.generation === 'number' ? fields.generation : null,
     selection: text(fields.selection),
     codeRelease: text(fields.codeRelease),
     sourceRevision: text(fields.sourceRevision),
     host,
-    hostNote: text(fields.hostNote),
+    hostNote: message(fields.hostNote),
     releasedHost: text(fields.releasedHost),
     previewUrl: shown ? branchPreviewUrl(work.settings, host ?? label) : null,
     siteBranchUrl: shown ? siteBranchUrl(work.settings, label, host) : null,

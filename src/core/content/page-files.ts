@@ -11,12 +11,23 @@ const HIDDEN_PATH = '<path>';
 const isInside = (relative: string): boolean => relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 const posix = (relative: string): string => relative.split(path.sep).join('/') || '.';
 
+interface PageFileRules {
+  cwd: string;
+  contentRoot: string;
+  scrub: Scrub;
+  /** For `text`, which is a message; by default `scrub`. */
+  scrubMessage?: Scrub;
+}
+
 /**
  * `cwd`: what the engine's file paths are relative to. A file inside it keeps its path
  * (`content/notes.md`), one in the content root outside it is named from there
  * (`notes.md`), and any other climbing path is hidden.
  */
-export function pageFileNames({ cwd, contentRoot, scrub }: { cwd: string; contentRoot: string; scrub: Scrub }): { file: Scrub; text: Scrub } {
+export function pageFileNames({ cwd, contentRoot, scrub, scrubMessage = scrub }: PageFileRules): {
+  file: Scrub;
+  text: Scrub;
+} {
   const name = (relative: string): string => {
     const absolute = path.resolve(cwd, relative.replaceAll('\\', '/')); // a Windows path goes up on any platform
     const fromCwd = path.relative(cwd, absolute);
@@ -29,6 +40,6 @@ export function pageFileNames({ cwd, contentRoot, scrub }: { cwd: string; conten
       const scrubbed = scrub(file);
       return scrubbed.includes('..') ? name(scrubbed) : scrubbed;
     },
-    text: (text) => scrub(text).replace(CLIMBING, name),
+    text: (text) => scrubMessage(text).replace(CLIMBING, name),
   };
 }

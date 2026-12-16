@@ -6,6 +6,7 @@ import { type PreviewVersion, type PublisherStatus, isSiteReleaseId } from '../.
 import { organizationOf } from '../grants.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { type Scrub, scrubberFor } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { readDeployRecord } from '../code/deploy-record.js';
 import { codeRolloutOf } from './code-rollout.js';
 import { fileLimitsStatus } from './file-status.js';
@@ -43,7 +44,7 @@ function safeOperation(operation: Operation, scrub: Scrub) {
   return {
     ...operation,
     pages: pageIds(operation.pages),
-    message: scrubOptional(operation.message, scrub),
+    message: scrubOptional(operation.message, messageScrub(scrub)),
     rollback_to: rollbackTarget(operation.rollback_to),
     code_release: operationCode(operation.code_release),
     source_revision: scrubOptional(operation.source_revision, scrub),
@@ -52,7 +53,7 @@ function safeOperation(operation: Operation, scrub: Scrub) {
       ...warning,
       block: scrub(warning.block),
       pages: pageIds(warning.pages),
-      message: scrub(warning.message),
+      message: messageScrub(scrub)(warning.message),
     })),
   };
 }
@@ -93,7 +94,11 @@ export async function readSiteStatus(runtime: CoreRuntime, site: CoreSite) {
       live: status.live && { ...status.live, source_revision: scrubOptional(status.live.source_revision, scrub), source_repository: safeRepository(status.live.source_repository, scrub) },
       previewVersion: previewVersion && safePreviewVersion(previewVersion, scrub),
       operations: status.operations.map((operation) => safeOperation(operation, scrub)),
-      pendingByCache: status.pendingByCache.map((owed) => ({ ...owed, target: scrubOptional(owed.target, scrub), lastError: scrubOptional(owed.lastError, scrub) })),
+      pendingByCache: status.pendingByCache.map((owed) => ({
+        ...owed,
+        target: scrubOptional(owed.target, scrub),
+        lastError: scrubOptional(owed.lastError, messageScrub(scrub)),
+      })),
       cache: { configured: status.cache.configured, target: scrubOptional(status.cache.target, scrub) },
       codeRollout: codeRolloutOf(status, previewVersion, scrub, operationCode, deploy),
       files,

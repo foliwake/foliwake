@@ -8,6 +8,7 @@ import { attemptSelected } from '../../sources/selection-evidence.js';
 import { readSelection } from '../../sources/snapshots.js';
 import type { Site } from '../../sites/config.js';
 import type { Scrub } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { type ResolveBranch, branchVerdict, isBranchWork } from './branch-verdict.js';
 import { engineError } from './engine-errors.js';
 import { storageError } from '../sites/storage/errors.js';
@@ -75,7 +76,7 @@ export function intentOutcome(intent: PublishIntent, scrub: Scrub): Outcome {
     operationId: intent.operation_id,
     state: intent.state,
     code: intent.error_code ?? null,
-    message: intent.message == null ? null : scrub(intent.message),
+    message: intent.message == null ? null : messageScrub(scrub)(intent.message),
     siteRelease: intent.target?.site_release ?? null,
     generation: intent.target?.generation ?? null,
     // A preparation has no target: what it prepared is on the intent itself.
@@ -96,7 +97,11 @@ export function intentOutcome(intent: PublishIntent, scrub: Scrub): Outcome {
     case 'failed':
     case 'conflict':
     case 'superseded':
-      return { state: 'failed', result, error: engineError(intent.error_code ?? 'PUBLISH_FAILED', scrub(intent.message ?? intent.state)) };
+      return {
+        state: 'failed',
+        result,
+        error: engineError(intent.error_code ?? 'PUBLISH_FAILED', result.message ?? intent.state),
+      };
     default:
       // The publisher's recovery could not decide (its store did not answer): ask again later.
       return { state: 'unknown', result, error: { code: 'COMMIT_UNKNOWN', category: 'unavailable', retryable: true, message: 'Whether this operation committed is not known yet; run recovery again.' } };

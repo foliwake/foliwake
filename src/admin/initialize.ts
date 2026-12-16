@@ -23,7 +23,7 @@ import { RepositoryError } from '../sites/repository.js';
 import { StoreError, checkStoreCapabilities, openStore, ensureBucket, invalidateStoreCapabilities } from '../store/index.js';
 import { StateLockedError } from '../shared/state-lock.js';
 import { ApiError } from './errors.js';
-import { withoutPaths } from '../shared/without-paths.js';
+import { messageText } from './message-text.js';
 
 export interface InitializeResult {
   state: 'initialized' | 'already-initialized';
@@ -48,10 +48,10 @@ function failure(error: unknown, site: Site): ApiError {
     }
     return new ApiError(503, 'STORAGE_UNAVAILABLE', `The bucket could not be used (${error.kind}). Nothing public changed; details are in the admin process output.`);
   }
-  if (error instanceof SiteBindingError) return new ApiError(409, error.code, withoutPaths(error.message, site));
-  if (error instanceof RepositoryError) return new ApiError(422, error.code, withoutPaths(error.message, site));
-  if (error instanceof StateLockedError) return new ApiError(409, error.code, withoutPaths(error.message, site));
-  if (error instanceof PublishError) return new ApiError(422, error.code, withoutPaths(error.message, site));
+  if (error instanceof SiteBindingError) return new ApiError(409, error.code, messageText(error.message, site));
+  if (error instanceof RepositoryError) return new ApiError(422, error.code, messageText(error.message, site));
+  if (error instanceof StateLockedError) return new ApiError(409, error.code, messageText(error.message, site));
+  if (error instanceof PublishError) return new ApiError(422, error.code, messageText(error.message, site));
   if (error instanceof ConfigError) return new ApiError(422, 'CREDENTIALS_MISSING', `Storage credential variable(s) ${site.missingCredentials.join(', ')} are not set for the admin process. Nothing was written.`);
   return new ApiError(500, 'INITIALIZE_FAILED', 'Preparing storage failed unexpectedly; details are in the admin process output. Nothing was published.');
 }
@@ -88,7 +88,8 @@ export async function initializeSite(site: Site, { requestedBy = 'admin' }: { re
         return { state: 'already-initialized', site: site.id, generation: null, siteRelease: null, codeRelease: null, sourceRevision: null, livePages: 0, message: `Site "${site.id}" is already initialized. Nothing was written.` };
       }
       if (!['committed', 'done'].includes(result.state)) {
-        throw new ApiError(422, result.code ?? 'INITIALIZE_FAILED', withoutPaths(result.message ?? `Initialization ended in state ${result.state}.`, site));
+        const problem = messageText(result.message ?? `Initialization ended in state ${result.state}.`, site);
+        throw new ApiError(422, result.code ?? 'INITIALIZE_FAILED', problem);
       }
       return {
         state: 'initialized',

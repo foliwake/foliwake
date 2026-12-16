@@ -297,7 +297,8 @@ function sitePartFailure(cause: unknown): CoreFailure | null {
     return fail({ code: cause.code, category: 'conflict', retryable: false, message }, cause);
   }
   if (cause instanceof SourceError) {
-    const message = SOURCE_ERROR_TEXTS[cause.code] ?? 'The content sources of this site refused this operation.';
+    const refused = 'The content sources of this site refused this operation.';
+    const message = cause.shown ?? SOURCE_ERROR_TEXTS[cause.code] ?? refused;
     return fail({ code: cause.code, category: 'refused', retryable: false, message }, cause);
   }
   return null;

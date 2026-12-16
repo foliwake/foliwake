@@ -14,7 +14,7 @@ import path from 'node:path';
 import { createRawReader } from '@foliwake/versioned-repository/foliwake-records';
 import type { Env } from '@foliwake/release-formats/brand';
 import { type SourceInputs, readSourceInputs } from '../operations/source-inputs.js';
-import { withoutPaths } from '../shared/without-paths.js';
+import { messageText } from './message-text.js';
 import { type Site, assertCredentials } from '../sites/config.js';
 import { type PendingOptions, type SourcePending, sourcePending } from '../sources/pending.js';
 import type { PluginRegistry } from '../sources/registry.js';
@@ -57,7 +57,8 @@ async function readRefs(site: Site, timeoutMs: number): Promise<{ refs: PendingR
     };
     return { refs: { preview: await ref('preview'), live: await ref('live'), selected }, error: null };
   } catch (error) {
-    return { refs: { preview: null, live: null, selected }, error: withoutPaths(error instanceof Error ? error.message : String(error), site) };
+    const problem = messageText(error instanceof Error ? error.message : String(error), site);
+    return { refs: { preview: null, live: null, selected }, error: problem };
   }
 }
 
@@ -93,12 +94,27 @@ export class PendingChecks {
       const sources = await Promise.all(
         site.sources.map((source) =>
           this.#check(site, source.id, { registry: options.registry, env: options.env, timeoutMs: options.timeoutMs, cancelGraceMs: 2_000, scratchDir: this.#scratch }).catch(
-            (error: unknown): SourcePending => ({ source: source.id, status: 'unavailable', code: 'PENDING_CHECK_FAILED', reason: withoutPaths(error instanceof Error ? error.message : String(error), site), checkedAt: new Date(started).toISOString(), retryAfterMs: null, counts: { changed: 0, new: 0, removed: 0, unknown: 0 }, changes: [] }),
+            (error: unknown): SourcePending => ({
+              source: source.id,
+              status: 'unavailable',
+              code: 'PENDING_CHECK_FAILED',
+              reason: messageText(error instanceof Error ? error.message : String(error), site),
+              checkedAt: new Date(started).toISOString(),
+              retryAfterMs: null,
+              counts: { changed: 0, new: 0, removed: 0, unknown: 0 },
+              changes: [],
+            }),
           ),
         ),
       );
       const { refs, error } = await readRefs(site, options.timeoutMs);
-      const answer: SitePending = { site: site.id, checkedAt: new Date(started).toISOString(), sources: sources.map((s) => ({ ...s, reason: s.reason === null ? null : withoutPaths(s.reason, site) })), refs, refsError: error };
+      const answer: SitePending = {
+        site: site.id,
+        checkedAt: new Date(started).toISOString(),
+        sources: sources.map((s) => ({ ...s, reason: s.reason === null ? null : messageText(s.reason, site) })),
+        refs,
+        refsError: error,
+      };
       const retry = Math.max(0, ...sources.map((s) => s.retryAfterMs ?? 0));
       const done = this.#now();
       this.#cache.set(key, { at: done, until: done + Math.max(CACHE_MS, retry), answer });
