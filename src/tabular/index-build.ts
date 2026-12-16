@@ -29,10 +29,14 @@ import { onInterrupt } from './scratch.js';
 import { siteSecrets } from './site-secrets.js';
 import { writeAll } from './write-all.js';
 
-export interface BuildOptions {
-  inputs: string[];
+export interface BuildOptions extends PlannedBuild {
   datasetFile: string;
   fileName: string;
+}
+
+/** A build whose plan is accepted already. */
+export interface PlannedBuild {
+  inputs: string[];
   out: string;
   blockSize: number;
   memoryBytes: number;
@@ -41,6 +45,8 @@ export interface BuildOptions {
   delimiter?: CsvDelimiter;
   /** The site configuration file the command chose; absent when there is none (no secret check). */
   configFile?: string;
+  /** Called before the first row of each input, with the number of rows read before it. */
+  onInput?: (input: string, rowsBefore: number) => void;
 }
 
 export interface BuildReport {
@@ -103,10 +109,11 @@ interface ReadCounts {
 }
 
 /** Reads every input row in order, projects it and adds its record to the sort. */
-async function sortRows(options: BuildOptions, projector: RowProjector, sorter: ExternalSorter): Promise<ReadCounts> {
+async function sortRows(options: PlannedBuild, projector: RowProjector, sorter: ExternalSorter): Promise<ReadCounts> {
   const counts = { rows: 0, notPublic: 0 };
   for (const input of options.inputs) {
     const spec = inputSpec(input, options.format, options.delimiter);
+    options.onInput?.(input, counts.rows);
     for await (const row of withInputName(inputRows(spec), input)) {
       counts.rows += 1;
       const projected = projector.project(row, counts.rows);
@@ -123,7 +130,7 @@ async function* withInputName<T>(rows: AsyncGenerator<T>, input: string): AsyncG
     yield* rows;
   } catch (error) {
     if (error instanceof TabularError && error.code === 'INPUT_INVALID' && !error.message.startsWith(input)) {
-      throw new TabularError(error.code, `${input}: ${error.message}`);
+      throw new TabularError(error.code, `${input}: ${error.message}`, error.fault);
     }
     throw error;
   }
@@ -219,7 +226,7 @@ function checkCounts(sorted: number, written: number): void {
   }
 }
 
-async function build(options: BuildOptions, plan: AcceptedFilePlan, work: string, partial: string) {
+async function build(options: PlannedBuild, plan: AcceptedFilePlan, work: string, partial: string) {
   const secrets = await siteSecrets(options.configFile);
   const projector = new RowProjector(plan, secrets.leaksSecret);
   const sorter = new ExternalSorter(work, options.memoryBytes);
@@ -236,7 +243,11 @@ async function build(options: BuildOptions, plan: AcceptedFilePlan, work: string
 
 /** Builds one indexed file. Nothing is left at `out` unless the whole check passed; scratch is always removed. */
 export async function buildIndexFile(options: BuildOptions): Promise<BuildReport> {
-  const plan = await planOf(options);
+  return buildPlanned(options, await planOf(options));
+}
+
+/** The same with an accepted plan. */
+export async function buildPlanned(options: PlannedBuild, plan: AcceptedFilePlan): Promise<BuildReport> {
   const scratch: string[] = [];
   // Watched before any scratch exists and until it is gone: an interruption at any point removes what was made.
   const stopWatching = onInterrupt(scratch);
@@ -262,7 +273,7 @@ function withScratchNote(error: unknown, left: string[]): unknown {
 }
 
 /** Builds, checks and moves the file into place; the report holds counts and names only. */
-async function finished(options: BuildOptions, plan: AcceptedFilePlan, work: string, partial: string) {
+async function finished(options: PlannedBuild, plan: AcceptedFilePlan, work: string, partial: string) {
   const { counts, report, levels, secrets, sorter } = await build(options, plan, work, partial);
   return {
     file: plan.file.name,

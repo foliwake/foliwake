@@ -107,6 +107,21 @@ function csvHeader(fields: string[], path: string): Map<string, number> {
   return header;
 }
 
+/**
+ * The fields of the header record of a CSV input, or null when it has none. The text is parsed line by line, so nothing
+ * after the header is looked at.
+ */
+export async function headerFields(spec: InputSpec): Promise<string[] | null> {
+  const parser = new CsvParser(spec.delimiter);
+  for await (const text of textChunks(spec)) {
+    for (const line of text.split(/(?<=\n)/)) {
+      const [header] = parser.push(line);
+      if (header !== undefined) return header;
+    }
+  }
+  return parser.end()[0] ?? null;
+}
+
 async function* csvRows(spec: InputSpec): AsyncGenerator<SourceRow> {
   const parser = new CsvParser(spec.delimiter);
   let header: Map<string, number> | null = null;
@@ -120,7 +135,8 @@ async function* csvRows(spec: InputSpec): AsyncGenerator<SourceRow> {
       }
       if (fields.length !== header.size) {
         const rule = `record ${record} has ${fields.length} fields, the header ${header.size}`;
-        throw new TabularError('INPUT_INVALID', `${spec.path}: ${rule}`);
+        const fault = { kind: 'width', record, fields: fields.length, columns: header.size } as const;
+        throw new TabularError('INPUT_INVALID', `${spec.path}: ${rule}`, fault);
       }
       yield csvRow(header, fields);
     }

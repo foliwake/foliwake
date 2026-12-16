@@ -16,8 +16,9 @@ const COMMA = Uint8Array.of(0x2c);
 const CLOSE = Uint8Array.of(0x5d);
 
 function duplicate(a: SortEntry, b: SortEntry, what: string): TabularError {
-  const [first, second] = [a.ordinal, b.ordinal].sort((x, y) => x - y);
-  return new TabularError('ROW_INVALID', `rows ${first} and ${second} have the same ${what}`);
+  const rows: [number, number] = [Math.min(a.ordinal, b.ordinal), Math.max(a.ordinal, b.ordinal)];
+  const message = `rows ${rows[0]} and ${rows[1]} have the same ${what}`;
+  return new TabularError('ROW_INVALID', message, { kind: 'same-key', rows });
 }
 
 async function* singleRecords(entries: AsyncIterable<SortEntry>): AsyncGenerator<RecordOut> {

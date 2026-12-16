@@ -1189,7 +1189,7 @@ foliwake drive to-docs --tree "<Drive>/Lessons/Georgia" --mappings rules.json --
 
 ### `foliwake index build`
 
-Build one indexed file (.fwix) from CSV or JSONL rows, under the public-projection policy of a dataset document: only authorized columns, only public rows, an accepted schema, and no credential value that the site configuration names (when there is one; otherwise it says "no secret check"). Prints names and counts, never row values
+Build one indexed file (.fwix), in which a page looks up rows by a key. From one CSV table: name the column to look rows up by with --key. All columns, or those of --columns, go into the file as text, and the command names them before it begins: anybody can read a published file. It stops when the name of a column looks personal and you did not name it in --columns; that is a hint, not a check. From CSV or JSONL under a dataset document (--dataset and --file): only authorized columns, only public rows, types, groups of rows, and an accepted schema. No credential value that the site configuration names gets into a file, when there is a configuration. Prints names and counts, never row values
 
 ```text
 foliwake index build [INPUT] [flags]
@@ -1198,17 +1198,21 @@ foliwake index build [INPUT] [flags]
 | Flag | Description |
 | --- | --- |
 | `--block-size <value>` | uncompressed block size: 4k to 1m, a power of two |
+| `--columns <value>` | with --key: only these columns, and the key (default: all): code,name |
 | `--config <value>` | the site configuration whose credential values rows are checked against |
 | `--dataset <value>` | the dataset document (tabular-dataset/1) |
-| `--delimiter <value>` | CSV delimiter |
+| `--delimiter <value>` | CSV delimiter (--key finds it by itself) |
 | `--file <value>` | the file entry of the document to build |
 | `--format <value>` | input format when the names do not tell |
 | `--json` | Format output as json. |
+| `--key <value>` | for one table: the column to look rows up by, or several: country,city |
 | `--memory <value>` | the sort buffer capacity, at least 1m; growing, sorting and merging add short-lived copies and small buffers (see the limitations) |
 | `--out <value>` | the .fwix to write (replaced only after the whole check passes) |
 | `--work <value>` | the folder for a private work folder (default: the system temp folder) |
 
 ```bash
+foliwake index build data/airports.csv --key code --out content/data/airports.fwix
+foliwake index build trains.csv --key line,station --columns line,station,time --out trains.fwix
 foliwake index build stores.csv --dataset stores.dataset.json --file stores --out data/stores.fwix
 foliwake index build part-1.jsonl.gz part-2.jsonl.gz --dataset d.json --file openings --out o.fwix
 ```

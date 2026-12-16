@@ -53,7 +53,8 @@ export class CsvParser {
   }
 
   private error(rule: string): TabularError {
-    return new TabularError('INPUT_INVALID', `CSV record ${this.records + 1}: ${rule}`);
+    const record = this.records + 1;
+    return new TabularError('INPUT_INVALID', `CSV record ${record}: ${rule}`, { kind: 'csv', record, rule });
   }
 
   /** Counts one character (UTF-16 unit) of the raw record, in UTF-8 bytes (a surrogate pair is 4). */

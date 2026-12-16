@@ -13,7 +13,8 @@ function fileColumns(dataset: Dataset, name: string): string[] {
     .map((c) => c.name);
 }
 
-async function columnsOf(file: string): Promise<string[] | null> {
+/** The columns of the rows in an indexed file, or null when it has none or is no such file. */
+export async function columnsOf(file: string): Promise<string[] | null> {
   let opened: Awaited<ReturnType<typeof fileRangeSource>> | null = null;
   try {
     opened = await fileRangeSource(file);

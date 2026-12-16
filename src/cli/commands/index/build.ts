@@ -1,7 +1,12 @@
-// `foliwake index build <input…> --dataset <file> --file <name> --out <file.fwix>` (design §9.3).
+// `foliwake index build <table.csv> --key <column> --out <file.fwix>` for one table, and
+// `foliwake index build <input…> --dataset <file> --file <name> --out <file.fwix>` under a dataset document (design §9.3).
 import path from 'node:path';
 
 import { Args, Command, Flags } from '@oclif/core';
+
+import type { CsvDelimiter } from '@foliwake/tabular-core';
+
+import type { PlannedBuild } from '../../../tabular/index-build.js';
 
 const MIN_MEMORY = 1_048_576;
 
@@ -27,14 +32,35 @@ async function chosenConfiguration(configFlag: string | undefined): Promise<stri
   return choice.file;
 }
 
+interface TableFlags {
+  key: string;
+  columns: string | undefined;
+}
+
+interface DocumentFlags {
+  dataset: string;
+  file: string;
+  format: 'csv' | 'jsonl' | undefined;
+}
+
+type ModeFlags = { [name in keyof TableFlags | keyof DocumentFlags]: string | undefined };
+
+const delimiterOf = (flag: string): CsvDelimiter => (flag === 'tab' ? '\t' : (flag as ',' | ';'));
+
 export default class IndexBuild extends Command {
   static description =
-    'Build one indexed file (.fwix) from CSV or JSONL rows, under the public-projection policy of a dataset ' +
-    'document: only authorized columns, only public rows, an accepted schema, and no credential value that the ' +
-    'site configuration names (when there is one; otherwise it says "no secret check"). Prints names and counts, ' +
-    'never row values';
+    'Build one indexed file (.fwix), in which a page looks up rows by a key.\n\n' +
+    'From one CSV table: name the column to look rows up by with --key. All columns, or those of --columns, go into ' +
+    'the file as text, and the command names them before it begins: anybody can read a published file. It stops when ' +
+    'the name of a column looks personal and you did not name it in --columns; that is a hint, not a check.\n\n' +
+    'From CSV or JSONL under a dataset document (--dataset and --file): only authorized columns, only public rows, ' +
+    'types, groups of rows, and an accepted schema.\n\n' +
+    'No credential value that the site configuration names gets into a file, when there is a configuration. Prints ' +
+    'names and counts, never row values';
 
   static examples = [
+    '<%= config.bin %> index build data/airports.csv --key code --out content/data/airports.fwix',
+    '<%= config.bin %> index build trains.csv --key line,station --columns line,station,time --out trains.fwix',
     '<%= config.bin %> index build stores.csv --dataset stores.dataset.json --file stores --out data/stores.fwix',
     '<%= config.bin %> index build part-1.jsonl.gz part-2.jsonl.gz --dataset d.json --file openings --out o.fwix',
   ];
@@ -51,8 +77,10 @@ export default class IndexBuild extends Command {
   static enableJsonFlag = true;
 
   static flags = {
-    dataset: Flags.string({ description: 'the dataset document (tabular-dataset/1)', required: true }),
-    file: Flags.string({ description: 'the file entry of the document to build', required: true }),
+    key: Flags.string({ description: 'for one table: the column to look rows up by, or several: country,city' }),
+    columns: Flags.string({ description: 'with --key: only these columns, and the key (default: all): code,name' }),
+    dataset: Flags.string({ description: 'the dataset document (tabular-dataset/1)' }),
+    file: Flags.string({ description: 'the file entry of the document to build' }),
     out: Flags.string({
       description: 'the .fwix to write (replaced only after the whole check passes)',
       required: true,
@@ -66,7 +94,7 @@ export default class IndexBuild extends Command {
     }),
     work: Flags.string({ description: 'the folder for a private work folder (default: the system temp folder)' }),
     format: Flags.string({ description: 'input format when the names do not tell', options: ['csv', 'jsonl'] }),
-    delimiter: Flags.string({ description: 'CSV delimiter', options: [',', ';', 'tab'] }),
+    delimiter: Flags.string({ description: 'CSV delimiter (--key finds it by itself)', options: [',', ';', 'tab'] }),
     config: Flags.string({ description: 'the site configuration whose credential values rows are checked against' }),
   };
 
@@ -82,35 +110,103 @@ export default class IndexBuild extends Command {
       this.error('--block-size is a power of two from 4k to 1m', { exit: 2 });
     }
     if (memoryBytes === null || memoryBytes < MIN_MEMORY) this.error('--memory is a size of at least 1m', { exit: 2 });
+    const options: PlannedBuild = {
+      inputs,
+      out: flags.out,
+      blockSize,
+      memoryBytes,
+      ...(flags.work === undefined ? {} : { workDir: flags.work }),
+      ...(flags.delimiter === undefined ? {} : { delimiter: delimiterOf(flags.delimiter) }),
+    };
+    const { key, columns, dataset, file, config } = flags;
+    const format = flags.format as 'csv' | 'jsonl' | undefined;
+    this.checkMode({ key, columns, dataset, file, format });
+    if (key === undefined) return this.underDocument(options, { dataset: dataset!, file: file!, format }, config);
+    return this.fromTable(options, { key, columns }, config);
+  }
+
+  /** One of the two ways to build, and nothing that belongs to the other. */
+  private checkMode({ key, columns, dataset, file, format }: ModeFlags): void {
+    if (key === undefined) {
+      if (columns !== undefined) this.error('--columns goes with --key', { exit: 2 });
+      if (dataset !== undefined && file !== undefined) return;
+      const table = 'For one CSV table, name the column to look rows up by: --key <column>.';
+      this.error(`${table} Under a dataset document: --dataset <file> and --file <name>.`, { exit: 2 });
+    }
+    if (dataset !== undefined || file !== undefined) {
+      this.error('--key builds one table without a dataset document: leave out --dataset and --file', { exit: 2 });
+    }
+    if (format === 'jsonl') this.error('--key takes a CSV table; JSONL needs a dataset document', { exit: 2 });
+  }
+
+  private async underDocument(options: PlannedBuild, named: DocumentFlags, config: string | undefined) {
     const { buildIndexFile } = await import('../../../tabular/index-build.js');
-    const { describeIndexError } = await import('../../../tabular/describe.js');
     try {
-      const configFile = await chosenConfiguration(flags.config);
+      const configFile = await chosenConfiguration(config);
       const report = await buildIndexFile({
-        inputs,
-        datasetFile: flags.dataset,
-        fileName: flags.file,
-        out: flags.out,
-        blockSize,
-        memoryBytes,
-        ...(flags.work === undefined ? {} : { workDir: flags.work }),
-        ...(flags.format === undefined ? {} : { format: flags.format as 'csv' | 'jsonl' }),
-        ...(flags.delimiter === undefined
-          ? {}
-          : { delimiter: flags.delimiter === 'tab' ? '\t' : (flags.delimiter as ',' | ';') }),
+        ...options,
+        datasetFile: named.dataset,
+        fileName: named.file,
+        ...(named.format === undefined ? {} : { format: named.format }),
         ...(configFile === undefined ? {} : { configFile }),
       });
-      this.log(`Built ${path.resolve(flags.out)}: dataset ${report.dataset}, file ${report.file}`);
+      this.log(`Built ${path.resolve(options.out)}: dataset ${report.dataset}, file ${report.file}`);
       this.log(`  rows read ${report.rows}, not public ${report.notPublic}, records ${report.records}`);
       this.log(`  ${report.blocks} blocks, ${report.levels} index level(s), ${report.bytes} bytes; whole check passed`);
       this.log(`  columns: ${report.columns.join(', ')}`);
       this.log(`  schema ${report.schemaDigest}; ${report.secretCheck}`);
-      for (const left of report.scratchLeft) this.warn(`could not remove the scratch folder ${left}`);
+      this.warnOfScratch(report.scratchLeft);
       return report;
     } catch (error) {
-      const message = describeIndexError(error);
-      if (message !== null) this.error(message, { exit: 1 });
-      throw error;
+      return this.refuse(error);
     }
+  }
+
+  private async fromTable(options: PlannedBuild, names: TableFlags, config: string | undefined) {
+    const { buildTable } = await import('../../../tabular/key-build.js');
+    const { countOf, publicLine, TableProblem } = await import('../../../tabular/key-messages.js');
+    const { columns } = names;
+    const table = {
+      ...options,
+      key: names.key,
+      program: this.program(),
+      ...(columns === undefined ? {} : { columns }),
+    };
+    try {
+      const configFile = await chosenConfiguration(config);
+      const build = { ...table, ...(configFile === undefined ? {} : { configFile }) };
+      const report = await buildTable(build, (what) => {
+        this.log(publicLine(what.columns));
+        if (what.added.length > 0) this.log(`New since the file that is there now: ${what.added.join(', ')}`);
+      });
+      this.log(`Built ${options.out}: ${countOf(report.records, 'row')}, ${report.bytes} bytes, checked.`);
+      this.log(`Look rows up by ${report.key.join(' and ')}.`);
+      if (configFile !== undefined) this.log(`${report.secretCheck}.`);
+      this.warnOfScratch(report.scratchLeft);
+      return report;
+    } catch (error) {
+      if (!(error instanceof TableProblem)) return this.refuse(error);
+      if (this.jsonEnabled()) this.error(error.message, { exit: 1 });
+      // As it is: the frame and the line breaks of an oclif error would spoil the commands to copy.
+      this.logToStderr(error.message);
+      return this.exit(1);
+    }
+  }
+
+  /** How the person started this program, for a command to copy. */
+  private program(): string {
+    const { bin } = this.config;
+    return process.env.npm_command === 'exec' ? `npx ${bin}` : bin;
+  }
+
+  private warnOfScratch(folders: readonly string[]): void {
+    for (const left of folders) this.warn(`could not remove the scratch folder ${left}`);
+  }
+
+  private async refuse(error: unknown): Promise<never> {
+    const { describeIndexError } = await import('../../../tabular/describe.js');
+    const message = describeIndexError(error);
+    if (message !== null) this.error(message, { exit: 1 });
+    throw error;
   }
 }

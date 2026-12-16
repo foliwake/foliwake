@@ -424,6 +424,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - An indexed file is public data once it is published: anyone with its address can read it whole, block by
     block (the index lists first keys, every block its keys). Rebuilding or rolling back does not take an
     earlier published file off the internet while a release in the history names it.
+  - `index build --key` takes CSV tables only and writes every value as text: a page turns `"41.66"` into a number
+    itself, and a range of keys follows the order of text (`"10"` comes before `"9"`). Typed columns, filters, groups
+    and several files from one table need a dataset document. It stops at column names that look personal in
+    English; that is a hint, not a check: other languages and the values are not looked at. The same tag
+    (`<name of the file>/1`) is written whatever the columns are: give the file another name when a column is
+    renamed, removed or changes its meaning, or an old page reads it wrongly without a message.
+  - `index build` under a dataset document counts a column that the CSV header lacks as empty. With
+    `"public": {"when": …}` a misspelt column or a wrong delimiter therefore gives a file without records and no error.
   - `index build` reads CSV and JSONL, plain or `.gz`; no Parquet. Payloads are rows (`row-json/1`,
     `row-json-group/1`); opaque `bytes` payloads come only from an application's own builder through
     `@foliwake/indexed-file`. Pages from rows (`pages`, `datasetPage`) wait for the planned `tabular` source plugin.
