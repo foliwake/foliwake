@@ -195,10 +195,12 @@ export function serverSettings(
   const port = overrides.port ?? portOf(get('PORT', env), 8080);
   const origin = originOf(get('PUBLIC_ORIGIN', env) ?? `http://localhost:${port}`);
   const domain = (get('DOMAIN', env) ?? origin.hostname).toLowerCase();
-  if (!DOMAIN.test(domain))
+  if (!DOMAIN.test(domain)) {
     throw new SettingsError(
-      `FOLIWAKE_DOMAIN must be a host name such as example.com (sites get <site>.live.<domain>); got ${JSON.stringify(domain)}.`,
+      'FOLIWAKE_DOMAIN must be a host name such as example.com (sites get <site>.live.<domain>); ' +
+        `got ${JSON.stringify(domain)}.`,
     );
+  }
   const ownerEmail = get('OWNER_EMAIL', env) ?? null;
   if (ownerEmail !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail))
     throw new SettingsError(`FOLIWAKE_OWNER_EMAIL must be an e-mail address; got ${JSON.stringify(ownerEmail)}.`);

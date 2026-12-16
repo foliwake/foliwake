@@ -59,6 +59,10 @@ async function withPreviewTokens(project: ProjectConfig): Promise<ProjectConfig>
   return loaded;
 }
 
+const openPreviewWarning = (siteId: string): string =>
+  `Sites: the preview of ${siteId} needs no credential (it names no preview token); ` +
+  'anyone who can reach it can read it.';
+
 /** The origins for the configuration file; in server mode they follow its site store. */
 export async function startOriginSet({
   configFile,
@@ -88,11 +92,7 @@ export async function startOriginSet({
   }));
   for (const { server } of servers) await server.verifyBindings();
   const warnOpen = (next: ProjectConfig) => {
-    for (const site of next.sites.values())
-      if (!site.previewToken)
-        log(
-          `Sites: the preview of ${site.id} needs no credential (it names no preview token); anyone who can reach it can read it.`,
-        );
+    for (const site of next.sites.values()) if (!site.previewToken) log(openPreviewWarning(site.id));
     return previewSitesOf(next);
   };
   let sites = warnOpen(project);

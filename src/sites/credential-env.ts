@@ -198,13 +198,17 @@ export const ENGINE_VARIABLES: ReadonlySet<string> = new Set([
 
 /** Why `name` cannot be a credential variable, or null. `what` names the field in the message. */
 export function credentialEnvProblem(name: unknown, what: string): string | null {
-  if (typeof name !== 'string' || !NAME.test(name))
-    return `${what} must be the NAME of an environment variable (upper case, digits, underscore), never the secret itself`;
+  if (typeof name !== 'string' || !NAME.test(name)) {
+    const form = 'the NAME of an environment variable (upper case, digits, underscore)';
+    return `${what} must be ${form}, never the secret itself`;
+  }
   const own = OWN_PREFIXES.find((prefix) => name.startsWith(prefix));
   if (own) {
     const rest = name.slice(own.length);
-    if (ENGINE_VARIABLES.has(rest))
-      return `${what}: ${name} is one of Foliwake's own variables, not a credential this file may name; use a variable of its own, such as MYSITE_S3_ACCESS_KEY`;
+    if (ENGINE_VARIABLES.has(rest)) {
+      const advice = 'use a variable of its own, such as MYSITE_S3_ACCESS_KEY';
+      return `${what}: ${name} is one of Foliwake's own variables, not a credential this file may name; ${advice}`;
+    }
     if (SITE_CREDENTIAL_DEFAULTS.has(rest)) return null;
   }
   if (SYSTEM_NAMES.has(name) || SYSTEM_PREFIXES.some((prefix) => name.startsWith(prefix)))

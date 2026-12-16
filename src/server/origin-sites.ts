@@ -8,6 +8,16 @@ import type { CredentialedSite, ProjectConfig, Site } from '../sites/config.js';
 import { orgHostLabelOf } from '../sites/org.js';
 import type { Store } from '../store/types.js';
 
+/** Ends each refusal of a new list of sites. */
+const PREVIOUS_STAY = 'the previous sites stay.';
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+function withoutCredentials({ id, missingCredentials }: Pick<Site, 'id' | 'missingCredentials'>): string {
+  const names = missingCredentials.join(', ');
+  return `Sites: ${id} is not served: its storage credential variable(s) ${names} are not set in this process.`;
+}
+
 export type ServedSite = OriginSite & { previewToken: string | null };
 
 /** Stores by site, kept across reloads: an unchanged site keeps its store object, so the origin keeps its handler. */
@@ -100,24 +110,18 @@ export async function followStoredSites({
       queue = queue
         .then(() => prepare(loaded))
         .then(serve, (error: unknown) =>
-          log.error(
-            `Sites: revision ${loaded.sitesRevision} is not served (${error instanceof Error ? error.message : String(error)}); the previous sites stay.`,
-          ),
+          log.error(`Sites: revision ${loaded.sitesRevision} is not served (${messageOf(error)}); ${PREVIOUS_STAY}`),
         );
     },
     onError(error) {
-      log.error(
-        `Sites: the database could not be read again (${error instanceof Error ? error.message : String(error)}); the previous sites stay.`,
-      );
+      log.error(`Sites: the database could not be read again (${messageOf(error)}); ${PREVIOUS_STAY}`);
     },
   });
   function serve(next: ProjectConfig): void {
     const ready = [...next.sites.values()].filter((site): site is CredentialedSite => {
       if (site.store === null) return false; // a local project entry: never on a server's listeners
       if (site.missingCredentials.length === 0) return true;
-      log.error(
-        `Sites: ${site.id} is not served: its storage credential variable(s) ${site.missingCredentials.join(', ')} are not set in this process.`,
-      );
+      log.error(withoutCredentials(site));
       return false;
     });
     const served = ready.map((site: Site & CredentialedSite) => servedSite(site, storeOf(site), slices));
@@ -128,9 +132,7 @@ export async function followStoredSites({
         `Sites: now serving revision ${next.sitesRevision}: ${served.map((site) => site.id).join(', ') || 'no sites'}`,
       );
     } catch (error) {
-      log.error(
-        `Sites: revision ${next.sitesRevision} is not served (${error instanceof Error ? error.message : String(error)}); the previous sites stay.`,
-      );
+      log.error(`Sites: revision ${next.sitesRevision} is not served (${messageOf(error)}); ${PREVIOUS_STAY}`);
     }
   }
 }
