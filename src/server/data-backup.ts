@@ -30,6 +30,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 const SNAPSHOTS = '.backup-snapshots';
 const MANIFEST = 'foliwake-backup.json';
+/** The mode of a database, in the archive and in a restored folder. */
+const PRIVATE_FILE = 0o600;
 const SQLITE_MAGIC = 'SQLite format 3\0';
 /** Skipped by name anywhere in the folder: the start lock and SQLite's live side files. */
 const SKIPPED_NAMES = new Set(['.first-start.lock']);
@@ -107,9 +109,13 @@ function chownToFolderOwner(dataDir: string): void {
   }
 }
 
-/** A consistent copy of one database (its committed state, WAL included). */
+/**
+ * A consistent copy of one database (its committed state, WAL included), private to its owner. SQLite would make the
+ * file with the mode of any new file, and a store refuses a database that others may read; it fills an empty one.
+ */
 function snapshot(source: string, target: string): void {
   mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+  writeFileSync(target, '', { mode: PRIVATE_FILE });
   const db = new DatabaseSync(source);
   try {
     db.exec('PRAGMA busy_timeout = 30000');
@@ -205,6 +211,8 @@ export async function restoreDataDir(
   const databases = manifestDatabases(readFileSync(manifest, 'utf8'));
   for (const rel of databases) {
     mkdirSync(path.dirname(path.join(dataDir, rel)), { recursive: true, mode: 0o700 });
+    // Archives of earlier versions hold databases that everyone may read.
+    chmodSync(path.join(staging, rel), PRIVATE_FILE);
     renameSync(path.join(staging, rel), path.join(dataDir, rel));
   }
   rmSync(staging, { recursive: true, force: true });
