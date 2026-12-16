@@ -3,7 +3,8 @@
 // `206` with `Content-Range`; a range past the end is `416` with `Content-Range: bytes */<size>`; any other form
 // is ignored and the whole file sent; `If-Range` with any value but the ETag sends the whole file; HEAD ignores
 // Range. A large file of a kind delivered by ranges only gets the origins' own decision (contract §8.6.8) and is never
-// sent whole. The handle is closed before an answer without a body, and when the transfer of one with a body ends.
+// sent whole: its range is read into memory (2 MiB at most), the file compared once more, and only then sent.
+// The handle is closed before an answer without a body, and when the transfer of one with a body ends.
 import { createHash } from 'node:crypto';
 import type { FileHandle } from 'node:fs/promises';
 import type { IncomingHttpHeaders, OutgoingHttpHeaders, ServerResponse } from 'node:http';
@@ -12,7 +13,7 @@ import { Transform, type TransformCallback, pipeline } from 'node:stream';
 import { decideRangesOnly, ifNoneMatchHits, rangesOnlyAnswer } from '@foliwake/origin/server';
 import { contentRangeOf, resolveByteRange } from '@foliwake/versioned-repository/store';
 
-import { BASE_HEADERS } from './local-code.js';
+import { BASE_HEADERS, NotFound } from './local-code.js';
 
 /** The open file and what its check found. The handle is closed by the answer. */
 export interface DevRangedFile {
@@ -125,6 +126,26 @@ function streamBytes(res: ServerResponse, file: DevRangedFile, span: ByteSpan): 
   });
 }
 
+/** The bytes of one span, once the open file is known to be still the checked one; NotFound when it changed. */
+async function unchangedBytes(file: DevRangedFile, { start, end }: ByteSpan): Promise<Buffer> {
+  const bytes = Buffer.alloc(end - start + 1);
+  let filled = 0;
+  while (filled < bytes.length) {
+    const { bytesRead } = await file.handle.read(bytes, filled, bytes.length - filled, start + filled);
+    if (bytesRead === 0) throw new NotFound();
+    filled += bytesRead;
+  }
+  if (!(await file.isUnchanged())) throw new NotFound();
+  return bytes;
+}
+
+// Nothing of a changed file goes out: the headers with the ETag are written after the comparison.
+async function sendPart(res: ServerResponse, file: DevRangedFile, answer: DevAnswer & { bytes: ByteSpan }) {
+  const bytes = await unchangedBytes(file, answer.bytes).finally(() => file.handle.close());
+  res.writeHead(answer.status, answer.headers);
+  res.end(bytes);
+}
+
 /** Answers `request` from `file`: 304, 200 whole, 206 one range, 416, or 403 for a file sent in parts only. */
 export async function answerDevFile(res: ServerResponse, request: DevRangeRequest, file: DevRangedFile): Promise<void> {
   const answer = answerOf(request, file);
@@ -134,6 +155,7 @@ export async function answerDevFile(res: ServerResponse, request: DevRangeReques
     res.end(answer.text);
     return;
   }
+  if (file.rangesOnly) return sendPart(res, file, { ...answer, bytes: answer.bytes });
   try {
     res.writeHead(answer.status, answer.headers);
     streamBytes(res, file, answer.bytes);

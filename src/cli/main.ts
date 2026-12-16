@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { Config, flush, handle, run, settings } from '@oclif/core';
 
 import { commandWordsFirst, projectCommand } from './command-words.js';
+import { applyDefaultConfig } from './default-config.js';
 import { nameShellOfUnknownUser } from './unnamed-user.js';
 
 /** The command line for oclif: as given, or with the command words moved before the flags given first. */
@@ -37,6 +38,7 @@ export async function main(argv: string[]): Promise<number> {
   // The engine runs from dist/; oclif must not look for TypeScript sources beside it.
   settings.enableAutoTranspile = false;
   nameShellOfUnknownUser();
+  applyDefaultConfig();
   await registerEngine();
   try {
     // Traces (OTEL_EXPORTER_OTLP_ENDPOINT): exported while the command or server runs, flushed before its exit.

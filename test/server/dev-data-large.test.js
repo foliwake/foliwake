@@ -4,14 +4,20 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { rename, rm, writeFile } from 'node:fs/promises';
+import { open, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { pointerBytes } from '../../dist/files/pointer.js';
 import { createDevServer } from '../../dist/server/server.js';
 import { siteWith } from '../content/data-helpers.js';
-import { FWIX_TYPE, INDEXED_DATA, indexedFileOfSize, withBrokenHead } from '../files/indexed-helpers.js';
+import {
+  FWIX_TYPE,
+  INDEXED_DATA,
+  indexedFileOfSize,
+  withBrokenHead,
+  withBrokenTail,
+} from '../files/indexed-helpers.js';
 
 const T = { timeout: 120_000 };
 const SIZE = 64 * 1024 * 1024 + 1;
@@ -29,7 +35,7 @@ before(async () => {
     'data/games.fwix': whole,
     'data/games.fwix.ptr': pointerOf(whole),
     'data/alone.fwix': whole,
-    'data/other.fwix': damaged,
+    'data/other.fwix': withBrokenTail(whole),
     'data/other.fwix.ptr': pointerOf(whole),
     'data/damaged.fwix': damaged,
     'data/damaged.fwix.ptr': pointerOf(damaged),
@@ -64,6 +70,7 @@ test('one without a pointer, not the file of its pointer, or with a damaged head
   for (const name of ['alone.fwix', 'other.fwix', 'damaged.fwix']) {
     assert.equal((await get(name, 'bytes=0-99')).status, 404, name);
   }
+  assert.equal((await get('alone.fwix')).status, 404, 'a whole GET too: there is no such file on this site');
 });
 
 test('a file that was served is a 404 once its pointer is gone', T, async () => {
@@ -73,4 +80,18 @@ test('a file that was served is a 404 once its pointer is gone', T, async () => 
   assert.equal((await get('games.fwix', 'bytes=0-99')).status, 404);
   await writeFile(pointer, pointerOf(whole));
   assert.equal((await get('games.fwix', 'bytes=0-99')).status, 206);
+});
+
+test('a file that was served is a 404 once a byte behind its head is another one', T, async () => {
+  assert.equal((await get('games.fwix', 'bytes=0-99')).status, 206);
+  const place = SIZE - 12;
+  const file = await open(path.join(dir, 'content', 'data', 'games.fwix'), 'r+');
+  try {
+    await file.write(Buffer.from([whole[place] ^ 1]), 0, 1, place);
+    assert.equal((await get('games.fwix', 'bytes=0-99')).status, 404);
+    await file.write(Buffer.from([whole[place]]), 0, 1, place);
+    assert.equal((await get('games.fwix', 'bytes=0-99')).status, 206);
+  } finally {
+    await file.close();
+  }
 });

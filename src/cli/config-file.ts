@@ -1,6 +1,6 @@
 // Which project configuration a command uses:
 //   1. --config <file>
-//   2. FOLIWAKE_CONFIG (the server image presets it to the server's own file: source `preset`)
+//   2. FOLIWAKE_CONFIG, which an installation may fill with its default (default-config.ts: source `default`)
 //   3. ./foliwake.config.json in the current folder, only when this computer
 //      trusts it as it is now (src/shared/config-trust.ts), or when it names no
 //      credential variable and no address beyond this computer
@@ -8,18 +8,24 @@
 // Nothing else is searched: no parent folders, no other names. Discovery
 // fails closed: only "no such file" means absent; any other problem stops the
 // command (it never falls back to a signed-in server).
-import { existsSync, lstatSync, statSync } from 'node:fs';
+import { lstatSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 import { envName, setting } from '@foliwake/release-formats/brand';
 
 import { CONFIG_FILE_NAME, type ProjectConfig } from '../sites/config.js';
-import { ConfigRequiredError, ConfigUnreadableError, ConfigUntrustedError } from '../sites/config-required.js';
+import {
+  ConfigRequiredError,
+  ConfigUnreadableError,
+  ConfigUntrustedError,
+  DefaultConfigUnreadableError,
+} from '../sites/config-required.js';
 import { isTrusted } from '../shared/config-trust.js';
 import { needsNoTrust } from '../shared/config-trust-free.js';
+import { isDefaultConfig } from './default-config.js';
 
-/** `preset`: FOLIWAKE_CONFIG names the server's own file, as its image sets it for every command. */
-export type ConfigSource = 'flag' | 'env' | 'preset' | 'folder';
+/** `default`: the file an installation offers when nobody names one (default-config.ts). */
+export type ConfigSource = 'flag' | 'env' | 'default' | 'folder';
 
 export interface ConfigChoice {
   /** Absolute path. */
@@ -29,30 +35,28 @@ export interface ConfigChoice {
 
 /** The configuration file in `cwd`, or null when there is none. Anything unclear throws CONFIG_UNREADABLE. */
 export function folderConfig(cwd: string): string | null {
-  const file = path.join(cwd, CONFIG_FILE_NAME);
+  return existingConfig(path.join(cwd, CONFIG_FILE_NAME), (detail) => new ConfigUnreadableError(detail));
+}
+
+/** `file` when it is there, null when it is not; anything unclear throws what `unreadable` makes of the reason. */
+function existingConfig(file: string, unreadable: (detail: string) => Error): string | null {
   // Absent only when there is no directory entry at all: a link whose target is
   // missing is an entry, so it is unreadable, never "no configuration".
   try {
     lstatSync(file);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw new ConfigUnreadableError((error as NodeJS.ErrnoException).code ?? (error as Error).message);
+    throw unreadable((error as NodeJS.ErrnoException).code ?? (error as Error).message);
   }
   let stats;
   try {
     stats = statSync(file);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    throw new ConfigUnreadableError(code === 'ENOENT' ? 'it is a link to a missing file' : (code ?? (error as Error).message));
+    throw unreadable(code === 'ENOENT' ? 'it is a link to a missing file' : (code ?? (error as Error).message));
   }
-  if (!stats.isFile()) throw new ConfigUnreadableError('it is not a file');
+  if (!stats.isFile()) throw unreadable('it is not a file');
   return file;
-}
-
-/** Where `foliwake server` keeps its configuration (one-port/first-start.ts); null without a data folder. */
-function serverConfig(env: NodeJS.ProcessEnv): string | null {
-  const dataDir = setting('DATA_DIR', env);
-  return dataDir ? path.resolve(dataDir, CONFIG_FILE_NAME) : null;
 }
 
 let announced = false;
@@ -77,10 +81,7 @@ function trustOf(found: string, env: NodeJS.ProcessEnv): string | null {
 export function chooseConfig(flag: string | undefined, { env = process.env, cwd = process.cwd(), announce = true }: { env?: NodeJS.ProcessEnv; cwd?: string; announce?: boolean } = {}): ConfigChoice | null {
   if (flag) return { file: path.resolve(cwd, flag), source: 'flag' };
   const fromEnv = setting('CONFIG', env);
-  if (fromEnv) {
-    const file = path.resolve(cwd, fromEnv);
-    return { file, source: file === serverConfig(env) ? 'preset' : 'env' };
-  }
+  if (fromEnv) return { file: path.resolve(cwd, fromEnv), source: isDefaultConfig(env) ? 'default' : 'env' };
   const found = folderConfig(cwd);
   if (!found) return null;
   const why = trustOf(found, env);
@@ -93,14 +94,17 @@ export function chooseConfig(flag: string | undefined, { env = process.env, cwd 
 }
 
 /**
- * The same for a command that also works without any configuration. A preset is not the user's choice: the
- * folder's own file comes before it, and a preset file that does not exist is no configuration.
+ * The same for a command that also works without any configuration. An installation's default is not the user's
+ * choice: the folder's own file comes before it, and a default that is not there is no configuration. One that is
+ * there and cannot be read stops the command: to go on would drop the checks that the file asks for.
  */
 export function chooseOptionalConfig(flag: string | undefined, env = process.env): ConfigChoice | null {
   const choice = chooseConfig(flag, { env, announce: false });
-  if (choice?.source !== 'preset') return choice;
+  if (choice?.source !== 'default') return choice;
   const ofFolder = chooseConfig(undefined, { env: { ...env, [envName('CONFIG')]: undefined }, announce: false });
-  return ofFolder ?? (existsSync(choice.file) ? choice : null);
+  if (ofFolder) return ofFolder;
+  const file = existingConfig(choice.file, (detail) => new DefaultConfigUnreadableError(choice.file, detail));
+  return file === null ? null : choice;
 }
 
 /** The configuration file to use (absolute), or CONFIG_REQUIRED. */

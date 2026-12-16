@@ -36,10 +36,6 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `docker pull ghcr.io/foliwake/foliwake:main`, then `foliwake dev --image ghcr.io/foliwake/foliwake:main`. Without
   `--image`, `dev` uses the image of the Docker instance that the folder is linked to, or of the only instance on the
   computer, which the pull does not change.
-- With the engine's `foliwake`, `FOLIWAKE_CONFIG` still comes before `FOLIWAKE_SERVER` until the engine pins the next
-  `@foliwake/cli` release: inside the Docker image (which sets `FOLIWAKE_CONFIG` for its own commands) a command
-  meant for a server needs `--server`. The image keeps `FOLIWAKE_CONFIG`: `docker exec … foliwake account link` and
-  the other in-container commands find the server's configuration with it.
 - On `foliwake server`, links to live and preview (dashboard, history banner, branch previews) name the public port
   only for `localhost` site domains. A site domain of its own on a port other than 80/443 (for example
   `FOLIWAKE_PUBLIC_ORIGIN=http://foliwake.lan:8080`) gets links without the port: set the site's public addresses in

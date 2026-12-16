@@ -61,7 +61,7 @@ export async function serveDevData(res: ServerResponse, request: DevDataRequest)
   const found = await findDataFile(request);
   const { realPath, kind, contentType, extension } = found;
   const pointer = await pointerOf(request); // before the file is opened: a refused pointer leaves nothing open
-  if (await refusedUnread(res, request, found)) return;
+  if (await refusedUnread(res, request, found, pointer !== null)) return;
   const handle = await open(realPath, 'r');
   const checking = {
     handle,
@@ -87,12 +87,19 @@ export async function serveDevData(res: ServerResponse, request: DevDataRequest)
 }
 
 // A request that a file of this size refuses in any version (a whole GET, say) is answered from its size alone, before
-// the file is checked or hashed. A path that is no file or over the limit is left to the check's 404.
-async function refusedUnread(res: ServerResponse, request: DevDataRequest, found: FoundDataFile): Promise<boolean> {
+// the file is checked or hashed. A path that is no file or over the limit is left to the check's 404, and so is a large
+// file without the pointer it needs: this site has no such file.
+async function refusedUnread(
+  res: ServerResponse,
+  request: DevDataRequest,
+  found: FoundDataFile,
+  isPointed: boolean,
+): Promise<boolean> {
   const { realPath, kind, extension } = found;
   const stats = await stat(realPath);
   const { size } = stats;
   if (!isWithinLimit(stats, kind, request.data) || !isRangesOnly(extension, size)) return false;
+  if (needsPointer(found, size) && !isPointed) return false;
   const refusal = refusalByForm({ method: request.method, headers: request.headers ?? {} }, size);
   if (refusal === null) return false;
   const { status, headers, text } = refusalAnswer(refusal, size);
@@ -189,7 +196,7 @@ async function passesCheck({ handle, kind, extension, rest, signal }: Checking, 
 }
 
 // A large indexed file that only its pointer vouches for: without one, its page is refused too.
-function needsPointer({ kind, extension }: Checking, size: number): boolean {
+function needsPointer({ kind, extension }: Pick<FoundDataFile, 'kind' | 'extension'>, size: number): boolean {
   const format = formatOf(kind, extension);
   return format !== null && isLargeStream(format, size);
 }

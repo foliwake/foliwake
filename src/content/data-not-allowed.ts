@@ -30,6 +30,12 @@ export function notAllowedProblem(node: Node): NotAllowedProblem | undefined {
   return (node.data as MarkedData | undefined)?.foliwakeDataNotAllowed;
 }
 
+// Said to every site with the setting: a sync and the page cache know what the site takes, not which of the two names
+// it uses. `data` lists extensions, not kinds, and a site may not have both.
+const RENAME_FIRST =
+  'If the site still has the older setting "data", rename it to "files" and change its "allow" to this list in one ' +
+  'step (on a server: `foliwake site edit`).';
+
 function messageOf(url: string, kind: FileKind, settings: DataSettings | null): string {
   const link = `The page links ${JSON.stringify(url)}, a file of the kind "${kind.id}".`;
   const reason =
@@ -39,8 +45,9 @@ function messageOf(url: string, kind: FileKind, settings: DataSettings | null): 
 
 function fixOf(kind: FileKind, settings: DataSettings | null): string {
   const kinds = list(kindsToAllow(kind, settings));
-  if (settings?.settingName === 'data') return renameFix(kinds);
-  if (settings !== null) return writeFix(`"allow": ${kinds} inside "files"`, `files.allow '${kinds}'`);
+  if (settings !== null) {
+    return `${writeFix(`"allow": ${kinds} inside "files"`, `files.allow '${kinds}'`)} ${RENAME_FIRST}`;
+  }
   if (kind.availability === 'always') return writeFix('"files": {}', "files '{}'");
   return writeFix(`"files": {"allow": ${kinds}}`, `files.allow '${kinds}'`);
 }
@@ -48,13 +55,6 @@ function fixOf(kind: FileKind, settings: DataSettings | null): string {
 function writeFix(setting: string, argument: string): string {
   const inFile = `In foliwake.config.json, write ${setting} in the entry of this site.`;
   return `${inFile} For a site on a server, run \`foliwake site set ${argument}\`.`;
-}
-
-// `data` lists extensions, not kinds, and a site may not have both settings.
-function renameFix(kinds: string): string {
-  const instead = `remove it and write "files": {"allow": ${kinds}} instead`;
-  const where = 'in foliwake.config.json, or with `foliwake site edit` for a site on a server';
-  return `This site has the old setting "data": ${instead}, ${where}.`;
 }
 
 // The kinds the site allows already stay in the list, so that following the advice turns none of them off.

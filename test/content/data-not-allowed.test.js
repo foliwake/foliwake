@@ -9,7 +9,7 @@ import { test } from 'node:test';
 
 import { buildSite } from '../../dist/content/index.js';
 import { pageCacheIn } from '../../dist/content/page-cache.js';
-import { dataCacheContext } from '../../dist/files/kinds.js';
+import { dataCacheContext, dataSettingsOfExtensions } from '../../dist/files/kinds.js';
 import { renderMaterialized } from '../../dist/sources/engine-render.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { PACK, buildPage, errors, pageText, siteWith, warnings } from './data-helpers.js';
@@ -34,7 +34,7 @@ test('a site with files that does not name the kind: the file, the kind and both
   assert.equal(problem.message, `${named} The settings of this site do not allow this kind, ${NOT_PUBLISHED}`);
   const inFile = 'In foliwake.config.json, write "allow": ["indexed"] inside "files" in the entry of this site.';
   const onServer = `For a site on a server, run \`foliwake site set files.allow '["indexed"]'\`.`;
-  assert.equal(problem.fix, `${inFile} ${onServer}`);
+  assert.ok(problem.fix.startsWith(`${inFile} ${onServer}`), problem.fix);
   assert.match(page.body, /<a href="\.\/data\/games\.fwix">Games<\/a>/, 'the page is rendered as before');
 });
 
@@ -47,14 +47,21 @@ test('a site without files: a kind that needs the setting only, and one that mus
   assert.match(games.fix, /write "files": \{"allow": \["indexed"\]\} in/);
 });
 
-test('the kinds the site allows already stay in the advice; the old setting "data" is renamed', T, async () => {
+test('the kinds the site allows already stay in the advice', T, async () => {
   const [kept] = warnings(await bodyPage(GAMES, settingsOf({ files: { allow: ['text'] } })));
   assert.match(kept.fix, /write "allow": \["text", "indexed"\] inside "files"/);
   assert.match(kept.fix, /`foliwake site set files\.allow '\["text", "indexed"\]'`/);
-  const [old] = warnings(await bodyPage(GAMES, settingsOf({ data: { allow: ['.csv'] } })));
-  const instead = 'remove it and write "files": {"allow": ["text", "indexed"]} instead';
-  const where = 'in foliwake.config.json, or with `foliwake site edit` for a site on a server';
-  assert.equal(old.fix, `This site has the old setting "data": ${instead}, ${where}.`);
+});
+
+test('the advice is right for both names of the setting, and the same where the name is not known', T, async () => {
+  const fixOf = async (data) => warnings(await bodyPage(GAMES, data))[0].fix;
+  const named = await fixOf(settingsOf({ files: { allow: ['text'] } }));
+  const old = await fixOf(settingsOf({ data: { allow: ['.csv', '.json', '.txt'] } }));
+  const inSync = await fixOf(dataSettingsOfExtensions(['.geojson', '.mp3', '.csv', '.json', '.txt']));
+  assert.deepEqual([old, inSync], [named, named]);
+  const rename = 'rename it to "files" and change its "allow" to this list in one step';
+  const last = `If the site still has the older setting "data", ${rename} (on a server: \`foliwake site edit\`).`;
+  assert.ok(named.endsWith(last), named);
 });
 
 test(

@@ -68,8 +68,22 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/project" -w /project \
   index build games.csv --dataset games.dataset.json --file games --out content/data/games.fwix
 ```
 
-`--user` makes the new file yours on Linux. No project configuration is needed. When the folder has a
-`foliwake.config.json`, the build also compares the rows with the credentials it names.
+`--user` makes the new file yours on Linux. No project configuration is needed.
+
+When the folder has a `foliwake.config.json`, the build also refuses rows that hold a credential the file names. It
+can compare only values that the container has: pass each variable with `-e`. A file that names credentials must be
+chosen with `--config`, because the container does not know that you trust it. For a project with
+`"previewTokenEnv": "DEMO_PREVIEW_TOKEN"`:
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/project" -w /project -e DEMO_PREVIEW_TOKEN \
+  ghcr.io/foliwake/foliwake:main \
+  index build games.csv --dataset games.dataset.json --file games --out content/data/games.fwix \
+  --config foliwake.config.json
+```
+
+The last line of the output says how many values were compared (`secret check: 1 credential value(s)`). A variable
+that you did not pass is not counted and gives no warning.
 
 A link to a kind of file that the site does not allow gives the warning `CONTENT_DATA_NOT_ALLOWED`, or an error in a
 block. It names the file, its kind and the setting to write.

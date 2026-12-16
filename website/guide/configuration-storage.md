@@ -42,6 +42,11 @@ installation `addresses`, `provisioning` or a site store is a server's file; eve
 
 Paths resolve relative to the configuration file. A command uses, in this order: `--config <file>`, then `FOLIWAKE_CONFIG`, then `foliwake.config.json` in the current folder (only that folder, not its parents; the command says on stderr that it found it). With several configured sites, add `--site <id>` to site commands.
 
+The Docker image offers its server's configuration as a default (`FOLIWAKE_DEFAULT_CONFIG`). The commands in the
+container use it when `FOLIWAKE_CONFIG` is not set; `FOLIWAKE_SERVER` and `--server` still send a command to a server.
+`index build`, which works without a configuration, takes the folder's file first. To switch the default off, set
+`FOLIWAKE_CONFIG` to an empty value.
+
 A file found in the folder that names credentials is used only after you trust it on this computer, like `direnv allow`: a configuration decides which address receives the credentials named in it, so a cloned repository's file must not do that unread. A file that names no credential variable, no `storage`, no source other than a local Markdown folder and no address beyond this computer (a minimal project file) needs no trust: it sends nothing anywhere. Read it, then run `foliwake config trust`: it shows where each site sends which variables and records the file's path and contents (in `~/.config/foliwake/trusted-configs.json`, or `FOLIWAKE_CONFIG_DIR`). Any change to the file makes it untrusted again. A file you name with `--config` or `FOLIWAKE_CONFIG` needs no trust. `foliwake create` trusts the file it writes.
 
 Credential fields (`accessKeyEnv`, `secretKeyEnv`, `previewTokenEnv`, cache tokens, source `credentials`, and `passwordEnv` in `foliwake.remote.json`) must name variables of their own: always a string, not a system variable (`PATH`, `HOME`, `USER`, …) or one that configures Git or a language runtime (`GIT_…`, `SSH_…`, `NODE_…`, `NPM_CONFIG_…`, `PYTHON…`, `RUBY…`, `PERL5…`, `JAVA_…`, …) and not one of Foliwake's own variables (`FOLIWAKE_TOKEN`, `FOLIWAKE_SERVER`, `FOLIWAKE_AUTH_SECRET`, …). The documented defaults (`FOLIWAKE_S3_ACCESS_KEY`, `FOLIWAKE_S3_SECRET_KEY`, `FOLIWAKE_STORAGE_ACCESS_KEY_ID`, `FOLIWAKE_STORAGE_SECRET_ACCESS_KEY`, `FOLIWAKE_PREVIEW_TOKEN`) stay allowed.

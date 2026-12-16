@@ -36,3 +36,13 @@ export class ConfigUnreadableError extends ConfigSelectionError {
     this.name = 'ConfigUnreadableError';
   }
 }
+
+/** The configuration an installation offers by default is there, but cannot be read. */
+export class DefaultConfigUnreadableError extends ConfigSelectionError {
+  constructor(file: string, detail: string) {
+    const problem = `The server's configuration ${file} cannot be read (${detail}), so nothing was run.`;
+    const other = `name another configuration with --config, or set ${BRAND.envPrefix}CONFIG to an empty value`;
+    super('CONFIG_UNREADABLE', `${problem} Run the command as a user who may read it, ${other} to go on without one.`);
+    this.name = 'DefaultConfigUnreadableError';
+  }
+}
