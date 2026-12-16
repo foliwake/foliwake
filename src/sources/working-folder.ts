@@ -4,7 +4,7 @@
 import { readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
-import { UnreadableTree, copyTree } from '../shared/copy-tree.js';
+import { UnreadableTree, copyTree, isOutOfHandles } from '../shared/copy-tree.js';
 import { type SourceConfig, SourceError } from './config.js';
 
 /** The folder a working-folder source names (absolute after loading), or null. */
@@ -24,8 +24,9 @@ function problemOf(code: unknown): { problem: string; fix: string } {
 }
 
 /** `message` names the folder, for whoever runs the command; `shown` is for answers that leave this computer. */
-function folderError(source: SourceConfig, folder: string, code: unknown): SourceError {
-  const { problem, fix } = problemOf(code);
+function folderError(source: SourceConfig, folder: string, error: unknown): SourceError {
+  if (isOutOfHandles(error)) throw error; // says nothing about the folder
+  const { problem, fix } = problemOf(codeOf(error));
   const message = `source "${source.id}": the content folder ${folder} ${problem}. ${fix}`;
   const shown = `The content folder of source "${source.id}" ${problem}. ${fix}`;
   return new SourceError('SOURCE_FOLDER_MISSING', message, shown);
@@ -39,7 +40,7 @@ export async function openWorkingFolder(source: SourceConfig): Promise<string> {
     await readdir(folder);
     return folder;
   } catch (error) {
-    throw folderError(source, folder, codeOf(error));
+    throw folderError(source, folder, error);
   }
 }
 
@@ -47,7 +48,7 @@ export async function openWorkingFolder(source: SourceConfig): Promise<string> {
 export async function copyWorkingFolder(source: SourceConfig, target: string): Promise<void> {
   const folder = await openWorkingFolder(source);
   const real = await realpath(folder).catch((error: unknown) => {
-    throw folderError(source, folder, codeOf(error));
+    throw folderError(source, folder, error);
   });
   try {
     await copyTree(real, target);

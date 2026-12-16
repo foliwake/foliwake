@@ -24,6 +24,7 @@ import { type LinkMode, joinPageUrl, siteLinks } from '../sites/urls.js';
 import { abortableStore, describeFailure } from './checks.js';
 import { isObject } from './config-file.js';
 import { withoutPaths } from '../shared/without-paths.js';
+import { messageText } from './message-text.js';
 import { type Problem, problemOf } from '../shared/problems.js';
 import type { SkippedPage } from '../publish/db.js';
 import { type Job, type ProgressStepId } from './operations.js';
@@ -167,14 +168,20 @@ export interface OmittedPage {
 }
 
 function omittedPages(pages: readonly SkippedPage[], site: Site): OmittedPage[] {
-  const text = (value: string | null): string | null => (value === null ? null : withoutPaths(value, site));
+  const text = (value: string | null): string | null => (value === null ? null : messageText(value, site));
   return pages.map((page) => {
     const facts = { title: page.title ?? null, lang: page.lang ?? null, path: page.path ?? null };
     const diagnostics = Array.isArray(page.diagnostics) ? page.diagnostics : [];
     const problems = diagnostics.length
       ? diagnostics.map((d) => problemOf({ code: d.code, severity: d.severity, file: page.file, line: d.line, message: d.message, fix: d.fix, page: facts }))
       : [problemOf({ code: 'PAGE_LEFT_OUT', severity: 'error', file: page.file, message: 'This page was left out of the preview.', fix: page.page === null ? 'Give the file an `id` in its front matter.' : null, page: facts })];
-    return { pageId: page.page ?? null, file: page.file, ...facts, problems: problems.map((p) => ({ ...p, message: withoutPaths(p.message, site), hint: text(p.hint), details: text(p.details) })) };
+    const shown = problems.map((p) => ({
+      ...p,
+      message: messageText(p.message, site),
+      hint: text(p.hint),
+      details: text(p.details),
+    }));
+    return { pageId: page.page ?? null, file: page.file, ...facts, problems: shown };
   });
 }
 
@@ -205,7 +212,7 @@ function lastAttempt(jobs: readonly Job[], recorded: Awaited<ReturnType<typeof l
     outcome: failed ? 'failed' : committed || recorded.state === 'noop' ? 'succeeded' : 'running',
     step: failed ? (recorded.code === 'PUBLISH_CONTENT_INVALID' ? 'checking' : 'preparing') : null,
     code: failed ? recorded.code : null,
-    message: withoutPaths(recorded.message ?? recorded.state, site),
+    message: messageText(recorded.message ?? recorded.state, site),
     problems: [],
     release: committed ? recorded.release : null,
     origin: 'recorded',

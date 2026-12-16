@@ -3,15 +3,16 @@
 // engine-coded is logged on the server, never shown.
 import type { Diagnostic } from '../content/diagnostics.js';
 import { PublishError } from '../publish/errors.js';
+import type { ContentOperationOutcome } from '../operations/content-operation.js';
+import { refreshPendingMessage } from '../operations/refresh-message.js';
 import { adminLog } from '../observability/admin.js';
 import { type Problem, problemOf } from '../shared/problems.js';
 import { StateLockedError } from '../shared/state-lock.js';
-import { withoutSystemErrors } from '../shared/system-errors.js';
-import { withoutPaths } from '../shared/without-paths.js';
 import type { Site } from '../sites/config.js';
 import { SourceError, messageForOthers } from '../sources/source-error.js';
 import { ApiError } from './errors.js';
 import type { Job } from './jobs.js';
+import { messageText } from './message-text.js';
 
 // ------------------------------------------------------------- safe messages
 
@@ -38,21 +39,6 @@ const SAFE_RESULT_MESSAGES: Record<string, string> = {
 const NOTHING_CHANGED =
   /(?<!\s)\s*(?:nothing (?:was|is) changed|nothing public changed|nothing was published[^.]*)\.?/gi;
 
-/**
- * A text of the engine as a job shows it. Of a file system error only the code and the call are shown, no file, not
- * even one of the site: where a name in it ends cannot be told. The log of the admin server has its words.
- */
-export function jobText(
-  text: string,
-  job: Pick<Job, 'id' | 'site' | 'kind'>,
-  site?: Pick<Site, 'codeRoot' | 'stateDir'> | null,
-): string {
-  if (withoutSystemErrors(text) !== text) {
-    adminLog.warn`[admin] ${job.kind} job ${job.id} of site ${job.site}: ${text}`;
-  }
-  return withoutPaths(text, site);
-}
-
 /** A refused preview or publication's content diagnostics, for authors (the dashboard's path rule on their texts). */
 export function contentProblems(diagnostics: readonly Diagnostic[], site: Site): Problem[] {
   return diagnostics.map((d) => {
@@ -66,9 +52,9 @@ export function contentProblems(diagnostics: readonly Diagnostic[], site: Site):
     });
     return {
       ...problem,
-      message: withoutPaths(problem.message, site),
-      hint: problem.hint === null ? null : withoutPaths(problem.hint, site),
-      details: problem.details === null ? null : withoutPaths(problem.details, site),
+      message: messageText(problem.message, site),
+      hint: problem.hint === null ? null : messageText(problem.hint, site),
+      details: problem.details === null ? null : messageText(problem.details, site),
     };
   });
 }
@@ -82,7 +68,7 @@ export function describeError(
 ): { code: string; message: string } {
   // After a commit the step did change something: an engine message's "nothing was changed" no longer holds.
   if (isEngineError(error)) {
-    const message = jobText(messageForOthers(error), job, site);
+    const message = messageText(messageForOthers(error), site);
     return { code: error.code, message: committed ? message.replace(NOTHING_CHANGED, '') : message };
   }
   adminLog.error`[admin] ${job.kind} job ${job.id} of site ${job.site} failed: ${error}`;
@@ -105,5 +91,19 @@ export function resultMessage(
     adminLog.error`[admin] ${job.kind} job ${job.id} of site ${job.site}: ${code}: ${result.message ?? ''}`;
     return SAFE_RESULT_MESSAGES[code];
   }
-  return jobText(result.message ?? result.state, job, site);
+  return messageText(result.message ?? result.state, site);
+}
+
+/** What a job says when the cache refresh after its commit is not finished; null: nothing is pending. */
+export function pendingRefreshText(
+  kind: 'preview' | 'publish',
+  { result, refresh }: Pick<ContentOperationOutcome, 'result' | 'refresh'>,
+  site: Site,
+): string | null {
+  if (refresh?.state !== 'pending') return null;
+  return refreshPendingMessage(kind, {
+    generation: result.generation ?? null,
+    siteRelease: result.siteRelease ?? null,
+    reason: messageText(refresh.reason ?? 'not finished', site),
+  });
 }

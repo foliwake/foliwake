@@ -44,8 +44,7 @@ function unreadable(error: unknown): never {
   throw new UnreadableTree(codeOf(error), error);
 }
 
-/** No file handles left, or a place that is taken: no second try, and nothing a source file can answer for. */
-const NO_SECOND_TRY = new Set(['EMFILE', 'ENFILE', 'EEXIST']);
+const NO_HANDLES = new Set(['EMFILE', 'ENFILE']);
 const CHUNK_BYTES = 1024 * 1024;
 
 class NoLongerAFile extends Error {
@@ -61,9 +60,12 @@ async function openSource(from: string): Promise<FileHandle> {
   return open(from, 'r');
 }
 
-/** A failure on the side of the source. Without file handles no side is at fault. */
+/** The process or the system has no file handles left: no file and no folder is at fault, wherever it shows. */
+export const isOutOfHandles = (error: unknown): boolean => NO_HANDLES.has(codeOf(error));
+
+/** A failure on the side of the source. */
 function sourceFailure(error: unknown): never {
-  if (NO_SECOND_TRY.has(codeOf(error))) throw error;
+  if (isOutOfHandles(error)) throw error;
   return unreadable(error);
 }
 
@@ -105,7 +107,8 @@ async function placeFile(from: string, to: string, place: Place): Promise<void> 
   try {
     await place(from, to);
   } catch (error) {
-    if (NO_SECOND_TRY.has(codeOf(error))) throw error;
+    const isTaken = codeOf(error) === 'EEXIST'; // a place that is never overwritten
+    if (isTaken || isOutOfHandles(error)) throw error;
     await copyInSteps(from, to);
   }
 }
@@ -119,7 +122,7 @@ async function copyEntry(from: string, to: string, entry: Dirent, place: Place):
 
 async function walkTree(from: string, to: string, place: Place): Promise<void> {
   await mkdir(to, { recursive: true });
-  const entries = (await readdir(from, { withFileTypes: true }).catch(unreadable)).filter(
+  const entries = (await readdir(from, { withFileTypes: true }).catch(sourceFailure)).filter(
     (entry) => !entry.name.startsWith('.'),
   );
   const files = entries.filter((entry) => !entry.isDirectory());

@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs';
 
 import { durableDeliveryState } from '../operations/delivery.js';
-import { withoutPaths } from '../shared/without-paths.js';
+import { messageText } from './message-text.js';
 import type { Site } from '../sites/config.js';
 import { isObject } from './config-file.js';
 import type { PendingRefreshes } from './refresh-retry.js';
@@ -67,7 +67,7 @@ export async function liveDelivery(dbPath: string, operationId: string | null, s
     const base = {
       operation: operationId,
       pending: rows.length,
-      lastError: failed ? withoutPaths(String(failed.last_error), site) : null,
+      lastError: failed ? messageText(String(failed.last_error), site) : null,
       finalDueAt: final && Number.isFinite(Number(final.due_at)) ? new Date(Number(final.due_at)).toISOString() : null,
       pendingAll,
     };

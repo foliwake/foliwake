@@ -9,6 +9,7 @@ import type { Diagnostic } from '../content/diagnostics.js';
 import type { CacheRefresh } from '../operations/content-operation.js';
 import type { PublishResult } from '../publish/index.js';
 import { CoreFailure } from './errors.js';
+import { messageScrub } from './message-scrub.js';
 import type { Operation } from './operations/schemas.js';
 import type { Scrub } from './scrub.js';
 
@@ -46,6 +47,7 @@ const LIVE_COMMITS: ReadonlySet<string> = new Set(['committed', 'invalidation_pe
 
 // A page's file relative to the content it was read from; anything that climbs out is hidden.
 function safeDiagnostic(item: Diagnostic, scrub: Scrub) {
+  const scrubMessage = messageScrub(scrub);
   const file = scrub(item.file);
   return {
     code: item.code,
@@ -53,8 +55,8 @@ function safeDiagnostic(item: Diagnostic, scrub: Scrub) {
     file: file.includes('..') ? '<path>' : file,
     line: item.line,
     column: item.column,
-    message: scrub(item.message),
-    fix: item.fix == null ? null : scrub(item.fix),
+    message: scrubMessage(item.message),
+    fix: item.fix == null ? null : scrubMessage(item.fix),
   };
 }
 
@@ -67,18 +69,20 @@ function deliveryOf(result: PublishResult, live: boolean, refresh: CacheRefresh 
 
 /** `live`: whether this operation commits to live (and so owes a cache refresh). */
 export function operationResult(result: PublishResult, { scrub, live, warnings = [], refresh = null }: { scrub: Scrub; live: boolean; warnings?: readonly string[]; refresh?: CacheRefresh | null }): OperationResult {
+  const scrubMessage = messageScrub(scrub);
+  const blockMessages = (result.blockWarnings ?? []).map((warning) => warning.message);
   return {
     operationId: result.operationId,
     state: result.state,
     code: result.code ?? null,
-    message: result.message == null ? null : scrub(result.message),
+    message: result.message == null ? null : scrubMessage(result.message),
     siteRelease: result.siteRelease ?? null,
     generation: result.generation ?? null,
     codeRelease: result.codeRelease ?? null,
     sourceRevision: result.sourceRevision == null ? null : scrub(result.sourceRevision),
     previousSiteRelease: result.previousSiteRelease ?? null,
     diagnostics: (result.diagnostics ?? []).map((item) => safeDiagnostic(item, scrub)),
-    warnings: [...warnings, ...(result.blockWarnings ?? []).map((warning) => warning.message)].map(scrub),
+    warnings: [...warnings, ...blockMessages].map(scrubMessage),
     delivery: deliveryOf(result, live, refresh),
   };
 }

@@ -1,7 +1,6 @@
 // Removes local filesystem paths from a message before it leaves the engine.
 // Shared by the dashboard's operation messages (src/admin/operations.ts) and core's answers (src/core/).
 import os from 'node:os';
-import { withoutSystemErrors } from './system-errors.js';
 import { splitAtUrls, userinfoMasker } from './url-schemes.js';
 
 // Review 2 P3-B: every absolute filesystem path is scrubbed (POSIX, Windows
@@ -90,15 +89,12 @@ function pagePathStarts(text: string): Set<number> {
 
 const scrubbed = (full: string): string => `<path>/${full.split(/[\\/]/).filter(Boolean).at(-1) ?? ''}`;
 
-/**
- * Removes local filesystem paths (site, state, home and temp directories, any other absolute path) from a message, and
- * the words of file system errors (system-errors.ts).
- */
+/** Removes local filesystem paths (site, state, home and temp directories, any other absolute path) from a message. */
 export function withoutPaths(
   message: string,
   site?: { codeRoot?: string | undefined; stateDir?: string | undefined } | null,
 ): string {
-  let out = withoutSystemErrors(message);
+  let out = message;
   const known: Array<[string | undefined, string]> = [
     [site?.stateDir, '<state>'],
     [site?.codeRoot, '<site>'],
@@ -144,8 +140,7 @@ function textWithoutPaths(text: string, dirs: ReadonlyArray<string | undefined>)
  * The stricter form for answers that leave the installation (src/core/). In free
  * text a page path cannot be told from a filesystem path, so any absolute path
  * becomes `<path>`, also after a colon (`local:/srv/x`). URLs stay whole, with
- * credentials masked; relative paths stay. The words of file system errors stay
- * too: core's answers leave them out first (src/core/scrub.ts), the log keeps them.
+ * credentials masked; relative paths stay.
  */
 export function withoutAbsolutePaths(message: string, dirs: ReadonlyArray<string | undefined> = []): string {
   // split() with a capture group: odd positions are the URLs.
@@ -158,15 +153,14 @@ export function withoutAbsolutePaths(message: string, dirs: ReadonlyArray<string
 const REST_OF_PATH = /(?:<path>)+(?:[\\/][^\s"'`()<>]*)?/g;
 
 /**
- * For texts that name pages by their path (`/articles/a`) and leave the installation: the words of file system errors
- * go (system-errors.ts); the known folders and paths that start at a well-known filesystem root become `<path>`. Any
- * other path stays, because it may be a page.
+ * For texts that name pages by their path (`/articles/a`) and leave the installation: the known folders and paths that
+ * start at a well-known filesystem root become `<path>`. Any other path stays, because it may be a page.
  */
 export function withoutServerPaths(message: string, dirs: ReadonlyArray<string | undefined>): string {
   const known = [...dirs, os.tmpdir(), os.homedir()].filter(
     (dir): dir is string => dir !== undefined && dir.length > 1,
   );
-  let out = withoutSystemErrors(message);
+  let out = message;
   for (const dir of known.sort((a, b) => b.length - a.length)) out = out.split(dir).join(PATH_LABEL);
   out = out.replace(FILE_URL, PATH_LABEL).replace(WINDOWS_PATH, (_match, lead: string) => `${lead}${PATH_LABEL}`);
   out = out.replace(POSIX_PATH, (match: string, lead: string, full: string) =>

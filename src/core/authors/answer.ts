@@ -5,6 +5,7 @@ import type { Diagnostic } from '../../content/diagnostics.js';
 import type { LocationMap, Origin, SourceDiagnostic } from '../../sources/plugin-api.js';
 import type { ItemResult } from '../../sources/plugin-api.js';
 import type { Scrub } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { type ViewImage, compileViewPage } from './compile.js';
 import type { ViewCode } from './live-code.js';
 import { provisionalPageId, type ViewTarget } from './locate.js';
@@ -37,13 +38,16 @@ function originOfLine(locations: LocationMap, line: number): Origin | null {
 }
 
 function fromSource(d: SourceDiagnostic, scrub: Scrub): ViewDiagnostic {
-  const fix = d.fix === null ? null : scrub(d.fix);
-  return { code: d.code, severity: d.severity, message: scrub(d.message), fix, line: null, where: whereOf(d.origin) };
+  const fix = d.fix === null ? null : messageScrub(scrub)(d.fix);
+  const message = messageScrub(scrub)(d.message);
+  return { code: d.code, severity: d.severity, message, fix, line: null, where: whereOf(d.origin) };
 }
 
 function fromPage(d: Diagnostic, locations: LocationMap, scrub: Scrub): ViewDiagnostic {
-  const fix = d.fix ? scrub(d.fix) : null;
-  return { code: d.code, severity: d.severity, message: scrub(d.message), fix, line: d.line, where: whereOf(originOfLine(locations, d.line)) };
+  const fix = d.fix ? messageScrub(scrub)(d.fix) : null;
+  const message = messageScrub(scrub)(d.message);
+  const where = whereOf(originOfLine(locations, d.line));
+  return { code: d.code, severity: d.severity, message, fix, line: d.line, where };
 }
 
 /** The images of a ready page with their sizes, for the compilation. */

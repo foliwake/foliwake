@@ -6,8 +6,7 @@
 import { retryBusy } from '../operations/busy.js';
 import { liveSyncInputs } from '../operations/site-content.js';
 import type { Problem } from '../shared/problems.js';
-import { withoutPaths } from '../shared/without-paths.js';
-import { jobText } from './job-messages.js';
+import { messageText } from './message-text.js';
 import type { CredentialedSite, Site } from '../sites/config.js';
 import type { SourceConfig } from '../sources/config.js';
 import { DEFAULT_SYNC_TIMEOUT_MS, type SyncResult, syncSource } from '../sources/coordinator.js';
@@ -40,11 +39,11 @@ export function sourceFolderUrl(source: Pick<SourceConfig, 'plugin' | 'settings'
 export function stepProblems(site: Site, result: SyncResult): Problem[] {
   const source = site.sources.find((s) => s.id === result.source);
   const url = sourceFolderUrl(source);
-  const text = (value: string | null): string | null => (value === null ? null : withoutPaths(value, site));
+  const text = (value: string | null): string | null => (value === null ? null : messageText(value, site));
   const retryAt = retryAtOf(result);
   return syncProblems(result.diagnostics, source ?? { id: result.source }).map((problem) => ({
     ...problem,
-    message: withoutPaths(problem.message, site),
+    message: messageText(problem.message, site),
     hint: text(problem.hint),
     details: text(problem.details),
     url: problem.url ?? url,
@@ -108,7 +107,8 @@ export async function runSyncStep(ctx: { options: OperationsOptions; enterFetchi
     const kept = result.selected ? `snapshot ${result.selected.snapshot} (selected ${result.selected.selected_at}) stays selected` : 'nothing is selected yet';
     step.message = ok
       ? `${result.status === 'selected' ? `Selected snapshot ${result.snapshot}` : `Unchanged; snapshot ${result.snapshot} stays selected`}${result.revision ? ` (upstream revision ${result.revision})` : ''}: ${result.items.length} page(s). Preview and live are unchanged.`
-      : `Not accepted (${result.code ?? result.status}): ${jobText(result.message, job, site)} The previous selection is kept: ${kept}. Preview and live are unchanged.`;
+      : `Not accepted (${result.code ?? result.status}): ${messageText(result.message, site)} ` +
+        `The previous selection is kept: ${kept}. Preview and live are unchanged.`;
     if (ok) {
       step.message += deferredNote(result.diagnostics); // pages kept at their previous version
       step.changes = syncChanges(before, result.items, result.diagnostics, result.scope);

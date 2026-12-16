@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { resultMessage } from '../../dist/admin/job-messages.js';
+import { messageText } from '../../dist/admin/message-text.js';
+import { messageScrub } from '../../dist/core/message-scrub.js';
 import { scrubberFor } from '../../dist/core/scrub.js';
 import { shownText } from '../../dist/integration/shown-texts.js';
 import { configureLogging } from '../../dist/observability/logging.js';
-import { withoutPaths } from '../../dist/shared/without-paths.js';
 
 const values = {
   codeRoot: '/work/site',
@@ -17,9 +18,9 @@ const values = {
   words: ['bucket-7', 'a', null],
 };
 const RULES = {
-  core: scrubberFor({ ...values, words: ['bucket-7'] }),
-  'core, with a word that is in every text': scrubberFor(values),
-  dashboard: (text) => withoutPaths(text, values),
+  core: messageScrub(scrubberFor({ ...values, words: ['bucket-7'] })),
+  'core, with a word that is in every text': messageScrub(scrubberFor(values)),
+  dashboard: (text) => messageText(text, values),
   integration: (text) => shownText(text, { ...values, words: ['bucket-7'] }),
 };
 const SHOWN = 'EACCES: permission denied, open';
@@ -116,5 +117,5 @@ test('a job of the dashboard shows the code and the call, and the log has the wo
     configureLogging();
   }
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /publish job j1 of site s1: Rejected: EACCES: permission denied, open '/);
+  assert.match(lines[0], /Rejected: EACCES: permission denied, open '/);
 });

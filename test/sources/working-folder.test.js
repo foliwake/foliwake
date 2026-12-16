@@ -155,6 +155,29 @@ describe('the folder of a local Markdown source', () => {
     assert.deepEqual([error.name, error.code], ['Error', 'EMFILE']);
   });
 
+  test('no file handles left is no missing folder: in the first check, its address, and a folder inside', async () => {
+    const outOf = (code, at) => (page, real) => async (asked, options) => {
+      if (at(String(asked), page)) throw failure(code, 'scandir');
+      return real(asked, options);
+    };
+    const places = {
+      readdir: (asked, page) => asked === path.dirname(page),
+      realpath: (asked, page) => asked === path.dirname(page),
+      nested: (asked) => asked.endsWith('inside'),
+    };
+    const withFolder = async (source, to) => {
+      await mkdir(path.join(source.settings.root, 'inside'));
+      return copyWorkingFolder(source, to);
+    };
+    for (const code of ['EMFILE', 'ENFILE']) {
+      for (const [place, at] of Object.entries(places)) {
+        const name = place === 'nested' ? 'readdir' : place;
+        const error = await copiedWhile({ [name]: outOf(code, at) }, withFolder);
+        assert.deepEqual([error.name, error.code], ['Error', code], place);
+      }
+    }
+  });
+
   test('a failure that passes: the second try copies the file whole', async () => {
     for (const copy of [copyWorkingFolder, ({ settings }, to) => linkTree(settings.root, to)]) {
       let copied = null;

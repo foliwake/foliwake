@@ -24,6 +24,7 @@ import { openWorkingFolder } from '../../sources/working-folder.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { refusal } from '../errors.js';
 import { scrubberFor } from '../scrub.js';
+import { messageScrub } from '../message-scrub.js';
 import { credentialedSite } from '../sites/settings.js';
 import { diagnosticSchema } from '../content/schemas.js';
 import { ruleCoverage, ruleCoverageRow } from './mappings-coverage.js';
@@ -179,16 +180,17 @@ export async function checkMappings(runtime: CoreRuntime, site: CoreSite, input:
       ? [findSource(config, input.source)]
       : config.sources.filter((source) => source.mappings);
   const scrub = scrubberFor(site.privateValues);
+  const scrubMessage = messageScrub(scrub);
   const checked = [];
   for (const source of sources) {
     const result = await checkSource(config, source, input.mappings);
     const diagnostics = result.diagnostics.map((d) => ({
       ...d,
       file: scrub(d.file),
-      message: scrub(d.message),
-      fix: d.fix && scrub(d.fix),
+      message: scrubMessage(d.message),
+      fix: d.fix && scrubMessage(d.fix),
     }));
-    checked.push({ ...result, ruleProblems: result.ruleProblems.map(scrub), diagnostics });
+    checked.push({ ...result, ruleProblems: result.ruleProblems.map(scrubMessage), diagnostics });
   }
   return { site: site.id, sources: checked };
 }

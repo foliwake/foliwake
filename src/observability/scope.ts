@@ -5,9 +5,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { SitePrivateValues } from '../core/runtime.js';
-import type { Scrub } from '../core/scrub.js';
+import { type Scrub, scrubberFor } from '../core/scrub.js';
 import { withoutAbsolutePaths } from '../shared/without-paths.js';
-import { logScrubberFor } from './log-scrub.js';
 
 /**
  * The identifiers withContext() accepts (IDs only): a site and its organization, a core operation `co_…`,
@@ -53,5 +52,5 @@ export function valuesWithheld(): boolean {
 /** The scrubber of the current context: its site's private values and every absolute path. */
 export function currentScrub(): Scrub {
   const privateValues = storage.getStore()?.privateValues;
-  return privateValues && privateValues !== 'unreadable' ? logScrubberFor(privateValues) : (text) => withoutAbsolutePaths(text);
+  return privateValues && privateValues !== 'unreadable' ? scrubberFor(privateValues) : (text) => withoutAbsolutePaths(text);
 }

@@ -27,7 +27,7 @@ import { type PublishDataProvider, createPublishDataProvider } from '../files/pu
 import { imageLimitsOf } from '../files/size-limits.js';
 import type { ImageLoading, ImageResize } from '../media/resize.js';
 import { phase } from '../observability/timings.js';
-import { UnreadableTree, copyTree, linkTree } from '../shared/copy-tree.js';
+import { UnreadableTree, copyTree, isOutOfHandles, linkTree } from '../shared/copy-tree.js';
 import { PublishError } from './errors.js';
 import { type ContentEntry, type KeyPrefix, PREVIEW_PREFIX } from './records.js';
 import { type SnapshotContext, prepareEntry } from './snapshot-entry.js';
@@ -176,6 +176,7 @@ async function pinContentRoot(dir: string, options: PinSnapshotOptions): Promise
   const snapshotRoot = path.join(dir, relative);
   // Never an empty or partial copy in its place: the pages that lack would leave the preview.
   const missing = (cause: unknown): never => {
+    if (isOutOfHandles(cause)) throw cause;
     throw new PublishError('PUBLISH_CONTENT_MISSING', CONTENT_MISSING, { cause });
   };
   const pinnedRoot = await realpath(contentRoot).catch(missing);
