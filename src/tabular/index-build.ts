@@ -4,7 +4,7 @@
 // every sorted row counted into the file; the whole check on the new file; then the rename into place. Output for
 // people holds names and counts only.
 import { mkdtempSync } from 'node:fs';
-import { chmod, open, rename, rm, type FileHandle } from 'node:fs/promises';
+import { open, rename, rm, type FileHandle } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -24,15 +24,20 @@ import { compareWithExisting } from './existing-file.js';
 import { ExternalSorter, type SortEntry } from './external-sort.js';
 import { fileRangeSource } from './file-source.js';
 import { type InputFormat, inputRows, inputSpec } from './input-rows.js';
+import { keepPermissions } from './permissions.js';
 import { groupedRecords, type RecordOut } from './records-of-entries.js';
 import { onInterrupt } from './scratch.js';
 import { siteSecrets } from './site-secrets.js';
 import { writeAll } from './write-all.js';
 
-export interface BuildOptions {
-  inputs: string[];
+export interface BuildOptions extends PlannedBuild {
   datasetFile: string;
   fileName: string;
+}
+
+/** A build whose plan is accepted already. */
+export interface PlannedBuild {
+  inputs: string[];
   out: string;
   blockSize: number;
   memoryBytes: number;
@@ -41,6 +46,8 @@ export interface BuildOptions {
   delimiter?: CsvDelimiter;
   /** The site configuration file the command chose; absent when there is none (no secret check). */
   configFile?: string;
+  /** Called before the first row of each input, with the number of rows read before it. */
+  onInput?: (input: string, rowsBefore: number) => void;
 }
 
 export interface BuildReport {
@@ -103,10 +110,11 @@ interface ReadCounts {
 }
 
 /** Reads every input row in order, projects it and adds its record to the sort. */
-async function sortRows(options: BuildOptions, projector: RowProjector, sorter: ExternalSorter): Promise<ReadCounts> {
+async function sortRows(options: PlannedBuild, projector: RowProjector, sorter: ExternalSorter): Promise<ReadCounts> {
   const counts = { rows: 0, notPublic: 0 };
   for (const input of options.inputs) {
     const spec = inputSpec(input, options.format, options.delimiter);
+    options.onInput?.(input, counts.rows);
     for await (const row of withInputName(inputRows(spec), input)) {
       counts.rows += 1;
       const projected = projector.project(row, counts.rows);
@@ -123,7 +131,7 @@ async function* withInputName<T>(rows: AsyncGenerator<T>, input: string): AsyncG
     yield* rows;
   } catch (error) {
     if (error instanceof TabularError && error.code === 'INPUT_INVALID' && !error.message.startsWith(input)) {
-      throw new TabularError(error.code, `${input}: ${error.message}`);
+      throw new TabularError(error.code, `${input}: ${error.message}`, error.fault);
     }
     throw error;
   }
@@ -171,9 +179,12 @@ async function writeParts(plan: AcceptedFilePlan, records: AsyncIterable<RecordO
   }
 }
 
-/** The file itself, private (0600) in the private staging folder; made readable only after the whole check. */
+/**
+ * The file itself, with the permissions that the umask gives a new file. Its staging folder is private, so nobody else
+ * reads it before the whole check.
+ */
 async function assemble(parts: Awaited<ReturnType<typeof writeParts>>, target: string): Promise<void> {
-  const out = await open(target, 'wx', 0o600);
+  const out = await open(target, 'wx');
   try {
     await writeAll(out, parts.result.head);
     if (parts.result.header.levels === 2) await copyInto(out, parts.leafPath);
@@ -219,7 +230,7 @@ function checkCounts(sorted: number, written: number): void {
   }
 }
 
-async function build(options: BuildOptions, plan: AcceptedFilePlan, work: string, partial: string) {
+async function build(options: PlannedBuild, plan: AcceptedFilePlan, work: string, partial: string) {
   const secrets = await siteSecrets(options.configFile);
   const projector = new RowProjector(plan, secrets.leaksSecret);
   const sorter = new ExternalSorter(work, options.memoryBytes);
@@ -229,14 +240,18 @@ async function build(options: BuildOptions, plan: AcceptedFilePlan, work: string
   checkCounts(sorter.stats.entries, tally.entries);
   await assemble(parts, partial);
   const report = await verifyPath(partial);
-  await chmod(partial, 0o644);
+  await keepPermissions(partial, path.resolve(options.out));
   await rename(partial, path.resolve(options.out));
   return { counts, report, levels: parts.result.header.levels, secrets, sorter };
 }
 
 /** Builds one indexed file. Nothing is left at `out` unless the whole check passed; scratch is always removed. */
 export async function buildIndexFile(options: BuildOptions): Promise<BuildReport> {
-  const plan = await planOf(options);
+  return buildPlanned(options, await planOf(options));
+}
+
+/** The same with an accepted plan. */
+export async function buildPlanned(options: PlannedBuild, plan: AcceptedFilePlan): Promise<BuildReport> {
   const scratch: string[] = [];
   // Watched before any scratch exists and until it is gone: an interruption at any point removes what was made.
   const stopWatching = onInterrupt(scratch);
@@ -262,7 +277,7 @@ function withScratchNote(error: unknown, left: string[]): unknown {
 }
 
 /** Builds, checks and moves the file into place; the report holds counts and names only. */
-async function finished(options: BuildOptions, plan: AcceptedFilePlan, work: string, partial: string) {
+async function finished(options: PlannedBuild, plan: AcceptedFilePlan, work: string, partial: string) {
   const { counts, report, levels, secrets, sorter } = await build(options, plan, work, partial);
   return {
     file: plan.file.name,

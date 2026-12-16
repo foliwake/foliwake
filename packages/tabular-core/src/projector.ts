@@ -16,7 +16,7 @@ import {
 import type { Publicness } from './dataset.js';
 import { rowInvalid, TabularError } from './errors.js';
 import { LIMITS } from './limits.js';
-import { normalizeValue, type SourceValue, ValueProblem } from './normalize.js';
+import { MissingValue, normalizeValue, type SourceValue, ValueProblem } from './normalize.js';
 import { type AcceptedFilePlan, isAcceptedPlan } from './schema.js';
 
 /** One row of the input: its fields by source column name. */
@@ -65,6 +65,11 @@ function memberBytes(name: string, value: JsonValue): number {
 
 const UTF8 = new TextEncoder();
 
+function emptyValue(ordinal: number, column: string, rule: string): TabularError {
+  const message = `row ${ordinal}: column "${column}": ${rule}`;
+  return new TabularError('ROW_INVALID', message, { kind: 'empty', rows: [ordinal], column });
+}
+
 export class RowProjector {
   private readonly meta: Meta;
 
@@ -106,6 +111,7 @@ export class RowProjector {
     try {
       return normalizeValue(column, row.get(column.from));
     } catch (error) {
+      if (error instanceof MissingValue) throw emptyValue(ordinal, column.name, error.message);
       if (error instanceof ValueProblem) throw rowInvalid(ordinal, `column "${column.name}": ${error.message}`);
       throw error;
     }
@@ -118,6 +124,7 @@ export class RowProjector {
       throw new TabularError(
         'SECRET_IN_ROW',
         `row ${ordinal}: column "${name}" holds a configured credential or secret (P6)`,
+        { kind: 'secret', rows: [ordinal], column: name },
       );
     }
   }

@@ -13,6 +13,13 @@ export type SourceValue = { kind: 'csv'; text: string | undefined } | { kind: 'j
 /** A rule a value broke; the projector adds the row ordinal and the column name. */
 export class ValueProblem extends Error {}
 
+/** A column that needs a value has none in this row. */
+export class MissingValue extends ValueProblem {
+  constructor() {
+    super('a required value is missing');
+  }
+}
+
 const INTEGER = /^-?(0|[1-9][0-9]*)$/;
 
 function problem(rule: string): ValueProblem {
@@ -174,7 +181,7 @@ function toJson(source: SourceValue, column: DatasetColumn): JsonValue {
   const value = source.kind === 'csv' ? parseCell(source.text!) : source.value;
   // A JSON null is a missing value, in a CSV cell as in JSONL: null for an optional column, refused for a required.
   if (value === null) {
-    if (column.required) throw problem('a required value is missing');
+    if (column.required) throw new MissingValue();
     return null;
   }
   const kept = plain(column.paths === null ? value : project(value, column.paths));
@@ -210,7 +217,7 @@ function convert(source: SourceValue, column: DatasetColumn): JsonValue {
 /** The normalized value of `column` from `source`. A missing value is null; a required one is a problem. */
 export function normalizeValue(column: DatasetColumn, source: SourceValue): JsonValue {
   if (isMissing(source)) {
-    if (column.required) throw problem('a required value is missing');
+    if (column.required) throw new MissingValue();
     return null;
   }
   return convert(source, column);
