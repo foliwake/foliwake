@@ -6,7 +6,7 @@
 // another change of the rules is meant, they change with it.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -57,7 +57,8 @@ for (const [name, render] of Object.entries(RENDERERS)) {
 test('FOLIWAKE_CACHE_SLICE_STORAGE reaches the configuration that the server writes', async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'foliwake-slice-rules-'));
   try {
-    const env = { FOLIWAKE_CACHE_VCL_OUTPUT: path.join(dir, 'varnish', 'default.vcl') };
+    const folder = path.join(dir, 'varnish');
+    const env = { FOLIWAKE_CACHE_VCL_OUTPUT: path.join(folder, 'default.vcl') };
     const site = { id: 'a', liveHosts: ['a.example'], cache: { token: TOKEN_A, tokenFile: path.join(dir, 'token') } };
     const project = { sites: new Map([['a', site]]) };
     const written = async (settings) => {
@@ -67,6 +68,14 @@ test('FOLIWAKE_CACHE_SLICE_STORAGE reaches the configuration that the server wri
     assert.doesNotMatch(await written({}), /slice/i);
     assert.doesNotMatch(await written({ FOLIWAKE_CACHE_SLICE_STORAGE: '' }), /slice/i);
     assert.match(await written({ FOLIWAKE_CACHE_SLICE_STORAGE: 'slices' }), /storage\.slices;/);
+
+    // Rules for another Varnish go to a file of their own: the other one stays, and no half-written file is left.
+    const own = { FOLIWAKE_CACHE_VCL_OUTPUT: path.join(folder, 'slices.vcl'), FOLIWAKE_CACHE_SLICE_STORAGE: 'own' };
+    await written(own);
+    assert.match(readFileSync(own.FOLIWAKE_CACHE_VCL_OUTPUT, 'utf8'), /storage\.own;/);
+    assert.match(readFileSync(env.FOLIWAKE_CACHE_VCL_OUTPUT, 'utf8'), /storage\.slices;/);
+    assert.deepEqual(readdirSync(folder).sort(), ['default.vcl', 'slices.vcl']);
+
     const refused = () => vclTargetOf({ ...env, FOLIWAKE_CACHE_SLICE_STORAGE: 's0' }, 8080);
     assert.throws(refused, /the storage of slices must be/);
   } finally {

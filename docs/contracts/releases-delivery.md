@@ -1140,7 +1140,8 @@ the object. A year is the normal freshness of a copy and no deadline: a cache ma
 `HEAD` ([RFC 9111 §4.3.5](https://www.rfc-editor.org/rfc/rfc9111#section-4.3.5)) or serve it stale. An ordinary `GET`
 of an expired copy fetches the bytes again.
 
-**Varnish.** Slices are kept in a storage of their own, so that reading through a large file pushes no page out.
+**Varnish.** Slices are kept in a storage of their own, so that reading through a large file pushes no page out of a
+Varnish that was started as the rule below says.
 `FOLIWAKE_CACHE_SLICE_STORAGE=<name>` names it: the name that the Varnish in front was started with, such as `slices`
 in `varnishd … -s slices=malloc,256M`. Unset, the default, the configuration that `foliwake server` writes is to the
 byte what it was before this section. `renderVcl` and `renderSitesVcl` take the same as `sliceStorage`. With it, both
@@ -1151,20 +1152,43 @@ templates:
   memory is additional, and the sites of a server share it;
 - keep a `200` at a slice address and nothing else there. An address below an indexed file that is no slice, by its
   spelling or by a query string, is passed and never looked up. An asset prefix is dropped as for any asset (§8.1);
-- put `X-Cache-Slices: 1` on every answer to a slice address, whatever its status: these rules are the ones that run;
+- put `X-Cache-Slices: <name>` on every answer to a slice address, whatever its status, with the name of the storage;
 - take a `BAN` with `X-Ban-File: /media/<sha256>.fwix`, in exactly this form, and the site's purge token. It removes the
   slices of that file of that site. The engine itself never sends it.
 
 Requests with a cookie or an `Authorization` header are passed, as everywhere, so a site whose pages set cookies gets no
 slice from Varnish. An `If-None-Match: *` is answered with the `200` when Varnish holds the slice.
 
-**Turning slices on behind Varnish takes two steps.** First start Varnish with the storage, set
-`FOLIWAKE_CACHE_SLICE_STORAGE` and restart the server. Then ask for any slice address through Varnish, such as
-`/media/<64 zeros>.fwix/slice/16k/0.bin` at a site's live host, and look for the mark in the `404`. Only when it is
-there, set `FOLIWAKE_SLICES=16k`. A Varnish that could not load the new rules, for example because it has no storage of
-that name, goes on with the old ones and shows no mark. `foliwake server` refuses to start with `FOLIWAKE_SLICES` and
-`FOLIWAKE_CACHE_VCL_OUTPUT` set and no storage named; it cannot check more than that. To go back, unset
-`FOLIWAKE_SLICES` first. A cache that someone else configured in front of the server is not checked.
+**The rule of the start.** A Varnish with a slice storage is started with rules that name it, never with others; start
+it new, with an empty cache. Under other rules Varnish uses both storages in turn, so pages get among the slices. A
+reload of the right rules moves nothing: those pages stay there and can be pushed out by slices. The promise that a
+slice pushes no page out therefore holds for a Varnish that was started by this rule, and for no other.
+
+For an operator who runs Varnish by hand:
+
+1. Leave `FOLIWAKE_SLICES` unset. Set `FOLIWAKE_CACHE_SLICE_STORAGE=slices`, set `FOLIWAKE_CACHE_VCL_OUTPUT` to a file
+   that does not exist yet, such as `/varnish/slices.vcl` beside the present `/varnish/default.vcl`, and restart the
+   server.
+2. Wait until that file exists. It is complete as soon as it does.
+3. Stop Varnish and start it new with that file and both storages, the one of the pages without a name:
+   `varnishd … -f /varnish/slices.vcl -s malloc,256M -s slices=malloc,256M`. From now on reload that file when it
+   changes.
+4. Ask for `/media/<64 zeros>.fwix/slice/16k/0.bin` through Varnish at the live host of a site. The answer must be a
+   `404` with `X-Cache-Slices: slices`.
+5. Set `FOLIWAKE_SLICES=16k` and restart the server.
+
+The server writes one file. Between steps 1 and 3 the running Varnish keeps the rules it has, and a site created in that
+time is passed uncached. To go back, unset `FOLIWAKE_SLICES` and restart the server. Then unset
+`FOLIWAKE_CACHE_SLICE_STORAGE`, name another file that does not exist yet, restart the server, and start Varnish new
+with that file and without the slice storage.
+
+**What the mark proves.** The rules that answer are slice rules, they keep slices in the storage of that name, and this
+Varnish has such a storage, because it loads no rules that name a missing one. It does not prove that Varnish was
+started with them, nor that they are the newest: when a later reload fails, the rules before it go on, with their mark.
+Whether a reload worked is told by `varnishreload`.
+
+`foliwake server` refuses to start with `FOLIWAKE_SLICES` and `FOLIWAKE_CACHE_VCL_OUTPUT` set and no storage named; it
+cannot check more than that. A cache that someone else configured in front of the server is not checked.
 
 **After wrong bytes** repair the object, then ban the file. A fetch that began before the repair may still store old
 bytes after the ban, so ban once more a little later; no guarantee is given about such late fetches. Browsers and other

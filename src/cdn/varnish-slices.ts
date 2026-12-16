@@ -3,10 +3,12 @@
 // storage is named; without it both configurations are, to the byte, what they are without this file.
 //
 // Varnish hands objects to its storages in turn unless each is told its own, so with a second storage every stored
-// object names one. What is passed or lives for a few seconds stays in Varnish's Transient storage either way.
+// object names one. What is passed or lives for a few seconds stays in Varnish's Transient storage either way. This
+// holds for a Varnish that was started with these rules: one that ran others before has pages among the slices, and a
+// reload moves nothing.
 import { SLICE_ADDRESS_PATTERN } from '@foliwake/origin/asset-urls';
 
-import { PREFIXED_ASSET } from './varnish-assets.js';
+import { PREFIXED_ASSET, PREFIX_IS_TAKEN } from './varnish-assets.js';
 
 /** What Varnish calls the first storage that was given no name: that of the pages (`-s malloc,256M`). */
 const PAGE_STORAGE = 's0';
@@ -49,9 +51,15 @@ sub slice_storage {
 }
 
 sub slice_mark {
-  # Tells that these rules are the ones that run: ask one slice address before turning slices on.
-  if (regsub(req.url, "${PREFIXED_ASSET}", "\\2") ~ "${SLICE_ADDRESS_PATTERN}") {
-    set resp.http.X-Cache-Slices = "1";
+  # Names the storage that the running rules keep slices in: ask one slice address before turning slices on.
+  if (req.url ~ "${SLICE_ADDRESS_PATTERN}") {
+    set resp.http.X-Cache-Slices = "${storage}";
+  }
+  # A request that was passed early still has its asset prefix.
+  if (${PREFIX_IS_TAKEN}) {
+    if (regsub(req.url, "${PREFIXED_ASSET}", "\\2") ~ "${SLICE_ADDRESS_PATTERN}") {
+      set resp.http.X-Cache-Slices = "${storage}";
+    }
   }
 }`;
 

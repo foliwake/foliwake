@@ -98,15 +98,18 @@ for (const [name, render] of Object.entries(TEMPLATES)) {
       'before slices are on: the mark shows, nothing is kept, and turning them on takes effect at once',
       T,
       async () => {
-        sites.offer(null);
         const address = sliceAddress(second, 400);
-        for (const time of [1, 2]) {
-          const response = await ask(address);
-          assert.equal(response.status, 404, `${time}`);
-          assert.equal(response.headers['x-cache'], 'MISS', `${time}`);
-          assert.equal(response.headers['x-cache-slices'], '1', `${time}`);
+        sites.offer(null);
+        try {
+          for (const time of [1, 2]) {
+            const response = await ask(address);
+            assert.equal(response.status, 404, `${time}`);
+            assert.equal(response.headers['x-cache'], 'MISS', `${time}`);
+            assert.equal(response.headers['x-cache-slices'], SLICE_STORAGE, `${time}`);
+          }
+        } finally {
+          sites.offer('16k');
         }
-        sites.offer('16k');
         const response = await ask(address);
         assert.equal(response.status, 200);
         assert.ok(response.body.equals(bytesOfSlice(second, 400)));
@@ -125,7 +128,7 @@ for (const [name, render] of Object.entries(TEMPLATES)) {
         const response = await ask(pathname);
         assert.equal(response.status, 200, pathname);
         assert.equal(response.headers['x-cache'], cache, pathname);
-        assert.equal(response.headers['x-cache-slices'], '1', pathname);
+        assert.equal(response.headers['x-cache-slices'], SLICE_STORAGE, pathname);
         assert.equal(response.headers['cache-control'], SLICE_POLICY, pathname);
         assert.equal(response.headers['content-type'], 'application/octet-stream', pathname);
         for (const absent of ['etag', 'last-modified', 'content-encoding', 'vary']) {
@@ -138,6 +141,9 @@ for (const [name, render] of Object.entries(TEMPLATES)) {
       const part = await ask(address, { headers: { Range: 'bytes=10-19' } });
       assert.deepEqual([part.status, part.headers['x-cache']], [206, 'HIT']);
       assert.ok(part.body.equals(bytes.subarray(10, 20)));
+      const known = await ask(address, { headers: { 'If-None-Match': '*' } });
+      assert.deepEqual([known.status, known.headers['x-cache']], [200, 'HIT'], 'If-None-Match: * of a held slice');
+      assert.ok(known.body.equals(bytes));
       const reads = sites.reads.filter((read) => read.startsWith('bytes=')).length;
       assert.equal(reads - readsBefore, 1, 'one read of the store');
     });
@@ -158,7 +164,7 @@ for (const [name, render] of Object.entries(TEMPLATES)) {
 
     test('what is no slice is never kept: a query string, another spelling, past the end', T, async () => {
       const slice = sliceAddress(file, 7);
-      const marked = { [sliceAddress(file, sliceCount)]: '1' };
+      const marked = { [sliceAddress(file, sliceCount)]: SLICE_STORAGE };
       const addresses = [
         `${slice}?v=1`,
         `${slice}?`,
@@ -185,11 +191,26 @@ for (const [name, render] of Object.entries(TEMPLATES)) {
       for (const pathname of [address, address, `/news/_fw${address}`]) {
         const response = await ask(pathname, { headers: { Cookie: 'a=b' } });
         assert.deepEqual([response.status, response.headers['x-cache']], [200, 'MISS'], pathname);
-        assert.equal(response.headers['x-cache-slices'], '1', pathname);
+        assert.equal(response.headers['x-cache-slices'], SLICE_STORAGE, pathname);
       }
       assert.equal(await cacheOf(address), 'MISS');
       assert.equal(await cacheOf(address), 'HIT');
       assert.equal(await cacheOf(address, { headers: { Cookie: 'a=b' } }), 'MISS', 'not served from the copy');
+    });
+
+    test('the mark is for the prefixes that the origin takes, of at most 100 characters', T, async () => {
+      const address = sliceAddress(file, 61);
+      const longest = `/${'a'.repeat(96)}/_b`;
+      assert.equal(longest.length, 100);
+      for (const headers of [{ Cookie: 'a=b' }, {}]) {
+        const taken = await ask(`${longest}${address}`, { headers });
+        assert.deepEqual([taken.status, taken.headers['x-cache-slices']], [200, SLICE_STORAGE]);
+        const tooLong = await ask(`/a${longest.slice(1)}${address}`, { headers });
+        assert.deepEqual([tooLong.status, tooLong.headers['x-cache-slices']], [404, undefined]);
+      }
+      // Twelve digits make the address itself longer than a prefix may be.
+      const longNumber = await ask(sliceAddress(file, 999_999_999_999));
+      assert.deepEqual([longNumber.status, longNumber.headers['x-cache-slices']], [404, SLICE_STORAGE]);
     });
 
     test("the file's own address is still passed, with its offer", T, async () => {
@@ -302,11 +323,34 @@ for (const [name, render] of Object.entries(TEMPLATES)) {
       assert.equal((await request(portOf(varnish), image.path, { host: HOST })).status, 200);
     });
 
-    test('with it, the mark shows once they are loaded', T, async () => {
-      const { varnish, markOf } = await running({ args: WITH_SLICE_MEMORY });
-      assert.equal(await markOf(), undefined);
-      await varnish.reload(await render(sites.port, { sliceStorage: SLICE_STORAGE }));
-      assert.equal(await markOf(), '1');
+    test('a later reload that is refused leaves the mark of the rules that run', T, async () => {
+      const vcl = await render(sites.port, { sliceStorage: SLICE_STORAGE });
+      const { varnish, markOf } = await running({ vcl, args: WITH_SLICE_MEMORY });
+      assert.equal(await markOf(), SLICE_STORAGE);
+      await assert.rejects(varnish.reload(await render(sites.port, { sliceStorage: 'cuts' })), /storage\.cuts/);
+      assert.equal(await markOf(), SLICE_STORAGE);
+    });
+
+    async function bytesAmongSlicesAfterImages(varnish) {
+      await varnish.waitForProbe();
+      for (const { path: pathname } of manyImages.slice(0, 10)) {
+        assert.equal((await request(portOf(varnish), pathname, { host: HOST })).status, 200);
+      }
+      return (await varnish.counters('SMA.slices.*'))['SMA.slices.g_bytes'];
+    }
+
+    test('started with the rules, no page is ever among the slices; with other rules, pages are', T, async () => {
+      const vcl = await render(sites.port, { sliceStorage: SLICE_STORAGE });
+      const right = await running({ vcl, args: WITH_SLICE_MEMORY });
+      assert.equal(await bytesAmongSlicesAfterImages(right.varnish), 0);
+
+      const wrong = await running({ args: WITH_SLICE_MEMORY });
+      const misplaced = await bytesAmongSlicesAfterImages(wrong.varnish);
+      assert.ok(misplaced > 0);
+      await wrong.varnish.reload(vcl);
+      assert.equal(await wrong.markOf(), SLICE_STORAGE);
+      const { 'SMA.slices.g_bytes': after } = await wrong.varnish.counters('SMA.slices.*');
+      assert.equal(after, misplaced, 'the mark does not tell this, and a reload does not mend it');
     });
   });
 }

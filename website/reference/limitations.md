@@ -419,6 +419,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - Behind the server's own Varnish they need a storage of their own (`FOLIWAKE_CACHE_SLICE_STORAGE`), else the server
       refuses to start. `foliwake docker install --cache varnish` cannot start Varnish with that storage yet, so for now
       this works only with a Varnish that you start yourself. No CDN in front was tried.
+    - A Varnish with that storage must be started new with the rules that name it. One that ran other rules before has
+      pages among the slices, and slices can push those pages out; nothing detects this.
     - All sites of a server share that storage, so one busy file can push out the slices of another. A site whose pages
       set cookies gets no slices from Varnish.
     - The setting holds for every site of the server. `foliwake serve`, previews, the website history, `foliwake dev`
