@@ -5,6 +5,7 @@ export default defineConfig({
   description: 'Foliwake takes content from where you write it, shows a preview and publishes a fast website that keeps running without your CMS.',
   // Served at the root of its own host; set DOCS_BASE (for example /docs/) to build for a sub-path.
   base: process.env.DOCS_BASE || '/',
+  sitemap: { hostname: 'https://docs.foliwake.org' },
   srcExclude: ['README.md'],
   // Favicons from public/ (sources: design/brand-src/). Head links are not rebased, so the base is prefixed here.
   head: [
