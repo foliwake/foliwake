@@ -5,6 +5,7 @@ import { Readable, pipeline } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 
 import { escapeHtml } from '@foliwake/release-formats/html';
+import { cacheControlForUrl } from './asset-urls.js';
 import { rememberResponse } from './cache-targets.js';
 import type { HandlerState } from './handler-state.js';
 
@@ -49,7 +50,6 @@ export const DIAGNOSTIC_HEADERS = {
   'Content-Type': 'text/html; charset=utf-8',
   'X-Content-Type-Options': 'nosniff',
 };
-export const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
 export const NOT_FOUND_PAGE =
   '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Not found</title></head>' +
@@ -86,8 +86,20 @@ function withAccessRules(headers: OutgoingHttpHeaders, isClosed: boolean): Outgo
   return accessHeaders;
 }
 
-function withOutgoingRules(state: HandlerState, res: ServerResponse, headers: OutgoingHttpHeaders): OutgoingHttpHeaders {
-  let finalHeaders = headers;
+// After the response was offered to the origin's own cache, whose key has no query string: what one request's
+// address changes must not be stored for the others.
+function withUrlRules(req: IncomingMessage, headers: OutgoingHttpHeaders): OutgoingHttpHeaders {
+  const cacheControl = headers['Cache-Control'];
+  const cacheControlSent = cacheControlForUrl(cacheControl, req.url ?? '');
+  return cacheControlSent === cacheControl ? headers : { ...headers, 'Cache-Control': cacheControlSent };
+}
+
+function withOutgoingRules(
+  state: HandlerState,
+  { req, res }: Exchange,
+  headers: OutgoingHttpHeaders,
+): OutgoingHttpHeaders {
+  let finalHeaders = withUrlRules(req, headers);
   if (state.access) finalHeaders = withAccessRules(finalHeaders, state.closedResponses.has(res));
   if (state.siteHeader) finalHeaders = { ...finalHeaders, 'X-Foliwake-Site': state.siteHeader };
   return finalHeaders;
@@ -96,14 +108,15 @@ function withOutgoingRules(state: HandlerState, res: ServerResponse, headers: Ou
 /** Applies the channel's and access rules, offers the response to the cache, and writes it. */
 export function send(
   state: HandlerState,
-  { res, method }: Exchange,
+  exchange: Exchange,
   status: number,
   headers: OutgoingHttpHeaders,
   body: string | Buffer,
 ): void {
+  const { res, method } = exchange;
   const channelHeaders = state.channel === 'preview' ? withPreviewRules(headers) : headers;
   rememberResponse(state, res, status, channelHeaders, body);
-  res.writeHead(status, withOutgoingRules(state, res, channelHeaders));
+  res.writeHead(status, withOutgoingRules(state, exchange, channelHeaders));
   res.end(method === 'HEAD' ? undefined : body);
 }
 
@@ -121,13 +134,14 @@ function withStreamLength(state: HandlerState, headers: OutgoingHttpHeaders): Ou
 /** Like send(), for a body that arrives as a stream. Nothing here is offered to the cache. */
 export function sendStream(
   state: HandlerState,
-  { res, method }: Exchange,
+  exchange: Exchange,
   status: number,
   headers: OutgoingHttpHeaders,
   body: ReadableStream<Uint8Array>,
 ): void {
+  const { res, method } = exchange;
   const channelHeaders = state.channel === 'preview' ? withPreviewRules(headers) : headers;
-  const finalHeaders = withOutgoingRules(state, res, channelHeaders);
+  const finalHeaders = withOutgoingRules(state, exchange, channelHeaders);
   if (method === 'HEAD') {
     body.cancel().catch(() => {});
     res.writeHead(status, finalHeaders);
