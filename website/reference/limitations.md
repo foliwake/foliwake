@@ -628,7 +628,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     there is nothing to recover from: when the server stops during a push or a first preview of such a site,
     `operation recover` ends with `SITE_NOT_ADOPTED`. After a stopped push, new pushes are refused (`PUSH_BUSY`) as
     well, until `code prepare` on the server has bound the site and recovery has run. Without code on the server, make
-    a new site. Once the site is bound, recovery runs, also without a release.
+    a new site. Once the site is bound, recovery runs, also without a release. A first preview without code that the
+    server stopped before the site was bound is then told as `NOT_STARTED`, not as `SITE_NO_RELEASE`: nothing was
+    recorded of why it was refused. Preview again.
   - Until release 1 no reference kind is known: a link such as `[text](go:home)` is a warning in the first push, and
     the preview checks it with the code. Kinds named `data` or `file` do not pass that push.
 - A preview that brings code and `code prepare` take turns with the server's checkout of a site. `code deploy` and

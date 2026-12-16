@@ -157,6 +157,15 @@ describe('release 1 of a first preview', { timeout: 180_000 }, () => {
     assert.deepEqual([ended.state, ended.error.code], ['failed', 'SITE_NO_RELEASE']);
   });
 
+  test('a worker that stops there leaves no record: recovery says only that nothing was changed', async () => {
+    await sites.create('unbound-b');
+    const ended = await previewHeldAt('unbound-b', 'SITE_NOT_ADOPTED', async ({ id }) => {
+      await makeReleaseOne('unbound-b');
+      return recover('unbound-b', id);
+    });
+    assert.deepEqual([ended.state, ended.error.code, ended.error.retryable], ['failed', 'NOT_STARTED', true]);
+  });
+
   /** A runtime whose publisher answers release 1 with `answer`, after the real one ran when `real`. */
   function runtimeAnswering(answer, { real }) {
     const openPublisher = async (site, options) => {

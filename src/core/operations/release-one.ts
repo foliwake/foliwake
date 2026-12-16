@@ -30,9 +30,10 @@ export const SITE_NO_RELEASE: CoreError = {
 };
 
 /**
- * Whether the publisher's record says that the preview found no live release: what the running preview and recovery
- * both decide by, never by the storage as it is now, where release 1 may have been made since. The same code with a target is another
- * case: the preview was built, and the record of the preview channel was gone when recovery looked for it.
+ * Whether the publisher's record says that the preview found no live release. The running preview and recovery both
+ * decide by it, never by the storage as it is now, where release 1 may have been made since. The same code with a
+ * target is another case: the preview was built, and the record of the preview channel was gone when recovery looked
+ * for it.
  */
 export const foundNoRelease = (intent: PublishIntent): boolean =>
   intent.state === 'failed' && intent.error_code === 'PUBLISH_NOT_INITIALIZED' && !intent.target;
