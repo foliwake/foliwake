@@ -41,17 +41,37 @@ export interface IntegrationService {
   close(): Promise<void>;
 }
 
-export async function startIntegration({ config, project, env = process.env, port, host, worker: workerOptions = {}, engineFor, freshnessFor, activeFor, log = (line) => integrationLog.warn`${line}` }: StartIntegrationOptions): Promise<IntegrationService> {
+export async function startIntegration({
+  config,
+  project,
+  env = process.env,
+  port,
+  host,
+  worker: workerOptions = {},
+  engineFor,
+  freshnessFor,
+  activeFor,
+  log = (line) => integrationLog.warn`${line}`,
+}: StartIntegrationOptions): Promise<IntegrationService> {
   const { selectSite } = await import('../sites/config.js');
   const runtimes = new Map<string, ServerRuntime>();
   const opened: Array<{ close(): void }> = [];
   try {
     for (const connection of config.connections) {
-      if (!project.sites.has(connection.site)) throw new IntegrationConfigError(`connection "${connection.id}": site "${connection.site}" is not in ${project.file}`);
+      if (!project.sites.has(connection.site))
+        throw new IntegrationConfigError(
+          `connection "${connection.id}": site "${connection.site}" is not in ${project.file}`,
+        );
       const site = selectSite(project, connection.site);
       const source = site.sources.find((s) => s.id === connection.sourceId);
-      if (!source) throw new IntegrationConfigError(`connection "${connection.id}": site "${site.id}" has no source "${connection.sourceId}"`);
-      if (isWorkingFolder(source)) throw new IntegrationConfigError(`connection "${connection.id}": source "${connection.sourceId}" is a working folder; the editor integration needs a snapshot source (e.g. drupal)`);
+      if (!source)
+        throw new IntegrationConfigError(
+          `connection "${connection.id}": site "${site.id}" has no source "${connection.sourceId}"`,
+        );
+      if (isWorkingFolder(source))
+        throw new IntegrationConfigError(
+          `connection "${connection.id}": source "${connection.sourceId}" is a working folder; the editor integration needs a snapshot source (e.g. drupal)`,
+        );
       const secrets = connectionSecrets(connection, env);
       const engine = engineFor ? await engineFor(site, connection.id) : await createSiteEngine(site);
       opened.push(engine);
@@ -81,7 +101,10 @@ export async function startIntegration({ config, project, env = process.env, por
     });
   });
   const address = server.address();
-  const origin = address && typeof address === 'object' ? `http://${address.family === 'IPv6' ? `[${address.address}]` : address.address}:${address.port}` : '';
+  const origin =
+    address && typeof address === 'object'
+      ? `http://${address.family === 'IPv6' ? `[${address.address}]` : address.address}:${address.port}`
+      : '';
   worker.start();
   return {
     server,
