@@ -1,25 +1,24 @@
 // Writing a pointer file beside a real file (file-layer §4, §6.3), only after the server said its blob is `present`:
 // the pointer is written whole under a temporary name in the same folder and renamed into place, so an interrupted
 // command leaves either the old pointer or the new one, never a part of one and never one before its blob is stored.
-// In a git working tree the real file's name is added to the `.gitignore` of its folder: the pointer is committed,
-// the bytes are not.
+// In a git working tree the real file's name is added to the `.gitignore` of its folder, unless git ignores it already:
+// the pointer is committed, the bytes are not.
+import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { lstat, open, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, open, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { type Pointer, pointerBytes, pointerPathOf } from '../pointer.js';
+import { withTemporary } from './folder.js';
 
 /** Writes `<file>.ptr` for the blob; returns its path. */
 export async function writePointerFile(file: string, pointer: Pointer): Promise<string> {
   const target = pointerPathOf(file);
-  const temp = path.join(path.dirname(file), `.${path.basename(target)}.${process.pid}.${Date.now()}.tmp`);
-  try {
-    await writeFile(temp, pointerBytes(pointer), { flag: 'wx' });
-    await rename(temp, target);
+  return withTemporary(target, async (temporary) => {
+    await writeFile(temporary, pointerBytes(pointer), { flag: 'wx' });
+    await rename(temporary, target);
     return target;
-  } finally {
-    await rm(temp, { force: true });
-  }
+  });
 }
 
 const exists = (file: string): Promise<boolean> =>
@@ -67,19 +66,42 @@ async function appendNoFollow(ignore: string, text: string): Promise<void> {
   }
 }
 
+const GIT_TIMEOUT_MS = 10_000;
+// The index is left alone, and no program that the repository names runs.
+const CHECK_IGNORE = ['-c', 'core.fsmonitor=false', 'check-ignore', '--quiet', '--no-index'];
+
 /**
- * In a git working tree: ignores the real file in its folder's `.gitignore`; true when a line was added. The
- * `.gitignore` is never followed through a link, and a file name with a line break is refused (it would write two
- * rules).
+ * Whether a rule git knows covers the file already: a `.gitignore` here or above, `info/exclude`, or the user's own
+ * excludes. Null when git cannot tell (not installed, not a repository it can read, no answer in time).
+ */
+function isIgnoredByGit(dir: string, name: string): Promise<boolean | null> {
+  const options = { cwd: dir, timeout: GIT_TIMEOUT_MS };
+  return new Promise((resolve) => {
+    // After `./` a name that starts with `:` or `-` is a name, not an instruction to git.
+    execFile('git', [...CHECK_IGNORE, '--', `./${name}`], options, (error) => {
+      if (error === null) resolve(true);
+      else resolve(error.code === 1 ? false : null);
+    });
+  });
+}
+
+/**
+ * In a git working tree: ignores the real file in its folder's `.gitignore`, unless git ignores it already; true when
+ * a line was added. The `.gitignore` is never followed through a link, and a file name with a line break is refused
+ * (it would write two rules).
  */
 export async function ignoreInGit(file: string): Promise<boolean> {
   if (hasLineBreak(file)) throw new Error(`${file}: a file name with a line break cannot be ignored`);
   const dir = path.dirname(path.resolve(file));
   if (!(await inGitTree(dir))) return false;
+  const isIgnored = await isIgnoredByGit(dir, path.basename(file));
+  if (isIgnored) return false;
   const ignore = path.join(dir, '.gitignore');
   const line = ignoreLineOf(file);
   const text = await ignoreFileText(ignore);
-  if (text.split(/\r?\n/).includes(line)) return false;
+  // Git's answer counts: its own line may be there and taken back by a later rule. Then it is added again, at the end.
+  const hasLine = text.split(/\r?\n/).includes(line);
+  if (isIgnored === null && hasLine) return false;
   const separator = text === '' || text.endsWith('\n') ? '' : '\n';
   await appendNoFollow(ignore, `${separator}${line}\n`);
   return true;

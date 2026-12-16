@@ -73,14 +73,14 @@ test('without a source of the whole file the check throws: a head alone never ac
   await assert.rejects(checkFormat(FILE, headOf(good), null), /the whole file must be checked/);
 });
 
-test('over the bound of a whole check a file is refused at any site limit, before its bytes are read', T, async () => {
+test('over 64 MiB a plain file is refused at any site limit, before its bytes are read', T, async () => {
   const raised = resolveDataSettings({ files: { allow: ['indexed'], limits: { indexed: { maxBytes: 2048 * MB } } } });
   const file = { kind, format: fwix, label: '"a.fwix"' };
   assert.equal(sizeProblem(file, raised, WHOLE_VALIDATION_MAX), null);
   for (const size of [WHOLE_VALIDATION_MAX + 1, 2048 * MB]) {
     const problem = sizeProblem(file, raised, size);
     assert.equal(problem.code, 'CONTENT_DATA_TOO_LARGE');
-    assert.match(problem.message, /accepted only after a check of the whole file, today at most 64 MB/);
+    assert.match(problem.message, /a \.fwix file over 64 MB \(67108864 bytes\) is linked only through a pointer/);
   }
   const reader = bytesReader(good.subarray(0, 65_536), WHOLE_VALIDATION_MAX + 1);
   const refused = await checkFormat(FILE, reader, null);

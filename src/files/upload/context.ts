@@ -5,9 +5,10 @@ import { hasMultipart } from '@foliwake/versioned-repository/store';
 
 import type { Store } from '../../store/types.js';
 import { isCheckedWhole } from '../byte-reader.js';
-import type { CheckRun } from '../check-format.js';
+import { type CheckRun, isLargeStream } from '../check-format.js';
 import type { DataSettings } from '../kinds.js';
 import type { DeclaredFile } from './declared.js';
+import type { LargeChecking } from './large-checks.js';
 import type { UploadMode } from './sessions.js';
 
 /** Parts of 16 MiB (file-layer §6.2): above S3's 5 MiB minimum, and 10,000 of them hold 160 GiB. */
@@ -17,15 +18,18 @@ export const DEFAULT_PART_BYTES = 16 * 1024 * 1024;
 export interface FileSite {
   id: string;
   store: Store;
+  /** Which storage `store` is, the same for every request of the site: checks of one file are joined by it. */
+  storage: string;
   /** The site's `files` setting; null: the site takes no data files. */
   settings: DataSettings | null;
   /** This server process's own scratch folder for the site's spooled uploads, shared with no other (spool.ts). */
   scratchDir: string;
   /**
-   * Whether the store is still the site's (its settings name it, its binding holds), asked before an answer says a
-   * file is stored: a storage move that switched meanwhile may have copied everything but this file. Absent: always.
+   * What changed at the site since the request began, asked before an answer says a file is stored. `storage`: the
+   * store is not the site's any more (its settings or its binding), and a storage move that switched meanwhile may
+   * have copied everything but this file. `files`: the kinds or the limits the answer was made with. Absent: nothing.
    */
-  stillCurrent?(): Promise<boolean>;
+  changed?(): Promise<'storage' | 'files' | null>;
 }
 
 export interface UploadSettings {
@@ -43,6 +47,8 @@ export interface UploadContext {
   principal: string;
   /** How the whole check of a file is run: refused when the pool is full, stopped when the client goes away. */
   run?: CheckRun;
+  /** The checks of large files in this process (large-checks.ts). */
+  largeChecks: LargeChecking;
 }
 
 /** Throws unless `partBytes` is a usable part size. */
@@ -51,12 +57,10 @@ export function checkPartBytes(partBytes: number): void {
   if (!usable) throw new TypeError(`partBytes must be a positive multiple of 64, got ${partBytes}`);
 }
 
-/**
- * How a file larger than one part travels: a format checked whole is spooled (its check reads the complete file before
- * anything is written), and so is every file on a store without multipart writes (the filesystem store) or whose
- * multipart completion is not create-only (its probe, s3-multipart-probe.ts); otherwise its parts go to the store's
- * multipart upload.
- */
+/** Whether the whole check of this file is too long for a request, so only its receipt accepts it (check-format.ts). */
+export const isLarge = (file: DeclaredFile, run?: CheckRun): boolean =>
+  isLargeStream(file.format, file.bytes, run?.largeOver);
+
 /** The largest file that travels the spool path because the store's multipart completion is not create-only. */
 export const FALLBACK_MAX_BYTES = 100 * 1024 * 1024;
 
@@ -70,7 +74,14 @@ export async function overFallbackLimit(store: Store, file: DeclaredFile): Promi
   return !(await store.multipartCreateOnly());
 }
 
-export async function modeOf(store: Store, file: DeclaredFile): Promise<UploadMode> {
-  if (isCheckedWhole(file.format) || !hasMultipart(store)) return 'spool';
+/**
+ * How a file larger than one part travels: a format checked whole is spooled (its check reads the complete file before
+ * anything is written; a large one is not, as it is checked after it is stored), and so is every file on a store
+ * without multipart writes (the filesystem store) or whose multipart completion is not create-only (its probe,
+ * s3-multipart-probe.ts); otherwise its parts go to the store's multipart upload.
+ */
+export async function modeOf(store: Store, file: DeclaredFile, run?: CheckRun): Promise<UploadMode> {
+  const isChecked = isCheckedWhole(file.format) && !isLarge(file, run);
+  if (isChecked || !hasMultipart(store)) return 'spool';
   return (await store.multipartCreateOnly()) ? 'multipart' : 'spool';
 }

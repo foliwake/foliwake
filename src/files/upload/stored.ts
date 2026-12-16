@@ -5,13 +5,18 @@
 // `stream` one), and only then is the receipt written: a receipt never certifies bytes nobody hashed, nor a `stream`
 // format by its head alone. A `stream` object is read only while its check runs (check-pool/), hashing included, so the
 // pool bounds these reads too, and its signal ends them. With FOLIWAKE_VERIFY_EXISTING=1 a receipt is not trusted.
+//
+// A large `stream` object (check-format.ts isLargeStream) is never checked here: its check takes minutes. Without its
+// receipt it is `unverified`, and nobody may report it as stored and checked, send it out or bring it into a release.
+// Its check runs apart from requests (large-checks.ts), through checkLarge.
+// Its receipt is trusted with FOLIWAKE_VERIFY_EXISTING=1 too.
 import { checkStoredStream, piecesOf } from '@foliwake/versioned-repository/store';
 
 import { StoreError } from '../../store/errors.js';
 import type { Store } from '../../store/types.js';
 import { type ByteReader, bytesReader, bytesToCheck } from '../byte-reader.js';
 import { type ByteSource, memorySource, streamedSource } from '../byte-source.js';
-import { type CheckRun, checkFormat, checkWhole, uncheckableProblem } from '../check-format.js';
+import { type CheckRun, checkFormat, checkWhole, isLargeStream, uncheckableProblem } from '../check-format.js';
 import type { FileCheck } from '../kinds.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { hasReceipt, writeReceipt } from './receipts.js';
@@ -20,6 +25,8 @@ import { hasReceipt, writeReceipt } from './receipts.js';
 export type StoredState =
   | { status: 'present' }
   | { status: 'missing' }
+  /** A large object with the declared size and no receipt: nothing says its bytes passed the whole check. */
+  | { status: 'unverified' }
   /** `fix`: what to do about it, where the file's own check says so. */
   | { status: 'refused'; refusal: Refusal; fix?: string | undefined };
 
@@ -98,27 +105,51 @@ function storedSource(store: Store, file: DeclaredFile): ByteSource {
   };
 }
 
-/** The object does not hold the bytes its key names. */
+/**
+ * Whether the object's bytes are known to have the SHA-256 of its key: only when the caller itself just wrote them
+ * under that hash. Anything else is `unknown` and hashed.
+ */
+export type KnownBytes = 'written-now' | 'unknown';
+
+/** The object was read whole, and its bytes do not have the SHA-256 its key names. */
 class StoredDifferent extends Error {}
 
-// The object hashed whole, then what its format's check holds in memory, read; throws StoredDifferent.
-async function readStored(store: Store, file: DeclaredFile, signal?: AbortSignal): Promise<ByteReader> {
-  const read = await checkStoredStream(store, file.key, `sha256:${file.sha256}`, null, { signal }); // never an ETag
-  if (read.status !== 'same') throw new StoredDifferent();
+// A read that ended without all the bytes: the object went away meanwhile, or the store cut it short. That says nothing
+// about its bytes, so it is an error of the store, never a refusal.
+const incomplete = ({ key }: DeclaredFile) => new StoreError('unavailable', `read ${key}: it is gone or was cut short`);
+
+// The object hashed whole (unless its `bytes` are known), then what its format's check holds in memory, read; throws
+// StoredDifferent, or an error of the store when a read gives less than the object.
+async function readStored(
+  store: Store,
+  file: DeclaredFile,
+  { signal, bytes = 'unknown' }: { signal?: AbortSignal | undefined; bytes?: KnownBytes },
+): Promise<ByteReader> {
+  if (bytes === 'unknown') {
+    const read = await checkStoredStream(store, file.key, `sha256:${file.sha256}`, null, { signal }); // never an ETag
+    const isWhole = read.status !== 'missing' && read.read === file.bytes;
+    if (!isWhole) throw incomplete(file);
+    if (read.status === 'different') throw new StoredDifferent();
+  }
   const needed = bytesToCheck(file.format, file.bytes);
   const loaded = await readLeading(store, file.key, needed, signal);
-  if (loaded.length !== needed) throw new StoredDifferent();
+  if (loaded.length !== needed) throw incomplete(file);
   return bytesReader(loaded, file.bytes);
 }
 
 // The check of a stored object, all its reads included: on the check pool for a `stream` format.
-async function checkObject(store: Store, file: DeclaredFile, run: CheckRun): Promise<FileCheck> {
+async function checkObject(
+  store: Store,
+  file: DeclaredFile,
+  run: CheckRun,
+  bytes: KnownBytes = 'unknown',
+): Promise<FileCheck> {
   const named = { format: file.format, label: 'The stored file' };
   if (file.format.validate !== 'stream') {
-    return checkFormat(named, await readStored(store, file, run.signal), null, run);
+    return checkFormat(named, await readStored(store, file, { signal: run.signal }), null, run);
   }
   const before = async (signal: AbortSignal): Promise<FileCheck | null> => {
-    const head = file.format.check(await readStored(store, file, signal), named.label);
+    const head = file.format.check(await readStored(store, file, { signal, bytes }), named.label);
     return head.ok ? null : head;
   };
   return checkWhole(named, storedSource(store, file), run, before);
@@ -128,8 +159,17 @@ async function checkObject(store: Store, file: DeclaredFile, run: CheckRun): Pro
 export async function checkStored(store: Store, file: DeclaredFile, run: CheckRun = {}): Promise<StoredProblem | null> {
   const uncheckable = uncheckableProblem(file.format, 'The stored file', file.bytes);
   if (uncheckable) return uncheckable; // before the object is read
+  return problemIn(checkObject(store, file, run));
+}
+
+/** The same for a large `stream` object, outside any request: minutes of reading and checking (large-checks.ts). */
+export function checkLarge(store: Store, file: DeclaredFile, run: CheckRun, bytes: KnownBytes) {
+  return problemIn(checkObject(store, file, run, bytes));
+}
+
+async function problemIn(checking: Promise<FileCheck>): Promise<StoredProblem | null> {
   try {
-    const checked = await checkObject(store, file, run);
+    const checked = await checking;
     return checked.ok ? null : { code: checked.code, message: checked.message, fix: checked.fix };
   } catch (error) {
     if (error instanceof StoredDifferent) return DIFFERENT;
@@ -137,7 +177,7 @@ export async function checkStored(store: Store, file: DeclaredFile, run: CheckRu
   }
 }
 
-/** What the store has of `file`; a stored object checked now gets its receipt. */
+/** What the store has of `file`; a stored object checked now gets its receipt. A large one only has it or not. */
 export async function storedState(
   store: Store,
   file: DeclaredFile,
@@ -147,7 +187,9 @@ export async function storedState(
   const size = await storedSize(store, file.key);
   if (size === null) return { status: 'missing' };
   if (size !== file.bytes) return { status: 'refused', refusal: DIFFERENT };
-  if (!verifyExisting && (await hasReceipt(store, file))) return { status: 'present' };
+  const isLarge = isLargeStream(file.format, file.bytes, run?.largeOver);
+  if ((isLarge || !verifyExisting) && (await hasReceipt(store, file))) return { status: 'present' };
+  if (isLarge) return { status: 'unverified' };
   const problem = await checkStored(store, file, run);
   if (problem) {
     const { code, message, fix } = problem;

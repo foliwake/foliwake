@@ -4,11 +4,12 @@
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import path from 'node:path';
 
+import { NOT_SENT_WHOLE } from '../files/side-view.js';
 import { digestBytes, sha256Hex } from '../shared/canonical.js';
 import { codeFileHeaders } from '@foliwake/release-formats/code-files';
 import { TEXT_NO_STORE } from './headers.js';
 import { CONTENT_TYPES, type ReleaseView, type SiteState, mediaMatches } from './origin-types.js';
-import { readObject } from './origin-records.js';
+import { isTooLargeToShow, readObject } from './origin-records.js';
 
 type Send = (
   req: IncomingMessage,
@@ -113,6 +114,9 @@ export function historyAssetSteps({
       /^[0-9a-f]{64}\.[a-z0-9]+$/.test(name) &&
       Object.values(view.cr.entries).some((entry) => (entry.media ?? []).includes(key));
     if (!used) return send(req, res, 404, { ...TEXT_NO_STORE, ...headers }, 'Not found in this version\n');
+    if (await isTooLargeToShow(state, key)) {
+      return send(req, res, 403, { ...TEXT_NO_STORE, ...headers }, NOT_SENT_WHOLE);
+    }
     return asset(req, res, state, key, (b) => mediaMatches(key, b), headers);
   }
   return { code, media };

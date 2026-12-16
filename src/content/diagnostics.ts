@@ -5,7 +5,6 @@ import { SEVERITY, type Diagnostic, type Severity } from '@foliwake/release-form
 export { SEVERITY };
 export type { Diagnostic, Severity };
 
-
 export interface DiagnosticInput {
   code: string;
   file: string;
@@ -44,6 +43,8 @@ const WARNING_CODES = new Set([
   'BLOCKS_VARIANT_IDS_MISMATCH',
   // Narration audio made from an older text of its chapter (narration.ts): the page still renders.
   'CONTENT_DATA_NARRATION_STALE',
+  // A large indexed file beside its pointer: compared with the pointer, its whole check left to the server.
+  'CONTENT_DATA_PARTLY_CHECKED',
 ]);
 
 export function severityOf(code: string): Severity {

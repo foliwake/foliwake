@@ -41,6 +41,8 @@ export interface DescribedData {
   companions: DescribedCompanion[];
   /** Only when a pointer file (`<source>.ptr`) stands for the file: the blob it names (file-layer §4). */
   pointer?: Pointer;
+  /** A large local copy beside its pointer: its size, SHA-256 and first bytes were checked, not the whole file. */
+  partlyChecked?: true;
 }
 
 export type DataFailure = { ok: false; code: string; message: string; fix: string };
@@ -80,7 +82,8 @@ interface DataFile {
 }
 
 /** What a data file's bytes are, before its companions: from the file itself or from its pointer. */
-type DescribedBytes = { ok: true; bytes: number; features?: number; pointer?: Pointer } | DataFailure;
+type DescribedBytes =
+  { ok: true; bytes: number; features?: number; pointer?: Pointer; partlyChecked?: true } | DataFailure;
 
 /** Reads and checks one data file (or its pointer) and its companions; `url` is the link the page gets. */
 export async function describeData(file: DataFile, url: string): Promise<DataDescription> {
@@ -103,6 +106,7 @@ function described(
   const { kind, extension, bytes, companions } = found;
   const features = bytes.features === undefined ? {} : { features: bytes.features };
   const pointer = bytes.pointer === undefined ? {} : { pointer: bytes.pointer };
+  const partly = bytes.partlyChecked ? { partlyChecked: true as const } : {};
   return {
     ok: true,
     source: file.relativePath,
@@ -114,6 +118,7 @@ function described(
     record: companions.record,
     companions: companions.list,
     ...pointer,
+    ...partly,
   };
 }
 
@@ -127,7 +132,8 @@ async function describeBytes(file: DataFile, kind: FileKind, format: FileFormat)
     const pointed = await resolvePointed(request, pointerFile);
     if (!pointed.ok) return pointed;
     const features = pointed.features === undefined ? {} : { features: pointed.features };
-    return { ok: true, bytes: pointed.pointer.bytes, pointer: pointed.pointer, ...features };
+    const partly = pointed.partlyChecked ? { partlyChecked: true as const } : {};
+    return { ok: true, bytes: pointed.pointer.bytes, pointer: pointed.pointer, ...features, ...partly };
   }
   return describeRealFile(file, kind, format);
 }

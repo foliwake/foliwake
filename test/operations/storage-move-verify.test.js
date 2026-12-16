@@ -1,6 +1,6 @@
 // The check of a storage move (src/operations/storage-move/verify.ts) and its limits: a target object that
 // differs from what was copied is found by its SHA-256; one the move wrote is copied again, one the target held
-// before the move is never replaced; objects larger than the target takes are refused before any write.
+// before the move is never replaced; a transfer refuses an object over its limit (storage-move-limits.test.js).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -9,17 +9,11 @@ import path from 'node:path';
 import { after, describe, test } from 'node:test';
 
 import { closeLocalStores } from '../../dist/store/index.js';
-import { checkObjectLimits, listSource, listTargetOnce } from '../../dist/operations/storage-move/listing.js';
+import { listSource, listTargetOnce } from '../../dist/operations/storage-move/listing.js';
 import { copyPass } from '../../dist/operations/storage-move/copy.js';
 import { verifyPass } from '../../dist/operations/storage-move/verify.js';
 import { transferObject } from '../../dist/operations/storage-move/transfer.js';
-import {
-  LOCAL_OBJECT_LIMIT,
-  OBJECT_TOO_LARGE,
-  S3_OBJECT_LIMIT,
-  TARGET_CONFLICT,
-  VERIFY_FAILED,
-} from '../../dist/operations/storage-move/records.js';
+import { OBJECT_TOO_LARGE, TARGET_CONFLICT, VERIFY_FAILED } from '../../dist/operations/storage-move/records.js';
 import { s3Environment } from '../store/helpers.js';
 import {
   BLOB_KEYS,
@@ -243,31 +237,7 @@ describe('the check within the byte budget', () => {
   });
 });
 
-describe('object size limits', () => {
-  const listing = (sizes) => ({
-    kind: 'local',
-    async *list() {
-      yield sizes.map((size, i) => ({ key: `media/${i}`, size }));
-    },
-  });
-
-  test('local disk takes objects up to 1 GB, S3 and R2 up to 5 GiB', async () => {
-    const { ledger, close } = ledgerOf();
-    const move = await newMove(ledger);
-    await listSource(ledger, move.id, listing([10, LOCAL_OBJECT_LIMIT + 1]));
-    const refused = await checkObjectLimits(ledger, move.id, { kind: 'local' }).catch((error) => error);
-    assert.equal(refused.code, OBJECT_TOO_LARGE);
-    assert.match(refused.message, /One file is larger/);
-    await checkObjectLimits(ledger, move.id, { kind: 's3' });
-
-    const big = await newMove(ledger, { site: 'other' });
-    await listSource(ledger, big.id, listing([S3_OBJECT_LIMIT + 1, S3_OBJECT_LIMIT + 2, 5]));
-    const tooBig = await checkObjectLimits(ledger, big.id, { kind: 's3' }).catch((error) => error);
-    assert.equal(tooBig.code, OBJECT_TOO_LARGE);
-    assert.match(tooBig.message, /2 files are larger/);
-    close();
-  });
-
+describe('the limit of one transfer', () => {
   test('a transfer refuses an object over the limit and writes nothing', async () => {
     const from = (await localPlace(dir, 'limit-from')).place;
     const to = (await localPlace(dir, 'limit-to')).place;
