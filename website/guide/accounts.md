@@ -197,7 +197,7 @@ A command that supports `--server` goes, in this order, to:
 
 1. the server named by `--server`, or the local configuration named by `--config` (not both);
 2. the local configuration named by `FOLIWAKE_CONFIG`, unless `FOLIWAKE_SERVER` is set too;
-3. the local project, when you give `--content` and the current folder has a trusted `foliwake.config.json`;
+3. the local project, when you give `--content` and the current folder has a `foliwake.config.json`;
 4. the server of the folder's `.foliwake/connection.json` (written by `site create` or `site link`), whose site is also the default for `--site`;
 5. the server named by `FOLIWAKE_SERVER`;
 6. the local project, when the current folder has a trusted `foliwake.config.json`;
