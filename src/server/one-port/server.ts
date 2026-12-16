@@ -73,7 +73,7 @@ function vclWriter(settings: ServerSettings, log: (line: string) => void): (proj
 }
 
 export async function startOnePortServer({ settings, configFile, runtime, log = (line) => console.log(line) }: OnePortOptions): Promise<OnePortServer> {
-  const { publicOrigin, trustProxy } = settings;
+  const { publicOrigin, trustProxy, slices } = settings;
   // One sign-in state for the dashboard and the API: the same accounts, sessions and cookies.
   const auth = await openServerAuth({ configFile, publicOrigin });
   const shared = async (): Promise<ServerAuth> => ({ ...auth, close: async () => {} });
@@ -92,7 +92,7 @@ export async function startOnePortServer({ settings, configFile, runtime, log = 
     parts.push(() => admin.close());
     const api = await startApiServer({ runtime, openAuth: shared, port: 0, publicOrigin, trustProxy });
     parts.push(() => api.close());
-    const origins = await startOriginSet({ configFile, log, onProject: vclWriter(settings, log), slices: settings.slices });
+    const origins = await startOriginSet({ configFile, log, onProject: vclWriter(settings, log), slices });
     parts.push(async () => origins.close());
     // Last to start, first to close: its worker ends before the parts it publishes through.
     const integration = await startServerIntegration({ settings, configFile, log });

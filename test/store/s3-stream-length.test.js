@@ -164,7 +164,7 @@ test('a part with a mixed-case unit is read', async () => {
   assert.deepEqual(await bytesOf(opened.stream), BYTES.subarray(0, 2));
 });
 
-test('a 416 names the size; else a HEAD does, and the result says which; an object gone by then is missing; junk is not a size', async () => {
+test('a 416 names the size, or a HEAD does, and the result says which; a gone object is missing', async () => {
   const unsatisfied = (headers) => () => ({ status: 416, headers, bytes: new Uint8Array(0) });
   const headOf = (status, length) => () => new Response(null, { status, headers: { 'content-length': length } });
   const fromHead = { status: 'unsatisfiable', totalSize: 3, totalFrom: 'metadata' };
