@@ -1,0 +1,121 @@
+{
+  "manifest": {
+    "key": "catalog/v1/snapshots/000000000006.json",
+    "digest": "sha256:be2f79d4ae0cb5c6ad471c76ab7e67528c4d7d594a02d32616cfa33028374858",
+    "bytes": 482,
+    "record": {
+      "schema": "catalog-snapshot/1",
+      "scope": {
+        "org": "default",
+        "site": "example"
+      },
+      "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+      "seq": 6,
+      "entry": "sha256:ed8746a6be16c7ec9c6d9171631ccef55702b9b0e0107844a92e315051fa0775",
+      "state": "sha256:df1c4a81030efc0d1dc57b7f5fdb0685b627d57839e8b7f686ffa6aae83aa774",
+      "shards": [
+        {
+          "key": "catalog/v1/snapshots/shards/aa55ef1133673aa5e5b7251e9c33544773a466ae23d91508c105212df0503e9c.json",
+          "digest": "sha256:aa55ef1133673aa5e5b7251e9c33544773a466ae23d91508c105212df0503e9c"
+        }
+      ]
+    }
+  },
+  "shards": [
+    {
+      "key": "catalog/v1/snapshots/shards/aa55ef1133673aa5e5b7251e9c33544773a466ae23d91508c105212df0503e9c.json",
+      "digest": "sha256:aa55ef1133673aa5e5b7251e9c33544773a466ae23d91508c105212df0503e9c",
+      "bytes": 1804,
+      "record": {
+        "schema": "catalog-shard/1",
+        "index": 0,
+        "of": 1,
+        "items": {
+          "as_7k2m9x4q1c8v5b3n6d0f": {
+            "id": "as_7k2m9x4q1c8v5b3n6d0f",
+            "kind": "image",
+            "path": "maneuvers/driver-left-arm",
+            "title": "Arm signal, left turn",
+            "aliases": [
+              "signals/arm-left"
+            ],
+            "tags": [
+              "maneuvers",
+              "signals"
+            ],
+            "fields": {
+              "alt": {
+                "en": "A driver signals a left turn by arm."
+              }
+            },
+            "origins": [],
+            "state": "active",
+            "rev": 4,
+            "current": 2,
+            "versions": [
+              {
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "ext": "png",
+                "bytes": 482113,
+                "class": "private",
+                "n": 1,
+                "at": "2026-01-05T09:01:00Z",
+                "by": "acct_0123456789abcdef"
+              },
+              {
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "ext": "png",
+                "bytes": 501220,
+                "class": "private",
+                "n": 2,
+                "at": "2026-01-05T10:00:00Z",
+                "by": "acct_0123456789abcdef"
+              }
+            ],
+            "created": {
+              "at": "2026-01-05T09:01:00Z",
+              "by": "acct_0123456789abcdef"
+            }
+          }
+        },
+        "meta": {
+          "requests": {
+            "rq_20260105T090000Z_0a1b2c3d4e5f": {
+              "seq": 1,
+              "payload": "sha256:0e8815ccf1be2682acec0595fe94ec4840ca3ee9a4664c51c5443e66bc5f9025",
+              "result": "applied"
+            },
+            "rq_20260105T090100Z_1b2c3d4e5f6a": {
+              "seq": 2,
+              "payload": "sha256:089effdb3d6d302bbe469ae7522d665cbdcb77153f3aee24ab6c943d383a9cfd",
+              "result": "applied"
+            },
+            "rq_20260105T100000Z_2c3d4e5f6a7b": {
+              "seq": 3,
+              "payload": "sha256:8572759404030c4273c612918b6d3bc01ddb53de06e90fd3119c5c72776e594d",
+              "result": "applied"
+            },
+            "rq_20260105T100500Z_3d4e5f6a7b8c": {
+              "seq": 4,
+              "payload": "sha256:be246b7c4ca7e7d94f6676ada88fbb358b9e168efbe44fdff4275676633eb1f2",
+              "result": "applied"
+            },
+            "rq_20260106T080000Z_4e5f6a7b8c9d": {
+              "seq": 5,
+              "payload": "sha256:2fe5809f154a0be03101f6fd72f8bf11fbc8712cb3af1fa90a8e79632b337b75",
+              "result": "applied"
+            },
+            "rq_20260106T080100Z_5f6a7b8c9d0e": {
+              "seq": 6,
+              "payload": "sha256:85c183492b18562b4f8a2905bb1c060d2386a9ceb47bd13de85e41e989790b72",
+              "result": "void",
+              "reason": "item-changed"
+            }
+          },
+          "jobs": {},
+          "journal_time": "2026-01-06T08:01:00Z"
+        }
+      }
+    }
+  ]
+}

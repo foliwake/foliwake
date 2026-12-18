@@ -1,0 +1,32 @@
+{
+  "digest": "sha256:6c042215322ab6a731c8fb93f01fc6438bb567d70cdddebad7c98f8194628944",
+  "record": {
+    "versions": {
+      "as_7k2m9x4q1c8v5b3n6d0f@2": {
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ext": "png",
+        "kind": "image",
+        "bytes": 501220,
+        "class": "private"
+      }
+    },
+    "uses": [
+      {
+        "occ": "body:image:1",
+        "as": "asset:signals/arm-left",
+        "use": "image",
+        "to": "as_7k2m9x4q1c8v5b3n6d0f@2",
+        "took": {
+          "alt": "A driver signals a left turn by arm."
+        }
+      },
+      {
+        "occ": "body:image:2",
+        "as": "asset:~as_7k2m9x4q1c8v5b3n6d0f",
+        "use": "image",
+        "to": "as_7k2m9x4q1c8v5b3n6d0f@2",
+        "took": {}
+      }
+    ]
+  }
+}
