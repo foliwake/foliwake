@@ -68,14 +68,16 @@ Details: [references/pages.md](references/pages.md).
 2. **Binding is by order and kind.** Each Markdown element inside a block fills the next field that accepts its kind:
    `##`/`###`/`####` heading, paragraph, bullet list, task list (`- [ ]`/`- [x]`), block quote, a paragraph that is
    exactly one image. Write them in the order of `fields` in the definition. Nothing else may be inside a block:
-   no tables, numbered lists, code blocks or raw HTML.
+   no tables, numbered lists, code blocks or raw HTML. A heading is always a real title, never only a marker that
+   tells two fields apart.
 3. **Fields hold plain inline text.** Text, bold, italic, inline code, references (`` `kind:value` ``,
    `[text](kind:value)`) and images inside text (not in heading fields). **No ordinary links** in a block: put the
    link outside the block, or use a reference kind of the site that renders links.
 4. **One paragraph per list item.** No nested lists, no second paragraph, no blank lines between items.
 5. **Repeated items and free content are not available yet.** There is no syntax for a block made of repeated
-   groups (cards with several fields each) or for arbitrary Markdown inside a block. Do not invent one. See
-   "Repeated items and free content (planned)" in the references.
+   groups (cards with several fields each) or for arbitrary Markdown inside a block. Do not invent one, and do not
+   invent a plain-text pattern for code to parse: use a documented one only as its label says. See "Repeated items
+   and free content (planned)" in the references for what works today.
 6. **Images** are relative paths to raster files (`.jpg .png .gif .webp .avif`) inside the content folder, with a
    description in the brackets. `![ ](…)` (a space) marks a decorative image. No SVG, no remote URLs.
 7. **Check every change** with `foliwake page check`. The result must be `0 error(s)`; fix the warnings too unless
@@ -89,7 +91,8 @@ Details: [references/pages.md](references/pages.md).
 2. Define the fields in `<name>.json` in the order authors write them. Keep the `$schema` line.
 3. Style it in `<name>.css` under `@layer blocks` and `[data-component="<name>"]`; select fields by `data-field`.
 4. Add behaviour in `<name>.js` with `defineBlock` from `@foliwake/block-kit`. The page must stay readable without
-   JavaScript.
+   JavaScript. A block works inside its root; reaching outside it needs a stated page-level purpose and listeners
+   removed with the block (blocks.md, "Blocks that reach outside their root").
 5. Write `<name>.example.md`: one example per way the block is used.
 6. Run `foliwake page check` and look at the block on `/_dev/blocks` in `foliwake dev --watch`.
 

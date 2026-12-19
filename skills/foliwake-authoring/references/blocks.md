@@ -13,6 +13,7 @@ and the module contract), `website/guide/write-a-block.md`, `website/guide/block
 - [Styles](#styles)
 - [Behaviour with block-kit](#behaviour-with-block-kit)
 - [Accessibility](#accessibility)
+- [Blocks that reach outside their root](#blocks-that-reach-outside-their-root)
 - [Examples](#examples)
 - [Design rules](#design-rules)
 - [Repeated items and free content (planned)](#repeated-items-and-free-content-planned)
@@ -201,7 +202,7 @@ parts, images inside text or references, read the element with `ctx.field('name'
 | `render(() => view, { into })` | Renders a view after the root's children, or into a field or element |
 | `state(initial)` | A value; setting `.value` re-renders views and effects |
 | `effect(fn)` | Runs now and after each state change; may return a cleanup |
-| `on([target,] type, [selector,] handler)` | A listener removed with the block |
+| `on([target,] type, [selector,] handler)` | A listener removed with the block; `target` may be `window` |
 | `attrs(el, values)` | Sets or removes attributes (`true` → `""`, `"true"` for `aria-*`) |
 | `id(suffix)` | A unique id for `id`, `for`, `aria-controls` |
 | `t(key)` | A label from the definition's `ui` (host labels first, then the UI language, then English) |
@@ -215,6 +216,9 @@ The setup may return a cleanup function. Rules from the module contract:
 - **Find things by name inside the root:** `ctx.field('items')`, `[data-item]`. Never `root.children[0]`, never a
   page-wide `document.getElementById` for an ID an author could also write, never settings from `window` globals.
 - **Author text is text.** Put it into the page with `textContent` or a lit `html` template, never `innerHTML`.
+- **Never rewrite an element that holds author content with `textContent`.** `el.textContent = el.textContent.trim()`
+  turns links, inline code, bold parts and images into plain text or drops them. Move the author's nodes as they
+  are, and trim only the text nodes at the two ends (the start of the first, the end of the last).
 - **Imports are relative** (`./helper.js`) or `@foliwake/block-kit`; never `/components/…`. Load nothing from
   other hosts unless the site allows it.
 - The name in `defineBlock('<name>', …)` must be the folder's (`LOADER_BLOCK_NAME_MISMATCH` in the browser).
@@ -223,12 +227,19 @@ The setup may return a cleanup function. Rules from the module contract:
 ## Accessibility
 
 - Interactive things are real controls: `<button type="button">` for actions, `<a href>` for navigation, form
-  controls with labels. Never a clickable `<div>` or `<span>`.
+  controls with labels. Never a clickable `<div>`.
+- **Something to click inside a sentence is a `<button type="button">` too**, styled like text (`font: inherit`, no
+  border, padding or background). Browsers lay a button out as `inline-block` even with `display: inline`, so it
+  does not break across lines: keep its label short, or put the button after the sentence. A `<span role="button">`
+  is allowed only when a button cannot do the job (a label that must wrap with the text), and then completely:
+  `tabindex="0"`, a name, Enter and Space both activate it (Space on `keyup`, with the page scroll prevented), and
+  the reason and the keyboard handling are covered by a test of the site.
 - Keep the focus visible (`:focus-visible` outline) and move focus only when the user's action calls for it.
 - Use the WAI-ARIA pattern that matches the widget, completely. Tabs: a `role="tablist"` with an `aria-label`,
   `role="tab"` buttons with `aria-selected` and `aria-controls`, `role="tabpanel"` panels with `aria-labelledby`,
-  one tab in the tab order (`tabIndex` 0, the others -1), arrow keys, Home and End. A disclosure: a button with
-  `aria-expanded`.
+  one tab in the tab order (`tabIndex` 0, the others -1), arrow keys, Home and End. A panel gets `tabindex="0"`
+  when its first content cannot take the focus (text, a list without links), so the Tab key reaches it. A
+  disclosure: a button with `aria-expanded`.
 - Labels for screen readers come from the definition's `ui` through `ctx.t`, not from hard-coded English.
 - Respect `host.reducedMotion` and `prefers-reduced-motion` for animation.
 - Images in fields need alt text from the author (see pages.md); a block never invents alt text.
@@ -237,12 +248,15 @@ The core of the [café site][cafe]'s tabs block, `components/cafe-tabs/cafe-tabs
 first of a row adds the tabs):
 
 ```js
+const PANEL_ATTRIBUTES = ['hidden', 'role', 'id', 'tabindex', 'aria-labelledby'];
+
 function tabFor(panel, ctx, index) {
   const tab = document.createElement('button');
   tab.type = 'button';
   tab.textContent = panel.querySelector('[data-field="title"]').textContent;
   ctx.attrs(tab, { role: 'tab', id: ctx.id(`tab-${index}`), 'aria-controls': ctx.id(`panel-${index}`) });
   ctx.attrs(panel, { role: 'tabpanel', id: ctx.id(`panel-${index}`), 'aria-labelledby': ctx.id(`tab-${index}`) });
+  panel.tabIndex = 0;
   return tab;
 }
 
@@ -254,9 +268,40 @@ function select(tabs, panels, chosen) {
     panels[index].hidden = !on;
   });
 }
+
+/** Gives the panels back as the page wrote them: all shown, one under the other. */
+function release(panels) {
+  for (const panel of panels) {
+    for (const name of PANEL_ATTRIBUTES) panel.removeAttribute(name);
+  }
+}
 ```
 
-Without JavaScript all panels show, one under the other, each with its heading.
+The setup ends with `return () => { list.remove(); release(panels); };`: the clean-up removes the tab list and
+everything the block set on the panels. Without JavaScript all panels show, one under the other, each with its
+heading. The same block moves the line after each item's name and price into a `<span>` with the author's nodes
+as they are, trimming only the end text nodes, so a link or `code` in the line survives.
+
+## Blocks that reach outside their root
+
+A block works inside its root by default. It may read or change the page outside it only for a page-level purpose
+that its definition's `description` and the first comment of its code state. The cases in the public sites:
+
+- an in-page table of contents that marks the section being read (it listens to the window's scroll);
+- a block that takes the list right after it (the showroom's `guide-contents` folds the list of sections below it);
+- a group of neighbouring blocks (the café's tabs insert one tab list before the first root of the row).
+
+Then:
+
+1. Reach only what the purpose names: the next sibling, neighbours with the same `data-component`, the headings that
+   the block's own links point to. No page-wide selector for things an author could also write.
+2. Every listener outside the root is removed with the block: `ctx.on(window, 'resize', update)`,
+   `ctx.on(matchMedia(query), 'change', adapt)`, or `addEventListener(type, fn, { signal: ctx.signal })` when you
+   need an option such as `passive`. A frame or timer callback checks `ctx.signal.aborted` or is cancelled in the
+   clean-up.
+3. The clean-up removes what the block added outside its root and takes back the attributes it set on other
+   elements (the tabs' `release` above).
+4. Without JavaScript the page still reads in order: the list stays a list, the panels stay sections.
 
 ## Examples
 
@@ -315,6 +360,11 @@ The title is optional.
   yourself; without JavaScript the page must still make sense.
 - **Fields are for authors.** Name and label them by what the author writes ("One sentence", "Up to two links"),
   in the order they write it. Prefer plain text with bold or italic parts over many tiny fields.
+- **Headings are headings.** A heading field is a title in the page outline: screen readers list it and `{#id}`
+  links to it. Never use heading levels only to tell fields apart (`### yes` above one list, `#### no` above the
+  next, where neither is a title). Today write such a marker as part of a list item or a paragraph, with bold or
+  italic (`- **Yes** The driver may turn.`), or use a variant. A field kind for short markers that are not headings
+  is planned; do not invent one.
 - **No links in fields today.** A block that needs links uses a reference kind with `href` (pages.md) or leaves the
   link outside the block.
 - **Readable without scripts**, and usable by keyboard and screen reader with them.
@@ -327,7 +377,8 @@ The title is optional.
 > tables, other blocks). Do not invent field types, keys or Markdown syntax for them. Today's options: a `list`
 > whose items have marked parts the CSS or JavaScript picks out (the café's cards:
 > `![…](…) **Name** *4.20* Text`), a repeated field (`max: null`), several blocks in a row grouped by code, or
-> default content beside the block. If none fits, report what is missing.
+> default content beside the block, or pictures paired with items by order (below). If none fits, report what is
+> missing.
 
 **Marked parts versus parsed text.** Block code may pick the parts of an item **by their Markdown marks and their
 order**: the first `<strong>` is the name, the first `<em>` the price, the rest is the description. That is fine,
@@ -341,9 +392,38 @@ the price", no `key=value` in a sentence.
 
 Fine: the code reads `strong` and `em`. Not fine: `- Espresso | 2.80 | Double shot`, split on `|`.
 
-One exception: a plain-text convention the site **already** documents and tests may stay (the showroom's
-[kitchen-notes demo][kitchen-notes] writes ingredients as `Name: amount` and its tests check them). Use it as
-documented; never introduce a new one.
+**The exception: a documented plain-text convention.** Code may read a pattern out of plain text only when all
+three hold:
+
+1. the block's definition says it in the field's `label` (`"A name, a colon and the moves"`);
+2. the block's `<name>.example.md` shows it;
+3. a test of the site checks it on the pages that use it.
+
+The public sites read such patterns: the café's opening hours (`Monday – Friday: 7:00 – 18:00`), the
+[kitchen-notes demo][kitchen-notes]'s `10 min hands-on`, `Servings: 4` and `Name: amount`, and the chess demo's
+`Name: 1. e4 e5`. Check the three points before you rely on one, then write content exactly as its label says. As
+an agent, **never introduce a new pattern**, and do not widen an existing one: when content needs structure that
+no field or mark gives, report it. A pattern that misses one of the three points is a defect to report, not an
+example to copy.
+
+**Pictures paired with items by order.** A list item can hold a small image among its text (the café's cards).
+When each item needs a picture of its own as a field, a block may put a repeated `image` field (`max: null`)
+before a `list` field, and its code pairs picture N with item N. Then the label says so ("One picture per item, in
+the same order"), the example shows it, and the code leaves extra pictures or items as written instead of failing.
+Without JavaScript the pictures show first, then the list.
+
+```markdown
+:::steps-pictured
+
+![The can filled to the top.](can.png)
+
+![A finger pressed into the soil.](soil.png)
+
+- Fill the can.
+- Check the soil with a finger.
+
+:::
+```
 
 ## Commands and self-checks
 

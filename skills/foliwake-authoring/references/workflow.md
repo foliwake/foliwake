@@ -52,8 +52,11 @@ These change what reviewers or visitors see. **Run them only when the person you
 
 - `foliwake preview` saves pages to the site's protected preview. In a folder linked to a site it sends the files of
   `content/` as they are, but the code of the **last commit**: commit code changes first.
-- `foliwake publish` makes previewed pages live. It lists the pages and asks; `--yes` and `--with-code` skip the
-  question and release new code with the pages. Never add them to get past the question.
+- `foliwake publish` makes previewed pages live. It lists the pages and asks; `--yes` answers the question and
+  `--with-code` releases new code with the pages. Add them only for a publish the person you work for asked for,
+  in the way the site's `AGENTS.md` says: some sites tell agents without a terminal to run
+  `foliwake publish --yes --with-code` on a local server when the preview has new code. Site rules win. Never add
+  them to get past a question about something nobody asked you to publish or release.
 - A pushed branch (with the starter workflows connected) becomes a **branch preview** at
   `<branch>--<site>--<org>.<preview domain>`: the site's preview content with that branch's code. A merge into `main`
   rebuilds the site's preview with the new code, and with the site setting `codeRelease: auto` (the default) the
