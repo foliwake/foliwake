@@ -3,7 +3,8 @@
 // session's CSRF header, which the admin requires of every core call.
 import { ApiError, type AdminApi } from './client';
 import type { PageSelect, PagesFilter, PagesList, PagesSearch, PagesTree, SelectedChanges } from './pages-types';
-import type { MoveStorageInput, MoveStoragePlan, MoveView, StorageMoveAnswer } from './storage-move-types';
+import type { MoveStorageInput, MoveStoragePlan, MoveTarget, MoveView, StorageMoveAnswer } from './storage-move-types';
+import type { OperationWith, RemovePreviousStorageInput, RemovePreviousStoragePlan } from './storage-old-copy-types';
 import type { CheckStorageResult, CheckStorageTargetResult, StorageSummary, StorageTarget } from './storage-types';
 import type { Trace } from './types';
 
@@ -244,6 +245,8 @@ export class CoreClient {
     this.call<{ site: string; operations: CoreOperation[] }>('query', 'operations.list', { site, limit });
   /** One recorded operation of the site. */
   operation = (site: string, id: string) => this.call<CoreOperation>('query', 'operations.get', { site, id });
+  /** One recorded operation of the site, with its kind's own result (a cancel, a removal of the old copy). */
+  operationWith = <R>(site: string, id: string) => this.call<OperationWith<R>>('query', 'operations.get', { site, id });
   /** What a reset of the site's storage would lose and do; changes nothing (the installation's owner only). */
   resetStoragePlan = (site: string) => this.call<ResetStoragePlan>('query', 'sites.resetStoragePlan', { site });
   /** The site's preview token; each call is written to the audit (a mutation, so never cached). */
@@ -287,7 +290,7 @@ export class CoreClient {
   checkStorageTarget = (site: string, target: StorageTarget) =>
     this.call<CheckStorageTargetResult>('mutation', 'sites.checkStorageTarget', { site, target });
   /** What a move to `target` would copy, from where to where, and why it would be refused now. Reads only. */
-  moveStoragePlan = (site: string, target: StorageTarget) =>
+  moveStoragePlan = (site: string, target: MoveTarget) =>
     this.call<MoveStoragePlan>('query', 'sites.moveStoragePlan', { site, target });
   /** Starts the move; `confirm` is the site id typed again, `expect.from` the plan's. Answers the operation. */
   moveStorage = (input: MoveStorageInput) => this.call<CoreOperation>('mutation', 'sites.moveStorage', input);
@@ -299,6 +302,15 @@ export class CoreClient {
   /** Runs a stopped or failed move again from where it was. Answers the operation. */
   resumeStorageMove = (site: string, move: string) =>
     this.call<CoreOperation>('mutation', 'sites.resumeStorageMove', { site, move });
+  /** Cancels a stopped or failed move before its switch: what it copied to the new storage is deleted. */
+  cancelStorageMove = (site: string, move: string) =>
+    this.call<CoreOperation>('mutation', 'sites.cancelStorageMove', { site, move });
+  /** The kept old copy, what removing it would delete, and why it would be refused now. Reads only. */
+  removePreviousStoragePlan = (site: string) =>
+    this.call<RemovePreviousStoragePlan>('query', 'sites.removePreviousStoragePlan', { site });
+  /** Deletes the kept old copy the plan showed; `confirm` is the site id typed again. Answers the operation. */
+  removePreviousStorage = (input: RemovePreviousStorageInput) =>
+    this.call<CoreOperation>('mutation', 'sites.removePreviousStorage', input);
 }
 
 /** A value as the server keeps it (sorted sites), to send back as `expect`. */

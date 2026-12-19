@@ -49,9 +49,12 @@ export interface MoveStoragePlan {
   problem: CoreProblem | null;
 }
 
+/** Where a move goes: new storage, or back onto the site's kept old copy (Move back). */
+export type MoveTarget = StorageTarget | { kind: 'previous' };
+
 export interface MoveStorageInput {
   site: string;
-  target: StorageTarget;
+  target: MoveTarget;
   confirm: string;
   expect: { from: string };
   /** Publishing, previews, rollbacks, code releases and branch previews wait for the whole move. */

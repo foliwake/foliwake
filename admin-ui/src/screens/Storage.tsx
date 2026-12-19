@@ -1,22 +1,29 @@
 // Settings › Storage: where the site's releases live, from core's summary (one sentence, the facts of that
 // kind, Last check with "Check now"), what can still be edited, and the owner's Reset storage.
 // "Move storage…" opens the move drawer (where to, what moves, confirm); a started move then shows here
-// instead of the summary while it runs or waits for the owner, and a finished one adds its result to it.
+// instead of the summary while it runs, is cancelled or waits for the owner, and a finished or cancelled one
+// adds its result to it. The old copy a move kept is offered at the bottom: Move back…, Remove old copy….
 import { useMemo, useState } from 'react';
 
 import { useApp } from '../app-context';
 import { CoreClient } from '../api/core';
+import type { MoveView } from '../api/storage-move-types';
 import type { StorageSummary } from '../api/storage-types';
 import type { SiteView } from '../api/types';
 import { siteFieldErrors } from '../validation';
 import { ResetStorageSection } from './reset-storage';
 import { MoveDrawer } from './storage/move/MoveDrawer';
-import { keepsOldCopy, MoveDoneLine, OldCopyKept } from './storage/run/MoveDone';
-import { CancellingNote, MoveStatus, showsMove } from './storage/run/MoveStatus';
+import { MoveDoneLine } from './storage/run/MoveDone';
+import { CancelledLine, type CancelOperation } from './storage/run/MoveCancel';
+import { MoveStatus, showsMove } from './storage/run/MoveStatus';
+import { OldCopy } from './storage/run/OldCopy';
+import { useCancelOperation } from './storage/run/use-cancel-operation';
+import { useOldCopy } from './storage/run/use-old-copy';
 import { useStorageMove, type StorageMoveRun } from './storage/run/use-storage-move';
+import { KIND_NAME } from './storage/storage-kind';
 import { StorageSettingsForm, hasStorageSettings } from './storage/StorageSettingsForm';
 import { StorageSummarySheet } from './storage/StorageSummary';
-import { useStorageSummary, type CheckNow, type SummaryState } from './storage/use-storage-summary';
+import { useStorageSummary, type SummaryState } from './storage/use-storage-summary';
 import { useSiteForm } from './useSiteForm';
 
 import { Modal } from '@/components/modal';
@@ -98,39 +105,48 @@ function SummaryPending({ state }: { state: Exclude<SummaryState, { state: 'read
 
 interface StorageSheetProps {
   site: string;
-  summary: SummaryState;
+  core: CoreClient;
+  storage: StorageSummaryRead;
   run: StorageMoveRun;
   owner: boolean;
   /** Opens the move drawer; `started`: focus the move's steps once they show (the owner just started it). */
-  drawer: Pick<MoveDrawerState, 'show' | 'started'>;
+  drawer: Pick<MoveDrawerState, 'show' | 'showBack' | 'started'>;
   stateDir: string;
-  check: CheckNow;
   onCheckNow: (() => void) | null;
 }
 
-/** The move while it runs or waits; else the summary, with a finished move's result and its old copy. */
-function StorageSheet({ site, summary, run, owner, drawer, ...sheet }: StorageSheetProps) {
+/** The result of the site's last move above the summary: finished, or cancelled. */
+function MoveResult({ site, move, cancel }: { site: string; move: MoveView | null; cancel: CancelOperation | null }) {
+  if (move?.state === 'done') return <MoveDoneLine move={move} />;
+  if (move?.state === 'cancelled') return <CancelledLine site={site} move={move} operation={cancel} />;
+  return null;
+}
+
+/** The move while it runs, is cancelled or waits; else the summary, with the last move's result and old copy. */
+function StorageSheet({ site, core, storage, run, owner, drawer, ...sheet }: StorageSheetProps) {
   const move = run.read.state === 'ready' ? run.read.move : null;
+  const cancel = useCancelOperation(core, site, move);
+  const { summary } = storage;
+  const removal = useOldCopy(core, site, summary.state === 'ready' ? summary.summary.previous : null, storage.reload);
   if (move && showsMove(move)) {
-    const actions = { action: run.action, onStop: run.stop, onResume: run.resume };
-    return (
-      <MoveStatus site={site} move={move} samples={run.samples} owner={owner} focus={drawer.started} {...actions} />
-    );
+    const actions = { action: run.action, onStop: run.stop, onResume: run.resume, onCancel: run.cancel };
+    const shown = { site, move, samples: run.samples, owner, cancel, focus: drawer.started };
+    return <MoveStatus {...shown} {...actions} />;
   }
   if (summary.state !== 'ready') return <SummaryPending state={summary} />;
-  const done = move?.state === 'done' ? move : null;
-  const kept = done && keepsOldCopy(summary.summary);
+  const ready = summary.summary;
+  // Moving back and removing are the installation owner's: core shows them the old copy's place.
+  const mayAct = owner && ready.details === 'shown';
+  const old = { previous: ready.previous, owner: mayAct, removal, current: KIND_NAME[ready.kind] };
   return (
-    <>
-      <CancellingNote move={move} />
-      <StorageSummarySheet
-        summary={summary.summary}
-        lead={done ? <MoveDoneLine move={done} /> : null}
-        tail={kept ? <OldCopyKept move={done} /> : null}
-        onMove={drawer.show}
-        {...sheet}
-      />
-    </>
+    <StorageSummarySheet
+      summary={ready}
+      check={storage.check}
+      lead={<MoveResult site={site} move={move} cancel={cancel} />}
+      tail={<OldCopy {...old} onMoveBack={drawer.showBack} />}
+      onMove={drawer.show}
+      {...sheet}
+    />
   );
 }
 
@@ -163,31 +179,67 @@ function OwnerSections({
   );
 }
 
-/** The move drawer: open or not, and whether the owner just started a move from it. */
+/** The move drawer: open or not, onto new storage or back onto the old copy, and whether a move started. */
 function useMoveDrawer(run: StorageMoveRun) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<'move' | 'back' | null>(null);
   const [started, setStarted] = useState(false);
   const onStarted = () => {
-    setOpen(false);
+    setOpen(null);
     setStarted(true);
     void run.refresh();
   };
-  return { open, started, show: () => setOpen(true), close: () => setOpen(false), onStarted };
+  const show = () => setOpen('move');
+  return { open, started, show, showBack: () => setOpen('back'), close: () => setOpen(null), onStarted };
 }
 
 type MoveDrawerState = ReturnType<typeof useMoveDrawer>;
+
+type StorageSummaryRead = ReturnType<typeof useStorageSummary>;
+
+interface StorageDialogsProps {
+  core: CoreClient;
+  ready: StorageSummary | null;
+  drawer: MoveDrawerState;
+  confirming: boolean;
+  setConfirming: (confirming: boolean) => void;
+  checkNow: () => Promise<void>;
+}
+
+/** The move drawer and the "Check now" confirmation, over the tab. */
+function StorageDialogs({ core, ready, drawer, confirming, setConfirming, checkNow }: StorageDialogsProps) {
+  if (!ready) return null;
+  const run = () => {
+    setConfirming(false);
+    void checkNow();
+  };
+  return (
+    <>
+      {drawer.open ? (
+        <MoveDrawer
+          core={core}
+          summary={ready}
+          toOldCopy={drawer.open === 'back'}
+          onClose={drawer.close}
+          onStarted={drawer.onStarted}
+        />
+      ) : null}
+      {confirming ? <CheckNowConfirm summary={ready} onCancel={() => setConfirming(false)} onRun={run} /> : null}
+    </>
+  );
+}
 
 export function StorageScreen({ site }: { site: SiteView }) {
   const app = useApp();
   const core = useMemo(() => new CoreClient(app.api), [app.api]);
   const own = (p: string) => p.startsWith('storage.') || p === 'stateDir';
   const form = useSiteForm(site, 'Storage settings', own, (raw) => siteFieldErrors(raw, 'storage'));
-  const { summary, check, checkNow, reload } = useStorageSummary(core, site.id);
-  const run = useStorageMove(core, site.id, reload);
+  const storage = useStorageSummary(core, site.id);
+  const run = useStorageMove(core, site.id, storage.reload);
   const drawer = useMoveDrawer(run);
   const [confirming, setConfirming] = useState(false);
-  const ready = summary.state === 'ready' ? summary.summary : null;
-  const askCheckNow = () => (ready?.kind === 'local' ? void checkNow() : setConfirming(true));
+  const ready = storage.summary.state === 'ready' ? storage.summary.summary : null;
+  const askCheckNow = () => (ready?.kind === 'local' ? void storage.checkNow() : setConfirming(true));
+  const dialogs = { core, ready, drawer, confirming, setConfirming, checkNow: storage.checkNow };
 
   return (
     <>
@@ -195,29 +247,17 @@ export function StorageScreen({ site }: { site: SiteView }) {
         <BindingNotice site={site} />
         <StorageSheet
           site={site.id}
-          summary={summary}
+          core={core}
+          storage={storage}
           run={run}
           owner={app.owner}
           drawer={drawer}
           stateDir={site.resolved.stateDir ?? site.raw.stateDir}
-          check={check}
           onCheckNow={ready?.details === 'shown' ? askCheckNow : null}
         />
         {app.owner ? <OwnerSections site={site} form={form} run={run} /> : null}
       </div>
-      {drawer.open && ready ? (
-        <MoveDrawer core={core} summary={ready} onClose={drawer.close} onStarted={drawer.onStarted} />
-      ) : null}
-      {confirming && ready ? (
-        <CheckNowConfirm
-          summary={ready}
-          onCancel={() => setConfirming(false)}
-          onRun={() => {
-            setConfirming(false);
-            void checkNow();
-          }}
-        />
-      ) : null}
+      <StorageDialogs {...dialogs} />
     </>
   );
 }
