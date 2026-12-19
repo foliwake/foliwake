@@ -17,7 +17,7 @@ import { parsePack } from '../../dist/content/pack.js';
 import { lessonDocument } from '../../dist/sources/docs-migration/lesson-model.js';
 import { toDocs } from '../../dist/sources/docs-migration/to-docs.js';
 import { reportLines } from '../../dist/sources/docs-migration/report.js';
-import { typedDocument } from '../../dist/sources/docs-migration/versions.js';
+import { documentVersion, typedDocument } from '../../dist/sources/docs-migration/versions.js';
 import { FakeDoc } from './docs-fake-api.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -144,6 +144,7 @@ describe('foliwake drive to-docs', () => {
     assert.equal(report.stamped, google.doc.requests.length);
     assert.equal(google.calls.filter((c) => c.url.endsWith(':batchUpdate')).length, 1, 'one batchUpdate');
     assert.match(reportLines(report).join('\n'), /IDs stamped on the uploaded document \(invisible named ranges\): \d+\./);
+    assert.equal(report.revisionId, 'rev2', 'the revision after stamping, not the one read before');
   });
 
   test('--stamp-ids --doc on a document already stamped: nothing to stamp, no write', async () => {
@@ -268,4 +269,98 @@ describe('foliwake drive to-docs', () => {
     await assert.rejects(run(file, { upload, archive: inside, fetchImpl: google.fetchImpl, authorizeImpl: google.authorizeImpl }), /inside the lesson's folder/);
     await access(file);
   });
+});
+
+// Blocks with several heading fields (the lessons site's `dsl`: button h3, alt h2, after h4; its `question`:
+// prompt h2, scheme h3, option-drawings h4): every heading field but the block's first is written under its label,
+// so the reader does not take it for the first heading field not yet given (seen in practice: «Описание для
+// чтения с экрана» came back as «Надпись на кнопке», «Схемы вариантов» as «Схема в вопросе»).
+describe('foliwake drive to-docs: a block with several heading fields', () => {
+  const heading = (name, level, ru) => ({ name, type: 'heading', level, min: 0, label: { ru, en: name } });
+  const definitions = JSON.parse(packText);
+  definitions.blocks.dsl.fields.push(
+    heading('button', 3, 'Надпись на кнопке'),
+    heading('alt', 2, 'Описание для чтения с экрана'),
+    heading('after', 4, 'Подпись после ответа'),
+  );
+  const questionFields = definitions.blocks.question.fields;
+  const afterSetup = questionFields.findIndex((f) => f.name === 'setup') + 1;
+  questionFields.splice(afterSetup, 0, heading('scheme', 3, 'Схема в вопросе'));
+  questionFields.splice(afterSetup + 1, 0, heading('option-drawings', 4, 'Схемы вариантов'));
+  const dslPack = parsePack(JSON.stringify(definitions)).pack;
+  let dslRoot;
+  before(async () => {
+    dslRoot = path.join(root, 'dsl-code');
+    for (const [name, definition] of Object.entries(definitions.blocks)) {
+      await mkdir(path.join(dslRoot, 'components', name), { recursive: true });
+      await writeFile(path.join(dslRoot, 'components', name, `${name}.json`), JSON.stringify(definition));
+    }
+    await writeFile(path.join(dslRoot, 'site.yaml'), 'version: 1\nauthoring: blocks-v3\n');
+  });
+
+  /** A lesson with one block holding these lines, as the Docs reader writes Markdown. */
+  const lessonOf = (block, lines) => {
+    const head = ['---\ntitle: "Схемы"\n---\n', '# Схемы\n', '## Слайд {#slayd}\n'];
+    return [...head, `:::${block}\n`, ...lines, ':::\n'].join('\n');
+  };
+  const lessonWith = (...lines) => lessonOf('dsl', ['`env=rural`\n', ...lines]);
+  const ANSWERS = '- [x] Да {#a1}\n- [ ] Нет {#a2}\n\n> Почва позволяет\\.\n';
+  const questionWith = (...lines) => lessonOf('question', ['## Можно ли полить\\?\n', ...lines, ANSWERS]);
+
+  /** The Markdown the Docs reader gives back for the document `drive to-docs` writes. */
+  async function readBack(text) {
+    const model = lessonDocument(text, dslPack, 'ru');
+    assert.deepEqual(model.problems, []);
+    const site = { pack: dslPack, authoringDefault: 'blocks-v3', title: 'ru' };
+    const typed = await typedDocument(model.document, model.ids, new Map(), site);
+    const version = await documentVersion(typed.document, new Map(), site);
+    assert.deepEqual(version.problems, []);
+    return { page: version.page, document: typed.document };
+  }
+
+  const cases = {
+    'alt only': ['## Описание для экрана\\.\n'],
+    'button only': ['### Показать\n'],
+    'button and alt': ['### Показать\n', '## Описание для экрана\\.\n'],
+    'alt and after': ['## Описание для экрана\\.\n', '#### После ответа\n'],
+  };
+  const questions = {
+    'question, option-drawings only': ['#### да\n'],
+    'question, scheme only': ['### Перекрёсток\n'],
+    'question, scheme and option-drawings': ['### Перекрёсток\n', '#### да\n'],
+  };
+  const all = [
+    ...Object.entries(cases).map(([name, lines]) => [name, lessonWith(...lines)]),
+    ...Object.entries(questions).map(([name, lines]) => [name, questionWith(...lines)]),
+  ];
+  for (const [name, text] of all) {
+    test(`${name}: Markdown → document → reader gives the same Markdown; the page is the same`, async () => {
+      const { page } = await readBack(text);
+      assert.equal(page, text);
+      const file = await lessonFolder(`several_${name.replace(/[ ,]+/g, '_')}`, text);
+      const report = await run(file, { codeRoot: dslRoot });
+      assert.deepEqual(report.problems, []);
+      assert.deepEqual(report.local, [], reportLines(report).join('\n'));
+    });
+  }
+
+  test('every heading field but the first is written under its label; the first is a bare heading line', async () => {
+    const { document } = await readBack(lessonWith('## Описание для экрана\\.\n'));
+    const texts = JSON.stringify(document);
+    assert.match(texts, /Описание для чтения с экрана/);
+    assert.doesNotMatch(texts, /Надпись на кнопке/);
+    assert.equal(formHeadings(document).length, 0);
+    const question = (await readBack(questionWith('#### да\n'))).document;
+    const bare = formHeadings(question).map((p) => p.paragraph.elements.map((e) => e.textRun?.content).join(''));
+    assert.deepEqual(bare, ['Можно ли полить?\n'], 'the prompt, the first heading field, stays a bare heading line');
+    assert.match(JSON.stringify(question), /Схемы вариантов/);
+  });
+
+  /** The paragraphs in a heading style inside the document's block forms (tables). */
+  function formHeadings(document) {
+    const tables = document.tabs[0].documentTab.body.content.filter((e) => e.table);
+    const cells = tables.flatMap((t) => t.table.tableRows.flatMap((r) => r.tableCells));
+    const paragraphs = cells.flatMap((c) => c.content.filter((e) => e.paragraph));
+    return paragraphs.filter((p) => /^HEADING_/.test(p.paragraph.paragraphStyle?.namedStyleType ?? ''));
+  }
 });

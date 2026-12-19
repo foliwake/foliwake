@@ -10,6 +10,9 @@
 //   4. --upload: Google converts it in the lesson folder (owner's OAuth, drive.file); with --stamp-ids the IDs are
 //      stamped on the real document (one batchUpdate at the revision read); it is read back and checked the same
 //      way. A difference stops the run unless --accept-diff. --doc --stamp-ids stamps the IDs a document lacks.
+//   4b. --doc <ID> --replace-content: the Word file is written into that existing document instead (the same file
+//      ID and page, its version history kept), after its current page is compared with the Markdown's and
+//      printed; refused with suggestions or another revision than the one checked (replace-content.ts).
 //   5. --commit --archive <dir>: the Markdown file is moved out of the source folder. The next sync finds the
 //      document at the same page file: SOURCE_PAGE_REPLACED, the same page ID, address and history.
 import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -26,6 +29,7 @@ import { type DocxImage, docxImage, docxOf } from './docx-writer.js';
 import type { DocsDocument } from './docs-json.js';
 import { type FetchLike, type OAuthClient, SCOPE_DRIVE_FILE, authorize, batchUpdate, readDocument, readImages, uploadAsDoc } from './google.js';
 import { lessonDocument } from './lesson-model.js';
+import { type InPlaceReport, replaceInPlace } from './replace-content.js';
 import { type WantedId, firstTabId, stampRequests } from './stamp.js';
 import { documentVersion, lessonImageFiles, markdownVersion, stampedDocument, typedDocument } from './versions.js';
 
@@ -46,6 +50,10 @@ export interface ToDocsOptions {
   upload: { folderId: string; client: OAuthClient } | null;
   /** check an uploaded document again instead of uploading (its Drive file ID) */
   documentId: string | null;
+  /** --replace-content: write the lesson into document `documentId` in place (the same file ID) */
+  replaceContent?: boolean;
+  /** --if-revision: with replaceContent, the revision the document must be at (a dry run printed it) */
+  ifRevision?: string | null;
   acceptDiff: boolean;
   /** --stamp-ids: the lesson's slide and answer IDs as named ranges (default: none; slides get slugs) */
   stampIds?: boolean;
@@ -68,6 +76,10 @@ export interface ToDocsReport {
   /** accepted differences (a generated heading ID, a line break in a paragraph) */
   notes: { local: PageNote[]; remote: PageNote[] };
   documentId: string | null;
+  /** the revision of the document read (--doc, --upload); null: none read */
+  revisionId: string | null;
+  /** --replace-content: what was checked and written; null: not asked */
+  inPlace: InPlaceReport | null;
   docx: string | null;
   archived: string | null;
   /** how many IDs were stamped on the uploaded document (named ranges); null: not uploaded */
@@ -93,6 +105,8 @@ export async function toDocs(options: ToDocsOptions): Promise<ToDocsReport> {
     pictures: { local: [], remote: [] },
     notes: { local: [], remote: [] },
     documentId: null,
+    revisionId: null,
+    inPlace: null,
     docx: null,
     archived: null,
     stamped: null,
@@ -117,7 +131,9 @@ export async function toDocs(options: ToDocsOptions): Promise<ToDocsReport> {
   [report.local, report.pictures.local, report.notes.local] = [local.differences, local.pictures, local.notes];
   report.docx = await writeDocx(options.out, options.stampIds ? model.document : written, images, report.problems);
   if (!passed(report, report.local, options.acceptDiff)) return report;
-  const remote = await uploadAndCheck(options, lesson, report, name);
+  const remote = options.replaceContent
+    ? await replaceAndCheck(options, lesson, report, name)
+    : await uploadAndCheck(options, lesson, report, name);
   if (remote === null) return report;
   [report.remote, report.pictures.remote, report.notes.remote] = [remote.differences, remote.pictures, remote.notes];
   if (options.archive !== null && passed(report, remote.differences, options.acceptDiff)) report.archived = await archive(options.file, options.archive);
@@ -182,8 +198,7 @@ async function uploadAndCheck(options: ToDocsOptions, lesson: Lesson, report: To
   if (options.upload === null && options.documentId === null) return null;
   if (options.upload === null) throw new Error('--doc needs the OAuth client (FOLIWAKE_GOOGLE_OAUTH_CLIENT_ID) to read the document');
   const fetchImpl = options.fetchImpl ?? fetch;
-  const show = (url: string) => options.log(`Open this address, sign in as the owner of the lesson folder and allow access:\n${url}`);
-  const token = await (options.authorizeImpl ?? authorize)(options.upload.client, SCOPE_DRIVE_FILE, show, fetchImpl);
+  const token = await tokenFor(options, options.upload.client, fetchImpl);
   let id = options.documentId;
   if (id === null) {
     const bytes = new Uint8Array(await readFile(report.docx ?? ''));
@@ -196,8 +211,49 @@ async function uploadAndCheck(options: ToDocsOptions, lesson: Lesson, report: To
   if (options.saveImages) await saveImages(options.saveImages, images, options.log);
   const remote = { token, id, fetchImpl, lesson, report, name };
   const document = options.stampIds ? await stampRemote(remote, read, images) : read;
+  // The document as last read: after stamping, its new revision.
+  const last = document ?? read;
+  report.revisionId = typeof last.revisionId === 'string' ? last.revisionId : null;
   if (document === null) return { differences: [], pictures: [], notes: [] };
   return check(lesson, document, images, name, report.problems);
+}
+
+/** The owner's access token (drive.file) after a consent in the browser. */
+function tokenFor(options: ToDocsOptions, client: OAuthClient, fetchImpl: FetchLike): Promise<string> {
+  const ask = 'Open this address, sign in as the owner of the lesson folder and allow access:';
+  const show = (url: string) => options.log(`${ask}\n${url}`);
+  return (options.authorizeImpl ?? authorize)(client, SCOPE_DRIVE_FILE, show, fetchImpl);
+}
+
+/**
+ * --replace-content: writes the Word file just checked into document --doc in place, then compares it again
+ * (replace-content.ts); null when refused (a problem of the report).
+ */
+async function replaceAndCheck(options: ToDocsOptions, lesson: Lesson, report: ToDocsReport, name: string) {
+  const id = options.documentId;
+  if (id === null || options.upload === null || report.docx === null) {
+    throw new Error('--replace-content needs --doc <document ID>, the OAuth client and the Word file');
+  }
+  if (options.acceptDiff || options.stampIds) {
+    throw new Error('--replace-content takes no --accept-diff or --stamp-ids');
+  }
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const token = await tokenFor(options, options.upload.client, fetchImpl);
+  report.documentId = id;
+  const compare = (document: Record<string, any>, images: Map<string, Uint8Array>, problems: string[]) =>
+    check(lesson, document, images, name, problems);
+  const docx = new Uint8Array(await readFile(report.docx));
+  const ifRevision = options.ifRevision ?? null;
+  const saved = options.saveImages ?? null;
+  const keep = (dir: string) => (images: Map<string, Uint8Array>) => saveImages(dir, images, options.log);
+  const keepImages = saved === null ? null : keep(saved);
+  const run = { token, id, docx, ifRevision, compare, keepImages, fetchImpl, log: options.log };
+  const { report: inPlace, after, refused } = await replaceInPlace(run);
+  report.inPlace = inPlace;
+  // Once a write was sent, the revision before may no longer be the document's: unknown unless read back.
+  report.revisionId = inPlace.sent ? inPlace.revisionAfter : inPlace.revisionBefore;
+  if (refused !== null) report.problems.push(refused);
+  return after;
 }
 
 interface Remote {
