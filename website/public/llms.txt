@@ -1,0 +1,59 @@
+# Foliwake
+
+> Foliwake is an open-source CMS engine that takes content from where it is written (Markdown in Git, Google
+> Drive, Drupal), shows a preview and publishes a fast website of plain HTML that keeps running without the CMS.
+> A site's look lives in its own code repository: blocks, styles and page templates. Foliwake is an early beta.
+
+Coding agents that write Foliwake pages or blocks should load the agent skill `foliwake-authoring` first: the rules
+of pages, sections and blocks that `foliwake page check` enforces. The npm packages (block-kit, site-check, embedding
+in apps) are documented at https://sdk.foliwake.org.
+
+## Start
+
+- [Quickstart](https://docs.foliwake.org/guide/quickstart.html): run Foliwake locally, create a site, change a page, publish it
+- [Why Foliwake?](https://docs.foliwake.org/guide/why-foliwake.html): what it is for and what it is not
+- [Architecture and concepts](https://docs.foliwake.org/guide/concepts.html): sites, sources, previews, releases and code releases
+
+## Write content
+
+- [Writing content](https://docs.foliwake.org/guide/writing-content.html): Markdown pages, front matter, sections and blocks
+- [Preview and publish](https://docs.foliwake.org/guide/preview-publish.html): from an edit to a live page, and rollback
+
+## Content sources
+
+- [Content sources](https://docs.foliwake.org/guide/sources.html): the sources of a site and which paths each one owns
+- [Connect a Git repository](https://docs.foliwake.org/guide/connect-git.html): Markdown pages from a GitHub or GitLab branch
+- [Connect a Google Drive folder](https://docs.foliwake.org/guide/connect-google-drive.html): Markdown files and images from Drive
+- [Publish from Drupal](https://docs.foliwake.org/guide/drupal-publishing.html): review and publish a Drupal article
+
+## Blocks and site code
+
+- [Create a site frontend](https://docs.foliwake.org/guide/create-a-site.html): `foliwake create` and the files of a new project
+- [Develop a frontend](https://docs.foliwake.org/guide/frontend-development.html): `foliwake dev` with local pages or a preview
+- [Write a block](https://docs.foliwake.org/guide/write-a-block.html): a block's folder, its definition, CSS and JavaScript
+- [Page templates](https://docs.foliwake.org/guide/templates.html): a stylesheet, script and allowed blocks for a group of pages
+- [Block examples and Storybook](https://docs.foliwake.org/guide/block-examples.html): examples rendered by the engine, the block catalog
+- [Roll out frontend code](https://docs.foliwake.org/guide/code-rollout.html): new code and pages go live together
+
+## Run Foliwake
+
+- [Install with Docker](https://docs.foliwake.org/guide/docker-installation.html): one container, one volume
+- [Configuration and storage](https://docs.foliwake.org/guide/configuration-storage.html): the configuration files and where data is kept
+
+## Reference
+
+- [CLI reference](https://docs.foliwake.org/reference/cli.html): every `foliwake` command and its flags
+- [Site settings](https://docs.foliwake.org/reference/site-settings.html): `site.yaml` and `query.yaml`, the settings in a site's code
+- [Feature status](https://docs.foliwake.org/reference/status.html): what is available, in beta or planned
+- [Current limitations](https://docs.foliwake.org/reference/limitations.html): what does not work yet
+- [Troubleshooting](https://docs.foliwake.org/reference/troubleshooting.html): common errors and their fixes
+
+## Agents
+
+- [Foliwake authoring skill](https://github.com/foliwake/foliwake/tree/main/skills/foliwake-authoring): SKILL.md and its references for pages and blocks
+- [SDK documentation](https://sdk.foliwake.org/llms.txt): llms.txt of the npm packages (blocks, data files, embedding)
+
+## Optional
+
+- [How Foliwake works](https://docs.foliwake.org/guide/how-foliwake-works.html): from Drupal to a visitor's browser, for developers
+- [Source code](https://github.com/foliwake/foliwake): the engine, its CLI and this documentation
