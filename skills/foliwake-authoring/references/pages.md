@@ -147,6 +147,10 @@ What a field may hold **today**:
 - **One paragraph per list item**, no nested lists. A blank line between items makes the list loose, which no field
   reads (`BLOCKS_CONTENT_UNEXPECTED`).
 - No tables, numbered lists, code blocks, horizontal rules or raw HTML inside a block.
+- A heading field is a real title of the page outline. Do not write a heading only to mark which field comes next
+  (a `### yes` that titles nothing); see blocks.md, "Design rules".
+- Plain text that follows a pattern (`Servings: 4`, `Name: amount`) is read by code only where the block's label
+  asks for it: write it exactly so, and never make up a pattern of your own.
 - An empty field (only spaces) is `BLOCKS_FIELD_EMPTY`.
 
 An example from the [café site][cafe]'s menu (block `cafe-tabs`: a `level: 2` heading, then a list). Bold and italic
@@ -257,7 +261,9 @@ other from inside blocks. The [café site][cafe] keeps its page links in `refere
 > Do not invent syntax for them (no `::::` fences, no nested `:::`, no YAML inside blocks, no HTML comments as
 > separators). What works today: one list item per thing, with bold/italic parts the block's code or CSS picks out
 > (the café cards and tabs do this); several blocks in a row that the code groups (cafe-tabs); a repeated field
-> (`max: null`); or default content next to the block. If none fits, stop and say what the content needs.
+> (`max: null`); pictures paired with list items by order, when the block's label says so; or default content next
+> to the block. If none fits, stop and say what the content needs. Details: blocks.md, "Repeated items and free
+> content (planned)".
 
 ## Read and fix page check messages
 
