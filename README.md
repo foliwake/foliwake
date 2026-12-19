@@ -81,6 +81,7 @@ repository layout. Contributions are welcome — read [CONTRIBUTING.md](CONTRIBU
 | Contract | [Pages API](docs/contracts/pages-api.md) | The Pages screen of a large site: tree, list, search, publishing folders |
 | Engine | [A site from an engine checkout](docs/quickstart.md) | For engine developers: a site run with `pnpm foliwake` from a checkout (layout, configuration, publish, code, rollback, backup, cache). To try Foliwake, use the [quickstart](https://docs.foliwake.org/guide/quickstart) instead. |
 | Guides | [website/](website/README.md) | Installation, authoring, deployment, CLI reference, feature status and limits |
+| Agents | [Foliwake authoring skill](skills/foliwake-authoring/SKILL.md) | For AI coding agents: how to write pages and blocks that pass `foliwake page check` |
 
 ## License
 
