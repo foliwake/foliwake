@@ -1,6 +1,6 @@
 // The state of one sync's table reading (moved out of sync-tables.ts): the tables a snapshot keeps (on disk, by
 // digest, charged against the snapshot budget), the reports by code, and the derivation and storing of versions.
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -17,15 +17,11 @@ import type { SourceDiagnostic } from '../sources/plugin-api.js';
 import { type JobContext, diag } from '../sources/sync-job.js';
 import type { CodeRole, RequestProblem, TableRequest } from './requests.js';
 
-/**
- * A raw table on its way to the snapshot: serialized once, with its digest and size. `bytes` while it is being
- * written, or `staged`, a file in the job's scratch folder (pass 2), so no parsed table outlives its own step.
- */
+/** A raw table on its way to the snapshot: serialized once (the parsed table is gone), with its digest and size. */
 export interface StagedTable {
   digest: Digest;
   size: number;
-  bytes: Uint8Array | null;
-  staged: string | null;
+  bytes: Uint8Array;
 }
 
 /** The folder of a snapshot that holds its raw tables. */
@@ -108,14 +104,23 @@ export class TableRead {
     if (!this.kept.has(table.digest)) {
       if (table.size > room) return false;
       await mkdir(path.join(this.tmp, TABLES_DIR), { recursive: true });
-      const target = tableFile(this.tmp, table.digest);
-      if (table.staged === null) await writeFile(target, table.bytes!);
-      else await rename(table.staged, target);
+      await this.write(tableFile(this.tmp, table.digest), table.bytes);
       this.keptBytes += table.size;
       this.kept.set(table.digest, table.size);
     }
     this.tables[file] = table.digest;
     return true;
+  }
+
+  /** Writes a table file; a failed write leaves no partial file behind. */
+  private async write(target: string, bytes: Uint8Array): Promise<void> {
+    try {
+      await this.job.options.tableSeams?.write?.(target);
+      await writeFile(target, bytes);
+    } catch (error) {
+      await rm(target, { force: true }).catch(() => undefined);
+      throw error;
+    }
   }
 
   /** The table of `file`, read back from the snapshot folder: one at a time, for its derivation. */

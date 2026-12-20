@@ -93,8 +93,7 @@ export async function acquireTables(
   const read = new TableRead(job, plan, scan.tmp, scan.budget);
   planProblems(read, plan);
   const limits = job.options.tableLimits ?? TABLE_LIMITS;
-  const stageDir = path.join(job.scratchRoot, 'tables-staged');
-  const work: Work = { kept: new Map(), upgrades: [], stageDir, staged: 0 };
+  const work: Work = { kept: new Map(), upgrades: [] };
   const readable = plan.requests.filter((request) => {
     if (session.has('readTableFile')) return true;
     read.failRequest(request, 'COLLECTION_TABLE_UNSUPPORTED', `plugin "${job.source.plugin}" reads no table files`);
@@ -104,7 +103,12 @@ export async function acquireTables(
     const bytes = await bytesOf(read, session, scan.scanId, request, limits);
     if (bytes !== null) await keepLive(read, request, bytes, limits, work);
   }
-  for (const pending of work.upgrades) await upgrade(read, pending, work);
+  const refetch = async (request: TableRequest) => {
+    const result = await fileOf(job, session, scan.scanId, request, limits.maxBytes);
+    if (result.kind !== 'ready') throw new Error(result.diagnostic.message);
+    return result.bytes;
+  };
+  for (const pending of work.upgrades) await upgrade(read, pending, work, refetch);
   for (const request of readable.filter((r) => r.live === null)) {
     const run = async () => {
       const bytes = await bytesOf(read, session, scan.scanId, request, limits);

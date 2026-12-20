@@ -1,13 +1,11 @@
 // The three passes of a sync's table reading (moved out of sync-tables.ts, structured-content.md §5.5): live
-// projections are kept first, unions with the waiting code's columns are staged on disk and kept only when the room
-// left allows it, tables only the waiting code names come last; then each kept table is read back alone and derived.
-// No parsed table outlives its own step.
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-
+// projections are kept first; after every live read, a shared file is read again for its union with the waiting
+// code's columns, kept only when the room left allows it; tables only the waiting code names come last; then each kept
+// table is read back alone and derived. No parsed table outlives its own step, and nothing waits on disk.
 import {
   type ColumnRequest,
   readTable,
+  TABLE_LIMITS,
   type TableLimits,
   tableBytes,
   tableDigest,
@@ -33,10 +31,9 @@ function parsed(
   return readTable(bytes, request.format, columns, limits, { signal: job.controller.signal });
 }
 
-/** A shared table whose union with the waiting code's columns waits on disk for pass 2. */
+/** A shared table whose union with the waiting code's columns is tried in pass 2. */
 export interface Upgrade {
   request: TableRequest;
-  union: StagedTable;
 }
 
 /** What a path keeps, and for which codes: the live columns alone, or every column it asked. Metadata only. */
@@ -46,11 +43,12 @@ export interface Kept {
 
 export interface Work {
   kept: Map<string, Kept>;
+  /** Shared tables whose union is tried in pass 2, after every live read. */
   upgrades: Upgrade[];
-  /** The staging folder of unions, inside the job's scratch folder, and the bytes it holds (its own bound). */
-  stageDir: string;
-  staged: number;
 }
+
+/** Reads a table file again for pass 2; throws when the plugin does not give it. */
+export type Refetch = (request: TableRequest) => Promise<Uint8Array>;
 
 /** The raw table of `columns`, serialized at once (the parsed table is dropped), or the refusal of the file. */
 function serialized(
@@ -65,7 +63,7 @@ function serialized(
     read.held(+1);
     const out = tableBytes(table);
     read.held(-1);
-    return { digest: tableDigest(table), size: out.byteLength, bytes: out, staged: null } satisfies StagedTable;
+    return { digest: tableDigest(table), size: out.byteLength, bytes: out } satisfies StagedTable;
   } catch (error) {
     if (!(error instanceof TabularError)) throw error;
     return error;
@@ -76,21 +74,10 @@ function noRoom(read: TableRead): string {
   return `the raw table does not fit the snapshot's ${read.budget.max} bytes`;
 }
 
-/** Puts a union on disk in the staging folder, within its own bound; false (nothing staged) when it does not fit. */
-async function stage(read: TableRead, work: Work, union: StagedTable): Promise<boolean> {
-  if (work.staged + union.size > read.budget.max) return false;
-  await mkdir(work.stageDir, { recursive: true });
-  const file = path.join(work.stageDir, `${union.digest.slice('sha256:'.length)}.json`);
-  await writeFile(file, union.bytes!);
-  work.staged += union.size;
-  union.bytes = null;
-  union.staged = file;
-  return true;
-}
-
 /**
  * Pass 1, a request of the live code: its live columns alone are read and kept first, so no waiting column can take
- * the room a live table needs. A shared request also stages its union on disk for pass 2.
+ * the room a live table needs. A shared request is tried again in pass 2, after every live read, for its union: so
+ * neither its bytes nor its disk can take anything a later live read needs.
  */
 export async function keepLive(
   read: TableRead,
@@ -104,72 +91,47 @@ export async function keepLive(
   if (table instanceof TabularError) return read.failRequest(live, table.code, table.message);
   if (!(await read.keep(request.path, table))) return read.failRequest(live, 'SOURCE_LIMIT_EXCEEDED', noRoom(read));
   work.kept.set(request.path, { served: live });
-  if (request.waiting === null) return;
-  const union = serialized(read, request, bytes, unionColumns(request), limits);
-  if (union instanceof TabularError) {
-    read.report('waiting', union.code, `${request.path}: ${union.message}; read with the live columns alone`);
-    return;
-  }
-  if (union.digest === read.tables[request.path]) {
-    work.kept.set(request.path, { served: request }); // the waiting columns add nothing to the file
-    return;
-  }
-  if (await stage(read, work, union)) {
-    work.upgrades.push({ request, union });
-    return;
-  }
-  const why = 'the columns of the waiting code do not fit the staging of this sync; read with the live columns alone';
-  read.report('waiting', 'SOURCE_LIMIT_EXCEEDED', `${request.path}: ${why}`);
-}
-
-/** Drops a staged union that was not taken. */
-async function unstage(work: Work, union: StagedTable): Promise<void> {
-  if (union.staged === null) return;
-  await rm(union.staged, { force: true });
-  work.staged -= union.size;
+  if (request.waiting !== null) work.upgrades.push({ request });
 }
 
 /**
- * Pass 2: a shared table becomes the union only when the room left after every live table allows it. The union is
- * written before the live table is released, so a failure to write it leaves the live mapping as it was (a
- * warning); only cancellation still stops the sync.
+ * Pass 2: a shared table becomes the union only when the room left after every live table allows it. The file is
+ * read again, the union serialized and written into the snapshot under a pending name; only then is the live table
+ * released. Any failure of it but cancellation (the read, the file, the room, the write) is a warning of the waiting
+ * code: the live mapping stays as it was, and a partly written union is removed.
  */
-export async function upgrade(read: TableRead, { request, union }: Upgrade, work: Work): Promise<void> {
-  const room = read.room() + read.freedBy(request.path);
+export async function upgrade(read: TableRead, { request }: Upgrade, work: Work, refetch: Refetch): Promise<void> {
   const live = read.tables[request.path]!;
   const pending = `${request.path}\u0000union`;
   try {
-    if (union.size > room) {
-      const why = `${noRoom(read)} with the columns of the waiting code too; read with the live columns alone`;
-      read.report('waiting', 'SOURCE_LIMIT_EXCEEDED', `${request.path}: ${why}`);
+    const union = serialized(read, request, await refetch(request), unionColumns(request), limitsOf(read));
+    if (union instanceof TabularError) return waitingAlone(read, request, union.code, union.message);
+    if (union.digest === live) {
+      work.kept.set(request.path, { served: request }); // the waiting columns add nothing to the file
       return;
     }
-    if (!(await promote(read, pending, union))) return;
-  } finally {
-    await unstage(work, union);
-  }
-  read.replace(request.path, live, pending);
-  await read.dropUnused(live);
-  work.kept.set(request.path, { served: request });
-}
-
-/**
- * Writes a staged union into the snapshot under a pending name, the live mapping untouched. A failure for any
- * reason but cancellation is a warning of the waiting code, and the live table stays as it is.
- */
-async function promote(read: TableRead, pending: string, union: StagedTable): Promise<boolean> {
-  const file = pending.slice(0, pending.indexOf('\u0000'));
-  try {
-    await read.job.options.tableSeams?.beforePromote?.(file);
+    if (union.size > read.room() + read.freedBy(request.path)) {
+      return waitingAlone(read, request, 'SOURCE_LIMIT_EXCEEDED', `${noRoom(read)} with its columns too`);
+    }
+    await read.job.options.tableSeams?.beforePromote?.(request.path);
     await read.keep(pending, union, Number.POSITIVE_INFINITY);
-    return true;
   } catch (error) {
     if (read.job.controller.signal.aborted) throw error;
     read.forget(pending);
     const why = `the union was not stored (${error instanceof Error ? error.message : String(error)})`;
-    read.report('waiting', 'COLLECTION_TABLE_UNWRITTEN', `${file}: ${why}; read with the live columns alone`);
-    return false;
+    return waitingAlone(read, request, 'COLLECTION_TABLE_UNWRITTEN', why);
   }
+  read.replace(request.path, live, pending);
+  work.kept.set(request.path, { served: request });
+  await read.dropUnused(live).catch(() => undefined); // an unused file left behind is only removed with the folder
+}
+
+function waitingAlone(read: TableRead, request: TableRequest, code: string, why: string): void {
+  read.report('waiting', code, `${request.path}: ${why}; read with the live columns alone`);
+}
+
+function limitsOf(read: TableRead): TableLimits {
+  return read.job.options.tableLimits ?? TABLE_LIMITS;
 }
 
 /** Pass 3: a table only the waiting code names, in the room that is left. */

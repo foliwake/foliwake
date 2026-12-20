@@ -19,9 +19,14 @@ export interface CollectionSyncOptions {
   tableLimits?: TableLimits;
   /**
    * TEST-ONLY seams of the table reading (never set by the CLI, settings or runtime configuration): `held` is told
-   * how many parsed tables are held at once; `beforePromote` runs before a staged union is moved into the snapshot.
+   * how many parsed tables are held at once; `beforePromote` runs before a union is written into the snapshot;
+   * `write` runs before any table file is written (a throw is a failed write).
    */
-  tableSeams?: { held?(count: number): void; beforePromote?(path: string): Promise<void> | void };
+  tableSeams?: {
+    held?(count: number): void;
+    beforePromote?(path: string): Promise<void> | void;
+    write?(file: string): Promise<void> | void;
+  };
 }
 
 /** The collection options of a sync of `config`; empty when the setting is off or the store credentials are missing. */

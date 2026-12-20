@@ -456,3 +456,67 @@ test('a union that cannot be written keeps the live table, with a warning; cance
   assert.equal(stopped.result.snapshot, null);
   assert.ok(!stopped.result.diagnostics.some((d) => d.code === 'COLLECTION_TABLE_UNWRITTEN'));
 });
+
+const SHARED = () => ({
+  live: codeOf({ fields: ['id', 'title'] }),
+  waiting: codeOf({ fields: ['id', 'title', 'notes'] }),
+});
+
+test('unions take no scratch disk: a small disk limit that fits the live reads keeps the union too', T, async () => {
+  // events is shared with the waiting code, places is a live table read after it. The job's scratch disk is smaller
+  // than the union of events: staged there, it would have failed the live read of places.
+  const site = await twoTableSite();
+  const both = { live: twoCollections(['id', 'title']), waiting: twoCollections(['id', 'title', 'notes']) };
+  const union = Buffer.byteLength(WIDE);
+  const { result } = await sync(site, both, { limits: { maxDiskBytes: Math.floor(union / 2) } });
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title', 'notes']);
+  assert.ok(Object.hasOwn((await snapshotBytes(site)).tables, 'data/places.csv'));
+});
+
+test('a union whose write fails leaves no partial file and keeps the live table', T, async () => {
+  const site = await siteWith(WIDE);
+  let writes = 0;
+  const tableSeams = {
+    write: () => {
+      writes += 1;
+      if (writes === 2) throw new Error('the disk is full');
+    },
+  };
+  const { result } = await sync(site, SHARED(), { tableSeams });
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.ok(warnings(result).includes('COLLECTION_TABLE_UNWRITTEN'), JSON.stringify(result.diagnostics));
+  const { dir, manifest, table } = await keptTable(site);
+  assert.deepEqual(table.columns, ['id', 'title']);
+  const files = await readdir(path.join(dir, 'tables'));
+  assert.deepEqual(files, [`${manifest.tables['data/events.csv'].slice(7)}.json`], 'only the live table');
+});
+
+/** local-markdown under another id, whose readTableFile throws from the `from`-th read of `failing` on. */
+function throwingFrom(failing, from) {
+  const local = createLocalMarkdown();
+  let reads = 0;
+  return {
+    descriptor: { ...local.descriptor, id: 'throwing-markdown' },
+    validateConfig: (settings) => local.validateConfig(settings),
+    async create(settings, ctx) {
+      const session = await local.create(settings, ctx);
+      const readTableFile = (request, op) => {
+        if (request.path === failing && (reads += 1) >= from) throw new Error('the upstream answered nonsense');
+        return session.readTableFile(request, op);
+      };
+      return Object.assign(Object.create(session), { readTableFile, close: () => session.close() });
+    },
+  };
+}
+
+test('the second read of a shared file failing is a warning: the live table and live sync stay', T, async () => {
+  const site = await siteWith(WIDE);
+  const inline = inlineRegistry(throwingFrom('data/events.csv', 2));
+  const wrapped = { ...site, sources: [site.sources[0], { ...site.sources[1], plugin: 'throwing-markdown' }] };
+  const options = { registry: inline, publishedPages: NO_PUBLISHED, collections: async () => SHARED() };
+  const result = await syncSource(wrapped, 'data', options);
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.ok(warnings(result).includes('COLLECTION_TABLE_UNWRITTEN'), JSON.stringify(result.diagnostics));
+  assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title']);
+});

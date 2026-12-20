@@ -506,11 +506,14 @@ stored with its snapshot:
   code becomes the union of both only when the room left after all live tables allows it, else it keeps the live
   columns and the waiting code gets a warning. A live table over the budget is an error. After the link closure the
   final files and the distinct tables are measured together once more, before selection.
-- **Bounded memory.** Each raw table is serialized as soon as it is read and kept on disk: a union waits in the job's
-  scratch folder (bounded by the snapshot budget of its own) and a rejected one is deleted. Derivation reads one kept
-  table back at a time, and each version is stored as soon as it is derived. A union is written into the snapshot
-  before the live table it replaces is released: if that write fails, the live table stays and the waiting code gets a
-  warning (`COLLECTION_TABLE_UNWRITTEN`); only cancellation stops the sync.
+- **Bounded memory and disk.** Each raw table is serialized as soon as it is read and written into the snapshot; no
+  parsed table outlives its own step. A shared table's union is tried only after every live table was read: its file
+  is read again, and the union is written next to the snapshot's other tables (counted against the snapshot budget,
+  never against the job's scratch disk), so it can take nothing a live read needs. Derivation reads one kept table
+  back at a time, and each version is stored as soon as it is derived. A union is written before the live table it
+  replaces is released: if reading the file again, serializing or writing the union fails, the live table stays, a
+  partly written file is removed and the waiting code gets a warning (`COLLECTION_TABLE_UNWRITTEN`, or the code of the
+  failure); only cancellation stops the sync.
 - **Private inputs.** A collection input is never a page's data file: the engine reserves the input paths in its
   media checks. A page linking one is `CONTENT_DATA_IS_COLLECTION_INPUT` at sync (the paths the sync reads) and when
   a preview or a publication builds the page (the paths of the compilation code's collections, in a working folder
