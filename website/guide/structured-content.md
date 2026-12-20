@@ -100,7 +100,8 @@ The table is a file in the content source: CSV, JSON or JSONL, in Git or in a Ma
   - A **working folder** (a local Markdown folder that is not synced) has no snapshots. Previews and publications
     read the table from the folder when they run.
   - A **synced source** (Git, a synced folder) keeps its tables with each snapshot. Every full sync reads the table
-    again. A sync of named pages only reads no table and keeps the tables of the last snapshot.
+    again. A sync of named pages only reads no table and keeps the tables of the last snapshot, unless the sync
+    falls back to a full read.
 - Nothing on a page changes by itself when a table changes.
 - A bad row (a missing title, a key twice, a year that is not a number) fails the sync. The message names the file,
   the row and the column, never the value.
