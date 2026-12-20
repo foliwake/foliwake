@@ -3,7 +3,7 @@
 //
 //   { "entries": [
 //     { "kind": "tests", "key": "test/content/site-blocks.test.js", "reason": "a link in a list item is valid" },
-//     { "kind": "page.diagnostics", "site": "gaiare-lessons", "key": "ge/*", "code": "REFERENCE_UNKNOWN",
+//     { "kind": "page.diagnostics", "site": "my-site", "key": "news/*", "code": "REFERENCE_UNKNOWN",
 //       "reason": "an unknown reference is an error" }
 //   ] }
 //
