@@ -4,7 +4,7 @@
 import { ACCESS_FILE, parseAccessConfig } from '@foliwake/release-formats/access';
 import { QUERY_FILE, parseQueryConfig } from '@foliwake/release-formats/query';
 
-import { collectionFilesProblem, isCollectionFile } from '../collections/site-code.js';
+import { codePictureOf, collectionFilesProblem, isCollectionFile } from '../collections/site-code.js';
 
 /** The model and collection files among a release's files, as text. */
 function collectionFilesOf(files: ReadonlyMap<string, Buffer>): Map<string, string> {
@@ -25,6 +25,16 @@ function sharedNameProblems(files: ReadonlyMap<string, Buffer>): string[] {
     .map((name) => `COLLECTION_CONFIG_INVALID: "${name}" is both a reference kind and a collection; rename one`);
 }
 
+/** A picture under `collections/<name>/` belongs to the collection `<name>`: one the release must have. */
+function pictureFolderProblems(files: ReadonlyMap<string, Buffer>): string[] {
+  const folders = new Set([...files.keys()].map((file) => codePictureOf(file)?.collection).filter(Boolean));
+  return [...folders]
+    .filter((name) => !files.has(`collections/${name}.json`))
+    .map(
+      (name) => `COLLECTION_CONFIG_INVALID: collections/${name}/ holds pictures, and there is no collection "${name}"`,
+    );
+}
+
 /** Why the configuration files of a release refuse it; empty when they do not. */
 export function configFileProblems(files: ReadonlyMap<string, Buffer>): string[] {
   const problems: string[] = [];
@@ -34,6 +44,6 @@ export function configFileProblems(files: ReadonlyMap<string, Buffer>): string[]
   if (access !== undefined) problems.push(...(parseAccessConfig(access).problems ?? []));
   const collections = collectionFilesProblem(collectionFilesOf(files));
   if (collections !== null) problems.push(collections);
-  problems.push(...sharedNameProblems(files));
+  problems.push(...sharedNameProblems(files), ...pictureFolderProblems(files));
   return problems;
 }

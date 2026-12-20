@@ -8,6 +8,7 @@ import type { PageReferences } from '../content/reference-resolve.js';
 import type { Site } from '../sites/config.js';
 import type { Store } from '../store/types.js';
 import { readCodeCollections } from './code-configs.js';
+import { workingTreePictures } from './code-pictures.js';
 import { loadPageEntities, type PageEntities, unresolvedEntities } from './page-entities.js';
 import { collectionSiteOf, workingTreeCollectionFiles } from './site-code.js';
 import { siteReading } from './reading.js';
@@ -23,7 +24,8 @@ export async function workingTreeEntities(site: Site): Promise<PageEntities | nu
   try {
     const code = collectionSiteOf(await workingTreeCollectionFiles(site.codeRoot));
     const reading = siteReading(site);
-    return await loadPageEntities(code, reading.tables(null), SHELL_LANG, await reading.secrets());
+    const pictures = code === null ? null : await workingTreePictures(site.codeRoot, code.collections.keys());
+    return await loadPageEntities(code, reading.tables(null), SHELL_LANG, await reading.secrets(), pictures);
   } catch {
     return null; // `collection check` says why the files are refused
   }

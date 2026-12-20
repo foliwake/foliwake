@@ -19,6 +19,7 @@ import {
   sourceOf,
   columnOf,
 } from './derive-cells.js';
+import { fileValueProblem, urlValueProblem } from './file-values.js';
 import type { ModelField } from './model-field.js';
 import type { Model } from './model.js';
 import { KEY, LANGUAGE } from './names.js';
@@ -77,9 +78,6 @@ function datasetColumn(field: ModelField): DatasetColumn {
   return { name: field.name, type, from: field.name, required: false, paths: field.paths };
 }
 
-/** A URL value: a site path (`/…`) or an `https:` address, without white space. */
-const URL_VALUE = /^(\/|https:\/\/)[^\s]*$/;
-
 function textChecks(reader: FieldReader, text: string): void {
   const { field, column } = reader;
   const max = field.checks.maxLength ?? STRING_CHARS;
@@ -92,6 +90,12 @@ function textChecks(reader: FieldReader, text: string): void {
   }
 }
 
+/** The rule of a `url` or `file` value (file-values.ts), or null. */
+function valueProblem(field: ModelField, value: string): string | null {
+  if (field.type === 'url') return urlValueProblem(value);
+  return field.type === 'file' ? fileValueProblem(field, value) : null;
+}
+
 function typeChecks(reader: FieldReader, value: JsonValue): JsonValue {
   const { field, column } = reader;
   if (field.type === 'string' && typeof value === 'string') textChecks(reader, value);
@@ -102,9 +106,8 @@ function typeChecks(reader: FieldReader, value: JsonValue): JsonValue {
   if (field.type === 'ref' && typeof value === 'string' && !KEY.test(value)) {
     throw new RowProblem(column, 'not a key (1 to 64 of A-Z, a-z, 0-9, ".", "_", "-")');
   }
-  if (field.type === 'url' && typeof value === 'string' && !URL_VALUE.test(value)) {
-    throw new RowProblem(column, 'not a site path ("/…") or an https: address');
-  }
+  const problem = typeof value !== 'string' ? null : valueProblem(field, value);
+  if (problem !== null) throw new RowProblem(column, problem);
   return value;
 }
 

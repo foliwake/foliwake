@@ -4,8 +4,11 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
+  CODE_PICTURE_EXTENSIONS,
   type CollectionSite,
   checkCollectionSite,
+  extensionOf,
+  isRelativeFilePath,
   parseCollection,
   parseModel,
   TabularError,
@@ -23,6 +26,26 @@ export type CollectionFiles = ReadonlyMap<string, string>;
 /** True for a release path that is a model or collection file. */
 export function isCollectionFile(relative: string): boolean {
   return COLLECTION_FILE.test(relative);
+}
+
+/** `collections/<name>/<path>`: a picture of the collection `<name>` shipped with site code (`"from": "code"`). */
+const PICTURE_FILE = /^collections\/([a-z][a-z0-9-]{0,31})\/(.+)$/;
+
+/** The collection and the value a code picture is named by, or null for any other release path. */
+export function codePictureOf(relative: string): { collection: string; value: string } | null {
+  const [, collection, value] = PICTURE_FILE.exec(relative) ?? [];
+  if (collection === undefined || value === undefined || !isRelativeFilePath(value)) return null;
+  return CODE_PICTURE_EXTENSIONS.includes(extensionOf(value)) ? { collection, value } : null;
+}
+
+/** True for a release path that is a picture of a collection shipped with site code. */
+export function isCodePicture(relative: string): boolean {
+  return codePictureOf(relative) !== null;
+}
+
+/** The release path of a code picture: the value of a `file` field under `collections/<collection>/`. */
+export function codePicturePath(collection: string, value: string): string {
+  return `collections/${collection}/${value}`;
 }
 
 /** The models and collections, parsed and checked as one site; null when the code has none. */

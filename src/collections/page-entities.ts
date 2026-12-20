@@ -51,11 +51,21 @@ export interface UnresolvedCollection {
 
 export type PageCollection = BoundCollection | UnavailableCollection | UnresolvedCollection;
 
+/** The pictures the compiling code ships for its collections (`"from": "code"`), by release path. */
+export interface CodePictures {
+  /** The SHA-256 of the picture's bytes; null when the code has no such file. */
+  digest(releasePath: string): `sha256:${string}` | null;
+  /** Where a page shows it from. */
+  url(releasePath: string): string;
+}
+
 /** What pages resolve entity references against. */
 export interface PageEntities {
   collections: ReadonlyMap<string, PageCollection>;
   /** The site's default language: the fallback of a localized value. */
   defaultLanguage: string;
+  /** The compiling code's pictures of collections; absent or null: none. */
+  pictures?: CodePictures | null;
 }
 
 /** Scope → key → entity of a version's rows; empty for a keyless collection. */
@@ -118,13 +128,14 @@ async function pageCollection(
 
 /**
  * The entities of the compiling code's collections; null when the code has none. `leaksSecret`: P6 against the
- * site's credential values (null: none to check, a site without credentials).
+ * site's credential values (null: none to check, a site without credentials); `pictures`: the code's pictures.
  */
 export async function loadPageEntities(
   site: CollectionSite | null,
   tables: CollectionTables,
   defaultLanguage: string,
   leaksSecret: LeaksSecret | null = null,
+  pictures: CodePictures | null = null,
 ): Promise<PageEntities | null> {
   if (site === null || site.collections.size === 0) return null;
   const collections = new Map<string, PageCollection>();
@@ -132,7 +143,7 @@ export async function loadPageEntities(
     const model = site.models.get(collection.model)!;
     collections.set(collection.name, await pageCollection(tables, model, collection, leaksSecret));
   }
-  return { collections, defaultLanguage };
+  return { collections, defaultLanguage, pictures };
 }
 
 function versionOf(item: PageCollection): string {

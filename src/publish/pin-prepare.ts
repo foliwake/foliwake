@@ -5,6 +5,7 @@ import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import type { CollectionSite, LeaksSecret } from '@foliwake/tabular-core';
 
 import { readCodeCollections } from '../collections/code-configs.js';
+import { releasePictures } from '../collections/code-pictures.js';
 import { entityBinder } from '../collections/entity-binder.js';
 import { loadPageEntities, type PageEntities } from '../collections/page-entities.js';
 import { type PinnedVersions, pinnedEntities, VersionUnavailable } from '../collections/stored-versions.js';
@@ -19,7 +20,7 @@ import { deferToOperationEnd } from './operation-scope.js';
 import { PublishError } from './errors.js';
 import type { PublisherCore } from './publisher-core.js';
 import { once, previousEntries } from './previous-entries.js';
-import { type CodeReleaseId, type KeyPrefix } from './records.js';
+import { type CodeReleaseId, codeReleaseKey, type KeyPrefix, optionalPropertyOf } from './records.js';
 import {
   type PinSnapshotOptions,
   type PinnedSnapshot,
@@ -155,6 +156,13 @@ async function pinnedPages(
   return pinned;
 }
 
+/** The pictures of the compilation code's collections, from the files its record lists (code-pictures.ts). */
+async function compilationPictures(readStoredRecord: PublisherCore['readStoredRecord'], compilation: CodeReleaseId) {
+  const files = optionalPropertyOf(await readStoredRecord(codeReleaseKey(compilation)), 'files');
+  const listed = files !== null && typeof files === 'object' && !Array.isArray(files) ? files : {};
+  return releasePictures(listed as Readonly<Record<string, unknown>>);
+}
+
 /**
  * The entities pages are compiled with: each collection of the compilation code derived from its table
  * (structured-content.md §4.4), with the binder of the pages that reference them; in a reviewed publication, the
@@ -174,7 +182,8 @@ async function compiledEntities(
   // One reader per preparation, from the snapshots this operation pinned its pages with (structured-content.md §6.0).
   const tables = reading.tables(intent.inputs ?? null);
   const leaksSecret = await reading.secrets(); // resolved again for every preparation (§5.3)
-  const pageEntities = await loadPageEntities(site, tables, SHELL_LANG, leaksSecret);
+  const pictures = await compilationPictures(core.readStoredRecord, compilation);
+  const pageEntities = await loadPageEntities(site, tables, SHELL_LANG, leaksSecret, pictures);
   if (pageEntities === null) return {};
   const pin = (map: ReadonlyMap<string, PinnedVersions>) =>
     pinnedPages(core.store, site, pageEntities, map, leaksSecret);

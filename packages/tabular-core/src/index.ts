@@ -40,7 +40,14 @@ export {
   type Derived,
   type DeriveOptions,
 } from './structured/derive.js';
-export { type Display, displayFields } from './structured/display.js';
+export { type Display, displayFields, displayText } from './structured/display.js';
+export {
+  CODE_PICTURE_EXTENSIONS,
+  extensionOf,
+  fileValueProblem,
+  isRelativeFilePath,
+  urlValueProblem,
+} from './structured/file-values.js';
 export { FIELD_TYPES, type FieldType, type ModelField } from './structured/model-field.js';
 export { fieldOf, type Model, parseModel } from './structured/model.js';
 export { KEY, RESERVED_COLLECTIONS } from './structured/names.js';

@@ -39,14 +39,15 @@ function codeProvenance(
   return {};
 }
 
-// Inline reference images (content-components.md §3.7): the code release's own files, copied create-only to
-// the media bus at their content address, listed in `media` like any image of the page.
+// Inline reference images (content-components.md §3.7) and the code pictures of entities (structured-content.md
+// §5.3): the code release's own files, copied create-only to the media bus at their content address, listed in
+// `media` like any image of the page.
 async function pageReferenceUploads(
   page: PageResult,
   references: CompiledReferences | undefined,
   readOnce: Map<string, Promise<Buffer>>,
 ): Promise<ReferenceMediaUpload[]> {
-  const images = page.references?.images ?? [];
+  const images = [...new Set([...(page.references?.images ?? []), ...(page.entities?.pictures ?? [])])].sort();
   if (!references) {
     if (images.length > 0) {
       throw new Error(`snapshot: page ${page.source} shows reference images without compilation references`);

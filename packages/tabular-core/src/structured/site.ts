@@ -3,6 +3,7 @@
 // targets are keyed collections with a display, and every output reads public fields only. All of it runs before
 // any row is read.
 import { looksPersonal } from '../personal.js';
+import { displayFields } from './display.js';
 import type { Collection } from './collection.js';
 import { inFile, invalid, item, member, notPublic } from './json-reader.js';
 import type { ModelField } from './model-field.js';
@@ -90,6 +91,17 @@ function checkRefs(model: Model, site: CollectionSite): void {
     if (targetModel.key === null)
       throw invalid(path, `"${field.collection}" has no key, so nothing can point at a row`);
     if (targetModel.display === null) throw invalid(path, `the model of "${field.collection}" has no display`);
+    if (model.display !== null && displayFields(model.display).includes(field.name)) {
+      checkOneLevel(targetModel, path, field.collection!);
+    }
+  }
+}
+
+/** A display shows a `ref` as its target's display: that one names no `ref`, so a reference is one level deep. */
+function checkOneLevel(target: Model, path: string, collection: string): void {
+  const names = displayFields(target.display!);
+  if (names.some((name) => fieldOf(target, name)?.type === 'ref')) {
+    throw invalid(path, `the display shows this field, and the display of "${collection}" shows a ref field too`);
   }
 }
 

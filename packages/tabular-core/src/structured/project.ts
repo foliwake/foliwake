@@ -118,8 +118,8 @@ function projectedValue(field: ModelField, value: JsonValue, options: ProjectOpt
 }
 
 /**
- * The values of `fields` of one entity, for a visitor. A `ref` gives the target's display, one level deep: a
- * display names no `ref` field, so projection never recurses further.
+ * The values of `fields` of one entity, for a visitor. A `ref` gives the target's display, one level deep: the
+ * target's display names no `ref` field (the site check), so projection never recurses further.
  */
 export function project(model: Model, row: EntityRow, fields: readonly string[], options: ProjectOptions): Projected {
   const out: Projected = {};
