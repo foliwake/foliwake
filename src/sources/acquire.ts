@@ -17,7 +17,15 @@ import type { Baseline, ScopePlan } from './scope-plan.js';
 import type { SyncReplacements } from './page-replace.js';
 import { JobFailure, firstRealFailure } from './job-errors.js';
 import { type JobContext, diag, endSession, openSession, raced } from './sync-job.js';
-import { type TablePlan, type TablesOutcome, acquireTables, keepBaseTables } from '../collections/sync-tables.js';
+import {
+  type SnapshotBudget,
+  type TablePlan,
+  type TablesOutcome,
+  acquireTables,
+  keepBaseTables,
+  reservedMediaProblems,
+} from '../collections/sync-tables.js';
+import type { Discovered } from './acquire-discovery.js';
 import { tableRequests } from '../collections/requests.js';
 import { errorText } from './plugin-failure.js';
 import { newSnapshotFiles, readItems } from './acquire-read.js';
@@ -43,6 +51,8 @@ export interface Complete {
   readIds: string[];
   /** Kept items confirmed by an unchanged content fingerprint (verified like read ones). */
   confirmedIds: string[];
+  /** The raw tables were kept from the base snapshot (a scoped sync): it selects only onto that base. */
+  keptTables?: boolean;
   scope: ScopeReport | null;
 }
 
@@ -145,14 +155,16 @@ async function acquireOnce(site: SourceSite, job: JobContext, opened: Opened, co
   const { active, registered, ctx, state, filesDir } = opened;
   const found = await discover(site, job, active, registered, ctx, state, complete);
   const snapshotFiles = newSnapshotFiles(filesDir);
-  const { unretain } = await readItems(job, found, snapshotFiles);
+  const steps = await readItems(job, found, snapshotFiles);
+  const { unretain } = steps;
   const guarded: typeof unretain = (ids, why) => {
     refuseUnlisted(found.unlisted, ids, `kept item(s) must be read again (${why})`);
     return unretain(ids, why);
   };
-  const tables = await tablesOf(job, active, ctx, found.scan.scanId);
+  const budget = { used: steps.bytes, max: ctx.maxSnapshotBytes };
+  const tables = await tablesOf(job, active, ctx, found, { written: snapshotFiles.written, budget });
   const done = await materialize(site, job, ctx, found, snapshotFiles, guarded, tables);
-  await writeVersions(job, tables);
+  if (tables?.kept) done.keptTables = true;
   return done;
 }
 
@@ -166,16 +178,26 @@ async function tablePlanOf(job: JobContext): Promise<TablePlan | null> {
   return { live: configs.live, waiting: configs.waiting, requests, problems, codeProblems };
 }
 
-/** Reads the tables; a sync that reads only named items keeps those of its base snapshot. */
-async function tablesOf(job: JobContext, session: CheckedSession, ctx: AcquireContext, scanId: string) {
-  if (ctx.report?.requested && ctx.baseline) return keepBaseTables(ctx.baseline, ctx.tmp);
-  if (!job.tables) return null;
-  return acquireTables(job, session, scanId, ctx.tmp, job.tables);
+/**
+ * Reads the tables. A sync that reads only named items keeps those of its base snapshot, but only while the scoped
+ * plan is still in effect after discovery (no fallback: same credentials, configuration and upstream binding); the
+ * selection then compares-and-sets on that base (coordinator.ts `casBaseline`).
+ */
+async function tablesOf(
+  job: JobContext,
+  session: CheckedSession,
+  ctx: AcquireContext,
+  found: Discovered,
+  files: { written: ReadonlyMap<string, unknown>; budget: SnapshotBudget },
+): Promise<TablesOutcome | null> {
+  const plan = found.scope.plan;
+  const scoped = ctx.report?.requested && plan && ctx.report.fallback === null;
+  const outcome = scoped
+    ? await keepBaseTables(plan.baseline, ctx.tmp, files.budget)
+    : job.tables
+      ? await acquireTables(job, session, { scanId: found.scan.scanId, tmp: ctx.tmp, budget: files.budget }, job.tables)
+      : null;
+  if (job.tables && outcome) outcome.diagnostics.push(...reservedMediaProblems(job, job.tables, files.written));
+  return outcome;
 }
 
-/** Every version the sync derived goes to the store, before anything is selected. */
-async function writeVersions(job: JobContext, tables: TablesOutcome | null): Promise<void> {
-  const write = job.options.collectionVersions;
-  if (!write || !tables) return;
-  for (const derived of tables.derived) await raced(job, write(derived));
-}

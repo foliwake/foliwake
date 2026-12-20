@@ -160,6 +160,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   Google Sheets. A JSON table is an array of objects; an object whose member names are the keys is not read. A sync
   that reads only named pages reads no table and keeps those of its last snapshot. A Markdown folder that is not
   synced (a single working folder) has no kept tables: `collection check` reads them from the folder.
+  `foliwake dev` does not refuse a page that links a collection's table as a data file; sync, preview and publication
+  do. Collections over 5 000 entities or 5 MiB (file-only collections) are refused until outputs exist.
 - Local images must be raster images. SVG and remote image URLs are refused.
 - <a id="missing-source-folders"></a>`foliwake dev` checks that the folders of `local-markdown` sources exist only when
   it starts. With one source, its pages answer 404 while the folder is gone and come back with it. With several

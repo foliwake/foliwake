@@ -215,6 +215,7 @@ export async function openSession(
     itemCache: itemCacheScope(job.stateDir, job.source, resolved.registered, cache),
     dataExtensions: job.options.dataExtensions,
     tableFiles: job.tables?.requests.map((request) => request.path),
+    waitingTableFiles: job.tables?.requests.filter((r) => r.live === null).map((r) => r.path),
   });
   let created: unknown;
   try {

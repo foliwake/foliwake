@@ -79,22 +79,17 @@ function versionLines(report: CollectionReport): string[] {
 }
 
 /** The lines of `collection show`. */
-export function showLines(inspection: CollectionInspection, rows: boolean): string[] {
+export function showLines(inspection: CollectionInspection): string[] {
   if (inspection.codeProblem !== null) return checkLines(inspection);
   const report = inspection.collections[0]!;
   const collection = inspection.site!.collections.get(report.name)!;
   const model = inspection.site!.models.get(collection.model)!;
   const lines = [onOff(inspection), `Collection ${report.name}: model ${model.name}, ${report.source}:${report.path}`];
   lines.push('Fields:', ...fieldLines(model, collection), ...versionLines(report));
-  if (rows && report.derived)
-    lines.push(...(report.derived.version.blobs.rows as unknown[]).map((r) => JSON.stringify(r)));
   return lines;
 }
 
-/** The --json result of `collection show`. */
-export function showJson(inspection: CollectionInspection, rows: boolean) {
-  const result = inspectionJson(inspection);
-  const report = inspection.collections[0];
-  const shown = rows && report?.derived ? { rows: report.derived.version.blobs.rows } : {};
-  return { ...result, ...shown };
+/** The --json result of `collection show`: the schema, counts, provenance and digests, never a row (P7). */
+export function showJson(inspection: CollectionInspection) {
+  return inspectionJson(inspection);
 }

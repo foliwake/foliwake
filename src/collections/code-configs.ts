@@ -7,6 +7,7 @@ import { readListedCodeFile } from '../publish/code-artifact.js';
 import { isPendingCode } from '../publish/pending-code.js';
 import {
   type CodeReleaseId,
+  codeReleaseId,
   codeReleaseKey,
   LIVE_KEY,
   optionalPropertyOf,
@@ -32,34 +33,56 @@ async function siteReleaseOf(store: Pick<Store, 'get'>, refKey: string) {
   return trustRecord('site-release', await json(store, siteReleaseKey(name)));
 }
 
+/** Thrown when a code release's record cannot be trusted: no table is read under a code nobody can verify. */
+export class CollectionCodeUnreadable extends Error {}
+
+/** The listed files of a code release record: present, of its schema, hashing to its ID, with a file map. */
+function listedFilesOf(record: unknown, id: CodeReleaseId): string[] {
+  const unreadable = (why: string) => new CollectionCodeUnreadable(`code release ${id} ${why}`);
+  if (record === null) throw unreadable('has no record in the store');
+  if (optionalPropertyOf(record, 'schema') !== 'code-release/1') throw unreadable('has a record of another schema');
+  if (codeReleaseId(record) !== id) throw unreadable('has a record that does not hash to its ID');
+  const files = optionalPropertyOf(record, 'files');
+  if (files === null || typeof files !== 'object' || Array.isArray(files)) throw unreadable('lists no files');
+  return Object.keys(files);
+}
+
 /** The models and collections of a stored code release, checked as `code prepare` checked them. */
 export async function readCodeCollections(
   store: Pick<Store, 'get'>,
   id: CodeReleaseId,
+  readRecord: (key: string) => Promise<unknown> = (key) => json(store, key),
 ): Promise<CollectionSite | null> {
-  const record = await json(store, codeReleaseKey(id));
-  const files = optionalPropertyOf(record, 'files');
-  const listed = files !== null && typeof files === 'object' ? Object.keys(files) : [];
-  const read = async (file: string) => (await readListedCodeFile(store, id, file, record)) ?? new Uint8Array();
+  const record = await readRecord(codeReleaseKey(id));
+  const listed = listedFilesOf(record, id);
+  const read = async (file: string) => {
+    const bytes = await readListedCodeFile(store, id, file, record);
+    if (bytes === null) throw new CollectionCodeUnreadable(`code release ${id}: ${file} cannot be read`);
+    return bytes;
+  };
   return collectionSiteOf(await releaseCollectionFiles(listed, read));
 }
 
-async function waitingCode(store: Pick<Store, 'get'>, liveCode: CodeReleaseId): Promise<CodeReleaseId | null> {
+/** The collections of the code waiting in preview, or null when the preview holds no new code. */
+async function waitingCollections(store: Pick<Store, 'get'>, liveCode: CodeReleaseId): Promise<CollectionSite | null> {
   const preview = await siteReleaseOf(store, PREVIEW_KEY);
-  return preview !== null && isPendingCode(preview, liveCode) ? preview.code_release : null;
+  if (preview === null || !isPendingCode(preview, liveCode)) return null;
+  return readCodeCollections(store, preview.code_release);
 }
 
-/** The collections of the live code and of the code waiting in preview. */
+/**
+ * The collections of the live code and of the code waiting in preview. A live code that cannot be read throws: the
+ * sync then fails, and never selects a snapshot without the tables live code needs. Anything about the waiting
+ * code (finding the preview, its record, its files) is reported and never stops the sync.
+ */
 export async function readCollectionConfigs(store: Pick<Store, 'get'>): Promise<CollectionConfigs> {
   const live = await siteReleaseOf(store, LIVE_KEY);
   if (live === null) return { live: null, waiting: null };
   const configs: CollectionConfigs = { live: await readCodeCollections(store, live.code_release), waiting: null };
-  const waiting = await waitingCode(store, live.code_release);
-  if (waiting === null) return configs;
   try {
-    return { ...configs, waiting: await readCodeCollections(store, waiting) };
+    return { ...configs, waiting: await waitingCollections(store, live.code_release) };
   } catch (error) {
-    const problem = `the collections of code release ${waiting} cannot be read: ${(error as Error).message}`;
+    const problem = `the collections of the code waiting in preview cannot be read: ${(error as Error).message}`;
     return { ...configs, problems: [problem] };
   }
 }

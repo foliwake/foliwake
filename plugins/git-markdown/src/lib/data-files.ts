@@ -61,7 +61,7 @@ async function readRecord(repository: RepositoryAccess, byPath: ByPath, record: 
 /** The data files of a page, in the order the engine accepts them (plugin-helpers dataMediaFiles). */
 export function dataFilesOf(
   page: { bytes: Uint8Array; path: string },
-  options: { dataExtensions: readonly string[] | null; authoringDefault: string | null },
+  options: { dataExtensions: readonly string[] | null; authoringDefault: string | null; reserved: readonly string[] },
   tree: { repository: RepositoryAccess; byPath: ByPath },
 ): Promise<DataMediaFile[]> {
   const access = {

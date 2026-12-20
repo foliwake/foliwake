@@ -25,6 +25,11 @@ export interface DataReferenceOptions {
   dataExtensions?: readonly string[] | null;
   /** The site's default dialect, as `readPage` receives it. */
   authoringDefault?: string | null;
+  /**
+   * Source-relative paths of collection inputs (SessionContext `tableFiles`): never offered as a page's data file;
+   * the engine refuses such a link (CONTENT_DATA_IS_COLLECTION_INPUT).
+   */
+  reserved?: readonly string[] | null;
 }
 
 /**
@@ -34,7 +39,7 @@ export interface DataReferenceOptions {
  * (`companionsRecordOf(path)`) when it has one, then the files the record names (`companionReferences`).
  */
 export function dataReferences(markdown: Uint8Array, document: string, options: DataReferenceOptions = {}) {
-  const { dataExtensions, authoringDefault = null } = options;
+  const { dataExtensions, authoringDefault = null, reserved = null } = options;
   if (!dataExtensions) return [];
   const settings = dataSettingsOfExtensions(dataExtensions);
   const text = new TextDecoder('utf-8').decode(markdown);
@@ -42,7 +47,8 @@ export function dataReferences(markdown: Uint8Array, document: string, options: 
   const out = new Map<string, { reference: string; path: string }>();
   for (const reference of documentLinkUrls(text, authoringDefault)) {
     const resolved = dataReferencePath({ contentRoot: VIRTUAL_ROOT, sourceFile, reference }, settings);
-    if (resolved && !out.has(reference)) out.set(reference, { reference, path: resolved });
+    const offered = resolved && !reserved?.includes(resolved);
+    if (offered && !out.has(reference)) out.set(reference, { reference, path: resolved });
   }
   return [...out.values()];
 }

@@ -170,20 +170,40 @@ export function createTestRepository(options: TestRepositoryOptions): TestReposi
             if (!pinned) throw fail('SOURCE_INVALID_OUTPUT', 'entries() before pin(): call pin() first', { retryable: false });
             return pinned.entries;
           }),
-        read: (path: string, maxBytes: number) =>
-          guard(() => {
-            if (!pinned) throw fail('SOURCE_INVALID_OUTPUT', 'read() before pin(): call pin() first', { retryable: false });
-            if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw fail('SOURCE_INVALID_OUTPUT', 'read(): maxBytes must be a non-negative integer', { retryable: false });
-            const hit = pinned.byPath.get(path);
-            if (!hit) throw fail('SOURCE_ITEM_MISSING', 'read(): the path is not in the pinned tree', { retryable: false });
-            const e = hit.entry;
-            if (e.type !== 'blob' || e.mode === '120000') throw fail('SOURCE_UNSUPPORTED', `read(): not a regular file (${e.type === 'tree' ? 'a directory' : e.type === 'commit' ? 'a submodule' : 'a symbolic link'})`, { retryable: false });
-            if (!hit.selected) throw fail('SOURCE_UNSUPPORTED', "read(): the file is excluded by this session's include filter (it was not downloaded)", { retryable: false });
-            if (hit.capped) throw fail('SOURCE_LIMIT_EXCEEDED', `read(): the file is larger than the engine's per-file cap of ${cap} bytes`, { retryable: false });
-            if ((e.size ?? 0) > maxBytes) throw fail('SOURCE_LIMIT_EXCEEDED', `read(): the file has ${e.size} bytes (limit ${maxBytes})`, { retryable: false });
-            return new Uint8Array(hit.data as Uint8Array);
-          }),
+        read: (path: string, maxBytes: number) => guard(() => readSelected(pinned, cap, path, maxBytes)),
+        // One blob outside the selection, as the engine downloads it apart (reads.ts readOutside).
+        readOutside: (path: string, maxBytes: number) => guard(() => readAnyBlob(pinned, resolve().blobs, path, maxBytes)),
       });
     },
   };
+}
+
+type TestPin = { byPath: Map<string, { entry: RepositoryEntry; selected: boolean; capped: boolean; data: Uint8Array | null }> } | null;
+
+// The listed regular blob at `path`, or the failure read() and readOutside() give.
+function regularHit(pinned: TestPin, path: string, what: string) {
+  if (!pinned) throw fail('SOURCE_INVALID_OUTPUT', `${what}() before pin(): call pin() first`, { retryable: false });
+  const hit = pinned.byPath.get(path);
+  if (!hit) throw fail('SOURCE_ITEM_MISSING', `${what}(): the path is not in the pinned tree`, { retryable: false });
+  const e = hit.entry;
+  if (e.type !== 'blob' || e.mode === '120000') throw fail('SOURCE_UNSUPPORTED', `${what}(): not a regular file (${e.type === 'tree' ? 'a directory' : e.type === 'commit' ? 'a submodule' : 'a symbolic link'})`, { retryable: false });
+  return hit;
+}
+
+function readSelected(pinned: TestPin, cap: number, path: string, maxBytes: number): Uint8Array {
+  if (!pinned) throw fail('SOURCE_INVALID_OUTPUT', 'read() before pin(): call pin() first', { retryable: false });
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw fail('SOURCE_INVALID_OUTPUT', 'read(): maxBytes must be a non-negative integer', { retryable: false });
+  const hit = regularHit(pinned, path, 'read');
+  const e = hit.entry;
+  if (!hit.selected) throw fail('SOURCE_UNSUPPORTED', "read(): the file is excluded by this session's include filter (it was not downloaded)", { retryable: false });
+  if (hit.capped) throw fail('SOURCE_LIMIT_EXCEEDED', `read(): the file is larger than the engine's per-file cap of ${cap} bytes`, { retryable: false });
+  if ((e.size ?? 0) > maxBytes) throw fail('SOURCE_LIMIT_EXCEEDED', `read(): the file has ${e.size} bytes (limit ${maxBytes})`, { retryable: false });
+  return new Uint8Array(hit.data as Uint8Array);
+}
+
+function readAnyBlob(pinned: TestPin, blobs: ReadonlyMap<string, Uint8Array>, path: string, maxBytes: number): Uint8Array {
+  const data = blobs.get(regularHit(pinned, path, 'readOutside').entry.oid) ?? null;
+  if (data === null) throw fail('SOURCE_UNAVAILABLE', 'readOutside(): the file is not stored', { retryable: true });
+  if (data.byteLength > maxBytes) throw fail('SOURCE_LIMIT_EXCEEDED', `readOutside(): the file has ${data.byteLength} bytes (limit ${maxBytes})`, { retryable: false });
+  return new Uint8Array(data);
 }

@@ -10,8 +10,10 @@ import { after, before, test } from 'node:test';
 import { checkCollectionSite, parseCollection, parseModel, TABLE_LIMITS } from '@foliwake/tabular-core';
 
 import { syncSource } from '../../dist/sources/coordinator.js';
+import { createPlugin as createLocalMarkdown } from '../../dist/sources/local-markdown/index.js';
 import { readManifest, readSelection, snapshotDir } from '../../dist/sources/snapshots.js';
 import {
+  inlineRegistry,
   NO_PUBLISHED,
   installPlugins,
   makeFolder,
@@ -136,16 +138,20 @@ test(
   'two projections pass a size limit only together: live is selected, the waiting failure is a warning',
   T,
   async () => {
-    const site = await siteWith();
-    const configs = {
-      live: codeOf({ fields: ['id'] }),
-      waiting: codeOf({ fields: ['id'], extra: ['title', 'notes'] }),
-    };
-    const tableLimits = { ...TABLE_LIMITS, maxTableBytes: 200 };
-    const { result } = await sync(site, configs, { tableLimits });
+    // Live reads id and title, waiting reads id and notes: each fits alone, the union does not.
+    const site = await siteWith(`id,title,notes\n${'a'.repeat(30)},${'t'.repeat(40)},${'n'.repeat(40)}\n`);
+    const configs = { live: codeOf({ fields: ['id', 'title'] }), waiting: codeOf({ fields: ['id', 'notes'] }) };
+    const alone = JSON.stringify(['id', 'title']).length + 2 * (40 + 30) + 60;
+    const tableLimits = { ...TABLE_LIMITS, maxTableBytes: alone + 20 };
+    const { result, written } = await sync(site, configs, { tableLimits });
     assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
     assert.ok(warnings(result).includes('COLLECTION_TOO_LARGE'), JSON.stringify(result.diagnostics));
-    assert.deepEqual((await keptTable(site)).table.columns, ['id']);
+    assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title']);
+    assert.deepEqual(
+      written.map((w) => w.version.record.collection),
+      ['events'],
+      'only the live version',
+    );
   },
 );
 
@@ -169,11 +175,73 @@ test('live code decides: a missing file, a bad row or a missing header fails the
   assert.ok(errors(header.result).includes('COLLECTION_HEADER'));
 });
 
-test('a late job loses: settings changed before selection select nothing, the table included', T, async () => {
+/** Replaces the source's selection as another job's selection would, at a newer sequence. */
+async function selectedMeanwhile(site) {
+  const file = path.join(site.stateDir, 'sources', 'data', 'selected.json');
+  const selection = JSON.parse(await readFile(file, 'utf8'));
+  await writeFile(file, JSON.stringify({ ...selection, sequence: selection.sequence + 100 }));
+}
+
+test('a late job loses: a newer selection made while it ran is kept, with its tables', T, async () => {
   const site = await siteWith();
-  const { result } = await sync(site, { live: codeOf(), waiting: null }, { currentConfigDigest: async () => null });
+  await sync(site, { live: codeOf(), waiting: null });
+  const before = await readSelection(site, 'data');
+  await writeFile(path.join(site.stateDir, '..', 'data', 'data', 'events.csv'), 'id,title,year\nx,X,1900\n');
+  const hooks = { beforeSelect: () => selectedMeanwhile(site) };
+  const { result } = await sync(site, { live: codeOf(), waiting: null }, { hooks, incremental: false });
+  assert.notEqual(result.status, 'selected', JSON.stringify(result));
+  assert.equal(result.code, 'SOURCE_SUPERSEDED');
+  const after = await readSelection(site, 'data');
+  assert.equal(after.snapshot, before.snapshot, 'the newer selection stays');
+});
+
+test('waiting versions that cannot be stored are a warning; a live one fails the sync', T, async () => {
+  const site = await siteWith();
+  const configs = { live: codeOf(), waiting: codeOf({ extra: ['notes'] }) };
+  const isWaiting = (derived) => derived.version.blobs.rules.model.fields.some((f) => f.name === 'notes');
+  const waitingFails = async (derived) => {
+    if (isWaiting(derived)) throw new Error('the store refused');
+  };
+  const ok = await syncSource(site, 'data', {
+    registry,
+    publishedPages: NO_PUBLISHED,
+    collections: async () => configs,
+    collectionVersions: waitingFails,
+  });
+  assert.equal(ok.status, 'selected', JSON.stringify(ok.diagnostics));
+  assert.ok(warnings(ok).includes('COLLECTION_VERSION_UNWRITTEN'));
+  const failing = await syncSource(await siteWith(), 'data', {
+    registry,
+    publishedPages: NO_PUBLISHED,
+    collections: async () => configs,
+    collectionVersions: async () => {
+      throw new Error('the store refused');
+    },
+  });
+  assert.notEqual(failing.status, 'selected');
+});
+
+/** A site whose page links the events table as a data file. */
+async function linkingSite() {
+  const site = await siteWith();
+  const page = '---\nid: about\npath: /data/about\ntitle: A\n---\n\n# A\n\n[Events](data/events.csv)\n';
+  await writeFile(path.join(site.stateDir, '..', 'data', 'about.md'), page);
+  return site;
+}
+
+test('a page that links a collection input as a data file is refused; its bytes reach no snapshot', T, async () => {
+  const site = await linkingSite();
+  const { result } = await sync(site, { live: codeOf(), waiting: null }, { dataExtensions: ['.csv'] });
   assert.notEqual(result.status, 'selected');
-  assert.equal(await readSelection(site, 'data'), null);
+  assert.ok(
+    result.diagnostics.some((d) => d.code === 'CONTENT_DATA_IS_COLLECTION_INPUT'),
+    JSON.stringify(result.diagnostics),
+  );
+  const snapshots = path.join(site.stateDir, 'sources', 'data');
+  const files = await readdir(snapshots, { recursive: true }).catch(() => []);
+  assert.ok(!files.some((f) => f.endsWith('events.csv')), 'no copy of the input anywhere in the source state');
+  const plain = await sync(await linkingSite(), null, { dataExtensions: ['.csv'] });
+  assert.ok(plain.result.status === 'selected', 'a site without collections may link the same file as before');
 });
 
 test('a collection that names another source is not read by this one', T, async () => {
@@ -185,4 +253,48 @@ test('a collection that names another source is not read by this one', T, async 
   assert.equal(written.length, 0);
   const selection = await readSelection(site, 'data');
   assert.equal((await readManifest(site, 'data', selection.snapshot)).tables, undefined);
+});
+
+/** local-markdown under another id, whose readTableFile throws for one path (a plugin failure). */
+function throwingFor(failing) {
+  const local = createLocalMarkdown();
+  const descriptor = { ...local.descriptor, id: 'throwing-markdown' };
+  return {
+    descriptor,
+    validateConfig: (settings) => local.validateConfig(settings),
+    async create(settings, ctx) {
+      const session = await local.create(settings, ctx);
+      const readTableFile = (request, op) => {
+        if (request.path === failing) throw new Error('the upstream answered nonsense');
+        return session.readTableFile(request, op);
+      };
+      return Object.assign(Object.create(session), { readTableFile, close: () => session.close() });
+    },
+  };
+}
+
+test('a plugin that throws while reading a waiting-only table is a warning; for a live table it fails', T, async () => {
+  const plugin = throwingFor('data/waiting.csv');
+  const inline = inlineRegistry(plugin);
+  const site = await siteWith();
+  await writeFile(path.join(site.stateDir, '..', 'data', 'data', 'waiting.csv'), 'id\nw\n');
+  const throwing = { ...site.sources[1], plugin: 'throwing-markdown' };
+  const wrapped = { ...site, sources: [site.sources[0], throwing] };
+  const configs = { live: codeOf(), waiting: codeOf({ fields: ['id'], path: 'data/waiting.csv' }) };
+  const options = { registry: inline, publishedPages: NO_PUBLISHED, collections: async () => configs };
+  const ok = await syncSource(wrapped, 'data', options);
+  assert.equal(ok.status, 'selected', JSON.stringify(ok.diagnostics));
+  assert.ok(ok.diagnostics.some((d) => d.severity === 'warning' && /waiting/.test(d.message)));
+  const liveConfigs = { live: codeOf({ fields: ['id'], path: 'data/waiting.csv' }), waiting: null };
+  const failed = await syncSource(wrapped, 'data', { ...options, collections: async () => liveConfigs });
+  assert.notEqual(failed.status, 'selected');
+});
+
+test('raw tables count against the snapshot budget: over it, a live table fails the sync', T, async () => {
+  const big = `id,title,year\n${Array.from({ length: 400 }, (_, i) => `k${i},${'t'.repeat(40)},1900`).join('\n')}\n`;
+  const fits = await sync(await siteWith(big), { live: codeOf(), waiting: null });
+  assert.equal(fits.result.status, 'selected', JSON.stringify(fits.result.diagnostics));
+  const { result } = await sync(await siteWith(big), { live: codeOf(), waiting: null }, { maxSnapshotBytes: 8_000 });
+  assert.notEqual(result.status, 'selected');
+  assert.ok(errors(result).includes('SOURCE_LIMIT_EXCEEDED'), JSON.stringify(result.diagnostics));
 });

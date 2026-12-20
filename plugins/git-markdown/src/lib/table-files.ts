@@ -7,17 +7,12 @@ import { isRepositoryFailure, retryAfterOf } from './failures.js';
 import { isHidden, isLfsPointer, MODE_LINK, safeRelativePath } from './paths.js';
 import type { SessionTools } from './session-tools.js';
 
-/** The extensions the engine downloads for the table files of a session (`.csv`, `.json`, `.jsonl`). */
-export function tableIncludeExtensions(tableFiles: readonly string[] | undefined): string[] {
-  const extensions = (tableFiles ?? []).map(extensionOf);
-  return [...new Set(extensions.filter((extension) => extension !== ''))].sort();
-}
-
-/** The last extension of a path's name, lowercase, with its dot; '' when the name has none. */
-function extensionOf(file: string): string {
-  const name = file.slice(file.lastIndexOf('/') + 1);
-  const dot = name.lastIndexOf('.');
-  return dot > 0 ? name.slice(dot).toLowerCase() : '';
+/**
+ * The table files the engine downloads with the pinned folder: exactly those the live code names. A file only the
+ * waiting code names is read apart with readOutside, so it can neither fail nor exhaust the live acquisition.
+ */
+export function tableIncludePaths(tableFiles: readonly string[] | undefined, waiting: readonly string[] | undefined) {
+  return (tableFiles ?? []).filter((file) => !(waiting ?? []).includes(file));
 }
 
 type Fail = (
@@ -37,16 +32,22 @@ function failureOf(tools: SessionTools, request: ReadTableFileRequest): Fail {
   };
 }
 
+/** The table files the engine named in create(): all of them, and those only the waiting code names. */
+export interface NamedTables {
+  all: readonly string[];
+  waiting: readonly string[];
+}
+
 /** readTableFile of a session; `named`: the table files the engine named in create(). */
 export async function readTableFile(
   tools: SessionTools,
   request: ReadTableFileRequest,
   op: OperationContext,
-  named: readonly string[],
+  named: NamedTables,
 ): Promise<TableFileResult> {
   const fail = failureOf(tools, request);
   const file = tools.repoPath(request.path);
-  if (!named.includes(request.path) || !safeRelativePath(request.path) || isHidden(request.path)) {
+  if (!named.all.includes(request.path) || !safeRelativePath(request.path) || isHidden(request.path)) {
     return fail('SOURCE_INVALID_OUTPUT', `${file} is not a table file of this site's collections`);
   }
   const scan = tools.scanOf(request.scanId);
@@ -59,7 +60,9 @@ export async function readTableFile(
   const repository = tools.accessOf(op);
   if (typeof repository === 'string') return fail('SOURCE_UNSUPPORTED', repository);
   try {
-    const bytes = await repository.read(request.path, request.maxBytes);
+    const bytes = named.waiting.includes(request.path)
+      ? await repository.readOutside(request.path, request.maxBytes)
+      : await repository.read(request.path, request.maxBytes);
     if (isLfsPointer(bytes))
       return fail('SOURCE_UNSUPPORTED', `${file} is a Git LFS pointer; LFS content is not supported`);
     return { kind: 'ready', path: request.path, bytes, revision: scan.index.pin.commit };

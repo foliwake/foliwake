@@ -67,6 +67,11 @@ export interface SessionContext {
    */
   tableFiles?: readonly string[];
   /**
+   * Of `tableFiles`, those that only the code waiting in preview names. A plugin reads them apart (git-markdown:
+   * RepositoryAccess `readOutside`), so that they cannot fail or exhaust the live acquisition.
+   */
+  waitingTableFiles?: readonly string[];
+  /**
    * The engine-owned acquisition cache of this source (a narrow capability: no other state, no
    * R2): verified upstream bytes kept in the site's state directory across syncs. `version` names
    * the plugin's validation rules (`^[a-z0-9][a-z0-9.-]{0,63}$`, else a TypeError). The engine

@@ -591,7 +591,7 @@ foliwake collection check --site showroom
 
 Show one collection: its model, its mapping and the version its table gives
 
-Derives the collection as `collection check` does and prints its fields (type, public, required), the column each field reads, and the version: ID, rows, rules, mapping and table digests. `--rows` also prints the rows of the version, every field: they are the private input of the collection, so keep the output private.
+Derives the collection as `collection check` does and prints its fields (type, public, required), the column each field reads, and the version: ID, row count, rules, mapping and table digests. It never prints a value or a key of a row: the table is the private input of the collection.
 
 ```text
 foliwake collection show [NAME] [flags]
@@ -602,12 +602,10 @@ foliwake collection show [NAME] [flags]
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error, paths included, on stderr |
 | `--json` | Format output as json. |
-| `--rows` | print the rows of the version too (private data) |
 | `--site <value>` | site id from the project configuration (required when it lists several sites) |
 
 ```bash
 foliwake collection show events
-foliwake collection show events --rows
 ```
 
 ### `foliwake config trust`

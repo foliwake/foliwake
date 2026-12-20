@@ -474,26 +474,46 @@ of white space before it is checked.
 
 ### 5.5 Acquisition
 
-Tables are read by the sync of the source they name, and stored with its snapshot:
+`models/` and `collections/` are **reserved code roots**: every code release captures `models/<name>.json` and
+`collections/<name>.json` and checks them together (§3.6), whether or not the site reads tables; a site may not use
+these folders for anything else. They are never served. Tables are read by the sync of the source they name, and
+stored with its snapshot:
 
-- **A site opts in** with the site setting `"collections": {}`. Without it no table is read, `models/` and
-  `collections/` are not captured, and nothing changes. With it, no page can reference an entity until the change
-  that renders references.
+- **A site opts in** to reading tables with the site setting `"collections": {}`. Without it no sync reads a table,
+  and nothing a sync selects changes. With it, no page can reference an entity until the change that renders
+  references.
 - **Both configurations.** At acceptance the sync job reads the `models/` and `collections/` of the live code
   release and, when the preview holds new code waiting for its release, of that code. Each collection of either
-  that names this source is a request; requests for one path are read once, with the union of their columns.
-- **Waiting code cannot block live.** A table that only the waiting code names and that fails (missing, not a
-  table, over a limit) is skipped. A union read that fails for a reason the waiting code alone causes (a header only
-  it maps, a limit that the union passes and the live columns do not) is read again with the live columns alone.
-  Either failure is reported apart, as a warning of the sync; the live selection proceeds.
+  that names this source is a request; requests for one path are read once, with the union of their columns. The
+  live code's record must be present, of its schema and hash to its ID, and its files must read back: otherwise
+  the sync fails, and never selects a snapshot without the tables the live code needs.
+- **Exact files.** The plugin is told the paths (`SessionContext.tableFiles`, and `waitingTableFiles`: those only
+  the waiting code names). A source that downloads a selection downloads exactly the live code's paths with its
+  pages (git-markdown: `include.paths`); a path only the waiting code names is read apart, against the same
+  upstream revision and with a budget of its own (git-markdown: `RepositoryAccess.readOutside`), so it can neither
+  fail nor exhaust the live acquisition.
+- **Waiting code cannot block live.** Anything about the waiting code that fails is a warning of the sync, and the
+  live selection proceeds: finding or reading its configuration, a table only it names (missing, not a table, over a
+  limit, a plugin failure), a union read that fails for a reason it alone causes (a header only it maps, a limit that
+  the union passes and the live columns do not; the table is read again with the live columns alone), its
+  derivation, and the storing of its versions. Only cancellation and the job's own time limit still stop the sync.
 - **Live code decides.** The sync derives every collection of the live code from its raw table at once: a missing
-  table, a header, a bad row or a limit fails the sync as any content error does, and the previous snapshot stays
-  selected. A failure to derive under the waiting code is a warning.
+  table, a header, a bad row, a limit or a version it cannot store fails the sync as any content error does, and
+  the previous snapshot stays selected.
+- **Budget.** Raw tables count against the snapshot budget (`maxSnapshotBytes`) with the pages and media, each
+  distinct table once; the live code's tables are kept first. A table over the budget is an error for live code and
+  a warning for waiting code.
+- **Private inputs.** A collection input is never a page's data file: the engine reserves the input paths in its
+  media checks. A page linking one is `CONTENT_DATA_IS_COLLECTION_INPUT` at sync (the paths the sync reads) and when
+  a preview or a publication builds the page (the paths of the compilation code's collections, in a working folder
+  too); a plugin does not offer such a file as media, and a snapshot whose media holds one is refused.
 - **Versions** derived by the sync are written to the site's store, with their derivation records, under
-  `collections/v1/` (below). Later, "the current version of a collection under code C" is `derive(the selected raw
-  table, C)`: there is no selected version and no second head.
+  `collections/v1/` (below), before anything is selected. Later, "the current version of a collection under code
+  C" is `derive(the selected raw table, C)`: there is no selected version and no second head.
 - A sync that reads only named items (a requested scope) reads no table and keeps the raw tables of its base
-  snapshot.
+  snapshot, but only while the scoped plan holds after discovery (same credentials, configuration and upstream
+  binding; otherwise it reads every table), and it then selects only onto that base snapshot (compare-and-set), so a
+  sync that selected newer tables meanwhile is never overwritten.
 - A working folder (the `local-markdown` source) has no snapshot: its tables are read from the folder when a
   command needs them, as its pages are.
 
@@ -619,6 +639,8 @@ is truncated.
 | `COLLECTION_TABLE_INVALID` | `from.path` is not a `.csv`, `.json` or `.jsonl` file, or a file names a `tab` (§5.5) |
 | `COLLECTION_TABLE_UNSUPPORTED` | the source's plugin reads no table files (§5.5) |
 | `COLLECTION_SOURCE_UNKNOWN` | `from.source` is no source of the site (`collection check`) |
+| `COLLECTION_VERSION_UNWRITTEN` | a version of the waiting code could not be stored (a warning, §5.5) |
+| `CONTENT_DATA_IS_COLLECTION_INPUT` | a page links, or a snapshot's media holds, a collection's input table (§5.5) |
 
 A refusal of a file names the file and the JSON path of the refused part:
 `models/event.json $.fields[2].pattern: is not an RE2 pattern (…)`. The reference implementation also gives the

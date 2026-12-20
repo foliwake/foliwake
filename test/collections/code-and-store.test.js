@@ -5,6 +5,7 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
@@ -13,7 +14,11 @@ import { projectFiles } from 'create-foliwake';
 import { columnRequests, compilePattern, derive, parseCollection, parseModel, readTable } from '@foliwake/tabular-core';
 
 import { inspectCollections } from '../../dist/collections/inspect.js';
+import { readCollectionConfigs } from '../../dist/collections/code-configs.js';
 import { readVersionRecord, versionKey, writeVersion } from '../../dist/collections/version-store.js';
+import { checkDataReference } from '../../dist/content/data-reference.js';
+import { dataSettingsOfExtensions } from '../../dist/files/kinds.js';
+import { codeReleaseId } from '../../dist/publish/records.js';
 import { HTML_CONTRACT } from '../../dist/content/index.js';
 import { buildCodeRelease } from '../../dist/publish/code.js';
 import { isCapturedInput } from '../../dist/publish/git.js';
@@ -58,7 +63,9 @@ test('models/<name>.json and collections/<name>.json are code inputs; nothing de
 });
 
 async function release(changes) {
-  const files = await projectFiles({ template: 'examples', target: '/tmp/x', siteId: null });
+  // projectFiles writes nothing: `target` only names the project in the generated files.
+  const target = path.join(os.tmpdir(), 'foliwake-collections-fixture');
+  const files = await projectFiles({ template: 'examples', target, siteId: null });
   const map = new Map(files.filter((f) => isCapturedInput(f.path)).map((f) => [f.path, f.bytes]));
   for (const [file, text] of Object.entries(changes)) map.set(file, Buffer.from(text));
   return buildCodeRelease({ inputs: map, htmlContract: HTML_CONTRACT });
@@ -145,4 +152,41 @@ test("collection check derives a working folder's tables; another site's source 
   assert.equal(terms.from, 'folder');
   assert.equal(terms.derived.version.id, derived().version.id, 'the folder gives the version a sync would');
   assert.equal(others.problem.code, 'COLLECTION_SOURCE_UNKNOWN');
+});
+
+/** A store whose live code release lists no files (a valid record), and a preview whose code is waiting. */
+async function storeWithCode({ liveRecord = true, waiting = null } = {}) {
+  const store = createMemoryStore();
+  const put = (key, value) => store.putCreateOnly(key, Buffer.from(JSON.stringify(value)));
+  const record = { schema: 'code-release/1', files: {} };
+  const code = codeReleaseId(record);
+  if (liveRecord) await put(`code-releases/${code}.json`, record);
+  await put('site-releases/sr_live.json', { code_release: code });
+  await put('refs/live.json', { site_release: 'sr_live' });
+  if (waiting !== null) {
+    await put('site-releases/sr_preview.json', { code_release: waiting, preview_update: 'migration' });
+    await put('refs/preview.json', { site_release: 'sr_preview' });
+  }
+  return store;
+}
+
+test('live code that cannot be verified stops the sync; waiting code that cannot be read is a warning', T, async () => {
+  assert.deepEqual(await readCollectionConfigs(await storeWithCode()), { live: null, waiting: null });
+  await assert.rejects(readCollectionConfigs(await storeWithCode({ liveRecord: false })), /has no record/);
+  const missing = `cd_${'b'.repeat(64)}`;
+  const configs = await readCollectionConfigs(await storeWithCode({ waiting: missing }));
+  assert.equal(configs.live, null);
+  assert.equal(configs.waiting, null);
+  assert.match(configs.problems[0], /code waiting in preview cannot be read/);
+});
+
+test('a data link to a reserved collection input is refused in a build', T, async () => {
+  const dir = await folderWithTable();
+  const root = path.join(dir, 'content');
+  const settings = { ...dataSettingsOfExtensions(['.json']), reserved: ['data/terms.json'] };
+  const input = { contentRoot: root, sourceFile: path.join(root, 'page.md'), reference: 'data/terms.json' };
+  const refused = await checkDataReference({ ...input, settings });
+  assert.equal(refused.code, 'CONTENT_DATA_IS_COLLECTION_INPUT');
+  const open = await checkDataReference({ ...input, settings: dataSettingsOfExtensions(['.json']) });
+  assert.equal(open.ok, true, 'without collections the same link is a data file as before');
 });

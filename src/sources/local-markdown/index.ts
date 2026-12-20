@@ -299,7 +299,7 @@ export function createSession(settings: Readonly<Record<string, unknown>>, ctx: 
         media.push({ name: ref.reference, handle: ref.path, origin: { kind: 'file', file: entry.file, line: 1, column: 1 } });
       }
       const page = { bytes, file: entry.file };
-      if (request.dataExtensions) media.push(...(await dataMedia(scan, request, page, exactEntry)));
+      if (request.dataExtensions) media.push(...(await dataMedia(scan, request, page, exactEntry, ctx.tableFiles)));
       return {
         kind: 'ready',
         nativeId: request.nativeId,

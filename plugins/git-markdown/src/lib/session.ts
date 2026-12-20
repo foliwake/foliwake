@@ -170,6 +170,7 @@ export function createSession(
       handles: new Map(),
       data: new Set(),
       dataExtensions,
+      tableFiles: ctx.tableFiles ?? [],
       art,
       keys,
     });
@@ -199,7 +200,7 @@ export function createSession(
     },
     async readTableFile(request, op) {
       assertOpen();
-      return readTableFile(tools, request, op, ctx.tableFiles ?? []);
+      return readTableFile(tools, request, op, { all: ctx.tableFiles ?? [], waiting: ctx.waitingTableFiles ?? [] });
     },
     async close() {
       closed = true;

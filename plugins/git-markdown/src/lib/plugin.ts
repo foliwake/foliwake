@@ -9,7 +9,7 @@ import { createDriveArt } from './drive-art.js';
 import { SETTLE } from './drive-download.js';
 import type { SettleTiming } from './drive-files.js';
 import { dataIncludeExtensions } from './data-files.js';
-import { tableIncludeExtensions } from './table-files.js';
+import { tableIncludePaths } from './table-files.js';
 import { descriptor, INCLUDE } from './descriptor.js';
 import { codedError, isRecord } from './failures.js';
 import { createSession } from './session.js';
@@ -20,15 +20,20 @@ export { isHidden } from './paths.js';
 
 /**
  * What the engine downloads for this source: with driveImages also `*.json` (the source's art manifest); on a
- * site with data files also their types (data-files.ts), and the types of the table files its collections name
- * (table-files.ts), each once. Without either the list is as it was.
+ * site with data files also their types (data-files.ts), each once. Without data files the list is as it was.
  */
-type Downloads = Pick<SessionContext, 'dataExtensions' | 'tableFiles'>;
+type Downloads = Pick<SessionContext, 'dataExtensions' | 'tableFiles' | 'waitingTableFiles'>;
+
+/** The table files the live code names, downloaded exactly; waiting-only ones are read apart (table-files.ts). */
+function livePaths(ctx: Downloads): { paths?: string[] } {
+  const paths = tableIncludePaths(ctx.tableFiles, ctx.waitingTableFiles);
+  return paths.length > 0 ? { paths } : {};
+}
 
 function includedExtensions(settings: GitSettings, ctx: Downloads): string[] {
   const art = settings.driveImages ? ['.json'] : [];
   const data = dataIncludeExtensions(ctx.dataExtensions);
-  return [...new Set([...INCLUDE.extensions, ...art, ...data, ...tableIncludeExtensions(ctx.tableFiles)])];
+  return [...new Set([...INCLUDE.extensions, ...art, ...data])];
 }
 
 /** The repository request of a source: authorization by reference to `token` when it is set. */
@@ -46,7 +51,7 @@ function repositoryRequest(
     auth: hasToken ? { credential: 'token', ...username } : null,
     provider: typed.provider,
     // With driveImages the source's art manifest (`*.json`) is read from the commit too.
-    include: { extensions: includedExtensions(typed, ctx), hidden: INCLUDE.hidden },
+    include: { extensions: includedExtensions(typed, ctx), hidden: INCLUDE.hidden, ...livePaths(ctx) },
   };
 }
 

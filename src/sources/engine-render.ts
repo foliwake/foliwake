@@ -42,16 +42,24 @@ export interface MaterializedRender {
   pointerBlobs?: BlobLookup | undefined;
   /** The sync's own: aborted when it is cancelled or out of time; a check of a data file then stops. */
   signal?: AbortSignal | undefined;
+  /** The collection inputs of the source (its table files): a page may not link them as data files. */
+  reserved?: readonly string[] | undefined;
 }
 
-type RenderData = Pick<MaterializedRender, 'dataExtensions' | 'dataLimits' | 'pointerBlobs' | 'signal'>;
+type RenderData = Pick<MaterializedRender, 'dataExtensions' | 'dataLimits' | 'pointerBlobs' | 'signal' | 'reserved'>;
 
 /** The data options of a sync's render, from the job's sync options; none without data files. */
-export function renderDataOf(job: { options: Omit<RenderData, 'signal'>; controller: AbortController }): RenderData {
+export function renderDataOf(job: {
+  options: Omit<RenderData, 'signal' | 'reserved'>;
+  controller: AbortController;
+  tables?: { requests: readonly { path: string }[] } | null;
+}): RenderData {
   const { dataExtensions, dataLimits, pointerBlobs } = job.options;
   if (!dataExtensions) return {};
   const blobs = pointerBlobs ? { pointerBlobs: oncePerBlob(pointerBlobs) } : {}; // once per blob in this sync
-  return { dataExtensions, ...(dataLimits ? { dataLimits } : {}), ...blobs, signal: job.controller.signal };
+  const reserved = job.tables?.requests.map((request) => request.path) ?? [];
+  const inputs = reserved.length > 0 ? { reserved } : {};
+  return { dataExtensions, ...(dataLimits ? { dataLimits } : {}), ...blobs, signal: job.controller.signal, ...inputs };
 }
 
 export async function renderMaterialized(render: MaterializedRender) {
@@ -83,9 +91,10 @@ export async function renderMaterialized(render: MaterializedRender) {
 }
 
 // The data setting a sync renders with: the extensions and the site's limits; none without data files.
-function syncDataSettings({ dataExtensions, dataLimits }: RenderData): DataSettings | null {
+function syncDataSettings({ dataExtensions, dataLimits, reserved }: RenderData): DataSettings | null {
   if (!dataExtensions) return null;
-  return { ...dataSettingsOfExtensions(dataExtensions), ...(dataLimits ? { limits: dataLimits } : {}) };
+  const inputs = reserved ? { reserved } : {};
+  return { ...dataSettingsOfExtensions(dataExtensions), ...(dataLimits ? { limits: dataLimits } : {}), ...inputs };
 }
 
 // A sync selects nothing whose pointer names a blob the store does not hold (file-layer §4): its data provider asks

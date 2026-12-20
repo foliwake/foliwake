@@ -22,10 +22,13 @@ export async function dataMedia(
   request: ReadPageRequest,
   page: { bytes: Uint8Array; file: string },
   exactEntry: ExactEntry,
+  reserved: readonly string[] = [],
 ) {
+  // Collection inputs (SessionContext `tableFiles`) are never offered as a page's data file.
   const options = {
     dataExtensions: request.dataExtensions ?? null,
     authoringDefault: request.authoringDefault ?? null,
+    reserved,
   };
   const access = {
     // A link or another non-regular entry is offered too, never followed: readMedia refuses it (as git-markdown).
