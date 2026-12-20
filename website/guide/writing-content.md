@@ -186,9 +186,11 @@ In 1859 `events:qld-1859` split the north from New South Wales. See [how Queensl
 ```
 
 `` `events:qld-1859` `` shows the row's label (and, on hover, its title) as the model's `display` says;
-`[text](events:…)` keeps your text. The preview shows the values of the table as it was last synced, and the page
-remembers the version of the table it showed, so an edit of another row does not change it.
+`[text](events:…)` keeps your text. The preview shows the values of the table as the last sync kept it (or as a working
+folder has it), and the page remembers the version of the table it showed, so an edit of another row does not change
+it.
 
 - An unknown key is an error: the page is left out of the preview, and the message repeats your reference.
-- The page is published with the values you saw in the preview, and a rollback brings back the values it had. See
-  [structured content](/guide/structured-content#publish).
+- A reviewed publication (`foliwake publish … --expect <preview release>`) publishes the page with the values you saw
+  in that preview, even when the table changed since; a publication without `--expect` takes the values of now. A
+  rollback brings back the values the page had. See [structured content](/guide/structured-content#publish).

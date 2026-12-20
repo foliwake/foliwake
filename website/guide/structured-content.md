@@ -53,8 +53,9 @@ A model is a JSON file in the site's code, `models/<name>.json`. This is `models
 }
 ```
 
-- `key` names the field that identifies a row. The author types its value in the table.
-- A field is private unless it says `"public": true`. The key too. A private field never reaches a page.
+- `key` names the field that identifies a row. The author types its value in the table. The key field must be
+  public: a reference shows it in the page's HTML.
+- A field is private unless it says `"public": true`. A private field never reaches a page.
 - `display` says what a reference in text shows: the `label`, a `title` on hover, and an `href` if the entity is a
   link.
 
@@ -95,7 +96,12 @@ The table is a file in the content source: CSV, JSON or JSONL, in Git or in a Ma
 ```
 
 - The table is private. It is never served, and a page cannot link it as a file.
-- Each sync reads the table again and keeps it with the snapshot. Nothing on a page changes by itself.
+- Where the table is read depends on the source:
+  - A **working folder** (a local Markdown folder that is not synced) has no snapshots. Previews and publications
+    read the table from the folder when they run.
+  - A **synced source** (Git, a synced folder) keeps its tables with each snapshot. Every full sync reads the table
+    again. A sync of named pages only reads no table and keeps the tables of the last snapshot.
+- Nothing on a page changes by itself when a table changes.
 - A bad row (a missing title, a key twice, a year that is not a number) fails the sync. The message names the file,
   the row and the column, never the value.
 
@@ -124,7 +130,8 @@ In 1825 `events:van-diemens-land-1825`. See [how Queensland began](events:queens
 
 ## Preview {#preview}
 
-A preview shows each page with the values of the table as it was last synced. The page remembers the version of each
+A preview shows each page with the values of the table: as the last sync kept it, or as the working folder has it
+now. The page remembers the version of each
 table it showed. An edit of a row the page does not show does not change the page.
 
 ## Publish {#publish}
@@ -135,9 +142,17 @@ Publish a page as you reviewed it, with `--expect` and the preview release you s
 foliwake publish australia-index --expect sr_0123456789abcdef0123456789abcdef
 ```
 
-The page goes live with exactly the values of the preview. A table edit after the preview changes nothing: the page is
-built from the versions it was previewed with, never from the newest. Even when the source is offline, a reviewed page
-publishes, because those versions are kept in the site's store.
+`--expect` is required on a site whose sources are synced into snapshots; on a working folder it is optional, but only
+a publication with it is held to what you reviewed.
+
+With `--expect`, the page goes live with exactly the values of the preview. It is built from the versions of the tables
+it was previewed with, which are kept in the site's store, never from the newest:
+
+- A table edit after the preview changes nothing.
+- A sync after the preview that changed only tables changes nothing either. A sync that changed the page, its
+  pictures or the source's settings refuses the publication: preview again.
+- The page itself is still read from where its source keeps it: the snapshot it was previewed from, or the working
+  folder. So a publication works with the upstream offline, as long as that snapshot or folder is there.
 
 A publication without `--expect` takes the values the table has for the site now, as a preview does.
 
