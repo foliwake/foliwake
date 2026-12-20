@@ -83,7 +83,7 @@ export interface JobContext {
     SyncOptions,
     | 'env' | 'cancelGraceMs' | 'minFreeBytes' | 'testSeams' | 'limits' | 'acquisition' | 'siteBlocks'
     | 'siteHosts' | 'dataExtensions' | 'dataLimits' | 'onProgress' | 'collections' | 'collectionVersions'
-    | 'tableLimits'
+    | 'tableLimits' | 'tableSeams'
   >;
   /** Snapshot budget: the default download/disk budget of a session. */
   maxSnapshotBytes: number;

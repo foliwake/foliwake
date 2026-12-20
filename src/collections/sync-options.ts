@@ -17,10 +17,17 @@ export interface CollectionSyncOptions {
   collectionVersions?: (derived: Derived) => Promise<void>;
   /** The limits of table files (tests); default TABLE_LIMITS. */
   tableLimits?: TableLimits;
+  /**
+   * TEST-ONLY seams of the table reading (never set by the CLI, settings or runtime configuration): `held` is told
+   * how many parsed tables are held at once; `beforePromote` runs before a staged union is moved into the snapshot.
+   */
+  tableSeams?: { held?(count: number): void; beforePromote?(path: string): Promise<void> | void };
 }
 
 /** The collection options of a sync of `config`; empty when the setting is off or the store credentials are missing. */
-export function collectionSyncOptions(config: CredentialedSite): Omit<CollectionSyncOptions, 'tableLimits'> {
+export function collectionSyncOptions(
+  config: CredentialedSite,
+): Omit<CollectionSyncOptions, 'tableLimits' | 'tableSeams'> {
   if (!config.collections || config.missingCredentials.length > 0) return {};
   const store = async () => (await import('../store/index.js')).openStore(config.store);
   return {

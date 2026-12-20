@@ -506,6 +506,11 @@ stored with its snapshot:
   code becomes the union of both only when the room left after all live tables allows it, else it keeps the live
   columns and the waiting code gets a warning. A live table over the budget is an error. After the link closure the
   final files and the distinct tables are measured together once more, before selection.
+- **Bounded memory.** Each raw table is serialized as soon as it is read and kept on disk: a union waits in the job's
+  scratch folder (bounded by the snapshot budget of its own) and a rejected one is deleted. Derivation reads one kept
+  table back at a time, and each version is stored as soon as it is derived. A union is written into the snapshot
+  before the live table it replaces is released: if that write fails, the live table stays and the waiting code gets a
+  warning (`COLLECTION_TABLE_UNWRITTEN`); only cancellation stops the sync.
 - **Private inputs.** A collection input is never a page's data file: the engine reserves the input paths in its
   media checks. A page linking one is `CONTENT_DATA_IS_COLLECTION_INPUT` at sync (the paths the sync reads) and when
   a preview or a publication builds the page (the paths of the compilation code's collections, in a working folder
@@ -642,6 +647,7 @@ is truncated.
 | `COLLECTION_TABLE_INVALID` | `from.path` is not a `.csv`, `.json` or `.jsonl` file, or a file names a `tab` (§5.5) |
 | `COLLECTION_TABLE_UNSUPPORTED` | the source's plugin reads no table files (§5.5) |
 | `COLLECTION_SOURCE_UNKNOWN` | `from.source` is no source of the site (`collection check`) |
+| `COLLECTION_TABLE_UNWRITTEN` | a union with the waiting code's columns could not be written (a warning, §5.5) |
 | `COLLECTION_VERSION_UNWRITTEN` | a version of the waiting code could not be stored (a warning, §5.5) |
 | `CONTENT_DATA_IS_COLLECTION_INPUT` | a page links, or a snapshot's media holds, a collection's input table (§5.5) |
 

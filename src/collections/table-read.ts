@@ -1,0 +1,189 @@
+// The state of one sync's table reading (moved out of sync-tables.ts): the tables a snapshot keeps (on disk, by
+// digest, charged against the snapshot budget), the reports by code, and the derivation and storing of versions.
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import {
+  type CollectionSite,
+  type Derived,
+  derive,
+  parseRawTable,
+  type RawTable,
+  TabularError,
+} from '@foliwake/tabular-core';
+
+import type { Digest } from '../shared/canonical.js';
+import type { SourceDiagnostic } from '../sources/plugin-api.js';
+import { type JobContext, diag } from '../sources/sync-job.js';
+import type { CodeRole, RequestProblem, TableRequest } from './requests.js';
+
+/**
+ * A raw table on its way to the snapshot: serialized once, with its digest and size. `bytes` while it is being
+ * written, or `staged`, a file in the job's scratch folder (pass 2), so no parsed table outlives its own step.
+ */
+export interface StagedTable {
+  digest: Digest;
+  size: number;
+  bytes: Uint8Array | null;
+  staged: string | null;
+}
+
+/** The folder of a snapshot that holds its raw tables. */
+export const TABLES_DIR = 'tables';
+
+/** The requests of a sync, captured before its session opens (the plugin is told the paths in create()). */
+export interface TablePlan {
+  live: CollectionSite | null;
+  waiting: CollectionSite | null;
+  requests: TableRequest[];
+  problems: RequestProblem[];
+  /** Why the waiting code's collections could not be read. */
+  codeProblems: string[];
+}
+
+/** A version the sync derived and stored, with the code it was derived for (its ID only: rows are not held). */
+export interface RoleVersion {
+  role: CodeRole;
+  id: string;
+}
+
+export interface TablesOutcome {
+  /** Source path → table digest: the snapshot manifest's `tables`. */
+  tables: Record<string, Digest>;
+  diagnostics: SourceDiagnostic[];
+  versions: RoleVersion[];
+  /** True when the tables were kept from the base snapshot (a scoped sync). */
+  kept?: boolean;
+}
+
+/** The snapshot budget the raw tables share with the pages and media of the sync. */
+export interface SnapshotBudget {
+  used(): number;
+  max: number;
+}
+
+const WAITING = 'the code waiting in preview';
+
+/** The file of a raw table in a snapshot folder. */
+export function tableFile(snapshotDir: string, digest: string): string {
+  return path.join(snapshotDir, TABLES_DIR, `${digest.slice('sha256:'.length)}.json`);
+}
+
+export class TableRead {
+  readonly diagnostics: SourceDiagnostic[] = [];
+  readonly versions: RoleVersion[] = [];
+  readonly tables: Record<string, Digest> = {};
+  private keptBytes = 0;
+  private readonly kept = new Map<string, number>();
+  private holding = 0;
+
+  constructor(
+    readonly job: JobContext,
+    private readonly plan: TablePlan,
+    private readonly tmp: string,
+    readonly budget: SnapshotBudget,
+  ) {}
+
+  report(role: CodeRole, code: string, message: string): void {
+    const severity = role === 'live' ? 'error' : 'warning';
+    const text = role === 'live' ? message : `${WAITING}: ${message}`;
+    this.diagnostics.push(diag(this.job.source, 'readTableFile', code, this.job.redact(text), { severity }));
+  }
+
+  /** A failure of a request: an error for each live collection, a warning for each waiting one. */
+  failRequest(request: TableRequest, code: string, message: string): void {
+    for (const role of new Set(request.wanted.map((w) => w.role))) {
+      const names = request.wanted.filter((w) => w.role === role).map((w) => w.name);
+      this.report(role, code, `collection ${names.join(', ')}: ${request.path}: ${message}`);
+    }
+  }
+
+  /** Bytes the snapshot can still take: its budget less pages, media and the tables kept so far. */
+  room(): number {
+    return this.budget.max - this.budget.used() - this.keptBytes;
+  }
+
+  /** Keeps a raw table once per digest for `file`; false (and nothing kept) when it would pass `room`. */
+  async keep(file: string, table: StagedTable, room = this.room()): Promise<boolean> {
+    if (!this.kept.has(table.digest)) {
+      if (table.size > room) return false;
+      await mkdir(path.join(this.tmp, TABLES_DIR), { recursive: true });
+      const target = tableFile(this.tmp, table.digest);
+      if (table.staged === null) await writeFile(target, table.bytes!);
+      else await rename(table.staged, target);
+      this.keptBytes += table.size;
+      this.kept.set(table.digest, table.size);
+    }
+    this.tables[file] = table.digest;
+    return true;
+  }
+
+  /** The table of `file`, read back from the snapshot folder: one at a time, for its derivation. */
+  async load(file: string): Promise<RawTable> {
+    return parseRawTable(await readFile(tableFile(this.tmp, this.tables[file]!)));
+  }
+
+  /** The bytes replacing the table of `file` frees: none while another path keeps the same table. */
+  freedBy(file: string): number {
+    const digest = this.tables[file]!;
+    const shared = Object.entries(this.tables).some(([other, d]) => other !== file && d === digest);
+    return shared ? 0 : this.kept.get(digest)!;
+  }
+
+  /** `file` takes the table `from` keeps; `from` keeps nothing after it. */
+  replace(file: string, previous: string, from: string): void {
+    if (this.tables[file] !== previous) throw new Error(`internal: ${file} changed while its union was written`);
+    this.tables[file] = this.tables[from]!;
+    delete this.tables[from];
+  }
+
+  /** Forgets a mapping that was never taken (a failed union): its file stays only if another path keeps it. */
+  forget(file: string): void {
+    delete this.tables[file];
+  }
+
+  /** Removes the table `digest` from the snapshot folder when no path keeps it any more. */
+  async dropUnused(digest: Digest): Promise<void> {
+    if (Object.values(this.tables).includes(digest) || !this.kept.has(digest)) return;
+    await rm(tableFile(this.tmp, digest), { force: true });
+    this.keptBytes -= this.kept.get(digest)!;
+    this.kept.delete(digest);
+  }
+
+  /** Counts the parsed tables held at once (TEST seam `tableSeams.held`). */
+  held(change: number): void {
+    this.holding += change;
+    this.job.options.tableSeams?.held?.(this.holding);
+  }
+
+  /** Derives every collection a path serves, and stores each version at once: no rows are held after it. */
+  async deriveAll(request: TableRequest, table: RawTable): Promise<void> {
+    for (const wanted of request.wanted) {
+      const site = this.plan[wanted.role]!;
+      const collection = site.collections.get(wanted.name)!;
+      let derived: Derived;
+      try {
+        const options = { signal: this.job.controller.signal };
+        derived = derive(table, site.models.get(collection.model)!, collection, options);
+      } catch (error) {
+        if (!(error instanceof TabularError)) throw error;
+        this.report(wanted.role, error.code, `collection ${wanted.name}: ${error.message}`);
+        continue;
+      }
+      await storeVersion(this, wanted.role, derived);
+    }
+  }
+}
+
+/** A version goes to the store before anything is selected; a waiting version that cannot be written is a warning. */
+export async function storeVersion(read: TableRead, role: CodeRole, derived: Derived): Promise<void> {
+  const write = read.job.options.collectionVersions;
+  try {
+    await write?.(derived);
+    read.versions.push({ role, id: derived.version.id });
+  } catch (error) {
+    if (role === 'live' || read.job.controller.signal.aborted) throw error;
+    const why = error instanceof Error ? error.message : String(error);
+    read.report('waiting', 'COLLECTION_VERSION_UNWRITTEN', `version ${derived.version.id} was not stored: ${why}`);
+  }
+}

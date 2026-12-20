@@ -385,3 +385,74 @@ test('waiting columns never take the room of a live table: a union is kept only 
   assert.ok(warnings(overflow.result).includes('SOURCE_LIMIT_EXCEEDED'));
   assert.deepEqual((await keptTable(single)).table.columns, ['id', 'title']);
 });
+
+/** Five tables of the live code, each shared with waiting code that adds `notes`. */
+async function fiveSharedTables() {
+  const site = await siteWith(WIDE);
+  const names = ['events', 'one', 'two', 'three', 'four'];
+  for (const name of names.slice(1)) {
+    await writeFile(path.join(site.stateDir, '..', 'data', 'data', `${name}.csv`), WIDE);
+  }
+  const code = (fields) => {
+    const field = (name) => ({ name, type: 'string', public: true });
+    const model = parseModel(
+      'row',
+      JSON.stringify({ schema: 'foliwake-model/1', key: 'id', fields: fields.map(field) }),
+    );
+    const collections = names.map((name) =>
+      parseCollection(
+        name,
+        JSON.stringify({
+          schema: 'foliwake-collection/1',
+          model: 'row',
+          from: { source: 'data', path: `data/${name}.csv` },
+          rows: { acknowledge: `every row of ${name} is public` },
+        }),
+      ),
+    );
+    return checkCollectionSite([model], collections);
+  };
+  return { site, configs: { live: code(['id', 'title']), waiting: code(['id', 'title', 'notes']) } };
+}
+
+test('peak retention is bounded: one parsed table is held at a time, whatever the number of tables', T, async () => {
+  const { site, configs } = await fiveSharedTables();
+  let peak = 0;
+  let samples = 0;
+  const tableSeams = {
+    held: (count) => {
+      samples += 1;
+      peak = Math.max(peak, count);
+    },
+  };
+  const { result, written } = await sync(site, configs, { tableSeams });
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.ok(samples >= 20, `${samples} samples: every table was serialized and derived`);
+  assert.equal(peak, 1, 'never two parsed tables at once');
+  assert.equal(written.length, 10, 'a version per collection and code');
+  const staged = await readdir(path.join(site.stateDir, 'sources', 'data'), { recursive: true });
+  assert.ok(!staged.some((f) => f.includes('tables-staged')), 'the staging folder left nothing behind');
+});
+
+test('a union that cannot be written keeps the live table, with a warning; cancellation still stops', T, async () => {
+  const one = { live: codeOf({ fields: ['id', 'title'] }), waiting: codeOf({ fields: ['id', 'title', 'notes'] }) };
+  const site = await siteWith(WIDE);
+  const failing = { beforePromote: () => Promise.reject(new Error('the disk said no')) };
+  const { result, written } = await sync(site, one, { tableSeams: failing });
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.ok(warnings(result).includes('COLLECTION_TABLE_UNWRITTEN'), JSON.stringify(result.diagnostics));
+  assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title']);
+  assert.equal(written.length, 1, 'the live version only');
+  const controller = new AbortController();
+  const cancelling = {
+    beforePromote: () => {
+      controller.abort();
+      throw new Error('stopped');
+    },
+  };
+  const stopped = await sync(await siteWith(WIDE), one, { tableSeams: cancelling, signal: controller.signal });
+  // The failure is not turned into a warning: the cancelled job selects nothing.
+  assert.notEqual(stopped.result.status, 'selected', JSON.stringify(stopped.result));
+  assert.equal(stopped.result.snapshot, null);
+  assert.ok(!stopped.result.diagnostics.some((d) => d.code === 'COLLECTION_TABLE_UNWRITTEN'));
+});
