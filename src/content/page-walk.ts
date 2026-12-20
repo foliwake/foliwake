@@ -11,7 +11,7 @@ import { type ComponentBlockNode, type MappedBlock, extractBlocks } from './bloc
 import type { BlockPack } from './pack.js';
 import { type SectionLayout, readSections } from './sections.js';
 import { headingAnchors } from './page-heading-anchors.js';
-import { type PageReferences, resolveReferences } from './reference-resolve.js';
+import { type PageReferences, type ResolvedReferences, resolveReferences } from './reference-resolve.js';
 import type { SiteBlockImage } from './site-blocks.js';
 import { readPageSiteBlocks, reportPackMissing } from './site-block-step.js';
 import { type Diagnostic, type DiagnosticInput, makeDiagnostic } from './diagnostics.js';
@@ -79,6 +79,12 @@ export interface PageBlocks {
   referenceKinds: string[];
 }
 
+/** What the page used from reference tables and took from collections; nothing on a page without references. */
+function keepResolved(result: PageResult, resolved: ResolvedReferences): void {
+  if (resolved.use) result.references = resolved.use;
+  if (resolved.entities) result.entities = resolved.entities;
+}
+
 /** The blocks of the page's dialect; null when strict site blocks have no definitions (reported: the page stops). */
 export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks | null> {
   const { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report } = step;
@@ -96,7 +102,7 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
   const resolve = (): void => {
     const resolved = resolveReferences(tree, result, references, report);
     referenceKinds = resolved.kinds;
-    if (resolved.use) result.references = resolved.use;
+    keepResolved(result, resolved);
     // References are resolved, so a term is known to lead somewhere; the blocks still have theirs in the tree.
     reportUnnamedLinks(tree, report);
   };

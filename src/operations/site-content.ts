@@ -155,6 +155,14 @@ async function liveReferences(
   }
 }
 
+// On a site with collections, a sync knows the live code's collections by name (local-entities.ts): a reference to
+// one is left as it is, neither resolved nor a bad link scheme.
+async function withCollectionNames(store: Pick<Store, 'get'>, live: LiveSiteCode): Promise<Partial<LiveSiteCode>> {
+  if (live.references === undefined || live.codeRelease === undefined) return {};
+  const { liveCollectionNames, withEntities } = await import('../collections/local-entities.js');
+  return { references: withEntities(live.references, await liveCollectionNames(store, live.codeRelease)) };
+}
+
 /**
  * readLiveSiteBlocks for a configured site (its store), as a sync option. Soft: a block the live
  * code does not accept is a warning on its page, not a refused snapshot (src/content/block-problems.ts).
@@ -168,7 +176,9 @@ export function liveSiteBlocksReader(config: CredentialedSite): () => Promise<Li
         soft: true,
       };
     const { openStore } = await import('../store/index.js');
-    return { ...(await readLiveSiteBlocks(openStore(config.store))), soft: true };
+    const store = openStore(config.store);
+    const live = await readLiveSiteBlocks(store);
+    return { ...live, ...(config.collections ? await withCollectionNames(store, live) : {}), soft: true };
   };
 }
 

@@ -125,6 +125,9 @@ function syncPageCache(render: MaterializedRender): PageCache | null {
       }
     : null;
   const data = dataCacheContext(syncDataSettings(render));
-  const compile = { code, references: siteBlocks?.references !== undefined, authoringDefault, ...data };
+  const names = siteBlocks?.references?.entities
+    ? { collections: [...siteBlocks.references.entities.collections.keys()] }
+    : {};
+  const compile = { code, references: siteBlocks?.references !== undefined, authoringDefault, ...data, ...names };
   return pageCacheIn(stateDir, 'sync', compile, { digestOf });
 }

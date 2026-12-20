@@ -1,0 +1,38 @@
+// Entities where no publisher compiles pages (structured-content.md §6.0): `page check` resolves references to the
+// collections of the working tree against their tables, as a preview would; a sync, which reads the live code and
+// renders nothing anyone sees, knows the live code's collections by name only, so a link to one is not a bad scheme.
+// Both only on a site with the setting `collections`; otherwise nothing changes.
+import { SHELL_LANG } from '@foliwake/release-formats/constants';
+
+import type { PageReferences } from '../content/reference-resolve.js';
+import type { Site } from '../sites/config.js';
+import type { Store } from '../store/types.js';
+import { readCodeCollections } from './code-configs.js';
+import { loadPageEntities, type PageEntities, unresolvedEntities } from './page-entities.js';
+import { collectionSiteOf, workingTreeCollectionFiles } from './site-code.js';
+import { siteTables } from './table-source.js';
+
+/** The references of a compilation with these entities; unchanged without any. */
+export function withEntities<T extends PageReferences>(references: T, entities: PageEntities | null): T {
+  return entities === null ? references : { ...references, entities };
+}
+
+/** The entities of the working tree's collections; null without the setting, without collections, or refused ones. */
+export async function workingTreeEntities(site: Site): Promise<PageEntities | null> {
+  if (site.collections !== true) return null;
+  try {
+    const code = collectionSiteOf(await workingTreeCollectionFiles(site.codeRoot));
+    return await loadPageEntities(code, siteTables(site), SHELL_LANG);
+  } catch {
+    return null; // `collection check` says why the files are refused
+  }
+}
+
+/** The live code's collections by name, for a sync; null when it has none or they cannot be read. */
+export async function liveCollectionNames(store: Pick<Store, 'get'>, codeRelease: string) {
+  try {
+    return unresolvedEntities(await readCodeCollections(store, codeRelease as `cd_${string}`));
+  } catch {
+    return null;
+  }
+}
