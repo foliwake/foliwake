@@ -1,0 +1,15 @@
+{
+  "note": "A synthetic asset-domain binding (media-catalog.md §3.2): versions keyed by item id and version, uses with literal took values. Focus in per mille: canonical JSON takes safe integers only.",
+  "binding": {
+    "versions": {
+      "as_7k2m9x4q1c8v5b3n6d0f@3": { "sha256": "1111111111111111111111111111111111111111111111111111111111111111", "ext": "png", "kind": "image", "bytes": 482113, "class": "private" }
+    }
+  },
+  "record": {
+    "schema": "asset-uses/1",
+    "uses": [
+      { "occ": "front:image", "as": "asset:maneuvers/driver-left-arm", "use": "image", "to": "as_7k2m9x4q1c8v5b3n6d0f@3", "took": { "alt": "A driver signals with a bent arm.", "focus": [500, 400] } },
+      { "occ": "body:image:2", "as": "asset:maneuvers/driver-left-arm", "use": "image", "to": "as_7k2m9x4q1c8v5b3n6d0f@3", "took": { "alt": "The left arm, bent upward.", "focus": [500, 400] } }
+    ]
+  }
+}
