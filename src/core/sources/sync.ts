@@ -62,7 +62,9 @@ function safeResult(result: SyncResult, scrub: Scrub, source: SourceConfig | und
 async function siteBlocksFor(config: CredentialedSite, validationCode: string | undefined) {
   if (validationCode === undefined) return liveSiteBlocksReader(config);
   const { openStore } = await import('../../store/index.js');
-  const target = await readMigrationSiteBlocks(openStore(config.store), validationCode, config.sources.map((source) => source.plugin));
+  const plugins = config.sources.map((source) => source.plugin);
+  const collections = { collections: config.collections === true };
+  const target = await readMigrationSiteBlocks(openStore(config.store), validationCode, plugins, collections);
   return async () => target;
 }
 

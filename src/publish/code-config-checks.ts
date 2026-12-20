@@ -12,6 +12,19 @@ function collectionFilesOf(files: ReadonlyMap<string, Buffer>): Map<string, stri
   return new Map(listed.map(([file, bytes]) => [file, bytes.toString('utf8')]));
 }
 
+/**
+ * Until references move to collections, one name is a reference kind (`references/<kind>.json`) or a collection
+ * (`collections/<name>.json`), never both: a reference `<name>:<key>` would have two meanings.
+ */
+function sharedNameProblems(files: ReadonlyMap<string, Buffer>): string[] {
+  const names = (root: string) =>
+    [...files.keys()].map((file) => new RegExp(`^${root}/([^/]+)\\.json$`).exec(file)?.[1]).filter(Boolean);
+  const kinds = new Set(names('references'));
+  return names('collections')
+    .filter((name) => kinds.has(name))
+    .map((name) => `COLLECTION_CONFIG_INVALID: "${name}" is both a reference kind and a collection; rename one`);
+}
+
 /** Why the configuration files of a release refuse it; empty when they do not. */
 export function configFileProblems(files: ReadonlyMap<string, Buffer>): string[] {
   const problems: string[] = [];
@@ -21,5 +34,6 @@ export function configFileProblems(files: ReadonlyMap<string, Buffer>): string[]
   if (access !== undefined) problems.push(...(parseAccessConfig(access).problems ?? []));
   const collections = collectionFilesProblem(collectionFilesOf(files));
   if (collections !== null) problems.push(collections);
+  problems.push(...sharedNameProblems(files));
   return problems;
 }
