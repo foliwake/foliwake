@@ -1,0 +1,9 @@
+{
+  "fields": [
+    { "name": "title", "type": "heading", "level": 3 },
+    { "name": "intro", "type": "text" },
+    { "name": "steps", "type": "list", "min": 0 },
+    { "name": "options", "type": "choices", "itemQuote": "why", "correct": { "": "exactly-one" } },
+    { "name": "notes", "type": "text", "min": 0, "max": null }
+  ]
+}

@@ -39,6 +39,7 @@ const EXCLUDED_FILES = {
   'test/blocks/block-kit.test.js': 'Google Chrome (through test/browser/setup.js)',
   'test/blocks/catalog-nav-browser.test.js': 'Google Chrome',
   'test/blocks/starter-blocks-browser.test.js': 'Google Chrome',
+  'test/compat/acceptance-collect.test.js': 'Google Chrome (readFields of the acceptance harness)',
   'test/history/names-browser.test.js': 'Google Chrome',
   'test/review/vcl-permissions.test.js': 'Docker (Varnish)',
   'test/review/vcl-linux-uid.test.js': 'Docker (Varnish)',
