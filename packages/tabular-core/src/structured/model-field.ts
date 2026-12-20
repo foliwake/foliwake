@@ -117,7 +117,7 @@ function checksAt(object: JsonObject, path: string): FieldChecks {
 function jsonPointerAt(value: Json | undefined, path: string): string {
   const pointer = matchAt(value, path, /^(\/[^/]{1,64}){1,16}$/, 'a JSON pointer of object members, such as "/mon"');
   if (/~(?![01])/.test(pointer)) throw invalid(path, 'has a "~" that is not "~0" or "~1"');
-  return pointer;
+  return canonicalText(pointer, path);
 }
 
 /** P3: a json field names its paths or acknowledges the whole value as public. */

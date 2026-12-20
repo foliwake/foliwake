@@ -14,6 +14,7 @@ import {
   type RefResolver,
   valueOf,
 } from './project.js';
+import { sameNames } from './names.js';
 import { usesRecordProblem } from './uses-check.js';
 
 /** Bytes of one uses record. */
@@ -68,9 +69,9 @@ function renderedFiles(model: Model, row: EntityRow, fields: readonly string[]):
 
 /** One SHA-256 per rendered file, and no other: `took` covers exactly what was rendered. */
 function checkedFiles(model: Model, row: EntityRow, fields: readonly string[], files: FileDigests = {}) {
-  const needed = renderedFiles(model, row, fields).sort();
-  const given = Object.keys(files).sort();
-  if (needed.join('\n') !== given.join('\n')) {
+  const needed = renderedFiles(model, row, fields);
+  const given = Object.keys(files);
+  if (!sameNames(needed, given)) {
     throw new Error(`took: the file digests must be those of the rendered files (${needed.join(', ') || 'none'})`);
   }
   if (!given.every((name) => DIGEST.test(files[name]!))) throw new Error('took: a file digest is sha256:<64 hex>');
@@ -139,6 +140,7 @@ function listItem(occurrence: CollectionOccurrence, row: EntityRow, index: numbe
 /** The uses of a whole collection (`<collection>:*`): its order is part of `took`; then the child rows, row by row. */
 export function usesOfCollection(occurrence: CollectionOccurrence): EntityUse[] {
   const { occ, collection, scope, rows, fields } = occurrence;
+  if ((occurrence.files?.length ?? 0) > rows.length) throw new Error('took: file digests for rows that are not there');
   const list = rows.map((row, i) => listItem(occurrence, row, i));
   const parent: EntityUse = { occ, as: `${collection}:*`, scope, fields: [...fields], took: digestOf({ rows: list }) };
   return [parent, ...rows.flatMap((row) => childUses(occurrence, row))];

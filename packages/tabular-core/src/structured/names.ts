@@ -43,6 +43,16 @@ export function labelAt(value: Json | undefined, path: string): LabelMap {
   return label;
 }
 
+/**
+ * Two sets of names are equal: the same count, and equal names one by one once sorted. No names are joined, so no
+ * name can stand for two others.
+ */
+export function sameNames(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const [left, right] = [[...a].sort(), [...b].sort()];
+  return left.every((name, i) => name === right[i]);
+}
+
 /** A collection name that is not reserved. */
 export function collectionNameProblem(name: string): string | null {
   if (!NAME.test(name)) return `must be ${NAME_RULE}`;

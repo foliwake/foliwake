@@ -142,6 +142,21 @@ test('file evidence: one digest per rendered file, and no other', T, () => {
   assert.throws(() => lib.tookOfEntity(event, row, ['title', 'picture'], options), /rendered files \(picture\)/);
   assert.throws(() => lib.tookOfEntity(event, row, ['title'], options, { picture: digest }), /rendered files/);
   assert.throws(() => lib.tookOfEntity(event, row, ['picture'], options, { picture: 'sha256:x' }), /sha256:<64/);
+  const unrelated = (e) => /rendered files \(none\)/.test(e.message);
+  assert.throws(() => lib.tookOfEntity(event, row, ['title'], options, { '': digest }), unrelated);
+  const one = {
+    occ: 'block:3:events',
+    collection: 'events',
+    scope: '',
+    model: event,
+    fields: ['title', 'picture'],
+    options,
+    target: resolver,
+    rows: [row],
+  };
+  assert.ok(lib.usesOfCollection({ ...one, files: [{ picture: digest }] }));
+  const beyond = [{ picture: digest }, { picture: digest }];
+  assert.throws(() => lib.usesOfCollection({ ...one, files: beyond }), /rows that are not there/);
   const blank = { ...row, picture: null };
   assert.match(lib.tookOfEntity(event, blank, ['title', 'picture'], options), /^sha256:/, 'no file, no digest');
 });
@@ -158,6 +173,8 @@ test('the keep-binding rule: byte-identical uses and fitting rules over every bo
   assert.equal(ask(bytes('event'), { events: same, places: changed }), false);
   assert.throws(() => ask(bytes('event'), {}), /every bound collection/);
   assert.throws(() => ask(bytes('event'), { events: same }), /every bound collection/);
+  assert.throws(() => ask(bytes('event'), { 'events\nplaces': same }), /every bound collection/);
+  assert.throws(() => lib.entityBinding(event.uses, { 'events\nplaces': event.binding.versions.events }), /uses name/);
 });
 
 test('a binding names exactly the collections its uses name, and a page without uses has none', T, () => {

@@ -112,6 +112,8 @@ test('accepted text and numbers are canonical, so the rules blob can always be d
   refused(() => model((m) => ({ ...m, label: { en: decomposed } })), INVALID, '$.label.en', /NFC/);
   refused(() => field(0, { enum: ['x', decomposed] }), INVALID, '$.fields[0].enum[1]', /NFC/);
   refused(() => field(0, { pattern: decomposed }), INVALID, '$.fields[0].pattern', /NFC/);
+  const pointer = { name: 'hours', type: 'json', localized: undefined, paths: ['/e\u0301'] };
+  refused(() => field(2, pointer), INVALID, '$.fields[2].paths[0]', /NFC/);
   const text = JSON.stringify(eventModel(editField(1, { min: 1 }))).replace('"min":1', '"min":-0');
   refused(() => parseModel('event', text), INVALID, '$.fields[1].min', /whole number/);
 });

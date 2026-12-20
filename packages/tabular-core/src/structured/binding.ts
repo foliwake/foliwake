@@ -2,6 +2,7 @@
 // the digest of its uses record, and the rule that keeps an old binding when the page is prepared again.
 import { canonicalJsonBytes, type JsonValue } from '@foliwake/indexed-file';
 
+import { sameNames } from './names.js';
 import { bytesDigest, type Digest } from './records.js';
 import { type EntityUse, usesRecordBytes } from './uses.js';
 
@@ -23,8 +24,8 @@ function collectionsOf(uses: readonly EntityUse[]): string[] {
 }
 
 function checkVersions(uses: readonly EntityUse[], versions: Readonly<Record<string, string>>): void {
-  const listed = Object.keys(versions).sort();
-  if (collectionsOf(uses).join('\n') !== listed.join('\n')) {
+  const listed = Object.keys(versions);
+  if (!sameNames(collectionsOf(uses), listed)) {
     throw new Error('the versions must be those of the collections the uses name');
   }
   if (!listed.every((name) => VERSION_ID.test(versions[name]!))) throw new Error('a version is cv_<64 hex>');
@@ -63,9 +64,9 @@ export interface KeepQuestion {
 
 /** The rules must be asked about every bound collection and no other: a missing one would pass unseen. */
 function checkCoverage(question: KeepQuestion): void {
-  const bound = Object.keys(question.previous.versions).sort();
-  const asked = Object.keys(question.rules).sort();
-  if (bound.join('\n') !== asked.join('\n')) throw new Error('keep rule: the rules of every bound collection');
+  if (!sameNames(Object.keys(question.previous.versions), Object.keys(question.rules))) {
+    throw new Error('keep rule: the rules of every bound collection');
+  }
 }
 
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
