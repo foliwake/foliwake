@@ -172,7 +172,7 @@ export function createTestRepository(options: TestRepositoryOptions): TestReposi
           }),
         read: (path: string, maxBytes: number) => guard(() => readSelected(pinned, cap, path, maxBytes)),
         // One blob outside the selection, as the engine downloads it apart (reads.ts readOutside).
-        readOutside: (path: string, maxBytes: number) => guard(() => readAnyBlob(pinned, resolve().blobs, path, maxBytes)),
+        readOutside: (path: string, maxBytes: number) => guard(() => readAnyBlob(pinned, cap, resolve().blobs, path, maxBytes)),
       });
     },
   };
@@ -201,8 +201,13 @@ function readSelected(pinned: TestPin, cap: number, path: string, maxBytes: numb
   return new Uint8Array(hit.data as Uint8Array);
 }
 
-function readAnyBlob(pinned: TestPin, blobs: ReadonlyMap<string, Uint8Array>, path: string, maxBytes: number): Uint8Array {
-  const data = blobs.get(regularHit(pinned, path, 'readOutside').entry.oid) ?? null;
+function readAnyBlob(pinned: TestPin, cap: number, blobs: ReadonlyMap<string, Uint8Array>, path: string, maxBytes: number): Uint8Array {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw fail('SOURCE_INVALID_OUTPUT', 'readOutside(): maxBytes must be a non-negative integer', { retryable: false });
+  const hit = regularHit(pinned, path, 'readOutside');
+  if (hit.selected) return readSelected(pinned, cap, path, maxBytes);
+  if (hit.capped) throw fail('SOURCE_LIMIT_EXCEEDED', `readOutside(): the file is larger than the engine's per-file cap of ${cap} bytes`, { retryable: false });
+  if ((hit.entry.size ?? 0) > maxBytes) throw fail('SOURCE_LIMIT_EXCEEDED', `readOutside(): the file has ${hit.entry.size} bytes (limit ${maxBytes})`, { retryable: false });
+  const data = blobs.get(hit.entry.oid) ?? null;
   if (data === null) throw fail('SOURCE_UNAVAILABLE', 'readOutside(): the file is not stored', { retryable: true });
   if (data.byteLength > maxBytes) throw fail('SOURCE_LIMIT_EXCEEDED', `readOutside(): the file has ${data.byteLength} bytes (limit ${maxBytes})`, { retryable: false });
   return new Uint8Array(data);

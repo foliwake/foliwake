@@ -15,6 +15,8 @@ import { columnRequests, compilePattern, derive, parseCollection, parseModel, re
 
 import { inspectCollections } from '../../dist/collections/inspect.js';
 import { readCollectionConfigs } from '../../dist/collections/code-configs.js';
+import { checkFinalSnapshot } from '../../dist/collections/sync-tables.js';
+import { readOutside } from '../../dist/sources/acquisition/reads.js';
 import { readVersionRecord, versionKey, writeVersion } from '../../dist/collections/version-store.js';
 import { checkDataReference } from '../../dist/content/data-reference.js';
 import { dataSettingsOfExtensions } from '../../dist/files/kinds.js';
@@ -189,4 +191,64 @@ test('a data link to a reserved collection input is refused in a build', T, asyn
   assert.equal(refused.code, 'CONTENT_DATA_IS_COLLECTION_INPUT');
   const open = await checkDataReference({ ...input, settings: dataSettingsOfExtensions(['.json']) });
   assert.equal(open.ok, true, 'without collections the same link is a data file as before');
+});
+
+test(
+  'the final check: a snapshot file that is a collection input, or files and tables over the budget',
+  T,
+  async () => {
+    const tmp = await tempDir('collections-final');
+    dirs.push(tmp);
+    await mkdir(path.join(tmp, 'files', 'data'), { recursive: true });
+    await mkdir(path.join(tmp, 'tables'), { recursive: true });
+    await writeFile(path.join(tmp, 'files', 'page.md'), 'x'.repeat(100));
+    await writeFile(path.join(tmp, 'files', 'data', 'terms.json'), TERMS);
+    const digest = `sha256:${'c'.repeat(64)}`;
+    await writeFile(path.join(tmp, 'tables', `${'c'.repeat(64)}.json`), 'y'.repeat(200));
+    const job = { tables: { requests: [{ path: 'data/terms.json' }] }, redact: (text) => text };
+    const tables = { tables: { 'data/terms.json': digest }, diagnostics: [], derived: [] };
+    const final = (files, max) => checkFinalSnapshot(job, { tmp, files, tables, max });
+    await assert.rejects(final({ 'page.md': 'd', 'data/terms.json': 'd' }, 10_000), {
+      code: 'CONTENT_DATA_IS_COLLECTION_INPUT',
+    });
+    await final({ 'page.md': 'd' }, 300);
+    await assert.rejects(final({ 'page.md': 'd' }, 299), { code: 'SOURCE_LIMIT_EXCEEDED' });
+  },
+);
+
+/** The reads of a pin with one unselected blob `data/w.jsonl` of `size` bytes, `capped` or not, maybe cached. */
+function outsideReads({ size, capped = false, cached = null, cap = 1_000 }) {
+  const entry = { path: 'data/w.jsonl', type: 'blob', mode: '100644', oid: 'o1', size, readable: false };
+  const byPath = new Map([['data/w.jsonl', { entry, selected: false, capped }]]);
+  const objects = new Map(cached === null ? [] : [['o1', cached]]);
+  const downloads = [];
+  const cache = {
+    hasObject: (oid) => objects.has(oid),
+    readObject: async (oid) => objects.get(oid),
+    takeAcquireLease: async () => ({}),
+    release: () => {},
+  };
+  const download = async (row, lease, budget) => {
+    downloads.push(budget.maxBytes);
+    objects.set(row.oid, new Uint8Array(size));
+  };
+  const op = { signal: new AbortController().signal, deadline: Date.now() + 10_000 };
+  return { reads: { done: { byPath }, cache, cap, hidden: false, op, download }, downloads };
+}
+
+test('readOutside shares the checks of read(): maxBytes, the engine cap, cached objects too', T, async () => {
+  const fits = outsideReads({ size: 10 });
+  assert.equal((await readOutside(fits.reads, 'data/w.jsonl', 100)).byteLength, 10);
+  assert.deepEqual(fits.downloads, [100], 'downloaded within min(maxBytes, cap)');
+  await assert.rejects(readOutside(outsideReads({ size: 10 }).reads, 'data/w.jsonl', -1), {
+    code: 'SOURCE_INVALID_OUTPUT',
+  });
+  const capped = outsideReads({ size: 5_000, capped: true });
+  await assert.rejects(readOutside(capped.reads, 'data/w.jsonl', 10_000), /per-file cap/);
+  assert.deepEqual(capped.downloads, [], 'nothing downloaded over the cap');
+  const cachedBig = outsideReads({ size: null, cached: new Uint8Array(500), cap: 400 });
+  await assert.rejects(readOutside(cachedBig.reads, 'data/w.jsonl', 10_000), { code: 'SOURCE_LIMIT_EXCEEDED' });
+  await assert.rejects(readOutside(outsideReads({ size: 50 }).reads, 'data/w.jsonl', 10), {
+    code: 'SOURCE_LIMIT_EXCEEDED',
+  });
 });

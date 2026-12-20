@@ -3,7 +3,7 @@
 // under `files/` or `media/`), charged against the snapshot budget, derived under each code and written to the store.
 // Live code decides: a table, header, row, limit or store write it cannot use is an error of the sync. Waiting code
 // never blocks live: its failures, thrown ones included, are warnings; only cancellation still stops the job.
-import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -70,20 +70,18 @@ export function tableFile(snapshotDir: string, digest: string): string {
   return path.join(snapshotDir, TABLES_DIR, `${digest.slice('sha256:'.length)}.json`);
 }
 
-const liveFirst = (a: TableRequest, b: TableRequest): number => Number(a.live === null) - Number(b.live === null);
-
 class TableRead {
   readonly diagnostics: SourceDiagnostic[] = [];
   readonly derived: RoleVersion[] = [];
   readonly tables: Record<string, Digest> = {};
   private keptBytes = 0;
-  private readonly kept = new Set<string>();
+  private readonly kept = new Map<string, number>();
 
   constructor(
     readonly job: JobContext,
     private readonly plan: TablePlan,
     private readonly tmp: string,
-    private readonly budget: SnapshotBudget,
+    readonly budget: SnapshotBudget,
   ) {}
 
   report(role: CodeRole, code: string, message: string): void {
@@ -100,26 +98,42 @@ class TableRead {
     }
   }
 
-  /** Keeps a raw table once per digest, charged against the snapshot budget; false when it does not fit. */
-  async keep(request: TableRequest, table: RawTable): Promise<boolean> {
+  /** Bytes the snapshot can still take: its budget less pages, media and the tables kept so far. */
+  room(): number {
+    return this.budget.max - this.budget.used() - this.keptBytes;
+  }
+
+  /** Keeps a raw table once per digest for `file`; false (and nothing kept) when it would pass `room`. */
+  async keep(file: string, table: RawTable, room = this.room()): Promise<boolean> {
     const digest = tableDigest(table);
     if (!this.kept.has(digest)) {
       const bytes = tableBytes(table);
-      if (this.budget.used() + this.keptBytes + bytes.byteLength > this.budget.max) {
-        this.failRequest(
-          request,
-          'SOURCE_LIMIT_EXCEEDED',
-          `the raw table does not fit the snapshot's ${this.budget.max} bytes`,
-        );
-        return false;
-      }
+      if (bytes.byteLength > room) return false;
       await mkdir(path.join(this.tmp, TABLES_DIR), { recursive: true });
       await writeFile(tableFile(this.tmp, digest), bytes);
       this.keptBytes += bytes.byteLength;
-      this.kept.add(digest);
+      this.kept.set(digest, bytes.byteLength);
     }
-    this.tables[request.path] = digest;
+    this.tables[file] = digest;
     return true;
+  }
+
+  /** The bytes replacing the table of `file` frees: none while another path keeps the same table. */
+  freedBy(file: string): number {
+    const digest = this.tables[file]!;
+    const shared = Object.entries(this.tables).some(([other, d]) => other !== file && d === digest);
+    return shared ? 0 : this.kept.get(digest)!;
+  }
+
+  /** Drops the table of `file`, and its bytes when no other path keeps it. */
+  async release(file: string): Promise<void> {
+    const digest = this.tables[file]!;
+    const freed = this.freedBy(file);
+    delete this.tables[file];
+    if (freed === 0) return;
+    await rm(tableFile(this.tmp, digest), { force: true });
+    this.keptBytes -= freed;
+    this.kept.delete(digest);
   }
 
   deriveAll(request: TableRequest, table: RawTable): void {
@@ -138,10 +152,6 @@ class TableRead {
   }
 }
 
-function errorCode(error: unknown): string {
-  return error instanceof TabularError ? error.code : 'COLLECTION_TABLE_INVALID';
-}
-
 /** The request as the live code alone makes it. */
 function liveOnly(request: TableRequest): TableRequest {
   return { ...request, waiting: null, wanted: request.wanted.filter((w) => w.role === 'live') };
@@ -157,31 +167,83 @@ function parsed(
   return readTable(bytes, request.format, columns, limits, { signal: job.controller.signal });
 }
 
-/**
- * The raw table of a request and the request it serves: the union of both codes' columns; when that fails and the
- * live code alone would not, the live columns alone (the waiting failure is a warning). Null when the live code
- * cannot use the file.
- */
-function tableOf(read: TableRead, request: TableRequest, bytes: Uint8Array, limits: TableLimits) {
+/** A shared table whose union with the waiting code's columns is kept only if the budget allows (pass 2). */
+interface Upgrade {
+  request: TableRequest;
+  union: RawTable;
+}
+
+/** What a request kept, and for which codes: the live columns alone, or every column it asked. */
+interface Kept {
+  table: RawTable;
+  served: TableRequest;
+}
+
+interface Work {
+  kept: Map<string, Kept>;
+  upgrades: Upgrade[];
+}
+
+/** The raw table of `columns`, or the refusal of the file (a TabularError, returned). */
+function parseFor(
+  read: TableRead,
+  request: TableRequest,
+  bytes: Uint8Array,
+  columns: ColumnRequest[],
+  limits: TableLimits,
+) {
   try {
-    return { table: parsed(read.job, bytes, request, unionColumns(request), limits), served: request };
+    return parsed(read.job, bytes, request, columns, limits);
   } catch (error) {
     if (!(error instanceof TabularError)) throw error;
-    if (request.live === null || request.waiting === null) {
-      read.failRequest(request, error.code, error.message);
-      return null;
-    }
-    const live = liveOnly(request);
-    try {
-      const table = parsed(read.job, bytes, live, request.live, limits);
-      read.report('waiting', error.code, `${request.path}: ${error.message}; read with the live columns alone`);
-      return { table, served: live };
-    } catch (again) {
-      if (!(again instanceof TabularError)) throw again;
-      read.failRequest(live, errorCode(again), again.message);
-      return null;
-    }
+    return error;
   }
+}
+
+function noRoom(read: TableRead): string {
+  return `the raw table does not fit the snapshot's ${read.budget.max} bytes`;
+}
+
+/**
+ * Pass 1, a request of the live code: its live columns alone are read and kept first, so no waiting column can take
+ * the room a live table needs. A shared request also prepares its union for pass 2.
+ */
+async function keepLive(read: TableRead, request: TableRequest, bytes: Uint8Array, limits: TableLimits, work: Work) {
+  const live = liveOnly(request);
+  const table = parseFor(read, live, bytes, request.live!, limits);
+  if (table instanceof TabularError) return read.failRequest(live, table.code, table.message);
+  if (!(await read.keep(request.path, table))) return read.failRequest(live, 'SOURCE_LIMIT_EXCEEDED', noRoom(read));
+  work.kept.set(request.path, { table, served: live });
+  if (request.waiting === null) return;
+  const union = parseFor(read, request, bytes, unionColumns(request), limits);
+  if (union instanceof TabularError) {
+    read.report('waiting', union.code, `${request.path}: ${union.message}; read with the live columns alone`);
+    return;
+  }
+  work.upgrades.push({ request, union });
+}
+
+/** Pass 2: a shared table becomes the union only when the room left after every live table allows it. */
+async function upgrade(read: TableRead, { request, union }: Upgrade, work: Work): Promise<void> {
+  const room = read.room() + read.freedBy(request.path);
+  const live = work.kept.get(request.path)!;
+  await read.release(request.path);
+  if (await read.keep(request.path, union, room)) {
+    work.kept.set(request.path, { table: union, served: request });
+    return;
+  }
+  // The live table goes back into the room it just freed.
+  await read.keep(request.path, live.table, Number.POSITIVE_INFINITY);
+  const why = `${noRoom(read)} with the columns of the waiting code too; read with the live columns alone`;
+  read.report('waiting', 'SOURCE_LIMIT_EXCEEDED', `${request.path}: ${why}`);
+}
+
+/** Pass 3: a table only the waiting code names, in the room that is left. */
+async function keepWaiting(read: TableRead, request: TableRequest, bytes: Uint8Array, limits: TableLimits, work: Work) {
+  const table = parseFor(read, request, bytes, unionColumns(request), limits);
+  if (table instanceof TabularError) return read.failRequest(request, table.code, table.message);
+  if (!(await read.keep(request.path, table))) return read.failRequest(request, 'SOURCE_LIMIT_EXCEEDED', noRoom(read));
+  work.kept.set(request.path, { table, served: request });
 }
 
 async function fileOf(
@@ -200,7 +262,8 @@ async function fileOf(
   );
 }
 
-async function readOne(
+/** The bytes of a request's table file, or null (reported) when the plugin has none. */
+async function bytesOf(
   read: TableRead,
   session: CheckedSession,
   scanId: string,
@@ -208,14 +271,10 @@ async function readOne(
   limits: TableLimits,
 ) {
   const result = await fileOf(read.job, session, scanId, request, limits.maxBytes);
-  if (result.kind !== 'ready') {
-    const code = result.kind === 'missing' ? 'COLLECTION_TABLE_MISSING' : result.diagnostic.code;
-    read.failRequest(request, code, result.diagnostic.message);
-    return;
-  }
-  const found = tableOf(read, request, result.bytes, limits);
-  if (found === null) return;
-  if (await read.keep(found.served, found.table)) read.deriveAll(found.served, found.table);
+  if (result.kind === 'ready') return result.bytes;
+  const code = result.kind === 'missing' ? 'COLLECTION_TABLE_MISSING' : result.diagnostic.code;
+  read.failRequest(request, code, result.diagnostic.message);
+  return null;
 }
 
 /**
@@ -265,13 +324,25 @@ export async function acquireTables(
   const read = new TableRead(job, plan, scan.tmp, scan.budget);
   planProblems(read, plan);
   const limits = job.options.tableLimits ?? TABLE_LIMITS;
-  for (const request of [...plan.requests].sort(liveFirst)) {
-    if (!session.has('readTableFile')) {
-      read.failRequest(request, 'COLLECTION_TABLE_UNSUPPORTED', `plugin "${job.source.plugin}" reads no table files`);
-      continue;
-    }
-    await readIsolated(read, () => readOne(read, session, scan.scanId, request, limits), request);
+  const work: Work = { kept: new Map(), upgrades: [] };
+  const readable = plan.requests.filter((request) => {
+    if (session.has('readTableFile')) return true;
+    read.failRequest(request, 'COLLECTION_TABLE_UNSUPPORTED', `plugin "${job.source.plugin}" reads no table files`);
+    return false;
+  });
+  for (const request of readable.filter((r) => r.live !== null)) {
+    const bytes = await bytesOf(read, session, scan.scanId, request, limits);
+    if (bytes !== null) await keepLive(read, request, bytes, limits, work);
   }
+  for (const pending of work.upgrades) await upgrade(read, pending, work);
+  for (const request of readable.filter((r) => r.live === null)) {
+    const run = async () => {
+      const bytes = await bytesOf(read, session, scan.scanId, request, limits);
+      if (bytes !== null) await keepWaiting(read, request, bytes, limits, work);
+    };
+    await readIsolated(read, run, request);
+  }
+  for (const { table, served } of work.kept.values()) read.deriveAll(served, table);
   await writeVersions(read);
   return { tables: read.tables, diagnostics: read.diagnostics, derived: read.derived };
 }
@@ -292,17 +363,34 @@ export async function keepBaseTables(baseline: Baseline, tmp: string, budget: Sn
   return { tables: { ...tables }, diagnostics: [], derived: [], kept: true };
 }
 
+/** The final snapshot a sync would select: its files (path → digest), its tables, and the budget. */
+export interface FinalSnapshot {
+  tmp: string;
+  files: Readonly<Record<string, unknown>>;
+  tables: TablesOutcome;
+  max: number;
+}
+
+async function sizeOf(file: string): Promise<number> {
+  return (await stat(file)).size;
+}
+
 /**
- * A collection input is private: a page's media that holds one is refused (CONTENT_DATA_IS_COLLECTION_INPUT), so its
- * bytes never reach a selected snapshot's files/ nor a release's media/. The render refuses the link too; this
- * catches a plugin that offered the file anyway, and media kept from the base snapshot.
+ * The last check before selection, after the link closure read every page it needed: no file of the snapshot is a
+ * collection input (CONTENT_DATA_IS_COLLECTION_INPUT: a page's media never holds one, whichever way it came), and its
+ * files with its distinct raw tables fit `maxSnapshotBytes` (SOURCE_LIMIT_EXCEEDED).
  */
-export function reservedMediaProblems(job: JobContext, plan: TablePlan, written: ReadonlyMap<string, unknown>) {
-  const reserved = new Set(plan.requests.map((request) => request.path));
-  return [...written.keys()]
-    .filter((file) => reserved.has(file))
-    .map((file) => {
-      const message = `${file} is the private table of a collection; it cannot be a page's media`;
-      return diag(job.source, 'readMedia', 'CONTENT_DATA_IS_COLLECTION_INPUT', job.redact(message));
-    });
+export async function checkFinalSnapshot(job: JobContext, final: FinalSnapshot): Promise<void> {
+  const reserved = new Set(job.tables?.requests.map((request) => request.path) ?? []);
+  const input = Object.keys(final.files).find((file) => reserved.has(file));
+  if (input !== undefined) {
+    const why = `${job.redact(input)} is the private table of a collection; it cannot be a page's media`;
+    throw new JobFailure('CONTENT_DATA_IS_COLLECTION_INPUT', why, 'rejected');
+  }
+  let bytes = 0;
+  for (const file of Object.keys(final.files)) bytes += await sizeOf(path.join(final.tmp, 'files', ...file.split('/')));
+  for (const digest of new Set(Object.values(final.tables.tables))) bytes += await sizeOf(tableFile(final.tmp, digest));
+  if (bytes > final.max) {
+    throw new JobFailure('SOURCE_LIMIT_EXCEEDED', `the snapshot with its tables has ${bytes} bytes, over ${final.max}`);
+  }
 }

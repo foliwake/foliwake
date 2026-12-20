@@ -502,12 +502,14 @@ stored with its snapshot:
   table, a header, a bad row, a limit or a version it cannot store fails the sync as any content error does, and
   the previous snapshot stays selected.
 - **Budget.** Raw tables count against the snapshot budget (`maxSnapshotBytes`) with the pages and media, each
-  distinct table once; the live code's tables are kept first. A table over the budget is an error for live code and
-  a warning for waiting code.
+  distinct table once. Every live code's projection (its own columns) is kept first; a table shared with the waiting
+  code becomes the union of both only when the room left after all live tables allows it, else it keeps the live
+  columns and the waiting code gets a warning. A live table over the budget is an error. After the link closure the
+  final files and the distinct tables are measured together once more, before selection.
 - **Private inputs.** A collection input is never a page's data file: the engine reserves the input paths in its
   media checks. A page linking one is `CONTENT_DATA_IS_COLLECTION_INPUT` at sync (the paths the sync reads) and when
   a preview or a publication builds the page (the paths of the compilation code's collections, in a working folder
-  too); a plugin does not offer such a file as media, and a snapshot whose media holds one is refused.
+  too); a plugin does not offer such a file as media, and a snapshot whose final files hold one is refused.
 - **Versions** derived by the sync are written to the site's store, with their derivation records, under
   `collections/v1/` (below), before anything is selected. Later, "the current version of a collection under code
   C" is `derive(the selected raw table, C)`: there is no selected version and no second head.

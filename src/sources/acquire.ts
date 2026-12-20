@@ -23,7 +23,7 @@ import {
   type TablesOutcome,
   acquireTables,
   keepBaseTables,
-  reservedMediaProblems,
+  checkFinalSnapshot,
 } from '../collections/sync-tables.js';
 import type { Discovered } from './acquire-discovery.js';
 import { tableRequests } from '../collections/requests.js';
@@ -165,6 +165,9 @@ async function acquireOnce(site: SourceSite, job: JobContext, opened: Opened, co
   const tables = await tablesOf(job, active, ctx, found, { written: snapshotFiles.written, budget });
   const done = await materialize(site, job, ctx, found, snapshotFiles, guarded, tables);
   if (tables?.kept) done.keptTables = true;
+  // After the link closure: the final files and tables, together, against the budget and the reserved inputs.
+  const final = { tmp: ctx.tmp, files: done.identity.files, max: ctx.maxSnapshotBytes };
+  if (tables) await checkFinalSnapshot(job, { ...final, tables });
   return done;
 }
 
@@ -197,7 +200,6 @@ async function tablesOf(
     : job.tables
       ? await acquireTables(job, session, { scanId: found.scan.scanId, tmp: ctx.tmp, budget: files.budget }, job.tables)
       : null;
-  if (job.tables && outcome) outcome.diagnostics.push(...reservedMediaProblems(job, job.tables, files.written));
   return outcome;
 }
 

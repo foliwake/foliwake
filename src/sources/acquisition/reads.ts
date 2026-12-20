@@ -43,7 +43,8 @@ const notRegular = (e: RepositoryEntry): string =>
   e.type === 'tree' ? 'a directory' : e.type === 'commit' ? 'a submodule' : 'a symbolic link';
 
 function pinnedEntry(reads: PinReads, path: string, what: string) {
-  if (!reads.done) throw fail('SOURCE_INVALID_OUTPUT', `${what}() before pin(): call pin() first`, { retryable: false });
+  if (!reads.done)
+    throw fail('SOURCE_INVALID_OUTPUT', `${what}() before pin(): call pin() first`, { retryable: false });
   const hit = typeof path === 'string' ? reads.done.byPath.get(path) : undefined; // byte-exact, case kept
   if (!hit) throw fail('SOURCE_ITEM_MISSING', `${what}(): the path is not in the pinned tree`, { retryable: false });
   const e = hit.entry;
@@ -54,29 +55,51 @@ function pinnedEntry(reads: PinReads, path: string, what: string) {
 }
 
 function tooLarge(what: string, size: number, maxBytes: number): Error {
-  return fail('SOURCE_LIMIT_EXCEEDED', `${what}(): the file has ${size} bytes (limit ${maxBytes})`, { retryable: false });
+  return fail('SOURCE_LIMIT_EXCEEDED', `${what}(): the file has ${size} bytes (limit ${maxBytes})`, {
+    retryable: false,
+  });
+}
+
+type Hit = NonNullable<Pinned['byPath'] extends Map<string, infer V> ? V : never>;
+
+function checkMaxBytes(maxBytes: number, what: string): void {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+    throw fail('SOURCE_INVALID_OUTPUT', `${what}(): maxBytes must be a non-negative integer`, { retryable: false });
+  }
+}
+
+/** A check read() and readOutside() share, before any byte: the engine's per-file cap. */
+function checkCap(reads: PinReads, hit: Hit, what: string): void {
+  if (!hit.capped) return;
+  const why = `${what}(): the file is larger than the engine's per-file cap of ${reads.cap} bytes`;
+  throw fail('SOURCE_LIMIT_EXCEEDED', why, { retryable: false });
+}
+
+/** A check read() and readOutside() share, before any byte: the listed size against `maxBytes`. */
+function checkSize(hit: Hit, maxBytes: number, what: string): void {
+  const size = hit.entry.size;
+  if (size !== null && size > maxBytes) throw tooLarge(what, size, maxBytes);
+}
+
+/** The checks of the bytes themselves, cached or new: `maxBytes` and the cap. */
+function checkBytes(reads: PinReads, bytes: Uint8Array, maxBytes: number, what: string): Uint8Array {
+  if (bytes.byteLength > Math.min(maxBytes, reads.cap))
+    throw tooLarge(what, bytes.byteLength, Math.min(maxBytes, reads.cap));
+  return bytes;
 }
 
 /** Bytes of one selected blob of the pinned tree, re-hashed against its blob id by the cache. */
 export async function readPinned(reads: PinReads, path: string, maxBytes: number): Promise<Uint8Array> {
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
-    throw fail('SOURCE_INVALID_OUTPUT', 'read(): maxBytes must be a non-negative integer', { retryable: false });
-  }
+  checkMaxBytes(maxBytes, 'read');
   const hit = pinnedEntry(reads, path, 'read');
-  const e = hit.entry;
   if (!hit.selected) {
     const why = "read(): the file is excluded by this session's include filter (it was not downloaded)";
     throw fail('SOURCE_UNSUPPORTED', why, { retryable: false });
   }
-  if (hit.capped) {
-    const why = `read(): the file is larger than the engine's per-file cap of ${reads.cap} bytes`;
-    throw fail('SOURCE_LIMIT_EXCEEDED', why, { retryable: false });
-  }
-  if (!e.readable) throw fail('SOURCE_UNAVAILABLE', 'read(): the file is not stored', { retryable: true });
-  if (e.size !== null && e.size > maxBytes) throw tooLarge('read', e.size, maxBytes);
-  const bytes = await reads.cache.readObject(e.oid);
-  if (bytes.byteLength > maxBytes) throw tooLarge('read', bytes.byteLength, maxBytes);
-  return bytes;
+  checkCap(reads, hit, 'read');
+  if (!hit.entry.readable) throw fail('SOURCE_UNAVAILABLE', 'read(): the file is not stored', { retryable: true });
+  checkSize(hit, maxBytes, 'read');
+  return checkBytes(reads, await reads.cache.readObject(hit.entry.oid), maxBytes, 'read');
 }
 
 async function downloadOutside(reads: PinReads, e: RepositoryEntry, maxBytes: number): Promise<void> {
@@ -95,15 +118,16 @@ async function downloadOutside(reads: PinReads, e: RepositoryEntry, maxBytes: nu
 
 /** Bytes of one listed regular blob outside the selection; a selected path reads as read() does. */
 export async function readOutside(reads: PinReads, path: string, maxBytes: number): Promise<Uint8Array> {
+  checkMaxBytes(maxBytes, 'readOutside');
   const hit = pinnedEntry(reads, path, 'readOutside');
   if (hit.selected) return readPinned(reads, path, maxBytes);
-  const e = hit.entry;
   if (!reads.hidden && isHiddenPath(path)) {
     throw fail('SOURCE_UNSUPPORTED', 'readOutside(): a hidden path', { retryable: false });
   }
-  if (e.size !== null && e.size > maxBytes) throw tooLarge('readOutside', e.size, maxBytes);
-  if (!reads.cache.hasObject(e.oid)) await downloadOutside(reads, e, maxBytes);
-  const bytes = await reads.cache.readObject(e.oid);
-  if (bytes.byteLength > maxBytes) throw tooLarge('readOutside', bytes.byteLength, maxBytes);
-  return bytes;
+  checkCap(reads, hit, 'readOutside');
+  checkSize(hit, maxBytes, 'readOutside');
+  const e = hit.entry;
+  const limit = Math.min(maxBytes, reads.cap);
+  if (!reads.cache.hasObject(e.oid)) await downloadOutside(reads, e, limit);
+  return checkBytes(reads, await reads.cache.readObject(e.oid), maxBytes, 'readOutside');
 }

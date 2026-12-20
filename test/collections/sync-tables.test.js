@@ -3,7 +3,7 @@
 // The code waiting in preview is served from the same snapshot and never blocks the live selection.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
@@ -297,4 +297,91 @@ test('raw tables count against the snapshot budget: over it, a live table fails 
   const { result } = await sync(await siteWith(big), { live: codeOf(), waiting: null }, { maxSnapshotBytes: 8_000 });
   assert.notEqual(result.status, 'selected');
   assert.ok(errors(result).includes('SOURCE_LIMIT_EXCEEDED'), JSON.stringify(result.diagnostics));
+});
+
+/** Live code with `events` (id, title) and `places` (id, name); waiting code adds `notes` to events. */
+function twoCollections(eventFields) {
+  const field = (name) => ({ name, type: 'string', public: true });
+  const event = parseModel(
+    'event',
+    JSON.stringify({ schema: 'foliwake-model/1', key: 'id', fields: eventFields.map(field) }),
+  );
+  const place = parseModel(
+    'place',
+    JSON.stringify({ schema: 'foliwake-model/1', key: 'id', fields: ['id', 'name'].map(field) }),
+  );
+  const collection = (name, model, file) =>
+    parseCollection(
+      name,
+      JSON.stringify({
+        schema: 'foliwake-collection/1',
+        model,
+        from: { source: 'data', path: file },
+        rows: { acknowledge: `every row of ${name} is public` },
+      }),
+    );
+  return checkCollectionSite(
+    [event, place],
+    [collection('events', 'event', 'data/events.csv'), collection('places', 'place', 'data/places.csv')],
+  );
+}
+
+/** Bytes of the files and tables of the selected snapshot of `data`. */
+async function snapshotBytes(site) {
+  const selection = await readSelection(site, 'data');
+  const dir = snapshotDir(site, 'data', selection.snapshot);
+  const files = await readdir(path.join(dir, 'files'), { recursive: true, withFileTypes: true });
+  const tables = await readdir(path.join(dir, 'tables'), { withFileTypes: true });
+  const sizeOf = async (entry) => (await stat(path.join(entry.parentPath, entry.name))).size;
+  let total = 0;
+  for (const entry of [...files, ...tables].filter((e) => e.isFile())) total += await sizeOf(entry);
+  return { total, tables: (await readManifest(site, 'data', selection.snapshot)).tables };
+}
+
+const wideRow = (i) => `k${i},${'t'.repeat(10)},${'n'.repeat(60)}`;
+const WIDE = `id,title,notes\n${Array.from({ length: 20 }, (_, i) => wideRow(i)).join('\n')}\n`;
+const PLACES = `id,name\n${Array.from({ length: 20 }, (_, i) => `p${i},${'n'.repeat(20)}`).join('\n')}\n`;
+
+async function twoTableSite() {
+  const site = await siteWith(WIDE);
+  await writeFile(path.join(site.stateDir, '..', 'data', 'data', 'places.csv'), PLACES);
+  return site;
+}
+
+test('waiting columns never take the room of a live table: a union is kept only when it fits', T, async () => {
+  const live = twoCollections(['id', 'title']);
+  const both = { live, waiting: twoCollections(['id', 'title', 'notes']) };
+  // Measured: the snapshot with both live tables, and with the union of events instead.
+  const liveSite = await twoTableSite();
+  assert.equal((await sync(liveSite, { live, waiting: null })).result.status, 'selected');
+  const liveBytes = (await snapshotBytes(liveSite)).total;
+  const unionSite = await twoTableSite();
+  assert.equal((await sync(unionSite, both)).result.status, 'selected');
+  const unionBytes = (await snapshotBytes(unionSite)).total;
+  assert.ok(unionBytes > liveBytes + 100, `${unionBytes} vs ${liveBytes}`);
+
+  // Between the two: every live table fits, the union does not. Before, the union of events (read first) took
+  // the room and places, a live table read after it, failed the sync.
+  const site = await twoTableSite();
+  const maxSnapshotBytes = liveBytes + 50;
+  const { result, written } = await sync(site, both, { maxSnapshotBytes });
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  const warning = result.diagnostics.find((d) => d.severity === 'warning' && d.code === 'SOURCE_LIMIT_EXCEEDED');
+  assert.match(warning?.message ?? '', /waiting in preview.*live columns alone/, JSON.stringify(result.diagnostics));
+  const kept = await snapshotBytes(site);
+  assert.ok(kept.total <= maxSnapshotBytes);
+  assert.deepEqual(Object.keys(kept.tables).sort(), ['data/events.csv', 'data/places.csv']);
+  const withNotes = written.filter((w) => w.version.blobs.rules.model.fields.some((f) => f.name === 'notes'));
+  assert.equal(withNotes.length, 0, 'no version of the waiting events: its columns were not kept');
+
+  // Immediate overflow: one shared table, its union over the room left, its live columns within it.
+  const single = await siteWith(WIDE);
+  const one = { live: codeOf({ fields: ['id', 'title'] }), waiting: codeOf({ fields: ['id', 'title', 'notes'] }) };
+  const alone = await siteWith(WIDE);
+  await sync(alone, { live: one.live, waiting: null });
+  const oneBytes = (await snapshotBytes(alone)).total;
+  const overflow = await sync(single, one, { maxSnapshotBytes: oneBytes + 50 });
+  assert.equal(overflow.result.status, 'selected', JSON.stringify(overflow.result.diagnostics));
+  assert.ok(warnings(overflow.result).includes('SOURCE_LIMIT_EXCEEDED'));
+  assert.deepEqual((await keptTable(single)).table.columns, ['id', 'title']);
 });
