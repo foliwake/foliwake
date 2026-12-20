@@ -2,7 +2,7 @@
 // versions, found by direct comparison of the page's own binding. Each use of its uses record is looked up again in
 // the version derived now and its `took` computed again; a use whose entity is gone, or whose `took` differs, marks
 // the page. Nothing is rendered, and no index of uses across pages is needed (that index comes later).
-// The result names the references as the page wrote them, never another key.
+// The result names the references as the page wrote them, never another key: child rows are not reported.
 import { type EntityRow, type EntityUse, type ModelField, tookOfEntity } from '@foliwake/tabular-core';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 
@@ -62,7 +62,9 @@ function verdictOf(use: EntityUse, entities: PageEntities, language: string): Ve
 /** Compares a page's uses with the current versions. `language`: the page's language. */
 export function dataUpdated(uses: readonly EntityUse[], entities: PageEntities, language: string): DataUpdate {
   const update: DataUpdate = { updated: false, changed: [], removed: [], unavailable: [] };
-  for (const use of uses) {
+  // Parent uses only: a parent's `took` holds the display of every `ref` it rendered, so a changed or removed target
+  // marks the reference the page wrote. A child row's key comes from a stored entity and is never reported.
+  for (const use of uses.filter((u) => u.via === undefined)) {
     const verdict = verdictOf(use, entities, language);
     if (verdict !== 'same' && !update[verdict].includes(use.as)) update[verdict].push(use.as);
   }

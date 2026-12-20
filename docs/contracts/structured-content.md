@@ -410,8 +410,11 @@ outputs, indexed-file payloads and keys, row pages. The entity is the row found 
 - **P6**: every projected value (text, number, key, and every member name inside a `json` value) is checked against
   the site's credential values and registered secrets before any page, output or indexed file holding it is
   written, column by column; a hit refuses the build and names the field and the row number, never the value.
-  Enforced where values are first written: the publication of pages with bindings and the building of outputs.
-  Previews of bound pages are not checked yet; no bound page can be published before the check exists (§6.7).
+  Enforced where values are first written: page rendering with bindings and the building of outputs. For pages, the
+  check runs on the raw table before any page is rendered or cached: every cell of a public field's column, in every
+  row (also one that `rows.when` leaves out), against the credential values the site names (storage keys, tokens,
+  its sources' credentials); a hit makes the collection unavailable (`COLLECTION_SECRET`, an error on each page that
+  references it), naming the source, path, row number and field.
 - **Pictures**: a raster picture beside a table goes through the image pipeline of source images. **SVG from a
   content source is refused**; an SVG is allowed only with `"from": "code"`, as a file under
   `collections/<name>/` in the site's code, trusted as code is and served with the restrictive headers of code
@@ -559,12 +562,12 @@ site is not in this site's store, so its ID answers missing.
 
 A page compiled with code that has collections, on a site with the setting `collections`, resolves
 `` `<collection>:<key>` `` and `[text](<collection>:<key>)` against the collection's version derived for that code
-from the selected raw table: a preview reads the table of each source's selected snapshot (the selection it finds
-first, for the whole operation), or of a working folder. The syntax, the cases that stay literal code and the HTML
-are those of [content-components.md](content-components.md) §3.7. A term display gives
+from the selected raw table: a preparation reads the table of the snapshot it pinned its pages with, for each
+source, so pages and tables come from one selection; a working folder's from the folder. The syntax, the cases that
+stay literal code and the HTML are those of [content-components.md](content-components.md) §3.7. A term display gives
 `<span class="ref ref-<collection>" data-ref="<collection>:<key>" title="…">label</span>`,
 or `<a … href="…">` when the display has an `href`; the link form keeps the author's text. The values are
-`project(entity, display fields, page language)` (§5.2); a value that is not text is written as its JSON text
+`project(entity, shown fields, page language)` (§5.2, §6.2); a value that is not text is written as its JSON text
 (`1859`).
 
 - **One resolver, two providers.** A name is either a reference kind of `references/` or a collection: until the kinds
@@ -675,14 +678,19 @@ Whether what a bound page shows differs from the current versions is found from 
 use of its uses record is looked up again, by `(collection, scope, key)`, in the version derived now for the
 compiling code, and its `took` computed again with the use's fields and the page's language. A use whose entity is
 gone is **removed**, one whose `took` differs is **changed**, one whose collection cannot be derived is
-**unavailable**; any of them marks the page. The answer names the references as the page wrote them. Nothing is
-rendered. An index of uses across pages comes later.
+**unavailable**; any of them marks the page. Child rows are not compared on their own: a parent's `took` holds the
+display of each `ref` it rendered, so a changed or removed target marks the parent as changed. The answer names only
+the references as the page wrote them, never the key of a child row. Nothing is rendered. An index of uses across
+pages comes later.
 
 ### 6.7 Publication
 
 Until reviewed publication with bindings exists, no operation makes a page with a binding live: a publication, or the
 commit of a migration preview, that would is refused before any upload (`PUBLISH_BINDINGS_UNSUPPORTED`), naming the
-pages; other pages publish on their own.
+pages; other pages publish on their own. A live preparation refuses a bound page before its binding, its uses record
+or any version is written. A reviewed publication also refuses a selected page whose entry in the reviewed preview
+has a binding, before comparing anything: code waiting in the preview may bind a page that live code would build as
+plain text.
 
 ## 7. Limits
 
@@ -725,6 +733,7 @@ is truncated.
 | `INPUT_INVALID` | a table file is not UTF-8 or not a table of its format (§5.4) |
 | `COLLECTION_TABLE_MISSING` | the source has no regular file at a collection's `from.path` (§5.5) |
 | `COLLECTION_TABLE_INVALID` | `from.path` is not a `.csv`, `.json` or `.jsonl` file, or a file names a `tab` (§5.5) |
+| `COLLECTION_SECRET` | a cell of a public field's column holds a credential value of the site (§5.3, P6) |
 | `COLLECTION_TABLE_UNREADABLE` | a table cannot be read when needed; named by source and path, never a local path |
 | `COLLECTION_TABLE_UNSUPPORTED` | the source's plugin reads no table files (§5.5) |
 | `COLLECTION_SOURCE_UNKNOWN` | `from.source` is no source of the site (`collection check`) |

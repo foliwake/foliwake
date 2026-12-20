@@ -16,6 +16,7 @@ import { readLiveSiteBlocks, readMigrationSiteBlocks } from '../../dist/operatio
 import { syncSource } from '../../dist/sources/coordinator.js';
 import { createPlugin as createLocalMarkdown } from '../../dist/sources/local-markdown/index.js';
 import { readSelection, snapshotDir } from '../../dist/sources/snapshots.js';
+import { readSourceInputs } from '../../dist/operations/source-inputs.js';
 import { cleanupAll, commitCode, git, setup } from '../publish/helpers.js';
 import {
   NO_PUBLISHED,
@@ -150,4 +151,28 @@ test('a kept table that is gone is reported by source and path, never by its loc
   const item = entities.collections.get('events');
   assert.equal(item.code, 'COLLECTION_TABLE_UNREADABLE');
   assert.ok(!item.message.includes(dir));
+});
+
+test('a reader made with the pinned snapshots reads them, also after a later sync selects another', T, async () => {
+  const { dir, site: folders } = await siteWith('No reference.');
+  const site = { ...folders, sources: [folders.sources[0], { ...folders.sources[1], plugin: 'snapshot-markdown' }] };
+  const model = parseModel('event', JSON.stringify(MODEL));
+  const code = checkCollectionSite([model], [parseCollection('events', JSON.stringify(collectionFile('events')))]);
+  const syncNow = async () => {
+    const result = await syncSource(site, 'lessons', {
+      registry: inlineRegistry(snapshotMarkdown()),
+      publishedPages: NO_PUBLISHED,
+      collections: async () => ({ live: code, waiting: null }),
+      collectionVersions: async () => {},
+    });
+    assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  };
+  await syncNow();
+  const pinned = await readSourceInputs(site);
+  await writeFile(path.join(dir, 'lessons', 'data', 'events.csv'), 'id,title\nqld-1859,Queensland later\n');
+  await syncNow();
+  const collection = code.collections.get('events');
+  const cells = async (tables) => (await tables.read(collection, model)).rows.map((row) => row.cells);
+  assert.deepEqual(await cells(siteTables(site, pinned)), [['qld-1859', 'Queensland']], 'the pinned snapshot');
+  assert.deepEqual(await cells(siteTables(site)), [['qld-1859', 'Queensland later']], 'the selection now');
 });

@@ -15,7 +15,14 @@ import { type RegisteredPrecommit, checkedPrecommit, runPrecommitCheck } from '.
 import type { PublisherCore } from './publisher-core.js';
 import type { PagesRequest, RollbackRequest } from './publisher-requests.js';
 import { type ObjectWarning, type PublishResult, isSiteReleaseId } from './publisher-types.js';
-import { type CodeReleaseId, type OperationId, entryDigest, findEntry, liveEntryDigest } from './records.js';
+import {
+  type CodeReleaseId,
+  type ContentEntry,
+  type OperationId,
+  entryDigest,
+  findEntry,
+  liveEntryDigest,
+} from './records.js';
 import { checkExpect, checkInputs, isPageIdList, refuseOtherLive } from './request-checks.js';
 import type { PreparedEntry } from './snapshot.js';
 import type { PublisherSteps } from './step-types.js';
@@ -236,6 +243,11 @@ export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guar
   ReturnType<typeof codeDeclarations> &
   BuildTarget;
 
+/** The entries of the selected pages in a reviewed preview's content release. */
+function selectedEntries(cr: { entries: Record<string, ContentEntry> }, pages: readonly string[]) {
+  return Object.values(cr.entries).filter((entry) => pages.includes(entry.page_id));
+}
+
 /** `publish`: pages from the content root go live, optionally exactly as a reviewed preview showed them. */
 export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
   const { newIntent, progress, guarded, terminal, requireLive, setBase, uploadSession, forEachBounded } = steps;
@@ -267,6 +279,8 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       const reviewed = expect
         ? await timings.phase('expect.check', () => checkExpectedPreview(expect, inputs, live))
         : null;
+      // A reviewed page with a binding is refused, also where live code would build it without one (§6.7).
+      if (reviewed) refuseBoundEntries(selectedEntries(reviewed.cr, intent.pages));
       const { prepared } = await timings.phase('content.prepare', () =>
         pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation: live.sr.code_release }),
       );

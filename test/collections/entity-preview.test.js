@@ -11,6 +11,7 @@ import { after, before, describe, test } from 'node:test';
 import { pageDataUpdated } from '../../dist/collections/data-updated.js';
 import { readCodeCollections } from '../../dist/collections/code-configs.js';
 import { loadPageEntities } from '../../dist/collections/page-entities.js';
+import { folderReading } from '../../dist/collections/reading.js';
 import { folderTables } from '../../dist/collections/table-source.js';
 import { dataSettingsOfExtensions } from '../../dist/files/kinds.js';
 import { createPublisher } from '../../dist/publish/index.js';
@@ -42,6 +43,8 @@ const ROWS = [
   { id: 'nsw-1788', title: 'New South Wales', year: 1788, note: 'private two' },
   { id: 'vic-1851', title: 'Victoria', year: 1851, note: 'private three' },
 ];
+/** A credential value of the site (P6): no page may show it. */
+const SECRET = 'cred-7f3a9c2e1b';
 /** Keys of the table that no page of these tests writes: no report may name them. */
 const UNWRITTEN_KEYS = ['vic-1851', 'tas-1825'];
 
@@ -88,7 +91,7 @@ describe('entity references in a preview', () => {
     store = createMemoryStore();
     const dbPath = path.join(workspace.cwd, '.foliwake', 'publisher.sqlite');
     const data = dataSettingsOfExtensions(['.json']);
-    const collections = folderTables(workspace.file('content'));
+    const collections = folderReading(workspace.file('content'), [SECRET]);
     const options = { store, dbPath, cwd: workspace.cwd, site: 'test', settleDelayMs: 5, data, collections };
     publisher = await createPublisher(options);
     done(await publisher.init({ requestedBy: 'test' }));
@@ -113,7 +116,7 @@ describe('entity references in a preview', () => {
       record.uses.map((use) => [use.occ, use.as, use.fields]),
       [
         ['body:ref:1', 'events:qld-1859', ['title', 'year']],
-        ['body:ref:2', 'events:nsw-1788', ['title', 'year']],
+        ['body:ref:2', 'events:nsw-1788', ['year']],
       ],
     );
     const evidence = await json(`bindings/v1/evidence/${sr}.json`);
@@ -232,24 +235,68 @@ describe('entity references in a preview', () => {
     await workspace.write('content/table.md', page('table', 'No link.'));
   });
 
-  test('publication refuses a bound page; other pages publish', T, async () => {
+  test('publication refuses a bound page before anything of it is written; other pages publish', T, async () => {
     await previewed('history');
+    const current = ROWS.map(({ title, ...row }) => ({ ...row, name: title }));
+    await writeRows([...current.slice(0, 2), { ...current[2], name: 'Victoria, never stored' }]);
+    const versions = () => store.keys().filter((key) => key.startsWith('collections/v1/versions/')).length;
+    const before = versions();
     const refused = await publisher.publish({ pages: ['history'], requestedBy: 'test' });
     assert.equal(refused.error?.code ?? refused.code, 'PUBLISH_BINDINGS_UNSUPPORTED', JSON.stringify(refused));
+    assert.equal(versions(), before, 'the version of the unseen rows is not written');
     done(await publisher.publish({ pages: ['home'], requestedBy: 'test' }));
+    await writeRows(current);
+  });
+
+  test('P6: a credential value in a public field refuses the collection, naming row and field only', T, async () => {
+    const current = ROWS.map(({ title, ...row }) => ({ ...row, name: title }));
+    await writeRows([...current.slice(0, 2), { ...current[2], name: `token ${SECRET}` }]);
+    const result = await publisher.preview({ requestedBy: 'test' });
+    const left = result.leftOut.find((p) => p.page === 'history');
+    assert.equal(left.diagnostics[0].code, 'COLLECTION_SECRET');
+    assert.match(left.diagnostics[0].message, /content:data\/events\.json row 3, field "title"/);
+    assert.ok(!JSON.stringify(result).includes(SECRET), 'never the value');
+    await writeRows([...current.slice(0, 2), { ...current[2], note: SECRET }]);
+    assert.ok((await previewed('history')).entry.metadata.entities, 'a private field is never projected');
+    await writeRows(current);
+  });
+
+  test('a selected preview keeps the evidence of the pages it did not prepare', T, async () => {
+    const full = await previewed('history');
+    const before = (await json(`bindings/v1/evidence/${full.sr}.json`)).pages.history;
+    const selected = await previewed('history', { pages: ['home'] });
+    assert.notEqual(selected.sr, full.sr);
+    assert.deepEqual(selected.entry, full.entry);
+    assert.deepEqual((await json(`bindings/v1/evidence/${selected.sr}.json`)).pages.history, before);
+  });
+
+  test('changed rules with an equal uses record rebind the page', T, async () => {
+    const before = (await previewed('history')).entry.metadata.entities;
+    const fields = MODEL.fields.map((f) => (f.name === 'note' ? { ...f, maxLength: 500 } : f));
+    await workspace.write('models/event.json', JSON.stringify({ ...MODEL, fields }));
+    await workspace.commit('a longer note');
+    const prepared = await publisher.prepareCode({ requestedBy: 'test' });
+    done(prepared);
+    const after = (await previewed('history', { compilationCode: prepared.codeRelease })).entry.metadata.entities;
+    assert.equal(after.uses, before.uses, 'the page shows the same');
+    assert.notEqual(after.versions.events, before.versions.events, 'a version under the new rules');
+    done(await publisher.promoteCode({ codeRelease: prepared.codeRelease, requestedBy: 'test' }));
   });
 });
 
 describe('a publisher without the collections setting', () => {
-  test('a reference to a collection stays code and binds nothing', T, async () => {
+  /** A preview of a workspace with or without models and collections, on a publisher without the setting. */
+  async function previewWithout(files) {
     const workspace = await createWorkspace();
     let publisher;
     try {
-      await mkdir(workspace.file('models'));
-      await mkdir(workspace.file('collections'));
       await mkdir(workspace.file('content/data'), { recursive: true });
-      await workspace.write('models/event.json', JSON.stringify(MODEL));
-      await workspace.write('collections/events.json', JSON.stringify(COLLECTION));
+      if (files) {
+        await mkdir(workspace.file('models'));
+        await mkdir(workspace.file('collections'));
+        await workspace.write('models/event.json', JSON.stringify(MODEL));
+        await workspace.write('collections/events.json', JSON.stringify(COLLECTION));
+      }
       await workspace.write('content/data/events.json', JSON.stringify(ROWS));
       await workspace.write('content/history.md', page('history', 'In `events:qld-1859` it began.'));
       await workspace.commit('collections');
@@ -257,22 +304,32 @@ describe('a publisher without the collections setting', () => {
       const dbPath = path.join(workspace.cwd, '.foliwake', 'publisher.sqlite');
       publisher = await createPublisher({ store, dbPath, cwd: workspace.cwd, site: 'test', settleDelayMs: 5 });
       done(await publisher.init({ requestedBy: 'test' }));
+      const from = store.log.length;
       done(await publisher.preview({ requestedBy: 'test' }));
+      const calls = store.log.slice(from);
       const ref = JSON.parse((await store.get('refs/preview.json')).body.toString('utf8'));
       const sr = JSON.parse((await store.get(`preview/site-releases/${ref.site_release}.json`)).body.toString('utf8'));
       const cr = JSON.parse((await store.get(`preview/content-releases/${sr.content_release}.json`)).body.toString());
       const entry = Object.values(cr.entries).find((e) => e.page_id === 'history');
-      assert.equal(entry.metadata.entities, undefined);
-      assert.equal(entry.metadata.compiled_with, undefined);
-      const body = await store.get(`preview/blobs/sha256/${entry.body.slice(7)}`);
-      assert.match(body.body.toString('utf8'), /<code>events:qld-1859<\/code>/);
-      assert.deepEqual(
-        store.keys().filter((key) => /^(bindings|collections)\//.test(key)),
-        [],
-      );
+      const body = (await store.get(`preview/blobs/sha256/${entry.body.slice(7)}`)).body.toString('utf8');
+      return { calls, entry, body };
     } finally {
       publisher?.close();
       await workspace.remove();
     }
+  }
+
+  test('a reference to a collection stays code, binds nothing, and costs no store call', T, async () => {
+    const without = await previewWithout(true);
+    assert.equal(without.entry.metadata.entities, undefined);
+    assert.equal(without.entry.metadata.compiled_with, undefined);
+    assert.match(without.body, /<code>events:qld-1859<\/code>/);
+    assert.deepEqual(
+      without.calls.filter(([, key]) => /^(bindings|collections)\//.test(key)),
+      [],
+    );
+    const plain = await previewWithout(false);
+    const ops = (calls) => calls.map(([op]) => op).sort();
+    assert.deepEqual(ops(without.calls), ops(plain.calls), 'as many store calls as a site without collections');
   });
 });

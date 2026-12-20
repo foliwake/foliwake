@@ -159,15 +159,15 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   [references to entities in text](/guide/writing-content#entity-references), and a page with one cannot be published
   (`PUBLISH_BINDINGS_UNSUPPORTED`). `page check` resolves them against the working tree's tables; `foliwake dev` leaves
   them as code and reports the link form as a link scheme it does not know; a sync does not check them. An entity is
-  shown by a text display only: pictures and block fields come later. Previews do not yet check entity values against
-  the site's secrets (checked before such pages can be published). "Data updated" is not shown anywhere yet. A preview
-  reads the tables of the snapshots selected when it first reads one; a sync that selects in between is seen by the next
-  preview. Tables are read from CSV, JSON and JSONL files of Git and Markdown-folder sources only, not from Google
-  Sheets. A JSON table is an array of objects; an object whose member names are the keys is not read. A sync that reads
-  only named pages reads no table and keeps those of its last snapshot. A Markdown folder that is not synced (a single
-  working folder) has no kept tables: `collection check` reads them from the folder. `foliwake dev` does not refuse a
-  page that links a collection's table as a data file; sync, preview and publication do. Collections over 5 000 entities
-  or 5 MiB (file-only collections) are refused until outputs exist.
+  shown by a text display only: pictures and block fields come later. "Data updated" is not shown anywhere yet. The
+  secret check of a table compares the credential values the site configuration names (storage keys, tokens, its
+  sources' credentials); it cannot show that a table is free of other private data. Tables are read from CSV, JSON and
+  JSONL files of Git and Markdown-folder sources only, not from Google Sheets. A JSON table is an array of objects; an
+  object whose member names are the keys is not read. A sync that reads only named pages reads no table and keeps those
+  of its last snapshot. A Markdown folder that is not synced (a single working folder) has no kept tables: `collection
+  check` reads them from the folder. `foliwake dev` does not refuse a page that links a collection's table as a data
+  file; sync, preview and publication do. Collections over 5 000 entities or 5 MiB (file-only collections) are refused
+  until outputs exist.
 - Local images must be raster images. SVG and remote image URLs are refused.
 - <a id="missing-source-folders"></a>`foliwake dev` checks that the folders of `local-markdown` sources exist only when
   it starts. With one source, its pages answer 404 while the folder is gone and come back with it. With several

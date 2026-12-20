@@ -14,7 +14,7 @@
 //   ctx.close();
 import { type BranchManager, type BranchManagerOptions, createBranchManager } from '../branches/index.js';
 import { type Publisher, type PublisherOptions, type Purger, createPublisher } from '../publish/index.js';
-import { siteTables } from '../collections/table-source.js';
+import { siteReading } from '../collections/reading.js';
 import { phase } from '../observability/timings.js';
 import { openStore, ensureBucket } from '../store/index.js';
 import type { Store } from '../store/types.js';
@@ -116,7 +116,7 @@ function publisherSettingsOf(site: CredentialedSite, store: Store): PublisherOpt
  */
 function publishFileOptions(site: CredentialedSite) {
   const data = site.data ? { data: site.data } : {};
-  const collections = site.collections ? { collections: siteTables(site) } : {};
+  const collections = site.collections ? { collections: siteReading(site) } : {};
   return { ...data, ...(site.fileCeilings ? { fileCeilings: site.fileCeilings } : {}), ...collections };
 }
 

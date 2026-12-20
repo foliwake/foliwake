@@ -1,6 +1,6 @@
 // The publisher's public types (Publisher, its options and results) and isSiteReleaseId, moved from
 // index.ts, which re-exports them. Requests: publisher-requests.ts.
-import type { CollectionTables } from '../collections/table-source.js';
+import type { CollectionReading } from '../collections/reading.js';
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { Diagnostic } from '../content/diagnostics.js';
@@ -98,10 +98,10 @@ export interface PublisherOptions {
   /** The site's data setting (src/sites/file-settings.ts): data files in releases, their size limit; absent: none. */
   data?: DataSettings | null;
   /**
-   * Where collection tables are read (site setting `collections`, structured-content.md §5.5): previews then resolve
-   * references to entities. Absent or null: pages reference no entity.
+   * How collections are read (site setting `collections`, structured-content.md §5.5): previews then resolve
+   * references to entities, from the tables of the snapshots each operation pinned. Absent or null: none.
    */
-  collections?: CollectionTables | null;
+  collections?: CollectionReading | null;
   /**
    * The installation's ceilings of file sizes (its top-level `files`), set only when it names some: a site without
    * `files` still has release entries with data files held to them. Absent: the registry's default ceilings.

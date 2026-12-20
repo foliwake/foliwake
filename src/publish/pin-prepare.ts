@@ -7,7 +7,7 @@ import { readCodeCollections } from '../collections/code-configs.js';
 import { entityBinder } from '../collections/entity-binder.js';
 import { loadPageEntities } from '../collections/page-entities.js';
 import { reservedInputs, withReserved } from '../collections/reserved.js';
-import type { CollectionTables } from '../collections/table-source.js';
+import type { CollectionReading } from '../collections/reading.js';
 import type { Diagnostic } from '../content/diagnostics.js';
 import type { PageResult } from '../content/page.js';
 import type { SkippedPage } from './db.js';
@@ -17,7 +17,8 @@ import { deferToOperationEnd } from './operation-scope.js';
 import { PublishError } from './errors.js';
 import type { PublisherCore } from './publisher-core.js';
 import { once, previousEntries } from './previous-entries.js';
-import type { CodeReleaseId, KeyPrefix } from './records.js';
+import { type CodeReleaseId, type KeyPrefix, PREVIEW_PREFIX } from './records.js';
+import { refusingBinder } from './bindings-guard.js';
 import {
   type PinSnapshotOptions,
   type PinnedSnapshot,
@@ -36,8 +37,8 @@ export type PinSettings = Pick<
 > & {
   /** The state database: its directory holds the media variant cache. */
   dbPath: string;
-  /** Where collection tables are read (site setting `collections`); absent or null: pages reference no entity. */
-  collections?: CollectionTables | null;
+  /** How collections are read (site setting `collections`); absent or null: pages reference no entity. */
+  collections?: CollectionReading | null;
 };
 
 /** The pages chosen for preparation (null: a requested page that cannot be), and the pages left out. */
@@ -128,14 +129,19 @@ async function reservedData(
  */
 async function compiledEntities(
   core: Pick<PublisherCore, 'store' | 'readStoredRecord' | 'readRecord'>,
-  tables: CollectionTables | null | undefined,
+  reading: CollectionReading | null | undefined,
   intent: PublishIntent,
   { compilation, keyPrefix }: { compilation: CodeReleaseId; keyPrefix: KeyPrefix },
 ) {
-  if (!tables) return {};
+  if (!reading) return {};
   const site = await readCodeCollections(core.store, compilation, core.readStoredRecord);
-  const pageEntities = await loadPageEntities(site, tables, SHELL_LANG);
+  if (site === null || site.collections.size === 0) return {};
+  // One reader per preparation, from the snapshots this operation pinned its pages with (structured-content.md §6.0).
+  const tables = reading.tables(intent.inputs ?? null);
+  const pageEntities = await loadPageEntities(site, tables, SHELL_LANG, await reading.secrets());
   if (pageEntities === null) return {};
+  // A live operation refuses a bound page before anything of it is written (§6.7); only a preview binds.
+  if (keyPrefix !== PREVIEW_PREFIX) return { entities: { pageEntities, binder: refusingBinder() } };
   const previous = once(() => previousEntries(core.readRecord, intent, keyPrefix));
   return { entities: { pageEntities, binder: entityBinder({ store: core.store, entities: pageEntities, previous }) } };
 }

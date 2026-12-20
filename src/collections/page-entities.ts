@@ -3,6 +3,10 @@
 // code C" is a calculation, not a stored head. A collection that cannot be derived is kept with its problem: only
 // the pages that reference it fail, and they say why.
 import {
+  columnRequests,
+  type LeaksSecret,
+  type ModelField,
+  type RawTable,
   type Collection,
   type CollectionSite,
   type Derived,
@@ -70,9 +74,47 @@ function unavailable(name: string, error: unknown): UnavailableCollection {
   return { kind: 'unavailable', name, code: error.code, message: error.message };
 }
 
-async function pageCollection(tables: CollectionTables, model: Model, collection: Collection): Promise<PageCollection> {
+/** The columns of a table that public fields read: their cells can reach a visitor (P6). */
+function publicColumns(table: RawTable, model: Model, collection: Collection): Array<[number, string]> {
+  const requests = columnRequests(model, collection);
+  const reads = (column: string) => (field: ModelField, i: number) => {
+    const { column: own, localized } = requests[i]!;
+    return field.public && (column === own || (localized && column.startsWith(`${own}.`)));
+  };
+  return table.columns.flatMap((column, index): Array<[number, string]> => {
+    const field = model.fields.find(reads(column));
+    return field === undefined ? [] : [[index, field.name]];
+  });
+}
+
+/**
+ * P6, before any page renders a value: a cell of a public field's column that holds one of the site's credential
+ * values refuses the collection, naming the row and the field, never the value. Every row is checked, also one that
+ * `rows.when` leaves out: the check is about the table, and it is cheap.
+ */
+function checkSecrets(table: RawTable, model: Model, collection: Collection, leaksSecret: LeaksSecret | null): void {
+  if (leaksSecret === null) return;
+  const columns = publicColumns(table, model, collection);
+  for (const row of table.rows) {
+    for (const [index, field] of columns) {
+      const cell = row.cells[index];
+      if (typeof cell !== 'string' || !leaksSecret(cell)) continue;
+      const where = `${collection.from.source}:${collection.from.path} row ${row.at}, field "${field}"`;
+      throw new CollectionProblem('COLLECTION_SECRET', `${where} holds a credential value of the site`);
+    }
+  }
+}
+
+async function pageCollection(
+  tables: CollectionTables,
+  model: Model,
+  collection: Collection,
+  leaksSecret: LeaksSecret | null,
+): Promise<PageCollection> {
   try {
-    const derived = derive(await tables.read(collection, model), model, collection);
+    const table = await tables.read(collection, model);
+    checkSecrets(table, model, collection, leaksSecret);
+    const derived = derive(table, model, collection);
     const entities = entitiesOf(model, collection, derived);
     return { kind: 'derived', name: collection.name, model, collection, derived, entities };
   } catch (error) {
@@ -80,17 +122,21 @@ async function pageCollection(tables: CollectionTables, model: Model, collection
   }
 }
 
-/** The entities of the compiling code's collections; null when the code has none. */
+/**
+ * The entities of the compiling code's collections; null when the code has none. `leaksSecret`: P6 against the
+ * site's credential values (null: none to check, a site without credentials).
+ */
 export async function loadPageEntities(
   site: CollectionSite | null,
   tables: CollectionTables,
   defaultLanguage: string,
+  leaksSecret: LeaksSecret | null = null,
 ): Promise<PageEntities | null> {
   if (site === null || site.collections.size === 0) return null;
   const collections = new Map<string, PageCollection>();
   for (const collection of [...site.collections.values()].sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const model = site.models.get(collection.model)!;
-    collections.set(collection.name, await pageCollection(tables, model, collection));
+    collections.set(collection.name, await pageCollection(tables, model, collection, leaksSecret));
   }
   return { collections, defaultLanguage };
 }
