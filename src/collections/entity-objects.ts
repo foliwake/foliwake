@@ -12,12 +12,15 @@ function derivationsPrefix(id: string): string {
   return `${COLLECTIONS_PREFIX}derivations/${id}/`;
 }
 
-/** The objects a stored version roots; only its record and derivations when the record is gone. */
+/** Thrown when a bound version's record is gone: the blobs it names cannot be listed, so a scan is incomplete. */
+export class VersionRecordMissing extends Error {}
+
+/** The objects a stored version roots: its record, its blobs and its derivations. */
 async function versionRoots(store: Pick<Store, 'get'>, _name: string, version: unknown): Promise<DomainRoots> {
   const id = String(version);
   const roots: DomainRoots = { keys: [versionKey(id)], prefixes: [derivationsPrefix(id)] };
   const record = (await readVersionRecord(store, id)) as Record<string, unknown> | null;
-  if (record === null) return roots;
+  if (record === null) throw new VersionRecordMissing(`${versionKey(id)} is bound and not in the store`);
   for (const blob of BLOBS) {
     const digest = record[blob];
     if (typeof digest === 'string') roots.keys.push(blobKey(digest));
