@@ -38,7 +38,6 @@ import { refuseEntriesWithProblems } from './release-problems.js';
 import { checkInputs } from './request-checks.js';
 import type { PublisherSteps } from './step-types.js';
 import { referencedObjects, uniqueByKey } from './upload-session.js';
-import { SIZE_GATE_STAMP } from './size-gate.js';
 import * as timings from '../observability/timings.js';
 import type { Store } from '../store/types.js';
 
@@ -171,7 +170,6 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     const srRecord: SiteReleaseRecord = {
       schema: 'site-release/1',
       site,
-      size_gate: SIZE_GATE_STAMP,
       content_release: crId,
       code_release: artifact.id,
       html_contract: crRecord.html_contract,

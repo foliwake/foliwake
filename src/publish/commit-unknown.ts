@@ -29,6 +29,15 @@ function fenceFirstCas(store: Store, intent: PublishIntent, current: FoundRef): 
   return writeRefOnce(store, prepareRefWrite({ channel: intent.channel, body, expected: refPrecondition(intent) }));
 }
 
+// Why a create-only first write is held: its code fails a check, or its records are over the size gate's budget.
+function holdNote(refusal: PublishError): string {
+  const oversized = refusal.code === 'RELEASE_RECORD_TOO_LARGE';
+  const reason = oversized ? 'its records are over the budget' : 'its code fails this check';
+  const notSent = `The first live reference was not created and is not sent again while ${reason};`;
+  const inTransit = 'a create-only write still in transit cannot be fenced.';
+  return `${notSent} ${inTransit} recover() keeps resolving it: if it lands, this operation is committed.`;
+}
+
 /** Whether the review of an intent still holds, and the hold of a create-only CAS it refuses. */
 export function casReview(
   { db, ts }: PublisherCore,
@@ -39,16 +48,15 @@ export function casReview(
   const { result, recheckReviewed, recoveryRefusal } = steps;
 
   // A create-only first CAS (init) that has not landed, now refused by its review (its code is
-  // damaged): there is no reference whose token a fence could change, and none is written for it.
+  // damaged) or by the size gate: there is no reference whose token a fence could change, and none is
+  // written for it.
   // The CAS is never resent unverified, and the operation stays commit_unknown with the reason, since
   // the CAS it may still have in transit can land: every recover() classifies it again. Landed with
   // this operation's release: committed, with its own cache refresh. Another reference: not ours.
   // Still absent: held again with the reason. A later init cannot race it into a mixed state: the
   // reference is create-only, so exactly one of the two writes can create it.
   function holdUnlandedCreate(intent: PublishIntent, refusal: PublishError): PublishResult {
-    const note =
-      'The first live reference was not created and is not sent again while its code fails this check; a create-only write still in transit cannot be fenced. recover() keeps resolving it: if it lands, this operation is committed.';
-    const message = `${refusal.message} ${note}`;
+    const message = `${refusal.message} ${holdNote(refusal)}`;
     db.saveIntent(intent, ts(), 'commit_unknown', message);
     return result(intent, { state: 'commit_unknown', code: refusal.code, message });
   }

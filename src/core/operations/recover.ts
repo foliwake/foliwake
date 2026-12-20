@@ -100,7 +100,7 @@ export function isAbandoned(row: OperationRow, nowMs: number): boolean {
   return row.leaseUntil < nowMs || ownerGone(row.owner);
 }
 
-const NOTHING_TO_RECOVER: EngineRecovery = { interrupted: 0, branches: 0, blockWarnings: [], recordSizeWarnings: [], cacheRefresh: { state: 'done', processed: 0, notRequired: 0, pending: 0, held: 0, reason: null, timeoutMs: 0 }, live: null, pendingInvalidations: 0 };
+const NOTHING_TO_RECOVER: EngineRecovery = { interrupted: 0, branches: 0, blockWarnings: [], cacheRefresh: { state: 'done', processed: 0, notRequired: 0, pending: 0, held: 0, reason: null, timeoutMs: 0 }, live: null, pendingInvalidations: 0 };
 
 export interface RecoveryAnswer {
   site: string;

@@ -9,7 +9,7 @@
      "counters": {
       "cache.purges": 1,
       "upload.created": 17,
-      "upload.created.bytes": 52055
+      "upload.created.bytes": 52041
      }
     },
     {
@@ -48,7 +48,7 @@
    "totals": {
     "cache.purges": 1,
     "upload.created": 17,
-    "upload.created.bytes": 52055
+    "upload.created.bytes": 52041
    }
   },
   {
@@ -64,7 +64,7 @@
       "pages.changing": 4,
       "pages.prepared": 4,
       "upload.created": 8,
-      "upload.created.bytes": 24571,
+      "upload.created.bytes": 24557,
       "upload.deduplicated": 2
      }
     },
@@ -121,7 +121,7 @@
      "count": 1,
      "counters": {
       "upload.created": 2,
-      "upload.created.bytes": 2059
+      "upload.created.bytes": 2045
      }
     },
     {
@@ -159,7 +159,7 @@
     "pages.changing": 4,
     "pages.prepared": 4,
     "upload.created": 8,
-    "upload.created.bytes": 24571,
+    "upload.created.bytes": 24557,
     "upload.deduplicated": 2
    }
   },
@@ -176,7 +176,7 @@
       "pages.kept": 0,
       "pages.prepared": 4,
       "upload.created": 10,
-      "upload.created.bytes": 7571,
+      "upload.created.bytes": 7557,
       "upload.deduplicated": 2,
       "upload.reused": 2,
       "upload.reused.bytes": 19021
@@ -267,7 +267,7 @@
      "count": 1,
      "counters": {
       "upload.created": 1,
-      "upload.created.bytes": 479
+      "upload.created.bytes": 465
      }
     },
     {
@@ -298,7 +298,7 @@
     "pages.kept": 0,
     "pages.prepared": 4,
     "upload.created": 10,
-    "upload.created.bytes": 7571,
+    "upload.created.bytes": 7557,
     "upload.deduplicated": 2,
     "upload.reused": 2,
     "upload.reused.bytes": 19021
@@ -316,7 +316,7 @@
       "pages.prepared": 1,
       "preview.base.trusted": 8,
       "upload.created": 4,
-      "upload.created.bytes": 3567
+      "upload.created.bytes": 3553
      }
     },
     {
@@ -393,7 +393,7 @@
      "count": 1,
      "counters": {
       "upload.created": 1,
-      "upload.created.bytes": 566
+      "upload.created.bytes": 552
      }
     },
     {
@@ -423,7 +423,7 @@
     "pages.prepared": 1,
     "preview.base.trusted": 8,
     "upload.created": 4,
-    "upload.created.bytes": 3567
+    "upload.created.bytes": 3553
    }
   },
   {
@@ -437,7 +437,7 @@
       "pages.changing": 1,
       "pages.prepared": 1,
       "upload.created": 3,
-      "upload.created.bytes": 2703
+      "upload.created.bytes": 2689
      }
     },
     {
@@ -478,7 +478,7 @@
      "count": 1,
      "counters": {
       "upload.created": 2,
-      "upload.created.bytes": 2031
+      "upload.created.bytes": 2017
      }
     },
     {
@@ -514,7 +514,7 @@
     "pages.changing": 1,
     "pages.prepared": 1,
     "upload.created": 3,
-    "upload.created.bytes": 2703
+    "upload.created.bytes": 2689
    }
   },
   {
@@ -526,7 +526,7 @@
      "counters": {
       "cache.purges": 1,
       "upload.created": 1,
-      "upload.created.bytes": 478
+      "upload.created.bytes": 464
      }
     },
     {
@@ -565,7 +565,7 @@
    "totals": {
     "cache.purges": 1,
     "upload.created": 1,
-    "upload.created.bytes": 478
+    "upload.created.bytes": 464
    }
   },
   {
@@ -612,7 +612,7 @@
      "counters": {
       "cache.purges": 1,
       "upload.created": 1,
-      "upload.created.bytes": 490
+      "upload.created.bytes": 476
      }
     },
     {
@@ -651,7 +651,7 @@
    "totals": {
     "cache.purges": 1,
     "upload.created": 1,
-    "upload.created.bytes": 490
+    "upload.created.bytes": 476
    }
   },
   {

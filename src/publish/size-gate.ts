@@ -1,9 +1,7 @@
 // The size gate of the release records (releases contract §4.1): before every commit, the canonical bytes of
 // each record a delivery path reads whole are measured against the configured record budget. Over the budget,
-// the commit is refused before `commit_pending`, so no reference moves. One exception lets an upgrade stop no
-// existing site: while a channel has had no release under the gate, a site without collections on the release
-// axis commits one release over the budget, with a warning. Every release written under the gate carries the
-// stamp `size_gate`, so the evidence is in the store, shared by every publisher of the site.
+// the commit is refused before `commit_pending`, so no reference moves. There is no exception: under the beta
+// rule (no legacy, no mixed-version paths), tabular-data Q24's warning in a site's first release is not built.
 import { WORKER_READ_LIMITS } from '@foliwake/origin/server';
 
 import type { PublishIntent } from './db.js';
@@ -12,8 +10,6 @@ import { required } from './facts.js';
 import type { PublisherCore } from './publisher-core.js';
 import {
   type ContentReleaseRecord,
-  type KeyPrefix,
-  type SiteReleaseId,
   canonicalBytes,
   channelPrefix,
   contentReleaseKey,
@@ -23,9 +19,6 @@ import {
 /** The default budget: the largest record a Worker reads whole (12 MiB, packages/origin/src/read-limits.ts). */
 export const DEFAULT_MAX_RECORD_BYTES = WORKER_READ_LIMITS.maxObjectBytes;
 
-/** The stamp every site release written under the gate carries (`size_gate` on the record). */
-export const SIZE_GATE_STAMP = 1;
-
 /** Sizes remembered by immutable key, so a rebase measures a reused record without reading it again. */
 const REMEMBERED_SIZES = 64;
 
@@ -34,35 +27,10 @@ export interface MeasuredRecord {
   bytes: number;
 }
 
-/** A record over the budget, committed all the same: the channel's first release under the gate. */
-export interface RecordSizeWarning {
-  code: 'RELEASE_RECORD_TOO_LARGE';
-  records: MeasuredRecord[];
-  budget: number;
-  entries: number;
-  message: string;
-}
-
 /** What the gate measured before `commit_pending`, kept with the intent for recovery. */
 export interface RecordGateEvidence {
   budget: number;
   records: MeasuredRecord[];
-}
-
-export type GateVerdict = 'pass' | 'warn' | 'refuse';
-
-export interface GateFacts {
-  overBudget: boolean;
-  collectionsOnAxis: boolean;
-  /** No release this intent builds on was written under the gate. */
-  beforeTheGate: boolean;
-}
-
-/** What the gate does with a measured release. */
-export function gateVerdict({ overBudget, collectionsOnAxis, beforeTheGate }: GateFacts): GateVerdict {
-  if (!overBudget) return 'pass';
-  if (collectionsOnAxis || !beforeTheGate) return 'refuse';
-  return 'warn';
 }
 
 /** Exact bytes of the records this operation uploaded itself (receipts.ts), by key. */
@@ -78,35 +46,12 @@ export function targetRecordKeys(intent: PublishIntent): { siteRelease: string; 
   };
 }
 
-/** The releases an intent builds on: its channel's base and, for a preview, the live release it started from. */
-function baseReleaseKeys(intent: PublishIntent): string[] {
-  const keys: string[] = [];
-  const add = (id: SiteReleaseId | null | undefined, prefix: KeyPrefix) => {
-    if (id) keys.push(siteReleaseKey(id, prefix));
-  };
-  add(intent.base?.site_release, channelPrefix(intent.channel));
-  if (intent.channel === 'preview') add(intent.live_base?.site_release, '');
-  return keys;
-}
-
 /** Reads a record through the publisher's reader: a record this operation already read costs no request. */
 type ReadRecord = PublisherCore['readStoredRecord'];
 
 async function recordValue(readRecord: ReadRecord, own: OwnRecords, key: string): Promise<unknown> {
   const receipt = own?.get(key);
   return receipt ? JSON.parse(receipt.toString('utf8')) : readRecord(key);
-}
-
-const isObject = (value: unknown): value is object => value !== null && typeof value === 'object';
-
-/** A site with collections on the release axis carries `collections` on its site release, for good. */
-export function hasCollectionsOnAxis(siteRelease: unknown): boolean {
-  return isObject(siteRelease) && 'collections' in siteRelease;
-}
-
-/** Whether a site release was written under the gate. */
-export function carriesGateStamp(siteRelease: unknown): boolean {
-  return isObject(siteRelease) && 'size_gate' in siteRelease;
 }
 
 function entryCount(contentRelease: unknown): number {
@@ -123,17 +68,10 @@ function ceilingNote(budget: number): string {
   return budget === WORKER_READ_LIMITS.maxObjectBytes ? ' A Worker reads no larger record whole.' : '';
 }
 
-const WARNED =
-  'This first release under the size gate is committed; the next release over the budget is refused. ' +
-  'Remove pages before then.';
 const REFUSED = 'Nothing was committed. Remove pages to bring the release under the budget.';
 
 function refusal(text: string): PublishError {
   return new PublishError('RELEASE_RECORD_TOO_LARGE', `${text} ${REFUSED}`);
-}
-
-function warning(records: MeasuredRecord[], budget: number, entries: number, text: string): RecordSizeWarning {
-  return { code: 'RELEASE_RECORD_TOO_LARGE', records, budget, entries, message: `${text} ${WARNED}` };
 }
 
 /** Evidence measured under this budget for exactly this target. */
@@ -176,43 +114,26 @@ export function recordSizeGate(
     return [await measured(own, keys.siteRelease), await measured(own, keys.contentRelease)];
   }
 
-  async function beforeTheGate(intent: PublishIntent): Promise<boolean> {
-    for (const key of baseReleaseKeys(intent)) if (carriesGateStamp(await readStoredRecord(key))) return false;
-    return true;
-  }
-
-  async function factsOf(intent: PublishIntent, own: OwnRecords): Promise<GateFacts> {
-    const siteRelease = await recordValue(readStoredRecord, own, targetRecordKeys(intent).siteRelease);
-    const collectionsOnAxis = hasCollectionsOnAxis(siteRelease);
-    return { overBudget: true, collectionsOnAxis, beforeTheGate: await beforeTheGate(intent) };
-  }
-
-  async function overBudget(intent: PublishIntent, own: OwnRecords, over: MeasuredRecord[]): Promise<void> {
-    const verdict = gateVerdict(await factsOf(intent, own));
+  async function refusalOf(intent: PublishIntent, own: OwnRecords, over: MeasuredRecord[]): Promise<PublishError> {
     const contentRelease = await recordValue(readStoredRecord, own, targetRecordKeys(intent).contentRelease);
-    const entries = entryCount(contentRelease);
-    const text = `${overText(over, budget, entries)}${ceilingNote(budget)}`;
-    if (verdict === 'refuse') throw refusal(text);
-    intent.record_size_warning = warning(over, budget, entries, text);
+    return refusal(`${overText(over, budget, entryCount(contentRelease))}${ceilingNote(budget)}`);
   }
 
   /**
    * Measures the target's records before `commit_pending` and keeps what it measured on the intent
-   * (`record_gate`). Throws RELEASE_RECORD_TOO_LARGE when refused; a warning is kept on the intent
-   * (`record_size_warning`) and returned with its result once committed.
+   * (`record_gate`). Throws RELEASE_RECORD_TOO_LARGE when a record is over the budget.
    */
   async function checkRecordSizes(intent: PublishIntent, own: OwnRecords): Promise<void> {
-    delete intent.record_size_warning;
     delete intent.record_gate;
     const records = await measure(own, intent);
     const over = records.filter(({ bytes }) => bytes > budget);
-    if (over.length > 0) await overBudget(intent, own, over);
+    if (over.length > 0) throw await refusalOf(intent, own, over);
     intent.record_gate = { budget, records };
   }
 
   /**
    * Before recovery resends a reference write: the evidence kept with the intent, else the target measured
-   * again (an intent from before the gate, or a changed budget). The refusal, or null; never throws one.
+   * again (an intent never measured, or a changed budget). The refusal, or null; never throws one.
    */
   async function recoveryRefusal(intent: PublishIntent): Promise<PublishError | null> {
     if (evidenceHolds(intent, budget)) return null;

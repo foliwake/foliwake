@@ -28,7 +28,6 @@ import {
 } from './records.js';
 import { refuseOtherLive } from './request-checks.js';
 import type { PublisherSteps } from './step-types.js';
-import { SIZE_GATE_STAMP } from './size-gate.js';
 
 type CodeRules = ReturnType<typeof codeRules>;
 type Order = ReturnType<typeof promotionOrder>;
@@ -183,7 +182,6 @@ export function codeTarget({ store, db, site, ts }: PublisherCore, steps: CodeTa
     const srRecord: SiteReleaseRecord = {
       schema: 'site-release/1',
       site,
-      size_gate: SIZE_GATE_STAMP,
       content_release: live.sr.content_release,
       code_release: artifact.id,
       html_contract: live.cr.html_contract,

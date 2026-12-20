@@ -34,7 +34,6 @@ import {
 import type { PreparedEntry } from './snapshot.js';
 import type { PublisherSteps } from './step-types.js';
 import { putUpload, uniqueByKey } from './upload-session.js';
-import { SIZE_GATE_STAMP } from './size-gate.js';
 import * as timings from '../observability/timings.js';
 
 export type PreviewContentSteps = Pick<
@@ -137,7 +136,6 @@ export function previewSiteRelease(
     const srRecord: SiteReleaseRecord = {
       schema: 'site-release/1',
       site,
-      size_gate: SIZE_GATE_STAMP,
       content_release: intent.target.content_release,
       code_release: intent.target.code_release,
       html_contract: HTML_CONTRACT,

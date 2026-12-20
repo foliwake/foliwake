@@ -39,7 +39,6 @@ import type {
   PromoteRequest,
   RollbackRequest,
 } from './publisher-requests.js';
-import type { RecordSizeWarning } from './size-gate.js';
 import type { UnpreviewRequest } from './unpreview.js';
 
 const ROLLBACK_ID = /^sr_[0-9a-f]{32}$/;
@@ -189,8 +188,6 @@ export interface PublishResult {
   leftOut?: SkippedPage[];
   /** Live publish: what the post-commit recheck of skipped objects found (also in `message`); absent when none. */
   objectWarnings?: ObjectWarning[];
-  /** A record over the size gate's budget, committed as the first release under the gate. */
-  recordSizeWarning?: RecordSizeWarning;
 }
 
 /**

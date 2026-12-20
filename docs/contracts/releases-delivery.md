@@ -308,7 +308,6 @@ Provenance (Git revision, author) is recorded on the operation and site release,
 - A site release MUST NOT be created unless `content_release.html_contract` equals `code_release.html_contract`; `html_contract` repeats the checked value.
 - Query index amendment (§3.7): optional `indexes` (target → `{digest, rows, columns}`) and `sitemap` (`{digest, origin, urls}`). Absent fields mean no index / no sitemap (every release before the amendment).
 - Review binding amendment (§3.4.1): a preview site release may carry `prepared_for_code`. Absent means no other code was named, or the release predates the field.
-- Size gate amendment (§4.1): `"size_gate": 1` on every site release written by a publisher that measures its records. Absent means the release predates the gate. Origins ignore it.
 
 ### 3.4 Live and preview references
 
@@ -511,23 +510,18 @@ their rebases), the publisher measures the canonical bytes of the target's site 
   yet.
 - **Over the budget.** `RELEASE_RECORD_TOO_LARGE`, with each record's bytes, the budget and the entry count. The
   operation fails before `commit_pending`: nothing is written to a reference.
-- **The stamp.** Every site release a gate-aware publisher writes carries `"size_gate": 1`. The stamp is evidence in
-  the store, so every publisher of the site sees it, whatever state database it has.
-- **The first release under the gate.** An operation is committed over the budget, with the same text as a warning
-  (`recordSizeWarning` in a committed result), when no release it builds on carries the stamp: its channel's base
-  release and, for a preview, the live release it started from. So an upgrade stops no existing site. A rebase
-  builds on a new base and is judged again. Once a stamped release is the base, every release over the budget is
-  refused. Live and preview each have such a first release, and a preview has none once live has a stamped
-  release.
-- **Collections on the axis.** A site release that carries `collections` (structured content, slice E9) has no such
-  exception: over the budget is refused at once.
+- **No exception.** Over the budget is always refused, on every path: first releases, rebases, and recovery of an
+  intent the gate never measured. Tabular-data Q24 proposed a warning in a site's first release instead, so that an
+  upgrade stops no existing site. It is intentionally not built: under the beta rule (no legacy, no mixed-version
+  compatibility paths) and with every site we run far below the budget, it protects no one, and it would need
+  evidence in the store of which releases were made under the gate.
 - **Recovery.** What the gate measured, and the budget, are saved with the intent before `commit_pending`
-  (`record_gate`). Before recovery resends a reference write, it checks that evidence; without it (an intent from
-  before the gate) or under another budget it measures again. A refusal there takes the path of a failed review: the
-  first write is fenced, or a create-only one is held (§6.6).
+  (`record_gate`). Before recovery resends a reference write, it checks that evidence; without it (an intent the
+  gate never measured) or under another budget it measures again. A refusal there takes the path of a failed
+  review: the first write is fenced, or a create-only one is held (§6.6).
 - **No extra store requests.** Records the operation uploaded are measured from their bytes; other records through
   the publisher's record reader, and sizes are remembered by key, so a rebase that reuses a record does not read it
-  again. Only a release over the budget reads more: its base releases and, for the message, its records.
+  again. Only a release over the budget reads more: its content release, for the entry count in the message.
 
 ## 5. Canonical serialization and identity
 

@@ -71,7 +71,6 @@ function deliveryOf(result: PublishResult, live: boolean, refresh: CacheRefresh 
 export function operationResult(result: PublishResult, { scrub, live, warnings = [], refresh = null }: { scrub: Scrub; live: boolean; warnings?: readonly string[]; refresh?: CacheRefresh | null }): OperationResult {
   const scrubMessage = messageScrub(scrub);
   const blockMessages = (result.blockWarnings ?? []).map((warning) => warning.message);
-  const sizeMessages = result.recordSizeWarning ? [result.recordSizeWarning.message] : [];
   return {
     operationId: result.operationId,
     state: result.state,
@@ -83,7 +82,7 @@ export function operationResult(result: PublishResult, { scrub, live, warnings =
     sourceRevision: result.sourceRevision == null ? null : scrub(result.sourceRevision),
     previousSiteRelease: result.previousSiteRelease ?? null,
     diagnostics: (result.diagnostics ?? []).map((item) => safeDiagnostic(item, scrub)),
-    warnings: [...warnings, ...blockMessages, ...sizeMessages].map(scrubMessage),
+    warnings: [...warnings, ...blockMessages].map(scrubMessage),
     delivery: deliveryOf(result, live, refresh),
   };
 }
