@@ -18,12 +18,16 @@ import { compileSite } from '../../tools/compat/acceptance/site.mjs';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 /**
- * A collector stand-in: writes its PID, then hangs ignoring SIGTERM (engine root "hang") or, once the other
- * stand-in has written its PID, fails (engine root "fail").
+ * A collector stand-in: writes its PID and, like Playwright, starts a "browser" in a process group of its own
+ * and names it in browser.pid. Then it hangs ignoring SIGTERM (engine root "hang") or, once the other stand-in
+ * has written its PID, fails (engine root "fail").
  */
 const FAKE_COLLECTOR = `
+import { spawn } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 const [root, , workDir] = process.argv.slice(2);
+const browser = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
+writeFileSync(workDir + '/browser.pid', String(browser.pid));
 writeFileSync(workDir + '/pid', String(process.pid));
 if (root === 'fail') {
   const wait = setInterval(() => {
@@ -38,6 +42,26 @@ if (root === 'fail') {
 }
 `;
 
+const pidIn = async (file) => Number(await readFile(file, 'utf8'));
+
+async function eventuallyGone(pid) {
+  for (let i = 0; i < 50 && alive(pid); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  return !alive(pid);
+}
+
+/** Kills the stand-in browsers a test leaves (runNode alone does not: collectBoth does). */
+async function killBrowsers(dir) {
+  for (const file of ['run/browser.pid', 'run/before/browser.pid', 'run/after/browser.pid']) {
+    const pid = await pidIn(path.join(dir, file)).catch(() => null);
+    if (pid === null || !alive(pid)) continue;
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch (error) {
+      if (error.code !== 'ESRCH' && error.code !== 'EPERM') throw error; // EPERM: exited, not yet reaped (macOS)
+    }
+  }
+}
+
 async function withDir(run) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'fw-acceptance-collectors-'));
   try {
@@ -45,6 +69,7 @@ async function withDir(run) {
     await mkdir(path.join(dir, 'run'));
     return await run(dir);
   } finally {
+    await killBrowsers(dir);
     await rm(dir, { recursive: true, force: true });
   }
 }

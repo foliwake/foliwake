@@ -39,6 +39,7 @@ function headOf(difference) {
 
 function describe(difference) {
   const lines = [`${headOf(difference)}: ${difference.change}`];
+  if (difference.note) lines.push(`      ${difference.note}`);
   if ('value' in difference) lines.push(`      ${show(difference.value)}`);
   if ('before' in difference) lines.push(`      before: ${show(difference.before)}`);
   if ('after' in difference) lines.push(`      after:  ${show(difference.after)}`);

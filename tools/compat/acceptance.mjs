@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The acceptance harness of container-blocks §6.1 (slice S0): compiles the same sites with two engine builds
-// and fails on any difference that the allowlist does not name.
+// and fails on any difference. The allowlist can name only changed test expectations (acceptance/allowlist.mjs).
 //
 //   node tools/compat/acceptance.mjs --before <engine-root> --after <engine-root>
 //        [--sites <manifest.json>] [--allow <allowlist.json>] [--report <report.json>] [--timeout <seconds>]

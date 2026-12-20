@@ -1,0 +1,7 @@
+{
+  "note": "What a full acceptance run checks this site gives in both engines (tools/compat/acceptance/completeness.mjs): the diagnostic codes of these pages.",
+  "pages": {
+    "mixed.md": ["BLOCKS_CONTENT_UNEXPECTED"],
+    "shapes.md": []
+  }
+}

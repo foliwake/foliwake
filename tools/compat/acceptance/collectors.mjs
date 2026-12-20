@@ -1,22 +1,41 @@
-// The two collectors of a run (collect.mjs), each a Node process in its own process group, so stopping it also
-// stops the browser it started. Each has a hard deadline: SIGTERM, then SIGKILL after a grace period. When one
-// fails, the other is stopped the same way; both have exited before the caller removes their work folders.
+// The two collectors of a run (collect.mjs), each a Node process in its own process group. Each has a hard
+// deadline: SIGTERM, then SIGKILL after a grace period. Playwright starts the browser in a group of its own, so
+// after a collector exits its browser's group (named in its work folder, fields.mjs) is killed too. When one
+// collector fails in any way, the other is stopped the same way; both have exited before the caller removes
+// their work folders.
 import { spawn } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+
+import { BROWSER_PID_FILE } from './fields.mjs';
 
 const GRACE_MS = 5_000;
 /** The end of a collector's error output kept for the report. */
 const STDERR_TAIL = 16 * 1024;
 const CANCELLED = 'stopped because the other engine failed';
 
-/** Sends `signal` to the process group of `child` (the collector and its browser), if any of it is left. */
-function signalGroup(child, signal) {
+/**
+ * Sends `signal` to the process group led by `pid`, if any of it is left. ESRCH: the group is gone. EPERM: on
+ * macOS, a group whose members have all exited but are not yet reaped (the harness only signals its own groups).
+ */
+function signalGroupOf(pid, signal) {
   try {
-    process.kill(-child.pid, signal);
+    process.kill(-pid, signal);
   } catch (error) {
-    if (error.code !== 'ESRCH') throw error;
+    if (error.code !== 'ESRCH' && error.code !== 'EPERM') throw error;
   }
+}
+
+const signalGroup = (child, signal) => signalGroupOf(child.pid, signal);
+
+/** Kills what is left of the browser a collector started (its PID file is absent if it started none). */
+async function killBrowser(workDir) {
+  const text = await readFile(path.join(workDir, BROWSER_PID_FILE), 'utf8').catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  const pid = Number(text);
+  if (text !== null && Number.isInteger(pid) && pid > 0) signalGroupOf(pid, 'SIGKILL');
 }
 
 function stopper(child, graceMs) {
@@ -62,20 +81,26 @@ export function runNode(script, args, { timeoutMs, graceMs = GRACE_MS, signal })
   return waitForExit(child, { state, deadline, signal, onAbort });
 }
 
-async function collectOne({ script, runDir, sitesFile, timeoutMs, graceMs, controller }, [name, root]) {
-  const workDir = path.join(runDir, name);
-  const out = path.join(runDir, `${name}.json`);
-  await mkdir(workDir);
-  const result = await runNode(script, [root, sitesFile, workDir, out], {
-    timeoutMs,
-    graceMs,
-    signal: controller.signal,
-  });
+async function runCollector({ script, sitesFile, timeoutMs, graceMs, controller }, { name, root, workDir, out }) {
+  const args = [root, sitesFile, workDir, out];
+  const result = await runNode(script, args, { timeoutMs, graceMs, signal: controller.signal });
+  await killBrowser(workDir);
   if (result.ok) return JSON.parse(await readFile(out, 'utf8'));
-  controller.abort();
   const failure = new Error(`the ${name} engine (${root}) failed: ${result.reason}\n${result.stderr}`.trim());
   failure.cancelled = result.reason === CANCELLED;
   throw failure;
+}
+
+/** One engine's snapshot; any failure, its own or reading its output, stops the other collector. */
+async function collectOne(context, [name, root]) {
+  try {
+    const workDir = path.join(context.runDir, name);
+    await mkdir(workDir);
+    return await runCollector(context, { name, root, workDir, out: path.join(context.runDir, `${name}.json`) });
+  } catch (error) {
+    context.controller.abort();
+    throw error;
+  }
 }
 
 /**

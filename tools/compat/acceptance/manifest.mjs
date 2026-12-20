@@ -3,7 +3,7 @@
 //
 //   {
 //     "sites": [
-//       { "name": "showroom", "config": "../showroom/foliwake.config.json", "site": "showroom" },
+//       { "name": "my-site", "config": "../my-site/foliwake.config.json", "site": "my-site" },
 //       { "name": "sample", "root": "../sample-site" }
 //     ],
 //     "engineFixtures": true
@@ -12,9 +12,12 @@
 // `config` names a project configuration (`site` picks one of its sites; optional with one site). Its sources
 // must be working folders (local Markdown). `root` names a folder with its code and a `content/` folder.
 // `"release": true` marks a site that must build a code release in a full run (completeness.mjs).
+// Two entries may not name the same site (the same configuration and site, or the same folder, links resolved).
+// An acceptance fixture may have an `expected.json` ({ "pages": { "<source>": ["<diagnostic code>", …] } }):
+// a full run checks those codes in both engines.
 // `engineFixtures` (default true) adds the engine's own inputs: every folder of test/fixtures/content, the
 // repository's content/, the sites of test/fixtures/acceptance and the starters of `create-foliwake`.
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,6 +28,7 @@ const CONTENT_FIXTURES = path.join(REPO, 'test/fixtures/content');
 /** Sites made for the harness: each covers block HTML the others may not have (a project configuration each). */
 const ACCEPTANCE_FIXTURES = path.join(REPO, 'test/fixtures/acceptance');
 const CONFIG_FILE = 'foliwake.config.json';
+const EXPECTED_FILE = 'expected.json';
 
 async function isDirectory(file) {
   const info = await stat(file).catch(() => null);
@@ -41,12 +45,23 @@ async function contentFolders(dir, prefix) {
   return sites;
 }
 
+async function expectedOf(dir) {
+  const text = await readFile(path.join(dir, EXPECTED_FILE), 'utf8').catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  return text === null ? undefined : JSON.parse(text).pages;
+}
+
 async function acceptanceFixtures() {
-  const names = (await readdir(ACCEPTANCE_FIXTURES)).sort();
-  return names.map((name) => ({
-    name: `fixture/acceptance/${name}`,
-    config: path.join(ACCEPTANCE_FIXTURES, name, CONFIG_FILE),
-  }));
+  const sites = [];
+  for (const name of (await readdir(ACCEPTANCE_FIXTURES)).sort()) {
+    const dir = path.join(ACCEPTANCE_FIXTURES, name);
+    const site = { name: `fixture/acceptance/${name}`, config: path.join(dir, CONFIG_FILE) };
+    const expected = await expectedOf(dir);
+    sites.push(expected === undefined ? site : { ...site, expected });
+  }
+  return sites;
 }
 
 /** The engine's own sites (`engine: true`): content fixtures, repository content, acceptance fixtures, starters. */
@@ -98,9 +113,32 @@ export function sitesOf(manifest, dir, fixtures) {
   return sites;
 }
 
+/** The site a configuration names when the entry names none: its only site. */
+async function onlySiteOf(config) {
+  const sites = JSON.parse(await readFile(config, 'utf8')).sites;
+  return Array.isArray(sites) && sites.length === 1 ? sites[0]?.id : undefined;
+}
+
+/** What an entry compiles, links resolved: two entries with one target would count one site twice. */
+async function targetOf(site) {
+  if (site.root !== undefined) return `root ${await realpath(site.root)}`;
+  return `config ${await realpath(site.config)} site ${site.site ?? (await onlySiteOf(site.config))}`;
+}
+
+/** Refuses entries that compile the same site under two names. */
+export async function refuseRepeatedTargets(sites) {
+  const seen = new Map();
+  for (const site of sites) {
+    const target = await targetOf(site);
+    if (seen.has(target)) throw new Error(`manifest: ${seen.get(target)} and ${site.name} are the same site`);
+    seen.set(target, site.name);
+  }
+  return sites;
+}
+
 /** Reads the manifest at `file` (null: the engine fixtures alone). */
 export async function readManifest(file) {
-  if (file === null) return sitesOf({}, REPO, await engineFixtures());
+  if (file === null) return refuseRepeatedTargets(sitesOf({}, REPO, await engineFixtures()));
   const manifest = JSON.parse(await readFile(file, 'utf8'));
-  return sitesOf(manifest, path.dirname(file), await engineFixtures());
+  return refuseRepeatedTargets(sitesOf(manifest, path.dirname(file), await engineFixtures()));
 }

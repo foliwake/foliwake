@@ -20,13 +20,13 @@ test('a tests entry allows the named test or the fingerprinted change of its exa
   const differences = [
     testDifference({ test: 'a link in a list item', change: 'changed' }),
     testDifference({ test: 'an unrelated test', change: 'changed' }),
-    testDifference({ change: 'changed', fingerprint: 'aaaa' }),
-    testDifference({ change: 'changed', fingerprint: 'bbbb' }),
+    testDifference({ change: 'changed', fingerprint: 'aaaaaaaaaaaaaaaa' }),
+    testDifference({ change: 'changed', fingerprint: 'bbbbbbbbbbbbbbbb' }),
   ];
   const allowlist = parseAllowlist({
     entries: [
       { kind: 'tests', file: FILE, test: 'a link in a list item', reason: 'links in lists are valid' },
-      { kind: 'tests', file: FILE, fingerprint: 'aaaa', reason: 'the shared fixture gains a link' },
+      { kind: 'tests', file: FILE, fingerprint: 'aaaaaaaaaaaaaaaa', reason: 'the shared fixture gains a link' },
     ],
   });
   const { allowed, failing, unused } = applyAllowlist(differences, allowlist);
@@ -36,7 +36,7 @@ test('a tests entry allows the named test or the fingerprinted change of its exa
   );
   assert.deepEqual(
     failing.map((d) => d.test ?? d.fingerprint),
-    ['an unrelated test', 'bbbb'],
+    ['an unrelated test', 'bbbbbbbbbbbbbbbb'],
   );
   assert.deepEqual(unused, []);
 });
@@ -47,64 +47,70 @@ test('a deleted test or test file is never allowed', () => {
   const { failing, unused } = applyAllowlist(deleted, allowlist);
   assert.equal(failing.length, 2);
   assert.equal(unused.length, 1);
-  assert.throws(
-    () => parseAllowlist({ entries: [{ kind: 'page', site: 's', key: 'a.md', change: 'deleted', reason: 'r' }] }),
-    /deletion/,
-  );
 });
 
-test('mandatory kinds need an exact site and key; only diagnostics with a code take a key glob', () => {
-  const entry = (fields) => ({ reason: 'r', ...fields });
-  assert.throws(() => parseAllowlist({ entries: [entry({ kind: 'page.body', site: '*', key: 'a.md' })] }), /"site"/);
-  assert.throws(() => parseAllowlist({ entries: [entry({ kind: 'page.body', site: 's', key: '*' })] }), /glob/);
-  assert.throws(() => parseAllowlist({ entries: [entry({ kind: 'blocks.signature', site: 's' })] }), /"key"/);
-  const noCode = entry({ kind: 'page.diagnostics', site: 's', key: 'news/*' });
-  assert.throws(() => parseAllowlist({ entries: [noCode] }), /glob/);
-  assert.throws(() => parseAllowlist({ entries: [entry({ kind: 'tests', file: FILE })] }), /exactly one/);
-  assert.throws(
-    () => parseAllowlist({ entries: [entry({ kind: 'tests', file: FILE, test: 't', key: 'x' })] }),
-    /"file"/,
-  );
-  assert.throws(() => parseAllowlist({ entries: [entry({ kind: 'page', site: 's', key: 'k', site_: 1 })] }), /unknown/);
+test('only test expectations can be allowed: page HTML, diagnostics, signatures, records and fields cannot', () => {
+  for (const kind of ['page', 'page.body', 'page.diagnostics', 'blocks.signature', 'release.record', 'fields']) {
+    const entry = { kind, site: 's', key: 'a.md', reason: 'r' };
+    assert.throws(() => parseAllowlist({ entries: [entry] }), /only test expectations|unknown key/, kind);
+  }
+  const page = { site: 's', kind: 'page', key: 'a.md', change: 'removed' };
+  const tests = parseAllowlist({ entries: [{ kind: 'tests', file: 'a.md', test: 'a.md', reason: 'r' }] });
+  assert.deepEqual(applyAllowlist([page], tests).failing, [page]);
+});
+
+test('an entry has exactly one valid selector, and matches by that selector only', () => {
+  const entry = (fields) => ({ kind: 'tests', file: FILE, reason: 'r', ...fields });
+  const refused = [
+    entry({}),
+    entry({ test: 't', fingerprint: 'aaaaaaaaaaaaaaaa' }),
+    entry({ test: null, fingerprint: 'aaaaaaaaaaaaaaaa' }),
+    entry({ test: '' }),
+    entry({ fingerprint: 'not hex' }),
+    entry({ fingerprint: null }),
+  ];
+  for (const raw of refused)
+    assert.throws(() => parseAllowlist({ entries: [raw] }), /selector|"test"|"fingerprint"|exactly one/);
+  assert.throws(() => parseAllowlist({ entries: [entry({ test: 't', site: 's' })] }), /unknown key/);
   assert.throws(() => parseAllowlist({ entries: [{ kind: 'tests', file: FILE, test: 't' }] }), /"reason"/);
+  assert.throws(() => parseAllowlist({ entries: [{ kind: 'tests', test: 't', reason: 'r' }] }), /"file"/);
+  const byPrint = parseAllowlist({ entries: [entry({ fingerprint: 'aaaaaaaaaaaaaaaa' })] });
+  const other = testDifference({ change: 'changed', fingerprint: 'bbbbbbbbbbbbbbbb' });
+  const named = testDifference({ test: 'x', change: 'changed', fingerprint: 'aaaaaaaaaaaaaaaa' });
+  assert.deepEqual(applyAllowlist([other, named], byPrint).failing, [other, named]);
   assert.deepEqual(parseAllowlist({}), []);
 });
 
-test('diagnostics may be allowed by code over a key glob of one site; the rest fails', () => {
-  const differences = [
-    { site: 'lessons', kind: 'page.diagnostics', key: 'ge/a.md', change: 'added', code: 'REFERENCE_UNKNOWN' },
-    { site: 'lessons', kind: 'page.diagnostics', key: 'ge/b.md', change: 'added', code: 'OTHER' },
-    { site: 'other', kind: 'page.diagnostics', key: 'ge/c.md', change: 'added', code: 'REFERENCE_UNKNOWN' },
-    { site: 'lessons', kind: 'page.body', key: 'ge/a.md', change: 'changed' },
-  ];
-  const allowlist = parseAllowlist({
-    entries: [{ kind: 'page.diagnostics', site: 'lessons', key: 'ge/*', code: 'REFERENCE_UNKNOWN', reason: 'error' }],
-  });
-  const { allowed, failing } = applyAllowlist(differences, allowlist);
-  assert.deepEqual(
-    allowed.map((d) => d.key),
-    ['ge/a.md'],
-  );
-  assert.deepEqual(
-    failing.map((d) => `${d.site} ${d.kind} ${d.key}`),
-    ['lessons page.diagnostics ge/b.md', 'other page.diagnostics ge/c.md', 'lessons page.body ge/a.md'],
-  );
-});
-
-test('a test file splits into named tests (with their describe) and the rest', () => {
+test('a test file splits into named tests (with their describe) and the rest of its tokens', () => {
   const source = [
     "import x from 'x';",
     "test('one', () => {});",
     "describe('group', () => {",
     "  it('two', () => {});",
-    "  test.skip('two', () => {});",
+    "  test.skip('three', () => {});",
     '});',
     'for (const c of cases) test(`case ${c}`, () => {});',
   ].join('\n');
   const { tests, rest } = testBlocks('a.test.js', source);
-  assert.deepEqual([...tests.keys()], ['one', 'group › two', 'group › two #2', '`case ${c}`']);
-  assert.equal(rest, "import x from 'x';\ndescribe('group', () => {\n});\nfor (const c of cases) ;");
+  assert.deepEqual([...tests.keys()], ['one', 'group › two', 'group › three', '`case ${c}`']);
+  const tokens = JSON.parse(rest);
+  assert.deepEqual(tokens.slice(0, 5), ['import', 'x', 'from', "'x'", ';']);
+  assert.ok(!tokens.includes("'one'"));
   assert.equal(testBlocks('b.test.js', 'test(('), null);
+});
+
+test('the rest keeps literal contents whole; a new test and reformatting leave it unchanged', () => {
+  const shared = (body) => `const PAGE = \`${body}\`;\ntest('a', () => {});\n`;
+  const rest = (text) => testBlocks('a.test.js', text).rest;
+  assert.notEqual(rest(shared('one\n\ntwo')), rest(shared('one\ntwo')));
+  assert.notEqual(rest("const A = 'x  y';"), rest("const A = 'x y';"));
+  assert.equal(rest(shared('one')), rest(`${shared('one')}\n\ntest('b', () => {});\n`));
+  assert.equal(rest('const A = 1;'), rest('const   A =\n  1;  // why'));
+});
+
+test('tests that share a name are refused: the file is compared whole', () => {
+  const twice = "test('x', () => {});\ntest('x', () => {});\ntest('x #2', () => {});";
+  assert.deepEqual(testBlocks('a.test.js', twice), { duplicates: ['x'] });
 });
 
 function git(cwd, ...args) {

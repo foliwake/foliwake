@@ -4,7 +4,8 @@
 //   - a test file deleted, or a test deleted from a file: change `deleted` (the allowlist never allows them);
 //   - a test whose source changed: change `changed`, `test` its name;
 //   - a test file's code outside its tests changed: change `changed`, `test` null, `fingerprint` of the change;
-//   - any other file under test/ changed (fixtures, goldens): change `changed`, `fingerprint` of the change.
+//   - any other file under test/ changed (fixtures, goldens), or a test file that cannot be split into tests
+//     (it does not parse, or two tests share a name): change `changed`, `fingerprint` of the whole change.
 // New files and new tests in existing files are additions, not differences. A rename is a deletion and an
 // addition.
 import { execFile } from 'node:child_process';
@@ -42,11 +43,19 @@ const difference = (key, fields) => ({ site: '(engine)', kind: 'tests', key, ...
 const reviewed = (file, before, after) =>
   difference(file, { test: null, change: 'changed', fingerprint: fingerprint(before, after) });
 
-/** The changed tests and the changed rest of one test file; the whole file when a side does not parse. */
+/** Why a side cannot be compared test by test (the file is then compared whole), or null. */
+function wholeFileReason(blocks) {
+  if (blocks === null) return 'does not parse';
+  if (blocks.duplicates) return `tests share a name: ${blocks.duplicates.join(', ')}`;
+  return null;
+}
+
+/** The changed tests and the changed rest of one test file; the whole file when a side cannot be split. */
 function testSourceDifferences(file, before, after) {
   const a = testBlocks(file, before.toString('utf8'));
   const b = testBlocks(file, after.toString('utf8'));
-  if (a === null || b === null) return [reviewed(file, before, after)];
+  const whole = wholeFileReason(a) ?? wholeFileReason(b);
+  if (whole !== null) return [{ ...reviewed(file, before, after), note: whole }];
   const found = [];
   for (const [name, text] of a.tests) {
     if (!b.tests.has(name)) found.push(difference(file, { test: name, change: 'deleted' }));

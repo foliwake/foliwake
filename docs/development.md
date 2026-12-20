@@ -29,7 +29,7 @@ pnpm test:ci      # the fast set that CI runs: no store, Docker, browser or netw
 Pull requests in the public repository are checked by GitHub Actions ([tests.yml](../.github/workflows/tests.yml)): build, typecheck, the open-source hygiene scan (`pnpm oss:scan`) and the fast test set, `pnpm test:ci` (in four parallel shards). That set needs no store, Docker, browser or network (store tests skip with `FOLIWAKE_SKIP_STORE=1`); [tools/ci-tests.mjs](../tools/ci-tests.mjs) lists what it leaves out and why. Run `pnpm test:ci` before opening a pull request to see what CI will see. It does not replace the full suite: `pnpm test` with the store, Google Chrome and Docker runs locally before every merge.
 
 A change to the content generator, block definitions or the block kit also runs the acceptance harness, which
-compiles the same sites with two engine builds and fails on any difference that its allowlist does not name:
+compiles the same sites with two engine builds and fails on any difference; its allowlist names only changed tests:
 `node tools/compat/acceptance.mjs --before <checkout of main> --after <your checkout> --sites <manifest.json>
 [--allow <allowlist.json>]`. Both checkouts need a built `dist/`, and Google Chrome reads the block fields. The
 manifest lists your local copies of the sites; the engine's own fixtures are added unless it sets

@@ -1,6 +1,9 @@
 // `readFields(root)` of an engine's block kit for every block root of compiled HTML, in Google Chrome: the kit
 // reads the DOM a browser builds, so a browser builds it. Bodies are parsed into inert templates: nothing loads
 // and no script runs; only the kit module itself is imported.
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
 import { chromium } from 'playwright-core';
 
 /** The shapes readBatch counts (its keys, in this order). */
@@ -77,21 +80,27 @@ async function readAll(page, entries) {
   return { fields, seen };
 }
 
+/** The file in a collector's work folder that names its browser's process (collectors.mjs stops its group). */
+export const BROWSER_PID_FILE = 'browser.pid';
+
 /**
  * A reader over one browser with `kitSource` loaded. `read(entries)` takes [key, html] pairs and returns
  * `{ fields, seen }`: the block roots' fields by key (keys without block roots are left out) and the count of
- * each covered shape over all entries. Close it when done.
+ * each covered shape over all entries. Close it when done. Playwright starts the browser in its own process
+ * group, which stopping the collector does not reach: its process ID goes to `<workDir>/browser.pid` first.
  */
-export async function openFieldReader(kitSource) {
+export async function openFieldReader(kitSource, workDir) {
   const channel = process.env.FOLIWAKE_TEST_BROWSER_CHANNEL ?? 'chrome';
-  const browser = await chromium.launch({ channel, headless: true });
+  const server = await chromium.launchServer({ channel, headless: true });
   try {
+    await writeFile(path.join(workDir, BROWSER_PID_FILE), String(server.process().pid));
+    const browser = await chromium.connect(server.wsEndpoint());
     const page = await (await browser.newContext()).newPage();
     await page.setContent('<!doctype html><title>fields</title>');
     await importKit(page, kitSource);
-    return { read: (entries) => readAll(page, entries), close: () => browser.close() };
+    return { read: (entries) => readAll(page, entries), close: () => server.close() };
   } catch (error) {
-    await browser.close();
+    await server.close();
     throw error;
   }
 }

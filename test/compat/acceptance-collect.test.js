@@ -52,7 +52,8 @@ test(
   { timeout: 60_000 },
   async () => {
     const kit = 'export function readFields() { throw new Error("broken kit"); }';
-    const reader = await openFieldReader(kit);
+    const workDir = await mkdtemp(path.join(os.tmpdir(), 'fw-acceptance-fields-'));
+    const reader = await openFieldReader(kit, workDir);
     try {
       const html = '<div data-component="card"></div><div data-component="hero"></div>';
       await assert.rejects(
@@ -61,6 +62,7 @@ test(
       );
     } finally {
       await reader.close();
+      await rm(workDir, { recursive: true, force: true });
     }
   },
 );

@@ -1,6 +1,8 @@
 // A test file split into its tests and the rest, so the harness can tell which expectations changed:
 // every `test(…)` / `it(…)` call (also `.only`, `.skip`, `.todo`) is one test, named by its first argument and
-// the `describe(…)` / `suite(…)` calls around it; the rest is the file without those calls.
+// the `describe(…)` / `suite(…)` calls around it; the rest is every other token of the file. Tokens keep their
+// text whole (string and template contents included); only the space and comments between tokens are dropped,
+// so a new test leaves the rest unchanged and a changed literal does not.
 import { createHash } from 'node:crypto';
 
 import ts from 'typescript';
@@ -14,6 +16,8 @@ function calleeName(call) {
   return ts.isIdentifier(callee) ? callee.text : null;
 }
 
+const isTestCall = (node) => ts.isCallExpression(node) && TESTS.has(calleeName(node));
+
 /** The literal name, else the argument's source (a name built at run time). */
 function nameOf(call, file) {
   const [first] = call.arguments;
@@ -22,51 +26,39 @@ function nameOf(call, file) {
   return first.getText(file);
 }
 
-function uniqueName(seen, name) {
-  const count = (seen.get(name) ?? 0) + 1;
-  seen.set(name, count);
-  return count === 1 ? name : `${name} #${count}`;
-}
-
-/** The test calls of `file`, each { name, start, end, text }, outermost only. */
-function testCalls(file) {
-  const found = [];
-  const seen = new Map();
+/** Visits `file`: test calls go to `onTest(call, groups)`, every other token to `onToken(text)`. */
+function walk(file, { onTest, onToken }) {
   const visit = (node, groups) => {
-    if (ts.isCallExpression(node)) {
-      const callee = calleeName(node);
-      if (TESTS.has(callee)) {
-        const name = uniqueName(seen, [...groups, nameOf(node, file)].join(' › '));
-        found.push({ name, start: node.getStart(file), end: node.getEnd(), text: node.getText(file) });
-        return;
-      }
-      if (GROUPS.has(callee)) groups = [...groups, nameOf(node, file)];
-    }
-    ts.forEachChild(node, (child) => visit(child, groups));
+    const call = ts.isExpressionStatement(node) ? node.expression : node;
+    if (isTestCall(call)) return onTest(call, groups);
+    if (ts.isCallExpression(node) && GROUPS.has(calleeName(node))) groups = [...groups, nameOf(node, file)];
+    const children = node.getChildren(file);
+    if (children.length === 0 && node.kind !== ts.SyntaxKind.EndOfFileToken) onToken(node.getText(file));
+    for (const child of children) visit(child, groups);
   };
   visit(file, []);
-  return found;
 }
 
-/** The file without its test calls, blank lines and trailing blanks aside: adding a test leaves it unchanged. */
-function restOf(text, calls) {
-  let rest = '';
-  let at = 0;
-  for (const call of calls) {
-    rest += text.slice(at, call.start);
-    at = call.end;
-  }
-  rest += text.slice(at);
-  const lines = rest.split('\n').map((line) => line.trimEnd());
-  return lines.filter((line) => line.trim() !== '' && line.trim() !== ';').join('\n');
-}
-
-/** A test file's tests by name (their source text) and the rest; null when it does not parse. */
+/**
+ * A test file's tests by name (their source text) and the rest; null when it does not parse.
+ * `{ duplicates }` when two tests share a name: such a file is compared whole.
+ */
 export function testBlocks(name, text) {
   const file = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   if (file.parseDiagnostics.length > 0) return null;
-  const calls = testCalls(file);
-  return { tests: new Map(calls.map((call) => [call.name, call.text])), rest: restOf(text, calls) };
+  const tests = new Map();
+  const duplicates = new Set();
+  const tokens = [];
+  walk(file, {
+    onTest: (call, groups) => {
+      const testName = [...groups, nameOf(call, file)].join(' › ');
+      if (tests.has(testName)) duplicates.add(testName);
+      tests.set(testName, call.getText(file));
+    },
+    onToken: (token) => tokens.push(token),
+  });
+  if (duplicates.size > 0) return { duplicates: [...duplicates] };
+  return { tests, rest: JSON.stringify(tokens) };
 }
 
 /** A short fingerprint of a reviewed change: both sides, so another edit gives another fingerprint. */

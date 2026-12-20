@@ -13,11 +13,13 @@
 //   release.problems     a reason the code release is refused
 //   release.record       an entry of the code release record (key: `files/<path>` or the record key)
 //   release.id           the code release ID while the record is otherwise identical
+//   release.kit          a record whose kit digest is not that of its own engine's kit (key: `before`/`after`)
 //   fields               readFields of the block roots of a page or example (key: page source or example)
 // The kit's digest in the record, and the release ID that follows from it, are expected to change with the
 // kit (container-blocks §6.1): they are returned as `excepted`, not as differences, but only when the entry is
-// in both records and each digest is that of its own engine's kit (`engine.kitDigest` of the snapshot). A kit
-// added to or removed from the record, or a digest of other bytes, is a difference.
+// in both records and each digest is that of its own engine's kit (`engine.kitDigest` of the snapshot). Each
+// record is first checked against its own engine on its own (release.kit), so a release that ships a stale or
+// no kit fails even when both records are alike. A kit added to or removed from the record is a difference.
 import { canonical, excerpt, keyedDiff, listDiff } from './diff.mjs';
 
 /** Record files that may change with the engine: its block kit. */
@@ -79,7 +81,19 @@ function isExceptedEntry(difference, kits) {
   return difference.before === kits.before && difference.after === kits.after;
 }
 
+/** `release.kit` when a built record does not hold its own engine's kit (before: the kit, after: the record). */
+function checkKit(add, side, release, kitDigest) {
+  if (release.record === null) return;
+  for (const file of EXCEPTED_RECORD_FILES) {
+    const recorded = release.record.files?.[file] ?? null;
+    if (recorded === kitDigest) continue;
+    add({ kind: 'release.kit', key: side, change: 'stale', before: kitDigest, after: recorded });
+  }
+}
+
 function compareRelease(add, except, { before, after, kits }) {
+  checkKit(add, 'before', before, kits.before);
+  checkKit(add, 'after', after, kits.after);
   listDiff(before.problems, after.problems, (change, value) =>
     add({ kind: 'release.problems', key: '', change, value }),
   );

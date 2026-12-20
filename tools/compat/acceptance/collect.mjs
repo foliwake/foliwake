@@ -23,8 +23,8 @@ async function compileAll(engine, sites, workDir) {
   return compiled;
 }
 
-async function addFields(engine, compiled) {
-  const reader = await openFieldReader(engine.kitSource);
+async function addFields(engine, compiled, workDir) {
+  const reader = await openFieldReader(engine.kitSource, workDir);
   try {
     for (const site of Object.values(compiled)) Object.assign(site, await reader.read(htmlEntries(site)));
   } finally {
@@ -36,7 +36,7 @@ async function addFields(engine, compiled) {
 export async function collect(engineRoot, sites, workDir) {
   const engine = await loadEngine(engineRoot);
   const compiled = await compileAll(engine, sites, workDir);
-  await addFields(engine, compiled);
+  await addFields(engine, compiled, workDir);
   const { HTML_CONTRACT: htmlContract } = engine.content;
   return { engine: { root: engineRoot, htmlContract, kitDigest: engine.kitDigest }, sites: compiled };
 }
