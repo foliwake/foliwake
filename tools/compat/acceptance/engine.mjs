@@ -18,6 +18,7 @@ const MODULES = {
   git: 'publish/git.js',
   media: 'media/index.js',
   sizeLimits: 'files/size-limits.js',
+  canonical: 'shared/canonical.js',
   records: 'publish/records.js',
 };
 
@@ -32,10 +33,12 @@ async function importFrom(root, relative) {
   return import(pathToFileURL(file).href);
 }
 
-/** The engine at `root`: its modules and the bytes of its block kit. */
+/** The engine at `root`: its modules, the source of its block kit and the kit's digest as a record holds it. */
 export async function loadEngine(root) {
   const engine = { root };
   for (const [name, relative] of Object.entries(MODULES)) engine[name] = await importFrom(root, relative);
-  engine.kitSource = await readFile(path.join(root, KIT_FILE), 'utf8');
+  const kit = await readFile(path.join(root, KIT_FILE));
+  engine.kitSource = kit.toString('utf8');
+  engine.kitDigest = engine.canonical.digestBytes(kit);
   return engine;
 }

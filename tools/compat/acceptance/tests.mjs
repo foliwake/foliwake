@@ -1,15 +1,26 @@
-// The engine's own test expectations (container-blocks §6.1): every file under test/ that the after engine
-// changed, renamed or deleted relative to the before engine's commit is a difference of kind `tests` (key: the
-// file at the before engine). New files are not: a new test changes no existing expectation. The after engine
-// is read with its uncommitted changes; the before engine must be committed. Both must share a repository.
+// The engine's own test expectations (container-blocks §6.1), between the before engine's commit and the after
+// engine's working tree (uncommitted changes included; both must share a repository). Differences, all of kind
+// `tests` with `key` the file:
+//   - a test file deleted, or a test deleted from a file: change `deleted` (the allowlist never allows them);
+//   - a test whose source changed: change `changed`, `test` its name;
+//   - a test file's code outside its tests changed: change `changed`, `test` null, `fingerprint` of the change;
+//   - any other file under test/ changed (fixtures, goldens): change `changed`, `fingerprint` of the change.
+// New files and new tests in existing files are additions, not differences. A rename is a deletion and an
+// addition.
 import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { promisify } from 'node:util';
+
+import { fingerprint, testBlocks } from './test-blocks.mjs';
 
 const run = promisify(execFile);
 const GIT_TIMEOUT_MS = 60_000;
+const TEST_SOURCE = /\.(js|mjs|cjs|ts)$/;
 
-async function git(cwd, args) {
-  const { stdout } = await run('git', ['-C', cwd, ...args], { timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
+async function git(cwd, args, encoding = 'utf8') {
+  const options = { timeout: GIT_TIMEOUT_MS, maxBuffer: 256 * 1024 * 1024, encoding };
+  const { stdout } = await run('git', ['-C', cwd, ...args], options);
   return stdout;
 }
 
@@ -27,20 +38,42 @@ async function assertShared(afterRoot, sha) {
   });
 }
 
-const CHANGES = { M: 'modified', D: 'deleted', R: 'renamed', T: 'modified', C: null, A: null };
+const difference = (key, fields) => ({ site: '(engine)', kind: 'tests', key, ...fields });
+const reviewed = (file, before, after) =>
+  difference(file, { test: null, change: 'changed', fingerprint: fingerprint(before, after) });
 
-/** One `git diff --name-status` line as a difference, or null for an added file. */
-function differenceOf(line) {
-  const [status, file] = line.split('\t');
-  const change = CHANGES[status[0]];
-  if (change === undefined) throw new Error(`unexpected git status line: ${line}`);
-  return change === null ? null : { site: '(engine)', kind: 'tests', key: file, change };
+/** The changed tests and the changed rest of one test file; the whole file when a side does not parse. */
+function testSourceDifferences(file, before, after) {
+  const a = testBlocks(file, before.toString('utf8'));
+  const b = testBlocks(file, after.toString('utf8'));
+  if (a === null || b === null) return [reviewed(file, before, after)];
+  const found = [];
+  for (const [name, text] of a.tests) {
+    if (!b.tests.has(name)) found.push(difference(file, { test: name, change: 'deleted' }));
+    else if (b.tests.get(name) !== text) found.push(difference(file, { test: name, change: 'changed' }));
+  }
+  if (a.rest !== b.rest) found.push(reviewed(file, a.rest, b.rest));
+  return found;
+}
+
+async function modifiedFileDifferences({ sha, afterRoot }, file) {
+  const before = await git(afterRoot, ['show', `${sha}:${file}`], 'buffer');
+  const after = await readFile(path.join(afterRoot, ...file.split('/')));
+  if (TEST_SOURCE.test(file)) return testSourceDifferences(file, before, after);
+  return [reviewed(file, before, after)];
 }
 
 /** Differences of kind `tests` between two engine checkouts. */
 export async function testChanges(beforeRoot, afterRoot) {
   const sha = await committedHead(beforeRoot);
   await assertShared(afterRoot, sha);
-  const listing = await git(afterRoot, ['diff', '--name-status', '-M', sha, '--', 'test']);
-  return listing.split('\n').filter(Boolean).map(differenceOf).filter(Boolean);
+  const listing = await git(afterRoot, ['diff', '--name-status', '--no-renames', sha, '--', 'test']);
+  const found = [];
+  for (const line of listing.split('\n').filter(Boolean)) {
+    const [status, file] = line.split('\t');
+    if (status === 'A') continue;
+    if (status === 'D') found.push(difference(file, { test: null, change: 'deleted' }));
+    else found.push(...(await modifiedFileDifferences({ sha, afterRoot }, file)));
+  }
+  return found;
 }

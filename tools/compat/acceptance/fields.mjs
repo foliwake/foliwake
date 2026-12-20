@@ -3,6 +3,16 @@
 // and no script runs; only the kit module itself is imported.
 import { chromium } from 'playwright-core';
 
+/** The shapes readBatch counts (its keys, in this order). */
+export const SHAPES = Object.freeze([
+  'task list (choices)',
+  'answer quote (itemQuote)',
+  'paragraph of one data link',
+  'repeated-field wrapper',
+  'image inside text',
+  'heading anchor in a field',
+]);
+
 /** Pages per round trip to the browser. */
 const BATCH = 50;
 
@@ -33,18 +43,20 @@ function readBatch(entries) {
     'image inside text': (doc) => blockParagraphs(doc).filter(textWithImage).length,
     'heading anchor in a field': (doc) => doc.querySelectorAll(`:is(h2,h3,h4,h5,h6)[data-field][id]${inBlock}`).length,
   };
-  const rootFields = (root) => {
+  // A root the kit cannot read stops the run: two engines failing alike prove nothing about their fields.
+  const rootFields = (key) => (root, index) => {
+    const component = root.getAttribute('data-component');
     try {
-      return { component: root.getAttribute('data-component'), fields: window.__fieldsKit.readFields(root) };
+      return { component, fields: window.__fieldsKit.readFields(root) };
     } catch (error) {
-      return { component: root.getAttribute('data-component'), error: String(error?.message ?? error) };
+      throw new Error(`readFields failed on ${key}, block root ${index} (${component}): ${error?.message ?? error}`);
     }
   };
   return entries.map(([key, html]) => {
     const template = document.createElement('template');
     template.innerHTML = html;
     const seen = Object.fromEntries(Object.entries(shapes).map(([name, count]) => [name, count(template.content)]));
-    return [key, [...template.content.querySelectorAll('[data-component]')].map(rootFields), seen];
+    return [key, [...template.content.querySelectorAll('[data-component]')].map(rootFields(key)), seen];
   });
 }
 

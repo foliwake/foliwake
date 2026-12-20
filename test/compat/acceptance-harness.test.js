@@ -1,19 +1,15 @@
 // The acceptance harness of container-blocks §6.1 (tools/compat/acceptance.mjs) without a browser: what the
-// comparison reports for each kind of difference, the kit exception, the allowlist and its unused entries, the
-// manifest rules and the changed test files between two checkouts. The browser part (readFields) runs in
-// test/compat/acceptance-collect.test.js.
+// comparison reports for each kind of difference, the kit exception, the manifest rules and when a run is
+// complete. The allowlist and the test files: acceptance-allowlist.test.js; processes and site compilation:
+// acceptance-collectors.test.js; the browser part (readFields): acceptance-collect.test.js.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { test } from 'node:test';
 
-import { applyAllowlist, parseAllowlist } from '../../tools/compat/acceptance/allowlist.mjs';
 import { compareSnapshots } from '../../tools/compat/acceptance/compare.mjs';
+import { completenessProblems } from '../../tools/compat/acceptance/completeness.mjs';
+import { SHAPES } from '../../tools/compat/acceptance/fields.mjs';
 import { sitesOf } from '../../tools/compat/acceptance/manifest.mjs';
-import { testChanges } from '../../tools/compat/acceptance/tests.mjs';
 
 const KIT = '_foliwake/block-kit.js';
 const DIAGNOSTIC = { code: 'X_ONE', severity: 'warning', file: 'a.md', line: 1, column: 1, message: 'm', fix: null };
@@ -31,7 +27,7 @@ function site(overrides = {}) {
   };
 }
 
-const snapshot = (sites) => ({ engine: { root: '/engine' }, sites });
+const snapshot = (sites, kitDigest = 'k1') => ({ engine: { root: '/engine', kitDigest }, sites });
 const differencesOf = (before, after) => compareSnapshots(snapshot(before), snapshot(after)).differences;
 const kinds = (differences) => differences.map((difference) => `${difference.kind} ${difference.key}`);
 
@@ -89,18 +85,34 @@ test('pack digest, signatures, blocks.json, examples and fields are each compare
   ]);
 });
 
-test('a changed kit digest and the release ID that follows from it are excepted, nothing else', () => {
-  const kitOnly = {
-    id: 'cd_2',
-    record: { schema: 'code-release/1', files: { [KIT]: 'k2', 'a.js': 'a1' } },
-    problems: [],
-  };
-  const result = compareSnapshots(snapshot({ s: site() }), snapshot({ s: site({ release: kitOnly }) }));
-  assert.deepEqual(result.differences, []);
-  assert.deepEqual(kinds(result.excepted), [`release.record files/${KIT}`, 'release.id ']);
-  const more = { ...kitOnly, record: { ...kitOnly.record, files: { [KIT]: 'k2', 'a.js': 'a2' } } };
-  const both = compareSnapshots(snapshot({ s: site() }), snapshot({ s: site({ release: more }) }));
-  assert.deepEqual(kinds(both.differences), ['release.record files/a.js']);
+function release(files, id = 'cd_2') {
+  return { id, record: { schema: 'code-release/1', files }, problems: [] };
+}
+
+function compareKits(afterRelease, afterKit = 'k2') {
+  return compareSnapshots(snapshot({ s: site() }), snapshot({ s: site({ release: afterRelease }) }, afterKit));
+}
+
+test("a kit digest that changed with the engines' kits, and the release ID, are excepted; nothing else", () => {
+  const kitOnly = compareKits(release({ [KIT]: 'k2', 'a.js': 'a1' }));
+  assert.deepEqual(kitOnly.differences, []);
+  assert.deepEqual(kinds(kitOnly.excepted), [`release.record files/${KIT}`, 'release.id ']);
+  const more = compareKits(release({ [KIT]: 'k2', 'a.js': 'a2' }));
+  assert.deepEqual(kinds(more.differences), ['release.record files/a.js']);
+  assert.deepEqual(kinds(more.excepted), [`release.record files/${KIT}`]);
+});
+
+test('a kit removed from the record is a difference (the release ID follows from it)', () => {
+  const removed = compareKits(release({ 'a.js': 'a1' }));
+  assert.deepEqual(kinds(removed.differences), [`release.record files/${KIT}`]);
+  assert.deepEqual(removed.excepted, []);
+});
+
+test("a kit digest that is not the after engine's kit is a difference", () => {
+  const other = compareKits(release({ [KIT]: 'k3', 'a.js': 'a1' }));
+  assert.deepEqual(kinds(other.differences), [`release.record files/${KIT}`]);
+  const unchangedKit = compareKits(release({ [KIT]: 'k2', 'a.js': 'a1' }), 'k1');
+  assert.deepEqual(kinds(unchangedKit.differences), [`release.record files/${KIT}`]);
 });
 
 test('a release ID that changes with an identical record is a difference', () => {
@@ -114,98 +126,46 @@ test('release problems are compared', () => {
   assert.ok(found.includes('release.problems added'));
 });
 
-test('the allowlist allows what it names, by kind, site and key globs and code; the rest fails', () => {
-  const differences = [
-    { site: 'lessons', kind: 'page.diagnostics', key: 'ge/a.md', change: 'added', code: 'REFERENCE_UNKNOWN' },
-    { site: 'lessons', kind: 'page.diagnostics', key: 'ge/b.md', change: 'added', code: 'OTHER' },
-    { site: '(engine)', kind: 'tests', key: 'test/content/site-blocks.test.js', change: 'modified' },
-  ];
-  const allowlist = parseAllowlist({
-    entries: [
-      { kind: 'page.diagnostics', site: 'less*', key: 'ge/*', code: 'REFERENCE_UNKNOWN', reason: 'now an error' },
-      { kind: 'tests', key: 'test/content/site-blocks.test.js', reason: 'a link in a list item is valid' },
-      { kind: 'page.body', reason: 'matches nothing' },
-    ],
-  });
-  const { allowed, failing, unused } = applyAllowlist(differences, allowlist);
-  assert.deepEqual(
-    allowed.map((d) => d.reason),
-    ['now an error', 'a link in a list item is valid'],
-  );
-  assert.deepEqual(
-    failing.map((d) => d.key),
-    ['ge/b.md'],
-  );
-  assert.deepEqual(unused, [{ kind: 'page.body', reason: 'matches nothing' }]);
-});
-
-test('an allowlist entry needs a kind and a reason', () => {
-  assert.throws(() => parseAllowlist({ entries: [{ kind: 'tests' }] }), /"reason" is required/);
-  assert.throws(() => parseAllowlist({ entries: [{ reason: 'why' }] }), /"kind" is required/);
-  assert.deepEqual(parseAllowlist({}), []);
-});
-
 test('the manifest resolves paths against its folder and refuses unclear or repeated sites', () => {
-  const sites = sitesOf(
-    {
-      sites: [
-        { name: 'a', config: 'a/foliwake.config.json' },
-        { name: 'b', root: '../b' },
-      ],
-    },
-    '/m',
-    [],
-  );
-  assert.deepEqual(sites, [
-    { name: 'a', config: '/m/a/foliwake.config.json', site: undefined },
-    { name: 'b', root: '/b' },
+  const listed = [
+    { name: 'a', config: 'a/foliwake.config.json', release: true },
+    { name: 'b', root: '../b' },
+  ];
+  assert.deepEqual(sitesOf({ sites: listed }, '/m', []), [
+    { name: 'a', config: '/m/a/foliwake.config.json', site: undefined, release: true },
+    { name: 'b', root: '/b', release: false },
   ]);
   assert.throws(() => sitesOf({ sites: [{ name: 'a', config: 'x', root: 'y' }] }, '/m', []), /exactly one/);
+  assert.throws(() => sitesOf({ sites: [{ name: 'a', root: 'x', release: 'yes' }] }, '/m', []), /"release"/);
   assert.throws(() => sitesOf({ sites: [{ name: 'f', root: 'x' }] }, '/m', [{ name: 'f', root: '/f' }]), /twice/);
   assert.deepEqual(sitesOf({ engineFixtures: false }, '/m', [{ name: 'f', root: '/f' }]), []);
 });
 
-function git(cwd, ...args) {
-  return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 30_000 });
+const ALL_SHAPES = Object.fromEntries(SHAPES.map((shape) => [shape, 1]));
+const FULL_SITES = [
+  ...['one', 'two', 'three'].map((name) => ({ name })),
+  { name: 'four', release: true },
+  { name: 'fixture/x', engine: true },
+];
+
+function compiled(release = { id: 'cd_1', problems: [] }, seen = ALL_SHAPES) {
+  const sites = { four: { release, seen }, 'fixture/x': { release: { id: null, problems: ['meant to fail'] } } };
+  return snapshot(sites);
 }
 
-async function repositoryWithTests(dir) {
-  const before = path.join(dir, 'before');
-  await mkdir(path.join(before, 'test'), { recursive: true });
-  for (const name of ['kept', 'changed', 'deleted'])
-    await writeFile(path.join(before, 'test', `${name}.test.js`), name);
-  git(before, 'init', '-q');
-  git(before, 'add', 'test');
-  git(
-    before,
-    '-c',
-    'user.name=t',
-    '-c',
-    'user.email=t@example.com',
-    '-c',
-    'commit.gpgsign=false',
-    'commit',
-    '-q',
-    '-m',
-    'tests',
-  );
-  const after = path.join(dir, 'after');
-  git(before, 'worktree', 'add', '-q', '--detach', after);
-  return { before, after };
-}
+const problemsOf = (sites, before, after = before) => completenessProblems({ sites, snapshots: { before, after } });
 
-test('changed and deleted test files are differences of kind tests; new ones are not', async () => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'fw-acceptance-tests-'));
-  try {
-    const { before, after } = await repositoryWithTests(dir);
-    await writeFile(path.join(after, 'test', 'changed.test.js'), 'changed again');
-    await unlink(path.join(after, 'test', 'deleted.test.js'));
-    await writeFile(path.join(after, 'test', 'new.test.js'), 'new');
-    const found = (await testChanges(before, after)).map((d) => `${d.change} ${d.key}`);
-    assert.deepEqual(found, ['modified test/changed.test.js', 'deleted test/deleted.test.js']);
-    await writeFile(path.join(before, 'test', 'kept.test.js'), 'dirty');
-    await assert.rejects(testChanges(before, after), /uncommitted changes under test/);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+test('a run of four manifest sites, the engine fixtures, every shape and the marked releases is complete', () => {
+  assert.deepEqual(problemsOf(FULL_SITES, compiled()), []);
+});
+
+test('fewer sites, no engine fixtures, a missing shape or a refused marked release make a run incomplete', () => {
+  assert.match(problemsOf(FULL_SITES.slice(1), compiled()).join(), /3 site\(s\) from the manifest/);
+  assert.match(problemsOf(FULL_SITES.slice(0, 4), compiled()).join(), /engine fixtures are left out/);
+  const noAnchor = compiled(undefined, { ...ALL_SHAPES, 'heading anchor in a field': 0 });
+  assert.deepEqual(problemsOf(FULL_SITES, compiled(), noAnchor), ['after: no site has a heading anchor in a field']);
+  const refused = compiled({ id: null, problems: ['missing required file styles/styles.css'] });
+  assert.deepEqual(problemsOf(FULL_SITES, refused, compiled()), [
+    'before: four builds no code release: missing required file styles/styles.css',
+  ]);
 });

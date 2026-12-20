@@ -4,8 +4,18 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
+/** The entries of a code folder; a missing folder has none, any other error stops the run. */
+async function entriesOf(folder) {
+  try {
+    return await readdir(folder, { withFileTypes: true });
+  } catch (error) {
+    if (error?.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
 async function filesUnder(root, relative) {
-  const entries = await readdir(path.join(root, relative), { withFileTypes: true }).catch(() => []);
+  const entries = await entriesOf(path.join(root, relative));
   const found = [];
   for (const entry of entries) {
     const child = `${relative}/${entry.name}`;

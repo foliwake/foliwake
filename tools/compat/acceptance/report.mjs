@@ -23,24 +23,22 @@ export function coverageLines(snapshot) {
   });
 }
 
-/** The shapes of 6.1 summed over every site; a shape no site has is reported as not covered. */
-export function shapeTotals(snapshot) {
-  const totals = {};
-  for (const site of Object.values(snapshot.sites)) {
-    for (const [shape, count] of Object.entries(site.seen ?? {})) totals[shape] = (totals[shape] ?? 0) + count;
-  }
-  return totals;
-}
-
 function shapeLines(totals) {
   return Object.entries(totals).map(([shape, count]) => `  ${count > 0 ? 'seen' : 'NOT COVERED'}: ${shape} (${count})`);
 }
 
 const show = (value) => JSON.stringify(value)?.slice(0, 400);
 
-function describe(difference) {
+/** Kind, site, key and what narrows it: diagnostic code, test name, fingerprint of a reviewed change. */
+function headOf(difference) {
   const code = difference.code ? ` ${difference.code}` : '';
-  const lines = [`${difference.kind} ${difference.site} ${difference.key}${code}: ${difference.change}`];
+  const test = difference.test ? ` › ${difference.test}` : '';
+  const print = difference.fingerprint ? ` [fingerprint ${difference.fingerprint}]` : '';
+  return `${difference.kind} ${difference.site} ${difference.key}${test}${code}${print}`;
+}
+
+function describe(difference) {
+  const lines = [`${headOf(difference)}: ${difference.change}`];
   if ('value' in difference) lines.push(`      ${show(difference.value)}`);
   if ('before' in difference) lines.push(`      before: ${show(difference.before)}`);
   if ('after' in difference) lines.push(`      after:  ${show(difference.after)}`);
@@ -54,9 +52,19 @@ function differenceLines(title, differences) {
   return [title, ...shown, ...rest];
 }
 
+/** Whether a run passes: no difference outside the allowlist, no unused entry, and complete unless partial. */
+export function passed({ failing, unused, incomplete, partial }) {
+  return failing.length === 0 && unused.length === 0 && (partial || incomplete.length === 0);
+}
+
+function resultLine(result) {
+  if (!passed(result)) return 'result: FAIL';
+  return result.partial ? 'result: PASS (a partial run, not the acceptance of container-blocks 6.1)' : 'result: PASS';
+}
+
 /** The printed report of a run. */
-export function reportLines({ before, after, result, unused, totals }) {
-  const { allowed, failing, excepted } = result;
+export function reportLines({ before, after, result, totals }) {
+  const { allowed, failing, excepted, unused, incomplete, partial } = result;
   return [
     `before: ${before.engine.root}`,
     `after:  ${after.engine.root}`,
@@ -66,9 +74,10 @@ export function reportLines({ before, after, result, unused, totals }) {
     ...shapeLines(totals),
     `excepted (the kit's digest and the release ID): ${excepted.length}`,
     `allowed by the allowlist: ${allowed.length}`,
-    ...allowed.map((difference) => `  ${difference.kind} ${difference.site} ${difference.key}: ${difference.reason}`),
+    ...allowed.map((difference) => `  ${headOf(difference)}: ${difference.reason}`),
     ...differenceLines(`DIFFERENCES not on the allowlist: ${failing.length}`, failing),
     ...unused.map((entry) => `UNUSED allowlist entry: ${JSON.stringify(entry)}`),
-    failing.length === 0 && unused.length === 0 ? 'result: PASS' : 'result: FAIL',
+    ...incomplete.map((problem) => `${partial ? 'partial run' : 'INCOMPLETE'}: ${problem}`),
+    resultLine(result),
   ];
 }

@@ -11,6 +11,7 @@
 //
 // `config` names a project configuration (`site` picks one of its sites; optional with one site). Its sources
 // must be working folders (local Markdown). `root` names a folder with its code and a `content/` folder.
+// `"release": true` marks a site that must build a code release in a full run (completeness.mjs).
 // `engineFixtures` (default true) adds the engine's own inputs: every folder of test/fixtures/content, the
 // repository's content/, the sites of test/fixtures/acceptance and the starters of `create-foliwake`.
 import { readdir, readFile, stat } from 'node:fs/promises';
@@ -48,14 +49,15 @@ async function acceptanceFixtures() {
   }));
 }
 
-/** The engine's own sites: content fixtures, the repository's content, acceptance fixtures and starters. */
+/** The engine's own sites (`engine: true`): content fixtures, repository content, acceptance fixtures, starters. */
 export async function engineFixtures() {
-  return [
+  const sites = [
     ...(await contentFolders(CONTENT_FIXTURES, 'fixture/')),
     { name: 'fixture/(repository)', root: REPO },
     ...(await acceptanceFixtures()),
     ...(await contentFolders(STARTERS_ROOT, 'fixture/starter/')),
   ];
+  return sites.map((site) => ({ ...site, engine: true }));
 }
 
 function siteProblem(site, index) {
@@ -66,14 +68,18 @@ function siteProblem(site, index) {
     return `${where} (${site.name}): give exactly one of "config" and "root"`;
   }
   if (site.site !== undefined && typeof site.config !== 'string') return `${where}: "site" goes with "config"`;
+  if (site.release !== undefined && typeof site.release !== 'boolean') {
+    return `${where}: "release" must be true or false`;
+  }
   return null;
 }
 
 function resolveSite(site, dir) {
+  const release = site.release === true;
   if (typeof site.config === 'string') {
-    return { name: site.name, config: path.resolve(dir, site.config), site: site.site };
+    return { name: site.name, config: path.resolve(dir, site.config), site: site.site, release };
   }
-  return { name: site.name, root: path.resolve(dir, site.root) };
+  return { name: site.name, root: path.resolve(dir, site.root), release };
 }
 
 /** The checked sites of `manifest`, its own first, then the engine fixtures unless it turns them off. */

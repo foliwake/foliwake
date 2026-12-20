@@ -15,7 +15,9 @@
 //   release.id           the code release ID while the record is otherwise identical
 //   fields               readFields of the block roots of a page or example (key: page source or example)
 // The kit's digest in the record, and the release ID that follows from it, are expected to change with the
-// kit (container-blocks §6.1): they are returned as `excepted`, not as differences.
+// kit (container-blocks §6.1): they are returned as `excepted`, not as differences, but only when the entry is
+// in both records and each digest is that of its own engine's kit (`engine.kitDigest` of the snapshot). A kit
+// added to or removed from the record, or a digest of other bytes, is a difference.
 import { canonical, excerpt, keyedDiff, listDiff } from './diff.mjs';
 
 /** Record files that may change with the engine: its block kit. */
@@ -70,14 +72,19 @@ function recordEntries(record) {
   return entries;
 }
 
-const isExceptedEntry = (key) => EXCEPTED_RECORD_FILES.some((file) => key === `files/${file}`);
+/** A record entry that changed exactly as the engines' kits did. */
+function isExceptedEntry(difference, kits) {
+  if (!EXCEPTED_RECORD_FILES.some((file) => difference.key === `files/${file}`)) return false;
+  if (difference.change !== 'changed') return false;
+  return difference.before === kits.before && difference.after === kits.after;
+}
 
-function compareRelease(add, except, before, after) {
+function compareRelease(add, except, { before, after, kits }) {
   listDiff(before.problems, after.problems, (change, value) =>
     add({ kind: 'release.problems', key: '', change, value }),
   );
   const record = { excepted: [], other: [] };
-  const sort = (difference) => (isExceptedEntry(difference.key) ? record.excepted : record.other).push(difference);
+  const sort = (difference) => (isExceptedEntry(difference, kits) ? record.excepted : record.other).push(difference);
   compareValues(sort, 'release.record', recordEntries(before.record), recordEntries(after.record));
   record.other.forEach(add);
   record.excepted.forEach(except);
@@ -87,12 +94,12 @@ function compareRelease(add, except, before, after) {
   else add(difference);
 }
 
-function compareSite(add, except, before, after) {
+function compareSite(add, except, { before, after, kits }) {
   comparePages(add, before.pages, after.pages);
   compareDiagnostics(add, before.diagnostics, after.diagnostics);
   compareValues(add, 'examples', examplesByBlock(before.examples), examplesByBlock(after.examples));
   compareBlocks(add, before.blocks, after.blocks);
-  compareRelease(add, except, before.release, after.release);
+  compareRelease(add, except, { before: before.release, after: after.release, kits });
   compareValues(add, 'fields', before.fields, after.fields);
 }
 
@@ -100,12 +107,13 @@ function compareSite(add, except, before, after) {
 export function compareSnapshots(before, after) {
   const differences = [];
   const excepted = [];
+  const kits = { before: before.engine.kitDigest, after: after.engine.kitDigest };
   keyedDiff(before.sites, after.sites, {
     missing: (site, change) => differences.push({ site, kind: 'site', key: site, change }),
     same: (site, a, b) => {
       const add = (difference) => differences.push({ site, ...difference });
       const except = (difference) => excepted.push({ site, ...difference });
-      compareSite(add, except, a, b);
+      compareSite(add, except, { before: a, after: b, kits });
     },
   });
   return { differences, excepted };

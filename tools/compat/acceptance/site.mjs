@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { codeInputs } from './code-inputs.mjs';
+import { listDiff } from './diff.mjs';
 
 /**
  * A configured site with its state in `workDir`, so the harness never touches the site's own state.
@@ -85,16 +86,33 @@ function sourcesDiagnostics(engine, siteCode, target) {
   return [engine.diagnostics.makeDiagnostic({ code: 'SITE_CONFIG_INVALID', file: 'site.yaml', message: problem })];
 }
 
+/** A content folder that cannot be read compiles no page: that site cannot be compared at all. */
+function assertContentRead(built) {
+  const failed = built.diagnostics.find((diagnostic) => diagnostic.code === 'CONTENT_READ_FAILED');
+  if (failed) throw new Error(`${failed.code} ${failed.file}: ${failed.message}`);
+}
+
+/** Diagnostics of the build that no page carries. */
+function buildOnlyDiagnostics(built) {
+  const found = [];
+  const pageDiagnostics = built.pages.flatMap((page) => page.diagnostics);
+  listDiff(pageDiagnostics, built.diagnostics, (change, value) => {
+    if (change === 'added') found.push(value);
+  });
+  return found;
+}
+
 /** The diagnostics `page check` adds to the pages' own: descriptor, definitions, sources, used blocks, examples. */
-async function siteDiagnostics(engine, { target, siteCode, pages, rendered }) {
+async function siteDiagnostics(engine, { target, siteCode, built, rendered }) {
   const { COMPONENT_SCHEMAS, HTML_CONTRACT } = engine.content;
   const cwd = target.codeRoot;
   const schemaNames = Object.keys(COMPONENT_SCHEMAS);
   return [
+    ...buildOnlyDiagnostics(built),
     ...(await engine.descriptorCheck.checkDescriptor({ cwd, htmlContract: HTML_CONTRACT, schemaNames })),
     ...siteCodeDiagnostics(engine, siteCode),
     ...sourcesDiagnostics(engine, siteCode, target),
-    ...(await engine.descriptorCheck.checkUsedComponents({ cwd, pages })),
+    ...(await engine.descriptorCheck.checkUsedComponents({ cwd, pages: built.pages })),
     ...engine.examples.exampleDiagnostics(rendered),
     ...engine.examples.presetDiagnostics(rendered, siteCode.pack),
   ];
@@ -123,10 +141,11 @@ export async function compileSite(engine, spec, workDir) {
   const content = await target.openContent();
   try {
     const built = await buildPages(engine, target, siteCode, content, workDir);
+    assertContentRead(built);
     const rendered = await engine.examples.renderBlockExamples({ codeRoot: target.codeRoot, siteCode });
     return {
       pages: pagesBySource(built.pages),
-      diagnostics: await siteDiagnostics(engine, { target, siteCode, pages: built.pages, rendered }),
+      diagnostics: await siteDiagnostics(engine, { target, siteCode, built, rendered }),
       examples: rendered,
       blocks: blocksOf(engine, siteCode),
       release: await releaseOf(engine, target.codeRoot),

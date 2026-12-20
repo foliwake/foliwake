@@ -4,6 +4,11 @@
 //
 //   node tools/compat/acceptance.mjs --before <engine-root> --after <engine-root>
 //        [--sites <manifest.json>] [--allow <allowlist.json>] [--report <report.json>] [--timeout <seconds>]
+//        [--partial]
+//
+// A full run is the acceptance: it also fails when the run is incomplete (fewer than four manifest sites, no
+// engine fixtures, a shape of §6.1 that no site has, a site marked `release` that builds none;
+// acceptance/completeness.mjs). `--partial` compares whatever is listed and says that it is not the acceptance.
 //
 // Each engine root is a checkout of this repository with its dist/ built (`node tools/build.mjs`); for a base
 // commit: `git worktree add --detach <dir> origin/main`, then `pnpm install --frozen-lockfile` and the build
@@ -12,17 +17,18 @@
 // record (the kit's digest and the release ID excepted) and `readFields` of every block root in Google Chrome;
 // for the engines, every changed test file under test/. Sites: tools/compat/acceptance/manifest.mjs.
 // Allowlist: tools/compat/acceptance/allowlist.mjs. Exit status: 0 pass, 1 differences, 2 the run failed.
-import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, promisify } from 'node:util';
+import { parseArgs } from 'node:util';
 
 import { applyAllowlist, readAllowlist } from './acceptance/allowlist.mjs';
+import { collectBoth } from './acceptance/collectors.mjs';
 import { compareSnapshots } from './acceptance/compare.mjs';
+import { completenessProblems, shapeTotals } from './acceptance/completeness.mjs';
 import { readManifest } from './acceptance/manifest.mjs';
-import { reportLines, shapeTotals } from './acceptance/report.mjs';
+import { passed, reportLines } from './acceptance/report.mjs';
 import { testChanges } from './acceptance/tests.mjs';
 
 const COLLECT = fileURLToPath(new URL('./acceptance/collect.mjs', import.meta.url));
@@ -35,6 +41,7 @@ const OPTIONS = {
   allow: { type: 'string' },
   report: { type: 'string' },
   timeout: { type: 'string' },
+  partial: { type: 'boolean' },
 };
 
 class UsageError extends Error {}
@@ -54,33 +61,20 @@ function optionsOf(argv) {
     allow: resolve(values.allow),
     report: resolve(values.report),
     timeoutMs: timeout * 1000,
+    partial: values.partial === true,
   };
 }
 
-/** One engine's snapshot, collected in its own process under a hard timeout. */
-async function snapshotOf(engineRoot, sitesFile, dir, name, timeoutMs) {
-  const out = path.join(dir, `${name}.json`);
-  const options = { timeout: timeoutMs, killSignal: 'SIGTERM', maxBuffer: 16 * 1024 * 1024 };
+/** Both engines' snapshots, collected in a run folder this process owns and removes after both have exited. */
+async function snapshots(options, sites) {
+  const runDir = await mkdtemp(path.join(os.tmpdir(), 'fw-acceptance-run-'));
   try {
-    await promisify(execFile)(process.execPath, [COLLECT, engineRoot, sitesFile, out], options);
-  } catch (error) {
-    const reason = error.killed ? `timed out after ${timeoutMs / 1000} s` : String(error.stderr || error.message);
-    throw new Error(`the ${name} engine (${engineRoot}) failed: ${reason.trim()}`);
-  }
-  return JSON.parse(await readFile(out, 'utf8'));
-}
-
-async function collectBoth(options, sites) {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'fw-acceptance-run-'));
-  try {
-    const sitesFile = path.join(dir, 'sites.json');
+    const sitesFile = path.join(runDir, 'sites.json');
     await writeFile(sitesFile, JSON.stringify({ sites }));
-    return await Promise.all([
-      snapshotOf(options.before, sitesFile, dir, 'before', options.timeoutMs),
-      snapshotOf(options.after, sitesFile, dir, 'after', options.timeoutMs),
-    ]);
+    const engines = { before: options.before, after: options.after };
+    return await collectBoth({ script: COLLECT, runDir, sitesFile, engines, timeoutMs: options.timeoutMs });
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    await rm(runDir, { recursive: true, force: true });
   }
 }
 
@@ -90,14 +84,15 @@ async function run(argv) {
   const sites = await readManifest(options.sites);
   const allowlist = await readAllowlist(options.allow);
   const tests = await testChanges(options.before, options.after);
-  const [before, after] = await collectBoth(options, sites);
+  const [before, after] = await snapshots(options, sites);
   const compared = compareSnapshots(before, after);
   const applied = applyAllowlist([...tests, ...compared.differences], allowlist);
-  const result = { ...applied, excepted: compared.excepted };
+  const incomplete = completenessProblems({ sites, snapshots: { before, after } });
+  const result = { ...applied, excepted: compared.excepted, incomplete, partial: options.partial };
   const totals = shapeTotals(after);
-  console.log(reportLines({ before, after, result, unused: applied.unused, totals }).join('\n'));
+  console.log(reportLines({ before, after, result, totals }).join('\n'));
   if (options.report) await writeFile(options.report, `${JSON.stringify({ ...result, shapes: totals }, null, 1)}\n`);
-  return applied.failing.length === 0 && applied.unused.length === 0 ? 0 : 1;
+  return passed(result) ? 0 : 1;
 }
 
 try {
