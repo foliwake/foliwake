@@ -7,6 +7,7 @@ import { createsRef, refPrecondition, restoredRefWrite } from './commit-ref.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import type { reviewRecheck } from './expected-version.js';
+import type { recordSizeGate } from './size-gate.js';
 import { required } from './facts.js';
 import type { FoundRef } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
@@ -31,9 +32,11 @@ function fenceFirstCas(store: Store, intent: PublishIntent, current: FoundRef): 
 /** Whether the review of an intent still holds, and the hold of a create-only CAS it refuses. */
 export function casReview(
   { db, ts }: PublisherCore,
-  steps: Pick<PublisherSteps, 'result'> & Pick<ReturnType<typeof reviewRecheck>, 'recheckReviewed'>,
+  steps: Pick<PublisherSteps, 'result'> &
+    Pick<ReturnType<typeof reviewRecheck>, 'recheckReviewed'> &
+    Pick<ReturnType<typeof recordSizeGate>, 'recoveryRefusal'>,
 ) {
-  const { result, recheckReviewed } = steps;
+  const { result, recheckReviewed, recoveryRefusal } = steps;
 
   // A create-only first CAS (init) that has not landed, now refused by its review (its code is
   // damaged): there is no reference whose token a fence could change, and none is written for it.
@@ -54,11 +57,12 @@ export function casReview(
   async function reviewRefusal(intent: PublishIntent): Promise<PublishError | null> {
     try {
       await recheckReviewed(intent, required(intent.target, 'target', intent));
-      return null;
     } catch (error) {
       if (error instanceof PublishError) return error;
       throw error;
     }
+    // The size gate holds for the write it resends too (size-gate.ts recoveryRefusal).
+    return recoveryRefusal(intent);
   }
 
   return { holdUnlandedCreate, reviewRefusal };

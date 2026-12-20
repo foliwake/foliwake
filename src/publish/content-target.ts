@@ -34,6 +34,7 @@ import {
   withoutMarkdown,
 } from './records.js';
 import type { PublisherSteps } from './step-types.js';
+import { SIZE_GATE_STAMP } from './size-gate.js';
 import type { Store } from '../store/types.js';
 
 // Live content publication (a content-only release): a new or
@@ -238,6 +239,7 @@ export function targetRecords(
     const srRecord: SiteReleaseRecord = {
       schema: 'site-release/1',
       site,
+      size_gate: SIZE_GATE_STAMP,
       content_release: crId,
       code_release: basis.codeRelease,
       html_contract: basis.crRecord.html_contract,

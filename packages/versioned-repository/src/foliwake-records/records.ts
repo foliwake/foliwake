@@ -76,6 +76,11 @@ export type SiteReleaseOperationKind = 'content_publish' | 'unpublish' | 'code_r
 export interface SiteReleaseRecord {
   schema: 'site-release/1';
   site: string;
+  /**
+   * The size gate's stamp (releases contract §4.1): written by every publisher that measures its releases. A
+   * channel whose current release lacks it has not had a release under the gate yet.
+   */
+  size_gate?: 1;
   content_release: ContentReleaseId;
   code_release: CodeReleaseId;
   html_contract: number;

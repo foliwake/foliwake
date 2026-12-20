@@ -44,6 +44,7 @@ export const recoverySchema = z.object({
     interrupted: z.number(),
     branches: z.number(),
     blockWarnings: z.array(z.object({ code: z.string(), block: z.string(), pages: z.array(z.string()), message: z.string() })),
+    recordSizeWarnings: z.array(z.object({ operationId: z.string(), code: z.string(), message: z.string() })),
     cacheRefresh,
     live: z.object({ generation: z.number(), siteRelease: z.string() }).nullable(),
     pendingInvalidations: z.number(),

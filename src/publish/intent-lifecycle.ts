@@ -52,7 +52,9 @@ function resultSteps(core: PublisherCore) {
     if (intent.code_release) out.codeRelease = intent.code_release;
     if (intent.source_revision) out.sourceRevision = intent.source_revision;
     if (intent.block_warnings && intent.block_warnings.length > 0) out.blockWarnings = intent.block_warnings;
-    if (intent.record_size_warning) out.recordSizeWarning = intent.record_size_warning;
+    // The warning says the release was committed: only a committed result carries it.
+    const sizeWarning = intent.record_size_warning;
+    if (sizeWarning && COMMITTED_STATES.has(out.state)) out.recordSizeWarning = sizeWarning;
     if (intent.source_repository) out.sourceRepository = intent.source_repository;
     const message = extra.message ?? intent.message;
     if (message) out.message = message;

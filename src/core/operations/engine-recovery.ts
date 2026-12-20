@@ -5,6 +5,7 @@
 import type { CoreRuntime } from '../runtime.js';
 import type { Scrub } from '../scrub.js';
 import { messageScrub } from '../message-scrub.js';
+import type { PublishResult } from '../../publish/publisher-types.js';
 
 export interface CacheRefresh {
   state: 'done' | 'pending';
@@ -22,10 +23,24 @@ export interface EngineRecovery {
   /** Interrupted branch selections the branch manager settled. */
   branches: number;
   blockWarnings: Array<{ code: string; block: string; pages: string[]; message: string }>;
+  /** Releases recovery committed over the size gate's budget (src/publish/size-gate.ts), one per operation. */
+  recordSizeWarnings: Array<{ operationId: string; code: string; message: string }>;
   /** Without a wait: the refreshes run right away. With one: also those that came due by its deadline. */
   cacheRefresh: CacheRefresh;
   live: { generation: number; siteRelease: string } | null;
   pendingInvalidations: number;
+}
+
+/** The size gate's warnings of the operations recovery settled, scrubbed. */
+export function recordSizeWarningsOf(
+  operations: readonly PublishResult[],
+  scrubMessage: (text: string) => string,
+): EngineRecovery['recordSizeWarnings'] {
+  return operations.flatMap(({ operationId, recordSizeWarning }) =>
+    recordSizeWarning
+      ? [{ operationId, code: recordSizeWarning.code, message: scrubMessage(recordSizeWarning.message) }]
+      : [],
+  );
 }
 
 export async function recoverEngine(runtime: CoreRuntime, siteId: string, { waitMs, scrub }: { waitMs: number | null; scrub: Scrub }): Promise<EngineRecovery> {
@@ -57,6 +72,7 @@ export async function recoverEngine(runtime: CoreRuntime, siteId: string, { wait
           pages: warning.pages,
           message: scrubMessage(warning.message),
         })),
+      recordSizeWarnings: recordSizeWarningsOf(recovered.operations, scrubMessage),
       cacheRefresh: {
         state: unfinished ? 'pending' : 'done',
         processed: recovered.invalidations.processed + (refresh?.processed ?? 0),

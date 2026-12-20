@@ -47,6 +47,7 @@ import {
 } from './records.js';
 import type { PublisherSteps } from './step-types.js';
 import { knownCodeFileKeys } from './upload-session.js';
+import { SIZE_GATE_STAMP } from './size-gate.js';
 import { sectionsSourceProblem } from '../content/site-code.js';
 import * as timings from '../observability/timings.js';
 import { StoreError } from '../store/errors.js';
@@ -305,6 +306,7 @@ export function initOp({ store, db, site, ts }: PublisherCore, steps: InitSteps)
       const srRecord: SiteReleaseRecord = {
         schema: 'site-release/1',
         site,
+        size_gate: SIZE_GATE_STAMP,
         content_release: crId,
         code_release: cdId,
         html_contract: htmlContract,
