@@ -1,0 +1,545 @@
+# Structured content: models, collections and entity bindings
+
+Status: **draft.** The file formats, `project`, the records and their digests are implemented by
+`@foliwake/tabular-core` ([packages/tabular-core](../../packages/tabular-core)), with golden vectors (§9). **The
+engine does not read `models/` or `collections/` yet**: no page can reference an entity, and a site without these
+folders sees no change. Reading tables from sources, previews and publication with bindings, model changes,
+outputs and row pages come with later changes, each of which amends this document.
+
+Foliwake content has four things:
+
+| Thing | What it is | Who owns it | How content names it |
+|---|---|---|---|
+| **Page** | a document: text and blocks | the author | a path |
+| **Block** | a piece of a page with fields and code | the developer, in site code | `:::name` or a Docs table |
+| **File** | bytes used whole: a picture, a sound, a map, an indexed file | author or developer | `asset:<name>` or a path |
+| **Entity** | a record with named fields that a page can read | the author, in a Sheet or a table file | `<collection>:<key>` |
+
+A file is consumed as bytes; an entity is consumed through its declared fields. The table a collection is read
+from is neither: it is a private input and is never served.
+
+One rule says how entities reach visitors: **values written into a page travel with the page**. They are previewed,
+published and rolled back with it. A page records which collection versions it was rendered from (§6); a source is
+never read at publication.
+
+## 1. Terms and names
+
+### 1.1 Terms
+
+- **Model**: the fields of one kind of entity and their types. `models/<name>.json` in site code (§2).
+- **Collection**: a named set of entities of one model, read from one place (a Sheet tab, a CSV, JSON or JSONL
+  file). `collections/<name>.json` in site code (§3). Several collections may share a model.
+- **Entity**: one row of a collection. Its identity is `(collection, scope, key)` (§2.6).
+- **Reference**: `<collection>:<key>`, written in text or in a block field; `<collection>:*` names the whole
+  collection. The syntax and HTML of references in text are those of
+  [content-components.md](content-components.md) §3.7.
+- **Raw table**: the cells a source gave for the columns a collection maps, stored privately with the source's
+  snapshot. The stored format is defined with the source capability that reads tables.
+- **Mapping**: where a field's cells are read: the source item and a column per field (§3.2, §3.3).
+- **Rules**: what shapes values and exposure: the model, the row rule, the scope and the normalizer (§4.2).
+- **Collection version**: the immutable, normalized rows of one collection under one set of rules (§4).
+- **Uses record**: what one page took from collections, per occurrence (§6.2).
+- **Binding**: the versions a page was rendered from and the digest of its uses record (§6.3).
+
+### 1.2 Names
+
+| Name | Rule |
+|---|---|
+| model, collection | `[a-z][a-z0-9-]{0,31}`: the file name without `.json` |
+| reserved collection names | `asset`, `page`, `pages`, `http`, `https`, `mailto`, `tel`, `data` |
+| model field | `[a-z][a-z0-9_]{0,31}`, the rule of page fields |
+| key | 1 to 64 of `A-Z a-z 0-9 . _ -`, starting with a letter or a digit (§2.6) |
+| language | `[a-z]{2,3}(-[A-Za-z0-9]{2,8})*`, as a page's `lang` |
+| source | `[a-z][a-z0-9-]{0,39}`, the id of a content source of the site |
+
+A key carries no space, `)`, backtick, `:` or `/`, so both reference forms can hold it. `*` is not a key: it names
+the whole collection.
+
+## 2. Model `foliwake-model/1`
+
+### 2.1 The file
+
+```json
+{
+  "schema": "foliwake-model/1",
+  "label": { "en": "Historical event" },
+  "key": "id",
+  "fields": [
+    { "name": "id", "type": "string", "public": true },
+    { "name": "year", "type": "int", "required": true, "public": true, "label": { "en": "Year" } },
+    { "name": "title", "type": "string", "required": true, "public": true, "localized": true },
+    { "name": "place", "type": "ref", "collection": "places", "public": true },
+    { "name": "picture", "type": "file", "kinds": ["image"], "public": true },
+    { "name": "ready", "type": "bool" }
+  ],
+  "display": { "label": "title", "title": "year" }
+}
+```
+
+| Member | Rule |
+|---|---|
+| `schema` | required, `"foliwake-model/1"` |
+| `fields` | required: 1 to 64 fields (§2.2), names unique. There is no "any other field" |
+| `key` | optional: the name of the key field (§2.6). A model without a key is **keyless** |
+| `display` | optional: what a reference in text shows (§2.5) |
+| `label` | optional: language → text, 1 to 32 languages, texts of 1 to 200 characters |
+| `acknowledgePersonal` | optional: names of public fields that look personal and are meant to be public (§5.3, P4) |
+
+A file is UTF-8 JSON of at most 64 KiB, at most 16 levels deep. A member name twice in one object, an unknown
+member, a wrong type or a missing part is refused with its JSON path (§8); an unknown or missing member is named by
+its own path (`$.fields[1].colour`), a member name twice by `$`. Numbers are whole numbers as written, and `-0` is
+refused. Every text that a record holds (labels, `enum` values, `pattern`, column names, paths, tabs, a `when` text)
+must be canonical text: NFC, well-formed, every code point assigned (indexed-file.md §6.1). So every accepted file
+can be digested.
+
+### 2.2 Fields
+
+| Member | Rule |
+|---|---|
+| `name` | required, a field name (§1.2) |
+| `type` | required (§2.3) |
+| `required` | `true` or `false`, default `false`. A row without a value is an error; else a missing value is `null` |
+| `public` | `true` or `false`, default `false`. Only a public field can reach a visitor (§5.3) |
+| `localized` | `string` and `markdown` only. The source holds one value per language (§3.3) |
+| `label` | a label map, as the model's |
+| type members | the members of §2.3 and §2.4, each only on its own type: `pattern` on an `int` field is refused |
+
+### 2.3 Types
+
+| Type | Value in a version | Own members |
+|---|---|---|
+| `string` | NFC text | `pattern`, `maxLength`, `enum` (§2.4) |
+| `int` | a safe integer | `min`, `max` (§2.4) |
+| `decimal` | decimal text, digits as written (`-?[0-9]{1,40}(\.[0-9]{1,40})?`) | — |
+| `bool` | `true` or `false` | — |
+| `date` | `YYYY-MM-DD` | — |
+| `datetime` | ISO 8601 with an offset ([indexed-file.md](indexed-file.md) §6.2) | — |
+| `json` | canonical JSON, at most 16 levels | exactly one of `paths` (1 to 64 JSON pointers of object members, each leading to a scalar) or `"acknowledgeSubtree": "all of <name> is public"` (P3) |
+| `markdown` | Foliwake Markdown text | — |
+| `ref` | the key of an entity of another collection; a visitor sees the target's display (§5.2) | `collection` (required): that collection's name |
+| `file` | a file reference as written: a path beside the table, a path in site code, or later `asset:<name>` | `kinds` (1 to 5 of `image`, `audio`, `geojson`, `text`, `indexed`); `"from": "code"` for a picture shipped with site code |
+| `url` | a site path or an `https:` address | — |
+
+A localized value in a version is an object of language → text holding the languages that have a value, or `null`
+when none has.
+
+### 2.4 Value checks and `pattern`
+
+| Member | Type | Rule |
+|---|---|---|
+| `maxLength` | `string` | 1 to 65 536 code points. Without it a `string` value has at most 200 |
+| `enum` | `string` | 1 to 256 different texts of 1 to 200 characters; the value is one of them |
+| `min`, `max` | `int` | safe integers, `min` at most `max`; bounds are inclusive |
+| `pattern` | `string` | below |
+
+**Version-1 restrictions.** Each check belongs to the one type above; on any other type it is refused. So these
+combinations are not supported in this version: `min` and `max` on `decimal`, `date` or `datetime`; `maxLength`,
+`pattern` and `enum` on `markdown` or `url`; `enum` on `int`; `localized` on any type but `string` and `markdown`.
+On a localized `string`, the checks apply to each language's text. A later version may add combinations; it will
+not change what the supported ones mean.
+
+`pattern` is a regular expression in **RE2 syntax**: no back-references, no look-around, no possessive or atomic
+groups. It is matched against the **whole** value, as RE2's full match: `^` and `$` are allowed and change nothing.
+The source has 1 to 256 code points; a repetition count is at most 1 000, also as the product of nested counts; and
+the compiled program has at most 1 000 instructions. The reference implementation compiles and matches with
+**re2js 2.11.0** (MIT licence, pure JavaScript, a port of RE2), whose matcher runs in time linear in the value's
+length; the program limit bounds the constant. So no pattern can stall the reading of a table. The instruction
+count is that of this pinned version, so it is deterministic; it bounds work, not wall-clock time, and changing the
+re2js version is a change of this contract that is reviewed as one. Every pattern
+of a references table in use (`^[0-9A-Z]+(?:\.[0-9]+)*$` and the like) is valid RE2 with the same meaning.
+
+`maxLength` is checked before `pattern`, so the matched text is bounded too.
+
+### 2.5 `display`
+
+What a reference in text shows. Two forms:
+
+| Form | Members | Field types |
+|---|---|---|
+| term | `label` (required), `title`, `href` | `label` and `title`: `string`, `int`, `decimal`, `date`, `datetime`; `href`: `url` |
+| picture | `image` and `alt` (required), `width`, `height` | `image`: `file`; `alt`: as `label`; `width`, `height`: `int` |
+
+Each member names a field of the model. **Every field it names must be public** (§5.3). The display fields, in
+the order of the table above without repeats, are the field list `project` is called with for a reference in text
+and for the child row of a `ref` (§6.2).
+
+### 2.6 The key
+
+- `key` names one `string` field that is not localized. **That field must say `"public": true`**: a key appears in
+  `data-ref`. There is no exception for keys.
+- A key value is the key characters of §1.2, in NFC, without white space around it. Case is kept.
+- An entity's identity is `(collection, scope, key)`; the scope is `""` when the collection has none (§3.4). It
+  holds no source id, no row number and no path, so moving a collection to another source changes nothing when
+  the keys are kept.
+- Two rows of one scope whose keys are equal, or differ only in letter case, collide (`COLLECTION_KEY_DUPLICATE`).
+- The developer names the key field; the author types the values. The engine assigns no key. A collection that
+  nothing points at one row of needs no key: it is used whole.
+- A changed key is one entity leaving and another arriving. There are no aliases and no key history.
+
+## 3. Collection `foliwake-collection/1`
+
+### 3.1 The file
+
+```json
+{
+  "schema": "foliwake-collection/1",
+  "model": "event",
+  "from": { "source": "drive", "path": "Data/Events", "tab": "Events" },
+  "fields": { "id": "ID", "title": "Title", "place": "Place", "ready": "Ready?" },
+  "rows": { "when": { "field": "ready", "equals": true } }
+}
+```
+
+| Member | Rule |
+|---|---|
+| `schema` | required, `"foliwake-collection/1"` |
+| `model` | required: a model name; `models/<model>.json` must exist |
+| `from` | required (§3.2) |
+| `fields` | optional: the mapping (§3.3) |
+| `rows` | required: which rows are public (§3.4) |
+| `scope` | optional (§3.4) |
+| `outputs` | optional: files made from the collection (§3.5) |
+| `pages` | refused: pages made from rows are not supported yet |
+
+The file name is the collection's name (§1.2): a reserved name is refused. The general rules of §2.1 apply.
+
+### 3.2 `from`
+
+| Member | Rule |
+|---|---|
+| `source` | optional: the id of a content source **of this site**. Omitted, it is `content`, the site's primary source |
+| `path` | required: the item inside that source's own root: folders and a name (`Data/Events`, `data/places.json`), 1 to 512 characters. No leading `/`, no empty, `.` or `..` segment, no `\` |
+| `tab` | optional, Sheets only: the tab's name, 1 to 100 characters. Omitted: the first tab |
+
+`from.path` is matched against the items the source itself lists under its root; it is never passed upstream as an
+address, and it is never an upstream file ID. The same site code can be used under another source id only by
+naming that id: the default is the primary source and nothing else.
+
+### 3.3 `fields`: the mapping
+
+`fields` maps a model field to the column its cells come from. **It is optional; a field not listed reads the
+column of its own name.** A mapped name must be a field of the model.
+
+- A value is a column name (1 to 256 characters, no control characters) or, for JSON and JSONL sources, a JSON
+  pointer: it starts with `/`, has 1 to 8 segments of 1 to 64 characters, and `~` only as `~0` or `~1`.
+- The mapping is declarative only: no functions, expressions or templates. A transform the vocabulary lacks is done
+  upstream, by a formula column or by the script that writes the file.
+- **Localized fields**, one rule for every source: a localized field whose column is `c` reads one value per
+  language. In a table (a Sheet tab, a CSV file) each language is the column `c.<language>`: `Title.en`, `Title.ka`.
+  In a JSON or JSONL object the member `c` (or the value at the pointer `c`) is an object of language → text:
+  `"title": { "en": "…", "ka": "…" }`. Dotted member names are not read in JSON.
+- Columns that the mapping does not name are never read.
+
+### 3.4 `rows` and `scope`
+
+`rows` states which rows are public (P2), and is exactly one of:
+
+- `{ "when": { "field": <name>, "equals": <value> } }`: a row is taken only when that field's cell equals the value.
+  The field is a `bool` field with `true` or `false`, or a `string` field (not localized) with a text;
+- `{ "acknowledge": "every row of <collection> is public" }`, with the collection's own name.
+
+A row that `when` leaves out is not checked further and is in no version.
+
+`scope` is `{ "field": <name>, "page": <page field> }`. The model field (a `string`, not localized, not the key)
+holds each row's scope; the page field picks the scope of a page; a reference gives the key. Two scopes may hold
+one key, and they are two entities.
+
+### 3.5 `outputs`
+
+Files made from the collection's rows: 1 to 16, targets and names unique. **Every output lists its `fields`;**
+an output without the list is refused with `COLLECTION_NOT_PUBLIC`. There is no "all fields" default.
+
+| Format | Members |
+|---|---|
+| `json` | `target`: a site path ending in `.json` (`/data/menu.json`); `fields` |
+| `fwix` | `name` (1 to 32 of `a-z 0-9 -`), `tag` (as [indexed-file.md](indexed-file.md) §3), `fields`, `key`: 1 to 8 parts, each a field name or `{ "geo": [<lat>, <lng>], "bits": <even, 2 to 60>, "name"?: <cell name> }` |
+
+Key parts and geo inputs are exported too, so each must be one of the output's `fields`. The rules of each format
+(the bytes, the limits, the axis it is published on) come with the change that builds it.
+
+### 3.6 Checks of one site
+
+The models and collections of one code release are checked together, before any row is read:
+
+- at most 50 collections;
+- a collection's model exists; its mapping, `rows.when` and `scope` name fields of that model, of the types of §3.4;
+- every output field is a field of the model and is public (§5.3);
+- a `ref` field names a collection that exists, whose model has a key and a `display`;
+- P4 on the source side: a public field read from a column whose name looks personal needs the acknowledgement;
+- one file per name: a second model or collection of one name is refused, never replaced.
+
+Not checked here, because a site's sources are not part of its code: whether `from.source` is a source of the same
+site entry, and whether its item is a table of a supported format. The reading of tables checks both, under that
+source's own settings and credentials.
+
+### 3.7 Order
+
+A collection's entities are in **source order**: the order of the rows in the Sheet tab or the file. There is no
+sort or filter in a collection or a reference; a block's code sorts and filters what it reads. Sorting the rows in
+the source changes the order of a whole-collection use (§4.4) and no reference.
+
+## 4. Collection versions
+
+### 4.1 Digests
+
+A digest is `sha256:<64 lowercase hex>` of the canonical JSON ([indexed-file.md](indexed-file.md) §6.1) of a
+value. Text in records is NFC and assigned in Unicode 15.1, as there.
+
+### 4.2 The rules blob
+
+```json
+{ "schema": "collection-rules/1", "model": { … }, "rows": { … }, "scope": null,
+  "normalizer": "tabular-normalize/1" }
+```
+
+- `model`: `label`, `key`, `fields`, `display`, `acknowledgePersonal`, every member written out, `null` when absent.
+  Each field is `{ name, type, required, public, localized, label, paths, checks: { pattern, maxLength, enum, min,
+  max }, collection, file: { kinds, fromCode } }`; `paths` is `null` for a `json` field acknowledged whole and for
+  other types. `display` is `{ "kind": "term", label, title, href }` or `{ "kind": "image", image, alt, width,
+  height }`. The model's own file name is not in it.
+- `rows`: `{ "kind": "when", field, equals }` or `{ "kind": "acknowledge" }`; `scope`: `{ field, page }` or `null`.
+- `normalizer`: the version of the rules that turn cells into values (§5.1). A change of those rules is a new name.
+
+The mapping is **not** in the rules: it says where cells are read, not what values mean.
+
+### 4.3 The mapping blob
+
+```json
+{ "schema": "collection-mapping/1", "from": { "source": …, "path": …, "tab": … },
+  "fields": { "<field>": "<column>" } }
+```
+
+Every field of the model is listed, with its own name when the collection does not map it.
+
+### 4.4 Rows, index, listing
+
+- **Rows**: the canonical JSON array of the taken entities in source order. Each entity is an object with every
+  model field, `null` when missing. The **entity digest** is the digest of that object.
+- **Index** (keyed collections only): the array of `[scope, key, entity digest]`, sorted by scope, then key, both by
+  UTF-16 code units. Two versions are compared through their indexes: added, removed and changed in one pass.
+- **Listing**: the digest of the array of entity digests in source order. It sees a reorder. A keyless collection
+  has only this.
+
+### 4.5 The version record and its ID
+
+```json
+{ "schema": "collection-version/1", "collection": "events", "rules": "sha256:…", "keyed": true, "count": 2,
+  "rows": "sha256:…", "index": "sha256:…", "listing": "sha256:…" }
+```
+
+`index` is absent in a keyless version. The version's ID is `cv_<hex>`, the hex of the record's digest.
+**It depends on the rows and the rules, not on where the rows came from**: equal rows under equal rules give one
+ID, from a JSON file or from a Sheet. The record and its blobs are private: no route serves them.
+
+### 4.6 The derivation record
+
+Each derivation writes a small record beside the version it made:
+
+```json
+{ "schema": "collection-derivation/1", "version": "cv_…", "table": "sha256:…", "mapping": "sha256:…",
+  "rules": "sha256:…" }
+```
+
+`table` is the digest of the raw table, `mapping` that of the mapping blob, `rules` that of the rules blob. One
+version may have several. They serve diagnosis and the derivation cache, and prove nothing at publication.
+
+## 5. `derive` and `project`
+
+### 5.1 `derive(raw table, mapping, rules) → version`
+
+A pure function: no clock, no network, no other state. Equal inputs give an equal version.
+
+1. **Columns.** Each model field reads its column (§3.3). A column that the field needs is missing, or a mapped
+   header occurs twice: `COLLECTION_HEADER`. Unknown headers are not an error, and their cells are never read.
+2. **Public rows.** For each data row in source order, `rows.when` is evaluated first, on its own cell. A row it
+   leaves out is skipped. A `when` cell that is neither a boolean nor text is a row error.
+3. **Empty rows.** A row whose mapped cells are all empty is skipped.
+4. **Values.** Each cell becomes a value of its field's type (§2.3), or the row is refused. The model decides the
+   type, never the source: a cell that does not fit is a row error, never an empty value. A missing value is `null`;
+   `required` refuses `null`. CSV and JSON cells follow the typed columns of `@foliwake/tabular-core`. Typed Sheet
+   cells (number, boolean, date serials, formulas, displayed text) are defined with the source capability that
+   reads them.
+5. **Checks.** `maxLength` (or the default 200), then `enum`, `pattern` (§2.4), `min` and `max`.
+6. **Key and scope.** A keyed row needs a key value of §2.6; a row with values and no key is an error. A scoped row
+   needs a non-empty scope text.
+7. **Collisions.** Two keys of one scope that are equal or differ only in case: `COLLECTION_KEY_DUPLICATE`,
+   naming both row numbers. Nothing is derived.
+8. **Version.** The taken rows, in source order, become the version of §4.
+
+An invalid row never reaches a version: the collection's reading fails as a whole. Reports name the tab, the row
+number and the column, never a cell value or a key (P7).
+
+### 5.2 `project(entity, fields, language)`
+
+One function produces everything that can reach a visitor from an entity: reference HTML, block fields, JSON
+outputs, indexed-file payloads and keys, row pages. The entity is the row found by `(collection, scope, key)`.
+
+- `fields` is an explicit list: a `display` (§2.5), a block field's `fields`, an output's `fields`. Each field must
+  be public; `project` refuses a non-public one (`COLLECTION_NOT_PUBLIC`) also when a static check let it through.
+- The result has exactly the listed fields.
+- A localized value is the text of the page's language, else of its primary subtag (`en` for `en-AU`), else of the
+  site's default language, else `null`.
+- A `json` value is cut to its `paths`: members nobody listed are never copied. A listed pointer must lead to a
+  scalar (text, number, boolean, `null`); an object or a list there is refused (`ROW_INVALID`), because it would
+  publish members nobody listed, also ones that the source adds later. A missing member is left out.
+- A `ref` value becomes the target's projected `display`, under the target model's own rule, found in the version
+  the page binds for the target's collection; `null` stays `null`. The key itself is never a projected value: it is
+  the identity the child row records (§6.2). A display names no `ref` field, so a reference is rendered one level
+  deep.
+- A `file` value is the reference as written; its bytes become public when the field is projected.
+
+### 5.3 Public fields only
+
+- A model field is private unless it says `"public": true`. **The key is no exception** (§2.6).
+- Every caller passes an explicit field list. A non-public field in a `display`, an output's `fields` or a block
+  field's `fields`, a non-public key, or an output without `fields` refuses the code release
+  (`COLLECTION_NOT_PUBLIC`). The check runs before any data is read.
+- A collection's input is private. The Sheet, CSV or JSON a collection reads is kept only as a raw table; a page link
+  to it is an error. To offer rows, declare an output with its fields.
+- Row publicness is stated: `rows` is required (P2).
+- **P3**: a `json` field names its paths or acknowledges the whole value (§2.3).
+- **P4**: a public field whose name, a JSON path segment of it, or its mapped column name looks personal (`email`,
+  `phone`, `birth`, …) is refused unless the model lists it in `acknowledgePersonal`. It is a warning against
+  accidents; it cannot show that data is free of personal information.
+- **P5**: opaque payloads are not made from rows. An output built from a collection has row payloads only; an
+  indexed file with a `bytes` payload is written by an application's own builder and is a file, not an output.
+- **P6**: every projected value (text, number, key, and every member name inside a `json` value) is checked against
+  the site's credential values and registered secrets before any page, output or indexed file holding it is
+  written, column by column; a hit refuses the build and names the field and the row number, never the value.
+  Enforced where values are first written: page rendering with bindings and the building of outputs.
+- **Pictures**: a raster picture beside a table goes through the image pipeline of source images. **SVG from a
+  content source is refused**; an SVG is allowed only with `"from": "code"`, as a file under
+  `collections/<name>/` in the site's code, trusted as code is and served with the restrictive headers of code
+  pictures. Enforced when `file` fields are rendered.
+- **P7**: no report holds a cell value or a stored key. A row is named by its tab and number, an entity in a diff by
+  the short hash of its key. A diagnostic on a page may repeat the reference as the author wrote it on that page.
+- **P10**: published stays published. A row that stops being public is in no later version, and older releases keep
+  the values they were published with.
+
+## 6. Entity bindings
+
+### 6.1 Occurrences
+
+An occurrence id (`occ`) says where a reference is and its ordinal there: `body:ref:3`, `block:2:menu`. It is 2 to 4
+segments of `a-z 0-9 _ -` (1 to 64 each) joined by `:`, at most 128 characters. The places and their vocabulary are
+shared with file bindings and are defined with the bindings of pages.
+
+### 6.2 The uses record `entity-uses/1`
+
+A private blob, stored once and named by its digest:
+
+```json
+{ "schema": "entity-uses/1", "uses": [
+  { "occ": "body:ref:3", "as": "events:qld-1859", "scope": "", "fields": ["title", "place"], "took": "sha256:…" },
+  { "occ": "body:ref:3", "via": "place", "as": "places:brisbane", "scope": "", "fields": ["name"],
+    "took": "sha256:…" },
+  { "occ": "block:2:menu", "as": "menu:*", "scope": "", "fields": ["name", "price"], "took": "sha256:…" } ] }
+```
+
+- One use per occurrence, in the order of the page. `as` is the reference, `scope` the scope it resolved in (`""`
+  for none, also on a whole-collection use), `fields` the fields it rendered in the order asked for.
+- **`took`** is the digest of exactly what the use rendered. For one entity: `{ "values": <project(…)>, "files":
+  { <field>: <sha256 of the file's bytes> } }`. `files` holds **exactly** one digest for each rendered `file`
+  field with a value, and nothing else: a missing or an extra digest is refused. For the whole collection:
+  `{ "rows": [ { "key"?, "values", "files" }, … ] }` in source order, so it covers the order. A row of a keyed
+  collection carries its `key` whatever fields are rendered, because its HTML carries `data-ref`: renaming keys
+  under equal labels changes `took`. A row of a keyless collection has no `key`.
+- `values` holds what `project` gives (§5.2): a `ref` field's value there is the target's projected display.
+- **A `ref` is a use of its own**: a child row right after its parent, with the parent's `occ`, the field it came
+  through (`via`), the target's reference and scope, the target's display fields, and the `took` of the target's
+  projected display. One child row per `ref` field the use rendered whose value is not `null`; for a whole
+  collection, row by row. So retargeting a reference to another entity with an equal label changes the record.
+- At most 2 000 uses on a page and 524 288 bytes per record. The record is the canonical JSON of the object above;
+  its bytes are what is stored, compared and digested. A page without references has no record.
+
+### 6.3 The page binding
+
+On the content entry, `metadata.entities`:
+
+```json
+"metadata": { "entities": { "versions": { "events": "cv_9f2c…", "places": "cv_11ab…" }, "uses": "sha256:…" } }
+```
+
+`versions` lists exactly the collections the uses name, child rows included. `uses` is the digest of the uses
+record's bytes. A binding is at most 8 192 bytes. A page without references has no binding (a binding of no
+uses is refused), so its entry and digests do not change. The page's source identity holds the reference text
+only, never a version.
+
+### 6.4 The keep-binding rule
+
+A page prepared again **keeps its previous binding, byte for byte, only when both hold**:
+
+1. the uses record it has now is **byte-identical** to the previous one, child rows included; and
+2. the `rules` of every bound version fit the compiling code. Until model changes are supported, they fit only
+   when the rules digests are equal. The question names every collection the binding names, and no other; a
+   question that leaves one out is refused, never answered yes.
+
+Otherwise the page binds the versions derived for the compiling code. So an unrelated row edit changes no entry,
+and a page that swaps `events:a` for `events:b` with an equal label binds the version that holds `b`.
+
+### 6.5 Preview evidence
+
+Each time a preview prepares a page with a binding, it writes a private record beside the preview entry: per
+collection, the version ID and the digest of the mapping of the compiling code under which the uses were
+validated. It is written also when the old binding is kept, with the mapping of that moment. It is in no version ID
+and no entry digest. Publication of a reviewed page checks against it; that check is specified with publication.
+
+## 7. Limits
+
+Characters are Unicode code points; bytes are UTF-8 bytes. Both kinds of limit apply where both are given.
+
+| Thing | Limit | Enforced |
+|---|---|---|
+| model or collection file | 65 536 bytes, 16 levels | now |
+| fields of a model | 64 | now |
+| collections of a site | 50 | now |
+| outputs of a collection; fields of an output | 16; 64 | now |
+| `pattern` | 256 code points, repetition counts up to 1 000, 1 000 program instructions | now |
+| labels, `enum` values | 200 code points each | now |
+| one `string` value | 200 code points unless `maxLength` says otherwise (at most 65 536 code points) | when tables are read |
+| one value of any type | 65 536 bytes of its canonical JSON | when tables are read |
+| `json` value | 16 levels; `paths`: 64 pointers of at most 16 segments | levels when read; paths now |
+| JSON pointer of a mapping | 8 segments | now |
+| entities of a collection that pages may reference | 5 000; above it a collection is file-only: outputs, no references, no embedding | when tables are read |
+| normalized size of such a collection | 5 MiB (5 242 880 bytes) of its rows blob | when tables are read |
+| a whole collection inside one block field | 500 entities and 262 144 bytes of HTML | when blocks read collections |
+| uses on one page | 2 000; the record at most 524 288 bytes | now, by the record functions |
+| binding on one content entry | 8 192 bytes | now, by the binding function |
+
+Over a limit is an error that names the limit (`COLLECTION_TOO_LARGE` for the collection and block limits). Nothing
+is truncated.
+
+## 8. Error codes
+
+| Code | When |
+|---|---|
+| `COLLECTION_CONFIG_INVALID` | a model or collection file breaks a rule of §2 or §3, or the files of a site do not fit together (§3.6) |
+| `COLLECTION_NOT_PUBLIC` | a key, display, output field or block field reads a non-public field; an output has no `fields`; P4 |
+| `COLLECTION_KEY_DUPLICATE` | two rows of one scope have one key, also when they differ only in case |
+| `COLLECTION_HEADER` | a mapped column is missing, or a mapped header occurs twice (§5.1) |
+| `ROW_INVALID` | a value does not fit its type or a check, a required value or a key is missing (§5.1); a listed JSON pointer holds an object or a list (§5.2) |
+| `COLLECTION_TOO_LARGE` | a collection or block limit of §7 |
+
+A refusal of a file names the file and the JSON path of the refused part:
+`models/event.json $.fields[2].pattern: is not an RE2 pattern (…)`. The reference implementation also gives the
+path alone (`error.path`). Messages never contain a row value or a key.
+
+## 9. Golden vectors
+
+[`packages/tabular-core/vectors/structured/`](../../packages/tabular-core/vectors/structured) holds `inputs.json`
+(three small sites of models and collections, normalized rows, sample raw tables, derivations and page uses) and
+`expected.json`: every version record and ID, mapping digest, derivation record, uses record and binding they give.
+`compute.mjs` computes them; the tests compute them again and compare, and `build.mjs` rewrites `expected.json`
+when a format changes on purpose.
+
+The vectors pin these properties:
+
+- two keys with equal labels give equal `took` values and different uses records;
+- one child row per `ref` with a value, none for `null`, also in a whole-collection use; a reference retargeted to
+  an entity with an equal label keeps the parent's `took`, changes the record, and binds the version that holds the
+  edited row;
+- a whole keyed collection whose keys change under equal labels gives a different `took`;
+- every binding replays: the uses computed again from the rows of the versions it names equal the recorded ones;
+- one raw table under two rule sets (a field made private) gives equal rows and two versions;
+- equal rows from two sources (a JSON file and a Sheet, mapped differently) give one version ID, with two
+  derivation records.

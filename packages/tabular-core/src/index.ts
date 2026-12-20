@@ -1,5 +1,7 @@
 // @foliwake/tabular-core: the dataset document, the public-projection policy, typed columns and the projection
-// of rows into records. Shared by `foliwake index build` and, later, the `tabular` source plugin.
+// of rows into records. Shared by `foliwake index build` and, later, the `tabular` source plugin. Also models and
+// collections of structured content (docs/contracts/structured-content.md): their validators, `project`, and the
+// records and digests of collection versions and entity bindings.
 export { CsvParser, type CsvDelimiter } from './csv.js';
 export {
   COLUMN_TYPES,
@@ -22,3 +24,46 @@ export { looksPersonal } from './personal.js';
 export { planDataset, type FilePlan } from './policy.js';
 export { RowProjector, type LeaksSecret, type ProjectedRow, type SourceRow } from './projector.js';
 export { acceptedPlans, describeSchema, schemaDigest, type AcceptedFilePlan } from './schema.js';
+export { entityBinding, type EntityBinding, keepsBinding, type KeepQuestion, rulesFit } from './structured/binding.js';
+export {
+  type Collection,
+  type CollectionSource,
+  parseCollection,
+  type RowRule,
+  type Scope,
+} from './structured/collection.js';
+export { type Display, displayFields } from './structured/display.js';
+export { FIELD_TYPES, type FieldType, type ModelField } from './structured/model-field.js';
+export { fieldOf, type Model, parseModel } from './structured/model.js';
+export { KEY, RESERVED_COLLECTIONS } from './structured/names.js';
+export type { Output, OutputKeyPart } from './structured/outputs.js';
+export { compilePattern, type Pattern, PatternProblem } from './structured/pattern.js';
+export {
+  cutJson,
+  type EntityRow,
+  pickLanguage,
+  project,
+  type Projected,
+  type ProjectOptions,
+} from './structured/project.js';
+export {
+  bytesDigest,
+  collectionVersion,
+  type CollectionVersion,
+  derivationRecord,
+  type Digest,
+  digestOf,
+  mappingBlob,
+  NORMALIZER,
+  rulesBlob,
+} from './structured/records.js';
+export { checkCollectionSite, type CollectionSite } from './structured/site.js';
+export {
+  type EntityUse,
+  type FileDigests,
+  type RefTarget,
+  tookOfEntity,
+  usesOfCollection,
+  usesOfEntity,
+  usesRecordBytes,
+} from './structured/uses.js';
