@@ -2,7 +2,7 @@
   "name": "@foliwake/tabular-core",
   "version": "0.1.0",
   "private": true,
-  "description": "Foliwake tabular data: the dataset document, the public-projection policy, typed columns and row projection.",
+  "description": "Foliwake tabular data: the dataset document, the public-projection policy, typed columns and row projection; models, collections and entity records of structured content.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -16,7 +16,8 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@foliwake/indexed-file": "workspace:*"
+    "@foliwake/indexed-file": "workspace:*",
+    "re2js": "2.11.0"
   },
   "files": [
     "dist/",

@@ -1,0 +1,312 @@
+{
+  "normalizer": "tabular-normalize/1",
+  "versions": {
+    "a/events": {
+      "id": "cv_06014193ce9446d51bff79f0c7c01b707b186717b2b7b3291ba541aeb9534659",
+      "record": {
+        "schema": "collection-version/1",
+        "collection": "events",
+        "rules": "sha256:4ff6cab99aa868e1bb276ccd196cd35d4bf3d10c952d84251b44dce1df41d216",
+        "keyed": true,
+        "count": 2,
+        "rows": "sha256:e2b319ee65a1ae45b374f59b642e6cc397b6324af08eef0538559f7b47773fc7",
+        "listing": "sha256:ed584bc58f3dd239c93652481f0343546c2698f49519fb759dcd651b2f5a8658",
+        "index": "sha256:aebd94c336c680445c40f4e5e46fb0edeec5231ba41c8ab9492118fbe08141f4"
+      },
+      "mapping": "sha256:30c08cc78db206b4592e18bd2958464b9dead07bff6b6452128e6f088a7d44ea"
+    },
+    "a/places": {
+      "id": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61",
+      "record": {
+        "schema": "collection-version/1",
+        "collection": "places",
+        "rules": "sha256:5d0ff96aca6dbbeff45dff6e14acc467a64882fcdaa9a2faf8e5da666460c6b3",
+        "keyed": true,
+        "count": 3,
+        "rows": "sha256:d78d13a30bb2ec87890bc7e36a4a01d61ad1abffadd28cee07f30850699156e6",
+        "listing": "sha256:2b60c37633a2350c3e63059b152a651b687be39c93860ac0aba68b7d94bd5661",
+        "index": "sha256:5e8f4cdf560b00cd0e366d87760af5fc24e91f7fd963582123f02fb9a9659d9b"
+      },
+      "mapping": "sha256:ec1ed593f9eaf474b09694cae675ceb48afca8f6ceae52d2e909a2ea132fee81"
+    },
+    "a/menu": {
+      "id": "cv_4d2383266532903489eeb638e43132abb232a7c3e2dec21ac5e0753ebe66f293",
+      "record": {
+        "schema": "collection-version/1",
+        "collection": "menu",
+        "rules": "sha256:6354ab962c1b0f1224a5a3a7bba16a1efec039904ceefbf80c01c8e274d86053",
+        "keyed": false,
+        "count": 3,
+        "rows": "sha256:812c64fb53de61c4b6ccac5d0939ecdfa33ee5aaea37360c29b6976e6434a1c7",
+        "listing": "sha256:2beee12c64cab78f6c4a0b552f6ed822014146f6a6544fba32792531dab262c6"
+      },
+      "mapping": "sha256:c026a5a1ae17ccb7a9151ce96aeea066719a127cf567fb28baf540f9a76d35ce"
+    },
+    "b/events": {
+      "id": "cv_e1d99db8f7a328254a95b9004797ebc2eeae63b54f28fed2ed78346aec7a8aaa",
+      "record": {
+        "schema": "collection-version/1",
+        "collection": "events",
+        "rules": "sha256:c6d9cbe6df495c56e9fc5a097d349cc9f56d0bd3dc94d6c321d0d41adc12e58f",
+        "keyed": true,
+        "count": 2,
+        "rows": "sha256:e2b319ee65a1ae45b374f59b642e6cc397b6324af08eef0538559f7b47773fc7",
+        "listing": "sha256:ed584bc58f3dd239c93652481f0343546c2698f49519fb759dcd651b2f5a8658",
+        "index": "sha256:aebd94c336c680445c40f4e5e46fb0edeec5231ba41c8ab9492118fbe08141f4"
+      },
+      "mapping": "sha256:30c08cc78db206b4592e18bd2958464b9dead07bff6b6452128e6f088a7d44ea"
+    },
+    "b/places": {
+      "id": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61",
+      "record": {
+        "schema": "collection-version/1",
+        "collection": "places",
+        "rules": "sha256:5d0ff96aca6dbbeff45dff6e14acc467a64882fcdaa9a2faf8e5da666460c6b3",
+        "keyed": true,
+        "count": 3,
+        "rows": "sha256:d78d13a30bb2ec87890bc7e36a4a01d61ad1abffadd28cee07f30850699156e6",
+        "listing": "sha256:2b60c37633a2350c3e63059b152a651b687be39c93860ac0aba68b7d94bd5661",
+        "index": "sha256:5e8f4cdf560b00cd0e366d87760af5fc24e91f7fd963582123f02fb9a9659d9b"
+      },
+      "mapping": "sha256:ec1ed593f9eaf474b09694cae675ceb48afca8f6ceae52d2e909a2ea132fee81"
+    },
+    "sheet/places": {
+      "id": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61",
+      "record": {
+        "schema": "collection-version/1",
+        "collection": "places",
+        "rules": "sha256:5d0ff96aca6dbbeff45dff6e14acc467a64882fcdaa9a2faf8e5da666460c6b3",
+        "keyed": true,
+        "count": 3,
+        "rows": "sha256:d78d13a30bb2ec87890bc7e36a4a01d61ad1abffadd28cee07f30850699156e6",
+        "listing": "sha256:2b60c37633a2350c3e63059b152a651b687be39c93860ac0aba68b7d94bd5661",
+        "index": "sha256:5e8f4cdf560b00cd0e366d87760af5fc24e91f7fd963582123f02fb9a9659d9b"
+      },
+      "mapping": "sha256:165be695be5515d7ca312c0487d5a38b5614bce570a170ac9848d395222880b6"
+    }
+  },
+  "derivations": [
+    {
+      "name": "places-from-json",
+      "record": {
+        "schema": "collection-derivation/1",
+        "version": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61",
+        "table": "sha256:e0c5b8d77292296872b25ccfe4a74f41f2d9c00753a151e33a25d24c256eb98f",
+        "mapping": "sha256:ec1ed593f9eaf474b09694cae675ceb48afca8f6ceae52d2e909a2ea132fee81",
+        "rules": "sha256:5d0ff96aca6dbbeff45dff6e14acc467a64882fcdaa9a2faf8e5da666460c6b3"
+      },
+      "digest": "sha256:9fde927704a45c53babaad0fd229db667fbe7bc90872d06f79cd5991ee2d2f97"
+    },
+    {
+      "name": "places-from-sheet",
+      "record": {
+        "schema": "collection-derivation/1",
+        "version": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61",
+        "table": "sha256:b92d8a703318e5b3c7e9e582bd367ea0596d13cddc98dc12fd40195957f91731",
+        "mapping": "sha256:165be695be5515d7ca312c0487d5a38b5614bce570a170ac9848d395222880b6",
+        "rules": "sha256:5d0ff96aca6dbbeff45dff6e14acc467a64882fcdaa9a2faf8e5da666460c6b3"
+      },
+      "digest": "sha256:bd90e33909b9b5812ead597171cf43eb432339c259f582c73bee805a032388ab"
+    },
+    {
+      "name": "events-under-a",
+      "record": {
+        "schema": "collection-derivation/1",
+        "version": "cv_06014193ce9446d51bff79f0c7c01b707b186717b2b7b3291ba541aeb9534659",
+        "table": "sha256:78147c7db12ca3f3dac517df444b405ade6de2db566429a49574a923f7164ed1",
+        "mapping": "sha256:30c08cc78db206b4592e18bd2958464b9dead07bff6b6452128e6f088a7d44ea",
+        "rules": "sha256:4ff6cab99aa868e1bb276ccd196cd35d4bf3d10c952d84251b44dce1df41d216"
+      },
+      "digest": "sha256:5e8280df50c0d9952c0929dce1de0faee51a84b70fa38e2dd109e0b669ea91f4"
+    },
+    {
+      "name": "events-under-b",
+      "record": {
+        "schema": "collection-derivation/1",
+        "version": "cv_e1d99db8f7a328254a95b9004797ebc2eeae63b54f28fed2ed78346aec7a8aaa",
+        "table": "sha256:78147c7db12ca3f3dac517df444b405ade6de2db566429a49574a923f7164ed1",
+        "mapping": "sha256:30c08cc78db206b4592e18bd2958464b9dead07bff6b6452128e6f088a7d44ea",
+        "rules": "sha256:c6d9cbe6df495c56e9fc5a097d349cc9f56d0bd3dc94d6c321d0d41adc12e58f"
+      },
+      "digest": "sha256:a4c0b4b2fa70f2cbf984f2f8192f92e345fffa3708ac59b8151dc2cf37b479ff"
+    }
+  ],
+  "bindings": [
+    {
+      "name": "brisbane",
+      "uses": [
+        {
+          "occ": "body:ref:1",
+          "as": "places:brisbane",
+          "scope": "",
+          "fields": [
+            "name"
+          ],
+          "took": "sha256:ffafc8e386fe4ff8b0430da27cbd09c4363ac7fc1fbc694f5432f075a7fff6eb"
+        }
+      ],
+      "binding": {
+        "versions": {
+          "places": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61"
+        },
+        "uses": "sha256:e8407e4602d31141f19e90ef557cde4d12c6055c1e8584339ae955333277648b"
+      },
+      "recordBytes": 189
+    },
+    {
+      "name": "brisbane-town",
+      "uses": [
+        {
+          "occ": "body:ref:1",
+          "as": "places:brisbane-town",
+          "scope": "",
+          "fields": [
+            "name"
+          ],
+          "took": "sha256:ffafc8e386fe4ff8b0430da27cbd09c4363ac7fc1fbc694f5432f075a7fff6eb"
+        }
+      ],
+      "binding": {
+        "versions": {
+          "places": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61"
+        },
+        "uses": "sha256:e46fe64b71e777eb73b95f97ab7cde700e687305d2f38c588c1540130421e15a"
+      },
+      "recordBytes": 194
+    },
+    {
+      "name": "event",
+      "uses": [
+        {
+          "occ": "block:1:event",
+          "as": "events:qld-1859",
+          "scope": "",
+          "fields": [
+            "year",
+            "title",
+            "place"
+          ],
+          "took": "sha256:6463ca9c71f84345b3e0df629c7324ca7752a082ab6f148e1722a77ceae4fc6e"
+        },
+        {
+          "occ": "block:1:event",
+          "via": "place",
+          "as": "places:brisbane",
+          "scope": "",
+          "fields": [
+            "name"
+          ],
+          "took": "sha256:ffafc8e386fe4ff8b0430da27cbd09c4363ac7fc1fbc694f5432f075a7fff6eb"
+        }
+      ],
+      "binding": {
+        "versions": {
+          "events": "cv_06014193ce9446d51bff79f0c7c01b707b186717b2b7b3291ba541aeb9534659",
+          "places": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61"
+        },
+        "uses": "sha256:015762332d61a93efff8afa63db34e5d2776bf8d09dcb39f5cff97a9813d4202"
+      },
+      "recordBytes": 379
+    },
+    {
+      "name": "event-retargeted",
+      "uses": [
+        {
+          "occ": "block:1:event",
+          "as": "events:qld-1859",
+          "scope": "",
+          "fields": [
+            "year",
+            "title",
+            "place"
+          ],
+          "took": "sha256:2cd5dc8469660d40d81307eb6b90d5c0230b3fb170bb715d3157ecd0ddc92b77"
+        },
+        {
+          "occ": "block:1:event",
+          "via": "place",
+          "as": "places:brisbane-town",
+          "scope": "",
+          "fields": [
+            "name"
+          ],
+          "took": "sha256:ffafc8e386fe4ff8b0430da27cbd09c4363ac7fc1fbc694f5432f075a7fff6eb"
+        }
+      ],
+      "binding": {
+        "versions": {
+          "events": "cv_06014193ce9446d51bff79f0c7c01b707b186717b2b7b3291ba541aeb9534659",
+          "places": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61"
+        },
+        "uses": "sha256:6683844c8de1caa4e877f89288a7de51f9257a2876106e01673f87d83245feb8"
+      },
+      "recordBytes": 384
+    },
+    {
+      "name": "event-picture",
+      "uses": [
+        {
+          "occ": "body:ref:2",
+          "as": "events:nsw-1788",
+          "scope": "",
+          "fields": [
+            "title",
+            "picture"
+          ],
+          "took": "sha256:73126fd1424acdf156656b1dc5b7dbc7f4398a1458e98e0107ab30c8eeaca103"
+        }
+      ],
+      "binding": {
+        "versions": {
+          "events": "cv_06014193ce9446d51bff79f0c7c01b707b186717b2b7b3291ba541aeb9534659"
+        },
+        "uses": "sha256:f4d71d0b30d094ad0fd96589c439e9e105e92356a03970aa0e9677ad66ca4aae"
+      },
+      "recordBytes": 200
+    },
+    {
+      "name": "menu",
+      "uses": [
+        {
+          "occ": "block:2:menu",
+          "as": "menu:*",
+          "scope": "",
+          "fields": [
+            "name",
+            "price",
+            "origin"
+          ],
+          "took": "sha256:4e135927896008acf356838885ab7067e4dd714c40cbe46869c54c3c280b4dea"
+        },
+        {
+          "occ": "block:2:menu",
+          "via": "origin",
+          "as": "places:brisbane",
+          "scope": "",
+          "fields": [
+            "name"
+          ],
+          "took": "sha256:ffafc8e386fe4ff8b0430da27cbd09c4363ac7fc1fbc694f5432f075a7fff6eb"
+        },
+        {
+          "occ": "block:2:menu",
+          "via": "origin",
+          "as": "places:sydney",
+          "scope": "",
+          "fields": [
+            "name"
+          ],
+          "took": "sha256:d60fbbcc3e12cf078ddfd719777937af8c546e99485c9cef994011fd2c71d21b"
+        }
+      ],
+      "binding": {
+        "versions": {
+          "menu": "cv_4d2383266532903489eeb638e43132abb232a7c3e2dec21ac5e0753ebe66f293",
+          "places": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61"
+        },
+        "uses": "sha256:9425d7804965f10ff1352251e31bb3f959137495ac7b3cf28a1c6f29c0f96a8c"
+      },
+      "recordBytes": 539
+    }
+  ]
+}

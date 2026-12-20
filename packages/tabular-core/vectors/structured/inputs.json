@@ -1,0 +1,572 @@
+{
+  "about": "Golden vectors of docs/contracts/structured-content.md section 9. expected.json is written by build.mjs.",
+  "options": {
+    "language": "en-AU",
+    "defaultLanguage": "en"
+  },
+  "sites": {
+    "a": {
+      "models": {
+        "event": {
+          "schema": "foliwake-model/1",
+          "label": {
+            "en": "Historical event"
+          },
+          "key": "id",
+          "fields": [
+            {
+              "name": "id",
+              "type": "string",
+              "public": true
+            },
+            {
+              "name": "year",
+              "type": "int",
+              "required": true,
+              "public": true,
+              "label": {
+                "en": "Year"
+              }
+            },
+            {
+              "name": "title",
+              "type": "string",
+              "required": true,
+              "public": true,
+              "localized": true
+            },
+            {
+              "name": "place",
+              "type": "ref",
+              "collection": "places",
+              "public": true
+            },
+            {
+              "name": "picture",
+              "type": "file",
+              "kinds": [
+                "image"
+              ],
+              "public": true
+            },
+            {
+              "name": "ready",
+              "type": "bool"
+            }
+          ],
+          "display": {
+            "label": "title",
+            "title": "year"
+          }
+        },
+        "place": {
+          "schema": "foliwake-model/1",
+          "label": {
+            "en": "Place"
+          },
+          "key": "id",
+          "fields": [
+            {
+              "name": "id",
+              "type": "string",
+              "public": true,
+              "pattern": "^[a-z]+(?:-[a-z]+)*$"
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "required": true,
+              "public": true
+            }
+          ],
+          "display": {
+            "label": "name"
+          }
+        },
+        "menu-item": {
+          "schema": "foliwake-model/1",
+          "fields": [
+            {
+              "name": "name",
+              "type": "string",
+              "required": true,
+              "public": true
+            },
+            {
+              "name": "price",
+              "type": "decimal",
+              "public": true
+            },
+            {
+              "name": "origin",
+              "type": "ref",
+              "collection": "places",
+              "public": true
+            },
+            {
+              "name": "cost",
+              "type": "decimal"
+            }
+          ]
+        }
+      },
+      "collections": {
+        "events": {
+          "schema": "foliwake-collection/1",
+          "model": "event",
+          "from": {
+            "source": "drive",
+            "path": "Data/Events",
+            "tab": "Events"
+          },
+          "fields": {
+            "id": "ID",
+            "year": "Year",
+            "title": "Title",
+            "place": "Place",
+            "picture": "Picture",
+            "ready": "Ready?"
+          },
+          "rows": {
+            "when": {
+              "field": "ready",
+              "equals": true
+            }
+          }
+        },
+        "places": {
+          "schema": "foliwake-collection/1",
+          "model": "place",
+          "from": {
+            "source": "content",
+            "path": "data/places.json"
+          },
+          "rows": {
+            "acknowledge": "every row of places is public"
+          }
+        },
+        "menu": {
+          "schema": "foliwake-collection/1",
+          "model": "menu-item",
+          "from": {
+            "source": "drive",
+            "path": "Data/Menu"
+          },
+          "rows": {
+            "acknowledge": "every row of menu is public"
+          },
+          "outputs": [
+            {
+              "target": "/data/menu.json",
+              "format": "json",
+              "fields": [
+                "name",
+                "price"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "b": {
+      "models": {
+        "event": {
+          "schema": "foliwake-model/1",
+          "label": {
+            "en": "Historical event"
+          },
+          "key": "id",
+          "fields": [
+            {
+              "name": "id",
+              "type": "string",
+              "public": true
+            },
+            {
+              "name": "year",
+              "type": "int",
+              "required": true,
+              "public": true,
+              "label": {
+                "en": "Year"
+              }
+            },
+            {
+              "name": "title",
+              "type": "string",
+              "required": true,
+              "public": true,
+              "localized": true
+            },
+            {
+              "name": "place",
+              "type": "ref",
+              "collection": "places",
+              "public": true
+            },
+            {
+              "name": "picture",
+              "type": "file",
+              "kinds": [
+                "image"
+              ]
+            },
+            {
+              "name": "ready",
+              "type": "bool"
+            }
+          ],
+          "display": {
+            "label": "title",
+            "title": "year"
+          }
+        },
+        "place": {
+          "schema": "foliwake-model/1",
+          "label": {
+            "en": "Place"
+          },
+          "key": "id",
+          "fields": [
+            {
+              "name": "id",
+              "type": "string",
+              "public": true,
+              "pattern": "^[a-z]+(?:-[a-z]+)*$"
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "required": true,
+              "public": true
+            }
+          ],
+          "display": {
+            "label": "name"
+          }
+        }
+      },
+      "collections": {
+        "events": {
+          "schema": "foliwake-collection/1",
+          "model": "event",
+          "from": {
+            "source": "drive",
+            "path": "Data/Events",
+            "tab": "Events"
+          },
+          "fields": {
+            "id": "ID",
+            "year": "Year",
+            "title": "Title",
+            "place": "Place",
+            "picture": "Picture",
+            "ready": "Ready?"
+          },
+          "rows": {
+            "when": {
+              "field": "ready",
+              "equals": true
+            }
+          }
+        },
+        "places": {
+          "schema": "foliwake-collection/1",
+          "model": "place",
+          "from": {
+            "source": "content",
+            "path": "data/places.json"
+          },
+          "rows": {
+            "acknowledge": "every row of places is public"
+          }
+        }
+      }
+    },
+    "sheet": {
+      "models": {
+        "place": {
+          "schema": "foliwake-model/1",
+          "label": {
+            "en": "Place"
+          },
+          "key": "id",
+          "fields": [
+            {
+              "name": "id",
+              "type": "string",
+              "public": true,
+              "pattern": "^[a-z]+(?:-[a-z]+)*$"
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "required": true,
+              "public": true
+            }
+          ],
+          "display": {
+            "label": "name"
+          }
+        }
+      },
+      "collections": {
+        "places": {
+          "schema": "foliwake-collection/1",
+          "model": "place",
+          "from": {
+            "source": "drive",
+            "path": "Data/Places",
+            "tab": "Places"
+          },
+          "fields": {
+            "id": "ID",
+            "name": "Name"
+          },
+          "rows": {
+            "acknowledge": "every row of places is public"
+          }
+        }
+      }
+    }
+  },
+  "rows": {
+    "events": [
+      {
+        "id": "nsw-1788",
+        "year": 1788,
+        "title": {
+          "en": "New South Wales established"
+        },
+        "place": "sydney",
+        "picture": "pictures/nsw.png",
+        "ready": true
+      },
+      {
+        "id": "qld-1859",
+        "year": 1859,
+        "title": {
+          "en": "Queensland becomes a separate colony",
+          "de": "Queensland wird eine eigene Kolonie"
+        },
+        "place": "brisbane",
+        "picture": null,
+        "ready": true
+      }
+    ],
+    "places": [
+      {
+        "id": "sydney",
+        "name": "Sydney"
+      },
+      {
+        "id": "brisbane",
+        "name": "Brisbane"
+      },
+      {
+        "id": "brisbane-town",
+        "name": "Brisbane"
+      }
+    ],
+    "menu": [
+      {
+        "name": "Espresso",
+        "price": "2.80",
+        "origin": "brisbane",
+        "cost": "0.40"
+      },
+      {
+        "name": "Flat white",
+        "price": "3.40",
+        "origin": null,
+        "cost": "0.60"
+      },
+      {
+        "name": "Lamington",
+        "price": "4.10",
+        "origin": "sydney",
+        "cost": "1.10"
+      }
+    ]
+  },
+  "tables": {
+    "places-json": {
+      "sample": "a JSON file",
+      "rows": [
+        {
+          "id": "sydney",
+          "name": "Sydney"
+        },
+        {
+          "id": "brisbane",
+          "name": "Brisbane"
+        },
+        {
+          "id": "brisbane-town",
+          "name": "Brisbane"
+        }
+      ]
+    },
+    "places-sheet": {
+      "sample": "a Sheet tab",
+      "headers": [
+        "ID",
+        "Name",
+        "Notes"
+      ],
+      "rows": [
+        [
+          "sydney",
+          "Sydney",
+          "harbour"
+        ],
+        [
+          "brisbane",
+          "Brisbane",
+          ""
+        ],
+        [
+          "brisbane-town",
+          "Brisbane",
+          "old name"
+        ]
+      ]
+    },
+    "events-sheet": {
+      "sample": "a Sheet tab",
+      "headers": [
+        "ID",
+        "Year",
+        "Title.en",
+        "Title.de",
+        "Place",
+        "Picture",
+        "Ready?"
+      ],
+      "rows": [
+        [
+          "nsw-1788",
+          1788,
+          "New South Wales established",
+          "",
+          "sydney",
+          "pictures/nsw.png",
+          true
+        ],
+        [
+          "qld-1859",
+          1859,
+          "Queensland becomes a separate colony",
+          "Queensland wird eine eigene Kolonie",
+          "brisbane",
+          "",
+          true
+        ],
+        [
+          "fed-1901",
+          1901,
+          "Federation",
+          "",
+          "",
+          "",
+          false
+        ]
+      ]
+    }
+  },
+  "derivations": [
+    {
+      "name": "places-from-json",
+      "site": "a",
+      "collection": "places",
+      "table": "places-json"
+    },
+    {
+      "name": "places-from-sheet",
+      "site": "sheet",
+      "collection": "places",
+      "table": "places-sheet"
+    },
+    {
+      "name": "events-under-a",
+      "site": "a",
+      "collection": "events",
+      "table": "events-sheet"
+    },
+    {
+      "name": "events-under-b",
+      "site": "b",
+      "collection": "events",
+      "table": "events-sheet"
+    }
+  ],
+  "uses": [
+    {
+      "name": "brisbane",
+      "site": "a",
+      "occ": "body:ref:1",
+      "as": "places:brisbane",
+      "fields": [
+        "name"
+      ]
+    },
+    {
+      "name": "brisbane-town",
+      "site": "a",
+      "occ": "body:ref:1",
+      "as": "places:brisbane-town",
+      "fields": [
+        "name"
+      ]
+    },
+    {
+      "name": "event",
+      "site": "a",
+      "occ": "block:1:event",
+      "as": "events:qld-1859",
+      "fields": [
+        "year",
+        "title",
+        "place"
+      ]
+    },
+    {
+      "name": "event-retargeted",
+      "site": "a",
+      "occ": "block:1:event",
+      "as": "events:qld-1859",
+      "fields": [
+        "year",
+        "title",
+        "place"
+      ],
+      "edit": {
+        "place": "brisbane-town"
+      }
+    },
+    {
+      "name": "event-picture",
+      "site": "a",
+      "occ": "body:ref:2",
+      "as": "events:nsw-1788",
+      "fields": [
+        "title",
+        "picture"
+      ],
+      "files": {
+        "picture": "sha256:6a3f0f1e5a1d7c2b9e8f4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a"
+      }
+    },
+    {
+      "name": "menu",
+      "site": "a",
+      "occ": "block:2:menu",
+      "as": "menu:*",
+      "fields": [
+        "name",
+        "price",
+        "origin"
+      ]
+    }
+  ]
+}

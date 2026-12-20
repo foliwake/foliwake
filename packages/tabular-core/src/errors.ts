@@ -7,15 +7,21 @@ export type TabularErrorCode =
   | 'INPUT_INVALID'
   | 'ROW_INVALID'
   | 'SECRET_IN_ROW'
-  | 'LIMIT_EXCEEDED';
+  | 'LIMIT_EXCEEDED'
+  | 'COLLECTION_CONFIG_INVALID'
+  | 'COLLECTION_NOT_PUBLIC'
+  | 'COLLECTION_KEY_DUPLICATE';
 
 export class TabularError extends Error {
   readonly code: TabularErrorCode;
+  /** The JSON path of the refused part, for refusals of a model or collection file (`$.fields[2].pattern`). */
+  readonly path: string | null;
 
-  constructor(code: TabularErrorCode, message: string) {
+  constructor(code: TabularErrorCode, message: string, path: string | null = null) {
     super(message);
     this.name = 'TabularError';
     this.code = code;
+    this.path = path;
   }
 }
 
