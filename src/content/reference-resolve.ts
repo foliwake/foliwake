@@ -4,7 +4,7 @@
 // like one in running text. Unknown and invalid values stay visible and are reported.
 
 import type { Definition, InlineCode, Link, LinkReference, Nodes, PhrasingContent, Root } from 'mdast';
-import { visitParents } from 'unist-util-visit-parents';
+import { SKIP, visitParents } from 'unist-util-visit-parents';
 import { ALLOWED_LINK_SCHEMES, SHELL_LANG } from '@foliwake/release-formats/constants';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 import { bodyReferenceIds } from '../bindings/occurrences.js';
@@ -202,6 +202,8 @@ export function resolveReferences(
   visitParents(tree, (node, ancestors) => {
     const written = writtenReference(node, ancestors, definitions, declared);
     if (written) resolveOne(state, written);
+    // An image renders none of what it holds (its alt is plain text): nothing inside it is a use of the page.
+    return isImageReference(node) ? SKIP : undefined;
   });
   const taken = state.entities === null ? null : pageEntityUse(state.entities);
   return { use: pageUse(state), kinds: [...state.kinds].sort(), entities: taken };
@@ -214,6 +216,12 @@ function linkDefinitions(tree: Root): Map<string, Definition> {
     if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
   });
   return definitions;
+}
+
+/** A reference resolved to an image: its children are not rendered (reference-html.ts). */
+function isImageReference(node: Nodes): boolean {
+  const resolved = node as unknown as Partial<ReferenceNode>;
+  return resolved.type === 'reference' && resolved.data?.render === 'image';
 }
 
 /**

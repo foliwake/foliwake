@@ -611,7 +611,8 @@ A private blob, stored once and named by its digest:
   { "occ": "block:2:menu", "as": "menu:*", "scope": "", "fields": ["name", "price"], "took": "sha256:…" } ] }
 ```
 
-- One use per occurrence, in the order of the page. `as` is the reference, `scope` the scope it resolved in (`""`
+- One use per occurrence, in the order of the page. A reference inside an ordinary reference that renders as an image
+  (content-components.md §3.7) is not rendered, and so is no use. `as` is the reference, `scope` the scope it resolved in (`""`
   for none, also on a whole-collection use), `fields` the fields it rendered in the order asked for.
 - **The fields a reference in text renders** are the display fields it shows, in display order (§2.5), and no
   other: the code form shows `label`, `title` and `href`; the link form keeps the author's text and shows `title`

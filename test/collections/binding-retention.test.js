@@ -89,6 +89,9 @@ test('an open migration keeps the preview it commits from after the preview adva
       migration: { preview: reviewed.sr, live_site_release: SR('1') },
       target: { site_release: SR('2'), content_release: 'cr_x', code_release: 'cd_x', generation: 3 },
     };
+    // Its outcome is unknown, so its target was written: a live release of no bound page.
+    await putRecordAt(store, `site-releases/${SR('2')}.json`, { schema: 'site-release/1', content_release: 'cr_x' });
+    await putRecordAt(store, 'content-releases/cr_x.json', { entries: {} });
     const without = await retainedBindingRoots(store, []);
     const version = `collections/v1/versions/${reviewed.binding.versions.events}.json`;
     assert.equal(without.keys.has(version), false, 'the replaced preview alone is not retained');
@@ -116,8 +119,28 @@ test('a missing referenced record or a cycle in the history fails the scan', T, 
   await putRecordAt(other, `site-releases/${SR('c')}.json`, release(null, 'cr_missing'));
   await assert.rejects(retainedBindingRoots(other, []), /content-releases\/cr_missing\.json/);
   await putRecordAt(other, 'content-releases/cr_missing.json', { entries: {} });
-  const unwritten = { kind: 'content_publish', channel: 'live', target: { site_release: SR('d') }, snapshot: [] };
-  assert.equal((await retainedBindingRoots(other, [unwritten])).keys.size, 0, 'an unwritten target is no root');
+  const target = { site_release: SR('d'), content_release: 'cr_d' };
+  const unwritten = { kind: 'content_publish', channel: 'live', state: 'requested', target, snapshot: [] };
+  assert.equal((await retainedBindingRoots(other, [unwritten])).keys.size, 0, 'a target still to be written');
+  for (const state of ['prepared', 'commit_pending', 'commit_unknown']) {
+    const missing = { ...unwritten, state };
+    await assert.rejects(retainedBindingRoots(other, [missing]), RetentionIncomplete, `a missing target in ${state}`);
+  }
   const migration = { kind: 'site_migration', channel: 'live', migration: { preview: SR('e') } };
   await assert.rejects(retainedBindingRoots(other, [migration]), RetentionIncomplete, 'its reviewed preview is gone');
 });
+
+test(
+  'an in-flight preview whose site release is not written yet: its written content release is walked',
+  T,
+  async () => {
+    const store = createMemoryStore();
+    const uses = `sha256:${'7'.repeat(64)}`;
+    const kept = { page_id: 'kept', metadata: { entities: { versions: {}, uses } } };
+    await putRecordAt(store, 'preview/content-releases/cr_p.json', { entries: { '/kept': kept } });
+    const target = { site_release: SR('f'), content_release: 'cr_p' };
+    const inFlight = { kind: 'preview', channel: 'preview', state: 'requested', target, snapshot: [] };
+    const roots = await retainedBindingRoots(store, [inFlight]);
+    assert.ok(roots.keys.has(`bindings/v1/entities/uses/${'7'.repeat(64)}.json`), 'a kept entry of the target');
+  },
+);

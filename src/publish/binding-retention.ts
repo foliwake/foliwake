@@ -69,13 +69,25 @@ async function liveChain(store: Pick<Store, 'get'>): Promise<RetainedChannel[]> 
   return channels;
 }
 
+/** States in which an operation has written its target: from then on the target must be in the store. */
+const TARGET_WRITTEN = new Set(['prepared', 'commit_pending', 'commit_unknown']);
+
 /**
- * The release an open operation may still commit. Its target may be absent only when the operation never wrote it
- * (it stopped before, or the write is still to come); once written, its content release must be there too.
+ * The release an open operation may still commit. Before its target is written (`requested`, `rebasing`), its site
+ * release may be absent: then the content release it has written already, if any, is walked directly (a selected
+ * preview's target holds entries kept from the base preview, which its prepared entries do not name). From
+ * `prepared` on, the target and its content release must be there, or the scan is incomplete.
  */
-async function openTarget(store: Pick<Store, 'get'>, id: string, prefix: KeyPrefix): Promise<RetainedChannel[]> {
-  if ((await json(store, siteReleaseKey(id as SiteReleaseId, prefix))) === null) return [];
-  return [(await releaseChannel(store, id, prefix, 'the target of an open operation')).channel];
+async function openTarget(store: Pick<Store, 'get'>, intent: PublishIntent): Promise<RetainedChannel[]> {
+  const target = intent.target!;
+  const prefix: KeyPrefix = intent.channel === 'preview' ? PREVIEW_PREFIX : '';
+  const evidence = prefix === PREVIEW_PREFIX ? { evidence: target.site_release } : {};
+  if ((await json(store, siteReleaseKey(target.site_release, prefix))) !== null || TARGET_WRITTEN.has(intent.state)) {
+    return [(await releaseChannel(store, target.site_release, prefix, 'the target of an open operation')).channel];
+  }
+  const written = await json(store, contentReleaseKey(target.content_release, prefix));
+  if (written === null) return [];
+  return [{ entries: Object.values(written.entries as Record<string, ContentEntry>), ...evidence }];
 }
 
 /**
@@ -84,9 +96,7 @@ async function openTarget(store: Pick<Store, 'get'>, id: string, prefix: KeyPref
  */
 async function openOperation(store: Pick<Store, 'get'>, intent: PublishIntent): Promise<RetainedChannel[]> {
   const channels: RetainedChannel[] = [{ entries: (intent.snapshot ?? []).map((item) => item.entry) }];
-  const target = intent.target?.site_release ?? null;
-  const prefix: KeyPrefix = intent.channel === 'preview' ? PREVIEW_PREFIX : '';
-  if (target !== null) channels.push(...(await openTarget(store, target, prefix)));
+  if (intent.target?.site_release) channels.push(...(await openTarget(store, intent)));
   const reviewed = intent.migration?.preview ?? null;
   if (reviewed !== null) {
     channels.push((await releaseChannel(store, reviewed, PREVIEW_PREFIX, 'the preview a migration commits')).channel);
