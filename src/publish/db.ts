@@ -27,6 +27,7 @@ import type { Digest } from '../shared/canonical.js';
 import type { StoreToken } from '../store/types.js';
 import type { Channel, CodeReleaseId, ContentEntry, ContentReleaseId, OperationId, SiteReleaseId, SourceRepository } from './records.js';
 import type { RetainedEntry } from './retained-entry.js';
+import type { RecordGateEvidence } from './size-gate.js';
 import type { ExpectedVersion, SkippedPage, SourceInput } from './intent-parts.js';
 
 export type { RetainedEntry } from './retained-entry.js';
@@ -180,6 +181,11 @@ export interface PublishIntent {
    * rebuilt; returned with the result, also after recovery.
    */
   block_warnings?: BlockDefinitionWarning[];
+  /**
+   * What the size gate measured, and under which budget, saved before `commit_pending`. Recovery resends the
+   * reference write on this evidence; without it, or under another budget, it measures again.
+   */
+  record_gate?: RecordGateEvidence;
   /**
    * Preview only (preview-preserve): what the request asked for. `selected` —
    * explicit pages: replace those pages in the current preview and keep its

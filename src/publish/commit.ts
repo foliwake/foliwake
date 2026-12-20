@@ -17,6 +17,7 @@ import type { PublisherCore } from './publisher-core.js';
 import type { PublishResult } from './publisher-types.js';
 import { liveRefRecord } from './records.js';
 import { purgerTarget } from './refresh-rows.js';
+import type { recordSizeGate } from './size-gate.js';
 import type { PublisherSteps } from './step-types.js';
 import * as timings from '../observability/timings.js';
 import { canonicalJson } from '../shared/canonical.js';
@@ -30,7 +31,8 @@ type CommitFn = (intent: PublishIntent, options?: { superseded?: boolean }) => P
 export type CasLoopSteps = Pick<PublisherSteps, 'hook' | 'progress' | 'receipts'> &
   Pick<ReturnType<typeof reviewRecheck>, 'recheckReviewed'> &
   Pick<ReturnType<typeof precommitSteps>, 'runPrecommit'> &
-  Pick<CacheDecision, 'activeTarget' | 'activeMembers' | 'hasSeveralCaches'> & {
+  Pick<CacheDecision, 'activeTarget' | 'activeMembers' | 'hasSeveralCaches'> &
+  ReturnType<typeof recordSizeGate> & {
     commit: CommitFn;
     lostCas: (intent: PublishIntent) => Promise<PublishResult>;
     resolveUnknown: (intent: PublishIntent) => Promise<PublishResult>;
@@ -38,7 +40,7 @@ export type CasLoopSteps = Pick<PublisherSteps, 'hook' | 'progress' | 'receipts'
 
 /** commitLoop: the provenance, the checks right before the CAS, the CAS, and what its outcome leads to. */
 export function casLoop({ store, db, site, ts }: PublisherCore, steps: CasLoopSteps) {
-  const { hook, progress, receipts, recheckReviewed, runPrecommit } = steps;
+  const { hook, progress, receipts, recheckReviewed, runPrecommit, checkRecordSizes } = steps;
   const { activeTarget, activeMembers, hasSeveralCaches, commit, lostCas, resolveUnknown } = steps;
 
   async function commitLoop(intent: PublishIntent): Promise<PublishResult> {
@@ -64,6 +66,8 @@ export function casLoop({ store, db, site, ts }: PublisherCore, steps: CasLoopSt
     // bound to its exact bytes, before the CAS (a no-op for sites without identity state).
     const own = receipts.get(intent.operation_id);
     try {
+      // The size gate (size-gate.ts): before provenance and commit_pending, so a refusal moves no reference.
+      await checkRecordSizes(intent, own);
       await timings.phase('provenance', () =>
         writeProvenance({
           store,
