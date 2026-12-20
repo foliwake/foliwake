@@ -302,7 +302,7 @@ test('raw tables count against the snapshot budget: over it, a live table fails 
   const small = { maxSnapshotBytes: 8_000, limits: DISK };
   const { result } = await sync(await siteWith(big), { live: codeOf(), waiting: null }, small);
   assert.notEqual(result.status, 'selected');
-  const limit = result.diagnostics.find((d) => d.code === 'SOURCE_LIMIT_EXCEEDED');
+  const limit = result.diagnostics.find((d) => d.code === 'SOURCE_LIMIT_EXCEEDED' && d.severity === 'error');
   assert.match(limit?.message ?? '', /raw table does not fit the snapshot/, JSON.stringify(result.diagnostics));
 });
 
