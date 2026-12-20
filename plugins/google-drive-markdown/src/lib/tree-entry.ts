@@ -57,8 +57,8 @@ export type TreeContext = {
   mediaTypes: Readonly<Record<string, string>>;
   /** `docs: read`: Google Docs documents are pages (kind doc), named `<name>.md` */
   readDocs?: boolean;
-  /** collections name Sheets of this source: Google Sheets are tables (kind sheet), never pages */
-  readSheets?: boolean;
+  /** the Sheet paths collections name (SessionContext `tables`): Google Sheets are tables (kind sheet), never pages */
+  sheetPaths?: ReadonlySet<string>;
 };
 
 /** At most this many items in one folder and in the whole tree. */
@@ -80,7 +80,7 @@ export function kindOf(ctx: TreeContext, name: string, mimeType: string): EntryK
   if (mimeType === FOLDER_MIME) return 'folder';
   if (mimeType === SHORTCUT_MIME) return 'shortcut';
   if (mimeType === DOC_MIME && ctx.readDocs === true) return 'doc';
-  if (mimeType === SHEET_MIME && ctx.readSheets === true) return 'sheet';
+  if (mimeType === SHEET_MIME && (ctx.sheetPaths?.size ?? 0) > 0) return 'sheet';
   if (mimeType.startsWith(GOOGLE_APPS_PREFIX)) return 'native';
   if (name.endsWith('.md')) return 'page';
   if (Object.hasOwn(ctx.mediaTypes, extensionOf(name))) return 'image';

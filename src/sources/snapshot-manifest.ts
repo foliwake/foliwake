@@ -46,6 +46,11 @@ export interface SnapshotManifest {
    * `files/`; absent when the sync read none.
    */
   tables?: Record<string, Digest>;
+  /**
+   * Keys of `tables` read without a revision marker (structured-content.md §5.6 fallback): identified by their
+   * digest alone, their read not checked; absent when every table had one.
+   */
+  tables_without_revision?: string[];
   /** Warnings only: a snapshot with errors is never written. */
   diagnostics: { warnings: number };
   /** Not part of the snapshot ID. */
@@ -80,6 +85,13 @@ function digestsOf(value: unknown): Record<string, Digest> | null {
   return out;
 }
 
+/** `tables_without_revision`: absent (null), or keys of `tables`; false when it is neither. */
+function unmarkedOf(value: unknown, tables: Record<string, Digest> | null): string[] | null | false {
+  if (value === undefined) return null;
+  if (!Array.isArray(value) || tables === null) return false;
+  return value.every((key) => typeof key === 'string' && Object.hasOwn(tables, key)) ? [...value] : false;
+}
+
 /** The parsed manifest.json (`file`, for the message) of a snapshot of `sourceId`, shape-checked. */
 export function parseManifest(parsed: unknown, sourceId: string, file: string): SnapshotManifest {
   const malformed = (): Error => new Error(`${file} is not a source snapshot manifest`);
@@ -98,6 +110,8 @@ export function parseManifest(parsed: unknown, sourceId: string, file: string): 
   }
   const tableDigests = tables === undefined ? null : digestsOf(tables);
   if (tableDigests === null && tables !== undefined) throw malformed();
+  const unmarked = unmarkedOf(parsed.tables_without_revision, tableDigests);
+  if (unmarked === false) throw malformed();
   const checkedItems: SnapshotItem[] = [];
   for (const item of items) {
     const checked = toItem(item);
@@ -119,6 +133,7 @@ export function parseManifest(parsed: unknown, sourceId: string, file: string): 
     items: checkedItems,
     files: fileDigests,
     ...(tableDigests ? { tables: tableDigests } : {}),
+    ...(unmarked ? { tables_without_revision: unmarked } : {}),
     diagnostics: { warnings: diagnostics.warnings },
     created_at,
   };

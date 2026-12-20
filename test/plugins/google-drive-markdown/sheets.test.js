@@ -103,3 +103,33 @@ test('without Sheets named, a Sheet is a skipped Google-native file as before', 
   assert.equal((await session.readTable(ask, op)).kind, 'missing');
   await session.close();
 });
+
+test('a Sheet or its folder moved out of the tree after the listing is never read', T, async () => {
+  const moves = {
+    'the Sheet moved to the root': (tree, id) => (tree.files[id].parents = [tree.root]),
+    'its folder moved out of the tree': (tree) => (tree.files[tree.idOf('Data')].parents = ['someOtherFolder000000']),
+    'its folder in the trash': (tree) => (tree.files[tree.idOf('Data')].trashed = true),
+    'the Sheet gone': (tree, id) => delete tree.files[id],
+  };
+  for (const [name, move] of Object.entries(moves)) {
+    const { tree, id, api } = treeWith();
+    let moved = false;
+    tree.onRequest = (req) => {
+      if (moved || !req.url.includes(`/files/${id}?`)) return;
+      moved = true;
+      move(tree, id);
+    };
+    const { result } = await readTab(tree);
+    assert.equal(result.kind, 'missing', `${name}: ${JSON.stringify(result)}`);
+    assert.ok(!api.requests.some((u) => u.includes('effectiveValue')), `${name}: no data was read`);
+  }
+});
+
+test('only the Sheet paths collections name are indexed', T, async () => {
+  const { tree } = treeWith();
+  tree.add('Data/Other', { mimeType: SHEET_MIME, version: 1 });
+  tree.add('Data/Other', { mimeType: SHEET_MIME, version: 1 });
+  // Two Sheets of a name no collection reads do not make the named one ambiguous, and are not read.
+  const { result } = await readTab(tree);
+  assert.equal(result.kind, 'ready', JSON.stringify(result));
+});

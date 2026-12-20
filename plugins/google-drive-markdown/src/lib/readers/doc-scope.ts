@@ -21,12 +21,20 @@ import { CHILD_FIELDS_WITH_VERSION, entryOf, type Entry } from '../tree.js';
 import { documentPath, type Fresh } from './doc-folders.js';
 import { docItem } from './doc-items.js';
 
+/** A listing by file ID: its documents; no Sheets and no root folder. */
+type ByIdListing = {
+  byPath: Map<string, Entry>;
+  items: PageItem[];
+  sheets: Map<string, { id: string; count: number }>;
+  root: string | null;
+};
+
 /** The documents of `nativeIds` as a listing would give them, or null when the folder must be listed. */
 export async function listedById(
   session: Session,
   nativeIds: readonly string[],
   op: OperationContext,
-): Promise<{ byPath: Map<string, Entry>; items: PageItem[]; sheets: Map<string, string[]> } | null> {
+): Promise<ByIdListing | null> {
   if (!session.byFileId || session.settings.docs !== 'read') return null;
   const fresh = new Map<string, Promise<any>>();
   const ids = [...new Set(nativeIds)];
@@ -43,7 +51,7 @@ export async function listedById(
   const byPath = new Map(entries.map((entry) => [entry.path, entry]));
   if (byPath.size !== entries.length) return null; // two documents claim one page file: the folder decides
   const items = entries.map((entry, index) => docItem(session, entry, index));
-  return { byPath, items, sheets: new Map<string, string[]>() };
+  return { byPath, items, sheets: new Map<string, { id: string; count: number }>(), root: null };
 }
 
 /**

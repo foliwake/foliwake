@@ -258,3 +258,76 @@ test('bytes per cell of a recorded-shape answer: the 100 000 cell limit stays un
   t.diagnostic(`recorded-shape answer: ${perCell.toFixed(1)} bytes per cell`);
   assert.ok(perCell * 100_000 < 20 * 1_048_576, `${perCell} bytes per cell`);
 });
+
+test('a Sheet moved out of the folder, trashed or gone after the listing is never read', T, async (t) => {
+  const cases = [
+    [(file) => (file.parents = [OTHER]), /no longer in the configured folder/],
+    [(file) => (file.trashed = true), /no longer in the configured folder/],
+    [(file) => (file.mimeType = 'application/vnd.google-apps.document'), /no longer in the configured folder/],
+    [null, /gone or no longer shared/],
+  ];
+  for (const [change, why] of cases) {
+    const { state, sheets } = stateWith();
+    // The first metadata read of the Sheet comes after the folder listing found it.
+    state.onRequest = (req) => {
+      if (!req.url.includes(`/files/${SHEET}?`) || state.moved) return;
+      state.moved = true;
+      if (change === null) delete state.files[SHEET];
+      else change(state.files[SHEET]);
+    };
+    const { result } = await readTab(t, { state });
+    assert.equal(result.kind, 'error', JSON.stringify(result));
+    assert.equal(result.diagnostic.code, 'COLLECTION_TABLE_MISSING');
+    assert.match(result.diagnostic.message, why);
+    assert.ok(!sheets.requests.some((u) => u.includes('effectiveValue')), 'no data of it was read');
+  }
+});
+
+/** A Sheets route whose column answers are changed by `damage` (valid JSON of another shape). */
+function damaged(state, damage) {
+  const route = state.sheets;
+  state.sheets = async (url, req) => {
+    const answer = await route(url, req);
+    if (!url.includes('effectiveValue')) return answer;
+    const json = await answer.json();
+    damage(json.sheets[0].data[0]);
+    return new Response(JSON.stringify(json), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+}
+
+test('a damaged answer is a retryable error, never a shorter table', T, async (t) => {
+  const corruptions = {
+    'a row that is no object': (d) => (d.rowData[1] = 'row'),
+    'values that are no list': (d) => (d.rowData[1].values = { 0: {} }),
+    'a cell that is no object': (d) => (d.rowData[1].values[0] = null),
+    'two kinds of value at once': (d) => (d.rowData[1].values[0].effectiveValue = { stringValue: 'a', numberValue: 1 }),
+    'a number that is text': (d) => (d.rowData[1].values[0].effectiveValue = { numberValue: '1' }),
+    'an unknown kind of value': (d) => (d.rowData[1].values[0].effectiveValue = { dateValue: 1 }),
+    'a shown text that is no text': (d) => (d.rowData[1].values[0].formattedValue = 7),
+    'more rows than the grid': (d) => d.rowData.push({ values: [{}] }, { values: [{}] }),
+    'more cells than one column': (d) => d.rowData[1].values.push({}),
+    'a start row that is no number': (d) => (d.startRow = 'x'),
+  };
+  for (const [name, damage] of Object.entries(corruptions)) {
+    const { state } = stateWith();
+    damaged(state, damage);
+    const { result } = await readTab(t, { state });
+    assert.equal(result.kind, 'error', `${name}: ${JSON.stringify(result)}`);
+    assert.equal(result.diagnostic.code, 'SOURCE_UNAVAILABLE', name);
+    assert.equal(result.retryable, true, name);
+  }
+});
+
+test('a number keeps the text it shows, also none: a hidden 7 is not the text "7"', T, async (t) => {
+  const rows = [
+    [text('id'), text('year')],
+    [num(7, ''), num(1859, '1,859')],
+  ];
+  const { state } = stateWith({ timeZone: 'UTC', tabs: [tab('Events', rows)] });
+  const headers = ['id', 'year'].map((column) => ({ column, localized: false }));
+  const { result } = await readTab(t, { state, request: { headers } });
+  assert.deepEqual(
+    result.table.data.map((d) => d.cells),
+    [[{ kind: 'number', value: 7, text: '' }], [{ kind: 'number', value: 1859, text: '1,859' }]],
+  );
+});

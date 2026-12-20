@@ -527,7 +527,11 @@ test('the second read of a shared file failing is a warning: the live table and 
   const options = { registry: inline, publishedPages: NO_PUBLISHED, collections: async () => SHARED() };
   const result = await syncSource(wrapped, 'data', options);
   assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
-  assert.ok(warnings(result).includes('COLLECTION_TABLE_UNWRITTEN'), JSON.stringify(result.diagnostics));
+  // The failure keeps the plugin's own code and operation (it no longer collapses into COLLECTION_TABLE_UNWRITTEN).
+  const failure = result.diagnostics.find((d) => d.severity === 'warning' && /the second read failed/.test(d.message));
+  assert.ok(failure, JSON.stringify(result.diagnostics));
+  assert.equal(failure.code, 'SOURCE_SYNC_FAILED');
+  assert.equal(failure.operation, 'readTableFile');
   assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title']);
 });
 

@@ -43,8 +43,8 @@ export type Session = {
   target: string;
   /** how a file still being saved is read again */
   settle: SettleTiming;
-  /** collections name Sheets of this source (SessionContext `tables`): Sheets are listed as tables */
-  readsSheets: boolean;
+  /** the Sheet paths collections name (SessionContext `tables`): Sheets are listed as tables, these ones indexed */
+  sheetPaths: ReadonlySet<string>;
 };
 
 /**
@@ -121,7 +121,7 @@ function openSession(settings: DriveSettings, ctx: SessionContext, settle: Settl
     byFileId: settings.identity === 'file-id',
     target: `Google Drive folder ${settings.folderId}${subfolder}`,
     settle,
-    readsSheets: (ctx.tables?.length ?? 0) > 0,
+    sheetPaths: new Set((ctx.tables ?? []).map((table) => table.path)),
   };
   return { session, tokens };
 }

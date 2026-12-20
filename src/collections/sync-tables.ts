@@ -15,7 +15,7 @@ import type { Baseline } from '../sources/scope-plan.js';
 import { type JobContext, operate } from '../sources/sync-job.js';
 import { validateTableFileResult } from '../sources/validate-table.js';
 import { tableLabel, type TableRequest, unionColumns } from './requests.js';
-import { type TableInput, tabOf } from './sheet-input.js';
+import { InputFailure, problemOf, type TableInput, tabOf } from './sheet-input.js';
 
 import {
   type RoleVersion,
@@ -71,12 +71,9 @@ async function bytesOf(
   columns: ColumnRequest[],
 ) {
   const result = await inputOf(read.job, session, scan, request, columns);
-  if (result.kind === 'ready') {
-    if (request.format === 'sheet' && result.revision === null) unmarked(read, request);
-    return result.bytes;
-  }
-  const code = result.kind === 'missing' ? 'COLLECTION_TABLE_MISSING' : result.diagnostic.code;
-  read.failRequest(request, code, result.diagnostic.message);
+  if (result.kind === 'ready') return { bytes: result.bytes, marked: result.revision !== null };
+  const { code, message, detail } = problemOf(result);
+  read.failRequest(request, code, message, detail);
   return null;
 }
 
@@ -91,17 +88,31 @@ async function readIsolated(read: TableRead, run: () => Promise<void>, request: 
   } catch (error) {
     if (read.job.controller.signal.aborted) throw error;
     const code = error instanceof JobFailure ? error.code : 'COLLECTION_TABLE_INVALID';
-    read.failRequest(request, code, error instanceof Error ? error.message : String(error));
+    const detail = error instanceof JobFailure ? { retryable: error.retryable, retryAfterMs: error.retryAfterMs } : {};
+    read.failRequest(request, code, error instanceof Error ? error.message : String(error), detail);
   }
 }
 
 /**
- * A Sheet read without a revision marker (§5.6 fallback): the table is identified by its digest alone and no
- * consistency of the read is claimed. A warning, whatever code reads it.
+ * The Sheet tabs kept from a read without a revision marker (§5.6 fallback): each is identified by its digest alone
+ * and no consistency of its read is claimed. A warning per kept tab, whichever read was kept; their keys go into
+ * the snapshot manifest.
  */
-function unmarked(read: TableRead, request: TableRequest): void {
+function unmarkedTabs(read: TableRead, work: Work): string[] {
   const why = 'the source gave no revision for it; it is identified by its digest, and the read is not checked';
-  read.note('SOURCE_REVISION_MISSING', `${tableLabel(request)}: ${why} against a revision`);
+  const keys: string[] = [];
+  for (const [key, kept] of work.kept) {
+    if (kept.served.format !== 'sheet' || kept.marked !== false) continue;
+    read.note('SOURCE_REVISION_MISSING', `${tableLabel(kept.served)}: ${why} against a revision`);
+    keys.push(key);
+  }
+  return keys.sort();
+}
+
+/** Records whether the read kept for `request` had a revision marker. */
+function markKept(work: Work, request: TableRequest, marked: boolean): void {
+  const kept = work.kept.get(request.key);
+  if (kept) kept.marked = marked;
 }
 
 /** Whether the plugin reads this kind of table: a file (`readTableFile`) or a Sheet tab (`readTable`). */
@@ -134,26 +145,32 @@ export async function acquireTables(
   const readable = plan.requests.filter((request) => readableBy(read, session, request));
   const reading = { scanId: scan.scanId, limits };
   for (const request of readable.filter((r) => r.live !== null)) {
-    const bytes = await bytesOf(read, session, reading, request, request.live!);
-    if (bytes !== null) await keepLive(read, request, bytes, limits, work, bytesDigest(bytes));
+    const input = await bytesOf(read, session, reading, request, request.live!);
+    if (input === null) continue;
+    await keepLive(read, request, input.bytes, limits, work, bytesDigest(input.bytes));
+    markKept(work, request, input.marked);
   }
   await job.options.tableSeams?.beforeUnions?.();
   // The second read of a shared table is for the waiting code alone: it spends the waiting code's requests.
   const refetch = async (request: TableRequest) => {
     const result = await inputOf(job, session, reading, { ...request, live: null }, unionColumns(request));
-    if (result.kind !== 'ready') throw new Error(result.diagnostic.message);
-    return result.bytes;
+    if (result.kind !== 'ready') throw new InputFailure(problemOf(result));
+    return { bytes: result.bytes, marked: result.revision !== null };
   };
   for (const pending of work.upgrades) await upgrade(read, pending, work, refetch);
   for (const request of readable.filter((r) => r.live === null)) {
     const run = async () => {
-      const bytes = await bytesOf(read, session, reading, request, unionColumns(request));
-      if (bytes !== null) await keepWaiting(read, request, bytes, limits, work);
+      const input = await bytesOf(read, session, reading, request, unionColumns(request));
+      if (input === null) return;
+      await keepWaiting(read, request, input.bytes, limits, work);
+      markKept(work, request, input.marked);
     };
     await readIsolated(read, run, request);
   }
+  const unmarked = unmarkedTabs(read, work);
   await deriveKept(read, work);
-  return { tables: read.tables, diagnostics: read.diagnostics, versions: read.versions };
+  const { tables, diagnostics, versions } = read;
+  return { tables, diagnostics, versions, ...(unmarked.length > 0 ? { unmarked } : {}) };
 }
 
 /** A sync that read only named items keeps the raw tables of its base snapshot, charged against its budget. */
@@ -169,7 +186,8 @@ export async function keepBaseTables(baseline: Baseline, tmp: string, budget: Sn
     }
     await copyFile(tableFile(baseDir, digest), tableFile(tmp, digest));
   }
-  return { tables: { ...tables }, diagnostics: [], versions: [], kept: true };
+  const unmarked = baseline.manifest.tables_without_revision;
+  return { tables: { ...tables }, diagnostics: [], versions: [], kept: true, ...(unmarked ? { unmarked } : {}) };
 }
 
 /** The final snapshot a sync would select: its files (path → digest), its tables, and the budget. */

@@ -232,6 +232,8 @@ function isTaken(table: RawTable, row: RawRow, readers: readonly FieldReader[], 
   } catch {
     throw new RowProblem(reader.column, 'the row rule reads this column, and it holds neither true or false nor text');
   }
+  // A row with values whose rule cell is empty is neither taken nor left out by the author: an error, not a guess.
+  if (value === null) throw new RowProblem(reader.column, 'the row rule reads this column, and it is empty');
   return value === rule.equals;
 }
 
@@ -314,7 +316,7 @@ interface RowWork {
 /** One row: skipped (null), or its entity and scope; a RowProblem when it is invalid. */
 function rowOf(work: RowWork, row: RawRow, scopeReader: FieldReader | null) {
   const { table, readers, model, collection } = work;
-  if (!isTaken(table, row, readers, collection) || isEmptyRow(row, readers)) return null;
+  if (isEmptyRow(row, readers) || !isTaken(table, row, readers, collection)) return null;
   const entity = entityOf(table, row, readers, model);
   return { entity, scope: scopeText(collection, entity, scopeReader) };
 }
