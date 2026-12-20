@@ -14,7 +14,7 @@ import {
 } from '@foliwake/tabular-core';
 
 import type { JobContext } from '../sources/sync-job.js';
-import { type TableRequest, unionColumns } from './requests.js';
+import { tableLabel, type TableRequest, unionColumns } from './requests.js';
 import { type StagedTable, TableRead } from './table-read.js';
 
 /** The request as the live code alone makes it. */
@@ -93,8 +93,8 @@ export async function keepLive(
   const live = liveOnly(request);
   const table = serialized(read, live, bytes, request.live!, limits);
   if (table instanceof TabularError) return read.failRequest(live, table.code, table.message);
-  if (!(await read.keep(request.path, table))) return read.failRequest(live, 'SOURCE_LIMIT_EXCEEDED', noRoom(read));
-  work.kept.set(request.path, { served: live });
+  if (!(await read.keep(request.key, table))) return read.failRequest(live, 'SOURCE_LIMIT_EXCEEDED', noRoom(read));
+  work.kept.set(request.key, { served: live });
   if (request.waiting !== null) work.upgrades.push({ request, input });
 }
 
@@ -110,24 +110,24 @@ export async function upgrade(
   work: Work,
   refetch: Refetch,
 ): Promise<void> {
-  const live = read.tables[request.path]!;
-  const pending = `${request.path}\u0000union`;
+  const live = read.tables[request.key]!;
+  const pending = `${request.key}\u0000union`;
   try {
     const bytes = await refetch(request);
-    if (bytesDigest(bytes) !== input) {
+    if (!sameInput(read, request, bytes, input, live)) {
       const why = 'the file changed since its live columns were read; the waiting code reads it at the next sync';
       return waitingAlone(read, request, 'COLLECTION_TABLE_CHANGED', why);
     }
     const union = serialized(read, request, bytes, unionColumns(request), limitsOf(read));
     if (union instanceof TabularError) return waitingAlone(read, request, union.code, union.message);
     if (union.digest === live) {
-      work.kept.set(request.path, { served: request }); // the waiting columns add nothing to the file
+      work.kept.set(request.key, { served: request }); // the waiting columns add nothing to the file
       return;
     }
-    if (union.size > read.room() + read.freedBy(request.path)) {
+    if (union.size > read.room() + read.freedBy(request.key)) {
       return waitingAlone(read, request, 'SOURCE_LIMIT_EXCEEDED', `${noRoom(read)} with its columns too`);
     }
-    await read.job.options.tableSeams?.beforePromote?.(request.path);
+    await read.job.options.tableSeams?.beforePromote?.(request.key);
     await read.keep(pending, union, Number.POSITIVE_INFINITY);
   } catch (error) {
     if (read.job.controller.signal.aborted) throw error;
@@ -135,13 +135,23 @@ export async function upgrade(
     const why = `the union was not stored (${error instanceof Error ? error.message : String(error)})`;
     return waitingAlone(read, request, 'COLLECTION_TABLE_UNWRITTEN', why);
   }
-  read.replace(request.path, live, pending);
-  work.kept.set(request.path, { served: request });
+  read.replace(request.key, live, pending);
+  work.kept.set(request.key, { served: request });
   await read.dropUnused(live).catch(() => undefined); // an unused file left behind is only removed with the folder
 }
 
+/**
+ * Whether the second read gave what the first one read: a file's bytes are equal; a Sheet tab, asked for more columns
+ * the second time, gives the live columns' raw table the first read kept (§5.6).
+ */
+function sameInput(read: TableRead, request: TableRequest, bytes: Uint8Array, input: string, live: string): boolean {
+  if (request.format !== 'sheet') return bytesDigest(bytes) === input;
+  const projection = serialized(read, liveOnly(request), bytes, request.live!, limitsOf(read));
+  return !(projection instanceof TabularError) && projection.digest === live;
+}
+
 function waitingAlone(read: TableRead, request: TableRequest, code: string, why: string): void {
-  read.report('waiting', code, `${request.path}: ${why}; read with the live columns alone`);
+  read.report('waiting', code, `${tableLabel(request)}: ${why}; read with the live columns alone`);
 }
 
 function limitsOf(read: TableRead): TableLimits {
@@ -158,8 +168,8 @@ export async function keepWaiting(
 ) {
   const table = serialized(read, request, bytes, unionColumns(request), limits);
   if (table instanceof TabularError) return read.failRequest(request, table.code, table.message);
-  if (!(await read.keep(request.path, table))) return read.failRequest(request, 'SOURCE_LIMIT_EXCEEDED', noRoom(read));
-  work.kept.set(request.path, { served: request });
+  if (!(await read.keep(request.key, table))) return read.failRequest(request, 'SOURCE_LIMIT_EXCEEDED', noRoom(read));
+  work.kept.set(request.key, { served: request });
 }
 
 /** Derives the kept tables one at a time: each is read back from the snapshot folder and dropped after it. */

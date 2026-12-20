@@ -7,6 +7,7 @@ import path from 'node:path';
 
 import type { Digest } from '../shared/canonical.js';
 import type { TablePlan } from '../collections/sync-tables.js';
+import { sessionTables } from '../collections/requests.js';
 import { type RequestBudget, countRequest, fetchBudgetOf } from './request-budget.js';
 import type { CollectionSyncOptions } from '../collections/sync-options.js';
 import { phase, phaseSync } from '../observability/timings.js';
@@ -217,8 +218,7 @@ export async function openSession(
     repository: { get: () => job.repositoryRequest, set: (request) => (job.repositoryRequest = request) },
     itemCache: itemCacheScope(job.stateDir, job.source, resolved.registered, cache),
     dataExtensions: job.options.dataExtensions,
-    tableFiles: job.tables?.requests.map((request) => request.path),
-    waitingTableFiles: job.tables?.requests.filter((r) => r.live === null).map((r) => r.path),
+    ...sessionTables(job.tables?.requests),
   });
   let created: unknown;
   try {

@@ -15,7 +15,7 @@ import {
 import type { Digest } from '../shared/canonical.js';
 import type { SourceDiagnostic } from '../sources/plugin-api.js';
 import { type JobContext, diag } from '../sources/sync-job.js';
-import type { CodeRole, RequestProblem, TableRequest } from './requests.js';
+import { type CodeRole, type RequestProblem, tableLabel, type TableRequest } from './requests.js';
 
 /** A raw table on its way to the snapshot: serialized once (the parsed table is gone), with its digest and size. */
 export interface StagedTable {
@@ -44,7 +44,7 @@ export interface RoleVersion {
 }
 
 export interface TablesOutcome {
-  /** Source path → table digest: the snapshot manifest's `tables`. */
+  /** Table key (requests.ts tableKey) → table digest: the snapshot manifest's `tables`. */
   tables: Record<string, Digest>;
   diagnostics: SourceDiagnostic[];
   versions: RoleVersion[];
@@ -86,11 +86,17 @@ export class TableRead {
     this.diagnostics.push(diag(this.job.source, 'readTableFile', code, this.job.redact(text), { severity }));
   }
 
+  /** A warning of the sync whatever code reads the table (a Sheet read without a revision). */
+  note(code: string, message: string): void {
+    const warning = diag(this.job.source, 'readTable', code, this.job.redact(message), { severity: 'warning' });
+    this.diagnostics.push(warning);
+  }
+
   /** A failure of a request: an error for each live collection, a warning for each waiting one. */
   failRequest(request: TableRequest, code: string, message: string): void {
     for (const role of new Set(request.wanted.map((w) => w.role))) {
       const names = request.wanted.filter((w) => w.role === role).map((w) => w.name);
-      this.report(role, code, `collection ${names.join(', ')}: ${request.path}: ${message}`);
+      this.report(role, code, `collection ${names.join(', ')}: ${tableLabel(request)}: ${message}`);
     }
   }
 

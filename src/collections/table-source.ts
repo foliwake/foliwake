@@ -22,6 +22,7 @@ import type { SourceConfig } from '../sources/config.js';
 import { readLocalTableFile } from '../sources/local-markdown/table-files.js';
 import { isWorkingFolder, readManifest, readSelection, snapshotDir } from '../sources/snapshots.js';
 import { openWorkingFolder } from '../sources/working-folder.js';
+import { tableKey } from './requests.js';
 import { tableFile } from './table-read.js';
 
 /** A refusal with its code; the message names files, rows and columns, never a value. */
@@ -41,13 +42,11 @@ export interface CollectionTables {
   from(collection: Collection): 'folder' | 'snapshot';
 }
 
-/** A table file only: a `.csv`, `.json` or `.jsonl` path, and no Sheet tab. */
+/** A table file only: a `.csv`, `.json` or `.jsonl` path, and no Sheet tab. A folder holds no Sheets. */
 export function checkTableFile(collection: Collection): void {
   if (tableFormatOf(collection.from.path) === null) {
-    throw new CollectionProblem(
-      'COLLECTION_TABLE_INVALID',
-      `${collection.from.path} is not a .csv, .json or .jsonl file`,
-    );
+    const why = `${collection.from.path} is not a .csv, .json or .jsonl file, and a folder holds no Google Sheets`;
+    throw new CollectionProblem('COLLECTION_TABLE_INVALID', why);
   }
   if (collection.from.tab !== null) {
     throw new CollectionProblem('COLLECTION_TABLE_INVALID', '"from.tab" names a Sheet tab, and the table is a file');
@@ -62,6 +61,11 @@ async function folderTable(root: string, sourceId: string, collection: Collectio
   return readTable(result.bytes, tableFormatOf(file)!, columnRequests(model, collection));
 }
 
+/** A snapshot holds table files and Sheet tabs; a file path never names a tab. */
+function checkSnapshotTable(collection: Collection): void {
+  if (tableFormatOf(collection.from.path) !== null) checkTableFile(collection);
+}
+
 function sourceOf(site: Site, collection: Collection): SourceConfig {
   const source = site.sources.find((s) => s.id === collection.from.source);
   if (source) return source;
@@ -72,9 +76,11 @@ type SnapshotId = `ss_${string}`;
 
 async function snapshotTable(site: Site, source: SourceConfig, snapshot: SnapshotId, collection: Collection) {
   const manifest = await readManifest(site, source.id, snapshot);
-  const digest = manifest.tables?.[collection.from.path];
+  const digest = manifest.tables?.[tableKey(collection.from)];
   if (digest === undefined) {
-    const why = `the selected snapshot of "${source.id}" holds no table ${collection.from.path}; sync the source`;
+    const what =
+      collection.from.tab === null ? collection.from.path : `${collection.from.path}, tab "${collection.from.tab}"`;
+    const why = `the selected snapshot of "${source.id}" holds no table ${what}; sync the source`;
     throw new CollectionProblem('COLLECTION_NEEDS_SYNC', why);
   }
   return parseRawTable(await readFile(tableFile(snapshotDir(site, source.id, snapshot), digest)));
@@ -119,9 +125,12 @@ export function siteTables(site: Site, pinned: PinnedSnapshots | null = null): C
     return selections.get(source.id)!;
   };
   const read = async (collection: Collection, model: Model) => {
-    checkTableFile(collection);
     const source = sourceOf(site, collection);
-    if (isWorkingFolder(source)) return folderTable(await openWorkingFolder(source), source.id, collection, model);
+    if (isWorkingFolder(source)) {
+      checkTableFile(collection);
+      return folderTable(await openWorkingFolder(source), source.id, collection, model);
+    }
+    checkSnapshotTable(collection);
     const snapshot = await selected(source);
     if (snapshot === null) {
       throw new CollectionProblem('SOURCE_NOT_SYNCED', `source "${source.id}" has no selected snapshot`);

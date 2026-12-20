@@ -11,10 +11,15 @@ import { decodeSegment } from '../normalize.js';
 import { bytesDigest, type Digest } from './records.js';
 import { arrayElements, JsonArrayProblem } from './json-array.js';
 import { LANGUAGE } from './names.js';
+import { CHECKPOINT_ROWS, RowSink } from './row-sink.js';
+import { readSheetTable } from './sheet-table.js';
+
+export { CHECKPOINT_ROWS };
 
 export const TABLE_SCHEMA = 'collection-table/1';
 
-export const TABLE_FORMATS = ['csv', 'json', 'jsonl'] as const;
+/** `sheet`: a Sheet tab, read through its source's plugin as a typed table (sheet-table.ts), never a file. */
+export const TABLE_FORMATS = ['csv', 'json', 'jsonl', 'sheet'] as const;
 export type TableFormat = (typeof TABLE_FORMATS)[number];
 
 /** One column a collection reads: a header text or a JSON member name or pointer, and whether it is localized. */
@@ -38,10 +43,12 @@ export interface RawRow {
 export interface RawTable {
   schema: typeof TABLE_SCHEMA;
   format: TableFormat;
-  /** CSV: every header text, read or not (their data never is); JSON and JSONL: null. */
+  /** CSV and Sheets: every header text, read or not (their data never is); JSON and JSONL: null. */
   headers: string[] | null;
   columns: string[];
   rows: RawRow[];
+  /** Sheets only: the spreadsheet's time zone (CLDR), in which its date-time serial numbers are wall-clock times. */
+  timeZone?: string;
 }
 
 export interface TableLimits {
@@ -51,15 +58,14 @@ export interface TableLimits {
   maxRows: number;
   /** Bytes of the raw table's canonical JSON: what the snapshot keeps. */
   maxTableBytes: number;
+  /** Sheets: grid rows × columns read; absent: SHEET_CELLS. */
+  maxCells?: number;
 }
 
 /** How a read can be stopped: the signal is checked every `CHECKPOINT_ROWS` rows (structured-content.md §5.4). */
 export interface WorkOptions {
   signal?: AbortSignal;
 }
-
-/** Rows between two checks of cancellation. */
-export const CHECKPOINT_ROWS = 1_000;
 
 /** Text is fed to the parsers in pieces of this many UTF-16 units, so records are handled as they complete. */
 const PIECE = 65_536;
@@ -124,47 +130,6 @@ function csvColumns(headers: readonly string[], requests: readonly ColumnRequest
 
 function isBlankRecord(record: readonly string[]): boolean {
   return record.length === 1 && record[0] === '';
-}
-
-/**
- * The rows of a raw table as they are read: the row limit and the bytes the table will keep are checked before a
- * row is appended, and cancellation every CHECKPOINT_ROWS rows. Nothing past a limit is ever held.
- */
-class RowSink {
-  readonly rows: RawRow[] = [];
-  private bytes = 0;
-
-  constructor(
-    private readonly limits: TableLimits,
-    private readonly signal: AbortSignal | undefined,
-  ) {}
-
-  /** Counts kept text that is not a row (headers, columns). */
-  charge(value: unknown): void {
-    this.bytes += JSON.stringify(value).length;
-    this.checkBytes();
-  }
-
-  /** Before a row is parsed: the row limit, and cancellation every CHECKPOINT_ROWS rows. */
-  checkRoom(next: number): void {
-    if (next > this.limits.maxRows) throw tooLarge(`more than ${this.limits.maxRows} rows`);
-    if (next % CHECKPOINT_ROWS === 0) this.signal?.throwIfAborted();
-  }
-
-  add(row: RawRow): void {
-    if (this.rows.length >= this.limits.maxRows) throw tooLarge(`more than ${this.limits.maxRows} rows`);
-    this.bytes += JSON.stringify(row).length + 1;
-    this.checkBytes();
-    this.rows.push(row);
-    if (this.rows.length % CHECKPOINT_ROWS === 0) this.signal?.throwIfAborted();
-  }
-
-  // UTF-16 units of JSON text are a lower bound of its UTF-8 bytes; tableBytes measures the exact size at the end.
-  private checkBytes(): void {
-    if (this.bytes > this.limits.maxTableBytes) {
-      throw tooLarge(`the columns read hold more than ${this.limits.maxTableBytes} bytes`);
-    }
-  }
 }
 
 /** The pieces of a text, in order, so a parser hands over records while the file is read. */
@@ -311,6 +276,7 @@ function readJsonl(text: string, requests: readonly ColumnRequest[], sink: RowSi
 function parseTable(text: string, format: TableFormat, requests: readonly ColumnRequest[], sink: RowSink) {
   if (format === 'csv') return readCsv(text, requests, sink);
   if (format === 'json') return readJson(text, requests, sink);
+  if (format === 'sheet') return readSheetTable(text, requests, sink);
   return readJsonl(text, requests, sink);
 }
 
@@ -342,7 +308,9 @@ export function readTable(
  */
 export function tableBytes(table: RawTable): Uint8Array {
   const { schema, format, headers, columns, rows } = table;
-  const ordered = { schema, format, headers, columns, rows: rows.map(({ at, cells }) => ({ at, cells })) };
+  // The time zone only for a Sheet: the bytes of every other table stay as they were.
+  const zone = format === 'sheet' ? { timeZone: table.timeZone } : {};
+  const ordered = { schema, format, ...zone, headers, columns, rows: rows.map(({ at, cells }) => ({ at, cells })) };
   return new TextEncoder().encode(JSON.stringify(ordered));
 }
 
@@ -374,5 +342,11 @@ export function parseRawTable(bytes: Uint8Array): RawTable {
   if (!(headers === null || (Array.isArray(headers) && headers.every(isText)))) throw damaged();
   if (!Array.isArray(columns) || !columns.every(isText)) throw damaged();
   if (!Array.isArray(rows) || !rows.every((row) => isRow(row, columns.length))) throw damaged();
-  return { schema: TABLE_SCHEMA, format: format as TableFormat, headers, columns, rows };
+  const table: RawTable = { schema: TABLE_SCHEMA, format: format as TableFormat, headers, columns, rows };
+  if (format !== 'sheet') {
+    if (value.timeZone !== undefined) throw damaged();
+    return table;
+  }
+  if (!isText(value.timeZone) || headers === null) throw damaged();
+  return { ...table, timeZone: value.timeZone };
 }

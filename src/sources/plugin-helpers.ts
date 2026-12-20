@@ -9,6 +9,8 @@
 // importing engine internals.
 import path from 'node:path';
 
+import * as sheets from '@foliwake/tabular-core';
+
 import { isValidId } from '../content/paths.js';
 import * as artKeys from '../content/art-keys.js';
 import { imageReferencePath } from '../content/media.js';
@@ -49,6 +51,24 @@ export const pointerPathOf: (dataPath: string) => string = dataHelpers.pointerPa
 export const narrationSidecarOf: (audio: string) => string = dataHelpers.narrationSidecarOf;
 /** Whether a path names an MP3's narration sidecar (`<name>.mp3.source.json`). */
 export const isNarrationSidecar: (file: string) => boolean = dataHelpers.isNarrationSidecar;
+
+// Sheet tabs (ReadTableRequest, structured-content.md §5.6): the engine's own rules, so a plugin reads exactly
+// the columns the engine then selects, and refuses exactly the grids the engine refuses.
+
+/** The 0-based columns of a tab whose header text a request names (`<column>.<language>` when localized). */
+export const sheetColumnIndexes: (
+  headers: readonly string[],
+  requests: readonly { column: string; localized: boolean }[],
+) => number[] = sheets.sheetColumnIndexes;
+/** Why a tab's grid is over the limits (rows, 256 columns, cells read), or null: checked before any data is read. */
+export const sheetGridProblem: (
+  grid: { rows: number; columns: number; read: number },
+  limits: { maxRows: number; maxCells?: number },
+) => string | null = sheets.sheetGridProblem;
+/** The letters of a 0-based column (A, …, IV), as A1 notation names it. */
+export const columnLetters: (index: number) => string = sheets.columnLetters;
+/** At most 256 columns in a tab's grid. */
+export const SHEET_COLUMNS: number = sheets.SHEET_COLUMNS;
 
 /** How `dataMediaFiles` looks up a plugin's files (source-relative posix paths). */
 export interface DataFileAccess {

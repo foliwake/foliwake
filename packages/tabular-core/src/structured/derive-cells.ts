@@ -9,6 +9,7 @@ import type { ModelField } from './model-field.js';
 import type { Model } from './model.js';
 import { LANGUAGE } from './names.js';
 import { compilePattern, type Pattern } from './pattern.js';
+import { CellRule, sheetSource } from './sheet-cells.js';
 import type { RawRow, RawTable } from './table.js';
 
 /** Where one field's cells are: one column, or one column per language (CSV `Title.en`, `Title.ka`). */
@@ -89,11 +90,23 @@ export function readersOf(table: RawTable, model: Model, collection: Collection,
 
 // ---- cells as source values
 
+/** A Sheet cell as a value of its field's type (§5.7); a rule it breaks is a row problem of its column. */
+function sheetCell(table: RawTable, cell: string | null, column: string, field: ModelField): SourceValue {
+  try {
+    return sheetSource(cell, field, table.timeZone!);
+  } catch (error) {
+    if (error instanceof CellRule) throw new RowProblem(column, error.message);
+    throw new RowProblem(column, 'the stored cell is damaged');
+  }
+}
+
 /**
  * A cell as a source value. Every cell is read in NFC (§5.4): a CSV cell's text, and the JSON text of a JSON cell,
- * member names included, which is checked again for a member name twice after that normalization.
+ * member names included, which is checked again for a member name twice after that normalization. A Sheet cell is
+ * typed: it becomes the value a JSON cell of `field`'s type would be (sheet-cells.ts).
  */
-export function sourceOf(table: RawTable, cell: string | null, column: string): SourceValue {
+export function sourceOf(table: RawTable, cell: string | null, column: string, field: ModelField): SourceValue {
+  if (table.format === 'sheet') return sheetCell(table, cell, column, field);
   const text = cell === null ? null : cell.normalize('NFC');
   if (table.format === 'csv') return { kind: 'csv', text: text ?? undefined };
   if (text === null) return { kind: 'json', value: undefined };
