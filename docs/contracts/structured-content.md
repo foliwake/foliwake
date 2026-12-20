@@ -470,17 +470,19 @@ A JSON object whose member names are the keys is not a table file in this versio
 (`drive.metadata.readonly`) cannot download a file. A collection that names a table file of such a source is
 `COLLECTION_TABLE_UNSUPPORTED`; a Sheet (§5.6) is read instead.
 
-**A Drive folder.** `google-drive-markdown` finds the file by its path among the items of the scan's own listing,
-under the source's root: never by an upstream ID or an address from the site. Only the paths the engine named are
-indexed (`SessionContext.tableFiles`), and only those are read. A Drive shortcut is never followed, so a file outside
-the root, or reached through a shortcut to a folder, is not found (`COLLECTION_TABLE_MISSING`); a Google-native file
-at the path is not a table file. Two files of one name in one folder are refused (`SOURCE_UNSUPPORTED`), and only
-the read of that table fails, never the listing. A file whose listed size is over `request.maxBytes` is refused
-before it is downloaded, and a download over it is stopped (`SOURCE_LIMIT_EXCEEDED`). The bytes are read as the
-source's images are: only the bytes whose checksum the listing (or a settled retry) gives, else the file is still
-being saved (`SOURCE_CHANGED`, retryable); a file Drive lists without a checksum is refused (`SOURCE_UNSUPPORTED`).
-The revision is that checksum (`md5:<md5Checksum>`). A file only the waiting code names is read with the waiting
-code's own requests and bytes (§5.5), and its failure is a warning.
+**A Drive folder.** `google-drive-markdown` finds the file by its path among the items of the scan's own listing, under
+the source's root: never by an upstream ID or an address from the site. Only the paths the engine named are indexed
+(`SessionContext.tableFiles`), and only those are read. A Drive shortcut is never followed, so a file outside the root,
+or reached through a shortcut to a folder, is not found (`COLLECTION_TABLE_MISSING`); a Google-native file at the path
+is not a table file. Two files of one name in one folder are refused (`SOURCE_UNSUPPORTED`), and only the read of that
+table fails, never the listing. A file whose listed size is over `request.maxBytes` is refused before it is downloaded,
+and a download over it is stopped (`SOURCE_LIMIT_EXCEEDED`). The bytes are read as the source's images are, with one
+rule more: only the bytes whose checksum **this scan's listing** gives are taken. A retry that finds newer bytes does
+not take them, because the file may have left the folder since it was listed: the read is `SOURCE_CHANGED` (retryable)
+and the next scan lists the file again. A file Drive lists without a checksum is refused (`SOURCE_UNSUPPORTED`). The
+revision is the checksum the bytes were verified with: `md5:<md5Checksum>`, or `sha256:<sha256Checksum>` when Drive
+lists no MD5. A file only the waiting code names is read with the waiting code's own requests and bytes (§5.5), and its
+failure is a warning.
 
 **Reading.** The engine asks for the columns of every model field of the collection, for the live code and, when
 there is one, the code waiting in preview (§5.5): the union of both. Only those columns are read; every other cell

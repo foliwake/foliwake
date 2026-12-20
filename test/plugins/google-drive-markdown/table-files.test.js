@@ -168,3 +168,34 @@ test('without table files named, a CSV file is a skipped file as before', T, asy
   assert.equal(result.diagnostic.code, 'SOURCE_INVALID_OUTPUT');
   await session.close();
 });
+
+test(
+  'a file moved out of the folder and edited after the listing gives SOURCE_CHANGED, never its new bytes',
+  T,
+  async () => {
+    const tree = treeWith();
+    const { session, drive } = await openSession({ tree, tableFiles: NAMED, waitingTableFiles: [] });
+    const { op } = makeOp(drive.fetch);
+    const { handle } = await scanAll(session, op);
+    const id = tree.idOf('data/events.csv');
+    // Moved to a folder outside the source's root, then edited there: same ID, new bytes and checksum.
+    tree.files.outside = { name: 'Outside', mimeType: FOLDER_MIME, parents: [] };
+    const moved = { ...tree.files[id], parents: ['outside'], bytes: Buffer.from('id,title\nsecret,Private row\n') };
+    tree.files[id] = { ...moved, md5: undefined, sha256: undefined, size: undefined };
+    const result = await session.readTableFile({ scanId: handle.scanId, path: 'data/events.csv', maxBytes: 1000 }, op);
+    await session.close();
+    ok(validateTableFileResult(result, 'data/events.csv'), 'readTableFile');
+    assert.equal(result.kind, 'error');
+    assert.equal(result.diagnostic.code, 'SOURCE_CHANGED');
+    assert.equal(result.retryable, true);
+    assert.ok(!JSON.stringify(result).includes('Private row'));
+  },
+);
+
+test('the revision is the verified checksum the listing gives: md5, else sha256', T, async () => {
+  const tree = new DriveTree({ 'index.md': page('home', 'Home', 'Start.', { path: '/' }) });
+  tree.add('data/events.csv', CSV, { md5: null });
+  const { result } = await readFile(tree);
+  assert.equal(result.kind, 'ready', JSON.stringify(result));
+  assert.equal(result.revision, `sha256:${createHash('sha256').update(CSV).digest('hex')}`);
+});

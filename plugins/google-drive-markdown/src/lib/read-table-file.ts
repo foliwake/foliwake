@@ -9,7 +9,7 @@ import type { OperationContext, ReadTableFileRequest, TableFileResult } from 'fo
 import type { Scan } from './discovery.js';
 import { isHidden } from './policy.js';
 import type { Session } from './session.js';
-import { downloadSettled, STILL_SAVING_FIX, stillSaving } from './settle.js';
+import { downloadSettled, matchesListing, STILL_SAVING_FIX, stillSaving } from './settle.js';
 import type { Entry } from './tree.js';
 
 const missing = (message: string) => new SourceFailure('COLLECTION_TABLE_MISSING', message);
@@ -55,14 +55,23 @@ function checkListed(session: Session, entry: Entry, maxBytes: number): void {
   }
 }
 
-/** The listed bytes of the file, and its revision: the checksum of the metadata the accepted bytes match. */
+/** The revision of a table file: the verified checksum its listing gives, `md5:<hex>`, else `sha256:<hex>`. */
+export function tableFileRevision(entry: Pick<Entry, 'md5' | 'sha256'>): string {
+  return entry.md5 !== null ? `md5:${entry.md5}` : `sha256:${entry.sha256}`;
+}
+
+/**
+ * The bytes the listing describes, and their revision. Only the bytes of the original listing are taken: newer
+ * bytes a retry finds may come from a file that left the folder since it was listed, so they are SOURCE_CHANGED
+ * (retryable), and the next scan lists the file again.
+ */
 async function download(session: Session, entry: Entry, maxBytes: number, op: OperationContext) {
   const shown = session.safe.shownPath(entry.path, entry.id);
   const read = await downloadSettled(session.drive, op, entry, maxBytes, shown, session.settle);
-  if (!read.settled) {
+  if (!read.settled || !matchesListing(entry, read.bytes)) {
     throw new SourceFailure('SOURCE_CHANGED', stillSaving(shown), { retryable: true, fix: STILL_SAVING_FIX });
   }
-  return { bytes: read.bytes, revision: read.listed.revision };
+  return { bytes: read.bytes, revision: tableFileRevision(entry) };
 }
 
 async function readFound(session: Session, scan: Scan, request: ReadTableFileRequest, op: OperationContext) {

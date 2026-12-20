@@ -109,7 +109,8 @@ or in a Drive folder read by the [Drive folder connector](/guide/connect-google-
     and keeps the tables of the last snapshot, unless the sync falls back to a full read.
 - In a **project folder**, put the file under `content/` (`content/data/events.json` is `data/events.json`). Each
   `foliwake preview` sends it with the pages, whatever the site's `files` setting says, and the server never serves
-  it. It counts against the size of one push, and the CLI must be one that sends table files (see
+  it. It counts against the size of one push, and goes whole, never as a pointer to an uploaded file, also when it
+  is larger than the files that `foliwake preview` uploads apart. The CLI must be one that sends table files (see
   [limitations](/reference/limitations#collections)).
 - In a **Drive folder**, name the file by its path in the folder, with its extension (`data/events.csv`). Upload it
   as a file; do not convert it to a Google Sheet. A shortcut is not followed, and two files of one name in one folder

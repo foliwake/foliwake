@@ -173,18 +173,20 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   two Drive connectors. The `google-docs` connector reads no table files (it lists only documents and Sheets, and its
   access cannot download a file): use a Sheet there. A table file of a `cli-push` source must arrive with a push: it
   counts against the push's size (about 500 KB), and CLI versions up to 0.14.1 send only pages and images, so their
-  pushes carry no table. A table file in Drive is downloaded at every full sync; one Drive lists without a checksum is
-  refused. A Sheet tab's grid may have at most 200 001 rows and 256 columns, and at most 100 000 cells in the columns
-  read (provisional, not yet measured against real Sheets): delete unused rows or columns. A Sheet and a page are read
-  at different moments: the preview shows the table as the last sync kept it. Existing Google Docs connections made with
-  an OAuth refresh token must be renewed once to read Sheets (`spreadsheets.readonly`). Sheets are read every full sync,
-  even unedited (formulas can change); there is no write-back. Not yet tested against a real Sheet edited during a read.
-  A JSON table is an array of objects; an object whose member names are the keys is not read. A sync that reads only
-  named pages reads no table and keeps those of its last snapshot. A Markdown folder that is not synced (a single
-  working folder) has no kept tables: `collection check` reads them from the folder, and a publication without a review
-  reads them as they are then. `foliwake dev` does not refuse a page that links a collection's table as a data file;
-  sync, preview and publication do. Collections over 5 000 entities or 5 MiB (file-only collections) are refused until
-  outputs exist.
+  pushes carry no table. A push keeps a table whole, never as a pointer, when the folder push is planned with the
+  collections' table paths (`tables`, from `collectionTablePaths`); a CLI that does not pass them sends a table over 256
+  KiB as a pointer, and the sync then finds no table. A table file in Drive is downloaded at every full sync; one Drive
+  lists without a checksum is refused. A Sheet tab's grid may have at most 200 001 rows and 256 columns, and at most 100
+  000 cells in the columns read (provisional, not yet measured against real Sheets): delete unused rows or columns. A
+  Sheet and a page are read at different moments: the preview shows the table as the last sync kept it. Existing Google
+  Docs connections made with an OAuth refresh token must be renewed once to read Sheets (`spreadsheets.readonly`).
+  Sheets are read every full sync, even unedited (formulas can change); there is no write-back. Not yet tested against a
+  real Sheet edited during a read. A JSON table is an array of objects; an object whose member names are the keys is not
+  read. A sync that reads only named pages reads no table and keeps those of its last snapshot. A Markdown folder that
+  is not synced (a single working folder) has no kept tables: `collection check` reads them from the folder, and a
+  publication without a review reads them as they are then. `foliwake dev` does not refuse a page that links a
+  collection's table as a data file; sync, preview and publication do. Collections over 5 000 entities or 5 MiB
+  (file-only collections) are refused until outputs exist.
 - Local images must be raster images. SVG and remote image URLs are refused.
 - <a id="missing-source-folders"></a>`foliwake dev` checks that the folders of `local-markdown` sources exist only when
   it starts. With one source, its pages answer 404 while the folder is gone and come back with it. With several
