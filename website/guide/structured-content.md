@@ -333,8 +333,8 @@ it was previewed with, which are kept in the site's store, never from the newest
 A publication without `--expect` takes the values the table has for the site now, as a preview does.
 
 When new code waits in the preview, a page is published on the live code. It is refused when the live code reads the
-table under other rules or maps other columns, or when it would show other entities: preview it again on the code
-that goes live.
+table under rules its version cannot answer ([Changing a model](#changing-a-model)) or maps other columns, or when it
+would show other entities: preview it again on the code that goes live.
 
 ## Data updated {#data-updated}
 
@@ -353,11 +353,40 @@ table that a page showed are kept as long as a release that can come back names 
 
 ## Changing a model {#changing-a-model}
 
-Changing a mapping (`from`, `fields`) is safe: pages keep their values when they show the same.
+Models and collections are site code. Pages that are already live keep what they show until you publish them again,
+so a change to a model asks one question: can the table versions those pages are bound to still answer under the new
+rules?
 
-Changing what a model or a collection allows (a field, a type, the row rule, the key) is refused while live pages show
-that collection (`PUBLISH_COLLECTION_RULES_CHANGED`). The same holds for removing a collection. Support for such
-changes comes later. See [current limitations](/reference/limitations#collections).
+**Free changes.** These keep the pages' versions. A preview of such a page keeps its binding when it shows the same,
+and a migration rebuilds it from the same version:
+
+- the mapping: `from` and `fields`;
+- a field removed, or made private;
+- a new field that is not `required` (it reads as empty until the page is read again);
+- labels, the `display` among public fields, `acknowledgePersonal`;
+- a wider check: a longer `maxLength`, more `enum` values, a lower `min` or a higher `max`, a `pattern` removed,
+  more file `kinds`, fewer `paths` of a `json` field.
+
+**Changes that read the table again.** These need values the old version may not hold, or hold values it may not
+show:
+
+- a field made public;
+- `rows`, `scope`, the key field, the collection a `ref` links to, a type, `localized`, `required`;
+- a tighter or changed check, a new `pattern`, new `paths`;
+- a new `required` field.
+
+A preview on the new code binds a version read from the table under the new rules. A migration does the same for
+every page it rebuilds and lists those pages (`COLLECTION_NEEDS_SYNC`): their data may have changed, so review them
+before you commit the migration. When the table has no column the new code maps, sync the source first. The commit
+brings live exactly what the migration preview showed.
+
+**Promotion and code rollback.** `foliwake code release` and `foliwake code rollback` keep every live page as it
+is: nothing is rendered or read again. When live pages are bound to a collection whose rules the new code changes or
+removes, the command warns (`COLLECTION_CONFIG_CHANGED`) and names the pages. A field the new code makes private
+stays in those pages until you publish them again. After a collection is removed, a page that still references it
+fails when previewed (`COLLECTION_REMOVED`): remove the reference, or bring the collection back.
+
+A full `foliwake release rollback` brings back pages and code that were live together; it asks nothing.
 
 ## More {#more}
 
