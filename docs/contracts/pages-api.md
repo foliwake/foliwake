@@ -30,6 +30,14 @@ was fetched (a sync, a push) and a new preview would show it. Edits not fetched 
 `editsKnown` is false when this cannot be told (the preview's snapshots are not recorded in this state database,
 or a snapshot cannot be read); `edited` is then false everywhere. Working-folder sources have no snapshots.
 
+`dataUpdated` is true when what the page shows from collections changed since its preview: an entity it shows, or a
+`ref` target of one, changed or was removed in the tables of the selected snapshots
+([structured-content.md](structured-content.md) §6.6, §6.9). A new preview would show the new values. A page whose
+uses record the store no longer has is marked too. `dataKnown` is false when this cannot be told (the preview's code
+or a record cannot be read); `dataUpdated` is then false everywhere. A site without the setting `collections` marks
+nothing. The answers are kept per preview, live and selected snapshots: an edit of a working folder's table shows
+after the next preview or selection.
+
 `shared` is `header` or `footer` for a page the site's chrome uses as a shared part. Such a page has no address of
 its own: its `links` open a preview page that shows it (the home page when it does), and live only when that page
 is live. `links` never carry a credential; they are null when the site has no address for that channel.
@@ -41,7 +49,7 @@ of other pages is that folder's own page; its `folder` is its own path and it is
 a `folder`, so a client files any page without asking for its parents.
 
 A folder summary counts the pages beneath it at every depth: `pages`, `toPublish` (publishable), `notLive`
-(status `new`) and `edited`, and what it holds directly (`children.folders`, `children.pages`). A folder with one
+(status `new`), `edited` and `dataUpdated`, and what it holds directly (`children.folders`, `children.pages`). A folder with one
 subfolder and no pages of its own (`children: { folders: 1, pages: 0 }`) is a single-child chain a client may fold.
 Paths are `/` (the whole site) or a page path without a trailing slash.
 
@@ -56,7 +64,8 @@ of its pages (`pages`, its own page first, then by path; `limit` 1–500, defaul
 `preview` and `cursor` are optional. An unknown folder, or a page path that is no folder, is `not_found` /
 `FOLDER_UNKNOWN`.
 
-The first answer of `/` also has `attention`: the pages that need attention (publishable or edited) at every depth,
+The first answer of `/` also has `attention`: the pages that need attention (publishable, edited or data updated) at
+every depth,
 at most 500 of them, with `total`, and the summaries of every folder above them. A client opens those branches with
 one request; the other folders' counts are already right before they are opened.
 
@@ -67,8 +76,8 @@ one request; the other folders' counts are already right before they are opened.
 ```
 
 Every page in path order, `limit` (1–500, default 50) at a time. `total` counts every page the filter keeps and does
-not change between pages of the same releases. `filter`: `toPublish` (publishable), `notLive`, `edited`, or
-`attention` (publishable or edited). `source`: only the pages of that source.
+not change between pages of the same releases. `filter`: `toPublish` (publishable), `notLive`, `edited`,
+`dataUpdated`, or `attention` (publishable, edited or data updated). `source`: only the pages of that source.
 
 A whole tree in one request ("Expand all" on a site of at most 500 pages): `pages.list` with `limit: 500`; every
 page carries its `folder` and status, so the client groups and counts them as it does today.

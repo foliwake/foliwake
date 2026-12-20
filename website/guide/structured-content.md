@@ -344,7 +344,45 @@ removed. Nothing goes live by itself. Preview the page, review it, and publish i
 A removed entity is an error only for the page you preview next. Other live pages keep their values and stay live
 until someone fixes them; a publication of another page does not wait for them.
 
-The status view of data updated pages comes later. Until then, preview a page to see its current values.
+Only what a page shows counts. An edit of a field no page shows, or of a row no page names, marks nothing.
+
+### See which pages {#data-updated-status}
+
+In the admin, the Pages screen marks such pages **Data updated**, counts them per folder, and lists them with the
+filter `dataUpdated`. On the command line:
+
+```bash
+foliwake collection status
+```
+
+```text
+preview sr_0123…, code cd_4567…
+Collections:
+  events: now cv_9f2c…, 3 rows
+    2 pages bound to cv_11ab…
+Data updated: 1 page (2 bound pages, 1 compared; usage index stored; 12 ms)
+  /history: events:qld-1859 changed
+```
+
+It names each page by its path and each reference as the page wrote it. `--channel live` shows the live pages.
+
+To see what changed in a table, compare the versions the pages show with the version now:
+
+```bash
+foliwake collection diff events
+```
+
+It counts the entities added, removed and changed, and names each by a short hash of its key, with how many pages
+show it. It never prints a key or a value: the table is private.
+
+### Preview them {#data-updated-preview}
+
+```bash
+foliwake collection status --preview
+```
+
+previews the marked pages. More than 200 at once need `--yes`: a large preview is a choice, not a side effect. A full
+`foliwake preview` previews every page, the marked ones included.
 
 ## Rollback {#rollback}
 

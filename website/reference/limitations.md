@@ -161,8 +161,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`"from": "code"`, under `collections/<collection>/`); a picture beside the table in the content source is not shown
   yet (`ENTITY_FILE_UNSUPPORTED`), and SVG pictures come only with the site code. Block fields come later. A `ref` is
   shown one level deep: the display of its target may not show a `ref`. An entity's link (`url`) is checked for its
-  scheme, not against the site's pages as a page's own links are. "Data updated" is not shown anywhere yet: preview a
-  page to see its current values. A code release that changes what a model or collection allows (fields, types, the row
+  scheme, not against the site's pages as a page's own links are. "Data updated" is shown for the preview's pages,
+  not for pages only live has; the Pages screen has no action to preview only the marked pages yet (use the filter, or
+  `foliwake collection status --preview`); an edit of a working folder's table shows on the Pages screen after the next
+  preview or sync. The usage index of a preview is built at the first status read after it, not by the preview. A
+  code release that changes what a model or collection allows (fields, types, the row
   rule, the key, the scope), or removes a collection, is refused while live pages show that collection
   (`PUBLISH_COLLECTION_RULES_CHANGED`): change the pages first, or wait for model changes. No key aliases: a renamed key
   is a removed entity and a new one. Tables are read-only: nothing is written back. A table a collection reads cannot be

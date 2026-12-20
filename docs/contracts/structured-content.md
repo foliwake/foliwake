@@ -9,7 +9,9 @@ reviewed with** (§6.7); a rollback restores pages with their bindings. Until mo
 changes the rules of a collection live pages are bound to is refused (§6.8). A site without these folders or without
 the setting sees no change. Table files are read from Git, Markdown folders, pushed project folders and Drive folders
 (§5.4); Google Sheets tabs are read by the Drive plugins (§5.6). A reference shows a term or a picture shipped with
-site code, a `ref` it shows is a use of its own, and scoped and localized values follow the page (§6.0). Pictures
+site code, a `ref` it shows is a use of its own, and scoped and localized values follow the page (§6.0). Pages whose
+shown values changed are found through a usage index, without reading page bodies, and shown as "data updated" on the
+Pages answers and by `foliwake collection status` (§6.9). Pictures
 beside a table, block fields, model changes, outputs and row pages come with later changes, each of which amends this
 document.
 
@@ -357,6 +359,18 @@ Each derivation writes a small record beside the version it made:
 `table` is the digest of the raw table, `mapping` that of the mapping blob, `rules` that of the rules blob. One
 version may have several. They serve diagnosis and the derivation cache, and prove nothing at publication.
 
+### 4.7 The diff of two versions
+
+Two versions of one collection are compared through their records and indexes, never their rows:
+
+- **Keyed** versions: one pass over the two sorted indexes (§4.4) gives the entities **added**, **removed** and
+  **changed** (equal scope and key, another entity digest). Equal entities whose `listing` differs are **reordered**.
+- **Keyless** versions are equal (equal `listing`) or not.
+- A different `rules` digest says that every entity may show differently.
+
+A report names an entity of a diff by the short hash of its key: `#` and the first 12 hex digits of the digest of
+`[scope, key]` (P7), never by its key or a value.
+
 ## 5. `derive` and `project`
 
 ### 5.1 `derive(raw table, mapping, rules) → version`
@@ -600,6 +614,7 @@ collections/v1/blobs/sha256/<hex>                  rules, rows and index blobs (
 collections/v1/derivations/<cv_id>/<sha256 hex>.json a derivation record (§4.6), named by its own digest
 bindings/v1/entities/uses/<sha256 hex>.json          a uses record (§6.2), its exact bytes, named by their digest
 bindings/v1/evidence/<site release>.json             the preview evidence of a preview site release (§6.5)
+bindings/v1/entities/usage/<site release>.json       the usage index of a site release (§6.9), a cache
 ```
 
 A version is written by the sync that derives it, and by the preview that first binds a page to it.
@@ -869,8 +884,8 @@ the page. Child rows are compared with their parent, never reported on their own
 of each `ref` it rendered and the digest of each code picture it shows, and its child rows are computed again with it
 (each target found in the scope its child row recorded) and compared with the recorded ones, identity and `took`. A
 retargeted, changed or removed target, or a changed picture of the page or of a target, marks the parent as changed. The answer names only the
-references as the page wrote them, never the key of a child row. Nothing is rendered. An index of uses across pages
-comes later.
+references as the page wrote them, never the key of a child row. Nothing is rendered. Which pages are compared at all
+is found through the usage index (§6.9).
 
 ### 6.7 Publication
 
@@ -935,6 +950,35 @@ preparation of a migration preview. A mapping (`from`, `fields`) is not in the r
 previewed under the new mapping keeps its binding when it shows the same (§6.4), its evidence names the new mapping,
 and it publishes on that code. A full rollback restores a pair that was live together and needs no check.
 
+### 6.9 The usage index and marking
+
+**The usage index** of a site release maps, per binding domain, `name → key → pages`: for entities, `collection →
+[scope, key] → pages`, and `collection → *` for the pages that take a whole collection. Every row of a uses record
+counts, child rows included, so the pages that show a `ref` target are found from the records alone. The index is
+built from the uses records the release's entries name: each **distinct** record is read once, at most 16 at a time.
+A record the store does not have makes that page's usage **unknown**, never empty. A complete index is stored
+create-only (`bindings/v1/entities/usage/<site release>.json`, canonical JSON, schema `binding-usage/1`); one with
+unknown pages is not stored. It is a cache: rebuilt from the records whenever it is missing, and it roots nothing. The
+media catalog's usage builds on the same index, with its own domain.
+
+**Marking.** The bound pages of a release are grouped by the version of each collection they are bound to. A group
+whose version is the one derived now (for the code the release was compiled with, from the selected tables) is
+unchanged. Otherwise the bound version is diffed against it (§4.7), and the usage index names the pages of the group
+that use a removed or changed entity, or the whole collection; a changed `rules` digest, a keyless collection, a
+version the store no longer has or a collection that cannot be derived now makes every page of the group a candidate.
+Only the candidates are compared use by use (§6.6). So a changed field that no page shows marks nothing, an unrelated
+page is never read, and marking reads no page body. A page whose usage is unknown is reported apart (and marked on the
+Pages answers: it cannot be published as it is).
+
+**Shown.** The Pages answers carry `dataUpdated` on each page, a count per folder and the filter `dataUpdated`
+([pages-api.md](pages-api.md)). `foliwake collection status` lists, for the preview (or live), each collection's
+version now, the versions pages are bound to, and the marked pages with the references as they wrote them.
+`foliwake collection diff <name>` compares the bound versions with the version now (§4.7).
+
+**Nothing rebuilds by itself.** Marked pages are listed; a person previews and publishes them. A preview of the marked
+pages (`collection status --preview`) of more than 200 pages asks first (`--yes`). A full preview is not limited: it
+rebuilds every page anyway.
+
 ## 7. Limits
 
 Characters are Unicode code points; bytes are UTF-8 bytes. Both kinds of limit apply where both are given.
@@ -959,9 +1003,17 @@ Characters are Unicode code points; bytes are UTF-8 bytes. Both kinds of limit a
 | a whole collection inside one block field | 500 entities and 262 144 bytes of HTML | when blocks read collections |
 | uses on one page | 2 000; the record at most 524 288 bytes | now, by the record functions |
 | binding on one content entry | 8 192 bytes | now, by the binding function |
+| marked pages one preview takes without asking | 200; more with `--yes` (§6.9) | when the preview is asked for |
 
 Over a limit is an error that names the limit (`COLLECTION_TOO_LARGE` for the collection and block limits). Nothing
 is truncated.
+
+**Measured.** `tools/perf/collections-bench.mjs` runs a site at these limits end to end (50 collections, 5 000
+entities, a page of 2 000 uses, a page bound to all 50 collections under 32-character names) with 10 000 pages that
+show two entities each. On a laptop with a local folder store (2026-12-21): one changed row is marked on exactly the
+pages that show it in about 0.5 s with a stored usage index (0.6 s when it is built), the uses record of 2 000 uses is
+329 KB, the binding of 50 collections 5.3 KB, the preview's content release 7.6 MB of the 12 MiB gate, the usage index
+1.2 MB. An edit of a field no page shows marks nothing and changes no entry.
 
 ## 8. Error codes
 

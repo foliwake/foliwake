@@ -2,6 +2,7 @@
 //
 //   bindings/v1/<domain>/uses/<sha256 hex>.json   a uses record, its exact bytes, named by their digest
 //   bindings/v1/evidence/<site release>.json      the preview evidence of one preview site release
+//   bindings/v1/<domain>/usage/<site release>.json the usage index of one site release (usage.ts), a cache
 //
 // Uses records are uploaded with the page that names them (create-only, content-addressed). Evidence is written once
 // per preview site release, before that release's record. Both are written by the publisher, under its state lock.
