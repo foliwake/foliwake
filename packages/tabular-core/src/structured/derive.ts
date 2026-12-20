@@ -187,6 +187,36 @@ function fieldValue(table: RawTable, row: RawRow, reader: FieldReader, model: Mo
   return value;
 }
 
+/** The cells of a field as decoded (NFC, JSON parsed): a localized field's by language. */
+function decodedCells(table: RawTable, row: RawRow, reader: FieldReader): unknown {
+  const decode = (cell: string | null) => {
+    try {
+      const source = sourceOf(table, cell, reader.column);
+      return source.kind === 'csv' ? source.text : source.value;
+    } catch (error) {
+      if (error instanceof RowProblem) return cell?.normalize('NFC');
+      throw error;
+    }
+  };
+  const { cells } = reader;
+  if (cells.kind === 'one') return decode(row.cells[cells.index]!);
+  return Object.fromEntries(cells.columns.map(([language, i]) => [language, decode(row.cells[i]!)]));
+}
+
+/**
+ * A field's value in one row, as a version would hold it (P6 reads it in every row, also one the row rule leaves
+ * out); the decoded cells when they are not a valid value, so nothing escapes the check by being invalid.
+ */
+export function rowFieldValue(table: RawTable, row: RawRow, reader: FieldReader, model: Model): unknown {
+  try {
+    const key = reader.field.name === model.key;
+    return reader.field.localized ? localizedValue(table, row, reader) : plainValue(table, row, reader, key);
+  } catch (error) {
+    if (error instanceof RowProblem) return decodedCells(table, row, reader);
+    throw error;
+  }
+}
+
 // ---- 3. the row rule, the scope and keys
 
 /** `rows.when` on its own cell, first: false leaves the row out. */

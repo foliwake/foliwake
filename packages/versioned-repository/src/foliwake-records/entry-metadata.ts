@@ -68,4 +68,9 @@ export interface ContentEntryMetadata {
    * under the channel's prefix), so a preview entry and its live copy carry the same record.
    */
   files?: Record<string, EntryDataFile>;
+  /**
+   * Only on a page that references entities (structured-content.md §6.3): the collection versions it was rendered
+   * from, and the digest of its private uses record. Other entries keep their digests.
+   */
+  entities?: { versions: Record<string, string>; uses: string };
 }

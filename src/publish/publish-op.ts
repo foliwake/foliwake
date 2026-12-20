@@ -1,6 +1,8 @@
 // Content operations on live, moved from index.ts: the page list check, the request's precommit
 // check (registered per running call, run right before each CAS of its intent), publish, unpublish
 // and the full rollback.
+import { snapshotItem } from './preview-evidence.js';
+import { refuseBoundEntries } from './bindings-guard.js';
 import { composedWithLive } from './data-limit.js';
 import { classifySelected, type codeDeclarations } from './content-target.js';
 import type { IntentTarget, PublishIntent } from './db.js';
@@ -13,7 +15,14 @@ import { type RegisteredPrecommit, checkedPrecommit, runPrecommitCheck } from '.
 import type { PublisherCore } from './publisher-core.js';
 import type { PagesRequest, RollbackRequest } from './publisher-requests.js';
 import { type ObjectWarning, type PublishResult, isSiteReleaseId } from './publisher-types.js';
-import { type CodeReleaseId, type OperationId, entryDigest, findEntry, liveEntryDigest } from './records.js';
+import {
+  type CodeReleaseId,
+  type ContentEntry,
+  type OperationId,
+  entryDigest,
+  findEntry,
+  liveEntryDigest,
+} from './records.js';
 import { checkExpect, checkInputs, isPageIdList, refuseOtherLive } from './request-checks.js';
 import type { PreparedEntry } from './snapshot.js';
 import type { PublisherSteps } from './step-types.js';
@@ -142,7 +151,7 @@ export function rollbackOp({ site }: PublisherCore, steps: RollbackSteps) {
 
 // The prepared pages as the intent's snapshot, and each one's live version as its base.
 function recordSelection(intent: PublishIntent, live: LiveState, prepared: readonly PreparedEntry[]): void {
-  intent.snapshot = prepared.map((p) => ({ page_id: p.entry.page_id, path: p.path, entry: p.entry }));
+  intent.snapshot = prepared.map(snapshotItem);
   intent.selected = prepared.map((p) => ({
     page_id: p.entry.page_id,
     base_entry: liveEntryDigest(live.cr, p.entry.page_id),
@@ -234,6 +243,11 @@ export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guar
   ReturnType<typeof codeDeclarations> &
   BuildTarget;
 
+/** The entries of the selected pages in a reviewed preview's content release. */
+function selectedEntries(cr: { entries: Record<string, ContentEntry> }, pages: readonly string[]) {
+  return Object.values(cr.entries).filter((entry) => pages.includes(entry.page_id));
+}
+
 /** `publish`: pages from the content root go live, optionally exactly as a reviewed preview showed them. */
 export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
   const { newIntent, progress, guarded, terminal, requireLive, setBase, uploadSession, forEachBounded } = steps;
@@ -265,9 +279,12 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       const reviewed = expect
         ? await timings.phase('expect.check', () => checkExpectedPreview(expect, inputs, live))
         : null;
+      // A reviewed page with a binding is refused, also where live code would build it without one (§6.7).
+      if (reviewed) refuseBoundEntries(selectedEntries(reviewed.cr, intent.pages));
       const { prepared } = await timings.phase('content.prepare', () =>
         pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation: live.sr.code_release }),
       );
+      refuseBoundEntries(prepared.map((p) => p.entry)); // before any upload
       if (expect && reviewed) comparePreviewed(prepared, reviewed, expect);
 
       recordSelection(intent, live, prepared);

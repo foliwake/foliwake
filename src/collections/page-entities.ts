@@ -3,6 +3,9 @@
 // code C" is a calculation, not a stored head. A collection that cannot be derived is kept with its problem: only
 // the pages that reference it fail, and they say why.
 import {
+  type LeaksSecret,
+  publicTexts,
+  type RawTable,
   type Collection,
   type CollectionSite,
   type Derived,
@@ -70,9 +73,34 @@ function unavailable(name: string, error: unknown): UnavailableCollection {
   return { kind: 'unavailable', name, code: error.code, message: error.message };
 }
 
-async function pageCollection(tables: CollectionTables, model: Model, collection: Collection): Promise<PageCollection> {
+/**
+ * P6, before any page renders a value: a text of a public field's value (decoded and normalized as a version holds
+ * it, recursively, member names of a `json` value included, only the listed members of one with `paths`) that holds
+ * one of the site's credential values refuses the collection, naming the row and the field, never the value. Every
+ * row is checked, also one that `rows.when` leaves out.
+ */
+function checkSecrets(table: RawTable, model: Model, collection: Collection, leaksSecret: LeaksSecret | null): void {
+  if (leaksSecret === null) return;
+  const { source, path } = collection.from;
+  for (const { at, field, texts } of publicTexts(table, model, collection, path)) {
+    if (!texts.some((text) => leaksSecret(text))) continue;
+    throw new CollectionProblem(
+      'COLLECTION_SECRET',
+      `${source}:${path} row ${at}, field "${field}" holds a credential value of the site`,
+    );
+  }
+}
+
+async function pageCollection(
+  tables: CollectionTables,
+  model: Model,
+  collection: Collection,
+  leaksSecret: LeaksSecret | null,
+): Promise<PageCollection> {
   try {
-    const derived = derive(await tables.read(collection, model), model, collection);
+    const table = await tables.read(collection, model);
+    checkSecrets(table, model, collection, leaksSecret);
+    const derived = derive(table, model, collection);
     const entities = entitiesOf(model, collection, derived);
     return { kind: 'derived', name: collection.name, model, collection, derived, entities };
   } catch (error) {
@@ -80,17 +108,21 @@ async function pageCollection(tables: CollectionTables, model: Model, collection
   }
 }
 
-/** The entities of the compiling code's collections; null when the code has none. */
+/**
+ * The entities of the compiling code's collections; null when the code has none. `leaksSecret`: P6 against the
+ * site's credential values (null: none to check, a site without credentials).
+ */
 export async function loadPageEntities(
   site: CollectionSite | null,
   tables: CollectionTables,
   defaultLanguage: string,
+  leaksSecret: LeaksSecret | null = null,
 ): Promise<PageEntities | null> {
   if (site === null || site.collections.size === 0) return null;
   const collections = new Map<string, PageCollection>();
   for (const collection of [...site.collections.values()].sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const model = site.models.get(collection.model)!;
-    collections.set(collection.name, await pageCollection(tables, model, collection));
+    collections.set(collection.name, await pageCollection(tables, model, collection, leaksSecret));
   }
   return { collections, defaultLanguage };
 }

@@ -4,6 +4,7 @@
 // preview-request.ts.
 import { putContentRelease, putSiteRelease } from '@foliwake/versioned-repository/foliwake-records';
 
+import { noteBoundPages, writePreviewEvidence } from './preview-evidence.js';
 import { isCodeReleaseId, verifyCodeArtifact } from './code.js';
 import type { codeRules } from './code-capture.js';
 import type { IntentTarget, PublishIntent } from './db.js';
@@ -79,6 +80,7 @@ export function previewContent({ store }: PublisherCore, steps: PreviewContentSt
     await timings.phase('verify.kept', () => verifyKept(composition.kept, session, base));
     await timings.phase('verify.markdown', () => verifyInherited(composition.inherited, session, trusted));
     const crRecord = contentReleaseRecord(composition.entries, HTML_CONTRACT);
+    noteBoundPages(intent, Object.values(composition.entries));
     if (live.cd.html_contract !== crRecord.html_contract) {
       throw new PublishError(
         'INCOMPATIBLE_HTML_CONTRACT',
@@ -158,6 +160,7 @@ export function previewSiteRelease(
       srRecord.prepared_for_code = intent.preview_code;
     await uploadIndexes(builtIndexes, PREVIEW_PREFIX);
     Object.assign(srRecord, indexFields(builtIndexes));
+    await writePreviewEvidence({ store, readRecord }, intent, release.content_release, intent.target.site_release);
     await upload(putSiteRelease(store, 'preview', intent.target.site_release, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
   }

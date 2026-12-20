@@ -17,7 +17,7 @@ import {
 } from '@foliwake/tabular-core';
 
 import { entityAt } from '../collections/entity-rows.js';
-import type { BoundCollection, PageEntities } from '../collections/page-entities.js';
+import type { BoundCollection, PageEntities, UnavailableCollection } from '../collections/page-entities.js';
 import type { ReferenceData } from './reference-resolve.js';
 
 /** What a page took from collections: its uses in page order, and per collection its version, mapping and rules. */
@@ -134,19 +134,26 @@ function displayProblem(bound: BoundCollection, ref: string): EntityProblem | nu
   return { code: 'ENTITY_DISPLAY_UNSUPPORTED', message: `\`${ref}\` cannot be shown in text: ${why}.`, fix };
 }
 
+/**
+ * A reference to a collection that cannot be read now. A credential found in its table (P6) is reported without the
+ * reference as written, which may hold that very value as its key: the source, path, row and field, and the position.
+ */
+function unavailableOutcome(written: WrittenEntity, ref: string, item: UnavailableCollection): EntityOutcome {
+  const fix = 'Fix its table, sync the source, and preview again.';
+  if (item.code === 'COLLECTION_SECRET') {
+    const message = `A reference to the collection "${item.name}" cannot be shown: ${item.message}.`;
+    return failed(written, null, { code: item.code, message, fix });
+  }
+  const message = `\`${ref}\` reads the collection "${item.name}", which cannot be read now: ${item.message}`;
+  return failed(written, ref, { code: item.code, message, fix });
+}
+
 /** Resolves one reference to an entity; its use joins the page's uses. */
 export function resolveEntity(state: EntityResolution, written: WrittenEntity): EntityOutcome {
   const ref = `${written.collection}:${written.key}`;
   const item = state.entities.collections.get(written.collection)!;
   if (item.kind === 'unresolved') return { data: unknown(written, ref), problem: null };
-  if (item.kind === 'unavailable') {
-    const message = `\`${ref}\` reads the collection "${item.name}", which cannot be read now: ${item.message}`;
-    return failed(written, ref, {
-      code: item.code,
-      message,
-      fix: 'Fix its table, sync the source, and preview again.',
-    });
-  }
+  if (item.kind === 'unavailable') return unavailableOutcome(written, ref, item);
   if (!KEY.test(written.key)) {
     const problem = {
       code: 'REFERENCE_VALUE_INVALID',

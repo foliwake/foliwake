@@ -105,15 +105,17 @@ type Code = ReturnType<typeof codeOperations>;
 
 /** Content operations on live (publish, unpublish, rollback) and the checks of a reviewed preview. */
 export function contentOperations(core: PublisherCore, code: Code, settings: PublisherSettings) {
-  const { cwd, root, sourceRoots, pinWithLinks, mapper, dbPath, imageResize, imageLoading, data } = settings;
+  const { cwd, root, sourceRoots, pinWithLinks, mapper, dbPath, imageResize, imageLoading, data, collections } =
+    settings;
   const pinImages = { imageResize, imageLoading };
   const blobs = storeBlobs(core.store, settings.verifyExisting ?? false);
   const pinSettings = { cwd, contentRoot: root, sourceRoots, pinWithLinks, mapper, dbPath, ...pinImages, data, blobs };
+  const pinWith = { ...pinSettings, collections };
   const reviewed = reviewedPreviews(core);
   const migration = migrationReview(code);
   const steps = {
     ...code,
-    ...pinPrepare(core, pinSettings, code),
+    ...pinPrepare(core, pinWith, code),
     ...precommitSteps(core),
     ...reviewed,
     ...expectedPreview(core, { ...code, ...reviewed }),

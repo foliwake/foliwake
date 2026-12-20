@@ -3,6 +3,7 @@
 // The origin never reads this database. The intent types and the database interface are here; the
 // rows and their guards are in db-rows.ts, the queries in db-intents.ts, db-invalidations.ts and
 // db-provenance.ts.
+import type { PageEvidence } from '../bindings/evidence.js';
 import type { DialectBasis } from './dialects.js';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -64,6 +65,8 @@ export interface SnapshotEntry {
   page_id: string;
   path: string;
   entry: ContentEntry;
+  /** A page with a binding: what its uses were validated under (structured-content.md §6.5). */
+  evidence?: PageEvidence;
 }
 
 /** The ref the operation started from (`code_release` for code operations). */
@@ -206,6 +209,8 @@ export interface PublishIntent {
    * Absent (no pinnedBase given, or an intent from before this field): nothing is dropped for being missing.
    */
   preview_pinned_base?: SiteReleaseId | null;
+  /** Preview: the pages of its content that have a binding (structured-content.md §6.5); absent when none has. */
+  bound_pages?: string[];
   /** Preview `selected`: entries kept although their page is missing from `source_pages`, because they are newer than the pin. */
   kept_newer?: string[];
   /** What kept entries are compared against (dialects.ts); absent on operations from before it. */

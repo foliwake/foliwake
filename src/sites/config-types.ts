@@ -182,6 +182,11 @@ export interface Site extends Omit<PublishConfig, 'store'> {
   storageTarget: string | null;
   /** Configured credential variables that are not set. */
   missingCredentials: string[];
+  /**
+   * The variables the storage keys are read from (its own `accessKeyEnv`/`secretKeyEnv`, else the engine's
+   * defaults): resolved again where a value must be current, as P6 of collections does. Absent: none.
+   */
+  storageKeyEnvs?: string[];
   previewTokenEnv: string | null;
   /** Public base addresses (origin only) for review links; null when not configured. */
   previewUrl: string | null;

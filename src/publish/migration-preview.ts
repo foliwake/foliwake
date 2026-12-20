@@ -1,6 +1,7 @@
 // The migration preview, moved from index.ts with the whole-site migration section: the pages of a
 // migration prepared against its code and committed as the preview, and the publisher's steps wired
 // into unpreview.ts (page unpreview) and pending-preview.ts (new code waiting in preview).
+import { noteBoundPages, snapshotItem } from './preview-evidence.js';
 import { putContentRelease } from '@foliwake/versioned-repository/foliwake-records';
 
 import { type CodeArtifact, verifyCodeArtifact } from './code.js';
@@ -80,7 +81,7 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
     kept: PreviewComposition['kept'],
   ): Promise<PublishResult> {
     checkDataLimit(Object.values(entries)); // before any upload
-    intent.snapshot = prepared.map((p) => ({ page_id: p.entry.page_id, path: p.path, entry: p.entry }));
+    intent.snapshot = prepared.map(snapshotItem);
     db.saveIntent(intent, ts());
     progress(intent, 'uploading');
     const session = uploadSession(await previewReferences(intent));
@@ -92,6 +93,7 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
     );
     await timings.phase('verify.kept', () => verifyKept(kept, session));
     const crRecord = contentReleaseRecord(entries, artifact.record.html_contract);
+    noteBoundPages(intent, Object.values(entries));
     const crId = contentReleaseId(crRecord);
     await upload(putContentRelease(store, 'preview', crId, crRecord), intent);
     await timings.phase('records', () =>

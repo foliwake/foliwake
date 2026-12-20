@@ -35,7 +35,7 @@ function codeProvenance(
   if (Object.keys(page.siteBlocks).length > 0) {
     return { blocks: { ...page.siteBlocks }, ...references, compiled_with: codeRelease };
   }
-  if (page.template || page.references) return { ...references, compiled_with: codeRelease };
+  if (page.template || page.references || page.entities) return { ...references, compiled_with: codeRelease };
   return {};
 }
 
@@ -151,6 +151,14 @@ function withDataKeys(mediaKeys: string[], dataKeys: readonly string[]): string[
   return dataKeys.length === 0 ? mediaKeys : [...new Set([...mediaKeys, ...dataKeys])].sort();
 }
 
+// The entity binding of a page that references entities (src/collections/entity-binder.ts); null without any.
+async function boundEntities(context: SnapshotContext, page: PageResult, pageId: string) {
+  if (page.entities === undefined) return null;
+  const binder = context.compilation.entities?.binder;
+  if (binder === undefined) throw new Error(`snapshot: page ${page.source} took entities without a binder`);
+  return binder.bind(pageId, page.entities);
+}
+
 /**
  * Prepared entry for one page result (must be error-free) plus the
  * uploads it needs: its body blob, every image variant and every data file it lists.
@@ -169,17 +177,20 @@ export async function prepareEntry(context: SnapshotContext, page: PageResult): 
   const body = digestBytes(bodyBytes);
   const images = await mediaUploadsOf(context, page);
   const data = entryDataOf(page, context.data);
+  const bound = await boundEntities(context, page, id);
   const uploads: Upload[] = [{ key: `${keyPrefix}${blobKey(body)}`, bytes: bodyBytes, contentType: HTML_TYPE }];
   uploads.push(...images.uploads, ...data.uploads.filter((item) => !images.mediaKeys.includes(item.key)));
+  if (bound !== null) uploads.push(bound.upload);
   const markdown = previewMarkdownOf(keyPrefix, sourceBytes);
   if (markdown !== null) uploads.push({ key: markdownKey(markdown), bytes: sourceBytes, contentType: MARKDOWN_TYPE });
   const entry: ContentEntry = {
     page_id: id,
     body,
-    metadata: { ...entryMetadataOf(context, page), ...data.metadata },
+    metadata: { ...entryMetadataOf(context, page), ...data.metadata, ...(bound ? { entities: bound.binding } : {}) },
     media: withDataKeys(images.mediaKeys, data.keys),
     source_digest: await sourceDigestOf(context, page, sourceBytes),
     ...(markdown !== null ? { markdown } : {}),
   };
-  return { path: pagePath, entry, uploads, htmlContract: page.htmlContract };
+  const evidence = bound === null ? {} : { evidence: bound.evidence };
+  return { path: pagePath, entry, uploads, htmlContract: page.htmlContract, ...evidence };
 }

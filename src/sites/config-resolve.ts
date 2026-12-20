@@ -3,7 +3,7 @@
 
 import path from 'node:path';
 
-import { type Env, setting } from '@foliwake/release-formats/brand';
+import { type Env, envName, setting } from '@foliwake/release-formats/brand';
 import { siteContentRoot, siteSources } from './content-config.js';
 import type { ResolvedSiteAddresses } from './addresses.js';
 import { normalizeSitemapOrigin } from '../publish/indexes.js';
@@ -46,6 +46,11 @@ function siteStoreOf(storage: RawSiteStorage, env: Env): SiteStoreConfig {
     secretAccessKey: secret(storage.secretKeyEnv, 'S3_SECRET_KEY', 'foliwake-local-secret-not-for-production'),
     timeoutMs: Number(setting('S3_TIMEOUT_MS', env) ?? 10000),
   };
+}
+
+/** The variables a site's storage keys are read from: its own, else the engine's defaults (FOLIWAKE_S3_*). */
+function storageKeyEnvsOf(storage: RawSiteStorage): string[] {
+  return [storage.accessKeyEnv ?? envName('S3_ACCESS_KEY'), storage.secretKeyEnv ?? envName('S3_SECRET_KEY')];
 }
 
 /** The site's branches: its default one, the one `code deploy` releases from, and a built site's build prefix. */
@@ -98,6 +103,7 @@ export function siteRuntime({
     store: site.storage ? siteStoreOf(site.storage, env) : null,
     storageTarget: site.storage ? storageTarget(site.storage) : null,
     missingCredentials: missingCredentialsOf(site, env),
+    storageKeyEnvs: site.storage ? storageKeyEnvsOf(site.storage) : [],
     stateDir: state,
     dbPath: path.join(state, 'publisher.sqlite'),
     mediaCacheDir: path.join(state, 'cache', 'media'),
