@@ -55,9 +55,12 @@ function checkListed(session: Session, entry: Entry, maxBytes: number): void {
   }
 }
 
-/** The revision of a table file: the verified checksum its listing gives, `md5:<hex>`, else `sha256:<hex>`. */
+/**
+ * The revision of a table file: the checksum its bytes were verified with (`matchesListing`), so `sha256:<hex>` when
+ * the listing gives one, else `md5:<hex>`.
+ */
 export function tableFileRevision(entry: Pick<Entry, 'md5' | 'sha256'>): string {
-  return entry.md5 !== null ? `md5:${entry.md5}` : `sha256:${entry.sha256}`;
+  return entry.sha256 !== null ? `sha256:${entry.sha256}` : `md5:${entry.md5}`;
 }
 
 /**

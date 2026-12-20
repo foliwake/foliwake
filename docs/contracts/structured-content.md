@@ -480,8 +480,8 @@ and a download over it is stopped (`SOURCE_LIMIT_EXCEEDED`). The bytes are read 
 rule more: only the bytes whose checksum **this scan's listing** gives are taken. A retry that finds newer bytes does
 not take them, because the file may have left the folder since it was listed: the read is `SOURCE_CHANGED` (retryable)
 and the next scan lists the file again. A file Drive lists without a checksum is refused (`SOURCE_UNSUPPORTED`). The
-revision is the checksum the bytes were verified with: `md5:<md5Checksum>`, or `sha256:<sha256Checksum>` when Drive
-lists no MD5. A file only the waiting code names is read with the waiting code's own requests and bytes (§5.5), and its
+revision is the checksum the bytes were verified with: `sha256:<sha256Checksum>`, or `md5:<md5Checksum>` when Drive
+lists no SHA-256. A file only the waiting code names is read with the waiting code's own requests and bytes (§5.5), and its
 failure is a warning.
 
 **Reading.** The engine asks for the columns of every model field of the collection, for the live code and, when

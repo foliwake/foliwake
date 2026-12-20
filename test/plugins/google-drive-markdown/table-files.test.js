@@ -40,7 +40,7 @@ test('a named table file is read with its listed bytes and checksum, never liste
   const { result, logs, items } = await readFile(treeWith());
   assert.equal(result.kind, 'ready', JSON.stringify(result));
   assert.equal(text(result), CSV);
-  assert.equal(result.revision, `md5:${createHash('md5').update(CSV).digest('hex')}`);
+  assert.equal(result.revision, `sha256:${createHash('sha256').update(CSV).digest('hex')}`);
   assert.deepEqual(
     items.map((i) => i.nativeId),
     ['home'],
@@ -192,9 +192,17 @@ test(
   },
 );
 
-test('the revision is the verified checksum the listing gives: md5, else sha256', T, async () => {
+test('the revision is the checksum the bytes were verified with: sha256, else md5', T, async () => {
+  const onlyMd5 = new DriveTree({ 'index.md': page('home', 'Home', 'Start.', { path: '/' }) });
+  onlyMd5.add('data/events.csv', CSV, { sha256: null });
+  const md5Read = (await readFile(onlyMd5)).result;
+  assert.equal(md5Read.kind, 'ready', JSON.stringify(md5Read));
+  assert.equal(md5Read.revision, `md5:${createHash('md5').update(CSV).digest('hex')}`);
+});
+
+test('a stale md5 next to a correct sha256: verified by sha256, and the revision names sha256', T, async () => {
   const tree = new DriveTree({ 'index.md': page('home', 'Home', 'Start.', { path: '/' }) });
-  tree.add('data/events.csv', CSV, { md5: null });
+  tree.add('data/events.csv', CSV, { md5: 'f'.repeat(32) });
   const { result } = await readFile(tree);
   assert.equal(result.kind, 'ready', JSON.stringify(result));
   assert.equal(result.revision, `sha256:${createHash('sha256').update(CSV).digest('hex')}`);
