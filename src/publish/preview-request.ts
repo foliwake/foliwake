@@ -1,6 +1,7 @@
 // The preview operation (contract §3.4), moved from index.ts: a full or
 // selected preview prepared from the content root, composed with live (and the current preview), uploaded
 // under preview/ and committed to refs/preview.json. New code waiting in preview keeps it (pending).
+import { snapshotItem } from './preview-evidence.js';
 import type { PublishIntent, SkippedPage } from './db.js';
 import { PublishError } from './errors.js';
 import type { LiveState } from './live-state.js';
@@ -43,7 +44,7 @@ function recordPrepared(intent: PublishIntent, explicit: boolean, pages: Prepare
   if (!explicit) intent.pages = prepared.map((p) => p.entry.page_id);
   intent.skipped = skipped;
   if (skippedProblems.length > 0) intent.skipped_problems = skippedProblems;
-  intent.snapshot = prepared.map((p) => ({ page_id: p.entry.page_id, path: p.path, entry: p.entry }));
+  intent.snapshot = prepared.map(snapshotItem);
   if (explicit) intent.source_pages = sourcePages;
 }
 

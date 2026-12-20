@@ -83,14 +83,15 @@ Sizes have three layers. The kinds registry has a default limit per kind (GeoJSO
 
 ## Collections (not on yet) {#collections}
 
-Structured content (entities read from tables) is being built, and no page can reference an entity yet.
+Structured content (entities read from tables) is being built. With the setting below, a preview can show
+[references to entities](/guide/writing-content#entity-references); such pages cannot be published yet.
 `models/` and `collections/` are reserved folders of the site code: every code release captures
 `models/<name>.json` and `collections/<name>.json`, `code prepare` checks them together and refuses a release whose
 files do not fit, and they are never served as files. Do not use these folders for anything else.
 
 A site entry with `"collections": {}` turns on the reading of their tables: each sync of a source reads the CSV, JSON
 and JSONL files that the collections of the live code (and of new code waiting in preview) name in that source, and
-keeps them privately with its snapshot. A collection's table is private: a page that links it as a data file is
-refused. A bad row of a table the live code reads fails that sync, so leave the setting out until the tables are
-ready. Without it, syncs read no tables. `foliwake collection check` and `foliwake collection show` check the files
-and their tables either way; neither prints a value of a row.
+keeps them privately with its snapshot. A collection's table is private: a page that links it as a data file is refused.
+A bad row of a table the live code reads fails that sync, so leave the setting out until the tables are ready. Without
+it, syncs read no tables and pages reference no entity. `foliwake collection check` and `foliwake collection show` check
+the files and their tables either way; neither prints a value of a row.

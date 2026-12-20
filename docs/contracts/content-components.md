@@ -238,6 +238,8 @@ Limits (checked by `page check` and when a code release is prepared; a violation
 
 **Record.** A page that used a table carries `references` in its page result: the signature of each table it used and the release paths of the images it shows; its content entry records `metadata.references` (kind → signature) and `compiled_with`, and lists the image keys in `media` (`releases-delivery.md` §3.2). A page without references carries nothing new. A code release that changes or removes a table live pages were compiled with warns (`REFERENCES_TABLE_CHANGED` / `REFERENCES_TABLE_REMOVED`) and goes live; republishing compiles the pages with the new table.
 
+**Collections (amendment 2026-12-20, [structured-content.md](structured-content.md) §6.0).** On a site with the setting `collections`, a reference may also name a collection of the compiling code: `` `events:qld-1859` `` renders the entity's `display` with the HTML above (`ref ref-<collection>`, `data-ref`, `title`, an `<a>` when the display has an `href`), and the page binds the collection version it was rendered from (`metadata.entities`). An unknown key is the error `ENTITY_UNKNOWN`, not the warning `REFERENCE_UNKNOWN`, and its message suggests no other key. A name may not be both a kind and a collection.
+
 ## 4. Component schemas and expected HTML
 
 ### 4.1 Common HTML rules

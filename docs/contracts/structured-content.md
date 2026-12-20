@@ -3,9 +3,11 @@
 Status: **draft.** The file formats, `project`, `derive`, the records and their digests are implemented by
 `@foliwake/tabular-core` ([packages/tabular-core](../../packages/tabular-core)), with golden vectors (§9). The engine
 captures `models/` and `collections/` in code releases and, on a site with the setting `collections`, reads the
-table files they name at sync and derives their versions (§5.4, §5.5). **No page can reference an entity yet**, and a
-site without these folders sees no change. Google Sheets, previews and publication with bindings, model changes,
-outputs and row pages come with later changes, each of which amends this document.
+table files they name at sync and derives their versions (§5.4, §5.5). On such a site **a preview renders references
+to entities in text** and binds each page to the versions it was rendered from (§6); **a page with a binding cannot
+be published yet** (§6.7). A site without these folders or without the setting sees no change. Google Sheets, the
+publication of bound pages, block fields, model changes, outputs and row pages come with later changes, each of
+which amends this document.
 
 Foliwake content has four things:
 
@@ -408,7 +410,8 @@ outputs, indexed-file payloads and keys, row pages. The entity is the row found 
 - **P6**: every projected value (text, number, key, and every member name inside a `json` value) is checked against
   the site's credential values and registered secrets before any page, output or indexed file holding it is
   written, column by column; a hit refuses the build and names the field and the row number, never the value.
-  Enforced where values are first written: page rendering with bindings and the building of outputs.
+  Enforced where values are first written: the publication of pages with bindings and the building of outputs.
+  Previews of bound pages are not checked yet; no bound page can be published before the check exists (§6.7).
 - **Pictures**: a raster picture beside a table goes through the image pipeline of source images. **SVG from a
   content source is refused**; an SVG is allowed only with `"from": "code"`, as a file under
   `collections/<name>/` in the site's code, trusted as code is and served with the restrictive headers of code
@@ -541,18 +544,45 @@ stored with its snapshot:
 collections/v1/versions/<cv_id>.json               the version record (§4.5)
 collections/v1/blobs/sha256/<hex>                  rules, rows and index blobs (canonical JSON)
 collections/v1/derivations/<cv_id>/<sha256 hex>.json a derivation record (§4.6), named by its own digest
+bindings/v1/entities/uses/<sha256 hex>.json          a uses record (§6.2), its exact bytes, named by their digest
+bindings/v1/evidence/<site release>.json             the preview evidence of a preview site release (§6.5)
 ```
+
+A version is written by the sync that derives it, and by the preview that first binds a page to it.
 
 Every key is written create-only; an existing key with other bytes is an integrity failure. A version of another
 site is not in this site's store, so its ID answers missing.
 
 ## 6. Entity bindings
 
+### 6.0 References in text
+
+A page compiled with code that has collections, on a site with the setting `collections`, resolves
+`` `<collection>:<key>` `` and `[text](<collection>:<key>)` against the collection's version derived for that code
+from the selected raw table: a preview reads the table of each source's selected snapshot (the selection it finds
+first, for the whole operation), or of a working folder. The syntax, the cases that stay literal code and the HTML
+are those of [content-components.md](content-components.md) §3.7. A term display gives
+`<span class="ref ref-<collection>" data-ref="<collection>:<key>" title="…">label</span>`,
+or `<a … href="…">` when the display has an `href`; the link form keeps the author's text. The values are
+`project(entity, display fields, page language)` (§5.2); a value that is not text is written as its JSON text
+(`1859`).
+
+- **One resolver, two providers.** A name is either a reference kind of `references/` or a collection: until the kinds
+  move to collections, a code release that has both `references/<name>.json` and `collections/<name>.json` is refused
+  (`COLLECTION_CONFIG_INVALID`). A page compiled without the setting leaves `` `events:x` `` as code, as today.
+- **Problems on the page.** A key the collection's version does not hold is `ENTITY_UNKNOWN`, an error: the page is
+  left out of the preview. A value that is not a key is `REFERENCE_VALUE_INVALID`, a warning, as for kinds. A model
+  without `display`, or with a picture display, is `ENTITY_DISPLAY_UNSUPPORTED` (pictures of entities come later). A
+  scoped collection on a page without its page field is `ENTITY_SCOPE_MISSING`. A collection whose version cannot be
+  derived now gives its own code (`COLLECTION_KEY_DUPLICATE`, `COLLECTION_NEEDS_SYNC`, …) on each page that
+  references it, and on no other. A message repeats the reference as the page wrote it and suggests no other key.
+
 ### 6.1 Occurrences
 
 An occurrence id (`occ`) says where a reference is and its ordinal there: `body:ref:3`, `block:2:menu`. It is 2 to 4
-segments of `a-z 0-9 _ -` (1 to 64 each) joined by `:`, at most 128 characters. The places and their vocabulary are
-shared with file bindings and are defined with the bindings of pages.
+segments of `a-z 0-9 _ -` (1 to 64 each) joined by `:`, at most 128 characters. The grammar is shared with file
+bindings. Places: `body` for references in running text, `body:ref:<n>` with `n` counted from 1 in document order
+(references inside a block's Markdown count as running text); `block` for block fields, defined with them.
 
 ### 6.2 The uses record `entity-uses/1`
 
@@ -581,6 +611,8 @@ A private blob, stored once and named by its digest:
   collection, row by row. So retargeting a reference to another entity with an equal label changes the record.
 - At most 2 000 uses on a page and 524 288 bytes per record. The record is the canonical JSON of the object above;
   its bytes are what is stored, compared and digested. A page without references has no record.
+- The record is uploaded with the page, create-only, at `bindings/v1/entities/uses/<hex>.json` (§5.5), where `<hex>`
+  is the hex of its digest; a stored object of other bytes is an integrity failure.
 
 ### 6.3 The page binding
 
@@ -590,10 +622,10 @@ On the content entry, `metadata.entities`:
 "metadata": { "entities": { "versions": { "events": "cv_9f2c…", "places": "cv_11ab…" }, "uses": "sha256:…" } }
 ```
 
-`versions` lists exactly the collections the uses name, child rows included. `uses` is the digest of the uses
-record's bytes. A binding is at most 8 192 bytes. A page without references has no binding (a binding of no
-uses is refused), so its entry and digests do not change. The page's source identity holds the reference text
-only, never a version.
+`versions` lists exactly the collections the uses name, child rows included. `uses` is the digest of the uses record's
+bytes. An entry with a binding also records `compiled_with`. A binding is at most 8 192 bytes. A page without references
+has no binding (a binding of no uses is refused), so its entry and digests do not change. The page's source identity
+holds the reference text only, never a version.
 
 ### 6.4 The keep-binding rule
 
@@ -607,12 +639,44 @@ A page prepared again **keeps its previous binding, byte for byte, only when bot
 Otherwise the page binds the versions derived for the compiling code. So an unrelated row edit changes no entry,
 and a page that swaps `events:a` for `events:b` with an equal label binds the version that holds `b`.
 
+The previous binding is the page's entry in the preview the operation starts from, else its live entry. Its uses
+record is read from the store and must hash to the digest the binding names; a missing record, or a bound version
+whose record is gone, keeps nothing.
+
 ### 6.5 Preview evidence
 
 Each time a preview prepares a page with a binding, it writes a private record beside the preview entry: per
 collection, the version ID and the digest of the mapping of the compiling code under which the uses were
 validated. It is written also when the old binding is kept, with the mapping of that moment. It is in no version ID
 and no entry digest. Publication of a reviewed page checks against it; that check is specified with publication.
+
+One record per preview site release, written create-only before that release's record, and only when the release
+has a bound page:
+
+```json
+{ "schema": "binding-evidence/1", "site_release": "sr_…",
+  "pages": { "<page id>": { "entities": { "events": { "version": "cv_…", "mapping": "sha256:…" } } } } }
+```
+
+A page the operation prepared has the evidence of now. A page the release keeps from the preview it started from
+keeps the evidence it had there, if that names the versions its entry is bound to; a bound page without fitting
+evidence is left out of the record, and publication will refuse it. A rebased preview writes the record of its new
+site release again.
+
+### 6.6 "Data updated"
+
+Whether what a bound page shows differs from the current versions is found from the page's own binding: each parent
+use of its uses record is looked up again, by `(collection, scope, key)`, in the version derived now for the
+compiling code, and its `took` computed again with the use's fields and the page's language. A use whose entity is
+gone is **removed**, one whose `took` differs is **changed**, one whose collection cannot be derived is
+**unavailable**; any of them marks the page. The answer names the references as the page wrote them. Nothing is
+rendered. An index of uses across pages comes later.
+
+### 6.7 Publication
+
+Until reviewed publication with bindings exists, no operation makes a page with a binding live: a publication, or the
+commit of a migration preview, that would is refused before any upload (`PUBLISH_BINDINGS_UNSUPPORTED`), naming the
+pages; other pages publish on their own.
 
 ## 7. Limits
 
@@ -661,6 +725,10 @@ is truncated.
 | `COLLECTION_TABLE_UNWRITTEN` | a union with the waiting code's columns could not be written (a warning, §5.5) |
 | `COLLECTION_VERSION_UNWRITTEN` | a version of the waiting code could not be stored (a warning, §5.5) |
 | `CONTENT_DATA_IS_COLLECTION_INPUT` | a page links, or a snapshot's media holds, a collection's input table (§5.5) |
+| `ENTITY_UNKNOWN` | a page references a key the collection's version does not hold (an error on that page, §6.0) |
+| `ENTITY_DISPLAY_UNSUPPORTED` | a page references an entity whose model has no term `display` (§6.0) |
+| `ENTITY_SCOPE_MISSING` | a page references a scoped collection and has no value of its page field (§6.0) |
+| `PUBLISH_BINDINGS_UNSUPPORTED` | an operation would make a page with a binding live (§6.7) |
 
 A refusal of a file names the file and the JSON path of the refused part:
 `models/event.json $.fields[2].pattern: is not an RE2 pattern (…)`. The reference implementation also gives the

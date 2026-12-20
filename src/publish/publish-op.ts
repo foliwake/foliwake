@@ -1,6 +1,8 @@
 // Content operations on live, moved from index.ts: the page list check, the request's precommit
 // check (registered per running call, run right before each CAS of its intent), publish, unpublish
 // and the full rollback.
+import { snapshotItem } from './preview-evidence.js';
+import { refuseBoundEntries } from './bindings-guard.js';
 import { composedWithLive } from './data-limit.js';
 import { classifySelected, type codeDeclarations } from './content-target.js';
 import type { IntentTarget, PublishIntent } from './db.js';
@@ -142,7 +144,7 @@ export function rollbackOp({ site }: PublisherCore, steps: RollbackSteps) {
 
 // The prepared pages as the intent's snapshot, and each one's live version as its base.
 function recordSelection(intent: PublishIntent, live: LiveState, prepared: readonly PreparedEntry[]): void {
-  intent.snapshot = prepared.map((p) => ({ page_id: p.entry.page_id, path: p.path, entry: p.entry }));
+  intent.snapshot = prepared.map(snapshotItem);
   intent.selected = prepared.map((p) => ({
     page_id: p.entry.page_id,
     base_entry: liveEntryDigest(live.cr, p.entry.page_id),
@@ -268,6 +270,7 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       const { prepared } = await timings.phase('content.prepare', () =>
         pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation: live.sr.code_release }),
       );
+      refuseBoundEntries(prepared.map((p) => p.entry)); // before any upload
       if (expect && reviewed) comparePreviewed(prepared, reviewed, expect);
 
       recordSelection(intent, live, prepared);

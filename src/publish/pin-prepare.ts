@@ -1,7 +1,13 @@
 // Pinning the content root and preparing its pages, moved from index.ts: the compilation inputs of a code
 // release, the pinned copy of the working directory, the chosen pages (every page without errors, or the
 // requested ones, which must all be valid) and their prepared entries (bodies and image variants).
+import { SHELL_LANG } from '@foliwake/release-formats/constants';
+
+import { readCodeCollections } from '../collections/code-configs.js';
+import { entityBinder } from '../collections/entity-binder.js';
+import { loadPageEntities } from '../collections/page-entities.js';
 import { reservedInputs, withReserved } from '../collections/reserved.js';
+import type { CollectionTables } from '../collections/table-source.js';
 import type { Diagnostic } from '../content/diagnostics.js';
 import type { PageResult } from '../content/page.js';
 import type { SkippedPage } from './db.js';
@@ -10,6 +16,7 @@ import { dialectBasisOf } from './dialects.js';
 import { deferToOperationEnd } from './operation-scope.js';
 import { PublishError } from './errors.js';
 import type { PublisherCore } from './publisher-core.js';
+import { once, previousEntries } from './previous-entries.js';
 import type { CodeReleaseId, KeyPrefix } from './records.js';
 import {
   type PinSnapshotOptions,
@@ -29,6 +36,8 @@ export type PinSettings = Pick<
 > & {
   /** The state database: its directory holds the media variant cache. */
   dbPath: string;
+  /** Where collection tables are read (site setting `collections`); absent or null: pages reference no entity. */
+  collections?: CollectionTables | null;
 };
 
 /** The pages chosen for preparation (null: a requested page that cannot be), and the pages left out. */
@@ -112,15 +121,31 @@ async function reservedData(
   return { data: withReserved(pin.data, reserved) };
 }
 
-/** pinAndPrepare: the pinned content root's pages prepared against a code release. */
-export function pinPrepare(
-  { db, store, readStoredRecord }: PublisherCore,
-  settings: PinSettings,
-  steps: PinPrepareSteps,
+/**
+ * The entities pages are compiled with: each collection of the compilation code derived from its table
+ * (structured-content.md §4.4), with the binder of the pages that reference them. Nothing on a site without the
+ * setting or a code without collections.
+ */
+async function compiledEntities(
+  core: Pick<PublisherCore, 'store' | 'readStoredRecord' | 'readRecord'>,
+  tables: CollectionTables | null | undefined,
+  intent: PublishIntent,
+  { compilation, keyPrefix }: { compilation: CodeReleaseId; keyPrefix: KeyPrefix },
 ) {
+  if (!tables) return {};
+  const site = await readCodeCollections(core.store, compilation, core.readStoredRecord);
+  const pageEntities = await loadPageEntities(site, tables, SHELL_LANG);
+  if (pageEntities === null) return {};
+  const previous = once(() => previousEntries(core.readRecord, intent, keyPrefix));
+  return { entities: { pageEntities, binder: entityBinder({ store: core.store, entities: pageEntities, previous }) } };
+}
+
+/** pinAndPrepare: the pinned content root's pages prepared against a code release. */
+export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: PinPrepareSteps) {
+  const { db, store, readStoredRecord } = core;
   const { progress, hook, observeSnapshot } = steps;
   const { blocksOf, templatesOf, authoringOf, externalLinksOf, referencesOf } = steps;
-  const { dbPath, ...pinOptions } = settings;
+  const { dbPath, collections, ...pinOptions } = settings;
 
   // The entries of the chosen pages, prepared from the pinned copy, with build progress.
   async function prepareChosen(intent: PublishIntent, snapshot: PinnedSnapshot, chosen: Choice['chosen']) {
@@ -156,13 +181,14 @@ export function pinPrepare(
     const [authoring, externalLinks] = await Promise.all([authoringOf(compilation), externalLinksOf(compilation)]);
     const references = await referencesOf(compilation);
     const data = await reservedData({ store, readStoredRecord }, pinOptions, compilation);
+    const entities = await compiledEntities(core, collections, intent, { compilation, keyPrefix });
     const snapshot = await pinSnapshot({
       ...pinOptions,
       ...data,
       pageIds,
       keyPrefix,
       afterPin: () => hook('afterPin', intent),
-      compilation: { codeRelease: compilation, pack, templates, authoring, externalLinks, references },
+      compilation: { codeRelease: compilation, pack, templates, authoring, externalLinks, references, ...entities },
       mediaCacheDir: mediaCacheDirOf(dbPath),
       pageCacheStateDir: pageCacheStateDirOf(dbPath),
     });
