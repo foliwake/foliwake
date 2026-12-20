@@ -190,10 +190,24 @@ export function reviewedPreviews({ db }: PublisherCore) {
 }
 
 export type ExpectedPreviewSteps = Pick<PublisherSteps, 'readRef'> &
-  Pick<ReturnType<typeof reviewedPreviews>, 'previewIntentOf'>;
+  Pick<ReturnType<typeof reviewedPreviews>, 'previewIntentOf'> & {
+    /** Whether two snapshots of a source differ in their tables only (structured-content.md §6.7); null: never. */
+    tableOnlyChange?: ((source: string, reviewed: string, now: string) => Promise<boolean>) | null;
+  };
 
 /** Before a publication prepares anything: the reviewed preview and its source snapshots. */
-export function expectedPreview({ readRecord }: PublisherCore, { readRef, previewIntentOf }: ExpectedPreviewSteps) {
+export function expectedPreview(
+  { readRecord }: PublisherCore,
+  { readRef, previewIntentOf, tableOnlyChange = null }: ExpectedPreviewSteps,
+) {
+  // A sync since the review that changed only tables: the pages are as reviewed, and bound pages are built from the
+  // versions they were reviewed with, never from the new tables (structured-content.md §6.7).
+  const onlyTables = async (source: string, recorded?: SourceInput, now?: SourceInput): Promise<boolean> =>
+    tableOnlyChange !== null &&
+    recorded !== undefined &&
+    now !== undefined &&
+    (await tableOnlyChange(source, recorded.snapshot, now.snapshot));
+
   // The reviewed preview must still be the current one, built from the same source snapshots.
   async function checkExpectedPreview(
     expect: ExpectedVersion,
@@ -225,7 +239,8 @@ export function expectedPreview({ readRecord }: PublisherCore, { readRef, previe
     } else {
       const sources = [...new Set([...Object.keys(recorded), ...Object.keys(now)])].sort();
       for (const source of sources) {
-        if (recorded[source]?.snapshot !== now[source]?.snapshot) {
+        if (recorded[source]?.snapshot === now[source]?.snapshot) continue;
+        if (!(await onlyTables(source, recorded[source], now[source]))) {
           throw new PublishError(
             'PUBLISH_PREVIEW_CHANGED',
             `Source "${source}" changed since the preview: preview ${expect.preview} was built from ${describeInput(recorded[source])}; ${describeInput(now[source])} is selected now. ${REVIEW_AGAIN}`,
@@ -290,6 +305,8 @@ export function reviewRecheck({ store, readRecord }: PublisherCore, steps: Reche
     await liveCode.beforeCas(intent, target.code_release); // also before a recovery resends the CAS
     if (intent.kind === 'site_migration') {
       await refuseChangedMigrationPreview(required(intent.migration, 'migration', intent).preview);
+      const cr = await readRecord('content-release', contentReleaseKey(target.content_release));
+      await refuseUnavailableBindings(store, Object.values(cr.entries)); // also before a recovery resends the CAS
       return;
     }
     if (intent.kind !== 'content_publish') return;

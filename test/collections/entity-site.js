@@ -7,6 +7,7 @@ import path from 'node:path';
 import { folderReading } from '../../dist/collections/reading.js';
 import { createPublisher } from '../../dist/publish/index.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
+import { secretMatcher } from '../../dist/tabular/site-secrets.js';
 import { createWorkspace } from '../integration/helpers.js';
 
 export const T = { timeout: 180_000 };
@@ -68,9 +69,17 @@ export async function writeCode(workspace, { model = MODEL, config = collection(
 
 /**
  * A site with the collection, the given pages and rows, committed and initialized. `options`: more publisher
- * options (hooks, image loading). Tables are read from the working folder, as a Markdown folder source does.
+ * options (hooks, image loading); `secrets`: the site's credential values, an array a test may change. Tables are read
+ * from the working folder, as a Markdown folder source does.
  */
-export async function entitySite({ pages, rows = ROWS, code = {}, options = {}, store = createMemoryStore() }) {
+export async function entitySite({
+  pages,
+  rows = ROWS,
+  code = {},
+  options = {},
+  store = createMemoryStore(),
+  secrets = [],
+}) {
   const workspace = await createWorkspace();
   await mkdir(workspace.file('content/data'), { recursive: true });
   await writeCode(workspace, code);
@@ -80,7 +89,8 @@ export async function entitySite({ pages, rows = ROWS, code = {}, options = {}, 
   const dbPath = path.join(workspace.cwd, '.foliwake', 'publisher.sqlite');
   const base = { store, dbPath, cwd: workspace.cwd, site: 'test', settleDelayMs: 5 };
   const open = async (more = {}) => {
-    const collections = folderReading(workspace.file('content'));
+    // The site's credential values, read again for every preparation (a test may add one: a rotation).
+    const collections = { ...folderReading(workspace.file('content')), secrets: async () => secretMatcher(secrets) };
     return createPublisher({ ...base, collections, ...options, ...more });
   };
   const site = {

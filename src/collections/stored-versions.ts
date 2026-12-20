@@ -2,10 +2,17 @@
 // page from the versions its reviewed entry names, never from the newest. Each version is read with its rows and
 // index, and every blob must hash to the digest its record names. The pre-render check (review-check.ts) has
 // already proved that its rules and the reviewed mapping are those of the compiling code.
-import { type CollectionSite, type CollectionVersion, digestOf, type Digest } from '@foliwake/tabular-core';
+import {
+  type CollectionSite,
+  type CollectionVersion,
+  digestOf,
+  type Digest,
+  type LeaksSecret,
+  versionPublicTexts,
+} from '@foliwake/tabular-core';
 
 import type { Store } from '../store/types.js';
-import { type BoundCollection, entitiesOf, type PageEntities } from './page-entities.js';
+import { type BoundCollection, entitiesOf, type PageCollection, type PageEntities } from './page-entities.js';
 import { blobKey, CollectionStoreIntegrity, readVersionRecord } from './version-store.js';
 
 /** Thrown when a bound version, or a blob it names, is not in the store. */
@@ -59,15 +66,40 @@ function compilingOf(site: CollectionSite, name: string): Compiling {
 }
 
 /**
+ * P6 for a replayed version (structured-content.md §5.3): its public values are checked against the site's
+ * credential values of this preparation, before anything renders or caches them, also when the table they were read
+ * from is gone. A hit makes the collection unavailable on that page (COLLECTION_SECRET), naming the version's row and
+ * the field, never the value.
+ */
+function secretFree(bound: BoundCollection, leaksSecret: LeaksSecret | null): PageCollection {
+  if (leaksSecret === null) return bound;
+  const rows = bound.version.blobs.rows as unknown as Array<Record<string, unknown>>;
+  const leak = versionPublicTexts(rows, bound.model).find(({ texts }) => texts.some((text) => leaksSecret(text)));
+  if (leak === undefined) return bound;
+  const message = `version ${bound.version.id} row ${leak.at}, field "${leak.field}" holds a credential value of the site`;
+  return { kind: 'unavailable', name: bound.name, code: 'COLLECTION_SECRET', message };
+}
+
+/**
  * The entities a reviewed page is built from: its bound collections at their stored versions, every other
  * collection of the compiling code as it is now (a reference the review did not bind is then a use the comparison
- * refuses). `site`: the compiling code's models and collections; `current`: its collections derived now. A stored
- * version is read once per preparation.
+ * refuses). `site`: the compiling code's models and collections; `current`: its collections derived now;
+ * `leaksSecret`: the site's credential values for this preparation. A stored version is read and checked once.
  */
-export function pinnedEntities(store: Pick<Store, 'get'>, site: CollectionSite, current: PageEntities) {
-  const read = new Map<string, Promise<BoundCollection>>();
+export function pinnedEntities(
+  store: Pick<Store, 'get'>,
+  site: CollectionSite,
+  current: PageEntities,
+  leaksSecret: LeaksSecret | null,
+) {
+  const read = new Map<string, Promise<PageCollection>>();
   const one = (name: string, { version, mapping }: PinnedVersions[string]) => {
-    if (!read.has(version)) read.set(version, storedCollection(store, compilingOf(site, name), version, mapping));
+    const stored = () => storedCollection(store, compilingOf(site, name), version, mapping);
+    if (!read.has(version))
+      read.set(
+        version,
+        stored().then((bound) => secretFree(bound, leaksSecret)),
+      );
     return read.get(version)!;
   };
   return async (pinned: PinnedVersions): Promise<PageEntities> => {

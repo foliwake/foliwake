@@ -2,7 +2,7 @@
 // release, the pinned copy of the working directory, the chosen pages (every page without errors, or the
 // requested ones, which must all be valid) and their prepared entries (bodies and image variants).
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
-import type { CollectionSite } from '@foliwake/tabular-core';
+import type { CollectionSite, LeaksSecret } from '@foliwake/tabular-core';
 
 import { readCodeCollections } from '../collections/code-configs.js';
 import { entityBinder } from '../collections/entity-binder.js';
@@ -142,8 +142,9 @@ async function pinnedPages(
   site: CollectionSite,
   current: PageEntities,
   reviewed: ReadonlyMap<string, PinnedVersions>,
+  leaksSecret: LeaksSecret,
 ): Promise<Map<string, PageEntities>> {
-  const of = pinnedEntities(store, site, current);
+  const of = pinnedEntities(store, site, current, leaksSecret);
   const pinned = new Map<string, PageEntities>();
   try {
     for (const [pageId, versions] of reviewed) pinned.set(pageId, await of(versions));
@@ -172,9 +173,12 @@ async function compiledEntities(
   if (site === null || site.collections.size === 0) return {};
   // One reader per preparation, from the snapshots this operation pinned its pages with (structured-content.md §6.0).
   const tables = reading.tables(intent.inputs ?? null);
-  const pageEntities = await loadPageEntities(site, tables, SHELL_LANG, await reading.secrets());
+  const leaksSecret = await reading.secrets(); // resolved again for every preparation (§5.3)
+  const pageEntities = await loadPageEntities(site, tables, SHELL_LANG, leaksSecret);
   if (pageEntities === null) return {};
-  const pinned = reviewed === undefined ? undefined : await pinnedPages(core.store, site, pageEntities, reviewed);
+  const pin = (map: ReadonlyMap<string, PinnedVersions>) =>
+    pinnedPages(core.store, site, pageEntities, map, leaksSecret);
+  const pinned = reviewed === undefined ? undefined : await pin(reviewed);
   const previous = reviewed === undefined ? once(() => previousEntries(core.readRecord, intent, keyPrefix)) : none;
   const binder = entityBinder({ store: core.store, entities: pageEntities, pinned, previous });
   return { entities: { pageEntities, binder, ...(pinned === undefined ? {} : { pinned }) } };

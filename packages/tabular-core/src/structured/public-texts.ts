@@ -73,3 +73,21 @@ export function publicTexts(table: RawTable, model: Model, collection: Collectio
   }
   return out;
 }
+
+/**
+ * The same of the rows of a stored version (normalized entities, in version order): per row and public field, the
+ * texts it could publish. A reviewed publication replays a version without its table, and checks these instead.
+ * `at` is the row's position in the version, from 1.
+ */
+export function versionPublicTexts(rows: readonly Record<string, unknown>[], model: Model): PublicTexts[] {
+  const fields = model.fields.filter((field) => field.public);
+  const out: PublicTexts[] = [];
+  rows.forEach((row, i) => {
+    for (const field of fields) {
+      if (!Object.hasOwn(row, field.name) || row[field.name] === null) continue;
+      const texts = fieldTexts(field, row[field.name]);
+      if (texts.length > 0) out.push({ at: i + 1, field: field.name, texts });
+    }
+  });
+  return out;
+}

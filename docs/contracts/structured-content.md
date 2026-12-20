@@ -705,9 +705,9 @@ versions in the store that its reviewed entry names, never from the newest.
 |---|---|
 | Publication of a reviewed preview (`publish --expect`) | The three steps below |
 | Publication without a preview | Resolves as a preview does, once: the versions derived now for live code; the page keeps its live binding under the keep rule (§6.4) |
-| Rebase, retry, recovery of an unknown commit | The prepared entries are reused, their bindings included; nothing is resolved again. The comparison of step 3 and the availability check run again before every live write |
+| Rebase, retry, recovery of an unknown commit | The prepared entries are reused, their bindings included; nothing is resolved again. The comparison of step 3 and the availability check run again before every live write. A publication that rebases onto other live code than it prepared its pages with is refused when their bound versions do not fit that code's rules (`PUBLISH_COLLECTION_RULES_CHANGED`) |
 | Selected-page preview | A page kept from an earlier preview keeps its own binding and its evidence (§6.5); one publication may build two pages from two versions of one collection |
-| Commit of a migration preview | Carries the entries of the reviewed migration preview with their bindings |
+| Commit of a migration preview | Carries the entries of the reviewed migration preview with their bindings. A page live changed since the migration was prepared must be held by the preview with the same source **and the same bindings**, else the commit is refused; code whose rules do not fit a page bound on live now is refused (§6.8). The availability check runs before every CAS, recovery included |
 | Full rollback | Entries come back with their HTML and bindings; nothing is read or resolved |
 | Code promotion and code rollback | Entries are kept as they are; see §6.8 |
 
@@ -721,7 +721,8 @@ versions in the store that its reviewed entry names, never from the newest.
    preview it again on the code that goes live); a version the store no longer has refuses it
    (`PUBLISH_BINDING_UNAVAILABLE`). Nothing is rendered before this check passes.
 2. **Rendering.** The page is built from those versions, read back from the store with every blob checked against its
-   digest. A collection the reviewed entry does not bind is read as it is now. The uses record is **computed again
+   digest, and with their public values checked against the site's credential values of this preparation (P6, §5.3):
+   a hit makes the collection unavailable on that page (`COLLECTION_SECRET`), also when the table is gone. A collection the reviewed entry does not bind is read as it is now. The uses record is **computed again
    from what this rendering read**, never copied from the reviewed entry; the binding names the versions it was built
    from.
 3. **After preparation**, the page is compared with its reviewed entry by one function for every binding domain
@@ -731,6 +732,14 @@ versions in the store that its reviewed entry names, never from the newest.
    own name) must be equal: a missing, added or changed occurrence, or a reference to a collection the review did not
    bind, changes it and is refused (`PUBLISH_PREVIEW_CHANGED`). The comparison runs again before every live write,
    rebases and retries included, with the bound objects' availability.
+
+**A sync between preview and publication.** A reviewed publication requires the source snapshots its preview was
+built from. A snapshot selected since that differs from the reviewed one **only in its raw tables** (equal items with
+their page input digests and locations, equal files, configuration, plugin, mappings and upstream binding; only the
+tables, the upstream revision, each item's own revision and what the plugin observed may differ) is accepted: the pages
+are the reviewed ones, and bound pages are built from their reviewed versions, never from the new tables. Any other
+change refuses the publication as before. A working folder has no snapshots: its pages and tables are read from the
+folder when an operation needs them.
 
 **Availability.** A page whose bound version record or uses record the store no longer has refuses the operation
 before its live write (`PUBLISH_BINDING_UNAVAILABLE`): a publication before every CAS, a migration commit before it

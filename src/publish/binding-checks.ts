@@ -103,3 +103,26 @@ export async function refuseChangedRules(core: CodeCore, entries: Iterable<Bound
       'first. Live is unchanged.',
   );
 }
+
+/**
+ * A content publication that rebases onto other live code than it prepared its pages with: their bindings must fit
+ * the rules of that code too, else values its rules exclude would go live (PUBLISH_COLLECTION_RULES_CHANGED). Null
+ * when they fit; nothing is read when the code is the same or no page is bound.
+ */
+export async function preparedRulesRefusal(
+  core: CodeCore,
+  entries: Iterable<BoundEntry>,
+  prepared: CodeReleaseId,
+  target: CodeReleaseId,
+): Promise<PublishError | null> {
+  const bound = [...entries].filter((entry) => boundPages([entry]).length > 0);
+  if (prepared === target || bound.length === 0) return null;
+  const changed = await changedRules(core, bound, target);
+  if (changed.length === 0) return null;
+  const what = changed.map(({ name, pages }) => `"${name}" (pages ${named(pages)})`).join('; ');
+  return new PublishError(
+    'PUBLISH_COLLECTION_RULES_CHANGED',
+    `Live code changed to ${target} while these pages were prepared with code ${prepared}, and it reads these ` +
+      `collections under other rules: ${what}. Nothing was published; publish the pages again.`,
+  );
+}
