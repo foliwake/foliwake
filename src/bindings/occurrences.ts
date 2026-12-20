@@ -8,8 +8,8 @@ export const OCCURRENCE = /^[a-z0-9_-]{1,64}(:[a-z0-9_-]{1,64}){1,3}$/;
 /** The most characters of one occurrence id. */
 export const OCCURRENCE_CHARS = 128;
 
-/** Where on a page a use is: the running text (`body`) or a block field (`block`). */
-export type OccurrencePlace = 'body' | 'block';
+/** Where on a page a use is: the running text (`body`), a block field (`block`), the front matter (`front:image`). */
+export type OccurrencePlace = 'body' | 'block' | 'front';
 
 /** True for a valid occurrence id. */
 export function isOccurrence(id: string): boolean {

@@ -598,6 +598,12 @@ A private blob, stored once and named by its digest:
 
 - One use per occurrence, in the order of the page. `as` is the reference, `scope` the scope it resolved in (`""`
   for none, also on a whole-collection use), `fields` the fields it rendered in the order asked for.
+- **The fields a reference in text renders** are the display fields it shows, in display order (§2.5), and no
+  other: the code form shows `label`, `title` and `href`; the link form keeps the author's text and shows `title`
+  and `href`; a reference inside a link shows no `href`. A field it does not show is neither projected nor in
+  `took`, so editing it changes nothing on that page. A link whose display has only a `label` renders **no field**:
+  its use has `"fields": []` and `took` is the digest of `{ "values": {}, "files": {} }`; it still binds the version,
+  because the entity must exist. A child row always lists the display fields of its target.
 - **`took`** is the digest of exactly what the use rendered. For one entity: `{ "values": <project(…)>, "files":
   { <field>: <sha256 of the file's bytes> } }`. `files` holds **exactly** one digest for each rendered `file`
   field with a value, and nothing else: a missing or an extra digest is refused. For the whole collection:
@@ -719,6 +725,7 @@ is truncated.
 | `INPUT_INVALID` | a table file is not UTF-8 or not a table of its format (§5.4) |
 | `COLLECTION_TABLE_MISSING` | the source has no regular file at a collection's `from.path` (§5.5) |
 | `COLLECTION_TABLE_INVALID` | `from.path` is not a `.csv`, `.json` or `.jsonl` file, or a file names a `tab` (§5.5) |
+| `COLLECTION_TABLE_UNREADABLE` | a table cannot be read when needed; named by source and path, never a local path |
 | `COLLECTION_TABLE_UNSUPPORTED` | the source's plugin reads no table files (§5.5) |
 | `COLLECTION_SOURCE_UNKNOWN` | `from.source` is no source of the site (`collection check`) |
 | `COLLECTION_TABLE_CHANGED` | a shared table file changed between its two reads; the union is not taken (a warning, §5.5) |

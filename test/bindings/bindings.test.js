@@ -12,8 +12,10 @@ import { releaseEvidence } from '../../dist/bindings/evidence.js';
 import { bodyReferenceIds, isOccurrence, occurrenceId } from '../../dist/bindings/occurrences.js';
 import { bindingsCacheContext, bindingsDigest, bindingsOf, boundPages } from '../../dist/bindings/records.js';
 import { evidenceKey, usesKey, usesUpload } from '../../dist/bindings/store.js';
+import { canonicalBytes } from '../../dist/shared/canonical.js';
 
 const T = { timeout: 30_000 };
+const ASSET = new URL('../fixtures/bindings/asset-uses.json', import.meta.url);
 const VECTORS = new URL('../../packages/tabular-core/vectors/structured/expected.json', import.meta.url);
 const CV = (c) => `cv_${c.repeat(64)}`;
 const DIGEST = (c) => `sha256:${c.repeat(64)}`;
@@ -22,6 +24,7 @@ test('occurrence ids follow one grammar; references in text count from 1 in docu
   const next = bodyReferenceIds();
   assert.deepEqual([next(), next(), next()], ['body:ref:1', 'body:ref:2', 'body:ref:3']);
   assert.equal(occurrenceId('block', 2, 'menu'), 'block:2:menu');
+  assert.equal(occurrenceId('front', 'image'), 'front:image');
   assert.throws(() => occurrenceId('block', 'Menu'), /not 2 to 4 segments/);
   assert.throws(() => occurrenceId('body', 'a', 'b', 'c', 'd'), /not 2 to 4 segments/);
   assert.equal(isOccurrence(`body:${'a'.repeat(64)}:${'b'.repeat(62)}`), false, 'over 128 characters');
@@ -96,5 +99,29 @@ test('a preview release keeps fresh evidence, else the base evidence that names 
   assert.deepEqual(releaseEvidence(entries, prepared, base), {
     fresh: evidence(CV('a'), DIGEST('2')),
     kept: evidence(CV('b'), DIGEST('1')),
+  });
+});
+
+test('the asset domain: object versions and literal took values, digested under its own name', T, async () => {
+  const fixture = JSON.parse(await readFile(ASSET, 'utf8'));
+  const occurrences = fixture.record.uses.map((use) => use.occ);
+  assert.ok(occurrences.every(isOccurrence), 'front:image and body:image:2 are occurrence ids');
+  const upload = usesUpload('assets', canonicalBytes(fixture.record));
+  const uses = `sha256:${upload.key.slice('bindings/v1/assets/uses/'.length, -'.json'.length)}`;
+  assert.equal(upload.key, usesKey('assets', uses));
+  const assets = { ...fixture.binding, uses };
+  const digest = bindingsDigest({ assets });
+  assert.notEqual(digest, bindingsDigest({ entities: { versions: { x: CV('a') }, uses } }), 'its own name');
+  const edited = structuredClone(fixture.record);
+  edited.uses[1].took.alt = 'An edited alt text.';
+  const editedUses = usesUpload('assets', canonicalBytes(edited)).key;
+  assert.notEqual(editedUses, upload.key, 'an edited literal took changes the record');
+  const version = Object.keys(fixture.binding.versions)[0];
+  const replaced = { [version]: { ...fixture.binding.versions[version], sha256: '2'.repeat(64) } };
+  assert.notEqual(bindingsDigest({ assets: { versions: replaced, uses } }), digest, 'another file is another binding');
+  assert.deepEqual(boundPages([{ page_id: 'p', metadata: { assets } }]), ['p']);
+  const evidence = { assets: { [version]: { version: fixture.binding.versions[version] } } };
+  assert.deepEqual(releaseEvidence([{ page_id: 'p', metadata: { assets } }], new Map([['p', evidence]]), {}), {
+    p: evidence,
   });
 });

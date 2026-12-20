@@ -13,7 +13,7 @@ import {
 } from '@foliwake/tabular-core';
 
 import { scopeOfRow } from './entity-rows.js';
-import type { CollectionTables } from './table-source.js';
+import { CollectionProblem, type CollectionTables } from './table-source.js';
 
 /** A collection derived for the compiling code: its version and its entities by scope and key. */
 export interface BoundCollection {
@@ -61,10 +61,13 @@ function entitiesOf(model: Model, collection: Collection, derived: Derived) {
   return byScope;
 }
 
+/**
+ * A collection that cannot be derived, from a known domain error only: its messages name files, rows and columns
+ * (table-source.ts translates every other failure). Anything else is a fault and stops the compilation.
+ */
 function unavailable(name: string, error: unknown): UnavailableCollection {
-  const code = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : null;
-  if (code === null && !(error instanceof TabularError)) throw error;
-  return { kind: 'unavailable', name, code: code ?? 'COLLECTION_TABLE_INVALID', message: (error as Error).message };
+  if (!(error instanceof TabularError) && !(error instanceof CollectionProblem)) throw error;
+  return { kind: 'unavailable', name, code: error.code, message: error.message };
 }
 
 async function pageCollection(tables: CollectionTables, model: Model, collection: Collection): Promise<PageCollection> {

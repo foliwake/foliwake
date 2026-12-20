@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
-import { checkCollectionSite, parseCollection, parseModel } from '@foliwake/tabular-core';
+import { checkCollectionSite, digestOf, entityBinding, parseCollection, parseModel } from '@foliwake/tabular-core';
 
 import { loadPageEntities, unresolvedEntities } from '../../dist/collections/page-entities.js';
 import { folderTables } from '../../dist/collections/table-source.js';
@@ -98,11 +98,57 @@ test('a term display renders the HTML of reference kinds; the page records its u
     /<a class="ref ref-events" data-ref="events:qld-1859" href="\/qld" title="1859">a link<\/a>/,
   );
   assert.deepEqual(
-    result.entities.uses.map((use) => use.occ),
-    ['body:ref:1', 'body:ref:2', 'body:ref:3'],
+    result.entities.uses.map((use) => [use.occ, use.fields]),
+    [
+      ['body:ref:1', ['title', 'year', 'link']],
+      ['body:ref:2', ['year', 'link']],
+      ['body:ref:3', ['year', 'link']],
+    ],
   );
-  assert.equal(result.entities.uses[0].took, result.entities.uses[2].took, 'one entity, one rendering');
+  assert.notEqual(result.entities.uses[0].took, result.entities.uses[2].took, 'the link form shows no label');
   assert.deepEqual(Object.keys(result.entities.versions), ['events']);
+});
+
+test('a field a reference does not show is not in its took: an invisible edit changes nothing', T, async () => {
+  const text = 'See [the colony](events:qld-1859) and [`events:qld-1859`](/elsewhere).';
+  const before = await compile(page(text), await entities());
+  assert.deepEqual(
+    before.entities.uses.map((use) => use.fields),
+    [
+      ['year', 'link'],
+      ['title', 'year'],
+    ],
+  );
+  const file = path.join(dir, 'content', 'data', 'events.json');
+  try {
+    await writeFile(file, JSON.stringify([{ ...ROWS[0], title: { en: 'Edited' } }, ROWS[1]]));
+    const labelEdited = await compile(page(text), await entities());
+    assert.equal(labelEdited.entities.uses[0].took, before.entities.uses[0].took, 'the link keeps its own text');
+    assert.notEqual(labelEdited.entities.uses[1].took, before.entities.uses[1].took);
+    await writeFile(file, JSON.stringify([{ ...ROWS[0], link: '/other' }, ROWS[1]]));
+    const hrefEdited = await compile(page(text), await entities());
+    assert.equal(hrefEdited.entities.uses[1].took, before.entities.uses[1].took, 'inside a link: no href');
+    assert.notEqual(hrefEdited.entities.uses[0].took, before.entities.uses[0].took);
+  } finally {
+    await writeFile(file, JSON.stringify(ROWS));
+  }
+});
+
+test('a link whose display has only a label renders no field and still binds the entity', T, async () => {
+  const site = checkCollectionSite([model('event', { display: { label: 'title' } })], [collection('events', 'event')]);
+  const labelOnly = await loadPageEntities(site, folderTables(path.join(dir, 'content')), 'en');
+  const result = await compile(page('See [the colony](events:qld-1859).'), labelOnly);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.entities.uses[0].fields, []);
+  assert.equal(result.entities.uses[0].took, digestOf({ values: {}, files: {} }));
+  const { binding } = entityBinding(result.entities.uses, result.entities.versions);
+  assert.deepEqual(Object.keys(binding.versions), ['events']);
+  const missing = await compile(page('See [the colony](events:tas-1825).'), labelOnly);
+  assert.deepEqual(
+    missing.diagnostics.map((d) => d.code),
+    ['ENTITY_UNKNOWN'],
+    'the entity must exist',
+  );
 });
 
 test('problems on the page name only what the page wrote', T, async () => {

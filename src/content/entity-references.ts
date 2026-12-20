@@ -6,8 +6,15 @@
 //
 // Problems name the reference as the author wrote it on this page, never another key: there is no "Did you mean".
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
-import { type EntityRow, type EntityUse, KEY, type Model, project, usesOfEntity } from '@foliwake/tabular-core';
-import { displayFields } from '@foliwake/tabular-core';
+import {
+  type Display,
+  type EntityRow,
+  type EntityUse,
+  KEY,
+  type Model,
+  project,
+  usesOfEntity,
+} from '@foliwake/tabular-core';
 
 import { entityAt } from '../collections/entity-rows.js';
 import type { BoundCollection, PageEntities } from '../collections/page-entities.js';
@@ -72,24 +79,46 @@ function scopeOfPage(bound: BoundCollection, fields: EntityResolution['fields'])
   return typeof value === 'string' && value !== '' ? value : null;
 }
 
-/** A term display: its texts and link from the projected values. */
-function termData(model: Model, row: EntityRow, state: EntityResolution, written: WrittenEntity, ref: string) {
-  const display = model.display!;
-  if (display.kind !== 'term') throw new Error('termData: not a term display');
-  const options = { language: state.lang, defaultLanguage: state.entities.defaultLanguage };
-  const values = project(model, row, displayFields(display), options);
-  const text = (name: string | null) => (name === null || values[name] == null ? null : String(values[name]));
-  const href = display.href === null || written.insideLink ? null : text(display.href);
-  const label = written.form === 'link' ? null : (text(display.label) ?? written.key);
-  return { render: 'term' as const, kind: written.collection, ref, text: label, title: text(display.title), href };
+type TermDisplay = Extract<Display, { kind: 'term' }>;
+
+/**
+ * The display fields one reference shows, in display order, and nothing it does not show: the label, unless the
+ * link form keeps the author's text; the title; the href, unless the reference sits inside a link. Projection and
+ * `took` read this one list, so an edit of a field the reference does not show changes neither. A link whose display
+ * has only a label shows no field: its use has `fields: []` and binds only the entity's existence.
+ */
+export function shownFields(display: TermDisplay, written: Pick<WrittenEntity, 'form' | 'insideLink'>): string[] {
+  const label = written.form === 'link' ? null : display.label;
+  const href = written.insideLink ? null : display.href;
+  return [...new Set([label, display.title, href].filter((name): name is string => name !== null))];
 }
 
-function recordUses(state: EntityResolution, bound: BoundCollection, scope: string, key: string, row: EntityRow) {
+/** A term display: its texts and link from the projected values of the shown fields. */
+function termData(model: Model, row: EntityRow, state: EntityResolution, written: WrittenEntity, ref: string) {
+  const display = model.display as TermDisplay;
+  const shown = shownFields(display, written);
+  const options = { language: state.lang, defaultLanguage: state.entities.defaultLanguage };
+  const values = project(model, row, shown, options);
+  const text = (name: string | null) =>
+    name === null || !shown.includes(name) || values[name] == null ? null : String(values[name]);
+  const label = written.form === 'link' ? null : (text(display.label) ?? written.key);
+  const data = { render: 'term' as const, kind: written.collection, ref, text: label };
+  return { ...data, title: text(display.title), href: text(display.href) };
+}
+
+function recordUses(
+  state: EntityResolution,
+  bound: BoundCollection,
+  written: WrittenEntity,
+  scope: string,
+  row: EntityRow,
+) {
   const options = { language: state.lang, defaultLanguage: state.entities.defaultLanguage };
   const target = () => {
     throw new Error('a display names no ref field');
   };
-  const fields = displayFields(bound.model.display!);
+  const fields = shownFields(bound.model.display as TermDisplay, written);
+  const { key } = written;
   const { name: collection, model } = bound;
   const occurrence = { occ: state.nextOcc(), collection, scope, model, fields, options, target, key, row };
   state.uses.push(...usesOfEntity(occurrence));
@@ -140,7 +169,7 @@ export function resolveEntity(state: EntityResolution, written: WrittenEntity): 
     const fix = 'Check the reference against the table: keys are case-sensitive.';
     return failed(written, ref, { code: 'ENTITY_UNKNOWN', message, fix });
   }
-  recordUses(state, item, scope, written.key, row);
+  recordUses(state, item, written, scope, row);
   return { data: termData(item.model, row, state, written, ref), problem: null };
 }
 

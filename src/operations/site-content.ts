@@ -94,7 +94,7 @@ export interface LiveSiteCode {
 // The site block definitions of the live code release: what a sync checks `blocks-v2`
 // pages against, as preview and publication compile them. A problem (no live release yet, the
 // store unreadable, an invalid release) becomes the message of the pages' BLOCKS_PACK_MISSING.
-export async function readLiveSiteBlocks(store: Pick<Store, 'get'>): Promise<LiveSiteCode> {
+async function readLiveSiteCode(store: Pick<Store, 'get'>): Promise<LiveSiteCode> {
   try {
     const { readCodeBlocks, readCodeSiteConfig } = await import('../publish/code.js');
     const { LIVE_KEY, siteReleaseKey, trustRecord } = await import('../publish/records.js');
@@ -155,12 +155,22 @@ async function liveReferences(
   }
 }
 
-// On a site with collections, a sync knows the live code's collections by name (local-entities.ts): a reference to
-// one is left as it is, neither resolved nor a bad link scheme.
-async function withCollectionNames(store: Pick<Store, 'get'>, live: LiveSiteCode): Promise<Partial<LiveSiteCode>> {
-  if (live.references === undefined || live.codeRelease === undefined) return {};
-  const { liveCollectionNames, withEntities } = await import('../collections/local-entities.js');
-  return { references: withEntities(live.references, await liveCollectionNames(store, live.codeRelease)) };
+/** Whether a sync knows the collections of the code it checks pages against (the site setting `collections`). */
+export interface SiteCodeOptions {
+  collections?: boolean;
+}
+
+// On a site with collections, a sync knows its code's collections by name (local-entities.ts): a reference to one
+// is left as it is, neither resolved nor a bad link scheme. Without the setting, or without references, unchanged.
+async function namingCollections<T extends LiveSiteCode>(store: Pick<Store, 'get'>, code: T, on: boolean): Promise<T> {
+  if (!on || code.references === undefined || code.codeRelease === undefined) return code;
+  const { codeCollectionNames, withEntities } = await import('../collections/local-entities.js');
+  return { ...code, references: withEntities(code.references, await codeCollectionNames(store, code.codeRelease)) };
+}
+
+/** The live code a sync checks pages against; with `collections`, its collections by name too. */
+export async function readLiveSiteBlocks(store: Pick<Store, 'get'>, options: SiteCodeOptions = {}) {
+  return namingCollections(store, await readLiveSiteCode(store), options.collections === true);
 }
 
 /**
@@ -176,9 +186,8 @@ export function liveSiteBlocksReader(config: CredentialedSite): () => Promise<Li
         soft: true,
       };
     const { openStore } = await import('../store/index.js');
-    const store = openStore(config.store);
-    const live = await readLiveSiteBlocks(store);
-    return { ...live, ...(config.collections ? await withCollectionNames(store, live) : {}), soft: true };
+    const live = await readLiveSiteBlocks(openStore(config.store), { collections: config.collections === true });
+    return { ...live, soft: true };
   };
 }
 
@@ -200,6 +209,16 @@ export function liveSyncInputs(config: CredentialedSite) {
  * migration's snapshot checked against anything else would prove nothing.
  */
 export async function readMigrationSiteBlocks(
+  store: Pick<Store, 'get'>,
+  codeRelease: string,
+  sourcePlugins: readonly string[],
+  options: SiteCodeOptions = {},
+): Promise<LiveSiteCode & { soft: true }> {
+  const code = await migrationSiteCode(store, codeRelease, sourcePlugins);
+  return namingCollections(store, code, options.collections === true);
+}
+
+async function migrationSiteCode(
   store: Pick<Store, 'get'>,
   codeRelease: string,
   sourcePlugins: readonly string[],

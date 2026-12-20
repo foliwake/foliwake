@@ -28,8 +28,8 @@ export async function workingTreeEntities(site: Site): Promise<PageEntities | nu
   }
 }
 
-/** The live code's collections by name, for a sync; null when it has none or they cannot be read. */
-export async function liveCollectionNames(store: Pick<Store, 'get'>, codeRelease: string) {
+/** A code's collections by name, for a sync; null when it has none or they cannot be read. */
+export async function codeCollectionNames(store: Pick<Store, 'get'>, codeRelease: string) {
   try {
     return unresolvedEntities(await readCodeCollections(store, codeRelease as `cd_${string}`));
   } catch {
