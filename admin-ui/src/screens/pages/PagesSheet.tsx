@@ -72,7 +72,7 @@ function rowActions(props: PagesSheetProps, rows: readonly Row[], searching: boo
 
 function columnsOf(props: PagesSheetProps, root: FolderSummary | undefined): Columns {
   const pick = props.canPick && (root?.toPublish ?? 0) > 0;
-  const mark = pick || (root?.edited ?? 0) > 0 || props.pending.size > 0;
+  const mark = pick || (root?.edited ?? 0) > 0 || (root?.dataUpdated ?? 0) > 0 || props.pending.size > 0;
   return { pick, mark, source: props.sources.length > 1 };
 }
 

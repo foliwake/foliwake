@@ -12,14 +12,13 @@ import { SHELL_LANG } from '@foliwake/release-formats/constants';
 
 import { type UsageIndex, type UsageOrigin, usageIndexOf } from '../bindings/usage.js';
 import { type CodeReleaseId, codeReleaseKey } from '../publish/records.js';
-import type { Site } from '../sites/config.js';
 import type { Store } from '../store/types.js';
 import { readCodeCollections } from './code-configs.js';
 import { releasePictures } from './code-pictures.js';
 import { entityUsage } from './entity-usage.js';
 import { type MarkEntry, type Marking, markPages } from './marking.js';
 import { loadPageEntities, type PageEntities } from './page-entities.js';
-import { siteReading } from './reading.js';
+import type { CollectionReading } from './reading.js';
 
 export type Channel = 'preview' | 'live';
 
@@ -82,13 +81,12 @@ async function codePictures(store: Pick<Store, 'get'>, code: CodeReleaseId) {
 
 /** The entities derived now for `code`: the selected tables, P6 and the code's pictures; null without collections. */
 export async function entitiesForCode(
-  site: Site,
+  reading: CollectionReading,
   store: Pick<Store, 'get'>,
   code: string,
 ): Promise<PageEntities | null> {
   const collections = await readCodeCollections(store, code as CodeReleaseId);
   if (collections === null || collections.collections.size === 0) return null;
-  const reading = siteReading(site);
   const pictures = await codePictures(store, code as CodeReleaseId);
   return loadPageEntities(collections, reading.tables(null), SHELL_LANG, await reading.secrets(), pictures);
 }
@@ -105,11 +103,18 @@ export interface ChannelMarks {
 
 const hasBinding = (entry: ChannelEntry) => entry.metadata.entities !== undefined;
 
-/** The "data updated" pages of a channel: none on a site without the setting or without bound pages. */
-export async function channelMarks(site: Site, store: Store, channel: ChannelEntries): Promise<ChannelMarks> {
+/**
+ * The "data updated" pages of a channel; none without bound pages. `reading`: how the site reads its collections now
+ * (siteReading), null on a site without the setting `collections`.
+ */
+export async function channelMarks(
+  reading: CollectionReading | null,
+  store: Pick<Store, 'get'> & Partial<Pick<Store, 'putCreateOnly'>>,
+  channel: ChannelEntries,
+): Promise<ChannelMarks> {
   const none: ChannelMarks = { channel, entities: null, usage: null, usageOrigin: null, marking: null };
-  if (site.collections !== true || channel.code === null || !channel.entries.some(hasBinding)) return none;
-  const entities = await entitiesForCode(site, store, channel.code);
+  if (reading === null || channel.code === null || !channel.entries.some(hasBinding)) return none;
+  const entities = await entitiesForCode(reading, store, channel.code);
   if (entities === null) return none;
   const { index, origin } = await usageIndexOf(store, entityUsage, channel.siteRelease, channel.entries);
   const marking = await markPages(store, channel.entries, entities, index);

@@ -587,6 +587,31 @@ foliwake collection check
 foliwake collection check --site showroom
 ```
 
+### `foliwake collection diff`
+
+Compare the versions of a collection that pages are bound to with its version now
+
+Compares each version the preview's (or live's) pages are bound to with the version derived now from the selected tables, through their indexes: added, removed and changed entities, a reorder, a change of rules. An entity is named by the short hash of its key, never by its key or a value, with how many pages use it. --from and --to name stored versions (cv_…) instead.
+
+```text
+foliwake collection diff [NAME] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--channel <value>` | the pages of this channel |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--from <value>` | a stored version to compare from (default: each version pages are bound to) |
+| `--json` | Format output as json. |
+| `--site <value>` | site id from the project configuration (required when it lists several sites) |
+| `--to <value>` | a stored version to compare to (default: the version derived now) |
+
+```bash
+foliwake collection diff events
+foliwake collection diff events --from cv_9f2c… --to cv_11ab…
+```
+
 ### `foliwake collection show`
 
 Show one collection: its model, its mapping and the version its table gives
@@ -606,6 +631,32 @@ foliwake collection show [NAME] [flags]
 
 ```bash
 foliwake collection show events
+```
+
+### `foliwake collection status`
+
+Show which pages are "data updated": the data they show changed since their preview
+
+For the preview (or live), each collection's version derived now from the selected tables, the versions the pages are bound to, and the pages whose shown values differ, with the references as they wrote them. Marking reads the usage index of the release (built from the uses records when missing) and no page body. Nothing is rebuilt by itself: with --preview the marked pages are previewed, and more than 200 of them need --yes.
+
+```text
+foliwake collection status [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--channel <value>` | the pages of this channel |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--preview` | then preview the marked pages (and those whose usage is unknown) |
+| `--site <value>` | site id from the project configuration (required when it lists several sites) |
+| `--yes` | confirm a preview of more than 200 marked pages |
+
+```bash
+foliwake collection status
+foliwake collection status --channel live --json
+foliwake collection status --preview
 ```
 
 ### `foliwake config trust`

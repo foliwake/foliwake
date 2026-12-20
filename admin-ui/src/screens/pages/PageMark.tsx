@@ -1,6 +1,7 @@
 // The proof mark in a page row's margin: one status per page, a vermilion caret with its word, and a tooltip
 // that says in plain words what the mark means (owner's request). «Edited» (a newer version in the source,
-// not in the preview yet) has a dashed caret. Folder rows carry a count instead («3 to publish»), no caret.
+// not in the preview yet) and «Data updated» (newer data from a table the page shows) have a dashed caret.
+// Folder rows carry a count instead («3 to publish»), no caret.
 //
 // The tooltip shows on hover and while the row (or the mark) has keyboard focus; the row names it with
 // aria-describedby, so a screen reader reads it with the row.
@@ -9,9 +10,15 @@ import { plural } from '../shared';
 
 import { cn } from '@/lib/utils';
 
-export type MarkKind = 'new' | 'changed' | 'moved' | 'edited';
+export type MarkKind = 'new' | 'changed' | 'moved' | 'edited' | 'data';
 
-const WORD: Record<MarkKind, string> = { new: 'New', changed: 'Changed', moved: 'Moved', edited: 'Edited' };
+const WORD: Record<MarkKind, string> = {
+  new: 'New',
+  changed: 'Changed',
+  moved: 'Moved',
+  edited: 'Edited',
+  data: 'Data updated',
+};
 
 /** What each mark means, in the words the owner would use. */
 export function markMeaning(kind: MarkKind, livePath: string | null = null): string {
@@ -24,15 +31,23 @@ export function markMeaning(kind: MarkKind, livePath: string | null = null): str
       return `Moved: this page has a new address in the preview${livePath ? ` (live: ${livePath})` : ''}. Publishing moves it.`;
     case 'edited':
       return 'Edited: the source has a newer version than the preview. Update the preview to see it here.';
+    case 'data':
+      return 'Data updated: a table this page shows has changed since its preview. Update the preview to see it here.';
   }
 }
 
-/** A page's one mark: what publishing does to it, else a newer edit in the source; null when unchanged. */
-export function markOf(page: Pick<PageAnswer, 'status' | 'publishable' | 'edited'>, pending = false): MarkKind | null {
+type Marked = Pick<PageAnswer, 'status' | 'publishable' | 'edited'> & Partial<Pick<PageAnswer, 'dataUpdated'>>;
+
+/**
+ * A page's one mark: what publishing does to it, else a newer edit in the source, else newer data from a table;
+ * null when unchanged.
+ */
+export function markOf(page: Marked, pending = false): MarkKind | null {
   if (page.publishable && (page.status === 'new' || page.status === 'changed' || page.status === 'moved')) {
     return page.status;
   }
-  return page.edited || pending ? 'edited' : null;
+  if (page.edited || pending) return 'edited';
+  return page.dataUpdated ? 'data' : null;
 }
 
 /** The folder's roll-up meaning: how many pages beneath it publishing would change. */
@@ -66,7 +81,7 @@ export function PageMark({ kind, livePath, tipId }: { kind: MarkKind; livePath: 
   return (
     <span className="group/mark relative inline-flex" data-testid="page-mark" data-mark={kind}>
       <span className="text-mark inline-flex min-h-6 items-center gap-1 text-xs font-semibold">
-        <Caret dashed={kind === 'edited'} />
+        <Caret dashed={kind === 'edited' || kind === 'data'} />
         {WORD[kind]}
       </span>
       <span role="tooltip" id={tipId} className={TIP} data-testid="mark-tip">
