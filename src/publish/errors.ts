@@ -55,6 +55,8 @@
 //   AUTHORING_DEFAULT_CHANGED     code promotion / rollback: the code's default dialect (site.yaml)
 //                                 differs from live code's on a site with live pages, which needs a
 //                                 whole-site rebuild; live is unchanged
+//   RELEASE_RECORD_TOO_LARGE      the size gate (size-gate.ts): a record of the target is over the budget that a
+//                                 Worker reads whole; refused before commit_pending, no reference moves
 //   TEMPLATE_*                    the resulting page set breaks the page template rules of the code it
 //                                 would go live with (the first of the page problems in `diagnostics`)
 import type { TemplateCode } from '@foliwake/release-formats/templates';
@@ -93,6 +95,7 @@ export type PublishErrorCode =
   | 'PUBLISH_PREVIEW_IS_LIVE'
   | 'PUBLISH_INDEX_LIMIT'
   | 'PUBLISH_INDEX_INVALID'
+  | 'RELEASE_RECORD_TOO_LARGE'
   | TemplateCode
   | `CODE_${string}`;
 
