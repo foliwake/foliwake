@@ -10,6 +10,7 @@ import {
   extensionOf,
   isRelativeFilePath,
   parseCollection,
+  tableFormatOf,
   parseModel,
   TabularError,
 } from '@foliwake/tabular-core';
@@ -103,4 +104,16 @@ export function collectionFilesProblem(files: CollectionFiles): string | null {
     if (error instanceof TabularError) return `${error.code}: ${error.message}`;
     throw error;
   }
+}
+
+/**
+ * The table files the working tree's collections read from the source `sourceId` (`from.path` of a `.csv`, `.json`
+ * or `.jsonl` file): what a push of that source's folder carries inline, never as a pointer (folder-assets.ts).
+ */
+export async function collectionTablePaths(codeRoot: string, sourceId: string): Promise<string[]> {
+  const site = collectionSiteOf(await workingTreeCollectionFiles(codeRoot));
+  const paths = [...(site?.collections.values() ?? [])]
+    .filter((collection) => collection.from.source === sourceId && tableFormatOf(collection.from.path) !== null)
+    .map((collection) => collection.from.path);
+  return [...new Set(paths)].sort();
 }

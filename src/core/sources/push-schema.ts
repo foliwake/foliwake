@@ -1,6 +1,7 @@
 // `sources.push`: the pages of a project folder, sent by the CLI to a `cli-push` source. The answer is the sync operation of that push.
 import path from 'node:path';
 
+import { tableFormatOf } from '@foliwake/tabular-core';
 import { z } from 'zod';
 
 import { DATA_KINDS, extensionsOf } from '../../files/kinds.js';
@@ -24,8 +25,14 @@ const DATA_FILE_EXTENSIONS: ReadonlySet<string> = new Set([
   POINTER_SUFFIX,
 ]);
 
+/**
+ * Table files a site's collections may name (`.csv`, `.json`, `.jsonl`; structured-content.md §5.4): kept in the
+ * push whatever the site's `files` setting says, read by the sync as raw tables, never served.
+ */
 const isPushedFile = (value: string): boolean =>
-  PAGE_OR_IMAGE.test(value) || DATA_FILE_EXTENSIONS.has(path.posix.extname(value).toLowerCase());
+  PAGE_OR_IMAGE.test(value) ||
+  DATA_FILE_EXTENSIONS.has(path.posix.extname(value).toLowerCase()) ||
+  tableFormatOf(value) !== null;
 
 const isPushedPath = (value: string): boolean => {
   const segments = value.split('/');

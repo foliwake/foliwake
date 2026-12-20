@@ -7,7 +7,7 @@ import type { OperationContext } from 'foliwake/plugin-api';
 
 import { listedFields } from './settle.js';
 
-export type EntryKind = 'folder' | 'page' | 'doc' | 'image' | 'shortcut' | 'sheet' | 'native' | 'other';
+export type EntryKind = 'folder' | 'page' | 'doc' | 'image' | 'shortcut' | 'sheet' | 'table' | 'native' | 'other';
 
 /** One listed Drive item of the tree. */
 export type Entry = {
@@ -59,7 +59,12 @@ export type TreeContext = {
   readDocs?: boolean;
   /** the Sheet paths collections name (SessionContext `tables`): Google Sheets are tables (kind sheet), never pages */
   sheetPaths?: ReadonlySet<string>;
+  /** the table file paths collections name (SessionContext `tableFiles`): regular files there are kind table */
+  tableFilePaths?: ReadonlySet<string>;
 };
+
+/** The requested table files by path (kind table): the first one listed, and how many share the path. */
+export type TableFiles = Map<string, { entry: Entry; count: number }>;
 
 /** At most this many items in one folder and in the whole tree. */
 export const MAX_ENTRIES = 50_000;
@@ -74,6 +79,15 @@ export const extensionOf = (name: string) => {
 /** A Drive name usable as one path segment: no '/', backslash or control characters, not '.' or '..'. */
 export const safeName = (name: string) =>
   name !== '' && name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\\') && !CONTROL.test(name);
+
+/**
+ * What a listed row at `rel` is: a regular file at a table file path that collections name is a table (never read
+ * as anything else, and not reported as a skipped file); otherwise kindOf.
+ */
+export function kindAt(ctx: TreeContext, name: string, mimeType: string, rel: string): EntryKind {
+  const kind = kindOf(ctx, name, mimeType);
+  return kind === 'other' && ctx.tableFilePaths?.has(rel) === true ? 'table' : kind;
+}
 
 /** What a listed row is for this connector. */
 export function kindOf(ctx: TreeContext, name: string, mimeType: string): EntryKind {

@@ -319,3 +319,55 @@ test('fetch --beside ignores a matching file already there; --file without a poi
   const none = await fetchAssets(t.client(), root, { beside: false, only: path.join(root, 'b.mp3') });
   assert.match(none.problems.join('\n'), /b\.mp3: no pointer stands for it/);
 });
+
+test('a table a collection reads goes inline in a folder push, also above the pointer threshold', async () => {
+  const { collectionTablePaths } = await import('../../dist/collections/site-code.js');
+  const rows = ['id,title', ...Array.from({ length: 12_000 }, (_, i) => `row-${i},A title of row ${i}`)];
+  const csv = `${rows.join('\n')}\n`;
+  assert.ok(Buffer.byteLength(csv) > 256 * KB, 'over the default threshold');
+  const code = await folderWith({
+    'models/event.json': JSON.stringify({
+      schema: 'foliwake-model/1',
+      key: 'id',
+      fields: [
+        { name: 'id', type: 'string', public: true },
+        { name: 'title', type: 'string', public: true },
+      ],
+      display: { label: 'title' },
+    }),
+    'collections/events.json': JSON.stringify({
+      schema: 'foliwake-collection/1',
+      model: 'event',
+      from: { source: 'content', path: 'data/events.csv' },
+      rows: { acknowledge: 'every row of events is public' },
+    }),
+  });
+  const tables = await collectionTablePaths(code, 'content');
+  assert.deepEqual(tables, ['data/events.csv']);
+  assert.deepEqual(await collectionTablePaths(code, 'other'), []);
+  const root = await folderWith({ 'p.md': PAGE.replace(/\[Talk\].*\n/, 'Text.\n'), 'data/events.csv': csv });
+  const cache = await openHashCache({ indexFile: path.join(work, `${path.basename(root)}-index.json`) });
+  const pushed = await pushFolder(t.client(), root, { cache, carries, tables });
+  assert.deepEqual(
+    pushed.files.map((file) => file.path),
+    ['data/events.csv', 'p.md'],
+  );
+  assert.equal(pushed.files[0].bytes.toString('utf8'), csv, 'the table itself, never a pointer');
+  assert.equal(pushed.sent, 0, 'no blob uploaded');
+  const files = pushed.files.map((file) => ({ path: file.path, data: file.bytes.toString('base64') }));
+  assert.equal(
+    pushInput.safeParse({ site: 'acme', source: 'content', files, expect: { selected: null } }).success,
+    true,
+  );
+  const untold = await pushFolder(t.client(), root, { cache, carries });
+  assert.deepEqual(
+    untold.files.map((file) => file.path),
+    ['data/events.csv.ptr', 'p.md'],
+    'without the tables a large CSV is a pointer (the case this option prevents)',
+  );
+  const pointer = await folderWith({ 'data/events.csv.ptr': pointerBytes(pointerOf(Buffer.from(csv))) });
+  await assert.rejects(
+    pushFolder(t.client(), pointer, { cache, carries, tables }),
+    /data\/events\.csv\.ptr: a table a collection reads cannot be a pointer/,
+  );
+});

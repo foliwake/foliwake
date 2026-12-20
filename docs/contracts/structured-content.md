@@ -7,10 +7,11 @@ table files they name at sync and derives their versions (§5.4, §5.5). On such
 to entities in text**, binds the versions it was rendered from (§6), and **goes live built from the versions it was
 reviewed with** (§6.7); a rollback restores pages with their bindings. Until model changes are supported, code that
 changes the rules of a collection live pages are bound to is refused (§6.8). A site without these folders or without
-the setting sees no change. Google Sheets tabs are read by the Drive plugins (§5.6). A reference shows a term or a
-picture shipped with site code, a `ref` it shows is a use of its own, and scoped and localized values follow the page
-(§6.0). Pictures beside a table, block fields, model changes, outputs and row pages come with later changes, each of
-which amends this document.
+the setting sees no change. Table files are read from Git, Markdown folders, pushed project folders and Drive folders
+(§5.4); Google Sheets tabs are read by the Drive plugins (§5.6). A reference shows a term or a picture shipped with
+site code, a `ref` it shows is a use of its own, and scoped and localized values follow the page (§6.0). Pictures
+beside a table, block fields, model changes, outputs and row pages come with later changes, each of which amends this
+document.
 
 Foliwake content has four things:
 
@@ -456,6 +457,33 @@ file of a page and never under `media/`.
 
 A JSON object whose member names are the keys is not a table file in this version.
 
+**Sources that read table files** (`readTableFile`, [content-source-plugins.md](content-source-plugins.md) §4):
+
+| Source | Where the file is |
+|---|---|
+| `git-markdown` | a regular file of the pinned commit under the source's folder: no link, submodule or LFS pointer |
+| `local-markdown` | a regular file of the folder: exact letter case, real folders, no link followed (§5.5 for a working folder) |
+| `cli-push` | a file of the current push. A push takes `.csv`, `.json` and `.jsonl` files whatever the site's `files` setting says, and keeps them in the pushed folder; the sync reads them as `local-markdown` does |
+| `google-drive-markdown` | a regular (not Google-native) file of the scan's own folder listing, anywhere in its tree (below) |
+
+`google-docs` reads no table files: its listing holds only documents and Sheets, and its grant
+(`drive.metadata.readonly`) cannot download a file. A collection that names a table file of such a source is
+`COLLECTION_TABLE_UNSUPPORTED`; a Sheet (§5.6) is read instead.
+
+**A Drive folder.** `google-drive-markdown` finds the file by its path among the items of the scan's own listing, under
+the source's root: never by an upstream ID or an address from the site. Only the paths the engine named are indexed
+(`SessionContext.tableFiles`), and only those are read. A Drive shortcut is never followed, so a file outside the root,
+or reached through a shortcut to a folder, is not found (`COLLECTION_TABLE_MISSING`); a Google-native file at the path
+is not a table file. Two files of one name in one folder are refused (`SOURCE_UNSUPPORTED`), and only the read of that
+table fails, never the listing. A file whose listed size is over `request.maxBytes` is refused before it is downloaded,
+and a download over it is stopped (`SOURCE_LIMIT_EXCEEDED`). The bytes are read as the source's images are, with one
+rule more: only the bytes whose checksum **this scan's listing** gives are taken. A retry that finds newer bytes does
+not take them, because the file may have left the folder since it was listed: the read is `SOURCE_CHANGED` (retryable)
+and the next scan lists the file again. A file Drive lists without a checksum is refused (`SOURCE_UNSUPPORTED`). The
+revision is the checksum the bytes were verified with: `sha256:<sha256Checksum>`, or `md5:<md5Checksum>` when Drive
+lists no SHA-256. A file only the waiting code names is read with the waiting code's own requests and bytes (§5.5), and its
+failure is a warning.
+
 **Reading.** The engine asks for the columns of every model field of the collection, for the live code and, when
 there is one, the code waiting in preview (§5.5): the union of both. Only those columns are read; every other cell
 is skipped while the file is parsed and is never kept (P1). A CSV header that a requested column names is missing
@@ -519,7 +547,9 @@ by the sync of the source they name, and stored with its snapshot:
   the waiting code names). A source that downloads a selection downloads exactly the live code's paths with its
   pages (git-markdown: `include.paths`); a path only the waiting code names is read apart, against the same
   upstream revision and with a budget of its own (git-markdown: `RepositoryAccess.readOutside`), so it can neither
-  fail nor exhaust the live acquisition.
+  fail nor exhaust the live acquisition. A source that reads each file when asked (`google-drive-markdown`,
+  `cli-push`, `local-markdown`) indexes the named paths only and reads a waiting-only one with the waiting code's
+  requests and bytes (below).
 - **Waiting code cannot block live.** Anything about the waiting code that fails is a warning of the sync, and the
   live selection proceeds: finding or reading its configuration, a table only it names (missing, not a table, over a
   limit, a plugin failure), a union read that fails for a reason it alone causes (a header only it maps, a limit that
@@ -945,16 +975,16 @@ is truncated.
 | `ROW_INVALID` | a value does not fit its type or a check, a required value or a key is missing (§5.1); a listed JSON pointer holds an object or a list (§5.2) |
 | `COLLECTION_TOO_LARGE` | a collection or block limit of §7, a table file limit of §5.4 |
 | `INPUT_INVALID` | a table file is not UTF-8 or not a table of its format (§5.4) |
-| `COLLECTION_TABLE_MISSING` | the source has no regular file at a collection's `from.path`, or no Sheet there, or the Sheet has no such grid tab, or the Sheet left the source while it was read (§5.5, §5.6) |
+| `COLLECTION_TABLE_MISSING` | the source has no regular file at a collection's `from.path` (in Drive: none in the listing under the root, or a shortcut there), or no Sheet there, or the Sheet has no such grid tab, or the Sheet left the source while it was read (§5.4, §5.5, §5.6) |
 | `COLLECTION_TABLE_INVALID` | a file names a `tab` (§5.5); in a working folder, `from.path` is not a `.csv`, `.json` or `.jsonl` file (a folder holds no Sheets) |
 | `COLLECTION_SECRET` | a public field's value holds a credential value of the site (§5.3, P6) |
 | `COLLECTION_TABLE_UNREADABLE` | a table cannot be read when needed; named by source and path, never a local path |
-| `COLLECTION_TABLE_UNSUPPORTED` | the source's plugin reads no table files, or no Sheets (§5.5, §5.6) |
+| `COLLECTION_TABLE_UNSUPPORTED` | the source's plugin reads no table files (`google-docs`), or no Sheets (§5.4, §5.5, §5.6) |
 | `COLLECTION_SOURCE_UNKNOWN` | `from.source` is no source of the site (`collection check`) |
 | `COLLECTION_TABLE_CHANGED` | a shared table file or Sheet tab changed between its two reads; the union is not taken (a warning, §5.5, §5.6) |
 | `SOURCE_SCOPE_MISSING` | the connection may not read Google Sheets: the grant lacks `spreadsheets.readonly`, or the Sheets API is switched off (§5.6) |
 | `SOURCE_REVISION_MISSING` | a Sheet was read without a revision marker; identified by its digest, its read not checked (a warning, §5.6) |
-| `SOURCE_CHANGED` | a Sheet changed during its read three times in a row (§5.6; retryable) |
+| `SOURCE_CHANGED` | a Sheet changed during its read three times in a row (§5.6), or a Drive table file is still being saved (§5.4); retryable |
 | `COLLECTION_TABLE_UNWRITTEN` | a union with the waiting code's columns could not be written (a warning, §5.5) |
 | `COLLECTION_VERSION_UNWRITTEN` | a version of the waiting code could not be stored (a warning, §5.5) |
 | `CONTENT_DATA_IS_COLLECTION_INPUT` | a page links, or a snapshot's media holds, a collection's input table (§5.5) |

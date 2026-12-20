@@ -17,15 +17,16 @@ import type { OperationContext } from 'foliwake/plugin-api';
 import { DOWNLOADS_AT_ONCE } from '../policy.js';
 import type { PageItem } from '../read-markdown.js';
 import type { Session } from '../session.js';
-import { CHILD_FIELDS_WITH_VERSION, entryOf, type Entry } from '../tree.js';
+import { CHILD_FIELDS_WITH_VERSION, entryOf, type Entry, type TableFiles } from '../tree.js';
 import { documentPath, type Fresh } from './doc-folders.js';
 import { docItem } from './doc-items.js';
 
-/** A listing by file ID: its documents; no Sheets and no root folder. */
+/** A listing by file ID: its documents; no Sheets, no table files and no root folder. */
 type ByIdListing = {
   byPath: Map<string, Entry>;
   items: PageItem[];
   sheets: Map<string, { id: string; count: number }>;
+  tableFiles: TableFiles;
   root: string | null;
 };
 
@@ -51,7 +52,8 @@ export async function listedById(
   const byPath = new Map(entries.map((entry) => [entry.path, entry]));
   if (byPath.size !== entries.length) return null; // two documents claim one page file: the folder decides
   const items = entries.map((entry, index) => docItem(session, entry, index));
-  return { byPath, items, sheets: new Map<string, { id: string; count: number }>(), root: null };
+  const sheets = new Map<string, { id: string; count: number }>();
+  return { byPath, items, sheets, tableFiles: new Map(), root: null };
 }
 
 /**

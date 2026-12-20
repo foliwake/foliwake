@@ -86,8 +86,10 @@ A collection is a JSON file in the site's code, `collections/<name>.json`. Its n
 
 ## The table {#table}
 
-The table is a file in the content source (CSV, JSON or JSONL, in Git or in a Markdown folder), or a
-[Google Sheet](#google-sheets) in a Drive folder. This is `content/data/events.json`:
+The table is a file in the content source (CSV, JSON or JSONL), or a [Google Sheet](#google-sheets) in a Drive
+folder. The file can be in Git, in a Markdown folder, in a project folder sent to a server with `foliwake preview`,
+or in a Drive folder read by the [Drive folder connector](/guide/connect-google-drive). This is
+`content/data/events.json`:
 
 ```json
 [
@@ -102,9 +104,17 @@ The table is a file in the content source (CSV, JSON or JSONL, in Git or in a Ma
 - Where the table is read depends on the source:
   - A **working folder** (a local Markdown folder that is not synced) has no snapshots. Previews and publications
     read the table from the folder when they run.
-  - A **synced source** (Git, a synced folder) keeps its tables with each snapshot. Every full sync reads the table
-    again. A sync of named pages only reads no table and keeps the tables of the last snapshot, unless the sync
-    falls back to a full read.
+  - A **synced source** (Git, a synced folder, a project folder sent with `foliwake preview`, a Drive folder) keeps
+    its tables with each snapshot. Every full sync reads the table again. A sync of named pages only reads no table
+    and keeps the tables of the last snapshot, unless the sync falls back to a full read.
+- In a **project folder**, put the file under `content/` (`content/data/events.json` is `data/events.json`). Each
+  `foliwake preview` sends it with the pages, whatever the site's `files` setting says, and the server never serves
+  it. It counts against the size of one push, and goes whole, never as a pointer to an uploaded file, also when it
+  is larger than the files that `foliwake preview` uploads apart. The CLI must be one that sends table files (see
+  [limitations](/reference/limitations#collections)).
+- In a **Drive folder**, name the file by its path in the folder, with its extension (`data/events.csv`). Upload it
+  as a file; do not convert it to a Google Sheet. A shortcut is not followed, and two files of one name in one folder
+  are refused. The Google Docs connector (`google-docs`) reads no table files: use a Sheet there.
 - Nothing on a page changes by itself when a table changes.
 - A bad row (a missing title, a key twice, a year that is not a number) fails the sync. The message names the file,
   the row and the column, never the value.

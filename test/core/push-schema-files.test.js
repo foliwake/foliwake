@@ -19,6 +19,15 @@ test('a push takes data files, records, companions and pointers', () => {
   }
 });
 
+test('a push takes the table files a collection may name, whatever the site takes as data files', () => {
+  for (const file of ['data/events.csv', 'data/events.json', 'data/events.jsonl', 'data/EVENTS.JSONL']) {
+    assert.equal(takes(file), true, file);
+  }
+  for (const file of ['data/events.ndjson', 'data/events.tsv', 'data/.events.jsonl', 'data/../events.jsonl']) {
+    assert.equal(takes(file), false, file);
+  }
+});
+
 test('a push refuses types a browser runs, hidden names and climbing paths', () => {
   for (const file of ['a.html', 'a.js', 'a.svg', 'a.exe', '.hidden.mp3', 'a/../b.mp3', 'ptr']) {
     assert.equal(takes(file), false, file);
