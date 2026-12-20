@@ -27,6 +27,7 @@ import type { Digest } from '../shared/canonical.js';
 import type { StoreToken } from '../store/types.js';
 import type { Channel, CodeReleaseId, ContentEntry, ContentReleaseId, OperationId, SiteReleaseId, SourceRepository } from './records.js';
 import type { RetainedEntry } from './retained-entry.js';
+import type { RecordSizeWarning } from './size-gate.js';
 import type { ExpectedVersion, SkippedPage, SourceInput } from './intent-parts.js';
 
 export type { RetainedEntry } from './retained-entry.js';
@@ -180,6 +181,11 @@ export interface PublishIntent {
    * rebuilt; returned with the result, also after recovery.
    */
   block_warnings?: BlockDefinitionWarning[];
+  /**
+   * The size gate's warning (size-gate.ts): a record of the target over the budget, committed because this is
+   * the first operation under the gate. Set again on every commit attempt; returned with the result.
+   */
+  record_size_warning?: RecordSizeWarning;
   /**
    * Preview only (preview-preserve): what the request asked for. `selected` —
    * explicit pages: replace those pages in the current preview and keep its

@@ -52,6 +52,7 @@ import type { Purger } from './purge-types.js';
 import { reconciliation, recoverOp, statusOp } from './recover.js';
 import { createRecordingPurger } from './recording-purger.js';
 import { createRowRunner, purgerTarget } from './refresh-rows.js';
+import { recordSizeGate } from './size-gate.js';
 import { type StateLock, createStateLock } from '../shared/state-lock.js';
 import { guardedLock } from '../sites/binding-guard.js';
 
@@ -207,7 +208,8 @@ export async function createPublisher(options: PublisherOptions = {}): Promise<P
   if (rows.hasSeveralCaches) db.allowRefreshRowsPerCache();
   const code = codeOperations(core, shared, settings);
   const ops = migrationOperations(core, previewOperations(core, contentOperations(core, code, settings)));
-  const commitPoint = commitSteps(core, { ...ops, ...rows, activeTarget });
+  const sizeGate = recordSizeGate(core, settings.maxRecordBytes);
+  const commitPoint = commitSteps(core, { ...ops, ...rows, ...sizeGate, activeTarget });
   const refreshSteps = { ...rows, activePurger, settleDelayMs, lock, refreshLock };
   const invalidation = invalidationSteps(core, refreshSteps);
   const { reconcileWithStore, pendingByCache } = reconciliation(core, { ...ops, commit: commitPoint.commit });

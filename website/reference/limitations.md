@@ -775,6 +775,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - Page previews of a site wait for each other up to 2 minutes, then are refused (`PREVIEW_BUSY`).
 - The key class follows the client name the sign-in asked with (`foliwake-extension`); it shortens the key's life and
   narrows its procedures, and is no proof of which program holds the key.
+- The size gate refuses a release whose site release or content release record is over 12 MiB
+  (`RELEASE_RECORD_TOO_LARGE`, about 18,800 pages); only a site's first release under the gate is committed with a
+  warning. The budget is not a site setting yet, so a site served only by Docker origins cannot raise it, and
+  there is no early warning at 80% of the budget.
 
 ## Delivery
 

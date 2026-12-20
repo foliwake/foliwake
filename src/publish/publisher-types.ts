@@ -39,6 +39,7 @@ import type {
   PromoteRequest,
   RollbackRequest,
 } from './publisher-requests.js';
+import type { RecordSizeWarning } from './size-gate.js';
 import type { UnpreviewRequest } from './unpreview.js';
 
 const ROLLBACK_ID = /^sr_[0-9a-f]{32}$/;
@@ -110,6 +111,11 @@ export interface PublisherOptions {
    * first); absent: FOLIWAKE_VERIFY_EXISTING=1, else false.
    */
   verifyExisting?: boolean;
+  /**
+   * The size gate's budget (size-gate.ts): the most bytes one release record a delivery path reads whole may
+   * have. Absent: 12 MiB, the largest record a Worker reads whole.
+   */
+  maxRecordBytes?: number;
   /**
    * The cache purger. `null`: no cache is configured — live commits record
    * their invalidation as `not_required` and are done at once (nothing is
@@ -183,6 +189,8 @@ export interface PublishResult {
   leftOut?: SkippedPage[];
   /** Live publish: what the post-commit recheck of skipped objects found (also in `message`); absent when none. */
   objectWarnings?: ObjectWarning[];
+  /** A record over the size gate's budget, committed as the first release under the gate. */
+  recordSizeWarning?: RecordSizeWarning;
 }
 
 /**

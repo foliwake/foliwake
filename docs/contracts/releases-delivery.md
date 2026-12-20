@@ -498,6 +498,25 @@ Publish sequence (all operations):
 
 SQLite and the store share no transaction. Steps 3 and 4 are ordered so that any committed reference is always explainable from a durable intent or, if SQLite is lost, from the site release record itself.
 
+### 4.1 The size gate of the release records (added 2026-12-20)
+
+A Worker reads a release record whole, up to 12 MiB (§8.6.6). A release whose record is larger cannot be read,
+and every page of the site fails. So before step 3 of every operation that writes a reference (init, publish,
+unpublish, preview, unpreview, both code operations, both rollbacks, migration prepare and commit, and each of
+their rebases), the publisher measures the canonical bytes of the target's site release and content release.
+
+- **Budget.** 12 MiB, the Worker's limit (`WORKER_READ_LIMITS.maxObjectBytes`). The publisher option
+  `maxRecordBytes` sets another; there is no site setting yet.
+- **Over the budget.** `RELEASE_RECORD_TOO_LARGE`, with each record's bytes, the budget and the entry count. The
+  operation fails before `commit_pending`: nothing is written to a reference.
+- **The first operation under the gate.** On a site without collections on the release axis, the first operation
+  the gate measures is committed over the budget, with the same text as a warning (`recordSizeWarning` in the
+  result), so an upgrade stops no existing site. Its rebases and retries keep the exception; no later operation
+  gets it. The state database records which operation that was (`meta`, `size_gate_first_operation`).
+- **Collections on the axis.** A site release that carries `collections` (structured content, slice E9) has no such
+  exception: over the budget is refused at once.
+- A recovery that resends the identical reference write of an operation already measured is not measured again.
+
 ## 5. Canonical serialization and identity
 
 **Records.** JSON records are serialized with the JSON Canonicalization Scheme, [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) (sorted keys, no insignificant whitespace, UTF-8). Records use strings, integers, booleans, null, arrays and objects; booleans cover descriptor/intent flags and null covers absent optional metadata. A digest is `sha256:` + lowercase hex SHA-256 of those bytes.
