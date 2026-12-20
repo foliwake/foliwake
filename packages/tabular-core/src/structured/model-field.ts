@@ -148,6 +148,10 @@ function fileRuleAt(object: JsonObject, path: string): FileRule {
     uniqueAt(kinds, at);
   }
   if (has(object, 'from') && object.from !== 'code') throw invalid(member(path, 'from'), 'must be "code"');
+  // Site code ships pictures only: a field of code files whose kinds leave out pictures could name none.
+  if (has(object, 'from') && kinds !== null && !kinds.includes('image')) {
+    throw invalid(member(path, 'kinds'), 'a field with "from": "code" names pictures, so its kinds include image');
+  }
   return { kinds, fromCode: has(object, 'from') };
 }
 

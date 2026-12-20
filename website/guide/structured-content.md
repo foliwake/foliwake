@@ -252,7 +252,9 @@ A `file` field with `"from": "code"` names a picture shipped with the site's cod
 
 - A row of the collection `marks` with `"image": "set/1.1.svg"` shows `collections/marks/set/1.1.svg` of the code.
 - `` `marks:1.1` `` gives `<img class="ref ref-marks" data-ref="marks:1.1" src="/media/…svg" alt="…" title="1.1">`, with
-  `width` and `height` when the row has them. `[the round mark](marks:1.1)` uses your text as the alt text.
+  `width` and `height` when the row has them (whole numbers from 1 to 10 000). `[the round mark](marks:1.1)` uses your
+  text as the alt text.
+- A row whose picture field is empty cannot be shown as a picture: a reference to it is an error on the page.
 - The picture is copied to the site's media when the page is published, and served with the restrictive headers of
   code pictures. A picture the code does not hold is an error on the page.
 - The picture travels with the code release, so a new picture needs a code release. Commit it under
@@ -279,7 +281,7 @@ A `ref` field holds the key of an entity of another collection:
 ### A link {#url}
 
 A `url` field holds a site path (`/history/queensland`) or an `https:` address. A display shows it as `href`: the
-reference becomes a link. Anything else, `//host/…` included, fails the sync.
+reference becomes a link. Anything else, `//host/…` and control characters included, fails the sync.
 
 ### Languages {#localized}
 

@@ -5,6 +5,7 @@ import type { JsonValue } from '@foliwake/indexed-file';
 import { type Display, displayText, type Model, type RefTarget } from '@foliwake/tabular-core';
 
 import type { ReferenceData } from './reference-resolve.js';
+import { REFERENCE_LIMITS } from './references.js';
 import { checkLinkUrl } from './urls.js';
 
 type TermDisplay = Extract<Display, { kind: 'term' }>;
@@ -56,12 +57,20 @@ export function textOf(shown: Shown, name: string | null): string | null {
   return inner === null || inner === undefined ? null : String(inner);
 }
 
-/** The link of a term, checked as a page's links are; null without one. */
-export function termHref(shown: Shown): { href: string | null } | { message: string; fix: string } {
+/** The bounds of a picture's width and height: those of reference images. */
+export const IMAGE_SIDE = REFERENCE_LIMITS.imageSide;
+
+/** True for a width or height a picture may have: a whole number from 1 to IMAGE_SIDE. */
+export function pictureSideFits(value: JsonValue): boolean {
+  return Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= IMAGE_SIDE;
+}
+
+/** The link of a term, checked as a page's links are; null without one, `refused` for one a page may not use. */
+export function termHref(shown: Shown): { href: string | null } | { refused: true } {
   const href = textOf(shown, (shown.model.display as TermDisplay).href);
   if (href === null) return { href: null };
   const checked = checkLinkUrl(href);
-  return checked.ok ? { href: checked.href } : { message: checked.message, fix: checked.fix };
+  return checked.ok ? { href: checked.href } : { refused: true };
 }
 
 /** A term display: its texts from the projected values of the shown fields, and its checked link. */
