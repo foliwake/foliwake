@@ -77,6 +77,9 @@ const WRITERS = {
   'src/files/upload/parts.ts': 'upload',
   // Data files a preview or publish streams in: the publisher's commit, under its state lock.
   'src/publish/upload-files.ts': 'lease',
+  // Collection versions a source sync derives (structured-content.md §5.5): create-only, content-addressed objects
+  // under collections/v1/, written outside the lease by the sync before its selection; the sweep copies them.
+  'src/collections/version-store.ts': 'sweep',
 };
 
 const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];

@@ -98,19 +98,29 @@ function keepForUploads(intent: PublishIntent, snapshot: PinnedSnapshot, prepare
   throw new Error(`operation ${intent.operation_id}: data files were prepared outside an operation scope`);
 }
 
+/**
+ * The data setting of a pin with the collection inputs of the compilation code reserved (structured-content.md §5.3).
+ * The record is read through the operation's record cache: a site without collections reads nothing more.
+ */
+async function reservedData(
+  core: Pick<PublisherCore, 'store' | 'readStoredRecord'>,
+  pin: Pick<PinSettings, 'data' | 'sourceRoots'>,
+  compilation: CodeReleaseId,
+) {
+  if (!pin.data) return {};
+  const reserved = await reservedInputs(core.store, compilation, pin.sourceRoots ?? null, core.readStoredRecord);
+  return { data: withReserved(pin.data, reserved) };
+}
+
 /** pinAndPrepare: the pinned content root's pages prepared against a code release. */
-export function pinPrepare({ db, store, readStoredRecord }: PublisherCore, settings: PinSettings, steps: PinPrepareSteps) {
+export function pinPrepare(
+  { db, store, readStoredRecord }: PublisherCore,
+  settings: PinSettings,
+  steps: PinPrepareSteps,
+) {
   const { progress, hook, observeSnapshot } = steps;
   const { blocksOf, templatesOf, authoringOf, externalLinksOf, referencesOf } = steps;
   const { dbPath, ...pinOptions } = settings;
-
-  // The data setting with the collection inputs of the compilation code reserved (structured-content.md §5.3).
-  async function reservedData(compilation: CodeReleaseId) {
-    if (!pinOptions.data) return {};
-    // The record is read through the operation's record cache: a site without collections reads nothing more.
-    const reserved = await reservedInputs(store, compilation, pinOptions.sourceRoots ?? null, readStoredRecord);
-    return { data: withReserved(pinOptions.data, reserved) };
-  }
 
   // The entries of the chosen pages, prepared from the pinned copy, with build progress.
   async function prepareChosen(intent: PublishIntent, snapshot: PinnedSnapshot, chosen: Choice['chosen']) {
@@ -145,7 +155,7 @@ export function pinPrepare({ db, store, readStoredRecord }: PublisherCore, setti
     const templates = await templatesOf(compilation);
     const [authoring, externalLinks] = await Promise.all([authoringOf(compilation), externalLinksOf(compilation)]);
     const references = await referencesOf(compilation);
-    const data = await reservedData(compilation);
+    const data = await reservedData({ store, readStoredRecord }, pinOptions, compilation);
     const snapshot = await pinSnapshot({
       ...pinOptions,
       ...data,

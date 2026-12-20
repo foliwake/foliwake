@@ -37,11 +37,7 @@ function includedExtensions(settings: GitSettings, ctx: Downloads): string[] {
 }
 
 /** The repository request of a source: authorization by reference to `token` when it is set. */
-function repositoryRequest(
-  typed: GitSettings,
-  hasToken: boolean,
-  ctx: Downloads = {},
-): RepositoryRequest {
+function repositoryRequest(typed: GitSettings, hasToken: boolean, ctx: Downloads = {}): RepositoryRequest {
   const username = typed.username === null ? {} : { username: typed.username };
   return {
     kind: 'git',

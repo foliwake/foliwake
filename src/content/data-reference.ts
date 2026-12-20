@@ -26,10 +26,7 @@ export interface DataReferenceInput {
 export interface DataReferenceFailure {
   ok: false;
   code:
-    | 'CONTENT_DATA_PATH'
-    | 'CONTENT_DATA_OUTSIDE_ROOT'
-    | 'CONTENT_DATA_NOT_FOUND'
-    | 'CONTENT_DATA_IS_COLLECTION_INPUT';
+    'CONTENT_DATA_PATH' | 'CONTENT_DATA_OUTSIDE_ROOT' | 'CONTENT_DATA_NOT_FOUND' | 'CONTENT_DATA_IS_COLLECTION_INPUT';
   message: string;
   fix: string;
 }

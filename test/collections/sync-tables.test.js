@@ -24,6 +24,11 @@ import {
 } from '../sources/helpers.js';
 
 const T = { timeout: 60_000 };
+/**
+ * A scratch disk budget for tests that set a small snapshot budget: the disk budget defaults to the snapshot budget,
+ * and scratch folders take whole blocks (4 KiB each on Linux), so it is set apart from what the test measures.
+ */
+const DISK = { maxDiskBytes: 64 * 1_048_576 };
 const CSV = 'id,title,year,notes\nnsw-1788,New South Wales,1788,private\nqld-1859,Queensland,1859,x\n';
 
 let deployment;
@@ -294,9 +299,11 @@ test('raw tables count against the snapshot budget: over it, a live table fails 
   const big = `id,title,year\n${Array.from({ length: 400 }, (_, i) => `k${i},${'t'.repeat(40)},1900`).join('\n')}\n`;
   const fits = await sync(await siteWith(big), { live: codeOf(), waiting: null });
   assert.equal(fits.result.status, 'selected', JSON.stringify(fits.result.diagnostics));
-  const { result } = await sync(await siteWith(big), { live: codeOf(), waiting: null }, { maxSnapshotBytes: 8_000 });
+  const small = { maxSnapshotBytes: 8_000, limits: DISK };
+  const { result } = await sync(await siteWith(big), { live: codeOf(), waiting: null }, small);
   assert.notEqual(result.status, 'selected');
-  assert.ok(errors(result).includes('SOURCE_LIMIT_EXCEEDED'), JSON.stringify(result.diagnostics));
+  const limit = result.diagnostics.find((d) => d.code === 'SOURCE_LIMIT_EXCEEDED');
+  assert.match(limit?.message ?? '', /raw table does not fit the snapshot/, JSON.stringify(result.diagnostics));
 });
 
 /** Live code with `events` (id, title) and `places` (id, name); waiting code adds `notes` to events. */
@@ -342,8 +349,8 @@ const wideRow = (i) => `k${i},${'t'.repeat(10)},${'n'.repeat(60)}`;
 const WIDE = `id,title,notes\n${Array.from({ length: 20 }, (_, i) => wideRow(i)).join('\n')}\n`;
 const PLACES = `id,name\n${Array.from({ length: 20 }, (_, i) => `p${i},${'n'.repeat(20)}`).join('\n')}\n`;
 
-async function twoTableSite() {
-  const site = await siteWith(WIDE);
+async function twoTableSite(events = WIDE) {
+  const site = await siteWith(events);
   await writeFile(path.join(site.stateDir, '..', 'data', 'data', 'places.csv'), PLACES);
   return site;
 }
@@ -364,7 +371,7 @@ test('waiting columns never take the room of a live table: a union is kept only 
   // the room and places, a live table read after it, failed the sync.
   const site = await twoTableSite();
   const maxSnapshotBytes = liveBytes + 50;
-  const { result, written } = await sync(site, both, { maxSnapshotBytes });
+  const { result, written } = await sync(site, both, { maxSnapshotBytes, limits: DISK });
   assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
   const warning = result.diagnostics.find((d) => d.severity === 'warning' && d.code === 'SOURCE_LIMIT_EXCEEDED');
   assert.match(warning?.message ?? '', /waiting in preview.*live columns alone/, JSON.stringify(result.diagnostics));
@@ -380,7 +387,7 @@ test('waiting columns never take the room of a live table: a union is kept only 
   const alone = await siteWith(WIDE);
   await sync(alone, { live: one.live, waiting: null });
   const oneBytes = (await snapshotBytes(alone)).total;
-  const overflow = await sync(single, one, { maxSnapshotBytes: oneBytes + 50 });
+  const overflow = await sync(single, one, { maxSnapshotBytes: oneBytes + 50, limits: DISK });
   assert.equal(overflow.result.status, 'selected', JSON.stringify(overflow.result.diagnostics));
   assert.ok(warnings(overflow.result).includes('SOURCE_LIMIT_EXCEEDED'));
   assert.deepEqual((await keptTable(single)).table.columns, ['id', 'title']);
@@ -463,11 +470,14 @@ const SHARED = () => ({
 });
 
 test('unions take no scratch disk: a small disk limit that fits the live reads keeps the union too', T, async () => {
-  // events is shared with the waiting code, places is a live table read after it. The job's scratch disk is smaller
-  // than the union of events: staged there, it would have failed the live read of places.
-  const site = await twoTableSite();
+  // events is shared with the waiting code, places is a live table read after it. The union of events (about 64 KiB)
+  // is twice the job's scratch disk: staged there, it would have failed the live read of places. The live reads
+  // themselves use a few scratch folders (a few blocks of 4 KiB on Linux), well within it.
+  const big = `id,title,notes\n${Array.from({ length: 200 }, (_, i) => `k${i},${'t'.repeat(10)},${'n'.repeat(300)}`).join('\n')}\n`;
+  const site = await twoTableSite(big);
   const both = { live: twoCollections(['id', 'title']), waiting: twoCollections(['id', 'title', 'notes']) };
-  const union = Buffer.byteLength(WIDE);
+  const union = Buffer.byteLength(big);
+  assert.ok(union > 60_000);
   const { result } = await sync(site, both, { limits: { maxDiskBytes: Math.floor(union / 2) } });
   assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
   assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title', 'notes']);
