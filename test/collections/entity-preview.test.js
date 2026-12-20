@@ -235,15 +235,20 @@ describe('entity references in a preview', () => {
     await workspace.write('content/table.md', page('table', 'No link.'));
   });
 
-  test('publication refuses a bound page before anything of it is written; other pages publish', T, async () => {
-    await previewed('history');
+  test('a publication without a review binds the page as a preview does, once', T, async () => {
     const current = ROWS.map(({ title, ...row }) => ({ ...row, name: title }));
-    await writeRows([...current.slice(0, 2), { ...current[2], name: 'Victoria, never stored' }]);
-    const versions = () => store.keys().filter((key) => key.startsWith('collections/v1/versions/')).length;
-    const before = versions();
-    const refused = await publisher.publish({ pages: ['history'], requestedBy: 'test' });
-    assert.equal(refused.error?.code ?? refused.code, 'PUBLISH_BINDINGS_UNSUPPORTED', JSON.stringify(refused));
-    assert.equal(versions(), before, 'the version of the unseen rows is not written');
+    await writeRows([...current.slice(0, 2), { ...current[2], name: 'Victoria, published' }]);
+    const published = await publisher.publish({ pages: ['history'], requestedBy: 'test' });
+    done(published);
+    const live = await json('refs/live.json');
+    const release = await json(`site-releases/${live.site_release}.json`);
+    const cr = await json(`content-releases/${release.content_release}.json`);
+    const entry = Object.values(cr.entries).find((e) => e.page_id === 'history');
+    const { versions, uses } = entry.metadata.entities;
+    assert.ok(await json(`collections/v1/versions/${versions.events}.json`), 'the bound version is stored');
+    assert.ok(await json(`bindings/v1/entities/uses/${uses.slice('sha256:'.length)}.json`), 'and its uses record');
+    const html = (await store.get(`blobs/sha256/${entry.body.slice('sha256:'.length)}`)).body.toString('utf8');
+    assert.match(html, /data-ref="events:qld-1859" title="1859">Queensland<\/span>/);
     done(await publisher.publish({ pages: ['home'], requestedBy: 'test' }));
     await writeRows(current);
   });
@@ -302,7 +307,10 @@ describe('entity references in a preview', () => {
     const after = (await previewed('history', { compilationCode: prepared.codeRelease })).entry.metadata.entities;
     assert.equal(after.uses, before.uses, 'the page shows the same');
     assert.notEqual(after.versions.events, before.versions.events, 'a version under the new rules');
-    done(await publisher.promoteCode({ codeRelease: prepared.codeRelease, requestedBy: 'test' }));
+    // `history` is live (published above), bound to a version of the old rules: until model changes are supported,
+    // code that changes them is refused.
+    const promoted = await publisher.promoteCode({ codeRelease: prepared.codeRelease, requestedBy: 'test' });
+    assert.equal(promoted.error?.code ?? promoted.code, 'PUBLISH_COLLECTION_RULES_CHANGED', JSON.stringify(promoted));
   });
 });
 

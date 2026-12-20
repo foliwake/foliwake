@@ -1,5 +1,5 @@
 // The site setting `collections` (docs/contracts/structured-content.md §5.5): absent, or `{}` to read the tables of
-// the site's collections. Until references to entities are rendered, it changes nothing a visitor sees.
+// the site's collections. With it, pages can show the entities of those collections, in previews and on live.
 
 /** The problems of the setting's value. */
 export function collectionsSettingProblems(value: unknown): string[] {

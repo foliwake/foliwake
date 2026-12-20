@@ -4,6 +4,7 @@
 import { noteBoundPages, snapshotItem } from './preview-evidence.js';
 import { putContentRelease } from '@foliwake/versioned-repository/foliwake-records';
 
+import { refuseChangedRules } from './binding-checks.js';
 import { type CodeArtifact, verifyCodeArtifact } from './code.js';
 import type { codeRules } from './code-capture.js';
 import type { PublishIntent } from './db.js';
@@ -28,7 +29,9 @@ import {
   type KeyPrefix,
   PREVIEW_PREFIX,
   contentReleaseId,
+  contentReleaseKey,
   contentReleaseRecord,
+  siteReleaseKey,
 } from './records.js';
 import { withoutProblems } from './release-problems.js';
 import type { PreparedEntry } from './snapshot.js';
@@ -115,8 +118,18 @@ export type MigrationPreviewCommitSteps = PinAndPrepare &
 export type MigrationPreviewBuildSteps = PreviewCommit & Pick<ReturnType<typeof codeRules>, 'refuseDefaultForSources'>;
 
 /** A migration preview built: every page of the intent rebuilt against the prepared code. */
-export function migrationPreviewBuild({ store }: PublisherCore, steps: MigrationPreviewBuildSteps) {
+export function migrationPreviewBuild(core: PublisherCore, steps: MigrationPreviewBuildSteps) {
+  const { store, readRecord } = core;
   const { refuseDefaultForSources, prepareMigrationEntries, commitMigrationPreview } = steps;
+
+  // Until model changes are supported, code that changes the rules of a collection live pages show (§6.8).
+  async function refuseLiveRulesChange(intent: PublishIntent, codeRelease: CodeReleaseId): Promise<void> {
+    const live = intent.live_base?.site_release;
+    if (!live) return;
+    const sr = await readRecord('site-release', siteReleaseKey(live));
+    const cr = await readRecord('content-release', contentReleaseKey(sr.content_release));
+    await refuseChangedRules(core, Object.values(cr.entries), codeRelease);
+  }
 
   const checkedArtifact = async (code: CodeReleaseId): Promise<CodeArtifact> =>
     verifyCodeArtifact(store, code).then(
@@ -130,6 +143,7 @@ export function migrationPreviewBuild({ store }: PublisherCore, steps: Migration
     { added, removed }: { added: readonly string[]; removed: readonly string[] },
   ): Promise<PublishResult> {
     const artifact = await checkedArtifact(codeRelease);
+    await refuseLiveRulesChange(intent, codeRelease);
     const { prepared, sourcePages } = await prepareMigrationEntries(intent, codeRelease);
     timings.count('pages.built', prepared.length);
     const entries: Record<string, ContentEntry> = {};

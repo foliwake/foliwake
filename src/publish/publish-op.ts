@@ -2,12 +2,12 @@
 // check (registered per running call, run right before each CAS of its intent), publish, unpublish
 // and the full rollback.
 import { snapshotItem } from './preview-evidence.js';
-import { refuseBoundEntries } from './bindings-guard.js';
 import { composedWithLive } from './data-limit.js';
 import { classifySelected, type codeDeclarations } from './content-target.js';
 import type { IntentTarget, PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import type { expectedPreview, reviewedPreviews } from './expected-version.js';
+import type { reviewedBindings } from './reviewed-bindings.js';
 import { required } from './facts.js';
 import type { LiveState } from './live-state.js';
 import type { pinPrepare } from './pin-prepare.js';
@@ -15,14 +15,7 @@ import { type RegisteredPrecommit, checkedPrecommit, runPrecommitCheck } from '.
 import type { PublisherCore } from './publisher-core.js';
 import type { PagesRequest, RollbackRequest } from './publisher-requests.js';
 import { type ObjectWarning, type PublishResult, isSiteReleaseId } from './publisher-types.js';
-import {
-  type CodeReleaseId,
-  type ContentEntry,
-  type OperationId,
-  entryDigest,
-  findEntry,
-  liveEntryDigest,
-} from './records.js';
+import { type CodeReleaseId, type OperationId, entryDigest, findEntry, liveEntryDigest } from './records.js';
 import { checkExpect, checkInputs, isPageIdList, refuseOtherLive } from './request-checks.js';
 import type { PreparedEntry } from './snapshot.js';
 import type { PublisherSteps } from './step-types.js';
@@ -239,20 +232,16 @@ export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guar
   Pick<ReturnType<typeof precommitSteps>, 'precommits' | 'registerPrecommit'> &
   Pick<ReturnType<typeof reviewedPreviews>, 'comparePreviewed'> &
   ReturnType<typeof expectedPreview> &
+  ReturnType<typeof reviewedBindings> &
   ReturnType<typeof pinPrepare> &
   ReturnType<typeof codeDeclarations> &
   BuildTarget;
-
-/** The entries of the selected pages in a reviewed preview's content release. */
-function selectedEntries(cr: { entries: Record<string, ContentEntry> }, pages: readonly string[]) {
-  return Object.values(cr.entries).filter((entry) => pages.includes(entry.page_id));
-}
 
 /** `publish`: pages from the content root go live, optionally exactly as a reviewed preview showed them. */
 export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
   const { newIntent, progress, guarded, terminal, requireLive, setBase, uploadSession, forEachBounded } = steps;
   const { commitLoop, precommits, registerPrecommit, comparePreviewed, checkExpectedPreview } = steps;
-  const { pinAndPrepare, assertCodeDeclares, buildTarget, checkDataLimit } = steps;
+  const { pinAndPrepare, pinReviewed, assertCodeDeclares, buildTarget, checkDataLimit } = steps;
 
   async function publish({
     pages,
@@ -279,12 +268,12 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       const reviewed = expect
         ? await timings.phase('expect.check', () => checkExpectedPreview(expect, inputs, live))
         : null;
-      // A reviewed page with a binding is refused, also where live code would build it without one (§6.7).
-      if (reviewed) refuseBoundEntries(selectedEntries(reviewed.cr, intent.pages));
+      const compilation = live.sr.code_release;
+      // A reviewed page with a binding is built from the versions it was reviewed with, checked first (§6.7).
+      const pinned = reviewed && expect ? await pinReviewed(reviewed, expect, intent.pages, compilation) : undefined;
       const { prepared } = await timings.phase('content.prepare', () =>
-        pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation: live.sr.code_release }),
+        pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation, reviewed: pinned }),
       );
-      refuseBoundEntries(prepared.map((p) => p.entry)); // before any upload
       if (expect && reviewed) comparePreviewed(prepared, reviewed, expect);
 
       recordSelection(intent, live, prepared);

@@ -27,6 +27,7 @@ import {
   siteReleaseKey,
 } from './records.js';
 import { refuseOtherLive } from './request-checks.js';
+import { refuseChangedRules } from './binding-checks.js';
 import type { PublisherSteps } from './step-types.js';
 
 type CodeRules = ReturnType<typeof codeRules>;
@@ -145,7 +146,7 @@ export function promotionOrder(
 export type CodeTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload'> & CodeRules;
 
 /** The prepared site release of a code operation. */
-export function codeTarget({ store, db, site, ts }: PublisherCore, steps: CodeTargetSteps) {
+export function codeTarget({ store, db, site, ts, readStoredRecord }: PublisherCore, steps: CodeTargetSteps) {
   const { prepareIndexes, uploadIndexes, upload, refuseDefaultForSources, refuseDefaultChange } = steps;
 
   // New site release = (current live content, target code), parent = live.
@@ -158,6 +159,7 @@ export function codeTarget({ store, db, site, ts }: PublisherCore, steps: CodeTa
     refuseDefaultForSources(artifact.authoring);
     await refuseDefaultChange(live, artifact);
     assertTemplateRules(live.cr.entries, artifact.templates, artifact.id);
+    await refuseChangedRules({ store, readStoredRecord }, Object.values(live.cr.entries), artifact.id);
     // Live pages compiled with site block definitions this code changes or lacks: reported, not refused.
     const warnings = await codeArtifactWarnings(store, Object.values(live.cr.entries), artifact);
     if (warnings.length > 0) intent.block_warnings = warnings;

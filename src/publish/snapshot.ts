@@ -20,6 +20,7 @@ import type { PageMapper } from '../content/page-mapping.js';
 import { LOCAL_REFERENCE_ASSETS } from '../content/reference-resolve.js';
 import type { TemplateRegistry } from '@foliwake/release-formats/templates';
 import { bindingsCacheContext } from '../bindings/records.js';
+import { digestRecord } from '../shared/canonical.js';
 import type { PageEvidence } from '../bindings/evidence.js';
 import type { EntityBinder } from '../collections/entity-binder.js';
 import { currentVersions, type PageEntities } from '../collections/page-entities.js';
@@ -56,6 +57,8 @@ export type Upload = { key: string; contentType: string } & (
 export interface CompiledEntities {
   pageEntities: PageEntities;
   binder: EntityBinder;
+  /** A reviewed publication: page ID → the entities its reviewed entry is bound to (reference-resolve.ts). */
+  pinned?: ReadonlyMap<string, PageEntities>;
 }
 
 /** A page result turned into a content entry, with its uploads. */
@@ -150,16 +153,25 @@ function siteBlocksOf(compilation: PinSnapshotOptions['compilation'], keyPrefix:
 function pinPageCache(stateDir: string | undefined, options: PinSnapshotOptions) {
   const { compilation, keyPrefix = '', data } = options;
   if (stateDir === undefined) return null;
-  const versions = compilation.entities ? { entities: currentVersions(compilation.entities.pageEntities)! } : null;
   const context = { codeRelease: compilation.codeRelease, keyPrefix, ...dataCacheContext(data) };
-  return pageCacheIn(stateDir, 'pin', { ...context, ...bindingsCacheContext(versions) });
+  return pageCacheIn(stateDir, 'pin', { ...context, ...entitiesCacheContext(compilation.entities) });
+}
+
+// The versions pages are compiled with, for the page cache: the current ones, and those pinned per reviewed page.
+function entitiesCacheContext(entities: CompiledEntities | undefined) {
+  if (entities === undefined) return {};
+  const context = bindingsCacheContext({ entities: currentVersions(entities.pageEntities)! });
+  if (entities.pinned === undefined) return context;
+  const pinned = Object.fromEntries([...entities.pinned].map(([page, own]) => [page, currentVersions(own)]));
+  return { ...context, pinned: digestRecord(pinned) };
 }
 
 // The reference tables of the code, and its collections when the pin resolves entities.
 function referencesWith(compilation: PinSnapshotOptions['compilation']) {
   const { references, entities } = compilation;
   if (entities === undefined) return references;
-  return { tables: null, assets: LOCAL_REFERENCE_ASSETS, ...references, entities: entities.pageEntities };
+  const pinned = entities.pinned === undefined ? {} : { pinned: entities.pinned };
+  return { tables: null, assets: LOCAL_REFERENCE_ASSETS, ...references, entities: entities.pageEntities, ...pinned };
 }
 
 // What the pages of a pin are compiled with: the code release's blocks, templates and references, and its page cache.

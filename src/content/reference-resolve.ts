@@ -52,6 +52,11 @@ export interface PageReferences {
   undeclared?: true;
   /** The collections of that code, derived for it (structured-content.md §6.0); absent or null: none. */
   entities?: PageEntities | null;
+  /**
+   * A reviewed publication: page ID → the entities its reviewed entry is bound to, which that page is built from
+   * instead of `entities` (structured-content.md §6.7). Absent: every page reads `entities`.
+   */
+  pinned?: ReadonlyMap<string, PageEntities>;
 }
 
 /** A sync before the site's first code release (src/operations/site-content.ts): no kind is known yet. */
@@ -99,8 +104,15 @@ const LINK_REFERENCE = /^([a-z][a-z0-9-]*):(.*)$/s;
 type Report = (code: string, position: SourcePosition, message: string, fix?: string | null) => unknown;
 
 interface PageFacts {
+  id?: string | null;
   fields?: Readonly<Record<string, unknown>> | undefined;
   lang: string | null;
+}
+
+/** The entities one page is built from: its pinned ones in a reviewed publication, else the compiling code's. */
+function entitiesOfPage(references: PageReferences | undefined, page: PageFacts): PageEntities | null {
+  const pinned = page.id ? references?.pinned?.get(page.id) : undefined;
+  return pinned ?? references?.entities ?? null;
 }
 
 type ReferenceForm = 'code' | 'link';
@@ -170,7 +182,7 @@ export function resolveReferences(
   report: Report,
 ): ResolvedReferences {
   const tables = references?.tables ?? new Map<string, ReferenceTable>();
-  const entities = references?.entities ?? null;
+  const entities = entitiesOfPage(references, page);
   if (references?.undeclared) return { use: null, kinds: markUndeclared(tree, report), entities: null };
   if (!references || (tables.size === 0 && entities === null)) return { use: null, kinds: [], entities: null };
   const state: Resolution = {

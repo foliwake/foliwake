@@ -9,6 +9,7 @@ import { compilationCodeReader } from './compilation-code.js';
 import { codeDeclarations, contentTarget } from './content-target.js';
 import type { PublishIntent, PublisherDatabase } from './db.js';
 import { expectedPreview, reviewRecheck, reviewedPreviews } from './expected-version.js';
+import { reviewedBindings } from './reviewed-bindings.js';
 import { indexBuilds, indexObjects } from './index-steps.js';
 import { intentCreation, intentEvents, intentResults } from './intent-lifecycle.js';
 import { createLiveCodeCheck } from './live-code.js';
@@ -119,6 +120,7 @@ export function contentOperations(core: PublisherCore, code: Code, settings: Pub
     ...precommitSteps(core),
     ...reviewed,
     ...expectedPreview(core, { ...code, ...reviewed }),
+    ...reviewedBindings(core),
     ...migration,
     ...reviewRecheck(core, { ...code, ...migration }),
   };

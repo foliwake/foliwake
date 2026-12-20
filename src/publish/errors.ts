@@ -57,8 +57,10 @@
 //                                 whole-site rebuild; live is unchanged
 //   RELEASE_RECORD_TOO_LARGE      the size gate (size-gate.ts): a record of the target is over the budget that a
 //                                 Worker reads whole; refused before commit_pending, no reference moves
-//   PUBLISH_BINDINGS_UNSUPPORTED  a page to go live shows entities of collections (it has a binding): such pages
-//                                 can be previewed and not yet published (structured-content.md §6.7)
+//   PUBLISH_BINDING_UNAVAILABLE   a page to go live shows entities whose bound version or uses record the store no
+//                                 longer has (structured-content.md §6.7); preview it again
+//   PUBLISH_COLLECTION_RULES_CHANGED  code promotion, code rollback, migration preview: the code changes the rules
+//                                 of a collection live pages are bound to, or removes it (structured-content.md §6.8)
 //   TEMPLATE_*                    the resulting page set breaks the page template rules of the code it
 //                                 would go live with (the first of the page problems in `diagnostics`)
 import type { TemplateCode } from '@foliwake/release-formats/templates';
@@ -81,7 +83,8 @@ export type PublishErrorCode =
   | 'PUBLISH_REBASE_LIMIT'
   | 'PUBLISH_CHAIN_BROKEN'
   | 'PUBLISH_DATA_LIMIT'
-  | 'PUBLISH_BINDINGS_UNSUPPORTED'
+  | 'PUBLISH_BINDING_UNAVAILABLE'
+  | 'PUBLISH_COLLECTION_RULES_CHANGED'
   | 'INCOMPATIBLE_HTML_CONTRACT'
   | 'PUBLISH_STORE_FAILED'
   | 'PUBLISH_INTERRUPTED'

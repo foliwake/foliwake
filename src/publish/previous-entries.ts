@@ -12,7 +12,10 @@ import {
   siteReleaseKey,
 } from './records.js';
 
-/** Page ID → its entry in live, replaced by its entry in the base preview for a preview operation. */
+/**
+ * Page ID → its entry in live, replaced by its entry in the base preview for a preview operation. A live operation's
+ * base is live itself.
+ */
 export async function previousEntries(
   readRecord: PublisherCore['readRecord'],
   intent: Pick<PublishIntent, 'base' | 'live_base'>,
@@ -24,9 +27,13 @@ export async function previousEntries(
     const cr = await readRecord('content-release', contentReleaseKey(sr.content_release, prefix));
     for (const entry of Object.values(cr.entries)) entries.set(entry.page_id, entry);
   };
-  if (intent.live_base?.site_release) await add(intent.live_base.site_release, '');
   const base = intent.base?.site_release ?? null;
-  if (keyPrefix === PREVIEW_PREFIX && base !== null) await add(base as SiteReleaseId, PREVIEW_PREFIX);
+  if (keyPrefix !== PREVIEW_PREFIX) {
+    if (base !== null) await add(base as SiteReleaseId, '');
+    return entries;
+  }
+  if (intent.live_base?.site_release) await add(intent.live_base.site_release, '');
+  if (base !== null) await add(base as SiteReleaseId, PREVIEW_PREFIX);
   return entries;
 }
 

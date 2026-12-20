@@ -188,9 +188,9 @@ export function pageEntityUse(state: EntityResolution): PageEntityUse | null {
     Object.fromEntries(names.map((name) => [name, of(state.bound.get(name)!)]));
   return {
     uses: state.uses,
-    versions: pick((bound) => bound.derived.version.id),
-    mappings: pick((bound) => bound.derived.mapping),
-    rules: pick((bound) => (bound.derived.version.record as { rules: string }).rules),
+    versions: pick((bound) => bound.version.id),
+    mappings: pick((bound) => bound.mapping),
+    rules: pick((bound) => (bound.version.record as { rules: string }).rules),
   };
 }
 
