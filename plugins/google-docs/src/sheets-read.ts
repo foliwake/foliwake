@@ -49,8 +49,11 @@ async function headersOf(access: SheetsAccess, op: OperationContext, id: string,
   const { tab: now, ranges } = answerTab(json, tab.sheetId, 'header row');
   if (now.rows !== tab.rows || now.columns !== tab.columns) throw new Changed();
   if (ranges.length !== 1) throw unexpected('header row');
-  checkRange(ranges[0]!, 1, tab.columns, 'header row');
-  const row = ranges[0]!.rows[0] ?? [];
+  const range = ranges[0]!;
+  // The header range was asked from A1: an answer placed elsewhere is not row 1 of these columns.
+  if (range.startRow !== 0 || range.startColumn !== 0) throw unexpected('header row');
+  checkRange(range, 1, tab.columns, 'header row');
+  const row = range.rows[0] ?? [];
   return Array.from({ length: tab.columns }, (_, i) => shownText(row[i], 'header row'));
 }
 

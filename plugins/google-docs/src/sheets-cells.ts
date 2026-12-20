@@ -46,16 +46,17 @@ function kindOf(value: Record<string, unknown>, what: string): (typeof KINDS)[nu
 
 /** A CellData as a typed cell; an empty cell (no effective value, or an empty one) is null. */
 export function typedCell(cell: Record<string, unknown> | undefined, what: string): SheetCell | null {
-  shownText(cell, what); // a present displayed text of another shape is refused, whatever the value
-  if (cell === undefined || cell.effectiveValue === undefined) return null;
-  const value = cell.effectiveValue;
+  const shown = shownText(cell, what); // a present displayed text of another shape is refused, whatever the value
+  const value = cell?.effectiveValue === undefined ? {} : cell.effectiveValue;
   if (!isRecord(value)) throw unexpected(what);
   const kind = kindOf(value, what);
+  // A cell that shows text has a value: an absent or empty one contradicts it, and is never read as a blank.
+  if (kind === null && shown !== '') throw unexpected(what);
   if (kind === null) return null;
   const v = value[kind];
   if (kind === 'errorValue' && isRecord(v)) return { kind: 'error' };
   if (kind === 'stringValue' && typeof v === 'string') return { kind: 'string', value: v };
   if (kind === 'boolValue' && typeof v === 'boolean') return { kind: 'bool', value: v };
-  if (kind === 'numberValue' && typeof v === 'number' && Number.isFinite(v)) return numberCell(cell, v, what);
+  if (kind === 'numberValue' && typeof v === 'number' && Number.isFinite(v)) return numberCell(cell ?? {}, v, what);
   throw unexpected(what);
 }
