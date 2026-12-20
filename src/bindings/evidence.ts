@@ -3,21 +3,25 @@
 // when an old binding is kept. One private record per preview site release holds every bound page of that release:
 // a page prepared by the release gets the evidence of now, a page kept from the earlier preview keeps the evidence it
 // had there. The evidence is in no version ID and no entry digest. Reviewed publication checks against it.
+import { isDeepStrictEqual } from 'node:util';
+
 import type { Store } from '../store/types.js';
-import { type BindingDomain, bindingsOf } from './records.js';
+import { type BindingDomain, bindingsOf, type DomainVersions } from './records.js';
 import { evidenceKey, putBindingRecord, readJsonObject } from './store.js';
 
 export const EVIDENCE_SCHEMA = 'binding-evidence/1';
 
-/** What one bound name was validated under. */
-export interface UseEvidence {
-  version: string;
-  /** The digest of the mapping of the compiling code. */
-  mapping: string;
+/**
+ * What one bound name was validated under, per domain: always the version bound; for entities also the digest of
+ * the compiling code's mapping. The asset domain adds what its review needs with the catalog.
+ */
+export interface DomainEvidence {
+  entities: { version: DomainVersions['entities']; mapping: string };
+  assets: { version: DomainVersions['assets'] };
 }
 
 /** A page's evidence: per domain, per bound name. */
-export type PageEvidence = Partial<Record<BindingDomain, Record<string, UseEvidence>>>;
+export type PageEvidence = { [D in BindingDomain]?: Record<string, DomainEvidence[D]> };
 
 export interface EvidenceRecord {
   schema: typeof EVIDENCE_SCHEMA;
@@ -51,10 +55,12 @@ function fits(entry: BoundEntry, evidence: PageEvidence | undefined): evidence i
   const domains = Object.keys(bindings) as BindingDomain[];
   if (domains.length !== Object.keys(evidence).length) return false;
   return domains.every((domain) => {
-    const versions = bindings[domain]!.versions;
-    const named = evidence[domain] ?? {};
+    const versions: Record<string, unknown> = bindings[domain]!.versions;
+    const named: Record<string, { version: unknown }> = evidence[domain] ?? {};
     const names = Object.keys(versions);
-    return names.length === Object.keys(named).length && names.every((n) => named[n]?.version === versions[n]);
+    const same = (name: string) =>
+      Object.hasOwn(named, name) && isDeepStrictEqual(named[name]!.version, versions[name]);
+    return names.length === Object.keys(named).length && names.every(same);
   });
 }
 

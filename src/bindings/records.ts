@@ -4,30 +4,39 @@
 // kept, belong to each domain; the digest over all of them, the publication guard and the page cache context do not.
 import { type Digest, digestRecord } from '../shared/canonical.js';
 
-/** The binding domains, each a member of `metadata` of the same name. */
-export const BINDING_DOMAINS = ['entities'] as const;
+/**
+ * What a bound version is in each domain: a collection version ID (`cv_<hex>`) for entities; for assets, keyed by
+ * `<item id>@<version>`, the stored file's facts (media-catalog.md §3.2).
+ */
+export interface DomainVersions {
+  entities: string;
+  assets: Readonly<Record<string, unknown>>;
+}
+
+/** The binding domains, each a member of `metadata` of the same name. No entry has `assets` until the catalog. */
+export const BINDING_DOMAINS = ['entities', 'assets'] as const satisfies ReadonlyArray<keyof DomainVersions>;
 
 export type BindingDomain = (typeof BINDING_DOMAINS)[number];
 
 /** One domain's binding on a content entry. */
-export interface DomainBinding {
-  /** Name (a collection, later a catalog) → the version the page was rendered from. */
-  versions: Record<string, string>;
+export interface DomainBinding<D extends BindingDomain = BindingDomain> {
+  /** Name (a collection, an item version) → the version the page was rendered from. */
+  versions: Record<string, DomainVersions[D]>;
   /** The digest of the domain's uses record, a private blob of the store (store.ts). */
   uses: Digest;
 }
 
-export type Bindings = Partial<Record<BindingDomain, DomainBinding>>;
+export type Bindings = { [D in BindingDomain]?: DomainBinding<D> };
 
 /** The metadata an entry carries its bindings in. */
-type BindingMetadata = Partial<Record<BindingDomain, DomainBinding | undefined>> | object;
+type BindingMetadata = object;
 
 /** The bindings an entry's metadata holds; {} for an entry without any. */
 export function bindingsOf(metadata: BindingMetadata): Bindings {
   const bindings: Bindings = {};
   for (const domain of BINDING_DOMAINS) {
-    const binding = (metadata as Partial<Record<BindingDomain, DomainBinding>>)[domain];
-    if (binding !== undefined) bindings[domain] = binding;
+    const binding = (metadata as Record<string, unknown>)[domain];
+    if (binding !== undefined) Object.assign(bindings, { [domain]: binding });
   }
   return bindings;
 }
@@ -56,7 +65,7 @@ export function boundPages(entries: Iterable<{ page_id: string; metadata: Bindin
  * What a page cache adds to its context for the versions pages are bound to: nothing without any, so the cache of a
  * site without bindings is unchanged; else their digest, so a cached page is never reused under other versions.
  */
-export function bindingsCacheContext(versions: Readonly<Record<string, Record<string, string>>> | null): {
+export function bindingsCacheContext(versions: { [D in BindingDomain]?: Record<string, DomainVersions[D]> } | null): {
   bindings?: Digest;
 } {
   if (versions === null || Object.keys(versions).length === 0) return {};
