@@ -9,7 +9,7 @@ import { readSheetTab, SHEET_MIME, type SheetsAccess } from './sheets-read.js';
 import type { Scan, SessionState } from './session-state.js';
 import { SourceFailure } from './source-failure.js';
 
-/** How to give the connection the Sheets scope; existing grants are renewed once (owner decision O16). */
+/** How to give the connection the Sheets scope; existing grants are renewed once. */
 export const SCOPE_FIX =
   'Reconnect the Google account of this source and allow it to see Google Sheets (spreadsheets.readonly); ' +
   'connections made before Sheets were read must be renewed once. Enable the Google Sheets API of the project.';
