@@ -22,13 +22,16 @@ import type {
   PluginDescriptor,
   ReadMediaRequest,
   ReadPageRequest,
+  ReadTableFileRequest,
   ScanHandle,
   ScanScope,
   SessionContext,
   SourceDiagnostic,
   SourcePlugin,
   SourceSession,
+  TableFileResult,
 } from '../plugin-api.js';
+import { readLocalTableFile } from './table-files.js';
 import { frontMatterId, imageReferences, isValidPageId, substituteFrontMatterId } from '../plugin-helpers.js';
 import { dataLimitOf, dataMediaTypeOf } from '../plugin-helpers.js';
 import { dataMedia, readWithin } from './data-media.js';
@@ -180,6 +183,23 @@ function mediaLimitOf(handle: string, maxMediaBytes: number): { code: string; by
 
 
 /** A session over one folder; also the reader of `cli-push` (src/sources/cli-push/), whose folder the CLI fills. */
+// The entries of a scan: every Markdown file by its native ID (a file without a valid id still appears, so it is
+// reported, never dropped), and each native ID listed once (two files with one id are CONTENT_ID_DUPLICATE).
+async function scanEntries(root: string, files: string[], scope: ScanScope) {
+  const items: ScanEntry[] = [];
+  for (const file of files) {
+    const id = frontMatterId(await readFile(path.join(root, ...file.split('/'))));
+    const validId = isValidPageId(id);
+    items.push({ nativeId: validId ? id : `file:${file}`, file, validId });
+  }
+  const wanted = scope.kind === 'items' ? new Set(scope.nativeIds) : null;
+  const byNativeId = new Map<string, ScanEntry[]>();
+  for (const item of items) {
+    if (!wanted || wanted.has(item.nativeId)) byNativeId.set(item.nativeId, [...(byNativeId.get(item.nativeId) ?? []), item]);
+  }
+  return { selected: [...byNativeId.values()].map((entries) => entries[0]), byNativeId };
+}
+
 export function createSession(settings: Readonly<Record<string, unknown>>, ctx: SessionContext): SourceSession {
   const configured = settings.root;
   const sourceId = ctx.sourceId;
@@ -212,20 +232,7 @@ export function createSession(settings: Readonly<Record<string, unknown>>, ctx: 
       assertOpen();
       const opened = await openRoot();
       if (!opened.ok) throw new Error(opened.diagnostic.message);
-      const files = await listMarkdown(opened.root, op);
-      const items: ScanEntry[] = [];
-      for (const file of files) {
-        const bytes = await readFile(path.join(opened.root, ...file.split('/')));
-        const id = frontMatterId(bytes);
-        const validId = isValidPageId(id);
-        // A file without a valid id still appears, so it is reported, never dropped.
-        items.push({ nativeId: validId ? id : `file:${file}`, file, validId });
-      }
-      const wanted = scope.kind === 'items' ? new Set(scope.nativeIds) : null;
-      const byNativeId = new Map<string, ScanEntry[]>();
-      for (const item of items) if (!wanted || wanted.has(item.nativeId)) byNativeId.set(item.nativeId, [...(byNativeId.get(item.nativeId) ?? []), item]);
-      // Each native ID is listed once; two files with one id are a readPage error (CONTENT_ID_DUPLICATE).
-      const selected = [...byNativeId.values()].map((entries) => entries[0]);
+      const { selected, byNativeId } = await scanEntries(opened.root, await listMarkdown(opened.root, op), scope);
       const scanId = `lm_${randomBytes(8).toString('hex')}`;
       scans.set(scanId, { root: opened.root, items: selected, byNativeId, handles: new Set() });
       // A folder has no upstream identity beyond its pages' ids: binding null.
@@ -335,6 +342,13 @@ export function createSession(settings: Readonly<Record<string, unknown>>, ctx: 
       } catch (error) {
         return errorCode(error) === 'ENOENT' ? fail('SOURCE_ITEM_MISSING', `${request.handle} was removed during the sync`) : fail('SOURCE_UNAVAILABLE', `${request.handle} cannot be read (${errorCode(error)})`, true);
       }
+    },
+
+    async readTableFile(request: ReadTableFileRequest): Promise<TableFileResult> {
+      assertOpen();
+      const scan = scans.get(request.scanId);
+      if (!scan) throw new Error('local-markdown: unknown scan');
+      return readLocalTableFile(sourceId, scan.root, request, ctx.tableFiles ?? []);
     },
 
     async close(): Promise<void> {

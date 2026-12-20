@@ -9,6 +9,7 @@ import { createDriveArt } from './drive-art.js';
 import { SETTLE } from './drive-download.js';
 import type { SettleTiming } from './drive-files.js';
 import { dataIncludeExtensions } from './data-files.js';
+import { tableIncludeExtensions } from './table-files.js';
 import { descriptor, INCLUDE } from './descriptor.js';
 import { codedError, isRecord } from './failures.js';
 import { createSession } from './session.js';
@@ -19,18 +20,22 @@ export { isHidden } from './paths.js';
 
 /**
  * What the engine downloads for this source: with driveImages also `*.json` (the source's art manifest); on a
- * site with data files also their types (data-files.ts), each once. Without data files the list is as it was.
+ * site with data files also their types (data-files.ts), and the types of the table files its collections name
+ * (table-files.ts), each once. Without either the list is as it was.
  */
-function includedExtensions(settings: GitSettings, dataExtensions: readonly string[] | undefined): string[] {
+type Downloads = Pick<SessionContext, 'dataExtensions' | 'tableFiles'>;
+
+function includedExtensions(settings: GitSettings, ctx: Downloads): string[] {
   const art = settings.driveImages ? ['.json'] : [];
-  return [...new Set([...INCLUDE.extensions, ...art, ...dataIncludeExtensions(dataExtensions)])];
+  const data = dataIncludeExtensions(ctx.dataExtensions);
+  return [...new Set([...INCLUDE.extensions, ...art, ...data, ...tableIncludeExtensions(ctx.tableFiles)])];
 }
 
 /** The repository request of a source: authorization by reference to `token` when it is set. */
 function repositoryRequest(
   typed: GitSettings,
   hasToken: boolean,
-  dataExtensions?: readonly string[],
+  ctx: Downloads = {},
 ): RepositoryRequest {
   const username = typed.username === null ? {} : { username: typed.username };
   return {
@@ -41,7 +46,7 @@ function repositoryRequest(
     auth: hasToken ? { credential: 'token', ...username } : null,
     provider: typed.provider,
     // With driveImages the source's art manifest (`*.json`) is read from the commit too.
-    include: { extensions: includedExtensions(typed, dataExtensions), hidden: INCLUDE.hidden },
+    include: { extensions: includedExtensions(typed, ctx), hidden: INCLUDE.hidden },
   };
 }
 
@@ -53,7 +58,7 @@ function repositoryRequest(
 function requestRepository(typed: GitSettings, ctx: SessionContext): boolean {
   if (typeof ctx.requestRepository !== 'function') return false;
   const hasToken = typeof ctx.credentials.token === 'string' && ctx.credentials.token !== '';
-  ctx.requestRepository(repositoryRequest(typed, hasToken, ctx.dataExtensions));
+  ctx.requestRepository(repositoryRequest(typed, hasToken, ctx));
   if (!hasToken && typed.username !== null) {
     const warning = '"username" is set but no token is configured; the repository is read anonymously';
     ctx.logger.warn(`git-markdown ${ctx.sourceId}: ${warning}`);

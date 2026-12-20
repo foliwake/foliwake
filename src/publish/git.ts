@@ -1,7 +1,8 @@
 // Git capture of code release inputs.
 //
 // Clean-input boundary: tracked files under components/, scripts/, styles/, templates/, references/ and editor/
-// with extension .js, .css or .json and no dotfile path segment, plus the exact
+// with extension .js, .css or .json and no dotfile path segment,
+// `models/<name>.json` and `collections/<name>.json`, plus the exact
 // root files of CODE_ROOT_FILES (query.yaml;
 // access.yaml; site.yaml: exact-name exceptions, not general YAML capture), and the block
 // examples components/<name>/<name>.example.md (rendered into the author catalog, block-catalog.ts). Nothing else in the repository is an input (Markdown under content/ is never read;
@@ -15,9 +16,10 @@ import path from 'node:path';
 
 import { CODE_FILE_EXTENSIONS } from '@foliwake/release-formats/code-files';
 import { isExampleFile } from '../blocks/examples.js';
+import { COLLECTION_ROOTS, isCollectionFile } from '../collections/site-code.js';
 import { PublishError } from './errors.js';
 
-export const CODE_ROOTS = ['components', 'scripts', 'styles', 'templates', 'references', 'editor'];
+export const CODE_ROOTS = ['components', 'scripts', 'styles', 'templates', 'references', 'editor', ...COLLECTION_ROOTS];
 /** Release-root files captured by exact name (query-index.md §1, access.ts, site-config.ts); nothing else at the root is an input. */
 export const CODE_ROOT_FILES: readonly string[] = Object.freeze(['query.yaml', 'access.yaml', 'site.yaml']);
 // Pathspecs of the dirty check and the committed-file listing: the roots, and the
@@ -85,6 +87,8 @@ export function isCodeInput(relative: string): boolean {
   const segments = relative.split('/');
   if (!CODE_ROOTS.includes(segments[0]) || segments.length < 2) return false;
   if (segments.some((segment) => segment === '' || segment.startsWith('.'))) return false;
+  // Models and collections (structured-content.md): `<root>/<name>.json`, one level, nothing else.
+  if ((COLLECTION_ROOTS as readonly string[]).includes(segments[0])) return isCollectionFile(relative);
   return CODE_EXTENSIONS.has(path.posix.extname(relative)) || isExampleFile(relative);
 }
 

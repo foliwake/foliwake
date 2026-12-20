@@ -41,6 +41,11 @@ export interface SnapshotManifest {
   binding: string | null;
   items: SnapshotItem[];
   files: Record<string, Digest>;
+  /**
+   * Raw tables of collections by source path (structured-content.md §5.4), each kept at `tables/<hex>.json` beside
+   * `files/`; absent when the sync read none.
+   */
+  tables?: Record<string, Digest>;
   /** Warnings only: a snapshot with errors is never written. */
   diagnostics: { warnings: number };
   /** Not part of the snapshot ID. */
@@ -64,11 +69,23 @@ function toItem(value: unknown): SnapshotItem | null {
   return { native_id, page_id, path: itemPath, document, revision, digest, locations: checked.value, ...(checkedObserved.value === undefined ? {} : { observed: checkedObserved.value }) };
 }
 
+/** A map of digests (`tables`), or null when it is not one. */
+function digestsOf(value: unknown): Record<string, Digest> | null {
+  if (!isRecord(value)) return null;
+  const out: Record<string, Digest> = {};
+  for (const [name, digest] of Object.entries(value)) {
+    if (!isDigest(digest)) return null;
+    out[name] = digest;
+  }
+  return out;
+}
+
 /** The parsed manifest.json (`file`, for the message) of a snapshot of `sourceId`, shape-checked. */
 export function parseManifest(parsed: unknown, sourceId: string, file: string): SnapshotManifest {
   const malformed = (): Error => new Error(`${file} is not a source snapshot manifest`);
   if (!isRecord(parsed) || parsed.schema !== 'source-snapshot/1') throw malformed();
   const { site: siteId, source, plugin, packageVersion, normalizationVersion, config_digest, mappings, consistency, revision, binding, items, files, diagnostics, created_at } = parsed;
+  const { tables } = parsed;
   if (typeof siteId !== 'string' || source !== sourceId || typeof plugin !== 'string' || typeof packageVersion !== 'string' || typeof normalizationVersion !== 'string' || !isDigest(config_digest)) throw malformed();
   if ((consistency !== 'immutable-revision' && consistency !== 'observed-current') || !isNullableString(revision) || !isNullableString(binding) || typeof created_at !== 'string') throw malformed();
   if (!Array.isArray(items) || !isRecord(files) || !isRecord(diagnostics) || !isCount(diagnostics.warnings)) throw malformed();
@@ -79,6 +96,8 @@ export function parseManifest(parsed: unknown, sourceId: string, file: string): 
     if (!isDigest(digest)) throw malformed();
     fileDigests[name] = digest;
   }
+  const tableDigests = tables === undefined ? null : digestsOf(tables);
+  if (tableDigests === null && tables !== undefined) throw malformed();
   const checkedItems: SnapshotItem[] = [];
   for (const item of items) {
     const checked = toItem(item);
@@ -99,6 +118,7 @@ export function parseManifest(parsed: unknown, sourceId: string, file: string): 
     binding,
     items: checkedItems,
     files: fileDigests,
+    ...(tableDigests ? { tables: tableDigests } : {}),
     diagnostics: { warnings: diagnostics.warnings },
     created_at,
   };

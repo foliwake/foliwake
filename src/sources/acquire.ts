@@ -16,7 +16,9 @@ import type { Selection, SnapshotId, SnapshotItem, SnapshotManifest, SourceSite 
 import type { Baseline, ScopePlan } from './scope-plan.js';
 import type { SyncReplacements } from './page-replace.js';
 import { JobFailure, firstRealFailure } from './job-errors.js';
-import { type JobContext, diag, endSession, openSession } from './sync-job.js';
+import { type JobContext, diag, endSession, openSession, raced } from './sync-job.js';
+import { type TablePlan, type TablesOutcome, acquireTables, keepBaseTables } from '../collections/sync-tables.js';
+import { tableRequests } from '../collections/requests.js';
 import { errorText } from './plugin-failure.js';
 import { newSnapshotFiles, readItems } from './acquire-read.js';
 import { discover } from './acquire-discovery.js';
@@ -92,6 +94,7 @@ export async function acquire(
   const report = ctx.report;
   let result: Complete | Incomplete;
   try {
+    job.tables = await tablePlanOf(job);
     const active = await phase('session.open', () =>
       openSession(job, resolved, ctx.credentials, {
         configDigest: source.readConfigDigest ?? ctx.configDigest,
@@ -147,5 +150,32 @@ async function acquireOnce(site: SourceSite, job: JobContext, opened: Opened, co
     refuseUnlisted(found.unlisted, ids, `kept item(s) must be read again (${why})`);
     return unretain(ids, why);
   };
-  return materialize(site, job, ctx, found, snapshotFiles, guarded);
+  const tables = await tablesOf(job, active, ctx, found.scan.scanId);
+  const done = await materialize(site, job, ctx, found, snapshotFiles, guarded, tables);
+  await writeVersions(job, tables);
+  return done;
+}
+
+/** The table files of this sync: the collections of the live and the waiting code that name the source. */
+async function tablePlanOf(job: JobContext): Promise<TablePlan | null> {
+  const configs = job.options.collections ? await raced(job, job.options.collections()) : null;
+  if (!configs) return null;
+  const { requests, problems } = tableRequests(configs, job.source.id);
+  const codeProblems = configs.problems ?? [];
+  if (requests.length === 0 && problems.length === 0 && codeProblems.length === 0) return null;
+  return { live: configs.live, waiting: configs.waiting, requests, problems, codeProblems };
+}
+
+/** Reads the tables; a sync that reads only named items keeps those of its base snapshot. */
+async function tablesOf(job: JobContext, session: CheckedSession, ctx: AcquireContext, scanId: string) {
+  if (ctx.report?.requested && ctx.baseline) return keepBaseTables(ctx.baseline, ctx.tmp);
+  if (!job.tables) return null;
+  return acquireTables(job, session, scanId, ctx.tmp, job.tables);
+}
+
+/** Every version the sync derived goes to the store, before anything is selected. */
+async function writeVersions(job: JobContext, tables: TablesOutcome | null): Promise<void> {
+  const write = job.options.collectionVersions;
+  if (!write || !tables) return;
+  for (const derived of tables.derived) await raced(job, write(derived));
 }

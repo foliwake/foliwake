@@ -29,6 +29,7 @@ import { snapshotItemsOf } from './acquire-items.js';
 import type { ReadSteps, SnapshotFiles } from './acquire-read.js';
 import type { Discovered } from './acquire-discovery.js';
 import type { AcquireContext, Complete } from './acquire.js';
+import type { TablesOutcome } from '../collections/sync-tables.js';
 
 type Built = Awaited<ReturnType<typeof buildSite>>;
 
@@ -40,6 +41,7 @@ export async function materialize(
   found: Discovered,
   files: SnapshotFiles,
   unretain: ReadSteps['unretain'],
+  tables: TablesOutcome | null = null,
 ): Promise<Complete> {
   const { source } = job;
   const { scan, diagnostics, retained, requests, outcome, replace, listedModifiedAt } = found;
@@ -56,6 +58,7 @@ export async function materialize(
     }
   }
   const { snapshotItems, pageImages } = await snapshotItemsOf(site, job, found, files, built);
+  if (tables) diagnostics.push(...tables.diagnostics);
   attachClaimants(diagnostics, built.pages, documents, listedModifiedAt);
   for (const p of replacementProblems(replace.replacements, snapshotItems))
     diagnostics.push(diag(source, 'sync', 'SOURCE_PAGE_REPLACE_MISMATCH', p.message, { nativeId: p.nativeId }));
@@ -70,6 +73,7 @@ export async function materialize(
     found,
     files,
     snapshotItems,
+    tables,
   );
   reportScope(report, found, files, { snapshotItems, confirmedIds, linkCache, pageImages });
   const readIds = snapshotItems.filter((i) => !retained.has(i.native_id)).map((i) => i.native_id);
@@ -174,6 +178,7 @@ async function snapshotRecord(
   found: Discovered,
   snapshotFiles: SnapshotFiles,
   snapshotItems: SnapshotItem[],
+  tables: TablesOutcome | null,
 ): Promise<{
   snapshot: SnapshotId;
   identity: Omit<SnapshotManifest, 'created_at'>;
@@ -215,6 +220,8 @@ async function snapshotRecord(
     binding: scan.binding,
     items: snapshotItems,
     files,
+    // Raw tables of collections (structured-content.md §5.4): only when the sync read some, so others are unchanged.
+    ...(tables && Object.keys(tables.tables).length > 0 ? { tables: tables.tables } : {}),
     diagnostics: { warnings: diagnostics.length },
   };
   const snapshot: SnapshotId = `ss_${sha256Hex(canonicalJson(identity)).slice(0, 32)}`;

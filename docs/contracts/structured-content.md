@@ -1,9 +1,10 @@
 # Structured content: models, collections and entity bindings
 
 Status: **draft.** The file formats, `project`, `derive`, the records and their digests are implemented by
-`@foliwake/tabular-core` ([packages/tabular-core](../../packages/tabular-core)), with golden vectors (§9). **The
-engine does not read `models/` or `collections/` yet**: no page can reference an entity, and a site without these
-folders sees no change. Reading tables from sources, previews and publication with bindings, model changes,
+`@foliwake/tabular-core` ([packages/tabular-core](../../packages/tabular-core)), with golden vectors (§9). The engine
+captures `models/` and `collections/` in code releases and, on a site with the setting `collections`, reads the
+table files they name at sync and derives their versions (§5.4, §5.5). **No page can reference an entity yet**, and a
+site without these folders sees no change. Google Sheets, previews and publication with bindings, model changes,
 outputs and row pages come with later changes, each of which amends this document.
 
 Foliwake content has four things:
@@ -431,7 +432,8 @@ file of a page and never under `media/`.
 
 A JSON object whose member names are the keys is not a table file in this version.
 
-**Reading.** The engine asks for the columns of every model field of the collection. Only those columns are read; every other cell
+**Reading.** The engine asks for the columns of every model field of the collection, for the live code and, when
+there is one, the code waiting in preview (§5.5): the union of both. Only those columns are read; every other cell
 is skipped while the file is parsed and is never kept (P1). A CSV header that a requested column names is missing
 or occurs twice: `COLLECTION_HEADER`. A JSON member that is absent, or `null`, is a missing value. The file is
 refused when it is not UTF-8, not a table of its format, or has a member name twice in one object
@@ -462,6 +464,42 @@ text. A JSON cell keeps its JSON type: `int` is a JSON integer as written, `deci
 its digits would not be the author's), `bool` is a JSON boolean, `json` is any JSON value, the others are text.
 `ref` is a key (§1.2), `url` starts with `/` or `https://` and has no white space, `file` is text. A key is trimmed
 of white space before it is checked.
+
+### 5.5 Acquisition
+
+Tables are read by the sync of the source they name, and stored with its snapshot:
+
+- **A site opts in** with the site setting `"collections": {}`. Without it no table is read, `models/` and
+  `collections/` are not captured, and nothing changes. With it, no page can reference an entity until the change
+  that renders references.
+- **Both configurations.** At acceptance the sync job reads the `models/` and `collections/` of the live code
+  release and, when the preview holds new code waiting for its release, of that code. Each collection of either
+  that names this source is a request; requests for one path are read once, with the union of their columns.
+- **Waiting code cannot block live.** A table that only the waiting code names and that fails (missing, not a
+  table, over a limit) is skipped. A union read that fails for a reason the waiting code alone causes (a header only
+  it maps, a limit that the union passes and the live columns do not) is read again with the live columns alone.
+  Either failure is reported apart, as a warning of the sync; the live selection proceeds.
+- **Live code decides.** The sync derives every collection of the live code from its raw table at once: a missing
+  table, a header, a bad row or a limit fails the sync as any content error does, and the previous snapshot stays
+  selected. A failure to derive under the waiting code is a warning.
+- **Versions** derived by the sync are written to the site's store, with their derivation records, under
+  `collections/v1/` (below). Later, "the current version of a collection under code C" is `derive(the selected raw
+  table, C)`: there is no selected version and no second head.
+- A sync that reads only named items (a requested scope) reads no table and keeps the raw tables of its base
+  snapshot.
+- A working folder (the `local-markdown` source) has no snapshot: its tables are read from the folder when a
+  command needs them, as its pages are.
+
+**Store layout.** Private keys of the site's store, served by no route:
+
+```text
+collections/v1/versions/<cv_id>.json               the version record (§4.5)
+collections/v1/blobs/sha256/<hex>                  rules, rows and index blobs (canonical JSON)
+collections/v1/derivations/<cv_id>/<sha256 hex>.json a derivation record (§4.6), named by its own digest
+```
+
+Every key is written create-only; an existing key with other bytes is an integrity failure. A version of another
+site is not in this site's store, so its ID answers missing.
 
 ## 6. Entity bindings
 
@@ -569,6 +607,10 @@ is truncated.
 | `ROW_INVALID` | a value does not fit its type or a check, a required value or a key is missing (§5.1); a listed JSON pointer holds an object or a list (§5.2) |
 | `COLLECTION_TOO_LARGE` | a collection or block limit of §7, a table file limit of §5.4 |
 | `INPUT_INVALID` | a table file is not UTF-8 or not a table of its format (§5.4) |
+| `COLLECTION_TABLE_MISSING` | the source has no regular file at a collection's `from.path` (§5.5) |
+| `COLLECTION_TABLE_INVALID` | `from.path` is not a `.csv`, `.json` or `.jsonl` file, or a file names a `tab` (§5.5) |
+| `COLLECTION_TABLE_UNSUPPORTED` | the source's plugin reads no table files (§5.5) |
+| `COLLECTION_SOURCE_UNKNOWN` | `from.source` is no source of the site (`collection check`) |
 
 A refusal of a file names the file and the JSON path of the refused part:
 `models/event.json $.fields[2].pattern: is not an RE2 pattern (…)`. The reference implementation also gives the

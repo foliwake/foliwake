@@ -30,6 +30,8 @@ export interface SessionContextInput {
   itemCache: ItemCacheScope | null;
   /** The site's data extensions (sync option `dataExtensions`); absent: data files are off. */
   dataExtensions?: readonly string[] | undefined;
+  /** The table files of this source that collections name (structured-content.md §5.5); absent: none. */
+  tableFiles?: readonly string[] | undefined;
 }
 
 /** The SessionContext of one job. */
@@ -51,6 +53,7 @@ export function sessionContext(input: SessionContextInput): SessionContext {
       input.repository.set(checked);
     },
     ...dataExtensionsOf(input.dataExtensions),
+    ...(input.tableFiles && input.tableFiles.length > 0 ? { tableFiles: Object.freeze([...input.tableFiles]) } : {}),
     ...(itemCache ? { openItemCache: (version: string) => openItemCache(itemCache, version, (text) => secrets.leaks(text)) } : {}),
   };
 }

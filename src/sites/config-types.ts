@@ -113,6 +113,8 @@ export interface RawSiteConfig {
   files?: RawFilesSetting;
   /** The older name of `files` (an alias; `allow` lists extensions). */
   data?: RawDataSetting;
+  /** `{}`: the sync reads the tables of the site's collections (structured-content.md §5.5); absent: off. */
+  collections?: Record<string, never>;
 }
 
 /** A site entry with its effective addresses filled in (what the registry rules and the runtime use). */
@@ -195,6 +197,8 @@ export interface Site extends Omit<PublishConfig, 'store'> {
   data?: DataSettings;
   /** The installation's file ceilings (its top-level `files`); absent: it names none (the registry's). */
   fileCeilings?: FileCeilings;
+  /** True with the site setting `collections`: syncs read the tables of its collections. Absent: off. */
+  collections?: true;
 }
 
 /** A Site with storage whose credentials are all present (selectSite(), assertCredentials()). */

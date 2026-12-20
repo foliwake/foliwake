@@ -61,6 +61,12 @@ export interface SessionContext {
    */
   dataExtensions?: readonly string[];
   /**
+   * The table files of this source that the site's collections name (source-relative posix paths, sorted), known
+   * while create() runs so that a plugin can choose what to download; each is then read with `readTableFile`.
+   * Absent when the site reads no table from this source.
+   */
+  tableFiles?: readonly string[];
+  /**
    * The engine-owned acquisition cache of this source (a narrow capability: no other state, no
    * R2): verified upstream bytes kept in the site's state directory across syncs. `version` names
    * the plugin's validation rules (`^[a-z0-9][a-z0-9.-]{0,63}$`, else a TypeError). The engine
