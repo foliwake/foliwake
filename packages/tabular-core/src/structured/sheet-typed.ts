@@ -34,7 +34,8 @@ export interface SheetTable {
 }
 
 const TEXT_CHARS = 50_000;
-const ZONE = /^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/;
+/** A CLDR zone name (`Europe/Berlin`, `Etc/GMT+7`), or Google's custom fixed offset (`GMT-07:00`). */
+const ZONE = /^(?:[A-Za-z][A-Za-z0-9_+\-/]{0,63}|GMT[+-]\d{2}:\d{2})$/;
 const MAX_GRID = 10_000_000;
 
 function damaged(why: string): TabularError {

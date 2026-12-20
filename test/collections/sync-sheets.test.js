@@ -91,7 +91,7 @@ function sheetPlugin(sheets, calls = []) {
           nativeId: null,
           origin: null,
           message: `no ${code}`,
-          fix: null,
+          fix: code === 'SOURCE_SCOPE_MISSING' ? 'Reconnect the account and allow Google Sheets.' : null,
           retryable: false,
         });
         const sheet = sheets[file];
@@ -106,7 +106,16 @@ function sheetPlugin(sheets, calls = []) {
           };
         const found = sheet && (tab === null ? sheet.tabs[0] : sheet.tabs.find((t) => t.tab === tab));
         if (!found) return { kind: 'missing', path: file, tab, diagnostic: diagnostic('COLLECTION_TABLE_MISSING') };
-        return { kind: 'ready', path: file, tab, table: typedTable(found, request), revision: sheet.revision };
+        // `revision` may be a function: a marker per read (the first read marked, the second not).
+        const revision = typeof sheet.revision === 'function' ? sheet.revision() : sheet.revision;
+        const table = typedTable(found, request);
+        return {
+          kind: 'ready',
+          path: file,
+          tab,
+          table: sheet.answerTab ? { ...table, tab: sheet.answerTab } : table,
+          revision,
+        };
       };
       return Object.assign(Object.create(session), { readTable, close: () => session.close() });
     },
@@ -268,4 +277,37 @@ test('moving a collection from a JSON file to a Sheet with the same rows binds t
   assert.equal(fromSheet.written[0].version.id, fromFile.written[0].version.id);
   const sheetVersions = currentVersions(await loadPageEntities(sheetCode, siteTables(fromSheet.site), 'en'));
   assert.deepEqual(sheetVersions, { events: fromFile.written[0].version.id }, 'a page binds the same version');
+});
+
+test('a plugin failure keeps its code, its fix and the operation readTable in the sync report', T, async () => {
+  const sheets = { 'Data/Events': { failure: 'SOURCE_SCOPE_MISSING' } };
+  const live = await sync(sheets, { live: codeOf(), waiting: null });
+  const failure = live.result.diagnostics.find((d) => d.code === 'SOURCE_SCOPE_MISSING');
+  assert.equal(failure.operation, 'readTable');
+  assert.equal(failure.fix, 'Reconnect the account and allow Google Sheets.');
+  const header = await sync(SHEETS(), { live: codeOf(undefined, [{ name: 'colour', type: 'string' }]), waiting: null });
+  assert.equal(header.result.diagnostics.find((d) => d.code === 'COLLECTION_HEADER').operation, 'readTable');
+});
+
+test('the marker of the read that is kept counts: a union read without one is warned and recorded', T, async () => {
+  let reads = 0;
+  const revision = () => ((reads += 1) === 1 ? 'version:7' : null);
+  const tab = { ...eventsTab(), headers: ['id', 'title', 'notes', 'year'] };
+  const configs = { live: codeOf(), waiting: codeOf(undefined, [{ name: 'notes', type: 'string', public: true }]) };
+  const { result, site } = await sync({ 'Data/Events': { revision, tabs: [tab] } }, configs);
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.equal(reads, 2);
+  assert.ok(warnings(result).includes('SOURCE_REVISION_MISSING'), JSON.stringify(result.diagnostics));
+  const manifest = await readManifest(site, 'data', (await readSelection(site, 'data')).snapshot);
+  assert.deepEqual(manifest.tables_without_revision, ['Data/Events\\Events']);
+  const marked = await sync(SHEETS(), { live: codeOf(), waiting: null });
+  const markedManifest = await readManifest(marked.site, 'data', (await readSelection(marked.site, 'data')).snapshot);
+  assert.equal(markedManifest.tables_without_revision, undefined, 'nothing recorded when every read had a marker');
+});
+
+test('a typed table of another tab than the one asked is refused as invalid output', T, async () => {
+  const sheets = { 'Data/Events': { revision: '1', tabs: [eventsTab()], answerTab: 'Other' } };
+  const { result } = await sync(sheets, { live: codeOf(), waiting: null });
+  assert.notEqual(result.status, 'selected');
+  assert.ok(JSON.stringify(result).includes('another tab'), JSON.stringify(result));
 });

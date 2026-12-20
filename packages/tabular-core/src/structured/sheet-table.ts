@@ -5,7 +5,7 @@
 // A refusal names the tab's column letters and header texts, never a cell value (P7).
 import { TabularError } from '../errors.js';
 import type { RowSink } from './row-sink.js';
-import { selectSheetColumns } from './sheet-headers.js';
+import { columnLetters, selectSheetColumns } from './sheet-headers.js';
 import { parseSheetTable, type SheetCell, sheetCellAt } from './sheet-typed.js';
 import { type ColumnRequest, type RawTable, TABLE_SCHEMA } from './table.js';
 
@@ -80,7 +80,7 @@ export function readSheetTable(text: string, requests: readonly ColumnRequest[],
   const data = indexes.map((index) => {
     const column = sheet.data.find((d) => d.column === index);
     if (column === undefined) {
-      throw new TabularError('INPUT_INVALID', `the source did not read the column "${sheet.headers[index]}"`);
+      throw new TabularError('INPUT_INVALID', `the source did not read column ${columnLetters(index)}`);
     }
     return column.cells;
   });

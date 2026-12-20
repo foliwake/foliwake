@@ -82,8 +82,29 @@ export function serialDate(serial: number): Converted {
   return { ok: true, text: new Date(wall).toISOString().slice(0, 10) };
 }
 
+/**
+ * Google's custom time zone `GMT-07:00` (SpreadsheetProperties.timeZone: "a custom time zone such as GMT-07:00"
+ * when the zone is not recognized): a fixed offset from UTC, east positive, as written. Null for any other text.
+ */
+export function fixedOffset(zone: string): number | null {
+  const match = /^GMT([+-])(\d{2}):(\d{2})$/.exec(zone);
+  if (match === null) return null;
+  const [hours, minutes] = [Number(match[2]), Number(match[3])];
+  if (hours > 14 || minutes > 59) return null;
+  return (match[1] === '-' ? -1 : 1) * (hours * 60 + minutes) * MINUTE;
+}
+
+/** A wall-clock serial in a fixed-offset zone: every wall-clock time exists exactly once. */
+function fixedDatetime(serial: number, offset: number): Converted {
+  const wall = wallOf(serial);
+  if (wall === null) return { ok: false, problem: 'a date-time outside the years 0001 to 9999' };
+  return { ok: true, text: `${wallText(wall)}${offsetText(offset)}` };
+}
+
 /** A date-time serial in the spreadsheet's time zone as ISO 8601 with that zone's offset at that time. */
 export function serialDatetime(serial: number, zone: string): Converted {
+  const fixed = fixedOffset(zone);
+  if (fixed !== null) return fixedDatetime(serial, fixed);
   const formatter = formatterOf(zone);
   if (formatter === null) return { ok: false, problem: "the spreadsheet's time zone is not known" };
   const wall = wallOf(serial);

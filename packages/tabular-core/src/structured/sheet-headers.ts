@@ -1,7 +1,8 @@
 // The header row of a Sheet tab (docs/contracts/structured-content.md §5.7): which columns a collection reads,
 // by header text, a localized field by `<column>.<language>`. A plugin asks which columns to read (it reads every
 // column a requested header names, twice-named ones too); the engine then refuses a missing header, with the
-// nearest header as a hint, and a mapped header that occurs twice, naming both column letters.
+// nearest header's column letter as a hint, and a mapped header that occurs twice, naming both column letters.
+// A report names a column by its letter or by the name the collection maps, never by upstream header text.
 import { TabularError } from '../errors.js';
 import { LANGUAGE } from './names.js';
 import type { ColumnRequest } from './table.js';
@@ -50,7 +51,10 @@ function distance(a: string, b: string): number {
   return previous[y.length]!;
 }
 
-/** ` (the nearest header is "Title", column B)`, or "" when no header is near: a renamed header's hint. */
+/**
+ * ` (the nearest header is in column B)`, or "" when no header is near: a renamed header's hint. Only the column
+ * letter is named: a header text is upstream content (a deleted header row makes it a data cell), never reported.
+ */
 function nearestHint(headers: readonly string[], wanted: string): string {
   const folded = wanted.toLowerCase();
   let best: { index: number; distance: number } | null = null;
@@ -61,7 +65,7 @@ function nearestHint(headers: readonly string[], wanted: string): string {
   });
   const found = best as { index: number; distance: number } | null;
   if (found === null || found.distance > Math.max(2, Math.floor(wanted.length / 3))) return '';
-  return ` (the nearest header is "${headers[found.index]}", column ${columnLetters(found.index)})`;
+  return ` (the nearest header is in column ${columnLetters(found.index)})`;
 }
 
 function missing(headers: readonly string[], request: ColumnRequest): TabularError {
