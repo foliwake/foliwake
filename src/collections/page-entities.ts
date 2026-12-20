@@ -8,7 +8,9 @@ import {
   type RawTable,
   type Collection,
   type CollectionSite,
+  type CollectionVersion,
   type Derived,
+  type Digest,
   derive,
   type EntityRow,
   type Model,
@@ -18,13 +20,17 @@ import {
 import { scopeOfRow } from './entity-rows.js';
 import { CollectionProblem, type CollectionTables } from './table-source.js';
 
-/** A collection derived for the compiling code: its version and its entities by scope and key. */
+/** A collection version a page can be built from, for the compiling code: its version and entities by scope and key. */
 export interface BoundCollection {
   kind: 'derived';
   name: string;
   model: Model;
   collection: Collection;
-  derived: Derived;
+  version: CollectionVersion;
+  /** The digest of the compiling code's mapping (the reviewed one, for a version read back from the store). */
+  mapping: Digest;
+  /** The derivation that made the version now, to be stored; null: read back from the store, where it is. */
+  derived: Derived | null;
   /** Scope → key → entity; empty for a keyless collection. */
   entities: ReadonlyMap<string, ReadonlyMap<string, EntityRow>>;
 }
@@ -52,10 +58,11 @@ export interface PageEntities {
   defaultLanguage: string;
 }
 
-function entitiesOf(model: Model, collection: Collection, derived: Derived) {
+/** Scope → key → entity of a version's rows; empty for a keyless collection. */
+export function entitiesOf(model: Model, collection: Collection, version: CollectionVersion) {
   const byScope = new Map<string, Map<string, EntityRow>>();
   if (model.key === null) return byScope;
-  const rows = derived.version.blobs.rows as unknown as EntityRow[];
+  const rows = version.blobs.rows as unknown as EntityRow[];
   for (const row of rows) {
     const scope = scopeOfRow(collection, row);
     if (!byScope.has(scope)) byScope.set(scope, new Map());
@@ -101,8 +108,9 @@ async function pageCollection(
     const table = await tables.read(collection, model);
     checkSecrets(table, model, collection, leaksSecret);
     const derived = derive(table, model, collection);
-    const entities = entitiesOf(model, collection, derived);
-    return { kind: 'derived', name: collection.name, model, collection, derived, entities };
+    const { version, mapping } = derived;
+    const entities = entitiesOf(model, collection, version);
+    return { kind: 'derived', name: collection.name, model, collection, version, mapping, derived, entities };
   } catch (error) {
     return unavailable(collection.name, error);
   }
@@ -128,7 +136,7 @@ export async function loadPageEntities(
 }
 
 function versionOf(item: PageCollection): string {
-  if (item.kind === 'derived') return item.derived.version.id;
+  if (item.kind === 'derived') return item.version.id;
   return item.kind === 'unavailable' ? `unavailable:${item.code}:${item.message}` : 'unresolved';
 }
 

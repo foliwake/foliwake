@@ -1,7 +1,8 @@
 // Bound pages and live operations (structured-content.md §6.7), and the tables of each preparation (§6.0). Code
 // waiting in a migration preview introduces a collection that live code lacks: a reviewed publication of a page
-// the preview bound is refused, although live code would build it without a binding, and so is the commit of that
-// migration. Each preparation of one publisher makes its own table reader from the snapshots it pinned.
+// the preview bound is refused, although live code would build it without a binding; the commit of that migration
+// makes the page live with its binding. Each preparation of one publisher makes its own table reader from the
+// snapshots it pinned.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -64,7 +65,7 @@ async function publisherOf(workspace, collections) {
   return { store, publisher };
 }
 
-test('a migration preview that binds a page: its reviewed publication and its commit are refused', T, async () => {
+test('a migration preview that binds a page: publishing it on live code is refused, its commit binds', T, async () => {
   const workspace = await workspaceWith({ collections: false });
   const { publisher } = await publisherOf(workspace, folderReading(workspace.file('content')));
   try {
@@ -77,10 +78,11 @@ test('a migration preview that binds a page: its reviewed publication and its co
     done(migration);
 
     const expect = { preview: migration.siteRelease };
+    // Live code has no collection `events`: the page was reviewed under code that does not go live with it.
     const reviewed = await publisher.publish({ pages: ['history'], requestedBy: 'test', expect });
-    assert.equal(codeOf(reviewed), 'PUBLISH_BINDINGS_UNSUPPORTED', JSON.stringify(reviewed));
-    const committed = await publisher.commitMigration({ preview: migration.siteRelease, requestedBy: 'test' });
-    assert.equal(codeOf(committed), 'PUBLISH_BINDINGS_UNSUPPORTED', JSON.stringify(committed));
+    assert.equal(codeOf(reviewed), 'PUBLISH_PREVIEW_CHANGED', JSON.stringify(reviewed));
+    assert.match(reviewed.error?.message ?? reviewed.message, /has no collection "events"/);
+    done(await publisher.commitMigration({ preview: migration.siteRelease, requestedBy: 'test' }));
   } finally {
     publisher.close();
     await workspace.remove();

@@ -2,7 +2,7 @@
 // new default dialect, or simply new code), as a preview;
 // commit makes exactly that pair live with one conditional write of refs/live.json, recompiling nothing.
 // The migration preview's own steps are migration-preview.ts.
-import { refuseBoundEntries } from './bindings-guard.js';
+import { refuseChangedRules, refuseUnavailableBindings } from './binding-checks.js';
 import { putContentRelease, putSiteRelease } from '@foliwake/versioned-repository/foliwake-records';
 
 import { type CodeArtifact, isCodeReleaseId } from './code.js';
@@ -141,7 +141,7 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     for (const [entryPath, entry] of Object.entries(reviewed.cr.entries))
       entries[entryPath] = withoutMarkdown(asLiveEntry(entry));
     checkDataLimit(Object.values(entries)); // the site's limit now, before any copy to live
-    refuseBoundEntries(Object.values(entries)); // bound pages are not published yet
+    await refuseUnavailableBindings(store, Object.values(entries)); // bound pages carry their reviewed bindings
     const crRecord = contentReleaseRecord(entries, reviewed.cr.html_contract);
     const crId = contentReleaseId(crRecord);
     const builtIndexes = await prepareIndexes(entries, artifact.id, intent, artifact.record);
@@ -219,6 +219,8 @@ export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSte
         `Preview ${preview} was not prepared by a migration. Run \`migration prepare\` and review what it builds.`,
       );
     }
+    // Pages bound on live since the migration was prepared: its code may not change their rules (§6.8).
+    await refuseChangedRules(core, Object.values(live.cr.entries), sr.code_release);
     const cr = await readRecord('content-release', contentReleaseKey(sr.content_release, PREVIEW_PREFIX));
     if (sr.live_site_release !== live.srId) await pending.refuseLiveChangesNotInPreview(sr, cr, live);
     return { id: preview, sr, cr };

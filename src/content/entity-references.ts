@@ -40,7 +40,6 @@ export interface EntityResolution {
   entities: PageEntities;
   fields: Readonly<Record<string, unknown>> | undefined;
   lang: string;
-  nextOcc: () => string;
   uses: EntityUse[];
   bound: Map<string, BoundCollection>;
 }
@@ -51,6 +50,8 @@ export interface WrittenEntity {
   key: string;
   form: 'code' | 'link';
   insideLink: boolean;
+  /** Its occurrence id, from source order (source-occurrences.ts). */
+  occ: string;
 }
 
 export type EntityOutcome =
@@ -118,9 +119,9 @@ function recordUses(
     throw new Error('a display names no ref field');
   };
   const fields = shownFields(bound.model.display as TermDisplay, written);
-  const { key } = written;
+  const { key, occ } = written;
   const { name: collection, model } = bound;
-  const occurrence = { occ: state.nextOcc(), collection, scope, model, fields, options, target, key, row };
+  const occurrence = { occ, collection, scope, model, fields, options, target, key, row };
   state.uses.push(...usesOfEntity(occurrence));
   state.bound.set(collection, bound);
 }
@@ -188,9 +189,9 @@ export function pageEntityUse(state: EntityResolution): PageEntityUse | null {
     Object.fromEntries(names.map((name) => [name, of(state.bound.get(name)!)]));
   return {
     uses: state.uses,
-    versions: pick((bound) => bound.derived.version.id),
-    mappings: pick((bound) => bound.derived.mapping),
-    rules: pick((bound) => (bound.derived.version.record as { rules: string }).rules),
+    versions: pick((bound) => bound.version.id),
+    mappings: pick((bound) => bound.mapping),
+    rules: pick((bound) => (bound.version.record as { rules: string }).rules),
   };
 }
 
@@ -198,7 +199,6 @@ export function pageEntityUse(state: EntityResolution): PageEntityUse | null {
 export function entityResolution(
   entities: PageEntities,
   page: { fields?: Readonly<Record<string, unknown>> | undefined; lang: string | null },
-  nextOcc: () => string,
 ): EntityResolution {
-  return { entities, fields: page.fields, lang: page.lang ?? SHELL_LANG, nextOcc, uses: [], bound: new Map() };
+  return { entities, fields: page.fields, lang: page.lang ?? SHELL_LANG, uses: [], bound: new Map() };
 }

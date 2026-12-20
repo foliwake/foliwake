@@ -9,6 +9,7 @@ import { compilationCodeReader } from './compilation-code.js';
 import { codeDeclarations, contentTarget } from './content-target.js';
 import type { PublishIntent, PublisherDatabase } from './db.js';
 import { expectedPreview, reviewRecheck, reviewedPreviews } from './expected-version.js';
+import { reviewedBindings } from './reviewed-bindings.js';
 import { indexBuilds, indexObjects } from './index-steps.js';
 import { intentCreation, intentEvents, intentResults } from './intent-lifecycle.js';
 import { createLiveCodeCheck } from './live-code.js';
@@ -103,6 +104,12 @@ export function codeOperations(core: PublisherCore, shared: Shared, settings: Pu
 
 type Code = ReturnType<typeof codeOperations>;
 
+/** How a reviewed publication tells a table-only sync (collections/snapshot-change.ts); null: it does not. */
+function tableOnlyChangeOf(collections: PublisherSettings['collections']) {
+  const check = collections?.tableOnlyChange;
+  return check === undefined ? null : check.bind(collections);
+}
+
 /** Content operations on live (publish, unpublish, rollback) and the checks of a reviewed preview. */
 export function contentOperations(core: PublisherCore, code: Code, settings: PublisherSettings) {
   const { cwd, root, sourceRoots, pinWithLinks, mapper, dbPath, imageResize, imageLoading, data, collections } =
@@ -118,7 +125,8 @@ export function contentOperations(core: PublisherCore, code: Code, settings: Pub
     ...pinPrepare(core, pinWith, code),
     ...precommitSteps(core),
     ...reviewed,
-    ...expectedPreview(core, { ...code, ...reviewed }),
+    ...expectedPreview(core, { ...code, ...reviewed, tableOnlyChange: tableOnlyChangeOf(collections) }),
+    ...reviewedBindings(core),
     ...migration,
     ...reviewRecheck(core, { ...code, ...migration }),
   };

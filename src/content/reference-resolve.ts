@@ -4,10 +4,9 @@
 // like one in running text. Unknown and invalid values stay visible and are reported.
 
 import type { Definition, InlineCode, Link, LinkReference, Nodes, PhrasingContent, Root } from 'mdast';
-import { visitParents } from 'unist-util-visit-parents';
+import { SKIP, visitParents } from 'unist-util-visit-parents';
 import { ALLOWED_LINK_SCHEMES, SHELL_LANG } from '@foliwake/release-formats/constants';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
-import { bodyReferenceIds } from '../bindings/occurrences.js';
 import type { PageEntities } from '../collections/page-entities.js';
 import { suggestName } from './diagnostics.js';
 import {
@@ -19,6 +18,7 @@ import {
   resolveEntity,
 } from './entity-references.js';
 import { PAGE_PROBLEMS, type ProblemText } from './reference-messages.js';
+import { sourceOccurrences } from './source-occurrences.js';
 import {
   DEFAULT_SET,
   REFERENCE_KIND_PATTERN,
@@ -52,6 +52,11 @@ export interface PageReferences {
   undeclared?: true;
   /** The collections of that code, derived for it (structured-content.md §6.0); absent or null: none. */
   entities?: PageEntities | null;
+  /**
+   * A reviewed publication: page ID → the entities its reviewed entry is bound to, which that page is built from
+   * instead of `entities` (structured-content.md §6.7). Absent: every page reads `entities`.
+   */
+  pinned?: ReadonlyMap<string, PageEntities>;
 }
 
 /** A sync before the site's first code release (src/operations/site-content.ts): no kind is known yet. */
@@ -99,6 +104,7 @@ const LINK_REFERENCE = /^([a-z][a-z0-9-]*):(.*)$/s;
 type Report = (code: string, position: SourcePosition, message: string, fix?: string | null) => unknown;
 
 interface PageFacts {
+  id?: string | null;
   fields?: Readonly<Record<string, unknown>> | undefined;
   lang: string | null;
 }
@@ -132,6 +138,7 @@ interface Resolution {
   kinds: Set<string>;
   /** the page's references to entities; null when the code has no collections */
   entities: EntityResolution | null;
+  occurrences: ReadonlyMap<Nodes, string>; // the id of each entity reference, from source order
 }
 
 function positionOf(node: Nodes): SourcePosition {
@@ -170,9 +177,15 @@ export function resolveReferences(
   report: Report,
 ): ResolvedReferences {
   const tables = references?.tables ?? new Map<string, ReferenceTable>();
-  const entities = references?.entities ?? null;
+  // A page in a reviewed publication is built from its pinned entities, any other from the compiling code's.
+  const entities = (page.id ? references?.pinned?.get(page.id) : undefined) ?? references?.entities ?? null;
   if (references?.undeclared) return { use: null, kinds: markUndeclared(tree, report), entities: null };
   if (!references || (tables.size === 0 && entities === null)) return { use: null, kinds: [], entities: null };
+  const definitions = linkDefinitions(tree);
+  const declared = (kind: string) => tables.has(kind) || isEntityCollection(entities, kind);
+  // Every reference-shaped node of the source has its place, whatever a code declares: ids depend on the source alone.
+  const shaped = (node: Nodes, ancestors: Nodes[]) =>
+    isReferenceName(writtenReference(node, ancestors, definitions, isReferenceName)?.kind ?? '');
   const state: Resolution = {
     tables,
     assets: references.assets,
@@ -183,13 +196,14 @@ export function resolveReferences(
     images: new Set(),
     setProblems: new Set(),
     kinds: new Set(),
-    entities: entities === null ? null : entityResolution(entities, page, bodyReferenceIds()),
+    entities: entities === null ? null : entityResolution(entities, page),
+    occurrences: entities === null ? new Map() : sourceOccurrences(tree, shaped),
   };
-  const definitions = linkDefinitions(tree);
-  const declared = (kind: string) => tables.has(kind) || isEntityCollection(entities, kind);
   visitParents(tree, (node, ancestors) => {
     const written = writtenReference(node, ancestors, definitions, declared);
     if (written) resolveOne(state, written);
+    // A reference resolved to an image renders none of what it holds (reference-html.ts): nothing in it is a use.
+    return (node as unknown as Partial<ReferenceNode>).data?.render === 'image' ? SKIP : undefined;
   });
   const taken = state.entities === null ? null : pageEntityUse(state.entities);
   return { use: pageUse(state), kinds: [...state.kinds].sort(), entities: taken };
@@ -236,9 +250,12 @@ function writtenReference(
 /** Schemes a page must never link to: an error also before any kind is known (content-components.md §5.1). */
 const PROHIBITED_SCHEMES: readonly string[] = ['javascript', 'data', 'vbscript', 'file'];
 
+/** A name some code could declare as a kind or a collection (a link scheme never is one). */
+const isReferenceName = (kind: string): boolean =>
+  REFERENCE_KIND_PATTERN.test(kind) && !ALLOWED_LINK_SCHEMES.includes(kind);
+
 /** Whether `kind` could be a reference kind of code that does not exist yet. */
-const mayBeDeclared = (kind: string): boolean =>
-  REFERENCE_KIND_PATTERN.test(kind) && !ALLOWED_LINK_SCHEMES.includes(kind) && !PROHIBITED_SCHEMES.includes(kind);
+const mayBeDeclared = (kind: string): boolean => isReferenceName(kind) && !PROHIBITED_SCHEMES.includes(kind);
 
 /** Links to `kind:value` while no kind is declared yet: shown as unknown references and reported. Their kinds. */
 function markUndeclared(tree: Root, report: Report): string[] {
@@ -270,7 +287,8 @@ function becomeReference(state: Resolution, written: WrittenReference, data: Ref
 // A reference to an entity of a collection (entity-references.ts); its problem is reported at the reference.
 function resolveEntityOne(entities: EntityResolution, state: Resolution, written: WrittenReference): void {
   const { node, kind, value, form, insideLink } = written;
-  const outcome = resolveEntity(entities, { collection: kind, key: value, form, insideLink });
+  const occ = state.occurrences.get(node)!;
+  const outcome = resolveEntity(entities, { collection: kind, key: value, form, insideLink, occ });
   if (outcome.problem !== null) reportProblem(state, outcome.problem.code, positionOf(node), outcome.problem);
   if (outcome.data !== null) becomeReference(state, written, outcome.data);
 }

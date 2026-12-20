@@ -48,7 +48,7 @@ export function hasBindings(metadata: BindingMetadata): boolean {
 
 /**
  * One digest over every binding of an entry, each domain hashed under its own name; null for an entry without any.
- * The comparison of a reviewed preview adds it where it compares less than the whole entry (publication, later).
+ * The review comparison (review.ts) adds it where it compares less than the whole entry: with code pending.
  */
 export function bindingsDigest(metadata: BindingMetadata): Digest | null {
   const bindings = bindingsOf(metadata);

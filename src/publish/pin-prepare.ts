@@ -2,10 +2,12 @@
 // release, the pinned copy of the working directory, the chosen pages (every page without errors, or the
 // requested ones, which must all be valid) and their prepared entries (bodies and image variants).
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
+import type { CollectionSite, LeaksSecret } from '@foliwake/tabular-core';
 
 import { readCodeCollections } from '../collections/code-configs.js';
 import { entityBinder } from '../collections/entity-binder.js';
-import { loadPageEntities } from '../collections/page-entities.js';
+import { loadPageEntities, type PageEntities } from '../collections/page-entities.js';
+import { type PinnedVersions, pinnedEntities, VersionUnavailable } from '../collections/stored-versions.js';
 import { reservedInputs, withReserved } from '../collections/reserved.js';
 import type { CollectionReading } from '../collections/reading.js';
 import type { Diagnostic } from '../content/diagnostics.js';
@@ -17,8 +19,7 @@ import { deferToOperationEnd } from './operation-scope.js';
 import { PublishError } from './errors.js';
 import type { PublisherCore } from './publisher-core.js';
 import { once, previousEntries } from './previous-entries.js';
-import { type CodeReleaseId, type KeyPrefix, PREVIEW_PREFIX } from './records.js';
-import { refusingBinder } from './bindings-guard.js';
+import { type CodeReleaseId, type KeyPrefix } from './records.js';
 import {
   type PinSnapshotOptions,
   type PinnedSnapshot,
@@ -122,28 +123,65 @@ async function reservedData(
   return { data: withReserved(pin.data, reserved) };
 }
 
+/** How the entities of a preparation are bound: by a preview, by live, or as a reviewed preview bound them. */
+export interface EntityMode {
+  compilation: CodeReleaseId;
+  keyPrefix: KeyPrefix;
+  /** A reviewed publication: page ID → the versions its reviewed entry names (src/collections/review-check.ts). */
+  reviewed?: ReadonlyMap<string, PinnedVersions> | undefined;
+}
+
+const PREVIEW_AGAIN = 'Preview the page again, review it, then publish. Nothing was published.';
+
+/** No previous entries: a reviewed page binds exactly what it is built from. */
+const none = async () => new Map();
+
+/** The entities each reviewed page is built from: its stored versions. A version that cannot be read refuses. */
+async function pinnedPages(
+  store: PublisherCore['store'],
+  site: CollectionSite,
+  current: PageEntities,
+  reviewed: ReadonlyMap<string, PinnedVersions>,
+  leaksSecret: LeaksSecret,
+): Promise<Map<string, PageEntities>> {
+  const of = pinnedEntities(store, site, current, leaksSecret);
+  const pinned = new Map<string, PageEntities>();
+  try {
+    for (const [pageId, versions] of reviewed) pinned.set(pageId, await of(versions));
+  } catch (error) {
+    if (!(error instanceof VersionUnavailable)) throw error;
+    throw new PublishError('PUBLISH_BINDING_UNAVAILABLE', `${error.message}. ${PREVIEW_AGAIN}`);
+  }
+  return pinned;
+}
+
 /**
  * The entities pages are compiled with: each collection of the compilation code derived from its table
- * (structured-content.md §4.4), with the binder of the pages that reference them. Nothing on a site without the
- * setting or a code without collections.
+ * (structured-content.md §4.4), with the binder of the pages that reference them; in a reviewed publication, the
+ * versions each reviewed page is bound to (§6.7). A page prepared again keeps its previous binding under the keep
+ * rule (§6.4): the base preview's or live's entry, as the operation's channel says; a reviewed page is built from its
+ * reviewed versions instead. Nothing on a site without the setting or a code without collections.
  */
 async function compiledEntities(
   core: Pick<PublisherCore, 'store' | 'readStoredRecord' | 'readRecord'>,
   reading: CollectionReading | null | undefined,
   intent: PublishIntent,
-  { compilation, keyPrefix }: { compilation: CodeReleaseId; keyPrefix: KeyPrefix },
+  { compilation, keyPrefix, reviewed }: EntityMode,
 ) {
   if (!reading) return {};
   const site = await readCodeCollections(core.store, compilation, core.readStoredRecord);
   if (site === null || site.collections.size === 0) return {};
   // One reader per preparation, from the snapshots this operation pinned its pages with (structured-content.md §6.0).
   const tables = reading.tables(intent.inputs ?? null);
-  const pageEntities = await loadPageEntities(site, tables, SHELL_LANG, await reading.secrets());
+  const leaksSecret = await reading.secrets(); // resolved again for every preparation (§5.3)
+  const pageEntities = await loadPageEntities(site, tables, SHELL_LANG, leaksSecret);
   if (pageEntities === null) return {};
-  // A live operation refuses a bound page before anything of it is written (§6.7); only a preview binds.
-  if (keyPrefix !== PREVIEW_PREFIX) return { entities: { pageEntities, binder: refusingBinder() } };
-  const previous = once(() => previousEntries(core.readRecord, intent, keyPrefix));
-  return { entities: { pageEntities, binder: entityBinder({ store: core.store, entities: pageEntities, previous }) } };
+  const pin = (map: ReadonlyMap<string, PinnedVersions>) =>
+    pinnedPages(core.store, site, pageEntities, map, leaksSecret);
+  const pinned = reviewed === undefined ? undefined : await pin(reviewed);
+  const previous = reviewed === undefined ? once(() => previousEntries(core.readRecord, intent, keyPrefix)) : none;
+  const binder = entityBinder({ store: core.store, entities: pageEntities, pinned, previous });
+  return { entities: { pageEntities, binder, ...(pinned === undefined ? {} : { pinned }) } };
 }
 
 /** pinAndPrepare: the pinned content root's pages prepared against a code release. */
@@ -176,8 +214,9 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
   // when this fails or runs outside an operation.
   async function pinAndPrepare(
     intent: PublishIntent,
-    { pageIds, keyPrefix, compilation }: { pageIds: string[] | null; keyPrefix: KeyPrefix; compilation: CodeReleaseId },
+    { pageIds, ...mode }: { pageIds: string[] | null } & EntityMode,
   ): Promise<{ prepared: PreparedEntry[]; skipped: string[]; skippedProblems: SkippedPage[]; sourcePages: string[] }> {
+    const { keyPrefix, compilation } = mode;
     // Site block pages are compiled against this code release's definitions:
     // durable before anything is read or rendered, never changed afterwards.
     intent.compilation_code_release = compilation;
@@ -187,7 +226,7 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
     const [authoring, externalLinks] = await Promise.all([authoringOf(compilation), externalLinksOf(compilation)]);
     const references = await referencesOf(compilation);
     const data = await reservedData({ store, readStoredRecord }, pinOptions, compilation);
-    const entities = await compiledEntities(core, collections, intent, { compilation, keyPrefix });
+    const entities = await compiledEntities(core, collections, intent, mode);
     const snapshot = await pinSnapshot({
       ...pinOptions,
       ...data,

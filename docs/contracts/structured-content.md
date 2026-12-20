@@ -3,11 +3,12 @@
 Status: **draft.** The file formats, `project`, `derive`, the records and their digests are implemented by
 `@foliwake/tabular-core` ([packages/tabular-core](../../packages/tabular-core)), with golden vectors (§9). The engine
 captures `models/` and `collections/` in code releases and, on a site with the setting `collections`, reads the
-table files they name at sync and derives their versions (§5.4, §5.5). On such a site **a preview renders references
-to entities in text** and binds each page to the versions it was rendered from (§6); **a page with a binding cannot
-be published yet** (§6.7). A site without these folders or without the setting sees no change. Google Sheets, the
-publication of bound pages, block fields, model changes, outputs and row pages come with later changes, each of
-which amends this document.
+table files they name at sync and derives their versions (§5.4, §5.5). On such a site **a page renders references
+to entities in text**, binds the versions it was rendered from (§6), and **goes live built from the versions it was
+reviewed with** (§6.7); a rollback restores pages with their bindings. Until model changes are supported, code that
+changes the rules of a collection live pages are bound to is refused (§6.8). A site without these folders or without
+the setting sees no change. Google Sheets, block fields, model changes, outputs and row pages come with later
+changes, each of which amends this document.
 
 Foliwake content has four things:
 
@@ -560,6 +561,13 @@ A version is written by the sync that derives it, and by the preview that first 
 Every key is written create-only; an existing key with other bytes is an integrity failure. A version of another
 site is not in this site's store, so its ID answers missing.
 
+**Retention.** Nothing deletes these objects yet. When something does, it keeps what the retention walk of the shared
+bindings module names (`src/bindings/retention.ts`): every uses record, bound version (its record, its rules, rows and
+index blobs, and its derivation records) and preview evidence that a retained channel names. The retained channels are
+the releases of the committed live chain (a full rollback may return to any of them), the current preview with its
+evidence, and every operation that is pending, waiting or of unknown outcome, with the entries it prepared and the
+preview release it may commit. The raw table lives and dies with its snapshot.
+
 ## 6. Entity bindings
 
 ### 6.0 References in text
@@ -589,7 +597,11 @@ or `<a … href="…">` when the display has an `href`; the link form keeps the 
 An occurrence id (`occ`) says where a reference is and its ordinal there: `body:ref:3`, `block:2:menu`. It is 2 to 4
 segments of `a-z 0-9 _ -` (1 to 64 each) joined by `:`, at most 128 characters. The grammar is shared with file
 bindings. Places: `body` for references in running text, `body:ref:<n>` with `n` counted from 1 in document order
-(references inside a block's Markdown count as running text); `block` for block fields, defined with them.
+(references inside a block's Markdown count as running text). Ordinals come from **source order**, before
+anything is resolved: every reference-shaped code span or link (`<name>:<value>` with a name that could be a reference
+kind or a collection) has its place, declared by the compiling code or not, also one the rendering hides (inside a
+reference shown as an image). Only references to entities are uses. So the ids depend on the source alone, never on
+which kinds or collections a code declares or how the references around them render; `block` for block fields, defined with them.
 
 ### 6.2 The uses record `entity-uses/1`
 
@@ -603,7 +615,8 @@ A private blob, stored once and named by its digest:
   { "occ": "block:2:menu", "as": "menu:*", "scope": "", "fields": ["name", "price"], "took": "sha256:…" } ] }
 ```
 
-- One use per occurrence, in the order of the page. `as` is the reference, `scope` the scope it resolved in (`""`
+- One use per occurrence, in the order of the page. A reference inside an ordinary reference that renders as an image
+  (content-components.md §3.7) is not rendered, and so is no use. `as` is the reference, `scope` the scope it resolved in (`""`
   for none, also on a whole-collection use), `fields` the fields it rendered in the order asked for.
 - **The fields a reference in text renders** are the display fields it shows, in display order (§2.5), and no
   other: the code form shows `label`, `title` and `href`; the link form keeps the author's text and shows `title`
@@ -661,7 +674,7 @@ whose record is gone, keeps nothing.
 Each time a preview prepares a page with a binding, it writes a private record beside the preview entry: per
 collection, the version ID and the digest of the mapping of the compiling code under which the uses were
 validated. It is written also when the old binding is kept, with the mapping of that moment. It is in no version ID
-and no entry digest. Publication of a reviewed page checks against it; that check is specified with publication.
+and no entry digest. Publication of a reviewed page checks against it (§6.7, step 1).
 
 One record per preview site release, written create-only before that release's record, and only when the release
 has a bound page:
@@ -689,12 +702,66 @@ pages comes later.
 
 ### 6.7 Publication
 
-Until reviewed publication with bindings exists, no operation makes a page with a binding live: a publication, or the
-commit of a migration preview, that would is refused before any upload (`PUBLISH_BINDINGS_UNSUPPORTED`), naming the
-pages; other pages publish on their own. A live preparation refuses a bound page before its binding, its uses record
-or any version is written. A reviewed publication also refuses a selected page whose entry in the reviewed preview
-has a binding, before comparing anything: code waiting in the preview may bind a page that live code would build as
-plain text.
+A page goes live with a binding through the same operations as any page. The rule is the one of the summary: **what
+was previewed is what is published**. A source is never read at publication: a reviewed page is built from the
+versions in the store that its reviewed entry names, never from the newest.
+
+| Moment | What is done |
+|---|---|
+| Publication of a reviewed preview (`publish --expect`) | The three steps below |
+| Publication without a preview | Resolves as a preview does, once: the versions derived now for live code; the page keeps its live binding under the keep rule (§6.4) |
+| Rebase, retry, recovery of an unknown commit | The prepared entries are reused, their bindings included; nothing is resolved again. The comparison of step 3 and the availability check run again before every live write. A publication that rebases onto other live code than it prepared its pages with is refused when their bound versions do not fit that code's rules (`PUBLISH_COLLECTION_RULES_CHANGED`) |
+| Selected-page preview | A page kept from an earlier preview keeps its own binding and its evidence (§6.5); one publication may build two pages from two versions of one collection |
+| Commit of a migration preview | Carries the entries of the reviewed migration preview with their bindings. A page live changed since the migration was prepared must be held by the preview with the same source **and the same bindings**, else the commit is refused; code whose rules do not fit a page bound on live now is refused (§6.8). The availability check runs before every CAS, recovery included |
+| Full rollback | Entries come back with their HTML and bindings; nothing is read or resolved |
+| Code promotion and code rollback | Entries are kept as they are; see §6.8 |
+
+**Reviewed publication.** For each selected page whose reviewed entry has a binding:
+
+1. **Before rendering**, each version the reviewed entry names is checked against the code the page is compiled with
+   now (live code): its `rules` fit (equal, until model changes are supported), and the **mapping pinned in the preview
+   evidence** of that page and collection (§6.5) equals that code's mapping. It is that one mapping, not any derivation
+   the version ever had: a version can be derived again under another mapping from other cells. A page without
+   evidence that names exactly its bound versions, or failing either check, is refused (`PUBLISH_PREVIEW_CHANGED`:
+   preview it again on the code that goes live); a version the store no longer has refuses it
+   (`PUBLISH_BINDING_UNAVAILABLE`). Nothing is rendered before this check passes.
+2. **Rendering.** The page is built from those versions, read back from the store with every blob checked against its
+   digest, and with their public values checked against the site's credential values of this preparation (P6, §5.3):
+   a hit makes the collection unavailable on that page (`COLLECTION_SECRET`), also when the table is gone. A collection the reviewed entry does not bind is read as it is now. The uses record is **computed again
+   from what this rendering read**, never copied from the reviewed entry; the binding names the versions it was built
+   from.
+3. **After preparation**, the page is compared with its reviewed entry by one function for every binding domain
+   (`src/bindings/review.ts`). Without new code waiting in the preview, the normalized entry digests must be equal:
+   they cover HTML, media and metadata, the bindings included. With new code waiting, where the HTML of other code
+   cannot be compared, the path, the `source_digest` **and the bindings digest** (§6.3, every domain hashed under its
+   own name) must be equal: a missing, added or changed occurrence, or a reference to a collection the review did not
+   bind, changes it and is refused (`PUBLISH_PREVIEW_CHANGED`). The comparison runs again before every live write,
+   rebases and retries included, with the bound objects' availability.
+
+**A sync between preview and publication.** A reviewed publication requires the source snapshots its preview was
+built from. A snapshot selected since that differs from the reviewed one **only in its raw tables** (equal items with
+their page input digests and locations, equal files, configuration, plugin, mappings and upstream binding; only the
+tables, the upstream revision, each item's own revision and what the plugin observed may differ) is accepted: the pages
+are the reviewed ones, and bound pages are built from their reviewed versions, never from the new tables. Any other
+change refuses the publication as before. A working folder has no snapshots: its pages and tables are read from the
+folder when an operation needs them.
+
+**Availability.** A page whose bound version record or uses record the store no longer has refuses the operation
+before its live write (`PUBLISH_BINDING_UNAVAILABLE`): a publication before every CAS, a migration commit before it
+copies anything. Preview the page again.
+
+A deleted entity under a partial publish changes nothing that is live: pages that show it keep their entries, their
+HTML and their binding to the old version, which stays retained (§5.5), and are marked "data updated" (§6.6) until
+someone fixes them; another page publishes on its own.
+
+### 6.8 Code changes
+
+Until model changes are supported, a code release whose models or collections change the `rules` of a collection that
+**live** pages are bound to, or that removes such a collection, is refused (`PUBLISH_COLLECTION_RULES_CHANGED`, naming
+the collections and the pages) on every path that brings code live: code promotion, code rollback, and the
+preparation of a migration preview. A mapping (`from`, `fields`) is not in the rules and changes nothing here: a page
+previewed under the new mapping keeps its binding when it shows the same (§6.4), its evidence names the new mapping,
+and it publishes on that code. A full rollback restores a pair that was live together and needs no check.
 
 ## 7. Limits
 
@@ -748,7 +815,9 @@ is truncated.
 | `ENTITY_UNKNOWN` | a page references a key the collection's version does not hold (an error on that page, §6.0) |
 | `ENTITY_DISPLAY_UNSUPPORTED` | a page references an entity whose model has no term `display` (§6.0) |
 | `ENTITY_SCOPE_MISSING` | a page references a scoped collection and has no value of its page field (§6.0) |
-| `PUBLISH_BINDINGS_UNSUPPORTED` | an operation would make a page with a binding live (§6.7) |
+| `PUBLISH_PREVIEW_CHANGED` | a reviewed bound page: its versions do not fit the code that goes live, its evidence is missing, or its bindings differ from the reviewed ones (§6.7) |
+| `PUBLISH_BINDING_UNAVAILABLE` | a page to go live is bound to a version or uses record the store no longer has (§6.7) |
+| `PUBLISH_COLLECTION_RULES_CHANGED` | code would change the rules of a collection live pages are bound to, or remove it (§6.8) |
 
 A refusal of a file names the file and the JSON path of the refused part:
 `models/event.json $.fields[2].pattern: is not an RE2 pattern (…)`. The reference implementation also gives the

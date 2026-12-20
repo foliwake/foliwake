@@ -13,6 +13,7 @@ import {
   type ContentReleaseRecord,
   type SiteReleaseId,
   type SiteReleaseRecord,
+  HTML_CONTRACT,
   PREVIEW_PREFIX,
   contentReleaseKey,
   entryDigest,
@@ -20,6 +21,9 @@ import {
   siteReleaseKey,
 } from './records.js';
 import type { PreparedEntry } from './snapshot.js';
+import { boundPages } from '../bindings/records.js';
+import { compareWithReview } from '../bindings/review.js';
+import { refuseUnavailableBindings } from './binding-checks.js';
 import type { PublisherSteps } from './step-types.js';
 
 const describeInput = (input: SourceInput | null | undefined): string =>
@@ -99,6 +103,82 @@ export interface ReviewedPreview {
   preparedPages: readonly string[] | null;
 }
 
+/** The message of a page whose prepared entry differs from its reviewed entry. */
+function changedPage(pageId: string, expect: ExpectedVersion, moved: string): PublishError {
+  return new PublishError(
+    'PUBLISH_PREVIEW_CHANGED',
+    `Page "${pageId}" differs from the reviewed preview ${expect.preview}${moved}: its source changed after the preview was prepared. ${REVIEW_AGAIN}`,
+  );
+}
+
+function changedEntities(pageId: string, expect: ExpectedVersion): PublishError {
+  return new PublishError(
+    'PUBLISH_PREVIEW_CHANGED',
+    `Page "${pageId}" would not show the entities the reviewed preview ${expect.preview} showed: a reference was added, removed or changed for the code that goes live. ${REVIEW_AGAIN}`,
+  );
+}
+
+/** A reviewed entry as a live entry: its media keys without the preview prefix. */
+function asReviewedEntry(entry: ContentEntry): ContentEntry {
+  const media = entry.media.map((key) => (key.startsWith(PREVIEW_PREFIX) ? key.slice(PREVIEW_PREFIX.length) : key));
+  return { ...entry, media };
+}
+
+/** Why a page that differs from its reviewed entry is refused, beyond a changed source. */
+function refuseDifferent(
+  p: PreparedEntry,
+  reviewed: ReviewedPreview,
+  reviewedEntry: ContentEntry,
+  expect: ExpectedVersion,
+) {
+  // A page the preview only copied from live (it did not prepare it) was never reviewed in its new state.
+  if (reviewed.preparedPages && !reviewed.preparedPages.includes(p.entry.page_id)) {
+    throw new PublishError(
+      'PUBLISH_NOT_PREVIEWED',
+      `Page "${p.entry.page_id}" changed, but the reviewed preview ${expect.preview} did not prepare it (it only shows its live version or an entry kept from an earlier preview). Preview it, review it, then publish. Nothing was published.`,
+    );
+  }
+  refuseOtherCompilation(p.entry, reviewedEntry, expect);
+  refuseOtherDialect(p.entry, reviewedEntry, expect);
+}
+
+/**
+ * Every selected page must render exactly as in the reviewed preview (same path, body, metadata and media), through
+ * the review comparison shared by every binding domain (src/bindings/review.ts). New code waiting in that preview
+ * (`pendingCode`): its pages were built on code that is not live, so publication builds them on live code and
+ * requires the reviewed SOURCE at the reviewed path, and the reviewed bindings. Pure: run after preparation and
+ * again before every live write.
+ */
+export function comparePrepared(
+  prepared: readonly Pick<PreparedEntry, 'path' | 'entry' | 'htmlContract'>[],
+  reviewed: ReviewedPreview,
+  expect: ExpectedVersion,
+): void {
+  const { cr: previewCr, pendingCode } = reviewed;
+  for (const p of prepared) {
+    const found = findEntry(previewCr, p.entry.page_id);
+    if (!found) {
+      throw new PublishError(
+        'PUBLISH_NOT_PREVIEWED',
+        `Page "${p.entry.page_id}" is not part of the reviewed preview ${expect.preview}. Preview it, review it, then publish. Nothing was published.`,
+      );
+    }
+    const reviewedEntry = asReviewedEntry(found.entry);
+    const sameEntry = () =>
+      entryDigest(reviewedEntry, previewCr.html_contract) === entryDigest(p.entry, p.htmlContract);
+    const verdict = compareWithReview(
+      { path: found.path, source_digest: found.entry.source_digest, metadata: found.entry.metadata },
+      { path: p.path, source_digest: p.entry.source_digest, metadata: p.entry.metadata },
+      { pending: pendingCode !== null, sameEntry },
+    );
+    if (verdict === 'same') continue;
+    if (verdict === 'bindings') throw changedEntities(p.entry.page_id, expect);
+    const moved = found.path !== p.path ? ` (path ${found.path} → ${p.path})` : '';
+    if (!pendingCode) refuseDifferent(p as PreparedEntry, reviewed, reviewedEntry, expect);
+    throw changedPage(p.entry.page_id, expect, moved);
+  }
+}
+
 /** The preview operations this state database recorded, and a publication compared with its preview. */
 export function reviewedPreviews({ db }: PublisherCore) {
   // The preview operation (recorded in this state database) that committed `siteRelease`.
@@ -106,65 +186,28 @@ export function reviewedPreviews({ db }: PublisherCore) {
   // Whether there is one, without reading its body (the page snapshot it holds).
   const previewRecorded = (siteRelease: string): boolean => db.hasCommittedPreview(siteRelease);
 
-  // Every selected page must render exactly as in the reviewed preview (same path, body, metadata and media).
-  // New code waiting in that preview (`pendingCode`): its pages were built on code that is not live, so
-  // publication builds them on live code and requires the reviewed SOURCE at the reviewed path instead.
-  // `reviewed` is what checkExpectedPreview read, so the preview operation is not looked up again.
-  function comparePreviewed(
-    prepared: readonly PreparedEntry[],
-    reviewed: ReviewedPreview,
-    expect: ExpectedVersion,
-  ): void {
-    const { cr: previewCr, pendingCode, preparedPages: preparedByPreview } = reviewed;
-    for (const p of prepared) {
-      const found = findEntry(previewCr, p.entry.page_id);
-      if (!found) {
-        throw new PublishError(
-          'PUBLISH_NOT_PREVIEWED',
-          `Page "${p.entry.page_id}" is not part of the reviewed preview ${expect.preview}. Preview it, review it, then publish. Nothing was published.`,
-        );
-      }
-      if (pendingCode && found.path === p.path && found.entry.source_digest === p.entry.source_digest) continue;
-      if (pendingCode)
-        throw new PublishError(
-          'PUBLISH_PREVIEW_CHANGED',
-          `Page "${p.entry.page_id}" differs from the reviewed preview ${expect.preview}${found.path !== p.path ? ` (path ${found.path} → ${p.path})` : ''}: its source changed after the preview was prepared. ${REVIEW_AGAIN}`,
-        );
-      const reviewedEntry = {
-        ...found.entry,
-        media: found.entry.media.map((key) =>
-          key.startsWith(PREVIEW_PREFIX) ? key.slice(PREVIEW_PREFIX.length) : key,
-        ),
-      };
-      if (
-        found.path !== p.path ||
-        entryDigest(reviewedEntry, previewCr.html_contract) !== entryDigest(p.entry, p.htmlContract)
-      ) {
-        // A page the preview only copied from live (it did not prepare it) was never reviewed in its new state.
-        if (preparedByPreview && !preparedByPreview.includes(p.entry.page_id)) {
-          throw new PublishError(
-            'PUBLISH_NOT_PREVIEWED',
-            `Page "${p.entry.page_id}" changed, but the reviewed preview ${expect.preview} did not prepare it (it only shows its live version or an entry kept from an earlier preview). Preview it, review it, then publish. Nothing was published.`,
-          );
-        }
-        refuseOtherCompilation(p.entry, reviewedEntry, expect);
-        refuseOtherDialect(p.entry, reviewedEntry, expect);
-        throw new PublishError(
-          'PUBLISH_PREVIEW_CHANGED',
-          `Page "${p.entry.page_id}" differs from the reviewed preview ${expect.preview}${found.path !== p.path ? ` (path ${found.path} → ${p.path})` : ''}: its source changed after the preview was prepared. ${REVIEW_AGAIN}`,
-        );
-      }
-    }
-  }
-
-  return { previewIntentOf, previewRecorded, comparePreviewed };
+  return { previewIntentOf, previewRecorded, comparePreviewed: comparePrepared };
 }
 
 export type ExpectedPreviewSteps = Pick<PublisherSteps, 'readRef'> &
-  Pick<ReturnType<typeof reviewedPreviews>, 'previewIntentOf'>;
+  Pick<ReturnType<typeof reviewedPreviews>, 'previewIntentOf'> & {
+    /** Whether two snapshots of a source differ in their tables only (structured-content.md §6.7); null: never. */
+    tableOnlyChange?: ((source: string, reviewed: string, now: string) => Promise<boolean>) | null;
+  };
 
 /** Before a publication prepares anything: the reviewed preview and its source snapshots. */
-export function expectedPreview({ readRecord }: PublisherCore, { readRef, previewIntentOf }: ExpectedPreviewSteps) {
+export function expectedPreview(
+  { readRecord }: PublisherCore,
+  { readRef, previewIntentOf, tableOnlyChange = null }: ExpectedPreviewSteps,
+) {
+  // A sync since the review that changed only tables: the pages are as reviewed, and bound pages are built from the
+  // versions they were reviewed with, never from the new tables (structured-content.md §6.7).
+  const onlyTables = async (source: string, recorded?: SourceInput, now?: SourceInput): Promise<boolean> =>
+    tableOnlyChange !== null &&
+    recorded !== undefined &&
+    now !== undefined &&
+    (await tableOnlyChange(source, recorded.snapshot, now.snapshot));
+
   // The reviewed preview must still be the current one, built from the same source snapshots.
   async function checkExpectedPreview(
     expect: ExpectedVersion,
@@ -196,7 +239,8 @@ export function expectedPreview({ readRecord }: PublisherCore, { readRef, previe
     } else {
       const sources = [...new Set([...Object.keys(recorded), ...Object.keys(now)])].sort();
       for (const source of sources) {
-        if (recorded[source]?.snapshot !== now[source]?.snapshot) {
+        if (recorded[source]?.snapshot === now[source]?.snapshot) continue;
+        if (!(await onlyTables(source, recorded[source], now[source]))) {
           throw new PublishError(
             'PUBLISH_PREVIEW_CHANGED',
             `Source "${source}" changed since the preview: preview ${expect.preview} was built from ${describeInput(recorded[source])}; ${describeInput(now[source])} is selected now. ${REVIEW_AGAIN}`,
@@ -230,9 +274,28 @@ export type RecheckSteps = Pick<PublisherSteps, 'liveCode' | 'readRef'> & {
   refuseChangedMigrationPreview: (reviewed: SiteReleaseId) => Promise<void>;
 };
 
-/** Right before the CAS (and before a recovery resends it): still the reviewed preview and code. */
-export function reviewRecheck({ readRecord }: PublisherCore, steps: RecheckSteps) {
+/** A publication's prepared pages, as the comparison reads them. */
+function preparedOf(intent: PublishIntent) {
+  return (intent.snapshot ?? []).map(({ path, entry }) => ({ path, entry, htmlContract: HTML_CONTRACT }));
+}
+
+/**
+ * Right before the CAS (and before a recovery resends it): still the reviewed preview and code; the bound objects
+ * of the pages still in the store; and bound pages still as reviewed (structured-content.md §6.7).
+ */
+export function reviewRecheck({ store, readRecord }: PublisherCore, steps: RecheckSteps) {
   const { liveCode, readRef, refuseChangedMigrationPreview } = steps;
+
+  // The review comparison of bound pages again, with the pending state of the code that goes live now.
+  async function compareBoundAgain(intent: PublishIntent, expect: ExpectedVersion, reviewed: SiteReleaseRecord) {
+    const prepared = preparedOf(intent);
+    if (boundPages(prepared.map((p) => p.entry)).length === 0) return;
+    const cr = await readRecord('content-release', contentReleaseKey(reviewed.content_release, PREVIEW_PREFIX));
+    const pendingCode = isPendingCode(reviewed, required(intent.target, 'target', intent).code_release)
+      ? reviewed.code_release
+      : null;
+    comparePrepared(prepared, { cr, pendingCode, preparedPages: null }, expect);
+  }
 
   // Right before the live CAS of a publication of a reviewed preview: the
   // preview ref still names the reviewed release (another state database may
@@ -242,10 +305,17 @@ export function reviewRecheck({ readRecord }: PublisherCore, steps: RecheckSteps
     await liveCode.beforeCas(intent, target.code_release); // also before a recovery resends the CAS
     if (intent.kind === 'site_migration') {
       await refuseChangedMigrationPreview(required(intent.migration, 'migration', intent).preview);
+      const cr = await readRecord('content-release', contentReleaseKey(target.content_release));
+      await refuseUnavailableBindings(store, Object.values(cr.entries)); // also before a recovery resends the CAS
       return;
     }
+    if (intent.kind !== 'content_publish') return;
+    await refuseUnavailableBindings(
+      store,
+      preparedOf(intent).map((p) => p.entry),
+    );
     const expect = intent.expect;
-    if (intent.kind !== 'content_publish' || !expect) return;
+    if (!expect) return;
     const current = await readRef('preview');
     if (current?.ref.site_release !== expect.preview) {
       throw new PublishError(
@@ -261,6 +331,7 @@ export function reviewRecheck({ readRecord }: PublisherCore, steps: RecheckSteps
         expect.code === reviewed.code_release ? reviewed.code_release : target.code_release,
       );
     else refuseUnreviewedPair(expect, reviewed, target.code_release);
+    await compareBoundAgain(intent, expect, reviewed);
   }
 
   return { recheckReviewed };

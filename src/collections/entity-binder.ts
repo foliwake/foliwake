@@ -20,6 +20,8 @@ export interface PreviousEntry {
 export interface BinderInput {
   store: Pick<Store, 'get' | 'putCreateOnly'>;
   entities: PageEntities;
+  /** A reviewed publication: the entities each reviewed page is built from (reference-resolve.ts `pinned`). */
+  pinned?: ReadonlyMap<string, PageEntities>;
   /** The entries pages have now (the current preview over live), by page ID; read once, when first needed. */
   previous: () => Promise<ReadonlyMap<string, PreviousEntry>>;
 }
@@ -62,22 +64,26 @@ function evidenceOf(binding: EntityBinding, taken: PageEntityUse): PageEvidence 
   return { entities: Object.fromEntries(names.map(of)) };
 }
 
-/** The binder of one preparation: it stores each new version once. */
+/**
+ * The binder of one preparation: it stores each version derived now once. A version read back from the store (a
+ * reviewed publication builds pages from those) is there already.
+ */
 export function entityBinder(input: BinderInput): EntityBinder {
   const stored = new Map<string, Promise<void>>();
-  const storeVersion = (name: string) => {
-    const item = input.entities.collections.get(name);
+  const storeVersion = (pageId: string, name: string) => {
+    const item = (input.pinned?.get(pageId) ?? input.entities).collections.get(name);
     if (item?.kind !== 'derived') throw new Error(`entity binder: collection ${name} has no version`);
-    if (!stored.has(item.derived.version.id))
-      stored.set(item.derived.version.id, writeVersion(input.store, item.derived));
-    return stored.get(item.derived.version.id)!;
+    const { derived } = item;
+    if (derived === null) return Promise.resolve();
+    if (!stored.has(derived.version.id)) stored.set(derived.version.id, writeVersion(input.store, derived));
+    return stored.get(derived.version.id)!;
   };
   return {
     async bind(pageId, taken) {
       const fresh = entityBinding(taken.uses, taken.versions);
       const kept = await keptBinding(input, pageId, fresh.record, taken);
       const binding = kept ?? fresh.binding;
-      if (kept === null) for (const name of Object.keys(binding.versions)) await storeVersion(name);
+      if (kept === null) for (const name of Object.keys(binding.versions)) await storeVersion(pageId, name);
       return { binding, upload: usesUpload('entities', fresh.record), evidence: evidenceOf(binding, taken) };
     },
   };
