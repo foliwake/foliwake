@@ -1,6 +1,6 @@
 # Structured content: models, collections and entity bindings
 
-Status: **draft.** The file formats, `project`, the records and their digests are implemented by
+Status: **draft.** The file formats, `project`, `derive`, the records and their digests are implemented by
 `@foliwake/tabular-core` ([packages/tabular-core](../../packages/tabular-core)), with golden vectors (§9). **The
 engine does not read `models/` or `collections/` yet**: no page can reference an entity, and a site without these
 folders sees no change. Reading tables from sources, previews and publication with bindings, model changes,
@@ -34,7 +34,7 @@ never read at publication.
   collection. The syntax and HTML of references in text are those of
   [content-components.md](content-components.md) §3.7.
 - **Raw table**: the cells a source gave for the columns a collection maps, stored privately with the source's
-  snapshot. The stored format is defined with the source capability that reads tables.
+  snapshot (§5.4).
 - **Mapping**: where a field's cells are read: the source item and a column per field (§3.2, §3.3).
 - **Rules**: what shapes values and exposure: the model, the row rule, the scope and the normalizer (§4.2).
 - **Collection version**: the immutable, normalized rows of one collection under one set of rules (§4).
@@ -356,9 +356,9 @@ A pure function: no clock, no network, no other state. Equal inputs give an equa
 3. **Empty rows.** A row whose mapped cells are all empty is skipped.
 4. **Values.** Each cell becomes a value of its field's type (§2.3), or the row is refused. The model decides the
    type, never the source: a cell that does not fit is a row error, never an empty value. A missing value is `null`;
-   `required` refuses `null`. CSV and JSON cells follow the typed columns of `@foliwake/tabular-core`. Typed Sheet
-   cells (number, boolean, date serials, formulas, displayed text) are defined with the source capability that
-   reads them.
+   `required` refuses `null`. CSV and JSON cells follow the typed columns of `@foliwake/tabular-core`, with the rules
+   of §5.4. Typed Sheet cells (number, boolean, date serials, formulas, displayed text) are defined with the source
+   capability that reads them.
 5. **Checks.** `maxLength` (or the default 200), then `enum`, `pattern` (§2.4), `min` and `max`.
 6. **Key and scope.** A keyed row needs a key value of §2.6; a row with values and no key is an error. A scoped row
    needs a non-empty scope text.
@@ -367,7 +367,8 @@ A pure function: no clock, no network, no other state. Equal inputs give an equa
 8. **Version.** The taken rows, in source order, become the version of §4.
 
 An invalid row never reaches a version: the collection's reading fails as a whole. Reports name the tab, the row
-number and the column, never a cell value or a key (P7).
+number and the column, never a cell value or a key (P7). A field whose column the raw table does not hold because
+no sync read it (the code that synced did not map it) is `COLLECTION_NEEDS_SYNC`: the next sync reads it.
 
 ### 5.2 `project(entity, fields, language)`
 
@@ -415,6 +416,60 @@ outputs, indexed-file payloads and keys, row pages. The entity is the row found 
   the short hash of its key. A diagnostic on a page may repeat the reference as the author wrote it on that page.
 - **P10**: published stays published. A row that stops being public is in no later version, and older releases keep
   the values they were published with.
+
+### 5.4 Table files and raw tables
+
+A collection whose `from.path` ends in `.csv`, `.json` or `.jsonl` reads a **table file** of its source. The file is
+fetched as the source's other files are, and kept only as a raw table in the source's snapshot: it is never a data
+file of a page and never under `media/`.
+
+| Format | Rows | Columns |
+|---|---|---|
+| CSV | RFC 4180 (`@foliwake/tabular-core`), comma, UTF-8. Record 1 is the header row; every other record is one row and has as many fields as the header; a blank line is skipped | a header text. A localized field reads `<column>.<language>` |
+| JSON | an array of objects, one per row | a member name, or a JSON pointer of object members (§3.3). A localized field reads an object of language → text |
+| JSONL | one object per line | as JSON |
+
+A JSON object whose member names are the keys is not a table file in this version.
+
+**Reading.** The engine asks for the columns of every model field of the collection. Only those columns are read; every other cell
+is skipped while the file is parsed and is never kept (P1). A CSV header that a requested column names is missing
+or occurs twice: `COLLECTION_HEADER`. A JSON member that is absent, or `null`, is a missing value. The file is
+refused when it is not UTF-8, not a table of its format, or has a member name twice in one object
+(`INPUT_INVALID`).
+
+**The raw table `collection-table/1`.**
+
+```json
+{ "schema": "collection-table/1", "format": "csv", "headers": ["ID", "Title.en", "Notes"],
+  "columns": ["ID", "Title.en"], "rows": [ { "at": 2, "cells": ["qld-1859", "Queensland"] } ] }
+```
+
+- `headers`: CSV only, every header text in file order, read or not; `null` for JSON and JSONL.
+- `columns`: the columns read. CSV: header texts in file order; JSON: member names and pointers, sorted.
+- `rows`: one per data row in file order. `at` is the row's number in the file: the CSV record (the header is 1),
+  the JSON array item, the JSONL line, all from 1. `cells` has one entry per column: a CSV cell's text, or the JSON
+  text of a JSON value with numbers as written; `null` when there is no value.
+- It is stored as UTF-8 JSON with members in the order above. The **table digest** is the SHA-256 of those bytes:
+  it is not canonical JSON, because a cell keeps the source's text as it is (also text that is not NFC).
+
+**Limits while reading**: the file at most 20 MiB, at most 200 000 rows, and the raw table at most 20 MiB;
+over one is `COLLECTION_TOO_LARGE`, and nothing is truncated. Rows are handled as the parser completes them (a JSON
+array element by element: each is found by its brackets, then checked and parsed alone), and each
+is counted against the row and byte limits before it is kept, so no read holds more than its limits. `derive` holds
+its taken rows to the entity and byte limits of §7 while it takes them and keeps the first 20 row problems and a count.
+Reading and deriving check for cancellation every 1 000 rows.
+
+**Text in NFC.** `derive` reads every cell in NFC: a CSV cell's text, and the JSON text of a JSON cell, member names
+included (a member name twice after that is a row error). So equal text gives an equal version in every format. Text
+that NFC cannot hold (a lone surrogate, a code point not assigned in Unicode 15.1) is a row error.
+
+**Cells as values.** A CSV cell is text; an empty CSV cell is missing. In JSON and JSONL an absent member or `null` is
+missing, and `""` is an empty text, kept as it is (`required` accepts it; a key cannot be empty). `int`: digits as written, a safe integer;
+`decimal`: decimal text; `bool`: `true`, `false`, `1`, `0`; `date`, `datetime`: the forms of §2.3; `json`: JSON
+text. A JSON cell keeps its JSON type: `int` is a JSON integer as written, `decimal` is text (a JSON number is refused,
+its digits would not be the author's), `bool` is a JSON boolean, `json` is any JSON value, the others are text.
+`ref` is a key (§1.2), `url` starts with `/` or `https://` and has no white space, `file` is text. A key is trimmed
+of white space before it is checked.
 
 ## 6. Entity bindings
 
@@ -500,7 +555,9 @@ Characters are Unicode code points; bytes are UTF-8 bytes. Both kinds of limit a
 | one value of any type | 65 536 bytes of its canonical JSON | when tables are read |
 | `json` value | 16 levels; `paths`: 64 pointers of at most 16 segments | levels when read; paths now |
 | JSON pointer of a mapping | 8 segments | now |
+| table file; its raw table; its rows | 20 MiB; 20 MiB; 200 000 (§5.4) | when tables are read |
 | entities of a collection that pages may reference | 5 000; above it a collection is file-only: outputs, no references, no embedding | when tables are read |
+| a collection over 5 000 entities or 5 MiB | refused in this version: file-only (output-only) collections come with the change that adds outputs | when tables are read |
 | normalized size of such a collection | 5 MiB (5 242 880 bytes) of its rows blob | when tables are read |
 | a whole collection inside one block field | 500 entities and 262 144 bytes of HTML | when blocks read collections |
 | uses on one page | 2 000; the record at most 524 288 bytes | now, by the record functions |
@@ -516,9 +573,11 @@ is truncated.
 | `COLLECTION_CONFIG_INVALID` | a model or collection file breaks a rule of §2 or §3, or the files of a site do not fit together (§3.6) |
 | `COLLECTION_NOT_PUBLIC` | a key, display, output field or block field reads a non-public field; an output has no `fields`; P4 |
 | `COLLECTION_KEY_DUPLICATE` | two rows of one scope have one key, also when they differ only in case |
-| `COLLECTION_HEADER` | a mapped column is missing, or a mapped header occurs twice (§5.1) |
+| `COLLECTION_HEADER` | a mapped column is missing, or a mapped header occurs twice (§5.1, §5.4) |
+| `COLLECTION_NEEDS_SYNC` | the raw table lacks a column the compiling code maps: no sync read it (§5.1) |
 | `ROW_INVALID` | a value does not fit its type or a check, a required value or a key is missing (§5.1); a listed JSON pointer holds an object or a list (§5.2) |
-| `COLLECTION_TOO_LARGE` | a collection or block limit of §7 |
+| `COLLECTION_TOO_LARGE` | a collection or block limit of §7, a table file limit of §5.4 |
+| `INPUT_INVALID` | a table file is not UTF-8 or not a table of its format (§5.4) |
 
 A refusal of a file names the file and the JSON path of the refused part:
 `models/event.json $.fields[2].pattern: is not an RE2 pattern (…)`. The reference implementation also gives the

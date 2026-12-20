@@ -32,6 +32,14 @@ export {
   type RowRule,
   type Scope,
 } from './structured/collection.js';
+export {
+  COLLECTION_ENTITIES,
+  COLLECTION_ROWS_BYTES,
+  columnRequests,
+  derive,
+  type Derived,
+  type DeriveOptions,
+} from './structured/derive.js';
 export { type Display, displayFields } from './structured/display.js';
 export { FIELD_TYPES, type FieldType, type ModelField } from './structured/model-field.js';
 export { fieldOf, type Model, parseModel } from './structured/model.js';
@@ -58,6 +66,22 @@ export {
   rulesBlob,
 } from './structured/records.js';
 export { checkCollectionSite, type CollectionSite } from './structured/site.js';
+export {
+  CHECKPOINT_ROWS,
+  type ColumnRequest,
+  parseRawTable,
+  type RawRow,
+  type RawTable,
+  readTable,
+  TABLE_FORMATS,
+  TABLE_LIMITS,
+  tableBytes,
+  tableDigest,
+  type TableFormat,
+  tableFormatOf,
+  type TableLimits,
+  type WorkOptions,
+} from './structured/table.js';
 export {
   type EntityUse,
   type FileDigests,

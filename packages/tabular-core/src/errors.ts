@@ -10,7 +10,10 @@ export type TabularErrorCode =
   | 'LIMIT_EXCEEDED'
   | 'COLLECTION_CONFIG_INVALID'
   | 'COLLECTION_NOT_PUBLIC'
-  | 'COLLECTION_KEY_DUPLICATE';
+  | 'COLLECTION_KEY_DUPLICATE'
+  | 'COLLECTION_HEADER'
+  | 'COLLECTION_NEEDS_SYNC'
+  | 'COLLECTION_TOO_LARGE';
 
 export class TabularError extends Error {
   readonly code: TabularErrorCode;
