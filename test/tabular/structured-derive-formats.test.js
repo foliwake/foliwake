@@ -164,3 +164,53 @@ test('cancellation is checked every 1 000 rows, in reading and in deriving', T, 
   };
   assert.throws(() => derive(table, model, collection, { signal }), /stopped/);
 });
+
+/** A signal that aborts at its `at`-th check, and counts the checks. */
+function abortingAt(at) {
+  const controller = new AbortController();
+  const signal = {
+    checks: 0,
+    throwIfAborted() {
+      signal.checks += 1;
+      if (signal.checks === at) controller.abort(new Error('cancelled mid-read'));
+      controller.signal.throwIfAborted();
+    },
+  };
+  return signal;
+}
+
+test('a read is cancelled in its middle, in every format, before the rest is parsed', T, () => {
+  const n = CHECKPOINT_ROWS * 5;
+  const files = {
+    csv: `id\n${Array.from({ length: n }, (_, i) => `k${i}`).join('\n')}\n`,
+    json: `[${Array.from({ length: n }, (_, i) => `{"id":"k${i}"}`).join(',')}]`,
+    jsonl: `${Array.from({ length: n }, (_, i) => `{"id":"k${i}"}`).join('\n')}\n`,
+  };
+  for (const format of FORMATS) {
+    const { model, collection } = siteOf([ID], `data/t.${format}`);
+    const signal = abortingAt(3);
+    assert.throws(
+      () => readTable(bytes(files[format]), format, columnRequests(model, collection), TABLE_LIMITS, { signal }),
+      /cancelled mid-read/,
+      format,
+    );
+    assert.ok(signal.checks < 10, `${format}: stopped at the third checkpoint, not at the end`);
+  }
+});
+
+test('a JSON array is refused at its row limit while it is traversed, and its own syntax is checked', T, () => {
+  const { model, collection } = siteOf([ID], 'data/t.json');
+  const requests = columnRequests(model, collection);
+  const many = `[${Array.from({ length: 5_000 }, () => '{}').join(',')}`; // never closed: the limit comes first
+  assert.throws(() => readTable(bytes(many), 'json', requests, { ...TABLE_LIMITS, maxRows: 10 }), {
+    code: 'COLLECTION_TOO_LARGE',
+  });
+  for (const text of ['[{"id":"a"},]', '[{"id":"a"}] x', '[{"id":"a"} {"id":"b"}]', '{"id":"a"}', '[{"id":"a"']) {
+    assert.throws(() => readTable(bytes(text), 'json', requests), { code: 'INPUT_INVALID' }, text);
+  }
+  const table = readTable(bytes(' [ {"id":"a"} , {"id":"b","x":[1,{"y":"]"}]} ] '), 'json', requests);
+  assert.deepEqual(table.rows, [
+    { at: 1, cells: ['"a"'] },
+    { at: 2, cells: ['"b"'] },
+  ]);
+});

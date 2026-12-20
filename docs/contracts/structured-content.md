@@ -453,7 +453,8 @@ refused when it is not UTF-8, not a table of its format, or has a member name tw
   it is not canonical JSON, because a cell keeps the source's text as it is (also text that is not NFC).
 
 **Limits while reading**: the file at most 20 MiB, at most 200 000 rows, and the raw table at most 20 MiB;
-over one is `COLLECTION_TOO_LARGE`, and nothing is truncated. Rows are handled as the parser completes them, and each
+over one is `COLLECTION_TOO_LARGE`, and nothing is truncated. Rows are handled as the parser completes them (a JSON
+array element by element: each is found by its brackets, then checked and parsed alone), and each
 is counted against the row and byte limits before it is kept, so no read holds more than its limits. `derive` holds
 its taken rows to the entity and byte limits of §7 while it takes them and keeps the first 20 row problems and a count.
 Reading and deriving check for cancellation every 1 000 rows.
