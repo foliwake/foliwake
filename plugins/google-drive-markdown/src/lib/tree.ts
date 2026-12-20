@@ -48,8 +48,10 @@ export type TreeListing = {
    * claimant, the first listed first; none of them is in `byPath`
    */
   collisions: Map<string, Entry[]>;
-  /** Google Sheets by path, every one of that name (`readSheets`): the tables collections may name */
-  sheets: Map<string, string[]>;
+  /** The requested Google Sheets by path (`sheetPaths`): the first ID, and how many share the path */
+  sheets: Map<string, { id: string; count: number }>;
+  /** The ID of the folder listed as the root of the tree */
+  root: string;
 };
 
 /**
@@ -136,7 +138,8 @@ export async function listTree(
   for (const path of collisions.keys()) {
     byPath.delete(path);
   }
-  return { byPath, warnings, hidden: state.counts.hidden, folders, mode, collisions, sheets: state.sheets };
+  const { sheets } = state;
+  return { byPath, warnings, hidden: state.counts.hidden, folders, mode, collisions, sheets, root: root.id };
 }
 
 /** Adds the non-trashed files of one listed page to the children of their parents in `found`. */

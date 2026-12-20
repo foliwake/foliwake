@@ -8,15 +8,21 @@ import type { OperationContext, ReadTableRequest, SheetCell, SheetTable } from '
 import { sheetColumnIndexes, sheetGridProblem } from 'foliwake/plugin-helpers';
 
 import { columnBatches, headerUrl, metaUrl } from './sheets-api.js';
-import { answerTab, metaOf, type Range, shownText, type Tab, typedCell, unexpected } from './sheets-cells.js';
+import { answerTab, checkRange, metaOf, type Range, type Tab, unexpected } from './sheets-answer.js';
+import { shownText, typedCell } from './sheets-cells.js';
 import { SourceFailure } from './source-failure.js';
 
 export { SHEET_MIME, SHEETS_SPREADSHEETS } from './sheets-api.js';
 
-/** What the reader needs of a session: a Sheets API JSON GET, and the Drive `version` of a file (null: none). */
+/** What the reader needs of a session: a Sheets API JSON GET, and the Sheet's revision marker. */
 export interface SheetsAccess {
   getJson(op: OperationContext, url: string, what: string): Promise<unknown>;
-  driveVersion(op: OperationContext, fileId: string): Promise<string | null>;
+  /**
+   * The Drive `version` of the Sheet (null: Drive gives none), read with its metadata, after checking that the file
+   * is still a Google Sheet, not in the trash and inside the source's folder. Throws a SourceFailure when it is gone
+   * or no longer the source's Sheet: such a read is never kept.
+   */
+  marker(op: OperationContext, fileId: string): Promise<string | null>;
 }
 
 /** A tab read: its typed table and the revision marker, or the tab is not in the spreadsheet. */
@@ -41,15 +47,18 @@ function chooseTab(tabs: Tab[], wanted: string | null): Tab | null {
 async function headersOf(access: SheetsAccess, op: OperationContext, id: string, tab: Tab): Promise<string[]> {
   const json = await access.getJson(op, headerUrl(id, tab.title, tab.columns), 'header row');
   const { tab: now, ranges } = answerTab(json, tab.sheetId, 'header row');
-  if (now.rows !== tab.rows || now.columns !== tab.columns || ranges.length !== 1) throw new Changed();
+  if (now.rows !== tab.rows || now.columns !== tab.columns) throw new Changed();
+  if (ranges.length !== 1) throw unexpected('header row');
+  checkRange(ranges[0]!, 1, tab.columns, 'header row');
   const row = ranges[0]!.rows[0] ?? [];
-  return Array.from({ length: tab.columns }, (_, i) => shownText(row[i]));
+  return Array.from({ length: tab.columns }, (_, i) => shownText(row[i], 'header row'));
 }
 
 /** The cells of one range below its header, after checking the range begins with `header` at `column`. */
-function columnCells(range: Range, column: number, header: string): (SheetCell | null)[] {
+function columnCells(range: Range, column: number, header: string, rows: number): (SheetCell | null)[] {
   if (range.startRow !== 0 || range.startColumn !== column) throw unexpected('columns');
-  if (shownText(range.rows[0]?.[0]) !== header) throw new Changed();
+  checkRange(range, rows, 1, 'columns');
+  if (shownText(range.rows[0]?.[0], 'columns') !== header) throw new Changed();
   const cells = range.rows.slice(1).map((row) => typedCell(row[0], 'columns'));
   while (cells.length > 0 && cells.at(-1) === null) cells.pop();
   return cells;
@@ -64,7 +73,7 @@ async function columnsOf(access: SheetsAccess, op: OperationContext, id: string,
     if (now.rows !== tab.rows || now.columns !== tab.columns) throw new Changed();
     if (ranges.length !== batch.columns.length) throw unexpected('columns');
     batch.columns.forEach((column, i) => {
-      data.push({ column, cells: columnCells(ranges[i]!, column, headers[column]!) });
+      data.push({ column, cells: columnCells(ranges[i]!, column, headers[column]!, tab.rows) });
     });
   }
   return data;
@@ -78,7 +87,7 @@ interface Header {
 
 /** One read of the tab; Changed when a check fails. */
 async function readOnce(access: SheetsAccess, op: OperationContext, id: string, request: ReadTableRequest) {
-  const before = await access.driveVersion(op, id);
+  const before = await access.marker(op, id);
   const meta = metaOf(await access.getJson(op, metaUrl(id), 'spreadsheet'));
   const tab = chooseTab(meta.tabs, request.tab);
   if (tab === null || !tab.grid) {
@@ -91,7 +100,7 @@ async function readOnce(access: SheetsAccess, op: OperationContext, id: string, 
   const wanted = sheetColumnIndexes(headers, request.headers);
   checkGrid(tab, wanted.length, request);
   const data = wanted.length === 0 ? [] : await columnsOf(access, op, id, tab, { headers, wanted });
-  if ((await access.driveVersion(op, id)) !== before) throw new Changed();
+  if ((await access.marker(op, id)) !== before) throw new Changed();
   const { timeZone } = meta;
   const table: SheetTable = { schema: 'sheet-table/1', tab: tab.title, timeZone, ...gridOf(tab), headers, data };
   return { kind: 'ready', table, revision: before === null ? null : `version:${before}` } satisfies TabRead;

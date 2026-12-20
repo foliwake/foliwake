@@ -19,8 +19,8 @@ export type WalkState = {
   duplicates: Duplicate[];
   counts: { hidden: number };
   collisions: Map<string, Entry[]>;
-  /** Google Sheets by folder-relative path (kind sheet): the IDs of every Sheet of that name */
-  sheets: Map<string, string[]>;
+  /** The requested Google Sheets by folder-relative path (kind sheet): the first ID, and how many share the path */
+  sheets: Map<string, { id: string; count: number }>;
 };
 
 /** One row of a folder, with its name and path as the rules read them. */
@@ -68,7 +68,7 @@ function walkRow(
   if (relevant && isExtraCopy(row, leaks, names, state.duplicates)) return null;
   warnSkipped(ctx, row, state.warnings);
   const entry = entryOf(raw, row.kind === 'doc' ? docPath(folder.rel, name) : rel, row.kind, secretName, leaks);
-  if (row.kind === 'sheet') state.sheets.set(rel, [...(state.sheets.get(rel) ?? []), entry.id]);
+  if (row.kind === 'sheet' && ctx.sheetPaths?.has(rel)) countSheet(state.sheets, rel, entry.id);
   if (row.kind === 'doc') entry.shown = rel;
   if (claimsTakenPath(state.byPath, state.collisions, entry)) return null;
   // A relevant entry wins over an irrelevant one of the same name (e.g. a Google Doc named like a file).
@@ -176,4 +176,10 @@ function claimsTakenPath(byPath: Map<string, Entry>, collisions: Map<string, Ent
   if (!existing || !pages || (existing.kind !== 'doc' && entry.kind !== 'doc')) return false;
   collisions.set(entry.path, [existing, entry]);
   return true;
+}
+
+/** Counts one more Sheet at `path`, keeping the first one's ID (only requested paths are counted). */
+function countSheet(sheets: WalkState['sheets'], path: string, id: string): void {
+  const known = sheets.get(path);
+  sheets.set(path, known ? { ...known, count: known.count + 1 } : { id, count: 1 });
 }

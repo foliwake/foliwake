@@ -5,7 +5,7 @@
 import type { OperationContext, ReadTableRequest, TableResult } from 'foliwake/plugin-api';
 
 import type { DriveFolder } from './drive.js';
-import { readSheetTab, type SheetsAccess } from './sheets-read.js';
+import { readSheetTab, SHEET_MIME, type SheetsAccess } from './sheets-read.js';
 import type { Scan, SessionState } from './session-state.js';
 import { SourceFailure } from './source-failure.js';
 
@@ -14,31 +14,59 @@ export const SCOPE_FIX =
   'Reconnect the Google account of this source and allow it to see Google Sheets (spreadsheets.readonly); ' +
   'connections made before Sheets were read must be renewed once. Enable the Google Sheets API of the project.';
 
-/** The folder's Sheets by name, once per scan. */
-const sheetsOfScan = new WeakMap<Scan, Promise<Map<string, string[]>>>();
+const missing = (message: string) => new SourceFailure('COLLECTION_TABLE_MISSING', message);
 
-async function listSheets(state: SessionState, folder: DriveFolder, op: OperationContext) {
-  const byName = new Map<string, string[]>();
+/** At most this many Google Sheets in the configured folder. */
+const MAX_SHEETS = 50_000;
+
+/** A requested name in the folder: the first Sheet's ID, and how many Sheets have the name. */
+type Found = { id: string; count: number };
+
+/** The folder's Sheets of the requested names, once per scan and set of names. */
+const sheetsOfScan = new WeakMap<Scan, { names: Set<string>; found: Promise<Map<string, Found>> }>();
+
+/** The Sheets named `names` in the folder; only those are kept, every Sheet counted against MAX_SHEETS. */
+async function listSheets(state: SessionState, folder: DriveFolder, names: Set<string>, op: OperationContext) {
+  const found = new Map<string, Found>();
   let pageToken: string | null = null;
+  let listed = 0;
   do {
     const page = await state.listSheets(op, folder, pageToken);
+    listed += page.files.length;
+    if (listed > MAX_SHEETS) {
+      throw new SourceFailure('SOURCE_LIMIT_EXCEEDED', `the folder holds more than ${MAX_SHEETS} Google Sheets`, {
+        fix: 'Move Sheets that no collection reads to another folder.',
+      });
+    }
     for (const file of page.files) {
-      if (!file.trashed) byName.set(file.name, [...(byName.get(file.name) ?? []), file.id]);
+      if (file.trashed || !names.has(file.name)) continue;
+      const known = found.get(file.name);
+      found.set(file.name, known ? { ...known, count: known.count + 1 } : { id: file.id, count: 1 });
     }
     pageToken = page.next;
   } while (pageToken !== null);
-  return byName;
+  return found;
+}
+
+/** The names a scan looks for: the tabs the engine named in create(), and `name`. */
+function namesOf(state: SessionState, name: string): Set<string> {
+  return new Set([...(state.ctx.tables ?? []).map((table) => table.path), name]);
 }
 
 /** The ID of the folder's one Sheet named `name`, or null; two of one name are refused. */
 async function sheetIn(state: SessionState, scan: Scan, name: string, op: OperationContext): Promise<string | null> {
-  if (!sheetsOfScan.has(scan)) sheetsOfScan.set(scan, listSheets(state, scan.folder!, op));
-  const ids = (await sheetsOfScan.get(scan)!).get(name) ?? [];
-  if (ids.length > 1) {
-    const message = `the folder holds ${ids.length} Google Sheets named "${name}"; the table is ambiguous`;
+  let cached = sheetsOfScan.get(scan);
+  if (!cached?.names.has(name)) {
+    const names = namesOf(state, name);
+    cached = { names, found: listSheets(state, scan.folder!, names, op) };
+    sheetsOfScan.set(scan, cached);
+  }
+  const found = (await cached.found).get(name);
+  if (found !== undefined && found.count > 1) {
+    const message = `the folder holds ${found.count} Google Sheets named "${name}"; the table is ambiguous`;
     throw new SourceFailure('SOURCE_UNSUPPORTED', message, { fix: 'Rename or delete the extra copies.' });
   }
-  return ids[0] ?? null;
+  return found?.id ?? null;
 }
 
 /** The scope check, once per session: the Sheets token must be granted spreadsheets.readonly. */
@@ -56,10 +84,23 @@ async function checkScope(state: SessionState, op: OperationContext): Promise<vo
   state.sheets.checked.done = true;
 }
 
-function accessOf(state: SessionState): SheetsAccess {
+/**
+ * The marker of the Sheet `name`, after checking its metadata: still a Google Sheet, not in the trash, in the
+ * configured folder. A file Drive no longer shows is refused apart from a file without a `version`.
+ */
+async function markerOf(state: SessionState, folder: DriveFolder, name: string, op: OperationContext, id: string) {
+  const file = await state.getFile(op, id, 'Google Sheet metadata');
+  if (file === null) throw missing(`the Google Sheet "${name}" is gone or no longer shared with this source`);
+  if (file.mimeType !== SHEET_MIME || file.trashed || !file.parents.includes(folder.id)) {
+    throw missing(`the Google Sheet "${name}" is no longer in the configured folder`);
+  }
+  return file.version;
+}
+
+function accessOf(state: SessionState, folder: DriveFolder, name: string): SheetsAccess {
   return {
     getJson: (op, url, what) => state.sheets.getJson(op, url, `Google Sheets ${what}`, { fixScope: SCOPE_FIX }),
-    driveVersion: async (op, id) => (await state.getFile(op, id, 'Google Sheet metadata'))?.version ?? null,
+    marker: (op, id) => markerOf(state, folder, name, op, id),
   };
 }
 
@@ -74,8 +115,6 @@ function answerOf(state: SessionState, request: ReadTableRequest): Answer {
   };
 }
 
-const missing = (message: string) => new SourceFailure('COLLECTION_TABLE_MISSING', message);
-
 async function readFound(state: SessionState, scan: Scan, request: ReadTableRequest, op: OperationContext) {
   const answer = answerOf(state, request);
   if (scan.folder === null) return answer('missing', missing('Sheets are read from the configured folder only'));
@@ -83,7 +122,7 @@ async function readFound(state: SessionState, scan: Scan, request: ReadTableRequ
   const id = await sheetIn(state, scan, request.path, op);
   if (id === null) return answer('missing', missing(`the folder has no Google Sheet named "${request.path}"`));
   await checkScope(state, op);
-  const read = await readSheetTab(accessOf(state), op, id, request);
+  const read = await readSheetTab(accessOf(state, scan.folder, request.path), op, id, request);
   if (read.kind === 'missing') return answer('missing', missing(`Google Sheet "${request.path}": ${read.why}`));
   return { kind: 'ready', path: request.path, tab: request.tab, table: read.table, revision: read.revision } as const;
 }
