@@ -106,6 +106,7 @@ interface FailedResult {
 function printBlockWarnings(warnings: readonly BlockDefinitionWarning[] | undefined): void {
   for (const warning of warnings ?? []) {
     console.log(`Warning: ${warning.message}`);
+    if (warning.code.startsWith('COLLECTION_')) continue; // its message says what to do
     console.log('  Check these pages with the new code in preview; republish them to compile them with the new definition.');
   }
 }

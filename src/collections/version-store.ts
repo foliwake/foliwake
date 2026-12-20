@@ -48,3 +48,16 @@ export async function readVersionRecord(store: Pick<Store, 'get'>, id: string): 
   }
   return record;
 }
+
+/** The rules blob a version names, checked against its digest; null when the version or the blob is not stored. */
+export async function readVersionRules(store: Pick<Store, 'get'>, id: string): Promise<JsonValue | null> {
+  const record = (await readVersionRecord(store, id)) as { rules?: unknown } | null;
+  if (record === null || typeof record.rules !== 'string') return null;
+  const object = await store.get(blobKey(record.rules));
+  if (object.status !== 'ok') return null;
+  const blob = JSON.parse(object.body.toString('utf8')) as JsonValue;
+  if (digestOf(blob) !== record.rules) {
+    throw new CollectionStoreIntegrity(`${blobKey(record.rules)} does not hash to its name`);
+  }
+  return blob;
+}

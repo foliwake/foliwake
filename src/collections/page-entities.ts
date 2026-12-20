@@ -146,6 +146,23 @@ export async function loadPageEntities(
   return { collections, defaultLanguage, pictures };
 }
 
+/**
+ * The entities with the collections that pages were bound to and the compiling code no longer has: a reference to
+ * one is an error on its page (COLLECTION_REMOVED), never plain code (structured-content.md §6.8). Null when there
+ * are neither.
+ */
+export function withRemoved(
+  entities: PageEntities | null,
+  removed: readonly string[],
+  defaultLanguage: string,
+): PageEntities | null {
+  if (removed.length === 0) return entities;
+  const collections = new Map(entities?.collections ?? []);
+  const message = 'the site code no longer has this collection';
+  for (const name of removed) collections.set(name, { kind: 'unavailable', name, code: 'COLLECTION_REMOVED', message });
+  return { defaultLanguage, ...entities, collections };
+}
+
 function versionOf(item: PageCollection): string {
   if (item.kind === 'derived') return item.version.id;
   return item.kind === 'unavailable' ? `unavailable:${item.code}:${item.message}` : 'unresolved';

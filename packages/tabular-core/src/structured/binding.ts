@@ -4,6 +4,7 @@ import { canonicalJsonBytes, type JsonValue } from '@foliwake/indexed-file';
 
 import { sameNames } from './names.js';
 import { bytesDigest, type Digest } from './records.js';
+import { reuseRefusal } from './reuse.js';
 import { type EntityUse, usesRecordBytes } from './uses.js';
 
 /** Bytes of one binding on a content entry: a cap of its own. */
@@ -46,9 +47,12 @@ export function entityBinding(
   return { binding, record };
 }
 
-/** Until model changes are supported, the rules of a bound version fit the compiling code only when equal. */
-export function rulesFit(bound: Digest, compiling: Digest): boolean {
-  return bound === compiling;
+/**
+ * The rules blob of a bound version fits the compiling code's when the version can answer under them: equal rules,
+ * or rules that read a subset of what it holds (§6.8, reuse.ts).
+ */
+export function rulesFit(bound: JsonValue, compiling: JsonValue): boolean {
+  return reuseRefusal(bound, compiling) === null;
 }
 
 export interface KeepQuestion {
@@ -58,8 +62,8 @@ export interface KeepQuestion {
   previousUses: Uint8Array;
   /** The uses record the page has now, computed from what it renders. */
   currentUses: Uint8Array;
-  /** For every bound collection: the rules digest of the bound version and that of the compiling code. */
-  rules: Readonly<Record<string, { bound: Digest; compiling: Digest }>>;
+  /** For every bound collection: the rules blob of the bound version and that of the compiling code. */
+  rules: Readonly<Record<string, { bound: JsonValue; compiling: JsonValue }>>;
 }
 
 /** The rules must be asked about every bound collection and no other: a missing one would pass unseen. */

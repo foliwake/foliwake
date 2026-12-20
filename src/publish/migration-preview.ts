@@ -4,9 +4,10 @@
 import { noteBoundPages, snapshotItem } from './preview-evidence.js';
 import { putContentRelease } from '@foliwake/versioned-repository/foliwake-records';
 
-import { refuseChangedRules } from './binding-checks.js';
 import { type CodeArtifact, verifyCodeArtifact } from './code.js';
+import { type MigrationPins, migrationPins } from './collection-warnings.js';
 import type { codeRules } from './code-capture.js';
+import type { PinnedVersions } from '../collections/stored-versions.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import type { LiveState } from './live-state.js';
@@ -44,7 +45,13 @@ import * as timings from '../observability/timings.js';
 type PinAndPrepare = {
   pinAndPrepare: (
     intent: PublishIntent,
-    options: { pageIds: string[] | null; keyPrefix: KeyPrefix; compilation: CodeReleaseId },
+    options: {
+      pageIds: string[] | null;
+      keyPrefix: KeyPrefix;
+      compilation: CodeReleaseId;
+      pinned?: ReadonlyMap<string, PinnedVersions>;
+      removed?: readonly string[];
+    },
   ) => Promise<{ prepared: PreparedEntry[]; sourcePages: string[] }>;
 };
 type PreviewCommit = ReturnType<typeof migrationPreviewCommit>;
@@ -57,13 +64,17 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
   const { checkDataLimit } = steps;
   const { preparePreviewSiteRelease, commitLoop } = steps;
 
+  // `live`: the live versions each page is built from, and the collections the code no longer has (migrationPins).
   async function prepareMigrationEntries(
     intent: PublishIntent,
     codeRelease: CodeReleaseId,
+    live: Pick<MigrationPins, 'pins' | 'removed'>,
   ): Promise<{ prepared: PreparedEntry[]; sourcePages: string[] }> {
+    const mode = { pageIds: intent.pages, keyPrefix: PREVIEW_PREFIX as KeyPrefix, compilation: codeRelease };
+    const pinned = live.pins.size === 0 ? {} : { pinned: live.pins };
     try {
       return await timings.phase('content.prepare', () =>
-        pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: PREVIEW_PREFIX, compilation: codeRelease }),
+        pinAndPrepare(intent, { ...mode, ...pinned, removed: live.removed }),
       );
     } catch (error) {
       if (!(error instanceof PublishError) || error.code !== 'PUBLISH_PAGE_NOT_FOUND') throw error;
@@ -122,13 +133,17 @@ export function migrationPreviewBuild(core: PublisherCore, steps: MigrationPrevi
   const { store, readRecord } = core;
   const { refuseDefaultForSources, prepareMigrationEntries, commitMigrationPreview } = steps;
 
-  // Until model changes are supported, code that changes the rules of a collection live pages show (§6.8).
-  async function refuseLiveRulesChange(intent: PublishIntent, codeRelease: CodeReleaseId): Promise<void> {
+  // The live versions each page is rebuilt from, when they can answer under the new code; the pages of the others
+  // are listed on the operation (structured-content.md §6.8).
+  async function livePins(intent: PublishIntent, codeRelease: CodeReleaseId): Promise<MigrationPins> {
     const live = intent.live_base?.site_release;
-    if (!live) return;
+    if (!live) return { pins: new Map(), warnings: [], removed: [] };
     const sr = await readRecord('site-release', siteReleaseKey(live));
     const cr = await readRecord('content-release', contentReleaseKey(sr.content_release));
-    await refuseChangedRules(core, Object.values(cr.entries), codeRelease);
+    const pins = await migrationPins(core, Object.values(cr.entries), codeRelease);
+    if (pins.warnings.length > 0) intent.block_warnings = pins.warnings;
+    else delete intent.block_warnings;
+    return pins;
   }
 
   const checkedArtifact = async (code: CodeReleaseId): Promise<CodeArtifact> =>
@@ -143,8 +158,8 @@ export function migrationPreviewBuild(core: PublisherCore, steps: MigrationPrevi
     { added, removed }: { added: readonly string[]; removed: readonly string[] },
   ): Promise<PublishResult> {
     const artifact = await checkedArtifact(codeRelease);
-    await refuseLiveRulesChange(intent, codeRelease);
-    const { prepared, sourcePages } = await prepareMigrationEntries(intent, codeRelease);
+    const live = await livePins(intent, codeRelease);
+    const { prepared, sourcePages } = await prepareMigrationEntries(intent, codeRelease, live);
     timings.count('pages.built', prepared.length);
     const entries: Record<string, ContentEntry> = {};
     for (const p of prepared) entries[p.path] = p.entry;

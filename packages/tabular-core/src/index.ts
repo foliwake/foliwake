@@ -72,6 +72,7 @@ export {
   NORMALIZER,
   rulesBlob,
 } from './structured/records.js';
+export { fieldsMadePrivate, reuseRefusal } from './structured/reuse.js';
 export { publicTexts, type PublicTexts, versionPublicTexts } from './structured/public-texts.js';
 export { checkCollectionSite, type CollectionSite } from './structured/site.js';
 export {

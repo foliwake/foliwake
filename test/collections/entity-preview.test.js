@@ -297,20 +297,29 @@ describe('entity references in a preview', () => {
     assert.deepEqual((await json(`bindings/v1/evidence/${selected.sr}.json`)).pages.history, before);
   });
 
-  test('changed rules with an equal uses record rebind the page', T, async () => {
+  test('rules its version can answer keep the binding; other rules rebind the page', T, async () => {
     const before = (await previewed('history')).entry.metadata.entities;
-    const fields = MODEL.fields.map((f) => (f.name === 'note' ? { ...f, maxLength: 500 } : f));
-    await workspace.write('models/event.json', JSON.stringify({ ...MODEL, fields }));
-    await workspace.commit('a longer note');
-    const prepared = await publisher.prepareCode({ requestedBy: 'test' });
-    done(prepared);
-    const after = (await previewed('history', { compilationCode: prepared.codeRelease })).entry.metadata.entities;
+    const noteCode = async (note, message) => {
+      const fields = MODEL.fields.map((f) => (f.name === 'note' ? { ...f, ...note } : f));
+      await workspace.write('models/event.json', JSON.stringify({ ...MODEL, fields }));
+      await workspace.commit(message);
+      const prepared = await publisher.prepareCode({ requestedBy: 'test' });
+      done(prepared);
+      return prepared.codeRelease;
+    };
+    const longer = await noteCode({ maxLength: 500 }, 'a longer note');
+    const kept = (await previewed('history', { compilationCode: longer })).entry.metadata.entities;
+    assert.deepEqual(kept, before, 'a wider limit: the version answers under the new rules, the binding is kept');
+    const shorter = await noteCode({ maxLength: 50 }, 'a shorter note');
+    const after = (await previewed('history', { compilationCode: shorter })).entry.metadata.entities;
     assert.equal(after.uses, before.uses, 'the page shows the same');
-    assert.notEqual(after.versions.events, before.versions.events, 'a version under the new rules');
-    // `history` is live (published above), bound to a version of the old rules: until model changes are supported,
-    // code that changes them is refused.
-    const promoted = await publisher.promoteCode({ codeRelease: prepared.codeRelease, requestedBy: 'test' });
-    assert.equal(promoted.error?.code ?? promoted.code, 'PUBLISH_COLLECTION_RULES_CHANGED', JSON.stringify(promoted));
+    assert.notEqual(after.versions.events, before.versions.events, 'a tighter check: a version under the new rules');
+    // `history` is live (published above), bound to a version of the old rules: the promotion keeps it and warns.
+    const promoted = await publisher.promoteCode({ codeRelease: shorter, requestedBy: 'test' });
+    done(promoted);
+    const warned = (promoted.blockWarnings ?? []).find((w) => w.code === 'COLLECTION_CONFIG_CHANGED');
+    assert.equal(warned?.block, 'events', JSON.stringify(promoted));
+    assert.ok(warned.pages.includes('history'), JSON.stringify(warned));
   });
 });
 

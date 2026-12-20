@@ -20,12 +20,14 @@ export interface BlockDefinitionWarning {
     | 'BLOCKS_DEFINITION_CHANGED'
     | 'BLOCKS_DEFINITION_REMOVED'
     | 'REFERENCES_TABLE_CHANGED'
-    | 'REFERENCES_TABLE_REMOVED';
-  /** the block; REFERENCES_*: the reference kind */
+    | 'REFERENCES_TABLE_REMOVED'
+    | 'COLLECTION_CONFIG_CHANGED'
+    | 'COLLECTION_NEEDS_SYNC';
+  /** the block; REFERENCES_*: the reference kind; COLLECTION_*: the collection */
   block: string;
   /** the code the pages are (or will be) served with */
   code_release: CodeReleaseId;
-  /** the definition signature the pages were compiled with */
+  /** the definition signature the pages were compiled with; COLLECTION_*: the rules digest of their versions */
   old_signature: string;
   new_signature: string | null;
   page_count: number;
@@ -48,7 +50,7 @@ interface SignatureGroup {
 }
 
 /** The pages of a group as a warning lists them. */
-interface PageListing {
+export interface PageListing {
   count: number;
   listed: string[];
   /** the listed IDs for the message, with "and N more" when there are more */
@@ -155,7 +157,12 @@ function byNameThenSignature(a: SignatureGroup, b: SignatureGroup): number {
 }
 
 function pageListing(group: SignatureGroup): PageListing {
-  const sorted = [...group.pages].sort();
+  return listPages(group.pages);
+}
+
+/** Pages as a warning lists them: sorted, at most WARNING_PAGES by ID, and how many more. */
+export function listPages(pages: Iterable<string>): PageListing {
+  const sorted = [...new Set(pages)].sort();
   const listed = sorted.slice(0, WARNING_PAGES);
   const more = sorted.length - listed.length;
   return { count: sorted.length, listed, named: listed.join(', ') + (more > 0 ? ` and ${more} more` : '') };

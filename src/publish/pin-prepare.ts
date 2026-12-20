@@ -4,10 +4,11 @@
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import type { CollectionSite, LeaksSecret } from '@foliwake/tabular-core';
 
+import { bindingsOf } from '../bindings/records.js';
 import { readCodeCollections } from '../collections/code-configs.js';
 import { releasePictures } from '../collections/code-pictures.js';
 import { entityBinder } from '../collections/entity-binder.js';
-import { loadPageEntities, type PageEntities } from '../collections/page-entities.js';
+import { loadPageEntities, type PageEntities, withRemoved } from '../collections/page-entities.js';
 import { type PinnedVersions, pinnedEntities, VersionUnavailable } from '../collections/stored-versions.js';
 import { reservedInputs, withReserved } from '../collections/reserved.js';
 import type { CollectionReading } from '../collections/reading.js';
@@ -124,31 +125,37 @@ async function reservedData(
   return { data: withReserved(pin.data, reserved) };
 }
 
-/** How the entities of a preparation are bound: by a preview, by live, or as a reviewed preview bound them. */
+/** How the entities of a preparation are bound: by a preview, by live, or from versions pinned per page. */
 export interface EntityMode {
   compilation: CodeReleaseId;
   keyPrefix: KeyPrefix;
-  /** A reviewed publication: page ID → the versions its reviewed entry names (src/collections/review-check.ts). */
-  reviewed?: ReadonlyMap<string, PinnedVersions> | undefined;
+  /**
+   * Page ID → the versions it is built from: in a reviewed publication those its reviewed entry names
+   * (src/collections/review-check.ts), in a migration preview its live versions that the new code can read
+   * (collection-warnings.ts). A pinned page binds exactly what it is built from.
+   */
+  pinned?: ReadonlyMap<string, PinnedVersions> | undefined;
+  /** The collections the pages were bound to that the code no longer has; absent: those of the previous entries. */
+  removed?: readonly string[] | undefined;
 }
 
 const PREVIEW_AGAIN = 'Preview the page again, review it, then publish. Nothing was published.';
 
-/** No previous entries: a reviewed page binds exactly what it is built from. */
+/** No previous entries: a pinned page binds exactly what it is built from. */
 const none = async () => new Map();
 
-/** The entities each reviewed page is built from: its stored versions. A version that cannot be read refuses. */
+/** The entities each pinned page is built from: its stored versions. A version that cannot be read refuses. */
 async function pinnedPages(
   store: PublisherCore['store'],
   site: CollectionSite,
   current: PageEntities,
-  reviewed: ReadonlyMap<string, PinnedVersions>,
+  pins: ReadonlyMap<string, PinnedVersions>,
   leaksSecret: LeaksSecret,
 ): Promise<Map<string, PageEntities>> {
   const of = pinnedEntities(store, site, current, leaksSecret);
   const pinned = new Map<string, PageEntities>();
   try {
-    for (const [pageId, versions] of reviewed) pinned.set(pageId, await of(versions));
+    for (const [pageId, versions] of pins) pinned.set(pageId, await of(versions));
   } catch (error) {
     if (!(error instanceof VersionUnavailable)) throw error;
     throw new PublishError('PUBLISH_BINDING_UNAVAILABLE', `${error.message}. ${PREVIEW_AGAIN}`);
@@ -165,32 +172,46 @@ async function compilationPictures(readStoredRecord: PublisherCore['readStoredRe
 
 /**
  * The entities pages are compiled with: each collection of the compilation code derived from its table
- * (structured-content.md §4.4), with the binder of the pages that reference them; in a reviewed publication, the
- * versions each reviewed page is bound to (§6.7). A page prepared again keeps its previous binding under the keep
- * rule (§6.4): the base preview's or live's entry, as the operation's channel says; a reviewed page is built from its
- * reviewed versions instead. Nothing on a site without the setting or a code without collections.
+ * (structured-content.md §4.4), with the binder of the pages that reference them; with pins, the versions each
+ * pinned page is built from (§6.7, §6.8). A page prepared again keeps its previous binding under the keep rule
+ * (§6.4): the base preview's or live's entry, as the operation's channel says; a pinned page is built from its pins
+ * instead. A collection the previous entries are bound to that the code no longer has is kept by name, so a
+ * reference to it is an error (§6.8). Nothing on a site without the setting, or without collections either way.
  */
 async function compiledEntities(
   core: Pick<PublisherCore, 'store' | 'readStoredRecord' | 'readRecord'>,
   reading: CollectionReading | null | undefined,
   intent: PublishIntent,
-  { compilation, keyPrefix, reviewed }: EntityMode,
+  { compilation, keyPrefix, pinned: pins, removed: named }: EntityMode,
 ) {
   if (!reading) return {};
   const site = await readCodeCollections(core.store, compilation, core.readStoredRecord);
-  if (site === null || site.collections.size === 0) return {};
+  const previous = pins === undefined ? once(() => previousEntries(core.readRecord, intent, keyPrefix)) : none;
+  const removed = named ?? removedCollections(site, (await previous()).values());
+  if ((site === null || site.collections.size === 0) && removed.length === 0) return {};
   // One reader per preparation, from the snapshots this operation pinned its pages with (structured-content.md §6.0).
   const tables = reading.tables(intent.inputs ?? null);
   const leaksSecret = await reading.secrets(); // resolved again for every preparation (§5.3)
   const pictures = await compilationPictures(core.readStoredRecord, compilation);
-  const pageEntities = await loadPageEntities(site, tables, SHELL_LANG, leaksSecret, pictures);
+  const loaded = await loadPageEntities(site, tables, SHELL_LANG, leaksSecret, pictures);
+  const pageEntities = withRemoved(loaded, removed, SHELL_LANG);
   if (pageEntities === null) return {};
-  const pin = (map: ReadonlyMap<string, PinnedVersions>) =>
-    pinnedPages(core.store, site, pageEntities, map, leaksSecret);
-  const pinned = reviewed === undefined ? undefined : await pin(reviewed);
-  const previous = reviewed === undefined ? once(() => previousEntries(core.readRecord, intent, keyPrefix)) : none;
+  const pin = (map: ReadonlyMap<string, PinnedVersions>, at: CollectionSite) =>
+    pinnedPages(core.store, at, pageEntities, map, leaksSecret);
+  const pinned = pins === undefined || site === null ? undefined : await pin(pins, site);
   const binder = entityBinder({ store: core.store, entities: pageEntities, pinned, previous });
   return { entities: { pageEntities, binder, ...(pinned === undefined ? {} : { pinned }) } };
+}
+
+/** The collections that `entries` are bound to and the code `site` no longer has, sorted. */
+function removedCollections(site: CollectionSite | null, entries: Iterable<{ metadata: object }>): string[] {
+  const names = new Set<string>();
+  for (const entry of entries) {
+    for (const name of Object.keys(bindingsOf(entry.metadata).entities?.versions ?? {})) {
+      if (site?.collections.has(name) !== true) names.add(name);
+    }
+  }
+  return [...names].sort();
 }
 
 /** pinAndPrepare: the pinned content root's pages prepared against a code release. */

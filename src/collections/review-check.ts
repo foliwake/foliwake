@@ -1,15 +1,15 @@
 // The pre-render check of a reviewed publication, entity domain (structured-content.md §6.7, step 1). Before a page
 // is built from the versions its reviewed entry names, each of them is checked against the code the page is compiled
-// with now: its rules fit (equal, until model changes are supported), and the mapping pinned in the preview evidence
-// of that page and collection equals that code's mapping. It is that one mapping, not any derivation the version
-// ever had: a version can be derived again under another mapping from other cells. A page without evidence, or
-// failing either check, is refused; a version the store no longer has makes the binding unavailable.
-import { type CollectionSite, digestOf, type Digest, mappingBlob, rulesBlob, rulesFit } from '@foliwake/tabular-core';
+// with now: its rules fit (it can answer under that code's rules, §6.8), and the mapping pinned in the preview
+// evidence of that page and collection equals that code's mapping. It is that one mapping, not any derivation the
+// version ever had: a version can be derived again under another mapping from other cells. A page without evidence,
+// or failing either check, is refused; a version the store no longer has makes the binding unavailable.
+import type { CollectionSite, Digest } from '@foliwake/tabular-core';
 
 import type { PageEvidence } from '../bindings/evidence.js';
 import type { Store } from '../store/types.js';
+import { codeCollection, versionFit } from './rules-fit.js';
 import type { PinnedVersions } from './stored-versions.js';
-import { readVersionRecord } from './version-store.js';
 
 /** A reviewed entry, as far as its entity binding goes. */
 export interface ReviewedEntry {
@@ -32,14 +32,6 @@ interface Checked {
 
 type EntityEvidence = NonNullable<PageEvidence['entities']>;
 
-/** The compiling code's rules and mapping digests of one collection; null when it has no such collection. */
-function compilingDigests(site: CollectionSite | null, name: string): { rules: Digest; mapping: Digest } | null {
-  const collection = site?.collections.get(name);
-  if (collection === undefined) return null;
-  const model = site!.models.get(collection.model)!;
-  return { rules: digestOf(rulesBlob(model, collection)), mapping: digestOf(mappingBlob(model, collection)) };
-}
-
 /** The evidence of a page when it names exactly the versions its entry is bound to; else null. */
 function fittingEvidence(versions: Record<string, string>, evidence: PageEvidence | undefined): EntityEvidence | null {
   const named = evidence?.entities;
@@ -57,16 +49,15 @@ async function collectionProblem(
   reviewed: { version: string; mapping: string },
 ): Promise<Omit<ReviewProblem, 'page'> | null> {
   const changed = (why: string) => ({ code: 'PUBLISH_PREVIEW_CHANGED' as const, why });
-  const compiling = compilingDigests(site, name);
+  const compiling = codeCollection(site, name);
   if (compiling === null) return changed(`the code that goes live has no collection "${name}"`);
-  const record = (await readVersionRecord(store, reviewed.version)) as { rules?: Digest } | null;
-  if (record === null) {
+  const fit = await versionFit(store, name, reviewed.version, compiling);
+  if (!fit.fits && fit.bound === null) {
     return { code: 'PUBLISH_BINDING_UNAVAILABLE', why: `the version of "${name}" it shows is no longer stored` };
   }
-  if (record.rules === undefined || !rulesFit(record.rules, compiling.rules)) {
-    return changed(
-      `the model or rules of "${name}" in the code that goes live differ from those it was previewed with`,
-    );
+  if (!fit.fits) {
+    const why = `differ from those it was previewed with, and its version cannot answer under them: ${fit.why}`;
+    return changed(`the model or rules of "${name}" in the code that goes live ${why}`);
   }
   if (reviewed.mapping !== compiling.mapping) {
     return changed(`the columns of "${name}" are mapped otherwise in the code that goes live`);

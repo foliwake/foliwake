@@ -164,13 +164,24 @@ test('file evidence: one digest per rendered file, and no other', T, () => {
 test('the keep-binding rule: byte-identical uses and fitting rules over every bound collection', T, () => {
   const event = binding('event');
   const bytes = (name) => lib.usesRecordBytes(binding(name).uses);
-  const same = { bound: `sha256:${'a'.repeat(64)}`, compiling: `sha256:${'a'.repeat(64)}` };
-  const changed = { bound: `sha256:${'a'.repeat(64)}`, compiling: `sha256:${'b'.repeat(64)}` };
+  const model = (label) => ({ label, key: 'id', fields: [], display: null, acknowledgePersonal: [] });
+  const rules = (rows, label = null) => ({
+    schema: 'collection-rules/1',
+    model: model(label),
+    rows,
+    scope: null,
+    normalizer: 'tabular-normalize/1',
+  });
+  const every = { kind: 'acknowledge' };
+  const same = { bound: rules(every), compiling: rules(every) };
+  const changed = { bound: rules(every), compiling: rules({ kind: 'when', field: 'ready', equals: true }) };
+  const relabelled = { bound: rules(every), compiling: rules(every, { en: 'Events' }) };
   const ask = (currentUses, rules) =>
     lib.keepsBinding({ previous: event.binding, previousUses: bytes('event'), currentUses, rules });
   assert.equal(ask(bytes('event'), { events: same, places: same }), true);
   assert.equal(ask(bytes('event-retargeted'), { events: same, places: same }), false);
   assert.equal(ask(bytes('event'), { events: same, places: changed }), false);
+  assert.equal(ask(bytes('event'), { events: relabelled, places: same }), true, 'rules its version can answer');
   assert.throws(() => ask(bytes('event'), {}), /every bound collection/);
   assert.throws(() => ask(bytes('event'), { events: same }), /every bound collection/);
   assert.throws(() => ask(bytes('event'), { 'events\nplaces': same }), /every bound collection/);

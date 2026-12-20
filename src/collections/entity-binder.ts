@@ -1,8 +1,9 @@
 // The entity binding of a page as a preview prepares it (structured-content.md §6.3–§6.5): the versions it was
 // rendered from and its uses record, which is uploaded with the page. A page prepared again keeps its previous
-// binding, byte for byte, when its uses record is byte-identical and the rules of every bound version fit the
-// compiling code (§6.4); so an unrelated row edit changes no entry. Either way the preview evidence names the
-// mapping of now. The versions a new binding names are written to the store the first time they are needed.
+// binding, byte for byte, when its uses record is byte-identical and every bound version can answer under the
+// compiling code's rules (§6.4, §6.8); so an unrelated row edit changes no entry. Either way the preview evidence
+// names the mapping of now. The versions a new binding names are written to the store the first time they are needed.
+import type { JsonValue } from '@foliwake/indexed-file';
 import { bytesDigest, type EntityBinding, entityBinding, keepsBinding } from '@foliwake/tabular-core';
 
 import type { PageEvidence } from '../bindings/evidence.js';
@@ -10,7 +11,7 @@ import { readUses, usesUpload } from '../bindings/store.js';
 import type { PageEntityUse } from '../content/entity-references.js';
 import type { Store } from '../store/types.js';
 import type { PageEntities } from './page-entities.js';
-import { readVersionRecord, writeVersion } from './version-store.js';
+import { readVersionRules, writeVersion } from './version-store.js';
 
 /** An entry a page had before, as far as its binding goes. */
 export interface PreviousEntry {
@@ -37,23 +38,24 @@ export interface EntityBinder {
   bind(pageId: string, taken: PageEntityUse): Promise<BoundPage>;
 }
 
-/** The rules of each version the previous binding names, beside the compiling code's; null when one is gone. */
-async function rulesOf(input: BinderInput, previous: EntityBinding, compiling: Readonly<Record<string, string>>) {
-  const rules: Record<string, { bound: `sha256:${string}`; compiling: `sha256:${string}` }> = {};
+/** The rules blob of each version the previous binding names, beside the compiling code's; null when one is gone. */
+async function rulesOf(input: BinderInput, previous: EntityBinding) {
+  const rules: Record<string, { bound: JsonValue; compiling: JsonValue }> = {};
   for (const [name, id] of Object.entries(previous.versions)) {
-    const record = (await readVersionRecord(input.store, id)) as { rules?: `sha256:${string}` } | null;
-    if (record?.rules === undefined || !Object.hasOwn(compiling, name)) return null;
-    rules[name] = { bound: record.rules, compiling: compiling[name] as `sha256:${string}` };
+    const item = input.entities.collections.get(name);
+    const bound = item?.kind === 'derived' ? await readVersionRules(input.store, id) : null;
+    if (bound === null || item?.kind !== 'derived') return null;
+    rules[name] = { bound, compiling: item.version.blobs.rules };
   }
   return rules;
 }
 
 /** The previous binding when the keep rule holds, else null. A different uses record is never kept. */
-async function keptBinding(input: BinderInput, pageId: string, record: Uint8Array, taken: PageEntityUse) {
+async function keptBinding(input: BinderInput, pageId: string, record: Uint8Array) {
   const previous = (await input.previous()).get(pageId)?.metadata.entities as EntityBinding | undefined;
   if (previous === undefined || previous.uses !== bytesDigest(record)) return null;
   const previousUses = await readUses(input.store, 'entities', previous.uses);
-  const rules = previousUses === null ? null : await rulesOf(input, previous, taken.rules);
+  const rules = previousUses === null ? null : await rulesOf(input, previous);
   if (previousUses === null || rules === null) return null;
   return keepsBinding({ previous, previousUses, currentUses: record, rules }) ? previous : null;
 }
@@ -81,7 +83,7 @@ export function entityBinder(input: BinderInput): EntityBinder {
   return {
     async bind(pageId, taken) {
       const fresh = entityBinding(taken.uses, taken.versions);
-      const kept = await keptBinding(input, pageId, fresh.record, taken);
+      const kept = await keptBinding(input, pageId, fresh.record);
       const binding = kept ?? fresh.binding;
       if (kept === null) for (const name of Object.keys(binding.versions)) await storeVersion(pageId, name);
       return { binding, upload: usesUpload('entities', fresh.record), evidence: evidenceOf(binding, taken) };
