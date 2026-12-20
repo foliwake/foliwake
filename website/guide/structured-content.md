@@ -75,7 +75,10 @@ A collection is a JSON file in the site's code, `collections/<name>.json`. Its n
 
 - `from` names the source and the table file in it, or a [Google Sheet and its tab](#google-sheets).
 - `rows` says which rows are public: all of them, as here, or only those where a field has a value:
-  `"rows": { "when": { "field": "ready", "equals": true } }`.
+  `"rows": { "when": { "field": "ready", "equals": true } }`. A row whose `ready` is `false` (or another value) is
+  left out and not checked. A row that has values but no value in `ready` fails the sync, in CSV, JSON and Sheets
+  alike: an empty CSV cell, a JSON member that is missing or `null`, a missing checkbox value. A wholly empty row is
+  skipped.
 - `fields` maps a model field to a column with another name, when the table's columns differ:
   `"fields": { "title": "Title (en)" }`.
 
@@ -129,10 +132,11 @@ each further row is one entity. Name the Sheet by its path in the folder, withou
 }
 ```
 
-Without `tab`, the first tab is read. A checkbox column with `rows.when` keeps half-typed rows out: an unticked row
-is not checked and is in no version, so nobody sees it. Its cells in the mapped columns are still fetched at each
-sync and kept privately with the snapshot, as every read cell is. A row with values and an empty box is an error:
-tick it or untick it.
+Without `tab`, the first tab is read. A checkbox column with `rows.when` keeps half-typed rows out: a row that is
+unchecked (`false`) is not checked and is in no version, so nobody sees it. Its cells in the mapped columns are still
+fetched at each sync and kept privately with the snapshot, as every read cell is. A row with values and a missing
+checkbox value (the cell is empty, not an unchecked box) fails the sync, as the [collection](#collection) rule says:
+insert a checkbox there, checked or unchecked.
 
 ### Setup {#google-sheets-setup}
 
