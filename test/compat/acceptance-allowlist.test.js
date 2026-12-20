@@ -93,7 +93,7 @@ test('a test file splits into named tests (with their describe) and the rest, pr
   ].join('\n');
   const { tests, rest } = testBlocks('a.test.js', source);
   assert.deepEqual([...tests.keys()], ['one', 'group › two', 'group › three', '`case ${c}`']);
-  assert.equal(rest, "import x from 'x';\ndescribe('group', () => {\n});\nfor (const c of cases)\n    ;\n");
+  assert.equal(rest, "import x from 'x';\ndescribe('group', () => {\n});\nfor (const c of cases)\n    __test__;\n");
   assert.equal(testBlocks('b.test.js', 'test(('), null);
 });
 
@@ -111,6 +111,19 @@ test('the rest keeps literal contents whole; a new test and reformatting leave i
 test('a line break that changes the meaning of a helper changes the rest (ASI after return)', () => {
   const rest = (text) => testBlocks('a.test.js', text).rest;
   assert.notEqual(rest('function expected() { return true; }'), rest('function expected() { return\ntrue; }'));
+});
+
+test('removing the await or void of a test changes that test', () => {
+  const testOf = (text) => testBlocks('a.test.js', text).tests.get('a');
+  const plain = "test('a', async () => {});";
+  assert.notEqual(testOf(`await ${plain}`), testOf(plain));
+  assert.notEqual(testOf(`void ${plain}`), testOf(plain));
+  assert.equal(testOf(`await ${plain}`), `await ${plain.slice(0, -1)}`);
+});
+
+test('a test moved under a condition changes the rest: `if (c); test()` is not `if (c) test()`', () => {
+  const rest = (text) => testBlocks('a.test.js', text).rest;
+  assert.notEqual(rest("if (false); test('a', fn);"), rest("if (false) test('a', fn);"));
 });
 
 test('tests that share a name are refused: the file is compared whole', () => {

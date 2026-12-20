@@ -34,6 +34,13 @@ function testCallOf(node) {
   return isTestCall(inner) ? inner : null;
 }
 
+/** A test call with the `await` / `void` around it: removing one changes when the test runs. */
+function withWrappers(call) {
+  let node = call;
+  while (ts.isAwaitExpression(node.parent) || ts.isVoidExpression(node.parent)) node = node.parent;
+  return node;
+}
+
 /** Visits `file` and gives each test call with the names of the groups around it to `onTest(call, groups)`. */
 function walk(file, onTest) {
   const visit = (node, groups) => {
@@ -52,14 +59,16 @@ const inStatementList = (node) =>
 
 /**
  * The file without its tests, printed from the syntax tree without comments. A test statement in a list of
- * statements is dropped, one elsewhere (a loop body) becomes `;`, and a test call inside another expression
+ * statements is dropped, one elsewhere (a loop body) becomes `__test__;`, and a test call inside another expression
  * becomes `__test__`, so adding a test leaves the rest as it was.
  */
 function restOf(file) {
   const transformer = (context) => {
     const visit = (node) => {
       if (ts.isExpressionStatement(node) && testCallOf(node.expression)) {
-        return inStatementList(node) ? undefined : ts.factory.createEmptyStatement();
+        if (inStatementList(node)) return undefined;
+        // Not `;`: `if (c); test()` and `if (c) test()` must stay apart.
+        return ts.factory.createExpressionStatement(ts.factory.createIdentifier('__test__'));
       }
       if (isTestCall(node)) return ts.factory.createIdentifier('__test__');
       return ts.visitEachChild(node, visit, context);
@@ -86,7 +95,7 @@ export function testBlocks(name, text) {
   walk(file, (call, groups) => {
     const testName = [...groups, nameOf(call, file)].join(' › ');
     if (tests.has(testName)) duplicates.add(testName);
-    tests.set(testName, call.getText(file));
+    tests.set(testName, withWrappers(call).getText(file));
   });
   if (duplicates.size > 0) return { duplicates: [...duplicates] };
   return { tests, rest: restOf(file) };
