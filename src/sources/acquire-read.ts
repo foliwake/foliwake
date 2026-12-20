@@ -109,6 +109,8 @@ export interface Reader {
 
 export interface ReadSteps {
   unretain(ids: readonly string[], why: ReadReason): Promise<void>;
+  /** Bytes of pages and media this snapshot holds so far (counted against `maxSnapshotBytes`). */
+  bytes(): number;
 }
 
 export function newSnapshotFiles(filesDir: string): SnapshotFiles {
@@ -139,7 +141,7 @@ export async function readItems(job: JobContext, facts: ReadFacts, files: Snapsh
   for (const id of deferred) retained.add(id);
   count('pages.deferred', deferred.size);
   await retainBase(reader, (ids: readonly string[], why: ReadReason) => unretain(reader, ids, why));
-  return { unretain: (ids, why) => unretain(reader, ids, why) };
+  return { unretain: (ids, why) => unretain(reader, ids, why), bytes: () => reader.totalBytes };
 }
 
 function newReader(job: JobContext, facts: ReadFacts, files: SnapshotFiles): Reader {

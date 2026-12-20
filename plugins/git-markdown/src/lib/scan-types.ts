@@ -45,6 +45,8 @@ export type Scan = {
   data: Set<string>;
   /** SessionContext `dataExtensions` (the site's data files), or null without them. */
   dataExtensions: readonly string[] | null;
+  /** SessionContext `tableFiles`: collection inputs, never offered as a page's data file. */
+  tableFiles: readonly string[];
   /** The Drive art folder of this scan, or null without `driveImages`. */
   art: DriveImages | null;
   /** The art keys of this scan (`art:<key>`), or null without `driveImages`. */

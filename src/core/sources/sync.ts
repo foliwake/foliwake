@@ -5,6 +5,7 @@ import { siteBlobLookup } from '../../files/site-blobs.js';
 import { liveSiteBlocksReader, publishedPagesReader, readMigrationSiteBlocks } from '../../operations/site-content.js';
 import { siteHostsOf } from '../../sites/site-hosts.js';
 import { dataSyncOptions } from '../../sites/file-settings.js';
+import { collectionSyncOptions } from '../../collections/sync-options.js';
 import type { SyncResult } from '../../sources/coordinator.js';
 import type { SourceConfig } from '../../sources/config.js';
 import { loadRegistry } from '../../sources/registry.js';
@@ -81,6 +82,7 @@ export async function coordinatorOptions(work: WorkContext, config: Credentialed
     siteHosts: siteHostsOf(config),
     ...dataSyncOptions(config.data),
     ...(config.data ? { pointerBlobs: siteBlobLookup(config) } : {}),
+    ...collectionSyncOptions(config),
     waitForRunning: true, // one sync of a source at a time
     signal: work.signal,
     credentials: credentialsOfRuntime(work.runtime),

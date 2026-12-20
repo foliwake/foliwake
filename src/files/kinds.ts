@@ -90,6 +90,11 @@ export interface DataSettings {
   releaseCeilingBytes?: number;
   /** `data`: the site uses the older name of `files`, which takes no `limits`. */
   settingName?: 'files' | 'data';
+  /**
+   * Content-root-relative paths of collection inputs (structured-content.md §5.3): private tables a page may not
+   * link as data files (CONTENT_DATA_IS_COLLECTION_INPUT); absent: none.
+   */
+  reserved?: readonly string[];
 }
 
 /** Every extension of a kind: each format's own, then its aliases. */
@@ -169,5 +174,6 @@ export function changedLimits(settings: DataSettings): Record<string, number> {
 export function dataCacheContext(settings: DataSettings | null | undefined) {
   if (!settings) return {};
   const limits = changedLimits(settings);
-  return { data: dataExtensionsOf(settings), ...(Object.keys(limits).length > 0 ? { limits } : {}) };
+  const reserved = settings.reserved && settings.reserved.length > 0 ? { reserved: [...settings.reserved].sort() } : {};
+  return { data: dataExtensionsOf(settings), ...(Object.keys(limits).length > 0 ? { limits } : {}), ...reserved };
 }

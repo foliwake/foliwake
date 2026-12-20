@@ -30,6 +30,10 @@ export interface SessionContextInput {
   itemCache: ItemCacheScope | null;
   /** The site's data extensions (sync option `dataExtensions`); absent: data files are off. */
   dataExtensions?: readonly string[] | undefined;
+  /** The table files of this source that collections name (structured-content.md §5.5); absent: none. */
+  tableFiles?: readonly string[] | undefined;
+  /** Of those, the ones only the code waiting in preview names. */
+  waitingTableFiles?: readonly string[] | undefined;
 }
 
 /** The SessionContext of one job. */
@@ -51,6 +55,7 @@ export function sessionContext(input: SessionContextInput): SessionContext {
       input.repository.set(checked);
     },
     ...dataExtensionsOf(input.dataExtensions),
+    ...tableFilesOf(input.tableFiles, input.waitingTableFiles),
     ...(itemCache ? { openItemCache: (version: string) => openItemCache(itemCache, version, (text) => secrets.leaks(text)) } : {}),
   };
 }
@@ -73,4 +78,10 @@ export function itemCacheScope(
   if (stateDir === null || cache === null) return null;
   const { packageVersion, normalizationVersion } = versions;
   return { stateDir, sourceId: source.id, plugin: source.plugin, packageVersion, normalizationVersion, configDigest: cache.configDigest, access: cache.access };
+}
+
+// `tableFiles` and `waitingTableFiles` only when collections name table files of the source.
+function tableFilesOf(all: readonly string[] | undefined, waiting: readonly string[] | undefined) {
+  if (!all || all.length === 0) return {};
+  return { tableFiles: Object.freeze([...all]), waitingTableFiles: Object.freeze([...(waiting ?? [])]) };
 }

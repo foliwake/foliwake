@@ -1,9 +1,10 @@
 # Structured content: models, collections and entity bindings
 
 Status: **draft.** The file formats, `project`, `derive`, the records and their digests are implemented by
-`@foliwake/tabular-core` ([packages/tabular-core](../../packages/tabular-core)), with golden vectors (§9). **The
-engine does not read `models/` or `collections/` yet**: no page can reference an entity, and a site without these
-folders sees no change. Reading tables from sources, previews and publication with bindings, model changes,
+`@foliwake/tabular-core` ([packages/tabular-core](../../packages/tabular-core)), with golden vectors (§9). The engine
+captures `models/` and `collections/` in code releases and, on a site with the setting `collections`, reads the
+table files they name at sync and derives their versions (§5.4, §5.5). **No page can reference an entity yet**, and a
+site without these folders sees no change. Google Sheets, previews and publication with bindings, model changes,
 outputs and row pages come with later changes, each of which amends this document.
 
 Foliwake content has four things:
@@ -431,7 +432,8 @@ file of a page and never under `media/`.
 
 A JSON object whose member names are the keys is not a table file in this version.
 
-**Reading.** The engine asks for the columns of every model field of the collection. Only those columns are read; every other cell
+**Reading.** The engine asks for the columns of every model field of the collection, for the live code and, when
+there is one, the code waiting in preview (§5.5): the union of both. Only those columns are read; every other cell
 is skipped while the file is parsed and is never kept (P1). A CSV header that a requested column names is missing
 or occurs twice: `COLLECTION_HEADER`. A JSON member that is absent, or `null`, is a missing value. The file is
 refused when it is not UTF-8, not a table of its format, or has a member name twice in one object
@@ -470,6 +472,79 @@ text. A JSON cell keeps its JSON type: `int` is a JSON integer as written, `deci
 its digits would not be the author's), `bool` is a JSON boolean, `json` is any JSON value, the others are text.
 `ref` is a key (§1.2), `url` starts with `/` or `https://` and has no white space, `file` is text. A key is trimmed
 of white space before it is checked.
+
+### 5.5 Acquisition
+
+`models/` and `collections/` are **reserved code roots**: every code release captures `models/<name>.json` and
+`collections/<name>.json` and checks them together (§3.6), whether or not the site reads tables; a site may not use
+these folders for anything else. They are never served. Tables are read by the sync of the source they name, and
+stored with its snapshot:
+
+- **A site opts in** to reading tables with the site setting `"collections": {}`. Without it no sync reads a table,
+  and nothing a sync selects changes. With it, no page can reference an entity until the change that renders
+  references.
+- **Both configurations.** At acceptance the sync job reads the `models/` and `collections/` of the live code
+  release and, when the preview holds new code waiting for its release, of that code. Each collection of either
+  that names this source is a request; requests for one path are read once, with the union of their columns. The
+  live code's record must be present, of its schema and hash to its ID, and its files must read back: otherwise
+  the sync fails, and never selects a snapshot without the tables the live code needs.
+- **Exact files.** The plugin is told the paths (`SessionContext.tableFiles`, and `waitingTableFiles`: those only
+  the waiting code names). A source that downloads a selection downloads exactly the live code's paths with its
+  pages (git-markdown: `include.paths`); a path only the waiting code names is read apart, against the same
+  upstream revision and with a budget of its own (git-markdown: `RepositoryAccess.readOutside`), so it can neither
+  fail nor exhaust the live acquisition.
+- **Waiting code cannot block live.** Anything about the waiting code that fails is a warning of the sync, and the
+  live selection proceeds: finding or reading its configuration, a table only it names (missing, not a table, over a
+  limit, a plugin failure), a union read that fails for a reason it alone causes (a header only it maps, a limit that
+  the union passes and the live columns do not; the table is read again with the live columns alone), its
+  derivation, and the storing of its versions. Only cancellation and the job's own time limit still stop the sync.
+- **Live code decides.** The sync derives every collection of the live code from its raw table at once: a missing
+  table, a header, a bad row, a limit or a version it cannot store fails the sync as any content error does, and
+  the previous snapshot stays selected.
+- **Budget.** Raw tables count against the snapshot budget (`maxSnapshotBytes`) with the pages and media, each
+  distinct table once. Every live code's projection (its own columns) is kept first; a table shared with the waiting
+  code becomes the union of both only when the room left after all live tables allows it, else it keeps the live
+  columns and the waiting code gets a warning. A live table over the budget is an error. After the link closure the
+  final files and the distinct tables are measured together once more, before selection.
+- **Bounded memory and disk.** Each raw table is serialized as soon as it is read and written into the snapshot; no
+  parsed table outlives its own step. A shared table's union is tried only after every live table was read: its file
+  is read again, and the union is written next to the snapshot's other tables (counted against the snapshot budget,
+  never against the job's scratch disk), so it can take nothing a live read needs. Derivation reads one kept table
+  back at a time, and each version is stored as soon as it is derived. A union is written before the live table it
+  replaces is released: if reading the file again, serializing or writing the union fails, the live table stays, a
+  partly written file is removed and the waiting code gets a warning (`COLLECTION_TABLE_UNWRITTEN`, or the code of the
+  failure); only cancellation stops the sync. The second read must give the bytes the first one gave (their digest is
+  kept): a file that changed in between keeps its live projection, and the waiting code gets
+  `COLLECTION_TABLE_CHANGED`.
+- **Requests.** Every read made only for the waiting code (the second read of a shared file, a file only it names)
+  spends requests counted apart from the job's, against the same `maxRequests`, and so does every approved HTTP request
+  it makes (`op.fetch`, retries and redirects included), with its downloaded bytes counted apart against the job's
+  download limit. So it never takes a request or a byte that live work, link closure included, still needs, and going
+  over its own limits fails that read only.
+- **Private inputs.** A collection input is never a page's data file: the engine reserves the input paths in its
+  media checks. A page linking one is `CONTENT_DATA_IS_COLLECTION_INPUT` at sync (the paths the sync reads) and when
+  a preview or a publication builds the page (the paths of the compilation code's collections, in a working folder
+  too); a plugin does not offer such a file as media, and a snapshot whose final files hold one is refused.
+- **Versions** derived by the sync are written to the site's store, with their derivation records, under
+  `collections/v1/` (below), before anything is selected. Later, "the current version of a collection under code
+  C" is `derive(the selected raw table, C)`: there is no selected version and no second head.
+- A sync that reads only named items (a requested scope) reads no table and keeps the raw tables of its base
+  snapshot, but only while the scoped plan holds after discovery (same credentials, configuration and upstream
+  binding; otherwise it reads every table), and it then selects only onto that base snapshot (compare-and-set), so a
+  sync that selected newer tables meanwhile is never overwritten.
+- A working folder (the `local-markdown` source) has no snapshot: its tables are read from the folder when a
+  command needs them, as its pages are.
+
+**Store layout.** Private keys of the site's store, served by no route:
+
+```text
+collections/v1/versions/<cv_id>.json               the version record (§4.5)
+collections/v1/blobs/sha256/<hex>                  rules, rows and index blobs (canonical JSON)
+collections/v1/derivations/<cv_id>/<sha256 hex>.json a derivation record (§4.6), named by its own digest
+```
+
+Every key is written create-only; an existing key with other bytes is an integrity failure. A version of another
+site is not in this site's store, so its ID answers missing.
 
 ## 6. Entity bindings
 
@@ -578,6 +653,14 @@ is truncated.
 | `ROW_INVALID` | a value does not fit its type or a check, a required value or a key is missing (§5.1); a listed JSON pointer holds an object or a list (§5.2) |
 | `COLLECTION_TOO_LARGE` | a collection or block limit of §7, a table file limit of §5.4 |
 | `INPUT_INVALID` | a table file is not UTF-8 or not a table of its format (§5.4) |
+| `COLLECTION_TABLE_MISSING` | the source has no regular file at a collection's `from.path` (§5.5) |
+| `COLLECTION_TABLE_INVALID` | `from.path` is not a `.csv`, `.json` or `.jsonl` file, or a file names a `tab` (§5.5) |
+| `COLLECTION_TABLE_UNSUPPORTED` | the source's plugin reads no table files (§5.5) |
+| `COLLECTION_SOURCE_UNKNOWN` | `from.source` is no source of the site (`collection check`) |
+| `COLLECTION_TABLE_CHANGED` | a shared table file changed between its two reads; the union is not taken (a warning, §5.5) |
+| `COLLECTION_TABLE_UNWRITTEN` | a union with the waiting code's columns could not be written (a warning, §5.5) |
+| `COLLECTION_VERSION_UNWRITTEN` | a version of the waiting code could not be stored (a warning, §5.5) |
+| `CONTENT_DATA_IS_COLLECTION_INPUT` | a page links, or a snapshot's media holds, a collection's input table (§5.5) |
 
 A refusal of a file names the file and the JSON path of the refused part:
 `models/event.json $.fields[2].pattern: is not an RE2 pattern (…)`. The reference implementation also gives the

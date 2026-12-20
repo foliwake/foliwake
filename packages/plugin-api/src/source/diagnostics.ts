@@ -21,7 +21,8 @@ export interface SourceDiagnostic {
   /** Existing content/media codes are kept as they are. */
   code: SourceErrorCode | string;
   severity: 'error' | 'warning';
-  operation: 'validateConfig' | 'checkConnection' | 'scan' | 'list' | 'readPage' | 'readMedia' | 'sync';
+  operation:
+    'validateConfig' | 'checkConnection' | 'scan' | 'list' | 'readPage' | 'readMedia' | 'readTableFile' | 'sync';
   source: string;
   nativeId: string | null;
   origin: Origin | null;

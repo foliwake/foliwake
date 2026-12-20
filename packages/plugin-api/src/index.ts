@@ -23,6 +23,7 @@ export type {
   SourcePlugin,
 } from './source/plugin.js';
 export type { ConnectionResult, SourceSession } from './source/session.js';
+export type { ReadTableFileRequest, TableFileResult, TableReading } from './source/table.js';
 
 // What every operation of a session receives.
 export type { OperationContext, OperationLimits, RateLimitReport, RateLimitReportResult } from './source/operation.js';

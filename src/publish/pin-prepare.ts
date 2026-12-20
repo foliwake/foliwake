@@ -1,6 +1,7 @@
 // Pinning the content root and preparing its pages, moved from index.ts: the compilation inputs of a code
 // release, the pinned copy of the working directory, the chosen pages (every page without errors, or the
 // requested ones, which must all be valid) and their prepared entries (bodies and image variants).
+import { reservedInputs, withReserved } from '../collections/reserved.js';
 import type { Diagnostic } from '../content/diagnostics.js';
 import type { PageResult } from '../content/page.js';
 import type { SkippedPage } from './db.js';
@@ -97,8 +98,26 @@ function keepForUploads(intent: PublishIntent, snapshot: PinnedSnapshot, prepare
   throw new Error(`operation ${intent.operation_id}: data files were prepared outside an operation scope`);
 }
 
+/**
+ * The data setting of a pin with the collection inputs of the compilation code reserved (structured-content.md §5.3).
+ * The record is read through the operation's record cache: a site without collections reads nothing more.
+ */
+async function reservedData(
+  core: Pick<PublisherCore, 'store' | 'readStoredRecord'>,
+  pin: Pick<PinSettings, 'data' | 'sourceRoots'>,
+  compilation: CodeReleaseId,
+) {
+  if (!pin.data) return {};
+  const reserved = await reservedInputs(core.store, compilation, pin.sourceRoots ?? null, core.readStoredRecord);
+  return { data: withReserved(pin.data, reserved) };
+}
+
 /** pinAndPrepare: the pinned content root's pages prepared against a code release. */
-export function pinPrepare({ db }: PublisherCore, settings: PinSettings, steps: PinPrepareSteps) {
+export function pinPrepare(
+  { db, store, readStoredRecord }: PublisherCore,
+  settings: PinSettings,
+  steps: PinPrepareSteps,
+) {
   const { progress, hook, observeSnapshot } = steps;
   const { blocksOf, templatesOf, authoringOf, externalLinksOf, referencesOf } = steps;
   const { dbPath, ...pinOptions } = settings;
@@ -136,8 +155,10 @@ export function pinPrepare({ db }: PublisherCore, settings: PinSettings, steps: 
     const templates = await templatesOf(compilation);
     const [authoring, externalLinks] = await Promise.all([authoringOf(compilation), externalLinksOf(compilation)]);
     const references = await referencesOf(compilation);
+    const data = await reservedData({ store, readStoredRecord }, pinOptions, compilation);
     const snapshot = await pinSnapshot({
       ...pinOptions,
+      ...data,
       pageIds,
       keyPrefix,
       afterPin: () => hook('afterPin', intent),

@@ -11,6 +11,12 @@ export const MEDIA_FILE_NAME = /^[0-9a-f]{64}\.[a-z0-9]+$/;
 /** Files at the root of a code release that are captured but never served. */
 export const UNSERVED_CODE_FILES: readonly string[] = Object.freeze([ACCESS_FILE, SITE_FILE]);
 
+/**
+ * Folders of a code release that are captured but never served: models and collections are read by the engine only
+ * (structured-content.md §5.3), so a field list or a table path of a site is not published as a file.
+ */
+export const UNSERVED_CODE_FOLDERS: readonly string[] = Object.freeze(['models/', 'collections/']);
+
 /** The same files as path endings (`/access.yaml`, `/site.yaml`). */
 export const UNSERVED_ROOT_FILES: readonly string[] = Object.freeze(UNSERVED_CODE_FILES.map((file) => `/${file}`));
 
@@ -73,7 +79,7 @@ export function indexedFileAbove(pathname: string): string | null {
 
 /**
  * The store key of a public asset URL (`code/cd_…/<file>` or `media/<hash>.<ext>`), or null for anything
- * else, an unserved root file of a code release included; under an asset prefix too. Only a shape:
+ * else, an unserved root file or folder of a code release included; under an asset prefix too. Only a shape:
  * whether the asset may be served is proved by the origin.
  */
 export function assetKeyOf(pathname: string): string | null {
@@ -82,5 +88,6 @@ export function assetKeyOf(pathname: string): string | null {
   if (!match) return null;
   const key = match[1]!;
   const isUnserved = UNSERVED_ROOT_FILES.some((file) => key.endsWith(file));
-  return isUnserved ? null : key;
+  const file = key.startsWith('code/') ? key.split('/').slice(2).join('/') : '';
+  return isUnserved || UNSERVED_CODE_FOLDERS.some((folder) => file.startsWith(folder)) ? null : key;
 }

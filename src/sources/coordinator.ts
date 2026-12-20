@@ -414,7 +414,7 @@ export async function syncSource(site: SourceSite, sourceId: string, options: Sy
   const current = options.currentConfigDigest ? await options.currentConfigDigest(source.id) : configDigest;
   const done = { attempt: sequence, consistency: acquired.scan.consistency, revision: acquired.scan.revision, binding: acquired.scan.binding, items: acquired.items, diagnostics: acquired.diagnostics, ...(job.acquisition ? { acquisition: job.acquisition.report } : {}), ...(acquired.scope ? { scope: acquired.scope } : {}) };
   // A merge that retains baseline items selects only onto that same baseline (compare-and-set: snapshot AND sequence).
-  const casBaseline = acquired.scope?.mode === 'scoped' && acquired.scope.retained.length > 0 ? scoping.plan?.baseline.selection ?? null : null;
+  const casBaseline = (acquired.scope?.mode === 'scoped' && acquired.scope.retained.length > 0) || acquired.keptTables ? scoping.plan?.baseline.selection ?? null : null;
   const finished = await phase('state.select', () => withStateLease(site, `sync ${source.id}: select`, now, (db) => selectAcquired(db, { site, source, sequence, now, configDigest, current, ledger, freshAtSelect, casBaseline, plan: scoping.plan, acquired, options })));
   await rm(tmp, { recursive: true, force: true });
   if (finished.status === 'selected' || finished.status === 'unchanged') return result(finished.status, null, finished.message, { ...done, snapshot });

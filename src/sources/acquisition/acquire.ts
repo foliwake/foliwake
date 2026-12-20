@@ -33,6 +33,7 @@ import { type HostLedger, hostFamily } from './ledger.js';
 import { plan } from './plan.js';
 import { type AcquisitionOptions, DEFAULT_ACQUISITION_OPTIONS, type ProviderAdapter, type ProviderContext, folderRelative } from './provider.js';
 import { type CheckedRepositoryRequest, selectedBy } from './request.js';
+import { type OutsideBudget, type PinReads, type Pinned, outsideProvider, readOutside, readPinned } from './reads.js';
 import { DEFAULT_TAR_LIMITS, parseTar } from './tar.js';
 
 export interface AcquisitionReport {
@@ -71,7 +72,6 @@ export interface AcquisitionSessionInit {
   now?: () => number;
 }
 
-type Pinned = { pin: RepositoryPin; entries: readonly RepositoryEntry[]; byPath: Map<string, { entry: RepositoryEntry; selected: boolean; capped: boolean }> };
 
 const ADAPTERS: Readonly<Record<'github' | 'gitlab', ProviderAdapter>> = { github, gitlab };
 const isRegular = (r: TreeRow): boolean => r.type === 'blob' && (r.mode === '100644' || r.mode === '100755' || r.mode === '100664');
@@ -109,7 +109,8 @@ export class AcquisitionSession {
   }
 
   get #selectionKey(): string {
-    return JSON.stringify({ extensions: this.#init.request.include.extensions, hidden: this.#init.request.include.hidden, cap: this.#cap });
+    const { extensions, hidden, paths } = this.#init.request.include;
+    return JSON.stringify({ extensions, hidden, cap: this.#cap, ...(paths ? { paths } : {}) });
   }
 
   #note(code: string, severity: 'info' | 'warning', message: string): void {
@@ -161,7 +162,8 @@ export class AcquisitionSession {
           if (!this.#done) throw fail('SOURCE_INVALID_OUTPUT', 'entries() before pin(): call pin() first', { retryable: false });
           return this.#done.entries;
         }),
-      read: (path: string, maxBytes: number) => guard('reading a file', async () => this.#read(path, maxBytes)),
+      read: (path: string, maxBytes: number) => guard('reading a file', async () => readPinned(this.#reads(op), path, maxBytes)),
+      readOutside: (path: string, maxBytes: number) => guard('reading a file outside the selection', async () => readOutside(this.#reads(op), path, maxBytes)),
     });
   }
 
@@ -494,21 +496,10 @@ export class AcquisitionSession {
 
   // ---------------------------------------------------------------- reads
 
-  async #read(path: string, maxBytes: number): Promise<Uint8Array> {
-    if (!this.#done) throw fail('SOURCE_INVALID_OUTPUT', 'read() before pin(): call pin() first', { retryable: false });
-    if (typeof path !== 'string') throw fail('SOURCE_ITEM_MISSING', 'read(): the path is not in the pinned tree', { retryable: false });
-    if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw fail('SOURCE_INVALID_OUTPUT', 'read(): maxBytes must be a non-negative integer', { retryable: false });
-    const hit = this.#done.byPath.get(path); // byte-exact: no normalization, case kept
-    if (!hit) throw fail('SOURCE_ITEM_MISSING', 'read(): the path is not in the pinned tree', { retryable: false });
-    const e = hit.entry;
-    if (e.type !== 'blob' || e.mode === '120000') throw fail('SOURCE_UNSUPPORTED', `read(): not a regular file (${e.type === 'tree' ? 'a directory' : e.type === 'commit' ? 'a submodule' : 'a symbolic link'})`, { retryable: false });
-    if (!hit.selected) throw fail('SOURCE_UNSUPPORTED', "read(): the file is excluded by this session's include filter (it was not downloaded)", { retryable: false });
-    if (hit.capped) throw fail('SOURCE_LIMIT_EXCEEDED', `read(): the file is larger than the engine's per-file cap of ${this.#cap} bytes`, { retryable: false });
-    if (!e.readable) throw fail('SOURCE_UNAVAILABLE', 'read(): the file is not stored', { retryable: true });
-    if (e.size !== null && e.size > maxBytes) throw fail('SOURCE_LIMIT_EXCEEDED', `read(): the file has ${e.size} bytes (limit ${maxBytes})`, { retryable: false });
-    const bytes = await (this.#cache as AcquisitionCache).readObject(e.oid);
-    if (bytes.byteLength > maxBytes) throw fail('SOURCE_LIMIT_EXCEEDED', `read(): the file has ${bytes.byteLength} bytes (limit ${maxBytes})`, { retryable: false });
-    return bytes;
+  // What the reads of a pin need (reads.ts): the pin, the cache, the cap, and a single-blob download.
+  #reads(op: { signal: AbortSignal; deadline: number }): PinReads {
+    const download = (row: TreeRow, lease: Lease, budget: OutsideBudget) => this.#perFile(outsideProvider(this.#provider(op), budget), this.#done!.pin.commit, [row], this.#cache as AcquisitionCache, lease, budget.counter);
+    return { done: this.#done, cache: this.#cache as AcquisitionCache, cap: this.#cap, hidden: this.#init.request.include.hidden, op, download };
   }
 
   /** Ends the session: the read lease is released, a bounded GC runs when the binding is free, the cache is closed. */

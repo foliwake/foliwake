@@ -1,0 +1,88 @@
+// The collections a sync job captures at acceptance (docs/contracts/structured-content.md §5.5): those of the live
+// code release, and of the code waiting in preview when the preview holds new code. Read from the site's store; a
+// damaged release is reported, never replaced by a guess.
+import type { CollectionSite } from '@foliwake/tabular-core';
+
+import { readListedCodeFile } from '../publish/code-artifact.js';
+import { isPendingCode } from '../publish/pending-code.js';
+import {
+  type CodeReleaseId,
+  codeReleaseId,
+  codeReleaseKey,
+  LIVE_KEY,
+  optionalPropertyOf,
+  PREVIEW_KEY,
+  siteReleaseKey,
+  trustRecord,
+} from '../publish/records.js';
+import type { Store } from '../store/types.js';
+import type { CollectionConfigs } from './requests.js';
+import { collectionSiteOf, releaseCollectionFiles } from './site-code.js';
+
+async function json(store: Pick<Store, 'get'>, key: string): Promise<unknown> {
+  const object = await store.get(key);
+  return object.status === 'ok' ? (JSON.parse(object.body.toString('utf8')) as unknown) : null;
+}
+
+/** The site release a reference names, or null when there is no reference yet. */
+async function siteReleaseOf(store: Pick<Store, 'get'>, refKey: string) {
+  const ref = await json(store, refKey);
+  if (ref === null) return null;
+  // The preview reference has the shape of the live one (refs/preview.json, releases-delivery.md §2).
+  const name = trustRecord('site-ref', ref).site_release;
+  return trustRecord('site-release', await json(store, siteReleaseKey(name)));
+}
+
+/** Thrown when a code release's record cannot be trusted: no table is read under a code nobody can verify. */
+export class CollectionCodeUnreadable extends Error {}
+
+/** The listed files of a code release record: present, of its schema, hashing to its ID, with a file map. */
+function listedFilesOf(record: unknown, id: CodeReleaseId): string[] {
+  const unreadable = (why: string) => new CollectionCodeUnreadable(`code release ${id} ${why}`);
+  if (record === null) throw unreadable('has no record in the store');
+  if (optionalPropertyOf(record, 'schema') !== 'code-release/1') throw unreadable('has a record of another schema');
+  if (codeReleaseId(record) !== id) throw unreadable('has a record that does not hash to its ID');
+  const files = optionalPropertyOf(record, 'files');
+  if (files === null || typeof files !== 'object' || Array.isArray(files)) throw unreadable('lists no files');
+  return Object.keys(files);
+}
+
+/** The models and collections of a stored code release, checked as `code prepare` checked them. */
+export async function readCodeCollections(
+  store: Pick<Store, 'get'>,
+  id: CodeReleaseId,
+  readRecord: (key: string) => Promise<unknown> = (key) => json(store, key),
+): Promise<CollectionSite | null> {
+  const record = await readRecord(codeReleaseKey(id));
+  const listed = listedFilesOf(record, id);
+  const read = async (file: string) => {
+    const bytes = await readListedCodeFile(store, id, file, record);
+    if (bytes === null) throw new CollectionCodeUnreadable(`code release ${id}: ${file} cannot be read`);
+    return bytes;
+  };
+  return collectionSiteOf(await releaseCollectionFiles(listed, read));
+}
+
+/** The collections of the code waiting in preview, or null when the preview holds no new code. */
+async function waitingCollections(store: Pick<Store, 'get'>, liveCode: CodeReleaseId): Promise<CollectionSite | null> {
+  const preview = await siteReleaseOf(store, PREVIEW_KEY);
+  if (preview === null || !isPendingCode(preview, liveCode)) return null;
+  return readCodeCollections(store, preview.code_release);
+}
+
+/**
+ * The collections of the live code and of the code waiting in preview. A live code that cannot be read throws: the
+ * sync then fails, and never selects a snapshot without the tables live code needs. Anything about the waiting
+ * code (finding the preview, its record, its files) is reported and never stops the sync.
+ */
+export async function readCollectionConfigs(store: Pick<Store, 'get'>): Promise<CollectionConfigs> {
+  const live = await siteReleaseOf(store, LIVE_KEY);
+  if (live === null) return { live: null, waiting: null };
+  const configs: CollectionConfigs = { live: await readCodeCollections(store, live.code_release), waiting: null };
+  try {
+    return { ...configs, waiting: await waitingCollections(store, live.code_release) };
+  } catch (error) {
+    const problem = `the collections of the code waiting in preview cannot be read: ${(error as Error).message}`;
+    return { ...configs, problems: [problem] };
+  }
+}

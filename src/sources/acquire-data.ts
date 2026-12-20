@@ -18,7 +18,10 @@ interface LinkingPage {
  * without data files).
  */
 export function unsuppliedDataLinks(job: JobContext, page: LinkingPage, written: { has(path: string): boolean }) {
-  const options = { dataExtensions: job.options.dataExtensions ?? null, authoringDefault: page.authoringDefault };
+  // A link to a collection input is refused by the render (CONTENT_DATA_IS_COLLECTION_INPUT), not reported here.
+  const reserved = job.tables?.requests.map((request) => request.path) ?? null;
+  const dataExtensions = job.options.dataExtensions ?? null;
+  const options = { dataExtensions, authoringDefault: page.authoringDefault, reserved };
   return dataReferences(page.markdown, page.document, options)
     .filter((ref) => !written.has(ref.path) && !written.has(pointerPathOf(ref.path)))
     .map(

@@ -162,6 +162,7 @@ test('the connector source has no transport of its own: no process, socket, HTTP
     'session-tools',
     'session',
     'settings',
+    'table-files',
   ];
   assert.deepEqual(files.sort(), ['index.js', ...lib.map((name) => `lib/${name}.js`)]);
   for (const file of files) {

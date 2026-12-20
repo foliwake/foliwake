@@ -25,7 +25,8 @@ export interface DataReferenceInput {
 
 export interface DataReferenceFailure {
   ok: false;
-  code: 'CONTENT_DATA_PATH' | 'CONTENT_DATA_OUTSIDE_ROOT' | 'CONTENT_DATA_NOT_FOUND';
+  code:
+    'CONTENT_DATA_PATH' | 'CONTENT_DATA_OUTSIDE_ROOT' | 'CONTENT_DATA_NOT_FOUND' | 'CONTENT_DATA_IS_COLLECTION_INPUT';
   message: string;
   fix: string;
 }
@@ -102,12 +103,20 @@ export async function checkDataReference(input: DataReferenceInput): Promise<Dat
     return fail('CONTENT_DATA_PATH', `Data file path ${shown} contains a hidden file or folder.`, fix);
   }
   const source = segments.join('/');
+  if (settings.reserved?.includes(source)) return collectionInput(shown);
   const extension = linkExtension(source);
   const pointer = await findExactFile(contentRoot, pointerPathOf(source).split('/'));
   if (pointer.ok) return { ok: true, source, absolutePath: pointer.realPath, size: pointer.size, extension, kind };
   const found = await findExactFile(contentRoot, segments);
   if (!found.ok) return fileFailure(found, shown);
   return { ok: true, source, absolutePath: found.realPath, size: found.size, extension, kind };
+}
+
+// A collection's input table is private (structured-content.md §5.3): it is never a data file of a page.
+function collectionInput(shown: string): DataReferenceFailure {
+  const message = `${shown} is the private table of a collection; a page cannot link it as a data file.`;
+  const fix = 'Declare an output of the collection with the fields to publish, or link another file.';
+  return fail('CONTENT_DATA_IS_COLLECTION_INPUT', message, fix);
 }
 
 function typeFix(settings: DataSettings): string {
