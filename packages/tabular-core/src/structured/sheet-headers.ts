@@ -1,4 +1,4 @@
-// The header row of a Sheet tab (docs/contracts/structured-content.md §5.7): which columns a collection reads,
+// The header row of a Sheet tab (docs/contracts/structured-content.md §5.6): which columns a collection reads,
 // by header text, a localized field by `<column>.<language>`. A plugin asks which columns to read (it reads every
 // column a requested header names, twice-named ones too); the engine then refuses a missing header, with the
 // nearest header as a hint, and a mapped header that occurs twice, naming both column letters.

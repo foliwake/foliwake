@@ -7,7 +7,7 @@ export const SHEET_TABLE_SCHEMA = 'sheet-table/1';
 
 /**
  * One cell as the Sheets API gives it: its effective value (a formula's calculated value), typed. `number` keeps the
- * displayed text, which the text rules read (§5.7); `date` and `datetime` are serial numbers of a cell with a date or
+ * displayed text, which the text rules read (§5.6); `date` and `datetime` are serial numbers of a cell with a date or
  * a date-time number format; `error` is a formula error such as `#REF!`. An empty cell is null.
  */
 export type SheetCell =

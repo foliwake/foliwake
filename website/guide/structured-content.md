@@ -73,7 +73,7 @@ A collection is a JSON file in the site's code, `collections/<name>.json`. Its n
 }
 ```
 
-- `from` names the source and the table file in it.
+- `from` names the source and the table file in it, or a [Google Sheet and its tab](#google-sheets).
 - `rows` says which rows are public: all of them, as here, or only those where a field has a value:
   `"rows": { "when": { "field": "ready", "equals": true } }`.
 - `fields` maps a model field to a column with another name, when the table's columns differ:
@@ -83,8 +83,8 @@ A collection is a JSON file in the site's code, `collections/<name>.json`. Its n
 
 ## The table {#table}
 
-The table is a file in the content source: CSV, JSON or JSONL, in Git or in a Markdown folder. This is
-`content/data/events.json`:
+The table is a file in the content source (CSV, JSON or JSONL, in Git or in a Markdown folder), or a
+[Google Sheet](#google-sheets) in a Drive folder. This is `content/data/events.json`:
 
 ```json
 [
@@ -114,6 +114,82 @@ foliwake collection show events
 ```
 
 Neither prints a value of a row. See the [CLI reference](/reference/cli#foliwake-collection-check).
+
+## Google Sheets in Drive {#google-sheets}
+
+A table can be a Google Sheet in the Drive folder of a source: one tab is one table, row 1 holds the column names, and
+each further row is one entity. Name the Sheet by its path in the folder, without an extension, and the tab:
+
+```json
+{
+  "schema": "foliwake-collection/1",
+  "model": "event",
+  "from": { "source": "lessons", "path": "Data/Events", "tab": "Events" },
+  "rows": { "when": { "field": "ready", "equals": true } }
+}
+```
+
+Without `tab`, the first tab is read. A checkbox column with `rows.when` keeps half-typed rows out: an unticked row is
+not read, not checked and in no version.
+
+### Setup {#google-sheets-setup}
+
+1. Put the Sheet in the folder the source reads (the
+   [Drive folder connector](/guide/connect-google-drive) reads its subfolders too; the Google Docs connector reads
+   Sheets of its folder only, not of subfolders). A shortcut to a Sheet is not followed.
+2. Share it with the service account (Viewer), as the folder is. A Sheet inside a shared folder is shared already.
+3. Turn on the **Google Sheets API** in the Google Cloud project of the connection, next to the Drive API.
+4. Sync the source. The sync reads the tab, checks every row and keeps the table with the snapshot.
+
+### The consent {#google-sheets-consent}
+
+- The **Drive folder connector** (`google-drive-markdown`) needs nothing new: its read-only access to Drive
+  (`drive.readonly`) covers Sheets.
+- The **Google Docs connector** (`google-docs`) asks for one more read-only permission to read Sheets:
+  `spreadsheets.readonly` ("See all your Google Sheets spreadsheets"). Its documents are read as before. A connection
+  made with an OAuth refresh token before Sheets were read must be **renewed once**: grant a new refresh token with
+  that permission and put it in the source's variable. A service account needs no new grant.
+- Without the permission, or with the Sheets API switched off, the sync says `SOURCE_SCOPE_MISSING` and how to fix it.
+  Pages still sync. If only code waiting in preview reads the Sheet, the live code's tables are not held up.
+
+### Cells {#google-sheets-cells}
+
+The model decides the type of each column, never the Sheet. Foliwake reads the value a cell holds, not the text the
+spreadsheet's language shows, so the same rows give the same version from a Sheet and from a JSON file.
+
+| Field type | What the cell may be |
+| --- | --- |
+| `int` | a whole number, or text of digits such as `1859` |
+| `decimal` | a number, or text with a dot: `12.50`. `12,50` is an error, not a guess |
+| `bool` | a checkbox, or the text `true` or `false` |
+| `date` | a cell formatted as a date, or text such as `1859-06-06` |
+| `datetime` | a cell formatted as a date and time, read in the spreadsheet's time zone; or text with an offset |
+| `string` and the key | text; a number only when it shows its own digits (`007` from 7 is an error) |
+
+- A date and time gets the offset of the spreadsheet's time zone (**File › Settings**) at that moment. A time that a
+  clock change skips or repeats is an error. Text needs an offset: `2024-07-01T10:00:00Z`.
+- Format a key or text column that holds digits as **Plain text**, so `007` stays `007`.
+- A formula's result is read. A formula error such as `#REF!` is an error of its row.
+- An empty cell has no value; `required` refuses it. A row whose read cells are all empty is skipped.
+- A row with values but no key is an error.
+- Hidden rows and filtered rows are read: a filter hides nothing from Foliwake.
+- Merged cells hold their value in the first cell.
+- A column name that is missing gives the nearest name as a hint; the same name in two columns names both letters.
+- Columns no collection maps are never read.
+
+Errors name the Sheet, the tab, the row and the column, never a value.
+
+### Limits {#google-sheets-limits}
+
+- The tab's grid (its rows and columns, also the empty ones) may have at most 200 001 rows and 256 columns, and its
+  rows times the columns read at most 100 000 cells. A larger tab is refused before any data is read: delete the
+  unused rows or columns.
+- Every full sync reads the tab again, also when nobody edited it, because a formula can change by itself. An equal
+  table changes nothing.
+- A Sheet edited while it is read is read again, at most twice. A Sheet that keeps changing fails with
+  `SOURCE_CHANGED`: sync again later.
+- A page and a Sheet are read at different moments. The preview shows the table as the last sync kept it, and
+  publication uses exactly the values you previewed.
 
 ## References in text {#references}
 

@@ -1,4 +1,4 @@
-// Sheet tabs as raw tables (structured-content.md §5.6, §5.7): the typed table a plugin returns, the header row,
+// Sheet tabs as raw tables (structured-content.md §5.6): the typed table a plugin returns, the header row,
 // the grid limits, and every cell rule, with recorded-shape typed cells. Equal rows from a JSON file and from a
 // Sheet give one version ID. No report holds a cell value.
 import '../isolate-ledger.js';
