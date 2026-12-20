@@ -123,6 +123,20 @@ test('empty rows are skipped; rows.when is read first, a row it leaves out is ne
   assert.match(refusal('id,n,ready\na,1,maybe\n', 'csv', fields, { rows }).message, /row 2, column "ready"/);
 });
 
+test('rows.when on a row with values: an empty or missing predicate is a row error in CSV and JSON', T, () => {
+  const fields = [ID, { name: 'n', type: 'int' }, { name: 'ready', type: 'bool' }];
+  const rows = { when: { field: 'ready', equals: true } };
+  const empty = /column "ready": the row rule reads this column, and it is empty/;
+  // CSV: an empty predicate cell on a populated row; a wholly empty row is still skipped.
+  assert.match(refusal('id,n,ready\na,1,\n', 'csv', fields, { rows }).message, empty);
+  assert.deepEqual(rowsOf('id,n,ready\na,1,true\n,,\n', 'csv', fields, { rows }), [{ id: 'a', n: 1, ready: true }]);
+  // JSON: a missing member and a null predicate on a populated row.
+  assert.match(refusal('[{"id":"a","n":1}]', 'json', fields, { rows }).message, empty);
+  assert.match(refusal('[{"id":"a","n":1,"ready":null}]', 'json', fields, { rows }).message, empty);
+  // An explicit false leaves the row out, unchecked.
+  assert.deepEqual(rowsOf('[{"id":"a","n":"x","ready":false}]', 'json', fields, { rows }), []);
+});
+
 test('value checks: maxLength (200 by default), enum, pattern, min and max', T, () => {
   const fields = [
     { ...ID, pattern: '^[a-z]+$' },

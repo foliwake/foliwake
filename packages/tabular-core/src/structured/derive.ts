@@ -138,11 +138,11 @@ function localizedSources(table: RawTable, row: RawRow, reader: FieldReader): [s
   if (cells.kind === 'languages') {
     return cells.columns.map(([language, i]) => [
       language,
-      sourceOf(table, row.cells[i]!, reader.column),
+      sourceOf(table, row.cells[i]!, reader.column, reader.field),
       `${reader.column}.${language}`,
     ]);
   }
-  const source = sourceOf(table, row.cells[cells.index]!, reader.column);
+  const source = sourceOf(table, row.cells[cells.index]!, reader.column, reader.field);
   return jsonLanguages(reader, source).map(([language, value]) => [language, value, reader.column]);
 }
 
@@ -159,7 +159,7 @@ function localizedValue(table: RawTable, row: RawRow, reader: FieldReader): Json
 
 function plainValue(table: RawTable, row: RawRow, reader: FieldReader, key: boolean): JsonValue {
   const cells = reader.cells as Extract<Cells, { kind: 'one' }>;
-  const source = sourceOf(table, row.cells[cells.index]!, reader.column);
+  const source = sourceOf(table, row.cells[cells.index]!, reader.column, reader.field);
   const value = valueOfCell(reader, source, reader.column);
   if (!key || typeof value !== 'string') return value === null ? null : typeChecks(reader, value);
   const trimmed = value.trim();
@@ -191,7 +191,7 @@ function fieldValue(table: RawTable, row: RawRow, reader: FieldReader, model: Mo
 function decodedCells(table: RawTable, row: RawRow, reader: FieldReader): unknown {
   const decode = (cell: string | null) => {
     try {
-      const source = sourceOf(table, cell, reader.column);
+      const source = sourceOf(table, cell, reader.column, reader.field);
       return source.kind === 'csv' ? source.text : source.value;
     } catch (error) {
       if (error instanceof RowProblem) return cell?.normalize('NFC');
@@ -225,13 +225,15 @@ function isTaken(table: RawTable, row: RawRow, readers: readonly FieldReader[], 
   if (rule.kind !== 'when') return true;
   const reader = readers.find((r) => r.field.name === rule.field)!;
   const cells = reader.cells as Extract<Cells, { kind: 'one' }>;
-  const source = sourceOf(table, row.cells[cells.index]!, reader.column);
   let value: JsonValue;
   try {
+    const source = sourceOf(table, row.cells[cells.index]!, reader.column, reader.field);
     value = normalizeValue(datasetColumn(reader.field), source);
   } catch {
     throw new RowProblem(reader.column, 'the row rule reads this column, and it holds neither true or false nor text');
   }
+  // A row with values whose rule cell is empty is neither taken nor left out by the author: an error, not a guess.
+  if (value === null) throw new RowProblem(reader.column, 'the row rule reads this column, and it is empty');
   return value === rule.equals;
 }
 
@@ -314,7 +316,7 @@ interface RowWork {
 /** One row: skipped (null), or its entity and scope; a RowProblem when it is invalid. */
 function rowOf(work: RowWork, row: RawRow, scopeReader: FieldReader | null) {
   const { table, readers, model, collection } = work;
-  if (!isTaken(table, row, readers, collection) || isEmptyRow(row, readers)) return null;
+  if (isEmptyRow(row, readers) || !isTaken(table, row, readers, collection)) return null;
   const entity = entityOf(table, row, readers, model);
   return { entity, scope: scopeText(collection, entity, scopeReader) };
 }
@@ -348,7 +350,8 @@ function takeRows(work: RowWork) {
  * and a collection over its limits (COLLECTION_TOO_LARGE).
  */
 export function derive(table: RawTable, model: Model, collection: Collection, options: DeriveOptions = {}): Derived {
-  const label = options.label ?? collection.from.path;
+  const { path, tab } = collection.from;
+  const label = options.label ?? (tab === null ? path : `${path}, tab "${tab}"`);
   options.signal?.throwIfAborted();
   const readers = readersOf(table, model, collection, label);
   const taken = takeRows({ table, readers, model, collection, label, signal: options.signal });

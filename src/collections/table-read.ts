@@ -15,13 +15,21 @@ import {
 import type { Digest } from '../shared/canonical.js';
 import type { SourceDiagnostic } from '../sources/plugin-api.js';
 import { type JobContext, diag } from '../sources/sync-job.js';
-import type { CodeRole, RequestProblem, TableRequest } from './requests.js';
+import { type CodeRole, operationOf, type RequestProblem, tableLabel, type TableRequest } from './requests.js';
 
 /** A raw table on its way to the snapshot: serialized once (the parsed table is gone), with its digest and size. */
 export interface StagedTable {
   digest: Digest;
   size: number;
   bytes: Uint8Array;
+}
+
+/** What a failure carries besides its code and message: the operation, and the source's fix and retry advice. */
+export interface FailureDetail {
+  operation?: SourceDiagnostic['operation'];
+  fix?: string | null;
+  retryable?: boolean | null;
+  retryAfterMs?: number | null;
 }
 
 /** The folder of a snapshot that holds its raw tables. */
@@ -44,12 +52,14 @@ export interface RoleVersion {
 }
 
 export interface TablesOutcome {
-  /** Source path → table digest: the snapshot manifest's `tables`. */
+  /** Table key (requests.ts tableKey) → table digest: the snapshot manifest's `tables`. */
   tables: Record<string, Digest>;
   diagnostics: SourceDiagnostic[];
   versions: RoleVersion[];
   /** True when the tables were kept from the base snapshot (a scoped sync). */
   kept?: boolean;
+  /** Keys of the Sheet tabs kept from a read without a revision marker (§5.6): the manifest records them. */
+  unmarked?: string[];
 }
 
 /** The snapshot budget the raw tables share with the pages and media of the sync. */
@@ -80,17 +90,33 @@ export class TableRead {
     readonly budget: SnapshotBudget,
   ) {}
 
-  report(role: CodeRole, code: string, message: string): void {
+  report(role: CodeRole, code: string, message: string, detail: FailureDetail = {}): void {
     const severity = role === 'live' ? 'error' : 'warning';
     const text = role === 'live' ? message : `${WAITING}: ${message}`;
-    this.diagnostics.push(diag(this.job.source, 'readTableFile', code, this.job.redact(text), { severity }));
+    const { operation = 'readTableFile', fix, retryable, retryAfterMs } = detail;
+    const advice = {
+      ...(typeof fix === 'string' ? { fix: this.job.redact(fix) } : {}),
+      ...(typeof retryable === 'boolean' ? { retryable } : {}),
+    };
+    this.diagnostics.push(diag(this.job.source, operation, code, this.job.redact(text), { severity, ...advice }));
+    // A live table the upstream rate-limited fails the sync: its wait is the job's, as for pages (GAQ-14).
+    if (role === 'live' && code === 'SOURCE_RATE_LIMITED' && typeof retryAfterMs === 'number') {
+      this.job.retryAfterMs = Math.max(this.job.retryAfterMs ?? 0, retryAfterMs);
+    }
+  }
+
+  /** A warning of the sync whatever code reads the table (a Sheet read without a revision). */
+  note(code: string, message: string): void {
+    const warning = diag(this.job.source, 'readTable', code, this.job.redact(message), { severity: 'warning' });
+    this.diagnostics.push(warning);
   }
 
   /** A failure of a request: an error for each live collection, a warning for each waiting one. */
-  failRequest(request: TableRequest, code: string, message: string): void {
+  failRequest(request: TableRequest, code: string, message: string, detail: FailureDetail = {}): void {
+    const full = { operation: operationOf(request), ...detail };
     for (const role of new Set(request.wanted.map((w) => w.role))) {
       const names = request.wanted.filter((w) => w.role === role).map((w) => w.name);
-      this.report(role, code, `collection ${names.join(', ')}: ${request.path}: ${message}`);
+      this.report(role, code, `collection ${names.join(', ')}: ${tableLabel(request)}: ${message}`, full);
     }
   }
 
@@ -172,7 +198,8 @@ export class TableRead {
         derived = derive(table, site.models.get(collection.model)!, collection, options);
       } catch (error) {
         if (!(error instanceof TabularError)) throw error;
-        this.report(wanted.role, error.code, `collection ${wanted.name}: ${error.message}`);
+        const operation = operationOf(request);
+        this.report(wanted.role, error.code, `collection ${wanted.name}: ${error.message}`, { operation });
         continue;
       }
       await storeVersion(this, wanted.role, derived);

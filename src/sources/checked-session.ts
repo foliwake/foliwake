@@ -17,8 +17,8 @@ export const SESSION_METHODS = ['checkConnection', 'beginScan', 'listItems', 're
 
 type SessionMethod = Exclude<(typeof SESSION_METHODS)[number], 'close'>;
 
-/** The optional methods of a SourceSession: one item for an author's view, its status, and a table file. */
-export const OPTIONAL_METHODS = ['readItem', 'openMedia', 'statItem', 'readTableFile'] as const;
+/** The optional methods of a SourceSession: one item for an author's view, its status, a table file, a Sheet tab. */
+export const OPTIONAL_METHODS = ['readItem', 'openMedia', 'statItem', 'readTableFile', 'readTable'] as const;
 
 type OptionalMethod = (typeof OPTIONAL_METHODS)[number];
 

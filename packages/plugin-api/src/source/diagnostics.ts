@@ -22,7 +22,15 @@ export interface SourceDiagnostic {
   code: SourceErrorCode | string;
   severity: 'error' | 'warning';
   operation:
-    'validateConfig' | 'checkConnection' | 'scan' | 'list' | 'readPage' | 'readMedia' | 'readTableFile' | 'sync';
+    | 'validateConfig'
+    | 'checkConnection'
+    | 'scan'
+    | 'list'
+    | 'readPage'
+    | 'readMedia'
+    | 'readTableFile'
+    | 'readTable'
+    | 'sync';
   source: string;
   nativeId: string | null;
   origin: Origin | null;

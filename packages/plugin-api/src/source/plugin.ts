@@ -5,6 +5,7 @@ import type { PluginDescriptor } from './descriptor.js';
 import type { ItemCache } from './item-cache.js';
 import type { RepositoryRequest } from './repository.js';
 import type { SourceSession } from './session.js';
+import type { TableName } from './table.js';
 
 export interface SourcePlugin {
   descriptor: PluginDescriptor;
@@ -71,6 +72,14 @@ export interface SessionContext {
    * RepositoryAccess `readOutside`), so that they cannot fail or exhaust the live acquisition.
    */
   waitingTableFiles?: readonly string[];
+  /**
+   * The Sheet tabs of this source that the site's collections name (2026-12-21), live and waiting code together,
+   * sorted; each is read with `readTable`. Absent when the site reads no Sheet from this source: such a session is
+   * exactly as before (google-docs asks for no Sheets scope).
+   */
+  tables?: readonly TableName[];
+  /** Of `tables`, those only the code waiting in preview names. */
+  waitingTables?: readonly TableName[];
   /**
    * The engine-owned acquisition cache of this source (a narrow capability: no other state, no
    * R2): verified upstream bytes kept in the site's state directory across syncs. `version` names

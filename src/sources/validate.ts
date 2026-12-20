@@ -19,7 +19,6 @@ import type {
   PageResult,
   PluginDescriptor,
   ScanHandle,
-  TableFileResult,
   SourceDiagnostic,
 } from './plugin-api.js';
 
@@ -43,7 +42,10 @@ const isPositive = (value: unknown): value is number => typeof value === 'number
 const ok = <T>(value: T): Checked<T> => ({ ok: true, value });
 const bad = <T>(problem: string): Checked<T> => ({ ok: false, problem });
 
-const OPERATIONS: readonly SourceDiagnostic['operation'][] = ['validateConfig', 'checkConnection', 'scan', 'list', 'readPage', 'readMedia', 'readTableFile', 'sync'];
+const OPERATIONS: readonly SourceDiagnostic['operation'][] = [
+  ...['validateConfig', 'checkConnection', 'scan', 'list', 'readPage', 'readMedia'] as const,
+  ...['readTableFile', 'readTable', 'sync'] as const,
+];
 const isOperation = (value: unknown): value is SourceDiagnostic['operation'] => OPERATIONS.some((operation) => operation === value);
 
 // ---------------------------------------------------------------- descriptor
@@ -97,7 +99,9 @@ export function validateDescriptor(value: unknown): Checked<PluginDescriptor> & 
   if (!credentials.ok) return bad(`plugin "${id}": ${credentials.problem}`);
   if (!isRecord(capabilities)) return bad(`plugin "${id}": capabilities must be an object`);
   const { readMode, media, originKinds, preservesLayout, concurrentReads, dialects, scopedListing } = capabilities;
+  const { tables } = capabilities;
   if (scopedListing !== undefined && typeof scopedListing !== 'boolean') return bad(`plugin "${id}": capabilities.scopedListing must be a boolean`);
+  if (tables !== undefined && typeof tables !== 'boolean') return bad(`plugin "${id}": capabilities.tables: a boolean`);
   if (dialects !== undefined && !dialectsOk(dialects)) return bad(`plugin "${id}": capabilities.dialects must list authoring dialects (blocks-v3)`);
   if (concurrentReads !== undefined && !(Number.isInteger(concurrentReads) && (concurrentReads as number) >= 1 && (concurrentReads as number) <= MAX_CONCURRENT_READS)) return bad(`plugin "${id}": capabilities.concurrentReads must be an integer from 1 to ${MAX_CONCURRENT_READS}`);
   if (readMode !== 'immutable-revision' && readMode !== 'observed-current') return bad(`plugin "${id}": capabilities.readMode must be immutable-revision or observed-current`);
@@ -108,6 +112,12 @@ export function validateDescriptor(value: unknown): Checked<PluginDescriptor> & 
     if (kind !== 'file' && kind !== 'element') return bad(`plugin "${id}": capabilities.originKinds must list file and/or element`);
     kinds.push(kind);
   }
+  const optional = {
+    ...(concurrentReads === undefined ? {} : { concurrentReads: concurrentReads as number }),
+    ...(dialects === undefined ? {} : { dialects: [...(dialects as string[])] }),
+    ...(scopedListing === undefined ? {} : { scopedListing }),
+    ...(tables === undefined ? {} : { tables }),
+  };
   const checkedHelp = checkHelp(help);
   if (!checkedHelp.ok) return bad(`plugin "${id}": ${checkedHelp.problem}`);
   return ok({
@@ -118,7 +128,7 @@ export function validateDescriptor(value: unknown): Checked<PluginDescriptor> & 
     normalizationVersion,
     configSchema: parsedSchema.schema,
     credentialSchema: credentials.value,
-    capabilities: { readMode, media, originKinds: kinds, preservesLayout, ...(concurrentReads === undefined ? {} : { concurrentReads: concurrentReads as number }), ...(dialects === undefined ? {} : { dialects: [...(dialects as string[])] }), ...(scopedListing === undefined ? {} : { scopedListing }) },
+    capabilities: { readMode, media, originKinds: kinds, preservesLayout, ...optional },
     help: checkedHelp.value,
   });
 }
@@ -373,26 +383,4 @@ export function validateMediaResult(value: unknown): Checked<MediaResult> {
     return ok({ kind: 'error', diagnostic: diagnostic.value, retryable, retryAfterMs });
   }
   return bad('media result kind must be ready or error');
-}
-
-/** A `readTableFile` result for `path`: the bytes of that file, missing, or an error. */
-export function validateTableFileResult(value: unknown, path: string): Checked<TableFileResult> {
-  if (!isRecord(value)) return bad('readTableFile must return a table file result object');
-  if (value.path !== path) return bad(`readTableFile answered for another path than ${path}`);
-  if (value.kind === 'ready') {
-    const { bytes, revision } = value;
-    const valid = isBytes(bytes) && isNullableText(revision, MAX_ID);
-    if (!valid) return bad('a ready table file needs bytes and a revision');
-    return ok({ kind: 'ready', path, bytes: new Uint8Array(bytes), revision });
-  }
-  const diagnostic = validateDiagnostic(value.diagnostic);
-  if (!diagnostic.ok) return bad(`table file ${String(value.kind)}: ${diagnostic.problem}`);
-  if (value.kind === 'missing') return ok({ kind: 'missing', path, diagnostic: diagnostic.value });
-  if (value.kind !== 'error') return bad('table file result kind must be ready, missing or error');
-  const { retryable, retryAfterMs } = value;
-  const isWait = typeof retryAfterMs === 'number' && Number.isSafeInteger(retryAfterMs) && retryAfterMs >= 0;
-  const wait = retryAfterMs === null || isWait;
-  if (typeof retryable !== 'boolean' || !wait) return bad('a table file error needs retryable and retryAfterMs');
-  const after = retryAfterMs as number | null;
-  return ok({ kind: 'error', path, diagnostic: diagnostic.value, retryable, retryAfterMs: after });
 }

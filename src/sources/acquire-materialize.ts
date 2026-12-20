@@ -222,6 +222,8 @@ async function snapshotRecord(
     files,
     // Raw tables of collections (structured-content.md §5.4): only when the sync read some, so others are unchanged.
     ...(tables && Object.keys(tables.tables).length > 0 ? { tables: tables.tables } : {}),
+    // Sheet tabs read without a revision marker (§5.6): only when there are some.
+    ...(tables?.unmarked ? { tables_without_revision: tables.unmarked } : {}),
     diagnostics: { warnings: diagnostics.length },
   };
   const snapshot: SnapshotId = `ss_${sha256Hex(canonicalJson(identity)).slice(0, 32)}`;

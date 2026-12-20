@@ -84,6 +84,21 @@ export {
   type WorkOptions,
 } from './structured/table.js';
 export {
+  columnLetters,
+  parseSheetTable,
+  readSheetTable,
+  SHEET_CELLS,
+  SHEET_COLUMNS,
+  SHEET_TABLE_SCHEMA,
+  type SheetCell,
+  sheetColumnIndexes,
+  sheetGridProblem,
+  type SheetTable,
+  sheetTableBytes,
+} from './structured/sheet-table.js';
+export { plainDecimal } from './structured/sheet-cells.js';
+export { serialDate, serialDatetime } from './structured/sheet-dates.js';
+export {
   type EntityUse,
   type FileDigests,
   type RefTarget,
