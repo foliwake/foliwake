@@ -17,6 +17,7 @@ Foliwake is an **early beta**: everything below may still change between version
 | Drupal connector | Published article nodes in the configured languages, with images and a generated list per language. Other Drupal content types are not read. |
 | Google Drive Markdown connector | Markdown files and images from a Drive folder. In use on a live site. Installed but off until an operator turns it on. See [connect a Google Drive folder](/guide/connect-google-drive). |
 | Several sources in one site | Each source owns URL paths; each page has one owning source. |
+| Structured content | Models and collections in the site's code; CSV, JSON and JSONL tables from Git or a Markdown folder; references to entities in text, published as previewed. Off until a site turns on `collections`. See [structured content](/guide/structured-content). |
 | Drupal editor integration | **Save and update preview**, a review page and publication from Drupal. Needs the module and the integration service. See [publish from Drupal](/guide/drupal-publishing). |
 
 ### Publishing

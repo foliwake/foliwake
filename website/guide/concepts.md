@@ -5,6 +5,23 @@ read [Concepts](https://sdk.foliwake.org/concepts.html) on the SDK docs site.
 
 For a detailed walkthrough aimed at Drupal and integration developers, read [How Foliwake works](/guide/how-foliwake-works): source ingestion, S3 records, URL resolution, publication, caching and rollback.
 
+## Page, Block, File, Entity {#page-block-file-entity}
+
+Foliwake content has four things.
+
+| Thing | What it is | Who owns it | How content names it |
+| --- | --- | --- | --- |
+| **Page** | A document: text and blocks | the author, in Docs, Markdown or a CMS | a path |
+| **Block** | A piece of a page with fields and code | the developer, in the site's code | `:::name` or a Docs table |
+| **File** | Bytes used whole: a picture, a sound, a map, an indexed file | author or developer | a path beside the page |
+| **Entity** | A record with named fields that a page can read | the author, in a table file | `<collection>:<key>` |
+
+A file is used as bytes. An entity is used through its fields. The table an entity comes from is neither: it is a
+private input of the site and is never served.
+
+Values of entities written into a page travel with the page. They are previewed, published and rolled back with it.
+See [structured content](/guide/structured-content).
+
 ## Publishing and delivery are different paths
 
 Publication turns selected content and frontend code into retained releases. A visitor request reads those releases; it does not fetch Markdown or run a Git checkout.

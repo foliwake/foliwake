@@ -18,6 +18,7 @@ in apps) are documented at https://sdk.foliwake.org.
 
 - [Writing content](https://docs.foliwake.org/guide/writing-content.html): Markdown pages, front matter, sections and blocks
 - [Preview and publish](https://docs.foliwake.org/guide/preview-publish.html): from an edit to a live page, and rollback
+- [Structured content](https://docs.foliwake.org/guide/structured-content.html): models, collections and table files; references to entities in text, published as previewed
 
 ## Content sources
 
