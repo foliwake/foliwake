@@ -191,6 +191,10 @@ folder has it), and the page remembers the version of the table it showed, so an
 it.
 
 - An unknown key is an error: the page is left out of the preview, and the message repeats your reference.
+- A model whose display is a picture shows `` `marks:1.1` `` as the picture, with the row's alt text;
+  `[text](marks:1.1)` uses your text as the alt text. See [pictures](/guide/structured-content#picture).
+- A scoped collection reads the page field it names (`region: xa` in the front matter), and a localized value
+  follows the page's `lang`. See [structured content](/guide/structured-content#scope).
 - A reviewed publication (`foliwake publish … --expect <preview release>`) publishes the page with the values you saw
   in that preview, even when the table changed since; a publication without `--expect` takes the values of now. A
   rollback brings back the values the page had. See [structured content](/guide/structured-content#publish).

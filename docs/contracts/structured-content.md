@@ -7,8 +7,10 @@ table files they name at sync and derives their versions (§5.4, §5.5). On such
 to entities in text**, binds the versions it was rendered from (§6), and **goes live built from the versions it was
 reviewed with** (§6.7); a rollback restores pages with their bindings. Until model changes are supported, code that
 changes the rules of a collection live pages are bound to is refused (§6.8). A site without these folders or without
-the setting sees no change. Google Sheets tabs are read by the Drive plugins (§5.6). Block fields, model changes,
-outputs and row pages come with later changes, each of which amends this document.
+the setting sees no change. Google Sheets tabs are read by the Drive plugins (§5.6). A reference shows a term or a
+picture shipped with site code, a `ref` it shows is a use of its own, and scoped and localized values follow the page
+(§6.0). Pictures beside a table, block fields, model changes, outputs and row pages come with later changes, each of
+which amends this document.
 
 Foliwake content has four things:
 
@@ -121,8 +123,8 @@ can be digested.
 | `json` | canonical JSON, at most 16 levels | exactly one of `paths` (1 to 64 JSON pointers of object members, each leading to a scalar) or `"acknowledgeSubtree": "all of <name> is public"` (P3) |
 | `markdown` | Foliwake Markdown text | — |
 | `ref` | the key of an entity of another collection; a visitor sees the target's display (§5.2) | `collection` (required): that collection's name |
-| `file` | a file reference as written: a path beside the table, a path in site code, or later `asset:<name>` | `kinds` (1 to 5 of `image`, `audio`, `geojson`, `text`, `indexed`); `"from": "code"` for a picture shipped with site code |
-| `url` | a site path or an `https:` address | — |
+| `file` | a file reference as written: a relative path (§5.4) beside the table, or with `"from": "code"` under `collections/<collection>/` of the site code (§5.3); later `asset:<name>` | `kinds` (1 to 5 of `image`, `audio`, `geojson`, `text`, `indexed`); `"from": "code"` for a picture shipped with site code |
+| `url` | a site path (`/…`, not `//…`) or an `https:` address | — |
 
 A localized value in a version is an object of language → text holding the languages that have a value, or `null`
 when none has.
@@ -160,12 +162,17 @@ What a reference in text shows. Two forms:
 
 | Form | Members | Field types |
 |---|---|---|
-| term | `label` (required), `title`, `href` | `label` and `title`: `string`, `int`, `decimal`, `date`, `datetime`; `href`: `url` |
+| term | `label` (required), `title`, `href` | `label` and `title`: `string`, `int`, `decimal`, `date`, `datetime`, `ref`; `href`: `url` |
 | picture | `image` and `alt` (required), `width`, `height` | `image`: `file`; `alt`: as `label`; `width`, `height`: `int` |
 
 Each member names a field of the model. **Every field it names must be public** (§5.3). The display fields, in
 the order of the table above without repeats, are the field list `project` is called with for a reference in text
 and for the child row of a `ref` (§6.2).
+
+A `ref` field in `label`, `title` or `alt` shows its target's text: the target display's `label`, or its `alt` for a
+picture. The target's own display names no `ref` field (checked with the site, §3.6), so a reference is rendered one
+level deep. A picture display shows the picture of a `file` field with `"from": "code"`; a picture beside a table is
+not shown in this version (§5.3).
 
 ### 2.6 The key
 
@@ -268,7 +275,9 @@ The models and collections of one code release are checked together, before any 
 - at most 50 collections;
 - a collection's model exists; its mapping, `rows.when` and `scope` name fields of that model, of the types of §3.4;
 - every output field is a field of the model and is public (§5.3);
-- a `ref` field names a collection that exists, whose model has a key and a `display`;
+- a `ref` field names a collection that exists, whose model has a key and a `display`; when the model's display shows
+  the `ref` field, the target's display shows none (§2.5);
+- a picture under `collections/<name>/` belongs to a collection `<name>` of the release;
 - P4 on the source side: a public field read from a column whose name looks personal needs the acknowledgement;
 - one file per name: a second model or collection of one name is refused, never replaced.
 
@@ -388,8 +397,9 @@ outputs, indexed-file payloads and keys, row pages. The entity is the row found 
   scalar (text, number, boolean, `null`); an object or a list there is refused (`ROW_INVALID`), because it would
   publish members nobody listed, also ones that the source adds later. A missing member is left out.
 - A `ref` value becomes the target's projected `display`, under the target model's own rule, found in the version
-  the page binds for the target's collection; `null` stays `null`. The key itself is never a projected value: it is
-  the identity the child row records (§6.2). A display names no `ref` field, so a reference is rendered one level
+  the page binds for the target's collection, in the page's scope for that collection (its own page field, `""`
+  without a scope); `null` stays `null`. The key itself is never a projected value: it is the identity the child row
+  records (§6.2). A display shown through a `ref` names no `ref` field (§2.5), so a reference is rendered one level
   deep.
 - A `file` value is the reference as written; its bytes become public when the field is projected.
 
@@ -420,10 +430,13 @@ outputs, indexed-file payloads and keys, row pages. The entity is the row found 
   sources' credentials. A hit makes the collection unavailable (`COLLECTION_SECRET`, an error on each page that
   references it), naming the source, path, row number (the table's) and field; that diagnostic does not repeat the
   reference as written, whose key may be the very value.
-- **Pictures**: a raster picture beside a table goes through the image pipeline of source images. **SVG from a
-  content source is refused**; an SVG is allowed only with `"from": "code"`, as a file under
-  `collections/<name>/` in the site's code, trusted as code is and served with the restrictive headers of code
-  pictures. Enforced when `file` fields are rendered.
+- **Pictures**: **SVG from a content source is refused**: a `file` value ending in `.svg` without `"from": "code"` is a
+  row error (`ROW_INVALID`) when the table is read, so such a table is never derived. A picture with `"from": "code"`
+  is a file under `collections/<collection>/` of the site's code (one of `.svg`, `.png`, `.jpg`, `.jpeg`, `.webp`,
+  `.avif`, `.gif`), captured with the code release, trusted as code is, and shown as the pictures of reference kinds
+  are: copied create-only to `media/<sha256><ext>` and served with the headers of code pictures (an SVG sandboxed).
+  A value the code does not hold is `ENTITY_FILE_MISSING` on the page. A raster picture beside a table will go through
+  the image pipeline of source images; until then a page that shows one is refused (`ENTITY_FILE_UNSUPPORTED`).
 - **P7**: no report holds a cell value or a stored key. A row is named by its tab and number, an entity in a diff by
   the short hash of its key. A diagnostic on a page may repeat the reference as the author wrote it on that page.
 - **P10**: published stays published. A row that stops being public is in no later version, and older releases keep
@@ -481,15 +494,17 @@ missing, and `""` is an empty text, kept as it is (`required` accepts it; a key 
 `decimal`: decimal text; `bool`: `true`, `false`, `1`, `0`; `date`, `datetime`: the forms of §2.3; `json`: JSON
 text. A JSON cell keeps its JSON type: `int` is a JSON integer as written, `decimal` is text (a JSON number is refused,
 its digits would not be the author's), `bool` is a JSON boolean, `json` is any JSON value, the others are text.
-`ref` is a key (§1.2), `url` starts with `/` or `https://` and has no white space, `file` is text. A key is trimmed
-of white space before it is checked.
+`ref` is a key (§1.2); `url` starts with `/` (not `//`) or `https://` and has no white space and no backslash; `file`
+is a relative path of 1 to 512 characters whose segments are plain names (a letter, digit or `_` first, then letters,
+digits, `.`, `_`, ` ` or `-`; no `.` or `..` segment, no `/` at the start), with `"from": "code"` ending in a picture
+extension of §5.3 and without it not in `.svg`. A key is trimmed of white space before it is checked.
 
 ### 5.5 Acquisition
 
 `models/` and `collections/` are **reserved code roots**: every code release captures `models/<name>.json` and
-`collections/<name>.json` and checks them together (§3.6), whether or not the site reads tables; a site may not use
-these folders for anything else. They are never served. Tables are read by the sync of the source they name, and
-stored with its snapshot:
+`collections/<name>.json` and checks them together (§3.6), whether or not the site reads tables, and the pictures under
+`collections/<name>/` (§5.3); a site may not use these folders for anything else. They are never served. Tables are read
+by the sync of the source they name, and stored with its snapshot:
 
 - **A site opts in** to reading tables with the site setting `"collections": {}`. Without it no sync reads a table,
   and nothing a sync selects changes. With it, no page can reference an entity until the change that renders
@@ -691,20 +706,28 @@ A page compiled with code that has collections, on a site with the setting `coll
 from the selected raw table: a preparation reads the table of the snapshot it pinned its pages with, for each
 source, so pages and tables come from one selection; a working folder's from the folder. The syntax, the cases that
 stay literal code and the HTML are those of [content-components.md](content-components.md) §3.7. A term display gives
-`<span class="ref ref-<collection>" data-ref="<collection>:<key>" title="…">label</span>`,
-or `<a … href="…">` when the display has an `href`; the link form keeps the author's text. The values are
-`project(entity, shown fields, page language)` (§5.2, §6.2); a value that is not text is written as its JSON text
-(`1859`).
+`<span class="ref ref-<collection>" data-ref="<collection>:<key>" title="…">label</span>`, or `<a … href="…">` when the
+display has an `href` (checked as a page's links are: a scheme it may not use is `CONTENT_URL_SCHEME`); the link form
+keeps the author's text. A picture display gives the `<img>` of an image kind, `<img class="ref ref-<collection>"
+data-ref="<collection>:<key>" src="/media/<sha256>.svg" alt="…" title="<key>" width="…" height="…">`: its alt text is
+the link text of the link form, else the alt field's text, else the key; a working folder shows the picture at its path
+in the code (`/collections/<collection>/…`). The values are `project(entity, shown fields, page language)` (§5.2, §6.2);
+a value that is not text is written as its JSON text (`1859`), and a `ref` as its target's text (§2.5). A scoped
+collection picks the scope by the page's own page field, for the referenced collection and for each `ref` target alike;
+a localized value follows the page's `lang`.
 
 - **One resolver, two providers.** A name is either a reference kind of `references/` or a collection: until the kinds
   move to collections, a code release that has both `references/<name>.json` and `collections/<name>.json` is refused
   (`COLLECTION_CONFIG_INVALID`). A page compiled without the setting leaves `` `events:x` `` as code, as today.
 - **Problems on the page.** A key the collection's version does not hold is `ENTITY_UNKNOWN`, an error: the page is
   left out of the preview. A value that is not a key is `REFERENCE_VALUE_INVALID`, a warning, as for kinds. A model
-  without `display`, or with a picture display, is `ENTITY_DISPLAY_UNSUPPORTED` (pictures of entities come later). A
-  scoped collection on a page without its page field is `ENTITY_SCOPE_MISSING`. A collection whose version cannot be
-  derived now gives its own code (`COLLECTION_KEY_DUPLICATE`, `COLLECTION_NEEDS_SYNC`, …) on each page that
-  references it, and on no other. A message repeats the reference as the page wrote it and suggests no other key.
+  without `display` is `ENTITY_DISPLAY_UNSUPPORTED`. A scoped collection on a page without its page field is
+  `ENTITY_SCOPE_MISSING`, also when it is the target of a `ref` the reference shows. A `ref` whose key the target's
+  version does not hold is `ENTITY_UNKNOWN`, naming the reference as written and the field, never the stored key. A
+  picture the code does not hold is `ENTITY_FILE_MISSING`; a picture beside a table is `ENTITY_FILE_UNSUPPORTED`. A
+  collection whose version cannot be derived now gives its own code (`COLLECTION_KEY_DUPLICATE`,
+  `COLLECTION_NEEDS_SYNC`, …) on each page that references it, and on no other. A message repeats the reference as the
+  page wrote it and suggests no other key.
 
 ### 6.1 Occurrences
 
@@ -810,8 +833,9 @@ use of its uses record is looked up again, by `(collection, scope, key)`, in the
 compiling code, and its `took` computed again with the use's fields and the page's language. A use whose entity is
 gone is **removed**, one whose `took` differs is **changed**, one whose collection cannot be derived is
 **unavailable**; any of them marks the page. Child rows are not compared on their own: a parent's `took` holds the
-display of each `ref` it rendered, so a changed or removed target marks the parent as changed. The answer names only
-the references as the page wrote them, never the key of a child row. Nothing is rendered. An index of uses across
+display of each `ref` it rendered (found again in the scope its child row recorded) and the digest of each code picture
+it shows, so a changed or removed target, or a changed picture, marks the parent as changed. The answer names only the
+references as the page wrote them, never the key of a child row. Nothing is rendered. An index of uses across
 pages comes later.
 
 ### 6.7 Publication
@@ -930,8 +954,10 @@ is truncated.
 | `COLLECTION_TABLE_UNWRITTEN` | a union with the waiting code's columns could not be written (a warning, §5.5) |
 | `COLLECTION_VERSION_UNWRITTEN` | a version of the waiting code could not be stored (a warning, §5.5) |
 | `CONTENT_DATA_IS_COLLECTION_INPUT` | a page links, or a snapshot's media holds, a collection's input table (§5.5) |
-| `ENTITY_UNKNOWN` | a page references a key the collection's version does not hold (an error on that page, §6.0) |
-| `ENTITY_DISPLAY_UNSUPPORTED` | a page references an entity whose model has no term `display` (§6.0) |
+| `ENTITY_UNKNOWN` | a page references a key the collection's version does not hold, or shows a `ref` whose target is not there (an error on that page, §6.0) |
+| `ENTITY_DISPLAY_UNSUPPORTED` | a page references an entity whose model has no `display` (§6.0) |
+| `ENTITY_FILE_MISSING` | a reference shows a picture with `"from": "code"` that the compiling code does not hold (§5.3) |
+| `ENTITY_FILE_UNSUPPORTED` | a reference shows a picture beside a table: not shown in this version (§5.3) |
 | `ENTITY_SCOPE_MISSING` | a page references a scoped collection and has no value of its page field (§6.0) |
 | `PUBLISH_PREVIEW_CHANGED` | a reviewed bound page: its versions do not fit the code that goes live, its evidence is missing, or its bindings differ from the reviewed ones (§6.7) |
 | `PUBLISH_BINDING_UNAVAILABLE` | a page to go live is bound to a version or uses record the store no longer has (§6.7) |

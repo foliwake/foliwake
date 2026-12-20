@@ -216,6 +216,82 @@ In 1825 `events:van-diemens-land-1825`. See [how Queensland began](events:queens
 
 [Writing content](/guide/writing-content#entity-references) has the details of both forms.
 
+## Pictures, links between collections and languages {#fields}
+
+A model's fields have a type: `string`, `int`, `decimal`, `bool`, `date`, `datetime`, `json`, `markdown`, and three
+more for structured content.
+
+### A picture {#picture}
+
+A `file` field with `"from": "code"` names a picture shipped with the site's code, in the folder
+`collections/<collection>/`. A display with an `image` shows it as a picture instead of a word:
+
+```json
+{
+  "schema": "foliwake-model/1",
+  "key": "code",
+  "fields": [
+    { "name": "code", "type": "string", "public": true },
+    { "name": "image", "type": "file", "kinds": ["image"], "from": "code", "public": true },
+    { "name": "name", "type": "string", "localized": true, "public": true },
+    { "name": "width", "type": "int", "public": true },
+    { "name": "height", "type": "int", "public": true }
+  ],
+  "display": { "image": "image", "alt": "name", "width": "width", "height": "height" }
+}
+```
+
+- A row of the collection `marks` with `"image": "set/1.1.svg"` shows `collections/marks/set/1.1.svg` of the code.
+- `` `marks:1.1` `` gives `<img class="ref ref-marks" data-ref="marks:1.1" src="/media/…svg" alt="…" title="1.1">`, with
+  `width` and `height` when the row has them. `[the round mark](marks:1.1)` uses your text as the alt text.
+- The picture is copied to the site's media when the page is published, and served with the restrictive headers of
+  code pictures. A picture the code does not hold is an error on the page.
+- The picture travels with the code release, so a new picture needs a code release. Commit it under
+  `collections/<collection>/`; a folder there without a collection of its name refuses the code release.
+- An SVG picture must come with the code. An SVG named by a field without `"from": "code"` fails the sync.
+- A picture beside the table, in the content source, is not shown yet.
+
+### A link to another collection {#ref}
+
+A `ref` field holds the key of an entity of another collection:
+
+```json
+{ "name": "place", "type": "ref", "collection": "places", "public": true }
+```
+
+- A display may show a `ref` as its `label`, `title` or `alt`: `"display": { "label": "title", "title": "place" }`
+  shows the place's label on hover.
+- The other collection must have a key and a display, and that display may not show a `ref` of its own.
+- A `ref` to a key the other collection does not have is an error on each page that shows it. The message names your
+  reference and the field, never the missing key.
+- The page binds both collections. A change of the place that the page shows marks the page "data updated"; so does
+  pointing the event at another place, even one with the same name.
+
+### A link {#url}
+
+A `url` field holds a site path (`/history/queensland`) or an `https:` address. A display shows it as `href`: the
+reference becomes a link. Anything else, `//host/…` included, fails the sync.
+
+### Languages {#localized}
+
+A `string` or `markdown` field with `"localized": true` holds one value per language. In a CSV file or a Sheet each
+language is a column, `name.en`, `name.de`; in JSON the value is an object, `"name": { "en": "…", "de": "…" }`.
+A page shows the value of its `lang`, else of the language without its region (`en` for `en-AU`), else of the site's
+default language.
+
+### Sets of rows per page {#scope}
+
+`scope` in the collection lets several sets of rows share keys, picked by a page field:
+
+```json
+"scope": { "field": "region", "page": "region" }
+```
+
+- A row's `region` says which set it is in. A page with `region: xa` in its front matter sees the rows of `xa`.
+- Two sets may hold the same key: they are two entities.
+- A page that references a scoped collection without the page field gets an error, also when the collection is the
+  target of a `ref` the reference shows.
+
 ## Preview {#preview}
 
 A preview shows each page with the values of the table: as the last sync kept it, or as the working folder has it

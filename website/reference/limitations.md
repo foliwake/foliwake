@@ -155,29 +155,32 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 
 ## Content
 
-- <a id="collections"></a>[Collections](/guide/structured-content): `page check` resolves references to entities
-  against the working tree's tables; `foliwake dev` leaves them as code and reports the link form as a link scheme it
-  does not know; a sync does not check them. An entity is shown by a text display only: pictures and block fields come
-  later. "Data updated" is not shown anywhere yet: preview a page to see its current values. A code release that
-  changes what a model or collection allows (fields, types, the row rule, the key, the scope), or removes a collection,
-  is refused while live pages show that collection (`PUBLISH_COLLECTION_RULES_CHANGED`): change the pages first, or
-  wait for model changes. No key aliases: a renamed key is a removed entity and a new one. Tables are read-only:
-  nothing is written back. A table a collection reads cannot be offered as a download. Nothing deletes old versions of
-  tables yet; they stay in the site's store. The secret check of a table compares the credential values the site
-  configuration names (storage keys, tokens, zone IDs, app hook secrets, its sources' credentials); it cannot show that
-  a table is free of other private data. Tables are read from CSV, JSON and JSONL files of Git and Markdown-folder
-  sources, and from Google Sheets of the two Drive connectors; not yet from CSV files in Drive or from `cli-push`
-  sources. A Sheet tab's grid may have at most 200 001 rows and 256 columns, and at most 100 000 cells in the columns
-  read (provisional, not yet measured against real Sheets): delete unused rows or columns. A Sheet and a page are read
-  at different moments: the preview shows the table as the last sync kept it. Existing Google Docs connections made
-  with an OAuth refresh token must be renewed once to read Sheets (`spreadsheets.readonly`). Sheets are read every
-  full sync, even unedited (formulas can change); there is no write-back. Not yet tested against a real Sheet edited
-  during a read. A JSON table is an array of objects; an object whose member names are the keys is not read. A sync
-  that reads only named pages reads no table and keeps those of its last snapshot. A Markdown folder
-  that is not synced (a single working folder) has no kept tables: `collection check` reads them from the folder, and
-  a publication without a review reads them as they are then. `foliwake dev` does not refuse a page that links a
-  collection's table as a data file; sync, preview and publication do. Collections over 5 000 entities or 5 MiB
-  (file-only collections) are refused until outputs exist.
+- <a id="collections"></a>[Collections](/guide/structured-content): `page check` resolves references to entities against
+  the working tree's tables; `foliwake dev` leaves them as code and reports the link form as a link scheme it does not
+  know; a sync does not check them. An entity is shown in text, as a term or as a picture shipped with the site code
+  (`"from": "code"`, under `collections/<collection>/`); a picture beside the table in the content source is not shown
+  yet (`ENTITY_FILE_UNSUPPORTED`), and SVG pictures come only with the site code. Block fields come later. A `ref` is
+  shown one level deep: the display of its target may not show a `ref`. An entity's link (`url`) is checked for its
+  scheme, not against the site's pages as a page's own links are. "Data updated" is not shown anywhere yet: preview a
+  page to see its current values. A code release that changes what a model or collection allows (fields, types, the row
+  rule, the key, the scope), or removes a collection, is refused while live pages show that collection
+  (`PUBLISH_COLLECTION_RULES_CHANGED`): change the pages first, or wait for model changes. No key aliases: a renamed key
+  is a removed entity and a new one. Tables are read-only: nothing is written back. A table a collection reads cannot be
+  offered as a download. Nothing deletes old versions of tables yet; they stay in the site's store. The secret check of
+  a table compares the credential values the site configuration names (storage keys, tokens, zone IDs, app hook secrets,
+  its sources' credentials); it cannot show that a table is free of other private data. Tables are read from CSV, JSON
+  and JSONL files of Git and Markdown-folder sources, and from Google Sheets of the two Drive connectors; not yet from
+  CSV files in Drive or from `cli-push` sources. A Sheet tab's grid may have at most 200 001 rows and 256 columns, and
+  at most 100 000 cells in the columns read (provisional, not yet measured against real Sheets): delete unused rows or
+  columns. A Sheet and a page are read at different moments: the preview shows the table as the last sync kept it.
+  Existing Google Docs connections made with an OAuth refresh token must be renewed once to read Sheets
+  (`spreadsheets.readonly`). Sheets are read every full sync, even unedited (formulas can change); there is no
+  write-back. Not yet tested against a real Sheet edited during a read. A JSON table is an array of objects; an object
+  whose member names are the keys is not read. A sync that reads only named pages reads no table and keeps those of its
+  last snapshot. A Markdown folder that is not synced (a single working folder) has no kept tables: `collection check`
+  reads them from the folder, and a publication without a review reads them as they are then. `foliwake dev` does not
+  refuse a page that links a collection's table as a data file; sync, preview and publication do. Collections over 5 000
+  entities or 5 MiB (file-only collections) are refused until outputs exist.
 - Local images must be raster images. SVG and remote image URLs are refused.
 - <a id="missing-source-folders"></a>`foliwake dev` checks that the folders of `local-markdown` sources exist only when
   it starts. With one source, its pages answer 404 while the folder is gone and come back with it. With several
