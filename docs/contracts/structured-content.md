@@ -356,7 +356,8 @@ A pure function: no clock, no network, no other state. Equal inputs give an equa
 1. **Columns.** Each model field reads its column (§3.3). A column that the field needs is missing, or a mapped
    header occurs twice: `COLLECTION_HEADER`. Unknown headers are not an error, and their cells are never read.
 2. **Public rows.** For each data row in source order, `rows.when` is evaluated first, on its own cell. A row it
-   leaves out is skipped. A `when` cell that is neither a boolean nor text is a row error.
+   leaves out is skipped. A `when` cell that is neither a boolean nor text, or that is empty on a row whose other
+   mapped cells have values, is a row error (a row with every mapped cell empty is skipped first).
 3. **Empty rows.** A row whose mapped cells are all empty is skipped.
 4. **Values.** Each cell becomes a value of its field's type (§2.3), or the row is refused. The model decides the
    type, never the source: a cell that does not fit is a row error, never an empty value. A missing value is `null`;
@@ -575,23 +576,31 @@ optional `readTable` operation (capability `tables`,
 [content-source-plugins.md](content-source-plugins.md) §4); the plugin is told the tabs in `create()`
 (`SessionContext.tables`, and `waitingTables`: those only the waiting code names). A source without it reads no
 Sheets (`COLLECTION_TABLE_UNSUPPORTED`). A working folder holds no Sheets. The `google-drive-markdown` and
-`google-docs` plugins read them; the rest of §5.5 applies to a Sheet tab as to a table file: one read with the union
-of both codes' columns, the waiting code never blocks live, the budget, private inputs, versions in the store.
+`google-docs` plugins read them; the rest of §5.5 applies to a Sheet tab as to a table file: the waiting code never
+blocks live, the budget, private inputs, versions in the store, and the passes. A tab the live code reads is read
+first with the live code's columns only; when the waiting code reads it too, it is read a second time, after every
+live table, with the union of both codes' columns (below); a tab only the waiting code reads is read last.
 
 **Finding the Sheet.** The plugin finds it by its path among the items of the scan's own listing, under the source's
 root: never by an upstream ID or an address from the site. A Drive shortcut is never followed; a Sheet outside the
 root is not found; two Sheets of one name are refused (`SOURCE_UNSUPPORTED`). `google-docs` reads Sheets of its
 configured folder only (no subfolders, as for its documents); `google-drive-markdown` reads them anywhere in its tree.
+Only the paths the engine named are indexed. Each marker read (steps 1 and 5) reads the Sheet's metadata and checks
+that it is still a Google Sheet, not in the trash, and a child of the folder the listing found it in, and for
+`google-drive-markdown` that every folder above it is still where the listing found it, up to the root: a Sheet
+moved out of the source between the listing and the read is `COLLECTION_TABLE_MISSING`, and none of its data is
+kept. A file Drive no longer shows is refused the same way; only a file shown without a `version` is the fallback
+below.
 
 **One read** is these calls, under one stability check:
 
 | Step | Call | Purpose |
 |---|---|---|
-| 1 | Drive `files.get`, field `version` | The revision marker: a number that grows with every change of the file on the server |
+| 1 | Drive `files.get`, fields `mimeType`, `trashed`, `parents`, `version` | The Sheet is still the source's (above); the revision marker: a number that grows with every change of the file on the server |
 | 2 | `spreadsheets.get`, fields `properties.timeZone` and every tab's `sheetId`, `title`, `index`, `sheetType`, `gridProperties` | The tab, the grid's row and column counts, the time zone. A tab that is not a grid (a chart, a connected sheet) is missing |
 | 3 | `spreadsheets.get`, range `'<tab>'!A1:<last column>1`, field `formattedValue` | The header texts, one per grid column |
 | 4 | `spreadsheets.get`, one range per requested column, rows 1 to the grid's row count, fields `formattedValue`, `effectiveValue` and `effectiveFormat.numberFormat.type` | The cells; split into several calls only to keep each URL short |
-| 5 | Drive `files.get`, field `version` | The marker again |
+| 5 | Drive `files.get`, the fields of step 1 | The same checks; the marker again |
 
 - **The physical grid is the boundary.** A tab whose grid has more than `maxRows + 1` rows (the header and
   `maxRows` data rows) or more than 256 columns, or whose rows times the columns read exceed 100 000 cells, is
@@ -602,15 +611,23 @@ configured folder only (no subfolders, as for its documents); `google-drive-mark
 - **Checks.** Each range of step 4 must begin with the header step 3 saw at that coordinate; every answer names the
   tab by its `sheetId` and repeats the grid counts of step 2; the marker of step 5 must equal step 1. If one fails,
   the read is repeated, at most twice, then the tab fails with `SOURCE_CHANGED` (retryable). An answer that is cut
-  off or not JSON is a retryable error, never a short table.
+  off or not JSON, or valid JSON of another shape (a row or cell that is no object, a field of another type, two
+  kinds of effective value, more rows than the grid or more cells than a column), is a retryable error
+  (`SOURCE_UNAVAILABLE`), never a short table. A field the answer leaves out has its default, as in any proto3
+  answer: an omitted cell is empty, omitted trailing rows are blank. No other evidence tells such blanks apart.
 - **Without a marker** (Drive gives no `version`), the read is kept with revision null, the table is identified by
-  its digest, and the sync reports `SOURCE_REVISION_MISSING` (a warning). The coordinate checks still run; no
-  consistency of the read is claimed.
+  its digest, and the sync reports `SOURCE_REVISION_MISSING` (a warning) for each tab whose kept read had none,
+  whichever pass it came from; the snapshot manifest lists those tabs (`tables_without_revision`, absent when there
+  are none). The coordinate checks still run; no consistency of the read is claimed.
 - **Every sync that includes the tab reads it again**: a formula can change without an edit. An equal raw table gives
   equal versions, so nothing is marked.
 - **A shared tab read again for the waiting code** asks for the union of the columns; it is taken only when it gives
   exactly the live columns' raw table the first read kept (a table file instead must give the same bytes), else the
-  waiting code gets `COLLECTION_TABLE_CHANGED`.
+  waiting code gets `COLLECTION_TABLE_CHANGED`. If the second read fails, the waiting code gets the failure's own
+  code.
+- **Reports.** A failure of a Sheet is reported with the operation `readTable`, its own code and the source's fix and
+  retryability: an error when the live code reads the tab (the sync selects nothing), a warning when only the
+  waiting code does.
 - **Scope.** `spreadsheets.get` accepts `drive.readonly` or `spreadsheets.readonly`. `google-drive-markdown` holds
   `drive.readonly`. `google-docs` (which holds `documents.readonly` and `drive.metadata.readonly`) reads Sheets with
   its own token that also requests `spreadsheets.readonly`, and checks the grant before the first Sheet is read; page
@@ -629,7 +646,8 @@ configured folder only (no subfolders, as for its documents); `google-drive-mark
 
 `rows` and `columns` are the grid's counts; `headers` has one text per column ("" for an empty one); `data` holds the
 columns read, ascending, with their cells from row 2 on (a cell past the end is empty). A cell is its effective value
-(a formula's calculated value): `string`, `number` with its displayed `text`, `bool`, `date` or `datetime` (the serial
+(a formula's calculated value): `string`, `number` with its displayed `text` exactly as shown (also empty), `bool`,
+`date` or `datetime` (the serial
 number of a cell with a date or date-time number format), `error` (a formula error), or null when empty.
 
 **The raw table** of a tab is `collection-table/1` with `format` `"sheet"`, the member `timeZone` after `format`
@@ -645,19 +663,19 @@ file. No rule depends on the spreadsheet's locale.
 
 | Case | Rule |
 |---|---|
-| Order of work | `rows.when` is evaluated first, on its own cell: a row it leaves out is not validated. A `when` cell that is neither a boolean (a checkbox) nor the stated text is a row error |
+| Order of work | `rows.when` is evaluated first, on its own cell: a row it leaves out is not validated, but its cells read are kept in the private raw table. A `when` cell that is empty on a row with values, or neither a boolean (a checkbox) nor the stated text, is a row error |
 | `int` | A number with a whole value in the safe range. A text cell of digits as written (no leading zero) |
 | `decimal` | A number, written as the shortest decimal text that gives it back, without an exponent. A text cell must use a dot: `1,5` is an error, not a guess |
 | `bool` | A checkbox or a boolean. A text cell `true` or `false` |
 | `date` | A cell with a date format: its serial number as `YYYY-MM-DD`; a serial with a time of day is an error. A text cell must be ISO 8601 |
-| `datetime` | A cell with a date or date-time format: its serial number is a wall-clock time in the spreadsheet's time zone, converted with that zone's rules to ISO 8601 with its offset (`Z` for zero, milliseconds only when there are some). A time a clock change skips or repeats in that zone is an error. A text cell must be ISO 8601 with an offset |
+| `datetime` | A cell with a date or date-time format: its serial number is a wall-clock time in the spreadsheet's time zone, converted with that zone's rules to ISO 8601 with its offset (`Z` for zero, milliseconds only when there are some). A time a clock change skips or repeats in that zone is an error. Google's custom zone `GMT-07:00` (given for a zone it does not recognize) is a fixed offset, east positive. A text cell must be ISO 8601 with an offset |
 | `string`, `markdown`, `ref`, `file`, `url` and the key | A text cell as it is. A number only when its displayed text equals the plain digits of its value: `007` shown from 7 is an error that says "format the column as plain text". A boolean or a date is an error |
 | `json` | A text cell is JSON text; a number or a boolean is that JSON value |
 | Formulas | The calculated value. An error value (`#REF!`) is a row error, in every type. `NOW()` gives the value of the read |
 | Blank and missing | An empty cell, a cell the answer leaves out and a text cell `""` are `null`: a Sheet gives no empty text |
 | Empty rows | A row with every mapped cell empty is skipped (and not kept). A row with values and no key is an error |
 | Duplicate headers | A mapped header in two columns is `COLLECTION_HEADER`, naming both column letters |
-| Renamed header | A missing mapped header is `COLLECTION_HEADER`, with the nearest header and its column letter as a hint |
+| Renamed header | A missing mapped header is `COLLECTION_HEADER`, with the nearest header's column letter as a hint: a header text is upstream content and never reported |
 | Merged cells | The value is in the first cell; the others are empty |
 | Hidden rows, filters | Read: a filter hides nothing from Foliwake |
 | Languages | `Title.en`, `Title.ka` feed a localized `title`, as in CSV |
@@ -899,7 +917,7 @@ is truncated.
 | `ROW_INVALID` | a value does not fit its type or a check, a required value or a key is missing (§5.1); a listed JSON pointer holds an object or a list (§5.2) |
 | `COLLECTION_TOO_LARGE` | a collection or block limit of §7, a table file limit of §5.4 |
 | `INPUT_INVALID` | a table file is not UTF-8 or not a table of its format (§5.4) |
-| `COLLECTION_TABLE_MISSING` | the source has no regular file at a collection's `from.path`, or no Sheet there, or the Sheet has no such grid tab (§5.5, §5.6) |
+| `COLLECTION_TABLE_MISSING` | the source has no regular file at a collection's `from.path`, or no Sheet there, or the Sheet has no such grid tab, or the Sheet left the source while it was read (§5.5, §5.6) |
 | `COLLECTION_TABLE_INVALID` | a file names a `tab` (§5.5); in a working folder, `from.path` is not a `.csv`, `.json` or `.jsonl` file (a folder holds no Sheets) |
 | `COLLECTION_SECRET` | a public field's value holds a credential value of the site (§5.3, P6) |
 | `COLLECTION_TABLE_UNREADABLE` | a table cannot be read when needed; named by source and path, never a local path |

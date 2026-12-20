@@ -129,8 +129,10 @@ each further row is one entity. Name the Sheet by its path in the folder, withou
 }
 ```
 
-Without `tab`, the first tab is read. A checkbox column with `rows.when` keeps half-typed rows out: an unticked row is
-not read, not checked and in no version.
+Without `tab`, the first tab is read. A checkbox column with `rows.when` keeps half-typed rows out: an unticked row
+is not checked and is in no version, so nobody sees it. Its cells in the mapped columns are still fetched at each
+sync and kept privately with the snapshot, as every read cell is. A row with values and an empty box is an error:
+tick it or untick it.
 
 ### Setup {#google-sheets-setup}
 
@@ -150,7 +152,9 @@ not read, not checked and in no version.
   made with an OAuth refresh token before Sheets were read must be **renewed once**: grant a new refresh token with
   that permission and put it in the source's variable. A service account needs no new grant.
 - Without the permission, or with the Sheets API switched off, the sync says `SOURCE_SCOPE_MISSING` and how to fix it.
-  Pages still sync. If only code waiting in preview reads the Sheet, the live code's tables are not held up.
+  When the live code reads the Sheet, that sync fails and the last snapshot stays selected, its pages included: fix
+  the connection and sync again. When only code waiting in preview reads the Sheet, the sync is selected with a
+  warning.
 
 ### Cells {#google-sheets-cells}
 
@@ -167,15 +171,18 @@ spreadsheet's language shows, so the same rows give the same version from a Shee
 | `string` and the key | text; a number only when it shows its own digits (`007` from 7 is an error) |
 
 - A date and time gets the offset of the spreadsheet's time zone (**File › Settings**) at that moment. A time that a
-  clock change skips or repeats is an error. Text needs an offset: `2024-07-01T10:00:00Z`.
+  clock change skips or repeats is an error. A zone Google shows as `GMT-07:00` is that fixed offset. Text needs an
+  offset: `2024-07-01T10:00:00Z`.
 - Format a key or text column that holds digits as **Plain text**, so `007` stays `007`.
 - A formula's result is read. A formula error such as `#REF!` is an error of its row.
 - An empty cell has no value; `required` refuses it. A row whose read cells are all empty is skipped.
 - A row with values but no key is an error.
 - Hidden rows and filtered rows are read: a filter hides nothing from Foliwake.
 - Merged cells hold their value in the first cell.
-- A column name that is missing gives the nearest name as a hint; the same name in two columns names both letters.
-- Columns no collection maps are never read.
+- A column name that is missing gives the column letter of the nearest name as a hint; the same name in two columns
+  names both letters.
+- The names in row 1 of every column are read; the cells of columns no collection maps are never read.
+- A number keeps the text it shows: a key shown as blank or as `007` is an error, not its digits.
 
 Errors name the Sheet, the tab, the row and the column, never a value.
 
