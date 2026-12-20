@@ -195,3 +195,16 @@ test('P4: a public field whose name looks personal needs acknowledgePersonal (§
     /not a field/,
   );
 });
+
+test('a picture field: code pictures and a picture display name the image kind', T, () => {
+  const picture = (extra) => editField(4, extra);
+  refused(
+    () => model(picture({ from: 'code', kinds: ['audio'] })),
+    INVALID,
+    '$.fields[4].kinds',
+    /"from": "code" names pictures/,
+  );
+  assert.equal(model(picture({ from: 'code', kinds: ['image', 'audio'] })).fields[4].file.fromCode, true);
+  const shown = (m) => ({ ...picture({ kinds: ['audio'] })(m), display: { image: 'picture', alt: 'title' } });
+  refused(() => model(shown), INVALID, '$.display.image', /names no pictures/);
+});

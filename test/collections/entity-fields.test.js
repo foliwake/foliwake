@@ -75,10 +75,26 @@ async function write(name, rows) {
   await writeFile(path.join(dir, 'content', 'data', `${name}.json`), JSON.stringify(rows));
 }
 
+/** Badges: a title with a mark (a picture) shown as the title, through a ref. */
+const BADGE = model('badge', {
+  key: 'id',
+  fields: [
+    ID,
+    { name: 'title', type: 'string', public: true },
+    { name: 'mark', type: 'ref', collection: 'marks', public: true },
+  ],
+  display: { label: 'title', title: 'mark' },
+});
+
 async function entities({ marks = 'code' } = {}) {
+  const collections = [
+    collection('places', 'place', SCOPED),
+    collection('events', 'event'),
+    collection('marks', 'mark'),
+  ];
   const site = checkCollectionSite(
-    [PLACE, EVENT, MARK(marks === 'code' ? { from: 'code' } : {})],
-    [collection('places', 'place', SCOPED), collection('events', 'event'), collection('marks', 'mark')],
+    [PLACE, EVENT, MARK(marks === 'code' ? { from: 'code' } : {}), BADGE],
+    [...collections, collection('badges', 'badge')],
   );
   const pictures = await workingTreePictures(dir, site.collections.keys());
   return loadPageEntities(site, folderTables(path.join(dir, 'content')), 'en', null, pictures);
@@ -104,6 +120,7 @@ before(async () => {
   );
   await write('places', PLACES);
   await write('events', EVENTS);
+  await write('badges', [{ id: 'gold', title: 'Gold', mark: 'dot' }]);
   await write('marks', [
     { id: 'dot', picture: 'set/dot.svg', name: 'A dot' },
     { id: 'gone', picture: 'set/gone.svg', name: 'Gone' },
@@ -204,3 +221,91 @@ test('data updated: a ref target and a code picture are part of what a page show
     );
   }
 });
+
+test('a picture display without a picture, or with a size out of bounds, is refused', T, async () => {
+  const rows = (row) => write('marks', [{ id: 'dot', picture: 'set/dot.svg', name: 'A dot', ...row }]);
+  try {
+    await rows({ picture: null });
+    const empty = await compile('A `marks:dot`.', '', await entities());
+    assert.deepEqual(codes(empty), ['ENTITY_FILE_MISSING']);
+    assert.match(empty.diagnostics[0].message, /its field "picture" holds none/);
+    assert.equal(empty.entities, undefined);
+  } finally {
+    await rows({});
+  }
+  const SIZED = model('sized', {
+    key: 'id',
+    fields: [
+      ID,
+      PICTURE({ from: 'code' }),
+      { name: 'name', type: 'string', public: true },
+      { name: 'w', type: 'int', public: true },
+    ],
+    display: { image: 'picture', alt: 'name', width: 'w' },
+  });
+  const site = checkCollectionSite([SIZED], [collection('sized', 'sized')]);
+  await mkdir(path.join(dir, 'collections', 'sized'), { recursive: true });
+  await writeFile(path.join(dir, 'collections', 'sized', 'dot.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const pictures = await workingTreePictures(dir, ['sized']);
+  for (const [w, fits] of [
+    [1, true],
+    [10000, true],
+    [0, false],
+    [-3, false],
+    [10001, false],
+  ]) {
+    await write('sized', [{ id: 'dot', picture: 'dot.svg', name: 'A dot', w }]);
+    const loaded = await loadPageEntities(site, folderTables(path.join(dir, 'content')), 'en', null, pictures);
+    const result = await compile('A `sized:dot`.', '', loaded);
+    assert.deepEqual(codes(result), fits ? [] : ['ENTITY_PICTURE_SIZE_INVALID'], String(w));
+    if (!fits) assert.match(result.diagnostics[0].message, /field "w" is not a whole number from 1 to 10000/);
+  }
+});
+
+test('a link a page may not use is refused without its value (P7)', T, async () => {
+  const LINKED = model('linked', {
+    key: 'id',
+    fields: [ID, { name: 'title', type: 'string', public: true }, { name: 'link', type: 'url', public: true }],
+    display: { label: 'title', href: 'link' },
+  });
+  const site = checkCollectionSite([LINKED], [collection('links', 'linked')]);
+  const load = () => loadPageEntities(site, folderTables(path.join(dir, 'content')), 'en');
+  await write('links', [{ id: 'a', title: 'A', link: '/\u0001/example.test/row-value' }]);
+  const refused = (await load()).collections.get('links');
+  assert.equal(refused.code, 'ROW_INVALID', 'a control character is refused when the table is read');
+  assert.doesNotMatch(refused.message, /row-value/);
+  // A version that holds a link a page may not use (one derived before this rule): refused on the page, value-free.
+  await write('links', [{ id: 'a', title: 'A', link: '/fine' }]);
+  const loaded = await load();
+  const row = loaded.collections.get('links').entities.get('').get('a');
+  loaded.collections
+    .get('links')
+    .entities.get('')
+    .set('a', { ...row, link: 'javascript:row-value' });
+  const result = await compile('See `links:a`.', '', loaded);
+  assert.deepEqual(codes(result), ['CONTENT_URL_SCHEME']);
+  assert.match(result.diagnostics[0].message, /`links:a` shows the link of the field "link"/);
+  assert.doesNotMatch(JSON.stringify(result.diagnostics), /row-value|javascript/);
+});
+
+test(
+  'data updated: a ref retargeted to an equal label, and a changed picture of a target, mark the page',
+  T,
+  async () => {
+    const svg = path.join(dir, 'collections', 'marks', 'set', 'dot.svg');
+    const page = await compile('See `events:landing` and `badges:gold`.', 'lang: de\nregion: xa\n', await entities());
+    assert.deepEqual(page.diagnostics, []);
+    assert.match(page.body, /data-ref="badges:gold" title="A dot">Gold</);
+    assert.equal(dataUpdated(page.entities.uses, await entities(), 'de').updated, false);
+    await write('events', [{ ...EVENTS[0], place: 'bay' }, EVENTS[1]]);
+    await writeFile(svg, '<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>');
+    try {
+      const now = dataUpdated(page.entities.uses, await entities(), 'de');
+      assert.deepEqual(now.changed, ['events:landing', 'badges:gold']);
+      assert.doesNotMatch(JSON.stringify(now), /bay|harbour|dot/, 'only the references as written');
+    } finally {
+      await write('events', EVENTS);
+      await writeFile(svg, '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    }
+  },
+);

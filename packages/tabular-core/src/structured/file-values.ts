@@ -19,8 +19,11 @@ export const FILE_VALUE_CHARS = 512;
 
 const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._ -]{0,127}$/;
 
-/** A URL value: a site path (`/…`, not `//…`) or an `https:` address, without white space or a backslash. */
-const URL_VALUE = /^(\/(?!\/)|https:\/\/)[^\s\\]*$/;
+/**
+ * A URL value: a site path (`/…`, not `//…`) or an `https:` address, without white space, a control character or a
+ * backslash: a browser drops controls, so a value with one would mean another link than it shows.
+ */
+const URL_VALUE = /^(\/(?!\/)|https:\/\/)[^\s\\\u0000-\u001f\u007f-\u009f]*$/;
 
 /** The lowercase extension of a path, with its dot; '' without one. */
 export function extensionOf(value: string): string {

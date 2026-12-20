@@ -22,7 +22,15 @@ import {
 import { entityAt } from '../collections/entity-rows.js';
 import type { BoundCollection, PageEntities, UnavailableCollection } from '../collections/page-entities.js';
 import { codePicturePath } from '../collections/site-code.js';
-import { imageData, type Shown, shownFields, termData, termHref } from './entity-display.js';
+import {
+  IMAGE_SIDE,
+  imageData,
+  pictureSideFits,
+  type Shown,
+  shownFields,
+  termData,
+  termHref,
+} from './entity-display.js';
 import type { ReferenceData } from './reference-resolve.js';
 
 export { shownFields } from './entity-display.js';
@@ -200,17 +208,43 @@ function shownEntity(reading: Reading, bound: BoundCollection, written: WrittenE
   return { shown, uses };
 }
 
+/** The release path of the picture a picture display shows; an entity without one shows nothing and is refused. */
+function picturePath(reading: Reading, written: WrittenEntity, shown: Shown, image: string): string {
+  const value = shown.values[image];
+  if (typeof value === 'string') return codePicturePath(written.collection, value);
+  const message = `\`${reading.ref}\` shows a picture, and its field "${image}" holds none.`;
+  throw new Refused({ code: 'ENTITY_FILE_MISSING', message, fix: FIX_TABLE });
+}
+
+/** A picture's width or height outside the bounds of reference images refuses it; the value is not repeated. */
+function checkSizes(reading: Reading, shown: Shown, names: readonly (string | null)[]): void {
+  for (const name of names) {
+    const value = name === null ? null : shown.values[name];
+    if (value === null || value === undefined || pictureSideFits(value)) continue;
+    const message = `\`${reading.ref}\` shows a picture whose field "${name}" is not a whole number from 1 to ${IMAGE_SIDE}.`;
+    throw new Refused({ code: 'ENTITY_PICTURE_SIZE_INVALID', message, fix: FIX_TABLE });
+  }
+}
+
+/** A link a page may not use refuses the reference; the message names the field, never the stored link (P7). */
+function hrefOf(reading: Reading, shown: Shown): string | null {
+  const href = termHref(shown);
+  if ('href' in href) return href.href;
+  const field = (shown.model.display as { href: string }).href;
+  const message = `\`${reading.ref}\` shows the link of the field "${field}", which is not a link a page may use.`;
+  throw new Refused({ code: 'CONTENT_URL_SCHEME', message, fix: FIX_TABLE });
+}
+
 /** The HTML data of what an entity shows: a term with its checked link, or a code picture. */
 function dataOf(reading: Reading, written: WrittenEntity, shown: Shown): ReferenceData {
   const display = shown.model.display!;
   const form = { ...written, linkText: written.linkText ?? '' };
   if (display.kind === 'image') {
-    const releasePath = codePicturePath(written.collection, shown.values[display.image] as string);
+    const releasePath = picturePath(reading, written, shown, display.image);
+    checkSizes(reading, shown, [display.width, display.height]);
     return imageData(shown, form, reading.ref, reading.state.entities.pictures!.url(releasePath));
   }
-  const href = termHref(shown);
-  if ('message' in href) throw new Refused({ code: 'CONTENT_URL_SCHEME', ...href });
-  return termData(shown, form, reading.ref, href.href);
+  return termData(shown, form, reading.ref, hrefOf(reading, shown));
 }
 
 /** Why an entity of this collection cannot be shown in text, or null. */

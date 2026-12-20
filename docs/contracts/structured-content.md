@@ -123,7 +123,7 @@ can be digested.
 | `json` | canonical JSON, at most 16 levels | exactly one of `paths` (1 to 64 JSON pointers of object members, each leading to a scalar) or `"acknowledgeSubtree": "all of <name> is public"` (P3) |
 | `markdown` | Foliwake Markdown text | — |
 | `ref` | the key of an entity of another collection; a visitor sees the target's display (§5.2) | `collection` (required): that collection's name |
-| `file` | a file reference as written: a relative path (§5.4) beside the table, or with `"from": "code"` under `collections/<collection>/` of the site code (§5.3); later `asset:<name>` | `kinds` (1 to 5 of `image`, `audio`, `geojson`, `text`, `indexed`); `"from": "code"` for a picture shipped with site code |
+| `file` | a file reference as written: a relative path (§5.4) beside the table, or with `"from": "code"` under `collections/<collection>/` of the site code (§5.3); later `asset:<name>` | `kinds` (1 to 5 of `image`, `audio`, `geojson`, `text`, `indexed`); `"from": "code"` for a picture shipped with site code, whose `kinds`, when given, include `image` |
 | `url` | a site path (`/…`, not `//…`) or an `https:` address | — |
 
 A localized value in a version is an object of language → text holding the languages that have a value, or `null`
@@ -163,7 +163,7 @@ What a reference in text shows. Two forms:
 | Form | Members | Field types |
 |---|---|---|
 | term | `label` (required), `title`, `href` | `label` and `title`: `string`, `int`, `decimal`, `date`, `datetime`, `ref`; `href`: `url` |
-| picture | `image` and `alt` (required), `width`, `height` | `image`: `file`; `alt`: as `label`; `width`, `height`: `int` |
+| picture | `image` and `alt` (required), `width`, `height` | `image`: `file` whose `kinds`, when given, include `image`; `alt`: as `label`; `width`, `height`: `int` |
 
 Each member names a field of the model. **Every field it names must be public** (§5.3). The display fields, in
 the order of the table above without repeats, are the field list `project` is called with for a reference in text
@@ -490,14 +490,15 @@ included (a member name twice after that is a row error). So equal text gives an
 that NFC cannot hold (a lone surrogate, a code point not assigned in Unicode 15.1) is a row error.
 
 **Cells as values.** A CSV cell is text; an empty CSV cell is missing. In JSON and JSONL an absent member or `null` is
-missing, and `""` is an empty text, kept as it is (`required` accepts it; a key cannot be empty). `int`: digits as written, a safe integer;
-`decimal`: decimal text; `bool`: `true`, `false`, `1`, `0`; `date`, `datetime`: the forms of §2.3; `json`: JSON
-text. A JSON cell keeps its JSON type: `int` is a JSON integer as written, `decimal` is text (a JSON number is refused,
-its digits would not be the author's), `bool` is a JSON boolean, `json` is any JSON value, the others are text.
-`ref` is a key (§1.2); `url` starts with `/` (not `//`) or `https://` and has no white space and no backslash; `file`
-is a relative path of 1 to 512 characters whose segments are plain names (a letter, digit or `_` first, then letters,
-digits, `.`, `_`, ` ` or `-`; no `.` or `..` segment, no `/` at the start), with `"from": "code"` ending in a picture
-extension of §5.3 and without it not in `.svg`. A key is trimmed of white space before it is checked.
+missing, and `""` is an empty text, kept as it is (`required` accepts it; a key cannot be empty). `int`: digits as
+written, a safe integer; `decimal`: decimal text; `bool`: `true`, `false`, `1`, `0`; `date`, `datetime`: the forms of
+§2.3; `json`: JSON text. A JSON cell keeps its JSON type: `int` is a JSON integer as written, `decimal` is text (a JSON
+number is refused, its digits would not be the author's), `bool` is a JSON boolean, `json` is any JSON value, the others
+are text. `ref` is a key (§1.2); `url` starts with `/` (not `//`) or `https://` and has no white space, no control
+character (C0, DEL, C1) and no backslash; `file` is a relative path of 1 to 512 characters whose segments are plain
+names (a letter, digit or `_` first, then letters, digits, `.`, `_`, ` ` or `-`; no `.` or `..` segment, no `/` at the
+start), with `"from": "code"` ending in a picture extension of §5.3 and without it not in `.svg`. A key is trimmed of
+white space before it is checked.
 
 ### 5.5 Acquisition
 
@@ -719,15 +720,17 @@ a localized value follows the page's `lang`.
 - **One resolver, two providers.** A name is either a reference kind of `references/` or a collection: until the kinds
   move to collections, a code release that has both `references/<name>.json` and `collections/<name>.json` is refused
   (`COLLECTION_CONFIG_INVALID`). A page compiled without the setting leaves `` `events:x` `` as code, as today.
-- **Problems on the page.** A key the collection's version does not hold is `ENTITY_UNKNOWN`, an error: the page is
-  left out of the preview. A value that is not a key is `REFERENCE_VALUE_INVALID`, a warning, as for kinds. A model
-  without `display` is `ENTITY_DISPLAY_UNSUPPORTED`. A scoped collection on a page without its page field is
+- **Problems on the page.** A key the collection's version does not hold is `ENTITY_UNKNOWN`, an error: the page is left
+  out of the preview. A value that is not a key is `REFERENCE_VALUE_INVALID`, a warning, as for kinds. A model without
+  `display` is `ENTITY_DISPLAY_UNSUPPORTED`. A scoped collection on a page without its page field is
   `ENTITY_SCOPE_MISSING`, also when it is the target of a `ref` the reference shows. A `ref` whose key the target's
   version does not hold is `ENTITY_UNKNOWN`, naming the reference as written and the field, never the stored key. A
-  picture the code does not hold is `ENTITY_FILE_MISSING`; a picture beside a table is `ENTITY_FILE_UNSUPPORTED`. A
-  collection whose version cannot be derived now gives its own code (`COLLECTION_KEY_DUPLICATE`,
-  `COLLECTION_NEEDS_SYNC`, …) on each page that references it, and on no other. A message repeats the reference as the
-  page wrote it and suggests no other key.
+  picture the code does not hold, or a picture display of an entity whose picture field is empty, is
+  `ENTITY_FILE_MISSING`; a picture beside a table is `ENTITY_FILE_UNSUPPORTED`; a width or height that is not a whole
+  number from 1 to 10 000 (the bounds of reference images) is `ENTITY_PICTURE_SIZE_INVALID`; a link a page may not use
+  is `CONTENT_URL_SCHEME`, naming the reference and the field, never the link. A collection whose version cannot be
+  derived now gives its own code (`COLLECTION_KEY_DUPLICATE`, `COLLECTION_NEEDS_SYNC`, …) on each page that references
+  it, and on no other. A message repeats the reference as the page wrote it and suggests no other key.
 
 ### 6.1 Occurrences
 
@@ -828,15 +831,16 @@ site release again.
 
 ### 6.6 "Data updated"
 
-Whether what a bound page shows differs from the current versions is found from the page's own binding: each parent
-use of its uses record is looked up again, by `(collection, scope, key)`, in the version derived now for the
-compiling code, and its `took` computed again with the use's fields and the page's language. A use whose entity is
-gone is **removed**, one whose `took` differs is **changed**, one whose collection cannot be derived is
-**unavailable**; any of them marks the page. Child rows are not compared on their own: a parent's `took` holds the
-display of each `ref` it rendered (found again in the scope its child row recorded) and the digest of each code picture
-it shows, so a changed or removed target, or a changed picture, marks the parent as changed. The answer names only the
-references as the page wrote them, never the key of a child row. Nothing is rendered. An index of uses across
-pages comes later.
+Whether what a bound page shows differs from the current versions is found from the page's own binding: each parent use
+of its uses record is looked up again, by `(collection, scope, key)`, in the version derived now for the compiling code,
+and its `took` computed again with the use's fields and the page's language. A use whose entity is gone is **removed**,
+one whose `took` differs is **changed**, one whose collection cannot be derived is **unavailable**; any of them marks
+the page. Child rows are compared with their parent, never reported on their own: the parent's `took` holds the display
+of each `ref` it rendered and the digest of each code picture it shows, and its child rows are computed again with it
+(each target found in the scope its child row recorded) and compared with the recorded ones, identity and `took`. A
+retargeted, changed or removed target, or a changed picture of the page or of a target, marks the parent as changed. The answer names only the
+references as the page wrote them, never the key of a child row. Nothing is rendered. An index of uses across pages
+comes later.
 
 ### 6.7 Publication
 
@@ -956,7 +960,8 @@ is truncated.
 | `CONTENT_DATA_IS_COLLECTION_INPUT` | a page links, or a snapshot's media holds, a collection's input table (§5.5) |
 | `ENTITY_UNKNOWN` | a page references a key the collection's version does not hold, or shows a `ref` whose target is not there (an error on that page, §6.0) |
 | `ENTITY_DISPLAY_UNSUPPORTED` | a page references an entity whose model has no `display` (§6.0) |
-| `ENTITY_FILE_MISSING` | a reference shows a picture with `"from": "code"` that the compiling code does not hold (§5.3) |
+| `ENTITY_FILE_MISSING` | a reference shows a picture with `"from": "code"` that the compiling code does not hold, or a picture display whose picture field is empty (§5.3, §6.0) |
+| `ENTITY_PICTURE_SIZE_INVALID` | a picture's width or height is not a whole number from 1 to 10 000 (§6.0) |
 | `ENTITY_FILE_UNSUPPORTED` | a reference shows a picture beside a table: not shown in this version (§5.3) |
 | `ENTITY_SCOPE_MISSING` | a page references a scoped collection and has no value of its page field (§6.0) |
 | `PUBLISH_PREVIEW_CHANGED` | a reviewed bound page: its versions do not fit the code that goes live, its evidence is missing, or its bindings differ from the reviewed ones (§6.7) |

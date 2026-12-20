@@ -150,3 +150,26 @@ test('code releases capture the pictures under collections/<name>/, and only for
   assert.equal(stray.length, 1);
   assert.match(stray[0], /collections\/other\/ holds pictures, and there is no collection "other"/);
 });
+
+test('a picture display of an entity without a picture is refused in a preview, never a broken path', T, async () => {
+  const empty = [{ ...ROWS[0], image: null }];
+  const site = await publishedSite({
+    'models/mark.json': JSON.stringify(MODEL),
+    'collections/mark.json': JSON.stringify(COLLECTION),
+    'collections/mark/xa/1.1.svg': SVG,
+    'content/data/marks.json': JSON.stringify(ROWS),
+  });
+  try {
+    await site.workspace.write('content/data/marks.json', JSON.stringify(empty));
+    const preview = await site.publisher.preview({ requestedBy: 'test' });
+    const left = preview.leftOut.find((p) => p.page === 'signs');
+    assert.deepEqual(
+      left.diagnostics.map((d) => d.code),
+      ['ENTITY_FILE_MISSING', 'ENTITY_FILE_MISSING'],
+    );
+    assert.match(left.diagnostics[0].message, /`mark:1\.1` shows a picture, and its field "image" holds none/);
+  } finally {
+    site.publisher.close();
+    await site.workspace.remove();
+  }
+});

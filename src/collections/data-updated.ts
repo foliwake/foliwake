@@ -3,7 +3,14 @@
 // the version derived now and its `took` computed again; a use whose entity is gone, or whose `took` differs, marks
 // the page. Nothing is rendered, and no index of uses across pages is needed (that index comes later).
 // The result names the references as the page wrote them, never another key: child rows are not reported.
-import { displayFields, type EntityRow, type EntityUse, type ModelField, tookOfEntity } from '@foliwake/tabular-core';
+import {
+  digestOf,
+  displayFields,
+  type EntityRow,
+  type EntityUse,
+  type ModelField,
+  usesOfEntity,
+} from '@foliwake/tabular-core';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 
 import { readUses } from '../bindings/store.js';
@@ -54,31 +61,48 @@ function targetIn(entities: PageEntities, scopes: ReadonlyMap<string, string>) {
   };
 }
 
-/** A parent use and the scopes its child rows recorded, by the `ref` field they came through. */
+/** A parent use and its child rows, in record order: one per `ref` field it rendered with a value. */
 interface ParentUse {
   use: EntityUse;
-  scopes: ReadonlyMap<string, string>;
+  children: EntityUse[];
 }
 
 function parentsOf(uses: readonly EntityUse[]): ParentUse[] {
-  const parents: { use: EntityUse; scopes: Map<string, string> }[] = [];
+  const parents: ParentUse[] = [];
   for (const use of uses) {
-    if (use.via === undefined) parents.push({ use, scopes: new Map() });
-    else parents[parents.length - 1]?.scopes.set(use.via, use.scope);
+    if (use.via === undefined) parents.push({ use, children: [] });
+    else parents[parents.length - 1]?.children.push(use);
   }
   return parents;
 }
 
-function tookNow(bound: BoundCollection, row: EntityRow, parent: ParentUse, entities: PageEntities, language: string) {
-  const target = targetIn(entities, parent.scopes);
-  const options = { language, defaultLanguage: entities.defaultLanguage, target };
+/** The scope each child row resolved its target in, by the `ref` field it came through. */
+function scopesOf(parent: ParentUse): Map<string, string> {
+  return new Map(parent.children.map((child) => [child.via!, child.scope]));
+}
+
+/**
+ * The uses of the parent's entity computed again now, child rows included: their targets' identities and `took`.
+ * Null when a target or a picture is gone.
+ */
+function usesNow(bound: BoundCollection, row: EntityRow, parent: ParentUse, entities: PageEntities, language: string) {
+  const { use } = parent;
+  const target = targetIn(entities, scopesOf(parent));
+  const options = { language, defaultLanguage: entities.defaultLanguage };
+  const key = use.as.slice(use.as.indexOf(':') + 1);
   try {
-    const files = picturesNow(entities, bound, row, parent.use.fields);
-    return tookOfEntity(bound.model, row, parent.use.fields, options, files);
+    const files = picturesNow(entities, bound, row, use.fields);
+    const occurrence = { occ: use.occ, collection: bound.name, scope: use.scope, model: bound.model, options, target };
+    return usesOfEntity({ ...occurrence, fields: use.fields, key, row, files });
   } catch (error) {
     if (error instanceof TargetGone) return null;
     throw error;
   }
+}
+
+/** Equal uses: the same identities, fields and `took`, child rows included, in the same order. */
+function sameUses(now: readonly EntityUse[] | null, recorded: ParentUse): boolean {
+  return now !== null && digestOf(now) === digestOf([recorded.use, ...recorded.children]);
 }
 
 function verdictOf(parent: ParentUse, entities: PageEntities, language: string): Verdict {
@@ -90,14 +114,14 @@ function verdictOf(parent: ParentUse, entities: PageEntities, language: string):
   if (key === '*') return 'unavailable'; // whole collections come with block fields
   const row = entityAt(bound.entities, use.scope, key);
   if (row === null) return 'removed';
-  return tookNow(bound, row, parent, entities, language) === use.took ? 'same' : 'changed';
+  return sameUses(usesNow(bound, row, parent, entities, language), parent) ? 'same' : 'changed';
 }
 
 /** Compares a page's uses with the current versions. `language`: the page's language. */
 export function dataUpdated(uses: readonly EntityUse[], entities: PageEntities, language: string): DataUpdate {
   const update: DataUpdate = { updated: false, changed: [], removed: [], unavailable: [] };
-  // Parent uses only: a parent's `took` holds the display of every `ref` it rendered, so a changed or removed target
-  // marks the reference the page wrote. A child row's key comes from a stored entity and is never reported.
+  // A parent with its child rows: a retargeted, changed or removed target, or a changed picture of one, marks the
+  // reference the page wrote. A child row's key comes from a stored entity and is never reported.
   for (const parent of parentsOf(uses)) {
     const verdict = verdictOf(parent, entities, language);
     const { as } = parent.use;

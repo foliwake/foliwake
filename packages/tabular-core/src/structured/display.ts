@@ -31,6 +31,9 @@ function displayField(model: Model, value: Json | undefined, path: string, role:
     throw invalid(path, `"${field.name}" is a ${field.type} field; ${role} takes ${ACCEPTS[role]!.join(', ')}`);
   }
   if (!field.public) throw notPublic(path, `"${field.name}" is shown to visitors, so it must say "public": true`);
+  if (role === 'image' && field.file?.kinds != null && !field.file.kinds.includes('image')) {
+    throw invalid(path, `"${field.name}" names no pictures (its kinds leave out image)`);
+  }
   return field.name;
 }
 
