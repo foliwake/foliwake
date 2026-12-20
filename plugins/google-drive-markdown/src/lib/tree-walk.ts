@@ -19,6 +19,8 @@ export type WalkState = {
   duplicates: Duplicate[];
   counts: { hidden: number };
   collisions: Map<string, Entry[]>;
+  /** Google Sheets by folder-relative path (kind sheet): the IDs of every Sheet of that name */
+  sheets: Map<string, string[]>;
 };
 
 /** One row of a folder, with its name and path as the rules read them. */
@@ -66,6 +68,7 @@ function walkRow(
   if (relevant && isExtraCopy(row, leaks, names, state.duplicates)) return null;
   warnSkipped(ctx, row, state.warnings);
   const entry = entryOf(raw, row.kind === 'doc' ? docPath(folder.rel, name) : rel, row.kind, secretName, leaks);
+  if (row.kind === 'sheet') state.sheets.set(rel, [...(state.sheets.get(rel) ?? []), entry.id]);
   if (row.kind === 'doc') entry.shown = rel;
   if (claimsTakenPath(state.byPath, state.collisions, entry)) return null;
   // A relevant entry wins over an irrelevant one of the same name (e.g. a Google Doc named like a file).

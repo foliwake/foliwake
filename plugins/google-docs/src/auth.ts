@@ -15,7 +15,15 @@ import { reportThrottling, retryAfterMs } from './throttling.js';
 export { CREDENTIALS, secretValues } from './credentials.js';
 export { TOKEN_URL } from './grants.js';
 export type { AuthMode } from './grants.js';
-export { readOnlyScopes, SCOPE_DOCUMENTS, SCOPE_DRIVE_METADATA, SCOPE_DRIVE_READONLY, SCOPES } from './scopes.js';
+export {
+  readOnlyScopes,
+  SCOPE_DOCUMENTS,
+  SCOPE_DRIVE_METADATA,
+  SCOPE_DRIVE_READONLY,
+  SCOPE_SPREADSHEETS,
+  SCOPES,
+  SHEETS_SCOPES,
+} from './scopes.js';
 
 const MAX_BODY = 64 * 1024;
 const EARLY_REFRESH_MS = 60_000;
@@ -111,10 +119,12 @@ function checkGrantedScopes(json: Record<string, any>, mode: AuthMode, scopes: r
         'this source accepts read-only grants only';
       throw new SourceFailure('SOURCE_FORBIDDEN', message, { fix: `Authorize only ${scopes.join(' and ')}.` });
     }
-    if (!scopes.every((scope) => covers(granted, scope))) {
-      throw new SourceFailure('SOURCE_FORBIDDEN', 'the credential lacks a required read-only scope', {
+    const missing = scopes.filter((scope) => !covers(granted, scope));
+    if (missing.length > 0) {
+      const failure = new SourceFailure('SOURCE_FORBIDDEN', 'the credential lacks a required read-only scope', {
         fix: `Authorize ${scopes.join(' and ')}.`,
       });
+      throw Object.assign(failure, { missingScopes: missing });
     }
   } else if (mode === 'oauth-refresh-token') {
     const message = 'the token response does not state the granted scopes; read-only access cannot be verified';

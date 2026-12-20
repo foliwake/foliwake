@@ -17,6 +17,7 @@
     "./http": "./dist/http.js",
     "./media": "./dist/media.js",
     "./secrets": "./dist/secrets.js",
+    "./sheets": "./dist/sheets-read.js",
     "./urls": "./dist/urls.js",
     "./view-media": "./dist/view-media.js",
     "./package.json": "./package.json"

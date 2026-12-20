@@ -3,7 +3,7 @@
 import type { CredentialField, PluginDescriptor, PluginHelp } from 'foliwake/plugin-api';
 
 import { CREDENTIALS } from './credentials.js';
-import { SCOPES } from './scopes.js';
+import { SCOPE_SPREADSHEETS, SCOPES } from './scopes.js';
 import { NORMALIZATION_VERSION } from './session-read-page.js';
 import { configSchema } from './settings-schema.js';
 
@@ -12,10 +12,10 @@ export const GOOGLE_DOCS_ID = 'google-docs';
 const SERVICE_ACCOUNT_DESCRIPTION =
   'auth "service-account": the whole JSON key file of a Google Cloud service account. ' +
   'The folder or documents must be shared with its e-mail address (Viewer). ' +
-  `Requested scopes: ${SCOPES.join(' ')}.`;
+  `Requested scopes: ${SCOPES.join(' ')}; to read Google Sheets also ${SCOPE_SPREADSHEETS}.`;
 const REFRESH_TOKEN_DESCRIPTION =
-  `auth "oauth-refresh-token": a refresh token granted for exactly ${SCOPES.join(' and ')} (read-only). ` +
-  'Broader grants are refused.';
+  `auth "oauth-refresh-token": a refresh token granted for exactly ${SCOPES.join(' and ')} (read-only), ` +
+  `and ${SCOPE_SPREADSHEETS} when a site collection reads a Google Sheet. Broader grants are refused.`;
 
 const CREDENTIAL_SCHEMA: CredentialField[] = [
   {
@@ -56,6 +56,10 @@ const HELP: PluginHelp = {
       url: 'https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/get',
     },
     {
+      label: 'Google Sheets API: spreadsheets.get',
+      url: 'https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/get',
+    },
+    {
       label: 'Google Docs API: work with tabs',
       url: 'https://developers.google.com/workspace/docs/api/how-tos/tabs',
     },
@@ -75,6 +79,8 @@ const HELP: PluginHelp = {
       'fields named like title, image, image.alt or items.2.answer',
     'One tab per page, selected explicitly when a document has several tabs',
     'Pending suggestions are never published (the document is read with all suggestions rejected)',
+    'Google Sheets in the folder that a site collection names (read-only; the connection then also needs ' +
+      'spreadsheets.readonly, and the Google Sheets API enabled)',
   ],
   unsupported: [
     'Ordinary data tables, merged cells and nested tables (error)',
@@ -96,6 +102,12 @@ export const descriptor: PluginDescriptor = {
   normalizationVersion: NORMALIZATION_VERSION,
   configSchema,
   credentialSchema: CREDENTIAL_SCHEMA,
-  capabilities: { readMode: 'observed-current', media: true, originKinds: ['element'], preservesLayout: false },
+  capabilities: {
+    readMode: 'observed-current',
+    media: true,
+    originKinds: ['element'],
+    preservesLayout: false,
+    tables: true,
+  },
   help: HELP,
 };
