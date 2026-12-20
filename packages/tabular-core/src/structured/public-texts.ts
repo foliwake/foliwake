@@ -49,9 +49,14 @@ function listedMembers(value: unknown, paths: readonly string[]): unknown[] {
   });
 }
 
-/** The texts a field's value could publish. */
+/**
+ * The texts a field's value could publish. A localized value is an object of language → text; anything else is the
+ * decoded fallback of an invalid value (a plain string, a list), and every text of it is read too.
+ */
 function fieldTexts(field: ModelField, value: unknown): string[] {
-  if (field.localized) return isObject(value) ? Object.values(value).flatMap((text) => textsOf(text, false)) : [];
+  if (field.localized) {
+    return isObject(value) ? Object.values(value).flatMap((text) => textsOf(text, true)) : textsOf(value, true);
+  }
   if (field.type === 'json' && field.paths !== null) return textsOf(listedMembers(value, field.paths), true);
   return textsOf(value as JsonValue, field.type === 'json');
 }

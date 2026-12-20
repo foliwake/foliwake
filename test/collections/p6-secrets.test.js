@@ -87,6 +87,14 @@ test('json with paths: only listed members count, their names included', T, asyn
   refused(named, 1, 'meta');
 });
 
+test('an invalid localized value in a row the row rule leaves out is still checked', T, async () => {
+  const when = { when: { field: 'ready', equals: true } };
+  const rows = [row({ ready: true }), row({ id: 'nsw-1788', title: 'tok-flat-555', ready: false })];
+  refused(await outcome('events.json', `[${rows.join(',')}]`, ['tok-flat-555'], when), 2, 'title');
+  const listed = [row({ ready: true }), row({ id: 'nsw-1788', title: ['tok-list-666'], ready: false })];
+  refused(await outcome('events.json', `[${listed.join(',')}]`, ['tok-list-666'], when), 2, 'title');
+});
+
 test('a row the row rule leaves out is checked with its own number; a private field never is', T, async () => {
   const when = { when: { field: 'ready', equals: true } };
   const rows = [row({ ready: true }), row({ id: 'nsw-1788', title: { en: 'tok-rowrule-3' }, ready: false })];

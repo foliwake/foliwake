@@ -27,7 +27,7 @@ function resolvedValues(site: Site): unknown[] {
 
 /**
  * The credential variables a site entry names (src/sites/credential-env.ts credentialFields, as resolved): the
- * preview token, the cache's token and zone, the Cloudflare provider's zone and token, every app hook's signing
+ * storage keys' variables, the preview token, the cache's token and zone, the Cloudflare provider's zone and token, every app hook's signing
  * secret, and its sources' credentials.
  */
 function credentialNames(site: Site): unknown[] {
@@ -36,6 +36,7 @@ function credentialNames(site: Site): unknown[] {
   const apps = (cache.several?.apps ?? []).map((app) => app.secretEnv);
   const sources = site.sources.flatMap((source) => Object.values(source.credentials ?? {}));
   return [
+    ...(site.storageKeyEnvs ?? []),
     site.previewTokenEnv,
     cache.tokenEnv,
     cache.zoneIdEnv,
