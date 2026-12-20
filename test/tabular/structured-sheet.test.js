@@ -104,6 +104,10 @@ test('accepted cells per type: the model decides the type, the effective value i
 test('a date-time is a wall clock in the spreadsheet time zone; a skipped or repeated time is refused', T, () => {
   assert.equal(valueOf('datetime', t(serial(2024, 1, 15, 9, 30)), 'UTC'), '2024-01-15T09:30:00Z');
   assert.equal(valueOf('datetime', t(serial(2024, 1, 15, 9, 30)), 'Asia/Kolkata'), '2024-01-15T09:30:00+05:30');
+  // Google's custom zone of an unrecognized one: a fixed offset, east positive, every wall-clock time once.
+  assert.equal(valueOf('datetime', t(serial(2024, 3, 31, 2, 30)), 'GMT-07:00'), '2024-03-31T02:30:00-07:00');
+  assert.equal(valueOf('datetime', t(serial(2024, 1, 15, 9, 30)), 'GMT+05:45'), '2024-01-15T09:30:00+05:45');
+  assert.equal(valueOf('string', s('x'), 'GMT-07:00'), 'x', 'a table in a custom zone reads without datetime fields');
   const gap = refusal(() => valueOf('datetime', t(serial(2024, 3, 31, 2, 30))), 'ROW_INVALID');
   assert.match(gap.message, /row 2, column "v": a time that does not exist/);
   const twice = refusal(() => valueOf('datetime', t(serial(2024, 10, 27, 2, 30))), 'ROW_INVALID');
@@ -141,11 +145,17 @@ test('rows.when first; empty rows skipped; blank and missing cells are null; a r
   const fields = [ID, { name: 'year', type: 'int', public: true }, { name: 'ready', type: 'bool' }];
   const when = { when: { field: 'ready', equals: true } };
   const headers = ['id', 'year', 'ready'];
-  const rows = [[s('a'), n(1788), b(true)], [s('b'), s('not a year'), b(false)], [], [s('c'), null, b(true)], [s('d')]];
+  const rows = [[s('a'), n(1788), b(true)], [s('b'), s('not a year'), b(false)], [], [s('c'), null, b(true)]];
   assert.deepEqual(rowsOf(deriveSheet(fields, sheetOf(headers, rows), { rows: when })), [
     { id: 'a', ready: true, year: 1788 },
     { id: 'c', ready: true, year: null },
   ]);
+  // A row with values whose rule cell is empty is an error, not a row left out: the author did not decide.
+  const undecided = refusal(
+    () => deriveSheet(fields, sheetOf(headers, [...rows, [s('d')]]), { rows: when }),
+    'ROW_INVALID',
+  );
+  assert.match(undecided.message, /row 6, column "ready": the row rule reads this column, and it is empty/);
   const bad = refusal(
     () => deriveSheet(fields, sheetOf(headers, [[s('a'), n(1), n(1)]]), { rows: when }),
     'ROW_INVALID',
@@ -168,7 +178,11 @@ test('headers: duplicates name both letters, a renamed header gives the nearest,
   );
   assert.match(twice.message, /"title" in columns B and D/);
   const renamed = refusal(() => deriveSheet(fields, sheetOf(['id', 'Titel'], [[s('a')]])), 'COLLECTION_HEADER');
-  assert.match(renamed.message, /no column "title" in the header row \(the nearest header is "Titel", column B\)/);
+  assert.match(renamed.message, /no column "title" in the header row \(the nearest header is in column B\)$/);
+  assert.ok(!renamed.message.includes('Titel'), 'no upstream header text in a report');
+  const deleted = sheetOf(['private value', 'id'], [[s('a')]]);
+  const hint = refusal(() => deriveSheet([ID, { name: 'title', type: 'string' }], deleted), 'COLLECTION_HEADER');
+  assert.ok(!hint.message.includes('private value'), hint.message);
   const unknown = sheetOf(['id', 'Notes', 'title'], [[s('a'), s('private'), s('T')]], { read: [0, 2] });
   assert.deepEqual(rowsOf(deriveSheet(fields, unknown)), [{ id: 'a', title: 'T' }]);
   const { model, collection } = siteOf(fields);

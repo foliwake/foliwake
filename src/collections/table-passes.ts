@@ -14,8 +14,10 @@ import {
 } from '@foliwake/tabular-core';
 
 import type { JobContext } from '../sources/sync-job.js';
-import { tableLabel, type TableRequest, unionColumns } from './requests.js';
-import { type StagedTable, TableRead } from './table-read.js';
+import { JobFailure } from '../sources/job-errors.js';
+import { operationOf, tableLabel, type TableRequest, unionColumns } from './requests.js';
+import { InputFailure } from './sheet-input.js';
+import { type FailureDetail, type StagedTable, TableRead } from './table-read.js';
 
 /** The request as the live code alone makes it. */
 function liveOnly(request: TableRequest): TableRequest {
@@ -42,6 +44,8 @@ export interface Upgrade {
 /** What a path keeps, and for which codes: the live columns alone, or every column it asked. Metadata only. */
 export interface Kept {
   served: TableRequest;
+  /** A Sheet tab: whether the read kept had a revision marker (set by the caller after each read). */
+  marked?: boolean;
 }
 
 export interface Work {
@@ -50,8 +54,8 @@ export interface Work {
   upgrades: Upgrade[];
 }
 
-/** Reads a table file again for pass 2; throws when the plugin does not give it. */
-export type Refetch = (request: TableRequest) => Promise<Uint8Array>;
+/** Reads a table again for pass 2, and whether that read had a revision marker; throws when the plugin fails. */
+export type Refetch = (request: TableRequest) => Promise<{ bytes: Uint8Array; marked: boolean }>;
 
 /** The raw table of `columns`, serialized at once (the parsed table is dropped), or the refusal of the file. */
 function serialized(
@@ -112,8 +116,12 @@ export async function upgrade(
 ): Promise<void> {
   const live = read.tables[request.key]!;
   const pending = `${request.key}\u0000union`;
+  const first = work.kept.get(request.key)?.marked;
+  let marked: boolean;
   try {
-    const bytes = await refetch(request);
+    const second = await refetch(request);
+    const { bytes } = second;
+    marked = second.marked;
     if (!sameInput(read, request, bytes, input, live)) {
       const why = 'the file changed since its live columns were read; the waiting code reads it at the next sync';
       return waitingAlone(read, request, 'COLLECTION_TABLE_CHANGED', why);
@@ -121,7 +129,8 @@ export async function upgrade(
     const union = serialized(read, request, bytes, unionColumns(request), limitsOf(read));
     if (union instanceof TabularError) return waitingAlone(read, request, union.code, union.message);
     if (union.digest === live) {
-      work.kept.set(request.key, { served: request }); // the waiting columns add nothing to the file
+      // The waiting columns add nothing: the first read stays kept, with its marker.
+      work.kept.set(request.key, { served: request, ...(first === undefined ? {} : { marked: first }) });
       return;
     }
     if (union.size > read.room() + read.freedBy(request.key)) {
@@ -132,11 +141,10 @@ export async function upgrade(
   } catch (error) {
     if (read.job.controller.signal.aborted) throw error;
     read.forget(pending);
-    const why = `the union was not stored (${error instanceof Error ? error.message : String(error)})`;
-    return waitingAlone(read, request, 'COLLECTION_TABLE_UNWRITTEN', why);
+    return unionFailed(read, request, error);
   }
   read.replace(request.key, live, pending);
-  work.kept.set(request.key, { served: request });
+  work.kept.set(request.key, { served: request, marked }); // the second read is kept, with its own marker
   await read.dropUnused(live).catch(() => undefined); // an unused file left behind is only removed with the folder
 }
 
@@ -150,8 +158,29 @@ function sameInput(read: TableRead, request: TableRequest, bytes: Uint8Array, in
   return !(projection instanceof TabularError) && projection.digest === live;
 }
 
-function waitingAlone(read: TableRead, request: TableRequest, code: string, why: string): void {
-  read.report('waiting', code, `${tableLabel(request)}: ${why}; read with the live columns alone`);
+function waitingAlone(read: TableRead, request: TableRequest, code: string, why: string, detail: FailureDetail = {}) {
+  const operation = operationOf(request);
+  read.report('waiting', code, `${tableLabel(request)}: ${why}; read with the live columns alone`, {
+    operation,
+    ...detail,
+  });
+}
+
+/**
+ * A union that was not taken because of a failure: the second read's own code and advice when the plugin gave no
+ * table or failed (a plugin exception), else COLLECTION_TABLE_UNWRITTEN (the union could not be written).
+ */
+function unionFailed(read: TableRead, request: TableRequest, error: unknown): void {
+  if (error instanceof InputFailure) {
+    const { code, message, detail } = error.problem;
+    return waitingAlone(read, request, code, `the second read failed: ${message}`, detail);
+  }
+  if (error instanceof JobFailure) {
+    const detail = { retryable: error.retryable, retryAfterMs: error.retryAfterMs };
+    return waitingAlone(read, request, error.code, `the second read failed: ${error.message}`, detail);
+  }
+  const why = `the union was not stored (${error instanceof Error ? error.message : String(error)})`;
+  waitingAlone(read, request, 'COLLECTION_TABLE_UNWRITTEN', why);
 }
 
 function limitsOf(read: TableRead): TableLimits {

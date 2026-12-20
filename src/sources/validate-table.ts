@@ -54,6 +54,8 @@ export type CheckedTableResult =
 
 function readyTable(value: Record<string, unknown>, name: TableName): Checked<CheckedTableResult> {
   if (!isRevision(value.revision)) return bad('a ready table needs a revision (or null)');
+  const table = isRecord(value.table) ? value.table : {};
+  if (name.tab !== null && table.tab !== name.tab) return bad('readTable answered with another tab than the one asked');
   try {
     const bytes = sheetTableBytes(value.table);
     return ok({ kind: 'ready', ...name, bytes, revision: value.revision });

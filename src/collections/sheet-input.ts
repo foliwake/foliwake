@@ -8,11 +8,36 @@ import type { SourceDiagnostic } from '../sources/plugin-api.js';
 import { type JobContext, operate } from '../sources/sync-job.js';
 import { type CheckedTableResult, validateTableResult } from '../sources/validate-table.js';
 import type { TableRequest } from './requests.js';
+import type { FailureDetail } from './table-read.js';
 
 /** A table's input: ready bytes (a file, or a tab's typed table), or why the plugin has none. */
 export type TableInput =
   | { kind: 'ready'; bytes: Uint8Array; revision: string | null }
-  | { kind: 'missing' | 'error'; diagnostic: SourceDiagnostic };
+  | { kind: 'missing'; diagnostic: SourceDiagnostic }
+  | { kind: 'error'; diagnostic: SourceDiagnostic; retryable: boolean; retryAfterMs: number | null };
+
+/** Why the plugin gave no input: the code a report names, its message, and the source's advice. */
+export interface InputProblem {
+  code: string;
+  message: string;
+  detail: FailureDetail;
+}
+
+/** The problem of a failed input: COLLECTION_TABLE_MISSING, or the plugin's own code, fix and retry advice. */
+export function problemOf(input: Exclude<TableInput, { kind: 'ready' }>): InputProblem {
+  const { diagnostic } = input;
+  const code = input.kind === 'missing' ? 'COLLECTION_TABLE_MISSING' : diagnostic.code;
+  const retryable = input.kind === 'error' ? input.retryable : diagnostic.retryable;
+  const retryAfterMs = input.kind === 'error' ? input.retryAfterMs : null;
+  return { code, message: diagnostic.message, detail: { fix: diagnostic.fix, retryable, retryAfterMs } };
+}
+
+/** A failed input thrown by a read that must not report it itself (the union read of pass 2). */
+export class InputFailure extends Error {
+  constructor(readonly problem: InputProblem) {
+    super(problem.message);
+  }
+}
 
 /** The read of a Sheet tab: its typed table with `columns` only, under the grid limits. */
 export async function tabOf(

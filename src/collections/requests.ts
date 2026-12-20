@@ -71,6 +71,11 @@ export function tableKey(from: Pick<Collection['from'], 'path' | 'tab'>): string
   return tableFormatOf(from.path) === null ? `${from.path}\\${from.tab ?? ''}` : from.path;
 }
 
+/** The plugin operation that reads a request's table: `readTable` for a Sheet tab, else `readTableFile`. */
+export function operationOf(request: Pick<TableRequest, 'format'>): 'readTable' | 'readTableFile' {
+  return request.format === 'sheet' ? 'readTable' : 'readTableFile';
+}
+
 /** How reports name a table: its path, and a Sheet's tab. */
 export function tableLabel(request: Pick<TableRequest, 'path' | 'tab' | 'format'>): string {
   if (request.format !== 'sheet') return request.path;
