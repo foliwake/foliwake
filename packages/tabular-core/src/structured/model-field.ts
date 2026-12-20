@@ -2,6 +2,7 @@
 // carry, and the value checks. Each refusal names the JSON path of the part it refuses.
 import { COLUMN_TYPES } from '../dataset.js';
 import {
+  canonicalText,
   flagAt,
   has,
   intAt,
@@ -76,6 +77,7 @@ function typeAt(value: Json | undefined, path: string): FieldType {
 
 function patternAt(value: Json | undefined, path: string): string {
   if (typeof value !== 'string') throw invalid(path, 'must be a string');
+  canonicalText(value, path);
   try {
     return compilePattern(value).source;
   } catch (error) {

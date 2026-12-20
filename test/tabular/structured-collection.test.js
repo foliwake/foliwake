@@ -4,7 +4,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { checkCollectionSite, parseCollection } from '@foliwake/tabular-core';
+import { checkCollectionSite, digestOf, mappingBlob, parseCollection, rulesBlob } from '@foliwake/tabular-core';
 
 import {
   collectionOf,
@@ -35,7 +35,7 @@ test('the example collection parses; the mapping and the source are optional', T
     placesCollection((c) => ({ ...c, from: { path: 'data/places.json' } })),
     'places',
   );
-  assert.deepEqual(bare.fields, {}, 'an unlisted field reads the column of its own name');
+  assert.deepEqual({ ...bare.fields }, {}, 'an unlisted field reads the column of its own name');
   assert.equal(bare.from.source, 'content', 'no source: the primary source');
 });
 
@@ -46,14 +46,14 @@ test('the file: name, reserved names, schema, members', T, () => {
   }
   refused(() => parseCollection('Events', text), INVALID, '$', /collections\/Events\.json \$: the collection name/);
   refused(() => events((c) => ({ ...c, schema: 'x' })), INVALID, '$.schema', /foliwake-collection\/1/);
-  refused(() => events((c) => ({ ...c, extra: 1 })), INVALID, '$', /unknown member "extra"/);
-  refused(() => events((c) => ({ ...c, rows: undefined })), INVALID, '$', /missing member "rows"/);
+  refused(() => events((c) => ({ ...c, extra: 1 })), INVALID, '$.extra', /is not a known member/);
+  refused(() => events((c) => ({ ...c, rows: undefined })), INVALID, '$.rows', /is missing/);
   refused(() => events((c) => ({ ...c, model: 'Event' })), INVALID, '$.model', /a model name/);
   refused(() => events((c) => ({ ...c, pages: { path: '/x' } })), INVALID, '$.pages', /not supported yet/);
 });
 
 test('from: a source of this site, a path inside it, a tab', T, () => {
-  refused(() => from({ source: 'drive' }), INVALID, '$.from', /missing member "path"/);
+  refused(() => from({ source: 'drive' }), INVALID, '$.from.path', /is missing/);
   refused(() => from({ source: 'Drive', path: 'a' }), INVALID, '$.from.source', /content source/);
   for (const path of ['../secrets', '/Data/Events', 'Data//Events', 'Data/./Events', 'Data\\Events']) {
     refused(() => from({ source: 'drive', path }), INVALID, '$.from.path', /a path inside the source/);
@@ -75,9 +75,9 @@ test('fields: model field → column name or JSON pointer', T, () => {
 
 test('rows: a predicate or the exact acknowledgement (P2); scope', T, () => {
   const rows = (value) => events((c) => ({ ...c, rows: value }));
-  refused(() => rows({}), INVALID, '$.rows', /missing member "when"/);
+  refused(() => rows({}), INVALID, '$.rows.when', /is missing/);
   refused(() => rows({ acknowledge: 'all public' }), INVALID, '$.rows.acknowledge', /every row of events is public/);
-  refused(() => rows({ when: { field: 'ready' } }), INVALID, '$.rows.when', /missing member "equals"/);
+  refused(() => rows({ when: { field: 'ready' } }), INVALID, '$.rows.when.equals', /is missing/);
   refused(
     () => rows({ when: { field: 'ready', equals: 1 } }),
     INVALID,
@@ -85,7 +85,7 @@ test('rows: a predicate or the exact acknowledgement (P2); scope', T, () => {
     /string or true or false/,
   );
   const scope = (value) => events((c) => ({ ...c, scope: value }));
-  refused(() => scope({ field: 'country' }), INVALID, '$.scope', /missing member "page"/);
+  refused(() => scope({ field: 'country' }), INVALID, '$.scope.page', /is missing/);
   refused(() => scope({ field: 'country', page: 'Country' }), INVALID, '$.scope.page', /a page field name/);
 });
 
@@ -99,7 +99,7 @@ test('outputs: a shape per format, and always a field list (§5.3)', T, () => {
   refused(() => outputs([{ ...json, fields: [] }]), INVALID, '$.outputs[0].fields', /list of 1 to 64/);
   refused(() => outputs([{ ...json, format: 'csv' }]), INVALID, '$.outputs[0].format', /"json" or "fwix"/);
   refused(() => outputs([{ ...json, target: 'data.json' }]), INVALID, '$.outputs[0].target', /site path/);
-  refused(() => outputs([{ ...json, include: ['/x/**'] }]), INVALID, '$.outputs[0]', /unknown member "include"/);
+  refused(() => outputs([{ ...json, include: ['/x/**'] }]), INVALID, '$.outputs[0].include', /is not a known member/);
   refused(() => outputs([json, json]), INVALID, '$.outputs', /appears twice/);
   refused(
     () => outputs([{ ...fwix, key: ['title'] }]),
@@ -180,4 +180,27 @@ test('a site has at most 50 collections', T, () => {
     ),
   );
   refused(() => site({ extra }), INVALID, '$', /at most 50 collections/);
+});
+
+test('a site refuses a second model or collection of one name', T, () => {
+  const models = [modelOf(eventModel()), modelOf(placeModel(), 'place')];
+  const places = collectionOf(placesCollection(), 'places');
+  const twice = [events(), places, places];
+  refused(() => checkCollectionSite(models, twice), INVALID, '$', /collections\/places\.json \$: is a second/);
+  const modelTwice = [...models, modelOf(placeModel(), 'place')];
+  refused(() => checkCollectionSite(modelTwice, [events(), places]), INVALID, '$', /models\/place\.json/);
+});
+
+test('a field named like an Object member maps to its own column, and the blobs digest', T, () => {
+  const model = modelOf(placeModel(withFields((f) => [...f, { name: 'constructor', type: 'string' }])), 'place');
+  const places = collectionOf(placesCollection(), 'places');
+  const mapping = mappingBlob(model, places);
+  assert.equal(mapping.fields.constructor, 'constructor');
+  assert.match(digestOf(mapping), /^sha256:[0-9a-f]{64}$/);
+  assert.match(digestOf(rulesBlob(model, places)), /^sha256:[0-9a-f]{64}$/);
+  const mapped = collectionOf(
+    placesCollection((c) => ({ ...c, fields: { constructor: 'Builder' } })),
+    'places',
+  );
+  assert.equal(mappingBlob(model, mapped).fields.constructor, 'Builder');
 });

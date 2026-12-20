@@ -1,6 +1,8 @@
 // Strict reading of a model or collection file (docs/contracts/structured-content.md §2, §3). Unknown members, wrong
 // types and missing parts are refused with their JSON path (`$.fields[2].pattern`). A message names the rule and
 // the path, never a value of a row.
+import { canonicalJson } from '@foliwake/indexed-file';
+
 import { TabularError } from '../errors.js';
 import { JsonNumber, JsonTextProblem, parseJsonKeepingNumbers, scanJsonText } from '../json-text.js';
 
@@ -50,9 +52,10 @@ export function has(object: JsonObject, name: string): boolean {
 export function objectAt(value: Json | undefined, path: string, required: string[], optional: string[]): JsonObject {
   if (!isObject(value)) throw invalid(path, 'must be an object');
   for (const name of Object.keys(value)) {
-    if (!required.includes(name) && !optional.includes(name)) throw invalid(path, `unknown member "${name}"`);
+    if (!required.includes(name) && !optional.includes(name))
+      throw invalid(member(path, name), 'is not a known member');
   }
-  for (const name of required) if (!has(value, name)) throw invalid(path, `missing member "${name}"`);
+  for (const name of required) if (!has(value, name)) throw invalid(member(path, name), 'is missing');
   return value;
 }
 
@@ -85,13 +88,23 @@ export function intAt(value: Json | undefined, path: string, min: number, max: n
   return value;
 }
 
-/** Text of 1 to `max` code points without control characters (U+0000–U+001F, U+007F–U+009F). */
+/** Text that canonical JSON can hold: NFC, well-formed, every code point assigned (indexed-file.md §6.1). */
+export function canonicalText(value: string, path: string): string {
+  try {
+    canonicalJson(value);
+  } catch {
+    throw invalid(path, 'must be text in NFC of assigned Unicode characters');
+  }
+  return value;
+}
+
+/** Text of 1 to `max` code points without control characters (U+0000–U+001F, U+007F–U+009F), in canonical form. */
 export function textAt(value: Json | undefined, path: string, max: number): string {
   const length = typeof value === 'string' ? [...value].length : 0;
   if (typeof value !== 'string' || length === 0 || length > max || /[\u0000-\u001f\u007f-\u009f]/.test(value)) {
     throw invalid(path, `must be text of 1 to ${max} characters without control characters`);
   }
-  return value;
+  return canonicalText(value, path);
 }
 
 export function uniqueAt(names: string[], path: string): void {
@@ -107,7 +120,8 @@ export function uniqueAt(names: string[], path: string): void {
  * numeric member refuses, so no count is ever rounded into a valid one.
  */
 function wholeNumbers(value: unknown): Json {
-  if (value instanceof JsonNumber) return /^-?(0|[1-9][0-9]{0,15})$/.test(value.source) ? Number(value.source) : NaN;
+  // "-0" is refused too: canonical JSON has no negative zero.
+  if (value instanceof JsonNumber) return /^(0|-?[1-9][0-9]{0,15})$/.test(value.source) ? Number(value.source) : NaN;
   if (Array.isArray(value)) return value.map(wholeNumbers);
   if (value === null || typeof value !== 'object') return value as Json;
   // Prototype-free: a "__proto__" member is an ordinary (unknown) member, never an inherited one.

@@ -38,8 +38,8 @@ test('the file: JSON, size, schema, members, name', T, () => {
   refused(() => parseModel('event', `{"x":"${'y'.repeat(70_000)}"}`), INVALID, '$', /over 64 KiB/);
   refused(() => parseModel('event', '{"schema":1,"schema":2}'), INVALID, '$', /twice/);
   refused(() => model((m) => ({ ...m, schema: 'foliwake-model/2' })), INVALID, '$.schema', /foliwake-model\/1/);
-  refused(() => model((m) => ({ ...m, extra: true })), INVALID, '$', /unknown member "extra"/);
-  refused(() => model((m) => ({ ...m, fields: undefined })), INVALID, '$', /missing member "fields"/);
+  refused(() => model((m) => ({ ...m, extra: true })), INVALID, '$.extra', /is not a known member/);
+  refused(() => model((m) => ({ ...m, fields: undefined })), INVALID, '$.fields', /is missing/);
   refused(() => parseModel('Event', JSON.stringify(eventModel())), INVALID, '$', /model name/);
   refused(() => model((m) => ({ ...m, label: { english: 'x' } })), INVALID, '$.label', /language tag/);
 });
@@ -56,7 +56,7 @@ test('fields: list, names, types, flags', T, () => {
   refused(() => field(1, { name: 'Year' }), INVALID, '$.fields[1].name', /a-z, 0-9, "_"/);
   refused(() => field(1, { name: 'id' }), INVALID, '$.fields', /"id" appears twice/);
   refused(() => field(1, { type: 'number' }), INVALID, '$.fields[1].type', /one of string, int/);
-  refused(() => field(1, { colour: 'red' }), INVALID, '$.fields[1]', /unknown member "colour"/);
+  refused(() => field(1, { colour: 'red' }), INVALID, '$.fields[1].colour', /is not a known member/);
   refused(() => field(1, { required: 'yes' }), INVALID, '$.fields[1].required', /true or false/);
   refused(() => field(1, { public: 1 }), INVALID, '$.fields[1].public', /true or false/);
   refused(() => field(1, { label: { en: '' } }), INVALID, '$.fields[1].label.en', /1 to 200 characters/);
@@ -93,6 +93,27 @@ test('pattern: RE2 syntax only, bounded, compiled once at parse', T, () => {
     field(0, { pattern: '^[0-9A-Z]+(?:\\.[0-9]+)*$' }).fields[0].checks.pattern,
     '^[0-9A-Z]+(?:\\.[0-9]+)*$',
   );
+});
+
+test('pattern boundaries: 256 code points, 1000 instructions', T, () => {
+  assert.ok(field(0, { pattern: 'a'.repeat(256) }));
+  refused(() => field(0, { pattern: 'a'.repeat(257) }), INVALID, '$.fields[0].pattern', /1 to 256 characters/);
+  const astral = '\u{1F600}'.repeat(129);
+  assert.equal(astral.length, 258, 'more UTF-16 units than the limit, fewer code points');
+  assert.ok(field(0, { pattern: astral }), 'the length counts code points');
+  assert.ok(field(0, { pattern: 'a{998}' }), 'a program of exactly 1000 instructions');
+  refused(() => field(0, { pattern: 'a{999}' }), INVALID, '$.fields[0].pattern', /more than 1000 instructions/);
+  assert.ok(field(0, { pattern: 'a{0,499}' }), 'a program of exactly 1000 instructions');
+  refused(() => field(0, { pattern: 'a{0,500}' }), INVALID, '$.fields[0].pattern', /more than 1000 instructions/);
+});
+
+test('accepted text and numbers are canonical, so the rules blob can always be digested', T, () => {
+  const decomposed = 'Cafe\u0301';
+  refused(() => model((m) => ({ ...m, label: { en: decomposed } })), INVALID, '$.label.en', /NFC/);
+  refused(() => field(0, { enum: ['x', decomposed] }), INVALID, '$.fields[0].enum[1]', /NFC/);
+  refused(() => field(0, { pattern: decomposed }), INVALID, '$.fields[0].pattern', /NFC/);
+  const text = JSON.stringify(eventModel(editField(1, { min: 1 }))).replace('"min":1', '"min":-0');
+  refused(() => parseModel('event', text), INVALID, '$.fields[1].min', /whole number/);
 });
 
 test('json fields name their paths or acknowledge the whole value (P3)', T, () => {
@@ -135,11 +156,11 @@ test('the key: one public string field, not localized (§5.3: the key is no exce
 
 test('display: fields of accepted types, each public (§5.3)', T, () => {
   const display = (value) => model((m) => ({ ...m, display: value }));
-  refused(() => display({ title: 'year' }), INVALID, '$.display', /missing member "label"/);
+  refused(() => display({ title: 'year' }), INVALID, '$.display.label', /is missing/);
   refused(() => display({ label: 'nope' }), INVALID, '$.display.label', /must name a field/);
   refused(() => display({ label: 'place' }), INVALID, '$.display.label', /ref field; label takes string/);
   refused(() => display({ label: 'title', href: 'title' }), INVALID, '$.display.href', /href takes url/);
-  refused(() => display({ image: 'picture' }), INVALID, '$.display', /missing member "alt"/);
+  refused(() => display({ image: 'picture' }), INVALID, '$.display.alt', /is missing/);
   refused(() => display({ image: 'title', alt: 'title' }), INVALID, '$.display.image', /image takes file/);
   refused(() => display({ label: 'title', title: 'ready' }), INVALID, '$.display.title', /bool field/);
   const privateYear = (m) => ({

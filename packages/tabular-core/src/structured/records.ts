@@ -10,7 +10,7 @@ import { TabularError } from '../errors.js';
 import type { Collection } from './collection.js';
 import type { Model } from './model.js';
 import { KEY } from './names.js';
-import type { EntityRow } from './project.js';
+import { type EntityRow, valueOf } from './project.js';
 
 /** The normalizer whose rules turn cells into values; a change of those rules is a new version of this name. */
 export const NORMALIZER = 'tabular-normalize/1';
@@ -60,7 +60,8 @@ export function rulesBlob(model: Model, collection: Collection): JsonValue {
 
 /** Where cells are read: the source item and, for every model field, its column. Not in a version ID. */
 export function mappingBlob(model: Model, collection: Collection): JsonValue {
-  const fields = Object.fromEntries(model.fields.map((f) => [f.name, collection.fields[f.name] ?? f.name]));
+  const columnOf = (name: string) => (Object.hasOwn(collection.fields, name) ? collection.fields[name]! : name);
+  const fields = Object.fromEntries(model.fields.map((f) => [f.name, columnOf(f.name)]));
   return json({ schema: 'collection-mapping/1', from: collection.from, fields });
 }
 
@@ -71,13 +72,13 @@ function refuse(message: string): TabularError {
 /** The scope of a row: its scope field's text, or "" when the collection has no scope. */
 export function scopeOf(collection: Collection, row: EntityRow, ordinal: number): string {
   if (collection.scope === null) return '';
-  const value = row[collection.scope.field];
+  const value = valueOf(row, collection.scope.field);
   if (typeof value !== 'string' || value === '') throw new TabularError('ROW_INVALID', `row ${ordinal}: no scope`);
   return value;
 }
 
 function keyOf(model: Model, row: EntityRow, ordinal: number): string {
-  const key = row[model.key!];
+  const key = valueOf(row, model.key!);
   if (typeof key !== 'string' || !KEY.test(key)) {
     throw new TabularError('ROW_INVALID', `row ${ordinal}: the key is not 1 to 64 of A-Z, a-z, 0-9, ".", "_", "-"`);
   }

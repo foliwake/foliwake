@@ -35,6 +35,7 @@ export function entityBinding(
   uses: readonly EntityUse[],
   versions: Readonly<Record<string, string>>,
 ): { binding: EntityBinding; record: Uint8Array } {
+  if (uses.length === 0) throw new Error('a page without references has no binding');
   checkVersions(uses, versions);
   const record = usesRecordBytes(uses);
   const binding: EntityBinding = { versions: { ...versions }, uses: bytesDigest(record) };
@@ -50,12 +51,21 @@ export function rulesFit(bound: Digest, compiling: Digest): boolean {
 }
 
 export interface KeepQuestion {
-  /** The uses record of the binding the page has, as stored. */
+  /** The binding the page has. */
+  previous: EntityBinding;
+  /** The uses record of that binding, as stored. */
   previousUses: Uint8Array;
   /** The uses record the page has now, computed from what it renders. */
   currentUses: Uint8Array;
-  /** Per bound collection: the rules digest of the bound version and that of the compiling code. */
-  rules: readonly { bound: Digest; compiling: Digest }[];
+  /** For every bound collection: the rules digest of the bound version and that of the compiling code. */
+  rules: Readonly<Record<string, { bound: Digest; compiling: Digest }>>;
+}
+
+/** The rules must be asked about every bound collection and no other: a missing one would pass unseen. */
+function checkCoverage(question: KeepQuestion): void {
+  const bound = Object.keys(question.previous.versions).sort();
+  const asked = Object.keys(question.rules).sort();
+  if (bound.join('\n') !== asked.join('\n')) throw new Error('keep rule: the rules of every bound collection');
 }
 
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -67,6 +77,8 @@ function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
  * is byte-identical, child rows included, and the rules of every bound version fit the compiling code.
  */
 export function keepsBinding(question: KeepQuestion): boolean {
+  checkCoverage(question);
+  if (bytesDigest(question.previousUses) !== question.previous.uses) throw new Error('keep rule: not that record');
   if (!equalBytes(question.previousUses, question.currentUses)) return false;
-  return question.rules.every(({ bound, compiling }) => rulesFit(bound, compiling));
+  return Object.values(question.rules).every(({ bound, compiling }) => rulesFit(bound, compiling));
 }

@@ -15,6 +15,20 @@
       },
       "mapping": "sha256:30c08cc78db206b4592e18bd2958464b9dead07bff6b6452128e6f088a7d44ea"
     },
+    "a/events@events-retargeted": {
+      "id": "cv_8ab41b5d3e042e610468bb9c7b7ab57b717eb70d7bce558e6301f1bc94d8f4da",
+      "record": {
+        "schema": "collection-version/1",
+        "collection": "events",
+        "rules": "sha256:4ff6cab99aa868e1bb276ccd196cd35d4bf3d10c952d84251b44dce1df41d216",
+        "keyed": true,
+        "count": 2,
+        "rows": "sha256:e08e0a012b615ec400cbd7d0f496c8f7b52115d48d616fcf7b0f20165f1e6521",
+        "listing": "sha256:6ae4b066c6385de40447e626bcc1097fa33cdf80fdb1387512d24326f96f13a5",
+        "index": "sha256:068b1eff9c3e9e9d97f436726fe91ebba398e2ded06026c6883632be03eeea9c"
+      },
+      "mapping": "sha256:30c08cc78db206b4592e18bd2958464b9dead07bff6b6452128e6f088a7d44ea"
+    },
     "a/places": {
       "id": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61",
       "record": {
@@ -26,6 +40,20 @@
         "rows": "sha256:d78d13a30bb2ec87890bc7e36a4a01d61ad1abffadd28cee07f30850699156e6",
         "listing": "sha256:2b60c37633a2350c3e63059b152a651b687be39c93860ac0aba68b7d94bd5661",
         "index": "sha256:5e8f4cdf560b00cd0e366d87760af5fc24e91f7fd963582123f02fb9a9659d9b"
+      },
+      "mapping": "sha256:ec1ed593f9eaf474b09694cae675ceb48afca8f6ceae52d2e909a2ea132fee81"
+    },
+    "a/places@places-renamed": {
+      "id": "cv_5ce02973abf80702e7987c7587bfc6fcb9d1b95ad7331da23835f7f63d138931",
+      "record": {
+        "schema": "collection-version/1",
+        "collection": "places",
+        "rules": "sha256:5d0ff96aca6dbbeff45dff6e14acc467a64882fcdaa9a2faf8e5da666460c6b3",
+        "keyed": true,
+        "count": 3,
+        "rows": "sha256:ce33643ede7ff8f8864324d8c6cb304397efe48035e89bc61c63114920d90860",
+        "listing": "sha256:5d6e6ff32632deb4ce86fcf362070e0e5154caaa1475f71a9ef195e405011dc2",
+        "index": "sha256:ec55b40ebf88f744be1268283723978d4a3b6eec5cdb9e1e44e6425933605694"
       },
       "mapping": "sha256:ec1ed593f9eaf474b09694cae675ceb48afca8f6ceae52d2e909a2ea132fee81"
     },
@@ -56,6 +84,20 @@
       },
       "mapping": "sha256:30c08cc78db206b4592e18bd2958464b9dead07bff6b6452128e6f088a7d44ea"
     },
+    "b/events@events-retargeted": {
+      "id": "cv_3922d6a03d5713f840af1b8bd9f6c801ed4bcb88523260ecefe58546b71ee91c",
+      "record": {
+        "schema": "collection-version/1",
+        "collection": "events",
+        "rules": "sha256:c6d9cbe6df495c56e9fc5a097d349cc9f56d0bd3dc94d6c321d0d41adc12e58f",
+        "keyed": true,
+        "count": 2,
+        "rows": "sha256:e08e0a012b615ec400cbd7d0f496c8f7b52115d48d616fcf7b0f20165f1e6521",
+        "listing": "sha256:6ae4b066c6385de40447e626bcc1097fa33cdf80fdb1387512d24326f96f13a5",
+        "index": "sha256:068b1eff9c3e9e9d97f436726fe91ebba398e2ded06026c6883632be03eeea9c"
+      },
+      "mapping": "sha256:30c08cc78db206b4592e18bd2958464b9dead07bff6b6452128e6f088a7d44ea"
+    },
     "b/places": {
       "id": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61",
       "record": {
@@ -70,6 +112,20 @@
       },
       "mapping": "sha256:ec1ed593f9eaf474b09694cae675ceb48afca8f6ceae52d2e909a2ea132fee81"
     },
+    "b/places@places-renamed": {
+      "id": "cv_5ce02973abf80702e7987c7587bfc6fcb9d1b95ad7331da23835f7f63d138931",
+      "record": {
+        "schema": "collection-version/1",
+        "collection": "places",
+        "rules": "sha256:5d0ff96aca6dbbeff45dff6e14acc467a64882fcdaa9a2faf8e5da666460c6b3",
+        "keyed": true,
+        "count": 3,
+        "rows": "sha256:ce33643ede7ff8f8864324d8c6cb304397efe48035e89bc61c63114920d90860",
+        "listing": "sha256:5d6e6ff32632deb4ce86fcf362070e0e5154caaa1475f71a9ef195e405011dc2",
+        "index": "sha256:ec55b40ebf88f744be1268283723978d4a3b6eec5cdb9e1e44e6425933605694"
+      },
+      "mapping": "sha256:ec1ed593f9eaf474b09694cae675ceb48afca8f6ceae52d2e909a2ea132fee81"
+    },
     "sheet/places": {
       "id": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61",
       "record": {
@@ -81,6 +137,20 @@
         "rows": "sha256:d78d13a30bb2ec87890bc7e36a4a01d61ad1abffadd28cee07f30850699156e6",
         "listing": "sha256:2b60c37633a2350c3e63059b152a651b687be39c93860ac0aba68b7d94bd5661",
         "index": "sha256:5e8f4cdf560b00cd0e366d87760af5fc24e91f7fd963582123f02fb9a9659d9b"
+      },
+      "mapping": "sha256:165be695be5515d7ca312c0487d5a38b5614bce570a170ac9848d395222880b6"
+    },
+    "sheet/places@places-renamed": {
+      "id": "cv_5ce02973abf80702e7987c7587bfc6fcb9d1b95ad7331da23835f7f63d138931",
+      "record": {
+        "schema": "collection-version/1",
+        "collection": "places",
+        "rules": "sha256:5d0ff96aca6dbbeff45dff6e14acc467a64882fcdaa9a2faf8e5da666460c6b3",
+        "keyed": true,
+        "count": 3,
+        "rows": "sha256:ce33643ede7ff8f8864324d8c6cb304397efe48035e89bc61c63114920d90860",
+        "listing": "sha256:5d6e6ff32632deb4ce86fcf362070e0e5154caaa1475f71a9ef195e405011dc2",
+        "index": "sha256:ec55b40ebf88f744be1268283723978d4a3b6eec5cdb9e1e44e6425933605694"
       },
       "mapping": "sha256:165be695be5515d7ca312c0487d5a38b5614bce570a170ac9848d395222880b6"
     }
@@ -186,7 +256,7 @@
             "title",
             "place"
           ],
-          "took": "sha256:6463ca9c71f84345b3e0df629c7324ca7752a082ab6f148e1722a77ceae4fc6e"
+          "took": "sha256:c577f42e302bfde09204b3cb9a60eb36014adf13435e87fd6878a80d21126680"
         },
         {
           "occ": "block:1:event",
@@ -204,7 +274,7 @@
           "events": "cv_06014193ce9446d51bff79f0c7c01b707b186717b2b7b3291ba541aeb9534659",
           "places": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61"
         },
-        "uses": "sha256:015762332d61a93efff8afa63db34e5d2776bf8d09dcb39f5cff97a9813d4202"
+        "uses": "sha256:b2a884377327b991297e95ce1823279f3139ddbd1d61ef47dd28e3620fc44f66"
       },
       "recordBytes": 379
     },
@@ -220,7 +290,7 @@
             "title",
             "place"
           ],
-          "took": "sha256:2cd5dc8469660d40d81307eb6b90d5c0230b3fb170bb715d3157ecd0ddc92b77"
+          "took": "sha256:c577f42e302bfde09204b3cb9a60eb36014adf13435e87fd6878a80d21126680"
         },
         {
           "occ": "block:1:event",
@@ -235,10 +305,10 @@
       ],
       "binding": {
         "versions": {
-          "events": "cv_06014193ce9446d51bff79f0c7c01b707b186717b2b7b3291ba541aeb9534659",
+          "events": "cv_8ab41b5d3e042e610468bb9c7b7ab57b717eb70d7bce558e6301f1bc94d8f4da",
           "places": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61"
         },
-        "uses": "sha256:6683844c8de1caa4e877f89288a7de51f9257a2876106e01673f87d83245feb8"
+        "uses": "sha256:a2bb8126c27a3483ec899815ab4ddcf758132cecd63ede906a58beafb7881e74"
       },
       "recordBytes": 384
     },
@@ -276,7 +346,7 @@
             "price",
             "origin"
           ],
-          "took": "sha256:4e135927896008acf356838885ab7067e4dd714c40cbe46869c54c3c280b4dea"
+          "took": "sha256:e5174f30244fd14b6ce1507ecc19e3e8b03d0b9f87b60cad375f1d557bee39b4"
         },
         {
           "occ": "block:2:menu",
@@ -304,9 +374,51 @@
           "menu": "cv_4d2383266532903489eeb638e43132abb232a7c3e2dec21ac5e0753ebe66f293",
           "places": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61"
         },
-        "uses": "sha256:9425d7804965f10ff1352251e31bb3f959137495ac7b3cf28a1c6f29c0f96a8c"
+        "uses": "sha256:8b555567ee203ed37a9f4762c58f5bd42fa9dcc57c91bdf0beafdb036e328861"
       },
       "recordBytes": 539
+    },
+    {
+      "name": "places",
+      "uses": [
+        {
+          "occ": "block:3:places",
+          "as": "places:*",
+          "scope": "",
+          "fields": [
+            "name"
+          ],
+          "took": "sha256:32997cc67ab9b1749e1d5383d3dedd8fe0bc9c083f51e90c1a26143fc85cdc75"
+        }
+      ],
+      "binding": {
+        "versions": {
+          "places": "cv_8093fff66a18efc1000960e91fa30c59dd1c04a5dd50d13311715271b7143a61"
+        },
+        "uses": "sha256:c17ae90feffa4e3148e97056dd6c57a30ef371b49230bc658d1df534c7182841"
+      },
+      "recordBytes": 186
+    },
+    {
+      "name": "places-renamed",
+      "uses": [
+        {
+          "occ": "block:3:places",
+          "as": "places:*",
+          "scope": "",
+          "fields": [
+            "name"
+          ],
+          "took": "sha256:5d755c5db13e5463312292bf685fc49a6267b92e5920c31144d84f05cb897074"
+        }
+      ],
+      "binding": {
+        "versions": {
+          "places": "cv_5ce02973abf80702e7987c7587bfc6fcb9d1b95ad7331da23835f7f63d138931"
+        },
+        "uses": "sha256:23cb86785fb459037340069fd18a1259f3180bd3aaa3ddf95f5bad77383c6baa"
+      },
+      "recordBytes": 186
     }
   ]
 }

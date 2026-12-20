@@ -93,11 +93,35 @@ function checkRefs(model: Model, site: CollectionSite): void {
   }
 }
 
-/** Checks the models and collections of one site together. Refusals name the file and the JSON path. */
+/** One file per name: a second model or collection of one name is refused, never silently replaced. */
+function checkUnique(kind: 'models' | 'collections', names: string[]): void {
+  const seen = new Set<string>();
+  for (const name of names) {
+    const second = () => {
+      throw invalid('$', `is a second ${kind} file named "${name}"`);
+    };
+    if (seen.has(name)) inFile(`${kind}/${name}.json`, second);
+    seen.add(name);
+  }
+}
+
+/**
+ * Checks the models and collections of one site together. Refusals name the file and the JSON path. Whether
+ * `from.source` is a source of the same site, and whether its item is a table of a supported format, is checked
+ * when the table is acquired: the site's sources are not part of its code.
+ */
 export function checkCollectionSite(models: Model[], collections: Collection[]): CollectionSite {
   if (collections.length > SITE_COLLECTIONS) {
     throw invalid('$', `a site has at most ${SITE_COLLECTIONS} collections, this one has ${collections.length}`);
   }
+  checkUnique(
+    'models',
+    models.map((model) => model.name),
+  );
+  checkUnique(
+    'collections',
+    collections.map((collection) => collection.name),
+  );
   const site: CollectionSite = {
     models: new Map(models.map((model) => [model.name, model])),
     collections: new Map(collections.map((collection) => [collection.name, collection])),

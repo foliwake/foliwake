@@ -3,6 +3,7 @@
 // The mapping is data only: a column name or a JSON pointer, never an expression. Checks that need the model are
 // in site.ts.
 import {
+  canonicalText,
   has,
   inFile,
   invalid,
@@ -90,7 +91,8 @@ function columnAt(value: Json | undefined, path: string): string {
 
 function mappingAt(value: Json | undefined, path: string): Record<string, string> {
   if (!isObject(value)) throw invalid(path, 'must be an object of model field → source column');
-  const mapping: Record<string, string> = {};
+  // Prototype-free: a field named "constructor" is an ordinary member, never an inherited one.
+  const mapping = Object.create(null) as Record<string, string>;
   for (const [field, column] of Object.entries(value)) {
     if (!FIELD_NAME.test(field)) throw invalid(path, `"${field}" is not a field name (${FIELD_NAME_RULE})`);
     mapping[field] = columnAt(column, member(path, field));
@@ -111,6 +113,7 @@ function rowsAt(value: Json | undefined, name: string, path: string): RowRule {
   if (typeof when.equals !== 'string' && typeof when.equals !== 'boolean') {
     throw invalid(member(at, 'equals'), 'must be a string or true or false');
   }
+  if (typeof when.equals === 'string') canonicalText(when.equals, member(at, 'equals'));
   return {
     kind: 'when',
     field: matchAt(when.field, member(at, 'field'), FIELD_NAME, FIELD_NAME_RULE),
@@ -138,7 +141,9 @@ function collectionAt(name: string, value: Json): Collection {
     name,
     model: matchAt(object.model, '$.model', NAME, `a model name (${NAME_RULE})`),
     from: fromAt(object.from, '$.from'),
-    fields: has(object, 'fields') ? mappingAt(object.fields, '$.fields') : {},
+    fields: has(object, 'fields')
+      ? mappingAt(object.fields, '$.fields')
+      : (Object.create(null) as Record<string, string>),
     rows: rowsAt(object.rows, name, '$.rows'),
     scope: has(object, 'scope') ? scopeAt(object.scope, '$.scope') : null,
     outputs: has(object, 'outputs') ? outputsAt(object.outputs, '$.outputs') : [],

@@ -3,7 +3,7 @@
 // stall a sync for hours; RE2 has no back-references and no look-around, and its matcher never backtracks.
 import { RE2JS } from 're2js';
 
-/** Characters of a pattern's source. */
+/** Code points of a pattern's source. */
 export const PATTERN_LENGTH = 256;
 
 /**
@@ -32,7 +32,8 @@ function compiled(source: string): RE2JS {
 
 /** Compiles a pattern source, or throws a PatternProblem that says why. */
 export function compilePattern(source: string): Pattern {
-  if (source.length === 0 || source.length > PATTERN_LENGTH) {
+  const length = [...source].length;
+  if (length === 0 || length > PATTERN_LENGTH) {
     throw new PatternProblem(`must be 1 to ${PATTERN_LENGTH} characters`);
   }
   const program = compiled(source);

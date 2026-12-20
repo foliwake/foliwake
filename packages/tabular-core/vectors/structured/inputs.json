@@ -389,6 +389,51 @@
       }
     ]
   },
+  "rowSets": {
+    "events-retargeted": {
+      "collection": "events",
+      "rows": [
+        {
+          "id": "nsw-1788",
+          "year": 1788,
+          "title": {
+            "en": "New South Wales established"
+          },
+          "place": "sydney",
+          "picture": "pictures/nsw.png",
+          "ready": true
+        },
+        {
+          "id": "qld-1859",
+          "year": 1859,
+          "title": {
+            "en": "Queensland becomes a separate colony",
+            "de": "Queensland wird eine eigene Kolonie"
+          },
+          "place": "brisbane-town",
+          "picture": null,
+          "ready": true
+        }
+      ]
+    },
+    "places-renamed": {
+      "collection": "places",
+      "rows": [
+        {
+          "id": "sydney-cbd",
+          "name": "Sydney"
+        },
+        {
+          "id": "brisbane-city",
+          "name": "Brisbane"
+        },
+        {
+          "id": "brisbane-old",
+          "name": "Brisbane"
+        }
+      ]
+    }
+  },
   "tables": {
     "places-json": {
       "sample": "a JSON file",
@@ -540,9 +585,7 @@
         "title",
         "place"
       ],
-      "edit": {
-        "place": "brisbane-town"
-      }
+      "rowSet": "events-retargeted"
     },
     {
       "name": "event-picture",
@@ -567,6 +610,25 @@
         "price",
         "origin"
       ]
+    },
+    {
+      "name": "places",
+      "site": "a",
+      "occ": "block:3:places",
+      "as": "places:*",
+      "fields": [
+        "name"
+      ]
+    },
+    {
+      "name": "places-renamed",
+      "site": "a",
+      "occ": "block:3:places",
+      "as": "places:*",
+      "fields": [
+        "name"
+      ],
+      "rowSet": "places-renamed"
     }
   ]
 }

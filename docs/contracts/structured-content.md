@@ -86,7 +86,11 @@ the whole collection.
 | `acknowledgePersonal` | optional: names of public fields that look personal and are meant to be public (§5.3, P4) |
 
 A file is UTF-8 JSON of at most 64 KiB, at most 16 levels deep. A member name twice in one object, an unknown
-member, a wrong type or a missing part is refused with its JSON path (§8). Numbers are whole numbers as written.
+member, a wrong type or a missing part is refused with its JSON path (§8); an unknown or missing member is named by
+its own path (`$.fields[1].colour`), a member name twice by `$`. Numbers are whole numbers as written, and `-0` is
+refused. Every text that a record holds (labels, `enum` values, `pattern`, column names, paths, tabs, a `when` text)
+must be canonical text: NFC, well-formed, every code point assigned (indexed-file.md §6.1). So every accepted file
+can be digested.
 
 ### 2.2 Fields
 
@@ -110,9 +114,9 @@ member, a wrong type or a missing part is refused with its JSON path (§8). Numb
 | `bool` | `true` or `false` | — |
 | `date` | `YYYY-MM-DD` | — |
 | `datetime` | ISO 8601 with an offset ([indexed-file.md](indexed-file.md) §6.2) | — |
-| `json` | canonical JSON, at most 16 levels | exactly one of `paths` (1 to 64 JSON pointers of object members) or `"acknowledgeSubtree": "all of <name> is public"` (P3) |
+| `json` | canonical JSON, at most 16 levels | exactly one of `paths` (1 to 64 JSON pointers of object members, each leading to a scalar) or `"acknowledgeSubtree": "all of <name> is public"` (P3) |
 | `markdown` | Foliwake Markdown text | — |
-| `ref` | the key of an entity of another collection | `collection` (required): that collection's name |
+| `ref` | the key of an entity of another collection; a visitor sees the target's display (§5.2) | `collection` (required): that collection's name |
 | `file` | a file reference as written: a path beside the table, a path in site code, or later `asset:<name>` | `kinds` (1 to 5 of `image`, `audio`, `geojson`, `text`, `indexed`); `"from": "code"` for a picture shipped with site code |
 | `url` | a site path or an `https:` address | — |
 
@@ -128,12 +132,20 @@ when none has.
 | `min`, `max` | `int` | safe integers, `min` at most `max`; bounds are inclusive |
 | `pattern` | `string` | below |
 
+**Version-1 restrictions.** Each check belongs to the one type above; on any other type it is refused. So these
+combinations are not supported in this version: `min` and `max` on `decimal`, `date` or `datetime`; `maxLength`,
+`pattern` and `enum` on `markdown` or `url`; `enum` on `int`; `localized` on any type but `string` and `markdown`.
+On a localized `string`, the checks apply to each language's text. A later version may add combinations; it will
+not change what the supported ones mean.
+
 `pattern` is a regular expression in **RE2 syntax**: no back-references, no look-around, no possessive or atomic
 groups. It is matched against the **whole** value, as RE2's full match: `^` and `$` are allowed and change nothing.
-The source has 1 to 256 characters; a repetition count is at most 1 000, also as the product of nested counts; and
+The source has 1 to 256 code points; a repetition count is at most 1 000, also as the product of nested counts; and
 the compiled program has at most 1 000 instructions. The reference implementation compiles and matches with
 **re2js 2.11.0** (MIT licence, pure JavaScript, a port of RE2), whose matcher runs in time linear in the value's
-length; the program limit bounds the constant. So no pattern can stall the reading of a table. Every pattern
+length; the program limit bounds the constant. So no pattern can stall the reading of a table. The instruction
+count is that of this pinned version, so it is deterministic; it bounds work, not wall-clock time, and changing the
+re2js version is a change of this contract that is reviewed as one. Every pattern
 of a references table in use (`^[0-9A-Z]+(?:\.[0-9]+)*$` and the like) is valid RE2 with the same meaning.
 
 `maxLength` is checked before `pattern`, so the matched text is bounded too.
@@ -253,7 +265,12 @@ The models and collections of one code release are checked together, before any 
 - a collection's model exists; its mapping, `rows.when` and `scope` name fields of that model, of the types of §3.4;
 - every output field is a field of the model and is public (§5.3);
 - a `ref` field names a collection that exists, whose model has a key and a `display`;
-- P4 on the source side: a public field read from a column whose name looks personal needs the acknowledgement.
+- P4 on the source side: a public field read from a column whose name looks personal needs the acknowledgement;
+- one file per name: a second model or collection of one name is refused, never replaced.
+
+Not checked here, because a site's sources are not part of its code: whether `from.source` is a source of the same
+site entry, and whether its item is a table of a supported format. The reading of tables checks both, under that
+source's own settings and credentials.
 
 ### 3.7 Order
 
@@ -362,9 +379,13 @@ outputs, indexed-file payloads and keys, row pages. The entity is the row found 
 - The result has exactly the listed fields.
 - A localized value is the text of the page's language, else of its primary subtag (`en` for `en-AU`), else of the
   site's default language, else `null`.
-- A `json` value is cut to its `paths`: members nobody listed are never copied.
-- A `ref` value stays the target's key. What a page shows of the target is the target's projected `display`, under
-  the target model's own rule, recorded as a child row (§6.2). A reference is rendered one level deep.
+- A `json` value is cut to its `paths`: members nobody listed are never copied. A listed pointer must lead to a
+  scalar (text, number, boolean, `null`); an object or a list there is refused (`ROW_INVALID`), because it would
+  publish members nobody listed, also ones that the source adds later. A missing member is left out.
+- A `ref` value becomes the target's projected `display`, under the target model's own rule, found in the version
+  the page binds for the target's collection; `null` stays `null`. The key itself is never a projected value: it is
+  the identity the child row records (§6.2). A display names no `ref` field, so a reference is rendered one level
+  deep.
 - A `file` value is the reference as written; its bytes become public when the field is projected.
 
 ### 5.3 Public fields only
@@ -380,6 +401,16 @@ outputs, indexed-file payloads and keys, row pages. The entity is the row found 
 - **P4**: a public field whose name, a JSON path segment of it, or its mapped column name looks personal (`email`,
   `phone`, `birth`, …) is refused unless the model lists it in `acknowledgePersonal`. It is a warning against
   accidents; it cannot show that data is free of personal information.
+- **P5**: opaque payloads are not made from rows. An output built from a collection has row payloads only; an
+  indexed file with a `bytes` payload is written by an application's own builder and is a file, not an output.
+- **P6**: every projected value (text, number, key, and every member name inside a `json` value) is checked against
+  the site's credential values and registered secrets before any page, output or indexed file holding it is
+  written, column by column; a hit refuses the build and names the field and the row number, never the value.
+  Enforced where values are first written: page rendering with bindings and the building of outputs.
+- **Pictures**: a raster picture beside a table goes through the image pipeline of source images. **SVG from a
+  content source is refused**; an SVG is allowed only with `"from": "code"`, as a file under
+  `collections/<name>/` in the site's code, trusted as code is and served with the restrictive headers of code
+  pictures. Enforced when `file` fields are rendered.
 - **P7**: no report holds a cell value or a stored key. A row is named by its tab and number, an entity in a diff by
   the short hash of its key. A diagnostic on a page may repeat the reference as the author wrote it on that page.
 - **P10**: published stays published. A row that stops being public is in no later version, and older releases keep
@@ -408,8 +439,12 @@ A private blob, stored once and named by its digest:
 - One use per occurrence, in the order of the page. `as` is the reference, `scope` the scope it resolved in (`""`
   for none, also on a whole-collection use), `fields` the fields it rendered in the order asked for.
 - **`took`** is the digest of exactly what the use rendered. For one entity: `{ "values": <project(…)>, "files":
-  { <field>: <sha256 of the file's bytes> } }`, `files` holding the `file` fields with a value. For the whole
-  collection: `{ "rows": [ { "values", "files" }, … ] }` in source order, so it covers the order.
+  { <field>: <sha256 of the file's bytes> } }`. `files` holds **exactly** one digest for each rendered `file`
+  field with a value, and nothing else: a missing or an extra digest is refused. For the whole collection:
+  `{ "rows": [ { "key"?, "values", "files" }, … ] }` in source order, so it covers the order. A row of a keyed
+  collection carries its `key` whatever fields are rendered, because its HTML carries `data-ref`: renaming keys
+  under equal labels changes `took`. A row of a keyless collection has no `key`.
+- `values` holds what `project` gives (§5.2): a `ref` field's value there is the target's projected display.
 - **A `ref` is a use of its own**: a child row right after its parent, with the parent's `occ`, the field it came
   through (`via`), the target's reference and scope, the target's display fields, and the `took` of the target's
   projected display. One child row per `ref` field the use rendered whose value is not `null`; for a whole
@@ -426,8 +461,9 @@ On the content entry, `metadata.entities`:
 ```
 
 `versions` lists exactly the collections the uses name, child rows included. `uses` is the digest of the uses
-record's bytes. A binding is at most 8 192 bytes. A page without references has no binding, so its entry and
-digests do not change. The page's source identity holds the reference text only, never a version.
+record's bytes. A binding is at most 8 192 bytes. A page without references has no binding (a binding of no
+uses is refused), so its entry and digests do not change. The page's source identity holds the reference text
+only, never a version.
 
 ### 6.4 The keep-binding rule
 
@@ -435,7 +471,8 @@ A page prepared again **keeps its previous binding, byte for byte, only when bot
 
 1. the uses record it has now is **byte-identical** to the previous one, child rows included; and
 2. the `rules` of every bound version fit the compiling code. Until model changes are supported, they fit only
-   when the rules digests are equal.
+   when the rules digests are equal. The question names every collection the binding names, and no other; a
+   question that leaves one out is refused, never answered yes.
 
 Otherwise the page binds the versions derived for the compiling code. So an unrelated row edit changes no entry,
 and a page that swaps `events:a` for `events:b` with an equal label binds the version that holds `b`.
@@ -449,20 +486,28 @@ and no entry digest. Publication of a reviewed page checks against it; that chec
 
 ## 7. Limits
 
-| Thing | Limit |
-|---|---|
-| model or collection file | 64 KiB, 16 levels |
-| fields of a model | 64 |
-| collections of a site | 50 |
-| outputs of a collection; fields of an output | 16; 64 |
-| `pattern` | 256 characters, repetition counts up to 1 000, 1 000 program instructions |
-| one `string` value | 200 code points unless `maxLength` says otherwise, at most 65 536 |
-| `json` value | 16 levels; `paths`: 64 pointers of at most 16 segments |
-| JSON pointer of a mapping | 8 segments |
-| uses on one page | 2 000; the record at most 524 288 bytes |
-| binding on one content entry | 8 192 bytes |
+Characters are Unicode code points; bytes are UTF-8 bytes. Both kinds of limit apply where both are given.
 
-Over a limit is an error that names the limit. Nothing is truncated.
+| Thing | Limit | Enforced |
+|---|---|---|
+| model or collection file | 65 536 bytes, 16 levels | now |
+| fields of a model | 64 | now |
+| collections of a site | 50 | now |
+| outputs of a collection; fields of an output | 16; 64 | now |
+| `pattern` | 256 code points, repetition counts up to 1 000, 1 000 program instructions | now |
+| labels, `enum` values | 200 code points each | now |
+| one `string` value | 200 code points unless `maxLength` says otherwise (at most 65 536 code points) | when tables are read |
+| one value of any type | 65 536 bytes of its canonical JSON | when tables are read |
+| `json` value | 16 levels; `paths`: 64 pointers of at most 16 segments | levels when read; paths now |
+| JSON pointer of a mapping | 8 segments | now |
+| entities of a collection that pages may reference | 5 000; above it a collection is file-only: outputs, no references, no embedding | when tables are read |
+| normalized size of such a collection | 5 MiB (5 242 880 bytes) of its rows blob | when tables are read |
+| a whole collection inside one block field | 500 entities and 262 144 bytes of HTML | when blocks read collections |
+| uses on one page | 2 000; the record at most 524 288 bytes | now, by the record functions |
+| binding on one content entry | 8 192 bytes | now, by the binding function |
+
+Over a limit is an error that names the limit (`COLLECTION_TOO_LARGE` for the collection and block limits). Nothing
+is truncated.
 
 ## 8. Error codes
 
@@ -472,7 +517,8 @@ Over a limit is an error that names the limit. Nothing is truncated.
 | `COLLECTION_NOT_PUBLIC` | a key, display, output field or block field reads a non-public field; an output has no `fields`; P4 |
 | `COLLECTION_KEY_DUPLICATE` | two rows of one scope have one key, also when they differ only in case |
 | `COLLECTION_HEADER` | a mapped column is missing, or a mapped header occurs twice (§5.1) |
-| `ROW_INVALID` | a value does not fit its type or a check, a required value or a key is missing (§5.1) |
+| `ROW_INVALID` | a value does not fit its type or a check, a required value or a key is missing (§5.1); a listed JSON pointer holds an object or a list (§5.2) |
+| `COLLECTION_TOO_LARGE` | a collection or block limit of §7 |
 
 A refusal of a file names the file and the JSON path of the refused part:
 `models/event.json $.fields[2].pattern: is not an RE2 pattern (…)`. The reference implementation also gives the
@@ -490,7 +536,10 @@ The vectors pin these properties:
 
 - two keys with equal labels give equal `took` values and different uses records;
 - one child row per `ref` with a value, none for `null`, also in a whole-collection use; a reference retargeted to
-  an entity with an equal label changes the record;
+  an entity with an equal label keeps the parent's `took`, changes the record, and binds the version that holds the
+  edited row;
+- a whole keyed collection whose keys change under equal labels gives a different `took`;
+- every binding replays: the uses computed again from the rows of the versions it names equal the recorded ones;
 - one raw table under two rule sets (a field made private) gives equal rows and two versions;
 - equal rows from two sources (a JSON file and a Sheet, mapped differently) give one version ID, with two
   derivation records.
