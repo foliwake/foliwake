@@ -1,8 +1,9 @@
 // One engine's side of the acceptance harness, run in its own process by tools/compat/acceptance.mjs:
-//   node tools/compat/acceptance/collect.mjs <engine-root> <sites.json> <work-dir> <out.json>
+//   node tools/compat/acceptance/collect.mjs <engine-root> <sites.json> <work-dir> <ws-endpoint> <out.json>
 // Compiles every listed site with the engine built at <engine-root> and writes what the harness compares.
 // <sites.json> is the resolved site list ({ "sites": [...] }, manifest.mjs). <work-dir> is an empty folder the
 // caller owns and removes (site state, image caches), so a collector stopped early leaves nothing behind.
+// <ws-endpoint> is the browser the caller started and closes (fields.mjs withBrowserServer).
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,8 +24,8 @@ async function compileAll(engine, sites, workDir) {
   return compiled;
 }
 
-async function addFields(engine, compiled, workDir) {
-  const reader = await openFieldReader(engine.kitSource, workDir);
+async function addFields(engine, compiled, wsEndpoint) {
+  const reader = await openFieldReader(engine.kitSource, wsEndpoint);
   try {
     for (const site of Object.values(compiled)) Object.assign(site, await reader.read(htmlEntries(site)));
   } finally {
@@ -32,22 +33,24 @@ async function addFields(engine, compiled, workDir) {
   }
 }
 
-/** The snapshot of one engine over `sites`, working in `workDir` (the caller's to remove). */
-export async function collect(engineRoot, sites, workDir) {
+/** The snapshot of one engine over `sites`, working in `workDir` and reading fields in the browser at `wsEndpoint`. */
+export async function collect(engineRoot, sites, workDir, wsEndpoint) {
   const engine = await loadEngine(engineRoot);
   const compiled = await compileAll(engine, sites, workDir);
-  await addFields(engine, compiled, workDir);
+  await addFields(engine, compiled, wsEndpoint);
   const { HTML_CONTRACT: htmlContract } = engine.content;
   return { engine: { root: engineRoot, htmlContract, kitDigest: engine.kitDigest }, sites: compiled };
 }
 
-async function main([engineRoot, sitesFile, workDir, out]) {
-  if (!engineRoot || !sitesFile || !workDir || !out) {
-    console.error('usage: node tools/compat/acceptance/collect.mjs <engine-root> <sites.json> <work-dir> <out.json>');
+async function main([engineRoot, sitesFile, workDir, wsEndpoint, out]) {
+  if (!engineRoot || !sitesFile || !workDir || !wsEndpoint || !out) {
+    console.error(
+      'usage: node tools/compat/acceptance/collect.mjs <engine-root> <sites.json> <work-dir> <ws-endpoint> <out.json>',
+    );
     process.exit(2);
   }
   const { sites } = JSON.parse(await readFile(sitesFile, 'utf8'));
-  const snapshot = await collect(path.resolve(engineRoot), sites, path.resolve(workDir));
+  const snapshot = await collect(path.resolve(engineRoot), sites, path.resolve(workDir), wsEndpoint);
   await writeFile(out, JSON.stringify(snapshot));
 }
 

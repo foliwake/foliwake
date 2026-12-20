@@ -1,9 +1,6 @@
 // `readFields(root)` of an engine's block kit for every block root of compiled HTML, in Google Chrome: the kit
 // reads the DOM a browser builds, so a browser builds it. Bodies are parsed into inert templates: nothing loads
 // and no script runs; only the kit module itself is imported.
-import { writeFile } from 'node:fs/promises';
-import path from 'node:path';
-
 import { chromium } from 'playwright-core';
 
 /** The shapes readBatch counts (its keys, in this order). */
@@ -80,27 +77,36 @@ async function readAll(page, entries) {
   return { fields, seen };
 }
 
-/** The file in a collector's work folder that names its browser's process (collectors.mjs stops its group). */
-export const BROWSER_PID_FILE = 'browser.pid';
-
 /**
- * A reader over one browser with `kitSource` loaded. `read(entries)` takes [key, html] pairs and returns
- * `{ fields, seen }`: the block roots' fields by key (keys without block roots are left out) and the count of
- * each covered shape over all entries. Close it when done. Playwright starts the browser in its own process
- * group, which stopping the collector does not reach: its process ID goes to `<workDir>/browser.pid` first.
+ * Runs `run({ wsEndpoint, pid })` with a headless browser this process starts, and closes the browser when it
+ * ends, however it ends. The harness's parent process owns the browser: a collector it stops at any moment,
+ * also while connecting, leaves no browser behind.
  */
-export async function openFieldReader(kitSource, workDir) {
+export async function withBrowserServer(run) {
   const channel = process.env.FOLIWAKE_TEST_BROWSER_CHANNEL ?? 'chrome';
   const server = await chromium.launchServer({ channel, headless: true });
   try {
-    await writeFile(path.join(workDir, BROWSER_PID_FILE), String(server.process().pid));
-    const browser = await chromium.connect(server.wsEndpoint());
+    return await run({ wsEndpoint: server.wsEndpoint(), pid: server.process().pid });
+  } finally {
+    await server.close();
+  }
+}
+
+/**
+ * A reader over the browser at `wsEndpoint` with `kitSource` loaded. `read(entries)` takes [key, html] pairs and
+ * returns `{ fields, seen }`: the block roots' fields by key (keys without block roots are left out) and the
+ * count of each covered shape over all entries. Close it when done (this disconnects; the browser's owner
+ * closes the browser).
+ */
+export async function openFieldReader(kitSource, wsEndpoint) {
+  const browser = await chromium.connect(wsEndpoint);
+  try {
     const page = await (await browser.newContext()).newPage();
     await page.setContent('<!doctype html><title>fields</title>');
     await importKit(page, kitSource);
-    return { read: (entries) => readAll(page, entries), close: () => server.close() };
+    return { read: (entries) => readAll(page, entries), close: () => browser.close() };
   } catch (error) {
-    await server.close();
+    await browser.close();
     throw error;
   }
 }

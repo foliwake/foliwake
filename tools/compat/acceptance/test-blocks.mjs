@@ -1,8 +1,9 @@
 // A test file split into its tests and the rest, so the harness can tell which expectations changed:
 // every `test(…)` / `it(…)` call (also `.only`, `.skip`, `.todo`) is one test, named by its first argument and
-// the `describe(…)` / `suite(…)` calls around it; the rest is every other token of the file. Tokens keep their
-// text whole (string and template contents included); only the space and comments between tokens are dropped,
-// so a new test leaves the rest unchanged and a changed literal does not.
+// the `describe(…)` / `suite(…)` calls around it. The rest is the file without its test statements, printed
+// from its syntax tree without comments: comments and most formatting do not count (a block written on one line
+// still prints on one line), while literal contents and the structure do (a line break after `return` ends the
+// statement, so it changes the printed rest).
 import { createHash } from 'node:crypto';
 
 import ts from 'typescript';
@@ -26,17 +27,51 @@ function nameOf(call, file) {
   return first.getText(file);
 }
 
-/** Visits `file`: test calls go to `onTest(call, groups)`, every other token to `onToken(text)`. */
-function walk(file, { onTest, onToken }) {
+/** A test call, also behind `await` or `void`. */
+function testCallOf(node) {
+  let inner = node;
+  while (ts.isAwaitExpression(inner) || ts.isVoidExpression(inner)) inner = inner.expression;
+  return isTestCall(inner) ? inner : null;
+}
+
+/** Visits `file` and gives each test call with the names of the groups around it to `onTest(call, groups)`. */
+function walk(file, onTest) {
   const visit = (node, groups) => {
-    const call = ts.isExpressionStatement(node) ? node.expression : node;
-    if (isTestCall(call)) return onTest(call, groups);
+    if (isTestCall(node)) return onTest(node, groups);
     if (ts.isCallExpression(node) && GROUPS.has(calleeName(node))) groups = [...groups, nameOf(node, file)];
-    const children = node.getChildren(file);
-    if (children.length === 0 && node.kind !== ts.SyntaxKind.EndOfFileToken) onToken(node.getText(file));
-    for (const child of children) visit(child, groups);
+    ts.forEachChild(node, (child) => visit(child, groups));
   };
   visit(file, []);
+}
+
+const inStatementList = (node) =>
+  ts.isSourceFile(node.parent) ||
+  ts.isBlock(node.parent) ||
+  ts.isModuleBlock(node.parent) ||
+  ts.isCaseOrDefaultClause(node.parent);
+
+/**
+ * The file without its tests, printed from the syntax tree without comments. A test statement in a list of
+ * statements is dropped, one elsewhere (a loop body) becomes `;`, and a test call inside another expression
+ * becomes `__test__`, so adding a test leaves the rest as it was.
+ */
+function restOf(file) {
+  const transformer = (context) => {
+    const visit = (node) => {
+      if (ts.isExpressionStatement(node) && testCallOf(node.expression)) {
+        return inStatementList(node) ? undefined : ts.factory.createEmptyStatement();
+      }
+      if (isTestCall(node)) return ts.factory.createIdentifier('__test__');
+      return ts.visitEachChild(node, visit, context);
+    };
+    return (root) => ts.visitEachChild(root, visit, context);
+  };
+  const result = ts.transform(file, [transformer]);
+  try {
+    return ts.createPrinter({ removeComments: true }).printFile(result.transformed[0]);
+  } finally {
+    result.dispose();
+  }
 }
 
 /**
@@ -48,17 +83,13 @@ export function testBlocks(name, text) {
   if (file.parseDiagnostics.length > 0) return null;
   const tests = new Map();
   const duplicates = new Set();
-  const tokens = [];
-  walk(file, {
-    onTest: (call, groups) => {
-      const testName = [...groups, nameOf(call, file)].join(' › ');
-      if (tests.has(testName)) duplicates.add(testName);
-      tests.set(testName, call.getText(file));
-    },
-    onToken: (token) => tokens.push(token),
+  walk(file, (call, groups) => {
+    const testName = [...groups, nameOf(call, file)].join(' › ');
+    if (tests.has(testName)) duplicates.add(testName);
+    tests.set(testName, call.getText(file));
   });
   if (duplicates.size > 0) return { duplicates: [...duplicates] };
-  return { tests, rest: JSON.stringify(tokens) };
+  return { tests, rest: restOf(file) };
 }
 
 /** A short fingerprint of a reviewed change: both sides, so another edit gives another fingerprint. */

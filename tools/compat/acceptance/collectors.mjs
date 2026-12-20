@@ -1,13 +1,10 @@
 // The two collectors of a run (collect.mjs), each a Node process in its own process group. Each has a hard
-// deadline: SIGTERM, then SIGKILL after a grace period. Playwright starts the browser in a group of its own, so
-// after a collector exits its browser's group (named in its work folder, fields.mjs) is killed too. When one
-// collector fails in any way, the other is stopped the same way; both have exited before the caller removes
-// their work folders.
+// deadline: SIGTERM, then SIGKILL after a grace period. They read fields in a browser the caller starts and
+// closes (fields.mjs withBrowserServer), so stopping one never leaves a browser behind. When one collector fails
+// in any way, the other is stopped the same way; both have exited before the caller removes their work folders.
 import { spawn } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-
-import { BROWSER_PID_FILE } from './fields.mjs';
 
 const GRACE_MS = 5_000;
 /** The end of a collector's error output kept for the report. */
@@ -27,16 +24,6 @@ function signalGroupOf(pid, signal) {
 }
 
 const signalGroup = (child, signal) => signalGroupOf(child.pid, signal);
-
-/** Kills what is left of the browser a collector started (its PID file is absent if it started none). */
-async function killBrowser(workDir) {
-  const text = await readFile(path.join(workDir, BROWSER_PID_FILE), 'utf8').catch((error) => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
-  const pid = Number(text);
-  if (text !== null && Number.isInteger(pid) && pid > 0) signalGroupOf(pid, 'SIGKILL');
-}
 
 function stopper(child, graceMs) {
   const state = { reason: null, killer: null };
@@ -81,10 +68,10 @@ export function runNode(script, args, { timeoutMs, graceMs = GRACE_MS, signal })
   return waitForExit(child, { state, deadline, signal, onAbort });
 }
 
-async function runCollector({ script, sitesFile, timeoutMs, graceMs, controller }, { name, root, workDir, out }) {
-  const args = [root, sitesFile, workDir, out];
+async function runCollector(context, { name, root, workDir, out }) {
+  const { script, sitesFile, wsEndpoint, timeoutMs, graceMs, controller } = context;
+  const args = [root, sitesFile, workDir, wsEndpoint, out];
   const result = await runNode(script, args, { timeoutMs, graceMs, signal: controller.signal });
-  await killBrowser(workDir);
   if (result.ok) return JSON.parse(await readFile(out, 'utf8'));
   const failure = new Error(`the ${name} engine (${root}) failed: ${result.reason}\n${result.stderr}`.trim());
   failure.cancelled = result.reason === CANCELLED;
@@ -104,11 +91,12 @@ async function collectOne(context, [name, root]) {
 }
 
 /**
- * The snapshots of the `before` and `after` engines, collected at once under `runDir` (the caller removes it).
- * Throws the first real failure once both collectors have exited.
+ * The snapshots of the `before` and `after` engines, collected at once under `runDir` (the caller removes it)
+ * with the browser at `wsEndpoint` (the caller closes it). Options: script, runDir, sitesFile, wsEndpoint,
+ * engines, timeoutMs, graceMs. Throws the first real failure once both collectors have exited.
  */
-export async function collectBoth({ script, runDir, sitesFile, engines, timeoutMs, graceMs = GRACE_MS }) {
-  const context = { script, runDir, sitesFile, timeoutMs, graceMs, controller: new AbortController() };
+export async function collectBoth({ engines, graceMs = GRACE_MS, ...options }) {
+  const context = { ...options, graceMs, controller: new AbortController() };
   const settled = await Promise.allSettled(Object.entries(engines).map((engine) => collectOne(context, engine)));
   const failures = settled.filter((result) => result.status === 'rejected').map((result) => result.reason);
   if (failures.length > 0) throw failures.find((failure) => !failure.cancelled) ?? failures[0];

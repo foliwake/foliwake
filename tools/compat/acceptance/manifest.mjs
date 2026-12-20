@@ -12,7 +12,8 @@
 // `config` names a project configuration (`site` picks one of its sites; optional with one site). Its sources
 // must be working folders (local Markdown). `root` names a folder with its code and a `content/` folder.
 // `"release": true` marks a site that must build a code release in a full run (completeness.mjs).
-// Two entries may not name the same site (the same configuration and site, or the same folder, links resolved).
+// Two entries may not compile the same site: the same code root and content folders, in either form, links
+// resolved.
 // An acceptance fixture may have an `expected.json` ({ "pages": { "<source>": ["<diagnostic code>", …] } }):
 // a full run checks those codes in both engines.
 // `engineFixtures` (default true) adds the engine's own inputs: every folder of test/fixtures/content, the
@@ -83,6 +84,9 @@ function siteProblem(site, index) {
     return `${where} (${site.name}): give exactly one of "config" and "root"`;
   }
   if (site.site !== undefined && typeof site.config !== 'string') return `${where}: "site" goes with "config"`;
+  if (site.site !== undefined && !(typeof site.site === 'string' && site.site !== '')) {
+    return `${where}: "site" must be a site id`;
+  }
   if (site.release !== undefined && typeof site.release !== 'boolean') {
     return `${where}: "release" must be true or false`;
   }
@@ -113,16 +117,35 @@ export function sitesOf(manifest, dir, fixtures) {
   return sites;
 }
 
-/** The site a configuration names when the entry names none: its only site. */
-async function onlySiteOf(config) {
-  const sites = JSON.parse(await readFile(config, 'utf8')).sites;
-  return Array.isArray(sites) && sites.length === 1 ? sites[0]?.id : undefined;
+/** The site of a configuration an entry names: its `site`, or the configuration's only site. */
+async function configuredSiteOf(entry) {
+  const raw = JSON.parse(await readFile(entry.config, 'utf8'));
+  const sites = Array.isArray(raw.sites) ? raw.sites : [];
+  const only = sites.length === 1 ? sites[0] : undefined;
+  const site = entry.site === undefined ? only : sites.find((candidate) => candidate?.id === entry.site);
+  if (site === undefined)
+    throw new Error(`manifest: ${entry.name}: ${entry.config} names no site "${entry.site ?? ''}"`);
+  return site;
 }
 
-/** What an entry compiles, links resolved: two entries with one target would count one site twice. */
-async function targetOf(site) {
-  if (site.root !== undefined) return `root ${await realpath(site.root)}`;
-  return `config ${await realpath(site.config)} site ${site.site ?? (await onlySiteOf(site.config))}`;
+/** A content source by its folder, links resolved; a source without a folder by its settings. */
+async function sourceKey(dir, source) {
+  const root = source?.settings?.root;
+  if (typeof root !== 'string') return `source ${JSON.stringify(source)}`;
+  return `folder ${await realpath(path.resolve(dir, root))}`;
+}
+
+/** What an entry compiles, in either form: its code root and its content sources, links resolved. */
+async function targetOf(entry) {
+  if (entry.root !== undefined) {
+    const content = `folder ${await realpath(path.join(entry.root, 'content'))}`;
+    return JSON.stringify([await realpath(entry.root), [content]]);
+  }
+  const dir = path.dirname(entry.config);
+  const site = await configuredSiteOf(entry);
+  const code = await realpath(path.resolve(dir, site.code?.root ?? '.'));
+  const content = await Promise.all((site.sources ?? []).map((source) => sourceKey(dir, source)));
+  return JSON.stringify([code, content.sort()]);
 }
 
 /** Refuses entries that compile the same site under two names. */

@@ -27,6 +27,7 @@ import { applyAllowlist, readAllowlist } from './acceptance/allowlist.mjs';
 import { collectBoth } from './acceptance/collectors.mjs';
 import { compareSnapshots } from './acceptance/compare.mjs';
 import { completenessProblems, shapeTotals } from './acceptance/completeness.mjs';
+import { withBrowserServer } from './acceptance/fields.mjs';
 import { readManifest } from './acceptance/manifest.mjs';
 import { passed, reportLines } from './acceptance/report.mjs';
 import { testChanges } from './acceptance/tests.mjs';
@@ -65,14 +66,18 @@ function optionsOf(argv) {
   };
 }
 
-/** Both engines' snapshots, collected in a run folder this process owns and removes after both have exited. */
+/**
+ * Both engines' snapshots, collected in a run folder and with a browser this process owns: both are removed
+ * after both collectors have exited.
+ */
 async function snapshots(options, sites) {
   const runDir = await mkdtemp(path.join(os.tmpdir(), 'fw-acceptance-run-'));
   try {
     const sitesFile = path.join(runDir, 'sites.json');
     await writeFile(sitesFile, JSON.stringify({ sites }));
     const engines = { before: options.before, after: options.after };
-    return await collectBoth({ script: COLLECT, runDir, sitesFile, engines, timeoutMs: options.timeoutMs });
+    const common = { script: COLLECT, runDir, sitesFile, engines, timeoutMs: options.timeoutMs };
+    return await withBrowserServer(({ wsEndpoint }) => collectBoth({ ...common, wsEndpoint }));
   } finally {
     await rm(runDir, { recursive: true, force: true });
   }

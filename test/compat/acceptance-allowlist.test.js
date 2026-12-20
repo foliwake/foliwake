@@ -81,7 +81,7 @@ test('an entry has exactly one valid selector, and matches by that selector only
   assert.deepEqual(parseAllowlist({}), []);
 });
 
-test('a test file splits into named tests (with their describe) and the rest of its tokens', () => {
+test('a test file splits into named tests (with their describe) and the rest, printed without them', () => {
   const source = [
     "import x from 'x';",
     "test('one', () => {});",
@@ -93,9 +93,7 @@ test('a test file splits into named tests (with their describe) and the rest of 
   ].join('\n');
   const { tests, rest } = testBlocks('a.test.js', source);
   assert.deepEqual([...tests.keys()], ['one', 'group › two', 'group › three', '`case ${c}`']);
-  const tokens = JSON.parse(rest);
-  assert.deepEqual(tokens.slice(0, 5), ['import', 'x', 'from', "'x'", ';']);
-  assert.ok(!tokens.includes("'one'"));
+  assert.equal(rest, "import x from 'x';\ndescribe('group', () => {\n});\nfor (const c of cases)\n    ;\n");
   assert.equal(testBlocks('b.test.js', 'test(('), null);
 });
 
@@ -106,6 +104,13 @@ test('the rest keeps literal contents whole; a new test and reformatting leave i
   assert.notEqual(rest("const A = 'x  y';"), rest("const A = 'x y';"));
   assert.equal(rest(shared('one')), rest(`${shared('one')}\n\ntest('b', () => {});\n`));
   assert.equal(rest('const A = 1;'), rest('const   A =\n  1;  // why'));
+  const awaited = (extra) => `describe('g', async () => {\n  await test('a', () => {});${extra}\n});`;
+  assert.equal(rest(awaited('')), rest(awaited("\n  await test('b', () => {});")));
+});
+
+test('a line break that changes the meaning of a helper changes the rest (ASI after return)', () => {
+  const rest = (text) => testBlocks('a.test.js', text).rest;
+  assert.notEqual(rest('function expected() { return true; }'), rest('function expected() { return\ntrue; }'));
 });
 
 test('tests that share a name are refused: the file is compared whole', () => {

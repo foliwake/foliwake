@@ -199,9 +199,10 @@ test('a declared site missing from a snapshot, or an expected diagnostic not fou
 async function withLinkedSite(run) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'fw-acceptance-manifest-'));
   try {
-    await mkdir(path.join(dir, 'site'));
+    await mkdir(path.join(dir, 'site', 'content'), { recursive: true });
     await symlink(path.join(dir, 'site'), path.join(dir, 'alias'));
-    const config = { version: 1, sites: [{ id: 'only' }] };
+    const source = { id: 'content', plugin: 'local-markdown', settings: { root: './content' } };
+    const config = { version: 1, sites: [{ id: 'only', code: { root: '.' }, sources: [source] }] };
     await writeFile(path.join(dir, 'site', 'foliwake.config.json'), JSON.stringify(config));
     return await run(dir);
   } finally {
@@ -209,18 +210,34 @@ async function withLinkedSite(run) {
   }
 }
 
-test('two entries that compile the same site are refused, links and the only site resolved', () =>
+test('two entries that compile the same code and content are refused, in either form, links resolved', () =>
   withLinkedSite(async (dir) => {
-    const roots = [
-      { name: 'a', root: path.join(dir, 'site') },
-      { name: 'b', root: path.join(dir, 'alias') },
+    const config = path.join(dir, 'site', 'foliwake.config.json');
+    const aliasConfig = path.join(dir, 'alias', 'foliwake.config.json');
+    const same = [
+      [
+        { name: 'a', root: path.join(dir, 'site') },
+        { name: 'b', root: path.join(dir, 'alias') },
+      ],
+      [
+        { name: 'c', config },
+        { name: 'd', config: aliasConfig, site: 'only' },
+      ],
+      [
+        { name: 'e', config },
+        { name: 'f', root: path.join(dir, 'alias') },
+      ],
     ];
-    await assert.rejects(refuseRepeatedTargets(roots), /a and b are the same site/);
-    const configs = [
-      { name: 'c', config: path.join(dir, 'site', 'foliwake.config.json') },
-      { name: 'd', config: path.join(dir, 'alias', 'foliwake.config.json'), site: 'only' },
-    ];
-    await assert.rejects(refuseRepeatedTargets(configs), /c and d are the same site/);
-    const distinct = [roots[0], configs[0]];
-    assert.equal(await refuseRepeatedTargets(distinct), distinct);
+    for (const [first, second] of same) {
+      const message = new RegExp(`${first.name} and ${second.name} are the same site`);
+      await assert.rejects(refuseRepeatedTargets([first, second]), message);
+    }
+    await assert.rejects(refuseRepeatedTargets([{ name: 'g', config, site: 'other' }]), /names no site "other"/);
   }));
+
+test('a given "site" must be a site id', () => {
+  for (const site of ['', false, 0, null]) {
+    const entry = { name: 'a', config: 'a/foliwake.config.json', site };
+    assert.throws(() => sitesOf({ sites: [entry] }, '/m', []), /"site" must be a site id/, String(site));
+  }
+});
