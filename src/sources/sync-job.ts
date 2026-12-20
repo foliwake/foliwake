@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import type { Digest } from '../shared/canonical.js';
 import type { TablePlan } from '../collections/sync-tables.js';
-import { type RequestBudget, countRequest } from './request-budget.js';
+import { type RequestBudget, countRequest, fetchBudgetOf } from './request-budget.js';
 import type { CollectionSyncOptions } from '../collections/sync-options.js';
 import { phase, phaseSync } from '../observability/timings.js';
 import {
@@ -100,8 +100,8 @@ export interface JobContext {
   acquisition: AcquisitionSession | null;
   /** The table files this sync reads (structured-content.md §5.5), planned before the session opens; absent: none. */
   tables?: TablePlan | null;
-  /** Requests spent for the code waiting in preview, counted apart from the job's (RequestBudget). */
-  waitingRequests?: number;
+  /** Requests and bytes spent for the code waiting in preview, counted apart from the job's (request-budget.ts). */
+  waitingBudget?: FetchBudget;
 }
 
 // The job's ledger view: the ledger is opened on first use; the principal of
@@ -324,7 +324,7 @@ export async function operate<T>(
       signal: job.controller.signal,
       deadline: job.deadline,
       limits: job.limits,
-      budget: job.budget,
+      budget: fetchBudgetOf(job, budget),
       policy: job.policy,
       secrets: job.secrets.values,
       rate: job.rate,

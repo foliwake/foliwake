@@ -517,8 +517,10 @@ stored with its snapshot:
   kept): a file that changed in between keeps its live projection, and the waiting code gets
   `COLLECTION_TABLE_CHANGED`.
 - **Requests.** Every read made only for the waiting code (the second read of a shared file, a file only it names)
-  spends requests counted apart from the job's, against the same `maxRequests`, so it never takes a request that live
-  work, link closure included, still needs.
+  spends requests counted apart from the job's, against the same `maxRequests`, and so does every approved HTTP request
+  it makes (`op.fetch`, retries and redirects included), with its downloaded bytes counted apart against the job's
+  download limit. So it never takes a request or a byte that live work, link closure included, still needs, and going
+  over its own limits fails that read only.
 - **Private inputs.** A collection input is never a page's data file: the engine reserves the input paths in its
   media checks. A page linking one is `CONTENT_DATA_IS_COLLECTION_INPUT` at sync (the paths the sync reads) and when
   a preview or a publication builds the page (the paths of the compilation code's collections, in a working folder
