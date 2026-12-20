@@ -52,6 +52,17 @@ export interface TableLimits {
   maxTableBytes: number;
 }
 
+/** How a read can be stopped: the signal is checked every `CHECKPOINT_ROWS` rows (structured-content.md §5.4). */
+export interface WorkOptions {
+  signal?: AbortSignal;
+}
+
+/** Rows between two checks of cancellation. */
+export const CHECKPOINT_ROWS = 1_000;
+
+/** Text is fed to the parsers in pieces of this many UTF-16 units, so records are handled as they complete. */
+const PIECE = 65_536;
+
 /** 20 MiB in and kept, 200 000 rows: the input bounds of a collection (structured-content.md §7). */
 export const TABLE_LIMITS: TableLimits = {
   maxBytes: 20 * 1_048_576,
@@ -114,16 +125,55 @@ function isBlankRecord(record: readonly string[]): boolean {
   return record.length === 1 && record[0] === '';
 }
 
+/**
+ * The rows of a raw table as they are read: the row limit and the bytes the table will keep are checked before a
+ * row is appended, and cancellation every CHECKPOINT_ROWS rows. Nothing past a limit is ever held.
+ */
+class RowSink {
+  readonly rows: RawRow[] = [];
+  private bytes = 0;
+
+  constructor(
+    private readonly limits: TableLimits,
+    private readonly signal: AbortSignal | undefined,
+  ) {}
+
+  /** Counts kept text that is not a row (headers, columns). */
+  charge(value: unknown): void {
+    this.bytes += JSON.stringify(value).length;
+    this.checkBytes();
+  }
+
+  add(row: RawRow): void {
+    if (this.rows.length >= this.limits.maxRows) throw tooLarge(`more than ${this.limits.maxRows} rows`);
+    this.bytes += JSON.stringify(row).length + 1;
+    this.checkBytes();
+    this.rows.push(row);
+    if (this.rows.length % CHECKPOINT_ROWS === 0) this.signal?.throwIfAborted();
+  }
+
+  // UTF-16 units of JSON text are a lower bound of its UTF-8 bytes; tableBytes measures the exact size at the end.
+  private checkBytes(): void {
+    if (this.bytes > this.limits.maxTableBytes) {
+      throw tooLarge(`the columns read hold more than ${this.limits.maxTableBytes} bytes`);
+    }
+  }
+}
+
+/** The pieces of a text, in order, so a parser hands over records while the file is read. */
+function* piecesOf(text: string): Generator<string> {
+  for (let start = 0; start < text.length; start += PIECE) yield text.slice(start, start + PIECE);
+}
+
 class CsvTable {
   private headers: string[] | null = null;
   private indexes: number[] = [];
   private columns: string[] = [];
-  readonly rows: RawRow[] = [];
   private record = 0;
 
   constructor(
     private readonly requests: readonly ColumnRequest[],
-    private readonly limits: TableLimits,
+    private readonly sink: RowSink,
   ) {}
 
   take(records: string[][]): void {
@@ -137,26 +187,27 @@ class CsvTable {
     if (record.length !== this.headers.length) {
       throw inputInvalid(`row ${this.record} has ${record.length} fields, the header row has ${this.headers.length}`);
     }
-    if (this.rows.length >= this.limits.maxRows) throw tooLarge(`more than ${this.limits.maxRows} rows`);
-    this.rows.push({ at: this.record, cells: this.indexes.map((i) => record[i]!) });
+    this.sink.add({ at: this.record, cells: this.indexes.map((i) => record[i]!) });
   }
 
   private takeHeader(record: string[]): void {
     this.headers = record;
     this.columns = csvColumns(record, this.requests);
     this.indexes = this.columns.map((name) => record.indexOf(name));
+    this.sink.charge([record, this.columns]);
   }
 
   table(): RawTable {
     if (this.headers === null) throw inputInvalid('the file has no header row');
-    return { schema: TABLE_SCHEMA, format: 'csv', headers: this.headers, columns: this.columns, rows: this.rows };
+    const { headers, columns } = this;
+    return { schema: TABLE_SCHEMA, format: 'csv', headers, columns, rows: this.sink.rows };
   }
 }
 
-function readCsv(text: string, requests: readonly ColumnRequest[], limits: TableLimits): RawTable {
+function readCsv(text: string, requests: readonly ColumnRequest[], sink: RowSink): RawTable {
   const parser = new CsvParser(',');
-  const table = new CsvTable(requests, limits);
-  table.take(parser.push(text));
+  const table = new CsvTable(requests, sink);
+  for (const piece of piecesOf(text)) table.take(parser.push(piece));
   table.take(parser.end());
   return table.table();
 }
@@ -203,12 +254,8 @@ function jsonColumns(requests: readonly ColumnRequest[]): string[] {
   return [...new Set(requests.map((r) => r.column))].sort();
 }
 
-function checkRowCount(count: number, limits: TableLimits): void {
-  if (count > limits.maxRows) throw tooLarge(`more than ${limits.maxRows} rows`);
-}
-
-/** A JSON file: an array of objects, one per row. */
-function readJson(text: string, requests: readonly ColumnRequest[], limits: TableLimits): RawTable {
+/** The parsed JSON of a whole file (at most `maxBytes`, checked before): an array, or a refusal. */
+function jsonArray(text: string): unknown[] {
   let parsed: unknown;
   try {
     scanJsonText(text, { maxDepth: LIMITS.jsonDepth + 2 });
@@ -218,28 +265,38 @@ function readJson(text: string, requests: readonly ColumnRequest[], limits: Tabl
     throw inputInvalid('the file is not valid JSON');
   }
   if (!Array.isArray(parsed)) throw inputInvalid('a JSON table is an array of objects, one per row');
-  checkRowCount(parsed.length, limits);
-  const columns = jsonColumns(requests);
-  const rows = parsed.map((item, i) => jsonRow(item, i + 1, columns, 'item'));
-  return { schema: TABLE_SCHEMA, format: 'json', headers: null, columns, rows };
+  return parsed;
 }
 
-/** A JSONL file: one object per line. */
-function readJsonl(text: string, requests: readonly ColumnRequest[], limits: TableLimits): RawTable {
-  const parser = new JsonlParser();
-  const objects = [...parser.push(text), ...parser.end()];
-  checkRowCount(objects.length, limits);
+/** A JSON file: an array of objects, one per row. */
+function readJson(text: string, requests: readonly ColumnRequest[], sink: RowSink): RawTable {
+  const items = jsonArray(text);
   const columns = jsonColumns(requests);
-  const rows = objects.map((item, i) => jsonRow(item, i + 1, columns, 'line'));
-  return { schema: TABLE_SCHEMA, format: 'jsonl', headers: null, columns, rows };
+  sink.charge(columns);
+  items.forEach((item, i) => sink.add(jsonRow(item, i + 1, columns, 'item')));
+  return { schema: TABLE_SCHEMA, format: 'json', headers: null, columns, rows: sink.rows };
+}
+
+/** A JSONL file: one object per line, each handled as its line completes. */
+function readJsonl(text: string, requests: readonly ColumnRequest[], sink: RowSink): RawTable {
+  const parser = new JsonlParser();
+  const columns = jsonColumns(requests);
+  sink.charge(columns);
+  let line = 0;
+  const take = (objects: Record<string, unknown>[]) => {
+    for (const object of objects) sink.add(jsonRow(object, (line += 1), columns, 'line'));
+  };
+  for (const piece of piecesOf(text)) take(parser.push(piece));
+  take(parser.end());
+  return { schema: TABLE_SCHEMA, format: 'jsonl', headers: null, columns, rows: sink.rows };
 }
 
 // ---- the whole file
 
-function parseTable(text: string, format: TableFormat, requests: readonly ColumnRequest[], limits: TableLimits) {
-  if (format === 'csv') return readCsv(text, requests, limits);
-  if (format === 'json') return readJson(text, requests, limits);
-  return readJsonl(text, requests, limits);
+function parseTable(text: string, format: TableFormat, requests: readonly ColumnRequest[], sink: RowSink) {
+  if (format === 'csv') return readCsv(text, requests, sink);
+  if (format === 'json') return readJson(text, requests, sink);
+  return readJsonl(text, requests, sink);
 }
 
 /**
@@ -252,9 +309,11 @@ export function readTable(
   format: TableFormat,
   requests: readonly ColumnRequest[],
   limits: TableLimits = TABLE_LIMITS,
+  options: WorkOptions = {},
 ): RawTable {
   if (bytes.byteLength > limits.maxBytes) throw tooLarge(`the file has more than ${limits.maxBytes} bytes`);
-  const table = parseTable(utf8(bytes), format, requests, limits);
+  options.signal?.throwIfAborted();
+  const table = parseTable(utf8(bytes), format, requests, new RowSink(limits, options.signal));
   const kept = tableBytes(table).byteLength;
   if (kept > limits.maxTableBytes) {
     throw tooLarge(`the columns read hold ${kept} bytes, more than ${limits.maxTableBytes}`);
@@ -264,7 +323,7 @@ export function readTable(
 
 /**
  * The stored bytes of a raw table: UTF-8 JSON with members in the order of `RawTable`. Not canonical JSON: a cell
- * holds the source's text as it is, also text that is not NFC, which `derive` refuses on its row.
+ * holds the source's text as it is, also text that is not NFC, which `derive` normalizes (§5.4).
  */
 export function tableBytes(table: RawTable): Uint8Array {
   const { schema, format, headers, columns, rows } = table;

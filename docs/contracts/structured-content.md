@@ -450,13 +450,20 @@ refused when it is not UTF-8, not a table of its format, or has a member name tw
   the JSON array item, the JSONL line, all from 1. `cells` has one entry per column: a CSV cell's text, or the JSON
   text of a JSON value with numbers as written; `null` when there is no value.
 - It is stored as UTF-8 JSON with members in the order above. The **table digest** is the SHA-256 of those bytes:
-  it is not canonical JSON, because a cell keeps the source's text as it is (also text that is not NFC, which
-  `derive` refuses on its row).
+  it is not canonical JSON, because a cell keeps the source's text as it is (also text that is not NFC).
 
 **Limits while reading**: the file at most 20 MiB, at most 200 000 rows, and the raw table at most 20 MiB;
-over one is `COLLECTION_TOO_LARGE`, and nothing is truncated.
+over one is `COLLECTION_TOO_LARGE`, and nothing is truncated. Rows are handled as the parser completes them, and each
+is counted against the row and byte limits before it is kept, so no read holds more than its limits. `derive` holds
+its taken rows to the entity and byte limits of §7 while it takes them and keeps the first 20 row problems and a count.
+Reading and deriving check for cancellation every 1 000 rows.
 
-**Cells as values.** A CSV cell is text; an empty cell is missing. `int`: digits as written, a safe integer;
+**Text in NFC.** `derive` reads every cell in NFC: a CSV cell's text, and the JSON text of a JSON cell, member names
+included (a member name twice after that is a row error). So equal text gives an equal version in every format. Text
+that NFC cannot hold (a lone surrogate, a code point not assigned in Unicode 15.1) is a row error.
+
+**Cells as values.** A CSV cell is text; an empty CSV cell is missing. In JSON and JSONL an absent member or `null` is
+missing, and `""` is an empty text, kept as it is (`required` accepts it; a key cannot be empty). `int`: digits as written, a safe integer;
 `decimal`: decimal text; `bool`: `true`, `false`, `1`, `0`; `date`, `datetime`: the forms of §2.3; `json`: JSON
 text. A JSON cell keeps its JSON type: `int` is a JSON integer as written, `decimal` is text (a JSON number is refused,
 its digits would not be the author's), `bool` is a JSON boolean, `json` is any JSON value, the others are text.
@@ -549,6 +556,7 @@ Characters are Unicode code points; bytes are UTF-8 bytes. Both kinds of limit a
 | JSON pointer of a mapping | 8 segments | now |
 | table file; its raw table; its rows | 20 MiB; 20 MiB; 200 000 (§5.4) | when tables are read |
 | entities of a collection that pages may reference | 5 000; above it a collection is file-only: outputs, no references, no embedding | when tables are read |
+| a collection over 5 000 entities or 5 MiB | refused in this version: file-only (output-only) collections come with the change that adds outputs | when tables are read |
 | normalized size of such a collection | 5 MiB (5 242 880 bytes) of its rows blob | when tables are read |
 | a whole collection inside one block field | 500 entities and 262 144 bytes of HTML | when blocks read collections |
 | uses on one page | 2 000; the record at most 524 288 bytes | now, by the record functions |
