@@ -183,8 +183,9 @@ export function resolveReferences(
   if (!references || (tables.size === 0 && entities === null)) return { use: null, kinds: [], entities: null };
   const definitions = linkDefinitions(tree);
   const declared = (kind: string) => tables.has(kind) || isEntityCollection(entities, kind);
-  const isEntity = (node: Nodes, ancestors: Nodes[]) =>
-    isEntityCollection(entities, writtenReference(node, ancestors, definitions, declared)?.kind ?? '');
+  // Every reference-shaped node of the source has its place, whatever a code declares: ids depend on the source alone.
+  const shaped = (node: Nodes, ancestors: Nodes[]) =>
+    isReferenceName(writtenReference(node, ancestors, definitions, isReferenceName)?.kind ?? '');
   const state: Resolution = {
     tables,
     assets: references.assets,
@@ -196,7 +197,7 @@ export function resolveReferences(
     setProblems: new Set(),
     kinds: new Set(),
     entities: entities === null ? null : entityResolution(entities, page),
-    occurrences: entities === null ? new Map() : sourceOccurrences(tree, isEntity),
+    occurrences: entities === null ? new Map() : sourceOccurrences(tree, shaped),
   };
   visitParents(tree, (node, ancestors) => {
     const written = writtenReference(node, ancestors, definitions, declared);
@@ -249,9 +250,12 @@ function writtenReference(
 /** Schemes a page must never link to: an error also before any kind is known (content-components.md §5.1). */
 const PROHIBITED_SCHEMES: readonly string[] = ['javascript', 'data', 'vbscript', 'file'];
 
+/** A name some code could declare as a kind or a collection (a link scheme never is one). */
+const isReferenceName = (kind: string): boolean =>
+  REFERENCE_KIND_PATTERN.test(kind) && !ALLOWED_LINK_SCHEMES.includes(kind);
+
 /** Whether `kind` could be a reference kind of code that does not exist yet. */
-const mayBeDeclared = (kind: string): boolean =>
-  REFERENCE_KIND_PATTERN.test(kind) && !ALLOWED_LINK_SCHEMES.includes(kind) && !PROHIBITED_SCHEMES.includes(kind);
+const mayBeDeclared = (kind: string): boolean => isReferenceName(kind) && !PROHIBITED_SCHEMES.includes(kind);
 
 /** Links to `kind:value` while no kind is declared yet: shown as unknown references and reported. Their kinds. */
 function markUndeclared(tree: Root, report: Report): string[] {

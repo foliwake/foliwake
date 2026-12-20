@@ -598,8 +598,10 @@ An occurrence id (`occ`) says where a reference is and its ordinal there: `body:
 segments of `a-z 0-9 _ -` (1 to 64 each) joined by `:`, at most 128 characters. The grammar is shared with file
 bindings. Places: `body` for references in running text, `body:ref:<n>` with `n` counted from 1 in document order
 (references inside a block's Markdown count as running text). Ordinals come from **source order**, before
-anything renders: every written reference to an entity has its place, also one the rendering hides (inside a reference
-shown as an image), which is then no use, so the ids of the others do not depend on how references around them render; `block` for block fields, defined with them.
+anything is resolved: every reference-shaped code span or link (`<name>:<value>` with a name that could be a reference
+kind or a collection) has its place, declared by the compiling code or not, also one the rendering hides (inside a
+reference shown as an image). Only references to entities are uses. So the ids depend on the source alone, never on
+which kinds or collections a code declares or how the references around them render; `block` for block fields, defined with them.
 
 ### 6.2 The uses record `entity-uses/1`
 

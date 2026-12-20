@@ -45,14 +45,15 @@ async function writeTables(site, tables) {
 
 /**
  * Live code with the reference tables `live`, then a migration preview on code with the tables `waiting` that adds
- * the page `history` (not live yet). Returns the migration preview.
+ * the page `history` (not live yet); `waitingOnly` writes more files of the waiting code. Returns the migration preview.
  */
-async function pendingWith(site, code, live, waiting) {
+async function pendingWith(site, code, live, waiting, waitingOnly = async () => {}) {
   await writeTables(site, live);
   const liveCode = await preparedCode(site, code, 'the live glossary');
   done(await site.publisher.promoteCode({ codeRelease: liveCode, requestedBy: 'test' }));
   done(await site.publisher.publish({ pages: ['side'], requestedBy: 'test' }));
   await writeTables(site, waiting);
+  await waitingOnly();
   const waitingCode = await preparedCode(site, code, 'the waiting glossary');
   const migration = await site.publisher.prepareMigration({
     codeRelease: waitingCode,
@@ -107,8 +108,39 @@ test('pending code: two equal uses whose rendering trades places are refused (id
     );
     assert.deepEqual(
       uses.uses.map((use) => use.occ),
-      ['body:ref:1'],
-      'the Winner is shown; the Runner-up keeps its place, hidden by the image',
+      ['body:ref:2'],
+      'the Winner (after its own first:history) is shown; the Runner-up keeps its place, hidden by the image',
+    );
+    const refused = await publishReviewed(site, ['history'], reviewed);
+    assert.equal(codeOf(refused), 'PUBLISH_PREVIEW_CHANGED', JSON.stringify(refused));
+  } finally {
+    await site.close();
+  }
+});
+
+test('pending code: a reference only the waiting code declares does not shift the ids of the others', T, async () => {
+  const page = [
+    '[`extra:x`](cover:history)',
+    'Winner: [`events:qld-1859`](first:history).',
+    'Runner-up: [`events:qld-1859`](second:history).',
+  ].join('\n\n');
+  const site = await entitySite({ pages: { history: page, side: SIDE }, rows: ROWS, code: LINKED });
+  const extra = { ...collection(), from: { path: 'data/extra.json' } };
+  extra.rows = { acknowledge: 'every row of extra is public' };
+  try {
+    await site.workspace.write('content/data/extra.json', JSON.stringify([{ ...ROWS[0], id: 'x', title: 'X' }]));
+    const addExtra = () => site.workspace.write('collections/extra.json', JSON.stringify(extra));
+    const waiting = { cover: IMAGE, first: LINKED_TERM, second: IMAGE };
+    const live = { cover: IMAGE, first: IMAGE, second: LINKED_TERM };
+    const reviewed = await pendingWith(site, LINKED, live, waiting, addExtra);
+    const entry = await site.preview('history');
+    const record = await site.json(
+      `bindings/v1/entities/uses/${entry.metadata.entities.uses.slice('sha256:'.length)}.json`,
+    );
+    assert.deepEqual(
+      record.uses.map((use) => use.occ),
+      ['body:ref:4'],
+      'every reference-shaped occurrence has a place: cover:, the hidden extra:x, first:, then the Winner',
     );
     const refused = await publishReviewed(site, ['history'], reviewed);
     assert.equal(codeOf(refused), 'PUBLISH_PREVIEW_CHANGED', JSON.stringify(refused));
