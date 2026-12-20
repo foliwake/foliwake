@@ -1,4 +1,4 @@
-// Sheet serial numbers as dates and date-times (docs/contracts/structured-content.md §5.7). A serial counts days
+// Sheet serial numbers as dates and date-times (docs/contracts/structured-content.md §5.6). A serial counts days
 // since 1899-12-30; its fraction is the time of day. A date-time serial is a wall-clock time in the spreadsheet's
 // time zone (Sheets API, "Date and number formats": serials "are based on the spreadsheet's timeZone"), converted
 // with that zone's rules to ISO 8601 with an offset. A time a clock change skips or repeats is refused, never guessed.

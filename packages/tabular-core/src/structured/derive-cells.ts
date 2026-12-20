@@ -90,7 +90,7 @@ export function readersOf(table: RawTable, model: Model, collection: Collection,
 
 // ---- cells as source values
 
-/** A Sheet cell as a value of its field's type (§5.7); a rule it breaks is a row problem of its column. */
+/** A Sheet cell as a value of its field's type (§5.6); a rule it breaks is a row problem of its column. */
 function sheetCell(table: RawTable, cell: string | null, column: string, field: ModelField): SourceValue {
   try {
     return sheetSource(cell, field, table.timeZone!);

@@ -1,4 +1,4 @@
-// A typed Sheet cell as a source value of its field's type (docs/contracts/structured-content.md §5.7). The model
+// A typed Sheet cell as a source value of its field's type (docs/contracts/structured-content.md §5.6). The model
 // decides the type, never the Sheet: a cell is turned into the value a JSON file would hold for that type, and
 // `normalizeValue` then applies the same rules to both, so equal rows give one version from a Sheet and from JSON.
 // The effective value is read (a formula's result), never the locale's text, except where a rule says so.
