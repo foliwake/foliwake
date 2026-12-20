@@ -12,7 +12,7 @@ import { required } from './facts.js';
 import type { FoundRef } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PublishResult } from './publisher-types.js';
-import { refKey } from './records.js';
+import { type Channel, refKey } from './records.js';
 import type { PublisherSteps } from './step-types.js';
 import { StoreError } from '../store/errors.js';
 import { canonicalJson } from '../shared/canonical.js';
@@ -30,10 +30,10 @@ function fenceFirstCas(store: Store, intent: PublishIntent, current: FoundRef): 
 }
 
 // Why a create-only first write is held: its code fails a check, or its records are over the size gate's budget.
-function holdNote(refusal: PublishError): string {
+function holdNote(refusal: PublishError, channel: Channel | null): string {
   const oversized = refusal.code === 'RELEASE_RECORD_TOO_LARGE';
   const reason = oversized ? 'its records are over the budget' : 'its code fails this check';
-  const notSent = `The first live reference was not created and is not sent again while ${reason};`;
+  const notSent = `The first ${channel ?? 'live'} reference was not created and is not sent again while ${reason};`;
   const inTransit = 'a create-only write still in transit cannot be fenced.';
   return `${notSent} ${inTransit} recover() keeps resolving it: if it lands, this operation is committed.`;
 }
@@ -56,7 +56,7 @@ export function casReview(
   // Still absent: held again with the reason. A later init cannot race it into a mixed state: the
   // reference is create-only, so exactly one of the two writes can create it.
   function holdUnlandedCreate(intent: PublishIntent, refusal: PublishError): PublishResult {
-    const message = `${refusal.message} ${holdNote(refusal)}`;
+    const message = `${refusal.message} ${holdNote(refusal, intent.channel)}`;
     db.saveIntent(intent, ts(), 'commit_unknown', message);
     return result(intent, { state: 'commit_unknown', code: refusal.code, message });
   }

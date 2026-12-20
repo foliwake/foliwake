@@ -202,6 +202,7 @@ test('size gate, recovery: a create-only first write over the budget is held, no
   assert.equal(operation.state, 'commit_unknown', JSON.stringify(operation));
   assert.equal(operation.code, 'RELEASE_RECORD_TOO_LARGE');
   assert.match(operation.message, /not sent again while its records are over the budget/);
+  assert.match(operation.message, /The first live reference was not created/);
   assert.doesNotMatch(operation.message, /its code fails/);
   assert.equal(await refBytes(store, 'live'), null, 'no first reference was written');
   recovering.close();
@@ -225,5 +226,39 @@ test('size gate, recovery: evidence under the same budget resends the identical 
   const [operation] = (await recovering.recover()).operations;
   assert.equal(operation.state, 'committed', JSON.stringify(operation));
   assert.equal((await live(store)).ref.operation, operation.operationId);
+  recovering.close();
+});
+
+/** Sets the budget the stored evidence claims, keeping the sizes it measured. */
+function claimBudget(dbPath, budget) {
+  const db = new DatabaseSync(dbPath);
+  db.prepare("UPDATE operations SET intent = json_set(intent, '$.record_gate.budget', ?)").run(budget);
+  db.close();
+}
+
+test('size gate, recovery: evidence whose sizes exceed its own budget is measured again', async () => {
+  const { ws, store, publisher } = await setup();
+  publisher.close();
+  await pendingPublish(ws, store);
+  claimBudget(dbIn(ws), TINY_BUDGET);
+  const recovering = await open(ws, store, { maxRecordBytes: TINY_BUDGET });
+  const report = await recovering.recover();
+  assertRefusal(report.operations[0]);
+  recovering.close();
+});
+
+test('size gate, recovery: a first preview over the budget is held, and the message names the preview', async () => {
+  const { ws, store, publisher } = await setup();
+  publisher.close();
+  const stopped = await open(ws, store, { hooks: { beforeCas: crashOnce() } });
+  await assert.rejects(stopped.preview({}), Crash);
+  stopped.close();
+  forgetEvidence(dbIn(ws));
+  const recovering = await open(ws, store, { maxRecordBytes: TINY_BUDGET });
+  const [operation] = (await recovering.recover()).operations;
+  assert.equal(operation.state, 'commit_unknown', JSON.stringify(operation));
+  assert.equal(operation.code, 'RELEASE_RECORD_TOO_LARGE');
+  assert.match(operation.message, /The first preview reference was not created/);
+  assert.equal(await refBytes(store, 'preview'), null, 'no first preview reference was written');
   recovering.close();
 });

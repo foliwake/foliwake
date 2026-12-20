@@ -79,8 +79,21 @@ function evidenceHolds(intent: PublishIntent, budget: number): boolean {
   const evidence = intent.record_gate;
   if (!evidence || evidence.budget !== budget) return false;
   const keys = targetRecordKeys(intent);
-  const measured = evidence.records.map(({ key }) => key);
-  return measured.length === 2 && measured[0] === keys.siteRelease && measured[1] === keys.contentRelease;
+  const [siteRelease, contentRelease, ...rest] = evidence.records;
+  if (!siteRelease || !contentRelease || rest.length > 0) return false;
+  if (siteRelease.key !== keys.siteRelease || contentRelease.key !== keys.contentRelease) return false;
+  return evidence.records.every(({ bytes }) => isByteCount(bytes) && bytes <= budget);
+}
+
+/** A size as a measurement records it: a non-negative safe integer. */
+function isByteCount(bytes: unknown): bytes is number {
+  return Number.isSafeInteger(bytes) && (bytes as number) >= 0;
+}
+
+/** Sizes an earlier attempt of the intent measured, by immutable key (a rebase may reuse a record). */
+function earlierSizes(intent: PublishIntent): ReadonlyMap<string, number> {
+  const records = intent.record_gate?.records ?? [];
+  return new Map(records.filter(({ bytes }) => isByteCount(bytes)).map(({ key, bytes }) => [key, bytes]));
 }
 
 /** Remembers sizes by immutable key, a bounded number of them. */
@@ -102,16 +115,21 @@ export function recordSizeGate(
 ) {
   const sizes = sizeMemory();
 
-  /** A record's canonical bytes: its upload receipt, a size remembered by key, else the record as stored. */
-  async function measured(own: OwnRecords, key: string): Promise<MeasuredRecord> {
-    const bytes = own?.get(key)?.length ?? sizes.get(key) ?? canonicalBytes(await readStoredRecord(key)).length;
+  /**
+   * A record's canonical bytes: its upload receipt, a size remembered by key, a size an earlier attempt of the
+   * intent measured (a recovering publisher remembers none), else the record as stored.
+   */
+  async function measured(own: OwnRecords, earlier: ReadonlyMap<string, number>, key: string) {
+    const known = own?.get(key)?.length ?? sizes.get(key) ?? earlier.get(key);
+    const bytes = known ?? canonicalBytes(await readStoredRecord(key)).length;
     sizes.set(key, bytes);
     return { key, bytes };
   }
 
   async function measure(own: OwnRecords, intent: PublishIntent): Promise<MeasuredRecord[]> {
     const keys = targetRecordKeys(intent);
-    return [await measured(own, keys.siteRelease), await measured(own, keys.contentRelease)];
+    const earlier = earlierSizes(intent);
+    return [await measured(own, earlier, keys.siteRelease), await measured(own, earlier, keys.contentRelease)];
   }
 
   async function refusalOf(intent: PublishIntent, own: OwnRecords, over: MeasuredRecord[]): Promise<PublishError> {
@@ -124,8 +142,8 @@ export function recordSizeGate(
    * (`record_gate`). Throws RELEASE_RECORD_TOO_LARGE when a record is over the budget.
    */
   async function checkRecordSizes(intent: PublishIntent, own: OwnRecords): Promise<void> {
-    delete intent.record_gate;
     const records = await measure(own, intent);
+    delete intent.record_gate;
     const over = records.filter(({ bytes }) => bytes > budget);
     if (over.length > 0) throw await refusalOf(intent, own, over);
     intent.record_gate = { budget, records };

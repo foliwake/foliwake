@@ -202,6 +202,39 @@ test('lost preview CAS (another preview committed first) rebases onto the new pr
   other.close();
 });
 
+test('lost preview CAS found by recovery after a restart: the rebase reads no content release again', async () => {
+  const { ws, store, publisher: other } = await setup();
+  await other.preview({});
+  const dbPath = `${ws}/.foliwake/second.sqlite`;
+  let armed = true;
+  const stopBeforeCas = async () => {
+    if (!armed) return;
+    armed = false;
+    throw new Error('stopped before the CAS');
+  };
+  const stopped = await open(ws, store, { dbPath, hooks: { beforeCas: stopBeforeCas } });
+  // This preview's own content release is new, so only its upload had its bytes.
+  await writeContent(ws, 'questions.md', questionsPage('Preview stopped before its CAS.'));
+  await assert.rejects(stopped.preview({}), /stopped before the CAS/);
+  stopped.close();
+  await writeContent(ws, 'questions.md', questionsPage('Racing preview.'));
+  assert.equal((await other.preview({})).state, 'done');
+  const restarted = await open(ws, store, { dbPath });
+  const mark = store.log.length;
+  const [recovered] = (await restarted.recover()).operations;
+  const recoveryLog = store.log.slice(mark);
+  assert.equal(recovered.state, 'done', JSON.stringify(recovered));
+  assert.ok(restarted.history(recovered.operationId).some((h) => h.state === 'rebasing'));
+  const { ref, sr } = await previewState(store);
+  assert.equal(ref.site_release, recovered.siteRelease);
+  // The size gate measures the reused content release from the size saved with the intent.
+  const contentReleaseKey = `preview/content-releases/${sr.content_release}.json`;
+  const reads = recoveryLog.filter(([op, key]) => op === 'get' && key === contentReleaseKey);
+  assert.equal(reads.length, 0, 'no read of the reused content release');
+  restarted.close();
+  other.close();
+});
+
 test('recovery: an ambiguous preview CAS whose outcome cannot be read is resolved by recover()', async () => {
   for (const scenario of ['applied', 'not-applied']) {
     const store = createMemoryStore();
