@@ -9,7 +9,7 @@ export const SCOPE_DRIVE_READONLY = 'https://www.googleapis.com/auth/drive.reado
 export const SCOPE_SPREADSHEETS = 'https://www.googleapis.com/auth/spreadsheets.readonly';
 /** The scopes this plugin requests: read-only, the narrowest that cover documents.get, files.get and files.list. */
 export const SCOPES = Object.freeze([SCOPE_DOCUMENTS, SCOPE_DRIVE_METADATA]);
-/** The scopes of its Sheets reads: the above and spreadsheets.readonly (owner decision O16). */
+/** The scopes of its Sheets reads: the above and spreadsheets.readonly (narrowest for spreadsheets.get). */
 export const SHEETS_SCOPES = Object.freeze([...SCOPES, SCOPE_SPREADSHEETS]);
 /** Read-only scopes a refresh-token grant may carry (any other granted scope is refused). */
 export const READ_ONLY_SCOPES = new Set([
