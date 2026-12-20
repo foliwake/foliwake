@@ -25,6 +25,8 @@ export const DOC_GUIDE = '1GuideDocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 export const DOC_FAQ = '1FaqDocBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
 export const DOC_TABS = '1TabsDocCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC';
 export const SCOPES = 'https://www.googleapis.com/auth/documents.readonly https://www.googleapis.com/auth/drive.metadata.readonly';
+/** The scopes of the connector's Sheets reads: the above and spreadsheets.readonly. */
+export const SHEETS_SCOPES = `${SCOPES} https://www.googleapis.com/auth/spreadsheets.readonly`;
 
 // A real 1×1 PNG.
 export const PNG = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
@@ -65,7 +67,7 @@ export function makeGoogle(state, saOrList) {
   const requests = [];
   let tokenCount = 0;
   let currentToken = null;
-  // The newest access token per identity (service-account e-mail or OAuth client): each stays valid.
+  // The newest access token per identity (service-account e-mail or OAuth client) and scope set: each stays valid.
   const tokens = new Map();
   const fetch = async (url, init = {}) => {
     const method = init.method ?? 'GET';
@@ -99,17 +101,17 @@ export function makeGoogle(state, saOrList) {
         assert.deepEqual(header, { alg: 'RS256', typ: 'JWT', kid: sa.key.private_key_id });
         assert.equal(claims.aud, 'https://oauth2.googleapis.com/token');
         assert.equal(claims.iss, sa.key.client_email);
-        assert.equal(claims.scope, SCOPES);
+        assert.ok([SCOPES, SHEETS_SCOPES].includes(claims.scope), `requested scopes ${claims.scope}`);
         assert.ok(claims.exp - claims.iat <= 3600);
         if (!verify('RSA-SHA256', Buffer.from(`${h}.${c}`), sa.publicKey, Buffer.from(s, 'base64url'))) return json(400, { error: 'invalid_grant', error_description: 'bad signature' });
-        scope = SCOPES;
+        scope = claims.scope;
       } else if (form.get('grant_type') === 'refresh_token') {
         if (form.get('refresh_token') !== state.refreshToken || form.get('client_id') !== state.clientId) return json(400, { error: 'invalid_grant', error_description: 'Token has been expired or revoked. SECRET-DETAIL' });
         identity = `oauth:${form.get('client_id')}`;
       } else return json(400, { error: 'unsupported_grant_type' });
       tokenCount += 1;
       currentToken = `ya29.fixture-access-token-${tokenCount}-${'x'.repeat(20)}`;
-      tokens.set(identity, currentToken);
+      tokens.set(`${identity} ${scope}`, currentToken);
       return json(200, { access_token: currentToken, expires_in: state.expiresIn ?? 3599, token_type: 'Bearer', scope });
     }
     if (u.hostname.endsWith('.googleusercontent.com') || u.hostname === 'docs.google.com') {
@@ -130,11 +132,13 @@ export function makeGoogle(state, saOrList) {
         return json(200, { id, trashed: false, parents: [], ...file });
       }
       const q = u.searchParams.get('q') ?? '';
-      const folder = /^'([^']+)' in parents and mimeType = 'application\/vnd\.google-apps\.document' and trashed = false$/.exec(q)?.[1];
+      const listing = /^'([^']+)' in parents and mimeType = 'application\/vnd\.google-apps\.(document|spreadsheet)'/;
+      const [, folder, type] = new RegExp(`${listing.source} and trashed = false$`).exec(q) ?? [];
       assert.ok(folder, `unexpected query ${q}`);
       if (!state.files[folder]) return googleError(404, 'notFound');
       const all = Object.entries(state.files)
-        .filter(([, f]) => (f.parents ?? []).includes(folder) && f.mimeType === 'application/vnd.google-apps.document' && !f.trashed)
+        .filter(([, f]) => (f.parents ?? []).includes(folder) && !f.trashed)
+        .filter(([, f]) => f.mimeType === `application/vnd.google-apps.${type}`)
         .map(([fid, f]) => ({ id: fid, trashed: false, ...f }));
       const size = state.listPageSize ?? Number(u.searchParams.get('pageSize'));
       const offset = Number((u.searchParams.get('pageToken') ?? 'tok-0').slice(4));
@@ -151,6 +155,7 @@ export function makeGoogle(state, saOrList) {
       if (!doc) return json(404, { error: { code: 404, status: 'NOT_FOUND', message: 'Requested entity was not found.' } });
       return json(200, structuredClone(doc));
     }
+    if (u.hostname === 'sheets.googleapis.com' && state.sheets) return state.sheets(url, req);
     return new Response('no route', { status: 599 });
   };
   return { fetch, requests, token: () => currentToken, tokenCount: () => tokenCount, tokens: () => [...tokens.values()] };

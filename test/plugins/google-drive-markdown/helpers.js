@@ -200,6 +200,8 @@ export function makeDrive(tree, saOrList) {
       return json(200, { access_token: token, expires_in: 3599, token_type: 'Bearer', scope });
     }
     if (![...tokens].some((t) => headers.authorization === `Bearer ${t}`)) return googleError(401, 'authError');
+    // `tree.sheets`: the fake Sheets API (google-docs/sheets-fake.js), behind the same tokens.
+    if (u.hostname === 'sheets.googleapis.com' && tree.sheets) return tree.sheets(url, req);
     assert.equal(u.hostname, 'www.googleapis.com', `unexpected host ${u.hostname}`);
     assert.ok(u.pathname.startsWith('/drive/v3/files'), `unexpected path ${u.pathname}`);
     assert.equal(method, 'GET');
@@ -292,6 +294,7 @@ export const FAST_SETTLE = Object.freeze({ attempts: 3, delayMs: 5 });
 /** A session over `tree` (`openItemCache`: the engine's item cache capability, absent by default). */
 export async function openSession({
   tree, settings = settingsFor(), sa = makeServiceAccount(), credentials, registerSecret = true, sourceId = 'lessons', settle = FAST_SETTLE, openItemCache,
+  tables,
 } = {}) {
   const plugin = createPlugin({ settle });
   const drive = makeDrive(tree, sa);
@@ -299,6 +302,7 @@ export async function openSession({
   const registry = fakeSecretRegistry();
   const ctx = { sourceId, credentials: credentials ?? { serviceAccountKey: sa.json }, logger: { info: (m) => sessionLogs.push(m), warn: (m) => sessionLogs.push(m) }, ...(registerSecret ? { registerSecret: registry.registerSecret } : {}) };
   if (openItemCache) ctx.openItemCache = openItemCache;
+  if (tables) ctx.tables = tables; // SessionContext `tables`: the Sheet tabs collections name
   const session = await plugin.create(settings, ctx);
   return { plugin, drive, session, sa, sessionLogs, registered: registry.values };
 }

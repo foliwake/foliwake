@@ -71,6 +71,8 @@ const help: PluginDescriptor['help'] = {
       'authentication with a service account or an OAuth refresh token (drive.readonly)',
     'With docs "read" (and identity file-id): Google Docs documents, one tab each, ' +
       'as the page file of their name (a document "ru" is "ru.md"); images inserted in a document are part of it',
+    'Google Sheets that a site collection names (by their path in the folder, e.g. Data/Events): ' +
+      'read as tables, never as pages; the drive.readonly grant covers them',
   ],
   unsupported: [
     'Google Docs documents with docs "skip" (the default), Sheets and other Google-native files ' +
@@ -102,6 +104,8 @@ export const descriptor: PluginDescriptor = {
     scopedListing: true,
     // Markdown files carry any dialect as written; documents are converted to blocks-v3 (block tables, slides).
     dialects: ['blocks-v3'],
+    // Google Sheets of the folder that a site's collections name (readTable).
+    tables: true,
   },
   help,
 };

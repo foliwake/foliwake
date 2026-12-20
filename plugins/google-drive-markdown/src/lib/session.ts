@@ -21,6 +21,7 @@ import { rootFolder } from './drive-api.js';
 import * as errors from './errors.js';
 import { constituentSecrets } from './leaks.js';
 import { readMedia, readPage } from './read-page.js';
+import { readTable } from './read-table.js';
 import { openDocMedia, readDocItem, statDocItem } from './readers/doc-item.js';
 import { createSafeText, type SafeText } from './safe-text.js';
 import { bindingOf, type DriveSettings } from './settings.js';
@@ -42,6 +43,8 @@ export type Session = {
   target: string;
   /** how a file still being saved is read again */
   settle: SettleTiming;
+  /** the Sheet paths collections name (SessionContext `tables`): Sheets are listed as tables, these ones indexed */
+  sheetPaths: ReadonlySet<string>;
 };
 
 /**
@@ -118,6 +121,7 @@ function openSession(settings: DriveSettings, ctx: SessionContext, settle: Settl
     byFileId: settings.identity === 'file-id',
     target: `Google Drive folder ${settings.folderId}${subfolder}`,
     settle,
+    sheetPaths: new Set((ctx.tables ?? []).map((table) => table.path)),
   };
   return { session, tokens };
 }
@@ -171,6 +175,11 @@ export function createSession(settings: DriveSettings, ctx: SessionContext, sett
     async readMedia(request, op) {
       assertOpen();
       return readMedia(session, scanOf(request.scanId), request, op);
+    },
+
+    async readTable(request, op) {
+      assertOpen();
+      return readTable(session, scanOf(request.scanId), request, op);
     },
 
     async readItem(request, op) {

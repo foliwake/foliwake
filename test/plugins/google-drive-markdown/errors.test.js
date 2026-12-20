@@ -16,7 +16,9 @@ describe('descriptor and settings', () => {
   test('the descriptor passes the engine validator; observed-current, file and document-element origins, layout preserved', () => {
     const checked = ok(validators.validateDescriptor(descriptor), 'descriptor');
     assert.equal(checked.id, 'google-drive-markdown');
-    assert.deepEqual(checked.capabilities, { readMode: 'observed-current', media: true, originKinds: ['file', 'element'], preservesLayout: true, concurrentReads: 4, dialects: ['blocks-v3'], scopedListing: true });
+    const base = { readMode: 'observed-current', media: true, originKinds: ['file', 'element'], preservesLayout: true };
+    const optional = { concurrentReads: 4, dialects: ['blocks-v3'], scopedListing: true, tables: true };
+    assert.deepEqual(checked.capabilities, { ...base, ...optional });
     assert.deepEqual(checked.credentialSchema.map((c) => c.name), ['serviceAccountKey', 'oauthClientId', 'oauthClientSecret', 'oauthRefreshToken']);
     const { schema, problems } = parseObjectSchema(descriptor.configSchema);
     assert.deepEqual(problems, []);

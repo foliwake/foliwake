@@ -2,11 +2,12 @@
 // connector (its kind, page path, revision and display-only metadata), and the name rules every row is
 // checked against. Pure: no Drive request here.
 import { DOC_MIME, FOLDER_MIME, GOOGLE_APPS_PREFIX, SHORTCUT_MIME } from '@foliwake/google-docs/drive';
+import { SHEET_MIME } from '@foliwake/google-docs/sheets';
 import type { OperationContext } from 'foliwake/plugin-api';
 
 import { listedFields } from './settle.js';
 
-export type EntryKind = 'folder' | 'page' | 'doc' | 'image' | 'shortcut' | 'native' | 'other';
+export type EntryKind = 'folder' | 'page' | 'doc' | 'image' | 'shortcut' | 'sheet' | 'native' | 'other';
 
 /** One listed Drive item of the tree. */
 export type Entry = {
@@ -56,6 +57,8 @@ export type TreeContext = {
   mediaTypes: Readonly<Record<string, string>>;
   /** `docs: read`: Google Docs documents are pages (kind doc), named `<name>.md` */
   readDocs?: boolean;
+  /** the Sheet paths collections name (SessionContext `tables`): Google Sheets are tables (kind sheet), never pages */
+  sheetPaths?: ReadonlySet<string>;
 };
 
 /** At most this many items in one folder and in the whole tree. */
@@ -77,6 +80,7 @@ export function kindOf(ctx: TreeContext, name: string, mimeType: string): EntryK
   if (mimeType === FOLDER_MIME) return 'folder';
   if (mimeType === SHORTCUT_MIME) return 'shortcut';
   if (mimeType === DOC_MIME && ctx.readDocs === true) return 'doc';
+  if (mimeType === SHEET_MIME && (ctx.sheetPaths?.size ?? 0) > 0) return 'sheet';
   if (mimeType.startsWith(GOOGLE_APPS_PREFIX)) return 'native';
   if (name.endsWith('.md')) return 'page';
   if (Object.hasOwn(ctx.mediaTypes, extensionOf(name))) return 'image';
