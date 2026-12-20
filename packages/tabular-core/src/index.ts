@@ -67,6 +67,7 @@ export {
 } from './structured/records.js';
 export { checkCollectionSite, type CollectionSite } from './structured/site.js';
 export {
+  CHECKPOINT_ROWS,
   type ColumnRequest,
   parseRawTable,
   type RawRow,
@@ -79,6 +80,7 @@ export {
   type TableFormat,
   tableFormatOf,
   type TableLimits,
+  type WorkOptions,
 } from './structured/table.js';
 export {
   type EntityUse,

@@ -6,13 +6,22 @@ import { canonicalJsonBytes, type JsonValue } from '@foliwake/indexed-file';
 
 import type { DatasetColumn } from '../dataset.js';
 import { TabularError, type TabularErrorCode } from '../errors.js';
-import { JsonNumber, parseJsonKeepingNumbers } from '../json-text.js';
+import { JsonNumber } from '../json-text.js';
 import { normalizeValue, type SourceValue, ValueProblem } from '../normalize.js';
 import type { Collection } from './collection.js';
+import {
+  type Cells,
+  type FieldReader,
+  isEmptyRow,
+  readersOf,
+  refuse,
+  RowProblem,
+  sourceOf,
+  columnOf,
+} from './derive-cells.js';
 import type { ModelField } from './model-field.js';
 import type { Model } from './model.js';
 import { KEY, LANGUAGE } from './names.js';
-import { compilePattern, type Pattern } from './pattern.js';
 import type { EntityRow } from './project.js';
 import {
   collectionVersion,
@@ -22,7 +31,7 @@ import {
   digestOf,
   mappingBlob,
 } from './records.js';
-import { type RawRow, type RawTable, tableDigest } from './table.js';
+import { CHECKPOINT_ROWS, type RawRow, type RawTable, tableDigest, type WorkOptions } from './table.js';
 
 /** Entities of a collection that pages may reference, and the bytes of its rows blob (§7). */
 export const COLLECTION_ENTITIES = 5_000;
@@ -42,110 +51,9 @@ export interface Derived {
   mapping: Digest;
 }
 
-export interface DeriveOptions {
+export interface DeriveOptions extends WorkOptions {
   /** How reports name the table: its source path (`data/events.csv`). */
   label?: string;
-}
-
-/** Where one field's cells are: one column, or one column per language (CSV `Title.en`, `Title.ka`). */
-type Cells = { kind: 'one'; column: string; index: number } | { kind: 'languages'; columns: [string, number][] };
-
-interface FieldReader {
-  field: ModelField;
-  /** The mapped column as the collection names it. */
-  column: string;
-  cells: Cells;
-  pattern: Pattern | null;
-}
-
-/** A broken rule of one row. */
-class RowProblem extends Error {
-  constructor(
-    readonly column: string,
-    rule: string,
-  ) {
-    super(rule);
-  }
-}
-
-function refuse(code: TabularErrorCode, label: string, message: string): TabularError {
-  return new TabularError(code, `${label}: ${message}`);
-}
-
-// ---- 1. columns
-
-function columnOf(collection: Collection, field: ModelField): string {
-  return Object.hasOwn(collection.fields, field.name) ? collection.fields[field.name]! : field.name;
-}
-
-function needsSync(label: string, column: string): TabularError {
-  return refuse(
-    'COLLECTION_NEEDS_SYNC',
-    label,
-    `the column "${column}" was not read by the last sync (the code that read it did not map it); sync the source`,
-  );
-}
-
-function csvLanguages(table: RawTable, column: string, label: string): Cells {
-  const prefix = `${column}.`;
-  const headers = table.headers!.filter((h) => h.startsWith(prefix) && LANGUAGE.test(h.slice(prefix.length)));
-  if (headers.length === 0) throw refuse('COLLECTION_HEADER', label, `no column "${column}.<language>"`);
-  const columns = headers.map((header): [string, number] => {
-    const index = table.columns.indexOf(header);
-    if (index < 0) throw needsSync(label, header);
-    return [header.slice(prefix.length), index];
-  });
-  return { kind: 'languages', columns };
-}
-
-function csvOne(table: RawTable, column: string, label: string): Cells {
-  const count = table.headers!.filter((h) => h === column).length;
-  if (count === 0) throw refuse('COLLECTION_HEADER', label, `no column "${column}" in the header row`);
-  if (count > 1) throw refuse('COLLECTION_HEADER', label, `the header row has the column "${column}" ${count} times`);
-  const index = table.columns.indexOf(column);
-  if (index < 0) throw needsSync(label, column);
-  return { kind: 'one', column, index };
-}
-
-function cellsOf(table: RawTable, field: ModelField, column: string, label: string): Cells {
-  if (table.headers !== null)
-    return field.localized ? csvLanguages(table, column, label) : csvOne(table, column, label);
-  const index = table.columns.indexOf(column);
-  if (index < 0) throw needsSync(label, column);
-  return { kind: 'one', column, index };
-}
-
-function readersOf(table: RawTable, model: Model, collection: Collection, label: string): FieldReader[] {
-  return model.fields.map((field) => {
-    const column = columnOf(collection, field);
-    const pattern = field.checks.pattern === null ? null : compilePattern(field.checks.pattern);
-    return { field, column, cells: cellsOf(table, field, column, label), pattern };
-  });
-}
-
-// ---- cells as source values
-
-function sourceOf(table: RawTable, cell: string | null, column: string): SourceValue {
-  if (table.format === 'csv') return { kind: 'csv', text: cell ?? undefined };
-  if (cell === null) return { kind: 'json', value: undefined };
-  try {
-    return { kind: 'json', value: parseJsonKeepingNumbers(cell) };
-  } catch {
-    throw new RowProblem(column, 'the stored cell is not JSON');
-  }
-}
-
-function isEmptyCell(cell: string | null): boolean {
-  return cell === null || cell === '';
-}
-
-/** Every cell a row's fields read is empty: the row is skipped. */
-function isEmptyRow(row: RawRow, readers: readonly FieldReader[]): boolean {
-  return readers.every(({ cells }) =>
-    cells.kind === 'one'
-      ? isEmptyCell(row.cells[cells.index]!)
-      : cells.columns.every(([, i]) => isEmptyCell(row.cells[i]!)),
-  );
 }
 
 // ---- 2. values
@@ -203,8 +111,8 @@ function typeChecks(reader: FieldReader, value: JsonValue): JsonValue {
 /** One cell as a value of its field's type, without the `required` rule. */
 function valueOfCell(reader: FieldReader, source: SourceValue, column: string): JsonValue {
   try {
-    const value = normalizeValue(datasetColumn(reader.field), source);
-    return value === '' && reader.field.type !== 'json' ? null : value;
+    // A CSV cell that is empty is missing (normalizeValue); a JSON "" is an empty text, kept as it is.
+    return normalizeValue(datasetColumn(reader.field), source);
   } catch (error) {
     if (error instanceof ValueProblem) throw new RowProblem(column, error.message);
     throw error;
@@ -328,52 +236,79 @@ function entityOf(table: RawTable, row: RawRow, readers: readonly FieldReader[],
   return { ...entity };
 }
 
-function problemText(label: string, problems: readonly { at: number; problem: RowProblem }[]): string {
-  const listed = problems.slice(0, LISTED_PROBLEMS).map(({ at, problem }) => {
-    return `row ${at}, column "${problem.column}": ${problem.message}`;
-  });
-  const more = problems.length > LISTED_PROBLEMS ? `; and ${problems.length - LISTED_PROBLEMS} more` : '';
-  return `${label}: ${listed.join('; ')}${more}`;
+/** The first LISTED_PROBLEMS row problems, and how many there were: nothing more is kept. */
+class Problems {
+  readonly listed: { at: number; problem: RowProblem }[] = [];
+  count = 0;
+
+  add(at: number, problem: RowProblem): void {
+    this.count += 1;
+    if (this.listed.length < LISTED_PROBLEMS) this.listed.push({ at, problem });
+  }
+
+  text(label: string): string {
+    const listed = this.listed.map(({ at, problem }) => `row ${at}, column "${problem.column}": ${problem.message}`);
+    const more = this.count > this.listed.length ? `; and ${this.count - this.listed.length} more` : '';
+    return `${label}: ${listed.join('; ')}${more}`;
+  }
 }
 
-interface Taken {
-  rows: EntityRow[];
-  problems: { at: number; problem: RowProblem }[];
+/** The taken rows, held to the entity and byte limits while they are taken (§7), never after. */
+class TakenRows {
+  readonly rows: EntityRow[] = [];
+  private bytes = 2;
+
+  constructor(private readonly label: string) {}
+
+  add(entity: EntityRow): void {
+    if (this.rows.length >= COLLECTION_ENTITIES) {
+      throw refuse('COLLECTION_TOO_LARGE', this.label, `more than ${COLLECTION_ENTITIES} rows`);
+    }
+    this.bytes += canonicalJsonBytes(entity as JsonValue).byteLength + 1;
+    if (this.bytes > COLLECTION_ROWS_BYTES + 1) {
+      throw refuse('COLLECTION_TOO_LARGE', this.label, `the rows hold more than ${COLLECTION_ROWS_BYTES} bytes`);
+    }
+    this.rows.push(entity);
+  }
 }
 
-function takeRows(
-  table: RawTable,
-  readers: readonly FieldReader[],
-  model: Model,
-  collection: Collection,
-  label: string,
-) {
-  const taken: Taken = { rows: [], problems: [] };
+interface RowWork {
+  table: RawTable;
+  readers: readonly FieldReader[];
+  model: Model;
+  collection: Collection;
+  label: string;
+  signal: AbortSignal | undefined;
+}
+
+/** One row: skipped (null), or its entity and scope; a RowProblem when it is invalid. */
+function rowOf(work: RowWork, row: RawRow, scopeReader: FieldReader | null) {
+  const { table, readers, model, collection } = work;
+  if (!isTaken(table, row, readers, collection) || isEmptyRow(row, readers)) return null;
+  const entity = entityOf(table, row, readers, model);
+  return { entity, scope: scopeText(collection, entity, scopeReader) };
+}
+
+function takeRows(work: RowWork) {
+  const { model, collection, label } = work;
+  const taken = new TakenRows(label);
+  const problems = new Problems();
   const keys = new Keys(label);
-  const scopeReader = collection.scope === null ? null : readers.find((r) => r.field.name === collection.scope!.field)!;
-  for (const row of table.rows) {
+  const scopeReader =
+    collection.scope === null ? null : work.readers.find((r) => r.field.name === collection.scope!.field)!;
+  work.table.rows.forEach((row, i) => {
+    if ((i + 1) % CHECKPOINT_ROWS === 0) work.signal?.throwIfAborted();
     try {
-      if (!isTaken(table, row, readers, collection) || isEmptyRow(row, readers)) continue;
-      const entity = entityOf(table, row, readers, model);
-      const scope = scopeText(collection, entity, scopeReader);
-      if (model.key !== null) keys.add(scope, entity[model.key] as string, row.at);
-      taken.rows.push(entity);
+      const found = rowOf(work, row, scopeReader);
+      if (found === null) return;
+      if (model.key !== null) keys.add(found.scope, found.entity[model.key] as string, row.at);
+      if (problems.count === 0) taken.add(found.entity);
     } catch (error) {
       if (!(error instanceof RowProblem)) throw error;
-      taken.problems.push({ at: row.at, problem: error });
+      problems.add(row.at, error);
     }
-  }
-  return taken;
-}
-
-function checkLimits(rows: readonly EntityRow[], label: string): void {
-  if (rows.length > COLLECTION_ENTITIES) {
-    throw refuse('COLLECTION_TOO_LARGE', label, `${rows.length} rows, more than ${COLLECTION_ENTITIES}`);
-  }
-  const bytes = canonicalJsonBytes(rows as JsonValue).byteLength;
-  if (bytes > COLLECTION_ROWS_BYTES) {
-    throw refuse('COLLECTION_TOO_LARGE', label, `the rows hold ${bytes} bytes, more than ${COLLECTION_ROWS_BYTES}`);
-  }
+  });
+  return { rows: taken.rows, problems };
 }
 
 /**
@@ -384,10 +319,10 @@ function checkLimits(rows: readonly EntityRow[], label: string): void {
  */
 export function derive(table: RawTable, model: Model, collection: Collection, options: DeriveOptions = {}): Derived {
   const label = options.label ?? collection.from.path;
+  options.signal?.throwIfAborted();
   const readers = readersOf(table, model, collection, label);
-  const taken = takeRows(table, readers, model, collection, label);
-  if (taken.problems.length > 0) throw new TabularError('ROW_INVALID', problemText(label, taken.problems));
-  checkLimits(taken.rows, label);
+  const taken = takeRows({ table, readers, model, collection, label, signal: options.signal });
+  if (taken.problems.count > 0) throw new TabularError('ROW_INVALID', taken.problems.text(label));
   const version = collectionVersion(model, collection, taken.rows);
   const tableId = tableDigest(table);
   const mapping = digestOf(mappingBlob(model, collection));
