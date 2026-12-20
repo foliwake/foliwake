@@ -294,7 +294,7 @@ export const FAST_SETTLE = Object.freeze({ attempts: 3, delayMs: 5 });
 /** A session over `tree` (`openItemCache`: the engine's item cache capability, absent by default). */
 export async function openSession({
   tree, settings = settingsFor(), sa = makeServiceAccount(), credentials, registerSecret = true, sourceId = 'lessons', settle = FAST_SETTLE, openItemCache,
-  tables,
+  tables, tableFiles, waitingTableFiles,
 } = {}) {
   const plugin = createPlugin({ settle });
   const drive = makeDrive(tree, sa);
@@ -303,6 +303,8 @@ export async function openSession({
   const ctx = { sourceId, credentials: credentials ?? { serviceAccountKey: sa.json }, logger: { info: (m) => sessionLogs.push(m), warn: (m) => sessionLogs.push(m) }, ...(registerSecret ? { registerSecret: registry.registerSecret } : {}) };
   if (openItemCache) ctx.openItemCache = openItemCache;
   if (tables) ctx.tables = tables; // SessionContext `tables`: the Sheet tabs collections name
+  if (tableFiles) ctx.tableFiles = tableFiles; // SessionContext `tableFiles`: the table files collections name
+  if (tableFiles) ctx.waitingTableFiles = waitingTableFiles ?? []; // of those, the ones only waiting code names
   const session = await plugin.create(settings, ctx);
   return { plugin, drive, session, sa, sessionLogs, registered: registry.values };
 }

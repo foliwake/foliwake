@@ -15,7 +15,7 @@ import { collidedItems, docFingerprint, docItem } from './readers/doc-items.js';
 import type { DocMedia } from './readers/doc-page.js';
 import { listedById } from './readers/doc-scope.js';
 import type { Session } from './session.js';
-import { listTree, type Entry, type TreeListing } from './tree.js';
+import { listTree, type Entry, type TableFiles, type TreeListing } from './tree.js';
 
 export type Scan = {
   byPath: Map<string, Entry>;
@@ -33,6 +33,8 @@ export type Scan = {
   listedScope: boolean;
   /** The requested Google Sheets by path (a full listing of a session that reads Sheets; else empty) */
   sheets: Map<string, { id: string; count: number }>;
+  /** The requested table files by path (a full listing of a session that reads table files; else empty) */
+  tableFiles: TableFiles;
   /** The root folder's ID of a full listing (null: a listing by ID) */
   root: string | null;
 };
@@ -105,8 +107,8 @@ async function indexTree(session: Session, op: OperationContext) {
   const known = cache === null ? null : await cache.folders(root.id);
   const { leaks, shownPath, shownMeta } = safe;
   const readDocs = session.settings.docs === 'read';
-  const { sheetPaths } = session;
-  const context = { drive, leaks, shownPath, shownMeta, mediaTypes: MEDIA_TYPES, readDocs, sheetPaths };
+  const { sheetPaths, tableFilePaths } = session;
+  const context = { drive, leaks, shownPath, shownMeta, mediaTypes: MEDIA_TYPES, readDocs, sheetPaths, tableFilePaths };
   const tree = await listTree(context, op, root, known);
   const { byPath } = tree;
   const log = safe.logTo(op.logger);
@@ -126,7 +128,7 @@ async function indexTree(session: Session, op: OperationContext) {
   items.push(...collidedItems(session, tree.collisions));
   const images = [...byPath.values()].filter((e) => e.kind === 'image').length;
   log.info(summary(session, tree, { pages: pages.length, docs: docs.length, images, stats }));
-  return { byPath, items, sheets: tree.sheets, root: tree.root as string | null };
+  return { byPath, items, sheets: tree.sheets, tableFiles: tree.tableFiles, root: tree.root as string | null };
 }
 
 /** The pages of a scan by native ID; with an items scope listed by ID, only the wanted ones. */
@@ -155,7 +157,7 @@ export async function discover(
     throw session.safe.redactedFailure(error);
   };
   const byId = scope.kind === 'items' ? await listedById(session, scope.nativeIds, op).catch(redacted) : null;
-  const { byPath, items: pages, sheets, root } = byId ?? (await indexTree(session, op).catch(redacted));
+  const { byPath, items: pages, sheets, tableFiles, root } = byId ?? (await indexTree(session, op).catch(redacted));
   const wanted = byId === null ? null : new Set(scope.kind === 'items' ? scope.nativeIds : []);
   const byNativeId = groupByNativeId(pages, wanted);
   // One listed item per native ID; two files with one id are a readPage error (CONTENT_ID_DUPLICATE).
@@ -172,9 +174,10 @@ export async function discover(
   const media = new Map();
   const listedScope = byId !== null;
   const docMedia = new Map();
+  const listing = { sheets, tableFiles, root };
   return {
     scanId,
-    scan: { byPath, items, byNativeId, handles: new Map(), media, docMedia, fingerprints, listedScope, sheets, root },
+    scan: { byPath, items, byNativeId, handles: new Map(), media, docMedia, fingerprints, listedScope, ...listing },
   };
 }
 
