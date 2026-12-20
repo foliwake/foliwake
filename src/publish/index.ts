@@ -33,6 +33,7 @@
 // site release. promoteCode/rollbackCode reuse the recorded value and never
 // need the checkout. Code IDs and existing artifacts are unchanged.
 
+import { OPEN_STATES, retainedBindingRoots } from './binding-retention.js';
 import { commitSteps } from './commit.js';
 import { type PublishIntent, type PublisherDatabase, openDatabase } from './db.js';
 import { PublishError } from './errors.js';
@@ -48,6 +49,7 @@ import {
   publisherCore,
   sharedSteps,
 } from './publisher-wiring.js';
+import type { PublisherCore } from './publisher-core.js';
 import type { Purger } from './purge-types.js';
 import { reconciliation, recoverOp, statusOp } from './recover.js';
 import { createRecordingPurger } from './recording-purger.js';
@@ -138,8 +140,9 @@ export type { HookRelease, PendingForCache, Purger, PurgeRequest } from './purge
 type Operations = ReturnType<typeof migrationOperations>;
 
 /** The interface the operations are reached through: the mutating ones under the state lease. */
-function publisherInterface(ops: Operations & PublisherRuns, db: PublisherDatabase, leases: Leases): Publisher {
+function publisherInterface(ops: Operations & PublisherRuns, core: PublisherCore, leases: Leases): Publisher {
   const { lock, refreshLock } = leases;
+  const { db, store } = core;
   const locked =
     <A extends unknown[], R>(command: string, fn: (...args: A) => Promise<R>) =>
     (...args: A): Promise<R> =>
@@ -171,6 +174,7 @@ function publisherInterface(ops: Operations & PublisherRuns, db: PublisherDataba
     purgeLog: () => db.purgeLog(),
     history: (operationId: string) => db.history(operationId),
     invalidations: (operationId: string) => db.invalidationsFor(operationId),
+    bindingRoots: () => retainedBindingRoots(store, db.intentsInStates(OPEN_STATES)),
     close: () => {
       lock.dispose();
       refreshLock.dispose();
@@ -219,5 +223,5 @@ export async function createPublisher(options: PublisherOptions = {}): Promise<P
     ...recoverOp(core, recovery),
     ...statusOp(core, { ...recovery, activePurger, activeTarget }),
   };
-  return publisherInterface({ ...ops, ...runs }, db, { lock, refreshLock });
+  return publisherInterface({ ...ops, ...runs }, core, { lock, refreshLock });
 }

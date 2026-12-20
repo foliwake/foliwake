@@ -1,5 +1,6 @@
 // The publisher's public types (Publisher, its options and results) and isSiteReleaseId, moved from
 // index.ts, which re-exports them. Requests: publisher-requests.ts.
+import type { BindingRoots } from '../bindings/retention.js';
 import type { CollectionReading } from '../collections/reading.js';
 import type { DatabaseSync } from 'node:sqlite';
 
@@ -334,5 +335,7 @@ export interface Publisher {
   purgeLog(): ReturnType<PublisherDatabase['purgeLog']>;
   history(operationId: string): ReturnType<PublisherDatabase['history']>;
   invalidations(operationId: string): InvalidationRow[];
+  /** The private objects the bindings of the retained channels name (src/publish/binding-retention.ts). */
+  bindingRoots(): Promise<BindingRoots>;
   close(): void;
 }
