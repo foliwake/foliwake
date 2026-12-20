@@ -9,6 +9,7 @@ import { JsonNumber, JsonTextProblem, parseJsonKeepingNumbers, scanJsonText } fr
 import { LIMITS } from '../limits.js';
 import { decodeSegment } from '../normalize.js';
 import { bytesDigest, type Digest } from './records.js';
+import { arrayElements, JsonArrayProblem } from './json-array.js';
 import { LANGUAGE } from './names.js';
 
 export const TABLE_SCHEMA = 'collection-table/1';
@@ -144,6 +145,12 @@ class RowSink {
     this.checkBytes();
   }
 
+  /** Before a row is parsed: the row limit, and cancellation every CHECKPOINT_ROWS rows. */
+  checkRoom(next: number): void {
+    if (next > this.limits.maxRows) throw tooLarge(`more than ${this.limits.maxRows} rows`);
+    if (next % CHECKPOINT_ROWS === 0) this.signal?.throwIfAborted();
+  }
+
   add(row: RawRow): void {
     if (this.rows.length >= this.limits.maxRows) throw tooLarge(`more than ${this.limits.maxRows} rows`);
     this.bytes += JSON.stringify(row).length + 1;
@@ -254,26 +261,34 @@ function jsonColumns(requests: readonly ColumnRequest[]): string[] {
   return [...new Set(requests.map((r) => r.column))].sort();
 }
 
-/** The parsed JSON of a whole file (at most `maxBytes`, checked before): an array, or a refusal. */
-function jsonArray(text: string): unknown[] {
-  let parsed: unknown;
+/** One element of a JSON table, checked and parsed on its own (depth, a member name twice, numbers as written). */
+function jsonElement(text: string, at: number): unknown {
   try {
-    scanJsonText(text, { maxDepth: LIMITS.jsonDepth + 2 });
-    parsed = parseJsonKeepingNumbers(text);
+    scanJsonText(text, { maxDepth: LIMITS.jsonDepth + 1 });
+    return parseJsonKeepingNumbers(text);
   } catch (error) {
-    if (error instanceof JsonTextProblem) throw inputInvalid(`the file is not valid JSON: ${error.message}`);
-    throw inputInvalid('the file is not valid JSON');
+    const why = error instanceof JsonTextProblem ? error.message : 'not JSON';
+    throw inputInvalid(`item ${at} is not valid JSON: ${why}`);
   }
-  if (!Array.isArray(parsed)) throw inputInvalid('a JSON table is an array of objects, one per row');
-  return parsed;
 }
 
-/** A JSON file: an array of objects, one per row. */
+/**
+ * A JSON file: an array of objects, one per row. Elements are found, parsed and projected one at a time: the row
+ * limit and cancellation apply while the array is traversed (json-array.ts).
+ */
 function readJson(text: string, requests: readonly ColumnRequest[], sink: RowSink): RawTable {
-  const items = jsonArray(text);
   const columns = jsonColumns(requests);
   sink.charge(columns);
-  items.forEach((item, i) => sink.add(jsonRow(item, i + 1, columns, 'item')));
+  let at = 0;
+  try {
+    for (const element of arrayElements(text)) {
+      sink.checkRoom((at += 1));
+      sink.add(jsonRow(jsonElement(element, at), at, columns, 'item'));
+    }
+  } catch (error) {
+    if (error instanceof JsonArrayProblem) throw inputInvalid(`the file is not a JSON array: ${error.message}`);
+    throw error;
+  }
   return { schema: TABLE_SCHEMA, format: 'json', headers: null, columns, rows: sink.rows };
 }
 
