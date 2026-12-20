@@ -17,6 +17,7 @@ import {
   pageEntityUse,
   resolveEntity,
 } from './entity-references.js';
+import { plainText } from './phrasing-text.js';
 import { PAGE_PROBLEMS, type ProblemText } from './reference-messages.js';
 import { sourceOccurrences } from './source-occurrences.js';
 import {
@@ -143,16 +144,6 @@ interface Resolution {
 
 function positionOf(node: Nodes): SourcePosition {
   return { line: node.position?.start.line ?? 1, column: node.position?.start.column ?? 1 };
-}
-
-function plainText(children: readonly PhrasingContent[]): string {
-  return children.map(plainTextOf).join('');
-}
-
-function plainTextOf(node: PhrasingContent): string {
-  if ('value' in node) return String(node.value);
-  if ('children' in node) return plainText(node.children as PhrasingContent[]);
-  return '';
 }
 
 function reportProblem(state: Resolution, code: string, at: SourcePosition, { message, fix }: ProblemText): void {
@@ -288,7 +279,8 @@ function becomeReference(state: Resolution, written: WrittenReference, data: Ref
 function resolveEntityOne(entities: EntityResolution, state: Resolution, written: WrittenReference): void {
   const { node, kind, value, form, insideLink } = written;
   const occ = state.occurrences.get(node)!;
-  const outcome = resolveEntity(entities, { collection: kind, key: value, form, insideLink, occ });
+  const linkText = form === 'link' ? plainText((node as Link).children) : '';
+  const outcome = resolveEntity(entities, { collection: kind, key: value, form, insideLink, occ, linkText });
   if (outcome.problem !== null) reportProblem(state, outcome.problem.code, positionOf(node), outcome.problem);
   if (outcome.data !== null) becomeReference(state, written, outcome.data);
 }

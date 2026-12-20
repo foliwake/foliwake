@@ -166,6 +166,18 @@ test('a site: a ref names a keyed collection whose model has a display', T, () =
   assert.throws(() => site({ event: target('towns') }), /models\/event\.json \$\.fields\[3\]\.collection/);
 });
 
+test('a site: a display may show a ref, whose target display shows none (one level)', T, () => {
+  const shown = (m) => ({ ...m, display: { label: 'title', title: 'place' } });
+  assert.equal(site({ event: shown }).collections.size, 2);
+  const back = (m) => ({
+    ...withFields((fields) => [...fields, { name: 'event', type: 'ref', collection: 'events', public: true }])(m),
+    display: { label: 'name', title: 'event' },
+  });
+  refused(() => site({ event: shown, place: back }), INVALID, '$.fields[3].collection', /shows a ref field too/);
+  // Not shown by the display, a ref may point at a model whose display shows one.
+  assert.equal(site({ place: back }).collections.size, 2);
+});
+
 test('a site has at most 50 collections', T, () => {
   const names = Array.from({ length: 49 }, (_, i) => `places-${i}`);
   const extra = names.map((name) =>

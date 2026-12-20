@@ -3,13 +3,14 @@
 // the version derived now and its `took` computed again; a use whose entity is gone, or whose `took` differs, marks
 // the page. Nothing is rendered, and no index of uses across pages is needed (that index comes later).
 // The result names the references as the page wrote them, never another key: child rows are not reported.
-import { type EntityRow, type EntityUse, type ModelField, tookOfEntity } from '@foliwake/tabular-core';
+import { displayFields, type EntityRow, type EntityUse, type ModelField, tookOfEntity } from '@foliwake/tabular-core';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 
 import { readUses } from '../bindings/store.js';
 import type { Store } from '../store/types.js';
 import { entityAt } from './entity-rows.js';
 import type { BoundCollection, PageEntities } from './page-entities.js';
+import { codePicturePath } from './site-code.js';
 
 /** The page's references whose entity changed, was removed, or whose collection cannot be read now. */
 export interface DataUpdate {
@@ -26,29 +27,62 @@ function derivedOf(entities: PageEntities, name: string): BoundCollection | null
   return item?.kind === 'derived' ? item : null;
 }
 
-/** Finds a `ref` target in the current versions; a missing one makes the use differ. */
-function targetIn(entities: PageEntities, scope: string) {
+class TargetGone extends Error {}
+
+/** The digests of the code pictures among `fields` of one entity now; a picture gone makes the use differ. */
+function picturesNow(entities: PageEntities, bound: BoundCollection, row: EntityRow, fields: readonly string[]) {
+  const digests: Record<string, `sha256:${string}`> = {};
+  for (const field of bound.model.fields.filter((f) => f.type === 'file' && fields.includes(f.name))) {
+    const value = Object.hasOwn(row, field.name) ? row[field.name] : null;
+    if (typeof value !== 'string') continue;
+    const digest = field.file?.fromCode ? entities.pictures?.digest(codePicturePath(bound.name, value)) : null;
+    if (digest === null || digest === undefined) throw new TargetGone();
+    digests[field.name] = digest;
+  }
+  return digests;
+}
+
+/** Finds a `ref` target in the current versions, in the scope its child row recorded; a missing one differs. */
+function targetIn(entities: PageEntities, scopes: ReadonlyMap<string, string>) {
   return (field: ModelField, key: string) => {
     const target = derivedOf(entities, field.collection!);
+    const scope = scopes.get(field.name) ?? '';
     const row = target === null ? null : entityAt(target.entities, scope, key);
     if (target === null || row === null) throw new TargetGone();
-    return { collection: target.name, scope, model: target.model, row };
+    const files = picturesNow(entities, target, row, displayFields(target.model.display!));
+    return { collection: target.name, scope, model: target.model, row, files };
   };
 }
 
-class TargetGone extends Error {}
+/** A parent use and the scopes its child rows recorded, by the `ref` field they came through. */
+interface ParentUse {
+  use: EntityUse;
+  scopes: ReadonlyMap<string, string>;
+}
 
-function tookNow(bound: BoundCollection, row: EntityRow, use: EntityUse, entities: PageEntities, language: string) {
-  const options = { language, defaultLanguage: entities.defaultLanguage, target: targetIn(entities, use.scope) };
+function parentsOf(uses: readonly EntityUse[]): ParentUse[] {
+  const parents: { use: EntityUse; scopes: Map<string, string> }[] = [];
+  for (const use of uses) {
+    if (use.via === undefined) parents.push({ use, scopes: new Map() });
+    else parents[parents.length - 1]?.scopes.set(use.via, use.scope);
+  }
+  return parents;
+}
+
+function tookNow(bound: BoundCollection, row: EntityRow, parent: ParentUse, entities: PageEntities, language: string) {
+  const target = targetIn(entities, parent.scopes);
+  const options = { language, defaultLanguage: entities.defaultLanguage, target };
   try {
-    return tookOfEntity(bound.model, row, use.fields, options);
+    const files = picturesNow(entities, bound, row, parent.use.fields);
+    return tookOfEntity(bound.model, row, parent.use.fields, options, files);
   } catch (error) {
     if (error instanceof TargetGone) return null;
     throw error;
   }
 }
 
-function verdictOf(use: EntityUse, entities: PageEntities, language: string): Verdict {
+function verdictOf(parent: ParentUse, entities: PageEntities, language: string): Verdict {
+  const { use } = parent;
   const colon = use.as.indexOf(':');
   const bound = derivedOf(entities, use.as.slice(0, colon));
   if (bound === null) return 'unavailable';
@@ -56,7 +90,7 @@ function verdictOf(use: EntityUse, entities: PageEntities, language: string): Ve
   if (key === '*') return 'unavailable'; // whole collections come with block fields
   const row = entityAt(bound.entities, use.scope, key);
   if (row === null) return 'removed';
-  return tookNow(bound, row, use, entities, language) === use.took ? 'same' : 'changed';
+  return tookNow(bound, row, parent, entities, language) === use.took ? 'same' : 'changed';
 }
 
 /** Compares a page's uses with the current versions. `language`: the page's language. */
@@ -64,9 +98,10 @@ export function dataUpdated(uses: readonly EntityUse[], entities: PageEntities, 
   const update: DataUpdate = { updated: false, changed: [], removed: [], unavailable: [] };
   // Parent uses only: a parent's `took` holds the display of every `ref` it rendered, so a changed or removed target
   // marks the reference the page wrote. A child row's key comes from a stored entity and is never reported.
-  for (const use of uses.filter((u) => u.via === undefined)) {
-    const verdict = verdictOf(use, entities, language);
-    if (verdict !== 'same' && !update[verdict].includes(use.as)) update[verdict].push(use.as);
+  for (const parent of parentsOf(uses)) {
+    const verdict = verdictOf(parent, entities, language);
+    const { as } = parent.use;
+    if (verdict !== 'same' && !update[verdict].includes(as)) update[verdict].push(as);
   }
   update.updated = update.changed.length + update.removed.length + update.unavailable.length > 0;
   return update;

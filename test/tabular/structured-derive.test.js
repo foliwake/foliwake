@@ -169,6 +169,29 @@ test('ref, url and file values', T, () => {
   assert.match(refusal('id,u\na,http://example.org\n', 'csv', fields.slice(0, 2)).message, /not a site path/);
 });
 
+test('url values: no protocol-relative address and no backslash', T, () => {
+  const fields = [ID, { name: 'u', type: 'url' }];
+  for (const url of ['//elsewhere.example/x', '/a\\b']) {
+    const json = JSON.stringify([{ id: 'a', u: url }]);
+    assert.match(refusal(json, 'json', fields).message, /not a site path/, url);
+  }
+});
+
+test('file values: relative paths; an SVG only from site code (structured-content §5.3)', T, () => {
+  const beside = [ID, { name: 'f', type: 'file' }];
+  const code = [ID, { name: 'f', type: 'file', kinds: ['image'], from: 'code' }];
+  for (const value of ['/abs.png', '../up.png', 'a/../b.png', 'a//b.png', '.hidden.png', 'asset:x', 'a\\b.png']) {
+    const json = JSON.stringify([{ id: 'a', f: value }]);
+    assert.match(refusal(json, 'json', beside).message, /not a relative file path/, value);
+  }
+  const svg = refusal('id,f\na,pictures/a.svg\n', 'csv', beside);
+  assert.equal(svg.code, 'ROW_INVALID');
+  assert.match(svg.message, /SVG picture ships with the site code/);
+  assert.doesNotMatch(svg.message, /pictures\/a\.svg/, 'no value in the report');
+  assert.deepEqual(rowsOf('id,f\na,xa/1.1.svg\n', 'csv', code), [{ id: 'a', f: 'xa/1.1.svg' }]);
+  assert.match(refusal('id,f\na,xa/1.1.txt\n', 'csv', code).message, /not a picture of site code/);
+});
+
 test('localized fields: CSV columns per language, a JSON object of languages', T, () => {
   const fields = [ID, { name: 'title', type: 'string', localized: true, required: true }];
   const csv = 'id,title.en,title.ka,other\na,Hello,,x\n';

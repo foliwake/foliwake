@@ -12,11 +12,11 @@ export type Display =
 /** Field types a text of a display may come from. */
 const TEXT_TYPES: FieldType[] = ['string', 'int', 'decimal', 'date', 'datetime'];
 
-/** The types each display member accepts. */
+/** The types each display member accepts. A `ref` shows its target's text: the label, or the alt of a picture. */
 const ACCEPTS: Record<string, FieldType[]> = {
-  label: TEXT_TYPES,
-  title: TEXT_TYPES,
-  alt: TEXT_TYPES,
+  label: [...TEXT_TYPES, 'ref'],
+  title: [...TEXT_TYPES, 'ref'],
+  alt: [...TEXT_TYPES, 'ref'],
   href: ['url'],
   image: ['file'],
   width: ['int'],
@@ -36,6 +36,11 @@ function displayField(model: Model, value: Json | undefined, path: string, role:
 
 function optionalField(model: Model, object: Record<string, Json>, role: string, path: string): string | null {
   return has(object, role) ? displayField(model, object[role], member(path, role), role) : null;
+}
+
+/** The member of a display whose value is its text: a term's label, a picture's alt. */
+export function displayText(display: Display): string {
+  return display.kind === 'term' ? display.label : display.alt;
 }
 
 /** Fields of the display, in a fixed order: what `project` is called with for a reference in text. */

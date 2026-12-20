@@ -160,7 +160,10 @@ test('display: fields of accepted types, each public (§5.3)', T, () => {
   const display = (value) => model((m) => ({ ...m, display: value }));
   refused(() => display({ title: 'year' }), INVALID, '$.display.label', /is missing/);
   refused(() => display({ label: 'nope' }), INVALID, '$.display.label', /must name a field/);
-  refused(() => display({ label: 'place' }), INVALID, '$.display.label', /ref field; label takes string/);
+  // A ref shows its target's text; it is no link and no picture.
+  assert.equal(display({ label: 'title', title: 'place' }).display.title, 'place');
+  refused(() => display({ label: 'title', href: 'place' }), INVALID, '$.display.href', /ref field; href takes url/);
+  refused(() => display({ image: 'place', alt: 'title' }), INVALID, '$.display.image', /ref field; image takes file/);
   refused(() => display({ label: 'title', href: 'title' }), INVALID, '$.display.href', /href takes url/);
   refused(() => display({ image: 'picture' }), INVALID, '$.display.alt', /is missing/);
   refused(() => display({ image: 'title', alt: 'title' }), INVALID, '$.display.image', /image takes file/);
