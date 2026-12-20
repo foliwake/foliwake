@@ -204,8 +204,14 @@ function linkDefinitions(tree: Root): Map<string, Definition> {
   return definitions;
 }
 
+/**
+ * Whether a node renders an anchor around what it holds: a link, or a link-form reference already resolved to a
+ * term with an `href` (visited before its children). A reference inside one shows no `href` of its own.
+ */
 function isLink(node: Nodes): boolean {
-  return node.type === 'link' || node.type === 'linkReference';
+  if (node.type === 'link' || node.type === 'linkReference') return true;
+  const resolved = node as unknown as Partial<ReferenceNode>;
+  return resolved.type === 'reference' && resolved.data?.render === 'term' && resolved.data.href !== null;
 }
 
 /** `` `kind:value` `` (any kind-shaped prefix) or a link to `kind:value` of a declared kind; null otherwise. */

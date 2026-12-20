@@ -134,6 +134,36 @@ test('a field a reference does not show is not in its took: an invisible edit ch
   }
 });
 
+test('a reference inside a resolved reference link shows no href: no nested anchors', T, async () => {
+  const text = 'See [`events:qld-1859`](events:nsw-1788).';
+  const file = path.join(dir, 'content', 'data', 'events.json');
+  const rows = [ROWS[0], { ...ROWS[1], link: '/nsw' }];
+  try {
+    await writeFile(file, JSON.stringify(rows));
+    const before = await compile(page(text), await entities());
+    assert.deepEqual(before.diagnostics, []);
+    assert.match(
+      before.body,
+      new RegExp(
+        '<a class="ref ref-events" data-ref="events:nsw-1788" href="/nsw" title="1788">' +
+          '<span class="ref ref-events" data-ref="events:qld-1859" title="1859">Queensland</span></a>',
+      ),
+    );
+    assert.deepEqual(
+      before.entities.uses.map((use) => [use.as, use.fields]),
+      [
+        ['events:nsw-1788', ['year', 'link']],
+        ['events:qld-1859', ['title', 'year']],
+      ],
+    );
+    await writeFile(file, JSON.stringify([{ ...rows[0], link: '/elsewhere' }, rows[1]]));
+    const edited = await compile(page(text), await entities());
+    assert.equal(edited.entities.uses[1].took, before.entities.uses[1].took, 'the inner URL is not shown');
+  } finally {
+    await writeFile(file, JSON.stringify(ROWS));
+  }
+});
+
 test('a link whose display has only a label renders no field and still binds the entity', T, async () => {
   const site = checkCollectionSite([model('event', { display: { label: 'title' } })], [collection('events', 'event')]);
   const labelOnly = await loadPageEntities(site, folderTables(path.join(dir, 'content')), 'en');
