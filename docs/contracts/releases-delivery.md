@@ -498,6 +498,31 @@ Publish sequence (all operations):
 
 SQLite and the store share no transaction. Steps 3 and 4 are ordered so that any committed reference is always explainable from a durable intent or, if SQLite is lost, from the site release record itself.
 
+### 4.1 The size gate of the release records (added 2026-12-20)
+
+A Worker reads a release record whole, up to 12 MiB (§8.6.6). A release whose record is larger cannot be read,
+and every page of the site fails. So before step 3 of every operation that writes a reference (init, publish,
+unpublish, preview, unpreview, both code operations, both rollbacks, migration prepare and commit, and each of
+their rebases), the publisher measures the canonical bytes of the target's site release and content release.
+
+- **Budget.** The configured record budget: 12 MiB by default, the Worker's limit
+  (`WORKER_READ_LIMITS.maxObjectBytes`). The publisher option `maxRecordBytes` sets another; there is no site setting
+  yet.
+- **Over the budget.** `RELEASE_RECORD_TOO_LARGE`, with each record's bytes, the budget and the entry count. The
+  operation fails before `commit_pending`: nothing is written to a reference.
+- **No exception.** Over the budget is always refused, on every path: first releases, rebases, and recovery of an
+  intent the gate never measured. Tabular-data Q24 proposed a warning in a site's first release instead, so that an
+  upgrade stops no existing site. It is intentionally not built: under the beta rule (no legacy, no mixed-version
+  compatibility paths) and with every site we run far below the budget, it protects no one, and it would need
+  evidence in the store of which releases were made under the gate.
+- **Recovery.** What the gate measured, and the budget, are saved with the intent before `commit_pending`
+  (`record_gate`). Before recovery resends a reference write, it checks that evidence; without it (an intent the
+  gate never measured) or under another budget it measures again. A refusal there takes the path of a failed
+  review: the first write is fenced, or a create-only one is held (§6.6).
+- **No extra store requests.** Records the operation uploaded are measured from their bytes; other records through
+  the publisher's record reader, and sizes are remembered by key, so a rebase that reuses a record does not read it
+  again. Only a release over the budget reads more: its content release, for the entry count in the message.
+
 ## 5. Canonical serialization and identity
 
 **Records.** JSON records are serialized with the JSON Canonicalization Scheme, [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) (sorted keys, no insignificant whitespace, UTF-8). Records use strings, integers, booleans, null, arrays and objects; booleans cover descriptor/intent flags and null covers absent optional metadata. A digest is `sha256:` + lowercase hex SHA-256 of those bytes.

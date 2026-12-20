@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { normalizeSitemapOrigin, sitemapOriginProblem } from './indexes.js';
 import type { PublisherOptions } from './publisher-types.js';
+import { DEFAULT_MAX_RECORD_BYTES } from './size-gate.js';
 import { verifyExistingOf } from './upload-session.js';
 import type { Store } from '../store/types.js';
 
@@ -34,6 +35,7 @@ export function publisherSettings({
   linkIntent = null,
   objectConcurrency,
   verifyExisting,
+  maxRecordBytes = DEFAULT_MAX_RECORD_BYTES,
 }: PublisherOptions = {}) {
   if (!storeOption) throw new TypeError('createPublisher: `store` is required');
   if (!dbPath) throw new TypeError('createPublisher: `dbPath` is required');
@@ -42,6 +44,9 @@ export function publisherSettings({
   }
   const store: Store = storeOption; // checked above
   const cwd: string = cwdOption; // checked above
+  if (!Number.isSafeInteger(maxRecordBytes) || maxRecordBytes <= 0) {
+    throw new TypeError('createPublisher: `maxRecordBytes` must be a positive whole number of bytes');
+  }
   if (sitemapOriginOption !== null && sitemapOriginProblem(sitemapOriginOption) !== null) {
     throw new TypeError(`createPublisher: \`sitemapOrigin\` ${sitemapOriginProblem(sitemapOriginOption)}`);
   }
@@ -73,6 +78,7 @@ export function publisherSettings({
     linkIntent,
     objectConcurrency,
     verifyExisting: verifyExistingOf(verifyExisting),
+    maxRecordBytes,
   };
 }
 

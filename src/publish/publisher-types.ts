@@ -111,6 +111,11 @@ export interface PublisherOptions {
    */
   verifyExisting?: boolean;
   /**
+   * The size gate's budget (size-gate.ts): the most bytes one release record a delivery path reads whole may
+   * have. Absent: 12 MiB, the largest record a Worker reads whole.
+   */
+  maxRecordBytes?: number;
+  /**
    * The cache purger. `null`: no cache is configured — live commits record
    * their invalidation as `not_required` and are done at once (nothing is
    * queued, so nothing is ever sent to a cache configured later); refreshes

@@ -174,11 +174,23 @@ test('lost preview CAS (another preview committed first) rebases onto the new pr
       },
     },
   });
+  // This preview's own content release is new, so only its upload has its bytes.
+  await writeContent(ws, 'questions.md', questionsPage('Losing preview.'));
+  const mark = store.log.length;
   const result = await publisher.preview({});
+  const operationLog = store.log.slice(mark);
   assert.equal(result.state, 'done');
   assert.equal(result.generation, 3);
   const { ref, sr } = await previewState(store);
   assert.equal(ref.site_release, result.siteRelease);
+  // The rebase (between the lost CAS and the last one) reuses its content release: the size gate measures it
+  // without reading it from the store.
+  const isPreviewCas = ([op, key]) => op === 'putIfMatch' && key === 'refs/preview.json';
+  const casAt = operationLog.flatMap((request, i) => (isPreviewCas(request) ? [i] : []));
+  const rebaseLog = operationLog.slice(casAt.at(-2), casAt.at(-1));
+  const contentReleaseKey = `preview/content-releases/${sr.content_release}.json`;
+  const reads = rebaseLog.filter(([op, key]) => op === 'get' && key === contentReleaseKey);
+  assert.equal(reads.length, 0, 'no read of the reused content release');
   const racing = (await other.status()).preview;
   assert.notEqual(racing, null);
   assert.ok(publisher.history(result.operationId).some((h) => h.state === 'rebasing'));
@@ -187,6 +199,39 @@ test('lost preview CAS (another preview committed first) rebases onto the new pr
   assert.equal(parent.operation.kind, 'preview');
   assert.notEqual(sr.parent, null);
   publisher.close();
+  other.close();
+});
+
+test('lost preview CAS found by recovery after a restart: the rebase reads no content release again', async () => {
+  const { ws, store, publisher: other } = await setup();
+  await other.preview({});
+  const dbPath = `${ws}/.foliwake/second.sqlite`;
+  let armed = true;
+  const stopBeforeCas = async () => {
+    if (!armed) return;
+    armed = false;
+    throw new Error('stopped before the CAS');
+  };
+  const stopped = await open(ws, store, { dbPath, hooks: { beforeCas: stopBeforeCas } });
+  // This preview's own content release is new, so only its upload had its bytes.
+  await writeContent(ws, 'questions.md', questionsPage('Preview stopped before its CAS.'));
+  await assert.rejects(stopped.preview({}), /stopped before the CAS/);
+  stopped.close();
+  await writeContent(ws, 'questions.md', questionsPage('Racing preview.'));
+  assert.equal((await other.preview({})).state, 'done');
+  const restarted = await open(ws, store, { dbPath });
+  const mark = store.log.length;
+  const [recovered] = (await restarted.recover()).operations;
+  const recoveryLog = store.log.slice(mark);
+  assert.equal(recovered.state, 'done', JSON.stringify(recovered));
+  assert.ok(restarted.history(recovered.operationId).some((h) => h.state === 'rebasing'));
+  const { ref, sr } = await previewState(store);
+  assert.equal(ref.site_release, recovered.siteRelease);
+  // The size gate measures the reused content release from the size saved with the intent.
+  const contentReleaseKey = `preview/content-releases/${sr.content_release}.json`;
+  const reads = recoveryLog.filter(([op, key]) => op === 'get' && key === contentReleaseKey);
+  assert.equal(reads.length, 0, 'no read of the reused content release');
+  restarted.close();
   other.close();
 });
 
