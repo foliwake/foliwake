@@ -26,6 +26,8 @@ export interface CollectionSyncOptions {
     held?(count: number): void;
     beforePromote?(path: string): Promise<void> | void;
     write?(file: string): Promise<void> | void;
+    /** Runs after every live table was read, before the unions of pass 2. */
+    beforeUnions?(): Promise<void> | void;
   };
 }
 

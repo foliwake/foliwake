@@ -6,7 +6,7 @@
 import { copyFile, mkdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { TABLE_LIMITS, type TableLimits } from '@foliwake/tabular-core';
+import { bytesDigest, TABLE_LIMITS, type TableLimits } from '@foliwake/tabular-core';
 
 import type { CheckedSession } from '../sources/checked-session.js';
 import { JobFailure } from '../sources/job-errors.js';
@@ -38,11 +38,14 @@ async function fileOf(
   maxBytes: number,
 ) {
   const ask = { scanId, path: request.path, maxBytes };
+  // A request only the waiting code makes spends the waiting code's requests, never the job's (sync-job.ts).
+  const budget = request.live === null ? 'waiting' : 'job';
   return operate<TableFileResult>(
     job,
     'readTableFile',
     (op) => session.call('readTableFile', [ask, op]),
     (value) => validateTableFileResult(value, request.path),
+    budget,
   );
 }
 
@@ -101,10 +104,12 @@ export async function acquireTables(
   });
   for (const request of readable.filter((r) => r.live !== null)) {
     const bytes = await bytesOf(read, session, scan.scanId, request, limits);
-    if (bytes !== null) await keepLive(read, request, bytes, limits, work);
+    if (bytes !== null) await keepLive(read, request, bytes, limits, work, bytesDigest(bytes));
   }
+  await job.options.tableSeams?.beforeUnions?.();
+  // The second read of a shared file is for the waiting code alone: it spends the waiting code's requests.
   const refetch = async (request: TableRequest) => {
-    const result = await fileOf(job, session, scan.scanId, request, limits.maxBytes);
+    const result = await fileOf(job, session, scan.scanId, { ...request, live: null }, limits.maxBytes);
     if (result.kind !== 'ready') throw new Error(result.diagnostic.message);
     return result.bytes;
   };

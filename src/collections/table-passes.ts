@@ -3,6 +3,7 @@
 // code's columns, kept only when the room left allows it; tables only the waiting code names come last; then each kept
 // table is read back alone and derived. No parsed table outlives its own step, and nothing waits on disk.
 import {
+  bytesDigest,
   type ColumnRequest,
   readTable,
   TABLE_LIMITS,
@@ -34,6 +35,8 @@ function parsed(
 /** A shared table whose union with the waiting code's columns is tried in pass 2. */
 export interface Upgrade {
   request: TableRequest;
+  /** The digest of the file's bytes as pass 1 read them: a second read that differs is not taken. */
+  input: string;
 }
 
 /** What a path keeps, and for which codes: the live columns alone, or every column it asked. Metadata only. */
@@ -85,13 +88,14 @@ export async function keepLive(
   bytes: Uint8Array,
   limits: TableLimits,
   work: Work,
+  input: string,
 ) {
   const live = liveOnly(request);
   const table = serialized(read, live, bytes, request.live!, limits);
   if (table instanceof TabularError) return read.failRequest(live, table.code, table.message);
   if (!(await read.keep(request.path, table))) return read.failRequest(live, 'SOURCE_LIMIT_EXCEEDED', noRoom(read));
   work.kept.set(request.path, { served: live });
-  if (request.waiting !== null) work.upgrades.push({ request });
+  if (request.waiting !== null) work.upgrades.push({ request, input });
 }
 
 /**
@@ -100,11 +104,21 @@ export async function keepLive(
  * released. Any failure of it but cancellation (the read, the file, the room, the write) is a warning of the waiting
  * code: the live mapping stays as it was, and a partly written union is removed.
  */
-export async function upgrade(read: TableRead, { request }: Upgrade, work: Work, refetch: Refetch): Promise<void> {
+export async function upgrade(
+  read: TableRead,
+  { request, input }: Upgrade,
+  work: Work,
+  refetch: Refetch,
+): Promise<void> {
   const live = read.tables[request.path]!;
   const pending = `${request.path}\u0000union`;
   try {
-    const union = serialized(read, request, await refetch(request), unionColumns(request), limitsOf(read));
+    const bytes = await refetch(request);
+    if (bytesDigest(bytes) !== input) {
+      const why = 'the file changed since its live columns were read; the waiting code reads it at the next sync';
+      return waitingAlone(read, request, 'COLLECTION_TABLE_CHANGED', why);
+    }
+    const union = serialized(read, request, bytes, unionColumns(request), limitsOf(read));
     if (union instanceof TabularError) return waitingAlone(read, request, union.code, union.message);
     if (union.digest === live) {
       work.kept.set(request.path, { served: request }); // the waiting columns add nothing to the file

@@ -520,3 +520,40 @@ test('the second read of a shared file failing is a warning: the live table and 
   assert.ok(warnings(result).includes('COLLECTION_TABLE_UNWRITTEN'), JSON.stringify(result.diagnostics));
   assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title']);
 });
+
+/** The smallest request budget a sync of `configs` selects with (each try on a fresh site). */
+async function smallestBudget(configs) {
+  for (let maxRequests = 1; maxRequests < 40; maxRequests += 1) {
+    const { result } = await sync(await siteWith(WIDE), configs, { limits: { maxRequests } });
+    if (result.status === 'selected') return maxRequests;
+  }
+  throw new Error('no budget under 40 selects');
+}
+
+test(
+  'waiting rereads never spend a request of the job: the live minimum still selects, union included',
+  T,
+  async () => {
+    const shared = SHARED();
+    const live = await smallestBudget({ live: shared.live, waiting: null });
+    const { result } = await sync(await siteWith(WIDE), shared, { limits: { maxRequests: live } });
+    assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+    const site = await siteWith(WIDE);
+    await sync(site, shared, { limits: { maxRequests: live } });
+    assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title', 'notes'], 'the union, on its own budget');
+  },
+);
+
+test('a local file that changes between the two reads keeps its live projection, with a warning', T, async () => {
+  const site = await siteWith(WIDE);
+  const changed = WIDE.replace('k0,', 'k0x,');
+  const file = path.join(site.stateDir, '..', 'data', 'data', 'events.csv');
+  const tableSeams = { beforeUnions: () => writeFile(file, changed) };
+  const { result, written } = await sync(site, SHARED(), { tableSeams });
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.ok(warnings(result).includes('COLLECTION_TABLE_CHANGED'), JSON.stringify(result.diagnostics));
+  const { table } = await keptTable(site);
+  assert.deepEqual(table.columns, ['id', 'title']);
+  assert.equal(table.rows[0].cells[0], 'k0', 'the values the live columns were read with');
+  assert.equal(written.length, 1, 'the live version only');
+});

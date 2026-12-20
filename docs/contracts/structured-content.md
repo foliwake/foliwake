@@ -513,7 +513,12 @@ stored with its snapshot:
   back at a time, and each version is stored as soon as it is derived. A union is written before the live table it
   replaces is released: if reading the file again, serializing or writing the union fails, the live table stays, a
   partly written file is removed and the waiting code gets a warning (`COLLECTION_TABLE_UNWRITTEN`, or the code of the
-  failure); only cancellation stops the sync.
+  failure); only cancellation stops the sync. The second read must give the bytes the first one gave (their digest is
+  kept): a file that changed in between keeps its live projection, and the waiting code gets
+  `COLLECTION_TABLE_CHANGED`.
+- **Requests.** Every read made only for the waiting code (the second read of a shared file, a file only it names)
+  spends requests counted apart from the job's, against the same `maxRequests`, so it never takes a request that live
+  work, link closure included, still needs.
 - **Private inputs.** A collection input is never a page's data file: the engine reserves the input paths in its
   media checks. A page linking one is `CONTENT_DATA_IS_COLLECTION_INPUT` at sync (the paths the sync reads) and when
   a preview or a publication builds the page (the paths of the compilation code's collections, in a working folder
@@ -650,6 +655,7 @@ is truncated.
 | `COLLECTION_TABLE_INVALID` | `from.path` is not a `.csv`, `.json` or `.jsonl` file, or a file names a `tab` (§5.5) |
 | `COLLECTION_TABLE_UNSUPPORTED` | the source's plugin reads no table files (§5.5) |
 | `COLLECTION_SOURCE_UNKNOWN` | `from.source` is no source of the site (`collection check`) |
+| `COLLECTION_TABLE_CHANGED` | a shared table file changed between its two reads; the union is not taken (a warning, §5.5) |
 | `COLLECTION_TABLE_UNWRITTEN` | a union with the waiting code's columns could not be written (a warning, §5.5) |
 | `COLLECTION_VERSION_UNWRITTEN` | a version of the waiting code could not be stored (a warning, §5.5) |
 | `CONTENT_DATA_IS_COLLECTION_INPUT` | a page links, or a snapshot's media holds, a collection's input table (§5.5) |

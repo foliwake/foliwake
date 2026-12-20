@@ -7,6 +7,7 @@ import path from 'node:path';
 
 import type { Digest } from '../shared/canonical.js';
 import type { TablePlan } from '../collections/sync-tables.js';
+import { type RequestBudget, countRequest } from './request-budget.js';
 import type { CollectionSyncOptions } from '../collections/sync-options.js';
 import { phase, phaseSync } from '../observability/timings.js';
 import {
@@ -99,6 +100,8 @@ export interface JobContext {
   acquisition: AcquisitionSession | null;
   /** The table files this sync reads (structured-content.md §5.5), planned before the session opens; absent: none. */
   tables?: TablePlan | null;
+  /** Requests spent for the code waiting in preview, counted apart from the job's (RequestBudget). */
+  waitingRequests?: number;
 }
 
 // The job's ledger view: the ledger is opened on first use; the principal of
@@ -291,12 +294,12 @@ export async function operate<T>(
   operation: SourceDiagnostic['operation'],
   run: (op: OperationContext) => Promise<unknown>,
   validate: (value: unknown) => Checked<T>,
+  budget: RequestBudget = 'job',
 ): Promise<T> {
   // The deadline is checked here too, so a time limit holds whatever the timer's scheduling.
   if (!job.controller.signal.aborted && Date.now() >= job.deadline) job.controller.abort();
   if (job.controller.signal.aborted) throw aborted(job);
-  job.budget.requests += 1;
-  if (job.budget.requests > job.limits.maxRequests)
+  if (countRequest(job, budget) > job.limits.maxRequests)
     throw new JobFailure(
       'SOURCE_LIMIT_EXCEEDED',
       `more than ${job.limits.maxRequests} requests: the sync is incomplete`,
