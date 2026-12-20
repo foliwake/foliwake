@@ -2,6 +2,7 @@
 // a `migration` preview whose code is not live. The preview is then the future live: content updates
 // are rebuilt on that code, and its release accepts only a live that moved on by content alone and
 // whose every change the preview already holds (the same page source at the same path).
+import { sameBindings } from '../bindings/review.js';
 import { type CodeReleaseId, type ContentEntry, type ContentReleaseRecord, type SiteReleaseRecord, entryDigest, findEntry } from './records.js';
 
 /** The preview holds new code that is not live: every page rebuilt against it, released only as one pair. */
@@ -29,15 +30,18 @@ export function changedPages(before: ContentReleaseRecord, now: ContentReleaseRe
 
 /**
  * The pages of a live change (`before` → `now`) that the pending preview does not hold: it must have
- * each changed page from the same source at the same path, and not have a page live no longer has
- * (its release would bring it back). An empty answer: releasing the preview loses no live change.
+ * each changed page from the same source at the same path, bound to the same entity versions and uses
+ * (structured-content.md §6.7; a newer binding live took would otherwise be replaced by an older one), and
+ * not have a page live no longer has (its release would bring it back). An empty answer: releasing the
+ * preview loses no live change.
  */
 export function liveChangesNotInPreview(before: ContentReleaseRecord, now: ContentReleaseRecord, preview: ContentReleaseRecord): string[] {
   return changedPages(before, now).filter((pageId) => {
     const atLive = findEntry(now, pageId);
     const inPreview = findEntry(preview, pageId);
     if (atLive === null) return inPreview !== null;
-    return inPreview === null || inPreview.path !== atLive.path || inPreview.entry.source_digest !== atLive.entry.source_digest;
+    if (inPreview === null || inPreview.path !== atLive.path) return true;
+    return inPreview.entry.source_digest !== atLive.entry.source_digest || !sameBindings(inPreview.entry.metadata, atLive.entry.metadata);
   });
 }
 

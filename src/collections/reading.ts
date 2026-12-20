@@ -6,6 +6,7 @@ import type { LeaksSecret } from '@foliwake/tabular-core';
 import { credentialProviderFor } from '../credentials/provider.js';
 import type { Site } from '../sites/config.js';
 import { secretMatcher } from '../tabular/site-secrets.js';
+import { tableOnlyChange } from './snapshot-change.js';
 import { folderTables, type CollectionTables, type PinnedSnapshots, siteTables } from './table-source.js';
 
 /** What a publisher reads collections with: the site setting `collections` turns it on. */
@@ -14,6 +15,11 @@ export interface CollectionReading {
   tables(pinned: PinnedSnapshots | null): CollectionTables;
   /** P6: the site's credential values as they are now; called once per preparation. */
   secrets(): Promise<LeaksSecret>;
+  /**
+   * Whether two snapshots of a source differ in their raw tables only (snapshot-change.ts); absent: never, so a
+   * reviewed publication needs the snapshots it was built from.
+   */
+  tableOnlyChange?(source: string, reviewed: string, now: string): Promise<boolean>;
 }
 
 /** The resolved credential values a site entry holds: storage keys, preview and cache tokens, zone IDs. */
@@ -65,6 +71,7 @@ export function siteReading(site: Site, env: NodeJS.ProcessEnv = process.env): C
   return {
     tables: (pinned) => siteTables(site, pinned),
     secrets: async () => secretMatcher(await siteSecretValues(site, env)),
+    tableOnlyChange: (source, reviewed, now) => tableOnlyChange(site, source, reviewed, now),
   };
 }
 
