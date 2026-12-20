@@ -306,6 +306,8 @@ test('a damaged answer is a retryable error, never a shorter table', T, async (t
     'a shown text that is no text': (d) => (d.rowData[1].values[0].formattedValue = 7),
     'more rows than the grid': (d) => d.rowData.push({ values: [{}] }, { values: [{}] }),
     'more cells than one column': (d) => d.rowData[1].values.push({}),
+    'a shown text without a value': (d) => delete d.rowData[1].values[0].effectiveValue,
+    'a shown text with an empty value': (d) => (d.rowData[1].values[0].effectiveValue = {}),
     'a start row that is no number': (d) => (d.startRow = 'x'),
   };
   for (const [name, damage] of Object.entries(corruptions)) {
@@ -330,4 +332,45 @@ test('a number keeps the text it shows, also none: a hidden 7 is not the text "7
     result.table.data.map((d) => d.cells),
     [[{ kind: 'number', value: 7, text: '' }], [{ kind: 'number', value: 1859, text: '1,859' }]],
   );
+});
+
+/** A Sheets route whose header answer is changed by `damage`. */
+function damagedHeader(state, damage) {
+  const route = state.sheets;
+  state.sheets = async (url, req) => {
+    const answer = await route(url, req);
+    if (!new URL(url).searchParams.has('ranges') || url.includes('effectiveValue')) return answer;
+    const json = await answer.json();
+    damage(json.sheets[0].data[0]);
+    return new Response(JSON.stringify(json), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+}
+
+test('a header answer placed elsewhere than A1 is refused, never read as row 1', T, async (t) => {
+  for (const [name, damage] of Object.entries({
+    'a header range starting at row 2': (d) => (d.startRow = 1),
+    'a header range starting at column B': (d) => (d.startColumn = 1),
+  })) {
+    const { state } = stateWith();
+    damagedHeader(state, damage);
+    const { result } = await readTab(t, { state });
+    assert.equal(result.kind, 'error', `${name}: ${JSON.stringify(result)}`);
+    assert.equal(result.diagnostic.code, 'SOURCE_UNAVAILABLE', name);
+    assert.equal(result.retryable, true, name);
+  }
+});
+
+test('blank cells, an empty value and a hidden number stay accepted', T, async (t) => {
+  const rows = [
+    [text('id'), text('n'), text('note')],
+    [text('a'), num(7, ''), {}],
+    [text('b'), { effectiveValue: {} }],
+  ];
+  const { state } = stateWith({ timeZone: 'UTC', tabs: [tab('Events', rows)] });
+  const headers = ['id', 'n', 'note'].map((column) => ({ column, localized: false }));
+  const { result } = await readTab(t, { state, request: { headers } });
+  assert.equal(result.kind, 'ready', JSON.stringify(result));
+  const cells = Object.fromEntries(result.table.data.map((d) => [result.table.headers[d.column], d.cells]));
+  assert.deepEqual(cells.n, [{ kind: 'number', value: 7, text: '' }]);
+  assert.deepEqual(cells.note, []);
 });
