@@ -29,8 +29,9 @@ function referenceProblem(as: string, child: boolean): string | null {
   return KEY.test(key) ? null : 'a key is 1 to 64 of A-Z, a-z, 0-9, ".", "_", "-"';
 }
 
-function fieldsProblem(fields: string[]): string | null {
-  if (fields.length === 0) return 'a use lists the fields it rendered';
+function fieldsProblem(fields: string[], child: boolean): string | null {
+  // A link whose display shows nothing but the author's text renders no field; a child row always shows a display.
+  if (fields.length === 0 && child) return 'a child row lists the fields it rendered';
   if (new Set(fields).size !== fields.length) return 'a field is listed twice';
   return fields.every((name) => FIELD_NAME.test(name)) ? null : 'a field name is not one';
 }
@@ -42,7 +43,7 @@ function useProblem(use: UseShape, parent: UseShape | null): string | null {
   const isChild = use.via !== undefined;
   if (isChild && (parent === null || parent.occ !== use.occ)) return 'a child row follows its parent, with its occ';
   if (isChild && !FIELD_NAME.test(use.via!)) return '"via" names the ref field';
-  return referenceProblem(use.as, isChild) ?? fieldsProblem(use.fields);
+  return referenceProblem(use.as, isChild) ?? fieldsProblem(use.fields, isChild);
 }
 
 /** Why a list of uses cannot be a record, or null. */

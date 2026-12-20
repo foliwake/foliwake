@@ -14,6 +14,7 @@ import {
   readTable,
   TABLE_LIMITS,
   tableFormatOf,
+  TabularError,
 } from '@foliwake/tabular-core';
 
 import type { Site } from '../sites/config.js';
@@ -79,31 +80,57 @@ async function snapshotTable(site: Site, source: SourceConfig, snapshot: Snapsho
   return parseRawTable(await readFile(tableFile(snapshotDir(site, source.id, snapshot), digest)));
 }
 
+/** The snapshot of each snapshot-mode source an operation pinned its pages with (its `inputs`). */
+export type PinnedSnapshots = Readonly<Record<string, { snapshot: string }>>;
+
 /**
- * The tables of a configured site. A source's snapshot is the one selected when it is first read, and stays so
- * for every later read of this reader: one operation reads one selection of each source.
+ * Whatever else fails while a table is read (a file of the state folder gone, a permission) is reported without
+ * its local path: the source and the path inside it, and the system's error code.
  */
-export function siteTables(site: Site): CollectionTables {
+async function safely<T>(collection: Collection, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof TabularError || error instanceof CollectionProblem) throw error;
+    if (error instanceof Error && error.name === 'AbortError') throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    const why = typeof code === 'string' && /^E[A-Z]+$/.test(code) ? ` (${code})` : '';
+    const { source, path: file } = collection.from;
+    const message = `the table ${source}:${file} cannot be read${why}; sync the source and try again`;
+    throw new CollectionProblem('COLLECTION_TABLE_UNREADABLE', message);
+  }
+}
+
+/**
+ * The tables of a configured site, for one operation. With `pinned` (the snapshots the operation pinned its pages
+ * with), a snapshot-mode source's table is read from exactly that snapshot, never from a later selection; without
+ * it, from the selection found at the first read, which this reader keeps. Make one reader per operation.
+ */
+export function siteTables(site: Site, pinned: PinnedSnapshots | null = null): CollectionTables {
   const selections = new Map<string, Promise<SnapshotId | null>>();
-  const selected = (source: SourceConfig) => {
-    if (!selections.has(source.id))
+  const selected = (source: SourceConfig): Promise<SnapshotId | null> => {
+    if (pinned !== null) return Promise.resolve((pinned[source.id]?.snapshot as SnapshotId | undefined) ?? null);
+    if (!selections.has(source.id)) {
       selections.set(
         source.id,
         readSelection(site, source.id).then((s) => s?.snapshot ?? null),
       );
+    }
     return selections.get(source.id)!;
+  };
+  const read = async (collection: Collection, model: Model) => {
+    checkTableFile(collection);
+    const source = sourceOf(site, collection);
+    if (isWorkingFolder(source)) return folderTable(await openWorkingFolder(source), source.id, collection, model);
+    const snapshot = await selected(source);
+    if (snapshot === null) {
+      throw new CollectionProblem('SOURCE_NOT_SYNCED', `source "${source.id}" has no selected snapshot`);
+    }
+    return snapshotTable(site, source, snapshot, collection);
   };
   return {
     from: (collection) => (isWorkingFolder(sourceOf(site, collection)) ? 'folder' : 'snapshot'),
-    async read(collection, model) {
-      checkTableFile(collection);
-      const source = sourceOf(site, collection);
-      if (isWorkingFolder(source)) return folderTable(await openWorkingFolder(source), source.id, collection, model);
-      const snapshot = await selected(source);
-      if (snapshot === null)
-        throw new CollectionProblem('SOURCE_NOT_SYNCED', `source "${source.id}" has no selected snapshot`);
-      return snapshotTable(site, source, snapshot, collection);
-    },
+    read: (collection, model) => safely(collection, () => read(collection, model)),
   };
 }
 
@@ -117,11 +144,11 @@ export function folderTables(root: string, sourceRoots: readonly string[] | null
     async read(collection, model) {
       checkTableFile(collection);
       const { source } = collection.from;
-      if (sourceRoots === null) return folderTable(root, source, collection, model);
+      if (sourceRoots === null) return safely(collection, () => folderTable(root, source, collection, model));
       if (!sourceRoots.includes(source)) {
         throw new CollectionProblem('COLLECTION_SOURCE_UNKNOWN', `the site has no source "${source}"`);
       }
-      return folderTable(path.join(root, source), source, collection, model);
+      return safely(collection, () => folderTable(path.join(root, source), source, collection, model));
     },
   };
 }
