@@ -40,6 +40,15 @@ export {
   type Derived,
   type DeriveOptions,
 } from './structured/derive.js';
+export {
+  diffIndexes,
+  type DiffSide,
+  diffVersions,
+  type EntityId,
+  entityHash,
+  type IndexRow,
+  type VersionDiff,
+} from './structured/diff.js';
 export { type Display, displayFields, displayText } from './structured/display.js';
 export {
   CODE_PICTURE_EXTENSIONS,

@@ -69,8 +69,9 @@ export async function writeCode(workspace, { model = MODEL, config = collection(
 
 /**
  * A site with the collection, the given pages and rows, committed and initialized. `options`: more publisher
- * options (hooks, image loading); `secrets`: the site's credential values, an array a test may change. Tables are read
- * from the working folder, as a Markdown folder source does.
+ * options (hooks, image loading); `secrets`: the site's credential values, an array a test may change; `files`: more
+ * files of the workspace by path (another model, collection or table). Tables are read from the working folder, as a
+ * Markdown folder source does.
  */
 export async function entitySite({
   pages,
@@ -79,12 +80,14 @@ export async function entitySite({
   options = {},
   store = createMemoryStore(),
   secrets = [],
+  files = {},
 }) {
   const workspace = await createWorkspace();
   await mkdir(workspace.file('content/data'), { recursive: true });
   await writeCode(workspace, code);
   await workspace.write('content/data/events.json', JSON.stringify(rows));
   for (const [id, body] of Object.entries(pages)) await workspace.write(`content/${id}.md`, page(id, body));
+  for (const [file, text] of Object.entries(files)) await workspace.write(file, text);
   await workspace.commit('site');
   const dbPath = path.join(workspace.cwd, '.foliwake', 'publisher.sqlite');
   const base = { store, dbPath, cwd: workspace.cwd, site: 'test', settleDelayMs: 5 };
