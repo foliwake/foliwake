@@ -5,6 +5,10 @@ Two files at the root of the site's frontend code hold settings that travel with
 refuses the release and names the problem. Neither file is ever served. A change takes effect when the
 code release that holds it goes live, and a code rollback takes it back.
 
+The folders `models/` and `collections/` travel the same way: they define the
+[structured content](/guide/structured-content) of the site, are checked together when the code release is prepared,
+and are never served. A code release that changes the rules of a collection that live pages show is refused.
+
 ## `site.yaml`
 
 ```yaml

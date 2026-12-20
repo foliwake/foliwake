@@ -53,6 +53,7 @@ export default defineConfig({
         items: [
           { text: 'Writing content', link: '/guide/writing-content' },
           { text: 'Preview and publish', link: '/guide/preview-publish' },
+          { text: 'Structured content', link: '/guide/structured-content' },
           { text: 'Author extension', link: '/guide/author-extension' },
         ],
       },

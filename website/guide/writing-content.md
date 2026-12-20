@@ -176,10 +176,10 @@ Water at `sign:2.4`. See [Morning and evening together](law:article_29_10).
 
 The tables are site code: they change with a code release, and a page shows the table of the code it was prepared with. See the contract, [content-components.md §3.7](https://github.com/foliwake/foliwake/blob/main/docs/contracts/content-components.md#37-inline-references-amendment-2026-11-16-additive-to-html-contract-2).
 
-### Entities of a collection (available in preview; publishing comes next) {#entity-references}
+### Entities of a collection {#entity-references}
 
-On a site with [collections](/guide/configuration-storage#collections), a reference can also name a row of a
-collection's table by its key, in the same two forms:
+On a site with [collections](/guide/structured-content), a reference can also name a row of a collection's table by its
+key, in the same two forms:
 
 ```markdown
 In 1859 `events:qld-1859` split the north from New South Wales. See [how Queensland began](events:qld-1859).
@@ -190,4 +190,5 @@ In 1859 `events:qld-1859` split the north from New South Wales. See [how Queensl
 remembers the version of the table it showed, so an edit of another row does not change it.
 
 - An unknown key is an error: the page is left out of the preview, and the message repeats your reference.
-- Such a page can be previewed but **not published yet**: publishing it is refused, and other pages publish as usual.
+- The page is published with the values you saw in the preview, and a rollback brings back the values it had. See
+  [structured content](/guide/structured-content#publish).
