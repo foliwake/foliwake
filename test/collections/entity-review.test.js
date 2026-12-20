@@ -8,7 +8,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { folderReading } from '../../dist/collections/reading.js';
+import { folderReading, siteReading } from '../../dist/collections/reading.js';
 import { folderTables } from '../../dist/collections/table-source.js';
 import { createPublisher } from '../../dist/publish/index.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
@@ -107,6 +107,28 @@ test('each preparation of one publisher reads its tables from the snapshots it p
       [1, 2],
       'a reader per preparation, with its own inputs',
     );
+  } finally {
+    publisher.close();
+    await workspace.remove();
+  }
+});
+
+test('a credential rotated between two previews of one publisher is checked at the second', T, async () => {
+  const workspace = await workspaceWith({ collections: true });
+  const env = { EVENTS_TOKEN: 'tok-old-0000' };
+  const site = { id: 'test', sources: [{ id: 'content', credentials: { token: 'EVENTS_TOKEN' } }], cache: {} };
+  const reading = { ...siteReading(site, env), tables: () => folderTables(workspace.file('content')) };
+  const { publisher } = await publisherOf(workspace, reading);
+  try {
+    await workspace.write('content/data/events.json', JSON.stringify([{ id: 'qld-1859', title: 'tok-new-1111' }]));
+    const first = await publisher.preview({ requestedBy: 'test' });
+    done(first);
+    assert.equal(first.leftOut?.some((p) => p.page === 'history') ?? false, false);
+    env.EVENTS_TOKEN = 'tok-new-1111';
+    const second = await publisher.preview({ requestedBy: 'test' });
+    const left = second.leftOut.find((p) => p.page === 'history');
+    assert.equal(left.diagnostics[0].code, 'COLLECTION_SECRET');
+    assert.ok(!JSON.stringify(second).includes('tok-new-1111'));
   } finally {
     publisher.close();
     await workspace.remove();

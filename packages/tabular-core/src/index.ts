@@ -65,6 +65,7 @@ export {
   NORMALIZER,
   rulesBlob,
 } from './structured/records.js';
+export { publicTexts, type PublicTexts } from './structured/public-texts.js';
 export { checkCollectionSite, type CollectionSite } from './structured/site.js';
 export {
   CHECKPOINT_ROWS,

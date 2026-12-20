@@ -411,10 +411,14 @@ outputs, indexed-file payloads and keys, row pages. The entity is the row found 
   the site's credential values and registered secrets before any page, output or indexed file holding it is
   written, column by column; a hit refuses the build and names the field and the row number, never the value.
   Enforced where values are first written: page rendering with bindings and the building of outputs. For pages, the
-  check runs on the raw table before any page is rendered or cached: every cell of a public field's column, in every
-  row (also one that `rows.when` leaves out), against the credential values the site names (storage keys, tokens,
-  its sources' credentials); a hit makes the collection unavailable (`COLLECTION_SECRET`, an error on each page that
-  references it), naming the source, path, row number and field.
+  check runs before any page is rendered or cached, on each public field's value in every row (also one that
+  `rows.when` leaves out) as a version holds it: decoded (JSON strings unescaped), in NFC, a localized field per
+  language, recursively with the member names of a `json` value, and only the members its `paths` list. It compares
+  every credential value the site entry names, resolved anew for each preparation: storage keys, the preview token,
+  the cache's token and zone, the Cloudflare provider's zone and token, every app hook's signing secret, and its
+  sources' credentials. A hit makes the collection unavailable (`COLLECTION_SECRET`, an error on each page that
+  references it), naming the source, path, row number (the table's) and field; that diagnostic does not repeat the
+  reference as written, whose key may be the very value.
 - **Pictures**: a raster picture beside a table goes through the image pipeline of source images. **SVG from a
   content source is refused**; an SVG is allowed only with `"from": "code"`, as a file under
   `collections/<name>/` in the site's code, trusted as code is and served with the restrictive headers of code
@@ -733,7 +737,7 @@ is truncated.
 | `INPUT_INVALID` | a table file is not UTF-8 or not a table of its format (§5.4) |
 | `COLLECTION_TABLE_MISSING` | the source has no regular file at a collection's `from.path` (§5.5) |
 | `COLLECTION_TABLE_INVALID` | `from.path` is not a `.csv`, `.json` or `.jsonl` file, or a file names a `tab` (§5.5) |
-| `COLLECTION_SECRET` | a cell of a public field's column holds a credential value of the site (§5.3, P6) |
+| `COLLECTION_SECRET` | a public field's value holds a credential value of the site (§5.3, P6) |
 | `COLLECTION_TABLE_UNREADABLE` | a table cannot be read when needed; named by source and path, never a local path |
 | `COLLECTION_TABLE_UNSUPPORTED` | the source's plugin reads no table files (§5.5) |
 | `COLLECTION_SOURCE_UNKNOWN` | `from.source` is no source of the site (`collection check`) |

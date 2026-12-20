@@ -261,6 +261,28 @@ describe('entity references in a preview', () => {
     await writeRows(current);
   });
 
+  test('P6: a credential that is the public key a page references appears nowhere in the result', T, async () => {
+    const current = ROWS.map(({ title, ...row }) => ({ ...row, name: title }));
+    await writeRows([...current, { id: SECRET, name: 'Harmless', year: 1900 }]);
+    await workspace.write('content/leak.md', page('leak', `In \`events:${SECRET}\` and [this](events:${SECRET}).`));
+    try {
+      const result = await publisher.preview({ requestedBy: 'test' });
+      const left = result.leftOut.find((p) => p.page === 'leak');
+      assert.deepEqual(
+        left.diagnostics.map((d) => [d.code, d.line]),
+        [
+          ['COLLECTION_SECRET', 9],
+          ['COLLECTION_SECRET', 9],
+        ],
+      );
+      assert.match(left.diagnostics[0].message, /content:data\/events\.json row 4, field "id"/);
+      assert.ok(!JSON.stringify(result).includes(SECRET), 'no credential anywhere in the result');
+    } finally {
+      await workspace.write('content/leak.md', page('leak', 'No reference.'));
+      await writeRows(current);
+    }
+  });
+
   test('a selected preview keeps the evidence of the pages it did not prepare', T, async () => {
     const full = await previewed('history');
     const before = (await json(`bindings/v1/evidence/${full.sr}.json`)).pages.history;

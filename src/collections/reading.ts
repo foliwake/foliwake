@@ -12,34 +12,58 @@ import { folderTables, type CollectionTables, type PinnedSnapshots, siteTables }
 export interface CollectionReading {
   /** The tables of one preparation: those of the snapshots it pinned; null: the selections when first read. */
   tables(pinned: PinnedSnapshots | null): CollectionTables;
-  /** P6: a projected value that holds one of the site's credential values refuses its collection. */
+  /** P6: the site's credential values as they are now; called once per preparation. */
   secrets(): Promise<LeaksSecret>;
 }
 
-/** The credential values a site names: its storage keys, its tokens, and its sources' credentials. */
+/** The resolved credential values a site entry holds: storage keys, preview and cache tokens, zone IDs. */
+function resolvedValues(site: Site): unknown[] {
+  const cache = site.cache;
+  const cloudflare = cache.several?.cloudflare;
+  const single = cache as { zoneId?: string | null };
+  const values = [site.store?.accessKeyId, site.store?.secretAccessKey, site.previewToken, cache.token];
+  return [...values, single.zoneId, cloudflare?.zoneId, cloudflare?.token];
+}
+
+/**
+ * The credential variables a site entry names (src/sites/credential-env.ts credentialFields, as resolved): the
+ * preview token, the cache's token and zone, the Cloudflare provider's zone and token, every app hook's signing
+ * secret, and its sources' credentials.
+ */
+function credentialNames(site: Site): unknown[] {
+  const cache = site.cache as { tokenEnv?: string | null; zoneIdEnv?: string } & Site['cache'];
+  const cloudflare = cache.several?.cloudflare;
+  const apps = (cache.several?.apps ?? []).map((app) => app.secretEnv);
+  const sources = site.sources.flatMap((source) => Object.values(source.credentials ?? {}));
+  return [
+    site.previewTokenEnv,
+    cache.tokenEnv,
+    cache.zoneIdEnv,
+    cloudflare?.zoneIdEnv,
+    cloudflare?.tokenEnv,
+    ...apps,
+    ...sources,
+  ];
+}
+
+/** Every credential value a site names, resolved now through the credential provider (values change: no cache). */
 export async function siteSecretValues(site: Site, env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
-  const cache = site.cache as { token?: string | null; several?: { cloudflare?: { token?: string | null } } };
-  const words = [site.store?.accessKeyId, site.store?.secretAccessKey, site.previewToken];
-  words.push(cache.token, cache.several?.cloudflare?.token);
   const provider = credentialProviderFor(env);
-  for (const source of site.sources) {
-    for (const name of Object.values(source.credentials ?? {}))
-      words.push(await provider.resolve({ site: site.id, name }));
+  const words = resolvedValues(site);
+  for (const name of new Set(credentialNames(site))) {
+    if (typeof name === 'string' && name !== '') words.push(await provider.resolve({ site: site.id, name }));
   }
   return [...new Set(words.filter((word): word is string => typeof word === 'string' && word !== ''))];
 }
 
-/** A value computed once, when first asked for. */
-function once<T>(compute: () => Promise<T>): () => Promise<T> {
-  let value: Promise<T> | null = null;
-  return () => (value ??= compute());
-}
-
-/** The collections of a configured site: its sources' tables, its credential values. */
-export function siteReading(site: Site): CollectionReading {
+/**
+ * The collections of a configured site: its sources' tables, and its credential values, resolved again for every
+ * preparation (a rotated credential is checked at once).
+ */
+export function siteReading(site: Site, env: NodeJS.ProcessEnv = process.env): CollectionReading {
   return {
     tables: (pinned) => siteTables(site, pinned),
-    secrets: once(async () => secretMatcher(await siteSecretValues(site))),
+    secrets: async () => secretMatcher(await siteSecretValues(site, env)),
   };
 }
 

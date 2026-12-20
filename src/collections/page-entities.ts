@@ -3,9 +3,8 @@
 // code C" is a calculation, not a stored head. A collection that cannot be derived is kept with its problem: only
 // the pages that reference it fail, and they say why.
 import {
-  columnRequests,
   type LeaksSecret,
-  type ModelField,
+  publicTexts,
   type RawTable,
   type Collection,
   type CollectionSite,
@@ -74,34 +73,21 @@ function unavailable(name: string, error: unknown): UnavailableCollection {
   return { kind: 'unavailable', name, code: error.code, message: error.message };
 }
 
-/** The columns of a table that public fields read: their cells can reach a visitor (P6). */
-function publicColumns(table: RawTable, model: Model, collection: Collection): Array<[number, string]> {
-  const requests = columnRequests(model, collection);
-  const reads = (column: string) => (field: ModelField, i: number) => {
-    const { column: own, localized } = requests[i]!;
-    return field.public && (column === own || (localized && column.startsWith(`${own}.`)));
-  };
-  return table.columns.flatMap((column, index): Array<[number, string]> => {
-    const field = model.fields.find(reads(column));
-    return field === undefined ? [] : [[index, field.name]];
-  });
-}
-
 /**
- * P6, before any page renders a value: a cell of a public field's column that holds one of the site's credential
- * values refuses the collection, naming the row and the field, never the value. Every row is checked, also one that
- * `rows.when` leaves out: the check is about the table, and it is cheap.
+ * P6, before any page renders a value: a text of a public field's value (decoded and normalized as a version holds
+ * it, recursively, member names of a `json` value included, only the listed members of one with `paths`) that holds
+ * one of the site's credential values refuses the collection, naming the row and the field, never the value. Every
+ * row is checked, also one that `rows.when` leaves out.
  */
 function checkSecrets(table: RawTable, model: Model, collection: Collection, leaksSecret: LeaksSecret | null): void {
   if (leaksSecret === null) return;
-  const columns = publicColumns(table, model, collection);
-  for (const row of table.rows) {
-    for (const [index, field] of columns) {
-      const cell = row.cells[index];
-      if (typeof cell !== 'string' || !leaksSecret(cell)) continue;
-      const where = `${collection.from.source}:${collection.from.path} row ${row.at}, field "${field}"`;
-      throw new CollectionProblem('COLLECTION_SECRET', `${where} holds a credential value of the site`);
-    }
+  const { source, path } = collection.from;
+  for (const { at, field, texts } of publicTexts(table, model, collection, path)) {
+    if (!texts.some((text) => leaksSecret(text))) continue;
+    throw new CollectionProblem(
+      'COLLECTION_SECRET',
+      `${source}:${path} row ${at}, field "${field}" holds a credential value of the site`,
+    );
   }
 }
 
