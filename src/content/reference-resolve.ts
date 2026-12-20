@@ -7,7 +7,6 @@ import type { Definition, InlineCode, Link, LinkReference, Nodes, PhrasingConten
 import { SKIP, visitParents } from 'unist-util-visit-parents';
 import { ALLOWED_LINK_SCHEMES, SHELL_LANG } from '@foliwake/release-formats/constants';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
-import { bodyReferenceIds } from '../bindings/occurrences.js';
 import type { PageEntities } from '../collections/page-entities.js';
 import { suggestName } from './diagnostics.js';
 import {
@@ -19,6 +18,7 @@ import {
   resolveEntity,
 } from './entity-references.js';
 import { PAGE_PROBLEMS, type ProblemText } from './reference-messages.js';
+import { sourceOccurrences } from './source-occurrences.js';
 import {
   DEFAULT_SET,
   REFERENCE_KIND_PATTERN,
@@ -109,12 +109,6 @@ interface PageFacts {
   lang: string | null;
 }
 
-/** The entities one page is built from: its pinned ones in a reviewed publication, else the compiling code's. */
-function entitiesOfPage(references: PageReferences | undefined, page: PageFacts): PageEntities | null {
-  const pinned = page.id ? references?.pinned?.get(page.id) : undefined;
-  return pinned ?? references?.entities ?? null;
-}
-
 type ReferenceForm = 'code' | 'link';
 
 /** A reference as the page writes it, before it is resolved. */
@@ -144,6 +138,7 @@ interface Resolution {
   kinds: Set<string>;
   /** the page's references to entities; null when the code has no collections */
   entities: EntityResolution | null;
+  occurrences: ReadonlyMap<Nodes, string>; // the id of each entity reference, from source order
 }
 
 function positionOf(node: Nodes): SourcePosition {
@@ -182,9 +177,14 @@ export function resolveReferences(
   report: Report,
 ): ResolvedReferences {
   const tables = references?.tables ?? new Map<string, ReferenceTable>();
-  const entities = entitiesOfPage(references, page);
+  // A page in a reviewed publication is built from its pinned entities, any other from the compiling code's.
+  const entities = (page.id ? references?.pinned?.get(page.id) : undefined) ?? references?.entities ?? null;
   if (references?.undeclared) return { use: null, kinds: markUndeclared(tree, report), entities: null };
   if (!references || (tables.size === 0 && entities === null)) return { use: null, kinds: [], entities: null };
+  const definitions = linkDefinitions(tree);
+  const declared = (kind: string) => tables.has(kind) || isEntityCollection(entities, kind);
+  const isEntity = (node: Nodes, ancestors: Nodes[]) =>
+    isEntityCollection(entities, writtenReference(node, ancestors, definitions, declared)?.kind ?? '');
   const state: Resolution = {
     tables,
     assets: references.assets,
@@ -195,10 +195,9 @@ export function resolveReferences(
     images: new Set(),
     setProblems: new Set(),
     kinds: new Set(),
-    entities: entities === null ? null : entityResolution(entities, page, bodyReferenceIds()),
+    entities: entities === null ? null : entityResolution(entities, page),
+    occurrences: entities === null ? new Map() : sourceOccurrences(tree, isEntity),
   };
-  const definitions = linkDefinitions(tree);
-  const declared = (kind: string) => tables.has(kind) || isEntityCollection(entities, kind);
   visitParents(tree, (node, ancestors) => {
     const written = writtenReference(node, ancestors, definitions, declared);
     if (written) resolveOne(state, written);
@@ -284,7 +283,8 @@ function becomeReference(state: Resolution, written: WrittenReference, data: Ref
 // A reference to an entity of a collection (entity-references.ts); its problem is reported at the reference.
 function resolveEntityOne(entities: EntityResolution, state: Resolution, written: WrittenReference): void {
   const { node, kind, value, form, insideLink } = written;
-  const outcome = resolveEntity(entities, { collection: kind, key: value, form, insideLink });
+  const occ = state.occurrences.get(node)!;
+  const outcome = resolveEntity(entities, { collection: kind, key: value, form, insideLink, occ });
   if (outcome.problem !== null) reportProblem(state, outcome.problem.code, positionOf(node), outcome.problem);
   if (outcome.data !== null) becomeReference(state, written, outcome.data);
 }

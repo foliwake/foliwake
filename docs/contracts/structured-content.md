@@ -597,7 +597,9 @@ or `<a … href="…">` when the display has an `href`; the link form keeps the 
 An occurrence id (`occ`) says where a reference is and its ordinal there: `body:ref:3`, `block:2:menu`. It is 2 to 4
 segments of `a-z 0-9 _ -` (1 to 64 each) joined by `:`, at most 128 characters. The grammar is shared with file
 bindings. Places: `body` for references in running text, `body:ref:<n>` with `n` counted from 1 in document order
-(references inside a block's Markdown count as running text); `block` for block fields, defined with them.
+(references inside a block's Markdown count as running text). Ordinals come from **source order**, before
+anything renders: every written reference to an entity has its place, also one the rendering hides (inside a reference
+shown as an image), which is then no use, so the ids of the others do not depend on how references around them render; `block` for block fields, defined with them.
 
 ### 6.2 The uses record `entity-uses/1`
 
