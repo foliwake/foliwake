@@ -1,4 +1,4 @@
-// A site adopts collections through a reviewed migration (issue #195, structured-content.md §5.5, §6.8). The site has
+// A site adopts collections through a reviewed migration (structured-content.md §5.5, §6.8). The site has
 // the setting `collections`; its live code has none. Prepared code adds a model, a collection and its table. A sync
 // with `--code` reads the table the prepared code names, as it reads waiting code's, so the migration can be prepared
 // and reviewed before anything goes live. Live code stays the same until the migration is committed.
