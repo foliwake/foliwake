@@ -8,13 +8,13 @@ import type { PageAnswer } from './schemas.js';
 import type { LinkBases, PagesView } from './view.js';
 
 export function pageAnswer(row: PageRow, scrub: Scrub, bases: LinkBases): PageAnswer {
-  const { id, path, folder, status, publishable, edited, livePath, source, shared } = row;
+  const { id, path, folder, status, publishable, edited, dataUpdated, livePath, source, shared } = row;
   const title = row.title === null ? null : scrub(row.title);
   const links = {
     preview: joinPageUrl(bases.preview, row.review.preview),
     live: joinPageUrl(bases.live, row.review.live),
   };
-  return { id, path, title, folder, status, publishable, edited, livePath, source, shared, links };
+  return { id, path, title, folder, status, publishable, edited, dataUpdated, livePath, source, shared, links };
 }
 
 /** The answer of each row of `view` for `site`. */

@@ -114,7 +114,8 @@ export function listData(pages: readonly PageAnswer[]): TreeData {
 
 function blankSummary(path: string): FolderSummary {
   const label = path === ROOT ? ROOT : path.slice(path.lastIndexOf('/') + 1);
-  return { path, label, pages: 0, toPublish: 0, notLive: 0, edited: 0, children: { folders: 0, pages: 0 } };
+  const counts = { pages: 0, toPublish: 0, notLive: 0, edited: 0, dataUpdated: 0 };
+  return { path, label, ...counts, children: { folders: 0, pages: 0 } };
 }
 
 function count(summaries: Map<string, FolderSummary>, page: PageAnswer) {
@@ -125,6 +126,7 @@ function count(summaries: Map<string, FolderSummary>, page: PageAnswer) {
       if (page.publishable) summary.toPublish += 1;
       if (page.status === 'new') summary.notLive += 1;
       if (page.edited) summary.edited += 1;
+      if (page.dataUpdated) summary.dataUpdated += 1;
     }
     if (folder === ROOT) return;
   }

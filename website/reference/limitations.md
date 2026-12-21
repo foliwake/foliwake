@@ -161,11 +161,15 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`"from": "code"`, under `collections/<collection>/`); a picture beside the table in the content source is not shown
   yet (`ENTITY_FILE_UNSUPPORTED`), and SVG pictures come only with the site code. Block fields come later. A `ref` is
   shown one level deep: the display of its target may not show a `ref`. An entity's link (`url`) is checked for its
-  scheme, not against the site's pages as a page's own links are. "Data updated" is not shown anywhere yet: preview a
-  page to see its current values. A code release that changes what a model or collection allows keeps live pages as
-  they are and only warns (`COLLECTION_CONFIG_CHANGED`): a field it makes private stays in published pages until they
-  are published again. A migration reads the table again for pages whose versions the new rules cannot read: when the
-  table lacks a newly mapped column, sync first. There is no migration language. No key aliases: a renamed key
+  scheme, not against the site's pages as a page's own links are. "Data updated" is shown for the preview's pages,
+  not for pages only live has. The admin's Pages screen shows it as a page mark only, when the page has no other mark:
+  it has no filter control, no per-folder count and no action to preview only the marked pages (the Pages API has the
+  filter and the counts; `foliwake collection status --preview` previews them); an edit of a working folder's table shows on the Pages screen after the next
+  preview or sync. The usage index of a preview is built at the first status read after it, not by the preview. A
+  code release that changes what a model or collection allows keeps live pages as they are and only warns
+  (`COLLECTION_CONFIG_CHANGED`): a field it makes private stays in published pages until they are published again. A
+  migration reads the table again for pages whose versions the new rules cannot read: when the table lacks a newly
+  mapped column, sync first. There is no migration language. No key aliases: a renamed key
   is a removed entity and a new one. Tables are read-only: nothing is written back. A table a collection reads cannot be
   offered as a download. Nothing deletes old versions of tables yet; they stay in the site's store. The secret check of
   a table compares the credential values the site configuration names (storage keys, tokens, zone IDs, app hook secrets,

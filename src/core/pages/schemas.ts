@@ -25,7 +25,7 @@ export const cursorSchema = z
   .max(2000)
   .regex(/^[A-Za-z0-9_-]+$/);
 
-export const PAGE_FILTERS = ['toPublish', 'notLive', 'edited', 'attention'] as const;
+export const PAGE_FILTERS = ['toPublish', 'notLive', 'edited', 'dataUpdated', 'attention'] as const;
 
 const sourceId = z.string().min(1).max(200);
 const limitOf = (max: number) => z.number().int().min(1).max(max).optional();
@@ -42,7 +42,10 @@ export const treeInput = z.strictObject({
 
 export const listInput = z.strictObject({
   site: siteId,
-  /** Only these: differing from live, not on live, edited in the source, or either of the first and third. */
+  /**
+   * Only these: differing from live, not on live, edited in the source, with data updated, or needing attention
+   * (any of the first, third and fourth).
+   */
   filter: z.enum(PAGE_FILTERS).optional(),
   source: sourceId.optional(),
   preview: siteReleaseId.nullable().optional(),
@@ -94,6 +97,8 @@ export const pageSchema = z.object({
   publishable: z.boolean(),
   /** Its source changed after the preview was built: a new preview would show the edit. */
   edited: z.boolean(),
+  /** What it shows from collections changed since its preview: a new preview would show the new data. */
+  dataUpdated: z.boolean(),
   livePath: z.string().nullable(),
   source: z.string().nullable(),
   /** The site's header or footer (a shared part shown on other pages), not a page of its own. */
@@ -109,6 +114,7 @@ export const folderSchema = z.object({
   toPublish: z.number(),
   notLive: z.number(),
   edited: z.number(),
+  dataUpdated: z.number(),
   children: z.object({ folders: z.number(), pages: z.number() }),
 });
 
@@ -117,6 +123,8 @@ const releases = {
   live: z.string().nullable(),
   /** False when edits in the sources cannot be told (`edited` is then false everywhere). */
   editsKnown: z.boolean(),
+  /** False when changed data cannot be told (`dataUpdated` is then false everywhere). */
+  dataKnown: z.boolean(),
 };
 
 export const treeSchema = z.object({
@@ -129,7 +137,7 @@ export const treeSchema = z.object({
   pages: z.array(pageSchema),
   cursor: z.string().nullable(),
   /**
-   * `/` only, on its first page: the pages that need attention (publishable or edited) at every depth,
+   * `/` only, on its first page: the pages that need attention (publishable, edited or data updated) at every depth,
    * and every folder above them, so their branches open without a request per folder.
    */
   attention: z.object({ total: z.number(), pages: z.array(pageSchema), folders: z.array(folderSchema) }).optional(),

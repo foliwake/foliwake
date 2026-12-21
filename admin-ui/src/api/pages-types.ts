@@ -15,6 +15,8 @@ export interface PageAnswer {
   publishable: boolean;
   /** The source changed after the preview was built (a new preview would show it). */
   edited: boolean;
+  /** Data it shows from collections changed since its preview (a new preview would show it). */
+  dataUpdated: boolean;
   livePath: string | null;
   source: string | null;
   shared: 'header' | 'footer' | null;
@@ -29,6 +31,7 @@ export interface FolderSummary {
   toPublish: number;
   notLive: number;
   edited: number;
+  dataUpdated: number;
   children: { folders: number; pages: number };
 }
 
@@ -36,6 +39,7 @@ interface Releases {
   preview: string | null;
   live: string | null;
   editsKnown: boolean;
+  dataKnown: boolean;
 }
 
 export interface PagesTree extends Releases {
@@ -59,7 +63,7 @@ export interface PagesSearch extends Releases {
   folders: FolderSummary[];
 }
 
-export type PagesFilter = 'toPublish' | 'notLive' | 'edited' | 'attention';
+export type PagesFilter = 'toPublish' | 'notLive' | 'edited' | 'dataUpdated' | 'attention';
 
 /** What a publication takes; the server resolves it against the reviewed preview. */
 export interface PageSelect {

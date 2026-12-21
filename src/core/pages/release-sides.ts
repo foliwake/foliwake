@@ -25,6 +25,8 @@ export interface SideEntry {
   sourceDigest: string | null;
   /** The page fields (front matter), which may name another header or footer for this page. */
   fields: Readonly<Record<string, unknown>> | undefined;
+  /** Its entity binding and language, for "data updated"; null for a page without a binding. */
+  bound: { lang?: string; entities: { versions: Record<string, string>; uses: string } } | null;
 }
 
 export interface Side {
@@ -79,6 +81,13 @@ function renderingDigest(body: string, metadata: unknown, media: string[]): stri
     .digest('base64url');
 }
 
+/** The binding of an entry's metadata, and its language: what "data updated" reads of it. */
+function boundOf(metadata: unknown): SideEntry['bound'] {
+  if (!isObject(metadata) || !isObject(metadata.entities)) return null;
+  const entities = metadata.entities as NonNullable<SideEntry['bound']>['entities'];
+  return typeof metadata.lang === 'string' ? { lang: metadata.lang, entities } : { entities };
+}
+
 function entryOf(path: string, raw: Json, prefix: string): SideEntry {
   const metadata = raw.metadata ?? null;
   const fields = isObject(metadata) && isObject(metadata.fields) ? metadata.fields : undefined;
@@ -88,6 +97,7 @@ function entryOf(path: string, raw: Json, prefix: string): SideEntry {
     rendering: renderingDigest(String(raw.body), metadata, mediaOf(raw, prefix)),
     sourceDigest: text(raw.source_digest),
     fields,
+    bound: boundOf(metadata),
   };
 }
 

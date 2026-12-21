@@ -16,6 +16,8 @@ export interface FolderSummary {
   notLive: number;
   /** Of those, the ones whose source changed after the preview was built. */
   edited: number;
+  /** Of those, the ones whose data from collections changed since their preview. */
+  dataUpdated: number;
   /** What it holds directly: subfolders and pages (its own page included). */
   children: { folders: number; pages: number };
 }
@@ -54,6 +56,7 @@ function emptyNode(path: string): FolderNode {
     toPublish: 0,
     notLive: 0,
     edited: 0,
+    dataUpdated: 0,
     children: { folders: 0, pages: 0 },
   };
   return { summary, folders: [], pages: [] };
@@ -80,6 +83,7 @@ function count(summary: FolderSummary, row: PageRow): void {
   if (row.publishable) summary.toPublish += 1;
   if (row.status === 'new') summary.notLive += 1;
   if (row.edited) summary.edited += 1;
+  if (row.dataUpdated) summary.dataUpdated += 1;
 }
 
 function finish(node: FolderNode): void {
