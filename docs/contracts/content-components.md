@@ -568,6 +568,30 @@ A site defines its own blocks as data, `components/<name>/<name>.json` (fields i
 | `image` | a paragraph that is exactly one image `![alt](path "caption")` | `<figure data-field="name"><img src srcset sizes width height alt><figcaption>caption</figcaption></figure>` |
 
 - A field that may repeat (`max` ≠ 1) is wrapped once in `<div data-field="name">`, its occurrences without `data-field`.
+- **Field kinds (2026-12-21; decoding only, no definition can use them yet).** A field whose kind its tag does not
+  tell will carry `data-field-kind`; the six types above carry no marker and are unchanged. The engine's table of
+  kinds (`src/content/field-kinds.ts`) names each kind and the element that carries it. On `blocks-v2` and
+  `blocks-v3` pages the sanitizer allows exactly those pairs and `data-item` on the items, so the HTML below passes
+  it unchanged; on any other page, also one with references or data links, the markers are refused:
+
+  - `items`: `<div data-field="tabs" data-field-kind="items">`, its direct children `<div data-item>`, one per item,
+    in order. The item's fields are direct children of the item, each with `data-field`. A `list` field inside an
+    item keeps its own `<li data-item>`, one level deeper.
+  - `content`: `<div data-field="body" data-field-kind="content">` holding the HTML the page body would produce for
+    the same Markdown.
+  - `link`: `<p data-field="source" data-field-kind="link"><a href>…</a></p>`. A repeated `link` field is wrapped as
+    any repeated field: the wrapper `<div data-field="source">` names it, its occurrences `<p data-field-kind="link">`
+    do not.
+
+  The block kit reads them from the `@foliwake/block-kit` release that adds `fieldKinds` (the kinds it knows; the
+  engine's `site-kit/` copy follows with the next kit bump): `readFields` decodes `items` to one object
+  per direct `[data-item]` child (read as the root's fields are), `content` to its text (each child's collapsed text
+  on its own line, a list one line per item, images nothing), `link` to `{href, text}` (a repeated one to an array of
+  them). `ctx.field(name, item)` looks among an item's direct children. A kind the kit does not know is the block's
+  `error` event (`BLOCK_FIELD_KIND_UNKNOWN`), never a guess. The pack still refuses the types `items`, `content` and
+  `link` (`Unknown field type`): each kind becomes usable in its own later change, with its binder, its rendering
+  and a build gate that refuses it for a kit without that kind (and for scripts that import the frozen
+  `block-kit-1.js`). No page renders these kinds today, so no page, signature or code release changes.
 - Inline content of fields: text, bold, italic, inline code; links are not supported yet.
 - **Images inside text (2026-11-23).** A `text` paragraph, a `list` item, a `choices` answer, an answer's quote (`itemQuote`) and a `quote` paragraph may hold images among their text: `Лейка ![sign:2.1](images/2.1.png) — главная в саду.` Each goes through the same checks and variants as a body image (§5; missing alt is `CONTENT_IMAGE_ALT_MISSING`), is part of the page's media, and renders as the body's `<img src srcset sizes width height alt>` in place, inside the field's element (`<p data-field="caption">Лейка <img …> — главная в саду.</p>`); diagnostics name the field (`caption`, `options[0].why`). Still refused: an image in a `heading` field (`BLOCKS_INLINE_UNSUPPORTED`: a heading is the block's title and outline entry) and a reference-style image (`![a][ref]`). A paragraph that is exactly one image stays the `image` token, so it binds to an `image` field, never to a `text` field (the binding stays unambiguous). Pages that compiled before are unchanged: such paragraphs were errors. For block code: `fields` reads text (`textContent`), so an image inside text is not in `fields.caption`; read the element (`ctx.field('caption')`) to use it.
 - `image` fields go through the same checks and variants as body images (§5: path, type, size, decoding; missing alt is the warning `CONTENT_IMAGE_ALT_MISSING`, rendered `alt=""`); their variants are part of the page's media and are published with it. The caption is the Markdown image title, rendered as plain text (no Markdown, no HTML); without a title there is no `<figcaption>`.

@@ -660,6 +660,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   another source can be added only after narrowing it (`site set sources.0.owns '["=/"]'`).
 - (demo) Block fields cannot hold links (blocks-v3 inline: text, bold, italic, code), so a block
   such as a hero with buttons keeps its links outside the block.
+- Block definitions cannot use the field kinds `items`, `content` and `link` yet (`Unknown field type`). Only
+  their HTML is defined and accepted by the sanitizer
+  ([content components §4.7](https://github.com/foliwake/foliwake/blob/main/docs/contracts/content-components.md)).
+  The block kit that reads them comes with a later `@foliwake/block-kit` release.
 - The Drupal editor integration updates preview with a full sync of the Drupal source. It has no preview of unsaved moderation drafts, and no unpublish or rollback from Drupal.
 
 ## Publishing
