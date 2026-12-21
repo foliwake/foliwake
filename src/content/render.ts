@@ -17,6 +17,7 @@ import { tableHast } from './tables.js';
 import { referenceHast, withReferenceAllowances } from './reference-html.js';
 import { applyImageLoading } from './image-loading.js';
 import { dataLinkProperties, withDataAllowances } from './data-link-html.js';
+import { sectionAllowances, withFieldKindAllowances } from './site-sanitize-rules.js';
 import type { ReferenceNode } from './reference-resolve.js';
 
 // mdast-util-to-hast's handler state, as remark-rehype exposes it.
@@ -410,12 +411,6 @@ export interface RenderOptions {
 
 export { applyImageLoading };
 
-// Validated section properties, on the wrapper only. Values are literal text, escaped when
-// serialized, so the attribute names are the allow-list.
-function sectionAllowances(sectionAttributes: readonly string[]): Array<string | [string, RegExp]> {
-  return ['data-section', ['id', OPTION_ID_PATTERN], ...sectionAttributes];
-}
-
 // Site blocks (`blocks-v2`): the project schema plus the block names of
 // the page's pack and their word attributes. The project schema is never mutated;
 // one processor per dialect, set of block names, of section attribute names and of reference kinds.
@@ -440,7 +435,7 @@ function siteSanitizer(
     const rootAttributes: AttributeRules = { [BLOCK_ROOT_TAG]: blockRoot, section: wrapper };
     // Heading anchors (`{#id}`, page.ts headingAnchors): validated IDs on headings only.
     const headingId = ['id', OPTION_ID_PATTERN] as [string, RegExp];
-    const siteAttributes: AttributeRules = {
+    const siteAttributes: AttributeRules = withFieldKindAllowances({
       ...attributes,
       ...rootAttributes,
       // choices fields (site-blocks.ts): the selection mode, each answer's ID and correctness.
@@ -448,7 +443,7 @@ function siteSanitizer(
       aside: [['dataFoliwakeProblem', /^(?:BLOCKS_[A-Z_]+|TEMPLATE_BLOCK)$/]],
       li: [...(attributes.li ?? []), ['dataOptionId', OPTION_ID_PATTERN], ['dataCorrect', 'true', 'false']],
       h1: [headingId], h2: [headingId], h3: [headingId], h4: [headingId], h5: [headingId], h6: [headingId],
-    };
+    });
     const schema: SanitizeSchema = {
       ...base,
       // image fields (site-blocks.ts): <figure data-field><img><figcaption>; the soft-check problem box (block-problems.ts).
