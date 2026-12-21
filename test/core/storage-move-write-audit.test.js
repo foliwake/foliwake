@@ -82,7 +82,7 @@ const WRITERS = {
   'src/collections/version-store.ts': 'sweep',
   // Usage indexes of site releases (structured-content.md §6.9): create-only caches under bindings/v1/, written outside
   // the lease by a status read; the sweep copies them, and one that is missing is built again from the uses records.
-  'src/bindings/usage.ts': 'sweep',
+  'src/bindings/usage-cache.ts': 'sweep',
 };
 
 const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];
