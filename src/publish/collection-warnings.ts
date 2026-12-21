@@ -31,9 +31,11 @@ interface Group {
 
 /** Every bound version of `entries` against `code`, grouped by collection, rules and answer. */
 async function boundGroups(core: CodeCore, entries: Iterable<BoundEntry>, code: CodeReleaseId): Promise<Group[]> {
+  const bound = versionsByCollection(entries);
+  if (bound.size === 0) return []; // no bound page: nothing more is read, as before collections
   const site = await readCodeCollections(core.store, code, core.readStoredRecord);
   const groups = new Map<string, Group>();
-  for (const [name, versions] of versionsByCollection(entries)) {
+  for (const [name, versions] of bound) {
     const at = codeCollection(site, name);
     for (const [version, pages] of versions) {
       const fit = await versionFit(core.store, name, version, at);
