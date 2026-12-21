@@ -129,6 +129,29 @@ test('a record removed after the index was stored makes its page unknown', T, as
   assert.deepEqual(warm.index.unknown, ['b']);
 });
 
+test('a stored index with one mapping lost under its own header is not trusted', T, async () => {
+  const memory = createMemoryStore();
+  const logo = await stored(memory, { uses: [{ item: 'logo', version: 'v1' }] });
+  const icon = await stored(memory, { uses: [{ item: 'icon', version: 'v1' }] });
+  const entries = [entry('a', logo), entry('b', icon)];
+  const { index } = await usageIndexOf(memory, assetUsage, SR, entries);
+  assert.match(index.payload, /^sha256:[0-9a-f]{64}$/);
+  const lost = JSON.parse(JSON.stringify(index));
+  delete lost.uses.icon;
+  for (const [n, payload] of [
+    [1, lost],
+    [2, { ...lost, payload: undefined }],
+    [3, { ...index, payload: undefined }],
+  ]) {
+    const release = `sr_${String(n).repeat(32)}`;
+    const forged = JSON.parse(JSON.stringify({ ...payload, site_release: release }));
+    await memory.putCreateOnly(usageKey('assets', release), canonicalBytes(forged), 'application/json');
+    const read = await usageIndexOf(memory, assetUsage, release, entries);
+    assert.equal(read.origin, 'built', `case ${n}: a missing or mismatched payload digest`);
+    assert.deepEqual(pagesUsing(read.index, 'icon', 'v1'), ['b']);
+  }
+});
+
 test('a stored payload that is not whole is not trusted: the index is built again', T, async () => {
   const memory = createMemoryStore();
   const logo = await stored(memory, { uses: [{ item: 'logo', version: 'v1' }] });

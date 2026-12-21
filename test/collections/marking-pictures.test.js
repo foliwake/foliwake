@@ -88,3 +88,27 @@ test('a picture replaced at the same path marks the pages that show it, directly
     await site.close();
   }
 });
+
+test('a picture replaced while an unrelated row of its collection changes still marks its pages', T, async () => {
+  const site = await entitySite({ pages: PAGES, files: FILES });
+  try {
+    await previewed(site);
+    const rows = [
+      { id: 'dot', picture: 'set/dot.svg', name: 'A dot' },
+      { id: 'ring', picture: 'set/dot.svg', name: 'A ring' },
+    ];
+    await site.workspace.write('content/data/marks.json', JSON.stringify(rows));
+    const unrelated = await marked(site, site.store, false);
+    assert.deepEqual(unrelated.marked, [], 'another row alone marks nothing');
+
+    const warm = await marked(site, site.store, true);
+    assert.equal(warm.origin, 'stored');
+    assert.deepEqual(warm.marked, ['child', 'direct'], 'the picture, directly and through a ref');
+
+    const { store, hidden } = hidingStore(site.store);
+    hidden.add(usageKey('entities', warm.siteRelease));
+    assert.deepEqual((await marked(site, store, true)).marked, ['child', 'direct'], 'also with a rebuilt index');
+  } finally {
+    await site.close();
+  }
+});

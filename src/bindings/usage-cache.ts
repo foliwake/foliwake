@@ -1,6 +1,7 @@
 // The stored usage index of a site release (structured-content.md §6.9): a cache beside the uses records, create-only,
 // rebuilt from them whenever it is missing. A stored index is trusted only for the bindings it was built from (the
-// digest of the sorted page/record pairs) and only when its payload is whole. Records can still go missing after
+// digest of the sorted page/record pairs) and only when its payload is whole: the digest of its `uses` must equal the
+// `payload` digest it was stored with, so a lost or truncated mapping is caught even under an intact header. Records can still go missing after
 // it was stored, so every distinct record is checked to exist (bounded, without reading it): a page whose record
 // is gone is unknown, never a page that uses nothing.
 import { canonicalJsonBytes, type JsonValue } from '@foliwake/indexed-file';
@@ -18,6 +19,7 @@ import {
   type UsageIndex,
   usesDigests,
   usesPairsDigest,
+  usesPayloadDigest,
 } from './usage.js';
 
 /** Existence checks run at once on a stored index's records. */
@@ -59,7 +61,8 @@ function answersFor(value: unknown, expected: Expected): value is UsageIndex {
   if (!isObject(value) || value.schema !== USAGE_SCHEMA) return false;
   const header = value.domain === expected.domain && value.site_release === expected.siteRelease;
   const whole = Array.isArray(value.unknown) && value.unknown.length === 0 && value.pages === expected.pages.size;
-  return header && whole && value.bindings === expected.bindings && wholeUses(value.uses, expected.pages);
+  if (!header || !whole || value.bindings !== expected.bindings || !wholeUses(value.uses, expected.pages)) return false;
+  return typeof value.payload === 'string' && value.payload === usesPayloadDigest(value.uses as UsageIndex['uses']);
 }
 
 /** Stores a complete index create-only; an index with unknown pages is not kept, so it is built again. */
