@@ -959,10 +959,12 @@ built from the uses records the release's entries name: each **distinct** record
 A record the store does not have makes that page's usage **unknown**, never empty. Names and keys are plain
 dictionary keys: `constructor` is a name like any other. A complete index is stored create-only
 (`bindings/v1/entities/usage/<site release>.json`, canonical JSON, schema `binding-usage/1`) with `bindings`, the digest
-of the sorted `[page, uses record digest]` pairs it was built from; one with unknown pages is not stored. It is a cache:
+of the sorted `[page, uses record digest]` pairs it was built from, and `payload`, the digest of the canonical JSON of
+its `uses`; one with unknown pages is not stored. It is a cache:
 rebuilt from the records whenever it is missing, and it roots nothing. A stored index is used only when it answers for
-the release's bindings: equal `bindings`, header and page count, no unknown pages, and every page list naming bound
-pages; otherwise it is built again. A record can still disappear after the index was stored, so each distinct record of
+the release's bindings: equal `bindings`, header and page count, no unknown pages, every page list naming bound pages,
+and a `payload` digest present and equal to the digest of its `uses` (so a lost mapping under an intact header is
+caught); otherwise it is built again. A record can still disappear after the index was stored, so each distinct record of
 a stored index is checked to exist (without being read, at most 32 at a time): a page whose record is gone is unknown.
 The media catalog's usage builds on the same index, with its own domain.
 
@@ -972,15 +974,16 @@ unchanged. Otherwise the bound version is diffed against it (§4.7), and the usa
 that use a removed or changed entity, or the whole collection; a changed `rules` digest, a keyless collection, a
 version the store no longer has or a collection that cannot be derived now makes every page of the group a candidate.
 A picture is not in a collection version: the code a release was compiled with may ship another picture at the same
-path. So every page of a group whose collection's display shows a picture is a candidate, even when its version is the
-one derived now; a `ref` target's collection is bound by the page too, so a picture shown through a `ref` counts.
+path. So every page of a group whose collection's display shows a picture is a candidate, whatever its version: equal
+to the one derived now, or different for another row; a `ref` target's collection is bound by the page too, so a
+picture shown through a `ref` counts.
 Only the candidates are compared use by use (§6.6). So a changed field that no page shows marks nothing, an unrelated
 page is never read, and marking reads no page body. A page whose usage is unknown is reported apart (and marked on the
 Pages answers: it cannot be published as it is).
 
 **Shown.** The Pages API carries `dataUpdated` on each page, a count per folder and the filter `dataUpdated`
 ([pages-api.md](pages-api.md)); it is computed from the tables of the selections its answer is kept for, and an answer
-whose marks could not be told is not kept. The admin's Pages screen shows the mark **Data updated** on a page row that
+whose marks could not be told, or were told while a collection could not be derived, is not kept. The admin's Pages screen shows the mark **Data updated** on a page row that
 has no other mark (new, changed, moved, edited); it has no control for the filter and shows no per-folder count of it
 yet. `foliwake collection status` lists, for the preview (or live), each collection's version now (also without bound
 pages), the versions pages are bound to, and the marked pages; a reference is named by its collection and the hash of

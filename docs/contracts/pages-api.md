@@ -35,7 +35,8 @@ or a snapshot cannot be read); `edited` is then false everywhere. Working-folder
 ([structured-content.md](structured-content.md) §6.6, §6.9). A new preview would show the new values. A page whose
 uses record the store no longer has is marked too. `dataKnown` is false when this cannot be told (the preview's code
 or a record cannot be read); `dataUpdated` is then false everywhere, and that answer is not kept: the next request
-tries again. The tables are read from exactly the selected snapshots the answer is kept for. The admin shows the
+tries again. Nor is an answer told while a collection could not be derived (its pages are marked): a table that
+fails for a while may be restored with no new release or selection. The tables are read from exactly the selected snapshots the answer is kept for. The admin shows the
 mark only; the filter and the folder count are the API's. A site without the setting `collections` marks
 nothing. The answers are kept per preview, live and selected snapshots: an edit of a working folder's table shows
 after the next preview or selection.

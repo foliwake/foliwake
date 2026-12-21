@@ -366,7 +366,8 @@ Data updated: 1 page (2 bound pages, 1 compared; usage index stored; 12 ms)
 ```
 
 It names each page by its path, and each reference by its collection and a short hash of its key: the key of a row is
-private, like its values. `--channel live` shows the live pages. `--json` gives the same as one JSON document.
+private, like its values. `--channel live` shows the live pages. `--json` gives the same as one JSON document (`{ "status": null }` when the
+channel has no release yet).
 
 To see what changed in a table, compare the versions the pages show with the version now:
 
