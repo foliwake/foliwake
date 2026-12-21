@@ -71,11 +71,10 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
     live: Pick<MigrationPins, 'pins' | 'removed'>,
   ): Promise<{ prepared: PreparedEntry[]; sourcePages: string[] }> {
     const mode = { pageIds: intent.pages, keyPrefix: PREVIEW_PREFIX as KeyPrefix, compilation: codeRelease };
-    const pinned = live.pins.size === 0 ? {} : { pinned: live.pins };
+    // Always pinned, also with no pins: a page of a migration binds exactly what it is built from.
+    const entities = { pinned: live.pins, removed: live.removed };
     try {
-      return await timings.phase('content.prepare', () =>
-        pinAndPrepare(intent, { ...mode, ...pinned, removed: live.removed }),
-      );
+      return await timings.phase('content.prepare', () => pinAndPrepare(intent, { ...mode, ...entities }));
     } catch (error) {
       if (!(error instanceof PublishError) || error.code !== 'PUBLISH_PAGE_NOT_FOUND') throw error;
       throw new PublishError(
