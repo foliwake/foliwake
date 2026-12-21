@@ -47,3 +47,8 @@ export function keptOr<T>(runtime: CoreRuntime, site: string, key: string, build
   value.catch(() => entries.get(key) === value && entries.delete(key));
   return value;
 }
+
+/** Drops what is kept for `key`, so the next request builds it again. */
+export function forgetKept(runtime: CoreRuntime, site: string, key: string): void {
+  kept.get(runtime)?.get(site)?.delete(key);
+}

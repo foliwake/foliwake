@@ -16,7 +16,15 @@ type Tree = z.output<typeof treeSchema>;
 /** At most this many pages need attention in the first answer of `/`; `total` says how many there are. */
 const ATTENTION_LIMIT = 500;
 
-const releasesOf = (view: PagesView) => ({ preview: view.preview, live: view.live, editsKnown: view.editsKnown });
+const releasesOf = (view: PagesView) => ({
+  preview: view.preview,
+  live: view.live,
+  editsKnown: view.editsKnown,
+  dataKnown: view.dataKnown,
+});
+
+/** Needs attention: publishing changes it, or a new preview would. */
+const needsAttention = (row: PageRow): boolean => row.publishable || row.edited || row.dataUpdated;
 
 /** The summaries of `folders` and of every folder above them, in path order (the root left out). */
 function foldersAbove(index: FolderIndex, folders: Iterable<string>): FolderSummary[] {
@@ -26,7 +34,7 @@ function foldersAbove(index: FolderIndex, folders: Iterable<string>): FolderSumm
 }
 
 function attentionOf(view: PagesView, answer: (row: PageRow) => PageAnswer): NonNullable<Tree['attention']> {
-  const rows = view.rows.filter((row) => row.publishable || row.edited);
+  const rows = view.rows.filter(needsAttention);
   const shown = rows.slice(0, ATTENTION_LIMIT);
   const folders = foldersAbove(
     view.folders,
@@ -65,7 +73,8 @@ const FILTERS: Record<NonNullable<ListFilter>, (row: PageRow) => boolean> = {
   toPublish: (row) => row.publishable,
   notLive: (row) => row.status === 'new',
   edited: (row) => row.edited,
-  attention: (row) => row.publishable || row.edited,
+  dataUpdated: (row) => row.dataUpdated,
+  attention: needsAttention,
 };
 
 function keeps(filter: ListFilter, source: string | undefined): (row: PageRow) => boolean {

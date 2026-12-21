@@ -13,14 +13,14 @@ import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import type { UsageIndex } from '../bindings/usage.js';
 import { type UsageOrigin, usageIndexOf } from '../bindings/usage-cache.js';
 import { type CodeReleaseId, codeReleaseKey } from '../publish/records.js';
-import type { Site } from '../sites/config.js';
 import type { Store } from '../store/types.js';
 import { readCodeCollections } from './code-configs.js';
 import { releasePictures } from './code-pictures.js';
 import { entityUsage } from './entity-usage.js';
 import { type MarkEntry, type Marking, markPages } from './marking.js';
 import { loadPageEntities, type PageEntities } from './page-entities.js';
-import { siteReading } from './reading.js';
+import type { CollectionReading } from './reading.js';
+import type { PinnedSnapshots } from './table-source.js';
 
 export type Channel = 'preview' | 'live';
 
@@ -81,23 +81,28 @@ async function codePictures(store: Pick<Store, 'get'>, code: CodeReleaseId) {
   return releasePictures(files);
 }
 
-/** The entities derived now for `code`: the selected tables, P6 and the code's pictures; null without collections. */
+/**
+ * The entities derived now for `code`: the tables of `pinned` (the snapshots an answer was keyed by; null: the
+ * selections when first read), P6 and the code's pictures; null without collections.
+ */
 export async function entitiesForCode(
-  site: Site,
+  reading: CollectionReading,
   store: Pick<Store, 'get'>,
   code: string,
+  pinned: PinnedSnapshots | null = null,
 ): Promise<PageEntities | null> {
   const collections = await readCodeCollections(store, code as CodeReleaseId);
   if (collections === null || collections.collections.size === 0) return null;
-  const reading = siteReading(site);
   const pictures = await codePictures(store, code as CodeReleaseId);
-  return loadPageEntities(collections, reading.tables(null), SHELL_LANG, await reading.secrets(), pictures);
+  return loadPageEntities(collections, reading.tables(pinned), SHELL_LANG, await reading.secrets(), pictures);
 }
 
 /** The marks of a channel and what they were computed from. */
 export interface ChannelMarks {
   channel: ChannelEntries;
+  /** The collections derived now; null on a site without the setting, a channel without code, or no collections. */
   entities: PageEntities | null;
+  /** The usage index; null without bound pages. */
   usage: UsageIndex | null;
   /** How the usage index was had; null without bound pages. */
   usageOrigin: UsageOrigin | null;
@@ -106,12 +111,21 @@ export interface ChannelMarks {
 
 const hasBinding = (entry: ChannelEntry) => entry.metadata.entities !== undefined;
 
-/** The "data updated" pages of a channel: none on a site without the setting or without bound pages. */
-export async function channelMarks(site: Site, store: Store, channel: ChannelEntries): Promise<ChannelMarks> {
+/**
+ * The collections derived now and the "data updated" pages of a channel. The collections are derived whenever the
+ * site reads them; the usage index and the marking only when a page is bound. `reading`: how the site reads its
+ * collections now (siteReading), null on a site without the setting `collections`; `pinned`: as entitiesForCode.
+ */
+export async function channelMarks(
+  reading: CollectionReading | null,
+  store: Pick<Store, 'get'> & Partial<Pick<Store, 'head' | 'putCreateOnly'>>,
+  channel: ChannelEntries,
+  pinned: PinnedSnapshots | null = null,
+): Promise<ChannelMarks> {
   const none: ChannelMarks = { channel, entities: null, usage: null, usageOrigin: null, marking: null };
-  if (site.collections !== true || channel.code === null || !channel.entries.some(hasBinding)) return none;
-  const entities = await entitiesForCode(site, store, channel.code);
-  if (entities === null) return none;
+  if (reading === null || channel.code === null) return none;
+  const entities = await entitiesForCode(reading, store, channel.code, pinned);
+  if (entities === null || !channel.entries.some(hasBinding)) return { ...none, entities };
   const { index, origin } = await usageIndexOf(store, entityUsage, channel.siteRelease, channel.entries);
   const marking = await markPages(store, channel.entries, entities, index);
   return { channel, entities, usage: index, usageOrigin: origin, marking };

@@ -14,7 +14,8 @@ export interface EntityId {
 
 /** What a version is to the diff: its record's digests and, when keyed, its index. */
 export interface DiffSide {
-  record: { rules: string; keyed: boolean; listing: string; count: number };
+  /** `collection`: the collection the version is of, when the record is at hand. */
+  record: { rules: string; keyed: boolean; listing: string; count: number; collection?: string };
   index: readonly IndexRow[] | null;
 }
 
