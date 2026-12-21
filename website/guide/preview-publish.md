@@ -177,7 +177,7 @@ pnpm foliwake serve preview                         # review the whole site with
 pnpm foliwake migration commit --expect sr_…@cd_…   # prints the release to roll back to
 ```
 
-On a site with connected sources, if a sync rejects content that is valid only under the new code, run `pnpm foliwake source sync --code cd_…` between the first two steps. It checks that sync against that code. Until the commit, a plain `source sync` and `preview` still use live code and can refuse the same content.
+On a site with connected sources, if a sync rejects content that is valid only under the new code, run `pnpm foliwake source sync --code cd_…` between the first two steps. It checks that sync against that code and, on a site with collections, also reads the tables that code names ([adopt collections](/guide/structured-content#adopt)). Until the commit, a plain `source sync` and `preview` still use live code and can refuse the same content.
 
 `migration prepare` rebuilds every live page. A missing or invalid source stops it, so fix the page or name it with `--remove page-a,page-b`. Pages that are not live stay out unless named with `--add page-c`. If live or the preview changes before the commit, the commit is refused: prepare and review again.
 

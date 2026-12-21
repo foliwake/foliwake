@@ -167,6 +167,33 @@ test('waiting code names a missing file: skipped, live selected', T, async () =>
   assert.ok(warnings(result).includes('COLLECTION_TABLE_MISSING'));
 });
 
+test(
+  "a migration sync's prepared code is read as waiting code is: with the union, and it never blocks",
+  T,
+  async () => {
+    const site = await siteWith();
+    const prepared = codeOf({ extra: ['notes'] });
+    const { result, written } = await sync(site, { live: codeOf(), waiting: null, prepared });
+    assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+    assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title', 'year', 'notes']);
+    assert.equal(written.length, 2, 'a version under each code');
+    const both = {
+      live: codeOf(),
+      waiting: codeOf({ extra: ['colour'] }),
+      prepared: codeOf({ path: 'data/gone.csv' }),
+    };
+    const failed = await sync(site, both);
+    assert.equal(failed.result.status, 'selected', JSON.stringify(failed.result.diagnostics));
+    const message = (code) => failed.result.diagnostics.find((d) => d.code === code)?.message ?? '';
+    assert.match(message('COLLECTION_HEADER'), /^the code waiting in preview: /);
+    assert.match(message('COLLECTION_TABLE_MISSING'), /^the prepared code of the migration: /);
+    assert.deepEqual(errors(failed.result), []);
+    const broken = await sync(site, { live: codeOf(), waiting: null, preparedProblems: ['its collections cannot be'] });
+    assert.equal(broken.result.status, 'selected');
+    assert.match(broken.result.diagnostics[0].message, /^the prepared code of the migration: its collections/);
+  },
+);
+
 test('live code decides: a missing file, a bad row or a missing header fails the sync', T, async () => {
   const missing = await sync(await siteWith(null), { live: codeOf(), waiting: null });
   assert.notEqual(missing.result.status, 'selected');

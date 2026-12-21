@@ -561,6 +561,14 @@ by the sync of the source they name, and stored with its snapshot:
   that names this source is a request; requests for one path are read once, with the union of their columns. The
   live code's record must be present, of its schema and hash to its ID, and its files must read back: otherwise
   the sync fails, and never selects a snapshot without the tables the live code needs.
+- **The prepared code of a migration.** A sync that checks pages against prepared code (`source sync --code <cd>`,
+  `sources.sync` with `validationCode`) also reads the `models/` and `collections/` of that code, when it is neither
+  the live nor the waiting code, so a migration preview can read the tables that code names before anything goes
+  live (`migration prepare` reads only the selected snapshot). Its requests are treated exactly as the waiting
+  code's in everything below: they are told to the plugin as waiting-only paths, never block live, spend the waiting
+  code's requests and bytes, and get warnings that name the prepared code. Where the waiting and the prepared code
+  read one path, their columns form one union with the live columns; a failure of that union reads the path with the
+  live columns alone, and both get the warning. A plain sync reads no prepared code.
 - **Exact files.** The plugin is told the paths (`SessionContext.tableFiles`, and `waitingTableFiles`: those only
   the waiting code names). A source that downloads a selection downloads exactly the live code's paths with its
   pages (git-markdown: `include.paths`); a path only the waiting code names is read apart, against the same
@@ -988,8 +996,12 @@ function, one pure function over the two rules blobs (§4.2), and the whole comp
 - "No" means the version cannot answer under the new rules: it may hold a row the new `rows` rule excludes, or values
   that were private when read. For such a page the migration preview reads the selected raw table again under the new
   code (§5.5), as any preview does, and binds the version it derives. When the raw table lacks a column the new code
-  maps, the page has the error `COLLECTION_NEEDS_SYNC` and the commit is refused: sync first, which disturbs no live
-  preview. A collection the new code no longer has is not read again: a reference to it is `COLLECTION_REMOVED`.
+  maps, the page has the error `COLLECTION_NEEDS_SYNC` and the commit is refused: sync against the new code first
+  (`--code`, §5.5), which disturbs no live preview. A collection the new code no longer has is not read again: a
+  reference to it is `COLLECTION_REMOVED`.
+- **A collection live code does not have** (a site adopting collections, or a new one) has no table in a snapshot
+  that only live and waiting code chose: a sync against the new code (`--code`, §5.5) reads it, so the migration can
+  be prepared and reviewed while live code stays as it is. No code release is needed first.
 - **Data read again.** After preparation, a live page whose prepared binding names another version of a collection than
   its live binding, or a collection its live binding does not name at all (a `ref` the new display shows, say; its live
   version is then recorded as absent), shows data read again (data updated). Found from the bindings, so a page the

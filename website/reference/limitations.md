@@ -169,7 +169,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   code release that changes what a model or collection allows keeps live pages as they are and only warns
   (`COLLECTION_CONFIG_CHANGED`): a field it makes private stays in published pages until they are published again. A
   migration reads the table again for pages whose versions the new rules cannot read: when the table lacks a newly
-  mapped column, sync first. There is no migration language. No key aliases: a renamed key
+  mapped column, or the new code names a table live code does not read, sync with `--code` first. Where the code
+  waiting in preview and the prepared code of such a sync read one table, a failure that one of them causes reads it
+  with the live columns alone for both. There is no migration language. No key aliases: a renamed key
   is a removed entity and a new one. Tables are read-only: nothing is written back. A table a collection reads cannot be
   offered as a download. Nothing deletes old versions of tables yet; they stay in the site's store. The secret check of
   a table compares the credential values the site configuration names (storage keys, tokens, zone IDs, app hook secrets,

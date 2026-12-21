@@ -160,7 +160,7 @@ function sameInput(read: TableRead, request: TableRequest, bytes: Uint8Array, in
 
 function waitingAlone(read: TableRead, request: TableRequest, code: string, why: string, detail: FailureDetail = {}) {
   const operation = operationOf(request);
-  read.report('waiting', code, `${tableLabel(request)}: ${why}; read with the live columns alone`, {
+  read.reportOthers(request, code, `${tableLabel(request)}: ${why}; read with the live columns alone`, {
     operation,
     ...detail,
   });

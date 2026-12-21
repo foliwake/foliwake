@@ -182,6 +182,24 @@ test('live code that cannot be verified stops the sync; waiting code that cannot
   assert.match(configs.problems[0], /code waiting in preview cannot be read/);
 });
 
+test('the prepared code of `sync --code` is read apart, once, and never stops the sync', T, async () => {
+  const live = codeReleaseId({ schema: 'code-release/1', files: {} });
+  const prepared = `cd_${'c'.repeat(64)}`;
+  const store = await storeWithCode({ waiting: prepared });
+  const configs = await readCollectionConfigs(store, prepared);
+  assert.equal(configs.prepared, undefined, 'the waiting code is read once, as waiting code');
+  assert.match(configs.problems[0], /code waiting in preview cannot be read/);
+  assert.equal(configs.preparedProblems, undefined);
+  const unreadable = await readCollectionConfigs(await storeWithCode({ waiting: live }), prepared);
+  assert.equal(unreadable.prepared, undefined);
+  assert.match(unreadable.preparedProblems[0], /its collections cannot be read: code release cd_c+ has no record/);
+  assert.equal(unreadable.problems, undefined, 'live code in preview waits for nothing');
+  assert.deepEqual(Object.keys(await readCollectionConfigs(await storeWithCode({ waiting: live }), live)).sort(), [
+    'live',
+    'waiting',
+  ]);
+});
+
 test('a data link to a reserved collection input is refused in a build', T, async () => {
   const dir = await folderWithTable();
   const root = path.join(dir, 'content');

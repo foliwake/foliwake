@@ -440,6 +440,24 @@ still references it fails when previewed (`COLLECTION_REMOVED`): remove the refe
 
 A full `foliwake release rollback` brings back pages and code that were live together; it asks nothing.
 
+## Adopt collections on a live site {#adopt}
+
+A site that already has live pages turns collections on with a migration, so every page is reviewed with the new code
+before it goes live. This also holds for a collection that live code does not have yet.
+
+1. Turn the setting on: `foliwake site set collections '{}'`. Nothing changes until code has collections.
+2. Add the models, the collections and their tables, and prepare the code: `foliwake code prepare` prints `cd_…`.
+3. Sync against that code: `foliwake source sync --code cd_…`. A sync reads the tables of live code and of the code
+   waiting in preview; with `--code` it also reads the tables the prepared code names. A problem with one of them is a
+   warning and never stops the sync, so read its warnings: a table the sync could not read is missing in the next step.
+4. `foliwake migration prepare cd_…` rebuilds every page with the new code and binds the references; live does not
+   change. Review the preview.
+5. `foliwake migration commit --expect sr_…@cd_…` makes exactly the reviewed pages and code live.
+
+You do not need `foliwake code release` first. If the tables change after step 3, sync with `--code` again before
+step 4. A plain `source sync` keeps the tables the prepared code names once the migration waits in preview: that
+code is then the code waiting in preview.
+
 ## More {#more}
 
 - The contract: [structured-content.md](https://github.com/foliwake/foliwake/blob/main/docs/contracts/structured-content.md).

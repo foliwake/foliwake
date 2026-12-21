@@ -39,10 +39,12 @@ export const TABLES_DIR = 'tables';
 export interface TablePlan {
   live: CollectionSite | null;
   waiting: CollectionSite | null;
+  /** The prepared code a migration sync names (`sync --code`), when it is neither live nor waiting. */
+  prepared?: CollectionSite | null;
   requests: TableRequest[];
   problems: RequestProblem[];
-  /** Why the waiting code's collections could not be read. */
-  codeProblems: string[];
+  /** Why the collections of the waiting or the prepared code could not be read. */
+  codeProblems: { role: Exclude<CodeRole, 'live'>; message: string }[];
 }
 
 /** A version the sync derived and stored, with the code it was derived for (its ID only: rows are not held). */
@@ -68,7 +70,11 @@ export interface SnapshotBudget {
   max: number;
 }
 
-const WAITING = 'the code waiting in preview';
+/** How a warning names the code it is about; live code's errors need no name. */
+const NAMES: Record<Exclude<CodeRole, 'live'>, string> = {
+  waiting: 'the code waiting in preview',
+  prepared: 'the prepared code of the migration',
+};
 
 /** The file of a raw table in a snapshot folder. */
 export function tableFile(snapshotDir: string, digest: string): string {
@@ -92,7 +98,7 @@ export class TableRead {
 
   report(role: CodeRole, code: string, message: string, detail: FailureDetail = {}): void {
     const severity = role === 'live' ? 'error' : 'warning';
-    const text = role === 'live' ? message : `${WAITING}: ${message}`;
+    const text = role === 'live' ? message : `${NAMES[role]}: ${message}`;
     const { operation = 'readTableFile', fix, retryable, retryAfterMs } = detail;
     const advice = {
       ...(typeof fix === 'string' ? { fix: this.job.redact(fix) } : {}),
@@ -111,7 +117,7 @@ export class TableRead {
     this.diagnostics.push(warning);
   }
 
-  /** A failure of a request: an error for each live collection, a warning for each waiting one. */
+  /** A failure of a request: an error for each live collection, a warning for each of other code. */
   failRequest(request: TableRequest, code: string, message: string, detail: FailureDetail = {}): void {
     const full = { operation: operationOf(request), ...detail };
     for (const role of new Set(request.wanted.map((w) => w.role))) {
@@ -187,6 +193,15 @@ export class TableRead {
     this.job.options.tableSeams?.held?.(this.holding);
   }
 
+  /**
+   * A failure that only the columns other code adds causes: a warning for each code but live that reads the path.
+   */
+  reportOthers(request: TableRequest, code: string, message: string, detail: FailureDetail = {}): void {
+    for (const role of new Set(request.wanted.map((w) => w.role))) {
+      if (role !== 'live') this.report(role, code, message, detail);
+    }
+  }
+
   /** Derives every collection a path serves, and stores each version at once: no rows are held after it. */
   async deriveAll(request: TableRequest, table: RawTable): Promise<void> {
     for (const wanted of request.wanted) {
@@ -207,7 +222,7 @@ export class TableRead {
   }
 }
 
-/** A version goes to the store before anything is selected; a waiting version that cannot be written is a warning. */
+/** A version goes to the store before anything is selected; another code's version not written is a warning. */
 export async function storeVersion(read: TableRead, role: CodeRole, derived: Derived): Promise<void> {
   const write = read.job.options.collectionVersions;
   try {
@@ -216,6 +231,6 @@ export async function storeVersion(read: TableRead, role: CodeRole, derived: Der
   } catch (error) {
     if (role === 'live' || read.job.controller.signal.aborted) throw error;
     const why = error instanceof Error ? error.message : String(error);
-    read.report('waiting', 'COLLECTION_VERSION_UNWRITTEN', `version ${derived.version.id} was not stored: ${why}`);
+    read.report(role, 'COLLECTION_VERSION_UNWRITTEN', `version ${derived.version.id} was not stored: ${why}`);
   }
 }

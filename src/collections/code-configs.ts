@@ -1,6 +1,6 @@
 // The collections a sync job captures at acceptance (docs/contracts/structured-content.md §5.5): those of the live
-// code release, and of the code waiting in preview when the preview holds new code. Read from the site's store; a
-// damaged release is reported, never replaced by a guess.
+// code release, of the code waiting in preview when the preview holds new code, and of the prepared code a migration
+// sync names (`sync --code`). Read from the site's store; a damaged release is reported, never replaced by a guess.
 import type { CollectionSite } from '@foliwake/tabular-core';
 
 import { readListedCodeFile } from '../publish/code-artifact.js';
@@ -63,26 +63,48 @@ export async function readCodeCollections(
   return collectionSiteOf(await releaseCollectionFiles(listed, read));
 }
 
-/** The collections of the code waiting in preview, or null when the preview holds no new code. */
-async function waitingCollections(store: Pick<Store, 'get'>, liveCode: CodeReleaseId): Promise<CollectionSite | null> {
+/** The code waiting in preview, or null when the preview holds no new code. */
+async function waitingCode(store: Pick<Store, 'get'>, liveCode: CodeReleaseId): Promise<CodeReleaseId | null> {
   const preview = await siteReleaseOf(store, PREVIEW_KEY);
-  if (preview === null || !isPendingCode(preview, liveCode)) return null;
-  return readCodeCollections(store, preview.code_release);
+  return preview === null || !isPendingCode(preview, liveCode) ? null : preview.code_release;
+}
+
+/** The waiting code (when found) and its collections; whatever fails is a problem, never a stop. */
+async function withWaiting(store: Pick<Store, 'get'>, liveCode: CodeReleaseId) {
+  let code: CodeReleaseId | null = null;
+  try {
+    code = await waitingCode(store, liveCode);
+    return { code, waiting: code === null ? null : await readCodeCollections(store, code) };
+  } catch (error) {
+    const problem = `the collections of the code waiting in preview cannot be read: ${(error as Error).message}`;
+    return { code, waiting: null, problems: [problem] };
+  }
+}
+
+/** The prepared code's collections when it is new code; whatever fails is a problem, never a stop. */
+async function withPrepared(store: Pick<Store, 'get'>, prepared: CodeReleaseId, known: (CodeReleaseId | null)[]) {
+  if (known.includes(prepared)) return {};
+  try {
+    return { prepared: await readCodeCollections(store, prepared) };
+  } catch (error) {
+    return { preparedProblems: [`its collections cannot be read: ${(error as Error).message}`] };
+  }
 }
 
 /**
- * The collections of the live code and of the code waiting in preview. A live code that cannot be read throws: the
- * sync then fails, and never selects a snapshot without the tables live code needs. Anything about the waiting
- * code (finding the preview, its record, its files) is reported and never stops the sync.
+ * The collections of the live code, of the code waiting in preview and, for a migration sync, of its prepared code.
+ * A live code that cannot be read throws: the sync then fails, and never selects a snapshot without the tables live
+ * code needs. Anything about the waiting or the prepared code (finding the preview, a record, its files) is reported
+ * and never stops the sync. Prepared code that is live or waiting already is read once, in that role.
  */
-export async function readCollectionConfigs(store: Pick<Store, 'get'>): Promise<CollectionConfigs> {
+export async function readCollectionConfigs(
+  store: Pick<Store, 'get'>,
+  prepared: CodeReleaseId | null = null,
+): Promise<CollectionConfigs> {
   const live = await siteReleaseOf(store, LIVE_KEY);
   if (live === null) return { live: null, waiting: null };
   const configs: CollectionConfigs = { live: await readCodeCollections(store, live.code_release), waiting: null };
-  try {
-    return { ...configs, waiting: await waitingCollections(store, live.code_release) };
-  } catch (error) {
-    const problem = `the collections of the code waiting in preview cannot be read: ${(error as Error).message}`;
-    return { ...configs, problems: [problem] };
-  }
+  const { code, ...waiting } = await withWaiting(store, live.code_release);
+  if (prepared === null) return { ...configs, ...waiting };
+  return { ...configs, ...waiting, ...(await withPrepared(store, prepared, [live.code_release, code])) };
 }
