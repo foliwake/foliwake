@@ -26,6 +26,8 @@ export interface UsageIndex {
   site_release: string;
   /** The digest of the sorted `[page, uses record digest]` pairs it was built from (`usesPairsDigest`). */
   bindings: Digest;
+  /** The digest of the canonical JSON of `uses` (`usesPayloadDigest`): a stored index is whole only when it holds. */
+  payload: Digest;
   /** Pages with a binding of the domain. */
   pages: number;
   /** Name → key → the pages that use it, sorted; key `*`: the pages that use the whole. */
@@ -109,7 +111,7 @@ export async function buildUsageIndex(
 ): Promise<UsageIndex> {
   const digests = usesDigests(usage.domain, entries);
   const records = await keysByRecord(store, usage, digests.values());
-  const index: UsageIndex = {
+  const index: Omit<UsageIndex, 'payload'> = {
     schema: USAGE_SCHEMA,
     domain: usage.domain,
     site_release: siteRelease,
@@ -123,7 +125,12 @@ export async function buildUsageIndex(
     if (keys === null) index.unknown.push(page);
     else for (const used of keys) addUse(index.uses, used, page);
   }
-  return index;
+  return { ...index, payload: usesPayloadDigest(index.uses) };
+}
+
+/** The digest of the canonical JSON of an index's `uses`. */
+export function usesPayloadDigest(uses: UsageIndex['uses']): Digest {
+  return digestRecord(uses);
 }
 
 /** The pages that use `key` of `name`. */

@@ -47,7 +47,7 @@ export default class CollectionStatus extends DirectCommand {
     if (status === null) this.log(`The site has no ${channel} release yet.`);
     else for (const line of statusLines(status)) this.log(line);
     const preview = flags.preview && status !== null ? await this.previewMarked(status, flags) : undefined;
-    return preview === undefined ? statusJson(status) : { status: statusJson(status), preview };
+    return preview === undefined ? statusJson(status) : { status, preview };
   }
 
   /**

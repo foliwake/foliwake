@@ -40,9 +40,10 @@ export function statusLines(status: CollectionStatus): string[] {
   return lines;
 }
 
-/** The --json result of `collection status`. */
+/** The --json result of `collection status`: the status, or `{ status: null }` when the channel has no release. */
 export function statusJson(status: CollectionStatus | null) {
-  return status;
+  // oclif prints a --json result only when it is truthy: a channel without a release is { status: null }.
+  return status ?? { status: null };
 }
 
 /** How many pages use an entity: exact, "at least" when some pages are unknown, nothing when not known. */
