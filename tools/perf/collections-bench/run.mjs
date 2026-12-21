@@ -7,6 +7,8 @@ import { appendFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 
+import { entryDigest } from '@foliwake/versioned-repository/foliwake-records';
+
 import { NO_PUBLISHED, makeSite } from '../../../test/sources/helpers.js';
 import { readCollectionConfigs } from '../../../dist/collections/code-configs.js';
 import { tableOnlyChange } from '../../../dist/collections/snapshot-change.js';
@@ -42,7 +44,7 @@ async function json(store, key) {
   return object.status === 'ok' ? JSON.parse(object.body.toString('utf8')) : null;
 }
 
-/** A channel's content release: its entries by path and its size in bytes. */
+/** A channel's content release: its entries by path, its HTML contract and its size in bytes. */
 async function channelRecord(store, channel) {
   const prefix = channel === 'preview' ? 'preview/' : '';
   const ref = await json(store, `refs/${channel}.json`);
@@ -50,7 +52,8 @@ async function channelRecord(store, channel) {
   const object = await store.get(`${prefix}content-releases/${sr.content_release}.json`);
   const record = JSON.parse(object.body.toString('utf8'));
   const byPath = new Map(Object.entries(record.entries));
-  return { siteRelease: ref.site_release, bytes: object.body.length, entries: byPath };
+  const { html_contract: htmlContract } = record;
+  return { siteRelease: ref.site_release, bytes: object.body.length, entries: byPath, htmlContract };
 }
 
 /** What a publisher reads collections with: the tables of the snapshots an operation pinned. */
@@ -118,7 +121,33 @@ const publish = (bench, inputs, pages, siteRelease) =>
     done('publish', await p.publish({ requestedBy: 'bench', inputs, pages, expect: { preview: siteRelease } })),
   );
 
-const status = (bench) => collectionStatus(bench.reading, bench.store, 'preview');
+/** Page bodies and media: what marking must never read (`preview/blobs/…`, `blobs/…`, `media/…`). */
+const PAGE_OBJECT = /^(preview\/)?(blobs|media)\//;
+
+/** The store as status reads it, counting every read and the page objects among them. */
+function countingReads(store) {
+  const reads = { total: 0, pageObjects: 0 };
+  const count =
+    (read) =>
+    async (key, ...rest) => {
+      reads.total += 1;
+      if (PAGE_OBJECT.test(key)) reads.pageObjects += 1;
+      return read(key, ...rest);
+    };
+  const view = {
+    get: count(store.get.bind(store)),
+    head: count(store.head.bind(store)),
+    putCreateOnly: store.putCreateOnly.bind(store),
+  };
+  return { view, reads };
+}
+
+/** The status of the preview, and the store reads it made. */
+async function status(bench) {
+  const { view, reads } = countingReads(bench.store);
+  const result = await collectionStatus(bench.reading, view, 'preview');
+  return { ...result, reads };
+}
 
 /** The paths of the pages that show event `key`: those whose two events include it, and the page of 2 000 uses. */
 function pagesShowing(key, { pages, entities }) {
@@ -138,13 +167,16 @@ async function editRows(bench, edit) {
 const RENAMED = { e00010: { title: 'Event 10, renamed' } };
 
 /** Entry digests (body, metadata) of every page by path, to tell which entries an operation changed. */
+/** The production entry digest of every page by path. */
 function digests(record) {
-  return new Map([...record.entries].map(([id, entry]) => [id, JSON.stringify([entry.body, entry.metadata])]));
+  return new Map([...record.entries].map(([at, entry]) => [at, entryDigest(entry, record.htmlContract)]));
 }
 
+/** The paths whose entry was added, removed or changed between two records. */
 function changedEntries(before, after) {
-  const a = digests(before);
-  return [...digests(after)].filter(([id, digest]) => a.get(id) !== digest).map(([id]) => id);
+  const [a, b] = [digests(before), digests(after)];
+  const paths = new Set([...a.keys(), ...b.keys()]);
+  return [...paths].filter((at) => a.get(at) !== b.get(at)).sort();
 }
 
 /** The binding sizes of the two pages at the caps: the most uses, and every collection under long names. */
@@ -185,7 +217,8 @@ async function oneChangedRow(bench, times, sizes) {
   await timed(times, 'publishMarked', () => publish(bench, inputs, ids, previewed.siteRelease));
   const changed = changedEntries(before, after).sort();
   sizes.usageIndexBytes = (await bench.store.get(`bindings/v1/entities/usage/${before.siteRelease}.json`)).body.length;
-  return { key, expected, marked, cold: cold.usage, warm: warm.usage, compared: warm.pages.compared, changed };
+  const reads = { cold: cold.reads, warm: warm.reads };
+  return { key, expected, marked, cold: cold.usage, warm: warm.usage, compared: warm.pages.compared, changed, reads };
 }
 
 /** A field no page shows is edited: nothing is marked, and a full preview changes no entry. */

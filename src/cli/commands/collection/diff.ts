@@ -37,7 +37,7 @@ export default class CollectionDiff extends DirectCommand {
     const { selectSite } = await import('../../../sites/config.js');
     const { openStore } = await import('../../../store/index.js');
     const { siteReading } = await import('../../../collections/reading.js');
-    const { collectionDiffs } = await import('../../../collections/status.js');
+    const { collectionDiffs } = await import('../../../collections/collection-diff.js');
     const { CollectionProblem } = await import('../../../collections/table-source.js');
     const { VersionUnavailable } = await import('../../../collections/stored-versions.js');
     const { diffLines } = await import('../../render/collection-status.js');

@@ -64,3 +64,20 @@ test('a page whose uses record is gone is marked; the others are compared as usu
     await site.close();
   }
 });
+
+test(
+  'a kept view is dropped when its data marks could not be told, so the next request builds it again',
+  T,
+  async () => {
+    const { forgetKept, keptOr } = await import('../../dist/core/pages/view-cache.js');
+    const runtime = {};
+    let builds = 0;
+    const build = async () => ({ dataKnown: ++builds > 1 });
+    const first = await keptOr(runtime, 'site', 'key', build);
+    assert.equal(first.dataKnown, false);
+    forgetKept(runtime, 'site', 'key');
+    assert.equal((await keptOr(runtime, 'site', 'key', build)).dataKnown, true);
+    assert.equal((await keptOr(runtime, 'site', 'key', build)).dataKnown, true, 'a whole view is kept');
+    assert.equal(builds, 2);
+  },
+);

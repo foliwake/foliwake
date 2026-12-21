@@ -8,9 +8,10 @@ export default class CollectionStatus extends DirectCommand {
 
   static description =
     "For the preview (or live), each collection's version derived now from the selected tables, the versions the " +
-    'pages are bound to, and the pages whose shown values differ, with the references as they wrote them. Marking ' +
-    'reads the usage index of the release (built from the uses records when missing) and no page body. Nothing is ' +
-    'rebuilt by itself: with --preview the marked pages are previewed, and more than 200 of them need --yes.';
+    'pages are bound to, and the pages whose shown values differ. A reference is named by its collection and a short ' +
+    'hash of its key (events:#1a2b…), never by its key or a value. Marking reads the usage index of the release ' +
+    '(built from the uses records when missing) and no page body. Nothing is rebuilt by itself: with --preview the ' +
+    'marked pages are previewed, and more than 200 of them need --yes; with --json both results are one document.';
 
   static examples = [
     '<%= config.bin %> collection status',
@@ -45,18 +46,32 @@ export default class CollectionStatus extends DirectCommand {
     const status = await collectionStatus(reading, openStore(site.store), channel);
     if (status === null) this.log(`The site has no ${channel} release yet.`);
     else for (const line of statusLines(status)) this.log(line);
-    if (flags.preview && status !== null) await this.previewMarked(status, flags);
-    return statusJson(status);
+    const preview = flags.preview && status !== null ? await this.previewMarked(status, flags) : undefined;
+    return preview === undefined ? statusJson(status) : { status: statusJson(status), preview };
   }
 
-  /** Previews the marked pages, behind the bulk guard. */
-  private async previewMarked(status: Status, flags: { yes: boolean; site?: string; config?: string }): Promise<void> {
+  /**
+   * Previews the marked pages, behind the bulk guard. With --json the preview's own JSON result is captured and
+   * returned, so the command prints one JSON document.
+   */
+  private async previewMarked(status: Status, flags: PreviewFlags): Promise<unknown> {
     const { bulkPreviewRefusal } = await import('../../../collections/bulk-guard.js');
     const pages = [...status.pages.marked, ...status.pages.unknown].map((page) => page.id);
-    if (pages.length === 0) return this.log('No page to preview.');
+    if (pages.length === 0) return void this.log('No page to preview.');
     const refusal = bulkPreviewRefusal(pages.length, flags.yes);
     if (refusal !== null) this.error(refusal, { exit: 1 });
     const { runContentCommand } = await import('../../content-command.js');
-    await runContentCommand('preview', pages, { site: flags.site, config: flags.config });
+    const preview = () =>
+      runContentCommand('preview', pages, { site: flags.site, config: flags.config, json: flags.json });
+    if (!flags.json) return void (await preview());
+    const { capturedJson } = await import('../../captured-json.js');
+    return capturedJson(preview);
   }
+}
+
+interface PreviewFlags {
+  yes: boolean;
+  json?: boolean;
+  site?: string;
+  config?: string;
 }
