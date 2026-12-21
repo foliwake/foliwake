@@ -4,8 +4,8 @@
 // changed or removed entity, or the whole collection. Only those candidates are compared use by use with
 // `pageDataUpdated`, so a changed field that no page reads marks nothing, and an unrelated page is never read.
 // A picture is not in a collection version: the code a release was compiled with may ship another picture at the same
-// path. So the pages of a collection whose display shows a picture are compared even when its version is the same
-// (a `ref` target's collection is bound by the page too, so its pictures count as well).
+// path. So every page of a collection whose display shows a picture is compared, whatever the versions say: equal,
+// or different for another row (a `ref` target's collection is bound by the page too, so its pictures count).
 import { diffVersions, displayFields, type VersionDiff } from '@foliwake/tabular-core';
 
 import { boundedMap, pagesUsing, pagesUsingWhole, type UsageIndex, USAGE_CONCURRENCY } from '../bindings/usage.js';
@@ -73,8 +73,8 @@ function differ(store: Pick<Store, 'get'>, entities: PageEntities): Diffs {
   const pictures = pictureCollections(entities);
   return async ({ name, version }) => {
     const now = entities.collections.get(name);
-    if (now?.kind !== 'derived') return null;
-    if (now.version.id === version) return pictures.has(name) ? null : 'same';
+    if (now?.kind !== 'derived' || pictures.has(name)) return null;
+    if (now.version.id === version) return 'same';
     if (!sides.has(version)) sides.set(version, storedDiffSide(store, version));
     try {
       return diffVersions(await sides.get(version)!, derivedDiffSide(now.version));

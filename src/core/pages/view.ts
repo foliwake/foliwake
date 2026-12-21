@@ -33,6 +33,8 @@ export interface PagesView {
   editsKnown: boolean;
   /** Whether `dataUpdated` could be told (the preview's code, tables and records were read). */
   dataKnown: boolean;
+  /** Whether the view may be kept: its marks were told with every collection derived (data-updated.ts). */
+  dataKeep: boolean;
   /** Every page, sorted by path. */
   rows: readonly PageRow[];
   /** The preview's pages by ID. */
@@ -75,8 +77,13 @@ async function buildView(
   const rows = pageRows({ preview, live, chrome, sourceOf, edited: edited.pages, dataUpdated: data.pages });
   const previewPages = new Map(rows.filter((row) => row.status !== 'live-only').map((row) => [row.id, row]));
   const folders = buildFolders(rows);
-  const known = { editsKnown: edited.known, dataKnown: data.known };
+  const known = { editsKnown: edited.known, dataKnown: data.known, dataKeep: data.keep };
   return { preview: refs.preview, live: refs.live, ...known, rows, previewPages, folders };
+}
+
+/** Whether a built view may be kept for its releases and selections; else the next request builds it again. */
+export function keepsView(view: Pick<PagesView, 'dataKnown' | 'dataKeep'>): boolean {
+  return view.dataKnown && view.dataKeep;
 }
 
 /** The selections a view is kept for, as the snapshots its tables are read from. */
@@ -107,7 +114,7 @@ export async function readView(
   const selections = await readSelections(site);
   const key = JSON.stringify([refs.preview, refs.live, selections]);
   const view = await keptOr(runtime, siteId, key, () => buildView(site, store, refs, selections));
-  // A view whose data marks could not be told is answered, never kept: the next request tries again.
-  if (!view.dataKnown) forgetKept(runtime, siteId, key);
+  // A view whose data marks could not be told, or were told with a collection that failed, is answered, never kept.
+  if (!keepsView(view)) forgetKept(runtime, siteId, key);
   return { ...view, links: linkBases(site) };
 }
