@@ -120,7 +120,10 @@ function scopeMissing(bound: BoundCollection, ref: string): EntityProblem {
  * written, which may hold that very value as its key: the source, path, row and field, and the position.
  */
 function unavailableProblem(ref: string, item: UnavailableCollection, through = ''): EntityProblem {
-  const fix = 'Fix its table, sync the source, and preview again.';
+  const fix =
+    item.code === 'COLLECTION_REMOVED'
+      ? 'Remove the reference, or bring the collection back in the site code, and preview again.'
+      : 'Fix its table, sync the source, and preview again.';
   if (item.code === 'COLLECTION_SECRET') {
     const message = `A reference to the collection "${item.name}" cannot be shown: ${item.message}.`;
     return { code: item.code, message, fix };

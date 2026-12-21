@@ -57,7 +57,7 @@ const pagesBuilt = (event: PublishProgress): void => {
 
 const list = (ids: readonly string[]) => (ids.length > 10 ? `${ids.slice(0, 10).join(', ')} and ${ids.length - 10} more` : ids.join(', '));
 
-/** The automatic checks before a release: every page built, none with problems, the code fits them, the prepare is what is in preview. */
+/** The automatic checks before a release: every page built, none with problems, the code fits them, the prepare is what is in preview, no data read again. */
 export function deployGates(input: { rev: string; codeRelease: string; previewRelease: string }, preview: { site_release: string; code_release: string; preview_update?: string; source_revision?: string } | null, review: MigrationReview, scrub: Scrub): Gate[] {
   const prepared = preview !== null && preview.site_release === input.previewRelease && preview.code_release === input.codeRelease && preview.preview_update === 'migration' && review.migration && preview.source_revision === `git:${input.rev}`;
   return [
@@ -77,7 +77,16 @@ export function deployGates(input: { rev: string; codeRelease: string; previewRe
           : messageScrub(scrub)(review.contract),
     },
     { gate: 'live', ok: review.preparedOn === review.liveSiteRelease, detail: review.preparedOn === review.liveSiteRelease ? `Live is still ${review.liveSiteRelease}, as when the pages were rebuilt.` : `Live changed since the rebuild (now ${review.liveSiteRelease}).` },
+    dataGate(review),
   ];
+}
+
+/** Pages whose data the rebuild read again under the new code (structured-content.md §6.8): a person reviews them. */
+function dataGate(review: MigrationReview): Gate {
+  const refreshed = review.dataRefreshed;
+  if (refreshed.length === 0) return { gate: 'data', ok: true, detail: 'Every page shows the data it shows on live.' };
+  const what = refreshed.map(({ collection, pages }) => `"${collection}" (${list(pages)})`).join('; ');
+  return { gate: 'data', ok: false, detail: `The new code reads these collections under other rules, so these pages show data read again; review them in the preview and release by hand: ${what}.` };
 }
 
 function answerOf(input: z.output<typeof codeDeployInput>, mode: CodeDeploy['mode'], operation: string): CodeDeploy {

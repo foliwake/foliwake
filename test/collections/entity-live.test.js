@@ -1,8 +1,8 @@
 // Bound pages and the code they go live with (structured-content.md §6.7, §6.8). A mapping change is not a rules
 // change: a kept binding publishes on the new code. Without pending code the whole entry is compared, so changed
-// HTML under equal source and bindings is refused. Code that changes the rules of a collection live pages are bound
-// to is refused on every path that brings code live. The binding of a page that shows 50 collections with the
-// longest names fits its cap. The retention walk names what retained channels bind.
+// HTML under equal source and bindings is refused. The binding of a page that shows 50 collections with the longest
+// names fits its cap. The retention walk names what retained channels bind. Code that changes the rules of a
+// collection live pages are bound to: entity-model-changes.test.js.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -15,12 +15,10 @@ import {
   collection,
   done,
   entitySite,
-  MODEL,
   page,
   preparedCode,
   previewed,
   publishReviewed,
-  READY,
   ROWS,
   T,
 } from './entity-site.js';
@@ -65,28 +63,6 @@ test('without pending code, changed HTML under equal source and bindings is refu
     await site.reopen({});
     done(await publishReviewed(site, ['history'], reviewed));
     assert.deepEqual((await site.live('history')).metadata.entities, entry.metadata.entities);
-  } finally {
-    await site.close();
-  }
-});
-
-test('code that changes the rules of bound live pages is refused on every path that brings code live', T, async () => {
-  const site = await entitySite({ pages: { history: QLD } });
-  try {
-    const fields = MODEL.fields.map((f) => (f.name === 'title' ? { ...f, maxLength: 500 } : f));
-    const longer = await preparedCode(site, { model: { ...MODEL, fields } }, 'longer titles');
-    const original = (await site.json(`site-releases/${(await site.json('refs/live.json')).site_release}.json`))
-      .code_release;
-    done(await site.publisher.promoteCode({ codeRelease: longer, requestedBy: 'test' })); // nothing bound yet
-    done(await publishReviewed(site, ['history'], await previewed(site)));
-    const rolledBack = await site.publisher.rollbackCode({ to: original, requestedBy: 'test' });
-    assert.equal(codeOf(rolledBack), 'PUBLISH_COLLECTION_RULES_CHANGED', JSON.stringify(rolledBack));
-    assert.match(rolledBack.message, /"events" \(live pages history\)/);
-    const migration = await site.publisher.prepareMigration({ codeRelease: original, requestedBy: 'test' });
-    assert.equal(codeOf(migration), 'PUBLISH_COLLECTION_RULES_CHANGED', JSON.stringify(migration));
-    const narrowed = await preparedCode(site, { config: collection({ rows: READY }) }, 'ready rows only');
-    const promoted = await site.publisher.promoteCode({ codeRelease: narrowed, requestedBy: 'test' });
-    assert.equal(codeOf(promoted), 'PUBLISH_COLLECTION_RULES_CHANGED', JSON.stringify(promoted));
   } finally {
     await site.close();
   }

@@ -166,9 +166,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   it has no filter control, no per-folder count and no action to preview only the marked pages (the Pages API has the
   filter and the counts; `foliwake collection status --preview` previews them); an edit of a working folder's table shows on the Pages screen after the next
   preview or sync. The usage index of a preview is built at the first status read after it, not by the preview. A
-  code release that changes what a model or collection allows (fields, types, the row
-  rule, the key, the scope), or removes a collection, is refused while live pages show that collection
-  (`PUBLISH_COLLECTION_RULES_CHANGED`): change the pages first, or wait for model changes. No key aliases: a renamed key
+  code release that changes what a model or collection allows keeps live pages as they are and only warns
+  (`COLLECTION_CONFIG_CHANGED`): a field it makes private stays in published pages until they are published again. A
+  migration reads the table again for pages whose versions the new rules cannot read: when the table lacks a newly
+  mapped column, sync first. There is no migration language. No key aliases: a renamed key
   is a removed entity and a new one. Tables are read-only: nothing is written back. A table a collection reads cannot be
   offered as a download. Nothing deletes old versions of tables yet; they stay in the site's store. The secret check of
   a table compares the credential values the site configuration names (storage keys, tokens, zone IDs, app hook secrets,

@@ -5,14 +5,15 @@ Status: **draft.** The file formats, `project`, `derive`, the records and their 
 captures `models/` and `collections/` in code releases and, on a site with the setting `collections`, reads the
 table files they name at sync and derives their versions (§5.4, §5.5). On such a site **a page renders references
 to entities in text**, binds the versions it was rendered from (§6), and **goes live built from the versions it was
-reviewed with** (§6.7); a rollback restores pages with their bindings. Until model changes are supported, code that
-changes the rules of a collection live pages are bound to is refused (§6.8). A site without these folders or without
-the setting sees no change. Table files are read from Git, Markdown folders, pushed project folders and Drive folders
+reviewed with** (§6.7); a rollback restores pages with their bindings. Code that changes a model or a collection
+keeps live pages as they are and warns; a migration preview rebuilds them from their own versions when the new rules
+can read those, and reads their tables again when not (§6.8). A site without these folders or without the setting
+sees no change. Table files are read from Git, Markdown folders, pushed project folders and Drive folders
 (§5.4); Google Sheets tabs are read by the Drive plugins (§5.6). A reference shows a term or a picture shipped with
 site code, a `ref` it shows is a use of its own, and scoped and localized values follow the page (§6.0). Pages whose
 shown values changed are found through a usage index, without reading page bodies, and shown as "data updated" on the
-Pages answers and by `foliwake collection status` (§6.9). Pictures
-beside a table, block fields, model changes, outputs and row pages come with later changes, each of which amends this
+Pages answers and by `foliwake collection status` (§6.9). Pictures beside a table, block fields, outputs and row pages
+come with later changes, each of which amends this
 document.
 
 Foliwake content has four things:
@@ -315,6 +316,9 @@ value. Text in records is NFC and assigned in Unicode 15.1, as there.
   height }`. The model's own file name is not in it.
 - `rows`: `{ "kind": "when", field, equals }` or `{ "kind": "acknowledge" }`; `scope`: `{ field, page }` or `null`.
 - `normalizer`: the version of the rules that turn cells into values (§5.1). A change of those rules is a new name.
+
+Two rules blobs are the inputs of the reuse function (§6.8): whether a version made under one can answer under the
+other.
 
 The mapping is **not** in the rules: it says where cells are read, not what values mean.
 
@@ -843,9 +847,9 @@ holds the reference text only, never a version.
 A page prepared again **keeps its previous binding, byte for byte, only when both hold**:
 
 1. the uses record it has now is **byte-identical** to the previous one, child rows included; and
-2. the `rules` of every bound version fit the compiling code. Until model changes are supported, they fit only
-   when the rules digests are equal. The question names every collection the binding names, and no other; a
-   question that leaves one out is refused, never answered yes.
+2. the `rules` of every bound version fit the compiling code: the version can answer under the compiling code's
+   rules (the reuse function of §6.8; equal rules always can). The question names every collection the binding
+   names, and no other; a question that leaves one out is refused, never answered yes.
 
 Otherwise the page binds the versions derived for the compiling code. So an unrelated row edit changes no entry,
 and a page that swaps `events:a` for `events:b` with an equal label binds the version that holds `b`.
@@ -887,6 +891,10 @@ retargeted, changed or removed target, or a changed picture of the page or of a 
 references as the page wrote them, never the key of a child row. Nothing is rendered. Which pages are compared at all
 is found through the usage index (§6.9).
 
+A use that recorded a field the current model no longer has, or no longer has public, is **changed**, without being
+projected again (§6.8). So is a use that recorded a `ref` whose target's current display shows a `ref` itself: a
+reference is shown one level deep, so it cannot be replayed under that code.
+
 ### 6.7 Publication
 
 A page goes live with a binding through the same operations as any page. The rule is the one of the summary: **what
@@ -897,21 +905,21 @@ versions in the store that its reviewed entry names, never from the newest.
 |---|---|
 | Publication of a reviewed preview (`publish --expect`) | The three steps below |
 | Publication without a preview | Resolves as a preview does, once: the versions derived now for live code; the page keeps its live binding under the keep rule (§6.4) |
-| Rebase, retry, recovery of an unknown commit | The prepared entries are reused, their bindings included; nothing is resolved again. The comparison of step 3 and the availability check run again before every live write. A publication that rebases onto other live code than it prepared its pages with is refused when their bound versions do not fit that code's rules (`PUBLISH_COLLECTION_RULES_CHANGED`) |
+| Rebase, retry, recovery of an unknown commit | The prepared entries are reused, their bindings included; nothing is resolved again. The comparison of step 3 and the availability check run again before every live write. A publication that rebases onto other live code than it prepared its pages with is refused when their bound versions do not have exactly that code's rules (`PUBLISH_COLLECTION_RULES_CHANGED`): its pages were rendered under other code, so a field that code made private could go live |
 | Selected-page preview | A page kept from an earlier preview keeps its own binding and its evidence (§6.5); one publication may build two pages from two versions of one collection |
-| Commit of a migration preview | Carries the entries of the reviewed migration preview with their bindings. A page live changed since the migration was prepared must be held by the preview with the same source **and the same bindings**, else the commit is refused; code whose rules do not fit a page bound on live now is refused (§6.8). The availability check runs before every CAS, recovery included |
+| Commit of a migration preview | Carries the entries of the reviewed migration preview with their bindings. A page live changed since the migration was prepared must be held by the preview with the same source **and the same bindings**, else the commit is refused (`PUBLISH_SUPERSEDED`), so it never binds a version its preview did not. Every bound version of the reviewed entries must answer under the rules of the code it brings live, else the commit is refused (`PUBLISH_COLLECTION_RULES_CHANGED`; §6.8). The availability check runs before every CAS, recovery included |
 | Full rollback | Entries come back with their HTML and bindings; nothing is read or resolved |
-| Code promotion and code rollback | Entries are kept as they are; see §6.8 |
+| Code promotion and code rollback | Entries are kept as they are, with a warning for changed rules; see §6.8 |
 
 **Reviewed publication.** For each selected page whose reviewed entry has a binding:
 
 1. **Before rendering**, each version the reviewed entry names is checked against the code the page is compiled with
-   now (live code): its `rules` fit (equal, until model changes are supported), and the **mapping pinned in the preview
-   evidence** of that page and collection (§6.5) equals that code's mapping. It is that one mapping, not any derivation
-   the version ever had: a version can be derived again under another mapping from other cells. A page without
-   evidence that names exactly its bound versions, or failing either check, is refused (`PUBLISH_PREVIEW_CHANGED`:
-   preview it again on the code that goes live); a version the store no longer has refuses it
-   (`PUBLISH_BINDING_UNAVAILABLE`). Nothing is rendered before this check passes.
+   now (live code): its `rules` fit (it can answer under that code's rules, §6.8), and the **mapping pinned in the
+   preview evidence** of that page and collection (§6.5) equals that code's mapping. It is that one mapping, not any
+   derivation the version ever had: a version can be derived again under another mapping from other cells. A page
+   without evidence that names exactly its bound versions, or failing either check, is refused
+   (`PUBLISH_PREVIEW_CHANGED`: preview it again on the code that goes live); a version the store no longer has refuses
+   it (`PUBLISH_BINDING_UNAVAILABLE`). Nothing is rendered before this check passes.
 2. **Rendering.** The page is built from those versions, read back from the store with every blob checked against its
    digest, and with their public values checked against the site's credential values of this preparation (P6, §5.3):
    a hit makes the collection unavailable on that page (`COLLECTION_SECRET`), also when the table is gone. A collection the reviewed entry does not bind is read as it is now. The uses record is **computed again
@@ -943,12 +951,61 @@ someone fixes them; another page publishes on its own.
 
 ### 6.8 Code changes
 
-Until model changes are supported, a code release whose models or collections change the `rules` of a collection that
-**live** pages are bound to, or that removes such a collection, is refused (`PUBLISH_COLLECTION_RULES_CHANGED`, naming
-the collections and the pages) on every path that brings code live: code promotion, code rollback, and the
-preparation of a migration preview. A mapping (`from`, `fields`) is not in the rules and changes nothing here: a page
-previewed under the new mapping keeps its binding when it shows the same (§6.4), its evidence names the new mapping,
-and it publishes on that code. A full rollback restores a pair that was live together and needs no check.
+Code brings models and collections live in two ways, and they differ.
+
+**Code promotion and code rollback keep content entries.** Nothing is rendered, so nothing can break or leak by
+rendering: pages keep the HTML and the bindings they were published with. For each collection live pages are bound
+to, a version whose rules differ from the new code's, or a collection the new code no longer has, gives the warning
+`COLLECTION_CONFIG_CHANGED`, one per collection and rules, with the pages (at most 20 by ID, and their count). A field
+that was public under those rules and is not public in the new code stays in already published HTML until those pages
+are republished, and the warning names it: published stays published. A mapping (`from`, `fields`) that the new code
+changes against the outgoing code's gives the same warning, apart from the rules and whether the versions can be
+reused: live pages keep their values, a preview reads the new columns. A code rollback to the code the pages were
+bound under, with its mapping, warns about nothing.
+
+After such a code release, a reference to a collection that bound pages name and the code no longer has is an error
+on its page when previewed or published (`COLLECTION_REMOVED`), never plain code. The names are collected from the
+bindings of live and of the base preview together, never from one overlaying the other, and also when a reviewed
+publication builds pages from their reviewed versions: a preview entry without a binding does not hide a live one.
+
+**A migration preview rebuilds every page** it selects from frozen inputs: each page's own bound versions on live. A
+bound version is reused under the new code only when the new rules read **a subset of what it holds**. This is the reuse
+function, one pure function over the two rules blobs (§4.2), and the whole compatibility contract:
+
+| Change since the version was made | Reuse the bound version? |
+|---|---|
+| A field removed, or made private | yes; `project` leaves it out |
+| A new field that is not `required` | yes; it reads as `null` |
+| Labels, the `display` among public fields, `acknowledgePersonal` | yes |
+| A wider check: a longer `maxLength` (200 when absent), more or no `enum` values, a lower or no `min`, a higher or no `max`, no `pattern`, more or no file `kinds`, fewer `paths` of a `json` field | yes |
+| The mapping (`from`, `fields`) | yes, without asking: the mapping is not in the rules |
+| A field made public, or more `paths` of a public `json` field | **no** |
+| `rows`, `scope`, the key field, a `ref` target, a type, `localized`, `required` (either way), `"from": "code"` of a `file` field, the normalizer | **no** |
+| A tighter or changed check: a shorter `maxLength`, fewer `enum` values, a higher `min`, a lower `max`, a new or changed `pattern`, fewer file `kinds`, new `paths` | **no** |
+| A new `required` field | **no** |
+| The collection removed while pages use it | **no** |
+
+- "No" means the version cannot answer under the new rules: it may hold a row the new `rows` rule excludes, or values
+  that were private when read. For such a page the migration preview reads the selected raw table again under the new
+  code (§5.5), as any preview does, and binds the version it derives. When the raw table lacks a column the new code
+  maps, the page has the error `COLLECTION_NEEDS_SYNC` and the commit is refused: sync first, which disturbs no live
+  preview. A collection the new code no longer has is not read again: a reference to it is `COLLECTION_REMOVED`.
+- **Data read again.** After preparation, a live page whose prepared binding names another version of a collection than
+  its live binding, or a collection its live binding does not name at all (a `ref` the new display shows, say; its live
+  version is then recorded as absent), shows data read again (data updated). Found from the bindings, so a page the
+  migration leaves out, that no longer shows the collection, or that is not live, is not one. The operation lists them
+  as the warning `COLLECTION_NEEDS_SYNC`, one per collection, with why the old versions could not be reused and at most
+  20 pages by ID. The migration review (`reviewMigration`) lists every one of them, per collection (`dataRefreshed`),
+  never capped. An automatic release (`code deploy` with `codeRelease: auto`) holds when that list is not empty (gate
+  `data`): the migration preview stays, for a person to review and release by hand.
+- A page built from its bound versions binds them again, and its preview evidence names the new code's mapping.
+- The commit carries the reviewed entries with their bindings (§6.7). A migration never publishes data that nobody
+  previewed.
+- A full rollback (`release rollback`) restores a pair that was live together and needs no check.
+- There is no migration language and no write-back.
+
+A reviewed publication (§6.7, step 1) and the keep-binding rule (§6.4) ask the same function. A publication that
+rebases onto other live code asks more: equal rules, because its pages were rendered under other code.
 
 ### 6.9 The usage index and marking
 
@@ -1042,7 +1099,9 @@ nothing and changes no entry digest. `--assert` checks these claims on a run.
 | `COLLECTION_NOT_PUBLIC` | a key, display, output field or block field reads a non-public field; an output has no `fields`; P4 |
 | `COLLECTION_KEY_DUPLICATE` | two rows of one scope have one key, also when they differ only in case |
 | `COLLECTION_HEADER` | a mapped column is missing, or a mapped header occurs twice (§5.1, §5.4) |
-| `COLLECTION_NEEDS_SYNC` | the raw table lacks a column the compiling code maps: no sync read it (§5.1) |
+| `COLLECTION_NEEDS_SYNC` | the raw table lacks a column the compiling code maps: no sync read it (§5.1); also a warning of a migration preview that lists the pages whose data it read again because their bound versions cannot answer under the new rules (§6.8) |
+| `COLLECTION_CONFIG_CHANGED` | a warning of code promotion and code rollback: live pages are bound to versions under other rules, or to a collection the code no longer has, or the code changes the collection's mapping; they keep their HTML (§6.8) |
+| `COLLECTION_REMOVED` | a page references a collection that bound pages name and the compiling code no longer has (§6.8) |
 | `ROW_INVALID` | a value does not fit its type or a check, a required value or a key is missing (§5.1); a listed JSON pointer holds an object or a list (§5.2) |
 | `COLLECTION_TOO_LARGE` | a collection or block limit of §7, a table file limit of §5.4 |
 | `INPUT_INVALID` | a table file is not UTF-8 or not a table of its format (§5.4) |
@@ -1067,7 +1126,7 @@ nothing and changes no entry digest. `--assert` checks these claims on a run.
 | `ENTITY_SCOPE_MISSING` | a page references a scoped collection and has no value of its page field (§6.0) |
 | `PUBLISH_PREVIEW_CHANGED` | a reviewed bound page: its versions do not fit the code that goes live, its evidence is missing, or its bindings differ from the reviewed ones (§6.7) |
 | `PUBLISH_BINDING_UNAVAILABLE` | a page to go live is bound to a version or uses record the store no longer has (§6.7) |
-| `PUBLISH_COLLECTION_RULES_CHANGED` | code would change the rules of a collection live pages are bound to, or remove it (§6.8) |
+| `PUBLISH_COLLECTION_RULES_CHANGED` | a publication rebased onto live code whose rules differ from those its pages are bound under (§6.7); a migration commit whose reviewed entries are bound to versions that cannot answer under its code's rules (§6.8) |
 | `COLLECTION_VERSION_OTHER` | `collection diff` was given a version of another collection (§6.9) |
 
 A refusal of a file names the file and the JSON path of the refused part:

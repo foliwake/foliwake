@@ -2,17 +2,18 @@
 //
 // - A binding whose version or uses record the store no longer has refuses the operation
 //   (PUBLISH_BINDING_UNAVAILABLE): checked before every live write of a publication and before a migration commit.
-// - Until model changes are supported, a code release whose rules differ for a collection that live pages are bound
-//   to is refused (PUBLISH_COLLECTION_RULES_CHANGED), on every path that brings code live: code promotion, code
-//   rollback and a migration preview. A full rollback restores a pair that was live together and needs no check.
+// - A migration commit carries the entries of its reviewed preview: each bound version must answer under the rules of
+//   the code it brings live (PUBLISH_COLLECTION_RULES_CHANGED); the preview made them so, and this checks it again.
+// - A content publication that rebases onto other live code than it prepared its pages with: its pages were not
+//   rendered under that code, so their versions must have that code's rules exactly.
+// Code promotion and code rollback keep entries as they are and only warn (collection-warnings.ts).
 //
 // Entries without a binding read nothing more, so a site without collections is unchanged.
-import { digestOf, rulesBlob, rulesFit } from '@foliwake/tabular-core';
-
 import { bindingsOf, boundPages } from '../bindings/records.js';
 import { readUses } from '../bindings/store.js';
 import { readCodeCollections } from '../collections/code-configs.js';
 import { missingVersions } from '../collections/entity-objects.js';
+import { codeCollection, versionFit, versionsByCollection } from '../collections/rules-fit.js';
 import { readVersionRecord } from '../collections/version-store.js';
 import type { Store } from '../store/types.js';
 import { PublishError } from './errors.js';
@@ -51,63 +52,59 @@ export async function refuseUnavailableBindings(store: Pick<Store, 'get'>, entri
   );
 }
 
-/** Collection → version → the bound pages, for every entity binding among `entries`. */
-function boundVersions(entries: Iterable<BoundEntry>): Map<string, Map<string, string[]>> {
-  const byCollection = new Map<string, Map<string, string[]>>();
-  for (const entry of entries) {
-    const versions = bindingsOf(entry.metadata).entities?.versions ?? {};
-    for (const [name, version] of Object.entries(versions)) {
-      if (!byCollection.has(name)) byCollection.set(name, new Map());
-      const pages = byCollection.get(name)!;
-      pages.set(version, [...(pages.get(version) ?? []), entry.page_id]);
-    }
-  }
-  return byCollection;
-}
-
 type CodeCore = Pick<PublisherCore, 'store' | 'readStoredRecord'>;
 
-/** The collections whose bound versions do not fit the rules of `code`, each with the pages bound to them. */
-async function changedRules(core: CodeCore, entries: readonly BoundEntry[], code: CodeReleaseId) {
+/** Whether a bound version of a collection fits the code's collection of that name (null: the code has none). */
+type Fits = (name: string, version: string, code: ReturnType<typeof codeCollection>) => Promise<boolean>;
+
+/** The collections whose bound versions do not fit `code`, each with the pages bound to them. */
+async function unfitCollections(core: CodeCore, entries: readonly BoundEntry[], code: CodeReleaseId, fits: Fits) {
   const site = await readCodeCollections(core.store, code, core.readStoredRecord);
-  const changed: Array<{ name: string; pages: string[] }> = [];
-  for (const [name, versions] of boundVersions(entries)) {
-    const collection = site?.collections.get(name);
-    const rules = collection && digestOf(rulesBlob(site!.models.get(collection.model)!, collection));
+  const unfit: Array<{ name: string; pages: string[] }> = [];
+  for (const [name, versions] of versionsByCollection(entries)) {
     const pages: string[] = [];
     for (const [version, bound] of versions) {
-      const record = (await readVersionRecord(core.store, version)) as { rules?: `sha256:${string}` } | null;
-      const fits = rules !== undefined && record?.rules !== undefined && rulesFit(record.rules, rules);
-      if (!fits) pages.push(...bound);
+      if (!(await fits(name, version, codeCollection(site, name)))) pages.push(...bound);
     }
-    if (pages.length > 0) changed.push({ name, pages: [...new Set(pages)].sort() });
+    if (pages.length > 0) unfit.push({ name, pages: [...new Set(pages)].sort() });
   }
-  return changed;
+  return unfit;
 }
 
+type Unfit = Awaited<ReturnType<typeof unfitCollections>>;
+const listing = (unfit: Unfit) => unfit.map(({ name, pages }) => `"${name}" (pages ${named(pages)})`).join('; ');
+
+const bound = (entries: Iterable<BoundEntry>) => [...entries].filter((entry) => boundPages([entry]).length > 0);
+
 /**
- * Refuses code whose models or collections change the rules of a collection that `entries` (the live pages) are bound
- * to, or that no longer has it (PUBLISH_COLLECTION_RULES_CHANGED). Mapping changes are not rules: they pass.
+ * Refuses a migration commit whose reviewed entries are bound to versions that cannot answer under the rules of the
+ * code it brings live (PUBLISH_COLLECTION_RULES_CHANGED). The migration preview binds only versions that can.
  */
-export async function refuseChangedRules(core: CodeCore, entries: Iterable<BoundEntry>, code: CodeReleaseId) {
-  const bound = [...entries].filter((entry) => boundPages([entry]).length > 0);
-  if (bound.length === 0) return;
-  const changed = await changedRules(core, bound, code);
-  if (changed.length === 0) return;
-  const what = changed.map(({ name, pages }) => `"${name}" (live pages ${named(pages)})`).join('; ');
+export async function refuseUnfitBindings(core: CodeCore, entries: Iterable<BoundEntry>, code: CodeReleaseId) {
+  const pages = bound(entries);
+  if (pages.length === 0) return;
+  const fits: Fits = async (name, version, at) => (await versionFit(core.store, name, version, at)).fits;
+  const unfit = await unfitCollections(core, pages, code, fits);
+  if (unfit.length === 0) return;
+  const what = listing(unfit);
   throw new PublishError(
     'PUBLISH_COLLECTION_RULES_CHANGED',
-    `Code release ${code} changes the model or rules of collections that live pages show, or removes them: ${what}. ` +
-      'Live pages would keep values read under other rules. This version of Foliwake cannot bring such code live; ' +
-      'keep the models and the row rules as they are, or remove the references from those pages and publish them ' +
-      'first. Live is unchanged.',
+    `Code release ${code} reads collections under rules that the versions these pages show cannot answer: ${what}. ` +
+      'Prepare the migration again. Live is unchanged.',
   );
 }
 
+/** A version has exactly the rules of the code's collection. */
+async function sameRules(core: CodeCore, version: string, at: ReturnType<typeof codeCollection>) {
+  const record = (await readVersionRecord(core.store, version)) as { rules?: string } | null;
+  return at !== null && record?.rules === at.digest;
+}
+
 /**
- * A content publication that rebases onto other live code than it prepared its pages with: their bindings must fit
- * the rules of that code too, else values its rules exclude would go live (PUBLISH_COLLECTION_RULES_CHANGED). Null
- * when they fit; nothing is read when the code is the same or no page is bound.
+ * A content publication that rebases onto other live code than it prepared its pages with: their bound versions must
+ * have the rules of that code exactly, else values its rules exclude or make private would go live, rendered under
+ * other code (PUBLISH_COLLECTION_RULES_CHANGED). Null when they do; nothing is read when the code is the same or no
+ * page is bound.
  */
 export async function preparedRulesRefusal(
   core: CodeCore,
@@ -115,11 +112,11 @@ export async function preparedRulesRefusal(
   prepared: CodeReleaseId,
   target: CodeReleaseId,
 ): Promise<PublishError | null> {
-  const bound = [...entries].filter((entry) => boundPages([entry]).length > 0);
-  if (prepared === target || bound.length === 0) return null;
-  const changed = await changedRules(core, bound, target);
+  const pages = bound(entries);
+  if (prepared === target || pages.length === 0) return null;
+  const changed = await unfitCollections(core, pages, target, (_name, version, at) => sameRules(core, version, at));
   if (changed.length === 0) return null;
-  const what = changed.map(({ name, pages }) => `"${name}" (pages ${named(pages)})`).join('; ');
+  const what = listing(changed);
   return new PublishError(
     'PUBLISH_COLLECTION_RULES_CHANGED',
     `Live code changed to ${target} while these pages were prepared with code ${prepared}, and it reads these ` +

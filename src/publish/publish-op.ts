@@ -272,7 +272,7 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       // A reviewed page with a binding is built from the versions it was reviewed with, checked first (§6.7).
       const pinned = reviewed && expect ? await pinReviewed(reviewed, expect, intent.pages, compilation) : undefined;
       const { prepared } = await timings.phase('content.prepare', () =>
-        pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation, reviewed: pinned }),
+        pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation, pinned }),
       );
       if (expect && reviewed) comparePreviewed(prepared, reviewed, expect);
 

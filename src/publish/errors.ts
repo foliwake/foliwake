@@ -59,8 +59,9 @@
 //                                 Worker reads whole; refused before commit_pending, no reference moves
 //   PUBLISH_BINDING_UNAVAILABLE   a page to go live shows entities whose bound version or uses record the store no
 //                                 longer has (structured-content.md §6.7); preview it again
-//   PUBLISH_COLLECTION_RULES_CHANGED  code promotion, code rollback, migration preview: the code changes the rules
-//                                 of a collection live pages are bound to, or removes it (structured-content.md §6.8)
+//   PUBLISH_COLLECTION_RULES_CHANGED  a publication rebased onto live code with other rules than its pages are
+//                                 bound under; a migration commit whose reviewed entries are bound to versions that
+//                                 cannot answer under its code's rules (structured-content.md §6.7, §6.8)
 //   TEMPLATE_*                    the resulting page set breaks the page template rules of the code it
 //                                 would go live with (the first of the page problems in `diagnostics`)
 import type { TemplateCode } from '@foliwake/release-formats/templates';

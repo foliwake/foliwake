@@ -1,7 +1,7 @@
 // Races and recovery of bound pages (structured-content.md §6.7, §6.8). A migration commit may not replace a page
-// that live bound since the migration was prepared with an older binding, nor bring rules a newly bound live page
-// does not fit. A replayed version is checked against the credential values of now. A publication that rebases onto
-// code with other rules is refused. An unknown commit is resolved with the same checks as a first attempt.
+// that live bound since the migration was prepared with an older binding, nor bind a version its preview did not.
+// A replayed version is checked against the credential values of now. A publication that rebases onto code with
+// other rules is refused. An unknown commit is resolved with the same checks as a first attempt.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
@@ -54,14 +54,17 @@ test('a migration commit does not replace a newer live binding of the same sourc
   }
 });
 
-test('a migration commit refuses rules a page bound on live since its preparation does not fit', T, async () => {
+test('a migration commit binds no version its preview did not: a page bound on live since is refused', T, async () => {
   const site = await entitySite({ pages: { history: QLD, side: SIDE } });
   try {
     const preview = await migration(site, { config: collection({ rows: READY }) });
     done(await site.publisher.publish({ pages: ['history'], requestedBy: 'test' }));
+    const live = await site.live('history');
+    assert.notDeepEqual(live.metadata.entities, (await site.preview('history')).metadata.entities);
     const refused = await commit(site, preview);
-    assert.equal(codeOf(refused), 'PUBLISH_COLLECTION_RULES_CHANGED', JSON.stringify(refused));
-    assert.match(refused.message, /"events" \(live pages history\)/);
+    assert.equal(codeOf(refused), 'PUBLISH_SUPERSEDED', JSON.stringify(refused));
+    assert.match(refused.message, /does not hold those changes: history/);
+    assert.deepEqual(await site.live('history'), live, 'live keeps the version it published');
   } finally {
     await site.close();
   }

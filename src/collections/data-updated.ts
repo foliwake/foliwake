@@ -105,6 +105,24 @@ function sameUses(now: readonly EntityUse[] | null, recorded: ParentUse): boolea
   return now !== null && digestOf(now) === digestOf([recorded.use, ...recorded.children]);
 }
 
+/** Every recorded field is a public field of the current model: only those can be projected again (§6.8). */
+function publicNow(bound: BoundCollection, fields: readonly string[]): boolean {
+  return fields.every((name) => bound.model.fields.some((field) => field.name === name && field.public));
+}
+
+/**
+ * A recorded `ref` whose target's current display shows a `ref` itself: a reference is shown one level deep, so the
+ * use cannot be replayed under the current code, and what the page would show differs (§6.8).
+ */
+function nestedRef(entities: PageEntities, bound: BoundCollection, fields: readonly string[]): boolean {
+  return bound.model.fields.some((field) => {
+    if (field.type !== 'ref' || !fields.includes(field.name)) return false;
+    const target = derivedOf(entities, field.collection!);
+    const shown = target?.model.display ? displayFields(target.model.display) : [];
+    return target !== null && target.model.fields.some((f) => f.type === 'ref' && shown.includes(f.name));
+  });
+}
+
 function verdictOf(parent: ParentUse, entities: PageEntities, language: string): Verdict {
   const { use } = parent;
   const colon = use.as.indexOf(':');
@@ -114,6 +132,8 @@ function verdictOf(parent: ParentUse, entities: PageEntities, language: string):
   if (key === '*') return 'unavailable'; // whole collections come with block fields
   const row = entityAt(bound.entities, use.scope, key);
   if (row === null) return 'removed';
+  if (!publicNow(bound, use.fields)) return 'changed'; // the code removed a field it showed, or made it private
+  if (nestedRef(entities, bound, use.fields)) return 'changed'; // a target that now shows a `ref` of its own
   return sameUses(usesNow(bound, row, parent, entities, language), parent) ? 'same' : 'changed';
 }
 
