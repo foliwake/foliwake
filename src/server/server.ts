@@ -34,7 +34,7 @@ import { devSiteIssues } from './dev-site-issues.js';
 import type { DevServerOptions, LiveReloadOptions, StartDevServerOptions } from './dev-options.js';
 import { isDevDataRequest, serveDevData } from './dev-data.js';
 import { withEntities } from '../collections/local-entities.js';
-import { isPictureRequest, watchCollections } from './dev-collections.js';
+import { isPictureRequest, serveCollectionPicture, watchCollections } from './dev-collections.js';
 
 const TAG = `[${BRAND.command}]`;
 
@@ -215,7 +215,7 @@ export function createDevServer({
         return await serveDevData(res, { contentRoot, data, rest, method, headers: req.headers });
       }
       if (first === 'media' && segments.length > 1) return await serveMediaVariant(res, media, rest, query, method);
-      if (isPictureRequest(collections, segments)) return await serveCode(res, first, rest, method);
+      if (isPictureRequest(collections, segments)) return await serveCollectionPicture(res, cwd, segments, method);
       if (rawPath === '/_dev/diagnostics') return await serveDiagnostics(res, method);
       const blocksPage = await devBlocksPage(cwd, rawPath, lang);
       if (blocksPage) return sendHtml(res, blocksPage.status, blocksPage.html, method);

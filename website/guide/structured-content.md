@@ -308,8 +308,8 @@ default language.
 
 `foliwake page check` and `foliwake dev` show references as a preview does: with the tables of working folders as
 they are now (other sources: as the last sync kept them), the same displays and pictures, and the same page errors.
-`foliwake dev --watch` reloads open pages after you save a table, a model, a collection or a picture under
-`collections/`.
+With `--content <folder>`, both read the tables from that folder too. `foliwake dev --watch` reloads open pages after
+you save a table, a model, a collection or a picture under `collections/`; it checks those files about once a second.
 
 ## Preview {#preview}
 

@@ -1,121 +1,31 @@
 // `foliwake dev` on a site with the setting `collections` resolves references as `page check` does
-// (collections/local-entities.ts): the working folder's tables, the display, the code pictures served at their
-// release path, and the same page problems, P6 included. With watching, an edit of a table or of a collection file
-// re-checks the pages. Without the setting nothing changes.
+// (collections/local-entities.ts): the working folder's tables (or the `--content` folder's), the display, the code
+// pictures served at their release path, and the same page problems, P6 included. Without the setting nothing
+// changes. Watching: dev-collections-watch.test.js.
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { promisify } from 'node:util';
 
-import { devCollections } from '../../dist/collections/local-entities.js';
-import { startDevServer } from '../../dist/server/server.js';
 import { writeSiteConfig } from '../helpers/site-config.js';
-import { PROJECT_ROOT, createWorkspace, get } from './helpers.js';
+import { EVENTS, FILES, PAGE, SVG, T, check, serve, writeFiles } from './dev-collections-site.js';
+import { createWorkspace, get } from './helpers.js';
 
-const T = { timeout: 60_000 };
-const run = promisify(execFile);
-const CLI = path.join(PROJECT_ROOT, 'src/cli/foliwake.js');
 const SECRET_ENV = 'FOLIWAKE_TEST_DEV_COLLECTIONS_TOKEN';
 const SECRET = 'dev-collections-secret-4711';
 
-const EVENT = {
-  schema: 'foliwake-model/1',
-  key: 'id',
-  fields: [
-    { name: 'id', type: 'string', public: true },
-    { name: 'title', type: 'string', required: true, public: true },
-  ],
-  display: { label: 'title' },
-};
-
-const MARK = {
-  schema: 'foliwake-model/1',
-  key: 'code',
-  fields: [
-    { name: 'code', type: 'string', public: true },
-    { name: 'image', type: 'file', kinds: ['image'], from: 'code', public: true },
-    { name: 'name', type: 'string', public: true },
-  ],
-  display: { image: 'image', alt: 'name' },
-};
-
-const collection = (model, table) => ({
-  schema: 'foliwake-collection/1',
-  model,
-  from: { source: 'content', path: `data/${table}.json` },
-  rows: { acknowledge: `every row of ${table} is public` },
-});
-
-const EVENTS = [
-  { id: 'qld-1859', title: 'Queensland' },
-  { id: 'nsw-1788', title: 'New South Wales' },
-];
-
-const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>\n';
-const BODY = 'See [the north](events:qld-1859), then `events:nsw-1788`. Stop at `marks:round`.';
-const PAGE = `---\nid: history\npath: /history\ntitle: History\n---\n\n# History\n\n${BODY}\n`;
-
-const FILES = {
-  'models/event.json': EVENT,
-  'models/mark.json': MARK,
-  'collections/events.json': collection('event', 'events'),
-  'collections/marks.json': collection('mark', 'marks'),
-  'collections/marks/round.svg': SVG,
-  'content/data/events.json': EVENTS,
-  'content/data/marks.json': [{ code: 'round', image: 'round.svg', name: 'A round mark' }],
-  'content/history.md': PAGE,
-};
-
-async function writeFiles(workspace, files) {
-  for (const [file, value] of Object.entries(files)) {
-    await mkdir(path.dirname(workspace.file(file)), { recursive: true });
-    await workspace.write(file, typeof value === 'string' ? value : JSON.stringify(value));
-  }
-}
-
-/** A dev server of the workspace; `collections` as `foliwake dev` makes them from the site's configuration. */
-async function serve(workspace, site, options = {}) {
-  const logs = [];
-  const collections = devCollections(site);
-  const server = await startDevServer({
-    cwd: workspace.cwd,
-    port: 0,
-    log: (text) => logs.push(text),
-    collections,
-    ...options,
-  });
-  const { address, port } = server.address();
-  const close = () => new Promise((resolve) => server.close(resolve));
-  return { origin: `http://${address}:${port}`, logs, close };
-}
-
-async function check(cwd, file) {
-  try {
-    return (await run(process.execPath, [CLI, 'page', 'check', '--config', file], { cwd })).stdout;
-  } catch (error) {
-    return error.stdout;
-  }
-}
-
-async function until(condition, what) {
-  const deadline = Date.now() + 15_000;
-  while (!condition()) {
-    if (Date.now() > deadline) assert.fail(`timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
-
 describe('collections in dev', () => {
   let workspace;
+  let outside;
   let on;
   let off;
 
   before(async () => {
     process.env[SECRET_ENV] = SECRET;
     workspace = await createWorkspace();
-    await writeFiles(workspace, FILES);
+    outside = await mkdtemp(path.join(os.tmpdir(), 'foliwake-dev-collections-'));
+    await writeFiles(workspace.cwd, FILES);
     off = await writeSiteConfig(workspace.cwd);
     on = await writeSiteConfig(workspace.cwd, { collections: {}, previewTokenEnv: SECRET_ENV });
   });
@@ -123,10 +33,11 @@ describe('collections in dev', () => {
   after(async () => {
     delete process.env[SECRET_ENV];
     await workspace.remove();
+    await rm(outside, { recursive: true, force: true });
   });
 
   test('both reference forms and a code picture resolve against the working tables', T, async () => {
-    const app = await serve(workspace, on.config);
+    const app = await serve(on.config);
     try {
       const page = await get(app.origin, '/history');
       const html = await page.text();
@@ -138,6 +49,7 @@ describe('collections in dev', () => {
       assert.equal(picture.status, 200);
       assert.equal(picture.headers.get('content-type'), 'image/svg+xml');
       assert.match(picture.headers.get('content-security-policy'), /sandbox/);
+      assert.equal(picture.headers.get('x-content-type-options'), 'nosniff');
       assert.equal(await picture.text(), SVG);
       assert.equal((await get(app.origin, '/collections/events.json')).status, 404, 'only pictures are served');
     } finally {
@@ -145,9 +57,64 @@ describe('collections in dev', () => {
     }
   });
 
+  test('a picture name in capitals is served with the type and headers of its extension', T, async () => {
+    await writeFiles(workspace.cwd, { 'collections/marks/Big.SVG': SVG });
+    const app = await serve(on.config);
+    try {
+      const picture = await get(app.origin, '/collections/marks/Big.SVG');
+      assert.equal(picture.status, 200);
+      assert.equal(picture.headers.get('content-type'), 'image/svg+xml');
+      assert.match(picture.headers.get('content-security-policy'), /sandbox/);
+    } finally {
+      await rm(workspace.file('collections/marks/Big.SVG'));
+      await app.close();
+    }
+  });
+
+  test('a link never serves a picture: not to another file, not into a linked folder', T, async () => {
+    await writeFiles(outside, { 'pin.svg': SVG, 'marks/round.svg': SVG });
+    await symlink(workspace.file('collections/marks.json'), workspace.file('collections/marks/json.svg'));
+    await symlink(workspace.file('collections/marks/round.svg'), workspace.file('collections/marks/alias.svg'));
+    await symlink(outside, workspace.file('collections/linked'));
+    const app = await serve(on.config);
+    try {
+      for (const name of ['marks/json.svg', 'marks/alias.svg', 'linked/pin.svg']) {
+        assert.equal((await get(app.origin, `/collections/${name}`)).status, 404, name);
+      }
+    } finally {
+      for (const name of ['marks/json.svg', 'marks/alias.svg', 'linked'])
+        await rm(workspace.file(`collections/${name}`));
+      await app.close();
+    }
+  });
+
+  test('a linked collections folder serves no picture', T, async () => {
+    const linked = await createWorkspace();
+    try {
+      const code = Object.entries(FILES).filter(([file]) => file.startsWith('collections/'));
+      const rest = Object.entries(FILES).filter(([file]) => !file.startsWith('collections/'));
+      await writeFiles(linked.cwd, Object.fromEntries(rest));
+      const target = path.join(outside, 'code');
+      await writeFiles(
+        target,
+        Object.fromEntries(code.map(([file, value]) => [file.slice('collections/'.length), value])),
+      );
+      await symlink(target, linked.file('collections'));
+      const { config } = await writeSiteConfig(linked.cwd, { collections: {} });
+      const app = await serve(config);
+      try {
+        assert.equal((await get(app.origin, '/collections/marks/round.svg')).status, 404);
+      } finally {
+        await app.close();
+      }
+    } finally {
+      await linked.remove();
+    }
+  });
+
   test('an unknown key and a credential in a row are the problems page check reports', T, async () => {
     await workspace.write('content/history.md', PAGE.replace('nsw-1788', 'vic-1851'));
-    const app = await serve(workspace, on.config);
+    const app = await serve(on.config);
     try {
       const unknown = await get(app.origin, '/history');
       assert.equal(unknown.status, 500);
@@ -169,25 +136,39 @@ describe('collections in dev', () => {
     }
   });
 
-  test('watching: an edit of a table or of a collection file checks the pages again', T, async () => {
-    const app = await serve(workspace, on.config, { watch: true, rescanIntervalMs: 50 });
+  test('a content folder given instead of the sources holds the tables too, in dev and in page check', T, async () => {
+    const sample = path.join(outside, 'sample');
+    const titles = [
+      { id: 'qld-1859', title: 'Sample Queensland' },
+      { id: 'nsw-1788', title: 'Sample Wales' },
+    ];
+    await writeFiles(sample, {
+      'history.md': PAGE.replace('nsw-1788', 'vic-1851'),
+      'data/events.json': [...titles, { id: 'vic-1851', title: 'Sample Victoria' }],
+      'data/marks.json': FILES['content/data/marks.json'],
+    });
+    const app = await serve(on.config, { contentRoot: sample, contentFolder: sample });
     try {
-      await get(app.origin, '/history');
-      await until(() => app.logs.some((line) => line.includes('content OK')), 'the first check');
-      await workspace.write('content/data/events.json', JSON.stringify(EVENTS.slice(0, 1)));
-      await until(() => app.logs.some((line) => line.includes('ENTITY_UNKNOWN')), 'the table edit');
-      await workspace.write('content/data/events.json', JSON.stringify(EVENTS));
-      await until(() => app.logs.at(-1).includes('content OK'), 'the table restored');
-      await workspace.write('collections/events.json', JSON.stringify(collection('event', 'gone')));
-      await until(() => !app.logs.at(-1).includes('content OK'), 'the collection edit');
+      const page = await get(app.origin, '/history');
+      const html = await page.text();
+      assert.equal(page.status, 200, html);
+      assert.match(html, /data-ref="events:vic-1851"[^>]*>Sample Victoria</);
+      assert.doesNotMatch(html, />Queensland</);
+      assert.doesNotMatch(await check(workspace.cwd, on.file, '--content', sample), /ENTITY_UNKNOWN/);
+      await workspace.write('content/history.md', PAGE.replace('nsw-1788', 'vic-1851'));
+      assert.match(
+        await check(workspace.cwd, on.file),
+        /error ENTITY_UNKNOWN/,
+        'the configured folder has no vic-1851',
+      );
     } finally {
-      await workspace.write('collections/events.json', JSON.stringify(collection('event', 'events')));
+      await workspace.write('content/history.md', PAGE);
       await app.close();
     }
   });
 
   test('without the setting nothing changes: the link form is an unknown scheme, no picture is served', T, async () => {
-    const app = await serve(workspace, off.config);
+    const app = await serve(off.config);
     try {
       const page = await get(app.origin, '/history');
       assert.equal(page.status, 500);
