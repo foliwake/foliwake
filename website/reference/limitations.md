@@ -162,8 +162,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   yet (`ENTITY_FILE_UNSUPPORTED`), and SVG pictures come only with the site code. Block fields come later. A `ref` is
   shown one level deep: the display of its target may not show a `ref`. An entity's link (`url`) is checked for its
   scheme, not against the site's pages as a page's own links are. "Data updated" is shown for the preview's pages,
-  not for pages only live has; the Pages screen has no action to preview only the marked pages yet (use the filter, or
-  `foliwake collection status --preview`); an edit of a working folder's table shows on the Pages screen after the next
+  not for pages only live has. The admin's Pages screen shows it as a page mark only, when the page has no other mark:
+  it has no filter control, no per-folder count and no action to preview only the marked pages (the Pages API has the
+  filter and the counts; `foliwake collection status --preview` previews them); an edit of a working folder's table shows on the Pages screen after the next
   preview or sync. The usage index of a preview is built at the first status read after it, not by the preview. A
   code release that changes what a model or collection allows (fields, types, the row
   rule, the key, the scope), or removes a collection, is refused while live pages show that collection

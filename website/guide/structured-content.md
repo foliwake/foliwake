@@ -348,8 +348,9 @@ Only what a page shows counts. An edit of a field no page shows, or of a row no 
 
 ### See which pages {#data-updated-status}
 
-In the admin, the Pages screen marks such pages **Data updated**, counts them per folder, and lists them with the
-filter `dataUpdated`. On the command line:
+In the admin, the Pages screen shows the mark **Data updated** on such a page, when the page has no other mark (new,
+changed, moved or edited). The admin has no filter for these pages yet; the Pages API has one (`dataUpdated`), and it
+counts them per folder. On the command line:
 
 ```bash
 foliwake collection status
@@ -361,10 +362,11 @@ Collections:
   events: now cv_9f2c…, 3 rows
     2 pages bound to cv_11ab…
 Data updated: 1 page (2 bound pages, 1 compared; usage index stored; 12 ms)
-  /history: events:qld-1859 changed
+  /history: events:#3f9a1c0b27de changed
 ```
 
-It names each page by its path and each reference as the page wrote it. `--channel live` shows the live pages.
+It names each page by its path, and each reference by its collection and a short hash of its key: the key of a row is
+private, like its values. `--channel live` shows the live pages. `--json` gives the same as one JSON document.
 
 To see what changed in a table, compare the versions the pages show with the version now:
 
@@ -373,7 +375,8 @@ foliwake collection diff events
 ```
 
 It counts the entities added, removed and changed, and names each by a short hash of its key, with how many pages
-show it. It never prints a key or a value: the table is private.
+show it. It never prints a key or a value: the table is private. When the usage of some pages is unknown (a record is
+missing from the store), the page counts are lower bounds and the diff says so.
 
 ### Preview them {#data-updated-preview}
 
@@ -381,8 +384,9 @@ show it. It never prints a key or a value: the table is private.
 foliwake collection status --preview
 ```
 
-previews the marked pages. More than 200 at once need `--yes`: a large preview is a choice, not a side effect. A full
-`foliwake preview` previews every page, the marked ones included.
+previews the marked pages. More than 200 at once need `--yes`: a large preview is a choice, not a side effect. This is
+the only command that picks the marked pages for you; a preview of pages you name, or a full `foliwake preview`, is not
+limited.
 
 ## Rollback {#rollback}
 

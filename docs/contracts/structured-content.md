@@ -956,28 +956,43 @@ and it publishes on that code. A full rollback restores a pair that was live tog
 [scope, key] → pages`, and `collection → *` for the pages that take a whole collection. Every row of a uses record
 counts, child rows included, so the pages that show a `ref` target are found from the records alone. The index is
 built from the uses records the release's entries name: each **distinct** record is read once, at most 16 at a time.
-A record the store does not have makes that page's usage **unknown**, never empty. A complete index is stored
-create-only (`bindings/v1/entities/usage/<site release>.json`, canonical JSON, schema `binding-usage/1`); one with
-unknown pages is not stored. It is a cache: rebuilt from the records whenever it is missing, and it roots nothing. The
-media catalog's usage builds on the same index, with its own domain.
+A record the store does not have makes that page's usage **unknown**, never empty. Names and keys are plain
+dictionary keys: `constructor` is a name like any other. A complete index is stored create-only
+(`bindings/v1/entities/usage/<site release>.json`, canonical JSON, schema `binding-usage/1`) with `bindings`, the digest
+of the sorted `[page, uses record digest]` pairs it was built from; one with unknown pages is not stored. It is a cache:
+rebuilt from the records whenever it is missing, and it roots nothing. A stored index is used only when it answers for
+the release's bindings: equal `bindings`, header and page count, no unknown pages, and every page list naming bound
+pages; otherwise it is built again. A record can still disappear after the index was stored, so each distinct record of
+a stored index is checked to exist (without being read, at most 32 at a time): a page whose record is gone is unknown.
+The media catalog's usage builds on the same index, with its own domain.
 
 **Marking.** The bound pages of a release are grouped by the version of each collection they are bound to. A group
 whose version is the one derived now (for the code the release was compiled with, from the selected tables) is
 unchanged. Otherwise the bound version is diffed against it (§4.7), and the usage index names the pages of the group
 that use a removed or changed entity, or the whole collection; a changed `rules` digest, a keyless collection, a
 version the store no longer has or a collection that cannot be derived now makes every page of the group a candidate.
+A picture is not in a collection version: the code a release was compiled with may ship another picture at the same
+path. So every page of a group whose collection's display shows a picture is a candidate, even when its version is the
+one derived now; a `ref` target's collection is bound by the page too, so a picture shown through a `ref` counts.
 Only the candidates are compared use by use (§6.6). So a changed field that no page shows marks nothing, an unrelated
 page is never read, and marking reads no page body. A page whose usage is unknown is reported apart (and marked on the
 Pages answers: it cannot be published as it is).
 
-**Shown.** The Pages answers carry `dataUpdated` on each page, a count per folder and the filter `dataUpdated`
-([pages-api.md](pages-api.md)). `foliwake collection status` lists, for the preview (or live), each collection's
-version now, the versions pages are bound to, and the marked pages with the references as they wrote them.
-`foliwake collection diff <name>` compares the bound versions with the version now (§4.7).
+**Shown.** The Pages API carries `dataUpdated` on each page, a count per folder and the filter `dataUpdated`
+([pages-api.md](pages-api.md)); it is computed from the tables of the selections its answer is kept for, and an answer
+whose marks could not be told is not kept. The admin's Pages screen shows the mark **Data updated** on a page row that
+has no other mark (new, changed, moved, edited); it has no control for the filter and shows no per-folder count of it
+yet. `foliwake collection status` lists, for the preview (or live), each collection's version now (also without bound
+pages), the versions pages are bound to, and the marked pages; a reference is named by its collection and the hash of
+its scope and key (`events:#1a2b…`, §4.7), never by key, also for a removed entity. `foliwake collection diff <name>`
+compares the bound versions, or `--from`, with the version now, or `--to`; both must be versions of `name`
+(`COLLECTION_VERSION_OTHER`). The number of pages that use each entity is exact when the usage of every bound page is
+known, a lower bound otherwise (the diff says how many pages are unknown), and absent without bound pages.
 
 **Nothing rebuilds by itself.** Marked pages are listed; a person previews and publishes them. A preview of the marked
-pages (`collection status --preview`) of more than 200 pages asks first (`--yes`). A full preview is not limited: it
-rebuilds every page anyway.
+pages (`collection status --preview`) of more than 200 pages asks first (`--yes`). This is the only place the engine
+selects marked pages for a preview, so the only place guarded: a preview of pages a person names, or a full preview
+(which rebuilds every page anyway), is not limited.
 
 ## 7. Limits
 
@@ -1011,9 +1026,10 @@ is truncated.
 **Measured.** `tools/perf/collections-bench.mjs` runs a site at these limits end to end (50 collections, 5 000
 entities, a page of 2 000 uses, a page bound to all 50 collections under 32-character names) with 10 000 pages that
 show two entities each. On a laptop with a local folder store (2026-12-21): one changed row is marked on exactly the
-pages that show it in about 0.5 s with a stored usage index (0.6 s when it is built), the uses record of 2 000 uses is
-329 KB, the binding of 50 collections 5.3 KB, the preview's content release 7.6 MB of the 12 MiB gate, the usage index
-1.2 MB. An edit of a field no page shows marks nothing and changes no entry.
+pages that show it in about 0.6 s with a stored usage index (its records' existence checked) and when it is built,
+reading no page body or media; the uses record of 2 000 uses is 329 KB, the binding of 50 collections 5.3 KB, the
+preview's content release 7.6 MB of the 12 MiB gate, the usage index 1.2 MB. An edit of a field no page shows marks
+nothing and changes no entry digest. `--assert` checks these claims on a run.
 
 ## 8. Error codes
 
@@ -1049,6 +1065,7 @@ pages that show it in about 0.5 s with a stored usage index (0.6 s when it is bu
 | `PUBLISH_PREVIEW_CHANGED` | a reviewed bound page: its versions do not fit the code that goes live, its evidence is missing, or its bindings differ from the reviewed ones (§6.7) |
 | `PUBLISH_BINDING_UNAVAILABLE` | a page to go live is bound to a version or uses record the store no longer has (§6.7) |
 | `PUBLISH_COLLECTION_RULES_CHANGED` | code would change the rules of a collection live pages are bound to, or remove it (§6.8) |
+| `COLLECTION_VERSION_OTHER` | `collection diff` was given a version of another collection (§6.9) |
 
 A refusal of a file names the file and the JSON path of the refused part:
 `models/event.json $.fields[2].pattern: is not an RE2 pattern (…)`. The reference implementation also gives the
