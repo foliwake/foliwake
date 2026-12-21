@@ -6,12 +6,27 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { usageIndexOf } from '../../dist/bindings/usage-cache.js';
+import { readChannelEntries } from '../../dist/collections/channel-marks.js';
 import { readCodeCollections } from '../../dist/collections/code-configs.js';
+import { entityUsage } from '../../dist/collections/entity-usage.js';
+import { markPages } from '../../dist/collections/marking.js';
+import { deployGates } from '../../dist/core/code/deploy.js';
 import { pageDataUpdated } from '../../dist/collections/data-updated.js';
 import { loadPageEntities } from '../../dist/collections/page-entities.js';
 import { folderTables } from '../../dist/collections/table-source.js';
-import { codeOf, collection, done, page, preparedCode, previewed, publishReviewed, T } from './entity-site.js';
-import { DATED, DATED_ROWS, publishedSite, QLD, UNDATED, warningsOf } from './model-change-site.js';
+import {
+  codeOf,
+  collection,
+  done,
+  entitySite,
+  page,
+  preparedCode,
+  previewed,
+  publishReviewed,
+  T,
+} from './entity-site.js';
+import { DATED, DATED_ROWS, migrationTo, publishedSite, QLD, UNDATED, warningsOf } from './model-change-site.js';
 
 const leftOutCodes = (result, pageId) =>
   (result.leftOut ?? []).filter((p) => p.page === pageId).flatMap((p) => p.diagnostics.map((d) => d.code));
@@ -115,3 +130,105 @@ test('the pins of a reviewed publication do not hide a removed collection on ano
     await site.close();
   }
 });
+
+/** Events with a public `ref` to places that the display does not show yet. */
+const PLACED = {
+  ...DATED,
+  fields: [...DATED.fields, { name: 'place', type: 'ref', collection: 'places', public: true }],
+  display: { label: 'title' },
+};
+const PLACE_MODEL = {
+  schema: 'foliwake-model/1',
+  key: 'id',
+  fields: [
+    { name: 'id', type: 'string', public: true },
+    { name: 'name', type: 'string', public: true },
+  ],
+  display: { label: 'name' },
+};
+const PLACES_CONFIG = {
+  schema: 'foliwake-collection/1',
+  model: 'place',
+  from: { path: 'data/places.json' },
+  rows: { acknowledge: 'every row of places is public' },
+};
+const placeFiles = (places) => ({
+  'models/place.json': JSON.stringify(PLACE_MODEL),
+  'collections/places.json': JSON.stringify(PLACES_CONFIG),
+  'content/data/places.json': JSON.stringify(places),
+});
+
+test('a live page that newly shows a collection through a `ref` shows data read again: auto holds', T, async () => {
+  const rows = DATED_ROWS.map((row) => ({ ...row, place: 'brisbane' }));
+  const files = placeFiles([{ id: 'brisbane', name: 'Brisbane' }]);
+  const site = await entitySite({ pages: { history: QLD }, rows, code: { model: PLACED }, files });
+  try {
+    done(await publishReviewed(site, ['history'], await previewed(site)));
+    assert.deepEqual(Object.keys((await site.live('history')).metadata.entities.versions), ['events']);
+    const shown = { ...PLACED, display: { label: 'title', title: 'place' } };
+    const prepared = await migrationTo(site, { model: shown }, 'the place is shown');
+    const listed = warningsOf(prepared, 'COLLECTION_NEEDS_SYNC');
+    assert.deepEqual(
+      listed.map((w) => [w.block, w.pages]),
+      [['places', ['history']]],
+      JSON.stringify(listed),
+    );
+    assert.match(listed[0].message, /they did not show this collection on live/);
+    const review = await site.publisher.reviewMigration(prepared.siteRelease);
+    assert.deepEqual(review.dataRefreshed, [{ collection: 'places', pages: ['history'] }]);
+    const input = { rev: 'x', codeRelease: prepared.codeRelease, previewRelease: prepared.siteRelease };
+    const gates = deployGates(input, await site.publisher.previewVersion(), review, (text) => text);
+    assert.equal(gates.find((g) => g.gate === 'data')?.ok, false, JSON.stringify(gates));
+  } finally {
+    await site.close();
+  }
+});
+
+test(
+  'marking a retained binding whose `ref` target now shows a `ref` of its own: changed, never a throw',
+  T,
+  async () => {
+    const rows = DATED_ROWS.map((row) => ({ ...row, place: 'brisbane' }));
+    const files = {
+      ...placeFiles([{ id: 'brisbane', name: 'Brisbane', region: 'qld' }]),
+      'models/region.json': JSON.stringify({ ...PLACE_MODEL }),
+      'collections/regions.json': JSON.stringify({
+        ...PLACES_CONFIG,
+        model: 'region',
+        from: { path: 'data/regions.json' },
+        rows: { acknowledge: 'every row of regions is public' },
+      }),
+      'content/data/regions.json': JSON.stringify([{ id: 'qld', name: 'Queensland' }]),
+    };
+    const shown = { ...PLACED, display: { label: 'title', title: 'place' } };
+    const site = await entitySite({ pages: { history: QLD }, rows, code: { model: shown }, files });
+    try {
+      await previewed(site);
+      const recorded = (await site.preview('history')).metadata.entities.versions;
+      assert.deepEqual(Object.keys(recorded).sort(), ['events', 'places']);
+      // New code: events no longer show the place (still public); places show their region, a `ref` itself.
+      await site.workspace.write('models/event.json', JSON.stringify(PLACED));
+      const regioned = {
+        ...PLACE_MODEL,
+        fields: [...PLACE_MODEL.fields, { name: 'region', type: 'ref', collection: 'regions', public: true }],
+        display: { label: 'name', title: 'region' },
+      };
+      await site.workspace.write('models/place.json', JSON.stringify(regioned));
+      await site.workspace.commit('regions shown by places');
+      const next = await site.publisher.prepareCode({ requestedBy: 'test' });
+      done(next);
+      const channel = await readChannelEntries(site.store, 'preview');
+      const { index } = await usageIndexOf(site.store, entityUsage, channel.siteRelease, channel.entries);
+      const code = await readCodeCollections(site.store, next.codeRelease);
+      const entities = await loadPageEntities(code, folderTables(site.workspace.file('content')), 'en');
+      const marking = await markPages(site.store, channel.entries, entities, index);
+      assert.deepEqual(
+        marking.marked.get('history')?.changed,
+        ['events:qld-1859'],
+        JSON.stringify([...marking.marked]),
+      );
+    } finally {
+      await site.close();
+    }
+  },
+);

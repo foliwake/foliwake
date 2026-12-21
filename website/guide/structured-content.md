@@ -418,11 +418,12 @@ show:
 - a tighter or changed check, a new `pattern`, new `paths`;
 - a new `required` field.
 
-A preview on the new code binds a version read from the table under the new rules. A migration does the same for
-every page it rebuilds and lists the pages whose data it read again (`COLLECTION_NEEDS_SYNC`): their data may have
-changed, so review them before you commit the migration. An automatic code release waits for that review: the new
-code stays in the preview, and you release it by hand. When the table has no column the new code maps, sync the
-source first. The commit brings live exactly what the migration preview showed.
+A preview on the new code binds a version read from the table under the new rules. A migration does the same for every
+page it rebuilds and lists the pages whose data it read again (`COLLECTION_NEEDS_SYNC`), also a page that now shows
+another collection through a `ref`: their data may have changed, so review them before you commit the migration. An
+automatic code release waits for that review: the new code stays in the preview, and you release it by hand. When the
+table has no column the new code maps, sync the source first. The commit brings live exactly what the migration preview
+showed.
 
 **Promotion and code rollback.** `foliwake code release` and `foliwake code rollback` keep every live page as it is:
 nothing is rendered or read again. When live pages are bound to a collection whose rules the new code changes or

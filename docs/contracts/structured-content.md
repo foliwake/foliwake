@@ -892,7 +892,8 @@ references as the page wrote them, never the key of a child row. Nothing is rend
 is found through the usage index (§6.9).
 
 A use that recorded a field the current model no longer has, or no longer has public, is **changed**, without being
-projected again (§6.8).
+projected again (§6.8). So is a use that recorded a `ref` whose target's current display shows a `ref` itself: a
+reference is shown one level deep, so it cannot be replayed under that code.
 
 ### 6.7 Publication
 
@@ -989,9 +990,10 @@ function, one pure function over the two rules blobs (§4.2), and the whole comp
   code (§5.5), as any preview does, and binds the version it derives. When the raw table lacks a column the new code
   maps, the page has the error `COLLECTION_NEEDS_SYNC` and the commit is refused: sync first, which disturbs no live
   preview. A collection the new code no longer has is not read again: a reference to it is `COLLECTION_REMOVED`.
-- **Data read again.** After preparation, a page whose prepared binding names, for a collection its live binding names
-  too, another version than live shows data read again (data updated). Found from the bindings, so a page the
-  migration leaves out, or that no longer shows the collection, is not one. The operation lists them as the warning
+- **Data read again.** After preparation, a live page whose prepared binding names another version of a collection
+  than its live binding, or a collection its live binding does not name at all (a `ref` the new display shows, say;
+  its live version is then recorded as absent), shows data read again (data updated). Found from the bindings, so
+  a page the migration leaves out, that no longer shows the collection, or that is not live, is not one. The operation lists them as the warning
   `COLLECTION_NEEDS_SYNC`, one per collection, with why the old versions could not be reused and at most 20 pages by
   ID. The migration review (`reviewMigration`) lists every one of them, per collection (`dataRefreshed`), never
   capped. An automatic release (`code deploy` with `codeRelease: auto`) holds when that list is not empty (gate

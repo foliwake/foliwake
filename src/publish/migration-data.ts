@@ -65,25 +65,28 @@ export interface RefreshedCollection {
   collection: string;
   /** Every such page, sorted: never capped. */
   pages: string[];
-  /** Page ID → [live version, prepared version]. */
-  versions: Record<string, [string, string]>;
+  /** Page ID → [live version, prepared version]; the live version is null when live did not show the collection. */
+  versions: Record<string, [string | null, string]>;
 }
 
 const versionsOf = (entry: BoundEntry | undefined) => bindingsOf(entry?.metadata ?? {}).entities?.versions ?? {};
 
 /**
- * The pages whose prepared binding names, for a collection their live binding names too, another version: what they
- * show was read again under the new code. A page that no longer shows the collection, or that kept its version, is
- * not listed. Sorted by collection.
+ * The live pages whose prepared binding names another version of a collection than their live binding, or a
+ * collection their live binding does not name (a newly displayed `ref`, say): what they show of it was read under the
+ * new code, not kept. A page that no longer shows the collection, that kept its version, or that is not live, is not
+ * listed. Sorted by collection.
  */
 export function refreshedData(live: Iterable<BoundEntry>, prepared: Iterable<BoundEntry>): RefreshedCollection[] {
   const before = new Map([...live].map((entry) => [entry.page_id, entry]));
   const byCollection = new Map<string, RefreshedCollection>();
   for (const entry of prepared) {
-    const was = versionsOf(before.get(entry.page_id));
+    const live = before.get(entry.page_id);
+    if (live === undefined) continue; // a page that joins the site is another gate's
+    const was = versionsOf(live);
     for (const [name, version] of Object.entries(versionsOf(entry))) {
-      const old = was[name];
-      if (old === undefined || old === version) continue;
+      const old = Object.hasOwn(was, name) ? was[name]! : null;
+      if (old === version) continue;
       const item = byCollection.get(name) ?? { collection: name, pages: [], versions: {} };
       item.pages.push(entry.page_id);
       item.versions[entry.page_id] = [old, version];
@@ -96,7 +99,9 @@ export function refreshedData(live: Iterable<BoundEntry>, prepared: Iterable<Bou
 
 /** Why the old versions of one refreshed collection could not be reused, each reason once. */
 function reasonsOf(item: RefreshedCollection, why: ReadonlyMap<string, string>): string {
-  const reasons = new Set(Object.values(item.versions).map(([old]) => why.get(key(item.collection, old)) ?? ''));
+  const reasonOf = (old: string | null) =>
+    old === null ? 'they did not show this collection on live' : (why.get(key(item.collection, old)) ?? '');
+  const reasons = new Set(Object.values(item.versions).map(([old]) => reasonOf(old)));
   reasons.delete('');
   return reasons.size === 0 ? 'their versions could not be read again as they were' : [...reasons].join('; ');
 }
@@ -114,14 +119,14 @@ export function refreshWarnings(
       code: 'COLLECTION_NEEDS_SYNC',
       block: item.collection,
       code_release: cdId,
-      old_signature: digestOf(versions.map(([old]) => old).sort()),
+      old_signature: digestOf(versions.map(([old]) => old ?? '').sort()),
       new_signature: digestOf(versions.map(([, now]) => now).sort()),
       page_count: count,
       pages: listed,
       message:
-        `The versions of collection "${item.collection}" that ${count} live page(s) show cannot answer under the ` +
-        `rules of code release ${cdId}: ${reasonsOf(item, why)}. The migration preview read their table again ` +
-        `under the new code, so their data may have changed (data updated); review them before the release: ${named}.`,
+        `What ${count} live page(s) show of collection "${item.collection}" was read under code release ${cdId}, ` +
+        `not kept from live: ${reasonsOf(item, why)}. The migration preview read its table under the new code, so ` +
+        `their data may have changed (data updated); review them before the release: ${named}.`,
     };
   });
 }
