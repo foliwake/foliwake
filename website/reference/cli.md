@@ -637,7 +637,7 @@ foliwake collection show events
 
 Show which pages are "data updated": the data they show changed since their preview
 
-For the preview (or live), each collection's version derived now from the selected tables, the versions the pages are bound to, and the pages whose shown values differ, with the references as they wrote them. Marking reads the usage index of the release (built from the uses records when missing) and no page body. Nothing is rebuilt by itself: with --preview the marked pages are previewed, and more than 200 of them need --yes.
+For the preview (or live), each collection's version derived now from the selected tables, the versions the pages are bound to, and the pages whose shown values differ. A reference is named by its collection and a short hash of its key (events:#1a2b…), never by its key or a value. Marking reads the usage index of the release (built from the uses records when missing) and no page body. Nothing is rebuilt by itself: with --preview the marked pages are previewed, and more than 200 of them need --yes; with --json both results are one document.
 
 ```text
 foliwake collection status [flags]

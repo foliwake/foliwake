@@ -18,7 +18,7 @@ import { type Selections, editedPages, readSelections } from './edited.js';
 import { type FolderIndex, buildFolders } from './folders.js';
 import { type PageRow, pageRows } from './page-rows.js';
 import { type Refs, type Side, readRefs, readSide } from './release-sides.js';
-import { keptOr } from './view-cache.js';
+import { forgetKept, keptOr } from './view-cache.js';
 
 /** The bases the review links of pages are built from (src/sites/urls.ts); never with a credential. */
 export interface LinkBases {
@@ -69,13 +69,19 @@ async function buildView(
   const chrome = preview ? await readChrome(store, preview.code).catch(() => null) : null;
   const recorded = preview ? await recordedPreview(site.dbPath, preview.release).catch(() => null) : null;
   const edited = await editedPages(site, recorded?.inputs ?? null, selections);
-  const data = await dataUpdatedPages(site.collections === true ? siteReading(site) : null, store, preview);
+  const pinned = selections === null ? null : pinnedOf(selections);
+  const data = await dataUpdatedPages(site.collections === true ? siteReading(site) : null, store, preview, pinned);
   const sourceOf = await sourcesOf(site);
   const rows = pageRows({ preview, live, chrome, sourceOf, edited: edited.pages, dataUpdated: data.pages });
   const previewPages = new Map(rows.filter((row) => row.status !== 'live-only').map((row) => [row.id, row]));
   const folders = buildFolders(rows);
   const known = { editsKnown: edited.known, dataKnown: data.known };
   return { preview: refs.preview, live: refs.live, ...known, rows, previewPages, folders };
+}
+
+/** The selections a view is kept for, as the snapshots its tables are read from. */
+function pinnedOf(selections: Selections) {
+  return Object.fromEntries(Object.entries(selections).map(([source, snapshot]) => [source, { snapshot }]));
 }
 
 function linkBases(site: CredentialedSite): LinkBases {
@@ -101,5 +107,7 @@ export async function readView(
   const selections = await readSelections(site);
   const key = JSON.stringify([refs.preview, refs.live, selections]);
   const view = await keptOr(runtime, siteId, key, () => buildView(site, store, refs, selections));
+  // A view whose data marks could not be told is answered, never kept: the next request tries again.
+  if (!view.dataKnown) forgetKept(runtime, siteId, key);
   return { ...view, links: linkBases(site) };
 }
