@@ -10,7 +10,8 @@ import {
 } from '@foliwake/versioned-repository/foliwake-records';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 
-import { type UsageIndex, type UsageOrigin, usageIndexOf } from '../bindings/usage.js';
+import type { UsageIndex } from '../bindings/usage.js';
+import { type UsageOrigin, usageIndexOf } from '../bindings/usage-cache.js';
 import { type CodeReleaseId, codeReleaseKey } from '../publish/records.js';
 import type { Store } from '../store/types.js';
 import { readCodeCollections } from './code-configs.js';
