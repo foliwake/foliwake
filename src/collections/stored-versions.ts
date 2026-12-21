@@ -5,6 +5,7 @@
 import {
   type CollectionSite,
   type CollectionVersion,
+  type DiffSide,
   digestOf,
   type Digest,
   type LeaksSecret,
@@ -107,4 +108,18 @@ export function pinnedEntities(
     for (const [name, at] of Object.entries(pinned)) collections.set(name, await one(name, at));
     return { ...current, collections };
   };
+}
+
+/** What a diff reads of a stored version (§4.7): its record and, when keyed, its index; never its rows. */
+export async function storedDiffSide(store: Pick<Store, 'get'>, id: string): Promise<DiffSide> {
+  const record = (await readVersionRecord(store, id)) as VersionRecord | null;
+  if (record === null) throw new VersionUnavailable(`version ${id} is not in the store`);
+  const index = record.keyed === true ? await blobOf(store, id, record.index) : null;
+  return { record: record as unknown as DiffSide['record'], index: index as DiffSide['index'] };
+}
+
+/** What a diff reads of a version derived now. */
+export function derivedDiffSide(version: CollectionVersion): DiffSide {
+  const { record, blobs } = version;
+  return { record: record as unknown as DiffSide['record'], index: blobs.index as DiffSide['index'] };
 }
