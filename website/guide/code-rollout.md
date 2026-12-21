@@ -13,7 +13,7 @@ The site setting `codeRelease` decides what a push to `main` does once every pag
 | `auto` (the default, also for existing sites) | Released at once when the automatic checks pass: merge to `main` = release. When a check fails, the code waits in the preview with the reason, and live does not change. |
 | `manual` | Waits in the preview until you review it and press **Release**. |
 
-The automatic checks: every live page was rebuilt against the new code, no page shows a problem (a block the code cannot build), the code declares every block, component and template the pages use, the preview is still exactly that rebuild, and live did not change meanwhile. The release then names exactly the preview and code that this deploy prepared; nothing else can be released by it.
+The automatic checks: every live page was rebuilt against the new code, no page shows a problem (a block the code cannot build), the code declares every block, component and template the pages use, the preview is still exactly that rebuild, live did not change meanwhile, and no page shows data that the rebuild read again because the new code reads a [collection](/guide/structured-content#changing-a-model) under other rules (those wait for a person to review them and release by hand). The release then names exactly the preview and code that this deploy prepared; nothing else can be released by it.
 
 Change the setting in the dashboard (**Code › Code release**), with `foliwake site set codeRelease manual` on a server that keeps its sites in a database, or in `foliwake.config.json`:
 

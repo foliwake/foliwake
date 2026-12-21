@@ -376,15 +376,16 @@ show:
 - a new `required` field.
 
 A preview on the new code binds a version read from the table under the new rules. A migration does the same for
-every page it rebuilds and lists those pages (`COLLECTION_NEEDS_SYNC`): their data may have changed, so review them
-before you commit the migration. When the table has no column the new code maps, sync the source first. The commit
-brings live exactly what the migration preview showed.
+every page it rebuilds and lists the pages whose data it read again (`COLLECTION_NEEDS_SYNC`): their data may have
+changed, so review them before you commit the migration. An automatic code release waits for that review: the new
+code stays in the preview, and you release it by hand. When the table has no column the new code maps, sync the
+source first. The commit brings live exactly what the migration preview showed.
 
-**Promotion and code rollback.** `foliwake code release` and `foliwake code rollback` keep every live page as it
-is: nothing is rendered or read again. When live pages are bound to a collection whose rules the new code changes or
-removes, the command warns (`COLLECTION_CONFIG_CHANGED`) and names the pages. A field the new code makes private
-stays in those pages until you publish them again. After a collection is removed, a page that still references it
-fails when previewed (`COLLECTION_REMOVED`): remove the reference, or bring the collection back.
+**Promotion and code rollback.** `foliwake code release` and `foliwake code rollback` keep every live page as it is:
+nothing is rendered or read again. When live pages are bound to a collection whose rules the new code changes or
+removes, or reads from other columns, the command warns (`COLLECTION_CONFIG_CHANGED`) and names the pages. A field the
+new code makes private stays in those pages until you publish them again. After a collection is removed, a page that
+still references it fails when previewed (`COLLECTION_REMOVED`): remove the reference, or bring the collection back.
 
 A full `foliwake release rollback` brings back pages and code that were live together; it asks nothing.
 

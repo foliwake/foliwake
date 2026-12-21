@@ -876,6 +876,9 @@ retargeted, changed or removed target, or a changed picture of the page or of a 
 references as the page wrote them, never the key of a child row. Nothing is rendered. An index of uses across pages
 comes later.
 
+A use that recorded a field the current model no longer has, or no longer has public, is **changed**, without being
+projected again (§6.8).
+
 ### 6.7 Publication
 
 A page goes live with a binding through the same operations as any page. The rule is the one of the summary: **what
@@ -939,16 +942,19 @@ rendering: pages keep the HTML and the bindings they were published with. For ea
 to, a version whose rules differ from the new code's, or a collection the new code no longer has, gives the warning
 `COLLECTION_CONFIG_CHANGED`, one per collection and rules, with the pages (at most 20 by ID, and their count). A field
 that was public under those rules and is not public in the new code stays in already published HTML until those pages
-are republished, and the warning names it: published stays published. A mapping change alone (`from`, `fields`)
-gives no warning: it shapes only later reads. A code rollback to the code the pages were bound under warns about
-nothing.
+are republished, and the warning names it: published stays published. A mapping (`from`, `fields`) that the new code
+changes against the outgoing code's gives the same warning, apart from the rules and whether the versions can be
+reused: live pages keep their values, a preview reads the new columns. A code rollback to the code the pages were
+bound under, with its mapping, warns about nothing.
 
 After such a code release, a reference to a collection that bound pages name and the code no longer has is an error
-on its page when previewed or published (`COLLECTION_REMOVED`), never plain code.
+on its page when previewed or published (`COLLECTION_REMOVED`), never plain code. The names are collected from the
+bindings of live and of the base preview together, never from one overlaying the other, and also when a reviewed
+publication builds pages from their reviewed versions: a preview entry without a binding does not hide a live one.
 
-**A migration preview rebuilds every page** from frozen inputs: each page's own bound versions on live. A bound version
-is reused under the new code only when the new rules read **a subset of what it holds**. This is the reuse function,
-one pure function over the two rules blobs (§4.2), and the whole compatibility contract:
+**A migration preview rebuilds every page** it selects from frozen inputs: each page's own bound versions on live. A
+bound version is reused under the new code only when the new rules read **a subset of what it holds**. This is the reuse
+function, one pure function over the two rules blobs (§4.2), and the whole compatibility contract:
 
 | Change since the version was made | Reuse the bound version? |
 |---|---|
@@ -965,10 +971,16 @@ one pure function over the two rules blobs (§4.2), and the whole compatibility 
 
 - "No" means the version cannot answer under the new rules: it may hold a row the new `rows` rule excludes, or values
   that were private when read. For such a page the migration preview reads the selected raw table again under the new
-  code (§5.5), as any preview does, and binds the version it derives. The operation lists these pages with
-  `COLLECTION_NEEDS_SYNC` (a warning on the migration preview, one per collection and rules, with why), so the
-  reviewer sees that their data may have changed (data updated). When the raw table lacks a column the new code maps,
-  the page has the error `COLLECTION_NEEDS_SYNC` and the commit is refused: sync first, which disturbs no live preview.
+  code (§5.5), as any preview does, and binds the version it derives. When the raw table lacks a column the new code
+  maps, the page has the error `COLLECTION_NEEDS_SYNC` and the commit is refused: sync first, which disturbs no live
+  preview. A collection the new code no longer has is not read again: a reference to it is `COLLECTION_REMOVED`.
+- **Data read again.** After preparation, a page whose prepared binding names, for a collection its live binding names
+  too, another version than live shows data read again (data updated). Found from the bindings, so a page the
+  migration leaves out, or that no longer shows the collection, is not one. The operation lists them as the warning
+  `COLLECTION_NEEDS_SYNC`, one per collection, with why the old versions could not be reused and at most 20 pages by
+  ID. The migration review (`reviewMigration`) lists every one of them, per collection (`dataRefreshed`), never
+  capped. An automatic release (`code deploy` with `codeRelease: auto`) holds when that list is not empty (gate
+  `data`): the migration preview stays, for a person to review and release by hand.
 - A page built from its bound versions binds them again, and its preview evidence names the new code's mapping.
 - The commit carries the reviewed entries with their bindings (§6.7). A migration never publishes data that nobody
   previewed.
@@ -1014,8 +1026,8 @@ is truncated.
 | `COLLECTION_NOT_PUBLIC` | a key, display, output field or block field reads a non-public field; an output has no `fields`; P4 |
 | `COLLECTION_KEY_DUPLICATE` | two rows of one scope have one key, also when they differ only in case |
 | `COLLECTION_HEADER` | a mapped column is missing, or a mapped header occurs twice (§5.1, §5.4) |
-| `COLLECTION_NEEDS_SYNC` | the raw table lacks a column the compiling code maps: no sync read it (§5.1); also a warning of a migration preview that lists pages whose bound versions cannot answer under the new rules and were read again (§6.8) |
-| `COLLECTION_CONFIG_CHANGED` | a warning of code promotion and code rollback: live pages are bound to versions under other rules, or to a collection the code no longer has; they keep their HTML (§6.8) |
+| `COLLECTION_NEEDS_SYNC` | the raw table lacks a column the compiling code maps: no sync read it (§5.1); also a warning of a migration preview that lists the pages whose data it read again because their bound versions cannot answer under the new rules (§6.8) |
+| `COLLECTION_CONFIG_CHANGED` | a warning of code promotion and code rollback: live pages are bound to versions under other rules, or to a collection the code no longer has, or the code changes the collection's mapping; they keep their HTML (§6.8) |
 | `COLLECTION_REMOVED` | a page references a collection that bound pages name and the compiling code no longer has (§6.8) |
 | `ROW_INVALID` | a value does not fit its type or a check, a required value or a key is missing (§5.1); a listed JSON pointer holds an object or a list (§5.2) |
 | `COLLECTION_TOO_LARGE` | a collection or block limit of §7, a table file limit of §5.4 |
