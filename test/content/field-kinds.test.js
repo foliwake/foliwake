@@ -1,7 +1,8 @@
-// Field kinds of site blocks, container blocks slice S1 (§5.4): the HTML that marks `items`, `content` and `link`
-// fields with `data-field-kind`, and `data-item` on the items, passes the site sanitizer unchanged. Nothing else
-// does: an unknown kind, a kind on another element, the markers on the project path. No definition can use the
-// kinds yet, so the HTML here is written by hand, as §5.4 gives it.
+// Field kinds of site blocks (docs/contracts/content-components.md §4.7): the HTML that marks `items`, `content`
+// and `link` fields with `data-field-kind`, and `data-item` on the items, passes the sanitizer of site pages
+// (`blocks-v2`, `blocks-v3`) unchanged. Nothing else does: an unknown kind, a kind on another element, and every
+// marker on any other page, also one with references or data links, whichever page built its sanitizer first.
+// No definition can use the kinds yet, so the HTML here is written by hand, as the contract gives it.
 import '../isolate-ledger.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +11,7 @@ import { FIELD_KIND_TAGS, ITEM_TAG, fieldKindsByTag } from '../../dist/content/f
 import { parsePack } from '../../dist/content/pack.js';
 import { renderBody } from '../../dist/content/render.js';
 
-const CONTRACTS = [1, 2];
+const SITE_DIALECTS = ['blocks-v2', 'blocks-v3'];
 
 // A tab block: an `items` field whose items hold a heading, a `list` field (its own `li data-item`, one level
 // deeper), a `content` field and a repeated `link` field; then a single `link` field outside the items.
@@ -78,16 +79,61 @@ test('the kinds and the element that carries each: items and content on div, lin
   assert.ok(Object.isFrozen(FIELD_KIND_TAGS));
 });
 
-test('items, content, link and repeated links inside an item pass the site sanitizer unchanged', () => {
-  for (const htmlContract of CONTRACTS) {
-    assert.equal(renderBody(fence(TABS), ['tabs'], true, { htmlContract }), TABS, `contract ${htmlContract}`);
-    const v3 = { htmlContract, dialect: 'blocks-v3' };
-    assert.equal(renderBody(fence(TABS), ['tabs'], true, v3), TABS, `contract ${htmlContract}, blocks-v3`);
+test('items, content, link and repeated links inside an item pass the sanitizer of site pages unchanged', () => {
+  for (const dialect of SITE_DIALECTS) {
+    assert.equal(renderBody(fence(TABS), ['tabs'], true, { dialect }), TABS, dialect);
   }
 });
 
-test('the markers stay off the project path (lessons): its schema does not grow', () => {
-  assert.throws(() => renderBody(fence(TABS), [], false), /sanitizer changed/);
+// Markers without a block root, so that only the marker decides: each alone on HTML that passes every sanitizer.
+const BASELINE = '<div>\n<div>\n<p><a href="https://example.com/a">One</a></p>\n</div>\n</div>';
+const MARKERS = [
+  ['items', '<div>\n<div>', '<div data-field-kind="items">\n<div>'],
+  ['content', '<div>\n<div>', '<div data-field-kind="content">\n<div>'],
+  ['an item', '<div>\n<div>', '<div>\n<div data-item>'],
+  ['link', '<p>', '<p data-field-kind="link">'],
+];
+
+/** Pages that are not site pages, with the options that make them use the site schema too. */
+const OTHER_PAGES = [
+  ['a project page', {}],
+  ['a project page with references', { referenceKinds: ['sign'] }],
+  ['a project page with data links', { dataLinks: true }],
+];
+
+test('the markers stay off every other page: project pages, also with references or data links', () => {
+  for (const [page, options] of OTHER_PAGES) {
+    assert.equal(renderBody(fence(BASELINE), [], false, options), BASELINE, `${page}: the baseline passes`);
+    for (const [marker, from, to] of MARKERS) {
+      const html = edited(BASELINE, from, to);
+      assert.throws(() => renderBody(fence(html), [], false, options), /sanitizer changed/, `${page}: ${marker}`);
+    }
+  }
+});
+
+test('the markers pass each site page alone, on the same baseline', () => {
+  for (const dialect of SITE_DIALECTS) {
+    for (const [marker, from, to] of MARKERS) {
+      const html = edited(BASELINE, from, to);
+      assert.equal(renderBody(fence(html), [], true, { dialect }), html, `${dialect}: ${marker}`);
+    }
+  }
+});
+
+// The sanitizers are cached per options: a site page and a project page with the same options must not share one.
+// Each order gets its own reference kind, so each starts with no cached sanitizer.
+test('a site page and a project page with the same options keep their own sanitizers, in either order', () => {
+  const marked = edited(BASELINE, '<div>\n<div>', '<div data-field-kind="items">\n<div data-item>');
+  const site = (options) => assert.equal(renderBody(fence(marked), [], true, options), marked);
+  const project = (options) => assert.throws(() => renderBody(fence(marked), [], false, options), /sanitizer/);
+  for (const extra of [{}, { dataLinks: true }]) {
+    const siteFirst = { referenceKinds: ['first'], ...extra };
+    site(siteFirst);
+    project(siteFirst);
+    const projectFirst = { referenceKinds: ['second'], ...extra };
+    project(projectFirst);
+    site(projectFirst);
+  }
 });
 
 test('anything else is refused: an unknown kind, a kind on another element, data-item elsewhere', () => {

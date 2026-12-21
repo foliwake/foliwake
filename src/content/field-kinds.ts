@@ -1,10 +1,11 @@
-// Field kinds of site blocks (container blocks §5.4): a block field whose kind cannot be told from its tag
-// writes the kind into its HTML as `data-field-kind`; fields of the six types of §4.7 carry no marker.
+// Field kinds of site blocks (docs/contracts/content-components.md §4.7): a block field whose kind cannot be told
+// from its tag writes the kind into its HTML as `data-field-kind`; fields of the six types of §4.7 carry no marker.
 // The table below is the one place a kind is added. It says which element carries each kind, and the site
-// sanitizer allows exactly those pairs (render.ts). The block kit decodes the same names (`fieldKinds`).
+// sanitizer allows exactly those pairs on site pages (site-sanitize-rules.ts). The block kit decodes the same
+// names (`fieldKinds`).
 //
 // Decoding only, for now: no block definition can use these kinds yet. The pack validator refuses their
-// types (pack.ts), so no page renders them. A slice that lets definitions use a kind adds its binder, its HTML
+// types (pack.ts), so no page renders them. A change that lets definitions use a kind adds its binder, its HTML
 // and its build gate; structured content will add `entity` (on `dl`) and `collection` (on `table`) here.
 
 /** Each field kind, with the tag of the element that carries it. */

@@ -3,7 +3,8 @@ import type { Options as SanitizeSchema } from 'rehype-sanitize';
 import { ITEM_TAG, fieldKindsByTag } from './field-kinds.js';
 import { OPTION_ID_PATTERN } from './schemas.js';
 
-type AttributeRules = NonNullable<SanitizeSchema['attributes']>;
+/** The sanitizer's attribute rules, by tag. */
+export type AttributeRules = NonNullable<SanitizeSchema['attributes']>;
 
 /**
  * Validated section properties, on the wrapper only. Values are literal text, escaped when serialized, so the
@@ -14,10 +15,13 @@ export function sectionAllowances(sectionAttributes: readonly string[]): Array<s
 }
 
 /**
- * Field kinds (field-kinds.ts, container blocks §5.4): `data-field-kind` on each tag with the kinds of the table,
- * fixed values only, and `data-item` on the items of an `items` field. Returns new rules; `rules` is not changed.
+ * Field kinds of site blocks (field-kinds.ts; docs/contracts/content-components.md §4.7): on a site page
+ * (`blocks-v2`, `blocks-v3`), `data-field-kind` on each tag with the kinds of the table, fixed values only, and
+ * `data-item` on the items of an `items` field. Any other page, also one with references or data links, gets
+ * `rules` unchanged. Returns new rules; `rules` is not changed.
  */
-export function withFieldKindAllowances(rules: AttributeRules): AttributeRules {
+export function withFieldKindAllowances(rules: AttributeRules, sitePage: boolean): AttributeRules {
+  if (!sitePage) return rules;
   const out: AttributeRules = { ...rules };
   for (const [tag, kinds] of fieldKindsByTag()) out[tag] = [...(out[tag] ?? []), ['dataFieldKind', ...kinds]];
   out[ITEM_TAG] = [...(out[ITEM_TAG] ?? []), 'dataItem'];

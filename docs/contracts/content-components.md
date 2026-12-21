@@ -570,8 +570,9 @@ A site defines its own blocks as data, `components/<name>/<name>.json` (fields i
 - A field that may repeat (`max` ≠ 1) is wrapped once in `<div data-field="name">`, its occurrences without `data-field`.
 - **Field kinds (2026-12-21; decoding only, no definition can use them yet).** A field whose kind its tag does not
   tell will carry `data-field-kind`; the six types above carry no marker and are unchanged. The engine's table of
-  kinds (`src/content/field-kinds.ts`) names each kind and the element that carries it; the site sanitizer allows
-  exactly those pairs and `data-item` on the items, so the HTML below passes it unchanged:
+  kinds (`src/content/field-kinds.ts`) names each kind and the element that carries it. On `blocks-v2` and
+  `blocks-v3` pages the sanitizer allows exactly those pairs and `data-item` on the items, so the HTML below passes
+  it unchanged; on any other page, also one with references or data links, the markers are refused:
 
   - `items`: `<div data-field="tabs" data-field-kind="items">`, its direct children `<div data-item>`, one per item,
     in order. The item's fields are direct children of the item, each with `data-field`. A `list` field inside an

@@ -17,7 +17,7 @@ import { tableHast } from './tables.js';
 import { referenceHast, withReferenceAllowances } from './reference-html.js';
 import { applyImageLoading } from './image-loading.js';
 import { dataLinkProperties, withDataAllowances } from './data-link-html.js';
-import { sectionAllowances, withFieldKindAllowances } from './site-sanitize-rules.js';
+import { sectionAllowances, withFieldKindAllowances, type AttributeRules } from './site-sanitize-rules.js';
 import type { ReferenceNode } from './reference-resolve.js';
 
 // mdast-util-to-hast's handler state, as remark-rehype exposes it.
@@ -413,17 +413,17 @@ export { applyImageLoading };
 
 // Site blocks (`blocks-v2`): the project schema plus the block names of
 // the page's pack and their word attributes. The project schema is never mutated;
-// one processor per dialect, set of block names, of section attribute names and of reference kinds.
+// one processor per dialect, set of block names, of section attribute names, of reference kinds and per page kind.
 const SITE_WORD = /^[^\s<>"'`]{1,128}$/;
-type AttributeRules = NonNullable<SanitizeSchema['attributes']>;
 const siteProcessors = new Map<string, ReturnType<typeof unified>>();
 function siteSanitizer(
   names: readonly string[],
+  sitePage: boolean,
   { dialect = null, sectionAttributes = [], referenceKinds = [], dataLinks = false }: RenderOptions,
 ): ReturnType<typeof unified> {
   const sortedWords = (words: readonly string[]) => [...words].sort().join(' ');
   const wordSets = [sortedWords(names), sortedWords(sectionAttributes), sortedWords(referenceKinds)];
-  const key = [dialect ?? '', ...wordSets, ...(dataLinks ? ['data'] : [])].join('|');
+  const key = [dialect ?? '', ...wordSets, ...(dataLinks ? ['data'] : []), sitePage ? 'site' : 'project'].join('|');
   let processor = siteProcessors.get(key);
   if (!processor) {
     const all = [...new Set([...SECTION_NAMES, ...names])].sort();
@@ -443,7 +443,7 @@ function siteSanitizer(
       aside: [['dataFoliwakeProblem', /^(?:BLOCKS_[A-Z_]+|TEMPLATE_BLOCK)$/]],
       li: [...(attributes.li ?? []), ['dataOptionId', OPTION_ID_PATTERN], ['dataCorrect', 'true', 'false']],
       h1: [headingId], h2: [headingId], h3: [headingId], h4: [headingId], h5: [headingId], h6: [headingId],
-    });
+    }, sitePage);
     const schema: SanitizeSchema = {
       ...base,
       // image fields (site-blocks.ts): <figure data-field><img><figcaption>; the soft-check problem box (block-problems.ts).
@@ -508,7 +508,7 @@ export function renderBody(mdast: MdastRoot, siteBlockNames: readonly string[] =
   const hasReferences = (options.referenceKinds?.length ?? 0) > 0;
   const usesSiteSchema = siteBlockNames.length > 0 || sitePage || hasReferences || options.dataLinks === true;
   const clean = usesSiteSchema
-    ? (siteSanitizer(siteBlockNames, options).runSync(structuredClone(hast)) as HastRoot)
+    ? (siteSanitizer(siteBlockNames, sitePage, options).runSync(structuredClone(hast)) as HastRoot)
     : sanitizeHast(hast);
   const sanitized = serializeHast(clean);
   if (sanitized !== generated) {
