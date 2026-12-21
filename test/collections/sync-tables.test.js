@@ -646,6 +646,52 @@ test(
   },
 );
 
+/** Prepared code with `count` collections, each reading its own table file `data/p<i>.csv` (id, title). */
+function preparedTables(count) {
+  const field = (name) => ({ name, type: 'string', public: true });
+  const model = { schema: 'foliwake-model/1', key: 'id', fields: ['id', 'title'].map(field) };
+  const collection = (i) =>
+    parseCollection(
+      `p${i}`,
+      JSON.stringify({
+        schema: 'foliwake-collection/1',
+        model: 'event',
+        from: { source: 'data', path: `data/p${i}.csv` },
+        rows: { acknowledge: `every row of p${i} is public` },
+      }),
+    );
+  const collections = Array.from({ length: count }, (_, i) => collection(i));
+  return checkCollectionSite([parseModel('event', JSON.stringify(model))], collections);
+}
+
+test('prepared-only reads that exhaust their requests are warnings; the live selection stays', T, async () => {
+  const live = codeOf({ fields: ['id', 'title'] });
+  const minimum = await smallestBudget({ live, waiting: null });
+  const site = await siteWith(WIDE);
+  const count = minimum + 3;
+  for (let i = 0; i < count; i += 1) {
+    await writeFile(
+      path.join(site.stateDir, '..', 'data', 'data', `p${i}.csv`),
+      `id,title
+k${i},T${i}
+`,
+    );
+  }
+  const configs = { live, waiting: null, prepared: preparedTables(count) };
+  const { result } = await sync(site, configs, { limits: { maxRequests: minimum } });
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.deepEqual(errors(result), []);
+  const spent = result.diagnostics.filter((d) => d.code === 'SOURCE_LIMIT_EXCEEDED');
+  assert.ok(spent.length > 0, JSON.stringify(result.diagnostics));
+  for (const warning of spent) {
+    assert.equal(warning.severity, 'warning');
+    assert.match(warning.message, /^the prepared code of the migration: collection p\d+: .*more than \d+ requests/);
+  }
+  const { tables } = await snapshotBytes(site);
+  assert.ok(tables['data/events.csv'], 'the live table is kept');
+  assert.equal(Object.keys(tables).length, 1 + count - spent.length, 'each prepared table read on its own budget');
+});
+
 test('a local file that changes between the two reads keeps its live projection, with a warning', T, async () => {
   const site = await siteWith(WIDE);
   const changed = WIDE.replace('k0,', 'k0x,');
