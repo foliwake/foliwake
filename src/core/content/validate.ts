@@ -24,7 +24,7 @@ export async function validateWorkspace(runtime: CoreRuntime, site: CoreSite) {
   const config = await workspaceSite(runtime, site.id);
   const cwd = config.codeRoot;
   const siteCode = await readSiteCode(cwd);
-  const entities = await workingTreeEntities(config);
+  const entities = await workingTreeEntities(config, runtime.contentFolder);
   const content = await openWorkspaceContent(runtime, config);
   // A combined root reports files as `<source-id>/<file>`.
   const filesFrom = content.sourceRoots ? content.root : cwd;

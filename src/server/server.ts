@@ -2,7 +2,6 @@
 // every request: no cache, no build step. Loopback only. With `liveReload`
 // (`foliwake dev --watch`) it also watches the local code and content and
 // reloads open pages (src/server/dev-reload.ts).
-import { readFile } from 'node:fs/promises';
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http';
 import path from 'node:path';
 
@@ -17,11 +16,10 @@ import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import { type SiteCode, readSiteCode } from '../content/site-code.js';
 import { localReferences } from '../content/reference-resolve.js';
 import { writeBlockTypes } from '../blocks/types.js';
-import { devMediaProvider } from './dev-media.js';
+import { devMediaProvider, serveMediaVariant } from './dev-media.js';
 import { propertyOf } from '../publish/records.js';
 import { BRAND } from '@foliwake/release-formats/brand';
 import { DEFAULT_HOST, devListenHost, listenOn } from './dev-listen.js';
-import { DESCRIPTOR_PATH } from '@foliwake/release-formats/descriptor';
 import { isLoopbackHost, MISDIRECTED_TEXT } from '@foliwake/release-formats/hosts';
 import { renderDiagnosticsPage, renderNotFoundPage } from './html.js';
 import { localPageHtml } from './dev-page.js';
@@ -31,10 +29,12 @@ import { createDevChecker } from './dev-checks.js';
 import { devBlocksPage } from './dev-blocks.js';
 import { DEV_CLIENT_PATH, DEV_CLIENT_SCRIPT, DEV_EVENTS_PATH, type ReloadHub, createReloadHub, injectDevClient } from './dev-reload.js';
 import { devPlainPath, plainPageOf } from './dev-plain.js';
-import { DESCRIPTOR_URL, isTemplateAsset, sendGeneratedDescriptor } from './site-code-routes.js';
+import { DESCRIPTOR_URL, isTemplateAsset, readDescriptorFile, sendGeneratedDescriptor } from './site-code-routes.js';
 import { devSiteIssues } from './dev-site-issues.js';
 import type { DevServerOptions, LiveReloadOptions, StartDevServerOptions } from './dev-options.js';
 import { isDevDataRequest, serveDevData } from './dev-data.js';
+import { withEntities } from '../collections/local-entities.js';
+import { isPictureRequest, serveCollectionPicture, watchCollections } from './dev-collections.js';
 
 const TAG = `[${BRAND.command}]`;
 
@@ -62,6 +62,7 @@ export function createDevServer({
   log = (text) => process.stderr.write(text + '\n'),
   reload,
   data = null,
+  collections = null,
 }: DevServerOptions): DevServer {
   let lastReport: string | null = null;
   // One long-lived provider: decode validation is memoised, variants are cached on disk.
@@ -93,7 +94,7 @@ export function createDevServer({
       externalLinks: siteCode.externalLinks,
       mapper,
       sourceRoots,
-      references: localReferences(siteCode.references),
+      references: withEntities(localReferences(siteCode.references), (await collections?.entities()) ?? null),
       data,
     });
     // Print the terminal form whenever the set of diagnostics changes.
@@ -118,17 +119,6 @@ export function createDevServer({
   }
 
   const serveCode = (res: ServerResponse, prefix: string, rest: string[], method: Method): Promise<void> => serveCodeFile(res, cwd, prefix, rest, method);
-
-  // Only generated variants are served (/media/<path>?w=<width>); original
-  // files never leave the working directory.
-  async function serveMedia(res: ServerResponse, rest: string[], query: URLSearchParams, method: Method): Promise<void> {
-    if (rest.length === 0 || rest.some((s) => s === '')) throw new NotFound();
-    const width = Number(query.get('w'));
-    if (!query.has('w') || !Number.isInteger(width) || width <= 0) throw new NotFound();
-    const result = await media.variant({ relativePath: rest.join('/'), width });
-    if (!result.ok) throw new NotFound();
-    send(res, 200, { 'Content-Type': result.contentType, 'Content-Length': result.bytes.length }, result.bytes, method);
-  }
 
   async function serveDiagnostics(res: ServerResponse, method: Method): Promise<void> {
     const site = await loadSite();
@@ -224,7 +214,8 @@ export function createDevServer({
       if (first === 'media' && isDevDataRequest(data, rest)) {
         return await serveDevData(res, { contentRoot, data, rest, method, headers: req.headers });
       }
-      if (first === 'media' && segments.length > 1) return await serveMedia(res, rest, query, method);
+      if (first === 'media' && segments.length > 1) return await serveMediaVariant(res, media, rest, query, method);
+      if (isPictureRequest(collections, segments)) return await serveCollectionPicture(res, cwd, segments, method);
       if (rawPath === '/_dev/diagnostics') return await serveDiagnostics(res, method);
       const blocksPage = await devBlocksPage(cwd, rawPath, lang);
       if (blocksPage) return sendHtml(res, blocksPage.status, blocksPage.html, method);
@@ -250,16 +241,6 @@ export function createDevServer({
     handle(req, res);
   });
   return Object.assign(server, { loadSite });
-}
-
-// components/components.json as parsed JSON; null when it is missing or not JSON
-// (`check` and the loader report that, the shell just links no component CSS).
-async function readDescriptorFile(cwd: string): Promise<unknown> {
-  try {
-    return JSON.parse(await readFile(path.join(cwd, DESCRIPTOR_PATH), 'utf8'));
-  } catch {
-    return null;
-  }
 }
 
 // Starts listening on loopback. Rejects (instead of choosing another port)
@@ -309,6 +290,11 @@ export async function startDevServer({ port = DEFAULT_PORT, watch = false, resca
   Object.assign(created, { stopped });
 
   await listenOn(created, port, host);
+  // A settled change: with --watch open pages reload (and re-check); with plain watching the diagnostics are printed.
+  const changed = (files: string[]): void => {
+    if (reload) reload.notify(files);
+    else created.loadSite().catch((error: unknown) => log(`${TAG} validation failed: ${propertyOf(error, 'message')}`));
+  };
   try {
     let contentStarted = false;
     if (watch || live) {
@@ -319,14 +305,18 @@ export async function startDevServer({ port = DEFAULT_PORT, watch = false, resca
         ...(rescanIntervalMs === undefined ? {} : { rescanIntervalMs }),
         onChange: (change) => {
           if (reload && !contentStarted) return; // the initial scan is the baseline, not a change
-          if (reload) reload.notify(change.events.map((event) => projectFile(event.file)));
-          else created.loadSite().catch((error: unknown) => log(`${TAG} validation failed: ${propertyOf(error, 'message')}`));
+          changed(change.events.map((event) => projectFile(event.file)));
         },
         onError: (error) => log(`${TAG} file watching: ${propertyOf(error, 'message')}; periodic rescans continue`),
       });
       stops.push(() => source.stop());
       await source.start();
       contentStarted = true;
+      if (options.collections) {
+        const onError = (error: unknown) => log(`${TAG} collection watching: ${propertyOf(error, 'message')}`);
+        const watching = { codeRoot: options.cwd, intervalMs: rescanIntervalMs, onChange: changed, onError };
+        stops.push(await watchCollections(options.collections, watching));
+      }
     }
     if (live && reload) {
       const hub = reload;

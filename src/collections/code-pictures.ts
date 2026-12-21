@@ -53,10 +53,19 @@ async function sha256Of(file: string): Promise<Digest> {
  */
 export async function workingTreePictures(codeRoot: string, names: Iterable<string>): Promise<CodePictures> {
   const digests = new Map<string, Digest>();
+  for (const file of await workingTreePictureFiles(codeRoot, names)) {
+    digests.set(file, await sha256Of(path.join(codeRoot, file)));
+  }
+  return { digest: (releasePath) => digests.get(releasePath) ?? null, url: (releasePath) => `/${releasePath}` };
+}
+
+/** The release paths of a working tree's code pictures: at most MAX_PICTURES files walked per collection, no links. */
+export async function workingTreePictureFiles(codeRoot: string, names: Iterable<string>): Promise<string[]> {
+  const pictures: string[] = [];
   for (const name of names) {
     const files: string[] = [];
     await filesUnder(codeRoot, `collections/${name}`, files);
-    for (const file of files.filter(isCodePicture)) digests.set(file, await sha256Of(path.join(codeRoot, file)));
+    pictures.push(...files.filter(isCodePicture));
   }
-  return { digest: (releasePath) => digests.get(releasePath) ?? null, url: (releasePath) => `/${releasePath}` };
+  return pictures;
 }

@@ -304,6 +304,13 @@ default language.
 - A page that references a scoped collection without the page field gets an error, also when the collection is the
   target of a `ref` the reference shows.
 
+## On your computer {#locally}
+
+`foliwake page check` and `foliwake dev` show references as a preview does: with the tables of working folders as
+they are now (other sources: as the last sync kept them), the same displays and pictures, and the same page errors.
+With `--content <folder>`, both read the tables from that folder too. `foliwake dev --watch` reloads open pages after
+you save a table, a model, a collection or a picture under `collections/`; it checks those files about once a second.
+
 ## Preview {#preview}
 
 A preview shows each page with the values of the table: as the last sync kept it, or as the working folder has it
