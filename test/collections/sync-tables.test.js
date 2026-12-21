@@ -167,6 +167,94 @@ test('waiting code names a missing file: skipped, live selected', T, async () =>
   assert.ok(warnings(result).includes('COLLECTION_TABLE_MISSING'));
 });
 
+test(
+  "a migration sync's prepared code is read as waiting code is: with the union, and it never blocks",
+  T,
+  async () => {
+    const site = await siteWith();
+    const prepared = codeOf({ extra: ['notes'] });
+    const { result, written } = await sync(site, { live: codeOf(), waiting: null, prepared });
+    assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+    assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title', 'year', 'notes']);
+    assert.equal(written.length, 2, 'a version under each code');
+    const both = {
+      live: codeOf(),
+      waiting: codeOf({ extra: ['colour'] }),
+      prepared: codeOf({ path: 'data/gone.csv' }),
+    };
+    const failed = await sync(site, both);
+    assert.equal(failed.result.status, 'selected', JSON.stringify(failed.result.diagnostics));
+    const message = (code) => failed.result.diagnostics.find((d) => d.code === code)?.message ?? '';
+    assert.match(message('COLLECTION_HEADER'), /^the code waiting in preview: /);
+    assert.match(message('COLLECTION_TABLE_MISSING'), /^the prepared code of the migration: /);
+    assert.deepEqual(errors(failed.result), []);
+    const broken = await sync(site, { live: codeOf(), waiting: null, preparedProblems: ['its collections cannot be'] });
+    assert.equal(broken.result.status, 'selected');
+    assert.match(broken.result.diagnostics[0].message, /^the prepared code of the migration: its collections/);
+  },
+);
+
+const COLOURED =
+  'id,title,year,notes,colour\nnsw-1788,New South Wales,1788,private,red\nqld-1859,Queensland,1859,x,blue\n';
+const roleOf = (diagnostic) =>
+  /^the (code waiting in preview|prepared code of the migration): /.exec(diagnostic.message)?.[1];
+
+test('one path read by live, waiting and prepared code: one union of the three, a version under each', T, async () => {
+  const site = await siteWith(COLOURED);
+  const configs = { live: codeOf(), waiting: codeOf({ extra: ['notes'] }), prepared: codeOf({ extra: ['colour'] }) };
+  const { result, written } = await sync(site, configs);
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title', 'year', 'notes', 'colour']);
+  assert.equal(new Set(written.map((w) => w.version.id)).size, 3, 'a version under each code');
+});
+
+test('a union of three that fails keeps the live columns and warns both other codes', T, async () => {
+  const site = await siteWith();
+  const configs = { live: codeOf(), waiting: codeOf({ extra: ['notes'] }), prepared: codeOf({ extra: ['colour'] }) };
+  const { result, written } = await sync(site, configs);
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.deepEqual(errors(result), []);
+  const headers = result.diagnostics.filter((d) => d.code === 'COLLECTION_HEADER');
+  assert.deepEqual(headers.map(roleOf).sort(), ['code waiting in preview', 'prepared code of the migration']);
+  assert.ok(
+    headers.every((d) => /read with the live columns alone/.test(d.message)),
+    JSON.stringify(headers),
+  );
+  assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title', 'year']);
+  assert.equal(written.length, 1, 'only the live version');
+});
+
+test('a waiting and prepared union that live code does not read keeps no table when it fails', T, async () => {
+  const site = await siteWith();
+  const configs = { live: null, waiting: codeOf({ extra: ['notes'] }), prepared: codeOf({ extra: ['colour'] }) };
+  const { result, written } = await sync(site, configs);
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.deepEqual(errors(result), []);
+  const headers = result.diagnostics.filter((d) => d.code === 'COLLECTION_HEADER');
+  assert.deepEqual(headers.map(roleOf).sort(), ['code waiting in preview', 'prepared code of the migration']);
+  const selection = await readSelection(site, 'data');
+  const tables = (await readManifest(site, 'data', selection.snapshot)).tables ?? {};
+  assert.equal(tables['data/events.csv'], undefined, 'no table for either code');
+  assert.deepEqual(written, []);
+});
+
+test("a prepared-only table over the snapshot budget is a warning; live code's tables stay selected", T, async () => {
+  const live = codeOf({ fields: ['id', 'title'] });
+  const prepared = codeOf({ fields: ['id', 'name'], path: 'data/places.csv' });
+  const liveSite = await twoTableSite();
+  assert.equal((await sync(liveSite, { live, waiting: null })).result.status, 'selected');
+  const maxSnapshotBytes = (await snapshotBytes(liveSite)).total + 50;
+  const site = await twoTableSite();
+  const { result } = await sync(site, { live, waiting: null, prepared }, { maxSnapshotBytes, limits: DISK });
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.deepEqual(errors(result), []);
+  const limit = result.diagnostics.find((d) => d.code === 'SOURCE_LIMIT_EXCEEDED');
+  assert.equal(roleOf(limit ?? { message: '' }), 'prepared code of the migration', JSON.stringify(result.diagnostics));
+  const { tables } = await snapshotBytes(site);
+  assert.deepEqual(Object.keys(tables), ['data/events.csv'], 'the live table only');
+});
+
 test('live code decides: a missing file, a bad row or a missing header fails the sync', T, async () => {
   const missing = await sync(await siteWith(null), { live: codeOf(), waiting: null });
   assert.notEqual(missing.result.status, 'selected');
@@ -557,6 +645,52 @@ test(
     assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title', 'notes'], 'the union, on its own budget');
   },
 );
+
+/** Prepared code with `count` collections, each reading its own table file `data/p<i>.csv` (id, title). */
+function preparedTables(count) {
+  const field = (name) => ({ name, type: 'string', public: true });
+  const model = { schema: 'foliwake-model/1', key: 'id', fields: ['id', 'title'].map(field) };
+  const collection = (i) =>
+    parseCollection(
+      `p${i}`,
+      JSON.stringify({
+        schema: 'foliwake-collection/1',
+        model: 'event',
+        from: { source: 'data', path: `data/p${i}.csv` },
+        rows: { acknowledge: `every row of p${i} is public` },
+      }),
+    );
+  const collections = Array.from({ length: count }, (_, i) => collection(i));
+  return checkCollectionSite([parseModel('event', JSON.stringify(model))], collections);
+}
+
+test('prepared-only reads that exhaust their requests are warnings; the live selection stays', T, async () => {
+  const live = codeOf({ fields: ['id', 'title'] });
+  const minimum = await smallestBudget({ live, waiting: null });
+  const site = await siteWith(WIDE);
+  const count = minimum + 3;
+  for (let i = 0; i < count; i += 1) {
+    await writeFile(
+      path.join(site.stateDir, '..', 'data', 'data', `p${i}.csv`),
+      `id,title
+k${i},T${i}
+`,
+    );
+  }
+  const configs = { live, waiting: null, prepared: preparedTables(count) };
+  const { result } = await sync(site, configs, { limits: { maxRequests: minimum } });
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.deepEqual(errors(result), []);
+  const spent = result.diagnostics.filter((d) => d.code === 'SOURCE_LIMIT_EXCEEDED');
+  assert.ok(spent.length > 0, JSON.stringify(result.diagnostics));
+  for (const warning of spent) {
+    assert.equal(warning.severity, 'warning');
+    assert.match(warning.message, /^the prepared code of the migration: collection p\d+: .*more than \d+ requests/);
+  }
+  const { tables } = await snapshotBytes(site);
+  assert.ok(tables['data/events.csv'], 'the live table is kept');
+  assert.equal(Object.keys(tables).length, 1 + count - spent.length, 'each prepared table read on its own budget');
+});
 
 test('a local file that changes between the two reads keeps its live projection, with a warning', T, async () => {
   const site = await siteWith(WIDE);

@@ -1,8 +1,9 @@
-// The tables of one source sync (docs/contracts/structured-content.md §5.5): each table file the live or the waiting
-// code names is read once through the plugin, kept as a raw table beside the snapshot (`tables/<hex>.json`, never
-// under `files/` or `media/`), charged against the snapshot budget, derived under each code and written to the store.
-// Live code decides: a table, header, row, limit or store write it cannot use is an error of the sync. Waiting code
-// never blocks live: its failures, thrown ones included, are warnings; only cancellation still stops the job.
+// The tables of one source sync (docs/contracts/structured-content.md §5.5): each table file the live, the waiting or
+// the prepared code (`sync --code`) names is read once through the plugin, kept as a raw table beside the snapshot
+// (`tables/<hex>.json`, never under `files/` or `media/`), charged against the snapshot budget, derived under each
+// code and written to the store. Live code decides: a table, header, row, limit or store write it cannot use is an
+// error of the sync. Other code never blocks live: its failures, thrown ones included, are warnings; only
+// cancellation still stops the job.
 import { copyFile, mkdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -39,7 +40,7 @@ async function fileOf(
   maxBytes: number,
 ): Promise<TableInput> {
   const ask = { scanId, path: request.path, maxBytes };
-  // A request only the waiting code makes spends the waiting code's requests, never the job's (sync-job.ts).
+  // A request live code does not make spends the waiting code's requests, never the job's (sync-job.ts).
   const budget = request.live === null ? 'waiting' : 'job';
   return operate<TableFileResult>(
     job,
@@ -78,7 +79,7 @@ async function bytesOf(
 }
 
 /**
- * A request only the waiting code makes cannot stop the sync: a thrown failure (a plugin error, a limit of the
+ * A request live code does not make cannot stop the sync: a thrown failure (a plugin error, a limit of the
  * operation) is a warning. Cancellation and the job's time limit still stop it.
  */
 async function readIsolated(read: TableRead, run: () => Promise<void>, request: TableRequest): Promise<void> {
@@ -128,7 +129,7 @@ function planProblems(read: TableRead, plan: TablePlan): void {
   for (const problem of plan.problems) {
     read.report(problem.role, 'COLLECTION_TABLE_INVALID', `collection ${problem.collection}: ${problem.message}`);
   }
-  for (const message of plan.codeProblems) read.report('waiting', 'COLLECTION_CONFIG_INVALID', message);
+  for (const { role, message } of plan.codeProblems) read.report(role, 'COLLECTION_CONFIG_INVALID', message);
 }
 
 /** Reads, keeps, derives and stores the tables of a sync. The session must be open, with `scanId` its scan. */

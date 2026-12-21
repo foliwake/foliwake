@@ -1,7 +1,7 @@
 // Which table files one source sync reads (docs/contracts/structured-content.md §5.5): every collection of the live
-// code and of the code waiting in preview that names this source. Requests for one path are read once, with the
-// union of their columns; each code's own columns are kept, so a failure the waiting code alone causes can be read
-// again with the live columns.
+// code, of the code waiting in preview and of the prepared code a migration sync names (`sync --code`) that names
+// this source. Requests for one path are read once, with the union of their columns; the live code's columns are
+// kept apart, so a failure that only other code causes can be read again with the live columns.
 import {
   type Collection,
   type CollectionSite,
@@ -15,11 +15,21 @@ import {
 export interface CollectionConfigs {
   live: CollectionSite | null;
   waiting: CollectionSite | null;
+  /**
+   * The collections of the prepared code a migration sync names (`sync --code`), when it is neither the live nor
+   * the waiting code. It is read as the waiting code is: it never blocks live.
+   */
+  prepared?: CollectionSite | null;
   /** Why a code's collections could not be read (a damaged release); reported, never guessed. */
   problems?: string[];
+  /** Why the prepared code's collections could not be read; reported, never guessed. */
+  preparedProblems?: string[];
 }
 
-export type CodeRole = 'live' | 'waiting';
+/** Whose collection a request serves: the live code's decides; the others' never block it. */
+export type CodeRole = 'live' | 'waiting' | 'prepared';
+
+const ROLES: readonly CodeRole[] = ['live', 'waiting', 'prepared'];
 
 export interface WantedCollection {
   name: string;
@@ -33,8 +43,9 @@ export interface TableRequest {
   /** A Sheet's tab (null: the first tab); always null for a file. */
   tab: string | null;
   format: TableFormat;
-  /** The columns the live code reads; null when only the waiting code names the path. */
+  /** The columns the live code reads; null when only other code names the path. */
   live: ColumnRequest[] | null;
+  /** The columns the waiting and the prepared code read; null when only the live code names the path. */
   waiting: ColumnRequest[] | null;
   wanted: WantedCollection[];
 }
@@ -90,8 +101,8 @@ function collectionsOf(site: CollectionSite | null, sourceId: string): Collectio
 export function tableRequests(configs: CollectionConfigs, sourceId: string) {
   const byPath = new Map<string, TableRequest>();
   const problems: RequestProblem[] = [];
-  for (const role of ['live', 'waiting'] as const) {
-    const site = configs[role];
+  for (const role of ROLES) {
+    const site = configs[role] ?? null;
     for (const collection of collectionsOf(site, sourceId)) {
       const problem = problemOf(collection);
       if (problem !== null) {
@@ -102,7 +113,8 @@ export function tableRequests(configs: CollectionConfigs, sourceId: string) {
       const key = tableKey(collection.from);
       const format = tableFormatOf(path) ?? 'sheet';
       const request = byPath.get(key) ?? { key, path, tab, format, live: null, waiting: null, wanted: [] };
-      request[role] = merged(request[role], columnRequests(site!.models.get(collection.model)!, collection));
+      const columns = role === 'live' ? 'live' : 'waiting';
+      request[columns] = merged(request[columns], columnRequests(site!.models.get(collection.model)!, collection));
       request.wanted.push({ name: collection.name, role });
       byPath.set(key, request);
     }
@@ -116,7 +128,7 @@ export function unionColumns(request: TableRequest): ColumnRequest[] {
   return merged(request.live, request.waiting ?? []);
 }
 
-/** What a plugin is told in create(): the table files and Sheet tabs it reads, and those only waiting code reads. */
+/** What a plugin is told in create(): the table files and Sheet tabs it reads, and those live code does not read. */
 export function sessionTables(requests: readonly TableRequest[] | undefined) {
   const files = (requests ?? []).filter((r) => r.format !== 'sheet');
   const sheets = (requests ?? []).filter((r) => r.format === 'sheet');

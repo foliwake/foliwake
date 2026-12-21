@@ -123,7 +123,7 @@ export async function upgrade(
     const { bytes } = second;
     marked = second.marked;
     if (!sameInput(read, request, bytes, input, live)) {
-      const why = 'the file changed since its live columns were read; the waiting code reads it at the next sync';
+      const why = 'the file changed since its live columns were read; repeat the same sync to read its columns too';
       return waitingAlone(read, request, 'COLLECTION_TABLE_CHANGED', why);
     }
     const union = serialized(read, request, bytes, unionColumns(request), limitsOf(read));
@@ -160,7 +160,7 @@ function sameInput(read: TableRead, request: TableRequest, bytes: Uint8Array, in
 
 function waitingAlone(read: TableRead, request: TableRequest, code: string, why: string, detail: FailureDetail = {}) {
   const operation = operationOf(request);
-  read.report('waiting', code, `${tableLabel(request)}: ${why}; read with the live columns alone`, {
+  read.reportOthers(request, code, `${tableLabel(request)}: ${why}; read with the live columns alone`, {
     operation,
     ...detail,
   });

@@ -171,14 +171,18 @@ async function acquireOnce(site: SourceSite, job: JobContext, opened: Opened, co
   return done;
 }
 
-/** The table files of this sync: the collections of the live and the waiting code that name the source. */
+/** The table files of this sync: the collections of the live, waiting and prepared code that name the source. */
 async function tablePlanOf(job: JobContext): Promise<TablePlan | null> {
   const configs = job.options.collections ? await raced(job, job.options.collections()) : null;
   if (!configs) return null;
   const { requests, problems } = tableRequests(configs, job.source.id);
-  const codeProblems = configs.problems ?? [];
+  const codeProblems = [
+    ...(configs.problems ?? []).map((message) => ({ role: 'waiting' as const, message })),
+    ...(configs.preparedProblems ?? []).map((message) => ({ role: 'prepared' as const, message })),
+  ];
   if (requests.length === 0 && problems.length === 0 && codeProblems.length === 0) return null;
-  return { live: configs.live, waiting: configs.waiting, requests, problems, codeProblems };
+  const { live, waiting, prepared = null } = configs;
+  return { live, waiting, ...(prepared ? { prepared } : {}), requests, problems, codeProblems };
 }
 
 /**

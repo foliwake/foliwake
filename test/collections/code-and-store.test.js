@@ -166,7 +166,8 @@ async function storeWithCode({ liveRecord = true, waiting = null } = {}) {
   await put('site-releases/sr_live.json', { code_release: code });
   await put('refs/live.json', { site_release: 'sr_live' });
   if (waiting !== null) {
-    await put('site-releases/sr_preview.json', { code_release: waiting, preview_update: 'migration' });
+    // Preview releases are kept under the preview prefix (publish/records.ts PREVIEW_PREFIX).
+    await put('preview/site-releases/sr_preview.json', { code_release: waiting, preview_update: 'migration' });
     await put('refs/preview.json', { site_release: 'sr_preview' });
   }
   return store;
@@ -180,6 +181,28 @@ test('live code that cannot be verified stops the sync; waiting code that cannot
   assert.equal(configs.live, null);
   assert.equal(configs.waiting, null);
   assert.match(configs.problems[0], /code waiting in preview cannot be read/);
+  const lost = await storeWithCode();
+  await lost.putCreateOnly('refs/preview.json', Buffer.from(JSON.stringify({ site_release: 'sr_gone' })));
+  const unseen = await readCollectionConfigs(lost);
+  assert.match(unseen.problems[0], /names site release sr_gone, which has no record/, 'reported, never taken as none');
+});
+
+test('the prepared code of `sync --code` is read apart, once, and never stops the sync', T, async () => {
+  const live = codeReleaseId({ schema: 'code-release/1', files: {} });
+  const prepared = `cd_${'c'.repeat(64)}`;
+  const store = await storeWithCode({ waiting: prepared });
+  const configs = await readCollectionConfigs(store, prepared);
+  assert.equal(configs.prepared, undefined, 'the waiting code is read once, as waiting code');
+  assert.match(configs.problems[0], /code waiting in preview cannot be read/);
+  assert.equal(configs.preparedProblems, undefined);
+  const unreadable = await readCollectionConfigs(await storeWithCode({ waiting: live }), prepared);
+  assert.equal(unreadable.prepared, undefined);
+  assert.match(unreadable.preparedProblems[0], /its collections cannot be read: code release cd_c+ has no record/);
+  assert.equal(unreadable.problems, undefined, 'live code in preview waits for nothing');
+  assert.deepEqual(Object.keys(await readCollectionConfigs(await storeWithCode({ waiting: live }), live)).sort(), [
+    'live',
+    'waiting',
+  ]);
 });
 
 test('a data link to a reserved collection input is refused in a build', T, async () => {
