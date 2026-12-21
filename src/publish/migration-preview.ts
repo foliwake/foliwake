@@ -141,7 +141,10 @@ export function migrationPreviewBuild(core: PublisherCore, steps: MigrationPrevi
   // The prepared pages whose data was read again are listed on the operation (structured-content.md §6.8).
   type Refresh = { live: ContentEntry[]; why: MigrationPins['why']; codeRelease: CodeReleaseId };
   function noteRefreshed(intent: PublishIntent, prepared: PreparedEntry[], { live, why, codeRelease }: Refresh) {
-    const refreshed = refreshedData(live, prepared.map((p) => p.entry));
+    const refreshed = refreshedData(
+      live,
+      prepared.map((p) => p.entry),
+    );
     const warnings = refreshWarnings(refreshed, why, codeRelease);
     if (warnings.length > 0) intent.block_warnings = warnings;
     else delete intent.block_warnings;
