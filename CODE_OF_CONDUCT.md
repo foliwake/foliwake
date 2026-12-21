@@ -6,6 +6,6 @@ In short: be respectful and constructive, assume good intent, and keep discussio
 insults, personal attacks and publishing others' private information are not accepted in any project space —
 issues, pull requests, discussions and any channel that represents the project.
 
-Report unacceptable behaviour to **conduct@foliwake.org**. Every report is reviewed and kept confidential. The
+Report unacceptable behaviour to **team@foliwake.org**. Every report is reviewed and kept confidential. The
 maintainers may remove comments, lock threads, or ban contributors who break these rules, as described in the
 Covenant's enforcement guidelines.

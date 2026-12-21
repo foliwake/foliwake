@@ -6,7 +6,7 @@ Please report security issues **privately**, never in a public issue, pull reque
 
 Use GitHub's private vulnerability reporting: on this repository, open **Security → Report a vulnerability**. Include
 the version or commit, what an attacker can do, and the steps to reproduce it. If you cannot use GitHub, write to
-**security@foliwake.org**.
+**team@foliwake.org**.
 
 You get an answer within three working days. We confirm the issue, agree a disclosure date with you, release the fix
 and then publish an advisory that credits you, unless you prefer not to be named.
