@@ -164,7 +164,7 @@ export function codeTarget({ store, db, site, ts, readStoredRecord }: PublisherC
     const entries = Object.values(live.cr.entries);
     const warnings = [
       ...(await codeArtifactWarnings(store, entries, artifact)),
-      ...(await collectionConfigWarnings({ store, readStoredRecord }, entries, artifact.id)),
+      ...(await collectionConfigWarnings({ store, readStoredRecord }, entries, live.sr.code_release, artifact.id)),
     ];
     if (warnings.length > 0) intent.block_warnings = warnings;
     else delete intent.block_warnings;

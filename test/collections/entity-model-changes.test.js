@@ -6,53 +6,9 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import {
-  codeOf,
-  collection,
-  done,
-  entitySite,
-  MODEL,
-  preparedCode,
-  previewed,
-  publishReviewed,
-  READY,
-  ROWS,
-  T,
-} from './entity-site.js';
-
-const QLD = 'In `events:qld-1859` it began.';
-
-/** The events model with a public `year` shown as the title of a reference. */
-const DATED = {
-  ...MODEL,
-  fields: [...MODEL.fields, { name: 'year', type: 'int', public: true }],
-  display: { label: 'title', title: 'year' },
-};
-const DATED_ROWS = ROWS.map((row, i) => ({ ...row, year: 1859 - i }));
-const withField = (name, change) => ({
-  ...DATED,
-  fields: DATED.fields.map((f) => (f.name === name ? { ...f, ...change } : f)),
-});
-const UNDATED = { ...withField('year', { public: false }), display: { label: 'title' } };
-
-/** A site with `history` published from a reviewed preview; returns it with the live code release. */
-async function publishedSite(code = { model: DATED }) {
-  const site = await entitySite({ pages: { history: QLD }, rows: DATED_ROWS, code });
-  done(await publishReviewed(site, ['history'], await previewed(site)));
-  const ref = await site.json('refs/live.json');
-  const live = (await site.json(`site-releases/${ref.site_release}.json`)).code_release;
-  return { site, live };
-}
-
-const warningsOf = (result, code) => (result.blockWarnings ?? []).filter((w) => w.code === code);
-
-/** A migration of every live page to `code`; returns its result. */
-async function migrationTo(site, code, message) {
-  const codeRelease = await preparedCode(site, code, message);
-  const prepared = await site.publisher.prepareMigration({ codeRelease, requestedBy: 'test' });
-  done(prepared);
-  return prepared;
-}
+import { deployGates } from '../../dist/core/code/deploy.js';
+import { codeOf, collection, done, preparedCode, previewed, publishReviewed, READY, T } from './entity-site.js';
+import { DATED, DATED_ROWS, migrationTo, publishedSite, UNDATED, warningsOf } from './model-change-site.js';
 
 test('code promotion and code rollback keep live entries and warn about changed rules', T, async () => {
   const { site, live } = await publishedSite();
@@ -86,6 +42,7 @@ test('a migration preview builds a page from its own bound version when the new 
     await site.writeRows(DATED_ROWS.map((row) => ({ ...row, title: `${row.title}, edited since` })));
     const prepared = await migrationTo(site, { model: UNDATED }, 'year no longer public');
     assert.deepEqual(warningsOf(prepared, 'COLLECTION_NEEDS_SYNC'), [], JSON.stringify(prepared));
+    assert.deepEqual((await site.publisher.reviewMigration(prepared.siteRelease)).dataRefreshed, []);
     const preview = await site.preview('history');
     assert.deepEqual(preview.metadata.entities.versions, entry.metadata.entities.versions, 'the live version');
     const html = await site.body(preview, 'preview/');
@@ -108,6 +65,12 @@ test('a field made public needs a sync: the page is read again under the new cod
     assert.deepEqual(listed.pages, ['history']);
     assert.match(listed.message, /the field "year" is made public/);
     assert.match(listed.message, /data updated/);
+    // An automatic release holds: a person reviews the data read again; the preview stays for a manual release.
+    const review = await site.publisher.reviewMigration(prepared.siteRelease);
+    assert.deepEqual(review.dataRefreshed, [{ collection: 'events', pages: ['history'] }]);
+    const input = { rev: 'x', codeRelease: prepared.codeRelease, previewRelease: prepared.siteRelease };
+    const gates = deployGates(input, await site.publisher.previewVersion(), review, (text) => text);
+    assert.equal(gates.find((g) => g.gate === 'data')?.ok, false, JSON.stringify(gates));
     const preview = await site.preview('history');
     assert.notEqual(preview.metadata.entities.versions.events, bound.versions.events, 'a version of the new code');
     assert.match(await site.body(preview, 'preview/'), /title="1859">Queensland</);
@@ -140,6 +103,44 @@ test('a removed collection: promotion warns, and previewing a page that shows it
     const codes = (refused.error?.diagnostics ?? refused.diagnostics ?? []).map((d) => d.code);
     assert.ok(codes.includes('COLLECTION_REMOVED'), JSON.stringify(refused));
     assert.deepEqual(await site.live('history'), entry, 'never plain code: live is unchanged');
+  } finally {
+    await site.close();
+  }
+});
+
+test('a code rollback to rules the live version cannot answer keeps the entry and warns', T, async () => {
+  const { site, live } = await publishedSite();
+  try {
+    const narrowed = await preparedCode(site, { model: DATED, config: collection({ rows: READY }) }, 'ready only');
+    done(await site.publisher.promoteCode({ codeRelease: narrowed, requestedBy: 'test' }));
+    done(await publishReviewed(site, ['history'], await previewed(site)));
+    const entry = await site.live('history');
+    const rolledBack = await site.publisher.rollbackCode({ to: live, requestedBy: 'test' });
+    done(rolledBack);
+    const [warned] = warningsOf(rolledBack, 'COLLECTION_CONFIG_CHANGED');
+    assert.equal(warned?.block, 'events', JSON.stringify(rolledBack));
+    assert.deepEqual([warned.page_count, warned.pages], [1, ['history']]);
+    assert.match(warned.message, /changes the model or rules of collection "events"/);
+    const bytes = (value) => Buffer.from(JSON.stringify(value));
+    assert.deepEqual(bytes(await site.live('history')), bytes(entry), 'the entry is kept byte for byte');
+  } finally {
+    await site.close();
+  }
+});
+
+test('a mapping change alone warns at promotion; the rules are equal', T, async () => {
+  const { site } = await publishedSite();
+  try {
+    const entry = await site.live('history');
+    const config = collection({ fields: { title: 'name' } });
+    const remapped = await preparedCode(site, { model: DATED, config }, 'title read from another column');
+    const promoted = await site.publisher.promoteCode({ codeRelease: remapped, requestedBy: 'test' });
+    done(promoted);
+    const warned = warningsOf(promoted, 'COLLECTION_CONFIG_CHANGED');
+    assert.equal(warned.length, 1, JSON.stringify(promoted));
+    assert.match(warned[0].message, /reads collection "events" from other columns or another table; 1 live page/);
+    assert.deepEqual(warned[0].pages, ['history']);
+    assert.deepEqual(await site.live('history'), entry);
   } finally {
     await site.close();
   }

@@ -4,7 +4,6 @@
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import type { CollectionSite, LeaksSecret } from '@foliwake/tabular-core';
 
-import { bindingsOf } from '../bindings/records.js';
 import { readCodeCollections } from '../collections/code-configs.js';
 import { releasePictures } from '../collections/code-pictures.js';
 import { entityBinder } from '../collections/entity-binder.js';
@@ -20,7 +19,7 @@ import { dialectBasisOf } from './dialects.js';
 import { deferToOperationEnd } from './operation-scope.js';
 import { PublishError } from './errors.js';
 import type { PublisherCore } from './publisher-core.js';
-import { once, previousEntries } from './previous-entries.js';
+import { boundCollectionNames, once, previousEntries } from './previous-entries.js';
 import { type CodeReleaseId, codeReleaseKey, type KeyPrefix, optionalPropertyOf } from './records.js';
 import {
   type PinSnapshotOptions,
@@ -135,8 +134,6 @@ export interface EntityMode {
    * (collection-warnings.ts). A pinned page binds exactly what it is built from.
    */
   pinned?: ReadonlyMap<string, PinnedVersions> | undefined;
-  /** The collections the pages were bound to that the code no longer has; absent: those of the previous entries. */
-  removed?: readonly string[] | undefined;
 }
 
 const PREVIEW_AGAIN = 'Preview the page again, review it, then publish. Nothing was published.';
@@ -182,12 +179,13 @@ async function compiledEntities(
   core: Pick<PublisherCore, 'store' | 'readStoredRecord' | 'readRecord'>,
   reading: CollectionReading | null | undefined,
   intent: PublishIntent,
-  { compilation, keyPrefix, pinned: pins, removed: named }: EntityMode,
+  { compilation, keyPrefix, pinned: pins }: EntityMode,
 ) {
   if (!reading) return {};
   const site = await readCodeCollections(core.store, compilation, core.readStoredRecord);
   const previous = pins === undefined ? once(() => previousEntries(core.readRecord, intent, keyPrefix)) : none;
-  const removed = named ?? removedCollections(site, (await previous()).values());
+  // Live and preview bindings together, also when pins replace the previous entries (§6.8).
+  const removed = removedCollections(site, await boundCollectionNames(core.readRecord, intent, keyPrefix));
   if ((site === null || site.collections.size === 0) && removed.length === 0) return {};
   // One reader per preparation, from the snapshots this operation pinned its pages with (structured-content.md §6.0).
   const tables = reading.tables(intent.inputs ?? null);
@@ -203,15 +201,9 @@ async function compiledEntities(
   return { entities: { pageEntities, binder, ...(pinned === undefined ? {} : { pinned }) } };
 }
 
-/** The collections that `entries` are bound to and the code `site` no longer has, sorted. */
-function removedCollections(site: CollectionSite | null, entries: Iterable<{ metadata: object }>): string[] {
-  const names = new Set<string>();
-  for (const entry of entries) {
-    for (const name of Object.keys(bindingsOf(entry.metadata).entities?.versions ?? {})) {
-      if (site?.collections.has(name) !== true) names.add(name);
-    }
-  }
-  return [...names].sort();
+/** The bound collections `names` that the code `site` no longer has, sorted. */
+function removedCollections(site: CollectionSite | null, names: Iterable<string>): string[] {
+  return [...names].filter((name) => site?.collections.has(name) !== true).sort();
 }
 
 /** pinAndPrepare: the pinned content root's pages prepared against a code release. */

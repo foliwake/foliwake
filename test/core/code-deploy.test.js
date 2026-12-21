@@ -75,7 +75,7 @@ test('code.deploy input: a full SHA and a positive sequence, nothing else', asyn
 describe('deployGates', () => {
   const input = { rev: SHA, codeRelease: CD('c'), previewRelease: SR('2') };
   const preview = { site_release: SR('2'), code_release: CD('c'), preview_update: 'migration', source_revision: `git:${SHA}` };
-  const review = { preview: SR('2'), codeRelease: CD('c'), migration: true, sourceRevision: `git:${SHA}`, liveSiteRelease: SR('1'), preparedOn: SR('1'), pages: 3, notBuilt: [], added: [], problems: [], contract: null };
+  const review = { preview: SR('2'), codeRelease: CD('c'), migration: true, sourceRevision: `git:${SHA}`, liveSiteRelease: SR('1'), preparedOn: SR('1'), pages: 3, notBuilt: [], added: [], problems: [], contract: null, dataRefreshed: [] };
   const failing = (gates) => gates.filter((g) => !g.ok).map((g) => g.gate);
   const scrub = (text) => text;
 
@@ -94,6 +94,9 @@ describe('deployGates', () => {
     assert.match(problems.find((g) => g.gate === 'problems').detail, /lesson-1 \(BLOCK_UNKNOWN\)/);
     assert.deepEqual(failing(deployGates(input, preview, { ...review, contract: 'BLOCKS_UNDECLARED: x' }, scrub)), ['contract']);
     assert.deepEqual(failing(deployGates(input, preview, { ...review, liveSiteRelease: SR('3') }, scrub)), ['live']);
+    const refreshed = deployGates(input, preview, { ...review, dataRefreshed: [{ collection: 'events', pages: ['history'] }] }, scrub);
+    assert.deepEqual(failing(refreshed), ['data']);
+    assert.match(refreshed.find((g) => g.gate === 'data').detail, /"events" \(history\)/);
   });
 });
 
@@ -150,7 +153,7 @@ describe('code deploy through the CLI (SeaweedFS)', { skip }, () => {
     }
     assert.equal((await store.get(`code/${json.codeRelease}/outside/palette.json`)).status, 'missing');
 
-    assert.ok(json.gates.length === 5 && json.gates.every((g) => g.ok), JSON.stringify(json.gates));
+    assert.ok(json.gates.length === 6 && json.gates.every((g) => g.ok), JSON.stringify(json.gates));
     assert.equal(json.expect, `${json.previewRelease}@${json.codeRelease}`);
     assert.equal(json.previousSiteRelease, before.live.site_release);
     // Where the time went, always measured: every step, the pages built, the store requests and bytes.

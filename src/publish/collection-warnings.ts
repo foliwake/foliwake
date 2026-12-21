@@ -1,13 +1,11 @@
 // What code does to the collections live pages are bound to (structured-content.md §6.8). Code promotion and code
-// rollback keep entries as they are: a changed or removed model or collection config is a warning with the pages it
-// concerns (COLLECTION_CONFIG_CHANGED), never a refusal. A migration preview rebuilds every page from its own bound
-// versions when they can answer under the new rules; the others are rebuilt from their tables read again under the
-// new code, and listed (COLLECTION_NEEDS_SYNC) so the reviewer sees that their data may change.
+// rollback keep entries as they are: changed rules, a changed mapping or a removed collection is a warning with the
+// pages it concerns (COLLECTION_CONFIG_CHANGED), never a refusal. The groups of bound versions here also serve the
+// migration preview (migration-data.ts).
 import { digestOf, fieldsMadePrivate } from '@foliwake/tabular-core';
 
 import { readCodeCollections } from '../collections/code-configs.js';
 import { type CodeCollection, codeCollection, versionFit, versionsByCollection } from '../collections/rules-fit.js';
-import type { PinnedVersions } from '../collections/stored-versions.js';
 import { type BlockDefinitionWarning, listPages, type PageListing } from './code-change-warnings.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { CodeReleaseId, ContentEntry } from './records.js';
@@ -16,7 +14,7 @@ type CodeCore = Pick<PublisherCore, 'store' | 'readStoredRecord'>;
 type BoundEntry = Pick<ContentEntry, 'page_id' | 'metadata'>;
 
 /** The pages bound to versions of one collection that share rules and one answer against the code. */
-interface Group {
+export interface Group {
   name: string;
   /** The rules digest of their versions; `unavailable` when the store no longer has them. */
   signature: string;
@@ -30,7 +28,11 @@ interface Group {
 }
 
 /** Every bound version of `entries` against `code`, grouped by collection, rules and answer. */
-async function boundGroups(core: CodeCore, entries: Iterable<BoundEntry>, code: CodeReleaseId): Promise<Group[]> {
+export async function boundGroups(
+  core: CodeCore,
+  entries: Iterable<BoundEntry>,
+  code: CodeReleaseId,
+): Promise<Group[]> {
   const bound = versionsByCollection(entries);
   if (bound.size === 0) return []; // no bound page: nothing more is read, as before collections
   const site = await readCodeCollections(core.store, code, core.readStoredRecord);
@@ -96,60 +98,53 @@ const CONFIG_MESSAGES = {
 export async function collectionConfigWarnings(
   core: CodeCore,
   entries: Iterable<BoundEntry>,
+  outgoing: CodeReleaseId,
   cdId: CodeReleaseId,
 ): Promise<BlockDefinitionWarning[]> {
-  const groups = await boundGroups(core, entries, cdId);
+  const live = [...entries];
+  const groups = await boundGroups(core, live, cdId);
   const changed = groups.filter((group) => group.code === null || group.code.digest !== group.signature);
-  return changed.map((group) =>
+  const rules = changed.map((group) =>
     group.code === null
       ? warning('COLLECTION_CONFIG_CHANGED', group, cdId, (pages) => CONFIG_MESSAGES.removed(cdId, group, pages))
       : warning('COLLECTION_CONFIG_CHANGED', group, cdId, (pages) => CONFIG_MESSAGES.changed(cdId, group, pages)),
   );
+  return [...rules, ...(await mappingWarnings(core, live, outgoing, cdId))];
 }
 
-const needsSync = (cdId: CodeReleaseId, group: Group, { count, named }: PageListing) =>
-  `The versions of collection "${group.name}" that ${count} live page(s) show cannot answer under the rules of ` +
-  `code release ${cdId}: ${group.why}. The migration preview rebuilt these pages from the table read again under ` +
-  `the new code, so their data may have changed (data updated); review them before the commit: ${named}.`;
-
-/** What a migration preview builds each live page from. */
-export interface MigrationPins {
-  /** Page ID → its bound versions that can answer under the new code, with that code's mapping. */
-  pins: Map<string, PinnedVersions>;
-  /** The pages whose versions cannot, per collection (COLLECTION_NEEDS_SYNC). */
-  warnings: BlockDefinitionWarning[];
-  /** The collections live pages are bound to that the new code no longer has: references to them are errors. */
-  removed: string[];
+/** The pages bound to each collection, whatever version. */
+function pagesByCollection(entries: Iterable<BoundEntry>): Map<string, string[]> {
+  const byCollection = new Map<string, string[]>();
+  for (const [name, versions] of versionsByCollection(entries)) byCollection.set(name, [...versions.values()].flat());
+  return byCollection;
 }
+
+const mappingChanged = (cdId: CodeReleaseId, name: string, { count, named }: PageListing) =>
+  `Code release ${cdId} reads collection "${name}" from other columns or another table; ${count} live page(s) ` +
+  `keep the values they were published with, and a preview reads the new ones: ${named}.`;
 
 /**
- * The versions a migration preview builds live pages from (structured-content.md §6.8): each page's own bound
- * versions when they can answer under the rules of `cdId`; any other collection of the page is read again under that
- * code, and listed. A page is never built from a version that no one previews: these pins are the preview's input.
+ * A warning for each collection live pages are bound to whose mapping (`from`, `fields`) the incoming code changes,
+ * compared with the outgoing code's, whatever the rules do. Nothing is read when no live page is bound.
  */
-export async function migrationPins(
+async function mappingWarnings(
   core: CodeCore,
-  entries: Iterable<BoundEntry>,
+  entries: readonly BoundEntry[],
+  outgoing: CodeReleaseId,
   cdId: CodeReleaseId,
-): Promise<MigrationPins> {
-  const live = [...entries];
-  const groups = await boundGroups(core, live, cdId);
-  const fitting = new Map<string, CodeCollection>();
-  for (const group of groups.filter(({ why }) => why === null)) {
-    for (const version of group.versions) fitting.set(`${group.name}\n${version}`, group.code!);
+): Promise<BlockDefinitionWarning[]> {
+  const bound = pagesByCollection(entries);
+  if (bound.size === 0 || outgoing === cdId) return [];
+  const before = await readCodeCollections(core.store, outgoing, core.readStoredRecord);
+  const after = await readCodeCollections(core.store, cdId, core.readStoredRecord);
+  const warnings: BlockDefinitionWarning[] = [];
+  for (const [name, pages] of [...bound].sort(([a], [b]) => cmp(a, b))) {
+    const was = codeCollection(before, name);
+    const now = codeCollection(after, name);
+    if (was === null || now === null || was.mapping === now.mapping) continue;
+    const group: Group = { name, signature: was.mapping, code: now, why: null, madePrivate: [], versions: [], pages };
+    const listed = warning('COLLECTION_CONFIG_CHANGED', group, cdId, (p) => mappingChanged(cdId, name, p));
+    warnings.push({ ...listed, new_signature: now.mapping });
   }
-  const pins = new Map<string, PinnedVersions>();
-  for (const { page_id: pageId, metadata } of live) {
-    const versions = (metadata as { entities?: { versions: Record<string, string> } }).entities?.versions ?? {};
-    const pinned = Object.entries(versions).flatMap(([name, version]) => {
-      const at = fitting.get(`${name}\n${version}`);
-      return at === undefined ? [] : [[name, { version, mapping: at.mapping }] as const];
-    });
-    if (pinned.length > 0) pins.set(pageId, Object.fromEntries(pinned));
-  }
-  const warnings = groups
-    .filter((group) => group.why !== null)
-    .map((group) => warning('COLLECTION_NEEDS_SYNC', group, cdId, (pages) => needsSync(cdId, group, pages)));
-  const removed = [...new Set(groups.filter((group) => group.code === null).map((group) => group.name))];
-  return { pins, warnings, removed };
+  return warnings;
 }

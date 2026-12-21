@@ -105,6 +105,11 @@ function sameUses(now: readonly EntityUse[] | null, recorded: ParentUse): boolea
   return now !== null && digestOf(now) === digestOf([recorded.use, ...recorded.children]);
 }
 
+/** Every recorded field is a public field of the current model: only those can be projected again (§6.8). */
+function publicNow(bound: BoundCollection, fields: readonly string[]): boolean {
+  return fields.every((name) => bound.model.fields.some((field) => field.name === name && field.public));
+}
+
 function verdictOf(parent: ParentUse, entities: PageEntities, language: string): Verdict {
   const { use } = parent;
   const colon = use.as.indexOf(':');
@@ -114,6 +119,7 @@ function verdictOf(parent: ParentUse, entities: PageEntities, language: string):
   if (key === '*') return 'unavailable'; // whole collections come with block fields
   const row = entityAt(bound.entities, use.scope, key);
   if (row === null) return 'removed';
+  if (!publicNow(bound, use.fields)) return 'changed'; // the code removed a field it showed, or made it private
   return sameUses(usesNow(bound, row, parent, entities, language), parent) ? 'same' : 'changed';
 }
 

@@ -5,6 +5,7 @@
 import type { CodeArtifact } from './code.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
+import { refreshedData } from './migration-data.js';
 import type { PublishResult } from './publisher-types.js';
 import { CONTENT_ONLY, isPendingCode, liveChangesNotInPreview, problemsOf } from './pending-code.js';
 import { type CodeReleaseId, type ContentEntry, type ContentReleaseRecord, PREVIEW_PREFIX, type SiteReleaseId, type SiteReleaseRecord, type TrustedRecords, contentReleaseKey, findEntry, siteReleaseKey } from './records.js';
@@ -31,6 +32,11 @@ export interface MigrationReview {
   problems: Array<{ page: string; problems: string[] }>;
   /** Why the pages and the code do not fit (`CODE: message`); null when they do. */
   contract: string | null;
+  /**
+   * Per collection, every page whose data the preview read again under the new code instead of keeping its live
+   * version (structured-content.md §6.8), sorted and never capped. A person reviews those before a release.
+   */
+  dataRefreshed: Array<{ collection: string; pages: string[] }>;
 }
 
 export interface PendingPreview {
@@ -66,6 +72,21 @@ const PENDING_KEPT = 'The new code is still waiting in preview for its release; 
 const LIVE_CHANGED = 'Live changed since this migration was prepared, and a migration never rebases. Prepare it again and review it. Live is unchanged.';
 const ids = (cr: ContentReleaseRecord) => new Set(Object.values(cr.entries).map((entry) => entry.page_id));
 const succeeded = (out: PublishResult) => out.state === 'done' || out.state === 'committed';
+
+/** Why the reviewed pages and their code do not fit (`CODE: message`); null when they do. */
+async function contractProblem(steps: Pick<PendingSteps<Live>, 'checkPair' | 'checkedArtifact'>, sr: SiteReleaseRecord, cr: ContentReleaseRecord): Promise<string | null> {
+  try {
+    steps.checkPair(withoutProblems(cr.entries), await steps.checkedArtifact(sr.code_release), { sr, cr });
+    return null;
+  } catch (error) {
+    if (!(error instanceof PublishError)) throw error;
+    return `${error.code}: ${error.message}`;
+  }
+}
+
+/** Per collection, every page of the preview that shows data read again instead of its live version. */
+const dataRefreshedOf = (live: ContentReleaseRecord, cr: ContentReleaseRecord) =>
+  refreshedData(Object.values(live.entries), Object.values(cr.entries)).map(({ collection, pages }) => ({ collection, pages }));
 
 export function pendingPreviewOps<L extends Live>(steps: PendingSteps<L>) {
   const { readRecord } = steps;
@@ -143,13 +164,7 @@ export function pendingPreviewOps<L extends Live>(steps: PendingSteps<L>) {
       const cr = await readRecord('content-release', contentReleaseKey(sr.content_release, PREVIEW_PREFIX));
       const pages = Object.values(cr.entries).map((entry) => entry.page_id);
       const livePages = Object.values(live.cr.entries).map((entry) => entry.page_id);
-      let contract: string | null = null;
-      try {
-        steps.checkPair(withoutProblems(cr.entries), await steps.checkedArtifact(sr.code_release), { sr, cr });
-      } catch (error) {
-        if (!(error instanceof PublishError)) throw error;
-        contract = `${error.code}: ${error.message}`;
-      }
+      const contract = await contractProblem(steps, sr, cr);
       return {
         preview,
         codeRelease: sr.code_release,
@@ -162,6 +177,7 @@ export function pendingPreviewOps<L extends Live>(steps: PendingSteps<L>) {
         added: pages.filter((id) => !livePages.includes(id)).sort(),
         problems: Object.values(cr.entries).filter((entry) => problemsOf(entry).length > 0).map((entry) => ({ page: entry.page_id, problems: problemsOf(entry) })).sort((a, b) => a.page.localeCompare(b.page)),
         contract,
+        dataRefreshed: dataRefreshedOf(live.cr, cr),
       };
     },
 
