@@ -3,7 +3,7 @@
 // a collection, a code picture or a table re-checks the pages. The content watcher sees pages only, and a table may
 // sit outside the code root, so these files are polled: their size and time, at the rescan interval.
 import { constants } from 'node:fs';
-import { lstat, open, stat } from 'node:fs/promises';
+import { type FileHandle, lstat, open, realpath, stat } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 
@@ -34,6 +34,25 @@ async function pictureFile(codeRoot: string, segments: readonly string[]): Promi
   return current;
 }
 
+/**
+ * The size of the opened picture, once the descriptor is shown to be the file the path names inside the real
+ * `collections/` folder: a regular file, reached through no link even if a folder on the way changed since the walk.
+ * The bytes are then read from the descriptor only.
+ */
+async function openedPicture(handle: FileHandle, codeRoot: string, file: string): Promise<number> {
+  const opened = await handle.stat();
+  if (!opened.isFile()) throw new NotFound();
+  const paths = [codeRoot, path.join(codeRoot, 'collections'), file];
+  const [realCode, realRoot, real] = await Promise.all(paths.map((named) => realpath(named))).catch(() => {
+    throw new NotFound();
+  });
+  const root = path.join(realCode!, 'collections');
+  if (realRoot !== root || !real.startsWith(root + path.sep)) throw new NotFound();
+  const named = await stat(real).catch(() => null);
+  if (named === null || named.dev !== opened.dev || named.ino !== opened.ino) throw new NotFound();
+  return opened.size;
+}
+
 /** Answers a code picture (isPictureRequest) with the headers of code files; its extension in any case. */
 export async function serveCollectionPicture(
   res: ServerResponse,
@@ -49,7 +68,7 @@ export async function serveCollectionPicture(
     throw new NotFound(); // replaced by a link, or gone, since it was looked at
   });
   try {
-    const { size } = await handle.stat();
+    const size = await openedPicture(handle, codeRoot, file);
     res.writeHead(200, {
       ...BASE_HEADERS,
       ...codeFileHeaders(extension),

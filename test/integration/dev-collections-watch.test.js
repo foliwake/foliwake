@@ -2,7 +2,7 @@
 // collection file or a deleted table checks the pages again; with `--watch` open pages get a reload event, also for
 // a table outside the code root, named without its local path. An interval of 0 turns the polling off.
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rename, rm } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -107,6 +107,29 @@ describe('collections in dev, watching', () => {
       }
     },
   );
+
+  test('a source folder gone while a collection file changes is watched again once it is back', T, async () => {
+    const app = await serve(site, LIVE);
+    const stream = reloads(app.origin);
+    const naming = (file) => stream.events.filter((event) => event.files.includes(file)).length;
+    try {
+      await stream.ready;
+      await rename(outside, `${outside}-away`);
+      await until(() => naming('places.json') >= 1, 'the reload of the folder that went away');
+      const config = collection('event', 'places', 'far');
+      await workspace.write('collections/places.json', JSON.stringify(config, null, 2)); // a new signature
+      await until(() => naming('collections/places.json') >= 1, 'the reload of the collection edit');
+      await rename(`${outside}-away`, outside);
+      await until(() => naming('places.json') >= 2, 'the reload of the folder that came back');
+      await writeFiles(outside, { 'data/places.json': EVENTS });
+      await until(() => naming('places.json') >= 3, 'the reload of the table edit after the return');
+    } finally {
+      stream.close();
+      await rename(`${outside}-away`, outside).catch(() => {});
+      await workspace.write('collections/places.json', JSON.stringify(collection('event', 'places', 'far')));
+      await app.close();
+    }
+  });
 
   test('an interval of 0 turns the polling off; a shorter one is raised, a negative one refused', T, async () => {
     let listed = 0;

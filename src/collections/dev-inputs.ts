@@ -1,7 +1,8 @@
 // What `foliwake dev` reads of a site with the setting `collections` (local-entities.ts): the entities, as `page
 // check` reads them, and the files they come from, which dev polls. The model and collection files are listed at
 // the top of `models/` and `collections/` only; the pictures by the bounded walk of code-pictures.ts; the tables a
-// collection reads are found again only when the metadata of those files changes, opening each source once.
+// collection reads are found again when the metadata of those files changes, opening each source once, and at every
+// poll while a file could not be read or a source folder was not there.
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -31,10 +32,12 @@ export function devCollections(site: Site, contentFolder: string | null = null):
   const files = async (): Promise<string[]> => {
     const configs = await configFiles(site.codeRoot);
     const signature = await signatureOf(configs);
-    if (known?.signature !== signature) known = { signature, ...(await dependenciesOf(site, contentFolder)) };
-    const pictures = await workingTreePictureFiles(site.codeRoot, known.names);
+    const found =
+      known?.signature === signature ? known : { signature, ...(await dependenciesOf(site, contentFolder)) };
+    known = found.complete ? found : null; // an incomplete discovery is made again at the next poll
+    const pictures = await workingTreePictureFiles(site.codeRoot, found.names);
     const absolute = pictures.map((file) => path.join(site.codeRoot, ...file.split('/')));
-    return [...configs, ...absolute, ...known.tables];
+    return [...configs, ...absolute, ...found.tables];
   };
   return { entities: () => workingTreeEntities(site, contentFolder), files };
 }
@@ -44,6 +47,8 @@ interface Dependencies {
   signature: string;
   names: string[];
   tables: string[];
+  /** False when a file could not be read or a source folder was not there: not kept, found again next time. */
+  complete: boolean;
 }
 
 /** The model and collection files: `models/<name>.json` and `collections/<name>.json`, not their subfolders. */
@@ -74,11 +79,13 @@ async function dependenciesOf(site: Site, contentFolder: string | null): Promise
   try {
     code = collectionSiteOf(await workingTreeCollectionFiles(site.codeRoot));
   } catch {
-    return { names: [], tables: [] }; // refused files: `collection check` says why; their edits are still seen
+    // Refused or unreadable files (`collection check` says why): their own edits are still seen; tried again.
+    return { names: [], tables: [], complete: false };
   }
   const collections = [...(code?.collections ?? [])];
-  const folders = new Map<string, Promise<string | null>>();
+  const folders = new Map<string, Promise<SourceFolder>>();
   const tables: string[] = [];
+  let complete = true;
   for (const [, collection] of collections) {
     const { source, path: file } = collection.from;
     if (contentFolder !== null) {
@@ -86,15 +93,27 @@ async function dependenciesOf(site: Site, contentFolder: string | null): Promise
       continue;
     }
     if (!folders.has(source)) folders.set(source, folderOf(site, source));
-    const folder = await folders.get(source)!;
-    if (folder !== null) tables.push(path.join(folder, file));
+    const { folder, available } = await folders.get(source)!;
+    if (folder !== null) tables.push(path.join(folder, file)); // also while it is gone: its return is seen
+    complete &&= available;
   }
-  return { names: collections.map(([name]) => name), tables: [...new Set(tables)].sort() };
+  return { names: collections.map(([name]) => name), tables: [...new Set(tables)].sort(), complete };
 }
 
-/** The folder of a working-folder source; null for another source, an unknown one or a folder that is gone. */
-async function folderOf(site: Site, sourceId: string): Promise<string | null> {
+/** Where a source's tables are: the folder of a working-folder source, also while it is gone; null for others. */
+interface SourceFolder {
+  folder: string | null;
+  available: boolean;
+}
+
+async function folderOf(site: Site, sourceId: string): Promise<SourceFolder> {
   const source = site.sources.find((candidate) => candidate.id === sourceId);
-  if (source === undefined || !isWorkingFolder(source)) return null;
-  return openWorkingFolder(source).catch(() => null);
+  if (source === undefined || !isWorkingFolder(source)) return { folder: null, available: true };
+  const root = source.settings.root;
+  const folder = typeof root === 'string' && path.isAbsolute(root) ? root : null;
+  const available = await openWorkingFolder(source).then(
+    () => true,
+    () => false,
+  );
+  return { folder, available };
 }
