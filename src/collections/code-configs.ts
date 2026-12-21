@@ -12,6 +12,7 @@ import {
   LIVE_KEY,
   optionalPropertyOf,
   PREVIEW_KEY,
+  PREVIEW_PREFIX,
   siteReleaseKey,
   trustRecord,
 } from '../publish/records.js';
@@ -24,13 +25,27 @@ async function json(store: Pick<Store, 'get'>, key: string): Promise<unknown> {
   return object.status === 'ok' ? (JSON.parse(object.body.toString('utf8')) as unknown) : null;
 }
 
-/** The site release a reference names, or null when there is no reference yet. */
-async function siteReleaseOf(store: Pick<Store, 'get'>, refKey: string) {
+/** The name of the site release a reference names, or null when there is no reference yet. */
+async function siteReleaseName(store: Pick<Store, 'get'>, refKey: string) {
   const ref = await json(store, refKey);
-  if (ref === null) return null;
   // The preview reference has the shape of the live one (refs/preview.json, releases-delivery.md §2).
-  const name = trustRecord('site-ref', ref).site_release;
+  return ref === null ? null : trustRecord('site-ref', ref).site_release;
+}
+
+/** The live site release, or null when there is no live release yet. */
+async function liveSiteRelease(store: Pick<Store, 'get'>) {
+  const name = await siteReleaseName(store, LIVE_KEY);
+  if (name === null) return null;
   return trustRecord('site-release', await json(store, siteReleaseKey(name)));
+}
+
+/** The preview site release, kept under the preview prefix; a reference to a missing record throws. */
+async function previewSiteRelease(store: Pick<Store, 'get'>) {
+  const name = await siteReleaseName(store, PREVIEW_KEY);
+  if (name === null) return null;
+  const record = await json(store, siteReleaseKey(name, PREVIEW_PREFIX));
+  if (record === null) throw new Error(`the preview names site release ${name}, which has no record in the store`);
+  return trustRecord('site-release', record);
 }
 
 /** Thrown when a code release's record cannot be trusted: no table is read under a code nobody can verify. */
@@ -65,7 +80,7 @@ export async function readCodeCollections(
 
 /** The code waiting in preview, or null when the preview holds no new code. */
 async function waitingCode(store: Pick<Store, 'get'>, liveCode: CodeReleaseId): Promise<CodeReleaseId | null> {
-  const preview = await siteReleaseOf(store, PREVIEW_KEY);
+  const preview = await previewSiteRelease(store);
   return preview === null || !isPendingCode(preview, liveCode) ? null : preview.code_release;
 }
 
@@ -101,7 +116,7 @@ export async function readCollectionConfigs(
   store: Pick<Store, 'get'>,
   prepared: CodeReleaseId | null = null,
 ): Promise<CollectionConfigs> {
-  const live = await siteReleaseOf(store, LIVE_KEY);
+  const live = await liveSiteRelease(store);
   if (live === null) return { live: null, waiting: null };
   const configs: CollectionConfigs = { live: await readCodeCollections(store, live.code_release), waiting: null };
   const { code, ...waiting } = await withWaiting(store, live.code_release);

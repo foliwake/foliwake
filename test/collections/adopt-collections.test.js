@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 
 import { createCliRuntime } from '../../dist/cli/core-runtime.js';
 import { closeCore, createOperatorCaller } from '../../dist/core/index.js';
+import { readManifest, readSelection } from '../../dist/sources/snapshots.js';
 import { openStore } from '../../dist/store/index.js';
 import { codePrepareThroughCore } from '../helpers/core-sync.js';
 import { commitCode, git } from '../publish/helpers.js';
@@ -65,6 +66,14 @@ describe('adopting collections through a reviewed migration', T, () => {
     assert.ok(['done', 'committed'].includes(result.state), `${what}: ${JSON.stringify(result).slice(0, 3000)}`);
     return result;
   };
+  /** The raw table the selected snapshot of `content` keeps for the new collection, or undefined. */
+  const keptTable = async () => {
+    const site = await runtime.siteSettings(SITE);
+    const selection = await readSelection(site, 'content');
+    return (await readManifest(site, 'content', selection.snapshot)).tables?.['data/events.json'];
+  };
+  const collectionWarnings = (operation) =>
+    operation.result.results.flatMap((one) => one.diagnostics).filter((d) => /^COLLECTION_/.test(d.code));
   const selected = async () => (await core.sources.list({ site: SITE })).sources[0].selected?.snapshot ?? null;
 
   before(async () => {
@@ -133,8 +142,7 @@ describe('adopting collections through a reviewed migration', T, () => {
 
     const sync = { site: SITE, target: { source: 'content' }, validationCode: code };
     const synced = succeeded(await wait(await core.sources.sync(sync)), 'sync --code');
-    const warnings = synced.result.results.flatMap((one) => one.diagnostics).filter((d) => /^COLLECTION_/.test(d.code));
-    assert.deepEqual(warnings, [], 'the table of the prepared code is read without a warning');
+    assert.deepEqual(collectionWarnings(synced), [], 'the table of the prepared code is read without a warning');
     assert.equal((await liveRelease()).code_release, liveCode, 'a sync changes no live code');
 
     const migration = done(await core.migration.prepare({ site: SITE, code }), 'migration prepare');
@@ -143,6 +151,20 @@ describe('adopting collections through a reviewed migration', T, () => {
     const pendingSr = await json(`preview/site-releases/${preview}.json`);
     const pending = await json(`preview/content-releases/${pendingSr.content_release}.json`);
     assert.ok(pending.entries['/history'].metadata.entities?.versions?.events, 'the preview binds the new collection');
+
+    // While the migration waits, its code is the code waiting in preview: a plain sync keeps its table.
+    const edited = JSON.stringify([{ id: 'qld-1859', title: 'Queensland, edited' }]);
+    const again = [files[0], { path: 'data/events.json', data: base64(edited) }];
+    const repush = { site: SITE, source: 'content', files: again, expect: { selected: await selected() } };
+    const plain = succeeded(await wait(await core.sources.push(repush)), 'push while the migration waits');
+    assert.deepEqual(collectionWarnings(plain), []);
+    const afterPlain = await keptTable();
+    assert.ok(afterPlain, 'a plain sync keeps the table of the waiting code');
+    // A sync against the same pending code reads it once, as the waiting code.
+    const pinned = succeeded(await wait(await core.sources.sync({ ...sync, full: true })), 'sync --code again');
+    assert.deepEqual(collectionWarnings(pinned), []);
+    assert.equal(await keptTable(), afterPlain, 'the same table');
+    assert.equal((await liveRelease()).code_release, liveCode, 'neither sync changes live code');
 
     done(await core.migration.commit({ site: SITE, expect: { preview, code } }), 'migration commit');
     assert.equal((await liveRelease()).code_release, code, 'the reviewed code is live after the commit');

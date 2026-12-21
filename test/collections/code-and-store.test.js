@@ -166,7 +166,8 @@ async function storeWithCode({ liveRecord = true, waiting = null } = {}) {
   await put('site-releases/sr_live.json', { code_release: code });
   await put('refs/live.json', { site_release: 'sr_live' });
   if (waiting !== null) {
-    await put('site-releases/sr_preview.json', { code_release: waiting, preview_update: 'migration' });
+    // Preview releases are kept under the preview prefix (publish/records.ts PREVIEW_PREFIX).
+    await put('preview/site-releases/sr_preview.json', { code_release: waiting, preview_update: 'migration' });
     await put('refs/preview.json', { site_release: 'sr_preview' });
   }
   return store;
@@ -180,6 +181,10 @@ test('live code that cannot be verified stops the sync; waiting code that cannot
   assert.equal(configs.live, null);
   assert.equal(configs.waiting, null);
   assert.match(configs.problems[0], /code waiting in preview cannot be read/);
+  const lost = await storeWithCode();
+  await lost.putCreateOnly('refs/preview.json', Buffer.from(JSON.stringify({ site_release: 'sr_gone' })));
+  const unseen = await readCollectionConfigs(lost);
+  assert.match(unseen.problems[0], /names site release sr_gone, which has no record/, 'reported, never taken as none');
 });
 
 test('the prepared code of `sync --code` is read apart, once, and never stops the sync', T, async () => {

@@ -567,8 +567,9 @@ by the sync of the source they name, and stored with its snapshot:
   live (`migration prepare` reads only the selected snapshot). Its requests are treated exactly as the waiting
   code's in everything below: they are told to the plugin as waiting-only paths, never block live, spend the waiting
   code's requests and bytes, and get warnings that name the prepared code. Where the waiting and the prepared code
-  read one path, their columns form one union with the live columns; a failure of that union reads the path with the
-  live columns alone, and both get the warning. A plain sync reads no prepared code.
+  read one path, their columns form one union, and a failure of that union is a warning to both. On a path live code
+  reads too, the path then keeps its live projection; on a path live code does not read, no table is kept for it, and
+  neither code has it until a later sync reads it. A plain sync reads no prepared code.
 - **Exact files.** The plugin is told the paths (`SessionContext.tableFiles`, and `waitingTableFiles`: those only
   the waiting code names). A source that downloads a selection downloads exactly the live code's paths with its
   pages (git-markdown: `include.paths`); a path only the waiting code names is read apart, against the same

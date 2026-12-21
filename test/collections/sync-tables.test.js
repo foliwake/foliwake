@@ -194,6 +194,67 @@ test(
   },
 );
 
+const COLOURED =
+  'id,title,year,notes,colour\nnsw-1788,New South Wales,1788,private,red\nqld-1859,Queensland,1859,x,blue\n';
+const roleOf = (diagnostic) =>
+  /^the (code waiting in preview|prepared code of the migration): /.exec(diagnostic.message)?.[1];
+
+test('one path read by live, waiting and prepared code: one union of the three, a version under each', T, async () => {
+  const site = await siteWith(COLOURED);
+  const configs = { live: codeOf(), waiting: codeOf({ extra: ['notes'] }), prepared: codeOf({ extra: ['colour'] }) };
+  const { result, written } = await sync(site, configs);
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title', 'year', 'notes', 'colour']);
+  assert.equal(new Set(written.map((w) => w.version.id)).size, 3, 'a version under each code');
+});
+
+test('a union of three that fails keeps the live columns and warns both other codes', T, async () => {
+  const site = await siteWith();
+  const configs = { live: codeOf(), waiting: codeOf({ extra: ['notes'] }), prepared: codeOf({ extra: ['colour'] }) };
+  const { result, written } = await sync(site, configs);
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.deepEqual(errors(result), []);
+  const headers = result.diagnostics.filter((d) => d.code === 'COLLECTION_HEADER');
+  assert.deepEqual(headers.map(roleOf).sort(), ['code waiting in preview', 'prepared code of the migration']);
+  assert.ok(
+    headers.every((d) => /read with the live columns alone/.test(d.message)),
+    JSON.stringify(headers),
+  );
+  assert.deepEqual((await keptTable(site)).table.columns, ['id', 'title', 'year']);
+  assert.equal(written.length, 1, 'only the live version');
+});
+
+test('a waiting and prepared union that live code does not read keeps no table when it fails', T, async () => {
+  const site = await siteWith();
+  const configs = { live: null, waiting: codeOf({ extra: ['notes'] }), prepared: codeOf({ extra: ['colour'] }) };
+  const { result, written } = await sync(site, configs);
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.deepEqual(errors(result), []);
+  const headers = result.diagnostics.filter((d) => d.code === 'COLLECTION_HEADER');
+  assert.deepEqual(headers.map(roleOf).sort(), ['code waiting in preview', 'prepared code of the migration']);
+  const selection = await readSelection(site, 'data');
+  const tables = (await readManifest(site, 'data', selection.snapshot)).tables ?? {};
+  assert.equal(tables['data/events.csv'], undefined, 'no table for either code');
+  assert.deepEqual(written, []);
+});
+
+test("a prepared-only table over the snapshot budget is a warning; live code's tables stay selected", T, async () => {
+  const live = codeOf({ fields: ['id', 'title'] });
+  const prepared = codeOf({ fields: ['id', 'name'], path: 'data/places.csv' });
+  const liveSite = await twoTableSite();
+  assert.equal((await sync(liveSite, { live, waiting: null })).result.status, 'selected');
+  const maxSnapshotBytes = (await snapshotBytes(liveSite)).total + 50;
+  const site = await twoTableSite();
+  const { result } = await sync(site, { live, waiting: null, prepared }, { maxSnapshotBytes, limits: DISK });
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  assert.deepEqual(errors(result), []);
+  const limit = result.diagnostics.find((d) => d.code === 'SOURCE_LIMIT_EXCEEDED');
+  assert.equal(roleOf(limit ?? { message: '' }), 'prepared code of the migration', JSON.stringify(result.diagnostics));
+  const { tables } = await snapshotBytes(site);
+  assert.deepEqual(Object.keys(tables), ['data/events.csv'], 'the live table only');
+});
+
 test('live code decides: a missing file, a bad row or a missing header fails the sync', T, async () => {
   const missing = await sync(await siteWith(null), { live: codeOf(), waiting: null });
   assert.notEqual(missing.result.status, 'selected');

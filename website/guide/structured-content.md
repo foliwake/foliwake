@@ -448,8 +448,10 @@ before it goes live. This also holds for a collection that live code does not ha
 1. Turn the setting on: `foliwake site set collections '{}'`. Nothing changes until code has collections.
 2. Add the models, the collections and their tables, and prepare the code: `foliwake code prepare` prints `cd_…`.
 3. Sync against that code: `foliwake source sync --code cd_…`. A sync reads the tables of live code and of the code
-   waiting in preview; with `--code` it also reads the tables the prepared code names. A problem with one of them is a
-   warning and never stops the sync, so read its warnings: a table the sync could not read is missing in the next step.
+   waiting in preview; with `--code` it also reads the tables the prepared code names. The sync first checks that
+   code: a code release that is missing or invalid stops it. A table that live code reads must still be readable, or
+   the sync fails as always. A problem with a table that only the prepared code needs is a warning and does not stop
+   the sync, so read its warnings: a table the sync could not read is missing in the next step.
 4. `foliwake migration prepare cd_…` rebuilds every page with the new code and binds the references; live does not
    change. Review the preview.
 5. `foliwake migration commit --expect sr_…@cd_…` makes exactly the reviewed pages and code live.
