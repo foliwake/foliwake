@@ -155,11 +155,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 
 ## Content
 
-- <a id="collections"></a>[Collections](/guide/structured-content): `page check` resolves references to entities against
-  the working tree's tables; `foliwake dev` leaves them as code and reports the link form as a link scheme it does not
-  know; a sync does not check them. An entity is shown in text, as a term or as a picture shipped with the site code
-  (`"from": "code"`, under `collections/<collection>/`); a picture beside the table in the content source is not shown
-  yet (`ENTITY_FILE_UNSUPPORTED`), and SVG pictures come only with the site code. Block fields come later. A `ref` is
+- <a id="collections"></a>[Collections](/guide/structured-content): a sync does not check references to entities
+  (`page check` and `foliwake dev` resolve them against the working tree's tables). An entity is shown in text, as a
+  term or as a picture shipped with the site code (`"from": "code"`, under `collections/<collection>/`); a picture
+  beside the table in the content source is not shown yet (`ENTITY_FILE_UNSUPPORTED`), and SVG pictures come only
+  with the site code. Block fields come later. A `ref` is
   shown one level deep: the display of its target may not show a `ref`. An entity's link (`url`) is checked for its
   scheme, not against the site's pages as a page's own links are. "Data updated" is shown for the preview's pages,
   not for pages only live has. The admin's Pages screen shows it as a page mark only, when the page has no other mark:

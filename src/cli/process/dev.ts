@@ -118,7 +118,9 @@ export async function startDev(options: DevOptions, log: (line: string) => void,
     const rescanIntervalMs = liveReload ? Math.min(config.rescanIntervalMs, DEV_WATCH_RESCAN_MS) : config.rescanIntervalMs;
     const roots = { contentRoot, mapper: content.mapper, sourceRoots: content.sourceRoots, data: config.data ?? null };
     const watching = { port, watch: true, rescanIntervalMs, liveReload };
-    const server = await startDevServer({ cwd: config.codeRoot, ...roots, ...watching });
+    const { devCollections } = await import('../../collections/local-entities.js');
+    const collections = devCollections(config);
+    const server = await startDevServer({ cwd: config.codeRoot, ...roots, ...watching, collections });
     const actual = propertyOf(server.address(), 'port');
     log(`Working files: http://${DEFAULT_HOST}:${actual}/  (diagnostics: http://${DEFAULT_HOST}:${actual}/_dev/diagnostics, blocks: http://${DEFAULT_HOST}:${actual}/_dev/blocks)`);
     if (liveReload === false) log('Edit files and refresh the browser (or start with --watch to reload automatically). Press Ctrl+C to stop.');
