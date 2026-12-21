@@ -3,7 +3,10 @@
 // the one derived now is diffed against it through the two indexes, and the usage index names the pages that use a
 // changed or removed entity, or the whole collection. Only those candidates are compared use by use with
 // `pageDataUpdated`, so a changed field that no page reads marks nothing, and an unrelated page is never read.
-import { diffVersions, type VersionDiff } from '@foliwake/tabular-core';
+// A picture is not in a collection version: the code a release was compiled with may ship another picture at the same
+// path. So the pages of a collection whose display shows a picture are compared even when its version is the same
+// (a `ref` target's collection is bound by the page too, so its pictures count as well).
+import { diffVersions, displayFields, type VersionDiff } from '@foliwake/tabular-core';
 
 import { boundedMap, pagesUsing, pagesUsingWhole, type UsageIndex, USAGE_CONCURRENCY } from '../bindings/usage.js';
 import type { Store } from '../store/types.js';
@@ -48,15 +51,30 @@ function groupsOf(entries: readonly MarkEntry[]): Group[] {
   return [...groups.values()];
 }
 
-/** The diff of a bound version against the one derived now; null when it cannot be told (all pages compared). */
+/**
+ * The diff of a bound version against the one derived now; 'same' when nothing the pages show can differ; null when
+ * it cannot be told from the versions (every page of the group is compared).
+ */
 type Diffs = (group: Group) => Promise<VersionDiff | null | 'same'>;
+
+/** The collections whose display shows a picture (a `file` field). */
+function pictureCollections(entities: PageEntities): Set<string> {
+  const names = new Set<string>();
+  for (const [name, item] of entities.collections) {
+    if (item.kind !== 'derived' || !item.model.display) continue;
+    const shown = new Set(displayFields(item.model.display));
+    if (item.model.fields.some((field) => field.type === 'file' && shown.has(field.name))) names.add(name);
+  }
+  return names;
+}
 
 function differ(store: Pick<Store, 'get'>, entities: PageEntities): Diffs {
   const sides = new Map<string, ReturnType<typeof storedDiffSide>>();
+  const pictures = pictureCollections(entities);
   return async ({ name, version }) => {
     const now = entities.collections.get(name);
     if (now?.kind !== 'derived') return null;
-    if (now.version.id === version) return 'same';
+    if (now.version.id === version) return pictures.has(name) ? null : 'same';
     if (!sides.has(version)) sides.set(version, storedDiffSide(store, version));
     try {
       return diffVersions(await sides.get(version)!, derivedDiffSide(now.version));

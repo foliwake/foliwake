@@ -8,14 +8,8 @@ import { test } from 'node:test';
 import { diffVersions, entityHash } from '@foliwake/tabular-core';
 
 import { usesKey } from '../../dist/bindings/store.js';
-import {
-  buildUsageIndex,
-  pagesUsing,
-  pagesUsingWhole,
-  USAGE_CONCURRENCY,
-  usageIndexOf,
-  usageKey,
-} from '../../dist/bindings/usage.js';
+import { usageIndexOf, usageKey } from '../../dist/bindings/usage-cache.js';
+import { buildUsageIndex, pagesUsing, pagesUsingWhole, USAGE_CONCURRENCY } from '../../dist/bindings/usage.js';
 import { canonicalBytes, digestBytes } from '../../dist/shared/canonical.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 
@@ -83,8 +77,73 @@ test('a missing record: the page is unknown, the index is not stored, and it is 
 
   const complete = await usageIndexOf(store, assetUsage, SR, [entry('a', known)]);
   assert.equal(complete.origin, 'built');
-  assert.equal((await usageIndexOf(store, assetUsage, SR, [])).origin, 'stored', 'read back, entries unread');
+  assert.equal((await usageIndexOf(store, assetUsage, SR, [entry('a', known)])).origin, 'stored');
+  const other = await usageIndexOf(store, assetUsage, SR, [entry('a', known), entry('c', known)]);
+  assert.equal(other.origin, 'built', 'a stored index answers only for the bindings it was built from');
+  assert.deepEqual(pagesUsing(other.index, 'logo', 'v1'), ['a', 'c']);
   assert.throws(() => usageKey('assets', 'sr_x'), /not a site release ID/);
+});
+
+/** A store whose `get` and `head` answer missing for the keys in `hidden`. */
+function hiding(store) {
+  const hidden = new Set();
+  const miss = (read) => async (key) => (hidden.has(key) ? { status: 'missing' } : read(key));
+  const view = {
+    get: miss((key) => store.get(key)),
+    head: miss((key) => store.head(key)),
+    putCreateOnly: store.putCreateOnly.bind(store),
+  };
+  return { store: view, hidden };
+}
+
+test('names and keys a plain object inherits are names like any other, also read back', T, async () => {
+  const memory = createMemoryStore();
+  const uses = [
+    { item: 'constructor', version: 'toString' },
+    { item: '__proto__', version: 'hasOwnProperty' },
+    { item: 'logo', version: 'constructor' },
+  ];
+  const entries = [entry('a', await stored(memory, { uses }))];
+  const built = await usageIndexOf(memory, assetUsage, SR, entries);
+  const read = await usageIndexOf(memory, assetUsage, SR, entries);
+  assert.deepEqual([built.origin, read.origin], ['built', 'stored']);
+  for (const { index } of [built, read]) {
+    assert.deepEqual(pagesUsing(index, 'constructor', 'toString'), ['a']);
+    assert.deepEqual(pagesUsing(index, '__proto__', 'hasOwnProperty'), ['a']);
+    assert.deepEqual(pagesUsing(index, 'logo', 'constructor'), ['a']);
+    assert.deepEqual(pagesUsing(index, 'logo', 'toString'), [], 'no inherited key answers');
+    assert.deepEqual(pagesUsing(index, 'hasOwnProperty', 'x'), [], 'no inherited name answers');
+  }
+});
+
+test('a record removed after the index was stored makes its page unknown', T, async () => {
+  const memory = createMemoryStore();
+  const logo = await stored(memory, { uses: [{ item: 'logo', version: 'v1' }] });
+  const icon = await stored(memory, { uses: [{ item: 'icon', version: 'v1' }] });
+  const entries = [entry('a', logo), entry('b', icon)];
+  assert.equal((await usageIndexOf(memory, assetUsage, SR, entries)).origin, 'built');
+  const { store, hidden } = hiding(memory);
+  hidden.add(usesKey('assets', icon));
+  const warm = await usageIndexOf(store, assetUsage, SR, entries);
+  assert.equal(warm.origin, 'stored');
+  assert.deepEqual(warm.index.unknown, ['b']);
+});
+
+test('a stored payload that is not whole is not trusted: the index is built again', T, async () => {
+  const memory = createMemoryStore();
+  const logo = await stored(memory, { uses: [{ item: 'logo', version: 'v1' }] });
+  const entries = [entry('a', logo)];
+  const header = { schema: 'binding-usage/1', domain: 'assets', site_release: SR, pages: 1, unknown: [] };
+  const partial = { ...header, bindings: `sha256:${'1'.repeat(64)}`, uses: {} };
+  await memory.putCreateOnly(usageKey('assets', SR), canonicalBytes(partial), 'application/json');
+  const first = await usageIndexOf(memory, assetUsage, SR, entries);
+  assert.equal(first.origin, 'built');
+  assert.deepEqual(pagesUsing(first.index, 'logo', 'v1'), ['a']);
+
+  const other = `sr_${'b'.repeat(32)}`;
+  const forged = { ...header, site_release: other, bindings: first.index.bindings, uses: { logo: { v1: ['a', 'z'] } } };
+  await memory.putCreateOnly(usageKey('assets', other), canonicalBytes(forged), 'application/json');
+  assert.equal((await usageIndexOf(memory, assetUsage, other, entries)).origin, 'built', 'a page it does not bind');
 });
 
 const side = (rows, listing, rules = 'r1') => ({

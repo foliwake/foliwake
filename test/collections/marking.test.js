@@ -6,7 +6,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { usageIndexOf, usageKey } from '../../dist/bindings/usage.js';
+import { usageIndexOf, usageKey } from '../../dist/bindings/usage-cache.js';
 import { readChannelEntries } from '../../dist/collections/channel-marks.js';
 import { readCodeCollections } from '../../dist/collections/code-configs.js';
 import { entityKey, entityUsage } from '../../dist/collections/entity-usage.js';
@@ -82,6 +82,9 @@ async function marks(site, store = site.store) {
   return { channel, index, origin, marking, marked: [...marking.marked.keys()].sort() };
 }
 
+/** An index as its stored JSON has it (built dictionaries have no prototype). */
+const plain = (index) => JSON.parse(JSON.stringify(index));
+
 const writePlaces = (site, rows) => site.workspace.write('content/data/places.json', JSON.stringify(rows));
 
 test(
@@ -100,13 +103,13 @@ test(
 
       const again = await marks(site);
       assert.equal(again.origin, 'stored');
-      assert.deepEqual(again.index, first.index);
+      assert.deepEqual(plain(again.index), plain(first.index));
 
       const { store, hidden } = hidingStore(site.store);
       hidden.add(usageKey('entities', first.channel.siteRelease));
       const rebuilt = await marks(site, store);
       assert.equal(rebuilt.origin, 'built', 'a missing index is rebuilt from the uses records');
-      assert.deepEqual(rebuilt.index, first.index);
+      assert.deepEqual(plain(rebuilt.index), plain(first.index));
     } finally {
       await site.close();
     }
@@ -170,6 +173,12 @@ test('a uses record the store does not have makes usage unknown, never empty', T
     assert.deepEqual(lost.marking.unknown, ['qld']);
     const kept = await site.store.get(usageKey('entities', channel.siteRelease));
     assert.equal(kept.status, 'missing', 'an index with unknown pages is not stored');
+
+    assert.equal((await marks(site)).origin, 'built', 'whole now: stored');
+    const warm = await marks(site, store);
+    assert.equal(warm.origin, 'stored');
+    assert.deepEqual(warm.marking.unknown, ['qld'], 'a record removed after the index was stored');
+    assert.equal(warm.marking.compared, 0);
   } finally {
     await site.close();
   }

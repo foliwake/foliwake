@@ -1,18 +1,23 @@
-// `foliwake collection status` and `diff` (docs/contracts/structured-content.md §6.6, §6.9): for a channel of the
-// site, each collection's version derived now against the versions its pages are bound to, the pages marked "data
-// updated" and how the marking went; and the diff of a bound version against the one derived now. Reports name pages
-// by path and references as the pages wrote them; entities of a diff by `entityHash`, never by key (P7).
-import { diffVersions, type EntityId, entityHash, type VersionDiff } from '@foliwake/tabular-core';
+// `foliwake collection status` (docs/contracts/structured-content.md §6.6, §6.9): for a channel of the site, each
+// collection's version derived now against the versions its pages are bound to, the pages marked "data updated" and
+// how the marking went. What leaves this module is sanitized (P7): pages by ID and path, a reference by its
+// collection and the hash of its scope and key (`events:#1a2b…`), never a key or a value, also for removed entities.
+import { entityHash, type EntityUse } from '@foliwake/tabular-core';
 
-import { pagesUsing, type UsageIndex, type UsageOrigin } from '../bindings/usage.js';
+import type { UsageOrigin } from '../bindings/usage-cache.js';
+import { readUses } from '../bindings/store.js';
 import type { Store } from '../store/types.js';
-import { type Channel, type ChannelEntries, channelMarks, readChannelEntries } from './channel-marks.js';
+import {
+  type Channel,
+  type ChannelEntries,
+  type ChannelEntry,
+  channelMarks,
+  readChannelEntries,
+} from './channel-marks.js';
 import type { DataUpdate } from './data-updated.js';
-import { entityKey } from './entity-usage.js';
 import type { PageEntities } from './page-entities.js';
 import type { CollectionReading } from './reading.js';
-import { derivedDiffSide, storedDiffSide } from './stored-versions.js';
-import { CollectionProblem } from './table-source.js';
+import type { PinnedSnapshots } from './table-source.js';
 
 /** A collection now, and the versions the channel's pages are bound to. */
 export interface CollectionState {
@@ -24,10 +29,13 @@ export interface CollectionState {
   bound: Array<{ version: string; pages: number }>;
 }
 
+/** A marked page, its references as `<collection>:#<hash of scope and key>`. */
 export interface MarkedPage {
   id: string;
   path: string;
-  update: DataUpdate;
+  changed: string[];
+  removed: string[];
+  unavailable: string[];
 }
 
 export interface CollectionStatus {
@@ -64,90 +72,67 @@ function stateOf(name: string, entities: PageEntities | null, bound: Map<string,
   return { name, now, problem, bound: versions };
 }
 
-function collectionsOf(channel: ChannelEntries, entities: PageEntities | null): CollectionState[] {
+export function collectionsOf(channel: ChannelEntries, entities: PageEntities | null): CollectionState[] {
   const bound = boundCounts(channel);
   const names = new Set([...(entities?.collections.keys() ?? []), ...bound.keys()]);
   return [...names].sort().map((name) => stateOf(name, entities, bound.get(name)));
 }
 
-/** The status of `channel`; null when it has no release. `reading`: null on a site without the setting. */
+/** A reference as written (`events:qld-1859`) as a report names it: `events:#<hash of its scope and key>`. */
+function hashed(as: string, scopes: ReadonlyMap<string, string>): string {
+  const colon = as.indexOf(':');
+  const key = as.slice(colon + 1);
+  return `${as.slice(0, colon)}:${entityHash({ scope: scopes.get(as) ?? '', key })}`;
+}
+
+/** The scope each parent reference of a page resolved in, read from its uses record. */
+async function scopesOf(store: Pick<Store, 'get'>, entry: ChannelEntry): Promise<Map<string, string>> {
+  const bytes = await readUses(store, 'entities', entry.metadata.entities!.uses as `sha256:${string}`);
+  const uses = bytes === null ? [] : (JSON.parse(Buffer.from(bytes).toString('utf8')) as { uses: EntityUse[] }).uses;
+  return new Map(uses.filter((use) => use.via === undefined).map((use) => [use.as, use.scope]));
+}
+
+async function markedPage(store: Pick<Store, 'get'>, entry: ChannelEntry, update: DataUpdate): Promise<MarkedPage> {
+  const scopes = await scopesOf(store, entry);
+  const names = (refs: string[]) => refs.map((as) => hashed(as, scopes));
+  const { changed, removed, unavailable } = update;
+  return {
+    id: entry.page_id,
+    path: entry.path,
+    changed: names(changed),
+    removed: names(removed),
+    unavailable: names(unavailable),
+  };
+}
+
+async function markedPages(store: Pick<Store, 'get'>, entries: ChannelEntries, marked: Map<string, DataUpdate>) {
+  const byId = new Map(entries.entries.map((entry) => [entry.page_id, entry]));
+  const pages: MarkedPage[] = [];
+  for (const [id, update] of marked) pages.push(await markedPage(store, byId.get(id)!, update));
+  return pages.sort((a, b) => (a.path < b.path ? -1 : 1));
+}
+
+/**
+ * The status of `channel`; null when it has no release. `reading`: null on a site without the setting; `pinned`:
+ * the snapshots to read the tables of (null: the selections now).
+ */
 export async function collectionStatus(
   reading: CollectionReading | null,
-  store: Pick<Store, 'get' | 'putCreateOnly'>,
+  store: Pick<Store, 'get' | 'putCreateOnly'> & Partial<Pick<Store, 'head'>>,
   channel: Channel,
+  pinned: PinnedSnapshots | null = null,
 ): Promise<CollectionStatus | null> {
   const entries = await readChannelEntries(store, channel);
   if (entries === null) return null;
   const started = performance.now();
-  const marks = await channelMarks(reading, store, entries);
+  const marks = await channelMarks(reading, store, entries, pinned);
   const markingMs = Math.round(performance.now() - started);
   const pathOf = new Map(entries.entries.map((entry) => [entry.page_id, entry.path]));
   const marking = marks.marking;
-  const marked = [...(marking?.marked ?? [])].map(([id, update]) => ({ id, path: pathOf.get(id)!, update }));
+  const marked = await markedPages(store, entries, marking?.marked ?? new Map());
   const unknown = (marking?.unknown ?? []).map((id) => ({ id, path: pathOf.get(id)! }));
   const pages = { bound: marking?.bound ?? 0, compared: marking?.compared ?? 0, marked, unknown };
-  marked.sort((a, b) => (a.path < b.path ? -1 : 1));
   const base = { channel, siteRelease: entries.siteRelease, code: entries.code };
-  return {
-    ...base,
-    collections: collectionsOf(entries, marks.entities),
-    pages,
-    usage: { origin: marks.usageOrigin, markingMs },
-  };
-}
-
-/** One entity of a diff as a report names it, with how many of the channel's pages use it. */
-export interface DiffEntity {
-  entity: string;
-  pages: number;
-}
-
-export interface CollectionDiff {
-  name: string;
-  from: string;
-  to: string;
-  diff: Omit<VersionDiff, 'added' | 'removed' | 'changed'>;
-  added: DiffEntity[];
-  removed: DiffEntity[];
-  changed: DiffEntity[];
-}
-
-function named(ids: EntityId[], name: string, usage: UsageIndex | null): DiffEntity[] {
-  const pages = ({ scope, key }: EntityId) =>
-    usage === null ? 0 : pagesUsing(usage, name, entityKey(scope, key)).length;
-  return ids.map((id) => ({ entity: entityHash(id), pages: pages(id) })).sort((a, b) => b.pages - a.pages);
-}
-
-/**
- * The diff of collection `name` from each version the channel's pages are bound to (or `from`) to the version derived
- * now (or `to`). Versions are read from the store; one derived now needs the site's tables.
- */
-export async function collectionDiffs(
-  reading: CollectionReading | null,
-  store: Pick<Store, 'get' | 'putCreateOnly'>,
-  channel: Channel,
-  name: string,
-  { from, to }: { from?: string; to?: string } = {},
-): Promise<CollectionDiff[]> {
-  const entries = await readChannelEntries(store, channel);
-  const marks = entries === null ? null : await channelMarks(reading, store, entries);
-  const target = await targetOf(store, name, marks?.entities ?? null, to);
-  const bound = entries === null ? [] : (collectionsOf(entries, null).find((c) => c.name === name)?.bound ?? []);
-  const froms = from !== undefined ? [from] : bound.map((b) => b.version);
-  const usage = marks?.usage ?? null;
-  const diffs: CollectionDiff[] = [];
-  for (const version of froms) {
-    const { added, removed, changed, ...diff } = diffVersions(await storedDiffSide(store, version), target.side);
-    const entities = { added: named(added, name, usage), removed: named(removed, name, usage) };
-    diffs.push({ name, from: version, to: target.id, diff, ...entities, changed: named(changed, name, usage) });
-  }
-  return diffs;
-}
-
-/** The version a diff goes to: `to` from the store, else the one derived now. */
-async function targetOf(store: Pick<Store, 'get'>, name: string, entities: PageEntities | null, to?: string) {
-  if (to !== undefined) return { id: to, side: await storedDiffSide(store, to) };
-  const now = entities?.collections.get(name);
-  if (now?.kind !== 'derived') throw new CollectionProblem('COLLECTION_UNKNOWN', `${name} has no version now`);
-  return { id: now.version.id, side: derivedDiffSide(now.version) };
+  const usage = { origin: marks.usageOrigin, markingMs };
+  return { ...base, collections: collectionsOf(entries, marks.entities), pages, usage };
 }

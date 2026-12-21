@@ -1,7 +1,8 @@
-// What `collection status` and `collection diff` print: lines for people and the --json result. Pages are named by
-// path, references as the pages wrote them, entities of a diff by the short hash of their key (P7), never a value.
-import type { DataUpdate } from '../../collections/data-updated.js';
-import type { CollectionDiff, CollectionState, CollectionStatus, DiffEntity } from '../../collections/status.js';
+// What `collection status` and `collection diff` print: lines for people and the --json result, from the sanitized
+// results only (P7): pages by path, references and entities by their collection and the short hash of their scope
+// and key, never a key or a value.
+import type { CollectionDiff, DiffEntity } from '../../collections/collection-diff.js';
+import type { CollectionState, CollectionStatus, MarkedPage } from '../../collections/status.js';
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
@@ -16,11 +17,11 @@ function collectionLines(state: CollectionState): string[] {
   return lines;
 }
 
-function updateText(update: DataUpdate): string {
+function updateText(page: MarkedPage): string {
   const parts = [
-    ...update.changed.map((as) => `${as} changed`),
-    ...update.removed.map((as) => `${as} removed`),
-    ...update.unavailable.map((as) => `${as} unavailable`),
+    ...page.changed.map((as) => `${as} changed`),
+    ...page.removed.map((as) => `${as} removed`),
+    ...page.unavailable.map((as) => `${as} unavailable`),
   ];
   return parts.join(', ');
 }
@@ -33,7 +34,7 @@ export function statusLines(status: CollectionStatus): string[] {
   const origin = usage.origin === null ? 'no usage index' : `usage index ${usage.origin}`;
   const counts = `${plural(pages.bound, 'bound page')}, ${pages.compared} compared`;
   lines.push(`Data updated: ${plural(pages.marked.length, 'page')} (${counts}; ${origin}; ${usage.markingMs} ms)`);
-  for (const page of pages.marked) lines.push(`  ${page.path}: ${updateText(page.update)}`);
+  for (const page of pages.marked) lines.push(`  ${page.path}: ${updateText(page)}`);
   if (pages.unknown.length > 0) lines.push(`Unknown (uses record missing; preview again): ${pages.unknown.length}`);
   for (const page of pages.unknown) lines.push(`  ${page.path}`);
   return lines;
@@ -44,9 +45,15 @@ export function statusJson(status: CollectionStatus | null) {
   return status;
 }
 
-function entityLines(word: string, entities: DiffEntity[]): string[] {
+/** How many pages use an entity: exact, "at least" when some pages are unknown, nothing when not known. */
+function pagesText(pages: number | null, unknown: number | null): string {
+  if (pages === null || (pages === 0 && !unknown)) return '';
+  return ` (${unknown ? 'at least ' : ''}${plural(pages, 'page')})`;
+}
+
+function entityLines(word: string, entities: DiffEntity[], unknown: number | null): string[] {
   if (entities.length === 0) return [];
-  const listed = entities.map(({ entity, pages }) => `    ${entity}${pages > 0 ? ` (${plural(pages, 'page')})` : ''}`);
+  const listed = entities.map(({ entity, pages }) => `    ${entity}${pagesText(pages, unknown)}`);
   return [`  ${word}: ${entities.length}`, ...listed];
 }
 
@@ -58,6 +65,8 @@ export function diffLines(diff: CollectionDiff): string[] {
   if (diff.diff.rules) lines.push('  the rules differ: every entity may show differently');
   if (!diff.diff.keyed) return [...lines, '  keyless: the rows differ'];
   if (diff.diff.reordered) lines.push('  reordered: the same entities in another order');
-  lines.push(...entityLines('added', diff.added), ...entityLines('removed', diff.removed));
-  return [...lines, ...entityLines('changed', diff.changed)];
+  const unknown = diff.unknownPages;
+  if (unknown) lines.push(`  ${plural(unknown, 'bound page')} with unknown usage: page counts are lower bounds`);
+  lines.push(...entityLines('added', diff.added, unknown), ...entityLines('removed', diff.removed, unknown));
+  return [...lines, ...entityLines('changed', diff.changed, unknown)];
 }
