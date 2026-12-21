@@ -80,6 +80,7 @@ test('a site without the setting reads no table and marks nothing', T, async () 
       { name: 'events', now: null, problem: null, bound: status.collections[0].bound },
     ]);
     assert.equal((await collectionStatus(null, site.store, 'live')).pages.bound, 0, 'nothing bound live yet');
+    assert.deepEqual(statusJson(null), { status: null }, 'a channel without a release is still one JSON document');
   } finally {
     await site.close();
   }

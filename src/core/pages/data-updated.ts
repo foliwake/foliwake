@@ -4,6 +4,7 @@
 // record the store no longer has is marked too: it cannot be published as it is, a new preview binds it again.
 import { channelMarks } from '../../collections/channel-marks.js';
 import type { CollectionReading } from '../../collections/reading.js';
+import type { PageEntities } from '../../collections/page-entities.js';
 import type { PinnedSnapshots } from '../../collections/table-source.js';
 import type { Store } from '../../store/types.js';
 import type { Side } from './release-sides.js';
@@ -11,10 +12,20 @@ import type { Side } from './release-sides.js';
 export interface DataUpdates {
   /** False when it cannot be told: the code, a table or a record could not be read. */
   known: boolean;
+  /**
+   * False when a collection could not be derived (a table that cannot be read or is refused now): its pages are
+   * marked, but the answer may change with no new release or selection (a table restored in place), so it is not kept.
+   */
+  keep: boolean;
   pages: ReadonlySet<string>;
 }
 
-const NONE: DataUpdates = { known: true, pages: new Set() };
+const NONE: DataUpdates = { known: true, keep: true, pages: new Set() };
+
+/** Whether every collection was derived: only then may marks be kept with the releases and selections. */
+function allDerived(entities: PageEntities | null): boolean {
+  return [...(entities?.collections.values() ?? [])].every((item) => item.kind === 'derived');
+}
 
 function boundEntries(preview: Side) {
   const entries = [];
@@ -40,10 +51,11 @@ export async function dataUpdatedPages(
   if (entries.length === 0) return NONE;
   try {
     const channel = { channel: 'preview' as const, siteRelease: preview.release, code: preview.code, entries };
-    const { marking } = await channelMarks(reading, store, channel, pinned);
+    const { marking, entities } = await channelMarks(reading, store, channel, pinned);
     if (marking === null) return NONE;
-    return { known: true, pages: new Set([...marking.marked.keys(), ...marking.unknown]) };
+    const pages = new Set([...marking.marked.keys(), ...marking.unknown]);
+    return { known: true, keep: allDerived(entities), pages };
   } catch {
-    return { known: false, pages: new Set() };
+    return { known: false, keep: false, pages: new Set() };
   }
 }
