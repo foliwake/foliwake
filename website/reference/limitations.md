@@ -198,6 +198,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   sources, `dev` serves the copy it made at the start until it is started again.
 - `foliwake dev` of the npm package runs in a container that sees the project folder only. A source whose folder is
   outside the project is missing there (`SOURCE_FOLDER_MISSING`), although the engine's own command can read it.
+- `foliwake dev` trusts the working tree. It refuses links on the way to a collection picture and checks the opened
+  file, but it cannot rule out a folder being swapped by another process while a request is answered, as its other
+  code routes cannot. Do not run `dev` on a tree that someone else can change at the same time.
 - A picture can be marked as decorative in Markdown (`![ ](picture.jpg)`) and in component YAML (`alt: ""`) only.
   Google Docs and Drupal do not pass on whether a missing description was left out on purpose: a picture without one
   gives the warning `CONTENT_IMAGE_ALT_MISSING`. The exception is a picture in a component table of a Google Doc,
