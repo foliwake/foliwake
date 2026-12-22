@@ -9,7 +9,7 @@
      "counters": {
       "cache.purges": 1,
       "upload.created": 17,
-      "upload.created.bytes": 52041
+      "upload.created.bytes": 53610
      }
     },
     {
@@ -48,7 +48,7 @@
    "totals": {
     "cache.purges": 1,
     "upload.created": 17,
-    "upload.created.bytes": 52041
+    "upload.created.bytes": 53610
    }
   },
   {
@@ -576,7 +576,7 @@
      "count": 1,
      "counters": {
       "upload.created": 15,
-      "upload.created.bytes": 51573
+      "upload.created.bytes": 53142
      }
     },
     {
@@ -594,13 +594,13 @@
      "count": 1,
      "counters": {
       "upload.created": 15,
-      "upload.created.bytes": 51573
+      "upload.created.bytes": 53142
      }
     }
    ],
    "totals": {
     "upload.created": 15,
-    "upload.created.bytes": 51573
+    "upload.created.bytes": 53142
    }
   },
   {
