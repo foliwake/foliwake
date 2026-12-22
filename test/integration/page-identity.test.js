@@ -48,12 +48,15 @@ async function publishedSite() {
   const dbPath = path.join(workspace.cwd, '.foliwake', 'publisher.sqlite');
   const publisher = await createPublisher({ store, dbPath, cwd: workspace.cwd, site: 'test', settleDelayMs: 5 });
   const branches = await createBranchManager({ store, dbPath, defaultBranch: 'main' });
-  for (const result of [
+  const results = [
     await publisher.init({ requestedBy: 'test' }),
     await publisher.publish({ pages: ['home', 'questions', 'help'], requestedBy: 'test' }),
     await publisher.preview({ requestedBy: 'test' }),
     await branches.bootstrap({ requestedBy: 'test' }),
-  ]) assert.ok(['committed', 'done'].includes(result.state), JSON.stringify(result));
+  ];
+  for (const result of results) {
+    assert.ok(['committed', 'done'].includes(result.state), JSON.stringify(result));
+  }
   return { workspace, store, publisher, branches };
 }
 
