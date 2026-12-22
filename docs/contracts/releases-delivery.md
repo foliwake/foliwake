@@ -805,8 +805,10 @@ host; Docker origin and Worker alike) sends the same two identity headers as its
 
 An application that passes a page through can check, on the same response, that it received exactly the page it
 asked for. Both are functions of the entry, whose digest the `h1-` ETag already covers (`page_id` and `metadata`),
-so no validator, cache key, `Cache-Tag` or response cache format changes, and a 304 carries the 200's values.
-Neither varies by request, so there is no `Vary`. A 404, a 409, a 500 and a 401 send neither: no page was served.
+so no validator, `Cache-Tag` or `COMPOSE_VERSION` changes, and a 304 carries the 200's values. Neither varies by
+request, so there is no `Vary`. The response cache format of mutable routes is raised to `v10` (assets keep theirs):
+an entry stored before would replay a page without the two headers for up to `FRESH_MS`, and the format is part of
+every key, so such an entry is never matched. A 404, a 409, a 500 and a 401 send neither: no page was served.
 
 A closed page (§8.6.1, an access-controlled site) sends both with a valid token, on 200 and 304, with the closed
 cache headers (`private, no-store`, no `Cache-Tag`); its 401 is decided before the page is read and sends neither.

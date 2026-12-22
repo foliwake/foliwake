@@ -11,6 +11,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { routeCacheKey } from '@foliwake/origin/response-cache';
 import { startOrigin } from '@foliwake/origin/server';
 
 const STAND_IN = 'export const waitUntil = (promise) => { globalThis.backgroundWork.push(promise); };';
@@ -45,6 +46,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const objects = JSON.parse(readFileSync(path.join(here, '../origin-golden/store.json'), 'utf8'));
 const IDENTITY = ['x-page-id', 'content-language'];
 const TOKEN = { authorization: 'Bearer good' };
+const BAD_TOKEN = { authorization: 'Bearer bad' };
 
 function fixedStore() {
   return {
@@ -57,9 +59,9 @@ function fixedStore() {
   };
 }
 
-function request(port, pathname, headers = {}) {
+function request(port, pathname, headers = {}, method = 'GET') {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: pathname, headers }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: pathname, headers, method }, (res) => {
       res.resume();
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers }));
     });
@@ -92,38 +94,99 @@ before(async () => {
 });
 after(() => Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve)))));
 
-test('an open page: the same identity from both, cold, warm and on 304', async () => {
+function assertNoIdentity(response, label) {
+  for (const name of IDENTITY) assert.equal(response.headers[name], undefined, `${label}: ${name}`);
+}
+
+// What an engine before page identity stored: a fresh entry of the page without the two headers.
+async function storeLegacyEntry(key, headers) {
+  const legacy = { ...headers, 'X-Legacy-Entry': '1' };
+  for (const name of ['X-Page-Id', 'Content-Language']) delete legacy[name];
+  const entry = { status: 200, headers: legacy, body: Buffer.from('legacy'), closed: false, tags: [] };
+  createEdgeCache('c.test').put(key, { ...entry, freshUntil: Date.now() + 60_000 });
+  await backgroundFinished();
+}
+
+test('an entry stored with the format before page identity (v9) is never matched', async () => {
+  stored.clear();
+  const key = routeCacheKey('local', '/open');
+  assert.match(key, /^v10\/route\//);
+  const expected = await request(docker, '/open');
+  await storeLegacyEntry(key.replace(/^v10\//, 'v9/'), { 'Content-Type': 'text/html; charset=utf-8' });
+  const response = await request(worker, '/open');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers['x-legacy-entry'], undefined);
+  assert.equal(response.headers['x-cache'], undefined, 'a miss, read from the store');
+  assert.deepEqual(identityOf(response), identityOf(expected));
+});
+
+test('an open page: the same identity from both, cold, from the edge cache and on 304', async () => {
   for (const pathname of ['/', '/open']) {
     const expected = await request(docker, pathname);
     assert.equal(expected.status, 200, pathname);
     assert.ok(expected.headers['x-page-id'], pathname);
+    assert.equal(expected.headers['x-cache'], undefined, 'Docker without a response cache');
     const cold = await request(worker, pathname);
     await backgroundFinished();
     const warm = await request(worker, pathname);
     const notModified = await request(worker, pathname, { 'if-none-match': expected.headers.etag });
+    assert.equal(warm.headers['x-cache'], 'HIT', `${pathname}: replayed from the edge cache`);
     assert.equal(notModified.status, 304, pathname);
+    assert.equal(notModified.headers['x-cache'], 'HIT', `${pathname}: 304 from the edge cache`);
     for (const response of [cold, warm, notModified]) assert.deepEqual(identityOf(response), identityOf(expected));
     assert.equal(warm.headers.etag, expected.headers.etag, 'the identity changes no validator');
   }
-  assert.ok(stored.size > 0, 'the Worker answered warm requests from its edge cache');
 });
 
 test('a page without an authored language sends no Content-Language', async () => {
   const home = await request(docker, '/');
   assert.equal(home.headers['content-language'], undefined);
-  assert.equal((await request(worker, '/')).headers['content-language'], undefined);
+  const warm = await request(worker, '/');
+  assert.equal(warm.headers['x-cache'], 'HIT');
+  assert.equal(warm.headers['content-language'], undefined);
 });
 
-test('a closed page: identity with a token, none on the 401, from both', async () => {
+async function assertClosedRefusals(port, etag, label) {
+  const refusals = [
+    ['GET without a token', {}, 'GET'],
+    ['HEAD without a token', {}, 'HEAD'],
+    ['GET with a bad token', BAD_TOKEN, 'GET'],
+    ['conditional without a token', { 'if-none-match': etag }, 'GET'],
+    ['conditional with a bad token', { ...BAD_TOKEN, 'if-none-match': etag }, 'GET'],
+  ];
+  for (const [name, headers, method] of refusals) {
+    const refused = await request(port, '/lessons/a', headers, method);
+    assert.equal(refused.status, 401, `${label}, ${name}`);
+    assertNoIdentity(refused, `${label}, ${name}`);
+  }
+}
+
+function assertClosedIdentity(response, label) {
+  assert.equal(response.headers['cache-control'], 'private, no-store', label);
+  assert.equal(response.headers['cache-tag'], undefined, label);
+  assert.equal(response.headers['x-robots-tag'], 'noindex', label);
+  assert.deepEqual(identityOf(response), { 'x-page-id': 'lesson', 'content-language': 'ru' }, label);
+}
+
+test('a closed page: identity with a token, none on the 401, from both, after warming too', async () => {
   for (const port of [docker, worker]) {
-    const refused = await request(port, '/lessons/a');
-    assert.equal(refused.status, 401);
-    for (const name of IDENTITY) assert.equal(refused.headers[name], undefined, name);
+    const label = port === worker ? 'worker' : 'docker';
+    await assertClosedRefusals(port, '"none"', `${label} cold`);
     const opened = await request(port, '/lessons/a', TOKEN);
     await backgroundFinished();
-    assert.equal(opened.status, 200);
-    assert.equal(opened.headers['cache-control'], 'private, no-store');
-    assert.equal(opened.headers['cache-tag'], undefined);
-    assert.deepEqual(identityOf(opened), { 'x-page-id': 'lesson', 'content-language': 'ru' });
+    assert.equal(opened.status, 200, label);
+    assertClosedIdentity(opened, `${label} cold`);
+    const { etag } = opened.headers;
+    const warm = [
+      ['GET', await request(port, '/lessons/a', TOKEN), 200],
+      ['HEAD', await request(port, '/lessons/a', TOKEN, 'HEAD'), 200],
+      ['conditional', await request(port, '/lessons/a', { ...TOKEN, 'if-none-match': etag }), 304],
+    ];
+    for (const [name, response, status] of warm) {
+      assert.equal(response.status, status, `${label} warm ${name}`);
+      if (port === worker) assert.equal(response.headers['x-cache'], 'HIT', `${label} warm ${name}`);
+      assertClosedIdentity(response, `${label} warm ${name}`);
+    }
+    await assertClosedRefusals(port, etag, `${label} warm`);
   }
 });
