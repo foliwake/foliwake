@@ -141,6 +141,11 @@ test('an open page: the same identity from both, cold, from the edge cache and o
 test('a page without an authored language sends no Content-Language', async () => {
   const home = await request(docker, '/');
   assert.equal(home.headers['content-language'], undefined);
+  stored.clear();
+  const cold = await request(worker, '/');
+  await backgroundFinished();
+  assert.equal(cold.headers['x-cache'], undefined, 'a miss: this test warms its own entry');
+  assert.equal(cold.headers['content-language'], undefined);
   const warm = await request(worker, '/');
   assert.equal(warm.headers['x-cache'], 'HIT');
   assert.equal(warm.headers['content-language'], undefined);
