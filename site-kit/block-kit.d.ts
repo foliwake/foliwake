@@ -38,6 +38,19 @@ export type Labels<Name extends string> = Of<Name> extends {
 } ? U : string;
 /** The item type of a list. */
 export type ItemOf<T> = T extends ReadonlyArray<infer U> ? U : unknown;
+/**
+ * The names of the fields inside the items of `F`'s list fields (an `items` field's objects), at any depth: what
+ * `ctx.field(name, item)` accepts. Any name for fields without types. `Seen` holds the item types already
+ * visited, so an item type that holds itself (`interface Row { children?: Row[] }`) is read once.
+ */
+export type ItemFieldName<F, Seen = never> = string extends keyof F ? string : true extends Visited<F, Seen> ? never : {
+    [K in keyof F]-?: ItemOf<NonNullable<F[K]>> extends infer Item ? Item extends object ? (keyof Item & string) | ItemFieldName<Item, Seen | F> : never : never;
+}[keyof F];
+/**
+ * `true` when `F` is one of the types in `Seen`, the same type and not only an assignable one: an item that shares
+ * an ancestor's fields, or two item types that hold each other, still have names of their own to read.
+ */
+type Visited<F, Seen> = Seen extends unknown ? (<T>() => T extends F ? 1 : 2) extends <T>() => T extends Seen ? 1 : 2 ? true : false : never;
 /** A view: what `html` returns, or `nothing`. */
 export type View = TemplateResult | typeof nothing | string | number | null | undefined;
 /** A React root (`createRoot`). */
@@ -120,6 +133,13 @@ export interface BlockContext<Name extends string> {
     /** Aborted when the block is disposed. */
     signal: AbortSignal;
     fields: Fields<Name>;
+    /**
+     * The element of field `name` among the direct children of `item` (an item of an `items` field, as `list`
+     * passes it), or `null`. A second argument that is not a DOM element is ignored: `names.map(ctx.field)` still
+     * looks at the root.
+     */
+    field(name: ItemFieldName<Fields<Name>>, item: Element): HTMLElement | null;
+    /** The element of field `name`, a direct child of the root, or `null`. */
     field(name: keyof Fields<Name> & string): HTMLElement | null;
     /** A unique id of this block instance, for `id`/`for`/`aria-*` (`suffix` tells several apart). */
     id(suffix?: string): string;
@@ -150,7 +170,10 @@ export interface BlockContext<Name extends string> {
     render(view: () => View, options?: {
         into?: string | Element;
     }): () => void;
-    /** For each item of a list or choices field: `fn(item, value, index)`; a returned view is rendered into the item. */
+    /**
+     * For each item of a list, choices or `items` field, or each occurrence of a repeated field:
+     * `fn(item, value, index)`; a returned view is rendered into the item.
+     */
     list<K extends keyof Fields<Name> & string>(name: K, fn: ListItem<Fields<Name>[K]>): HTMLElement[];
     mount<Props>(adapter: ViewAdapter<Props>, props: Props, options?: ViewOptions<Props>): ViewHandle<Props>;
 }
@@ -174,9 +197,12 @@ type AttributeValue = string | number | boolean | null | undefined;
 export declare const version: string;
 /** The blocks contract the kit speaks (`foliwake-blocks/2`, @foliwake/blocks-contract); its `ready` event names it. */
 export declare const CONTRACT = 2;
+/** The field kinds this kit decodes (`data-field-kind`); HTML with another kind is the block's `error`. */
+export declare const fieldKinds: readonly string[];
 /**
  * The block's fields by name, read from the engine's HTML (what `defineBlock` gives `setup`). Fields not on the
- * page are absent.
+ * page are absent. A field marked with `data-field-kind` is read by its kind; a kind not in `fieldKinds` throws
+ * (a TypeError with the code `BLOCK_FIELD_KIND_UNKNOWN`), and `defineBlock` reports it as the block's `error`.
  */
 export declare function readFields(root: Element): Record<string, unknown>;
 /**
