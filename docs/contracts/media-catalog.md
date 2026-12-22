@@ -24,9 +24,9 @@ Records are JSON. Keys of this document are relative to a store, as in
 
 - **Scope**: the owner of a catalog. `{"org": "<org>", "site": "<site>"}` is the files of one site;
   `{"org": "<org>", "library": true}` is the organisation library (**reserved**: its rights and its store are not
-  fixed yet). Records stored on their own (entries, `epoch.json`) name their scope; a record
-  held in another takes the scope of the one that holds it (an item or a request record that of its state, a shard
-  that of its manifest), and a head that of its store. A reader refuses a record of another scope.
+  fixed yet). Records stored on their own (entries, `epoch.json`) name their scope; a record held in another takes
+  the scope of the one that holds it (an item or a request record that of its state), and a head that of its
+  store. A reader refuses a record of another scope.
 - **Item**: one named thing, with a permanent id, a kind, a path and versions.
 - **Id**: `as_` (site files) or `ao_` (library) and 20 characters of lower-case Crockford base32
   (`0-9 a-h j k m n p-t v-z`). An id is never used again, also after its item is gone.
@@ -309,7 +309,9 @@ the changes before it survives.
 
 These are not void. They mean the entry is not part of this journal, or that this reader cannot read it:
 
-- the record does not parse, has other fields than those of §3, or its `schema` is not `catalog-entry/1`;
+- the record does not parse, holds a value canonical JSON cannot write (a fraction, say), has other fields than
+  those of §3, or its `schema` is not `catalog-entry/1`; the same holds for `epoch.json` and a head (§2), whose
+  fields are checked before they are compared or digested;
 - its scope is not the journal's;
 - its `seq` is not the next one, or its `prev` is not the digest of the entry before it;
 - `request.id` does not follow §3, `request.at` is not a time of §2.1, or it is not the time in the id;

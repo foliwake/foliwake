@@ -83,15 +83,18 @@ test('expiry: exactly 24 hours behind journal time still applies, one second mor
 
 test('an unknown change stops the replay, also behind a failed expectation or a reused id', T, () => {
   const unknown = { op: 'item.paint', item: IMAGE, expect: { rev: 4 } };
-  stops(appended({ at: AT, changes: [addPicture(1), unknown] }), /does not know: item.paint/);
-  stops(appended({ at: AT, changes: [unknown] }), /does not know: item.paint/);
+  stops(appended({ at: AT, changes: [addPicture(1), unknown] }), /does not know: "item\.paint"/);
+  stops(appended({ at: AT, changes: [unknown] }), /does not know: "item\.paint"/);
   const reused = ENTRIES[2].request;
-  stops(appended({ id: reused.id, at: reused.at, changes: [unknown] }), /does not know: item.paint/);
+  stops(appended({ id: reused.id, at: reused.at, changes: [unknown] }), /does not know: "item\.paint"/);
 });
 
 test('a change named like an inherited property is unknown', T, () => {
   for (const op of ['toString', 'constructor', '__proto__', 'hasOwnProperty']) {
-    stops(appended({ at: AT, changes: [{ op, item: IMAGE, expect: { rev: 4 } }] }), new RegExp(`does not know: ${op}`));
+    stops(
+      appended({ at: AT, changes: [{ op, item: IMAGE, expect: { rev: 4 } }] }),
+      new RegExp(`does not know: "${op}"`),
+    );
   }
 });
 
@@ -228,4 +231,19 @@ test('ids, kinds and epochs that are not strings are never coerced into one', T,
     appended({ at: AT, changes: [{ ...addPicture(4), version: { ...addPicture(4).version, ext: ['png'] } }] }),
     /extension or class is not a text/,
   );
+});
+
+test('a value with an own toString that is no function is shown, never called', T, () => {
+  const create = {
+    op: 'item.create',
+    item: 'as_0f6d4n9b5c1x7q2m8k3v',
+    kind: 'image',
+    path: { toString: null },
+    title: 'Arm signal, right turn',
+    version: { sha256: '7'.repeat(64), ext: 'png', bytes: 2048, class: 'private' },
+  };
+  stops(appended({ at: AT, changes: [create] }), /item\.create: bad path \{"toString":null\}/);
+  const move = { op: 'item.move', item: IMAGE, expect: { rev: 4 }, to: { toString: null } };
+  stops(appended({ at: AT, changes: [move] }), /item\.move: bad path/);
+  stops(appended({ at: AT, changes: [{ op: { toString: null } }] }), /a change has no op/);
 });

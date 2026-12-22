@@ -121,3 +121,19 @@ test('a chain that opens an epoch it already closed (A, B, A) is refused by the 
   const store = storeWith([...ENTRIES, toB.opening, backToA.opening], backToA.activation);
   unreadable(store, /opens twice in one chain/);
 });
+
+test('malformed records in the store are integrity failures, never another error', T, () => {
+  const noScope = twoEpochs();
+  const { scope: _scope, ...withoutScope } = noScope.get(EPOCH_KEY);
+  noScope.set(EPOCH_KEY, withoutScope);
+  unreadable(noScope, /no scope/);
+  const badHead = twoEpochs();
+  badHead.set(headKey(NEXT_EPOCH), { ...badHead.get(headKey(NEXT_EPOCH)), epoch: { toString: null } });
+  unreadable(badHead, /names the epoch \{"toString":null\}/);
+  const fraction = twoEpochs();
+  const key = entryKey(ENTRIES[0].epoch, 5);
+  const entry = structuredClone(fraction.get(key));
+  entry.changes[0].expect.rev = 1.5;
+  fraction.set(key, entry);
+  unreadable(fraction, /is not canonical JSON/);
+});

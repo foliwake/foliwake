@@ -2,9 +2,7 @@
 // golden vectors and to check them. It knows the changes the vectors use (`epoch.open`, `item.create`,
 // `version.add`, `item.edit`, `item.move`) and stops at anything else. Reading a store (epochs, head) is
 // in reference-store.js. The engine's own replay replaces both; the vectors stay the shared truth of all of them.
-import { digestRecord } from '@foliwake/versioned-repository/canonical';
-
-import { IntegrityError, KINDS, checkEntryShape, isOpening } from './reference-entry.js';
+import { IntegrityError, KINDS, checkEntryShape, digestOf, isOpening } from './reference-entry.js';
 
 export { IntegrityError } from './reference-entry.js';
 
@@ -18,7 +16,7 @@ class Void extends Error {
   }
 }
 
-const sameRecord = (a, b) => digestRecord(a) === digestRecord(b);
+const sameRecord = (a, b) => digestOf(a, 'a scope') === digestOf(b, 'a scope');
 
 /** The state before the first entry of a scope. */
 export function emptyState(scope) {
@@ -215,7 +213,7 @@ export function replayFrom(state, previousDigest, entries) {
   let previous = previousDigest;
   for (const entry of entries) {
     current = applyEntry(current, entry, previous);
-    previous = digestRecord(entry);
+    previous = digestOf(entry, `entry ${entry.seq}`);
   }
   return current;
 }

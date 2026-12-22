@@ -6,6 +6,29 @@ import { digestRecord } from '@foliwake/versioned-repository/canonical';
 /** An entry that is not part of this journal, or that this reader cannot read: replay stops (contract §4.3). */
 export class IntegrityError extends Error {}
 
+/** A value as a message shows it, never by its own `toString`: a JSON object may carry one that is no function. */
+export function shown(value) {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return '(a value that cannot be shown)';
+  }
+}
+
+/**
+ * The digest of a record read from the journal. Canonical JSON refuses some JSON values (a fraction, a missing
+ * field); in a record of the journal that is an integrity failure, so it is raised as one. Only the digest is
+ * guarded: an error of the store itself is never turned into an integrity failure.
+ */
+export function digestOf(record, what) {
+  try {
+    return digestRecord(record);
+  } catch (error) {
+    if (error instanceof TypeError) throw new IntegrityError(`${what} is not canonical JSON: ${error.message}`);
+    throw error;
+  }
+}
+
 const ALPHABET = '[0-9a-hjkmnp-tv-z]';
 const ID_OF_SCOPE = { site: new RegExp(`^as_${ALPHABET}{20}$`), library: new RegExp(`^ao_${ALPHABET}{20}$`) };
 const EPOCH = new RegExp(`^ep_${ALPHABET}{20}$`);
@@ -36,7 +59,7 @@ const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
 const sameKeys = (value, keys) => isObject(value) && Object.keys(value).sort().join() === [...keys].sort().join();
 
 function must(condition, entry, problem) {
-  if (!condition) throw new IntegrityError(`entry ${entry?.seq ?? '?'}: ${problem}`);
+  if (!condition) throw new IntegrityError(`entry ${shown(entry?.seq)}: ${problem}`);
 }
 
 /** True for a path of contract §1: one to ten segments joined by `/`, at most 200 characters. */
@@ -78,7 +101,7 @@ function checkRequest(entry) {
   must(isTime(request.at), entry, 'request.at is not a UTC time to the second');
   must(timeOfRequestId(request.id) === request.at, entry, 'request.at is not the time in the request id');
   must(typeof request.by === 'string' && request.by.length > 0, entry, 'request.by is not a principal');
-  must(request.payload === digestRecord(entry.changes), entry, 'the payload digest is not of its changes');
+  must(request.payload === digestOf(entry.changes, 'changes'), entry, 'the payload digest is not of its changes');
 }
 
 /** A version of a change: its fields, its extension among its kind's, and the class its kind fixes (§4.1, §8). */
@@ -88,7 +111,7 @@ function checkVersion(entry, version, kind) {
   must(isCount(version.bytes), entry, 'a version size is not a safe integer');
   must(isString(version.ext) && isString(version.class), entry, 'a version extension or class is not a text');
   if (kind === undefined) return;
-  must(KINDS[kind].exts.includes(version.ext), entry, `.${version.ext} is not a format of the kind ${kind}`);
+  must(KINDS[kind].exts.includes(version.ext), entry, `${shown(version.ext)} is not a format of the kind ${kind}`);
   must(version.class === KINDS[kind].class, entry, `a version of the kind ${kind} must be ${KINDS[kind].class}`);
 }
 
@@ -96,7 +119,7 @@ function checkVersion(entry, version, kind) {
 function checkAddedVersion(entry, version) {
   checkVersion(entry, version, undefined);
   const kind = Object.keys(KINDS).find((name) => KINDS[name].exts.includes(version.ext));
-  must(kind !== undefined, entry, `.${version.ext} is a format of no kind`);
+  must(kind !== undefined, entry, `${shown(version.ext)} is a format of no kind`);
   must(version.class === KINDS[kind].class, entry, `a version of the kind ${kind} must be ${KINDS[kind].class}`);
 }
 
@@ -156,7 +179,7 @@ const CHANGE_SHAPES = new Map([
       check: (entry, change) => {
         checkItemId(entry, change.item);
         must(isString(change.kind) && Object.hasOwn(KINDS, change.kind), entry, 'item.create: unknown kind');
-        must(isPath(change.path), entry, `item.create: bad path ${change.path}`);
+        must(isPath(change.path), entry, `item.create: bad path ${shown(change.path)}`);
         must(typeof change.title === 'string', entry, 'item.create: the title is not a text');
         checkVersion(entry, change.version, change.kind);
       },
@@ -191,7 +214,7 @@ const CHANGE_SHAPES = new Map([
       check: (entry, change) => {
         checkItemId(entry, change.item);
         checkExpect(entry, change.expect);
-        must(isPath(change.to), entry, `item.move: bad path ${change.to}`);
+        must(isPath(change.to), entry, `item.move: bad path ${shown(change.to)}`);
       },
     },
   ],
@@ -200,7 +223,7 @@ const CHANGE_SHAPES = new Map([
 function checkChange(entry, change) {
   must(isObject(change) && typeof change.op === 'string', entry, 'a change has no op');
   const shape = CHANGE_SHAPES.get(change.op);
-  must(shape !== undefined, entry, `a change this reader does not know: ${change.op}`);
+  must(shape !== undefined, entry, `a change this reader does not know: ${shown(change.op)}`);
   must(sameKeys(change, shape.keys), entry, `${change.op} has other fields than ${shape.keys.join(', ')}`);
   shape.check(entry, change);
 }
