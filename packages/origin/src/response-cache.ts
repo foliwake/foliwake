@@ -12,7 +12,8 @@ import type { OutgoingHttpHeaders } from 'node:http';
 // v7: `fw:` Cache-Tag headers, live delivery settings (asset prefix, CSP, canonical link);
 // v8: compose/5 (site chrome: header and footer fragments, part of the page ETag).
 // v9: site head settings and the page image (icons, social preview; `head` in the page ETag).
-const CACHE_FORMAT = 'v9';
+// v10: page identity on composed pages (X-Page-Id, Content-Language); the page ETag is unchanged.
+const CACHE_FORMAT = 'v10';
 // Assets alone: v10: the kinds registry's delivery (a GeoJSON or text data file has no `Accept-Ranges` header).
 const ASSET_CACHE_FORMAT = 'v10';
 

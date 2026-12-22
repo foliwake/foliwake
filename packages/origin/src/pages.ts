@@ -10,6 +10,7 @@ import { type TemplateProblem, type TemplateRegistry, entryTemplateProblems } fr
 import { cacheTagHeader, pageTag } from './cache-tags.js';
 import type { HandlerState } from './handler-state.js';
 import { type PageChrome, chromeValidator, fragmentEntries, pageChromeOf } from './page-chrome.js';
+import { pageIdentityHeaders } from './page-identity.js';
 import {
   type PageDelivery,
   ROOT_DELIVERY,
@@ -138,6 +139,8 @@ export async function respondPage(state: HandlerState, exchange: Exchange, parts
     ...cacheTagHeader(state.site, path, pageTag(state.site, entry.page_id)),
     ...pageCspHeader(delivery, codeBase, [entry, ...fragmentEntries(chrome)]),
     'X-Site-Generation': String(siteRef.generation),
+    // The entry digest of the ETag covers page_id and metadata.lang, so a 304 carries the same identity.
+    ...pageIdentityHeaders(entry),
     ...extraHeaders,
   };
   if (ifNoneMatchListsEtag(exchange.req.headers['if-none-match'], etag)) {

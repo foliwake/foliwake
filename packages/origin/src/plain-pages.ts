@@ -12,6 +12,7 @@ import { type RequestBranch, branchIdentityHeaders, readActiveBranchRef, unknown
 import { cacheTagHeader, pageTag } from './cache-tags.js';
 import { ownBranchRef } from './eligibility.js';
 import type { HandlerState } from './handler-state.js';
+import { authoredLanguage } from './page-identity.js';
 import { entryAt, entryPathOf, readPageBody } from './pages.js';
 import {
   readChannelRef,
@@ -82,11 +83,6 @@ function plainEtag(
     env: state.layout.env,
   };
   return `"p2-${sha256Hex(canonicalBytes(validator))}"`;
-}
-
-function authoredLanguage(entry: ContentEntry): string | null {
-  const authored = entry.metadata?.lang;
-  return typeof authored === 'string' && authored !== '' ? authored : null;
 }
 
 function plainHeaders(

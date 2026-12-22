@@ -717,6 +717,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - In a folder linked to a site, `foliwake page check` checks the site's pages on the server; with `--content <dir>` it
   checks local files. A local check shows page paths in its messages; a check over HTTP still shows `<path>`.
   `foliwake dev` serves `<path>.plain.html` like preview and live (no headers of a release: it has none).
+  It sends no `X-Page-Id` or `Content-Language` on a page or a plain body either: an app that checks a page's
+  identity needs a preview or live origin.
 - CI keys (`account keys create`) are managed from the CLI against a server (`--server`), not in the dashboard, and
   not with `foliwake` inside the container. A key expires 365 days after it is made (at most 730 days with
   `expiresInDays`); `@foliwake/cli` 0.11 has no `--expires-in` flag and its plain `account keys list` does not show the
